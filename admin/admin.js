@@ -26,6 +26,15 @@
   const request=(url,options={})=>root.fetch(url,{credentials:'include',cache:'no-store',...options});
   async function readJson(response){try{return await response.json();}catch{return null;}}
   function status(message){const out=el('invite-status');if(out)out.textContent=message||'';}
+  function deliveryStatus(email,delivery){
+    if(delivery==='submitted')return status('Invitation email submitted to Gmail for '+email+'.');
+    if(delivery==='saved')return status('Invitation saved for '+email+'.');
+    status(delivery==='unconfirmed'?'Email delivery unconfirmed. Check your Sent folder before sending again. ':'Invitation saved. Send the email from your mailbox. ');
+    const link=node('a','Open email draft');
+    const body='You have been invited to LeadIntel. Open '+new URL('/',root.location.href).href+' and sign in with Google or Microsoft using '+email+'.';
+    link.href='mailto:'+encodeURIComponent(email)+'?subject=Your%20LeadIntel%20invitation&body='+encodeURIComponent(body);
+    el('invite-status')?.append(link);
+  }
   function invitationStatus(row){
     if(row.revoked_at)return 'Revoked '+shortDate(row.revoked_at);
     if(row.accepted_at)return 'Accepted '+shortDate(row.accepted_at);
@@ -38,6 +47,9 @@
       const tr=doc.createElement('tr');
       tr.append(node('td',row.email),node('td',row.note||''),node('td',row.invited_by||''),node('td',shortDate(row.created_at)),node('td',invitationStatus(row)));
       const actions=node('td','','actions');
+      if(!row.revoked_at&&!row.accepted_at){
+        const send=node('button','Send email','admin-link-btn');send.type='button';send.dataset.send=row.email;actions.append(send);
+      }
       if(!row.revoked_at){const button=node('button','Revoke','admin-link-btn');button.type='button';button.dataset.revoke=row.email;actions.append(button);}
       tr.append(actions);body.append(tr);
     }
@@ -84,20 +96,31 @@
       await refresh();
     })();
   });
-  el('invitations-table')?.addEventListener('click',event=>{const button=event.target.closest('button[data-revoke]');if(button)openDialog(button.dataset.revoke);});
+  el('invitations-table')?.addEventListener('click',event=>{const send=event.target.closest('button[data-send]');
+    if(send){
+      const email=send.dataset.send;send.disabled=true;
+      admin.last=(async()=>{try{
+        const response=await request(api.invitations,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,action:'resend'})});
+        const payload=await readJson(response);
+        if(response.ok)deliveryStatus(email,payload.delivery);else status(payload?.error||'Could not send the invitation.');
+      }catch{deliveryStatus(email,'unconfirmed');}finally{send.disabled=false;}})();return;
+    }
+    const button=event.target.closest('button[data-revoke]');if(button)openDialog(button.dataset.revoke);});
   el('invite-form')?.addEventListener('submit',event=>{
     event.preventDefault();
     const emailInput=el('invite-email'),noteInput=el('invite-note');
     const email=String(emailInput?.value||'').trim(),note=String(noteInput?.value||'').trim();
-    admin.last=(async()=>{
-      const response=await request(api.invitations,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,note})});
+    const submit=event.currentTarget.querySelector('button[type="submit"]');
+    if(submit.disabled)return;submit.disabled=true;
+    admin.last=(async()=>{try{
+      const response=await request(api.invitations,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,note,sendEmail:true})});
       const payload=await readJson(response);
       if(response.status===201){
-        status((payload?.invitation?.email||email.toLowerCase())+' is invited. They can sign in with Google or Microsoft now.');
+        deliveryStatus(payload?.invitation?.email||email.toLowerCase(),payload?.delivery);
         if(emailInput)emailInput.value='';if(noteInput)noteInput.value='';
         await refresh();
       }else status(payload?.error||'The invitation could not be saved just now.');
-    })();
+    }catch{status('The invitation request could not be confirmed. Check the invitations list and your Sent folder.');}finally{submit.disabled=false;}})();
   });
 
   // The top bar is the workspace top bar: the same account menu (ids and classes from topbar.js), fed by /api/session.

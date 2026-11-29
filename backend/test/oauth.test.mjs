@@ -74,3 +74,9 @@ test('AES-GCM token envelope round-trips and rejects tampering',async()=>{
   const parsed=JSON.parse(envelope);parsed.ct=parsed.ct.slice(0,-2)+'aa';
   await assert.rejects(()=>decryptSecret(JSON.stringify(parsed),key),/authentication failed/);
 });
+
+test('only a directory member can present a distinct Microsoft principal for a pending invite',async()=>{
+  const lookup=userType=>fetchMicrosoftIdentity('token',async()=>Response.json({id:'directory-id',userType,mail:'mail@example.org',userPrincipalName:'Member@Example.com'}));
+  assert.equal((await lookup('Member')).memberPrincipal,'member@example.com');
+  assert.equal((await lookup('Guest')).memberPrincipal,undefined);
+});

@@ -5201,7 +5201,7 @@
       "status": 200,
       "contains": [
         "PLATFORM ADMINISTRATION",
-        "admin.js?v=20261026-v2",
+        "admin.js?v=20261129-v1",
         "href=\"/customer/\"",
         "id=\"revoke-dialog\"",
         "<header class=\"topbar\">",

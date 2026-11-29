@@ -126,8 +126,8 @@ test('inviting a customer posts the address and note, confirms in words and refr
   doc.getElementById('invite-form').dispatchEvent(new win.Event('submit',{bubbles:true,cancelable:true}));
   await win.LeadIntelAdmin.last;
   const post=calls.find(call=>call.method==='POST');
-  assert.deepEqual(post.body,{email:'New.Customer@Example.com',note:'Ercon pilot'});
-  assert.equal(doc.getElementById('invite-status').textContent,'new.customer@example.com is invited. They can sign in with Google or Microsoft now.');
+  assert.deepEqual(post.body,{email:'New.Customer@Example.com',note:'Ercon pilot',sendEmail:true});
+  assert.equal(doc.getElementById('invite-status').textContent,'Invitation saved. Send the email from your mailbox. Open email draft');
   assert.equal(doc.querySelectorAll('#invitations-table tbody tr').length,4);
   assert.equal(doc.getElementById('invite-email').value,'');
   doc.getElementById('invite-email').value='nope';doc.getElementById('invite-form').dispatchEvent(new win.Event('submit',{bubbles:true,cancelable:true}));

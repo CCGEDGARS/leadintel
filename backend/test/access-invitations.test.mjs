@@ -81,3 +81,46 @@ test('users route: anonymous 401, member 403, admin sees every account with prov
   assert.equal(guest.invited_by,'cto@example.lv');assert.equal(guest.invitation_note,'pilot');
   assert.equal((await handleAccessRoute(new Request('https://api/api/access/users',{method:'POST',headers:cookie}),env(admin),{})).status,405);
 });
+
+test('a pending invitation can match the Microsoft directory member sign-in name',async()=>{
+  const db=fakeDb({invitations:{'member@example.com':{email:'member@example.com'}}});
+  const identity={email:'mailbox@example.org',memberPrincipal:'member@example.com'};
+  assert.equal((await admitInvitedUser(env(db),identity)).email,'member@example.com');
+  db.invitations['member@example.com'].accepted_at='yesterday';
+  assert.equal(await admitInvitedUser(env(db),identity),null);
+  db.invitations['cto@example.lv']={email:'cto@example.lv'};
+  assert.equal(await admitInvitedUser(env(db),{...identity,memberPrincipal:'cto@example.lv'}),null);
+});
+
+test('resending uses an existing pending invitation and reports a draft when no mailbox is connected',async()=>{
+  const email='member@example.com',token='invite-session';
+  const db=fakeDb({session:{tokenHash:await sha256(token),user:{id:'admin',email:'cto@example.lv'}},invitations:{[email]:{email}}});
+  const send=()=>handleAccessRoute(new Request('https://api/api/access/invitations',{method:'POST',headers:{Cookie:'leadintel_session='+token},body:JSON.stringify({email,action:'resend'})}),env(db),{});
+  assert.deepEqual(await (await send()).json(),{delivery:'use_draft'});
+  db.invitations[email].revoked_at='today';
+  assert.equal((await send()).status,409);
+  assert.equal(db.writes.length,0);
+});
+
+test('an admin Gmail submission addresses the invited mailbox and requires a provider receipt',async t=>{
+  const {encryptSecret,importAesKey}=await import('../src/oauth.js');
+  const email='guest@example.com',token='invite-session',user={id:'admin',email:'cto@example.lv'};
+  const db=fakeDb({session:{tokenHash:await sha256(token),user},invitations:{[email]:{email}}});
+  const secret=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+  const encrypted=await encryptSecret('refresh',await importAesKey(secret));
+  const prepare=db.DB.prepare;
+  db.DB.prepare=sql=>sql.includes('SELECT g.encrypted_refresh_token')?{bind:(id,address)=>{
+    assert.deepEqual([id,address],[user.id,user.email]);return {first:async()=>({encrypted_refresh_token:encrypted})};
+  }}:prepare(sql);
+  let message;
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    if(url==='https://oauth2.googleapis.com/token')return Response.json({access_token:'test'});
+    assert.equal(url,'https://gmail.googleapis.com/gmail/v1/users/me/messages/send');
+    message=Buffer.from(JSON.parse(init.body).raw,'base64url').toString();
+    return Response.json({id:'gmail-1'});
+  });
+  const response=await handleAccessRoute(new Request('https://api/api/access/invitations',{method:'POST',headers:{Cookie:'leadintel_session='+token},body:JSON.stringify({email,action:'resend'})}),env(db,{OAUTH_TOKEN_ENCRYPTION_KEY:secret}),{});
+  assert.deepEqual(await response.json(),{delivery:'submitted'});
+  assert.match(message,/To: guest@example.com\r\n/);
+  assert.match(message,/https:\/\/leadintel.ccgroup.lv\//);
+});
