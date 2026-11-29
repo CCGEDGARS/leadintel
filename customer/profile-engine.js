@@ -5,6 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(){
   "use strict";
 
+  const US=typeof module==='object'&&module.exports?require('./us-market.js'):globalThis.LeadIntelUSMarket;
   const Brief=(typeof globalThis!=="undefined"&&globalThis.LeadIntelStep2Brief)||(typeof require==="function"?require("./step2-brief-schema.js"):null);
   const QUESTION_IDS=Brief?.FIELD_IDS||[
     "priority_offers","ideal_customer","buyer_roles","exclusions","buying_outcomes",
@@ -398,7 +399,7 @@
       website:normalizeUrl(value.website),
       ...(typeof value.setupWebsiteDraft==='string'?{setupWebsiteDraft:normalizeUrl(value.setupWebsiteDraft)}:{}),
       ...(typeof value.researchResultsLanguage==='string'?{researchResultsLanguage:value.researchResultsLanguage.slice(0,12)}:{}),
-      targetMarkets,
+      targetMarkets,...US?.scope(targetMarkets,value.usStates),
       additionalLinks:unique((value.additionalLinks||[]).map(normalizeUrl).filter(Boolean)).slice(0,8),
       documents:docs,
       answers,

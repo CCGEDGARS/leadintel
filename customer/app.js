@@ -168,6 +168,11 @@ function updateCompleteness(){
 }
 function renderTargetMarkets(){
   const selected=LeadIntelProfile.normalizeTargetCountries(state.targetMarkets);state.targetMarkets=selected;
+  window.LeadIntelUSPicker?.render(selected,state.usStates,codes=>{
+    if(String(state.usStates||[])===String(codes))return;
+    state.usStates=codes;invalidateStrategicOutputs(false);renderTargetMarkets();saveState();
+    window.dispatchEvent(new CustomEvent('leadintel:target-markets-changed',{detail:{markets:selected,usStates:codes}}));
+  },window.LeadIntelServerBridge?.workspace?.id);
   const countrySelect=$("target-country");if(countrySelect&&countrySelect.options.length<2){for(const country of LeadIntelProfile.TARGET_COUNTRIES){const option=document.createElement('option');option.value=country;option.textContent=country;countrySelect.appendChild(option);}}
   const keys=new Set(selected.map(item=>item.toLowerCase()));
   document.querySelectorAll("[data-target-market]").forEach(button=>{const active=keys.has(String(button.dataset.targetMarket||"").toLowerCase());button.classList.toggle("selected",active);button.setAttribute("aria-pressed",active?"true":"false");});
@@ -188,7 +193,7 @@ function renderTargetMarkets(){
 function setTargetMarkets(markets){
   const next=LeadIntelProfile.normalizeTargetCountries(markets);
   if(JSON.stringify(next)===JSON.stringify(state.targetMarkets)){renderTargetMarkets();return;}
-  state.targetMarkets=next;invalidateStrategicOutputs(false);renderTargetMarkets();saveState();
+  state.targetMarkets=next;if(!next.includes("United States"))delete state.usStates;invalidateStrategicOutputs(false);renderTargetMarkets();saveState();
   window.dispatchEvent(new CustomEvent("leadintel:target-markets-changed",{detail:{markets:[...next]}}));
 }
 function toggleTargetMarket(value){

@@ -1,5 +1,6 @@
 import {allowFullResearch} from './research-strategy.js';
 import {spendLedger,spendIncrement} from './company-list-spend.js';
+import '../../customer/us-market.js';
 import '../../customer/company-lists.js';
 import {sha256,cookieValue} from './security.js';
 import {getCustomerState} from './customer-state.js';
