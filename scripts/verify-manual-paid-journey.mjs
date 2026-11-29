@@ -51,7 +51,7 @@ export async function verifyManualPaidJourney(){
   const state=await f.getState();state.payload.discovery.selectedProspects=[f.candidate];await f.replace(state.payload,state.version);await ctx.close();page=await open();
   const email='[data-prospect-enrich-email][data-person-id="buyer-anna"]',proceed='[data-keep-buyer][data-person-id="buyer-anna"]';
   assert.equal(await page.evaluate(()=>discovery.selectedProspects[0].needsRecheck),false,'the controlled research must still belong to the initialized Profile after reopen');
-  const assessment=await page.evaluate(()=>qualificationAssessment(discovery.selectedProspects[0]));assert.deepEqual(assessment.gaps,['Resolve exclusion checks','Verify a specific purchasing application for a confirmed offer']);
+  const assessment=await page.evaluate(()=>qualificationAssessment(discovery.selectedProspects[0]));assert.deepEqual(assessment.gaps,['Headcount · Needs verification','Verify a specific purchasing application for a confirmed offer']);
   await page.locator('details.buyer-other-contacts').evaluateAll(nodes=>nodes.forEach(n=>n.open=true));
   assert.equal(await page.locator(proceed).isDisabled(),true);await page.locator(email).click();
   assert.equal(await page.getByRole('dialog').count(),0,'the explicit paid button must not ask again');
