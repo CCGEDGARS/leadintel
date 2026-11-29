@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {access} from 'node:fs/promises';
+import {putCustomerState} from '../src/customer-state.js';
 import {step1Fixture} from './step1-journey-fixture.mjs';
 import {sessionToken,workspaceId,loadPlaywright} from './step5-journey-fixture.mjs';
 
@@ -11,6 +12,12 @@ for(const mode of ['description','pdf'])test('website-free '+mode+' setup carrie
  catch(error){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw error;t.skip('Browser dependencies unavailable');return;}
  const f=await step1Fixture();
  try{
+  const description='We fabricate custom steel assemblies for industrial equipment manufacturers.';
+  if(mode==='description'){
+   const saved=await f.getState();
+   Object.assign(saved.payload.main,{sellerName:'Fixture Fabrication',sellerDescription:description});
+   await putCustomerState(f.env,{workspaceId,userId:'storage-owner',expectedVersion:saved.version,payload:saved.payload});
+  }
   if(mode==='pdf')for(const id of ['catalogue','other']){
    f.DB.raw.prepare("INSERT INTO company_materials(id,workspace_id,filename,mime,kind,byte_size,digest,original_key,text_key,status) VALUES(?,?,?,'application/pdf','pdf',100,?,?,?,'Ready')").run(id,workspaceId,id+'.pdf',id,id,id+'-text');
    f.objects.set(id+'-text',JSON.stringify({sections:[{location:'Page 1',text:id+' describes a custom industrial assembly service for equipment manufacturers.'}]}));
@@ -23,22 +30,34 @@ for(const mode of ['description','pdf'])test('website-free '+mode+' setup carrie
    const page=await context.newPage(),errors=[];page.on('pageerror',err=>errors.push(err.message));
    await page.goto(f.origin+'/customer/');
    await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready);await page.waitForLoadState('networkidle');
-   await page.locator('#seller-name').fill('Fixture Fabrication');await page.locator('#seller-name').blur();
-   const description='We fabricate custom steel assemblies for industrial equipment manufacturers.';
-   if(mode==='description')await page.locator('#seller-description').fill(description);
-   else{
+   assert.equal(await page.locator('#seller-name,#seller-description').count(),0);
+   await page.locator('#delivery-setup').waitFor({state:'attached'});
+   assert.equal(await page.locator('#project-brief-panel').evaluate(panel=>panel.previousElementSibling.contains(document.getElementById('pdf-input'))&&panel.nextElementSibling.id==='delivery-setup'),true);
+   if(mode==='pdf'){
     await page.locator('#review-profile-pdfs').click();
     await page.getByLabel('catalogue.pdf · version 1').check({timeout:6500});
     await page.getByRole('button',{name:'Apply PDF selection'}).click();
     await page.getByText('Selected PDFs: catalogue.pdf',{exact:true}).waitFor();
    }
-   await page.locator('[data-target-market="Sweden"]').click();
+   if(mode==='pdf'){
+    await page.setViewportSize({width:390,height:844});
+    assert.equal(await page.locator('#target-country').isVisible(),false);
+    await page.locator('#add-country-toggle').focus();await page.keyboard.press('Enter');
+    await page.locator('#target-country').selectOption('Sweden');await page.locator('#add-target-market').click();
+    assert.equal(await page.locator('#target-country').isVisible(),false);
+    await page.locator('#selected-target-markets').getByText('Sweden').waitFor();
+    const order=await page.locator('#selected-target-markets').evaluate(el=>el.nextElementSibling.id);
+    assert.equal(order,'more-target-countries');
+   }else await page.locator('[data-target-market="Sweden"]').click();
    const setupBrief='Prefer manufacturers with 30–250 employees.';
-   if(mode==='description'){
+   if(mode==='pdf'){
     await page.locator('#setup-project-brief').fill(setupBrief);
     await page.locator('#save-project-brief').click();
     await page.getByText('Project brief saved.',{exact:true}).waitFor();
     assert.equal((await f.getState()).payload.main.market.campaignRequirements,setupBrief);
+    await page.reload();await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&document.querySelector('#setup-project-brief').value);
+    assert.equal(await page.locator('#setup-project-brief').inputValue(),setupBrief);
+    assert.equal(await page.locator('#more-target-countries').evaluate(el=>el.open),false);
    }
    await page.locator('#to-questionnaire').click();
    await page.locator('#step-2.active').waitFor({timeout:10000});
@@ -55,7 +74,7 @@ for(const mode of ['description','pdf'])test('website-free '+mode+' setup carrie
    await page.locator('#continue-market-strategy').click();
    await page.locator('#step-4.active').waitFor();
    const brief='Prefer fabricators with local assembly.\nExclude residential work.';
-   assert.equal(await page.locator('#campaign-requirements').inputValue(),mode==='description'?setupBrief:'');
+   assert.equal(await page.locator('#campaign-requirements').inputValue(),mode==='pdf'?setupBrief:'');
    await page.locator('#campaign-requirements').fill(brief);
    await page.locator('#campaign-requirements').blur();
    await page.locator('#priority-buyer-role').fill('Procurement manager');
@@ -75,10 +94,10 @@ for(const mode of ['description','pdf'])test('website-free '+mode+' setup carrie
    assert.equal(result.saved,true);
    const saved=(await f.getState()).payload.main;
    assert.equal(saved.website,'');assert.equal(saved.sellerDescription,mode==='description'?description:'');
-   assert.equal(saved.profile.companyName,'Fixture Fabrication');
+   if(mode==='description')assert.equal(saved.profile.companyName,'Fixture Fabrication');
    if(mode==='pdf')assert.deepEqual(saved.documents.map(doc=>doc.id),['material:catalogue']);
    assert.equal(saved.market.campaignRequirements,revised);assert.equal(saved.market.strategyApproved,false);assert.equal(saved.market.priorityBuyerRole,'Procurement manager');
-   assert.equal(saved.sellerName,'Fixture Fabrication');assert.deepEqual(saved.targetMarkets,['Sweden']);
+   assert.equal(saved.sellerName,mode==='description'?'Fixture Fabrication':'');assert.deepEqual(saved.targetMarkets,['Sweden']);
    assert.ok(!f.calls.some(call=>call.path.includes('firecrawl/scrape')));assert.deepEqual(errors,[]);
   }finally{await browser.close();}
  }finally{await f.close();}

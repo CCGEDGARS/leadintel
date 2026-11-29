@@ -327,7 +327,7 @@ function reviewMiniStep(stageId,itemId){
     openProcessStep(stageId);
   }
   const targets={
-    1:{website:'#activate-website, #company-website','activate-website':'#activate-website',markets:'#target-country',evidence:'#pdf-input'},
+    1:{website:'#activate-website, #company-website','activate-website':'#activate-website',markets:'#add-country-toggle',evidence:'#pdf-input'},
     2:{'build-profile':'#analyze-company',approval:'#approve-profile'},
     3:{icps:'#icp-list',signals:'#signal-designer',opportunities:'#strategy-market-summary',strategy:'#activate-market-strategy'},
     4:{scope:'#discovery-target-count',companies:'#run-company-discovery','saved-review':'#review-next-companies','search-progress':'#company-search-progress',review:'#company-candidates',pipeline:'#company-candidates'},

@@ -205,7 +205,10 @@ function toggleTargetMarket(value){
 function addCustomTargetMarket(){
   const input=$("target-country");const additions=LeadIntelProfile.normalizeTargetCountries(input?.value||"");
   if(!additions.length){showToast("Choose a country");return;}
-  setTargetMarkets([...state.targetMarkets,...additions]);input.value="";showToast(`${additions.length===1?additions[0]:`${additions.length} countries`} added`);
+  setTargetMarkets([...state.targetMarkets,...additions]);input.value="";
+  const picker=$("more-target-countries");
+  if(picker){picker.open=false;$("add-country-toggle")?.focus();}
+  showToast(`${additions.length===1?additions[0]:`${additions.length} countries`} added`);
 }
 function syncInputsFromState(){
   const brief=$("setup-project-brief");
@@ -218,8 +221,6 @@ function syncInputsFromState(){
     }
   }
   if($("profile-pdf-selection")&&$("profile-pdf-selection").dataset.reviewScope!==pdfSelectionScope())$("profile-pdf-selection").textContent=state.materialSelectionReviewed?"Selected materials: "+((state.documents||[]).filter(doc=>doc.managedMaterial).map(doc=>doc.name).join(", ")||"None"):"";
-  if($("seller-name"))$("seller-name").value=state.sellerName||"";
-  if($("seller-description"))$("seller-description").value=state.sellerDescription||"";
   $("company-website").value=(state.setupWebsiteDraft??state.website).replace(/^https?:\/\//,"").replace(/\/$/,"");const additionalLinks=$("additional-links");if(additionalLinks)additionalLinks.value=state.additionalLinks.join("\n");
   document.querySelectorAll("[data-question]").forEach(el=>el.value=state.answers[el.dataset.question]||"");renderTargetMarkets();renderDocuments();renderTargetingConfirmation();brandIdentityUI?.sync?.(state.brandIdentity);
   // Activation may render before authenticated hydration restores the URL field.
@@ -416,7 +417,7 @@ function validateStep1(){
     $("step1-error").textContent="Save your edited project brief before continuing.";return false;
   }
   readSources();
-  if(!state.website&&!LeadIntelProfile.hasSellerMaterial(state)){$("step1-error").textContent="Describe your company, select a readable PDF or activate a website.";return false;}
+  if(!state.website&&!LeadIntelProfile.hasSellerMaterial(state)){$("step1-error").textContent="Select a readable company PDF or activate a website.";return false;}
   if(!state.targetMarkets.length){$("step1-error").textContent="Choose at least one target market.";return false;}
   $("step1-error").textContent="";return true;
 }
@@ -749,7 +750,7 @@ async function openModule(step){
   const target=Number(step)||1;
   if(campaignModuleAllowed(target)){try{if(typeof window.LeadIntelCampaignModuleLoader!=='function')throw Error('Messages are still loading. Your campaign is saved; retry in a moment.');await window.LeadIntelCampaignModuleLoader(target);if(!campaignModuleAllowed(target))return false;setStep(target);return true;}catch(error){showToast(error.message||'Campaign workspace could not load. Retry.');return false;}}
   if(target>=4&&!requireConfirmedTargeting())return false;
-  if(!LeadIntelProfile.canAccessModule(state,target)){LeadIntelTargeting.focusControl(window,{step:1,id:state.website||LeadIntelProfile.hasSellerMaterial(state)?"target-country":"seller-description",message:state.website||LeadIntelProfile.hasSellerMaterial(state)?"Choose a target country before continuing.":"Describe your company, select a PDF or activate a website in Setup."});return false;}
+  if(!LeadIntelProfile.canAccessModule(state,target)){LeadIntelTargeting.focusControl(window,{step:1,id:state.website||LeadIntelProfile.hasSellerMaterial(state)?"add-country-toggle":"company-website",message:state.website||LeadIntelProfile.hasSellerMaterial(state)?"Choose a target country before continuing.":"Select a company PDF or activate a website in Setup."});return false;}
   if(target<=2){setStep(target);return true;}
   if(!state.profile)return analyzeCompany(Math.min(target,3));
   if(target>=4&&!state.approved){setStep(3);showToast("Approve the profile before continuing");return false;}
@@ -2097,14 +2098,6 @@ function bind(){
     readSources();
   });
   $("company-website").addEventListener("change",readSources);
-  for(const [id,key] of [["seller-name","sellerName"],["seller-description","sellerDescription"]]){
-    $(id)?.addEventListener("change",()=>{
-      if(state[key]===$(id).value)return;
-      state[key]=$(id).value;
-      if(state.profile){invalidateStrategicOutputs(false);if(key==="sellerName"&&state.sellerName)state.profile.companyName=state.sellerName;if(key==="sellerDescription"&&state.sellerDescription)state.profile.companyOverview=state.sellerDescription;}
-      saveState();updateCompleteness();updateNavigationAvailability();
-    });
-  }
   $("save-project-brief")?.addEventListener("click",async()=>{
     const input=$("setup-project-brief"),status=$("project-brief-status"),button=$("save-project-brief");
     const context=profileApprovalContext(),flow=state.myFlow?.id,website=state.website,brief=input.value;

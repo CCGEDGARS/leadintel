@@ -52,3 +52,9 @@ Keep existing saved/manual work, protected message masters, independent paid per
 A seller may start from a written company description or selected readable company PDFs. Target-country and profile-review requirements still apply. Website activation is required when the seller chooses to supply a URL. Earlier browser coverage always supplied a website, so it could pass while separate readiness and navigation checks blocked sellers using documents alone.
 
 The authenticated browser regression in `backend/test/website-free-workflow.test.mjs` covers both alternative entry paths, including choosing one of two available PDFs and building the profile without a scrape. The protected-copy regression in `backend/test/saved-flows.test.mjs` covers preserving the written brief, priority buyer role and selected document revision while editing a duplicate. Message context uses the selected revisions from the workspace library.
+
+## 29 November · Setup panel order after startup
+
+The earlier brief test established that free text saved and reached Companies. It missed a settings card inserted between materials and the brief after startup. Anchor workflow settings after section 04. Keep Selected countries above the collapsed Add another country control. Setup no longer offers name and description inputs. Existing saved seller details still populate existing profiles.
+
+The authenticated website-free browser test checks the live panel order after settings mount, keyboard operation on a narrow viewport, PDF selection, explicit brief save, reload and handoff to Companies. The country-selector production check also verifies the deployed Setup fields.
