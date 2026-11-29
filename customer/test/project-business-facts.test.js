@@ -77,3 +77,15 @@ test('verified preference breaks a fit-score tie without displacing a stronger c
  const candidates=[row('aaa.lv',80,0),row('bbb.lv',80,1),row('ccc.lv',91,0)];
  assert.deepEqual(D.rankCompanyResults({candidates}).rows.map(r=>r.key),['ccc.lv','bbb.lv','aaa.lv']);
 });
+test('year-column register tables survive the normal search, merge and reload path',()=>{
+ const profile={projectFactRules:D.projectFactRules('Prefer 30–250 employees')};
+ const [query]=D.buildCandidateVerificationQueries([{...candidate,verificationFocus:'business-facts'}],profile);
+ const header='| 2025 | 2024 | 2023 |',row='Average employees count | 255 | 245 | 250';
+ const markdown=['General information',intro,header,'--- | --- | --- | ---',row].join('\n');
+ const hits=D.normalizeCompanySearchResults({data:[{...record,markdown}]},query);
+ const [merged]=D.buildPotentialCompanyCandidates(hits,profile,{});
+ const q=D.projectFactChecks(D.normalizeDiscoveryState({potentialMatches:[merged]}).potentialMatches[0],profile);
+ assert.equal(q[0].status,'mismatch');assert.match(q[0].evidence.quote,/2025.*255/);
+ const [missing]=facts('Prefer 30–250 employees','\n'+markdown.replace(row,'Average employees count | — | 245 | 250'));
+ assert.equal(missing.status,'unknown');
+});

@@ -365,7 +365,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      return result;
     });
     const page=raw.data||raw,url=M.url(page.url||page.metadata?.sourceURL||task.businessUrl);
-    const text=M.domain(url)===M.domain(task.businessUrl)?String(page.markdown||page.text||'').slice(0,12000):'';
+    const text=M.domain(url)===M.domain(task.businessUrl)?D.compactBusinessRecord(page.markdown||page.text||'',domain):'';
     task.businessPage={url,title:clean(page.title||page.metadata?.title||task.businessTitle,250),text,sourceRead:!!text,verifiedAt:page.extractedAt||new Date().toISOString()};
     return;
    }
