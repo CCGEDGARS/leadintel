@@ -32,6 +32,9 @@ test('storage migration, inventory, preferences and authenticated status execute
   const list=await inventory.json();
   assert.ok(list.groups.find(group=>group.key==='content_materials'&&group.bytes>0));
   assert.deepEqual(list.files,[]);
+  assert.equal(list.documents[0].name,'Inventory example');
+  const cleanup=await route('temporary');assert.equal(cleanup.status,200,await cleanup.clone().text());
+  assert.equal((await cleanup.json()).count,0);
   const group=await mf.dispatchFetch('https://worker.test/api/storage/files?workspace_id=edgars-latvia&group=content_materials&offset=0',{headers:{Cookie:'leadintel_session=storage-test-session'}});
   assert.equal(group.status,200,await group.clone().text());
   assert.equal((await group.json()).items[0].name,'Inventory example');

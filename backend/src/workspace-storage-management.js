@@ -1,7 +1,7 @@
 import {storageModels} from './workspace-storage-models.js';
 import {payloadRecordCleanup} from './workspace-record-store.js';
 const stmt=(env,sql,...args)=>env.DB.prepare(sql).bind(...args);
-export function storagePreferences(row){return {auto_report_copies:row.auto_report_copies!==0,revision:Number(row.storage_policy_revision||0)};}
+export function storagePreferences(row){return {auto_report_copies:row.storage_policy_revision>0&&row.auto_report_copies!==0,revision:Number(row.storage_policy_revision||0)};}
 export async function listStorageFiles(env,workspace){
  const materials=await stmt(env,`SELECT id,filename,revision,status,created_at,original_key,text_key FROM company_materials WHERE workspace_id=?`,workspace).all();
  const books=await stmt(env,`SELECT id,filename,revision,status,created_at,original_key,text_key,catalogue_key FROM writing_reference_sources WHERE workspace_id=? AND status<>'Deleted'`,workspace).all();

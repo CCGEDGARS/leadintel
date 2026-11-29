@@ -183,6 +183,15 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  assert.deepEqual(batch.map(names=>names.sort()),[['Erik Madsen','Karl Vester','Lars Jensen']]);
  assert.equal(f.DB.raw.prepare('SELECT count(*) AS n FROM buyer_research_jobs WHERE domain=?').get(domain).n,1);
  assert.equal(f.DB.raw.prepare('SELECT count(*) AS n FROM additional_contact_attempts').get().n,0);
+ await panel.getByRole('button',{name:'Close buyers'}).click();
+ await page.getByRole('button',{name:'Keep working'}).click();
+ assert.equal(f.DB.raw.prepare('SELECT COUNT(*) n FROM saved_buyer_shortlists').get().n,0);
+ await panel.getByRole('button',{name:'Close buyers'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Save shortlist',exact:true}).click();
+ await panel.waitFor({state:'hidden'});
+ const savedDocument=f.DB.raw.prepare('SELECT * FROM saved_buyer_shortlists WHERE id=?').get(job.id);
+ for(const value of ['Lars Jensen','lj@'+domain,'em@'+domain,'LinkedIn','Direct work phone','Work email','Public business Gmail'])assert.ok(savedDocument.body.includes(value),value);
+ assert.deepEqual(sequence,callsBeforeReload);
  const previousScan=await page.locator('#website-scanning-history').inputValue();
  f.DB.raw.prepare("UPDATE buyer_research_jobs SET status='needs_review',last_error='workspace_records_full:5678',revision=revision+1 WHERE id=?").run(job.id);
  await page.getByRole('button',{name:'Scan website',exact:true}).click();
