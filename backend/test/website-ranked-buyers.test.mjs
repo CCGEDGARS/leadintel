@@ -210,9 +210,15 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  await page.waitForFunction(old=>document.querySelector('#website-scanning-history')?.value!==old&&document.querySelector('#website-scanning-history')?.options.length===2,previousScan);
  assert.equal(await panel.isVisible(),false);
  const newScan=await page.locator('#website-scanning-history').inputValue();
+ const started=page.waitForResponse(response=>{
+  const request=response.request();
+  return request.method()==='POST'&&new URL(response.url()).pathname==='/api/buyers/research'&&request.postDataJSON()?.websiteScanId===newScan;
+ });
  await page.getByRole('button',{name:'Find buyers',exact:true}).filter({visible:true}).click();
- await page.waitForFunction(old=>discovery.selectedProspects.some(c=>c.buyerResearchJob?.id&&c.buyerResearchJob.id!==old),job.id);
+ const response=await started;
+ assert.ok(response.ok(),await response.text());
  const fresh=f.DB.raw.prepare("SELECT * FROM buyer_research_jobs WHERE json_extract(input_json,'$.websiteScanId')=?").get(newScan);
+ assert.ok(fresh,'the start response must correspond to a persisted job for this scan');
  assert.notEqual(fresh.id,job.id);
  assert.equal(await panel.getByText(/Buyer research paused · CRM/).count(),0);
  await page.locator('#website-scanning-history').selectOption(previousScan);
