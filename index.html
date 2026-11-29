@@ -51,6 +51,12 @@
         'signed-out':'You have been signed out. Sign in again to open your workspace.'
       };
       var access=params.get('access');
+      if(access==='invite-required'&&location.hash){
+        var accounts=new URLSearchParams(location.hash.slice(1));
+        var checked=[accounts.get('account'),accounts.get('principal')].filter(Boolean);
+        history.replaceState(null,'',location.pathname+location.search);
+        if(checked.length)messages[access]='Microsoft signed you in. LeadIntel checked '+checked.join(' and ')+'. Choose the invited account, or ask your administrator to verify the address on your invitation.';
+      }
       if(access&&messages[access]){notice.textContent=messages[access];notice.setAttribute('data-show','1');}
       else if(params.get('auth')==='error'){notice.textContent='Sign-in did not complete. Try again or use the other provider.';notice.setAttribute('data-show','1');}
       // An already signed-in visitor goes straight to the workspace; everyone else sees this page only.

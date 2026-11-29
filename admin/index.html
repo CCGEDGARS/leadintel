@@ -53,7 +53,7 @@
   </style>
   <link rel="stylesheet" href="../customer/confirmation-dialog.css">
   <script defer src="../customer/confirmation-dialog.js"></script>
-  <script defer src="admin.js?v=20261026-v2"></script>
+  <script defer src="admin.js?v=20261129-v1"></script>
   <script defer src="storage-plans.js?v=20261128-inline"></script>
 </head>
 <body>
@@ -84,11 +84,11 @@
         </section>
         <section class="admin-card">
           <h1>Invite a customer</h1>
-          <p>Access starts the moment the address is saved. The person signs in with Google or Microsoft using exactly that address; no e-mail is sent from here.</p>
+          <p>Send the sign-in instructions from your connected Gmail account or open an email draft.</p>
           <form id="invite-form" class="admin-invite" novalidate>
             <label>E-mail address<input id="invite-email" name="email" type="email" required autocomplete="off" spellcheck="false" placeholder="name@company.com"></label>
             <label>Note (optional)<input id="invite-note" name="note" maxlength="200" autocomplete="off" placeholder="Company, pilot, who asked"></label>
-            <button class="primary-btn" type="submit">Invite</button>
+            <button class="primary-btn" type="submit">Send invitation</button>
           </form>
           <p id="invite-status" class="admin-status" role="status" aria-live="polite"></p>
         </section>
