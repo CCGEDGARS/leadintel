@@ -29,6 +29,7 @@ export async function clearTemporaryResearch(env,workspace,userId,{job='',token}
  const versions=JSON.stringify(preview.runs.map(row=>[row.id,row.revision]));
  const cleared=await env.DB.prepare(`DELETE FROM buyer_research_tasks WHERE rowid IN (SELECT t.rowid ${eligible}
  AND EXISTS(SELECT 1 FROM json_each(?3) v WHERE json_extract(v.value,'$[0]')=j.id AND json_extract(v.value,'$[1]')=j.revision)
- AND EXISTS(SELECT 1 FROM workspace_members WHERE workspace_id=?1 AND user_id=?4 AND role='owner'))`).bind(workspace,job,versions,userId).run();
- return {removed:cleared.meta.changes};
+ AND EXISTS(SELECT 1 FROM workspace_members WHERE workspace_id=?1 AND user_id=?4 AND role='owner')) RETURNING 1 AS removed`).bind(workspace,job,versions,userId).all();
+ // D1 includes the storage-accounting trigger in meta.changes. RETURNING counts only the selected tasks.
+ return {removed:cleared.results.length};
 }

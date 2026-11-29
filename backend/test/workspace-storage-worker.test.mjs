@@ -17,7 +17,7 @@ function statements(sql){
 test('storage migration, inventory, preferences and authenticated status execute in the actual Workers D1 runtime',async()=>{
  const code="import {handleStorageRoute} from './src/workspace-storage-billing.js'; export default {fetch(request,env){return handleStorageRoute(request,env);}};";
  const built=await build({stdin:{contents:code,resolveDir:fileURLToPath(new URL('..',import.meta.url)),sourcefile:'storage-worker.js'},bundle:true,write:false,format:'esm',platform:'browser',conditions:['workerd','worker','browser'],logLevel:'silent'});
- const mf=new Miniflare(convertV4MiniflareOptions({cf:false,modules:true,script:built.outputFiles[0].text,compatibilityDate:'2026-07-20',d1Databases:{DB:'storage-test'}}));
+ const mf=new Miniflare(convertV4MiniflareOptions({cf:false,bindings:{APP_ORIGIN:'https://app.test'},modules:true,script:built.outputFiles[0].text,compatibilityDate:'2026-07-20',d1Databases:{DB:'storage-test'}}));
  try{
   const DB=await mf.getD1Database('DB'),dir=new URL('../migrations/',import.meta.url);
   for(const name of fs.readdirSync(dir).filter(n=>n.endsWith('.sql')).sort())for(const statement of statements(fs.readFileSync(new URL(name,dir),'utf8')))await DB.prepare(statement).run();
@@ -35,6 +35,13 @@ test('storage migration, inventory, preferences and authenticated status execute
   assert.equal(list.documents[0].name,'Inventory example');
   const cleanup=await route('temporary');assert.equal(cleanup.status,200,await cleanup.clone().text());
   assert.equal((await cleanup.json()).count,0);
+  await DB.exec("INSERT INTO buyer_research_jobs(id,workspace_id,requested_by,session_hash,domain,context_key,input_json,status) VALUES('controlled','edgars-latvia','owner-edgars','session','controlled.example','sample','{}','complete');");
+  await DB.exec("INSERT INTO buyer_research_tasks(job_id,task_key,kind,status,request_value) VALUES('controlled','read','read','complete','source');");
+  const preview=await (await route('temporary')).json();
+  assert.equal(preview.count,1);
+  const result=await mf.dispatchFetch('https://worker.test/api/storage/temporary?workspace_id=edgars-latvia',{method:'POST',headers:{Cookie:'leadintel_session=storage-test-session',Origin:'https://app.test','Content-Type':'application/json'},body:JSON.stringify({token:preview.token})});
+  assert.equal(result.status,200,await result.clone().text());assert.equal((await result.json()).removed,1);
+  assert.equal((await (await route('temporary')).json()).count,0);
   const group=await mf.dispatchFetch('https://worker.test/api/storage/files?workspace_id=edgars-latvia&group=content_materials&offset=0',{headers:{Cookie:'leadintel_session=storage-test-session'}});
   assert.equal(group.status,200,await group.clone().text());
   assert.equal((await group.json()).items[0].name,'Inventory example');
