@@ -2,6 +2,8 @@
 // Rule: an identity that already maps to a user signs in as before. A NEW identity is admitted only when
 // access_invitations holds an active (non-revoked) row for its e-mail address; otherwise the sign-in
 // bounces to the public sign-in page with ?access=invite-required and nothing is created.
+import {buildMimeMessage,refreshGoogleAccessToken,sendGmailMessage} from './gmail.js';
+import {decryptSecret,importAesKey} from './oauth.js';
 import {storagePlanAdmin} from './storage-plan-admin.js';
 import {sha256,cookieValue} from './security.js';
 
@@ -22,8 +24,13 @@ export async function findInvitation(env,email){
 
 // Creates the user for an invited identity and stamps the invitation. Returns null when no invitation exists.
 export async function admitInvitedUser(env,identity){
-  const email=normalizeInviteEmail(identity?.email);
-  const invitation=await findInvitation(env,email);if(!invitation)return null;
+  let email=normalizeInviteEmail(identity?.email);
+  let invitation=await findInvitation(env,email);
+  if(!invitation&&identity.memberPrincipal&&!isPlatformAdmin(env,{email:identity.memberPrincipal})){
+    email=normalizeInviteEmail(identity.memberPrincipal);
+    invitation=await findInvitation(env,email);
+  }
+  if(!invitation||invitation.accepted_at)return null;
   const id=`user-${(await sha256(email)).slice(0,24)}`;
   await env.DB.batch([
     env.DB.prepare('INSERT INTO users(id,email,display_name,role,last_login_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP)').bind(id,email,identity.name||email,'owner'),
@@ -36,6 +43,23 @@ export async function admitInvitedUser(env,identity){
 export function inviteRequiredUrl(env,reason='invite-required'){
   const origin=new URL(String(env.CUSTOMER_APP_URL||'').split(',')[0].trim()).origin;
   return `${origin}/?access=${encodeURIComponent(reason)}`;
+}
+
+async function sendInvitationEmail(env,user,email){
+  try{
+    const mailbox=await env.DB.prepare(`SELECT g.encrypted_refresh_token FROM gmail_connections g
+      JOIN workspace_members m ON m.workspace_id=g.workspace_id AND m.user_id=g.user_id
+      WHERE g.user_id=? AND g.google_email=? COLLATE NOCASE AND g.status='connected'
+      ORDER BY g.updated_at DESC LIMIT 1`).bind(user.id,user.email).first();
+    if(!mailbox)return 'use_draft';
+    const key=await importAesKey(env.OAUTH_TOKEN_ENCRYPTION_KEY);
+    const refresh=await decryptSecret(mailbox.encrypted_refresh_token,key);
+    const token=await refreshGoogleAccessToken(refresh,{clientId:env.GOOGLE_OAUTH_CLIENT_ID,clientSecret:env.GOOGLE_OAUTH_CLIENT_SECRET});
+    const link=new URL('/',String(env.CUSTOMER_APP_URL).split(',')[0].trim());
+    const message=buildMimeMessage({from:user.email,to:email,subject:'Your LeadIntel invitation',body:`You have been invited to LeadIntel. Open ${link.href} and sign in with Google or Microsoft using ${email}.`});
+    await sendGmailMessage(token.accessToken,message);
+    return 'submitted';
+  }catch{return 'unconfirmed';}
 }
 
 async function sessionUser(request,env){
@@ -75,10 +99,17 @@ export async function handleAccessRoute(request,env,cors){
   if(request.method==='POST'){
     const body=await request.json().catch(()=>null);const email=normalizeInviteEmail(body?.email);
     if(!validInviteEmail(email))return error('Enter one valid e-mail address to invite',400,cors);
+    if(body?.action==='resend'){
+      const invitation=await findInvitation(env,email);
+      if(!invitation||invitation.accepted_at)return error('This invitation is no longer pending',409,cors);
+      return json({delivery:await sendInvitationEmail(env,user,email)},200,cors);
+    }
     const note=String(body?.note||'').trim().slice(0,200);
     await env.DB.prepare('INSERT INTO access_invitations(email,invited_by,note) VALUES(?,?,?) ON CONFLICT(email) DO UPDATE SET revoked_at=NULL,note=excluded.note,invited_by=excluded.invited_by').bind(email,user.email,note).run();
     await audit(env,{userId:user.id,type:'access.invitation_created',entityId:email,metadata:{note}});
-    return json({invitation:await findInvitation(env,email)},201,cors);
+    const invitation=await findInvitation(env,email);
+    const delivery=body?.sendEmail===true&&!invitation.accepted_at?await sendInvitationEmail(env,user,email):'saved';
+    return json({invitation,delivery},201,cors);
   }
   if(request.method==='DELETE'){
     const email=normalizeInviteEmail(url.searchParams.get('email'));if(!validInviteEmail(email))return error('Name the invited e-mail address to revoke',400,cors);

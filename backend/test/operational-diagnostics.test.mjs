@@ -159,8 +159,8 @@ test('bounded samples disclose truncation and unsafe/corrupt monetary receipts n
 
 test('safe stage hook persists enum/numeric data and bounded pruning touches only owned namespaces',async()=>{
  const value=env();
- const recent=Date.now()-86400000;
- for(let i=0;i<600;i++)receipt(value.DB,{task:'saved_flows',at:new Date(recent+i*1000).toISOString()});
+ const recent=Date.now()-60000;
+ for(let i=0;i<600;i++)receipt(value.DB,{task:'saved_flows',at:new Date(recent+i).toISOString()});
  receipt(value.DB,{task:'saved_flows',type:'customer.original_evidence',at:'2020-01-01T00:00:00Z'});receipt(value.DB,{task:'outreach_delivery',at:'2026-10-30T00:00:00Z'});
  await observeScheduledTask(value,'saved_flows',async()=>({completed:0}));
  assert.equal(value.DB.raw.prepare("SELECT COUNT(*) n FROM audit_events WHERE event_type='operations.scheduler' AND entity_type='saved_flows'").get().n,512);
