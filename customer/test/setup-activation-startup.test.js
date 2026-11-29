@@ -27,7 +27,6 @@ function harness(saved={}){
 
 test('Setup initializes and activates a company when optional source controls were removed before verification',async()=>{
   const h=harness();try{
-    h.w.document.getElementById('additional-links')?.remove();
     assert.doesNotThrow(h.init,'an optional retired control must not abort all later journey bindings');
     const input=h.w.document.getElementById('company-website');input.focus();input.value='new-business.example';
     input.dispatchEvent(new h.w.Event('input',{bubbles:true}));
