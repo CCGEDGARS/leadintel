@@ -18,7 +18,8 @@
   const ACTIVATION_REQUEST_TIMEOUT_MS=60000;
   const PERSISTENCE_TIMEOUT_MS=10000;
   let running=false;
-  let activationError="",secondaryError="",secondaryOpen=false,secondaryOwner="";
+  let activationError="";
+  let secondaryError="",secondaryOpen=false,secondaryOwner="";
   let pendingSave=null,activeOperation=null;
 
   function clean(value){return String(value??"").replace(/\s+/g," ").trim();}
@@ -314,8 +315,13 @@
     const target=event.target?.closest?.("#to-questionnaire,[data-step-marker],[data-process-step]");if(!target)return;
     const step=target.id==="to-questionnaire"?2:Number(target.dataset.stepMarker||target.dataset.processStep)||1;if(step<=1||step===7)return;
     const saved=readState();
-    if(!root.document.getElementById("company-website")?.value?.trim()||root.LeadIntelProfile?.hasSellerMaterial?.(saved))return;
-    if(!isCurrentWebsiteActive()){event.preventDefault();event.stopImmediatePropagation();setStatus("error","Activate your website first. LeadIntel must successfully read it before continuing.");return;}
+    const entered=root.document.getElementById("company-website")?.value?.trim();
+    if(root.LeadIntelProfile?.hasSellerMaterial?.(saved)||target.id==="to-questionnaire"&&!entered)return;
+    if(!isCurrentWebsiteActive()){
+      event.preventDefault();event.stopImmediatePropagation();
+      setStatus("error",entered?"Activate the entered website to use it, or select a company PDF.":"Select a readable company PDF or activate a website to provide company information.");
+      return;
+    }
     if(target.id==="to-questionnaire")syncActivationIntoWorkspace();
   }
   function clearErrorAndRender(){activationError="";render();}
