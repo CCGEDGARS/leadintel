@@ -175,7 +175,7 @@ function workspaceProviderStatus(provider){
   if(!signedIn())return {state:'neutral',label:'Available',detail:`Sign in with ${providerLabel(provider)} to create or open your private LeadIntel workspace.`};
   if(selected===provider)return {state:'good',label:'Signed in',detail:`Signed in as ${identity}`};
   if(selected)return {state:'neutral',label:'Available',detail:`Use ${providerLabel(provider)} instead if that is the account you want for this workspace.`};
-  return {state:'good',label:'Signed in',detail:`Signed in as ${identity}. Sign out below, or use ${providerLabel(provider)} if that is the account you want.`};
+  return {state:'neutral',label:'Unconfirmed',detail:`Sign in with ${providerLabel(provider)} to confirm the provider for this session.`};
 }
 function workspaceProviderAction(provider){
   if(!signedIn())return `<div class="workspace-provider-actions"><button class="ai-settings-btn primary ${provider==='microsoft'?'microsoft':''}" data-settings-signin="${provider}" type="button">${provider==='microsoft'?'Sign in with Microsoft':'Continue with Google'}</button></div>`;

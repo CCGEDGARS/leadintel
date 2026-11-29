@@ -1,12 +1,12 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const MAIN='leadintel_customer_v2_state',WS='leadintel_customer_v2_workspace',SNAP='leadintel_customer_v2_workspace_saved_snapshot_v1';
 const modulePath=require.resolve('../server-bridge.js').replace('server-bridge.js','account-cache.js');
-function load(values=new Map(),{account='b',workspace='wb',search='',failArchive=false,fetchImpl,indexedDB,localQuota=Infinity,stateBudget=false,documentReadyState='loading',parserDeferred=false,legacyCodec=false}={}){
+function load(values=new Map(),{account='b',workspace='wb',search='',failArchive=false,fetchImpl,indexedDB,localQuota=Infinity,stateBudget=false,authProvider,documentReadyState='loading',parserDeferred=false,legacyCodec=false}={}){
  const session=new Map(),events=[],timers=new Map(),attrs=new Map(),domListeners=new Map();let timer=0;
  class Storage{constructor(map){this.values=map;}get length(){return this.values.size;}key(i){return [...this.values.keys()][i]??null;}getItem(k){return this.values.get(String(k))??null;}setItem(k,v){if(failArchive&&String(k).startsWith('leadintel_account_cache_v1:'))throw Error('Quota exceeded');const next=new Map(this.values);next.set(String(k),String(v));if(this.values===values&&[...next].reduce((size,[key,value])=>size+2*(key.length+value.length),0)>localQuota)throw Object.assign(Error('Browser storage quota exceeded'),{name:'QuotaExceededError'});this.values.set(String(k),String(v));}removeItem(k){this.values.delete(String(k));}clear(){this.values.clear();}}
  Storage.prototype.__leadintelServerPatched=true;
  const storage=new Storage(values),sessionStorage=new Storage(session),requests=[],listeners=new Map();
- const root={console,URL,URLSearchParams,Request,Response,Headers,FormData,Blob,Date,Promise,Math,Storage,localStorage:storage,sessionStorage,location:{href:'https://leadintel.ccgroup.lv/customer/'+search,search,origin:'https://leadintel.ccgroup.lv',reload(){events.push('reload');},replace(url){events.push('navigate:'+url);}},document:{readyState:documentReadyState,currentScript:{defer:parserDeferred},documentElement:{setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)},head:{appendChild(){}},createElement:()=>({dataset:{},textContent:''}),getElementById:()=>null,querySelector:()=>null,querySelectorAll:()=>[],addEventListener(name,fn){domListeners.set(name,fn);}},addEventListener(name,fn){listeners.set(name,fn);},dispatchEvent:e=>events.push(e.type),setTimeout(fn,ms){if(ms===350||ms===700)queueMicrotask(fn);else timers.set(++timer,fn);return timer;},clearTimeout:id=>timers.delete(id),CustomEvent:class{constructor(type){this.type=type;}},fetch:async(input,options={})=>{const url=new URL(input);requests.push({url:url.pathname,options});if(fetchImpl)return fetchImpl(input,options);if(url.pathname==='/api/session')return new Response(JSON.stringify({authenticated:true,user:{id:account,email:account+'@example.com'}}));if(url.pathname==='/api/workspaces')return new Response(JSON.stringify({workspaces:[{id:workspace,name:workspace,role:'owner'}]}));if(url.pathname==='/api/customer/state')return new Response(JSON.stringify({version:workspace==='wa'?3:0,payload:workspace==='wa'?{main:{website:'https://ccgroup.lv',answers:{offer:'CCGROUP private offer'}}}:{}}));return new Response('{}');}};
+ const root={console,URL,URLSearchParams,Request,Response,Headers,FormData,Blob,Date,Promise,Math,Storage,localStorage:storage,sessionStorage,location:{href:'https://leadintel.ccgroup.lv/customer/'+search,search,origin:'https://leadintel.ccgroup.lv',reload(){events.push('reload');},replace(url){events.push('navigate:'+url);}},document:{readyState:documentReadyState,currentScript:{defer:parserDeferred},documentElement:{setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)},head:{appendChild(){}},createElement:()=>({dataset:{},textContent:''}),getElementById:()=>null,querySelector:()=>null,querySelectorAll:()=>[],addEventListener(name,fn){domListeners.set(name,fn);}},addEventListener(name,fn){listeners.set(name,fn);},dispatchEvent:e=>events.push(e.type),setTimeout(fn,ms){if(ms===350||ms===700)queueMicrotask(fn);else timers.set(++timer,fn);return timer;},clearTimeout:id=>timers.delete(id),CustomEvent:class{constructor(type){this.type=type;}},fetch:async(input,options={})=>{const url=new URL(input);requests.push({url:url.pathname,options});if(fetchImpl)return fetchImpl(input,options);if(url.pathname==='/api/session')return new Response(JSON.stringify({authenticated:true,auth_provider:authProvider,user:{id:account,email:account+'@example.com'}}));if(url.pathname==='/api/workspaces')return new Response(JSON.stringify({workspaces:[{id:workspace,name:workspace,role:'owner'}]}));if(url.pathname==='/api/customer/state')return new Response(JSON.stringify({version:workspace==='wa'?3:0,payload:workspace==='wa'?{main:{website:'https://ccgroup.lv',answers:{offer:'CCGROUP private offer'}}}:{}}));return new Response('{}');}};
  root.indexedDB=indexedDB;root.window=root;root.globalThis=root;
  if(fs.existsSync(modulePath)){const cacheSource=fs.readFileSync(modulePath,'utf8');vm.runInNewContext(legacyCodec?cacheSource.replace("const LOCAL_CODEC_EPOCH='li2:'","const LOCAL_CODEC_EPOCH='li1:'"):cacheSource,root);}
  if(stateBudget){Object.assign(root,{TextEncoder,TextDecoder,Buffer});vm.runInNewContext(fs.readFileSync(require.resolve('../state-budget.js'),'utf8'),root);}
@@ -304,13 +304,15 @@ test('failed durable snapshot commit keeps the prior baseline and active working
  assert.equal(values.get(SNAP),before.get(SNAP));assert.equal(values.get(MAIN),before.get(MAIN));assert.equal(runtime.requests.some(x=>x.options.method==='PUT'),false);
 });
 
-test('login provider survives callback cleanup, workspace activation and reload but clears on sign-out',async()=>{
+test('session provider overrides stale browser storage after callback and reload',async()=>{
  const values=seed();values.set('leadintel_auth_provider','google');
- const callback=load(values,{search:'?auth=success&workspace_id=wb'});
- assert.equal(values.get('leadintel_auth_provider'),'google');
- await callback.root.__init();assert.equal(values.get('leadintel_auth_provider'),'google');
- const reloaded=load(values);assert.equal(reloaded.root.LeadIntelServerBridge.authProvider,'google');
- await reloaded.root.__init();await reloaded.root.LeadIntelServerBridge.signOut();
+ const callback=load(values,{search:'?auth=success&workspace_id=wb',authProvider:'microsoft'});
+ assert.equal(callback.root.LeadIntelServerBridge.authProvider,'');
+ await callback.root.__init();assert.equal(callback.root.LeadIntelServerBridge.authProvider,'microsoft');
+ const reloaded=load(values,{authProvider:'microsoft'});await reloaded.root.__init();
+ assert.equal(reloaded.root.LeadIntelServerBridge.authProvider,'microsoft');
+ await reloaded.root.LeadIntelServerBridge.signOut();
+ assert.equal(reloaded.root.LeadIntelServerBridge.authProvider,'');
  assert.equal(values.has('leadintel_auth_provider'),false);
 });
 test('restoring an old workspace cannot overwrite the current login provider',async()=>{
