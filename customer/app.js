@@ -383,7 +383,7 @@ async function confirmTargeting(){
     state.targetingConfirmation=LeadIntelTargeting.confirm(state);
     try{
       const key="leadintel_customer_v2_research_meta_v1",latest=JSON.parse(localStorage.getItem(STORAGE_KEY)||"{}"),meta=Object.hasOwn(latest,'researchMeta')?latest.researchMeta:JSON.parse(localStorage.getItem(key)||"{}");
-      if(meta?.website&&LeadIntelProfile.normalizeUrl(meta.website)===LeadIntelProfile.normalizeUrl(state.website)){
+      if((meta?.website||latest.researchMeta?.kind==='setup-evidence')&&LeadIntelProfile.normalizeUrl(meta.website)===LeadIntelProfile.normalizeUrl(state.website)){
         for(const id of Object.keys(LeadIntelTargeting.fields))if(meta.fields?.[id]){meta.fields[id].reviewed=true;meta.fields[id].origin="user";}
         latest.researchMeta=meta;state.researchMeta=meta;localStorage.setItem(STORAGE_KEY,JSON.stringify(latest));localStorage.setItem(key,JSON.stringify(meta));
       }

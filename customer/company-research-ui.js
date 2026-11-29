@@ -1,7 +1,7 @@
-import './commercial-profile-adviser.js?v=20261101-v1';
+import './commercial-profile-adviser.js?v=20261101-v1&setup-drafts=20261129-v1';
 import './message-evidence.js?v=20261010-evidence-v3&messages-reliability=20261031-v1';
 import './first-party-research.js?v=20260930-research-pipeline-v1&message-evidence=20261010-v1';
-import './company-research-engine.js?v=20260918-translation-fidelity-v3&message-evidence=20261010-v1&profile-audit=20261030-v1&profile-adviser=20261101-v2&source-ingestion=20261102-v1&pdf-coverage=20261108-v1';
+import './company-research-engine.js?v=20260918-translation-fidelity-v3&message-evidence=20261010-v1&profile-audit=20261030-v1&profile-adviser=20261101-v2&source-ingestion=20261102-v1&pdf-coverage=20261108-v1&setup-drafts=20261129-v1';
 
 const MAIN_STORAGE_KEY='leadintel_customer_v2_state';
 const RESEARCH_META_KEY='leadintel_customer_v2_research_meta_v1';
@@ -16,6 +16,7 @@ const RELEASE='20261018-research-lifecycle-v1';
 let activeProgress=null;
 let running=false;
 let profileAdvice=null,profileAdviceUndo=null,profileAdviceBusy=false;
+let setupPreparationError=null;
 
 const engine=()=>window.LeadIntelCompanyResearch;
 const $=id=>document.getElementById(id);
@@ -60,14 +61,14 @@ function captureResearchContext(state){return {
   workspaceId:window.LeadIntelServerBridge?.workspace?.id||'',
   inputs:researchInputs(state)
 };}
-function researchInputs(state){return JSON.stringify([state.myFlow?.id,state.sellerDescription,state.website,state.targetMarkets||[],state.additionalLinks||[],state.documents||[],state.scrapedSources||[],state.answers||{},state.profile||null,Boolean(state.approved)]);}
+function researchInputs(state){return JSON.stringify([state.myFlow?.id,state.sellerDescription,state.website,state.targetMarkets||[],state.additionalLinks||[],state.documents||[],state.scrapedSources||[],state.answers||{},state.profile||null,Boolean(state.approved),state.market?.campaignRequirements||'',Boolean(state.materialSelectionReviewed),state.targetingConfirmation||null]);}
 function researchContextCurrent(context,state=readState()){
   return (!window.LeadIntelAccountCache||window.LeadIntelAccountCache.current())&&
     context.account===localStorage.getItem('leadintel_account_context_v1')&&
     context.workspaceId===(window.LeadIntelServerBridge?.workspace?.id||'')&&
     context.inputs===researchInputs(state);
 }
-function assertResearchContext(context,state){if(!researchContextCurrent(context,state)){const keys=['workflow','company description','website','target markets','additional links','documents','source evidence','answers','profile','profile approval'];const before=JSON.parse(context.inputs),after=JSON.parse(researchInputs(state));const changed=keys.filter((_,index)=>JSON.stringify(before[index])!==JSON.stringify(after[index]));throw new Error(`Workspace changed during research${changed.length?': '+changed.join(', '):' (account or workspace identity)'}. Your edits were preserved; rerun when ready.`);}}
+function assertResearchContext(context,state){if(!researchContextCurrent(context,state)){const keys=['workflow','company description','website','target markets','additional links','documents','source evidence','answers','profile','profile approval','project brief','material selection','targeting confirmation'];const before=JSON.parse(context.inputs),after=JSON.parse(researchInputs(state));const changed=keys.filter((_,index)=>JSON.stringify(before[index])!==JSON.stringify(after[index]));throw new Error(`Workspace changed during research${changed.length?': '+changed.join(', '):' (account or workspace identity)'}. Your edits were preserved; rerun when ready.`);}}
 
 function normalizeUrl(value){return engine()?.safeUrl(value)||'';}
 function selectedMarkets(state){return Array.isArray(state?.targetMarkets)?state.targetMarkets.map(value=>String(value||'').trim()).filter(Boolean):[];}
@@ -109,9 +110,22 @@ function setResearchButtonBusy(busy){const button=$('rerun-company-research');if
 function sourceMap(state){
   const map=new Map();(state.scrapedSources||[]).forEach((source,index)=>{const id=source.id||`S${index+1}`;map.set(id,{...source,id});});
   engine().normalizeDocumentIds(state.documents).filter(doc=>String(doc?.text||'').trim()).forEach(doc=>map.set(doc.id,{id:doc.id,type:'document',title:doc.name||`Document ${doc.id}`,text:doc.text}));
+  for(const doc of [projectBrief(state),sellerDescription(state)])if(doc)map.set(doc.id,{...doc,type:'document',title:doc.name});
   return map;
 }
-function metaForCurrentState(){const state=readState(),meta=readMeta();if(!meta?.website||normalizeUrl(meta.website)!==normalizeUrl(state.website))return {};return meta;}
+function sellerDescription(state){
+  const text=String(state.sellerDescription||'').trim();
+  return text?{id:'seller-description',name:'Company description',text}:null;
+}
+function projectBrief(state){
+  const text=String(state.market?.campaignRequirements||'').trim();
+  return text?{id:'project-brief',name:'Active project brief',text}:null;
+}
+function metaForCurrentState(){
+  const state=readState(),meta=readMeta();
+  if(!state.website&&state.researchMeta?.kind==='setup-evidence')return state.researchMeta;
+  return meta?.website&&normalizeUrl(meta.website)===normalizeUrl(state.website)?meta:{};
+}
 function modeLabel(meta){if(meta.mode==='ai')return `${meta.provider||'AI'}${meta.model?` · ${meta.model}`:''}`;return 'Evidence draft';}
 function repairResearchHandoff(state,meta){
   if(!meta.generatedAt)return false;
@@ -156,6 +170,10 @@ function renderResearchReview(){
     summary.classList.remove('research-summary-failed');
     if(running){
       summary.innerHTML=`<div class="research-summary-main"><div class="company-research-spinner" aria-hidden="true"></div><div><strong>${esc(activeProgress?.title||'Researching company…')}</strong><small>${esc(activeProgress?.detail||'Preparing your company evidence.')}</small></div></div><div class="research-summary-actions"><span class="research-mode">In progress</span><button class="research-rerun research-primary" id="rerun-company-research" type="button" disabled>Researching company…</button></div>`;
+    }else if(!state.website&&setupPreparationError?.owner===adviceOwner()&&setupPreparationError.flow===state.myFlow?.id){
+      summary.textContent=setupPreparationError.message;
+    }else if(meta.kind==='setup-evidence'){
+      summary.textContent=meta.reason?'Review the drafts from Setup. '+meta.reason:'Review the draft answers prepared from your Setup information.';
     }else if(!state.website&&window.LeadIntelProfile?.hasSellerMaterial?.(state)){
       summary.textContent='Your company information is ready. Review the targeting questions below, then choose Review your Profile.';
     }else if(meta.generatedAt){
@@ -185,7 +203,11 @@ function renderResearchReview(){
       const field=Array.from(document.querySelectorAll('[data-question]')).find(node=>node.dataset.question===button.dataset.researchFocus);
       field?.scrollIntoView?.({behavior:'smooth',block:'center'});field?.focus();
     }));
-    if((meta.generatedAt||state.documents?.some(doc=>doc.text))&&window.LeadIntelCommercialProfileAdviser){
+    if(!state.website&&selectedMarkets(state).length&&(setupPreparationError?.owner===adviceOwner()||projectBrief(state)||state.documents?.length||!state.materialSelectionReviewed&&document.querySelector('#company-material-list [data-material-review]'))){
+      const prepare=document.createElement('button');prepare.type='button';prepare.className='research-rerun';prepare.disabled=running;
+      prepare.textContent='Prepare answers from Setup';prepare.addEventListener('click',()=>prepareSetupEvidence(true));summary.appendChild(prepare);
+    }
+    if((meta.generatedAt&&meta.kind!=='setup-evidence'||state.documents?.some(doc=>doc.text))&&window.LeadIntelCommercialProfileAdviser){
       const review=document.createElement('button');review.type='button';review.className='research-rerun research-primary';review.id='review-profile-advice';review.textContent='Review all 12 answers';review.disabled=running;review.addEventListener('click',reviewProfileAdvice);summary.appendChild(review);
     }
     const synthesis=summary.querySelector('#synthesize-company-research');
@@ -303,6 +325,10 @@ async function aiDraftFor({website,targetMarkets,sources,documents,uiLanguage,an
   const context=captureResearchContext(readState());
   const bridge=await waitForServerBridge();assertResearchContext(context,readState());if(parentSignal?.aborted)throw new Error('Research was stopped.');const workspace=bridge?.workspace;if(!bridge?.session?.authenticated||!workspace?.id)return {draft:null,mode:'evidence',reason:'Sign in to use workspace AI enrichment.',receipt:{operation:'synthesis',provider:'',status:'not_run',resultCount:0}};
   sources=(Array.isArray(sources)?sources:[]).slice(0,12);documents=engine().normalizeDocumentIds(documents).filter(doc=>String(doc?.text||'').trim()).slice(0,20);
+  const brief=projectBrief(readState());
+  if(brief)documents=[brief,...documents];
+  const description=sellerDescription(readState());
+  if(description)documents=[description,...documents];
   const prompt=engine().buildAiPrompt({website,targetMarkets,sources,documents,uiLanguage,answers});const receipt={operation:'synthesis',provider:'',status:'failed',resultCount:0};const operation=window.LeadIntelReliabilityTrace?.begin('profile_synthesis');operation?.checkpoint('request','pending');
   try{
     const response=await settleBeforeAbort(fetch(`${LEADINTEL_API}/api/ai/generate?workspace_id=${encodeURIComponent(workspace.id)}`,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','Accept':'application/json',...(operation?.id?{'X-LeadIntel-Operation-Id':operation.id}:{})},body:JSON.stringify({task:'profile-synthesis',system:prompt.system,prompt:prompt.prompt,max_output_tokens:3200}),signal:parentSignal}),parentSignal);
@@ -330,7 +356,7 @@ async function hydrateMaterialEvidence(){
  const documents=await materials.profileDocuments();assertResearchContext(context,readState());
  if(!Array.isArray(documents))throw Error('Company material evidence could not be loaded. Retry before preparing your profile.');
  const legacy=(state.documents||[]).filter(d=>!String(d.id||'').startsWith('material:'));
- const next={...state,documents:[...legacy,...documents].slice(0,20)};
+ const next={...readState(),documents:[...legacy,...documents].slice(0,20)};
  if(JSON.stringify(next.documents)!==JSON.stringify(state.documents||[])){writeState(next);window.dispatchEvent(new CustomEvent('leadintel:company-research-updated',{detail:{website:next.website,materialsUpdated:true}}));}
  return readState();
 }
@@ -583,6 +609,75 @@ async function runCompanyResearch({rerun=false}={}){
   finally{clearTimeout(runTimer);running=false;activeProgress=null;renderResearchReview();}
 }
 
+// Continue owns preparation. Opening a saved Profile never starts a provider request.
+async function prepareSetupEvidence(retry=false){
+  if(running)return;
+  const start=readState(),owner=adviceOwner(),step=start.step||1;
+  const onPage=()=>{
+    const current=readState();
+    return owner===adviceOwner()&&start.myFlow?.id===current.myFlow?.id&&(current.step||1)===step&&!current.website&&!window.LeadIntelServerBridge?.conflict;
+  };
+  const open=()=>{if(onPage()&&step===1)window.LeadIntelCustomerNavigation?.openModule(2);};
+  running=true;
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),COMPANY_RESEARCH_RUN_TIMEOUT_MS);
+  setupPreparationError=null;
+  let edited=false;
+  const trackEdit=event=>{if(event.target?.matches?.('[data-question],#setup-project-brief,#company-website'))edited=true;};
+  document.addEventListener('input',trackEdit,true);
+  try{
+    setProgress('Preparing Profile answers…','Reading your saved Setup information.');
+    const state=await hydrateMaterialEvidence();
+    if(!onPage())return;
+    const context=captureResearchContext(state);
+    const brief=projectBrief(state),documents=engine().normalizeDocumentIds(state.documents).filter(doc=>String(doc.text||'').trim());
+    const description=String(state.sellerDescription||'').trim();
+    if(edited)return;
+    if(!documents.length&&!brief&&!description){open();return;}
+    const meta=metaForCurrentState(),key=window.LeadIntelPageQuality?.fingerprint?.([state.myFlow?.id,selectedMarkets(state),brief?.text,description,documents.map(d=>[d.id,d.materialRevision,d.text])]);
+    if(!retry&&(state.approved||key&&key===meta.inputFingerprint)){open();return;}
+    const eligible=engine().QUESTION_IDS.filter(id=>{
+      const answer=String(state.answers?.[id]||'').trim(),field=meta.fields?.[id];
+      if(field?.reviewed||['user','accepted'].includes(state.answerStatus?.[id]))return false;
+      return !answer||answer===field?.draftValue;
+    });
+    if(!eligible.length){open();return;}
+    const targets=selectedMarkets(state);
+    const sourceDocs=[brief,sellerDescription(state),...documents].filter(Boolean);
+    const fallback=window.LeadIntelCommercialProfileAdviser.buildAdvice({documents:sourceDocs,answers:state.answers,targetMarkets:targets},window.LeadIntelCompanyBrain).fields;
+    const ai=await aiDraftFor({website:'',sources:[],documents,targetMarkets:targets,answers:state.answers,uiLanguage:'en'},controller.signal);
+    if(!onPage()||edited)return;
+    assertResearchContext(context);
+    await assertMaterialEvidenceCurrent(state);
+    if(!onPage()||edited)return;
+    assertResearchContext(context);
+    const latest=readState(),draft=combineDrafts(fallback,ai.draft),merged=engine().mergeDraft({},draft);
+    const fields={...metaForCurrentState().fields};let added=0;
+    latest.answers={...latest.answers};latest.answerStatus={...latest.answerStatus};
+    for(const id of eligible){
+      if(!merged.answers[id]||fields[id]?.reviewed||['accepted','user'].includes(latest.answerStatus[id]))continue;
+      latest.answers[id]=merged.answers[id];latest.answerStatus[id]='draft';
+      fields[id]={...merged.meta[id],reviewed:false};added++;
+    }
+    if(added){latest.approved=false;latest.market={...latest.market,strategyApproved:false,strategyApprovedAt:''};}
+    writeState(latest);
+    writeMeta({website:'',kind:'setup-evidence',inputFingerprint:key,generatedAt:new Date().toISOString(),mode:ai.mode,fields,reason:ai.reason||'',execution:{receipts:[ai.receipt]}});
+    window.dispatchEvent(new CustomEvent('leadintel:company-research-updated',{detail:{website:'',setupEvidence:true}}));
+    window.dispatchEvent(new CustomEvent('leadintel:workspace-dirty',{detail:{source:'profile-setup-evidence'}}));
+    open();
+    const saved=await saveWorkspaceBestEffort();
+    if(owner===adviceOwner()&&saved?.saved===false)toast('Profile drafts are in this browser. Workspace sync is pending.');
+  }catch(error){
+    if(onPage()){
+      const message=String(error.message||'Profile preparation failed.');
+      setupPreparationError={owner,flow:start.myFlow?.id,message};
+      if(!edited)open();
+      toast(message);
+    }
+  }finally{
+    document.removeEventListener('input',trackEdit,true);clearTimeout(timer);running=false;activeProgress=null;const box=$('company-research-progress');if(box)box.hidden=true;renderResearchReview();
+  }
+}
+
 function needsInitialCompanyResearch(){
   const state=readState(),meta=metaForCurrentState();
   const secondaryAt=state.secondaryWebsiteActivation?.activatedAt;
@@ -594,7 +689,12 @@ function prepareProfileAnswers(event){
   // Only the explicit Continue button may start paid research. Stage markers and sidebar items are
   // navigation, not consent (docs/project-state/2026-10-18-company-research-lifecycle.md).
   const target=event.target?.closest?.('#to-questionnaire');
-  if(!target||!needsInitialCompanyResearch())return;
+  if(!target)return;
+  const state=readState();
+  if(!state.website&&selectedMarkets(state).length&&window.LeadIntelServerBridge?.session?.authenticated){
+    event.preventDefault();event.stopImmediatePropagation();void prepareSetupEvidence();return;
+  }
+  if(!needsInitialCompanyResearch())return;
   event.preventDefault();event.stopImmediatePropagation();
   void runCompanyResearch();
 }
