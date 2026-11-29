@@ -1,6 +1,7 @@
 (function(root){
  'use strict';
  const maxBytes=15*1024*1024;
+ let libraryRevision=0;
  const materialStates=new Set(['Uploading','Processing','Ready','Needs attention','Deleting']);
  function checkedCards(data){
   const invalid=()=>{throw Error('Saved material response was invalid. Your displayed originals are preserved; refresh and retry.');};
@@ -39,6 +40,14 @@
   const owns=(owner,token)=>alive&&accountTicket===ticket()&&workspace===owner&&currentWorkspace()===owner&&currentUser()===user&&generation===token;
   const valid=(owner,token)=>accountReady()&&owns(owner,token);
   const say=text=>{status.textContent=text;};
+  let lastReadySet='';
+  function updateCards(next){
+   cards=next;loaded=true;paint();
+   const readySet=JSON.stringify([workspace,user,accountTicket,cards.filter(card=>card.status==='Ready').map(card=>[card.id,card.revision])]);
+   if(readySet===lastReadySet)return;
+   lastReadySet=readySet;libraryRevision++;
+   runtime.dispatchEvent(new runtime.CustomEvent('leadintel:ready-materials-changed'));
+  }
   function paint(){
    host.replaceChildren();if(input)input.disabled=!workspace||busy||Boolean(blocked());
    if(!workspace){say(blocked()||'Sign in to upload and reuse company materials.');return;}
@@ -57,16 +66,16 @@
     let reviewing=false;
     if(card.status==='Ready')button('Review text','data-material-review',async event=>{if(reviewing||blocked())return;const owner=workspace,token=generation;reviewing=true;event.currentTarget.disabled=true;try{const data=await api.extracted(card.id);if(!valid(owner,token)||!article.isConnected)return;if(data.id!==card.id||data.revision!==card.revision)throw Error('Material changed. Refresh saved materials and review its current text.');const details=node('details'),summary=node('summary','Extracted source text');details.open=true;details.append(summary);for(const section of data.sections){details.append(node('small',section.location.replace(':',' ')),node('pre',section.text));}article.querySelector('details')?.remove();article.append(details);}catch(e){if(valid(owner,token))say(e.message);}finally{reviewing=false;const review=article.querySelector('[data-material-review]');if(review)review.disabled=busy||Boolean(blocked());}});
     if(card.status==='Needs attention')button('Retry analysis','data-material-retry',()=>mutate(()=>api.retry(card),'Queued for automatic analysis.'));
-    if(card.status!=='Deleting')button('Delete','data-material-delete',async()=>{if(confirming||busy||blocked()){if(blocked())say(blocked());return;}const owner=workspace,token=generation;confirming=true;try{if(await confirmMaterial('Delete '+card.filename+' and its saved analysis?')===true&&valid(owner,token)&&!blocked())await mutate(()=>api.remove(card),'Material deleted.');}catch(e){if(valid(owner,token))say(e.message);}finally{confirming=false;}});
+    if(card.status!=='Deleting')button('Delete','data-material-delete',async()=>{if(confirming||busy||blocked()){if(blocked())say(blocked());return;}const owner=workspace,token=generation;confirming=true;try{if(await confirmMaterial('Delete '+card.filename+' and remove its evidence from your workflows?')===true&&valid(owner,token)&&!blocked())await mutate(()=>api.remove(card),'Material deleted.');}catch(e){if(valid(owner,token))say(e.message);}finally{confirming=false;}});
     article.append(controls);host.append(article);
    }
   }
-  async function mutate(run,message){if(!alive||busy||!workspace||blocked()){if(alive&&blocked())say(blocked());return;}const owner=workspace,token=++generation;busy=true;paint();try{const data=await run();if(!valid(owner,token))return;cards=data.cards;loaded=true;paint();say(message);}catch(e){if(valid(owner,token)){loaded=false;say(e.message);}}finally{if(owns(owner,token)){busy=false;paint();}}}
+  async function mutate(run,message){if(!alive||busy||!workspace||blocked()){if(alive&&blocked())say(blocked());return;}const owner=workspace,token=++generation;busy=true;paint();try{const data=await run();if(!valid(owner,token))return;updateCards(data.cards);say(message);}catch(e){if(valid(owner,token)){loaded=false;say(e.message);}}finally{if(owns(owner,token)){busy=false;paint();}}}
   async function sync({refresh=false}={}){
    if(!alive)return;const next=accountReady()?currentWorkspace()||'':'',nextUser=currentUser(),nextTicket=ticket();if(next!==workspace||nextUser!==user||nextTicket!==accountTicket){generation++;workspace=next;user=nextUser;accountTicket=nextTicket;api=next?createApi(next,fetchImpl,()=>alive&&accountReady()&&ticket()===nextTicket&&currentWorkspace()===next&&currentUser()===nextUser,()=>!conflict()):null;cards=[];busy=false;loaded=false;paint();}else if(!refresh&&(loaded&&!cards.some(c=>['Processing','Uploading','Deleting'].includes(c.status))||Date.now()-lastPoll<5000))return;
    if(!workspace){paint();return;}if(busy)return;if(pendingList&&owns(pendingList.owner,pendingList.token))return pendingList.promise;
    const owner=workspace,token=++generation,operation={owner,token,promise:null};lastPoll=Date.now();pendingList=operation;
-   operation.promise=(async()=>{try{const data=await api.list();if(!valid(owner,token))return;cards=data.cards;loaded=true;paint();say(cards.some(c=>c.status==='Processing')?'Analysis runs automatically. Ready references will be chosen when relevant.':'Ready references are selected automatically when relevant to your message.');}catch(e){if(valid(owner,token))say(e.message);}finally{if(pendingList===operation)pendingList=null;}})();return operation.promise;
+   operation.promise=(async()=>{try{const data=await api.list();if(!valid(owner,token))return;updateCards(data.cards);say(cards.some(c=>c.status==='Processing')?'Analysis runs automatically. Ready references will be chosen when relevant.':'Ready files are used automatically in this workflow.');}catch(e){if(valid(owner,token))say(e.message);}finally{if(pendingList===operation)pendingList=null;}})();return operation.promise;
   }
   async function upload(files){
    if(!alive)return;const selectedFiles=[...files];
@@ -81,10 +90,10 @@
    try{for(const file of selectedFiles){if(!valid(owner,token)||blocked())break;const kind=/\.pdf$/i.test(file.name)?'pdf':/\.(jpe?g|png)$/i.test(file.name)?'image':'';
      if(!kind){errors.push(file.name+': use PDF, JPG or PNG');rejected++;continue;}
      if(cards.filter(c=>c.kind===kind).length>=(kind==='pdf'?5:10)){errors.push(kind==='pdf'?'Maximum 5 PDFs reached':'Maximum 10 images reached');rejected++;continue;}
-     say('Uploading '+file.name+'…');try{const data=await api.upload(file);if(!valid(owner,token))break;cards=data.cards;succeeded++;loaded=true;paint();}catch(e){if(!valid(owner,token))break;errors.push(file.name+': '+e.message);rejected++;if(blocked())break;
+     say('Uploading '+file.name+'…');try{const data=await api.upload(file);if(!valid(owner,token))break;updateCards(data.cards);succeeded++;}catch(e){if(!valid(owner,token))break;errors.push(file.name+': '+e.message);rejected++;if(blocked())break;
       // The server may have saved an original even if its response was lost. Read
       // its current list before using quotas for any later file; never resend it.
-      try{const data=await api.list();if(!valid(owner,token))break;cards=data.cards;loaded=true;paint();}catch{if(valid(owner,token)){loaded=false;errors.push('Upload result could not be confirmed. Refresh saved materials before uploading again.');}break;}
+      try{const data=await api.list();if(!valid(owner,token))break;updateCards(data.cards);}catch{if(valid(owner,token)){loaded=false;errors.push('Upload result could not be confirmed. Refresh saved materials before uploading again.');}break;}
      }
     }}finally{if(owns(owner,token)){busy=false;paint();if(valid(owner,token))say(blocked()||((succeeded?succeeded+' file(s) saved. Analysis starts automatically. ':'')+(rejected?errors.join(' · '):'')));if(input)input.value='';}}
   }
@@ -99,15 +108,20 @@
   input?.addEventListener('change',selected,true);zone?.addEventListener('drop',dropped,true);
   const contextChanged=()=>void sync({refresh:true});
   runtime.addEventListener?.('leadintel:server-ready',contextChanged);runtime.addEventListener?.('leadintel:workspace-changed',contextChanged);
-  return {sync,upload,destroy(){alive=false;generation++;runtime.removeEventListener?.('leadintel:server-ready',contextChanged);runtime.removeEventListener?.('leadintel:workspace-changed',contextChanged);input?.removeEventListener('change',selected,true);zone?.removeEventListener('drop',dropped,true);zone?.removeEventListener('dragenter',drag);zone?.removeEventListener('dragover',drag);zone?.removeEventListener('dragleave',leave);}};
+  return {sync,upload,libraryLoaded:()=>loaded&&valid(workspace,generation),destroy(){alive=false;generation++;runtime.removeEventListener?.('leadintel:server-ready',contextChanged);runtime.removeEventListener?.('leadintel:workspace-changed',contextChanged);input?.removeEventListener('change',selected,true);zone?.removeEventListener('drop',dropped,true);zone?.removeEventListener('dragenter',drag);zone?.removeEventListener('dragover',drag);zone?.removeEventListener('dragleave',leave);}};
  }
- async function profileDocuments(){
+ function currentApi(){
   const bridge=root.LeadIntelServerBridge,workspace=bridge?.session?.authenticated?bridge.workspace?.id:'',user=bridge?.session?.user?.id;
   if(!workspace||bridge.ready!==true||root.document?.documentElement?.hasAttribute('data-account-check')||root.LeadIntelAccountCache&&!root.LeadIntelAccountCache.current())throw Error('Sign in and wait for the workspace to load before reading company materials.');
   if(bridge.conflict)throw Error('Resolve the workspace synchronization conflict before reading company material context.');
   const account=root.localStorage?.getItem('leadintel_account_context_v1');
-  return createApi(workspace,root.fetch.bind(root),()=>Boolean(root.LeadIntelServerBridge?.session?.authenticated)&&root.LeadIntelServerBridge?.ready===true&&!root.LeadIntelServerBridge?.conflict&&!root.document?.documentElement?.hasAttribute('data-account-check')&&(!root.LeadIntelAccountCache||root.LeadIntelAccountCache.current())&&root.LeadIntelServerBridge?.workspace?.id===workspace&&root.LeadIntelServerBridge?.session?.user?.id===user&&root.localStorage?.getItem('leadintel_account_context_v1')===account).profileDocuments();
+  return createApi(workspace,root.fetch.bind(root),()=>Boolean(root.LeadIntelServerBridge?.session?.authenticated)&&root.LeadIntelServerBridge?.ready===true&&!root.LeadIntelServerBridge?.conflict&&!root.document?.documentElement?.hasAttribute('data-account-check')&&(!root.LeadIntelAccountCache||root.LeadIntelAccountCache.current())&&root.LeadIntelServerBridge?.workspace?.id===workspace&&root.LeadIntelServerBridge?.session?.user?.id===user&&root.localStorage?.getItem('leadintel_account_context_v1')===account);
+ }
+ async function profileDocuments(){
+  const revision=libraryRevision,documents=await currentApi().profileDocuments();
+  if(revision!==libraryRevision)throw Error('The material library changed while reading.');
+  return documents;
  }
  const api={createApi,mount,profileDocuments};if(typeof module==='object'&&module.exports){module.exports=api;return;}root.LeadIntelCompanyMaterials=api;
- if(root.document){const currentWorkspace=()=>root.LeadIntelServerBridge?.session?.authenticated?root.LeadIntelServerBridge.workspace?.id||'':'';const boot=()=>{const ui=mount({document:root.document,currentWorkspace});if(!ui)return;root.LeadIntelCompanyMaterials.upload=files=>ui.upload(files);ui.sync();root.setInterval(()=>ui.sync(),5000);root.addEventListener('focus',()=>ui.sync({refresh:true}));};if(root.document.readyState==='loading')root.document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();}
+ if(root.document){const currentWorkspace=()=>root.LeadIntelServerBridge?.session?.authenticated?root.LeadIntelServerBridge.workspace?.id||'':'';const boot=()=>{const ui=mount({document:root.document,currentWorkspace});if(!ui)return;root.LeadIntelCompanyMaterials.upload=files=>ui.upload(files);root.LeadIntelCompanyMaterials.libraryLoaded=ui.libraryLoaded;ui.sync();root.setInterval(()=>ui.sync(),5000);root.addEventListener('focus',()=>ui.sync({refresh:true}));};if(root.document.readyState==='loading')root.document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();}
 })(typeof window==='object'?window:globalThis);

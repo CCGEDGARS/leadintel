@@ -1,3 +1,4 @@
+import {purgeCompanyMaterial} from './company-material-cleanup.js';
 import {cookieValue,sha256,randomToken} from './security.js';
 import {storageErrorResponse} from './workspace-storage.js';
 const json=(value,status=200,cors={})=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store',...cors}});
@@ -86,6 +87,7 @@ export async function handleCompanyMaterialsRoute(request,env,cors={}){
    const result=await env.DB.prepare("UPDATE company_materials SET status='Processing',error='',revision=revision+1,lease_token=NULL,lease_until=0 WHERE workspace_id=? AND id=? AND revision=? AND status='Needs attention'").bind(workspace,id,body.expectedRevision).run();if(!result.meta.changes)fail('Material changed. Refresh and try again.',409);
   }else if(!action&&request.method==='DELETE'){
    const result=await env.DB.prepare("UPDATE company_materials SET status='Deleting',revision=revision+1,lease_token=NULL,lease_until=0 WHERE workspace_id=? AND id=? AND revision=?").bind(workspace,id,body.expectedRevision).run();if(!result.meta.changes)fail('Material changed. Refresh and try again.',409);
+   await purgeCompanyMaterial(env,workspace,id);
    await env.WRITING_REFERENCES_BUCKET.delete(row.original_key);await env.WRITING_REFERENCES_BUCKET.delete(row.text_key);await env.DB.prepare("DELETE FROM company_materials WHERE workspace_id=? AND id=? AND status='Deleting'").bind(workspace,id).run();
   }else fail('Method not allowed',405);
   return json({cards:await listCompanyMaterials(env,workspace)},200,cors);

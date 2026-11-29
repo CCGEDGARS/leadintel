@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {access} from 'node:fs/promises';
 import {putCustomerState} from '../src/customer-state.js';
-import {step1Fixture} from './step1-journey-fixture.mjs';
+import {step1Fixture,pdfPath} from './step1-journey-fixture.mjs';
 import {sessionToken,workspaceId,loadPlaywright} from './step5-journey-fixture.mjs';
 
 for(const mode of ['description','pdf','country only'])test('website-free '+mode+' setup carries its editable campaign brief into Companies',{timeout:90000},async t=>{
@@ -19,13 +19,21 @@ for(const mode of ['description','pdf','country only'])test('website-free '+mode
    await putCustomerState(f.env,{workspaceId,userId:'storage-owner',expectedVersion:saved.version,payload:saved.payload});
   }
   if(mode==='pdf')for(const id of ['catalogue','other']){
-   f.DB.raw.prepare("INSERT INTO company_materials(id,workspace_id,filename,mime,kind,byte_size,digest,original_key,text_key,status) VALUES(?,?,?,'application/pdf','pdf',100,?,?,?,'Ready')").run(id,workspaceId,id+'.pdf',id,id,id+'-text');
+   f.DB.raw.prepare("INSERT INTO company_materials(id,workspace_id,filename,mime,kind,byte_size,digest,original_key,text_key,status) VALUES(?,?,?,'application/pdf','pdf',100,?,?,?,'Ready')").run(id==='other'?'b2':'a1',workspaceId,id+'.pdf',id,id,id+'-text');
    f.objects.set(id+'-text',JSON.stringify({sections:[{location:'Page 1',text:id+' describes a custom industrial assembly service for equipment manufacturers.'}]}));
   }
   const browser=await chromium.launch({executablePath,args:['--no-sandbox']});
   try{
    const context=await browser.newContext();
    await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.continue():route.abort());
+   if(mode==='pdf')await context.route('**/api/company-materials/upload-ticket?*',async route=>{
+    const response=await route.fetch(),data=await response.json();
+    await route.fulfill({response,json:{...data,uploadUrl:'https://leadintel-api.edgars-7e7.workers.dev/company-material-upload'}});
+   });
+   if(mode==='pdf')await context.addInitScript(()=>{
+    const nativeFetch=window.fetch.bind(window);
+    window.fetch=(input,options)=>nativeFetch(input==='https://leadintel-api.edgars-7e7.workers.dev/company-material-upload'?'/company-material-upload':input,options);
+   });
    await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
    const page=await context.newPage(),errors=[];page.on('pageerror',err=>errors.push(err.message));
    await page.goto(f.origin+'/customer/');
@@ -34,10 +42,16 @@ for(const mode of ['description','pdf','country only'])test('website-free '+mode
    await page.locator('#delivery-setup').waitFor({state:'attached'});
    assert.equal(await page.locator('#project-brief-panel').evaluate(panel=>panel.previousElementSibling.contains(document.getElementById('pdf-input'))&&panel.nextElementSibling.id==='delivery-setup'),true);
    if(mode==='pdf'){
-    await page.locator('#review-profile-pdfs').click();
-    await page.getByLabel('catalogue.pdf · version 1').check({timeout:6500});
-    await page.getByRole('button',{name:'Apply PDF selection'}).click();
-    await page.getByText('Selected PDFs: catalogue.pdf',{exact:true}).waitFor();
+    assert.equal(await page.getByText('Choose PDFs for this workflow').count(),0);
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_state')).documents?.length===2);
+    await page.locator('.company-material-card').filter({hasText:'other.pdf'}).getByRole('button',{name:'Delete',exact:true}).click();
+    await page.locator('[data-li-accept]').click();
+    await page.waitForFunction(()=>!JSON.parse(localStorage.getItem('leadintel_customer_v2_state')).documents.some(doc=>doc.name==='other.pdf'));
+    await page.locator('#pdf-input').setInputFiles(pdfPath);
+    const replacement=page.locator('.company-material-card').filter({hasText:'mixed-native.pdf'});
+    await replacement.waitFor();
+    await f.runJobs();
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_state')).documents.some(doc=>doc.name==='mixed-native.pdf'),null,{timeout:20000});
    }
    if(mode==='pdf'){
     await page.setViewportSize({width:390,height:844});
@@ -127,7 +141,7 @@ for(const mode of ['description','pdf','country only'])test('website-free '+mode
    const saved=(await f.getState()).payload.main;
    assert.equal(saved.website,'');assert.equal(saved.sellerDescription,mode==='description'?description:'');
    if(mode==='description')assert.equal(saved.profile.companyName,'Fixture Fabrication');
-   if(mode==='pdf')assert.deepEqual(saved.documents.map(doc=>doc.id),['material:catalogue']);
+   if(mode==='pdf')assert.deepEqual(saved.documents.map(doc=>doc.name).sort(),['catalogue.pdf','mixed-native.pdf']);
    assert.equal(saved.market.campaignRequirements,revised);assert.equal(saved.market.strategyApproved,false);assert.equal(saved.market.priorityBuyerRole,'Procurement manager');
    assert.equal(saved.sellerName,mode==='description'?'Fixture Fabrication':'');assert.deepEqual(saved.targetMarkets,['Sweden']);
    assert.ok(!f.calls.some(call=>call.path.includes('firecrawl/scrape')));assert.deepEqual(errors,[]);
@@ -233,7 +247,7 @@ test('Continue drafts from the active brief and both ready PDFs without a websit
  }finally{await browser.close();await f.close();}
 });
 
-test('an existing Profile can use its saved brief with no AI provider and an explicitly empty PDF selection',{timeout:60000},async t=>{
+for(const selection of ['empty','deleted'])test('Profile uses the live library after migrating a previously '+selection+' PDF selection',{timeout:60000},async t=>{
  const executablePath=process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium';
  let chromium;
  try{await access(executablePath);({chromium}=await loadPlaywright());}
@@ -243,8 +257,10 @@ test('an existing Profile can use its saved brief with no AI provider and an exp
   const record=await f.getState();
   const brief='PROJECT: A European manufacturer (Riga, Latvia) of commercial display equipment. We are looking for US partners who buy in volume and resell: importers, distributors and specialist dealers.';
   Object.assign(record.payload.main,{step:2,targetMarkets:['United States'],materialSelectionReviewed:true,answers:{buyer_roles:'My reviewed purchasing role'},answerStatus:{buyer_roles:'accepted'},market:{campaignRequirements:brief}});
+  if(selection==='deleted')record.payload.main.documents=[{id:'material:removed',materialId:'removed',managedMaterial:true,materialRevision:2,name:'Removed.pdf',status:'ready',text:'Obsolete product information.'}];
   await putCustomerState(f.env,{workspaceId,userId:'storage-owner',expectedVersion:record.version,payload:record.payload});
-  f.DB.raw.prepare("INSERT INTO company_materials(id,workspace_id,filename,mime,kind,byte_size,digest,original_key,text_key,status) VALUES('other',?,'Excluded.pdf','application/pdf','pdf',100,'digest','original','deliberately-absent','Ready')").run(workspaceId);
+  f.DB.raw.prepare("INSERT INTO company_materials(id,workspace_id,filename,mime,kind,byte_size,digest,original_key,text_key,status) VALUES('other',?,'Current.pdf','application/pdf','pdf',100,'digest','original','restored-text','Ready')").run(workspaceId);
+  f.objects.set('restored-text',JSON.stringify({sections:[{location:'Page 1',text:'Readable technical specifications.'}]}));
   const context=await browser.newContext();await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
   await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.continue():route.abort());
   const page=await context.newPage();await page.goto(f.origin+'/customer/');
@@ -255,8 +271,44 @@ test('an existing Profile can use its saved brief with no AI provider and an exp
   assert.match(await page.locator('[data-question="priority_offers"]').inputValue(),/commercial display equipment/);
   assert.equal(await page.locator('[data-question="buyer_roles"]').inputValue(),'My reviewed purchasing role');
   const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_state')));
-  assert.equal(state.answerStatus.buyer_roles,'accepted');assert.deepEqual(state.documents,[]);
+  assert.equal(state.answerStatus.buyer_roles,'accepted');assert.deepEqual(state.documents.map(doc=>doc.name),['Current.pdf']);
   assert.deepEqual(state.researchMeta.fields.priority_offers.sourceIds,['project-brief']);
-  assert.ok(!f.calls.some(call=>call.path.includes('profile-context')||call.path.includes('firecrawl')));
+  assert.ok(!f.calls.some(call=>call.path.includes('firecrawl')));
  }finally{await browser.close();await f.close();}
+});
+
+test('Delete removes source-derived insights from working and saved flows and a stale tab can still save independent edits',async()=>{
+ const f=await step1Fixture();
+ try{
+  const doc={id:'material:abc',materialId:'abc',managedMaterial:true,materialRevision:1,name:'retired.pdf',status:'ready',text:'Retired worksheet evidence'};
+  f.DB.raw.prepare("INSERT INTO company_materials(id,workspace_id,filename,mime,kind,byte_size,digest,original_key,text_key,status) VALUES('abc',?,'retired.pdf','application/pdf','pdf',8,'hash','pdf','text','Ready')").run(workspaceId);
+  f.objects.set('text','Retired worksheet evidence');f.objects.set('pdf','Retired original');
+  const current=await f.getState(),payload=current.payload;
+  const offer='Retired worksheet evidence',brief='Independently entered brief';
+  Object.assign(payload.main,{documents:[doc],answers:{priority_offers:offer,buyer_roles:brief},answerStatus:{priority_offers:'accepted',buyer_roles:'user'},
+   researchMeta:{fields:{priority_offers:{draftValue:offer,sourceIds:[doc.id]},buyer_roles:{origin:'user',sourceIds:[]}}},
+   profile:{companyOverview:offer,evidenceSources:[{id:doc.id,excerpt:offer}]},approved:true,market:{campaignRequirements:brief,strategyApproved:true}});
+  const saved=await putCustomerState(f.env,{workspaceId,userId:'storage-owner',expectedVersion:current.version,payload});
+  const stale=structuredClone(payload),encoded=JSON.stringify(payload);
+  f.DB.raw.prepare("INSERT INTO saved_flows(id,workspace_id,name,payload_json) VALUES('retired-source-flow',?,'Retained flow',?)").run(workspaceId,encoded);
+  f.DB.raw.prepare("INSERT INTO saved_flow_versions(workspace_id,flow_id,version,name,payload_json,config_json,created_by) VALUES(?,'retired-source-flow',1,'Retained checkpoint',?,'{}','storage-owner')").run(workspaceId,encoded);
+  const response=await fetch(f.origin+'/api/company-materials/abc?workspace_id='+workspaceId,{method:'DELETE',headers:{cookie:'leadintel_session='+sessionToken,'content-type':'application/json'},body:JSON.stringify({expectedRevision:1})});
+  assert.equal(response.status,200,await response.text());
+  for(const table of ['customer_workspace_state','saved_flows','saved_flow_versions']){
+   const rows=f.DB.raw.prepare('SELECT payload_json FROM '+table+' WHERE workspace_id=?').all(workspaceId);
+   assert.ok(rows.length);
+   for(const row of rows){
+    assert.doesNotMatch(row.payload_json,/Retired worksheet evidence|material:abc|retired\.pdf/);
+    assert.match(row.payload_json,/Independently entered brief/);
+   }
+  }
+  assert.ok(!f.objects.has('text')&&!f.objects.has('pdf'));
+  stale.main.market.campaignRequirements='Updated by second tab';
+  const retry=await putCustomerState(f.env,{workspaceId,userId:'storage-owner',expectedVersion:saved.state.version,payload:stale});
+  assert.equal(retry.conflict,false);
+  const restored=(await f.getState()).payload.main;
+  assert.equal(restored.market.campaignRequirements,'Updated by second tab');
+  assert.equal(restored.answers.buyer_roles,brief);assert.deepEqual(restored.documents,[]);
+  assert.equal(restored.answers.priority_offers,undefined);assert.equal(restored.profile,null);
+ }finally{await f.close();}
 });

@@ -1,3 +1,4 @@
+import {purgeCompanyMaterial} from './company-material-cleanup.js';
 import {extractServer,mergeNativeExtraction} from './writing-reference-validation.js';
 import {workspaceCredential,observeSpecialist} from './ai-task-routing.js';
 import {generateText} from './ai-provider.js';
@@ -101,7 +102,7 @@ export async function runCompanyMaterialJobs(env,{now=Date.now(),limit=2,process
    // itself can yield long enough for an abandoned upload to finish writing.
    const cleanupToken=crypto.randomUUID();
    const claimed=await env.DB.prepare("UPDATE company_materials SET status='Deleting',lease_token=?,lease_until=? WHERE id=? AND status=? AND lease_until<?").bind(cleanupToken,now+180000,row.id,row.status,now).run();if(!claimed.meta.changes)continue;
-   try{await env.WRITING_REFERENCES_BUCKET.delete(row.original_key);await env.WRITING_REFERENCES_BUCKET.delete(row.text_key);await env.DB.prepare("DELETE FROM company_materials WHERE id=? AND status='Deleting' AND lease_token=?").bind(row.id,cleanupToken).run();}catch{/* Retry cleanup after the bounded lease. */}continue;
+   try{await purgeCompanyMaterial(env,row.workspace_id,row.id);await env.WRITING_REFERENCES_BUCKET.delete(row.original_key);await env.WRITING_REFERENCES_BUCKET.delete(row.text_key);await env.DB.prepare("DELETE FROM company_materials WHERE id=? AND status='Deleting' AND lease_token=?").bind(row.id,cleanupToken).run();}catch{/* Retry cleanup after the bounded lease. */}continue;
   }
   // A lease owns its output object as well as its database update. A delayed old
   // write must not overwrite or clean up the next lease's accepted extraction.
