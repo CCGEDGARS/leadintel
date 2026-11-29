@@ -232,3 +232,31 @@ test('Continue drafts from the active brief and both ready PDFs without a websit
   await page.locator('#step-2.active').waitFor();assert.equal(prompts.length,1);
  }finally{await browser.close();await f.close();}
 });
+
+test('an existing Profile can use its saved brief with no AI provider and an explicitly empty PDF selection',{timeout:60000},async t=>{
+ const executablePath=process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium';
+ let chromium;
+ try{await access(executablePath);({chromium}=await loadPlaywright());}
+ catch(error){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw error;t.skip('Browser dependencies unavailable');return;}
+ const f=await step1Fixture(),browser=await chromium.launch({executablePath,args:['--no-sandbox']});
+ try{
+  const record=await f.getState();
+  const brief='PROJECT: A European manufacturer (Riga, Latvia) of commercial display equipment. We are looking for US partners who buy in volume and resell: importers, distributors and specialist dealers.';
+  Object.assign(record.payload.main,{step:2,targetMarkets:['United States'],materialSelectionReviewed:true,answers:{buyer_roles:'My reviewed purchasing role'},answerStatus:{buyer_roles:'accepted'},market:{campaignRequirements:brief}});
+  await putCustomerState(f.env,{workspaceId,userId:'storage-owner',expectedVersion:record.version,payload:record.payload});
+  f.DB.raw.prepare("INSERT INTO company_materials(id,workspace_id,filename,mime,kind,byte_size,digest,original_key,text_key,status) VALUES('other',?,'Excluded.pdf','application/pdf','pdf',100,'digest','original','deliberately-absent','Ready')").run(workspaceId);
+  const context=await browser.newContext();await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
+  await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.continue():route.abort());
+  const page=await context.newPage();await page.goto(f.origin+'/customer/');
+  await page.locator('#step-2.active').waitFor();const prepare=page.getByRole('button',{name:'Prepare answers from Setup'});await prepare.waitFor();
+  assert.equal(await page.locator('[data-question="priority_offers"]').inputValue(),'');
+  await prepare.click();
+  await page.waitForFunction(()=>document.querySelector('[data-question="ideal_customer"]').value.includes('specialist dealers'));
+  assert.match(await page.locator('[data-question="priority_offers"]').inputValue(),/commercial display equipment/);
+  assert.equal(await page.locator('[data-question="buyer_roles"]').inputValue(),'My reviewed purchasing role');
+  const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_state')));
+  assert.equal(state.answerStatus.buyer_roles,'accepted');assert.deepEqual(state.documents,[]);
+  assert.deepEqual(state.researchMeta.fields.priority_offers.sourceIds,['project-brief']);
+  assert.ok(!f.calls.some(call=>call.path.includes('profile-context')||call.path.includes('firecrawl')));
+ }finally{await browser.close();await f.close();}
+});

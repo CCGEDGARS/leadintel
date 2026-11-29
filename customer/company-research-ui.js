@@ -203,7 +203,7 @@ function renderResearchReview(){
       const field=Array.from(document.querySelectorAll('[data-question]')).find(node=>node.dataset.question===button.dataset.researchFocus);
       field?.scrollIntoView?.({behavior:'smooth',block:'center'});field?.focus();
     }));
-    if(!state.website&&selectedMarkets(state).length&&(setupPreparationError?.owner===adviceOwner()||projectBrief(state)||state.documents?.length||document.querySelector('#company-material-list [data-material-review]'))){
+    if(!state.website&&selectedMarkets(state).length&&(setupPreparationError?.owner===adviceOwner()||projectBrief(state)||state.documents?.length||!state.materialSelectionReviewed&&document.querySelector('#company-material-list [data-material-review]'))){
       const prepare=document.createElement('button');prepare.type='button';prepare.className='research-rerun';prepare.disabled=running;
       prepare.textContent='Prepare answers from Setup';prepare.addEventListener('click',()=>prepareSetupEvidence(true));summary.appendChild(prepare);
     }
@@ -654,7 +654,7 @@ async function prepareSetupEvidence(retry=false){
     const fields={...metaForCurrentState().fields};let added=0;
     latest.answers={...latest.answers};latest.answerStatus={...latest.answerStatus};
     for(const id of eligible){
-      if(!merged.answers[id])continue;
+      if(!merged.answers[id]||fields[id]?.reviewed||['accepted','user'].includes(latest.answerStatus[id]))continue;
       latest.answers[id]=merged.answers[id];latest.answerStatus[id]='draft';
       fields[id]={...merged.meta[id],reviewed:false};added++;
     }
