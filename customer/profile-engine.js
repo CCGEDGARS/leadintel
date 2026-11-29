@@ -253,6 +253,10 @@
     const target=normalizeUrl(website);const candidate=normalizeUrl(source?.url);if(!target||!candidate)return false;
     try{return new URL(target).hostname.replace(/^www\./i,"").toLowerCase()===new URL(candidate).hostname.replace(/^www\./i,"").toLowerCase();}catch{return false;}
   }
+  function activatedSecondarySource(sources,activation){
+    const url=activation?.status==='active'?normalizeUrl(activation.url):'';
+    return url?(sources||[]).find(source=>source?.type==='website'&&normalizeUrl(source.url)===url&&source.extracted!==false&&clean(source.text)):undefined;
+  }
   const COMPANY_DESCRIPTION_RE=/\b(?:piedāvā|nodrošina|specializējas|apkalpo|ražo|izstrādā|piegādā|provid(?:e|es|ed|ing)|offer(?:s|ed|ing)?|speciali[sz](?:e|es|ed|ing)|manufactur(?:e|es|ed|ing)|deliver(?:s|ed|ing)?|serv(?:e|es|ed|ing))\b/i;
   const PRODUCT_DETAIL_RE=/\b(?:instrumentu\s+skapis|skapis|galds|krēsls|plaukts|ratiņi|modelis|artikuls|supply|tool\s+cabinet|cabinet|chair|desk|shelf|product)\b/i;
   function evidenceScope(source={}){
@@ -316,7 +320,8 @@
       buyingTriggers:answers.buying_triggers,valueProposition:answers.value_proposition,differentiation:answers.differentiation,
       proofPoints:answers.proof_points,commonObjections:answers.objections
     };
-    const scraped=(input.scrapedSources||[]).map((source,index)=>({...source,id:clean(source?.id)||`S${index+1}`})).filter(x=>clean(x.text)&&x.extracted!==false&&sourceMatchesWebsite(x,input.website));
+    const second=activatedSecondarySource(input.scrapedSources,input.secondaryWebsiteActivation);
+    const scraped=(input.scrapedSources||[]).map((source,index)=>({...source,id:clean(source?.id)||`S${index+1}`})).filter(x=>clean(x.text)&&x.extracted!==false&&(sourceMatchesWebsite(x,input.website)||normalizeUrl(x.url)===second?.url));
     const documents=documentIdentities(input.documents||[]).filter(x=>clean(x.name));
     const combined=sourceText(scraped,documents);
     const legacyMarketFocus=clean(migrated.legacyStrategyContext?.growthMarkets||input.answers?.growth_markets);
@@ -371,8 +376,13 @@
     const targetMarkets=normalizeTargetCountries(explicitTargets.length?explicitTargets:legacyMarketFocus);
     const claims=value=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.entries(value).filter(([,item])=>typeof item==='string').slice(0,30).map(([key,item])=>[clean(key).slice(0,80),clean(item).slice(0,1600)])):{};
     const docs=Array.isArray(value.documents)?documentIdentities(value.documents.slice(0,20)).map(d=>({id:d.id,...(String(d.id||'').startsWith('material:')?{managedMaterial:true,materialId:clean(d.materialId).slice(0,120),materialRevision:Number(d.materialRevision)||0}:{}),...(d?.claims?{claims:claims(d.claims)}:{}),...(d?.fields?{fields:claims(d.fields)}:{}),name:clean(d?.name).slice(0,180),size:Number(d?.size)||0,text:String(d?.text||"").slice(0,25000),status:clean(d?.status)||"ready"})).filter(d=>d.name):[];
-    const scrapedSources=Array.isArray(value.scrapedSources)?value.scrapedSources.slice(0,25).map((s,index)=>({...savedSourceEvidence(s),id:clean(s?.id).slice(0,160)||`S${index+1}`,...(typeof s?.extracted==='boolean'?{extracted:s.extracted}:{}),...(typeof s?.sourceRead==='boolean'?{sourceRead:s.sourceRead}:{}),...(s?.evidenceKind?{evidenceKind:clean(s.evidenceKind).slice(0,60)}:{}),...(s?.extractedAt?{extractedAt:clean(s.extractedAt).slice(0,40)}:{}),...(s?.verifiedAt?{verifiedAt:clean(s.verifiedAt).slice(0,40)}:{}),...(['primary','supporting'].includes(s?.role)?{role:s.role}:{}),...(s?.claims?{claims:claims(s.claims)}:{}),type:s?.type==="link"?"link":"website",url:normalizeUrl(s?.url),title:clean(s?.title).slice(0,180),text:String(s?.text||"").slice(0,30000),status:clean(s?.status)||"ready",pageCategory:["company","offers","proof","delivery","contact"].includes(s?.pageCategory)?s.pageCategory:"",...sourceBranding(s)})).filter(s=>s.url):[];
-    const activeSources=scrapedSources.filter(source=>source.extracted!==false&&sourceMatchesWebsite(source,value.website));
+    const rawSources=Array.isArray(value.scrapedSources)?value.scrapedSources:[];
+    const activatedSecond=activatedSecondarySource(rawSources,value.secondaryWebsiteActivation);
+    const sourceInputs=rawSources.slice(0,25);
+    if(activatedSecond&&!sourceInputs.includes(activatedSecond))sourceInputs.push(activatedSecond);
+    const scrapedSources=sourceInputs.map((s,index)=>({...savedSourceEvidence(s),id:clean(s?.id).slice(0,160)||`S${index+1}`,...(typeof s?.extracted==='boolean'?{extracted:s.extracted}:{}),...(typeof s?.sourceRead==='boolean'?{sourceRead:s.sourceRead}:{}),...(s?.evidenceKind?{evidenceKind:clean(s.evidenceKind).slice(0,60)}:{}),...(s?.extractedAt?{extractedAt:clean(s.extractedAt).slice(0,40)}:{}),...(s?.verifiedAt?{verifiedAt:clean(s.verifiedAt).slice(0,40)}:{}),...(['primary','supporting'].includes(s?.role)?{role:s.role}:{}),...(s?.claims?{claims:claims(s.claims)}:{}),type:s?.type==="link"?"link":"website",url:normalizeUrl(s?.url),title:clean(s?.title).slice(0,180),text:String(s?.text||"").slice(0,30000),status:clean(s?.status)||"ready",pageCategory:["company","offers","proof","delivery","contact"].includes(s?.pageCategory)?s.pageCategory:"",...sourceBranding(s)})).filter(s=>s.url);
+    const second=activatedSecondarySource(scrapedSources,value.secondaryWebsiteActivation);
+    const activeSources=scrapedSources.filter(source=>source.extracted!==false&&(sourceMatchesWebsite(source,value.website)||source===second));
     const profile=value.profile&&typeof value.profile==="object"?{
       ...value.profile,
       mission:buildMission(),
@@ -397,6 +407,7 @@
     }
     return {
       ...(value.websiteActivation?.status==='active'&&normalizeUrl(value.websiteActivation.url)===normalizeUrl(value.website)&&scrapedSources.some(source=>source.type==='website'&&source.url===normalizeUrl(value.website)&&source.text.trim())?{websiteActivation:{status:'active',url:normalizeUrl(value.websiteActivation.url),activatedAt:clean(value.websiteActivation.activatedAt),title:clean(value.websiteActivation.title),description:clean(value.websiteActivation.description),contentChars:Number(value.websiteActivation.contentChars)||0}}:{}),
+      ...(second?{secondaryWebsiteActivation:{status:'active',url:second.url,activatedAt:clean(value.secondaryWebsiteActivation.activatedAt),title:clean(value.secondaryWebsiteActivation.title),description:clean(value.secondaryWebsiteActivation.description),contentChars:second.text.length}}:{}),
       ...(value.myFlow&&typeof value.myFlow.id==='string'&&/^[a-zA-Z0-9_.-]{1,160}$/.test(value.myFlow.id)?{myFlow:{id:value.myFlow.id,name:clean(value.myFlow.name).slice(0,100),stateVersion:Number(value.myFlow.stateVersion)||1}}:{}),
       step:[1,2,3,4,5,6,7].includes(Number(value.step))?Number(value.step):1,
       website:normalizeUrl(value.website),

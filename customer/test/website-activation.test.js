@@ -120,3 +120,21 @@ test('successful activation clears stale Discovery navigation and returns the vi
   assert.match(activationSource,/removeItem\(DISCOVERY_META_KEY\)/);
   assert.match(activationSource,/returnToWebsiteStep\(\)/);
 });
+
+test('secondary activation replaces only its source and keeps the primary company and reviewed answers',()=>{
+  const primary='https://example.com/',old='https://old-division.example.com/',next='https://new-division.example.com/';
+  const state={website:primary,secondaryWebsiteActivation:{status:'active',url:old},answers:{priority_offers:'Reviewed answer'},profile:{companyName:'Example'},scrapedSources:[
+    {type:'website',url:primary,text:'Primary company evidence'},
+    {type:'website',url:old,text:'Old division evidence'}
+  ]};
+  const updated=activation.buildSecondaryActivatedState(state,activation.buildActivationRecord({url:next,text:'New division evidence'}));
+  assert.equal(updated.website,primary);
+  assert.deepEqual(updated.answers,state.answers);
+  assert.equal(updated.profile,state.profile);
+  assert.deepEqual(updated.scrapedSources.map(row=>row.url),[primary,next]);
+  const profile=require('../profile-engine.js');
+  const restored=profile.normalizeSavedState(updated);
+  assert.equal(restored.secondaryWebsiteActivation.url,next);
+  assert.ok(restored.profile.evidenceSources.some(source=>source.url===next));
+  assert.equal(profile.normalizeSavedState({...updated,scrapedSources:[updated.scrapedSources[0]]}).secondaryWebsiteActivation,undefined);
+});

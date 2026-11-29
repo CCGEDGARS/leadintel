@@ -59,6 +59,7 @@ for(const mode of ['description','pdf'])test('website-free '+mode+' setup carrie
     assert.equal(await page.locator('#setup-project-brief').inputValue(),setupBrief);
     assert.equal(await page.locator('#more-target-countries').evaluate(el=>el.open),false);
    }
+   if(mode==='pdf')await page.locator('#company-website').fill('unused.example');
    await page.locator('#to-questionnaire').click();
    await page.locator('#step-2.active').waitFor({timeout:10000});
    for(const [id,value] of Object.entries({priority_offers:'Custom steel assemblies and project fabrication',ideal_customer:'Swedish industrial equipment manufacturers',buyer_roles:'Procurement managers and engineering directors',exclusions:'Exclude residential and retail projects',buying_outcomes:'Reduce project lead time and installation delays',buying_triggers:'A confirmed factory expansion or new production line',value_proposition:'Single supplier for custom steel assemblies',differentiation:'Engineering and assembly under one roof',proof_points:'No approved proof yet',objections:'Technical scope and timing',delivery_approach:'Review drawings and agree on installation scope',meeting_value:'Review project requirements and capacity'})){
@@ -101,4 +102,49 @@ for(const mode of ['description','pdf'])test('website-free '+mode+' setup carrie
    assert.ok(!f.calls.some(call=>call.path.includes('firecrawl/scrape')));assert.deepEqual(errors,[]);
   }finally{await browser.close();}
  }finally{await f.close();}
+});
+
+test('Setup activates two websites independently and carries both sources into Profile and a fresh browser',{timeout:90000},async t=>{
+ const executablePath=process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium';
+ let chromium;
+ try{await access(executablePath);({chromium}=await loadPlaywright());}
+ catch(error){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw error;t.skip('Browser dependencies unavailable');return;}
+ const second='https://division.example/',sentence='The division provides industrial laser calibration for factory equipment.';
+ const f=await step1Fixture({profileResearch:true,externalFetch:async url=>url.href===second?new Response('<title>Fixture Division</title><h1>Fixture Division</h1><p>'+sentence+'</p>',{headers:{'Content-Type':'text/html'}}):null});
+ const browser=await chromium.launch({executablePath,args:['--no-sandbox']});
+ try{
+  await f.connectControlledAi();
+  await f.connectControlledExtraction();
+  async function open(){
+   const context=await browser.newContext();
+   await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.continue():route.abort());
+   await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
+   const page=await context.newPage();await page.goto(f.origin+'/customer/');
+   await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready);
+   return page;
+  }
+  const page=await open();
+  await page.locator('#company-website').fill('seller.example');
+  await page.locator('#activate-website').click();
+  await page.locator('#website-activation-status[data-state="active"]').waitFor();
+  await page.getByRole('button',{name:'Add a second website'}).click();
+  await page.locator('#secondary-company-website').fill('division.example');
+  await page.locator('#activate-secondary-website').click();
+  await page.locator('#secondary-website-activation-status[data-state="active"]').waitFor();
+  await page.locator('[data-target-market="Latvia"]').click();
+  await page.locator('#to-questionnaire').click();
+  await page.waitForFunction(()=>document.querySelector('#step-2')?.classList.contains('active'),null,{timeout:15000}).catch(async error=>{throw Error(await page.locator('#step1-error').textContent(),{cause:error});});
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_state')).scrapedSources.some(row=>row.url==='https://division.example/'&&row.role==='supporting'),null,{timeout:10000}).catch(async error=>{const details=await page.evaluate(()=>{const state=JSON.parse(localStorage.getItem('leadintel_customer_v2_state'));return {meta:state.researchMeta?.error||state.researchMeta?.reason,active:state.secondaryWebsiteActivation,sources:state.scrapedSources.map(({url,role})=>[url,role]),status:document.getElementById('company-research-detail')?.textContent};});throw Error(JSON.stringify({details,calls:f.calls.slice(-9).map(({path,status})=>[path,status])}),{cause:error});});
+  const persisted=await page.evaluate(()=>LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true}));
+  assert.equal(persisted.saved,true);
+  const saved=(await f.getState()).payload.main;
+  assert.equal(saved.website,'https://seller.example/');
+  assert.equal(saved.secondaryWebsiteActivation.url,second);
+  assert.ok(saved.scrapedSources.some(source=>source.url===second&&source.text.includes(sentence)));
+  assert.ok(f.aiRequests.some(request=>JSON.stringify(request.body).includes(sentence)),'Profile synthesis must receive the activated second source');
+  const reopened=await open();
+  await reopened.locator('[data-step-marker="1"]').click();
+  await reopened.locator('#secondary-website-activation-status[data-state="active"]').waitFor();
+  assert.equal(await reopened.locator('#secondary-company-website').inputValue(),'division.example');
+ }finally{await browser.close();await f.close();}
 });

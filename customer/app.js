@@ -313,7 +313,8 @@ function readSources(){
   const isolation=window.LeadIntelWorkspaceIsolation;
   const sameCompany=Boolean(previousWebsite&&enteredWebsite&&isolation?.canonicalDomain(previousWebsite)===isolation?.canonicalDomain(enteredWebsite));
   const existingContext=Boolean(state.profile||state.websiteActivation?.status==='active'||state.scrapedSources?.some(source=>source.type==='website'&&source.text));
-  if(previousWebsite&&existingContext&&enteredWebsite!==previousWebsite)state.setupWebsiteDraft=enteredWebsite;
+  const unactivatedOptionalWebsite=!previousWebsite&&enteredWebsite&&LeadIntelProfile.hasSellerMaterial(state);
+  if(unactivatedOptionalWebsite||previousWebsite&&existingContext&&enteredWebsite!==previousWebsite)state.setupWebsiteDraft=enteredWebsite;
   else {delete state.setupWebsiteDraft;state.website=sameCompany?previousWebsite:enteredWebsite;}
   const additionalLinks=$("additional-links");if(additionalLinks)state.additionalLinks=(additionalLinks?.value||"").split(/\n/).map(LeadIntelProfile.normalizeUrl).filter(Boolean).slice(0,8);
   saveState();window.LeadIntelWebsiteActivation?.render?.();
