@@ -4813,6 +4813,13 @@ function refreshResearchBriefViews(retryDomain=''){
 }
 function handleCompanyReviewClick(event){const review=event.target.closest("[data-review-action]");if(review&&!review.disabled){if(review.dataset.reviewKey&&(!review.__leadIntelCompanyOwner||rankedCompanyResults().rows.find(row=>row.key===review.dataset.reviewKey)?.candidate!==review.__leadIntelCompanyOwner))return true;const action=review.dataset.reviewAction,key=review.dataset.reviewKey;if(action==="open-strategy"){$("back-to-strategy")?.click();return true;}if(action==="saved-evidence"){void runCompanyDiscovery({recheckOnly:true,savedEvidenceOnly:true,targetDomain:key});return true;}if(action==="recheck"){void runCompanyDiscovery({recheckOnly:true,savingMode:false,targetDomain:key});return true;}if(action==="recheck-all"){void runCompanyDiscovery({recheckOnly:true,savingMode:false});return true;}if(action==="buyers"){void selectResearchReviewForBuyers(key,review.__leadIntelCompanyOwner);return true;}if(action==="unselect"){unselectResearchReviewForBuyers(key);return true;}if(action==="remove"){removeResearchReviewCompany(key);return true;}if(action==="clear"){clearResearchReview();return true;}}return false;}
 function bindDiscovery(){
+  window.addEventListener('leadintel:shortlist-deleted',event=>{
+    const {workspace,id}=event.detail||{};
+    if(!id||workspace!==bridge()?.workspace?.id)return;
+    for(const candidate of discovery.selectedProspects||[])if(candidate.buyerResearchJob?.id===id)candidate.buyerResearchJob.shortlistSaved=false;
+    for(const row of websiteBuyerPanel?.results.values()||[])if(row.job.id===id){row.job.shortlistSaved=false;row.reference.shortlistSaved=false;}
+    for(const button of document.querySelectorAll('[data-save-shortlist]'))if(button.dataset.saveShortlist===id){button.disabled=false;button.textContent='Save shortlist';}
+  });
  document.addEventListener?.('click',event=>{const button=event.target.closest('[data-translate-company-brief]');if(button)refreshResearchBriefViews(button.dataset.translateCompanyBrief);});
   $('company-search-recovery')?.addEventListener('click',openCompanySearchRecovery);
   $("company-review-batch")?.addEventListener("click",event=>{
@@ -4939,6 +4946,7 @@ async function saveVisibleShortlist(button){
     if(!node)return '';
     const copy=node.cloneNode(true);
     for(const detail of copy.querySelectorAll('details'))detail.remove();
+    for(const note of copy.querySelectorAll('small'))note.prepend(' · ');
     for(const link of copy.querySelectorAll('a[href]'))if(/^https?:/i.test(link.href))link.append(' ('+link.href+')');
     return copy.textContent.trim();
   }

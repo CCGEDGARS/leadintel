@@ -101,6 +101,7 @@
   try{
    let body,type,suffix;
    if(doc.kind==='report'){
+    if(doc.flowId!==root.LeadIntelStorageReports.flowId())throw Error('Workflow changed. Refresh documents.');
     if(!download){root.LeadIntelStorageReports.open(doc.id);return;}
     const report=root.LeadIntelStorageReports.get(doc.id);if(!report)throw Error('Report unavailable.');
     body=root.LeadIntelResearchReport.documentHtml(report);type='text/html';suffix='.html';
@@ -128,16 +129,19 @@
  }
  async function deleteDocuments(docs){
   if(!docs.length||busy||!current(generation)||bridge().workspace.role!=='owner')return;
-  const token=generation,workspace=bridge().workspace.id,flow=bridge().openSavedFlow;
+  const token=generation,workspace=bridge().workspace.id;
   busy=true;render();
   let removed=0,problem='';
   try{
    const names=docs.slice(0,4).map(doc=>doc.name).join(', ')+(docs.length>4?'…':'');
    if(!await root.LeadIntelDialogs.confirm('Delete '+docs.length+' saved document(s): '+names+'?'+(docs.some(doc=>['material','book'].includes(doc.kind))?' This includes the selected originals and their analysis.':''),{title:'Delete selected documents?',action:'Delete',danger:true,isCurrent:()=>current(token)}))return;
    for(const doc of docs){
-    if(!current(token)||bridge().openSavedFlow!==flow)throw Error('Workspace or workflow changed.');
+    if(!current(token)||doc.kind==='report'&&doc.flowId!==root.LeadIntelStorageReports.flowId())throw Error('Workspace or workflow changed.');
     if(doc.kind==='report')await root.LeadIntelStorageReports.remove(doc.id);
-    else if(doc.kind==='shortlist')await api('/api/storage/delete-shortlist',{workspace,method:'POST',body:{id:doc.id,date:doc.date}});
+    else if(doc.kind==='shortlist'){
+     await api('/api/storage/delete-shortlist',{workspace,method:'POST',body:{id:doc.id,date:doc.date}});
+     if(current(token))root.dispatchEvent(new root.CustomEvent('leadintel:shortlist-deleted',{detail:{workspace,id:doc.id}}));
+    }
     else await api(doc.kind==='content'?'/api/content-materials/'+encodeURIComponent(doc.id):path(doc.kind,doc.id),{workspace,method:'DELETE',body:{expectedRevision:doc.revision}});
     removed++;
    }
