@@ -13,7 +13,7 @@ import {sha256} from './security.js';
 import {researchWorkspaceDossier} from './company-dossier.js';
 import {findPublicBuyerContactPages,searchManagementIndex} from './website-management.js';
 import {createBuyerSourceSearch,searchPublicPeople} from './buyer-source-search.js';
-import {unheldProfilePeople,unresolvedProfileUrls,publicPeopleQueries,publicPeopleCountry,isPublicProfileRow,collapseSameRecords} from './public-profile-people.js';
+import {unheldProfilePeople,unresolvedProfileUrls,publicPeopleQueries,publicPeopleCountry,isPublicProfileRow,collapseSameRecords,namedCompanyProfile} from './public-profile-people.js';
 import {PERPLEXITY_MAX_RESULTS} from './perplexity-request.js';
 import {buyerCreditWindowKey,buyerCreditLimitFor,createBuyerCreditMeter,readBuyerCredits} from './buyer-research-credits.js';
 import {fetchDirectPublicPage,readPublicBuyerPage,searchWorkspaceApolloPeople,requireWorkspaceServiceCredential} from './service-integrations.js';
@@ -228,6 +228,27 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    if(confirmed.length)addIdentities(confirmed);
    candidate.buyerDiscovery.resultDiagnostics=[...(candidate.buyerDiscovery.resultDiagnostics||[]),...resolved.diagnostics].slice(-500);
   };
+  const fillNamedWebsiteProfiles=async pages=>{
+   const eligible=(candidate.people||[]).filter(person=>!person.publicLinkedinUrl&&!person.linkedin_url&&!person.linkedinProfileReview&&
+    D.hasFullBuyerName(person.publicName||person.name)&&pages.some(page=>page.sourceRead===true&&page.url===person.publicNameUrl&&D.canonicalDomain(page.url)===candidate.domain)).slice(0,3);
+   const updates=[];
+   for(const person of eligible){
+    const name=person.publicName||person.name;
+    try{
+     const results=await search(`"${name}" "${candidate.company}" LinkedIn`);
+     const profiles=results.filter(hit=>D.normalizeLinkedInUrl(hit.url)&&
+       String(hit.title||'').split(/\s+[–—-]\s+|\s*\|/)[0].trim().normalize('NFKC').toLowerCase()===name.normalize('NFKC').toLowerCase()).slice(0,3);
+     const readProfiles=[];
+     for(const hit of profiles){
+      try{readProfiles.push(await read(hit.url));}
+      catch(error){if(controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error.code))throw error;}
+     }
+     const match=namedCompanyProfile(person,[...pages,...readProfiles],candidate,{D});
+     if(match)updates.push(match);
+    }catch(error){if(controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error.code))throw error;}
+   }
+   if(updates.length)addIdentities(updates);
+  };
   const diagnostics=parse(row.diagnostic_json,[]);
   if(rescopeOfficial)diagnostics.push({phase:'official',reason:'Resuming the contact-source objective after a legacy financial-archive limit; completed source tasks retained',at:new Date().toISOString()});
   const settleQuality=async()=>{
@@ -324,6 +345,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       if(published.length)person.gmailMatches=[...new Map([...(person.gmailMatches||[]),...published].map(match=>[match.email,match])).values()].slice(0,8);
      }
      report.status='partial';
+     if(input.websiteScanId&&freeContactChecks)await fillNamedWebsiteProfiles(acquiredRows);
      if(freeContactChecks&&candidate.people?.length){
       phase='contacts';diagnostics.push({phase:'identities',reason:indexReport,at:new Date().toISOString()});
      }else{
@@ -349,6 +371,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     for(const query of (strategy?strategy.queries:plan.queries.slice(0,6))){await guard();try{await search(query);}catch(error){if(error.code==='CANCELED'||controller.signal.aborted)throw error;}}
     if(!strategy||strategy.findMorePeople)await searchPeople();
     const identityRows=await allRows();
+    if(input.websiteScanId)await fillNamedWebsiteProfiles(identityRows);
     await resolveDirectoryNames(search,identityRows);
     const trace=D.tracePublicBuyers(identityRows,candidate.company,{...input.profile,companyDomain:candidate.domain});
     const profileRows=[...identityRows];

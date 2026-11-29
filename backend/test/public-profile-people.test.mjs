@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../../customer/discovery-engine.js';
-import {unresolvedProfileUrls,readPublicProfilePeople,unheldProfilePeople,publicPeopleQueries,publicPeopleCountry,isPublicProfileRow,collapseSameRecords,PUBLIC_PEOPLE_MAX_QUERIES} from '../src/public-profile-people.js';
+import {unresolvedProfileUrls,readPublicProfilePeople,unheldProfilePeople,publicPeopleQueries,publicPeopleCountry,isPublicProfileRow,collapseSameRecords,namedCompanyProfile,PUBLIC_PEOPLE_MAX_QUERIES} from '../src/public-profile-people.js';
 
 // Owner gate, 26 Nov 2026: LeadIntel itself must find the current people that a manual Perplexity search found. Three
 // of them were only in public profile excerpts ("**Role**" / "**Employer**" / "March 2023 - Present"), which no reader
@@ -164,4 +164,22 @@ test('a retrieved public employment history binds a dated role to the named empl
  assert.deepEqual(unresolvedProfileUrls([hit,page],target,D),[]);
  const ended={...page,markdown:page.markdown.replace('now:','2024-05-01:')};
  assert.deepEqual(readPublicProfilePeople([ended],target).people,[]);assert.deepEqual(unresolvedProfileUrls([hit,ended],target,D),[]);
+});
+
+test('an official named buyer can gain a unique public profile through its dedicated website field',()=>{
+ const D=globalThis.LeadIntelDiscovery;
+ const official={url:'https://'+target.domain+'/about/',sourceRead:true};
+ const buyer={id:'official-ida',name:'Ida Larsen',title:'CEO',publicNameUrl:official.url};
+ const url='https://dk.linkedin.com/in/ida-larsen-123';
+ const body='# Ida Larsen\n\nFjord Powder\n\n## Websteder\n\nVirksomhedswebsted\n    https://'+target.domain+'/';
+ const page={url,sourceRead:true,markdown:body};
+ const result=namedCompanyProfile(buyer,[official,page],target,{D});
+ assert.equal(result.publicLinkedinUrl,url);
+ assert.equal(result.publicNameUrl,official.url);
+ assert.equal(result.title,'CEO');
+ assert.equal(namedCompanyProfile(buyer,[official,{...page,markdown:body.replace('Websteder','Aktivitet')}],target,{D}),null);
+ assert.equal(namedCompanyProfile(buyer,[official,{...page,sourceRead:false}],target,{D}),null);
+ assert.equal(namedCompanyProfile(buyer,[official,page,{...page,url:url+'4'}],target,{D}),null);
+ const former=body+'\n\n## Experience\n\n- **CEO**\n**Fjord-Staal**\nMarch 2018 - October 2024';
+ assert.equal(namedCompanyProfile(buyer,[official,{...page,markdown:former}],target,{D}),null);
 });

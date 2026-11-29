@@ -79,9 +79,13 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
 
  const domain='fjord-form.dk',company='Fjord Form',home='https://'+domain+'/';
  const profile='https://dk.linkedin.com/in/karl-vester-fixture';
+ const ceoProfile='https://dk.linkedin.com/in/lars-jensen-fixture';
+ const decoy='https://dk.linkedin.com/in/lars-jensen-unrelated';
  const about='I dag ejes Fjord Form A/S af produktionsdirektør Erik Madsen og CEO Lars Jensen. Erik Madsen og Lars Jensen står for den daglige drift af virksomheden.';
  const pages=new Map([
   [home,company],[home+'om-os/',about],[home+'kontakt/','Kontakt Fjord Form'],
+  [ceoProfile,'# Lars Jensen\n\nFjord Powder ApS\n\n## Websteder\n\nVirksomhedswebsted\n    '+home+'\n\n## Aktivitet'],
+  [decoy,'# Lars Jensen\n\n## Aktivitet\n\nShared a post linking to '+home],
   [profile,'# Karl Vester\n\n**Projektleder**\n\n## Employment History\n\n### [Fjord Form](https://www.linkedin.com/company/fjord-form)\n\n- 2023-02-01 - now: Projektleder']
  ]);
  const batch=[],sequence=[];
@@ -99,13 +103,16 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
     return {data:{url,markdown,links:[],metadata:{sourceURL:url,statusCode:200}}};
    },
    search:async query=>{
+    if(/^"Lars Jensen" "Fjord Form" LinkedIn$/.test(query))return [{url:decoy,title:'Lars Jensen - Unrelated Company | LinkedIn'},{url:ceoProfile,title:'Lars Jensen - Fjord Powder | LinkedIn'}];
     if(/linkedin|projekt|project|manager/i.test(query)){
      if(sequence.includes('AI search plan'))sequence.push('public people search');
      return [{url:profile,title:'Karl Vester - Projektleder',description:'Projektleder · Erfaring: Fjord Form'}];
     }
     return [];
    },
-   registry:async()=>({status:'unsupported'}),apollo:async()=>{sequence.push('Apollo identities');return {people:[]};},
+   registry:async()=>({status:'unsupported'}),apollo:async()=>{sequence.push('Apollo identities');return {people:[{
+    id:'pending-project-manager',first_name:'Claus',last_name_obfuscated:'Ma***n',title:'Project Manager',organization:{name:company},has_email:true
+   }]};},
    plan:async(_env,_workspace,{queries})=>{
     sequence.push('AI search plan');
     return {queries:queries.slice(0,4),findMorePeople:false};
@@ -155,6 +162,11 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  async function assertResults(){
   try{await panel.getByText('3 priority buyers',{exact:true}).waitFor({timeout:12000});}
   catch(error){throw Error('Unexpected shortlist: '+await panel.innerText(),{cause:error});}
+  assert.equal(await panel.locator('.buyer-pending-identities li').filter({hasText:'Claus'}).count(),1);
+  assert.equal(await cards.filter({hasText:'Claus'}).count(),0);
+  const ceo=cards.filter({hasText:'Lars Jensen'});
+  assert.ok(await ceo.locator('a[href="'+ceoProfile+'"]').count(),'profile linked to the company survives on the CEO card');
+  assert.equal(await ceo.locator('a[href="'+decoy+'"]').count(),0);
   for(const [name,expected] of [
    ['Lars Jensen',['lj@'+domain,'Mailbox deliverable']],
    ['Erik Madsen',['em@'+domain,'Mailbox unverified']],
