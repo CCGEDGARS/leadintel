@@ -350,11 +350,21 @@ function combineDrafts(fallback,ai){
 
 
 function materialSignature(documents=[]){return JSON.stringify(documents.filter(d=>String(d.id||'').startsWith('material:')).map(d=>[d.id,d.materialRevision]));}
+async function workflowMaterialEvidence(state,materials){
+ if(state.materialSelectionReviewed){
+  const selected=(state.documents||[]).filter(doc=>String(doc.id||'').startsWith('material:'));
+  if(!selected.length)return [];
+  const cards=await materials.listCards();
+  return selected.filter(doc=>cards.some(card=>card.status==='Ready'&&'material:'+card.id===doc.id&&card.revision===doc.materialRevision));
+ }
+ const documents=await materials.profileDocuments();
+ if(!Array.isArray(documents))throw Error('Company material evidence could not be loaded. Retry before preparing your profile.');
+ return documents;
+}
 async function hydrateMaterialEvidence(){
  const state=readState(),context=captureResearchContext(state),materials=window.LeadIntelCompanyMaterials;
- if(state.materialSelectionReviewed||typeof materials?.profileDocuments!=='function')return state;
- const documents=await materials.profileDocuments();assertResearchContext(context,readState());
- if(!Array.isArray(documents))throw Error('Company material evidence could not be loaded. Retry before preparing your profile.');
+ if(typeof materials?.profileDocuments!=='function')return state;
+ const documents=await workflowMaterialEvidence(state,materials);assertResearchContext(context,readState());
  const legacy=(state.documents||[]).filter(d=>!String(d.id||'').startsWith('material:'));
  const next={...readState(),documents:[...legacy,...documents].slice(0,20)};
  if(JSON.stringify(next.documents)!==JSON.stringify(state.documents||[])){writeState(next);window.dispatchEvent(new CustomEvent('leadintel:company-research-updated',{detail:{website:next.website,materialsUpdated:true}}));}
@@ -362,7 +372,7 @@ async function hydrateMaterialEvidence(){
 }
 async function assertMaterialEvidenceCurrent(state){
  const materials=window.LeadIntelCompanyMaterials;if(typeof materials?.profileDocuments!=='function')return;
- try{const saved=readState();const documents=saved.materialSelectionReviewed?saved.documents||[]:await materials.profileDocuments();
+ try{const saved=readState();const documents=await workflowMaterialEvidence(saved,materials);
  if(materialSignature(documents)!==materialSignature(state.documents||[]))throw Error('Company material changed during preparation. Your previous answers were preserved; prepare the profile again.');
  }catch(error){error.materialEvidence=true;throw error;}
 }
