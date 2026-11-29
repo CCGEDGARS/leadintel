@@ -1,6 +1,7 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.LeadIntelCompanyLists=api;})(typeof globalThis!=='undefined'?globalThis:this,function(){
  'use strict';
  const StrategyIntegrity=typeof module==='object'&&module.exports?require('./strategy-integrity.js'):globalThis.LeadIntelStrategyIntegrity;
+ const US=typeof module==='object'&&module.exports?require('./us-market.js'):globalThis.LeadIntelUSMarket;
  const TargetCriteria=typeof module==='object'&&module.exports?require('./target-criteria.js'):globalThis.LeadIntelTargetCriteria;
  const clean=(v,n=500)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n);
  function url(v){try{const u=new URL(v);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password&&!u.port&&u.hostname.includes('.')&&!/^(?:localhost|127\.|10\.|192\.168\.|169\.254\.)|\.local$/.test(u.hostname)?u.href:'';}catch{return '';}}
@@ -30,7 +31,7 @@
   const lookalikeDeleted=[...deleted].some(id=>/(?:^|[-_])look[ -]?alike(?:[-_]|$)/i.test(id));
   if(lookalike?lookalike.active!==false&&!deleted.has(lookalike.id):!lookalikeDeleted&&(lens?lens.active!==false:!Array.isArray(market.signals)))signals.push({id:'lookalike',kind:'lookalike',name:'Lookalike',keywords:[],description:'Similarity to your selected reference companies',sourceId:lookalike?.id||'lookalike'});
   for(const s of saved){const id=clean(s.id,120);if(!id||s.active===false||deleted.has(id)||isLookalike(s)||signals.some(x=>x.id===id))continue;signals.push({id,name:clean(s.name||s.label||id,180),keywords:(Array.isArray(s.keywords)?s.keywords:String(s.keywords||'').split(/[,;\n]/)).map(v=>clean(v,120)).filter(Boolean).slice(0,10),description:clean(s.description||s.evidenceToLookFor||s.reason,700)});}
-  const result={references:refs,groups,signals,markets:(main.targetMarkets||[]).map(v=>clean(v,100)).filter(Boolean),profile:{buyerRoles:clean(main.profile?.decisionMakers||main.answers?.buyer_roles,2000),offers:clean(main.profile?.priorityOffers||main.answers?.priority_offers||main.answers?.priorityOffers,1500),idealCustomer:clean(main.profile?.idealCustomer||main.answers?.ideal_customer,1500),exclusions:clean(main.profile?.exclusions||main.answers?.exclusions,1500),website:url(main.website||main.profile?.website)}};
+  const result={...US?.scope(main.targetMarkets,main.usStates),references:refs,groups,signals,markets:(main.targetMarkets||[]).map(v=>clean(v,100)).filter(Boolean),profile:{buyerRoles:clean(main.profile?.decisionMakers||main.answers?.buyer_roles,2000),offers:clean(main.profile?.priorityOffers||main.answers?.priority_offers||main.answers?.priorityOffers,1500),idealCustomer:clean(main.profile?.idealCustomer||main.answers?.ideal_customer,1500),exclusions:clean(main.profile?.exclusions||main.answers?.exclusions,1500),website:url(main.website||main.profile?.website)}};
   return {...result,...profileOptions(main,result)};
  }
  function configuration(raw={},available={}){
@@ -45,10 +46,17 @@
   const markets=[...new Set((Array.isArray(raw.markets)?raw.markets:[]).map(v=>clean(v,100)).filter(Boolean))];if(!markets.length||markets.length>10)fail('Choose 1–10 target countries or markets.');
   const budget=Number(raw.budget??recommendedBudget(count));if(!Number.isInteger(budget)||budget<10||budget>5000)fail('Choose a research allowance between 10 and 5,000 operations.');
   const weights={};for(const s of signals){const w=Number(raw.weights?.[s.id]??1);if(!Number.isFinite(w)||w<1||w>5)fail('Signal importance must be between 1 and 5.');weights[s.id]=w;}
-  return {version:2,qualityVersion:QUALITY_VERSION,name:clean(raw.name,120)||'Company list',count,signals,referenceIds:selected,references:ids.includes('lookalike')?references:[],markets,mode:raw.mode==='all'?'all':'any',weights,budget,profile:available.profile||{}};
+  return {version:2,qualityVersion:QUALITY_VERSION,name:clean(raw.name,120)||'Company list',count,...US?.scope(markets,available.usStates),signals,referenceIds:selected,references:ids.includes('lookalike')?references:[],markets,mode:raw.mode==='all'?'all':'any',weights,budget,profile:available.profile||{}};
  }
  const contains=(text,quote)=>clean(quote,3000).length>=12&&clean(text,60000).toLowerCase().includes(clean(quote,3000).toLowerCase());
  function assess(raw,config,pages,now=Date.now()){
+  const result=assessCompany(raw,config,pages,now);
+  if(!result||result.market!=='United States')return result;
+  const evidence=US.ownEvidence(result.website,[result.identity,result.locationEvidence,result.commercialFit,...(result.profileMatches||[]),...(result.matches||[]),...pages]);
+  const match=US.match(config.usStates||[],evidence,result.company);
+  return match?{...result,usFootprint:match}:config.usStates?.length?null:result;
+ }
+ function assessCompany(raw,config,pages,now){
   if(config.qualityVersion===PROFILE_VERSION)return assessProfiles(raw,config,pages,now);
   const website=url(raw.website),host=domain(website),company=clean(raw.company,180);if(!host||!company||host===domain(config.profile.website)||config.references.some(r=>domain(r.website)===host)||raw.excluded===true)return null;
   const proof=e=>{const page=pages.find(p=>p.url===url(e?.url));return page&&contains(page.text,e.quote)?{url:page.url,quote:clean(e.quote,1000),readAt:page.readAt,date:clean(e.date,40)}:null;};
@@ -138,7 +146,7 @@
   // Optional structured size and industry rules, checked against the business register.
   if(raw.target&&!TargetCriteria)fail('Target criteria could not be loaded. Reload the page and try again.');
   const target=raw.target?TargetCriteria.normalize(raw.target):null;
-  return {version:3,qualityVersion:PROFILE_VERSION,name:clean(raw.name,120)||'Company list',count,profiles,
+  return {version:3,qualityVersion:PROFILE_VERSION,name:clean(raw.name,120)||'Company list',count,...US?.scope(markets,available.usStates),profiles,
    profileMode:raw.profileMode==='all'?'all':'any',signalMode,signals,mode:raw.mode==='all'?'all':'any',weights,
    referenceIds,references,opportunities:profiles.some(p=>p.type==='opportunity-led')?(available.opportunities||[]):[],markets,budget,
    profile:{website:base.website||'',offers:join(profiles.map(p=>p.offers))||base.offers||'',idealCustomer:join(profiles.map(p=>p.description)),exclusions:join([base.exclusions,...profiles.map(p=>p.exclusions)])},...(target?{target}:{})};
@@ -296,7 +304,7 @@
   const register=facts?.status==='found'?{registry:clean(facts.registry,40),id:clean(facts.id,40),name:clean(facts.name,180),city:clean(facts.city,120),marketingProtected:facts.marketingProtected??null,source:facts.source||null,...(facts.group?{group:facts.group}:{})}:null;
   return {excluded:false,candidate:{...candidate,target:{checks,register}}};
  }
- function criteriaSummary(c){return (c.target?TargetCriteria.describe(c.target)+' · ':'')+criteriaText(c);}
+ function criteriaSummary(c){return (c.usStates?.length?US.summary(c.usStates)+" · ":"")+(c.target?TargetCriteria.describe(c.target)+' · ':'')+criteriaText(c);}
  function criteriaText(c){return c.qualityVersion===PROFILE_VERSION?'Profiles ('+c.profileMode+'): '+c.profiles.map(p=>p.name).join(', ')+' · Buying signals: '+({off:'Profiles only',boost:'Prioritize',require:'Require'})[c.signalMode]+(c.signals.length?' ('+c.mode+'): '+c.signals.map(s=>s.name).join(', '):''):c.signals.map(s=>s.name).join(', ')+' · Match '+c.mode;}
  function mergeResult(previous,current,config){
   if(!current)return previous||null;if(!previous||previous.domain!==current.domain)return current;
@@ -318,17 +326,17 @@
    const company=field(r.company,180);if(!company)fail('Each company needs a name.');
    const score=typeof r.score==='number'&&Number.isFinite(r.score)&&r.score>=0&&r.score<=100?r.score:null;
    const scoreState=score===null?'pending':r.scoreState==='current'?'current':'previous';
-   return {company,website:url(r.website),location:field(r.location,300),score,scoreState,
+   return {company,...(r.usFootprint?.label&&url(r.usFootprint.url)?{usFootprint:{label:field(r.usFootprint.label,1200),url:url(r.usFootprint.url),quote:field(r.usFootprint.quote,1200),climate:field(r.usFootprint.climate,100)}}:{}),website:url(r.website),location:field(r.location,300),score,scoreState,
     reviewStatus:r.reviewStatus==='Checked'&&scoreState==='current'?'Checked':'Needs review',
     signals:(Array.isArray(r.signals)?r.signals:[]).map(s=>field(s,160)).filter(Boolean).slice(0,30),
     summary:field(r.summary,2000),checkedAt:field(r.checkedAt,80),
     evidence:(Array.isArray(r.evidence)?r.evidence:[]).filter(e=>e&&url(e.url)).slice(0,60).map(e=>({url:url(e.url),quote:field(e.quote,2000),date:field(e.date,80)}))};
   });
-  return {version:1,rows,context:{markets:(Array.isArray(input.context?.markets)?input.context.markets:[]).map(s=>field(s,120)).slice(0,30),signals:(Array.isArray(input.context?.signals)?input.context.signals:[]).map(s=>field(s,160)).slice(0,30),sellerWebsite:url(input.context?.sellerWebsite)}};
+  return {version:1,rows,context:{...US?.scope(input.context?.markets,input.context?.usStates),markets:(Array.isArray(input.context?.markets)?input.context.markets:[]).map(s=>field(s,120)).slice(0,30),signals:(Array.isArray(input.context?.signals)?input.context.signals:[]).map(s=>field(s,160)).slice(0,30),sellerWebsite:url(input.context?.sellerWebsite)}};
  }
  function searchSnapshot(view,context){return normalizeSearchSnapshot({context,rows:view.rows.map(row=>{
   const c=row.candidate,q=row.qualification||{},evidence=[c.sourceEvidence,c.evidence,c.buyerFit?.evidence,c.operatingEvidence].flatMap(value=>Array.isArray(value)?value:value&&typeof value==='object'?[value]:[]).filter(e=>e&&typeof e==='object');
-  return {company:c.company||c.companyName,website:c.website||('https://'+(c.domain||'')),location:c.location||c.country||c.market||'',score:row.score,scoreState:row.scoreState,reviewStatus:row.actionable?'Checked':'Needs review',signals:(Array.isArray(q.matchedSignals)?q.matchedSignals:Array.isArray(c.matchedSignals)?c.matchedSignals:[]).map(s=>typeof s==='string'?s:s.name||s.label||s.id),summary:c.description||c.summary||c.reason||'',checkedAt:c.qualification?.researchedAt||c.researchedAt||'',evidence:evidence.map(e=>({url:e.url||e.sourceUrl,quote:e.quote||e.description||e.text||e.title,date:e.date||e.publishedAt}))};
+  return {usFootprint:row.usFootprint,company:c.company||c.companyName,website:c.website||('https://'+(c.domain||'')),location:c.location||c.country||c.market||'',score:row.score,scoreState:row.scoreState,reviewStatus:row.actionable?'Checked':'Needs review',signals:(Array.isArray(q.matchedSignals)?q.matchedSignals:Array.isArray(c.matchedSignals)?c.matchedSignals:[]).map(s=>typeof s==='string'?s:s.name||s.label||s.id),summary:c.description||c.summary||c.reason||'',checkedAt:c.qualification?.researchedAt||c.researchedAt||'',evidence:evidence.map(e=>({url:e.url||e.sourceUrl,quote:e.quote||e.description||e.text||e.title,date:e.date||e.publishedAt}))};
  })});}
  // Preserve the recorded order of ties and the original snapshot fingerprint.
  function hasCompanyScore(row){return Number.isFinite(row.score)&&row.score>=0&&row.score<=100;}

@@ -1,6 +1,7 @@
 import {allowFullResearch} from './research-strategy.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
 import {reserveReasoning,researchPrompt} from './company-list-spend.js';
+import '../../customer/us-market.js';
 import '../../customer/company-lists.js';
 import {dossierSettings} from './company-dossier.js';
 import {createBuyerSourceSearch} from './buyer-source-search.js';
@@ -273,6 +274,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    finally{signal.removeEventListener('abort',abort);if(operationEvents.length)r.providers=operationEvents.slice(0,10);s.inFlight=null;}
   };
   const ask=async(prompt,signal,receipt,streamed=false)=>{
+   if(criteria.usStates?.length){
+     prompt={...prompt,instructions:prompt.instructions+' US state codes '+criteria.usStates.join(', ')+': search local segments for actual operating sites, showrooms, service or completed projects in these states. Search importers, distributors and private-label brands across the US regardless of headquarters. Read official location, coverage and company pages and quote the relevant footprint. Distinguish nationwide from regional or unverified coverage. Climate is a review flag only.'};
+   }
    prompt=researchPrompt(prompt);
    let value;
    if(services.generate)value=await services.generate(prompt,criteria);

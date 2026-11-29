@@ -36,7 +36,7 @@
  function exportTarget(){
   if(savedSearch)return savedSearch;
   const snapshot=searchState.snapshot;
-  if(snapshot&&lastSavedCopy&&lastSavedCopy.criteria.context?.sellerWebsite===snapshot.context.sellerWebsite)return lastSavedCopy;
+  if(snapshot&&lastSavedCopy&&lastSavedCopy.criteria.context?.sellerWebsite===snapshot.context.sellerWebsite&&String(lastSavedCopy.criteria.context?.usStates||[])===String(snapshot.context.usStates||[]))return lastSavedCopy;
   return null;
  }
  function paintSearch(){
@@ -105,17 +105,21 @@
   }catch(e){if(stillHere())searchMessage=e.message;}
   finally{searchBusy=false;paintSearch();}
  }
+ function footprintHtml(r){
+  const f=r.usFootprint;
+  return f?'<small><a href="'+esc(f.url)+'" target="_blank" rel="noopener noreferrer">'+esc(f.label)+'</a> '+esc(f.climate||'')+'</small>':'';
+ }
  function renderSearchSnapshot(l){
   const rows=M.inScoreOrder(l.results).map((r,i)=>{
    const hasScore=M.hasCompanyScore(r);
    const label=!hasScore?'Awaiting score':r.scoreState==='previous'?'Previous score · needs review':r.reviewStatus==='Checked'?'Current score':'Provisional score';
    const website=r.website?'<a href="'+esc(r.website)+'" target="_blank" rel="noopener noreferrer">'+esc(M.domain(r.website))+' ↗</a>':'';
    const sources=r.evidence.map(e=>'<blockquote>'+esc(e.quote)+'</blockquote><a href="'+esc(e.url)+'" target="_blank" rel="noopener noreferrer">Source'+(e.date?' · '+esc(e.date):'')+' ↗</a>').join('');
-   return '<tr><td>'+(hasScore?i+1:'—')+'</td><td><strong>'+esc(r.company)+'</strong>'+website+'</td><td>'+esc(r.location)+'</td>'+
+   return '<tr><td>'+(hasScore?i+1:'—')+'</td><td><strong>'+esc(r.company)+'</strong>'+website+'</td><td>'+esc(r.location)+footprintHtml(r)+'</td>'+
     '<td>'+(hasScore?r.score:'—')+'<small>'+label+'</small></td><td><strong>'+esc(r.reviewStatus)+'</strong><p>'+esc(r.signals.join(', '))+'</p>'+
     '<details><summary>Saved evidence</summary><p>'+esc(r.summary)+'</p>'+sources+'</details></td></tr>';
   }).join('');
-  $('company-list-content').innerHTML='<div class="cl-result-heading"><h4>'+esc(l.name)+'</h4><span>Saved search results</span></div><p>'+l.results.length+' companies · Saved '+esc(new Date(l.createdAt+'Z').toLocaleString())+'</p>'+
+  $('company-list-content').innerHTML='<div class="cl-result-heading"><h4>'+esc(l.name)+'</h4><span>Saved search results</span></div><p>'+l.results.length+' companies'+(l.criteria.context?.usStates?.length?' · '+esc(root.LeadIntelUSMarket.summary(l.criteria.context.usStates)):'')+' · Saved '+esc(new Date(l.createdAt+'Z').toLocaleString())+'</p>'+
    '<p>This copy preserves the scores, review status and sources at the time of saving. Continue research in Companies. Buying intent remains unconfirmed.</p>'+
    '<div class="cl-toolbar"><button type="button" class="secondary-btn" data-cl="csv">Download CSV</button><button type="button" class="secondary-btn" data-cl="xlsx">Download Excel</button><button type="button" class="text-btn" data-cl="delete">Delete list</button></div>'+
    '<div class="cl-table-wrap"><table><thead><tr><th>Rank</th><th>Company</th><th>Location</th><th>Company fit</th><th>Review and evidence</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
@@ -509,7 +513,7 @@
   const breakdown=r.fitScore===undefined?'':'<p>Profile fit '+esc(r.fitScore)+'/90 · Signal bonus +'+esc(r.signalBonus)+'/10</p>';
   return `<tr>
    <td><div class="cl-ranked-name"><span class="cl-rank" aria-label="Rank ${rank}">${rank}</span><div><strong>${esc(r.company)}</strong><a href="${esc(r.website)}" target="_blank" rel="noopener noreferrer">${esc(r.domain)} ↗</a></div></div></td>
-   <td class="cl-place">${esc(r.location)}</td>
+   <td class="cl-place">${esc(r.location)}${footprintHtml(r)}</td>
    <td class="cl-fit"><details data-detail="company:${esc(r.domain)}"><summary aria-label="Company fit ${esc(r.score)} out of 100 for ${esc(r.company)}. Show score details"><b>${esc(r.score)}</b><span>/100</span></summary><div class="cl-score-evidence">${breakdown}${evidence}</div></details></td>
    <td class="cl-buyer-action"><button type="button" class="secondary-btn" data-cl="buyer" data-domain="${esc(r.domain)}" ${active?'disabled title="'+esc(BUYERS_WAIT)+'"':''}>Find buyers →</button><small>Uses connected web and AI research within workspace limits.</small></td>
   </tr>`;

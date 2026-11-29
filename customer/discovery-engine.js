@@ -4,6 +4,7 @@
   if(root)root.LeadIntelDiscovery=api;
 })(typeof globalThis!=="undefined"?globalThis:this,function(){
   "use strict";
+  const US=typeof module==='object'&&module.exports?require('./us-market.js'):globalThis.LeadIntelUSMarket;
   const Dossier=typeof module==='object'&&module.exports?require('./company-dossier.js'):globalThis.LeadIntelCompanyDossier;
   const Market=typeof module==='object'&&module.exports?require('./market-engine.js'):globalThis.LeadIntelMarket;
   const StrategyIntegrity=typeof module==='object'&&module.exports?require('./strategy-integrity.js'):globalThis.LeadIntelStrategyIntegrity;
@@ -999,7 +1000,7 @@
     return clean(value).replace(/(?:https?:\/\/|(?:-?site|inurl|intitle|filetype):)\S+/gi,' ').replace(/[^\p{L}\p{N}\s-]/gu,' ').split(/\s+/).filter(Boolean).slice(0,maxWords).join(' ').slice(0,200);
   }
   function searchContextKey(profile={}){
-    const text=JSON.stringify({seller:companyIdentityDomain(profile.website),offers:splitList(profile.priorityOffers).map(clean).sort(),buyer:clean(profile.idealCustomer),markets:splitList(profile.targetMarkets).map(clean).sort(),exclusions:clean(profile.exclusions)});
+    const text=JSON.stringify({seller:companyIdentityDomain(profile.website),offers:splitList(profile.priorityOffers).map(clean).sort(),...US?.scope(splitList(profile.targetMarkets),profile.usStates),buyer:clean(profile.idealCustomer),markets:splitList(profile.targetMarkets).map(clean).sort(),exclusions:clean(profile.exclusions)});
     let a=2166136261,b=5381;for(const char of text){a=Math.imul(a^char.charCodeAt(0),16777619);b=Math.imul(b,33)^char.charCodeAt(0);}
     return `search-v1-${(a>>>0).toString(16)}-${(b>>>0).toString(16)}`;
   }
@@ -1070,7 +1071,9 @@
       const signalRow=context.signals[(family.signalIndex||0)%Math.max(context.signals.length,1)]||{};
       const signal=family.route==='signal'?splitList(signalRow.keywords||signalRow.name).map(x=>searchPhrase(x,8)).slice(0,2).join(' '):'';
       const positive=family.route!=='signal'?context.positive.slice(0,4).join(' '):'';
-      let query=clean([marketSearchNames(market),context.audience,signal,family.phrase,positive,index%3===0?marketSiteFilter(market):''].filter(Boolean).join(' '));
+      const codes=market==='United States'?profile.usStates:null;
+      const area=codes?.length?(index%2===0?US.states[codes[Math.floor(index/2)%codes.length]]+' operating locations projects showrooms':'US importers distributors private label brands'):'';
+      let query=clean([marketSearchNames(market),area,context.audience,signal,family.phrase,positive,index%3===0?marketSiteFilter(market):''].filter(Boolean).join(' '));
       if(query.length>480)query=query.slice(0,481).replace(/\s+\S*$/,'').slice(0,480);
       for(const token of excluded.split(' ').filter(Boolean))if(query.length+token.length+1<=600)query+=' '+token;
       if(attempted.has(query.toLowerCase()))continue;
@@ -3828,18 +3831,28 @@
     const assessment=candidate.buyerFit;if(assessment?.version!==2||assessment.context!==buyerFitContext(profile))return null;
     return parseBuyerFit(JSON.stringify({companies:[{domain:candidate.domain,...assessment}]}),[{...candidate,buyerFit:undefined}],profile)[0].buyerFit||null;
   }
+  function footprintFor(candidate,codes){
+    const host=companyIdentityDomain(candidate.website||candidate.domain);
+    return US.match(codes,US.ownEvidence('https://'+host,trustedEvidence(candidate)),candidate.company);
+  }
   function rankCompanyResults(state={},options={}){
     const score=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=100?value:null;
     const assess=options.assess||((c)=>c.qualification||{}),isCurrent=options.isCurrent||(()=>true),byKey=new Map();
     const sources=[['pipeline',state.pipeline||[]],['selected',state.selectedProspects||[]],['review',state.potentialMatches||[]],['candidate',state.candidates||[]]];
     for(const [priority,[source,companies]] of sources.entries())for(const [index,candidate]of companies.entries()){
       const key=companyIdentityDomain(candidate.domain||candidate.website)||'name:'+clean(candidate.company||candidate.companyName).toLowerCase();if(key==='name:')continue;
+      const country=clean(candidate.market||candidate.country);
+      let usFootprint;
+      if(US&&(US.isUS(country)||!country&&options.usStates?.length)){
+        usFootprint=footprintFor(candidate,options.usStates);
+        if(options.usStates?.length&&!usFootprint)continue;
+      }
       const qualification=assess(candidate)||{},contextCurrent=isCurrent(candidate),current=contextCurrent&&candidate.needsRecheck!==true&&!qualification.gaps?.some(gap=>/^Refresh company verification/.test(gap));
       const currentScore=current&&qualification.commercial?score(qualification.score):null;
       const saved= candidate.qualification?.qualificationKind==='company'?score(candidate.qualification.score):null;
       const previous=saved??(candidate.buyerFit?.version===2?score(candidate.buyerFit.fit):null);
       const value=currentScore??previous,scoreState=currentScore!==null?'current':value!==null?'previous':'pending';
-      const row={candidate,qualification,score:value,scoreState,actionable:source!=='review'&&current&&qualification.eligible===true,storedIndex:source==='candidate'?index:-1,source,key};
+      const row={candidate,...(usFootprint?{usFootprint}:{}),qualification,score:value,scoreState,actionable:source!=='review'&&current&&qualification.eligible===true,storedIndex:source==='candidate'?index:-1,source,key};
       const stamp=Date.parse(candidate.qualification?.researchedAt||candidate.researchedAt||'')||0,old=byKey.get(key);
       const freshness=Number(contextCurrent);
       if(!old||freshness>old.freshness||freshness===old.freshness&&(stamp>old.stamp||stamp===old.stamp&&priority>old.priority)){if(row.score===null&&old?.row.score!==null&&old?.row.score!==undefined){row.score=old.row.score;row.scoreState='previous';}byKey.set(key,{row,stamp,priority,freshness});}else if(old.row.score===null&&row.score!==null){old.row={...old.row,score:row.score,scoreState:'previous'};}
@@ -3884,6 +3897,7 @@
     const rules=qualificationRules(settings),evidence=trustedEvidence(candidate),gaps=[];
     const domain=companyIdentityDomain(candidate.domain||candidate.website),exclusions=evaluateExclusions(candidate,profile.exclusions);
     const selectedMarkets=splitList(profile.targetMarkets);
+    if(profile.usStates?.length&&US.isUS(candidate.market)&&!footprintFor(candidate,profile.usStates))gaps.push('Verify an operating location in a selected US state or an importer, distributor or private-label role');
     if(selectedMarkets.length&&!selectedMarkets.some(market=>marketRule(market)&&marketRule(market)?.code===marketRule(candidate.market)?.code||clean(market).toLowerCase()===clean(candidate.market).toLowerCase()))gaps.push('Company market is outside the selected target markets');
     const official=evidence.filter(e=>EvidencePolicy.firstParty(e.url,domain)&&EvidencePolicy.researchText(e.text||e.description).length>=120);
     const independent=new Set(evidence.map(e=>companyIdentityDomain(e.url))).size;

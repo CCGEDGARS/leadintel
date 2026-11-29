@@ -17,7 +17,7 @@ export async function taskOptions(env,w,flowId){
  const {results:flows=[]}=await sql(env,'SELECT id,name,revision FROM saved_flows WHERE workspace_id=? ORDER BY created_at,id LIMIT 10',w).all();
  const row=flowId&&await savedFlowRow(env,w,flowId),payload=row?await savedFlowPayload(env,row):{main:{}},main=payload.main||{},available=M.options(main),policy=await readAdditionalContactPolicy(env,w);
  // Freeze only research context, not message drafts, delivery controls or credentials.
- const frozen=Object.fromEntries(['website','profile','answers','targetMarkets','market','referenceCustomers','referenceCustomerPortfolio'].filter(k=>main[k]!==undefined).map(k=>[k,main[k]]));
+ const frozen=Object.fromEntries(['website','profile','answers','targetMarkets','usStates','market','referenceCustomers','referenceCustomerPortfolio'].filter(k=>main[k]!==undefined).map(k=>[k,main[k]]));
  if(frozen.market){
   frozen.market=globalThis.LeadIntelStrategyIntegrity.executionMarketForState(main);
   frozen.market={...Object.fromEntries(['icps','deletedSignalIds','opportunities','researchContextStale'].filter(k=>Object.hasOwn(frozen.market,k)).map(k=>[k,frozen.market[k]])),signals:frozen.market.signals||[],strategy:frozen.market.strategy,positioning:frozen.market.positioning};
