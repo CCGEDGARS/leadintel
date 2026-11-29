@@ -87,7 +87,8 @@ function loadState(){
     return base;
   }catch{return defaultState();}
 }
-function saveState(){
+function saveState(){return persistMainState(false);}
+function persistMainState(applyMaterialSelection){
   if(!state||(window.LeadIntelAccountCache&&window.LeadIntelServerBridge?.ready!==true))return;
   // The customer modal, Messages and the main journey share this storage key.
   // Preserve independently owned fields when an older in-memory app state saves.
@@ -103,7 +104,7 @@ function saveState(){
     if(Object.hasOwn(current,'researchMeta'))state.researchMeta=current.researchMeta;
     // Materials owns its evidence and coverage metadata. Preserve its latest
     // records (including removals) instead of flushing a normalized stale copy.
-    if(Array.isArray(current.documents))state.documents=[...(state.documents||[]).filter(doc=>!String(doc?.id||'').startsWith('material:')),...current.documents.filter(doc=>String(doc?.id||'').startsWith('material:'))];
+    if(!applyMaterialSelection&&Array.isArray(current.documents))state.documents=[...(state.documents||[]).filter(doc=>!String(doc?.id||'').startsWith('material:')),...current.documents.filter(doc=>String(doc?.id||'').startsWith('material:'))];
     if(typeof checkStrategyLocalPersistence==='function'&&!checkStrategyLocalPersistence(current))return false;
   }catch{showToast("Saved workspace could not be compared safely. Your local edits are retained; retry after reviewing the saved version.");return false;}
   if(typeof syncStrategyApproval==='function')syncStrategyApproval();
@@ -139,7 +140,7 @@ function persistNavigationStep(step){
 }
 function setStep(step,{review=false}={}){
   if(!state)return false;
-  const reviewingCompanies=review&&Number(step)===5&&Boolean(state.profile&&(state.website||state.profile.website));
+  const reviewingCompanies=review&&Number(step)===5&&Boolean(state.profile&&(state.website||state.profile.website||LeadIntelProfile.hasSellerMaterial(state)));
   if(Number(step)>=4&&!reviewingCompanies&&!campaignModuleAllowed(step)&&!LeadIntelTargeting.isConfirmed(state)){LeadIntelTargeting.focusRequired(window,state);return false;}
   if(Number(step)>=4&&!reviewingCompanies&&!campaignModuleAllowed(step)&&!state.approved){
     LeadIntelTargeting.focusControl(window,{step:state.profile?3:2,id:state.profile?'approve-profile':'analyze-company',message:'Approve your reviewed profile before continuing to Strategy.'});return false;
@@ -164,7 +165,7 @@ function restoreResetLanding(){
 function updateCompleteness(){
   const score=LeadIntelProfile.calculateCompleteness(state);const scoreEl=$("completeness-score"),ring=$("progress-ring"),caption=$("completeness-caption");if(!scoreEl||!ring||!caption)return;
   scoreEl.textContent=`${score}%`;ring.style.setProperty("--p",score);
-  caption.textContent=!state.website?"Add your website to begin.":!state.targetMarkets.length?"Choose at least one target market.":score<70?"Core context ready. Optional enrichment improves precision.":score<95?"Strong context. Add more only where useful.":"Ready for intelligence analysis.";
+  caption.textContent=!state.website&&!LeadIntelProfile.hasSellerMaterial(state)?"Add company information to begin.":!state.targetMarkets.length?"Choose at least one target market.":score<70?"Core context ready. Optional enrichment improves precision.":score<95?"Strong context. Add more only where useful.":"Ready for intelligence analysis.";
 }
 function renderTargetMarkets(){
   const selected=LeadIntelProfile.normalizeTargetCountries(state.targetMarkets);state.targetMarkets=selected;
@@ -207,6 +208,9 @@ function addCustomTargetMarket(){
   setTargetMarkets([...state.targetMarkets,...additions]);input.value="";showToast(`${additions.length===1?additions[0]:`${additions.length} countries`} added`);
 }
 function syncInputsFromState(){
+  if($("profile-pdf-selection")&&$("profile-pdf-selection").dataset.reviewScope!==pdfSelectionScope())$("profile-pdf-selection").textContent=state.materialSelectionReviewed?"Selected materials: "+((state.documents||[]).filter(doc=>doc.managedMaterial).map(doc=>doc.name).join(", ")||"None"):"";
+  if($("seller-name"))$("seller-name").value=state.sellerName||"";
+  if($("seller-description"))$("seller-description").value=state.sellerDescription||"";
   $("company-website").value=(state.setupWebsiteDraft??state.website).replace(/^https?:\/\//,"").replace(/\/$/,"");const additionalLinks=$("additional-links");if(additionalLinks)additionalLinks.value=state.additionalLinks.join("\n");
   document.querySelectorAll("[data-question]").forEach(el=>el.value=state.answers[el.dataset.question]||"");renderTargetMarkets();renderDocuments();renderTargetingConfirmation();brandIdentityUI?.sync?.(state.brandIdentity);
   // Activation may render before authenticated hydration restores the URL field.
@@ -400,12 +404,57 @@ function commitPendingAnswers(){if(answerCommitTimer===null&&!pendingAnswerEdits
 function loadStateKeepingTypedAnswers(){const typed=[...pendingAnswerEdits].map(id=>[id,state?.answers?.[id]]);const next=loadState();for(const [id,value] of typed)if(typeof value==='string'&&next?.answers)next.answers[id]=value;return next;}
 function validateStep1(){
   readSources();
-  if(!state.website){$("step1-error").textContent="Enter a valid company website.";return false;}
+  if(!state.website&&!LeadIntelProfile.hasSellerMaterial(state)){$("step1-error").textContent="Describe your company, select a readable PDF or activate a website.";return false;}
   if(!state.targetMarkets.length){$("step1-error").textContent="Choose at least one target market.";return false;}
   $("step1-error").textContent="";return true;
 }
-function validateStep2(){if(readAnswers({fields:[]})===false){$("step2-error").textContent="Review conflicting changes with Confirm targeting before continuing. Your answers are retained.";return false;}if(!LeadIntelProfile.canBuildProfile(state)){$("step2-error").textContent="Add a valid company website and target market in Setup first.";return false;}$("step2-error").textContent="";return true;}
+function validateStep2(){if(readAnswers({fields:[]})===false){$("step2-error").textContent="Review conflicting changes with Confirm targeting before continuing. Your answers are retained.";return false;}if(!LeadIntelProfile.canBuildProfile(state)){$("step2-error").textContent="Add company information and a target market in Setup first.";return false;}$("step2-error").textContent="";return true;}
 
+function pdfSelectionScope(){
+  return JSON.stringify([profileApprovalContext(),state.myFlow?.id,state.website,state.sellerName,state.sellerDescription,(state.documents||[]).map(doc=>[doc.id,doc.materialRevision])]);
+}
+async function reviewProfilePdfs(){
+  const host=$("profile-pdf-selection"),button=$("review-profile-pdfs");
+  const account=profileApprovalContext(),scope=pdfSelectionScope();
+  host.dataset.reviewScope=scope;
+  const current=()=>profileApprovalCurrent(account)&&scope===pdfSelectionScope()&&!window.LeadIntelServerBridge?.conflict;
+  host.replaceChildren();button.disabled=true;
+  try{
+    const library=await window.LeadIntelCompanyMaterials.profileDocuments();
+    if(!current()){host.textContent="The workflow changed. Open the PDF selection again.";return;}
+    const saved=(state.documents||[]).filter(doc=>doc.managedMaterial);
+    const versions=new Map([...saved,...library].map(doc=>[doc.id+"@"+doc.materialRevision,doc]));
+    if(!versions.size){host.textContent="Upload a PDF and wait for its text to be ready.";return;}
+    const choices=[];
+    for(const doc of versions.values()){
+      const label=document.createElement("label"),box=document.createElement("input"),details=document.createElement("details"),summary=document.createElement("summary"),text=document.createElement("pre");
+      box.type="checkbox";box.checked=saved.some(row=>row.id===doc.id&&row.materialRevision===doc.materialRevision);
+      label.append(box,document.createTextNode(" "+doc.name+" · version "+doc.materialRevision));
+      summary.textContent="Review extracted evidence";text.textContent=doc.text;
+      details.append(summary,text);host.append(label,details);choices.push({doc,box});
+      box.addEventListener("change",()=>{if(box.checked)for(const other of choices)if(other.box!==box&&other.doc.id===doc.id)other.box.checked=false;});
+    }
+    if(state.profile){
+      const comparison=document.createElement("details"),title=document.createElement("summary"),body=document.createElement("p");
+      title.textContent="Compare with current profile";
+      body.textContent=[state.profile.companyName,state.profile.companyOverview,state.profile.priorityOffers,state.profile.proofPoints].filter(Boolean).join("\n\n");
+      comparison.append(title,body);host.append(comparison);
+    }
+    const apply=document.createElement("button");apply.type="button";apply.className="secondary-btn";apply.textContent="Apply PDF selection";
+    apply.addEventListener("click",()=>{
+      if(!current()||!profileReviewCurrent()){host.textContent="The workflow changed. Open the PDF selection again.";return;}
+      const selected=choices.filter(row=>row.box.checked).map(row=>row.doc);
+      state.documents=[...(state.documents||[]).filter(doc=>!doc.managedMaterial),...selected];
+      state.materialSelectionReviewed=true;state.approved=false;state.market.strategyApproved=false;
+      invalidateStrategicOutputs(false);
+      if(persistMainState(true)!==true){host.textContent="The selection could not be saved. Review the workspace save status.";return;}
+      host.textContent=selected.length?"Selected PDFs: "+selected.map(doc=>doc.name).join(", "):"No library PDFs selected.";
+      renderDocuments();updateNavigationAvailability();updateCompleteness();
+    });
+    host.append(apply);
+  }catch(error){if(current())host.textContent=error.message;}
+  finally{button.disabled=false;}
+}
 async function getPdfModule(){
   if(pdfModule)return pdfModule;
   pdfModule=await import(`https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/build/pdf.min.mjs`);
@@ -467,7 +516,7 @@ async function analyzeCompany(targetStep=3){
   try{
   const current=()=>state===original&&profileApprovalCurrent(context)&&profileApprovalSignature(state)===signature&&profileApprovalSignature(JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}'))===signature;
   setStep(3);$("profile-content").hidden=true;$("analysis-state").hidden=false;$("analysis-log").innerHTML="";
-  const sources=[{url:state.website,type:"website"},...state.additionalLinks.map(url=>({url,type:"link"}))].filter(source=>!(state.scrapedSources||[]).some(saved=>LeadIntelProfile.normalizeUrl(saved.url)===LeadIntelProfile.normalizeUrl(source.url)&&saved.extracted!==false&&String(saved.text||'').trim()));
+  const sources=[{url:state.website,type:"website"},...state.additionalLinks.map(url=>({url,type:"link"}))].filter(source=>source.url).filter(source=>!(state.scrapedSources||[]).some(saved=>LeadIntelProfile.normalizeUrl(saved.url)===LeadIntelProfile.normalizeUrl(source.url)&&saved.extracted!==false&&String(saved.text||'').trim()));
   analysisStatus(sources.length?"Reading missing company sources…":"Using saved company evidence…","Saved readable sources are reused. Missing evidence remains visible in the profile.");
   analysisLog(`Target markets: ${state.targetMarkets.join(" · ")}`);
   const sourceResults=await Promise.all(sources.map(async(source,index)=>{
@@ -481,7 +530,7 @@ async function analyzeCompany(targetStep=3){
     else analysisLog(index===0?"Main website unavailable":`Source ${index} unavailable`,"warn");
   }
   const usable=collected.filter(x=>x.text);
-  if(!usable.length&&!state.documents.some(doc=>doc.text)){analysisStatus('Company sources unavailable','Your saved work is retained. Retry company research when sources are available.');return false;}
+  if(!usable.length&&!LeadIntelProfile.hasSellerMaterial(state)){analysisStatus('Company sources unavailable','Your saved work is retained. Retry company research when sources are available.');return false;}
   analysisStatus("Synthesizing strategic context…","Optional answers enrich the website evidence; missing answers remain explicit intelligence gaps.");
   analysisLog(`${usable.length} saved web sources readable`);analysisLog(`${state.documents.filter(d=>d.text).length} PDFs with extracted text`);
   const profile=LeadIntelProfile.buildCompanyIntelligenceProfile({...state,scrapedSources:usable});
@@ -572,7 +621,7 @@ function profileApprovalSignature(value={}){
   const fields=(profileFields||[]).map(([key])=>[key,profile[key]??'']);
   const canonical=Object.keys(profile.canonical?.fields||{}).sort().map(key=>{const record=profile.canonical.fields[key];return [key,record.value,record.status,record.provenance,[...(record.sourceIds||[])].sort()];});
   const answers=Object.keys(normalized.answers||{}).sort().map(key=>[key,normalized.answers[key],normalized.answerStatus?.[key]||'']);
-  return JSON.stringify([normalized.website,normalized.targetMarkets,fields,canonical,answers,normalized.scrapedSources,normalized.documents,normalized.workspaceGoals?.successOutcome||value.workspaceGoals?.successOutcome||'']);
+  return JSON.stringify([normalized.website,normalized.sellerName,normalized.sellerDescription,normalized.targetMarkets,fields,canonical,answers,normalized.scrapedSources,normalized.documents,normalized.workspaceGoals?.successOutcome||value.workspaceGoals?.successOutcome||'']);
 }
 function profileApprovalContext(){return JSON.stringify([window.LeadIntelServerBridge?.workspace?.id||'',window.LeadIntelServerBridge?.session?.user?.id||'',window.LeadIntelServerBridge?.session?.authenticated,localStorage.getItem('leadintel_account_context_v1')]);}
 function profileApprovalCurrent(context){return context===profileApprovalContext()&&window.LeadIntelServerBridge?.ready!==false&&(!window.LeadIntelAccountCache||typeof window.LeadIntelAccountCache.current==='function'&&window.LeadIntelAccountCache.current());}
@@ -688,7 +737,7 @@ async function openModule(step){
   const target=Number(step)||1;
   if(campaignModuleAllowed(target)){try{if(typeof window.LeadIntelCampaignModuleLoader!=='function')throw Error('Messages are still loading. Your campaign is saved; retry in a moment.');await window.LeadIntelCampaignModuleLoader(target);if(!campaignModuleAllowed(target))return false;setStep(target);return true;}catch(error){showToast(error.message||'Campaign workspace could not load. Retry.');return false;}}
   if(target>=4&&!requireConfirmedTargeting())return false;
-  if(!LeadIntelProfile.canAccessModule(state,target)){LeadIntelTargeting.focusControl(window,{step:1,id:state.website?"target-country":"company-website",message:state.website?"Choose a target country before continuing.":"Add your company website before continuing."});return false;}
+  if(!LeadIntelProfile.canAccessModule(state,target)){LeadIntelTargeting.focusControl(window,{step:1,id:state.website||LeadIntelProfile.hasSellerMaterial(state)?"target-country":"seller-description",message:state.website||LeadIntelProfile.hasSellerMaterial(state)?"Choose a target country before continuing.":"Describe your company, select a PDF or activate a website in Setup."});return false;}
   if(target<=2){setStep(target);return true;}
   if(!state.profile)return analyzeCompany(Math.min(target,3));
   if(target>=4&&!state.approved){setStep(3);showToast("Approve the profile before continuing");return false;}
@@ -1044,7 +1093,7 @@ function researchModeUi(mode){
   };
 }
 function openResearchPreview(mode){
-  if(!state.profile){showToast("Add your website and target market so LeadIntel can build a profile first");return;}
+  if(!state.profile){showToast("Add company information and a target market in Setup first");return;}
   pendingResearchMode=normalizeResearchMode(mode);
   const originalSourceTypes=[...(state.market.researchSourceTypes||[])],sourceTypes=[...originalSourceTypes];
   if(pendingResearchMode!=="quick"&&!state.market.researchSourceTypesCustomized&&sourceTypes.length===1&&sourceTypes[0]==="news")sourceTypes.splice(0,1,"news","jobs","investments","company","registries");
@@ -1096,7 +1145,7 @@ function addSuggestedSources(){
 }
 async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=null}={}){
   if(activeMarketResearchRun&&marketResearchScopeCurrent(activeMarketResearchRun)&&!activeMarketResearchRun.controller.signal.aborted)return;
-  if(!state.profile){showToast("Add your website and target market so LeadIntel can build a profile first");return;}
+  if(!state.profile){showToast("Add company information and a target market in Setup first");return;}
   ensureMarketStrategySeeded();readMarketEdits();readResearchSettings();
   const mode=normalizeResearchMode(modeOverride||$("research-mode").value);
   if(previewDraft&&previewDraft.mode===mode&&!state.market.researchSourceTypesCustomized&&JSON.stringify(state.market.researchSourceTypes)===JSON.stringify(previewDraft.originalSourceTypes))state.market.researchSourceTypes=[...previewDraft.sourceTypes];
@@ -1686,6 +1735,8 @@ async function runMonitoringNow(){
 }
 async function markMonitoringAlertRead(id){const context=captureMonitoringContext();try{await monitoringApi(`/api/market-monitoring/alerts/${encodeURIComponent(id)}`,{method:'PATCH',body:JSON.stringify({status:'read'})},context);if(monitoringContextCurrent(context))await loadMonitoringServerState(true);}catch(error){if(monitoringContextCurrent(context))showToast(error.message);}}
 function renderMarketStrategy(){
+  if($("priority-buyer-role")&&document.activeElement!==$("priority-buyer-role"))$("priority-buyer-role").value=state.market.priorityBuyerRole||"";
+  if($("campaign-requirements")&&document.activeElement!==$("campaign-requirements"))$("campaign-requirements").value=state.market.campaignRequirements||"";
   renderResearchReports();
   if(!state.profile)return;
   // Display saved Strategy as-is. Preparation and prerequisite enforcement run
@@ -1787,6 +1838,8 @@ function strategyHandoffModel(){
     hasLimitedResults:lowSignalCoverage||lowEvidenceCoverage||incompleteResearch,
     summary:[
       ["Your company (Step 1)",[state.profile?.companyName,state.website].filter(Boolean).join(" · ")||"Not set"],
+      ...(state.market.priorityBuyerRole?[["Prioritise among qualified buyers",state.market.priorityBuyerRole]]:[]),
+      ...(state.market.campaignRequirements?[["Workflow instructions",state.market.campaignRequirements]]:[]),
       ["Approved offer",state.profile?.priorityOffers||"Not set"],
       ["Active ICPs",icps.map(item=>item.name||item.description).filter(Boolean).join(" · ")||"None"],
       ["Buying signals",signals.map(item=>item.name).filter(Boolean).join(" · ")||"None"],
@@ -2032,6 +2085,24 @@ function bind(){
     readSources();
   });
   $("company-website").addEventListener("change",readSources);
+  for(const [id,key] of [["seller-name","sellerName"],["seller-description","sellerDescription"]]){
+    $(id)?.addEventListener("change",()=>{
+      if(state[key]===$(id).value)return;
+      state[key]=$(id).value;
+      if(state.profile){invalidateStrategicOutputs(false);if(key==="sellerName"&&state.sellerName)state.profile.companyName=state.sellerName;if(key==="sellerDescription"&&state.sellerDescription)state.profile.companyOverview=state.sellerDescription;}
+      saveState();updateCompleteness();updateNavigationAvailability();
+    });
+  }
+  $("review-profile-pdfs")?.addEventListener("click",reviewProfilePdfs);
+  document.addEventListener("change",event=>{
+    if(!["campaign-requirements","companies-requirements","priority-buyer-role"].includes(event.target.id))return;
+    const key=event.target.id==="priority-buyer-role"?"priorityBuyerRole":"campaignRequirements";
+    const value=event.target.value;
+    if(value===state.market[key])return;
+    state.market[key]=value;state.market.strategyApproved=false;
+    if(saveState()!==true){showToast("Review the workspace save status before continuing.");return;}
+    renderMarketStrategy();showToast("Campaign requirements saved. Review Strategy before the next search.");
+  });
   // The optional Setup simplifier can remove this retired control before the
   // verified app starts. Keep binding activation and the remaining journey.
   $("additional-links")?.addEventListener("input",readSources);

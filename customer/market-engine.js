@@ -75,7 +75,7 @@
 
   function strategyActivationRequirement(state={},targetingConfirmed=false){
     const task=(step,id,reason)=>({available:false,target:'prerequisite',step,id,reason,action:'Complete previous step'});
-    if(!clean(state.website))return task(1,'company-website','Add your company website before enabling this profile or signal.');
+    if(!clean(state.website)&&!clean(state.sellerDescription)&&!state.documents?.some(doc=>clean(doc?.text)))return task(1,'company-website','Add a company description, readable PDF or website in Setup.');
     if(!splitList(state.targetMarkets).length)return task(1,'target-country','Choose a target country before enabling this profile or signal.');
     if(!state.profile)return task(2,'analyze-company','Analyze your company before enabling this profile or signal.');
     if(!targetingConfirmed)return task(2,'confirm-targeting','Complete and confirm your targeting answers before enabling this profile or signal.');
@@ -135,6 +135,8 @@
     const active=(market.icps||[]).filter(item=>item.active!==false);
     const merge=field=>[...new Set(active.map(item=>clean(item[field])).filter(Boolean))].join('; ');
     const result={...profile};
+    if(market.priorityBuyerRole)result.priorityBuyerRole=market.priorityBuyerRole;
+    if(market.campaignRequirements)result.campaignRequirements=market.campaignRequirements;
     if(configured){
       for(const [field,key] of Object.entries({idealCustomer:'description',targetMarkets:'targetMarkets',decisionMakers:'buyerRoles',priorityOffers:'offers',opportunityValue:'value'})){
         result[field]=active.length?(merge(key)||profile[field]||''):'';
@@ -576,7 +578,7 @@
       researchProfileLink:input.researchProfileLink&&typeof input.researchProfileLink==="object"?{linkedAt:clean(input.researchProfileLink.linkedAt),evidenceDate:clean(input.researchProfileLink.evidenceDate),sourceCount:Math.max(0,Number(input.researchProfileLink.sourceCount)||0)}:null,
       researchReportsInitialized:input.researchReportsInitialized===true,
       researchReports:typeof globalThis.LeadIntelResearchReport?.normalize==='function'?globalThis.LeadIntelResearchReport.normalize(input.researchReports):(Array.isArray(input.researchReports)?input.researchReports:[]).slice(0,10),
-      researchStatus:allowed.has(input.researchStatus)?input.researchStatus:"idle",researchMode,researchSourceTypes:researchSourceTypes.length||input.researchSourceTypesCustomized===true?researchSourceTypes:defaultResearchSources,researchSourceTypesCustomized:input.researchSourceTypesCustomized===true,researchCustomSources,researchInstructions,
+      researchStatus:allowed.has(input.researchStatus)?input.researchStatus:"idle",researchMode,researchSourceTypes:researchSourceTypes.length||input.researchSourceTypesCustomized===true?researchSourceTypes:defaultResearchSources,researchSourceTypesCustomized:input.researchSourceTypesCustomized===true,researchCustomSources,researchInstructions,...(clean(input.priorityBuyerRole)?{priorityBuyerRole:clean(input.priorityBuyerRole).slice(0,120)}:{}),...(typeof input.campaignRequirements==="string"&&input.campaignRequirements?{campaignRequirements:input.campaignRequirements.slice(0,4000)}:{}),
       researchHistory:(Array.isArray(input.researchHistory)?input.researchHistory:[]).slice(0,20).map(item=>({id:clean(item?.id),mode:RESEARCH_MODES[item?.mode]?item.mode:"quick",status:clean(item?.status),sourceCount:Math.max(0,Number(item?.sourceCount)||0),queryCount:Math.max(0,Number(item?.queryCount)||0),completedAt:clean(item?.completedAt)})).filter(item=>item.id),monitoring:normalizeMonitoring(input.monitoring),
       researchStartedAt:Math.max(0,Number(input.researchStartedAt)||0),researchPhase:clean(input.researchPhase),openAiRetryProgress:input.openAiRetryProgress&&typeof input.openAiRetryProgress==="object"?{...input.openAiRetryProgress}:null,researchContextFingerprint:String(input.researchContextFingerprint||"").slice(0,20000),lastResearchAt:clean(input.lastResearchAt),marketConditions:input.marketConditions&&typeof input.marketConditions==="object"?input.marketConditions:null,researchQuality:input.researchQuality&&typeof input.researchQuality==="object"?input.researchQuality:null,researchContextStale:input.researchContextStale===true,strategyApproved:Boolean(input.strategyApproved),strategyApprovedAt:clean(input.strategyApprovedAt),contentLanguage:['en','lv'].includes(input.contentLanguage)?input.contentLanguage:'',contentVariants:input.contentVariants&&typeof input.contentVariants==='object'?input.contentVariants:{}
     };

@@ -109,3 +109,24 @@ test('pinned workflow scheduled through the app retains its approved context whe
  await app.scheduled({cron:'0 * * * *',scheduledTime:Date.now()},env,{waitUntil:p=>pending.push(p)},jobs);await Promise.all(pending);
  assert.deepEqual(stages,WORKFLOW_STAGES);assert.equal(env.DB.raw.prepare('SELECT status FROM approved_workflow_runs WHERE flow_id=?').get(created.id).status,'completed');
 });
+
+test('a protected website-free workflow copies its exact brief and PDF revisions and stays independent after editing',async()=>{
+ const env=await fixture(),initial=await getCustomerState(env,'w1'),main=initial.payload.main;
+ const requirements='Prioritise industrial capacity.\nUse Danish for the first draft.';
+ Object.assign(main,{website:'',sellerName:'Example Works',sellerDescription:'Industrial fabrication',materialSelectionReviewed:true,documents:[{id:'material:a',materialId:'a',managedMaterial:true,materialRevision:2,name:'Offer.pdf',text:'Custom steel structures'}]});
+ main.market.campaignRequirements=requirements;main.market.priorityBuyerRole='Production Director';
+ await putCustomerState(env,{workspaceId:'w1',userId:'u1',expectedVersion:initial.version,schemaVersion:1,payload:initial.payload,role:'owner'});
+ let state=await getCustomerState(env,'w1');
+ const original=await ok(await call(env,'',{action:'create',name:'Denmark',workspaceVersion:state.version,config}));
+ const duplicate=await ok(await call(env,original.id,{action:'duplicate',revision:1,name:'Sweden copy'}));
+ const opened=await ok(await call(env,duplicate.id,{action:'open',revision:1,workspaceVersion:state.version}));
+ const edited=opened.state.payload.main;
+ assert.equal(edited.market.campaignRequirements,requirements);assert.equal(edited.market.priorityBuyerRole,'Production Director');
+ assert.equal(edited.documents[0].materialRevision,2);assert.equal(edited.website,'');assert.equal(edited.market.strategyApproved,false);
+ edited.market.campaignRequirements='Use Swedish.';edited.documents=[];
+ await putCustomerState(env,{workspaceId:'w1',userId:'u1',expectedVersion:opened.state.version,schemaVersion:1,payload:opened.state.payload,role:'owner'});
+ state=await getCustomerState(env,'w1');
+ const restored=await ok(await call(env,original.id,{action:'open',revision:1,workspaceVersion:state.version}));
+ assert.equal(restored.state.payload.main.market.campaignRequirements,requirements);
+ assert.deepEqual(restored.state.payload.main.documents,main.documents);
+});

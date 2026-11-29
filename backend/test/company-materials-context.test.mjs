@@ -28,3 +28,11 @@ test('translated analysis metadata can retrieve a Latvian reference for English 
  const env=await fixture();await env.DB.prepare("UPDATE company_materials SET analysis_json=? WHERE id='a'").bind(JSON.stringify({...analysis,summary:'Sales training for manufacturing managers',evidence:[{location:'page:1',quote:'Ļoti vērtīgas pārdošanas apmācības ražošanas uzņēmuma vadītājiem.'}]})).run();
  const selected=await api.selectCompanyMaterials(env,'w1','manufacturing sales training');assert.equal(selected.length,1);assert.match(selected[0].evidence[0].quote,/pārdošanas/);assert.ok(!selected[0].summary);
 });
+
+test('an explicit workflow PDF selection restricts writing evidence to the selected document revision',async()=>{
+ const env=await fixture(),query='manufacturing sales training';
+ for(const selected of [[],[{id:'b',revision:1}],[{id:'a',revision:2}]]){
+  assert.deepEqual(await api.selectCompanyMaterials(env,'w1',query,selected),[]);
+ }
+ assert.equal((await api.selectCompanyMaterials(env,'w1',query,[{id:'a',revision:1}]))[0].filename,'a.pdf');
+});

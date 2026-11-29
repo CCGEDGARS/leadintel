@@ -3,7 +3,7 @@ const src=fs.readFileSync(require.resolve('../process-map.js'),'utf8');
 test('nested channel shortcuts reach their own validation while stage navigation retains the Setup gate',()=>{
  const w=new JSDOM('<div id="commercial-process-map"></div><ol class="steps"><li data-step-marker="6" data-workflow-stage="6"><button data-message-channel="linkedin">LinkedIn</button></li></ol>').window;
  const activation=fs.readFileSync(require.resolve('../website-activation.js'),'utf8');let opened=[],blocked=0;
- const ctx={document:w.document,window:{LeadIntelDiscoveryUI:{openMessageChannel:async channel=>opened.push(channel)}},isCurrentWebsiteActive:()=>false,setStatus:()=>blocked++,syncActivationIntoWorkspace(){},processToast(){},openProcessStep(){},syncProcessMap(){}};
+ const ctx={document:w.document,window:{LeadIntelDiscoveryUI:{openMessageChannel:async channel=>opened.push(channel)}},root:{document:w.document},readState:()=>({}),isCurrentWebsiteActive:()=>false,setStatus:()=>blocked++,syncActivationIntoWorkspace(){},processToast(){},openProcessStep(){},syncProcessMap(){}};
  vm.createContext(ctx);vm.runInContext(activation.slice(activation.indexOf('function guardProtectedNavigation('),activation.indexOf('function clearErrorAndRender(')),ctx);
  w.document.addEventListener('click',ctx.guardProtectedNavigation,true);
  vm.runInContext(src.slice(src.indexOf('const steps=document.querySelector(".steps");'),src.indexOf('document.getElementById("company-website")?.addEventListener')),ctx);
@@ -14,7 +14,7 @@ test('a Companies recovery link can return to the missing activation in Setup wh
  const w=new JSDOM('<ol class="steps"><li data-step-marker="5" data-workflow-stage="4" aria-current="step"><button data-sidebar-substep="activate-website" data-stage-id="1">Activate your company website in Setup</button><button data-sidebar-substep="saved-review" data-stage-id="4">Review saved companies</button></li></ol>').window;
  try{
   const activation=fs.readFileSync(require.resolve('../website-activation.js'),'utf8');const opened=[];let blocked=0;
-  const ctx={window:{},document:w.document,isCurrentWebsiteActive:()=>false,setStatus:()=>blocked++,reviewMiniStep:(stage,item)=>opened.push([stage,item])};
+  const ctx={window:{},document:w.document,root:{document:w.document},readState:()=>({}),isCurrentWebsiteActive:()=>false,setStatus:()=>blocked++,reviewMiniStep:(stage,item)=>opened.push([stage,item])};
   vm.createContext(ctx);vm.runInContext(activation.slice(activation.indexOf('function guardProtectedNavigation('),activation.indexOf('function clearErrorAndRender(')),ctx);
   w.document.addEventListener('click',ctx.guardProtectedNavigation,true);
   vm.runInContext(src.slice(src.indexOf('const steps=document.querySelector(".steps");'),src.indexOf('document.getElementById("company-website")?.addEventListener')),ctx);

@@ -313,12 +313,15 @@
   return {...compact(selected),sellerEvidence:compact(sellerEvidence),buyerEvidence:compact(buyerEvidence),profileEvidence:compact(profileEvidence)};
  }
  function prompt(studio,context={},previous=''){
+  const requirements=String(context.campaignRequirements||'').slice(0,4000);
   context=generationContext(context);
   const result=promptBase(studio,context,previous.slice(0,12000)),e=studio.essentials||{},label=meetingLabel(e);
   if(context.researchBrief)result.system+=' The shared researchBrief is sourced company context. Use its verified facts for a relevant observation; its hypotheses are unconfirmed commercial interpretations, never established buyer needs or purchasing authority. Missing dates do not invalidate other supported facts. Conflicting, stale or unverified role claims must not become assertions.';
   if(studio.mode==='original')result.system+=' Do not repeat the same benefit, capability list or phrase across paragraphs. Use the same event terminology as the selected trigger throughout. Sender and seller company are separate supplied fields: do not infer employment, titles or affiliations beyond the confirmed identity. Evidence excerpts may be incomplete; do not infer missing details.';
   result.system=result.system.replace(/\bZoom\b/g,label)+' The selected meeting platform is '+label+'. Use it in the working invitation even if a reference template names another platform. Calendly creates the actual meeting link after booking; never invent a conferencing URL.';
-  const payload=JSON.parse(result.prompt);payload.allowedLinks=allowedDraftLinks(e,context);result.system+=' Use only the exact URLs in allowedLinks. The verified official project reference in that list may be used as proof. All other evidence URLs are research grounding only, not links to insert into the message.';if(payload.template)payload.template={...payload.template,body:adaptMeetingInvitation(payload.template.body,e)};if(payload.activePersonalStyle)payload.activePersonalStyle={...payload.activePersonalStyle,body:adaptMeetingInvitation(payload.activePersonalStyle.body,e)};result.prompt=JSON.stringify(payload);return result;
+  const payload=JSON.parse(result.prompt);
+  if(requirements){payload.campaignRequirements=requirements;result.system+=' Apply campaignRequirements to message emphasis only within the selected script, evidence and approval rules. They do not establish facts.';}
+  payload.allowedLinks=allowedDraftLinks(e,context);result.system+=' Use only the exact URLs in allowedLinks. The verified official project reference in that list may be used as proof. All other evidence URLs are research grounding only, not links to insert into the message.';if(payload.template)payload.template={...payload.template,body:adaptMeetingInvitation(payload.template.body,e)};if(payload.activePersonalStyle)payload.activePersonalStyle={...payload.activePersonalStyle,body:adaptMeetingInvitation(payload.activePersonalStyle.body,e)};result.prompt=JSON.stringify(payload);return result;
  }
  // Explicitly saved working edits own their links; generation still uses the evidence allowlist.
  function reviewedDraftLinks(message){return (String(message||'').match(/https?:\/\/[^\s<>"\])]+/g)||[]).map(raw=>{

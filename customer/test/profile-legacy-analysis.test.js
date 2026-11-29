@@ -8,7 +8,7 @@ function runtime(){
  const signature=s=>JSON.stringify([s.website,s.targetMarkets,s.answers,s.documents,s.scrapedSources,s.profile,s.approved]);
  const root={state,legacyProfileAnalysis:null,window:w,document:w.document,localStorage:w.localStorage,STORAGE_KEY:'main',setTimeout,clearTimeout,AbortController,URL,FIRECRAWL_PROXY:'https://proxy.test',ANALYSIS_SOURCE_TIMEOUT_MS:10,$:id=>w.document.getElementById(id),esc:String,
  validateStep2:()=>true,setStep:step=>{root.state.step=step;},analysisStatus(){},analysisLog(){},showToast(){},renderProfile(){},seedMarketStrategy(){},saveState:()=>w.localStorage.setItem('main',JSON.stringify(root.state)),
- profileApprovalContext:()=>owner,profileApprovalCurrent:expected=>expected===owner,profileApprovalSignature:signature,LeadIntelMarket:{normalizeMarketState:()=>({})},LeadIntelProfile:{buildCompanyIntelligenceProfile:s=>({website:s.website,summary:s.scrapedSources[0]?.text})},scrapeSource:async()=>{calls++;return {url:state.website,type:'website',text:'Fresh seller evidence'};}};
+ profileApprovalContext:()=>owner,profileApprovalCurrent:expected=>expected===owner,profileApprovalSignature:signature,LeadIntelMarket:{normalizeMarketState:()=>({})},LeadIntelProfile:{hasSellerMaterial:require("../profile-engine.js").hasSellerMaterial,buildCompanyIntelligenceProfile:s=>({website:s.website,summary:s.scrapedSources[0]?.text})},scrapeSource:async()=>{calls++;return {url:state.website,type:'website',text:'Fresh seller evidence'};}};
  vm.createContext(root);vm.runInContext(extract('analyzeCompany'),root);
  return {root,w,state,saved,calls:()=>calls,changeOwner:()=>owner='b',publish:()=>w.localStorage.setItem('main',JSON.stringify(root.state)),close:()=>w.close()};
 }

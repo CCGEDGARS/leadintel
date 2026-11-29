@@ -168,12 +168,14 @@
           <div class="hero-copy">
             <span class="eyebrow">Step 1 · Setup</span>
             <h1>Set up your company and target market.</h1>
-            <p>Activate your website, choose where to find customers, then continue to Profile. Supporting materials are optional. Add your sender details later in Messages.</p>
+            <p>Describe your company, select a saved PDF or activate a website. Choose at least one target market to continue.</p>
           </div>
 
           <div class="panel source-panel">
-            <div class="panel-head"><div><span class="panel-number">01</span><div><h3>Main company website</h3><p>Required · used as the primary public source.</p></div></div><span class="required-pill">Required</span></div>
-            <label class="field-label" for="company-website">Website URL</label>
+            <div class="panel-head"><div><span class="panel-number">01</span><div><h3>Company information</h3></div></div></div>
+            <label class="field-label" for="seller-name">Company name</label><input id="seller-name" maxlength="180">
+            <label class="field-label" for="seller-description">Company description</label><textarea id="seller-description" maxlength="8000" rows="3" placeholder="What does your company offer and who does it serve?"></textarea>
+            <label class="field-label" for="company-website">Company website (optional)</label>
             <div class="url-row"><span>https://</span><input id="company-website" type="text" inputmode="url" autocomplete="url" placeholder="yourcompany.com"></div>
             <p class="field-help">Activation reads public company evidence. Review what LeadIntel finds in Profile.</p>
           </div>
@@ -238,6 +240,8 @@
             </label>
             <div class="document-list" id="document-list"></div>
             <div id="company-material-list" aria-live="polite"></div>
+            <button type="button" class="secondary-btn" id="review-profile-pdfs">Choose PDFs for this workflow</button>
+            <div id="profile-pdf-selection"></div>
             <p id="company-material-status" role="status"></p>
             <p class="privacy-note">Originals and analysis are saved privately in your workspace. Relevant references are selected automatically for requested writing. Check customer claims before use.</p>
           </div>
@@ -388,6 +392,13 @@
             <div class="strategy-flow-step" data-strategy-flow-step="4"><span>4</span><div><strong>Discover companies</strong><small>Find matching companies and decision-makers.</small></div></div>
           </nav>
 
+          <section class="panel">
+            <label class="field-label" for="campaign-requirements">Campaign requirements</label>
+            <textarea id="campaign-requirements" rows="5" maxlength="4000" placeholder="Describe which companies and buyers to prioritise, exclusions and how to approach them."></textarea>
+            <label class="field-label" for="priority-buyer-role">Buyer role to prioritise (optional)</label>
+            <input id="priority-buyer-role" maxlength="120" placeholder="For example, Production Director">
+            <p class="field-help">These instructions guide company research, buyer selection and message drafts in this workflow.</p>
+          </section>
           <div class="strategy-banner">
             <div><span>Company context</span><strong id="strategy-company-name">Company</strong></div>
             <div><span>Priority markets</span><strong id="strategy-market-summary">—</strong></div>

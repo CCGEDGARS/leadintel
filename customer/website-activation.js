@@ -63,6 +63,7 @@
     // cannot carry answers and documents into another company's workspace.
     const sameCompany=isSameCompanyActivation(base,url);
     const isolatedContext=sameCompany?{}:{
+      sellerName:"",sellerDescription:"",materialSelectionReviewed:false,
       additionalLinks:[],
       documents:[],
       answers:{},
@@ -105,7 +106,7 @@
   function isActivationRecordActive(record={},website=""){
     const target=normalizeUrl(website);return Boolean(target&&record?.status==="active"&&sameUrl(record.url,target)&&record.source?.type==="website"&&sameUrl(record.source.url,target)&&clean(record.source.text));
   }
-  function activationMarkup(){return '<button class="activate-website-btn" id="activate-website" type="button">Activate website</button><button class="secondary-btn small" id="discard-website-change" type="button" hidden>Keep current company</button><button class="secondary-btn small" id="retry-website-save" type="button" hidden>Retry workspace save</button><div class="website-activation-status" id="website-activation-status" data-state="idle" role="status" aria-live="polite">Enter your company website, then activate it.</div>';}
+  function activationMarkup(){return '<button class="activate-website-btn" id="activate-website" type="button">Activate website</button><button class="secondary-btn small" id="discard-website-change" type="button" hidden>Keep current company</button><button class="secondary-btn small" id="retry-website-save" type="button" hidden>Retry workspace save</button><div class="website-activation-status" id="website-activation-status" data-state="idle" role="status" aria-live="polite">If you add a website, activate it to read public company evidence.</div>';}
   function readJson(key,fallback={}){try{const parsed=JSON.parse(root.localStorage.getItem(key)||"null");return parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?parsed:fallback;}catch{return fallback;}}
   function readState(){return readJson(STORAGE_KEY,{});}
   function writeState(value){root.localStorage.setItem(STORAGE_KEY,JSON.stringify(value));}
@@ -146,7 +147,7 @@
     if(retry){retry.hidden=!pendingSave?.current();retry.disabled=running;}
     if(running)return;
     if(activationError){setStatus("error",activationError);return;}
-    if(!website){setStatus("idle","Enter your company website, then activate it.");return;}
+    if(!website){setStatus("idle","If you add a website, activate it to read public company evidence.");return;}
     if(isActivationRecordActive(record,website)){const label=record.title?` · ${record.title}`:"";setStatus("active",`✓ Website active${label} · ${formatChars(record.contentChars)} loaded`);return;}
     setStatus("idle",record?.status==="active"?"Website changed — activate this URL to replace the current source.":"Not activated yet — connect the website to load company evidence.");
   }
@@ -283,6 +284,8 @@
     if(event.target?.closest?.('.steps [data-workflow-stage="4"][aria-current="step"] [data-sidebar-substep][data-stage-id="4"]'))return;
     const target=event.target?.closest?.("#to-questionnaire,[data-step-marker],[data-process-step]");if(!target)return;
     const step=target.id==="to-questionnaire"?2:Number(target.dataset.stepMarker||target.dataset.processStep)||1;if(step<=1||step===7)return;
+    const saved=readState();
+    if(!saved.website&&!root.document.getElementById("company-website")?.value?.trim()&&root.LeadIntelProfile?.hasSellerMaterial?.(saved))return;
     if(!isCurrentWebsiteActive()){event.preventDefault();event.stopImmediatePropagation();setStatus("error","Activate your website first. LeadIntel must successfully read it before continuing.");return;}
     if(target.id==="to-questionnaire")syncActivationIntoWorkspace();
   }

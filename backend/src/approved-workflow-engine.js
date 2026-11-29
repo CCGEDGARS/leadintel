@@ -21,7 +21,7 @@ export function approvedContext(main={}){
   const hasPortfolio=Array.isArray(main.referenceCustomerPortfolio?.lists);
   const referenceSimilarityModel=lookalike?.active===false?null:globalThis.LeadIntelReferenceCustomerPortfolio?.getCombinedActiveModel?.(main)||(!hasPortfolio?globalThis.LeadIntelReferenceCustomers?.getActiveReferenceModel?.(main.referenceCustomers||{}):null)||null;
   const referenceDomains=[...(main.referenceCustomers?.rows||[]),...(referenceSimilarityModel?.activeRows||[]),...(referenceSimilarityModel?.models||[]).flatMap(model=>model.activeRows||[])].map(item=>globalThis.LeadIntelReferenceCustomers.domain(item.website||item.domain)).filter(Boolean);
-  const profile={...(main.profile||{}),...Object.fromEntries(Object.entries(confirmed).filter(([,value])=>value)),referenceSimilarityModel,referenceDomains};
+  const profile={...(main.profile||{}),...(market.priorityBuyerRole?{priorityBuyerRole:market.priorityBuyerRole}:{}),...(market.campaignRequirements?{campaignRequirements:market.campaignRequirements}:{}),...Object.fromEntries(Object.entries(confirmed).filter(([,value])=>value)),referenceSimilarityModel,referenceDomains};
   if(main.targetMarkets?.length)profile.targetMarkets=main.targetMarkets.join('; ');
   const referenceTraits=(referenceSimilarityModel?.dna?.referenceProfiles||[]).flatMap(ref=>ref.dimensions||[]).filter(d=>['industry','broadIndustry','productionModel','capabilities'].includes(d.key)).flatMap(d=>d.values||[]);
 
