@@ -23,3 +23,9 @@ No schema migration, deletion, permission change, research auto-activation or co
 ## Verification boundaries
 
 Controlled tests prove the execution ordering, zero-web reassessment, progressive bounded results, accumulated ranking and retained state. Mandatory CI must also execute the real authenticated HTTP/SQL/browser review and fresh-browser journeys. Exact-release PROVEN evidence and actual customer qualification remain separate acceptance gates. Record final deployed and authenticated results in the associated PR; do not substitute these controlled fixtures for real prospects.
+
+## 29 November 2026 · Project requirements and country sources
+
+The earlier headcount correction covered minimums in exclusions on official websites. It missed preferences in the project brief and other questionnaire answers. Setup section 4 now saves the workflow brief. Companies and saved company lists use relevant local business sources after identifying a commercial match. The country lookup is conditional on a company fact requested by the project. Reuse a usable company fact first. A missing preferred figure has no score penalty. An unresolved mandatory figure goes to review. Only attributable evidence outside a mandatory range establishes a mismatch.
+
+Regression coverage includes customer/test/project-business-facts.test.js, the authenticated scheduled list in backend/test/company-list-profiles.test.mjs and the website-free Setup browser journey. Those tests use controlled sources. They do not establish live registry coverage for a specific customer.

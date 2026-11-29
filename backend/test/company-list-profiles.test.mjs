@@ -206,3 +206,30 @@ test('a failed evidence write is atomic and mixed historical rows retain hydrate
  assert.deepEqual(domains.sort(),list.results.slice(0,20).map(r=>r.domain).sort());
  assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM company_list_evidence WHERE list_id=?').get(list.id).n,21);
 });
+
+test('a saved questionnaire preference uses the local directory only for unresolved company facts and keeps missing figures neutral',async t=>{
+ for(const lanes of [1,3])await t.test(lanes+' research lanes',async t=>{
+  const f=await setup(t);f.env.COMPANY_LIST_LANES=String(lanes);
+  f.payload.main.answers={...f.payload.main.answers,ideal_customer:'Prefer 30–250 employees.'};
+  await save(f);
+  const base=profileServices({count:3}),queries=[],reads=[];
+  f.env.COMPANY_LIST_TEST_SERVICES={...base,async search(q,opts){
+   if(!q.includes('allabolag.se'))return base.search(q,opts);
+   queries.push(q);
+   return q.includes('"Factory1"')?[{url:'https://www.allabolag.se/factory1',title:'Factory1 AB | Allabolag'}]:[];
+  },async read(url,opts){
+   if(url.includes('allabolag.se')){
+    reads.push(url);return {url,title:'Factory1 AB | Allabolag',markdown:'The company in this Swedish corporate directory record is Factory1 AB. The registered website of this manufacturer is factory1.example. Employees: 55.'};
+   }
+   const page=await base.read(url,opts);if(url.includes('factory0'))page.markdown+=' We employ 45 people.';return page;
+  }};
+  const list=await finish(f,(await start(f,{count:3})).id);
+  assert.equal(list.status,'complete',list.reason);
+  assert.equal(list.results.length,3);
+  assert.equal(queries.length,2);assert.equal(reads.length,1);
+  const states=Object.fromEntries(list.results.map(r=>[r.company,r.projectChecks?.[0]?.status]));
+  assert.deepEqual(states,{Factory0:'match',Factory1:'match',Factory2:'unknown'});
+  assert.ok(list.results.every(r=>r.score===90));
+  assert.equal(list.results.find(r=>r.company==='Factory1').projectChecks[0].evidence.url,reads[0]);
+ });
+});

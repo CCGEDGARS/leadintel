@@ -28,10 +28,10 @@ test('Customer V2 loads the automatic company research module with Firecrawl wor
 test('Stage 1 exposes the primary next action after all available company sources',()=>{
   const html=read('index.html');
   const marketStart=html.indexOf('id="target-market-selector"');
-  const optionalLinks=html.indexOf('<h3>Additional links</h3>',marketStart);
-  const materials=html.indexOf('<h3>Company materials, references and success stories</h3>',optionalLinks);
+  const materials=html.indexOf('<h3>Company materials, references and success stories</h3>',marketStart);
+  const brief=html.indexOf('id="setup-project-brief"',materials);
   const action=html.indexOf('class="step-actions stage1-primary-action',materials);
-  assert.ok(marketStart>=0&&optionalLinks>marketStart&&materials>optionalLinks&&action>materials);
+  assert.ok(marketStart>=0&&materials>marketStart&&brief>materials&&action>brief);
   assert.match(html,/id="to-questionnaire">Continue to Profile/);
 });
 

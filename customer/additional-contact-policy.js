@@ -6,8 +6,12 @@
     // Explicit manual enrichment may acquire contact data while purchasing-fit
     // reasoning or unresolved exclusion checks are pending. Confirmed exclusions,
     // identity, market, lifecycle and freshness still block; automation is unchanged.
-    const manualReviewPending=options.automatic!==true&&q?.version===2&&q.qualificationKind==='company'&&gaps.length>0&&gaps.every(gap=>['Verify a specific purchasing application for a confirmed offer','Resolve exclusion checks'].includes(gap));
-    const manualFitPending=manualReviewPending&&gaps.includes('Verify a specific purchasing application for a confirmed offer'),manualExclusionsPending=manualReviewPending&&gaps.includes('Resolve exclusion checks');
+    const pendingCompanyChecks=new Set(['Resolve exclusion checks']);
+    for(const check of q?.projectChecks||[]){
+      if(check.mandatory&&check.status==='unknown'&&['Headcount','Turnover','Ownership'].includes(check.label))pendingCompanyChecks.add(check.label+' · Needs verification');
+    }
+    const manualReviewPending=options.automatic!==true&&q?.version===2&&q.qualificationKind==='company'&&gaps.length>0&&gaps.every(gap=>gap==='Verify a specific purchasing application for a confirmed offer'||pendingCompanyChecks.has(gap));
+    const manualFitPending=manualReviewPending&&gaps.includes('Verify a specific purchasing application for a confirmed offer'),manualExclusionsPending=manualReviewPending&&gaps.some(gap=>pendingCompanyChecks.has(gap));
     if((!q?.eligible&&!manualReviewPending)||candidate.needsRecheck||['suppressed','archived'].includes(candidate.lifecycle_status))return {eligible:false,reason:'Review company qualification in Companies before a paid lookup.'+(gaps.length?' '+gaps.slice(0,2).join(' · '):''),code:'ADDITIONAL_CONTACT_COMPANY_REQUIRED'};
     const now=Date.parse(options.now||new Date().toISOString()),researched=Date.parse(q.researchedAt||'');
     if(!Number.isFinite(researched)||researched>now+300000||now-researched>30*86400000)return {eligible:false,reason:'Refresh company verification in Companies before a paid lookup.',code:'ADDITIONAL_CONTACT_COMPANY_REQUIRED'};

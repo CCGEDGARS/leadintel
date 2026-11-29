@@ -31,7 +31,9 @@
   const lookalikeDeleted=[...deleted].some(id=>/(?:^|[-_])look[ -]?alike(?:[-_]|$)/i.test(id));
   if(lookalike?lookalike.active!==false&&!deleted.has(lookalike.id):!lookalikeDeleted&&(lens?lens.active!==false:!Array.isArray(market.signals)))signals.push({id:'lookalike',kind:'lookalike',name:'Lookalike',keywords:[],description:'Similarity to your selected reference companies',sourceId:lookalike?.id||'lookalike'});
   for(const s of saved){const id=clean(s.id,120);if(!id||s.active===false||deleted.has(id)||isLookalike(s)||signals.some(x=>x.id===id))continue;signals.push({id,name:clean(s.name||s.label||id,180),keywords:(Array.isArray(s.keywords)?s.keywords:String(s.keywords||'').split(/[,;\n]/)).map(v=>clean(v,120)).filter(Boolean).slice(0,10),description:clean(s.description||s.evidenceToLookFor||s.reason,700)});}
-  const result={...US?.scope(main.targetMarkets,main.usStates),references:refs,groups,signals,markets:(main.targetMarkets||[]).map(v=>clean(v,100)).filter(Boolean),profile:{buyerRoles:clean(main.profile?.decisionMakers||main.answers?.buyer_roles,2000),offers:clean(main.profile?.priorityOffers||main.answers?.priority_offers||main.answers?.priorityOffers,1500),idealCustomer:clean(main.profile?.idealCustomer||main.answers?.ideal_customer,1500),exclusions:clean(main.profile?.exclusions||main.answers?.exclusions,1500),website:url(main.website||main.profile?.website)}};
+  const discovery=typeof module==='object'&&module.exports?require('./discovery-engine.js'):globalThis.LeadIntelDiscovery;
+  const projectFactRules=discovery?.projectFactRules(main.market?.campaignRequirements,main.answers)||[];
+  const result={...US?.scope(main.targetMarkets,main.usStates),references:refs,groups,signals,markets:(main.targetMarkets||[]).map(v=>clean(v,100)).filter(Boolean),profile:{...(market.campaignRequirements?{campaignRequirements:String(market.campaignRequirements).slice(0,4000)}:{}),...(projectFactRules.length?{projectFactRules}:{}),buyerRoles:clean(main.profile?.decisionMakers||main.answers?.buyer_roles,2000),offers:clean(main.profile?.priorityOffers||main.answers?.priority_offers||main.answers?.priorityOffers,1500),idealCustomer:clean(main.profile?.idealCustomer||main.answers?.ideal_customer,1500),exclusions:clean(main.profile?.exclusions||main.answers?.exclusions,1500),website:url(main.website||main.profile?.website)}};
   return {...result,...profileOptions(main,result)};
  }
  function configuration(raw={},available={}){
@@ -149,7 +151,7 @@
   return {version:3,qualityVersion:PROFILE_VERSION,name:clean(raw.name,120)||'Company list',count,...US?.scope(markets,available.usStates),profiles,
    profileMode:raw.profileMode==='all'?'all':'any',signalMode,signals,mode:raw.mode==='all'?'all':'any',weights,
    referenceIds,references,opportunities:profiles.some(p=>p.type==='opportunity-led')?(available.opportunities||[]):[],markets,budget,
-   profile:{website:base.website||'',offers:join(profiles.map(p=>p.offers))||base.offers||'',idealCustomer:join(profiles.map(p=>p.description)),exclusions:join([base.exclusions,...profiles.map(p=>p.exclusions)])},...(target?{target}:{})};
+   profile:{...(base.campaignRequirements?{campaignRequirements:base.campaignRequirements}:{}),...(base.projectFactRules?.length?{projectFactRules:base.projectFactRules}:{}),website:base.website||'',offers:join(profiles.map(p=>p.offers))||base.offers||'',idealCustomer:join(profiles.map(p=>p.description)),exclusions:join([base.exclusions,...profiles.map(p=>p.exclusions)])},...(target?{target}:{})};
  }
  function sourceProof(pages,e){const page=pages.find(p=>p.url===url(e?.url));return page&&contains(page.text,e.quote)?{url:page.url,quote:clean(e.quote,1000),readAt:page.readAt,date:clean(e.date,40)}:null;}
  function datedProof(pages,e,now){
@@ -312,7 +314,7 @@
   const matches=[...byId.values()],total=config.signals.reduce((n,s)=>n+config.weights[s.id],0);
   return {...current,matches,score:Math.round(matches.reduce((n,m)=>n+m.score*config.weights[m.signalId],0)/total)};
  }
- function ranked(rows){const unique=new Map();for(const r of rows)if(!unique.has(r.domain)||unique.get(r.domain).score<=r.score)unique.set(r.domain,r);return [...unique.values()].sort((a,b)=>b.score-a.score||b.matches.length-a.matches.length||a.company.localeCompare(b.company));}
+ function ranked(rows){const unique=new Map();for(const r of rows)if(!unique.has(r.domain)||unique.get(r.domain).score<=r.score)unique.set(r.domain,r);return [...unique.values()].sort((a,b)=>b.score-a.score||(b.preferenceMatches||0)-(a.preferenceMatches||0)||b.matches.length-a.matches.length||a.company.localeCompare(b.company));}
  // A saved search is a view of existing research, never a new qualification.
  // Keep its review labels separate from verified signal-list matches.
  function normalizeSearchSnapshot(input={}){
@@ -342,7 +344,7 @@
  function hasCompanyScore(row){return Number.isFinite(row.score)&&row.score>=0&&row.score<=100;}
  function inScoreOrder(results){
   const score=row=>hasCompanyScore(row)?row.score:-1;
-  return [...results].sort((a,b)=>score(b)-score(a));
+  return [...results].sort((a,b)=>score(b)-score(a)||(b.preferenceMatches||0)-(a.preferenceMatches||0));
  }
  function exportRows(list){return exportOrderedRows({...list,results:inScoreOrder(list.results||[])});}
  function exportOrderedRows(list){
