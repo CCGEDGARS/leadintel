@@ -6,8 +6,10 @@ import {sessionToken,workspaceId,loadPlaywright} from './step5-journey-fixture.m
 
 for(const mode of ['description','pdf'])test('website-free '+mode+' setup carries its editable campaign brief into Companies',{timeout:90000},async t=>{
  const executablePath=process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium';
- try{await access(executablePath);}catch(error){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw error;t.skip('Chromium unavailable');return;}
- const f=await step1Fixture(),{chromium}=await loadPlaywright();
+ let chromium;
+ try{await access(executablePath);({chromium}=await loadPlaywright());}
+ catch(error){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw error;t.skip('Browser dependencies unavailable');return;}
+ const f=await step1Fixture();
  try{
   if(mode==='pdf')for(const id of ['catalogue','other']){
    f.DB.raw.prepare("INSERT INTO company_materials(id,workspace_id,filename,mime,kind,byte_size,digest,original_key,text_key,status) VALUES(?,?,?,'application/pdf','pdf',100,?,?,?,'Ready')").run(id,workspaceId,id+'.pdf',id,id,id+'-text');
