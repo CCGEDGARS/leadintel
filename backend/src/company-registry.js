@@ -122,6 +122,7 @@ export async function lookupCompanyFacts(input={},{fetch=globalThis.fetch,signal
 // with no e-mail on the company's domain contradicts the match. Anything else is "ambiguous": nobody.
 // A company under the register's advertising protection is "protected": nobody either.
 const DK_MANAGEMENT_ROLES=new Map([['DIREKTØR','Direktør'],['ADM. DIR.','Administrerende direktør']]);
+const DK_BOARD_ROLES=new Map([['FORMAND','Bestyrelsesformand'],['BESTYRELSESFORMAND','Bestyrelsesformand'],['BESTYRELSESMEDLEM','Bestyrelsesmedlem']]);
 const NOT_A_PERSON=/(?:^|\s)(?:aps|a\/s|i\/s|k\/s|p\/s|ivs|holding|fonden|fond|boet|ukendt)(?:\s|$)|[\d|#\[\]()<>]/i;
 export async function lookupCompanyManagement(input={},{fetch=globalThis.fetch,signal,now=Date.now(),baseUrl=DK_BASE}={}){
  const found=await lookupCompanyFacts(input,{fetch,signal,now,baseUrl});
@@ -143,10 +144,11 @@ export async function lookupCompanyManagement(input={},{fetch=globalThis.fetch,s
  // the register names nobody for a protected company; how the rule applies to a given product is a legal
  // question that code must not settle the permissive way.
  if(record.protected===true)return {status:'protected'};
- const management=(Array.isArray(record.direktion)?record.direktion:[]).slice(0,20)
+ const registeredPeople=(rows,roles)=>(Array.isArray(rows)?rows:[]).slice(0,20)
   .filter(person=>person&&person.type==='PERSON'&&typeof person.name==='string'&&person.name.trim()&&!NOT_A_PERSON.test(person.name.trim().replace(/\s+/g,' ')))
-  .map(person=>({name:person.name.trim().replace(/\s+/g,' '),role:DK_MANAGEMENT_ROLES.get(String(person.role??'').trim().toUpperCase())||'',since:/^\d{4}-\d{2}-\d{2}$/.test(person.startdate||'')?person.startdate:''}))
-  .filter(person=>person.role).slice(0,8);
+  .map(person=>({name:person.name.trim().replace(/\s+/g,' '),role:roles.get(String(person.role??'').trim().toUpperCase())||'',since:/^\d{4}-\d{2}-\d{2}$/.test(person.startdate||'')?person.startdate:''}))
+  .filter(person=>person.role);
+ const management=[...registeredPeople(record.direktion,DK_MANAGEMENT_ROLES),...registeredPeople(record.bestyrelse,DK_BOARD_ROLES)].slice(0,8);
  // The company's own registered city (never a director's address) lets a public people search tell a short or
  // common company name from namesakes elsewhere.
  const city=String(record.city??record.cityname??'').trim().replace(/\s+/g,' ').slice(0,80);

@@ -153,6 +153,20 @@ test('registered management comes from the single-company record: natural person
  assert.deepEqual(calls.map(call=>new URL(call.url).pathname),['/api/v1/search/company/Nordst%C3%A5l','/api/v1/11111111']);
 });
 
+test('current board chair evidence stays separate from executive leadership',async()=>{
+ const chair={...director,name:'Ida Holm Lund',role:'FORMAND'};
+ const record=entity({direktion:[director],bestyrelse:[chair,{...chair,name:'Unknown Holding ApS',type:'VIRKSOMHED'}]});
+ const {result}=await management({},{'/search/company/Nordstål':json([entity()]),'/11111111':json(record)});
+ assert.deepEqual(result.management.map(({name,role})=>[name,role]),[['Rita Holm Dahl','Direktør'],['Ida Holm Lund','Bestyrelsesformand']]);
+ const D=globalThis.LeadIntelDiscovery;
+ const company={company:'Nordstål A/S',domain:'nordstaal.example',market:'Denmark'};
+ const source={url:result.source.url,sourceRead:true,sourceType:'registry',markdown:registerManagementPage(company.company,result).markdown};
+ const contacts=D.registeredCompanyContacts([source],company);
+ assert.equal(contacts.find(person=>person.name===chair.name)?.title,'Bestyrelsesformand');
+ assert.equal(D.selectDecisionMakers(contacts,{decisionMakers:['Board Chair']}).find(person=>person.matchedBuyerRole==='Board Chair')?.name,chair.name);
+ assert.ok(!D.selectDecisionMakers(contacts,{decisionMakers:['CEO']}).some(person=>person.name===chair.name));
+});
+
 // B3, 26 Nov 2026: a public people search needs the company's town to tell a short name from namesakes.
 test('the register answer carries the company\'s own city and never a director\'s address',async()=>{
  const record=entity({city:'Hvide Sande',direktion:[{...director,city:'Hillerød'}]});

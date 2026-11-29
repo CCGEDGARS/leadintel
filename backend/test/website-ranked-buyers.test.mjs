@@ -79,9 +79,13 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
 
  const domain='fjord-form.dk',company='Fjord Form',home='https://'+domain+'/';
  const profile='https://dk.linkedin.com/in/karl-vester-fixture';
+ const ceoProfile='https://dk.linkedin.com/in/lars-jensen-fixture';
+ const decoy='https://dk.linkedin.com/in/lars-jensen-unrelated';
  const about='I dag ejes Fjord Form A/S af produktionsdirektør Erik Madsen og CEO Lars Jensen. Erik Madsen og Lars Jensen står for den daglige drift af virksomheden.';
  const pages=new Map([
   [home,company],[home+'om-os/',about],[home+'kontakt/','Kontakt Fjord Form'],
+  [ceoProfile,'# Lars Jensen\n\nFjord Powder ApS\n\n## Websteder\n\nVirksomhedswebsted\n    '+home+'\n\n## Aktivitet'],
+  [decoy,'# Lars Jensen\n\n## Aktivitet\n\nShared a post linking to '+home],
   [profile,'# Karl Vester\n\n**Projektleder**\n\n## Employment History\n\n### [Fjord Form](https://www.linkedin.com/company/fjord-form)\n\n- 2023-02-01 - now: Projektleder']
  ]);
  const batch=[],sequence=[];
@@ -99,13 +103,16 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
     return {data:{url,markdown,links:[],metadata:{sourceURL:url,statusCode:200}}};
    },
    search:async query=>{
+    if(/^"Lars Jensen" "Fjord Form" LinkedIn$/.test(query))return [{url:decoy,title:'Lars Jensen - Unrelated Company | LinkedIn'},{url:ceoProfile,title:'Lars Jensen - Fjord Powder | LinkedIn'}];
     if(/linkedin|projekt|project|manager/i.test(query)){
      if(sequence.includes('AI search plan'))sequence.push('public people search');
      return [{url:profile,title:'Karl Vester - Projektleder',description:'Projektleder · Erfaring: Fjord Form'}];
     }
     return [];
    },
-   registry:async()=>({status:'unsupported'}),apollo:async()=>{sequence.push('Apollo identities');return {people:[]};},
+   registry:async()=>({status:'unsupported'}),apollo:async()=>{sequence.push('Apollo identities');return {people:[{
+    id:'pending-project-manager',first_name:'Claus',last_name_obfuscated:'Ma***n',title:'Project Manager',organization:{name:company},has_email:true
+   }]};},
    plan:async(_env,_workspace,{queries})=>{
     sequence.push('AI search plan');
     return {queries:queries.slice(0,4),findMorePeople:false};
@@ -155,6 +162,11 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  async function assertResults(){
   try{await panel.getByText('3 priority buyers',{exact:true}).waitFor({timeout:12000});}
   catch(error){throw Error('Unexpected shortlist: '+await panel.innerText(),{cause:error});}
+  assert.equal(await panel.locator('.buyer-pending-identities li').filter({hasText:'Claus'}).count(),1);
+  assert.equal(await cards.filter({hasText:'Claus'}).count(),0);
+  const ceo=cards.filter({hasText:'Lars Jensen'});
+  assert.ok(await ceo.locator('a[href="'+ceoProfile+'"]').count(),'profile linked to the company survives on the CEO card');
+  assert.equal(await ceo.locator('a[href="'+decoy+'"]').count(),0);
   for(const [name,expected] of [
    ['Lars Jensen',['lj@'+domain,'Mailbox deliverable']],
    ['Erik Madsen',['em@'+domain,'Mailbox unverified']],
@@ -198,9 +210,15 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  await page.waitForFunction(old=>document.querySelector('#website-scanning-history')?.value!==old&&document.querySelector('#website-scanning-history')?.options.length===2,previousScan);
  assert.equal(await panel.isVisible(),false);
  const newScan=await page.locator('#website-scanning-history').inputValue();
+ const started=page.waitForResponse(response=>{
+  const request=response.request();
+  return request.method()==='POST'&&new URL(response.url()).pathname==='/api/buyers/research'&&request.postDataJSON()?.websiteScanId===newScan;
+ });
  await page.getByRole('button',{name:'Find buyers',exact:true}).filter({visible:true}).click();
- await page.waitForFunction(old=>discovery.selectedProspects.some(c=>c.buyerResearchJob?.id&&c.buyerResearchJob.id!==old),job.id);
+ const response=await started;
+ assert.ok(response.ok(),await response.text());
  const fresh=f.DB.raw.prepare("SELECT * FROM buyer_research_jobs WHERE json_extract(input_json,'$.websiteScanId')=?").get(newScan);
+ assert.ok(fresh,'the start response must correspond to a persisted job for this scan');
  assert.notEqual(fresh.id,job.id);
  assert.equal(await panel.getByText(/Buyer research paused · CRM/).count(),0);
  await page.locator('#website-scanning-history').selectOption(previousScan);

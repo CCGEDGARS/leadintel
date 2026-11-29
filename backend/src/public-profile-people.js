@@ -81,6 +81,28 @@ export function unresolvedProfileUrls(rows,candidate,D){
  return urls;
 }
 
+// A profile can headline another employer while identifying the target as a company website.
+// Only match a person already named by a read target-company source, using the profile's own website field.
+export function namedCompanyProfile(person,pages,candidate,{D,now=new Date().toISOString()}){
+ const name=clean(person.publicName||person.name),source=person.publicNameUrl;
+ const personKey=value=>clean(value).normalize('NFKC').toLowerCase();
+ if(person.publicLinkedinUrl||person.linkedin_url||person.linkedinProfileReview||!D.hasFullBuyerName(name)||
+   !pages.some(page=>page.sourceRead===true&&page.url===source&&D.canonicalDomain(page.url)===candidate.domain))return null;
+ const matches=new Map();
+ for(const page of pages){
+  const key=profileKey(page.url),body=String(page.markdown||'').replace(/\r/g,'');
+  if(!page.sourceRead||!key||personKey(body.match(/^# (.{3,100})$/m)?.[1])!==personKey(name))continue;
+  const websiteBlock=body.match(/^#{2,4}[ \t]+(?:Websites?|Websteder|Virksomhedswebsted)[ \t]*\n([\s\S]*?)(?=^#{1,4} |(?![\s\S]))/im)?.[1]||'';
+  const links=websiteBlock.match(/https?:\/\/[^\s<>)]+/g)||[];
+  const current=readPublicProfilePeople([page],candidate,{D,now});
+  if(current.former.length)continue;
+  if(current.people.length||links.some(url=>D.canonicalDomain(url)===candidate.domain))matches.set(key,page.url);
+ }
+ if(matches.size!==1)return null;
+ const url=matches.values().next().value;
+ return {...person,publicLinkedinUrl:url,linkedinIdentityEvidence:{url,name,organization:candidate.company,checkedAt:now}};
+}
+
 export function readPublicProfilePeople(rows=[],candidate={},{D=globalThis.LeadIntelDiscovery,now=new Date().toISOString()}={}){
   const people=new Map(),former=new Map(),names=new Set(),fullName=name=>Boolean(name)&&!/[\d@]/.test(name)&&(D?.hasFullBuyerName?D.hasFullBuyerName(name):/\s/.test(name));
   if(!employerKey(candidate.company))return {people:[],former:[]};
