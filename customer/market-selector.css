@@ -10,7 +10,8 @@
 .market-chip.selected,.market-chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff;box-shadow:0 6px 16px rgba(19,32,28,.12)}
 .market-chip.region{border-style:dashed;background:#f4f1e8;color:#755d28;border-color:#d6c69d}
 .market-chip.region.selected,.market-chip.region[aria-pressed="true"]{border-style:solid;background:#8a6a25;border-color:#8a6a25;color:#fff}
-.custom-market-block>summary{cursor:pointer;font-weight:650;color:var(--accent2);padding:8px 0}
+.custom-market-block{margin-block-start:16px}
+.custom-market-block>summary{cursor:pointer;font-weight:650;color:var(--accent2);padding:12px 0;min-height:44px}
 .custom-market-block[open] .custom-market-row{margin-top:8px}
 .custom-market-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px}
 .custom-market-row input,.custom-market-row select{width:100%;border:1px solid #cfd6d1;background:#fafbf8;border-radius:10px;padding:11px 13px;outline:none}
