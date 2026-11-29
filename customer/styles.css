@@ -232,3 +232,5 @@
 .company-research-usage dd{margin:0;font-weight:700;color:#123f35}
 #discovery-web-cap{display:block;max-width:240px;margin:.5rem 0}
 #discovery-web-cap-help{display:block;margin-bottom:1rem;max-width:65ch}
+
+#save-project-brief[data-active="true"]{background:var(--accent2);border-color:var(--accent2);color:#fff;opacity:1;cursor:default}
