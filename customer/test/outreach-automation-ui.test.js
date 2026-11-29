@@ -50,10 +50,10 @@ test('automation UI is loaded through the Setup and Delivery lazy loader',()=>{
   assert.match(loader,/Number\(step\)===1\|\|Number\(step\)===7/);
 });
 
-test('setup offers the same server-backed limits under brand identity',()=>{
+test('setup offers the same server-backed limits after the project brief',()=>{
   const ui=read('outreach-automation-ui.js');
-  assert.match(ui,/document\.getElementById\('brand-identity'\)/);
-  assert.match(ui,/brand\.after\(card\)/);
+  assert.match(ui,/const setupEnd=document\.getElementById\('project-brief-panel'\)/);
+  assert.match(ui,/setupEnd\.after\(card\)/);
   assert.match(ui,/saveOutreachAutomationPolicy/);
   assert.match(ui,/Saving settings will not send email/);
   assert.match(ui,/delivery-setup-mode/);
