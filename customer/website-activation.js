@@ -316,7 +316,7 @@
     const step=target.id==="to-questionnaire"?2:Number(target.dataset.stepMarker||target.dataset.processStep)||1;if(step<=1||step===7)return;
     const saved=readState();
     const entered=root.document.getElementById("company-website")?.value?.trim();
-    if(root.LeadIntelProfile?.hasSellerMaterial?.(saved)||target.id==="to-questionnaire"&&!entered)return;
+    if(root.LeadIntelProfile?.hasSellerMaterial?.(saved)||!saved.website&&!entered)return;
     if(!isCurrentWebsiteActive()){
       event.preventDefault();event.stopImmediatePropagation();
       setStatus("error",entered?"Activate the entered website to use it, or select a company PDF.":"Select a readable company PDF or activate a website to provide company information.");

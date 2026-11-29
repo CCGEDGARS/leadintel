@@ -94,13 +94,15 @@
     return result;
   }
   function hasSellerMaterial(input={}){
-    return Boolean(clean(input.sellerDescription)||(Array.isArray(input.documents)&&input.documents.some(doc=>doc?.status!=="error"&&clean(doc?.text))));
+    const manualOffer=!clean(input.website)&&clean(input.answers?.priority_offers)&&["accepted","user"].includes(input.answerStatus?.priority_offers);
+    return Boolean(manualOffer||clean(input.sellerDescription)||(Array.isArray(input.documents)&&input.documents.some(doc=>doc?.status!=="error"&&clean(doc?.text))));
   }
   function canBuildProfile(input={}){return Boolean((clean(input.website)?normalizeUrl(input.website):hasSellerMaterial(input))&&normalizeTargetMarkets(input.targetMarkets).length);}
   function canAccessModule(input={},step=1){
     const moduleNumber=Number(step)||1;
     if(moduleNumber===1||moduleNumber===7)return true;
-    return moduleNumber>=2&&moduleNumber<=7&&canBuildProfile(input);
+    if(moduleNumber===2)return normalizeTargetMarkets(input.targetMarkets).length>0;
+    return moduleNumber>=3&&moduleNumber<=7&&canBuildProfile(input);
   }
   function truncate(value,max=1200){const text=clean(value);return text.length>max?`${text.slice(0,max-1)}…`:text;}
   const NAVIGATION_LABEL_RE=/\bUZZINĀT\s+VAIRĀK\b|\b(?:LEARN|READ|VIEW)\s+MORE\b|\bGET\s+IN\s+TOUCH\b|\bCONTACT\s+US\b/gi;

@@ -22,7 +22,7 @@
     const state=readJson(MAIN_STORAGE_KEY);
     const input={website:state.website,researchMeta:Object.hasOwn(state,'researchMeta')?(state.researchMeta||{}):readJson(RESEARCH_META_KEY),referenceCustomers:state.referenceCustomers};
     const pending=model()?.pending(input)||fallbackPending(input);
-    return !state.website&&window.LeadIntelProfile?.hasSellerMaterial?.(state)?pending.filter(item=>item!=="company-research"):pending;
+    return !state.website?pending.filter(item=>item!=="company-research"):pending;
   }
 
   function ensureDialog(){

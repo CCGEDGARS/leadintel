@@ -5,7 +5,7 @@ import {putCustomerState} from '../src/customer-state.js';
 import {step1Fixture} from './step1-journey-fixture.mjs';
 import {sessionToken,workspaceId,loadPlaywright} from './step5-journey-fixture.mjs';
 
-for(const mode of ['description','pdf'])test('website-free '+mode+' setup carries its editable campaign brief into Companies',{timeout:90000},async t=>{
+for(const mode of ['description','pdf','country only'])test('website-free '+mode+' setup carries its editable campaign brief into Companies',{timeout:90000},async t=>{
  const executablePath=process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium';
  let chromium;
  try{await access(executablePath);({chromium}=await loadPlaywright());}
@@ -86,6 +86,13 @@ for(const mode of ['description','pdf'])test('website-free '+mode+' setup carrie
    if(mode==='pdf')await page.locator('#company-website').fill('unused.example');
    await page.locator('#to-questionnaire').click();
    await page.locator('#step-2.active').waitFor({timeout:10000});
+   if(mode==='country only'){
+    await page.locator('#research-summary').getByText('Enter your targeting answers below to build your profile.').waitFor();
+    assert.equal(await page.locator('#company-website').inputValue(),'');
+    assert.equal((await page.evaluate(()=>LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true}))).saved,true);
+    await page.reload();await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready);
+    await page.locator('#step-2.active').waitFor({timeout:6500});
+   }
    for(const [id,value] of Object.entries({priority_offers:'Custom steel assemblies and project fabrication',ideal_customer:'Swedish industrial equipment manufacturers',buyer_roles:'Procurement managers and engineering directors',exclusions:'Exclude residential and retail projects',buying_outcomes:'Reduce project lead time and installation delays',buying_triggers:'A confirmed factory expansion or new production line',value_proposition:'Single supplier for custom steel assemblies',differentiation:'Engineering and assembly under one roof',proof_points:'No approved proof yet',objections:'Technical scope and timing',delivery_approach:'Review drawings and agree on installation scope',meeting_value:'Review project requirements and capacity'})){
     await page.locator('[data-question="'+id+'"]').fill(value);
    }

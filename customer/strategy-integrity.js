@@ -115,7 +115,7 @@
  const profileBasisSignature=signature=>VERSION+':'+digest(JSON.stringify(['profile',signature]));
  function requirements(state={},researchBasis='research'){
   if(state.approved!==true||!state.profile)return {code:'profile_unapproved',recovery:'profile',reason:'Review and approve the current company Profile before activating Strategy.'};
-  if(!(clean(state.website||state.profile.website)||clean(state.sellerDescription)||state.documents?.some(doc=>clean(doc?.text)))||!clean(state.profile.priorityOffers)||!list(state.targetMarkets?.length?state.targetMarkets:state.profile.targetMarkets).length)return {code:'strategy_incomplete',recovery:'profile',reason:'Complete the company information, priority offer and target markets in Profile.'};
+  if(!clean(state.profile.priorityOffers)||!list(state.targetMarkets?.length?state.targetMarkets:state.profile.targetMarkets).length)return {code:'strategy_incomplete',recovery:'profile',reason:'Complete the company information, priority offer and target markets in Profile.'};
   if(researchBasis!=='profile'&&researchContext(state).stale)return {code:'research_stale',recovery:'strategy',reason:'Earlier market research needs review. You can approve Strategy using the current Profile and signals, or update market research.'};
   const icps=rows(state.market?.icps).filter(item=>item.active!==false&&(researchBasis!=='profile'||!opportunityProfile(item))),signals=rows(state.market?.signals).filter(item=>item.active!==false);
   if(!icps.length||!signals.length)return {code:'strategy_incomplete',recovery:'strategy',reason:'Enable at least one customer profile and one buying signal, then review Strategy.'};

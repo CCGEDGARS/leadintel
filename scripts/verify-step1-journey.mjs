@@ -34,7 +34,7 @@ export async function verifyStep1Journey({artifactDir='/tmp/leadintel-step1-jour
  try{
   await fs.mkdir(artifactDir,{recursive:true});await Promise.all(['evidence.json','failure.json','journey-failure.png'].map(file=>fs.rm(path.join(artifactDir,file),{force:true})));const sourceSha256=await sourceHashes();f=await step1Fixture();page=await open();
   assert.equal((await state(page)).approved,false);assert.equal(await page.locator('#company-website').inputValue(),'');assert.equal(await page.locator('.company-material-card').count(),0);
-  await page.locator('#to-questionnaire').click();assert.equal(await page.locator('#step-1').isVisible(),true);assert.match(await page.locator('#website-activation-status').textContent(),/activate/i);
+  await page.locator('#to-questionnaire').click();assert.equal(await page.locator('#step-1').isVisible(),true);assert.match(await page.locator('[data-page-quality] [data-quality-message]').textContent(),/target market/i);
   await page.locator('#company-website').fill('seller.example');await page.locator('#activate-website').click();await page.waitForFunction(()=>document.getElementById('website-activation-status')?.dataset.state==='active',null,{timeout:20000});
   const activated=await state(page);assert.equal(activated.website,website);assert.equal(activated.approved,false);assert.match(activated.scrapedSources[0].text,/custom machinery/);
   assert.ok(f.calls.some(call=>call.path==='/api/integrations/services/firecrawl/scrape'&&call.status===200&&call.body.publicFirst===true));
