@@ -436,10 +436,11 @@ function publicApolloBuyer(person={}){
 function apolloFailure(message,status,code,executed=false,httpStatus=null){return Object.assign(Error(message),{status,code,executed,httpStatus});}
 // Shared identity-only adapter. HTTP and background callers supply their live
 // authenticated authority guard; paid match/reveal endpoints are never called.
-export async function searchWorkspaceApolloPeople(env,workspaceId,body,{userId,signal,guard,beforeDispatch=async()=>{}}={}){
+export async function searchWorkspaceApolloPeople(env,workspaceId,body,{userId,signal,guard,beforeDispatch=async()=>{},verifiedPersonName}={}){
   if(!userId||typeof guard!=='function')throw apolloFailure('Apollo workspace authorization is required',403,'SERVICE_APOLLO_AUTHORIZATION_REQUIRED');
   await guard();
   const normalized=normalizeApolloPeopleSearch(body);if(normalized.error)throw apolloFailure(normalized.error,400,'SERVICE_APOLLO_DOMAIN_INVALID');
+  if(verifiedPersonName)normalized.payload.q_keywords=clean(verifiedPersonName,180);
   if(!(await apolloCapabilities(env,workspaceId)).discovery)throw apolloFailure('Apollo people discovery is disabled in Settings',409,'SERVICE_APOLLO_DISCOVERY_DISABLED');
   const credential=await resolveWorkspaceServiceCredential(env,workspaceId,'apollo');
   if(!credential.configured||!credential.apiKey)throw apolloFailure('Apollo is not connected for this workspace. Connect it in Settings.',409,'SERVICE_APOLLO_NOT_CONFIGURED');

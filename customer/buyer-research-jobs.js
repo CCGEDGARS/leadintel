@@ -242,7 +242,7 @@
           if(expectedJobId&&job.id!==expectedJobId)throw Error('The saved research was replaced. Reopen the company to see its latest progress.');
           const savedPeople=(job.input?.personIds||[]).map(String).sort();
           if(stable(savedPeople)!==stable([...(scope.personIds||[])].sort()))throw Error('The selected buyers have changed. Reopen the company to see its latest progress.');
-          if(TERMINAL.has(job.status)&&job.status!=='complete')job=await request(scope,'POST',{action:'resume',...(options.allowMeteredPublicResearch?{allowMeteredPublicResearch:true}:{}),jobId:job.id,expectedRevision:job.revision},null,controller);
+          if(TERMINAL.has(job.status)&&(options.deepResearch||job.status!=='complete'))job=await request(scope,'POST',{action:options.deepResearch?'deep':'resume',...(options.allowMeteredPublicResearch?{allowMeteredPublicResearch:true}:{}),jobId:job.id,expectedRevision:job.revision},null,controller);
         }else if(!readOnly&&!(scope.scanId&&options.fullResearch&&job)){
           if(scope.bridge.conflict)throw Error('Resolve the workspace synchronization conflict before starting or resuming buyer research.');
           const jobIds=job?.input?.personIds||job?.progress?.personIds,selected=scope.personIds?.length?new Set(scope.personIds):null;

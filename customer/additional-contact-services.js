@@ -190,9 +190,9 @@
   root.document?.addEventListener?.('change',async event=>{const input=event.target;if(!input?.dataset?.buyerReportFile||!input.files?.length)return;
     const file=input.files[0],context=policyContext();try{if(file.size>24000)throw Error('Use a provider report smaller than 24 KB.');const bundle=JSON.parse(await file.text());if(policyCurrent(context))await importEvidence(input.dataset.buyerReportFile,bundle);}catch(error){adapter?.toast?.(error.message);}finally{input.value='';}
   });
-  async function confirm(candidate,person,{automatic=false,freeConfirm,dataLookup=false,paidOnly=false,channel,phoneOnly=channel==='phone',emailOnly=channel==='email'}={}){
+  async function confirm(candidate,person,{automatic=false,freeConfirm,dataLookup=false,paidOnly=false,websiteLookup=false,channel,phoneOnly=channel==='phone',emailOnly=channel==='email'}={}){
     const identity=key(candidate,person),current=buyerOperation(candidate,person),intent=requestIntent({automatic,dataLookup,phoneOnly,emailOnly,paidOnly}),personId=String(person.id),existing=publicChecking.get(identity);
-    if(existing?.current()){if(existing.intent===intent)return existing;await existing;if(!current())return false;return confirm(candidate,person,{automatic,freeConfirm,dataLookup,paidOnly,phoneOnly,emailOnly});}
+    if(existing?.current()){if(existing.intent===intent)return existing;await existing;if(!current())return false;return confirm(candidate,person,{automatic,freeConfirm,dataLookup,paidOnly,websiteLookup,phoneOnly,emailOnly});}
     const task=(async()=>{try{
       if(!current())return false;
       if(paidOnly){
@@ -210,18 +210,18 @@
       if(!current())return false;
       person=candidate.people.find(p=>String(p.id)===personId);
       if(!phoneOnly&&!dataLookup&&adapter?.email?.(candidate,person))return true;
-      if(!phoneOnly&&!dataLookup&&adapter?.baseEmail?.(candidate,person)&&root.LeadIntelServiceSettings?.hunterEnabled?.())return automatic?false:verifyHunter(candidate,person);
-      return run(candidate,person,{automatic,dataLookup,phoneOnly,emailOnly,paidOnly});
+      if(!phoneOnly&&!dataLookup&&adapter?.baseEmail?.(candidate,person)&&root.LeadIntelServiceSettings?.hunterEnabled?.())return automatic?false:verifyHunter(candidate,person,{websiteLookup});
+      return run(candidate,person,{automatic,dataLookup,phoneOnly,emailOnly,paidOnly,websiteLookup});
     }catch(error){if(current()){record(candidate,person,error.message||'Public contact checks need attention.',{status:'error'});adapter?.toast?.(error.message);}return false;}})();
     task.intent=intent;task.current=current;publicChecking.set(identity,task);try{return await task;}finally{if(publicChecking.get(identity)===task)publicChecking.delete(identity);}
   }
-  async function verifyHunter(candidate,person){
+  async function verifyHunter(candidate,person,{websiteLookup=false}={}){
     const email=adapter.baseEmail(candidate,person),identity=key(candidate,person)+'|hunter';
     if(!email||running.get(identity)?.current?.())return false;
     const personId=person.id,pendingToken={},pendingPerson=person,owned=buyerOperation(candidate,person);
     const current=()=>owned()&&candidate.people?.some(p=>String(p.id)===String(personId)&&adapter.baseEmail(candidate,p)===email)&&root.LeadIntelServiceSettings?.hunterEnabled?.()===true&&readiness(candidate,person).eligible;
     const task=(async()=>{
-      const approved=await (root.LeadIntelDialogs?.confirm(`Verify ${email} with your enabled Hunter account. This may consume Hunter verification credits.`,{title:'Additional email verification',action:'Verify with Hunter'})??false);
+      const approved=await (root.LeadIntelDialogs?.confirm(`Verify ${email} with your enabled Hunter account.${websiteLookup?'':' This may consume Hunter verification credits.'}`,{title:'Additional email verification',action:'Verify with Hunter'})??false);
       if(!approved||!current())return false;
       adapter.pending(candidate,person,true,pendingToken);adapter.render();
       try{const result=await api('/api/integrations/services/hunter/verify-email',{method:'POST',body:JSON.stringify({email})});if(!current())return false;
@@ -232,9 +232,9 @@
     })();task.current=current;task.automatic=false;running.set(identity,task);try{return await task;}finally{if(running.get(identity)===task)running.delete(identity);}
   }
   function savedPhone(candidate,person){return Boolean(adapter?.phone?.(candidate,person)||safeData(candidate,person)?.phone?.status==='provider_listed'&&safeData(candidate,person).phone.number);}
-  async function run(candidate,person,{automatic=false,dataLookup=false,paidOnly=false,channel,phoneOnly=channel==='phone',emailOnly=channel==='email'}={}){
+  async function run(candidate,person,{automatic=false,dataLookup=false,paidOnly=false,websiteLookup=false,channel,phoneOnly=channel==='phone',emailOnly=channel==='email'}={}){
     const identity=key(candidate,person),current=buyerOperation(candidate,person),intent=requestIntent({automatic,dataLookup,phoneOnly,emailOnly,paidOnly}),existing=running.get(identity);
-    if(existing?.current?.()){if(existing.intent===intent)return existing;await existing;if(!current())return false;return run(candidate,person,{automatic,dataLookup,phoneOnly,emailOnly,paidOnly});}
+    if(existing?.current?.()){if(existing.intent===intent)return existing;await existing;if(!current())return false;return run(candidate,person,{automatic,dataLookup,phoneOnly,emailOnly,paidOnly,websiteLookup});}
     const pendingToken={};const pendingPerson=person;let progressTimer;
     const report=label=>{if(phoneOnly&&!automatic)return;paidProgress.set(identity,{label,startedAt:paidProgress.get(identity)?.startedAt||Date.now(),current});adapter.render();};
     const execute=(async()=>{
@@ -256,7 +256,7 @@
         let useFirecrawl=false;
         if(paidOnly&&emailOnly&&!automatic&&policy.enabled&&firecrawl?.configured&&firecrawl.source==='customer'){
           const hasDefault=policy.provider!=='firecrawl'&&(tregReady||apolloReady);
-          const choice=await root.LeadIntelDialogs?.confirm('Find the work email for '+(person.publicName||person.name)+' at '+candidate.company+' with Firecrawl? This lookup can use up to 10 Firecrawl credits.',{title:'Paid email',action:'Use Firecrawl · up to 10 credits',alternativeAction:hasDefault?'Use '+(tregReady?'Treg':'Apollo'):undefined,isCurrent:current});
+          const choice=await root.LeadIntelDialogs?.confirm('Find the work email for '+(person.publicName||person.name)+' at '+candidate.company+' with Firecrawl?'+(websiteLookup?'':' This lookup can use up to 10 Firecrawl credits.'),{title:'Paid email',action:websiteLookup?'Use Firecrawl':'Use Firecrawl · up to 10 credits',alternativeAction:hasDefault?'Use '+(tregReady?'Treg':'Apollo'):undefined,isCurrent:current});
           if(!choice||!current())return false;
           useFirecrawl=choice===true;
         }
@@ -269,7 +269,7 @@
           if(!includeEmail&&!includePhone)return true;
           const lookupData=automatic?includePhone:dataLookup||includePhone;
           if(phoneOnly&&!automatic){
-            const approved=await root.LeadIntelDialogs?.confirm('Find a work phone for '+(person.publicName||person.name)+'? Apollo can use up to 9 credits. If it finds no direct number, Treg can use up to $0.25 within your saved limits.',{action:'Find work phone',isCurrent:current});
+            const approved=await root.LeadIntelDialogs?.confirm('Find a work phone for '+(person.publicName||person.name)+'?'+(websiteLookup?'':' Apollo can use up to 9 credits. If it finds no direct number, Treg can use up to $0.25 within your saved limits.'),{action:'Find work phone',isCurrent:current});
             if(!approved||!current())return false;
           }else if(dataLookup&&!automatic&&!paidOnly){
             if(service!=='treg')throw Error('Data confirmation requires Treg.');
@@ -278,7 +278,7 @@
           }
           if(!useFirecrawl&&!phoneSequence&&!dataLookup&&!automatic&&(!paidOnly||service!==policy.provider)){
             const description=service==='treg'?'Treg work-email finding and delivery verification':service==='apollo'?'Apollo email enrichment':'Hunter email finding and, if needed, one delivery verification';
-            const approved=await (root.LeadIntelDialogs?.confirm(`${person.publicName||person.name} at ${candidate.company}: ${check().manualFitPending?'Purchasing-fit review is still pending. This is a manual contact lookup only. ':''}use ${description} with your provider credits. ${service==='treg'?'Estimated €0.30/contact for research and AI; Treg finding and verification are capped at $0.075 combined. Costs vary, and this action does not send messages. ':''}${receipts.length?'Apollo has not confirmed an email. ':''}Limits: ${policy.dailyLimit} provider lookups per day, ${policy.monthlyLimit} per month. A lookup can return no confirmed email.`,{title:'Find email with additional services',action:service==='hunter'?'Find with Hunter':'Find work email'})??false);
+            const approved=await (root.LeadIntelDialogs?.confirm(websiteLookup?`Find the work email for ${person.publicName||person.name} at ${candidate.company} with ${name}?`:`${person.publicName||person.name} at ${candidate.company}: ${check().manualFitPending?'Purchasing-fit review is still pending. This is a manual contact lookup only. ':''}use ${description} with your provider credits. ${service==='treg'?'Estimated €0.30/contact for research and AI; Treg finding and verification are capped at $0.075 combined. Costs vary, and this action does not send messages. ':''}${receipts.length?'Apollo has not confirmed an email. ':''}Limits: ${policy.dailyLimit} provider lookups per day, ${policy.monthlyLimit} per month. A lookup can return no confirmed email.`,{title:'Find email with additional services',action:service==='hunter'?'Find with Hunter':'Find work email'})??false);
             if(!current())return false;
             if(!approved){record(candidate,person,[...receipts,`${name} · skipped: not approved`].join(' · '));return false;}
           }
@@ -326,14 +326,14 @@
             const cost=result.research?.costMicro;
             const outcome=phoneOnly?(data?.lastAttempt?.phone||data?.phone?.status||contact?.phone_status||result.request?.status||result.research?.status||'not_found'):result.research?.status||result.request?.status||(result.contact?'verified':'not_found');
             const reason=phoneOnly?(data?.lastAttempt?.phoneReason||data?.phone?.reason||(!data?result.reason:'')):result.reason;
-            receipts.push(`${name} · ${outcome}${service==='firecrawl'&&Number.isFinite(result.research?.credits)?' · '+result.research.credits+' Firecrawl credits':''}${Number.isFinite(cost)?' · Treg cost $'+(cost/1000000).toFixed(4):''}${result.cached?' (saved result; no new lookup)':''}${reason?': '+reason:''}`);
+            receipts.push(`${name} · ${outcome}${!websiteLookup&&service==='firecrawl'&&Number.isFinite(result.research?.credits)?' · '+result.research.credits+' Firecrawl credits':''}${!websiteLookup&&Number.isFinite(cost)?' · Treg cost $'+(cost/1000000).toFixed(4):''}${result.cached?' (saved result; no new lookup)':''}${reason?': '+reason:''}`);
             if(result.contact){
               report('Saving checked contact result');
               await adapter.accept(candidate,person,result);
               if(!current())return false;person=candidate.people.find(p=>String(p.id)===String(personId));
               record(candidate,person,receipts.join(' · '),{status:(phoneOnly?adapter.confirmedPhone?.(candidate,person):adapter.email(candidate,person))?'verified':'not_verified'});
               if(service==='hunter'&&result.verification)await adapter.saveHunter?.(candidate,person,result.contact.work_email,result.verification);
-              if(!dataLookup&&adapter.baseEmail?.(candidate,person)&&!adapter.email(candidate,person)&&root.LeadIntelServiceSettings?.hunterEnabled?.())return automatic?false:verifyHunter(candidate,person);
+              if(!dataLookup&&adapter.baseEmail?.(candidate,person)&&!adapter.email(candidate,person)&&root.LeadIntelServiceSettings?.hunterEnabled?.())return automatic?false:verifyHunter(candidate,person,{websiteLookup});
               return phoneOnly?savedPhone(candidate,person):Boolean(adapter.email(candidate,person));
             }
             if(outcome==='processing'){record(candidate,person,receipts.join(' · ')+' · A lookup is in progress; retry after it completes.');return false;}

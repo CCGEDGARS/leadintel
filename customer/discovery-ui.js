@@ -2265,7 +2265,7 @@ async function runDurableBuyerResearch(candidate,options={}){
     if(lastRevision!==revision){lastRevision=revision;saveDiscovery();renderAll();}
     options.persist?.(candidate,job);
   };
-  const settings={profile,paidResearch,jobId:options.jobId,scanId:options.scanId,legacyScan:options.legacyScan,fullResearch:options.fullResearch===true,paidEmailLimit:options.paidEmailLimit,allowMeteredPublicResearch:options.allowMeteredPublicResearch===true,onMismatch:error=>{if(!current())return;candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),lastError:{name:error.code||error.name,message:error.message,phase:error.phase||'start'}};saveDiscovery();},resumeExisting:options.resumeExisting===true,personIds:options.personIds,force:options.force===true,resumeIncomplete:options.resumeIncomplete===true,signal:options.signal,isCurrent:current,persist,hydrateCrm:(owner,detail)=>{
+  const settings={profile,paidResearch,jobId:options.jobId,scanId:options.scanId,legacyScan:options.legacyScan,deepResearch:options.deepResearch===true,fullResearch:options.fullResearch===true,paidEmailLimit:options.paidEmailLimit,allowMeteredPublicResearch:options.allowMeteredPublicResearch===true,onMismatch:error=>{if(!current())return;candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),lastError:{name:error.code||error.name,message:error.message,phase:error.phase||'start'}};saveDiscovery();},resumeExisting:options.resumeExisting===true,personIds:options.personIds,force:options.force===true,resumeIncomplete:options.resumeIncomplete===true,signal:options.signal,isCurrent:current,persist,hydrateCrm:(owner,detail)=>{
     if(!current()||!buyerHydrationScope(owner,detail))return;
     for(const person of owner.people||[]){const ids=options.personIds||owner.buyerResearchJob?.personIds;if(ids?.length&&!ids.map(String).includes(String(person.id)))continue;const contact=buyerHydrationContact(owner,person,detail);if(contact)enrichmentResults.set(personKey(owner,person),{contact,request:{status:LeadIntelDiscovery.phoneLookupState?.(contact,detail.phoneRequests||[],person.id)||'not_requested'}});
       const raw=(detail.contactData||[]).find(data=>String(data.personId)===String(person.id)),data=raw&&LeadIntelDiscovery.safeContactData(raw,person,owner.domain);if(data&&(!person.contactData||Date.parse(data.checkedAt)>=Date.parse(person.contactData.checkedAt||'')))person.contactData=data;
@@ -2662,7 +2662,7 @@ function validateBuyerProviderContact(owner,company,resolved,result){
   const identity=value=>String(value||'').normalize('NFKD').replace(/\p{M}/gu,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim().replace(/\s+/g,' ').toLowerCase(),person=owner.person,expectedProfile=LeadIntelDiscovery.normalizeLinkedInUrl(person.publicLinkedinUrl||person.linkedin_url),profiles=[contact.public_linkedin_url,contact.linkedin_url].filter(Boolean).map(value=>LeadIntelDiscovery.normalizeLinkedInUrl(value)),emails=[contact.work_email,contact.normalized_email,contact.email].filter(Boolean).map(value=>String(value).trim().toLowerCase());
   if(!contact.id||String(contact.external_person_id||'')!==String(person.id)||String(contact.company_id||'')!==String(company.id)||String(contact.workspace_id||'')!==String(owner.bridge.workspace?.id)||identity(contact.name)!==identity(person.publicName||person.name)||profiles.some(value=>!value||expectedProfile&&value!==expectedProfile)||new Set(profiles).size>1||new Set(emails).size>1)throw new Error('Provider result does not match this exact buyer, company and workspace.');
 }
-async function confirmBuyerContact(candidate,index,{scope='selected',kind='email',both=false,automatic=false,additionalHandled=false,dataLookup=false,paidOnly=false,personId}={}){
+async function confirmBuyerContact(candidate,index,{scope='selected',kind='email',both=false,automatic=false,additionalHandled=false,dataLookup=false,paidOnly=false,websiteLookup=false,personId}={}){
   let person=buyerActionPerson(candidate,index,personId);if(!person||!crmAuthenticated())return false;
   let owner=captureBuyerAction(candidate,person),token=null;if(!buyerActionCurrent(owner))return false;const selectedId=String(person.id);
   const basicIdentity=p=>JSON.stringify([String(p.id),p.publicName||p.name||'',p.title||'',p.organization||'']),originalBasic=basicIdentity(person),originalProfile=LeadIntelDiscovery.normalizeLinkedInUrl(person.publicLinkedinUrl||person.linkedin_url);
@@ -2694,6 +2694,19 @@ async function confirmBuyerContact(candidate,index,{scope='selected',kind='email
     if(!additional?.confirm){showToast('Paid contact services are unavailable. Reload or check Settings; Recheck searches free sources.');return false;}
     if(!additional.policy?.()){await additional.load?.();if(!buyerActionCurrent(owner))return false;if(!additional.policy?.()){showToast('Paid search preferences could not load. Check Settings and retry.');return false;}}
   }
+  if(websiteLookup&&paidOnly&&!additionalHandled&&!both){
+    const contactOptions={contactForPerson:buyer=>enrichmentResults.get(personKey(candidate,buyer))?.contact||{},
+      workspaceId:owner.bridge?.workspace?.id,companyId:candidate.crmId,
+      confirmedEmail:buyer=>verifiedBuyerEmail(candidate,buyer,enrichmentResults.get(personKey(candidate,buyer))?.contact||{},{channelOnly:true})};
+    if(!LeadIntelDiscovery.buyerResearchCoveragePassed(candidate,{contactOptions,researchPeople:[person],allowPartialRoster:true})){
+      try{
+        const checked=await findPublicProspectContacts(candidate.domain,{researchOwner:candidate,personIds:[selectedId],manualContact:true});
+        afterOwnedResearch(checked);
+        person=candidate.people?.find(row=>String(row.id)===selectedId);
+        if(!person)return false;
+      }catch(error){if(buyerActionCurrent(owner))showToast(error.message||'Contact check could not finish');return false;}
+    }
+  }
   if(kind==='phone'&&!both&&!additionalHandled){
     const personId=String(person.id);
     try{if(!paidOnly&&!LeadIntelDiscovery.buyerResearchCoveragePassed(candidate,{contactOptions:{contactForPerson:person=>enrichmentResults.get(personKey(candidate,person))?.contact||{},workspaceId:typeof bridge==='function'?bridge()?.workspace?.id:undefined,companyId:candidate.crmId||(typeof crmCompanyByDomain==='function'?crmCompanyByDomain(candidate.domain)?.id:undefined),confirmedEmail:person=>verifiedBuyerEmail(candidate,person,enrichmentResults.get(personKey(candidate,person))?.contact||{},{channelOnly:true})},researchPeople:[person],allowPartialRoster:true})){requireBuyerAction(owner);let researched;if(token)token.researchCurrent=researchCurrent;try{researched=await findPublicProspectContacts(candidate.domain,{researchOwner:candidate,personIds:[selectedId],manualContact:!automatic});}finally{if(token)delete token.researchCurrent;}afterOwnedResearch(researched);}requireBuyerAction(owner);}catch(error){if(buyerActionCurrent(owner))showToast(error.message||'Public buyer research incomplete');return false;}
@@ -2702,11 +2715,11 @@ async function confirmBuyerContact(candidate,index,{scope='selected',kind='email
     if(!LeadIntelDiscovery.buyerResearchCoveragePassed(candidate,{contactOptions:{contactForPerson:person=>enrichmentResults.get(personKey(candidate,person))?.contact||{},workspaceId:typeof bridge==='function'?bridge()?.workspace?.id:undefined,companyId:candidate.crmId||(typeof crmCompanyByDomain==='function'?crmCompanyByDomain(candidate.domain)?.id:undefined),confirmedEmail:person=>verifiedBuyerEmail(candidate,person,enrichmentResults.get(personKey(candidate,person))?.contact||{},{channelOnly:true})},researchPeople:[person],allowPartialRoster:true})||!LeadIntelDiscovery.qualifyBuyer(person,{decisionMakers:person.matchedBuyerRole||person.title},candidate).eligible){showToast('Complete this buyer’s qualification and free research before paid phone lookup. Use Recheck to finish the free checks.');return false;}
     index=candidate.people.indexOf(person);
     if(window.LeadIntelAdditionalContacts?.confirm&&(paidOnly||window.LeadIntelAdditionalContacts.policy?.()?.provider==='treg')){
-      return window.LeadIntelAdditionalContacts.confirm(candidate,person,{automatic,dataLookup:true,paidOnly,channel:'phone',phoneOnly:true});
+      return window.LeadIntelAdditionalContacts.confirm(candidate,person,{automatic,dataLookup:true,paidOnly,websiteLookup,channel:'phone',phoneOnly:true});
     }
     return confirmBuyerContact(candidate,index,{scope,kind,automatic,additionalHandled:true,personId:selectedId});
   }
-  if(kind==='email'&&!both&&!additionalHandled&&window.LeadIntelAdditionalContacts)return window.LeadIntelAdditionalContacts.confirm(candidate,person,{automatic,dataLookup:dataLookup||!automatic&&!paidOnly,paidOnly,channel:'email',emailOnly:true,freeConfirm:paidOnly?undefined:()=>buyerActionCurrent(owner)?confirmBuyerContact(candidate,index,{scope,kind,automatic,additionalHandled:true,dataLookup,personId:selectedId}):false});
+  if(kind==='email'&&!both&&!additionalHandled&&window.LeadIntelAdditionalContacts)return window.LeadIntelAdditionalContacts.confirm(candidate,person,{automatic,dataLookup:dataLookup||!automatic&&!paidOnly,paidOnly,websiteLookup,channel:'email',emailOnly:true,freeConfirm:paidOnly?undefined:()=>buyerActionCurrent(owner)?confirmBuyerContact(candidate,index,{scope,kind,automatic,additionalHandled:true,dataLookup,personId:selectedId}):false});
   const workspaceId=owner.bridge?.workspace?.id;if(!workspaceId)return false;
   const key=personKey(candidate,person);token=beginBuyerPending(owner);if(!token)return false;
   const fingerprint=`${person.id}:${CONTACT_CONFIRM_VERSION}`;
@@ -4530,8 +4543,14 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
     const shortlistControl=recommendedPeople.length&&job?.id&&['complete','needs_review','failed','canceled'].includes(job.status)
       ? `<button type="button" class="secondary-btn small" data-save-shortlist="${esc(job.id)}" data-shortlist-revision="${Number(job.revision)}" ${job.shortlistSaved?'disabled':''}>${job.shortlistSaved?'Shortlist saved':'Save shortlist'}</button>`:'';
     if(websitePanel){
+      const round=candidate.websiteResearchRound;
+      const storagePaused=candidate.websiteResearchStoragePaused;
+      const finished=candidate.websiteResearchPhase==='done';
+      const active=['queued','running'].includes(candidate.buyerResearchJob?.status);
+      const roundName=round===2?'Deep research':'First round';
+      const roundStatus=storagePaused?`<p role="status">Buyer research paused · CRM storage</p>${finished?'':'<button type="button" class="secondary-btn small" data-website-round="resume">Resume research</button>'}`:round?`<p role="status">${roundName} ${active?'in progress':finished?'complete':'incomplete'}</p>${active?'':finished?(round===1?'<button type="button" class="secondary-btn small" data-website-round="deep">Run deep research</button>':''):`<button type="button" class="secondary-btn small" data-website-round="resume">Resume ${roundName.toLowerCase()}</button>`}`:'';
       const startError=candidate.__leadIntelBuyerStartMessage||candidate.buyerDiscovery?.lastError?.message;
-      const progress=candidate.buyerResearchProgress||researchBusy?buyerResearchProgressHtml(candidate):'';
+      const progress=round?roundStatus:candidate.buyerResearchProgress||researchBusy?buyerResearchProgressHtml(candidate):'';
       return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4>${window.LeadIntelAdditionalContacts?.evidenceImportControl?.(candidate)||''}${progress}${startError?`<p role="status">${esc(startError)}</p>`:''}${recommendedPeople.length?researchSummary+buyerGroupHtml(recommendedPeople,'priority buyers','Ranked for the selected company and buyer roles'):people.length?'<p>No recommended buyers yet.</p>'+compactBuyersHtml:peopleHtml}${pendingBuyerIdentitiesHtml(candidate)}${shortlistControl}${candidate.buyerResearchJob?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
     }
     const publicContacts=(candidate.publicContacts||[]).filter(row=>row.personId||row.personName).map(row=>`<li><strong>${esc(row.value)}</strong> · Public listing near ${esc(row.personName||'identified buyer')} · <a href="${esc(row.url)}" target="_blank" rel="noopener noreferrer">Source ↗</a></li>`).join("");
@@ -4946,7 +4965,7 @@ function renderWebsiteBuyerPanel(){
 function websiteBuyerResult(owner,{job,progress,reference,editedPeople}){
   const people=(job.candidate.people||[]).map(person=>editedPeople?.has(String(person.id))&&(owner.people||[]).find(saved=>String(saved.id)===String(person.id)&&
     LeadIntelDiscovery.buyerResearchIdentityKey(owner,saved)===LeadIntelDiscovery.buyerResearchIdentityKey(job.candidate,person))||person);
-  return {...job.candidate,id:owner.id,people,buyerResearchJob:reference,buyerResearchProgress:progress,
+  return {...job.candidate,id:owner.id,people,websiteResearchRound:job.input?.websiteRound,websiteResearchPhase:job.phase,websiteResearchStoragePaused:job.diagnostics?.some(entry=>entry.code==='workspace_records_full'),buyerResearchJob:reference,buyerResearchProgress:progress,
     peopleStatus:['running','queued'].includes(job.status)?'loading':people.length?'complete':'empty'};
 }
 async function saveVisibleShortlist(button){
@@ -4999,7 +5018,23 @@ function websiteBuyerClick(event){
   const row=button.closest('[data-buyer-company]'),domain=row?.dataset.buyerCompany;
   const candidate=discovery.selectedProspects.find(item=>canonicalDomain(item.domain)===domain&&view.rows.some(scan=>scan.crmId===item.crmId));
   if(candidate){
+    if(button.dataset.websiteRound){
+      const result=view.results.get(candidate.crmId);
+      if(!result)return;
+      button.disabled=true;
+      void runDurableBuyerResearch(candidate,{scanId:view.scanId,jobId:result.job.id,resumeExisting:true,
+        deepResearch:button.dataset.websiteRound==='deep',isCurrent:()=>websiteBuyerPanel===view&&view.isCurrent()})
+        .finally(()=>{if(button.isConnected)button.disabled=false;});
+      return;
+    }
     if(button.dataset.personId)view.results.get(candidate.crmId)?.editedPeople.add(button.dataset.personId);
+    if(button.dataset.prospectEnrichEmail||button.dataset.prospectEnrichPhone){
+      const kind=button.dataset.prospectEnrichPhone?'phone':'email';
+      const person=buyerActionPerson(candidate,Number(button.dataset.personIndex),button.dataset.personId);
+      if(!person||button.dataset.personIdentity!==buyerActionIdentity(candidate,person,true))return;
+      void withBuyerControlFocus(button,()=>confirmBuyerContact(candidate,Number(button.dataset.personIndex),{kind,paidOnly:true,websiteLookup:true,personId:button.dataset.personId}));
+      return;
+    }
     pipelineClickHandler?.(event);
   }
 }
