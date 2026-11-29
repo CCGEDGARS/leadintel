@@ -16,7 +16,7 @@ test('customer onboarding exposes mandatory website and country-only target sele
   assert.match(html,/id="add-target-market"/);
   assert.match(html,/id="clear-target-markets"/);
   assert.match(html,/id="selected-target-markets"/);
-  assert.match(html,/id="additional-links"/);
+  assert.doesNotMatch(html,/id="additional-links"/);
   assert.match(html,/id="pdf-input"/);
 });
 

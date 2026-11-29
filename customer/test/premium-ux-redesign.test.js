@@ -32,10 +32,7 @@ test('optional source inputs stay compact instead of dominating onboarding',()=>
   const html=read('index.html');
   const styles=read('compact-sources.css');
   assert.match(html,/compact-sources\.css\?v=20260826-compact-sources-v1/);
-  assert.match(html,/id="additional-links" rows="3"/);
-  assert.match(styles,/#additional-links\{[^}]*height:108px[^}]*min-height:108px[^}]*max-height:180px/s);
   assert.match(styles,/\.upload-zone\{[^}]*min-height:118px/s);
-  assert.match(styles,/@media\(max-width:680px\)[\s\S]*#additional-links\{[^}]*height:96px[^}]*min-height:96px/s);
   assert.match(styles,/@media\(max-width:680px\)[\s\S]*\.upload-zone\{[^}]*min-height:104px/s);
 });
 
