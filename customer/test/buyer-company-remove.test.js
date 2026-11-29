@@ -7,13 +7,13 @@ function runtime({crmOk=true,syncOk=true,confirmed=true,authenticated=true,role=
  storage.set('main',JSON.stringify({website:'seller.com',targetCompanies:[candidate,other]}));storage.set('outreach',JSON.stringify({selectedDomain:'example.com',items:[candidate,other],buyerDrafts:{a:candidate},messageStudio:{mode:'friendly'}}));storage.set('delivery',JSON.stringify({opportunities:[candidate,other],activity:[candidate]}));
  const b={workspace:{id:'one',role},session:{authenticated,user:{id:'owner'}},listCrmCompanies:async()=>({ok:true,companies:exists?[{id:'crm-one',normalized_domain:'example.com'}]:[]}),deleteCrmCompany:async id=>{events.push('delete');writes.push(id);return {ok:crmOk,error:'CRM deletion failed'};},saveCrmCompany:async()=>{events.push('forbidden-save');return {ok:true};},saveNow:async()=>{events.push('sync');return {saved:syncOk};}};
  const ctx={buyerCardLayouts:new WeakMap(),buyerRecheckLayouts:new WeakSet(),discovery:{selectedProspects:[candidate,other],candidates:[candidate,other],pipeline:[candidate],potentialMatches:[candidate]},crmCompanies:[{id:'crm-one',normalized_domain:'example.com'}],crmPipeline:[],crmRefreshRevision:0,buyerCompanyRemovalPending:new Set(),buyerCompanySavePending:new Set(),enrichmentPending:new Set(),canonicalDomain:D.canonicalDomain,bridge:()=>b,discoveryOperationContext:()=>JSON.stringify([b.workspace?.id,b.session?.user?.id]),crmAuthenticated:()=>b.session.authenticated,window:{LeadIntelCrm:C,LeadIntelWorkspaceSync:W,LeadIntelDialogs:{confirm:async()=>{events.push('confirm');return confirmed;}},dispatchEvent:event=>events.push(event.type)},CustomEvent:class{constructor(type,options){this.type=type;this.detail=options?.detail;}},localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)},MAIN_STORAGE_KEY:'main',OUTREACH_STORAGE_KEY:'outreach',DELIVERY_STORAGE_KEY:'delivery',loadMeta:()=>({...meta}),saveMeta:value=>{meta=value;},saveDiscovery:()=>events.push('local'),renderAll:()=>events.push('render'),showToast:value=>toasts.push(value),personKey:(c,p)=>`${c.domain}:${p.id}`,saveBuyerResearch:async(domain,options)=>{events.push('save-research');options.onSaved(C.buyerCrmSignature(candidate));return true;}};
- vm.createContext(ctx);const start=source.indexOf('function buyerCompanySnapshot(');assert.ok(start>=0,'complete removal must coordinate the saved workspace and CRM');vm.runInContext(source.slice(start,source.indexOf('\nfunction buyerAutomaticMode(',start)),ctx);
+ vm.createContext(ctx);const start=source.indexOf('function buyerCompanySelectionSnapshot(');assert.ok(start>=0,'complete removal must coordinate the saved workspace and CRM');vm.runInContext(source.slice(start,source.indexOf('\nfunction buyerAutomaticMode(',start)),ctx);
  return {ctx,b,candidate,other,events,writes,toasts,storage,meta:()=>meta};
 }
 function realCrmSave(r){
  r.saves=[];r.b.saveCrmCompany=async payload=>{r.events.push('save-crm');r.saves.push(payload);return {ok:true,company:{id:'crm-one',normalized_domain:'example.com',workspace_id:'one'}};};
  Object.assign(r.ctx,{LeadIntelDiscovery:D,mainState:()=>({}),refreshCrmState:async()=>true});
- vm.runInContext(source.slice(source.indexOf('function validateCompanySave('),source.indexOf('function captureCompanyAction(')),r.ctx);const start=source.indexOf('async function saveBuyerResearch(');vm.runInContext(source.slice(start,source.indexOf('\nfunction buyerCompanySnapshot(',start)),r.ctx);
+ vm.runInContext(source.slice(source.indexOf('function validateCompanySave('),source.indexOf('function captureCompanyAction(')),r.ctx);const start=source.indexOf('async function saveBuyerResearch(');vm.runInContext(source.slice(start,source.indexOf('\nfunction buyerCompanySelectionSnapshot(',start)),r.ctx);
 }
 
 test('Save to CRM in the removal dialog preserves research and history, then clears only the Buyers selection',async()=>{
@@ -48,19 +48,17 @@ test('failed dismissal restores its selection while retaining unrelated edits ma
 });
 test('an unexpected dialog result cannot trigger permanent deletion',async()=>{const r=runtime({confirmed:'unknown'});assert.equal(await r.ctx.removeSelectedBuyerCompany('example.com'),false);assert.equal(r.writes.length,0);assert.equal(r.events.includes('sync'),false);});
 
-test('confirmed Remove deletes the CRM company and all working records without ever saving it to CRM',async()=>{
- const r=runtime();assert.equal(await r.ctx.removeSelectedBuyerCompany('https://www.example.com/team'),true);
- assert.deepEqual(r.writes,['crm-one']);assert.equal(r.events.includes('forbidden-save'),false);
- assert.ok(r.events.indexOf('confirm')<r.events.indexOf('sync'));assert.ok(r.events.indexOf('sync')<r.events.indexOf('delete'),'sync cleanup before irreversible CRM deletion');
- for(const key of ['selectedProspects','candidates','pipeline','potentialMatches'])assert.equal(r.ctx.discovery[key].some(x=>x.domain==='example.com'),false,key);
- assert.equal(JSON.parse(r.storage.get('outreach')).items.length,1);assert.equal(JSON.parse(r.storage.get('delivery')).activity.length,0);assert.equal(r.meta().scriptBuyer,undefined);assert.equal(r.meta().selectedEmailBuyer,undefined);
- assert.equal(r.ctx.crmCompanies.length,0);assert.match(r.toasts.at(-1),/permanently removed/i);
-});
-test('mounted views cannot select the removed company from an old CRM cache while cleanup is syncing',async()=>{
- const r=runtime();r.ctx.crmPipeline=[{id:'crm-one',normalized_domain:'example.com'}];
- r.ctx.window.dispatchEvent=event=>{if(event.type==='leadintel:company-records-changed'){assert.equal(r.ctx.crmCompanies.length,0);assert.equal(r.ctx.crmPipeline.length,0);}};
- assert.equal(await r.ctx.removeSelectedBuyerCompany('example.com'),true);
- const failed=runtime({crmOk:false});failed.ctx.crmPipeline=[{id:'crm-one',normalized_domain:'example.com'}];await failed.ctx.removeSelectedBuyerCompany('example.com');assert.equal(failed.ctx.crmCompanies.length,1);assert.equal(failed.ctx.crmPipeline.length,1);
+test('Remove from Buyers dismisses the card and preserves CRM, outreach and history',async()=>{
+ const r=runtime();
+ r.ctx.crmPipeline=[{id:'crm-one',normalized_domain:'example.com'}];
+ const before=new Map(r.storage);
+ assert.equal(await r.ctx.removeSelectedBuyerCompany('https://www.example.com/team'),true);
+ assert.deepEqual(r.writes,[]);assert.equal(r.events.includes('forbidden-save'),false);
+ assert.ok(r.events.indexOf('confirm')<r.events.indexOf('sync'));
+ assert.equal(r.ctx.discovery.selectedProspects.length,1);
+ for(const key of ['candidates','pipeline','potentialMatches'])assert.ok(r.ctx.discovery[key].some(x=>x.domain==='example.com'),key);
+ assert.deepEqual(r.storage,before);assert.equal(r.meta().scriptBuyer.personId,'anna');
+ assert.equal(r.ctx.crmCompanies.length,1);assert.equal(r.ctx.crmPipeline.length,1);
 });
 test('Cancel, non-owner, sign-out and active research never delete or modify the selection',async()=>{
  for(const options of [{confirmed:false},{role:'sales'},{authenticated:false},{busy:'peopleStatus'},{busy:'publicContactStatus'},{enrichment:true}]){
@@ -71,18 +69,15 @@ test('Cancel, non-owner, sign-out and active research never delete or modify the
 test('workspace sync failure restores all local records and never calls permanent CRM deletion',async()=>{
  const r=runtime({syncOk:false});assert.equal(await r.ctx.removeSelectedBuyerCompany('example.com'),false);assert.equal(r.writes.length,0);assert.equal(r.ctx.discovery.selectedProspects[0].domain,'example.com');assert.equal(JSON.parse(r.storage.get('outreach')).items.length,2);assert.equal(r.meta().scriptBuyer.personId,'anna');
 });
-test('CRM deletion failure restores the selection and its prior working records',async()=>{
- const r=runtime({crmOk:false});assert.equal(await r.ctx.removeSelectedBuyerCompany('example.com'),false);assert.equal(r.ctx.discovery.selectedProspects[0].domain,'example.com');assert.equal(r.ctx.discovery.pipeline.length,1);assert.equal(JSON.parse(r.storage.get('outreach')).buyerDrafts.a.domain,'example.com');assert.equal(r.events.filter(e=>e==='sync').length,2);assert.match(r.toasts.at(-1),/CRM deletion failed/);
-});
-test('CRM lookup failure prevents uncertain partial removal and unsaved companies are never auto-created',async()=>{
- const failed=runtime();failed.b.listCrmCompanies=async()=>({ok:false,error:'offline'});assert.equal(await failed.ctx.removeSelectedBuyerCompany('example.com'),false);assert.equal(failed.ctx.discovery.selectedProspects.length,2);
- const unsaved=runtime({exists:false});assert.equal(await unsaved.ctx.removeSelectedBuyerCompany('example.com'),true);assert.equal(unsaved.writes.length,0);assert.equal(unsaved.events.includes('forbidden-save'),false);
+test('removing an unsaved card requires no CRM lookup or upsert',async()=>{
+ const r=runtime({exists:false});r.b.listCrmCompanies=async()=>{throw Error('Unexpected CRM lookup');};
+ assert.equal(await r.ctx.removeSelectedBuyerCompany('example.com'),true);assert.deepEqual(r.writes,[]);assert.equal(r.events.includes('forbidden-save'),false);
 });
 test('workspace switch during confirmation and repeated clicks cannot delete the wrong company',async()=>{
  const r=runtime();let finish;r.ctx.window.LeadIntelDialogs.confirm=()=>new Promise(resolve=>finish=resolve);const pending=r.ctx.removeSelectedBuyerCompany('example.com');while(!finish)await new Promise(resolve=>setImmediate(resolve));assert.equal(await r.ctx.removeSelectedBuyerCompany('other.com'),false);r.b.workspace={id:'two',role:'owner'};finish(true);assert.equal(await pending,false);assert.equal(r.writes.length,0);assert.equal(r.ctx.discovery.selectedProspects.length,2);
 });
-test('rollback keeps unrelated changes made while the delete request is awaiting its response',async()=>{
- const r=runtime();let finish;r.b.deleteCrmCompany=()=>new Promise(resolve=>finish=resolve);const pending=r.ctx.removeSelectedBuyerCompany('example.com');while(!finish)await new Promise(resolve=>setImmediate(resolve));const main=JSON.parse(r.storage.get('main'));main.note='New user edit';r.storage.set('main',JSON.stringify(main));finish({ok:false,error:'failed'});assert.equal(await pending,false);assert.equal(JSON.parse(r.storage.get('main')).note,'New user edit');assert.equal(r.ctx.discovery.selectedProspects.length,2);
+test('rollback keeps unrelated changes made while the list update is awaiting its response',async()=>{
+ const r=runtime();let finish,calls=0;r.b.saveNow=()=>++calls===1?new Promise(resolve=>finish=resolve):Promise.resolve({saved:true});const pending=r.ctx.removeSelectedBuyerCompany('example.com');while(!finish)await new Promise(resolve=>setImmediate(resolve));const main=JSON.parse(r.storage.get('main'));main.note='New user edit';r.storage.set('main',JSON.stringify(main));finish({ok:false,error:'failed'});assert.equal(await pending,false);assert.equal(JSON.parse(r.storage.get('main')).note,'New user edit');assert.equal(r.ctx.discovery.selectedProspects.length,2);
 });
 test('Save records a compact Saved status, detects changed research and does not remove the company',async()=>{
  const r=runtime();assert.equal(await r.ctx.saveSelectedBuyerCompany('example.com'),true);assert.equal(r.ctx.buyerCompanySaved(r.candidate),true);assert.equal(r.ctx.discovery.selectedProspects.length,2);r.candidate.people[0].publicEmail='anna@example.com';assert.equal(r.ctx.buyerCompanySaved(r.candidate),false);assert.equal(r.writes.length,0);
@@ -114,6 +109,6 @@ test('canceling the rendered Remove confirmation leaves its card and all data in
 test('the real Remove dialog wires Save to CRM to preserved records and a dismissed Buyers card',{timeout:5000},async()=>{
  const r=runtime(),dom=mount(r);realCrmSave(r);dom.window.eval(fs.readFileSync(require.resolve('../confirmation-dialog.js'),'utf8'));r.ctx.window.LeadIntelDialogs=dom.window.LeadIntelDialogs;
  dom.window.document.querySelector('[data-remove-buyer-company]').click();while(!dom.window.document.querySelector('[data-li-confirm]'))await new Promise(resolve=>setImmediate(resolve));
- assert.deepEqual([...dom.window.document.querySelectorAll('[data-li-confirm] button')].map(b=>b.textContent),['Cancel','Save to CRM','Remove completely']);
+ assert.deepEqual([...dom.window.document.querySelectorAll('[data-li-confirm] button')].map(b=>b.textContent),['Cancel','Save to CRM','Remove from Buyers']);
  dom.window.document.querySelector('[data-li-alternative]').click();await settle(r.ctx);assert.equal(dom.window.document.querySelectorAll('.selected-prospect-row').length,1);assert.equal(r.saves.length,1);assert.equal(r.writes.length,0);assert.equal(r.ctx.crmCompanies.length,1);dom.window.close();
 });

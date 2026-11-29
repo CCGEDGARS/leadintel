@@ -4380,10 +4380,10 @@
       "contains": [
         "function saveSelectedBuyerCompany(",
         "function removeSelectedBuyerCompany(",
-        "b.deleteCrmCompany(company.id)",
+        "applyBuyerCompanySelectionSnapshot(staged)",
         "Saved \u2713",
         "data-remove-buyer-company=",
-        "Remove completely"
+        "Remove from Buyers"
       ]
     },
     {
