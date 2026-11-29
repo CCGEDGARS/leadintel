@@ -93,7 +93,10 @@
     }
     return result;
   }
-  function canBuildProfile(input={}){return Boolean(normalizeUrl(input.website)&&normalizeTargetMarkets(input.targetMarkets).length);}
+  function hasSellerMaterial(input={}){
+    return Boolean(clean(input.sellerDescription)||(Array.isArray(input.documents)&&input.documents.some(doc=>doc?.status!=="error"&&clean(doc?.text))));
+  }
+  function canBuildProfile(input={}){return Boolean((clean(input.website)?normalizeUrl(input.website):hasSellerMaterial(input))&&normalizeTargetMarkets(input.targetMarkets).length);}
   function canAccessModule(input={},step=1){
     const moduleNumber=Number(step)||1;
     if(moduleNumber===1||moduleNumber===7)return true;
@@ -322,8 +325,8 @@
     const currentMarkets=detectCountries(combined).filter(country=>!researchMarkets.some(target=>target.toLowerCase()===country.toLowerCase()));
     const evidenceDigest=deriveEvidenceDigest(scraped,documents);
     const evidenceSources=buildEvidenceSources(scraped,documents);
-    const companyName=inferCompanyName(scraped,input.website);
-    const companyOverview=deriveCompanyOverview(scraped,documents,companyName);
+    const companyName=clean(input.sellerName)||inferCompanyName(scraped,input.website);
+    const companyOverview=clean(input.sellerDescription)||deriveCompanyOverview(scraped,documents,companyName);
     const branding=deriveBranding(scraped);
     return {
       version:2,
@@ -397,6 +400,8 @@
       ...(value.myFlow&&typeof value.myFlow.id==='string'&&/^[a-zA-Z0-9_.-]{1,160}$/.test(value.myFlow.id)?{myFlow:{id:value.myFlow.id,name:clean(value.myFlow.name).slice(0,100),stateVersion:Number(value.myFlow.stateVersion)||1}}:{}),
       step:[1,2,3,4,5,6,7].includes(Number(value.step))?Number(value.step):1,
       website:normalizeUrl(value.website),
+      sellerName:clean(value.sellerName).slice(0,180),sellerDescription:String(value.sellerDescription||"").slice(0,8000),
+      ...(value.materialSelectionReviewed===true?{materialSelectionReviewed:true}:{}),
       ...(typeof value.setupWebsiteDraft==='string'?{setupWebsiteDraft:normalizeUrl(value.setupWebsiteDraft)}:{}),
       ...(typeof value.researchResultsLanguage==='string'?{researchResultsLanguage:value.researchResultsLanguage.slice(0,12)}:{}),
       targetMarkets,...US?.scope(targetMarkets,value.usStates),
@@ -427,5 +432,5 @@
     const evidence=[profile.companyOverview,profile.differentiation].filter(clean).join(" ");
     return recommendSignals(answers,evidence);
   }
-  return {recommendedSignalsForProfile,QUESTION_IDS,COUNTRIES,TARGET_COUNTRIES,MARKET_REGIONS,normalizeTargetCountries,SIGNAL_LIBRARY,normalizeUrl,normalizeTargetMarkets,expandTargetMarkets,canBuildProfile,canAccessModule,calculateCompleteness,buildEvidenceSources,evidenceCoverage,buildCompanyIntelligenceProfile,normalizeSavedState,splitList};
+  return {recommendedSignalsForProfile,QUESTION_IDS,COUNTRIES,TARGET_COUNTRIES,MARKET_REGIONS,normalizeTargetCountries,SIGNAL_LIBRARY,normalizeUrl,normalizeTargetMarkets,expandTargetMarkets,hasSellerMaterial,canBuildProfile,canAccessModule,calculateCompleteness,buildEvidenceSources,evidenceCoverage,buildCompanyIntelligenceProfile,normalizeSavedState,splitList};
 });

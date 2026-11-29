@@ -69,7 +69,7 @@ const CANONICAL_MIGRATION_KEY='leadintel_canonical_profile_v1_migrated';
   function patchedNormalize(value={}){
     const normalized=originalNormalize(value);normalized.answerStatus=value.answerStatus&&typeof value.answerStatus==='object'?{...value.answerStatus}:{};
     if(Refs){let referenceState=value.referenceCustomers||{};if(!referenceState.rows?.length&&!Array.isArray(value.referenceCustomerPortfolio?.lists)&&value.answers?.lookalike_customers){referenceState={rows:Refs.migrateLegacyLookalikes(value.answers.lookalike_customers)};}normalized.referenceCustomers=Refs.normalizeReferenceState(referenceState);}
-    if(normalized.profile&&normalized.website){let displaced=false;const rebuilt=patchedBuild({...normalized,answerStatus:normalized.answerStatus,researchMeta:readResearchMeta(value)});normalized.profile=preserveUnchangedClocks(value.profile,preserveConfirmedFields(value.profile,{...normalized.profile,...rebuilt},value,()=>{displaced=true;}));if(displaced){normalized.approved=false;normalized.market={...(value.market||{}),...(normalized.market||{}),strategyApproved:false,strategyApprovedAt:''};}}
+    if(normalized.profile&&(normalized.website||Profile.hasSellerMaterial?.(normalized))){let displaced=false;const rebuilt=patchedBuild({...normalized,answerStatus:normalized.answerStatus,researchMeta:readResearchMeta(value)});normalized.profile=preserveUnchangedClocks(value.profile,preserveConfirmedFields(value.profile,{...normalized.profile,...rebuilt},value,()=>{displaced=true;}));if(displaced){normalized.approved=false;normalized.market={...(value.market||{}),...(normalized.market||{}),strategyApproved:false,strategyApprovedAt:''};}}
     const repair=normalized.profile?.canonical?.buyerRoleRepair;
     if(repair){
       normalized.answers.buyer_roles=normalized.profile.decisionMakers;
@@ -83,7 +83,7 @@ const CANONICAL_MIGRATION_KEY='leadintel_canonical_profile_v1_migrated';
   function readState(){try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}');}catch{return {};}}
   function writeState(state){localStorage.setItem(STORAGE_KEY,JSON.stringify(state));}
   function migrateCurrentWorkspace(){
-    if(typeof localStorage==='undefined')return false;const raw=readState();if(!raw.website)return false;
+    if(typeof localStorage==='undefined')return false;const raw=readState();if(!raw.website&&!Profile.hasSellerMaterial?.(raw))return false;
     const needsProfileMigration=raw.profile&&(Number(raw.profile?.canonical?.version)!==Canonical.VERSION||raw.profile.generatedContextVersion!==3);const needsReferenceMigration=Refs&&raw.answers?.lookalike_customers&&!raw.referenceCustomers?.rows?.length;
     if(!needsProfileMigration&&!needsReferenceMigration)return false;
     const normalized=patchedNormalize({...raw,researchMeta:readResearchMeta(raw)});

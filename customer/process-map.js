@@ -75,7 +75,7 @@ function contextReady(){
   const websiteReady=Boolean(candidate&&candidate.replace(/^https?:\/\//,"").replace(/^www\./,"").includes("."));
   const activated=Boolean(websiteReady&&window.LeadIntelWebsiteActivation?.isCurrentWebsiteActive(candidate));
   const markets=Array.isArray(state.targetMarkets)?state.targetMarkets.filter(Boolean):[];
-  return activated&&markets.length>0;
+  return (activated||(!candidate&&window.LeadIntelProfile?.hasSellerMaterial?.(state)))&&markets.length>0;
 }
 function readStageJson(key){
   try{

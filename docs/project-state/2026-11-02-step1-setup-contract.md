@@ -46,3 +46,9 @@ The last successfully activated company owns the canonical website and downstrea
 ## Preservation, cost and release
 
 Keep existing saved/manual work, protected message masters, independent paid permissions and sending activation untouched. Bound reads, retries and provider execution; explicit retry reuses already completed work where possible. No credentials, dependencies or schema migration are assumed. Rollback uses the preceding proven revision and preserves retained originals/evidence/receipts; no repair deletes customer data to make a test pass. Publish only reviewed Step 1 changes from the dirty shared workspace. The exact production release chain remains mandatory.
+
+## 29 November amendment for sellers without a website
+
+A seller may start from a written company description or selected readable company PDFs. Target-country and profile-review requirements still apply. Website activation is required when the seller chooses to supply a URL. Earlier browser coverage always supplied a website, so it could pass while separate readiness and navigation checks blocked sellers using documents alone.
+
+The authenticated browser regression in `backend/test/website-free-workflow.test.mjs` covers both alternative entry paths, including choosing one of two available PDFs and building the profile without a scrape. The protected-copy regression in `backend/test/saved-flows.test.mjs` covers preserving the written brief, priority buyer role and selected document revision while editing a duplicate. Message context uses the selected revisions from the workspace library.

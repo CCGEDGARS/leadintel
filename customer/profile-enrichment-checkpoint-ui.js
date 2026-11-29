@@ -21,7 +21,8 @@
   function pendingItems(){
     const state=readJson(MAIN_STORAGE_KEY);
     const input={website:state.website,researchMeta:Object.hasOwn(state,'researchMeta')?(state.researchMeta||{}):readJson(RESEARCH_META_KEY),referenceCustomers:state.referenceCustomers};
-    return model()?.pending(input)||fallbackPending(input);
+    const pending=model()?.pending(input)||fallbackPending(input);
+    return !state.website&&window.LeadIntelProfile?.hasSellerMaterial?.(state)?pending.filter(item=>item!=="company-research"):pending;
   }
 
   function ensureDialog(){

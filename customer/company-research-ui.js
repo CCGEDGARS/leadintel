@@ -60,14 +60,14 @@ function captureResearchContext(state){return {
   workspaceId:window.LeadIntelServerBridge?.workspace?.id||'',
   inputs:researchInputs(state)
 };}
-function researchInputs(state){return JSON.stringify([state.website,state.targetMarkets||[],state.additionalLinks||[],state.documents||[],state.scrapedSources||[],state.answers||{},state.profile||null,Boolean(state.approved)]);}
+function researchInputs(state){return JSON.stringify([state.myFlow?.id,state.sellerDescription,state.website,state.targetMarkets||[],state.additionalLinks||[],state.documents||[],state.scrapedSources||[],state.answers||{},state.profile||null,Boolean(state.approved)]);}
 function researchContextCurrent(context,state=readState()){
   return (!window.LeadIntelAccountCache||window.LeadIntelAccountCache.current())&&
     context.account===localStorage.getItem('leadintel_account_context_v1')&&
     context.workspaceId===(window.LeadIntelServerBridge?.workspace?.id||'')&&
     context.inputs===researchInputs(state);
 }
-function assertResearchContext(context,state){if(!researchContextCurrent(context,state)){const keys=['website','target markets','additional links','documents','source evidence','answers','profile','profile approval'];const before=JSON.parse(context.inputs),after=JSON.parse(researchInputs(state));const changed=keys.filter((_,index)=>JSON.stringify(before[index])!==JSON.stringify(after[index]));throw new Error(`Workspace changed during research${changed.length?': '+changed.join(', '):' (account or workspace identity)'}. Your edits were preserved; rerun when ready.`);}}
+function assertResearchContext(context,state){if(!researchContextCurrent(context,state)){const keys=['workflow','company description','website','target markets','additional links','documents','source evidence','answers','profile','profile approval'];const before=JSON.parse(context.inputs),after=JSON.parse(researchInputs(state));const changed=keys.filter((_,index)=>JSON.stringify(before[index])!==JSON.stringify(after[index]));throw new Error(`Workspace changed during research${changed.length?': '+changed.join(', '):' (account or workspace identity)'}. Your edits were preserved; rerun when ready.`);}}
 
 function normalizeUrl(value){return engine()?.safeUrl(value)||'';}
 function selectedMarkets(state){return Array.isArray(state?.targetMarkets)?state.targetMarkets.map(value=>String(value||'').trim()).filter(Boolean):[];}
@@ -156,6 +156,8 @@ function renderResearchReview(){
     summary.classList.remove('research-summary-failed');
     if(running){
       summary.innerHTML=`<div class="research-summary-main"><div class="company-research-spinner" aria-hidden="true"></div><div><strong>${esc(activeProgress?.title||'Researching company…')}</strong><small>${esc(activeProgress?.detail||'Preparing your company evidence.')}</small></div></div><div class="research-summary-actions"><span class="research-mode">In progress</span><button class="research-rerun research-primary" id="rerun-company-research" type="button" disabled>Researching company…</button></div>`;
+    }else if(!state.website&&window.LeadIntelProfile?.hasSellerMaterial?.(state)){
+      summary.textContent='Your company information is ready. Review the targeting questions below, then choose Review your Profile.';
     }else if(meta.generatedAt){
       const aiAdvice=Object.values(meta.fields||{}).some(row=>row.draftMode==='ai-advised'&&row.synthesisReceipt?.status==='succeeded');
       const aiAvailable=meta.mode==='ai'||aiAdvice;
@@ -169,10 +171,12 @@ function renderResearchReview(){
       summary.innerHTML='<div class="research-summary-main"><div class="research-summary-icon">!</div><div><strong>Research could not complete.</strong><small>'+esc(meta.error||'The company research request did not finish.')+'</small><small class="research-retry-note">Your website and target market were preserved. Try again when ready.</small></div></div><div class="research-summary-actions"><span class="research-mode">Retry available</span><button class="research-rerun research-primary" id="rerun-company-research" type="button">Try research again <span aria-hidden="true">→</span></button></div>';
     } else if(state.profile){
       summary.innerHTML=`<div class="research-summary-main"><div class="research-summary-icon" aria-hidden="true">✦</div><div><strong>Saved company profile available</strong><small>Your profile and saved evidence are available. Detailed receipts from earlier research are unavailable; refresh only when company information needs updating.</small>${researchReviewDetails(state,meta,map)}<details class="research-more-options"><summary>More research options</summary><button class="research-rerun" id="rerun-company-research" type="button">Refresh company research</button></details></div></div><div class="research-summary-actions"><span class="research-mode">${state.approved?'Profile approved':'Profile needs review'}</span></div>`;
+    } else if(!normalizeUrl(state.website)&&window.LeadIntelProfile?.hasSellerMaterial?.(state)&&selectedMarkets(state).length){
+      summary.innerHTML='<div class="research-summary-main"><div><strong>Company information ready</strong><small>Review your targeting answers below to prepare your profile.</small></div></div>';
     } else {
       const hasWebsite=Boolean(normalizeUrl(state.website));const hasMarkets=selectedMarkets(state).length>0;const ready=hasWebsite&&hasMarkets;
       let title='Setup complete — ready for company research',detail='LeadIntel will analyse your website and selected market. Usually takes 1–2 minutes.',badge='Ready to research',label='Start company research <span aria-hidden="true">→</span>';
-      if(!hasWebsite){title='Add your company website';detail=hasMarkets?'Your target market is saved. Add and activate your website to prepare company research.':'Add and activate your website, then select at least one target market.';badge='Website required';label='Add website';}
+      if(!hasWebsite){title='Add company information';detail='Describe your company, select a PDF or activate a website in Setup.';badge='Company information needed';label='Open Setup';}
       else if(!hasMarkets){title='Select a target market';detail='Your website is saved. Select at least one country, region or market to prepare company research.';badge='Market required';label='Select market';}
       const step1Action=ready?'':' data-go-step1="true"';const primaryClass=ready?' research-primary':'';
       summary.innerHTML='<div class="research-summary-main"><div class="research-summary-icon">✦</div><div><strong>'+title+'</strong><small>'+detail+'</small></div></div><div class="research-summary-actions"><span class="research-mode">'+badge+'</span><button class="research-rerun'+primaryClass+'" id="rerun-company-research" type="button"'+step1Action+'>'+label+'</button></div>';
@@ -181,7 +185,7 @@ function renderResearchReview(){
       const field=Array.from(document.querySelectorAll('[data-question]')).find(node=>node.dataset.question===button.dataset.researchFocus);
       field?.scrollIntoView?.({behavior:'smooth',block:'center'});field?.focus();
     }));
-    if(meta.generatedAt&&window.LeadIntelCommercialProfileAdviser){
+    if((meta.generatedAt||state.documents?.some(doc=>doc.text))&&window.LeadIntelCommercialProfileAdviser){
       const review=document.createElement('button');review.type='button';review.className='research-rerun research-primary';review.id='review-profile-advice';review.textContent='Review all 12 answers';review.disabled=running;review.addEventListener('click',reviewProfileAdvice);summary.appendChild(review);
     }
     const synthesis=summary.querySelector('#synthesize-company-research');
@@ -322,7 +326,7 @@ function combineDrafts(fallback,ai){
 function materialSignature(documents=[]){return JSON.stringify(documents.filter(d=>String(d.id||'').startsWith('material:')).map(d=>[d.id,d.materialRevision]));}
 async function hydrateMaterialEvidence(){
  const state=readState(),context=captureResearchContext(state),materials=window.LeadIntelCompanyMaterials;
- if(typeof materials?.profileDocuments!=='function')return state;
+ if(state.materialSelectionReviewed||typeof materials?.profileDocuments!=='function')return state;
  const documents=await materials.profileDocuments();assertResearchContext(context,readState());
  if(!Array.isArray(documents))throw Error('Company material evidence could not be loaded. Retry before preparing your profile.');
  const legacy=(state.documents||[]).filter(d=>!String(d.id||'').startsWith('material:'));
@@ -332,7 +336,7 @@ async function hydrateMaterialEvidence(){
 }
 async function assertMaterialEvidenceCurrent(state){
  const materials=window.LeadIntelCompanyMaterials;if(typeof materials?.profileDocuments!=='function')return;
- try{const documents=await materials.profileDocuments();
+ try{const saved=readState();const documents=saved.materialSelectionReviewed?saved.documents||[]:await materials.profileDocuments();
  if(materialSignature(documents)!==materialSignature(state.documents||[]))throw Error('Company material changed during preparation. Your previous answers were preserved; prepare the profile again.');
  }catch(error){error.materialEvidence=true;throw error;}
 }

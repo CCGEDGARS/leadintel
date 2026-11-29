@@ -59,7 +59,7 @@
     const materialsNumber=companyMaterials?.querySelector(".panel-number");
     if(materialsNumber)materialsNumber.textContent="03";
     const hero=step.querySelector(".hero-copy > p");
-    if(hero)hero.textContent="Activate your website, choose where to find customers, then continue to Profile. Supporting materials are optional. Add your sender details later in Messages.";
+    if(hero)hero.textContent="Describe your company, select a saved PDF or activate a website. Choose at least one target market to continue.";
     const progressSmall=document.querySelector('[data-step-marker="1"] small');
     if(progressSmall)progressSmall.textContent="Website, target markets";
     return true;

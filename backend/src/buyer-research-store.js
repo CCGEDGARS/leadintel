@@ -66,7 +66,7 @@ export function normalizeBuyerInput(body,stored={}){
  normalized.buyerDiscovery={opportunityRoles:roles,companyContacts:[]};
  const activeProfile=activeBuyerProfile(stored),hasActive=Boolean(stored.main?.profile&&Object.keys(stored.main.profile).length);
  if(hasActive&&body.profile&&D.buyerFitContext(body.profile)!==D.buyerFitContext(activeProfile))throw Object.assign(Error('The seller profile changed. Save or reload its current context before starting research.'),{status:409});
- const fit=parse(D.buyerFitContext(hasActive?activeProfile:body.profile||{})),profile={priorityOffers:fit.offers,idealCustomer:fit.buyers,targetMarkets:fit.markets,exclusions:fit.exclusions,website:fit.website,decisionMakers:roles.join('; ')};
+ const fit=parse(D.buyerFitContext(hasActive?activeProfile:body.profile||{})),profile={...(fit.priorityBuyerRole?{priorityBuyerRole:fit.priorityBuyerRole}:{}),...(fit.campaignRequirements?{campaignRequirements:fit.campaignRequirements}:{}),priorityOffers:fit.offers,idealCustomer:fit.buyers,targetMarkets:fit.markets,exclusions:fit.exclusions,website:fit.website,decisionMakers:roles.join('; ')};
  const personIds=normalized.people.map(p=>String(p.id));
  return {candidate:normalized,profile,roles,personIds,scope:selected.length?'selected_buyers':'all_buyers'};
 }

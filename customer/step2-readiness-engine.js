@@ -106,7 +106,7 @@
     const profileEngine=root?.LeadIntelProfile;
     const websiteReady=profileEngine?.normalizeUrl?Boolean(profileEngine.normalizeUrl(input.website)):Boolean(clean(input.website));
     const marketReady=profileEngine?.normalizeTargetMarkets?profileEngine.normalizeTargetMarkets(input.targetMarkets).length>0:Array.isArray(input.targetMarkets)&&input.targetMarkets.filter(Boolean).length>0;
-    if(websiteReady)score+=15;if(marketReady)score+=15;score+=Math.round(coreConfirmed*66/CORE_QUESTION_IDS.length);if(hasTextEvidence(input))score+=4;
+    if(websiteReady||profileEngine?.hasSellerMaterial?.(input))score+=15;if(marketReady)score+=15;score+=Math.round(coreConfirmed*66/CORE_QUESTION_IDS.length);if(hasTextEvidence(input))score+=4;
     return {score:Math.min(100,score),coreConfirmed,coreTotal:CORE_QUESTION_IDS.length,drafts,missing,needsMore,evidenceReady:hasTextEvidence(input),statuses};
   }
   function authoritativeAnswers(input={},root=null){
@@ -289,7 +289,7 @@
     const document=root.document;const state=readJson(root.localStorage,STORAGE_KEY,{});const summary=getReadinessSummary(state,root);const score=document.getElementById("completeness-score"),ring=document.getElementById("progress-ring"),caption=document.getElementById("completeness-caption");
     const label=document.querySelector(".progress-metric strong");if(label&&label.textContent!=="Information completeness")label.textContent="Information completeness";
     if(score&&score.textContent!==`${summary.score}%`)score.textContent=`${summary.score}%`;if(ring)ring.style.setProperty("--p",summary.score);
-    if(caption){let text=!clean(state.website)?"Add your website to begin.":!(state.targetMarkets||[]).length?"Choose at least one target market.":`${summary.coreConfirmed}/${summary.coreTotal} core inputs confirmed${summary.needsMore?` · ${summary.needsMore} need${summary.needsMore===1?"s":""} more detail`:""}${summary.drafts?` · ${summary.drafts} draft${summary.drafts===1?"":"s"} to review`:""}${summary.missing?` · ${summary.missing} missing`:""}.`;if(caption.textContent!==text)caption.textContent=text;}
+    if(caption){let text=!clean(state.website)&&!root?.LeadIntelProfile?.hasSellerMaterial?.(state)?"Add company information to begin.":!(state.targetMarkets||[]).length?"Choose at least one target market.":`${summary.coreConfirmed}/${summary.coreTotal} core inputs confirmed${summary.needsMore?` · ${summary.needsMore} need${summary.needsMore===1?"s":""} more detail`:""}${summary.drafts?` · ${summary.drafts} draft${summary.drafts===1?"":"s"} to review`:""}${summary.missing?` · ${summary.missing} missing`:""}.`;if(caption.textContent!==text)caption.textContent=text;}
     const button=document.getElementById("analyze-company");if(button){const text="Review your Profile";if(!button.textContent.includes(text))button.innerHTML=`${text} <span aria-hidden="true">→</span>`;}
     const profileLabel=document.querySelector("#profile-completeness")?.parentElement?.querySelector("small");if(profileLabel&&profileLabel.textContent!=="Profile review completeness")profileLabel.textContent="Profile review completeness";
     renderBriefProgress(root,summary.statuses);renderAllAnswerFeedback(root);

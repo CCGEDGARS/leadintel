@@ -113,7 +113,7 @@
     if(target===7)return 7;
     const website=websiteFromMain(main);
     const markets=Array.isArray(main.targetMarkets)?main.targetMarkets.filter(Boolean):[];
-    if(!website||!markets.length)return 1;
+    if(!(website||clean(main.sellerDescription)||main.documents?.some(doc=>clean(doc?.text)))||!markets.length)return 1;
     if(!main.profile)return Math.min(target,2);
     if(!main.approved)return Math.min(target,3);
     if(target>=6&&hasSavedMessageHandoff(storage,main))return target===7&&hasSavedMessageHandoff(storage,main,'',true)?7:6;

@@ -44,7 +44,8 @@ test('Continue prepares initial research and explains the next action',()=>{
   assert.match(ui,/rerun-company-research/);
   assert.match(ui,/Setup complete — ready for company research/);
   assert.match(ui,/Usually takes 1–2 minutes/);
-  assert.match(ui,/Website required/);
+  assert.match(ui,/Company information needed/);
+  assert.match(ui,/Company information ready/);
   assert.match(ui,/Market required/);
   assert.doesNotMatch(ui,/function scheduleInitialCompanyResearch/);
   assert.doesNotMatch(ui,/LeadIntelWebsiteActivation\?\.isWebsiteActive/);

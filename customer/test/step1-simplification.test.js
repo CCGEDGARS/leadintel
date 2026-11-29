@@ -13,5 +13,5 @@ test('Step 1 puts required inputs first and leaves sender identity in Messages',
   assert.match(sync,/Company materials/);
   assert.match(sync,/textContent="03"/);
   assert.doesNotMatch(sync,/companyMaterials\.after\(brand\)/);
-  assert.match(sync,/Activate your website, choose where to find customers/);
+  assert.match(sync,/Describe your company, select a saved PDF or activate a website/);
 });
