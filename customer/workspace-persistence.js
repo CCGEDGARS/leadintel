@@ -280,6 +280,11 @@
     const value=decodedSyncedBase(workspaceId);if(!value)return null;
     return typeof root.structuredClone==='function'?root.structuredClone(value):JSON.parse(JSON.stringify(value));
   }
+  function syncedProjectBrief(workspaceId,flowId,website){
+    const main=decodedSyncedBase(workspaceId)?.payload?.main;
+    if(!main||(main.myFlow?.id||'')!==flowId||(main.website||'')!==website)return null;
+    return main.market?.campaignRequirements||'';
+  }
   function syncedProfileAnswer(workspaceId,id){
     const main=decodedSyncedBase(workspaceId)?.payload?.main;if(!main)return null;
     const answer=main.answers?.[id],status=main.answerStatus?.[id];
@@ -519,5 +524,5 @@
 
   const ready=loadStoredSnapshot().then(()=>{if(prepareForLoad())root.location?.reload?.();}).catch(cause=>{root.LeadIntelLocalRecoveryWarning={code:'snapshot_read_failed',message:String(cause?.message||cause)};root.console?.warn?.('LeadIntel recovery snapshot is unavailable; continuing authenticated server verification without modifying the stored recovery pointer.',cause);});
   function syncBudget(){return lastSyncBudget;}
-  root.LeadIntelWorkspacePersistence={ready,EXPLICIT_SAVE_KEY,SNAPSHOT_KEY,FORCE_RESET_KEY,SERVER_RESET_PENDING_KEY,RESET_PENDING_KEY,WORKSPACE_DATA_KEYS,isExplicitlySaved,hasUnsavedChanges,markExplicitlySaved,clearExplicitSave,currentWorkspaceData,hasMeaningfulWorkspaceData,captureWorkspaceSnapshot,restoreSavedSnapshot,clearWorkspaceData,prepareForLoad,snapshotFromServerPayload,isAcknowledgedBaseline,syncedBase,syncedProfileAnswer,matchesAcknowledgedWrite,matchesAttemptedWrite,reuseAcknowledgedSave,saveWorkspace,renderPersistenceStatus,handleResetClick,syncBudget,prepareSyncPayload,encodeRecoveryRecord};
+  root.LeadIntelWorkspacePersistence={ready,EXPLICIT_SAVE_KEY,SNAPSHOT_KEY,FORCE_RESET_KEY,SERVER_RESET_PENDING_KEY,RESET_PENDING_KEY,WORKSPACE_DATA_KEYS,isExplicitlySaved,hasUnsavedChanges,markExplicitlySaved,clearExplicitSave,currentWorkspaceData,hasMeaningfulWorkspaceData,captureWorkspaceSnapshot,restoreSavedSnapshot,clearWorkspaceData,prepareForLoad,snapshotFromServerPayload,isAcknowledgedBaseline,syncedBase,syncedProjectBrief,syncedProfileAnswer,matchesAcknowledgedWrite,matchesAttemptedWrite,reuseAcknowledgedSave,saveWorkspace,renderPersistenceStatus,handleResetClick,syncBudget,prepareSyncPayload,encodeRecoveryRecord};
 })(typeof globalThis!=="undefined"?globalThis:this);

@@ -210,6 +210,18 @@ function addCustomTargetMarket(){
   if(picker){picker.open=false;$("add-country-toggle")?.focus();}
   showToast(`${additions.length===1?additions[0]:`${additions.length} countries`} added`);
 }
+function renderProjectBriefButton(){
+  const input=$("setup-project-brief"),button=$("save-project-brief");
+  if(!input||!button)return false;
+  const bridge=window.LeadIntelServerBridge;
+  const active=Boolean(input.value.trim()&&input.value===state.market?.campaignRequirements&&
+    bridge?.ready&&bridge.session?.authenticated&&!bridge.conflict&&
+    window.LeadIntelWorkspacePersistence?.syncedProjectBrief?.(bridge.workspace?.id,state.myFlow?.id||"",state.website||"")===input.value);
+  button.dataset.active=String(active);
+  button.textContent=active?"Project brief active":"Save project brief";
+  button.disabled=active||button.dataset.saving==="true";
+  return active;
+}
 function syncInputsFromState(){
   const brief=$("setup-project-brief");
   if(brief){
@@ -219,6 +231,7 @@ function syncInputsFromState(){
       if(brief.dataset.owner!==owner&&$("project-brief-status"))$("project-brief-status").textContent="";
       brief.dataset.owner=owner;delete brief.dataset.dirty;
     }
+    renderProjectBriefButton();
   }
   if($("profile-pdf-selection")&&$("profile-pdf-selection").dataset.reviewScope!==pdfSelectionScope())$("profile-pdf-selection").textContent=state.materialSelectionReviewed?"Selected materials: "+((state.documents||[]).filter(doc=>doc.managedMaterial).map(doc=>doc.name).join(", ")||"None"):"";
   $("company-website").value=(state.setupWebsiteDraft??state.website).replace(/^https?:\/\//,"").replace(/\/$/,"");const additionalLinks=$("additional-links");if(additionalLinks)additionalLinks.value=state.additionalLinks.join("\n");
@@ -2106,19 +2119,23 @@ function bind(){
     if((state.market.campaignRequirements||"")!==brief){
       state.market.campaignRequirements=brief;state.market.strategyApproved=false;
     }
-    button.disabled=true;status.textContent="Saving…";
+    button.dataset.saving="true";renderProjectBriefButton();status.textContent="Saving…";
     try{
       if(saveState()!==true)throw Error();
       const ack=await window.LeadIntelServerBridge?.saveNow?.({saveIntent:true,explicitSave:true});
       if(current()&&ack?.saved===true&&input.value===brief)delete input.dataset.dirty;
-      if(current())status.textContent=ack?.saved===true&&input.value===brief?"Project brief saved.":"Check the workspace save status and save your latest changes.";
+      if(current()){
+        if(input.value!==brief)status.textContent="Unsaved changes";
+        else if(ack?.saved===true&&(renderProjectBriefButton()||!brief.trim()))status.textContent=brief.trim()?"Used for new research in this workflow.":"Project brief cleared.";
+        else status.textContent="Check the workspace save status and save your latest changes.";
+      }
       if(current())renderMarketStrategy();
     }catch{if(current())status.textContent="Save incomplete. Your text is available to retry.";}
-    finally{button.disabled=false;}
+    finally{delete button.dataset.saving;renderProjectBriefButton();}
   });
   $("setup-project-brief")?.addEventListener("input",event=>{
     const dirty=event.target.value!==(state.market?.campaignRequirements||"");
-    event.target.dataset.dirty=String(dirty);$("project-brief-status").textContent=dirty?"Unsaved changes":"";
+    event.target.dataset.dirty=String(dirty);$("project-brief-status").textContent=dirty?"Unsaved changes":"";renderProjectBriefButton();
   });
   $("review-profile-pdfs")?.addEventListener("click",reviewProfilePdfs);
   document.addEventListener("change",event=>{
@@ -2127,7 +2144,7 @@ function bind(){
     const value=event.target.value;
     if(value===state.market[key])return;
     state.market[key]=value;state.market.strategyApproved=false;
-    if(key==="campaignRequirements"&&$("setup-project-brief")){delete $("setup-project-brief").dataset.dirty;$("setup-project-brief").value=value;$("project-brief-status").textContent="";}
+    if(key==="campaignRequirements"&&$("setup-project-brief")){delete $("setup-project-brief").dataset.dirty;$("setup-project-brief").value=value;$("project-brief-status").textContent="";renderProjectBriefButton();}
     if(saveState()!==true){showToast("Review the workspace save status before continuing.");return;}
     renderMarketStrategy();showToast("Campaign requirements saved. Review Strategy before the next search.");
   });
@@ -2185,7 +2202,8 @@ function bind(){
   $("reset-selected-sections").addEventListener("click",resetSelectedSections);
   $("factory-reset-confirmation").addEventListener("input",event=>{$("factory-reset-leadintel").disabled=event.target.value.trim()!=="RESET";resetCenterStatus("");});
   $("factory-reset-leadintel").addEventListener("click",factoryResetLeadIntel);
-  window.addEventListener("leadintel:server-ready",()=>{void resumePendingMarketResearchAfterAuth();});
+  window.addEventListener("leadintel:server-ready",()=>{renderProjectBriefButton();void resumePendingMarketResearchAfterAuth();});
+  window.addEventListener("leadintel:workspace-save-settled",renderProjectBriefButton);
   window.addEventListener("leadintel:review-market-research",()=>{void window.LeadIntelProfileMarket?.open?.().then(()=>{if(state.profile)openResearchPreview("deep");});});
   window.addEventListener("leadintel:profile-market-opened",()=>{renderResearchReports();renderResearchControls();renderResearchStatus();renderMarketJourney();});
   document.addEventListener("click",event=>{if(event.target?.closest?.("[data-profile-review-edit]"))$("edit-profile")?.click();});

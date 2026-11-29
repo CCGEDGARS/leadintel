@@ -53,10 +53,33 @@ for(const mode of ['description','pdf'])test('website-free '+mode+' setup carrie
    if(mode==='pdf'){
     await page.locator('#setup-project-brief').fill(setupBrief);
     await page.locator('#save-project-brief').click();
-    await page.getByText('Project brief saved.',{exact:true}).waitFor();
+    const activeBrief=page.getByRole('button',{name:'Project brief active',exact:true});
+    await activeBrief.waitFor();
+    assert.equal(await activeBrief.isDisabled(),true);
     assert.equal((await f.getState()).payload.main.market.campaignRequirements,setupBrief);
     await page.reload();await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&document.querySelector('#setup-project-brief').value);
     assert.equal(await page.locator('#setup-project-brief').inputValue(),setupBrief);
+    await activeBrief.waitFor();
+    assert.equal(await activeBrief.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(13, 93, 79)');
+    // A failed request must leave the draft editable without the active indicator.
+    await page.locator('#setup-project-brief').fill('Revised project brief');
+    await page.route('**/api/customer/state?*',route=>route.request().method()==='PUT'
+      ?route.fulfill({status:503,contentType:'application/json',body:'{"error":"Temporary failure"}'})
+      :route.continue());
+    await page.locator('#save-project-brief').click();
+    await page.getByText('Save incomplete. Your text is available to retry.',{exact:true}).waitFor();
+    assert.equal(await activeBrief.count(),0);
+    assert.equal(await page.locator('#save-project-brief').isEnabled(),true);
+    await page.unroute('**/api/customer/state?*');
+    await page.locator('#setup-project-brief').fill('');
+    assert.equal(await page.getByRole('button',{name:'Save project brief',exact:true}).isEnabled(),true);
+    await page.getByText('Unsaved changes',{exact:true}).first().waitFor();
+    await page.locator('#save-project-brief').click();
+    await page.getByText('Project brief cleared.',{exact:true}).waitFor();
+    assert.equal(await activeBrief.count(),0);
+    await page.locator('#setup-project-brief').fill(setupBrief);
+    await page.locator('#save-project-brief').click();
+    await activeBrief.waitFor();
     assert.equal(await page.locator('#more-target-countries').evaluate(el=>el.open),false);
    }
    await page.locator('#to-questionnaire').click();
