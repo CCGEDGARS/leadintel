@@ -1,5 +1,5 @@
 import './message-evidence.js?v=20261010-evidence-v3&messages-reliability=20261031-v1';
-import './company-research-engine.js?v=20260918-translation-fidelity-v3&message-evidence=20261010-v1&profile-audit=20261030-v1&profile-adviser=20261101-v2&source-ingestion=20261102-v1&pdf-coverage=20261108-v1';
+import './company-research-engine.js?v=20260918-translation-fidelity-v3&message-evidence=20261010-v1&profile-audit=20261030-v1&profile-adviser=20261101-v2&source-ingestion=20261102-v1&pdf-coverage=20261108-v1&setup-drafts=20261129-v1';
 
 const engine=window.LeadIntelCompanyResearch;
 const MAX_AI_WEB_CHARS=3200;

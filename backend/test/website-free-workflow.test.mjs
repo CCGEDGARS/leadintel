@@ -179,3 +179,56 @@ test('Setup activates two websites independently and carries both sources into P
   assert.equal(await reopened.locator('#secondary-company-website').inputValue(),'division.example');
  }finally{await browser.close();await f.close();}
 });
+
+test('Continue drafts from the active brief and both ready PDFs without a website or manual selection',{timeout:90000},async t=>{
+ const executablePath=process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium';
+ let chromium;
+ try{await access(executablePath);({chromium}=await loadPlaywright());}
+ catch(error){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw error;t.skip('Browser dependencies unavailable');return;}
+ const prompts=[];
+ const f=await step1Fixture({externalFetch:async(url,options)=>{
+  if(url.hostname!=='generativelanguage.googleapis.com')return;
+  prompts.push(JSON.parse(options.body));
+  const fields={buyer_roles:{value:'Dealer principal and purchasing manager',confidence:'medium',draft_type:'hypothesis',source_ids:[],rationale:'Proposed buying roles for distributor review.'},exclusions:{value:'Exclude retail-only buyers',confidence:'medium',draft_type:'hypothesis',source_ids:[],rationale:'Proposed exclusion for review.'},delivery_approach:{value:'Adjustable shelf configurations',confidence:'medium',draft_type:'evidence',source_ids:['material:catalogue'],rationale:'Catalogue specification.'}};
+  return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify({fields})}]}}],usageMetadata:{}});
+ }}),browser=await chromium.launch({executablePath,args:['--no-sandbox']});
+ try{
+  await f.connectControlledAi();
+  const brief='We manufacture custom display cabinets. We are looking for US distributors who buy in volume and resell.';
+  for(const [id,passage] of [['catalogue','Modular display cabinets with adjustable shelves.'],['audit','The dealer study covers regional distribution networks.']]){
+   f.DB.raw.prepare("INSERT INTO company_materials(id,workspace_id,filename,mime,kind,byte_size,digest,original_key,text_key,status) VALUES(?,?,?,'application/pdf','pdf',100,?,?,?,'Ready')").run(id,workspaceId,id+'.pdf',id,id,id+'-text');
+   f.objects.set(id+'-text',JSON.stringify({sections:[{location:'Page 1',text:passage}]}));
+  }
+  const context=await browser.newContext();
+  await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.continue():route.abort());
+  await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
+  const page=await context.newPage();await page.goto(f.origin+'/customer/');
+  await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready);
+  await page.getByText('catalogue.pdf',{exact:true}).waitFor();
+  await page.locator('[data-target-market="United States"]').click();
+  await page.locator('#setup-project-brief').fill(brief);
+  await page.locator('#save-project-brief').click();await page.getByRole('button',{name:'Project brief active'}).waitFor();
+  await page.locator('#to-questionnaire').click();
+  await page.locator('#step-2.active').waitFor({timeout:12000});
+  assert.match(await page.locator('[data-question="priority_offers"]').inputValue(),/display cabinets/i);
+  assert.match(await page.locator('[data-question="ideal_customer"]').inputValue(),/US distributors/i);
+  const requests=prompts.filter(body=>JSON.stringify(body).includes(brief));
+  assert.equal(requests.length,1);
+  for(const text of ['adjustable shelves','regional distribution networks'])assert.ok(JSON.stringify(requests[0]).includes(text));
+  assert.ok(!f.calls.some(c=>c.path.includes('firecrawl')));
+  await page.locator('[data-research-accept="priority_offers"]').click();
+  await page.evaluate(()=>LeadIntelServerBridge.saveNow({explicitSave:true,saveIntent:true}));
+  const saved=(await f.getState()).payload.main;
+  assert.equal(saved.answerStatus.priority_offers,'accepted');assert.equal(saved.answerStatus.ideal_customer,'draft');
+  assert.deepEqual(saved.researchMeta.fields.ideal_customer.sourceIds,['project-brief']);
+  await page.reload();await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready);
+  await page.locator('#step-2.active').waitFor();
+  assert.match(await page.locator('[data-question="ideal_customer"]').inputValue(),/US distributors/i);
+  assert.equal(prompts.length,1);
+  assert.equal(await page.locator('[data-question="buyer_roles"]').inputValue(),'Dealer principal and purchasing manager');
+  assert.deepEqual(saved.researchMeta.fields.delivery_approach.sourceIds,['material:catalogue']);
+  assert.equal(saved.researchMeta.fields.exclusions.origin,'hypothesis_draft');
+  await page.locator('#back-to-sources').click();await page.locator('#to-questionnaire').click();
+  await page.locator('#step-2.active').waitFor();assert.equal(prompts.length,1);
+ }finally{await browser.close();await f.close();}
+});

@@ -31,6 +31,12 @@
    const offers=[['Sales training',/\bsales training\b/i],['Business coaching',/\b(?:business |sales )?coaching\b/i],['Leadership development',/\bleadership (?:development|training)\b/i],['AI consulting',/\b(?:AI (?:tools|consulting|integration|for business)|artificial intelligence)\b/i]].map(([name,pattern])=>({name,rows:supports(pattern)})).filter(row=>row.rows.length);
    if(offers.length)fields.priority_offers=evidence(offers.slice(0,3).map(row=>row.name).join('; '),offers.flatMap(row=>row.rows),'Service areas described in first-party evidence; confirm the current commercial priorities.');
   }
+  // Prefer an explicit seller statement over an inferred customer segment.
+  const brief=docs.find(row=>row.id==='project-brief');
+  const statements=(brief?.text||'').split(/(?<=[.!?])\s+|[\r\n]+/).map(clean).filter(Boolean);
+  const offerStatement=statements.find(line=>/\b(?:we (?:manufacture|make|supply|sell|offer|provide)|manufacturer (?:\([^)]*\) )?of)\s+\S/i.test(line));
+  const targetStatement=statements.find(line=>/\b(?:we (?:are looking for|target|sell to|supply to)|our (?:ideal|target) (?:buyers|customers|partners) (?:are|include))\s+\S/i.test(line));
+  if(offerStatement)fields.priority_offers=evidence(offerStatement,[brief],'Offer described in the active project brief.');
   const offer=clean(fields.priority_offers.value||answers.priority_offers);
   const models={
    'industrial-services':{
@@ -76,6 +82,7 @@
   };
   const model=models[type]||(['manufacturer','distributor'].includes(type)?supply:null);
   if(model){for(const [id,key] of Object.entries({ideal_customer:'customer',buyer_roles:'roles',buying_outcomes:'outcome',buying_triggers:'triggers',value_proposition:'benefit',exclusions:'exclusions',objections:'objections',meeting_value:'meeting'}))fields[id]=hypothesis(model[key]);}
+  if(targetStatement)fields.ideal_customer=evidence(targetStatement,[brief],'Buyer criteria stated in the active project brief.');
   if(industrial&&capabilities.length){const combined=capabilities.map(row=>row.name.toLowerCase()).join(', ');const basis=capabilities.flatMap(row=>row.rows);fields.delivery_approach=evidence((capabilities.length>1?'We combine ':'We provide ')+combined+(capabilities.length>1?' through the same supplier.':'.')+' Confirm the project scope, technical requirements and responsibility for each stage.',basis,'Paraphrased from capabilities described on the company’s own pages.');fields.differentiation=evidence((capabilities.length>1?'A combined offering covering ':'An evidenced capability in ')+combined+'.',basis,'A supported capability combination, not a claim of superiority over competitors.');}
   const standardRows=supports(/\bISO\s*\d{4,5}\b/i),standards=unique(standardRows.flatMap(row=>row.text.match(/\bISO\s*\d{4,5}(?::\d{4})?(?:-\d)?\b/gi)||[]));
   if(standards.length)fields.proof_points=evidence('Published quality-standard references: '+standards.join('; ')+'. Confirm current certificate scope and validity before using certification claims.',standardRows,'These standard numbers occur in supplied company evidence; this does not independently verify accreditation or current validity.');
