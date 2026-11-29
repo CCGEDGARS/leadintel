@@ -168,7 +168,7 @@
           <div class="hero-copy">
             <span class="eyebrow">Step 1 · Setup</span>
             <h1>Set up your company and target market.</h1>
-            <p>Describe your company, select a saved PDF or activate a website. Choose at least one target market to continue.</p>
+            <p>Select a company PDF or activate a website. Choose at least one target market to continue.</p>
           </div>
 
           <div class="panel source-panel">
@@ -211,12 +211,12 @@
                 <div class="us-state-actions"><button class="secondary-btn" type="button" data-cancel>Cancel</button><button class="primary-btn" type="button" data-apply>Apply</button></div>
               </dialog>
             </div>
-            <div class="market-selector-block custom-market-block">
-              <label class="field-label" for="target-country">Add another country</label>
-              <div class="custom-market-row"><select id="target-country" aria-label="Choose another target country"><option value="">Choose a country</option></select><button class="secondary-btn" id="add-target-market" type="button">+ Add country</button></div>
-            </div>
             <div class="selected-market-head"><div><strong>Selected countries</strong><small id="selected-market-count">0 selected</small></div><button class="text-btn" id="clear-target-markets" type="button">Clear selection</button></div>
             <div class="selected-target-markets" id="selected-target-markets" aria-live="polite"><span class="market-empty-selection">Choose at least one country to continue.</span></div>
+            <details class="market-selector-block custom-market-block" id="more-target-countries">
+              <summary id="add-country-toggle">Add another country</summary>
+              <div class="custom-market-row"><select id="target-country" aria-label="Choose another target country"><option value="">Choose a country</option></select><button class="secondary-btn" id="add-target-market" type="button">+ Add country</button></div>
+            </details>
             <div class="research-language-row"><label for="research-results-language">Research results language</label>
             <select id="research-results-language"><option value="en">English</option></select></div>
             <p class="field-help">Choose countries here. Define industries and customer segments in Profile.</p>
@@ -224,8 +224,6 @@
 
           <div class="panel source-panel">
             <div class="panel-head"><div><span class="panel-number">03</span><div><h3>Company materials, references and success stories</h3></div></div><span class="optional-pill">Optional</span></div>
-            <label class="field-label" for="seller-name">Company name</label><input id="seller-name" maxlength="180">
-            <label class="field-label" for="seller-description">Company description</label><textarea id="seller-description" maxlength="8000" rows="3" placeholder="What does your company offer and who does it serve?"></textarea>
             <label class="field-label" for="additional-links">Additional links · one URL per line, up to 8</label>
             <textarea id="additional-links" rows="3"></textarea>
             <label class="upload-zone" for="pdf-input" id="upload-zone">
@@ -242,8 +240,8 @@
             <p class="privacy-note">Originals and analysis are saved privately in your workspace. Relevant references are selected automatically for requested writing. Check customer claims before use.</p>
           </div>
 
-          <section class="panel source-panel">
-            <div class="panel-head"><div><span class="panel-number">04</span><h3>Project brief &amp; requirements</h3></div><span class="optional-pill">Optional</span></div>
+          <section class="panel source-panel" id="project-brief-panel" aria-labelledby="project-brief-heading">
+            <div class="panel-head"><div><span class="panel-number">04</span><h3 id="project-brief-heading">Project brief &amp; requirements</h3></div><span class="optional-pill">Optional</span></div>
             <label class="field-label" for="setup-project-brief">What should LeadIntel look for in this project?</label>
             <textarea id="setup-project-brief" rows="5" maxlength="4000" placeholder="For example, prioritise manufacturers with 30–250 employees. Include strong matches whose headcount is unknown."></textarea>
             <button class="secondary-btn" id="save-project-brief" type="button">Save project brief</button>

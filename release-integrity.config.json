@@ -7345,7 +7345,15 @@
       "contains": [
         "id=\"target-country\"",
         "Add another country",
-        "+ Add country"
+        "+ Add country",
+        "id=\"more-target-countries\"",
+        "id=\"add-country-toggle\"",
+        "id=\"project-brief-panel\"",
+        "id=\"save-project-brief\""
+      ],
+      "notContains": [
+        "id=\"seller-name\"",
+        "id=\"seller-description\""
       ]
     },
     {

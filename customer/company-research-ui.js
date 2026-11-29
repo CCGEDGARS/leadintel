@@ -176,7 +176,7 @@ function renderResearchReview(){
     } else {
       const hasWebsite=Boolean(normalizeUrl(state.website));const hasMarkets=selectedMarkets(state).length>0;const ready=hasWebsite&&hasMarkets;
       let title='Setup complete — ready for company research',detail='LeadIntel will analyse your website and selected market. Usually takes 1–2 minutes.',badge='Ready to research',label='Start company research <span aria-hidden="true">→</span>';
-      if(!hasWebsite){title='Add company information';detail='Describe your company, select a PDF or activate a website in Setup.';badge='Company information needed';label='Open Setup';}
+      if(!hasWebsite){title='Add company information';detail='Select a company PDF or activate a website in Setup.';badge='Company information needed';label='Open Setup';}
       else if(!hasMarkets){title='Select a target market';detail='Your website is saved. Select at least one country, region or market to prepare company research.';badge='Market required';label='Select market';}
       const step1Action=ready?'':' data-go-step1="true"';const primaryClass=ready?' research-primary':'';
       summary.innerHTML='<div class="research-summary-main"><div class="research-summary-icon">✦</div><div><strong>'+title+'</strong><small>'+detail+'</small></div></div><div class="research-summary-actions"><span class="research-mode">'+badge+'</span><button class="research-rerun'+primaryClass+'" id="rerun-company-research" type="button"'+step1Action+'>'+label+'</button></div>';

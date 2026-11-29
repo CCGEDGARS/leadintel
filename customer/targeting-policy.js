@@ -13,6 +13,7 @@
       const doc=root.document;if(!doc)return;
       const target=options.id?doc.getElementById(options.id):doc.querySelector(options.selector);
       if(!target)return;
+      if(target.id==='target-country'&&target.closest('details'))target.closest('details').open=true;
       doc.getElementById('required-action-notice')?.remove();
       const notice=doc.createElement('div');notice.id='required-action-notice';notice.className='required-action-notice';notice.setAttribute('role','alert');notice.textContent=options.message||'Complete this required step before continuing.';const researchChoices=target.closest?.('.research-actions');(researchChoices?.parentNode||target.parentNode)?.insertBefore(notice,researchChoices||target);
       target.classList?.add('required-action-focus');target.scrollIntoView?.({behavior:'smooth',block:'center'});target.focus?.({preventScroll:true});

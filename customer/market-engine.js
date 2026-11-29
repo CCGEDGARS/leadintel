@@ -75,7 +75,7 @@
 
   function strategyActivationRequirement(state={},targetingConfirmed=false){
     const task=(step,id,reason)=>({available:false,target:'prerequisite',step,id,reason,action:'Complete previous step'});
-    if(!clean(state.website)&&!clean(state.sellerDescription)&&!state.documents?.some(doc=>clean(doc?.text)))return task(1,'company-website','Add a company description, readable PDF or website in Setup.');
+    if(!clean(state.website)&&!clean(state.sellerDescription)&&!state.documents?.some(doc=>clean(doc?.text)))return task(1,'company-website','Select a readable company PDF or activate a website in Setup.');
     if(!splitList(state.targetMarkets).length)return task(1,'target-country','Choose a target country before enabling this profile or signal.');
     if(!state.profile)return task(2,'analyze-company','Analyze your company before enabling this profile or signal.');
     if(!targetingConfirmed)return task(2,'confirm-targeting','Complete and confirm your targeting answers before enabling this profile or signal.');
