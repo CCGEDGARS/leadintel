@@ -2,8 +2,10 @@ const test=require('node:test'),assert=require('node:assert/strict');
 
 test('Market Research retains completed provider evidence through peer timeout, HTTP save and fresh browser reopen',{timeout:120000},async t=>{
  if(!process.execArgv.some(a=>a.includes('register-wasm-loader'))){t.skip('Run with the existing WASM loader for authenticated SQL/browser acceptance.');return;}
- const {step1Fixture}=await import('../../backend/test/step1-journey-fixture.mjs'),{loadPlaywright,sessionToken}=await import('../../backend/test/step5-journey-fixture.mjs');
+ const {step1Fixture}=await import('../../backend/test/step1-journey-fixture.mjs'),{loadPlaywright,sessionToken,workspaceId}=await import('../../backend/test/step5-journey-fixture.mjs');
  const f=await step1Fixture();await f.connectControlledExtraction();await f.connectControlledAi();f.setControlledMarketResearch(true,{market:'Denmark'});
+ // This recovery journey exercises an owner who opted into automatic report copies.
+ f.DB.raw.prepare('UPDATE workspace_storage_accounts SET auto_report_copies=1,storage_policy_revision=1 WHERE workspace_id=?').run(workspaceId);
  const {chromium}=await loadPlaywright(),browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});let context,page,release;const errors=[];let heldCalls=0;
  async function open(){context=await browser.newContext({viewport:{width:1440,height:1000}});await context.route('**/*',r=>new URL(r.request().url()).origin===f.origin?r.continue():r.abort());await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(f.origin+'/customer/');await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&LeadIntelServerBridge.session?.authenticated&&window.LeadIntelCustomerNavigation&&window.LeadIntelProfileAnswers?.isReady());}
  try{

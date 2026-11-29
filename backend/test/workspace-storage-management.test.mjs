@@ -16,12 +16,12 @@ async function fixture(){
  return {env,DB,objects,request,call:async(action,options)=>handleStorageRoute(request(action,options),env)};
 }
 test('storage preferences persist independently of billing and preserve existing data at quota',async()=>{
- const f=await fixture();let response=await f.call('preferences');assert.equal(response.status,200);assert.deepEqual((await response.json()).preferences,{auto_report_copies:true,revision:0});
+ const f=await fixture();let response=await f.call('preferences');assert.equal(response.status,200);assert.deepEqual((await response.json()).preferences,{auto_report_copies:false,revision:0});
  f.DB.raw.exec("UPDATE workspace_storage_accounts SET included_records_limit=1 WHERE workspace_id='storage-w1'");
  response=await f.call('preferences',{method:'POST',body:{auto_report_copies:false,revision:0}});assert.equal(response.status,200);
  assert.deepEqual((await (await f.call('preferences')).json()).preferences,{auto_report_copies:false,revision:1});
  assert.equal((await f.call('preferences',{method:'POST',body:{auto_report_copies:true,revision:0}})).status,409);
- assert.equal((await (await f.call('preferences',{workspace:'storage-w2'})).json()).preferences.auto_report_copies,true);
+ assert.equal((await (await f.call('preferences',{workspace:'storage-w2'})).json()).preferences.auto_report_copies,false);
  assert.equal((await f.call('preferences',{workspace:'storage-w2',method:'POST',body:{auto_report_copies:false,revision:0}})).status,403);
  assert.equal((await f.call('preferences',{origin:'https://evil.test',method:'POST',body:{auto_report_copies:false,revision:1}})).status,403);
  assert.equal((await f.call('preferences',{method:'POST',body:{auto_report_copies:'false',revision:1}})).status,400);
@@ -74,4 +74,34 @@ test('workflow version deletion immediately releases only unshared snapshot chun
  assert.equal((await del(2)).status,200);
  assert.ok(!(db.prepare("SELECT 1 FROM workspace_payload_records WHERE snapshot_id='unique'").get()));
  assert.ok((await getStorageStatus(f.env,'storage-w1')).records.used_bytes<before);
+});
+
+test('manual cleanup frees the previewed bytes and protects CRM, active runs, snapshots and peer workspaces',async()=>{
+ const f=await fixture(),db=f.DB.raw;
+ const add=(id,status='complete',workspace='storage-w1')=>{
+  db.prepare("INSERT INTO buyer_research_jobs(id,workspace_id,requested_by,session_hash,domain,context_key,input_json,status) VALUES(?,?,'storage-owner','session',?,'context',?,?)").run(id,workspace,id+'.example',JSON.stringify({candidate:{company:id}}),status);
+  db.prepare("INSERT INTO buyer_research_tasks(job_id,task_key,kind,status,request_value) VALUES(?,'page','read','complete','source')").run(id);
+ };
+ add('clean');add('running','running');add('paused','needs_review');add('saved');add('crm');add('peer','complete','storage-w2');
+ db.exec("INSERT INTO crm_companies(id,workspace_id,normalized_domain,company_name,first_seen_at,last_seen_at,created_at,updated_at) VALUES('company','storage-w1','crm.example','CRM',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP); INSERT INTO crm_contacts(id,workspace_id,company_id,name,created_at,updated_at) VALUES('buyer','storage-w1','company','Saved Buyer',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
+ const post=(action,body,opts={})=>f.call(action,{method:'POST',body,...opts});
+ const snapshot={id:'saved',revision:1,body:'Ranked buyers'};
+ assert.equal((await post('shortlist',{...snapshot,revision:2})).status,409);
+ assert.equal((await post('shortlist',snapshot)).status,200);
+ assert.equal((await post('shortlist',snapshot)).status,200);
+ const fileList=await (await f.call('files')).json();
+ const [saved]=fileList.documents;assert.equal(saved.name,'saved · Buyer shortlist');
+ const preview=async()=> (await (await f.call('temporary')).json());
+ const before=await preview();assert.deepEqual(before.runs.map(r=>r.id),['clean']);assert.equal(before.count,1);
+ add('another');assert.equal((await post('temporary',{token:before.token})).status,409);
+ const refreshed=await preview();assert.equal(refreshed.count,2);
+ assert.equal((await post('temporary',{token:refreshed.token},{workspace:'storage-w2'})).status,403);
+ const usage=async()=> (await getStorageStatus(f.env,'storage-w1')).records.used_bytes;
+ const preBytes=await usage();const response=await post('temporary',{token:refreshed.token});assert.equal(response.status,200);
+ assert.equal((await response.json()).removed,2);assert.equal(preBytes-await usage(),refreshed.bytes);
+ assert.deepEqual(db.prepare('SELECT job_id FROM buyer_research_tasks ORDER BY job_id').all().map(r=>r.job_id),['crm','paused','peer','running','saved']);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM crm_contacts').get().n,1);
+ assert.equal((await post('delete-shortlist',{id:saved.id,date:'stale'})).status,409);
+ assert.equal((await post('delete-shortlist',{id:saved.id,date:saved.created_at})).status,200);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM buyer_research_jobs').get().n,7);
 });

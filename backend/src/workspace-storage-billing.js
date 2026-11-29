@@ -1,3 +1,4 @@
+import {cleanupPreview,clearTemporaryResearch} from './storage-research-cleanup.js';
 import Stripe from 'stripe';
 import {cookieValue,sha256,allowedOrigin} from './security.js';
 import {getStorageStatus,storageAccount,storageErrorResponse} from './workspace-storage.js';
@@ -55,14 +56,44 @@ export async function handleStorageRoute(request,env,cors={},options={}){
  const url=new URL(request.url);if(!url.pathname.startsWith('/api/storage/'))return null;
  const action=url.pathname.slice('/api/storage/'.length),workspace=url.searchParams.get('workspace_id')||'';
  try{
-  if(!['status','checkout','portal','files','backup','version','draft','preferences'].includes(action))return json({error:'Not found'},404,cors);
-  const read=request.method==='GET'&&['status','files','preferences'].includes(action);
-  if(!read&&(request.method!=='POST'||!['checkout','portal','backup','version','draft','preferences'].includes(action)))return json({error:'Method not allowed'},405,cors);
+  if(!['status','checkout','portal','files','backup','version','draft','preferences','temporary','shortlist','delete-shortlist'].includes(action))return json({error:'Not found'},404,cors);
+  const read=request.method==='GET'&&['status','files','preferences','shortlist','temporary'].includes(action);
+  if(!read&&(request.method!=='POST'||!['checkout','portal','backup','version','draft','preferences','temporary','shortlist','delete-shortlist'].includes(action)))return json({error:'Method not allowed'},405,cors);
   if(!read&&(!allowedOrigin(request,env.APP_ORIGIN)||!request.headers.get('Content-Type')?.startsWith('application/json')))throw fail('Storage request origin is not permitted',403);
-  const member=await authorize(request,env,workspace,!read);
+  const member=await authorize(request,env,workspace,!read&&action!=='shortlist');
+  if(action==='temporary'){
+   if(read)return json({workspace_id:workspace,...await cleanupPreview(env,workspace,url.searchParams.get('job')||'')},200,cors);
+   return json(await clearTemporaryResearch(env,workspace,member.userId,await request.json()),200,cors);
+  }
+  if(action==='delete-shortlist'){
+   const {id,date}=await request.json();
+   const removed=await stmt(env,'DELETE FROM saved_buyer_shortlists WHERE workspace_id=? AND id=? AND created_at=?',workspace,id,date).run();
+   if(!removed.meta.changes)throw fail('Saved shortlist changed. Refresh documents.',409);
+   return json({removed:true},200,cors);
+  }
+  if(action==='shortlist'){
+   if(read){
+    const doc=await stmt(env,'SELECT id,name,body,created_at FROM saved_buyer_shortlists WHERE workspace_id=? AND id=?',workspace,url.searchParams.get('id')||'').first();
+    return json({workspace_id:workspace,document:doc},200,cors);
+   }
+   if(!['owner','researcher','sales'].includes(member.role))throw fail('Workspace research permission required.',403);
+   const text=await request.text();if(text.length>64000)throw fail('Shortlist document is too large.',413);
+   const {id,revision,body}=JSON.parse(text);
+   if(typeof id!=='string'||!Number.isSafeInteger(revision)||typeof body!=='string'||!body.trim())throw fail('Choose a finished buyer shortlist.',400);
+   const saved=await stmt(env,`INSERT INTO saved_buyer_shortlists(id,workspace_id,name,body,created_at)
+    SELECT id,workspace_id,COALESCE(json_extract(input_json,'$.candidate.company'),domain)||' · Buyer shortlist',?,?
+    FROM buyer_research_jobs WHERE workspace_id=? AND id=? AND revision=? AND status IN ('complete','needs_review','failed','canceled') ON CONFLICT(id) DO NOTHING`,body,new Date().toISOString(),workspace,id,revision).run();
+   if(!saved.meta.changes&&!await stmt(env,'SELECT 1 FROM saved_buyer_shortlists WHERE workspace_id=? AND id=?',workspace,id).first())throw fail('The research changed. Reopen the shortlist before saving.',409);
+   return json({workspace_id:workspace,saved:true},200,cors);
+  }
   if(action==='files'){
    if(url.searchParams.has('group'))return json(await storageGroup(env,workspace,url.searchParams.get('group'),Number(url.searchParams.get('offset')||0),member.userId),200,cors);
    const list=await listStorageFiles(env,workspace);
+   list.documents=(await stmt(env,'SELECT id,name,created_at,length(CAST(body AS BLOB)) AS bytes FROM saved_buyer_shortlists WHERE workspace_id=? ORDER BY created_at DESC',workspace).all()).results;
+   if(['owner','researcher','sales'].includes(member.role)){
+    const content=await stmt(env,"SELECT 'content' AS kind,id,title AS name,updated_at AS created_at,revision,length(CAST(body AS BLOB)) AS bytes FROM content_materials WHERE workspace_id=? ORDER BY updated_at DESC",workspace).all();
+    list.documents.push(...content.results);
+   }
    list.groups=await storageBreakdown(env,workspace);
    const usage=await storageAccount(env,workspace);
    list.usage={records:usage.records_bytes,files:usage.files_bytes};
@@ -148,7 +179,7 @@ export async function handleStorageRoute(request,env,cors={},options={}){
    return json({url:session.url},200,cors);
   }catch(cause){await stmt(env,'UPDATE workspace_storage_accounts SET checkout_token=NULL,checkout_lease=0 WHERE workspace_id=? AND checkout_token=?',workspace,token).run();throw cause;}
  }catch(cause){
-  const fallback={files:'Storage inventory could not be loaded. Refresh files to try again.',preferences:'Storage saving preferences are unavailable.',backup:'The backup could not be removed.',draft:'The draft could not be removed.',version:'The workflow version could not be removed.',status:'Storage usage could not be loaded.'};
+  const fallback={temporary:'Temporary activity could not be loaded or cleared.',shortlist:'The shortlist could not be opened or saved.','delete-shortlist':'The shortlist could not be deleted.',files:'Storage inventory could not be loaded. Refresh files to try again.',preferences:'Storage saving preferences are unavailable.',backup:'The backup could not be removed.',draft:'The draft could not be removed.',version:'The workflow version could not be removed.',status:'Storage usage could not be loaded.'};
   return storageErrorResponse(cause,cors)||json({error:cause.status?cause.message:fallback[action]||'Storage billing is temporarily unavailable. Retry from Settings; your saved data is preserved.'},cause.status||503,cors);
  }
 }

@@ -1710,9 +1710,12 @@ function renderResearchReports(){
   researchReportUi.render();
 }
 window.LeadIntelStorageReports={
+  flowId(){return state.myFlow?.id||'';},
+  get(id){return window.LeadIntelResearchReport?.normalize(state.market?.researchReports).find(report=>report.id===id);},
+  open(id){const report=this.get(id);if(report){renderResearchReports();researchReportUi.open(report);}},
   list(){
     return (window.LeadIntelResearchReport?.normalize(state.market?.researchReports)||[]).map(report=>({
-      id:report.id,name:report.company+' · '+(report.mode||'Research report'),date:report.createdAt,
+      id:report.id,flowId:this.flowId(),name:report.company+' · '+(report.mode||'Research report'),date:report.createdAt,
       bytes:new TextEncoder().encode(JSON.stringify(report)).length
     }));
   },

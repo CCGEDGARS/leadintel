@@ -86,7 +86,7 @@
       try{if(save()===false)throw Error('Save not confirmed');captureNotice='Report copy saved.';render();return true;}
       catch{market.researchReports=previous;market.researchReportsInitialized=initialized;captureNotice='Report copy could not be saved. Your research remains available; check workspace saving and try again.';render();return false;}
     }
-    return {render,capture,openLatest(){const m=getState().market||{};open(normalize(m.researchReports)[0]||snapshot(getState()));}};
+    return {render,capture,open,openLatest(){const m=getState().market||{};open(normalize(m.researchReports)[0]||snapshot(getState()));}};
   }
   return {snapshot,normalize,append,deleteSaved,dateLabel,historyHtml,body,documentHtml,install};
 });

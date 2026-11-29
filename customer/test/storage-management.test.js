@@ -75,3 +75,30 @@ test('manager opens the fullest allowance and measures reclaimed records after c
   assert.ok(removed);assert.equal(refreshes,1);assert.match(w.document.querySelector('[data-storage-message]').textContent,/5 KB workspace data/);
  }finally{w.close();}
 });
+
+test('saved documents support explicit selection and bulk deletion while CRM inventory stays read-only',async()=>{
+ const w=setup(),deletes=[],confirms=[];
+ let docs=[{id:'abc',name:'Saved shortlist',created_at:'2026-11-28'},{id:'def',name:'Offer',kind:'content',revision:3}];
+ w.LeadIntelDialogs={confirm:async message=>{confirms.push(message);return true;}};
+ w.fetch=async(url,{method,body})=>{
+  const u=new URL(url);let value;
+  if(u.pathname.endsWith('/preferences'))value={workspace_id:'w1',preferences:{auto_report_copies:false,revision:0}};
+  else if(u.searchParams.has('group'))value={workspace_id:'w1',items:[{id:'crm',name:'CRM company'}],more:false};
+  else if(u.pathname.endsWith('/files'))value={workspace_id:'w1',files:[],documents:docs,groups:[{key:'crm_companies',meter:'records_bytes',label:'CRM companies'}]};
+  else{deletes.push([method,u.pathname,JSON.parse(body)]);docs=docs.filter(doc=>doc.id!==(method==='POST'?'abc':'def'));value={removed:true};}
+  return {ok:true,json:async()=>value};
+ };
+ try{
+  w.eval(source('workspace-storage-management.js'));w.LeadIntelStorageManagement.open();await tick();
+  const dialog=w.document.querySelector('dialog');
+  assert.equal(dialog.querySelector('h3').textContent,'Saved documents');
+  assert.equal(dialog.querySelector('[data-delete-item]'),null);
+  assert.match(dialog.textContent,/Delete CRM records in CRM/);
+  dialog.querySelector('[data-select-docs]').click();
+  assert.equal(dialog.querySelector('[data-delete-docs]').textContent,'Delete selected (2)');
+  dialog.querySelector('[data-delete-docs]').click();await tick();await tick();
+  assert.equal(confirms.length,1);assert.match(confirms[0],/Saved shortlist, Offer/);
+  assert.deepEqual(deletes,[['POST','/api/storage/delete-shortlist',{id:'abc',date:'2026-11-28'}],['DELETE','/api/content-materials/def',{expectedRevision:3}]]);
+  assert.equal(docs.length,0);
+ }finally{w.close();}
+});

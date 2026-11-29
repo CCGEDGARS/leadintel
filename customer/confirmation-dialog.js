@@ -20,7 +20,7 @@ function confirm(message,options={}){
  const title=d.createElement('h2');title.id='li-confirm-title';title.textContent=copy.title;
  const text=d.createElement('p');text.id='li-confirm-message';text.textContent=String(message);
  const actions=d.createElement('div');actions.className='li-confirm-actions';
- const cancel=d.createElement('button');cancel.type='button';cancel.dataset.liCancel='';cancel.textContent='Cancel';cancel.className='li-confirm-cancel';
+ const cancel=d.createElement('button');cancel.type='button';cancel.dataset.liCancel='';cancel.textContent=copy.cancelAction||'Cancel';cancel.className='li-confirm-cancel';
  const accept=d.createElement('button');accept.type='button';accept.dataset.liAccept='';accept.textContent=copy.action;accept.className=copy.danger?'li-confirm-danger':'li-confirm-accept';
  let alternative;
  if(copy.alternativeAction){alternative=d.createElement('button');alternative.type='button';alternative.dataset.liAlternative='';alternative.textContent=copy.alternativeAction;alternative.className='li-confirm-accept';dialog.classList.add('li-confirm-choice');}
