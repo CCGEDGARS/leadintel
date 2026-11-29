@@ -416,7 +416,7 @@ async function runAiSynthesis(){
   const context=captureResearchContext(state);const meta=metaForCurrentState();const website=normalizeUrl(state.website);
   if(!website||!meta.generatedAt){toast('Run company research before synthesizing evidence.');return false;}
   const savedSources=[...sourceMap(state).values()].filter(source=>source.type!=='document'&&String(source.text||'').trim());
-  const primarySources=savedSources.filter(source=>source.role==='primary');const sources=primarySources.length?primarySources:savedSources;
+  const primarySources=savedSources.filter(source=>source.role==='primary');const secondaryUrl=state.secondaryWebsiteActivation?.status==='active'?normalizeUrl(state.secondaryWebsiteActivation.url):'';const sources=primarySources.length?[...primarySources,...savedSources.filter(source=>source.role!=='primary'&&normalizeUrl(source.url)===secondaryUrl)]:savedSources;
   if(!sources.length){toast('Saved evidence is missing. Refresh company research before trying AI synthesis.');return false;}
   running=true;const button=$('synthesize-company-research');if(button){button.disabled=true;button.textContent='Preparing AI profile…';}
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),COMPANY_RESEARCH_RUN_TIMEOUT_MS);
@@ -496,6 +496,8 @@ async function runCompanyResearch({rerun=false}={}){
   try{
     setProgress('Scanning company sources…','Reading the main website and any optional links you supplied.');
     taskCentre?.update(taskId,{stage:'Scanning company sources',completed:0});
+    const secondaryUrl=state.secondaryWebsiteActivation?.status==='active'?normalizeUrl(state.secondaryWebsiteActivation.url):'';
+    const secondary=secondaryUrl&&(state.scrapedSources||[]).find(source=>source.type==='website'&&normalizeUrl(source.url)===secondaryUrl&&String(source.text||'').trim());
     const sourceRequests=[{url:website,type:'website',pageCategory:'company'},...additionalLinks.map(url=>({url,type:'link',pageCategory:''}))];const official=[];
     const settled=await Promise.allSettled(sourceRequests.map(source=>perform('extract',{url:source.url},()=>scrapeSource(source.url,source.type,source.pageCategory,runController.signal))));
     settled.forEach(result=>{if(result.status==='fulfilled')official.push(result.value);else failures++;});
@@ -516,7 +518,11 @@ async function runCompanyResearch({rerun=false}={}){
     publicSettled.forEach(result=>{if(result.status==='fulfilled')publicRows.push(...result.value);else failures++;});
     const rawSources=researchEngine.mergeSources(official,publicRows,researchEngine.RESEARCH_LIMITS.standard.maxPages);
     const research=researchEngine.filterResearchSources(rawSources,website,{depth:'standard'});
-    const sources=[...research.primary,...research.supporting];
+    const sources=[...research.primary,...research.supporting].filter(source=>!secondary||normalizeUrl(source.url)!==secondaryUrl);
+    let secondaryId=sources.length+1;while(sources.some(source=>source.id===`S${secondaryId}`))secondaryId++;
+    const secondaryEvidence=secondary?{...secondary,id:`S${secondaryId}`,role:'supporting',extracted:true,sourceRead:true,pageCategory:'company'}:null;
+    if(secondaryEvidence)sources.push(secondaryEvidence);
+    const synthesisSources=secondaryEvidence?[...research.primary.filter(source=>normalizeUrl(source.url)!==secondaryUrl).slice(0,11),secondaryEvidence]:research.primary;
     let quality=researchEngine.evaluateResearchQuality({website,primary:research.primary,supporting:research.supporting,failures});
     if(!quality.publishable)throw new Error(`Research quality check failed: ${quality.issues.join(' ')}`);
     setProgress('Building evidence-backed context…',`${research.primary.length} primary and ${research.supporting.length} supporting sources passed the quality check.`);
@@ -537,12 +543,13 @@ async function runCompanyResearch({rerun=false}={}){
     runTimer=setTimeout(()=>runController.abort(),COMPANY_RESEARCH_RUN_TIMEOUT_MS);
     setProgress('Preparing your AI profile…','Interpreting the collected evidence. This stage can take up to one minute.');
     taskCentre?.update(taskId,{stage:'Preparing AI profile',completed:3,resultCount:sources.length});
-    const fallback=researchEngine.buildEvidenceDraft({website,answers:state.answers||{},sources:research.primary,targetMarkets:markets,uiLanguage:researchLanguage});const ai=await aiDraftFor({website,targetMarkets:markets,sources:research.primary,documents:state.documents||[],uiLanguage:researchLanguage,answers:state.answers||{}},runController.signal);const draft=researchEngine.capDraftConfidence(combineDrafts(fallback,ai.draft),quality.coverage);const merged=researchEngine.mergeDraft(state.answers||{},draft,reviewedResearchFields(state,readMeta()));
+    const fallback=researchEngine.buildEvidenceDraft({website,answers:state.answers||{},sources:synthesisSources,targetMarkets:markets,uiLanguage:researchLanguage});const ai=await aiDraftFor({website,targetMarkets:markets,sources:synthesisSources,documents:state.documents||[],uiLanguage:researchLanguage,answers:state.answers||{}},runController.signal);const draft=researchEngine.capDraftConfidence(combineDrafts(fallback,ai.draft),quality.coverage);const merged=researchEngine.mergeDraft(state.answers||{},draft,reviewedResearchFields(state,readMeta()));
     const latest=readState();assertResearchContext(context,latest);
     if(ai.receipt)receipts.push({...ai.receipt,id:`R${receipts.length+1}`});
     if(canceled)throw new Error('Company research canceled.');
     if(state.profile&&ai.mode!=='ai')throw new Error(`AI refresh did not complete: ${ai.reason||'No usable AI fields returned.'}`);
     const retained=retainAcceptedEvidence(sources,state,reviewedResearchFields(state,readMeta()),merged);
+    if(secondaryEvidence&&!retained.some(source=>normalizeUrl(source.url)===secondaryUrl))retained.push(secondaryEvidence);
     quality=researchEngine.evaluateResearchQuality({website,primary:retained.filter(source=>source.role==='primary'),supporting:retained.filter(source=>source.role!=='primary'),failures});
     if(!quality.publishable)throw new Error('Retained research no longer meets the website evidence gate; previous evidence was preserved.');
     for(const [id,row] of Object.entries(merged.meta)){if(!row.reviewed)merged.meta[id]=researchEngine.capDraftConfidence({[id]:row},quality.coverage)[id];}
@@ -551,7 +558,7 @@ async function runCompanyResearch({rerun=false}={}){
     next.answerStatus={...(state.answerStatus||{})};for(const [id,row] of Object.entries(merged.meta)){next.answerStatus[id]=row.origin==='user'?'user':row.reviewed?'accepted':merged.answers[id]?'draft':'missing';}
     retainResearchOutputs(next,latest);next.step=2;writeState(next);
     const fields={};for(const id of researchEngine.QUESTION_IDS){const row=merged.meta[id]||{};fields[id]={...row,reviewed:Boolean(row.reviewed||row.origin==='user'),draftMode:ai.mode};}
-    writeMeta({website,generatedAt:new Date().toISOString(),contentLanguage:researchLanguage,mode:ai.mode,provider:ai.provider||'',model:ai.model||'',sourceCount:retained.length,primarySourceCount:retained.filter(source=>source.role==='primary').length,supportingSourceCount:retained.filter(source=>source.role!=='primary').length,excludedSourceCount:research.excluded.length,characters:retained.reduce((total,source)=>total+String(source.text||'').length,0),limits:research.limits,quality,failures,execution:execution(),reason:ai.reason||'',fields});
+    writeMeta({website,secondaryWebsiteAt:secondaryEvidence?state.secondaryWebsiteActivation.activatedAt:'',generatedAt:new Date().toISOString(),contentLanguage:researchLanguage,mode:ai.mode,provider:ai.provider||'',model:ai.model||'',sourceCount:retained.length,primarySourceCount:retained.filter(source=>source.role==='primary').length,supportingSourceCount:retained.filter(source=>source.role!=='primary').length,excludedSourceCount:research.excluded.length,characters:retained.reduce((total,source)=>total+String(source.text||'').length,0),limits:research.limits,quality,failures,execution:execution(),reason:ai.reason||'',fields});
     window.dispatchEvent(new CustomEvent('leadintel:company-research-updated',{detail:{website}}));
     window.dispatchEvent(new CustomEvent('leadintel:workspace-dirty',{detail:{source:'company-research'}}));
     const completionStage=ai.mode==='ai'?'Research and AI synthesis complete':'Evidence collected; AI synthesis unavailable';
@@ -578,7 +585,10 @@ async function runCompanyResearch({rerun=false}={}){
 
 function needsInitialCompanyResearch(){
   const state=readState(),meta=metaForCurrentState();
-  return !state.profile&&companyResearchReady(state)&&Boolean(window.LeadIntelWebsiteActivation?.isCurrentWebsiteActive?.(state.website))&&!meta.generatedAt&&!meta.failureAt;
+  const secondaryAt=state.secondaryWebsiteActivation?.activatedAt;
+  const pendingSecondary=Boolean(secondaryAt&&secondaryAt!==meta.secondaryWebsiteAt);
+  return companyResearchReady(state)&&Boolean(window.LeadIntelWebsiteActivation?.isCurrentWebsiteActive?.(state.website))&&
+    (pendingSecondary||!state.profile&&!meta.generatedAt&&!meta.failureAt);
 }
 function prepareProfileAnswers(event){
   // Only the explicit Continue button may start paid research. Stage markers and sidebar items are

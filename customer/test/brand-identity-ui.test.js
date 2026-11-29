@@ -43,7 +43,7 @@ function managedAsset(id = 'p'.repeat(43)) {
 }
 
 test('Sender identity is staged outside Setup with versioned dependencies', () => {
-  const websitePanel = html.indexOf('<h3>Company website</h3>');
+  const websitePanel = html.indexOf('<h3>Company websites</h3>');
   const identityModule = html.indexOf('id="brand-identity"');
   const targetMarket = html.indexOf('id="target-market-selector"');
   const modelScript = html.indexOf('brand-identity.js?v=20261009-sender-card-v1');

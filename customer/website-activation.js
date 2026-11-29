@@ -11,7 +11,7 @@
   const RESEARCH_META_KEY="leadintel_customer_v2_research_meta_v1";
   const DISCOVERY_META_KEY="leadintel_customer_v2_discovery_meta";
   const FIRECRAWL_PROXY="https://apollo-proxy.edgars-7e7.workers.dev";
-  const RELEASE="20261102-setup-recovery-v1";
+  const RELEASE="20261129-secondary-site-v1";
   const MAX_SOURCE_CHARS=30000;
   // Public extraction has its own bounded direct / provider / fallback chain.
   // Leave enough time for that chain; the old 25s client timer cut it off early.
@@ -19,6 +19,7 @@
   const PERSISTENCE_TIMEOUT_MS=10000;
   let running=false;
   let activationError="";
+  let secondaryError="",secondaryOpen=false,secondaryOwner="";
   let pendingSave=null,activeOperation=null;
 
   function clean(value){return String(value??"").replace(/\s+/g," ").trim();}
@@ -51,7 +52,8 @@
     return Boolean(target&&activation.status==="active"&&sameUrl(activation.url,target)&&getActivatedSource(state,target));
   }
   function isSameCompanyActivation(state={},url=''){
-    return sameCompanyWebsite(state.companyContextWebsite||state.websiteActivation?.url||state.profile?.website||state.website||'',url);
+    const previous=state.companyContextWebsite||state.websiteActivation?.url||state.profile?.website||state.website;
+    return previous?sameCompanyWebsite(previous,url):Boolean(root?.LeadIntelProfile?.hasSellerMaterial?.(state));
   }
   function buildActivatedState(state={},source={},activatedAt=new Date().toISOString()){
     const base=state&&typeof state==="object"&&!Array.isArray(state)?state:{};const websiteSource=normalizedSource(source);
@@ -75,6 +77,7 @@
       ...base,
       setupWebsiteDraft:undefined,
       ...isolatedContext,
+      secondaryWebsiteActivation:sameCompany?base.secondaryWebsiteActivation:undefined,
       step:1,
       website:url,
       companyContextWebsite:url,
@@ -106,6 +109,28 @@
   function isActivationRecordActive(record={},website=""){
     const target=normalizeUrl(website);return Boolean(target&&record?.status==="active"&&sameUrl(record.url,target)&&record.source?.type==="website"&&sameUrl(record.source.url,target)&&clean(record.source.text));
   }
+  function buildSecondaryActivatedState(state,record){
+    const previous=state.secondaryWebsiteActivation?.url;
+    const sources=(state.scrapedSources||[]).filter(source=>!previous||!sameUrl(source.url,previous)||sameUrl(previous,record.url));
+    const {source,...activation}=record;
+    return {...state,secondaryWebsiteActivation:activation,scrapedSources:refreshWebsiteSources(sources,source),
+      market:{...(state.market||{}),...(state.profile?{researchContextStale:true,researchContextFingerprint:'stale:secondary-website'}:{})}};
+  }
+  function renderSecondary(state,primaryActive){
+    const add=root.document.getElementById('add-secondary-website'),fields=root.document.getElementById('secondary-website-fields');
+    const input=root.document.getElementById('secondary-company-website'),button=root.document.getElementById('activate-secondary-website');
+    if(!add||!fields||!input||!button)return;
+    const saved=state.secondaryWebsiteActivation?.url||'';
+    const owner=JSON.stringify([root.LeadIntelServerBridge?.workspace?.id,root.LeadIntelServerBridge?.session?.user?.id,state.website,saved]);
+    if(owner!==secondaryOwner){secondaryOwner=owner;secondaryOpen=Boolean(saved);input.value=saved.replace(/^https?:\/\//i,'').replace(/\/$/,'');secondaryError='';}
+    add.hidden=!primaryActive||secondaryOpen;fields.hidden=!primaryActive||!secondaryOpen;
+    add.setAttribute('aria-expanded',String(!fields.hidden));
+    const active=Boolean(saved&&sameUrl(saved,input.value)&&getActivatedSource(state,saved));
+    button.disabled=running||!normalizeUrl(input.value);
+    button.textContent=active?'Refresh second website':'Activate second website';
+    if(running&&activeOperation?.secondary)return;
+    setStatus(secondaryError?'error':active?'active':'idle',secondaryError||(active?'Second website active':'Activate this website to include its evidence in Profile.'),true);
+  }
   function activationMarkup(){return '<button class="activate-website-btn" id="activate-website" type="button">Activate website</button><button class="secondary-btn small" id="discard-website-change" type="button" hidden>Keep current company</button><button class="secondary-btn small" id="retry-website-save" type="button" hidden>Retry workspace save</button><div class="website-activation-status" id="website-activation-status" data-state="idle" role="status" aria-live="polite">If you add a website, activate it to read public company evidence.</div>';}
   function readJson(key,fallback={}){try{const parsed=JSON.parse(root.localStorage.getItem(key)||"null");return parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?parsed:fallback;}catch{return fallback;}}
   function readState(){return readJson(STORAGE_KEY,{});}
@@ -122,10 +147,10 @@
     return buildActivationRecord(source,saved.activatedAt||state.profile?.approvedAt||'');
   }
   function writeActivationRecord(value){root.localStorage.setItem(ACTIVATION_KEY,JSON.stringify(value));}
-  function visibleWebsite(){return normalizeUrl(root?.document?.getElementById("company-website")?.value||"");}
+  function visibleWebsite(secondary=false){return normalizeUrl(root?.document?.getElementById(secondary?"secondary-company-website":"company-website")?.value||"");}
   function isCurrentWebsiteActive(website=visibleWebsite()){return isActivationRecordActive(readActivationRecord(),website);}
   function formatChars(value){const n=Math.max(0,Number(value)||0);return n>=1000?`${(n/1000).toFixed(n>=10000?0:1)}k chars`:`${n} chars`;}
-  function setStatus(kind,message){const status=root?.document?.getElementById("website-activation-status");if(status){status.dataset.state=kind;status.textContent=message;}}
+  function setStatus(kind,message,secondary=false){const status=root?.document?.getElementById(secondary?"secondary-website-activation-status":"website-activation-status");if(status){status.dataset.state=kind;status.textContent=message;}}
   function ensureActivationUi(){
     if(!root?.document)return false;
     if(!root.document.querySelector('link[data-leadintel-asset="website-activation-css"]')){const link=root.document.createElement("link");link.rel="stylesheet";link.href=`website-activation.css?v=${RELEASE}`;link.dataset.leadintelAsset="website-activation-css";root.document.head.appendChild(link);}
@@ -145,6 +170,7 @@
     const discard=root.document.getElementById('discard-website-change'),retry=root.document.getElementById('retry-website-save');
     if(discard){discard.hidden=typeof readState().setupWebsiteDraft!=='string';discard.disabled=running&&activeOperation?.kind!=='activation';}
     if(retry){retry.hidden=!pendingSave?.current();retry.disabled=running;}
+    renderSecondary(readState(),isActivationRecordActive(record,record.url));
     if(running)return;
     if(activationError){setStatus("error",activationError);return;}
     if(!website){setStatus("idle","If you add a website, activate it to read public company evidence.");return;}
@@ -214,21 +240,25 @@
     root?.document?.querySelectorAll?.("[data-step-marker]").forEach(el=>{const step=Number(el.dataset.stepMarker);el.classList.toggle("active",step===1);el.classList.toggle("complete",false);});
     return false;
   }
-  async function activateWebsite(){
-    if(running)return false;const url=visibleWebsite(),button=root?.document?.getElementById("activate-website");
-    if(!url){activationError="Enter a valid website URL first.";setStatus("error",activationError);return false;}
-    if(root.LeadIntelServerBridge?.conflict||root.LeadIntelServerBridge?.resolvingSync){activationError="Resolve the workspace synchronization conflict before activating a website.";setStatus("error",activationError);return false;}
-    if(root.LeadIntelServerBridge?.ready===false){activationError="Workspace is still loading. Wait for it to finish, then activate the website again.";setStatus("error",activationError);return false;}
+  async function activateWebsite(secondary=false){
+    if(running)return false;const url=visibleWebsite(secondary),button=root?.document?.getElementById(secondary?"activate-secondary-website":"activate-website");
+    const primary=readActivationRecord().url;
+    const status=(kind,message)=>setStatus(kind,message,secondary);
+    const setError=message=>{if(secondary)secondaryError=message;else activationError=message;status("error",message);};
+    if(secondary&&(!primary||sameCompanyWebsite(primary,url))||!secondary&&sameCompanyWebsite(readState().secondaryWebsiteActivation?.url,url)){setError("Enter a different company website.");return false;}
+    if(!url){setError("Enter a valid website URL first.");return false;}
+    if(root.LeadIntelServerBridge?.conflict||root.LeadIntelServerBridge?.resolvingSync){setError("Resolve the workspace synchronization conflict before activating a website.");return false;}
+    if(root.LeadIntelServerBridge?.ready===false){setError("Workspace is still loading. Wait for it to finish, then activate the website again.");return false;}
     const bridge=root.LeadIntelServerBridge,cache=root.LeadIntelAccountCache,role=bridge?.workspace?.role;
     const accountContext=root.localStorage.getItem('leadintel_account_context_v1');
     const workspaceId=root.LeadIntelServerBridge?.workspace?.id||'';
     const session=()=>JSON.stringify([root.LeadIntelServerBridge?.session?.authenticated,root.LeadIntelServerBridge?.session?.user?.id]);
     const accountSession=session();
     const operation=root.LeadIntelSetupTrace?.begin('website_activation');
-    const scopeCurrent=()=>root.LeadIntelServerBridge===bridge&&root.LeadIntelAccountCache===cache&&root.LeadIntelServerBridge?.workspace?.role===role&&sameUrl(visibleWebsite(),url)&&accountContext===root.localStorage.getItem('leadintel_account_context_v1')&&workspaceId===(root.LeadIntelServerBridge?.workspace?.id||'')&&accountSession===session()&&root.LeadIntelServerBridge?.ready!==false&&!root.LeadIntelServerBridge?.conflict&&!root.LeadIntelServerBridge?.resolvingSync&&(!root.LeadIntelAccountCache||root.LeadIntelAccountCache.current());
-    const owner={kind:'activation',controller:new AbortController()};activeOperation=owner;const contextCurrent=()=>activeOperation===owner&&scopeCurrent();owner.current=contextCurrent;
+    const scopeCurrent=()=>root.LeadIntelServerBridge===bridge&&root.LeadIntelAccountCache===cache&&root.LeadIntelServerBridge?.workspace?.role===role&&sameUrl(visibleWebsite(secondary),url)&&(!secondary||sameUrl(readActivationRecord().url,primary))&&accountContext===root.localStorage.getItem('leadintel_account_context_v1')&&workspaceId===(root.LeadIntelServerBridge?.workspace?.id||'')&&accountSession===session()&&root.LeadIntelServerBridge?.ready!==false&&!root.LeadIntelServerBridge?.conflict&&!root.LeadIntelServerBridge?.resolvingSync&&(!root.LeadIntelAccountCache||root.LeadIntelAccountCache.current());
+    const owner={kind:'activation',secondary,controller:new AbortController()};activeOperation=owner;const contextCurrent=()=>activeOperation===owner&&scopeCurrent();owner.current=contextCurrent;
     const assertCurrent=()=>{if(!contextCurrent())throw new Error('Workspace or website changed while loading. Your saved work was preserved; activate the current website again.');};
-    activationError="";running=true;if(button){button.disabled=true;button.textContent="Activating…";}setStatus("loading","Connecting to the website and loading public company evidence…");
+    if(secondary)secondaryError="";else activationError="";running=true;if(button){button.disabled=true;button.textContent="Activating…";}status("loading","Connecting to the website and loading public company evidence…");
     try{
       assertCurrent();
       operation?.checkpoint('request','pending');
@@ -236,12 +266,12 @@
       // A response for the previous URL/account must never clear the current workspace.
       assertCurrent();
       operation?.checkpoint('response','pass');
-      const current=readState(),sameCompany=isSameCompanyActivation(current,source.url);
-      const at=new Date().toISOString(),record=buildActivationRecord(source,at),next=buildActivatedState(current,source,at);
+      const current=readState(),sameCompany=secondary||isSameCompanyActivation(current,source.url);
+      const at=new Date().toISOString(),record=buildActivationRecord(source,at),next=secondary?buildSecondaryActivatedState(current,record):buildActivatedState(current,source,at);
       if(!sameCompany)clearDerivedWorkspaceData();
-      writeActivationRecord(record);writeState(next);
+      if(!secondary)writeActivationRecord(record);writeState(next);
       try{
-        const detail={website:record.url,activation:record,evidenceRefreshedAt:at};
+        const detail={website:next.website,activation:secondary?next.websiteActivation:record,evidenceRefreshedAt:at};
         if(sameCompany){
           // website-activated listeners deliberately delete old-company records.
           // Refresh uses the non-destructive state hydration and autosave events.
@@ -251,15 +281,15 @@
         }else root.dispatchEvent(new CustomEvent("leadintel:website-activated",{detail}));
       }catch{}
       assertCurrent();
-      returnToWebsiteStep();
-      const savedCurrent=()=>scopeCurrent()&&readState().website===record.url&&getActivatedSource(readState(),record.url)?.text===record.source.text;
+      if(!secondary)returnToWebsiteStep();
+      const savedCurrent=()=>scopeCurrent()&&(secondary?readState().secondaryWebsiteActivation?.url:readState().website)===record.url&&getActivatedSource(readState(),record.url)?.text===record.source.text;
       pendingSave={current:savedCurrent,assertCurrent:()=>{if(!savedCurrent())throw Error('Workspace or website evidence changed. Review the current website before saving.');}};
       operation?.checkpoint('persistence','pending');
       await savePersistenceWithTimeout(assertCurrent);
       assertCurrent();
       operation?.checkpoint('persistence','pass');operation?.finish('pass');
-      pendingSave=null;activationError="";setStatus("active",`✓ Website active · ${record.title||new URL(record.url).hostname} · ${formatChars(record.contentChars)} loaded`);return true;
-    }catch(error){operation?.finish(contextCurrent()?'fail':'stale');if(!contextCurrent())return false;activationError=`Activation failed · ${clean(error?.message)||"Website could not be read"}`;setStatus("error",activationError);return false;}
+      pendingSave=null;status("active",`✓ Website active · ${record.title||new URL(record.url).hostname} · ${formatChars(record.contentChars)} loaded`);return true;
+    }catch(error){operation?.finish(contextCurrent()?'fail':'stale');if(!contextCurrent())return false;setError(`Activation failed · ${clean(error?.message)||"Website could not be read"}`);return false;}
     finally{if(activeOperation===owner){activeOperation=null;running=false;render();}}
   }
   function discardWebsiteChange(){
@@ -285,17 +315,22 @@
     const target=event.target?.closest?.("#to-questionnaire,[data-step-marker],[data-process-step]");if(!target)return;
     const step=target.id==="to-questionnaire"?2:Number(target.dataset.stepMarker||target.dataset.processStep)||1;if(step<=1||step===7)return;
     const saved=readState();
-    if(!saved.website&&!root.document.getElementById("company-website")?.value?.trim()&&root.LeadIntelProfile?.hasSellerMaterial?.(saved))return;
-    if(!isCurrentWebsiteActive()){event.preventDefault();event.stopImmediatePropagation();setStatus("error","Activate your website first. LeadIntel must successfully read it before continuing.");return;}
+    const entered=root.document.getElementById("company-website")?.value?.trim();
+    if(root.LeadIntelProfile?.hasSellerMaterial?.(saved)||target.id==="to-questionnaire"&&!entered)return;
+    if(!isCurrentWebsiteActive()){
+      event.preventDefault();event.stopImmediatePropagation();
+      setStatus("error",entered?"Activate the entered website to use it, or select a company PDF.":"Select a readable company PDF or activate a website to provide company information.");
+      return;
+    }
     if(target.id==="to-questionnaire")syncActivationIntoWorkspace();
   }
   function clearErrorAndRender(){activationError="";render();}
   function install(){
     if(root.__leadintelWebsiteActivationInstalled)return;root.__leadintelWebsiteActivationInstalled=true;
-    const bind=()=>{ensureActivationUi();const button=root.document.getElementById("activate-website"),input=root.document.getElementById("company-website");button?.addEventListener("click",activateWebsite);root.document.getElementById('retry-website-save')?.addEventListener('click',retryWebsiteSave);root.document.getElementById('discard-website-change')?.addEventListener('click',discardWebsiteChange);input?.addEventListener("input",clearErrorAndRender);input?.addEventListener("change",clearErrorAndRender);root.document.addEventListener("click",guardProtectedNavigation,true);render();};
+    const bind=()=>{ensureActivationUi();const button=root.document.getElementById("activate-website"),input=root.document.getElementById("company-website");button?.addEventListener("click",()=>activateWebsite());root.document.getElementById('activate-secondary-website')?.addEventListener('click',()=>activateWebsite(true));root.document.getElementById('add-secondary-website')?.addEventListener('click',()=>{secondaryOpen=true;render();root.document.getElementById('secondary-company-website')?.focus();});root.document.getElementById('secondary-company-website')?.addEventListener('input',()=>{secondaryError='';render();});root.document.getElementById('retry-website-save')?.addEventListener('click',retryWebsiteSave);root.document.getElementById('discard-website-change')?.addEventListener('click',discardWebsiteChange);input?.addEventListener("input",clearErrorAndRender);input?.addEventListener("change",clearErrorAndRender);root.document.addEventListener("click",guardProtectedNavigation,true);render();};
     if(root.document.readyState==="loading")root.document.addEventListener("DOMContentLoaded",bind,{once:true});else bind();
     root.addEventListener("leadintel:server-conflict",render);root.addEventListener("leadintel:sync-status-changed",render);root.addEventListener("leadintel:server-ready",render);root.addEventListener("leadintel:workspace-changed",render);root.addEventListener("pageshow",render);root.addEventListener("leadintel:website-synced",clearErrorAndRender);root.addEventListener("leadintel:website-activated",render);
   }
 
-  return {STORAGE_KEY,ACTIVATION_KEY,RESEARCH_META_KEY,DISCOVERY_META_KEY,normalizeUrl,getActivatedSource,isWebsiteActive,buildActivatedState,buildActivationRecord,isActivationRecordActive,activationMarkup,readActivationRecord,isCurrentWebsiteActive,ensureActivationUi,syncActivationIntoWorkspace,clearDerivedWorkspaceData,returnToWebsiteStep,scrapeWebsite,activateWebsite,retryWebsiteSave,discardWebsiteChange,render,install};
+  return {STORAGE_KEY,ACTIVATION_KEY,RESEARCH_META_KEY,DISCOVERY_META_KEY,normalizeUrl,getActivatedSource,isWebsiteActive,buildActivatedState,buildSecondaryActivatedState,buildActivationRecord,isActivationRecordActive,activationMarkup,readActivationRecord,isCurrentWebsiteActive,ensureActivationUi,syncActivationIntoWorkspace,clearDerivedWorkspaceData,returnToWebsiteStep,scrapeWebsite,activateWebsite,retryWebsiteSave,discardWebsiteChange,render,install};
 });

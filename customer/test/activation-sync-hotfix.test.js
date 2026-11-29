@@ -32,7 +32,7 @@ test('explicit persistence boundary allows a confirmed workspace reset to clear 
 
 test('website activation keeps a real failure visible after the request finishes',()=>{
   assert.match(activation,/let\s+activationError\s*=\s*['"]['"]/);
-  assert.match(activation,/activationError\s*=\s*`Activation failed/);
+  assert.match(activation,/setError\(`Activation failed/);
   assert.match(activation,/if\(activationError\)\{setStatus\(['"]error['"],activationError\);return;\}/);
   assert.match(activation,/finally\{if\(activeOperation===owner\)\{activeOperation=null;running=false;render\(\);\}\}/,'only the current operation may release controls; render preserves its activationError');
   assert.match(activation,/function\s+clearErrorAndRender\(\)\{activationError=['"]['"];render\(\);\}/,'a new website edit explicitly clears the previous failure');
