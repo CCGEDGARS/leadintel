@@ -5383,7 +5383,8 @@
       "contains": [
         "/api/company-materials",
         "/company-material-upload",
-        "Ready references are selected automatically"
+        "Ready files are used automatically in this workflow.",
+        "leadintel:ready-materials-changed"
       ]
     },
     {
