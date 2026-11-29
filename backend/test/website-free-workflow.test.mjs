@@ -87,6 +87,7 @@ for(const mode of ['description','pdf','country only'])test('website-free '+mode
    await page.locator('#to-questionnaire').click();
    await page.locator('#step-2.active').waitFor({timeout:10000});
    if(mode==='country only'){
+    await page.locator('#research-summary').getByText('Enter your targeting answers below to build your profile.').waitFor();
     assert.equal(await page.locator('#company-website').inputValue(),'');
     assert.equal((await page.evaluate(()=>LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true}))).saved,true);
     await page.reload();await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready);
@@ -115,13 +116,7 @@ for(const mode of ['description','pdf','country only'])test('website-free '+mode
    assert.match(await page.locator('#strategy-handoff-dialog').textContent(),/Exclude residential work/);
    assert.match(await page.locator('#strategy-handoff-dialog').textContent(),/Procurement manager/);
    await page.locator('#confirm-strategy-handoff').click();
-   await page.locator('#step-5.active').waitFor({timeout:10000}).catch(async error=>{
-    const diagnostic=await page.evaluate(()=>{
-     const s=JSON.parse(localStorage.getItem('leadintel_customer_v2_state'));
-     return {step:s.step,offerStatus:s.answerStatus.priority_offers,approved:s.approved,approvedStrategy:s.market.strategyApproved,status:LeadIntelStrategyIntegrity.status(s),toast:document.getElementById('toast').textContent,notice:document.getElementById('required-action-notice')?.textContent,dialog:document.querySelector('#strategy-handoff-dialog [role="alert"]')?.textContent};
-    });
-    throw Error(JSON.stringify(diagnostic),{cause:error});
-   });
+   await page.locator('#step-5.active').waitFor({timeout:10000});
    await page.locator('#companies-requirements-panel > summary').click();
    assert.equal(await page.locator('#companies-requirements').inputValue(),brief);
    const revised=brief+'\nPrefer local procurement leads.';
