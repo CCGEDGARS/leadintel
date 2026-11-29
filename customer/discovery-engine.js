@@ -1039,7 +1039,7 @@
     const traits=[...new Set(refs.flatMap(ref=>ref.dimensions||[]).filter(d=>['industry','broadIndustry','productionModel','capabilities','customerType','applications'].includes(d.key)).flatMap(d=>d.values||[]).map(x=>searchPhrase(x,8)).filter(Boolean))];
     const feedback=searchFeedbackForProfile(profile.searchFeedback,profile);
     const positive=feedback.filter(row=>row.decision==='good_fit').flatMap(row=>row.traits);
-    const audience=searchPhrase(profile.idealCustomer)||searchPhrase(traits.join(' '))||'companies';
+    const audience=searchPhrase(profile.projectFactRules?.length?commercialAudience(profile.idealCustomer):profile.idealCustomer)||searchPhrase(traits.join(' '))||'companies';
     const needs=keywords(profile.customerPainPoints).filter(x=>!FIT_GENERIC_TERMS.has(x)).slice(0,5).join(' ');
     const excluded=[...new Set([...splitList(profile.exclusions).filter(x=>/^(?:https?:\/\/)?(?:www\.)?[a-z0-9-]+\.[a-z]{2,}(?:\/.*)?$/i.test(x)).map(companyIdentityDomain),...feedback.filter(row=>row.decision!=='good_fit').map(row=>row.domain),...(profile.referenceDomains||[]).map(companyIdentityDomain),companyIdentityDomain(profile.website)].filter(Boolean))].slice(0,12);
     const mode=profile.discoveryPriority||'balanced';
@@ -1143,24 +1143,37 @@
     const token=text.match(/\b(?:EUR|USD|GBP|DKK|SEK|NOK|PLN)\b|[€£]/i)?.[0]?.toUpperCase();
     return currencies[token]||token||'';
   }
-  function projectFactRules(brief,answers={}){
-    const rules=[];
+  function quantityExpressions(label){
     const numeric='(?:between\\s+)?'+amountPattern+'(?:\\s*(?:[-–—]|to|and)\\s*'+amountPattern+')?';
     const comparator='(?:at least|at most|minimum(?: of)?|maximum(?: of)?|more than|fewer than|less than|over|under|above|below)';
+    const trailingCurrency='(?:\\s*(?:EUR|USD|GBP|DKK|SEK|NOK|PLN))?';
+    const expr=new RegExp('(?:('+comparator+')\\s+)?'+numeric+trailingCurrency+'\\s+'+label+'\\b','i');
+    const reverse=new RegExp('\\b'+label+'\\s*(?:of|from|:|is|should be)?\\s*(?:('+comparator+')\\s+)?'+numeric+trailingCurrency,'i');
+    return [expr,reverse];
+  }
+  function commercialAudience(text){
+    // Size belongs to verification after company discovery. A search for
+    // fabricators must also find fabricators who never publish headcount.
+    let audience=String(text||'');
+    for(const label of [employeeWords,salesWords]){
+      for(const expression of quantityExpressions(label))audience=audience.replace(new RegExp(expression.source,'gi'),' ');
+    }
+    return audience.replace(/\b(?:and|with|of|between|prefer(?:red)?|must have)\s*([,;.]|$)/gi,'$1').trim();
+  }
+  function projectFactRules(brief,answers={}){
+    const rules=[];
     const fields=['priority_offers','ideal_customer','buyer_roles','exclusions','buying_outcomes','buying_triggers','value_proposition','differentiation','proof_points','objections','delivery_approach','meeting_value'];
     for(const [origin,text] of [['brief',brief],...fields.map(key=>[key,answers?.[key]])]){
       for(const clause of String(text||'').split(/[;\n]|[.!?](?:\s|$)|,\s*(?=(?:prefer|must|only|require|exclude))|\b(?:and|but)\s+(?=(?:prefer|must|only|require|exclude))/i)){
         if(!clause.trim()||/\b(?:not (?:required|necessary|limited)|no (?:minimum|maximum|preference|requirement))\b/i.test(clause)||/\b(?:we (?:have|employ)|our (?:company|turnover|revenue|headcount)|our customers? (?:has|had|have))\b/i.test(clause))continue;
         for(const [field,label] of [['employees',employeeWords],['turnover',salesWords]]){
-          const trailingCurrency='(?:\\s*(?:EUR|USD|GBP|DKK|SEK|NOK|PLN))?';
-          const expr=new RegExp('(?:('+comparator+')\\s+)?'+numeric+trailingCurrency+'\\s+'+label+'\\b','i');
-          const reverse=new RegExp('\\b'+label+'\\s*(?:of|from|:|is|should be)?\\s*(?:('+comparator+')\\s+)?'+numeric+trailingCurrency,'i');
-          const m=expr.exec(clause)||reverse.exec(clause);
+          const m=quantityExpressions(label).map(rx=>rx.exec(clause)).find(Boolean);
           if(!m){
             if(new RegExp('(?:check|verify|report|research|confirm|look up)\\s+(?:the |their |company )?'+label+'\\b','i').test(clause)&&!rules.some(r=>r.field===field&&r.reportOnly))rules.push({field,reportOnly:true,mandatory:false});
             continue;
           }
           const [,op='',first,u1,second,u2]=m;
+          const denominations=new Set((m[0].match(/\b(?:EUR|USD|GBP|DKK|SEK|NOK|PLN)\b|[€£]/gi)||[]).map(readCurrency));
           const value=(n,u)=>quantityValue(n)*(units[(u||'').toLowerCase()]||1);
           const lo=value(first,u1||u2),hi=second?value(second,u2||u1):lo;
           if(!Number.isFinite(lo)||hi<lo)continue;
@@ -1170,18 +1183,20 @@
           const mandatory=excluded||!preference&&(origin==='exclusions'||/^(?:minimum|maximum)/i.test(op))||/\b(?:must|only|required|mandatory|require)\b/i.test(clause);
           const lower=/at least|minimum|more than|over|above/i.test(op);
           const upper=/at most|maximum|fewer than|less than|under|below/i.test(op);
-          const rule={field,mandatory,excluded,min:upper?null:lo,max:lower?null:hi,openMin:/more than|over|above/i.test(op),openMax:/fewer than|less than|under|below/i.test(op),currency:field==='turnover'?readCurrency(m[0]):''};
+          const rule={field,mandatory,excluded,min:upper?null:lo,max:lower?null:hi,openMin:/more than|over|above/i.test(op),openMax:/fewer than|less than|under|below/i.test(op),currency:field==='turnover'&&denominations.size===1?readCurrency(m[0]):''};
           if(!rules.some(row=>JSON.stringify(row)===JSON.stringify(rule)))rules.push(rule);
         }
-        const ownership=clause.match(/\b(family[- ]owned|privately[- ]owned|state[- ]owned|publicly[- ]listed)\b/i);
+        const ownership=clause.match(/\b(family[- ]owned|privately[- ]owned|owner[- ]managed|state[- ]owned|publicly[- ]listed)\b/i);
         if(ownership){const value=ownership[0].toLowerCase().replace('-',' ');
           const excluded=/\b(?:exclude|excluding|avoid|must not)\b/i.test(clause)||origin==='exclusions'&&!/\b(?:prefer\w*|must|required)\b/i.test(clause);
           const rule={field:'ownership',value,excluded,mandatory:excluded||/\b(?:must|only|required|mandatory)\b/i.test(clause)};
           if(!rules.some(row=>JSON.stringify(row)===JSON.stringify(rule)))rules.push(rule);
         }
+        if(/\b(?:small|mid|medium|large)[- ](?:sized|size|market)\s+(?:businesses|companies|firms|manufacturers)\b/i.test(clause)&&!rules.some(r=>r.field==='employees'))rules.push({field:'employees',reportOnly:true,mandatory:false});
       }
     }
-    return rules;
+    // A qualitative description can request a lookup, but cannot supply a numeric threshold.
+    return rules.filter(r=>!r.reportOnly||!rules.some(other=>other.field===r.field&&!other.reportOnly));
   }
   function localBusinessQuery(company,market,rules){
     if(!rules?.length)return '';
@@ -1211,7 +1226,13 @@
     const domain=companyIdentityDomain(candidate.domain);
     const pages=trustedEvidence(candidate).filter(s=>s.sourceRead!==false&&(s.sourceRead===true||s.verifiedAt)&&
       (EvidencePolicy.firstParty(s.url,domain)||businessProfilePage(s,candidate.company,domain,candidate.market)));
-    const counts=officialHeadcounts({...candidate,evidence:pages.filter(s=>s.sourceRead===true||s.verifiedAt)});
+    const counts=officialHeadcounts({...candidate,evidence:pages}).filter(count=>{
+      const page=pages.find(p=>p.url===count.url);
+      const source=String(page?.text||''),index=source.indexOf(count.quote);
+      if(index<0)return false;
+      const prefix=source.slice(0,index).split(/[.;\n]/).at(-1);
+      return !/\b(?:group|clients?|customers?|estimated|projected|forecast)\b/i.test(prefix+' '+count.quote);
+    });
     const sales=[],ownership=[];
     for(const page of pages){
       const record=businessProfilePage(page,candidate.company,domain,candidate.market);
@@ -1236,12 +1257,14 @@
           const [fiscalYear,prefix,number,unit,suffix]=yearFirst?m.slice(1):[m[5],...m.slice(1,5)];
           const reportedCurrency=readCurrency(prefix||suffix||'');
           const nearby=text.slice(Math.max(0,m.index-65),m.index).split(/[.;\n]/).at(-1);
+          const remainder=text.slice(m.index+m[0].length);
+          if(/^\s*(?:[-–—+]\s*\d|[-–—]\s*(?:EUR|USD|GBP|€|£)|to\s+\d|%|,\d)/i.test(remainder))continue;
           if(!reportedCurrency||/\b(?:forecast|target|estimated|expected|projected|clients?|customers?|group)\b/i.test(nearby)||/^\s*(?:estimated|forecast|projected)\b/i.test(text.slice(m.index+m[0].length)))continue;
           const n=quantityValue(number)*(units[(unit||'').toLowerCase()]||1);
           if(Number.isFinite(n)&&Number(fiscalYear)<=new Date().getFullYear())sales.push({min:n,max:n,currency:reportedCurrency,year:Number(fiscalYear),url:page.url,quote:m[0].trim()});
         }
       }
-      for(const m of text.matchAll(/(?:ownership\s*[:|]|we are (?:a |an )?)\s*(family[- ]owned|privately[- ]owned|state[- ]owned|publicly[- ]listed)\b/gi))ownership.push({value:m[1].toLowerCase().replace('-',' '),url:page.url,quote:m[0]});
+      for(const m of text.matchAll(/(?:ownership\s*[:|]|we are (?:a |an )?)\s*(family[- ]owned|privately[- ]owned|owner[- ]managed|state[- ]owned|publicly[- ]listed)\b/gi))ownership.push({value:m[1].toLowerCase().replace('-',' '),url:page.url,quote:m[0]});
     }
     return rules.map(rule=>{
       let facts=rule.field==='employees'?counts:rule.field==='ownership'?ownership:sales.filter(f=>f.year===Math.max(...sales.map(v=>v.year)));
@@ -1287,7 +1310,7 @@
       const projectChecks=projectFactChecks(item,profile);
       const missingRules=(profile.projectFactRules||[]).filter((rule,index)=>projectChecks[index]?.status==="unknown");
       const businessQuery=localBusinessQuery(item.company,item.market,missingRules);
-      if(includeIndependent&&(businessQuery||item.includeIndependent!==false)&&validCompanyName(item.company))checks.push({
+      if((businessQuery||includeIndependent&&item.includeIndependent!==false)&&validCompanyName(item.company))checks.push({
         id:`verify-independent-${slug(domain)}`,domain,company:clean(item.company),market:clean(item.market),offer:"",kind:"corroboration",...(businessQuery?{businessFacts:true}:{}),
         query:businessQuery||`"${clean(item.company).replace(/"/g,'')}" ${clean(item.market)} company business news -site:${domain}`
       });

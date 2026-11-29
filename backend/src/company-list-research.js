@@ -276,6 +276,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    finally{signal.removeEventListener('abort',abort);if(operationEvents.length)r.providers=operationEvents.slice(0,10);s.inFlight=null;}
   };
   const ask=async(prompt,signal,receipt,streamed=false)=>{
+   if(criteria.profile?.campaignRequirements||criteria.profile?.projectFactRules?.length){
+     prompt={...prompt,instructions:prompt.instructions+' Apply the campaign brief to commercial fit. Discover by business activity and purchasing need. Separate application checks verify employee count, turnover and ownership after commercial assessment. Keep otherwise qualified companies when these figures are unavailable.'};
+   }
    if(criteria.usStates?.length){
      prompt={...prompt,instructions:prompt.instructions+' US state codes '+criteria.usStates.join(', ')+': search local segments for actual operating sites, showrooms, service or completed projects in these states. Search importers, distributors and private-label brands across the US regardless of headquarters. Read official location, coverage and company pages and quote the relevant footprint. Distinguish nationwide from regional or unverified coverage. Climate is a review flag only.'};
    }

@@ -56,3 +56,24 @@ test('a matching directory page survives search normalization and merging and a 
  assert.equal(D.projectFactChecks(merged,profile)[0].status,'match');
  assert.ok(!D.buildCandidateVerificationQueries([merged],profile).some(q=>q.businessFacts));
 });
+test('discovery searches for the commercial audience before verifying size, including in saving mode',()=>{
+ const idealCustomer='industrial fabricators with 30–250 employees';
+ const profile={idealCustomer,targetMarkets:'Latvia',projectFactRules:D.projectFactRules(idealCustomer)};
+ const initial=D.buildDiscoveryQueries(profile,{},3);
+ assert.ok(initial.length);assert.ok(initial.some(q=>/fabricators/i.test(q.query)));
+ assert.ok(initial.every(q=>!/\b(?:250|employees)\b/i.test(q.query)));
+ assert.ok(D.buildCandidateVerificationQueries([candidate],profile,{},1,{includeIndependent:false}).some(q=>q.businessFacts));
+});
+test('ambiguous ranges, foreign-group figures and estimates cannot prove a mandatory mismatch',()=>{
+ const brief='Must have EUR 10–100 million turnover';
+ assert.equal(facts(brief,'Turnover 2025: EUR 8–40 million.')[0].status,'unknown');
+ const employeeBrief='Must have 30–250 employees';
+ assert.equal(facts(employeeBrief,'Employees: 20–60.')[0].status,'unknown');
+ assert.equal(facts(employeeBrief,'Our client headcount: 5.',{url:'https://ambermetal.lv/about'})[0].status,'unknown');
+ assert.equal(facts(employeeBrief,'Our group has 400 employees.',{url:'https://ambermetal.lv/about'})[0].status,'unknown');
+});
+test('verified preference breaks a fit-score tie without displacing a stronger company with an unknown figure',()=>{
+ const row=(domain,score,preferenceMatches)=>({domain,company:domain,qualification:{score,preferenceMatches,commercial:{},eligible:true}});
+ const candidates=[row('aaa.lv',80,0),row('bbb.lv',80,1),row('ccc.lv',91,0)];
+ assert.deepEqual(D.rankCompanyResults({candidates}).rows.map(r=>r.key),['ccc.lv','bbb.lv','aaa.lv']);
+});
