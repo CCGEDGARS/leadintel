@@ -75,7 +75,7 @@ function contextReady(){
   const websiteReady=Boolean(candidate&&candidate.replace(/^https?:\/\//,"").replace(/^www\./,"").includes("."));
   const activated=Boolean(websiteReady&&window.LeadIntelWebsiteActivation?.isCurrentWebsiteActive(candidate));
   const markets=Array.isArray(state.targetMarkets)?state.targetMarkets.filter(Boolean):[];
-  return (activated||window.LeadIntelProfile?.hasSellerMaterial?.(state))&&markets.length>0;
+  return (!candidate||activated||window.LeadIntelProfile?.hasSellerMaterial?.(state))&&markets.length>0;
 }
 function readStageJson(key){
   try{
@@ -176,7 +176,7 @@ function renderStageGuide(stage){
   const kicker=guide.querySelector("[data-stage-guide-kicker]"),title=guide.querySelector("[data-stage-guide-title]"),progress=guide.querySelector("[data-stage-guide-progress]"),list=guide.querySelector("[data-stage-mini-steps]");
   if(kicker)kicker.textContent=`Stage ${stage.id} · ${stageStatusLabel(stage)}`;
   if(title)title.textContent=stage.name;
-  if(progress)progress.textContent=`${stage.requiredCompleted} of ${stage.requiredTotal} required steps`;
+  if(progress)progress.textContent=`${stage.requiredCompleted} of ${stage.requiredTotal} required ${stage.requiredTotal===1?'step':'steps'}`;
   let next=guide.querySelector('[data-stage-next-action]');
   if(next&&next.tagName!=='BUTTON'){const button=document.createElement('button');button.type='button';button.dataset.stageNextAction='true';button.className='journey-next-action';next.replaceWith(button);next=button;}
   if(next){

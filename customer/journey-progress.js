@@ -37,10 +37,8 @@
     // Restored Companies work can be viewed before Setup is completed. Its
     // recovery links must still reach a stage the website gate will allow.
     if(websiteActivated===undefined&&typeof window!=='undefined')websiteActivated=window.LeadIntelWebsiteActivation?.isCurrentWebsiteActive?.();
-    const offline=!main?.website&&(filled(main?.sellerDescription)||main?.documents?.some(doc=>filled(doc?.text)));
-    if(!offline&&websiteActivated===false)return filled(main?.website||main?.profile?.website)?action('Activate your company website in Setup',1,'activate-website'):action('Add your company website in Setup',1,'website');
+    if(websiteActivated===false&&filled(main?.website||main?.profile?.website))return action('Activate your company website in Setup',1,'activate-website');
     if(status.recovery==='profile'&&main){
-      if(!offline&&!filled(main.website||main.profile?.website))return action('Add your company website in Setup',1,'website');
       if(!filled(main.targetMarkets)&&!filled(main.profile?.targetMarkets))return action('Choose your target markets in Setup',1,'markets');
       if(!main.profile)return action('Review your company Profile',2,'build-profile');
     }
@@ -77,7 +75,7 @@
     const studioReady=studio&&everyField(studio.essentials,['offer','target','value','sender','company','meetingValue','calendly']);
     return {
       1:[
-        main.website||!(filled(main.sellerDescription)||main.documents?.some(doc=>filled(doc?.text)))?step('website','Website activated',websiteActivated,{action:'Activate the main company website'}):step('website','Company information supplied',true),
+        step('website','Website activated',websiteActivated,{optional:!main.website,action:'Activate a company website'}),
         step('markets','Target markets selected',list(main.targetMarkets).some(filled),{action:'Select at least one target market'}),
         step('evidence','Supporting evidence added',list(main.documents).length>0||list(main.additionalLinks).some(filled),{optional:true,action:'Add supporting files or links'})
       ],

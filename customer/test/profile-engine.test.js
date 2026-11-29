@@ -32,12 +32,14 @@ test('normalizes URLs and adds https when missing', () => {
   assert.equal(engine.normalizeUrl('javascript:alert(1)'), '');
 });
 
-test('research and Messages require website and target markets; Delivery setup stays available', () => {
+test('a target country opens Profile and reviewed seller context unlocks later modules', () => {
   const ready = {website: 'example.com', targetMarkets:['Sweden'], answers: {}};
   assert.equal(engine.canBuildProfile(ready), true);
   for(let step=1; step<=7; step++) assert.equal(engine.canAccessModule(ready, step), true);
   assert.equal(engine.canBuildProfile({website:'example.com',targetMarkets:[]}), false);
   assert.equal(engine.canBuildProfile({website:'',targetMarkets:['Sweden']}), false);
+  assert.equal(engine.canAccessModule({targetMarkets:['Sweden']},2),true);
+  assert.equal(engine.canAccessModule({targetMarkets:['Sweden']},3),false);
   const empty = {website: '', targetMarkets:[], answers: {}};
   assert.equal(engine.canAccessModule(empty, 1), true);
   for(let step=2; step<=6; step++) assert.equal(engine.canAccessModule(empty, step), false);

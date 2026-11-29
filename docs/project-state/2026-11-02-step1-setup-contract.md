@@ -58,3 +58,9 @@ The authenticated browser regression in `backend/test/website-free-workflow.test
 The earlier brief test established that free text saved and reached Companies. It missed a settings card inserted between materials and the brief after startup. Anchor workflow settings after section 04. Keep Selected countries above the collapsed Add another country control. Setup no longer offers name and description inputs. Existing saved seller details still populate existing profiles.
 
 The authenticated website-free browser test checks the live panel order after settings mount, keyboard operation on a narrow viewport, PDF selection, explicit brief save, reload and handoff to Companies. The country-selector production check also verifies the deployed Setup fields.
+
+## 29 November · Profile entry with only a target country
+
+PR #1110 covered a readable selected PDF, a stored seller description and two activated websites. Each fixture supplied company evidence. A fresh signed-in fixture selecting only Sweden reproduced the reported block at Continue to Profile on the merged revision. The page check and navigation independently required company evidence, and reload clamped a website-free profile entry back to Setup.
+
+A selected country opens the Profile questionnaire. Companies still requires reviewed targeting and approved Strategy. The website-free browser regression selects a country with all optional inputs blank, opens Profile, reloads, enters and confirms targeting, approves the profile and opens Companies without a site scrape. This is controlled browser evidence. The reporting customer's session is a separate acceptance observation.

@@ -14,5 +14,5 @@ test('Step 1 tolerates the removed optional additional-links input',()=>{
 test('Step 1 reads a supplied website and supports alternate company information',()=>{
   assert.match(app,/enteredWebsite=LeadIntelProfile\.normalizeUrl\(\$\("company-website"\)\.value\)/);
   assert.match(app,/state\.website=sameCompany\?previousWebsite:enteredWebsite/);
-  assert.match(app,/if\(!state\.website&&!LeadIntelProfile\.hasSellerMaterial\(state\)\)/);
+  assert.match(app,/LeadIntelProfile\.canAccessModule\(state,target\)/);
 });

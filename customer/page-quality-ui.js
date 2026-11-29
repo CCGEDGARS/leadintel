@@ -21,8 +21,8 @@
   function mainContext(page){
     const main=read(),market=main.market||{},research=page==='profile',confirmed=root.LeadIntelStep2Brief?.confirmationMissing?.(main,research?'message':'research');
     const fields=confirmed?.length||0;
-    const checks=[make('company-website','Company information supplied',has(main.website)||Boolean(root.LeadIntelProfile?.hasSellerMaterial?.(main)),'Select a company PDF or activate a website.',{target:{step:1,id:'company-website'}}),make('target-markets','Target markets selected',Array.isArray(main.targetMarkets)&&main.targetMarkets.some(has),'Choose at least one target market.',{target:{step:1,id:'target-market-selector'}})];
-    if(page==='setup'&&(main.website||!root.LeadIntelProfile?.hasSellerMaterial?.(main)))checks.push(make('website-activated','Company website activated',Boolean(root.LeadIntelWebsiteActivation?.isCurrentWebsiteActive?.(main.website)),'Activate your company website before continuing.',{actions:['advance'],target:{step:1,id:'activate-website'}}));
+    const checks=[make('target-markets','Target markets selected',Array.isArray(main.targetMarkets)&&main.targetMarkets.some(has),'Choose at least one target market.',{target:{step:1,id:'target-market-selector'}})];
+    if(page==='setup'&&main.website)checks.push(make('website-activated','Company website activated',Boolean(root.LeadIntelWebsiteActivation?.isCurrentWebsiteActive?.(main.website)),'Activate your company website before continuing.',{actions:['advance'],target:{step:1,id:'activate-website'}}));
     if(page!=='setup'){
       checks.push(make('profile-confirmed','Profile answers reviewed',confirmed!==undefined&&!fields,'Review and confirm the required Profile answers.',{actions:page==='profile'?['approve']:['approve','research','advance'],target:{step:2,selector:'[data-question]'}}));
       checks.push(make('targeting-confirmed','Targeting confirmed',root.LeadIntelTargeting?.isConfirmed?.(main)===true,'Confirm your targeting answers in Profile.',{actions:['approve','research','advance'],target:{step:2,id:'confirm-targeting'}}));
