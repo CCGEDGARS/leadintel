@@ -66,3 +66,9 @@ Step 2 now performs a bounded named profile follow-up for shortlisted people alr
 The registered-scheduler browser regression exercises the alternate-headline profile, a same-name decoy and a masked Apollo candidate through the URL input, Find buyers and reopening. The registry regression verifies that a chair matches Board Chair and does not match CEO. These checks use controlled inputs. A fresh authenticated Nordisk Staal run must still verify the exact Jan profile, the chair under the appropriate roles, the masked candidate, and each contact field with provider receipts and recorded cost. No named buyer or website is a runtime default.
 
 CI also exposed a race in the rescan assertion: it treated any changed browser job ID as proof that the newly selected scan had been persisted. The browser test now waits for the start response carrying that exact scan ID and verifies its job in storage before inspecting the new panel.
+
+## Step 2 first round and deep research
+
+A new website scan owns a single buyer job. Find buyers starts the first round. The user can resume interrupted checks on the same job or explicitly start Deep research once after the first round ends. Deep research uses saved source receipts and focuses on up to three unresolved gaps. There is no automatic transition or third research round.
+
+Each round allows up to ten page reads, ten public searches, four Apollo identity searches and two AI passes. The first round leaves room for follow-up after its initial five page reads and five public searches. Completed receipts are reused and job revisions protect the transition. Paid email and phone lookups remain individual buyer actions. The shortlist shows results and verification status while round allowances remain internal.

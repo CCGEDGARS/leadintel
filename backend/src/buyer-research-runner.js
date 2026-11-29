@@ -1,3 +1,4 @@
+import {WEBSITE_BUYER_ROUND_LIMITS,websiteBuyerTaskKind,websiteBuyerTaskPhase,websiteBuyerQueries,websiteBuyerAffiliations} from './website-buyer-rounds.js';
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimitMessage} from './buyer-checkpoint.js';
 import {checkFreeEmails} from './firecrawl-buyer-email.js';
 import {websiteStaffCards} from './website-contact-staff.js';
@@ -48,11 +49,13 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const adoptLegacyJob=input.peopleFirst==null&&!input.paidResearch&&standaloneBuyerDiscovery(input);
   if(adoptLegacyJob){input.peopleFirst=true;input.freeDiscovery=true;}
   if(input.fullResearch){input.freeDiscovery=false;input.meteredPublicResearchApproved=true;}
+  const websiteRound=input.websiteRound||0;
+  const roundPeopleLimit=5;
   const siteOnly=input.freeDiscovery===true;
   const freeContactChecks=siteOnly&&input.publicContactChecks===true;
   const allowedFreePhase=phase=>['official','identities'].includes(phase)||freeContactChecks&&phase==='contacts';
   const peopleFirst=input.peopleFirst&&standaloneBuyerDiscovery(input);
-  const nextPhase=input.fullResearch?{...standardPhaseOrder,official:'identities',identities:'dossier',dossier:'contacts',review:'done'}:peopleFirst?{...standardPhaseOrder,official:'identities',identities:'contacts',contacts:input.dossierPassFinished?'review':'dossier',dossier:'review'}:standardPhaseOrder;
+  const nextPhase=websiteRound?{...standardPhaseOrder,official:'identities',identities:'contacts',contacts:'review',review:'done'}:input.fullResearch?{...standardPhaseOrder,official:'identities',identities:'dossier',dossier:'contacts',review:'done'}:peopleFirst?{...standardPhaseOrder,official:'identities',identities:'contacts',contacts:input.dossierPassFinished?'review':'dossier',dossier:'review'}:standardPhaseOrder;
   const {contactOptions}=await loadBuyerContactContext(env,{workspaceId:row.workspace_id},reconciledCandidate);
   // A stale legacy paid slice first settles through the existing paid evidence
   // gate. Keep it eligible for terminal recovery, which captures its original
@@ -87,7 +90,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const creditWindow=buyerCreditWindowKey(row,input);let creditSpent=0;
   try{creditSpent=(await readBuyerCredits(env,row.id,creditWindow)).window.counted;}catch{ /* counting never stops a job */ }
   const creditMeter=createBuyerCreditMeter(env,row.id,creditWindow,{spent:creditSpent,limit:()=>buyerCreditLimitFor(env,row.workspace_id,input.scope==='selected_buyers'?(input.personIds||[]).length:(candidate.people||[]).length),onLimit:error=>controller.abort(error)});
-  const nativeSearch=freeContactChecks?((query,{signal})=>(services.publicIndex||searchManagementIndex)(query,AbortSignal.any([signal,AbortSignal.timeout(6000)]),fetchDirectPublicPage)):services.search||createBuyerSourceSearch(env,row.workspace_id,{guard,observe,signal:controller.signal,meter:creditMeter});
+  const nativeSearch=freeContactChecks?((query,{signal})=>(services.publicIndex||searchManagementIndex)(query,AbortSignal.any([signal,AbortSignal.timeout(6000)]),fetchDirectPublicPage)):services.search||createBuyerSourceSearch(env,row.workspace_id,{guard,observe,signal:controller.signal,meter:creditMeter,...(websiteRound?{scrapeResults:false}:{})});
   const scopedWrite=async(build,checkpoint=false)=>{for(let attempt=0;attempt<3;attempt++){const args=await current(checkpoint),result=await build(args).run();if(result.meta.changes)return result;}throw lost();};
   let fastEvidence=null;
   const inflightTasks=new Map(),contactTasks=new Set();
@@ -118,6 +121,15 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    // Each finite phase owns its task allowance. Retained official/dossier
    // receipts are reusable evidence, not admissions against the contact plan.
    const count=await stmt(env,'SELECT count(*) n FROM buyer_research_tasks WHERE job_id=? AND phase=?',row.id,taskPhase).first();if(!prior&&Number(count?.n)>=384)throw Object.assign(Error('Research task budget reached'),{code:'TASK_LIMIT'});
+   if(websiteRound){
+    if(prior&&!prior.phase.startsWith(`website-${websiteRound}-`))throw Object.assign(Error('Earlier source check retained'),{code:'TASK_LIMIT'});
+    const bucket=websiteBuyerTaskKind(kind,value),roundPrefix=`website-${websiteRound}-%`;
+    const early=websiteRound===1&&(taskPhase==='official'&&bucket==='read'||taskPhase==='identities'&&bucket==='search');
+    const limit=early?5:websiteRound===1&&taskPhase==='identities'&&bucket==='apollo'?2:WEBSITE_BUYER_ROUND_LIMITS[bucket];
+    const used=await stmt(env,`SELECT COALESCE(SUM(attempts),0) AS n FROM buyer_research_tasks WHERE job_id=? AND phase LIKE ? AND CASE WHEN kind='search' AND request_value LIKE 'Apollo people search%' THEN 'apollo' ELSE kind END=?`,row.id,roundPrefix,bucket).first();
+    if(Number(used.n)>=limit)throw Object.assign(Error('Research allowance reached'),{code:'TASK_LIMIT'});
+    taskPhase=websiteBuyerTaskPhase(websiteRound,taskPhase);
+   }
    const reserved=await scopedWrite(args=>stmt(env,`INSERT INTO buyer_research_tasks(job_id,task_key,kind,phase,request_value,status,attempts) SELECT ?,?,?,?,?,'running',1 WHERE ${writeGuard} ON CONFLICT(job_id,task_key) DO UPDATE SET attempts=?,status='running',updated_at=CURRENT_TIMESTAMP WHERE (buyer_research_tasks.status='running' OR attempts<2) AND ${writeGuard}`,row.id,key,kind,taskPhase,String(value).slice(0,4000),...args,attempts+1,...args));
    if(!reserved.meta.changes)throw lost();
    try{
@@ -228,8 +240,8 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    if(confirmed.length)addIdentities(confirmed);
    candidate.buyerDiscovery.resultDiagnostics=[...(candidate.buyerDiscovery.resultDiagnostics||[]),...resolved.diagnostics].slice(-500);
   };
-  const fillNamedWebsiteProfiles=async pages=>{
-   const eligible=(candidate.people||[]).filter(person=>!person.publicLinkedinUrl&&!person.linkedin_url&&!person.linkedinProfileReview&&
+  const fillNamedWebsiteProfiles=async (pages,allows=()=>true)=>{
+   const eligible=(candidate.people||[]).filter(person=>allows(person)&&!person.publicLinkedinUrl&&!person.linkedin_url&&!person.linkedinProfileReview&&
     D.hasFullBuyerName(person.publicName||person.name)&&pages.some(page=>page.sourceRead===true&&page.url===person.publicNameUrl&&D.canonicalDomain(page.url)===candidate.domain)).slice(0,3);
    const updates=[];
    for(const person of eligible){
@@ -277,7 +289,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    if(fastEvidence?.staff?.length)addIdentities(fastEvidence.staff);
    if(fastEvidence?.pages.size||!candidate.people?.length&&rows.some(r=>r.sourceRead)){acquiredRows=rows.filter(r=>r.sourceRead);acquirePeople();}
     if(fastEvidence?.active&&input.fullResearch)throw Object.assign(Error('Waiting for Fast research to finish its source checks.'),{code:'FAST_RESEARCH_ACTIVE'});
-   if(input.scope!=='selected_buyers'&&!apolloIdentityChecked&&['identities','contacts','review','paid'].includes(phase)){
+   if(!websiteRound&&input.scope!=='selected_buyers'&&!apolloIdentityChecked&&['identities','contacts','review','paid'].includes(phase)){
     const before=new Set((candidate.people||[]).map(person=>person.id));
     const directory=await discoverApolloBuyerIdentities({candidate,profile:input.profile,task,guard,record:observe,observed:input.apolloIdentityReceipts,savedDirectory:fastEvidence?.directory,
       search:payload=>(services.apollo?services.apollo(payload,controller.signal,{workspaceId:row.workspace_id,userId:row.requested_by,guard}):searchWorkspaceApolloPeople(env,row.workspace_id,payload,{userId:row.requested_by,signal:controller.signal,guard,beforeDispatch:()=>{if(windowMs-(clock()-start)<15000)throw Object.assign(Error('Apollo discovery deferred to the next processing slice'),{code:'TIME_BUDGET'});}}))});
@@ -294,7 +306,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    // The step never fails the job: an outage or a refused receipt is retried once and then left.
    const register=candidate.buyerDiscovery?.registerManagement;
    // A register answer saved before it carried the company's city is asked once more for it (free).
-   if(input.scope!=='selected_buyers'&&!['official','done'].includes(phase)&&(!register||register.status==='unavailable'&&Number(register.attempts)<2||register.status==='found'&&!register.city&&Number(register.attempts)<2)){
+   if((!websiteRound||websiteRound===1&&phase==='identities')&&input.scope!=='selected_buyers'&&!['official','done'].includes(phase)&&(!register||register.status==='unavailable'&&Number(register.attempts)<2||register.status==='found'&&!register.city&&Number(register.attempts)<2)){
     const before=new Set((candidate.people||[]).map(person=>person.id)),sliceEnds=error=>controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','CREDIT_LIMIT','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED'].includes(error?.code);let answer,added=false;
     try{answer=await (services.registry||lookupCompanyManagement)({market:candidate.market,company:candidate.company,website:candidate.website||candidate.domain,pages:rows.filter(source=>source.sourceRead===true).map(source=>({url:source.url,text:String(source.markdown||'')}))},{signal:controller.signal});}
     catch(error){if(sliceEnds(error))throw error;answer={status:'unavailable'};}
@@ -313,7 +325,89 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      if(['review','paid'].includes(phase)&&(candidate.people||[]).some(person=>!before.has(person.id))){phase='contacts';phaseMs=0;phaseRuns=0;}
     }
    }
-   if(phase==='official'){
+   const roundOperation=async operation=>{
+    try{return await operation();}
+    catch(error){
+     if(controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED','CREDIT_LIMIT','PHASE_DEFERRED'].includes(error.code)||storageFailure(error))throw error;
+     if(diagnostics.at(-1)?.code!=='website_check_incomplete')diagnostics.push({phase,code:'website_check_incomplete',reason:'A source check did not finish.',at:new Date().toISOString()});
+     return null;
+    }
+   };
+   const projectRoundEvidence=async()=>{
+    const available=await allRows();
+    acquiredRows=available.filter(source=>source.sourceRead);
+    acquirePeople();
+    const publicPeople=[...D.tracePublicBuyers(available,candidate.company,{...input.profile,companyDomain:candidate.domain}).people,...unheldProfilePeople(available,candidate,{D})];
+    if(publicPeople.length)addIdentities(publicPeople);
+    const updated=D.matchPublicLinkedInProfiles(D.matchPublicBuyerDetails(candidate.people,acquiredRows,candidate.domain,candidate.company),available,candidate.company);
+    if(updated.length)addIdentities(updated);
+    candidate.people=candidate.people.slice(0,roundPeopleLimit);
+   };
+   if(websiteRound&&phase==='official'){
+    const homepage=C.url(candidate.website||'https://'+candidate.domain+'/');
+    const home=await roundOperation(()=>read(homepage));
+    const paths=[...new Set([...(home?.links||[]),...(/denmark|danmark|\.dk$/i.test(candidate.market||candidate.domain)?['om-os/','kontakt/','about/','team/']:['about-us/','contact/','about/','team/','leadership/']).map(path=>new URL(path,homepage).href)].map(C.url))].filter(url=>url&&url!==homepage&&D.canonicalDomain(url)===candidate.domain&&/about|om-os|contact|kontakt|team|staff|leadership|ledelse/i.test(new URL(url).pathname)).slice(0,4);
+    for(const url of paths)await roundOperation(()=>read(url));
+    await projectRoundEvidence();
+    phase='identities';
+   }else if(websiteRound&&phase==='identities'){
+    for(const query of publicPeopleQueries(candidate,input.roles,{D}).slice(0,5))await roundOperation(()=>search(query));
+    await projectRoundEvidence();
+    if(!apolloIdentityChecked){
+     const directory=await roundOperation(()=>discoverApolloBuyerIdentities({candidate,profile:input.profile,task,guard,record:observe,observed:input.apolloIdentityReceipts,
+      search:payload=>services.apollo?services.apollo(payload,controller.signal,{workspaceId:row.workspace_id,userId:row.requested_by,guard}):searchWorkspaceApolloPeople(env,row.workspace_id,payload,{userId:row.requested_by,signal:controller.signal,guard})}));
+     if(directory?.people.length)addIdentities(directory.people);
+     apolloIdentityChecked=true;
+    }
+    candidate.people=candidate.people.slice(0,roundPeopleLimit);
+    phase='contacts';
+   }else if(websiteRound&&phase==='contacts'){
+    const gaps=websiteBuyerQueries(candidate,input.roles,websiteRound===2,D);
+    const plan=siteOnly||!gaps.length?null:await roundOperation(()=>task('independent','Website round '+websiteRound+' plan',()=>(services.plan||planBuyerSearch)(env,row.workspace_id,{candidate,profile:input.profile,queries:gaps,pages:rows,signal:controller.signal})));
+    const queries=[...new Set([...(plan?.queries||[]).filter(query=>gaps.includes(query)),...gaps])];
+    const resolved=new Set(rows.filter(source=>source.sourceRead).map(source=>source.url));
+    let reads=0;
+    for(const query of queries){
+     const found=await roundOperation(()=>search(query));
+     for(const hit of (found||[]).slice(0,2)){
+      if(reads>=(websiteRound===1?5:10)||resolved.has(hit.url))continue;
+      resolved.add(hit.url);reads++;
+      await roundOperation(()=>read(hit.url));
+     }
+    }
+    await projectRoundEvidence();
+    const follows=(name,field)=>websiteRound===1||queries.some(query=>query.includes(JSON.stringify(name))&&query.includes(field));
+    for(const {domain,name} of websiteBuyerAffiliations(candidate,acquiredRows,D).filter(person=>follows(person.name,'LinkedIn'))){
+     const payload={q_organization_domains_list:[domain],discovery_scope:'company',person_titles:[]};
+     const directory=await roundOperation(()=>task('search','Apollo people search · related company · '+domain+' · '+name,async()=>{
+      try{
+       const result=services.apollo?await services.apollo({...payload,q_keywords:name},controller.signal,{workspaceId:row.workspace_id,userId:row.requested_by,guard}):await searchWorkspaceApolloPeople(env,row.workspace_id,payload,{userId:row.requested_by,signal:controller.signal,guard,verifiedPersonName:name});
+       observe({provider:'apollo',operation:'identity',status:'succeeded',results:result.people?.length||0});
+       return {people:(result.people||[]).slice(0,25)};
+      }catch(error){
+       observe({provider:'apollo',operation:'identity',status:error.executed===false?'skipped':'failed',results:0});
+       throw error;
+      }
+     }));
+     const person=candidate.people.find(buyer=>(buyer.publicName||buyer.name)===name);
+     if(!person)continue;
+     const matching=(directory?.people||[]).filter(buyer=>String(buyer.name||'').normalize('NFKC').toLowerCase()===name.normalize('NFKC').toLowerCase()&&D.normalizeProfessionalLinkedInUrl(buyer.linkedin_url));
+     if(matching.length===1){
+      const profile=await roundOperation(()=>read(matching[0].linkedin_url));
+      const verified=profile&&namedCompanyProfile(person,[...acquiredRows,profile],candidate,{D});
+      if(verified)addIdentities([verified]);
+     }
+    }
+    await roundOperation(()=>fillNamedWebsiteProfiles(acquiredRows,person=>follows(person.publicName||person.name,'LinkedIn')));
+    candidate.people=candidate.people.slice(0,roundPeopleLimit);
+    if(contactOptions.companyId&&candidate.people.length){
+     const priority=new Set(D.rankedBuyerShortlist(candidate.people,input.profile,candidate).priorityIds);
+     const selected=candidate.people.filter(person=>priority.has(person.id||D.buyerIdentity(person))&&follows(person.publicName||person.name,'work email'));
+     const context={workspaceId:row.workspace_id,userId:row.requested_by,guard,writeAuthority:()=>({sql:writeGuard,args:[row.id,lease,clock(),contextVersion]})};
+     if(selected.length)await roundOperation(()=>withTaskBudget(()=>checkFreeEmails(env,context,candidate,contactOptions.companyId,selected,{confirmedEmail:contactOptions.confirmedEmail,lookup:services.emailWaterfall,signal:controller.signal,jobId:row.id})));
+    }
+    phase=siteOnly?'done':'review';
+   }else if(phase==='official'){
     await D.runOfficialContactResearch(candidate,{rows,search,readPage:read,signal:controller.signal,guard,peopleFirst,siteOnly,force:false,maxDurationMs:Math.min(remaining,180000),seedUrls:(candidate.people||[]).flatMap(p=>[p.publicNameUrl,p.publicEmailUrl,p.publicPhoneUrl]).filter(url=>D.canonicalDomain(url)===candidate.domain),onCheckpoint:({rows:checkpointRows})=>{if(checkpointRows.some(r=>r.sourceRead&&r.markdown&&parsedBodies.get(r.url)!==r.markdown)){acquiredRows=checkpointRows.filter(r=>r.sourceRead);acquirePeople();}}});acquiredRows=(await allRows()).filter(r=>r.sourceRead===true);acquirePeople();
     if(siteOnly||D.officialContactCoveragePassed(candidate)||Number(phaseRuns)>=2&&!changed)phase=nextPhase[phase];
    }else if(phase==='dossier'){
@@ -419,10 +513,11 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     candidate.publicResearch.buyerAgent=D.assessBuyerAgent(candidate,rows,D.buyerAgentContext(candidate,input.profile));
     const signature=D.buyerReviewSignature(candidate),body={company:candidate.company,buyerAgent:candidate.publicResearch.buyerAgent,people:candidate.people.map(p=>({id:p.id,name:p.publicName||p.name,role:p.title,employer:p.organization,email:p.publicEmail,email_source:p.publicEmailUrl,linkedin:p.publicLinkedinUrl||p.linkedin_url,checks:p.contactResearch?.checks})),evidence:supplied,quality:{depth:D.BUYER_CONTACT_RESEARCH_POLICY.version,research_status:report.status,checked_people:report.checkedPeople,official_pages:report.officialPages}};
     const runReview=()=>(services.review||reviewWorkspaceBuyerEvidence)(env,row.workspace_id,body,{signal:controller.signal,userId:row.requested_by,maxDurationMs:Math.min(45000,remaining)});
-    const review=input.fullResearch?await task('independent','Full research review · '+signature,runReview):await runReview();await guard();
+    const review=websiteRound?await roundOperation(()=>task('independent','Website round '+websiteRound+' review · '+signature,runReview)):input.fullResearch?await task('independent','Full research review · '+signature,runReview):await runReview();await guard();
+    if(review){
     for(const entry of review.researchTrace||[])observe(entry);
     candidate.publicResearch.aiReview=D.safeBuyerAiReview({status:review.supervisor?.status||'unavailable',provider:review.provider||'none',checkedAt:new Date().toISOString(),inputSignature:signature,reviewedPersonIds:review.supervisor?.reviewedPersonIds,findings:review.supervisor?.findings,summary:review.summary,reason:review.reason,conflicts:review.conflicts});
-    candidate.publicResearch.conflicts=review.conflicts||[];phase=input.paidResearch?'paid':'done';
+    candidate.publicResearch.conflicts=review.conflicts||[];}phase=input.paidResearch?'paid':'done';
    }else if(phase==='paid'){
     if(deferSemanticStamp&&sourceScopeChanged){
      diagnostics.push({phase,reason:'Holding the original paid scope until guarded recovery completes the current free source plan',at:new Date().toISOString()});phase='done';
@@ -477,11 +572,12 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     const requiredGap=row.phase==='official'&&!D.officialContactCoveragePassed(candidate)?'Official website checks are incomplete':row.phase==='dossier'&&candidate.buyerDiscovery?.companyDossier?.status!=='complete'?'Required company dossier is incomplete':row.phase==='identities'&&!candidate.people?.length?'No supported decision-maker identities were found':row.phase==='contacts'&&!D.buyerResearchCoveragePassed(candidate,{contactOptions})?'Mandatory contact checks are incomplete':row.phase==='review'&&candidate.publicResearch?.aiReview?.status!=='complete'?'AI evidence review is incomplete':'';
     if(requiredGap){phase=row.phase;status='needs_review';diagnostics.push({phase,code:'task_required_check',reason:requiredGap,at:new Date().toISOString()});}
    }
-   if(freeContactChecks&&status==='queued'&&row.phase==='contacts'&&phase!=='contacts'){
+   if(!websiteRound&&freeContactChecks&&status==='queued'&&row.phase==='contacts'&&phase!=='contacts'){
     status='needs_review';phase='contacts';diagnostics.push({phase,code:'free_discovery_finished',reason:'Public contact checks finished within the free research allowance. See each field for its coverage.',at:new Date().toISOString()});
    }
-   if(siteOnly&&status==='queued'&&!allowedFreePhase(phase)){phase='identities';phaseMs=0;phaseRuns=0;}
+   if(!websiteRound&&siteOnly&&status==='queued'&&!allowedFreePhase(phase)){phase='identities';phaseMs=0;phaseRuns=0;}
    if(status==='queued'&&phase==='done')await settleQuality();
+   if(websiteRound)candidate.people=candidate.people.slice(0,roundPeopleLimit);
    // One identity record is saved once, however many copies earlier slices or the browser's list carried in.
    candidate.people=collapseSameRecords(candidate.people);
    if(Array.isArray(candidate.buyerDiscovery?.pool))candidate.buyerDiscovery={...candidate.buyerDiscovery,pool:collapseSameRecords(candidate.buyerDiscovery.pool)};

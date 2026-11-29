@@ -186,8 +186,7 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  assert.ok(first('company website')<first('Apollo identities'));
  assert.ok(first('Apollo identities')<first('AI search plan'));
  assert.ok(first('AI search plan')<first('public people search'));
- assert.ok(first('public people search')<first('company research'));
- assert.ok(first('company research')<first('priority email lookup'));
+ assert.ok(first('public people search')<first('priority email lookup'));
  const callsBeforeReload=[...sequence];
  assert.equal((await page.evaluate(()=>LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true}))).saved,true);
  await page.reload();await openScanner();await assertResults();
@@ -251,5 +250,38 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  },[previousScan,newScan]);
  assert.equal(await panel.isVisible(),false);
  assert.equal(f.DB.raw.prepare('SELECT COUNT(*) n FROM buyer_research_jobs WHERE domain=?').get(domain).n,2,'Scanning alone starts no buyer lookup');
+ await page.locator('#website-scanning-history').selectOption(newScan);
+ await panel.getByRole('button',{name:'Run deep research'}).waitFor();
+ const beforeDeep=f.DB.raw.prepare("SELECT COUNT(*) n FROM buyer_research_tasks WHERE job_id=? AND phase LIKE 'website-2-%'").get(fresh.id).n;
+ assert.equal(beforeDeep,0);
+ await panel.getByRole('button',{name:'Run deep research'}).click();
+ await page.waitForFunction(id=>discovery.selectedProspects.some(c=>c.buyerResearchJob?.id===id&&c.buyerResearchProgress?.phase==='contacts'),fresh.id);
+ for(let i=0;i<15;i++){
+  const {status}=f.DB.raw.prepare('SELECT status FROM buyer_research_jobs WHERE id=?').get(fresh.id);
+  if(!['running','queued'].includes(status))break;
+  await f.runJobs(fresh.id);
+ }
+ await panel.getByText('Deep research complete',{exact:true}).waitFor();
+ assert.equal(await panel.getByRole('button',{name:'Run deep research'}).count(),0);
+ assert.equal(JSON.parse(f.DB.raw.prepare('SELECT input_json FROM buyer_research_jobs WHERE id=?').get(fresh.id).input_json).websiteRound,2);
+ const duplicate=await page.evaluate(async jobId=>{
+  const workspace=LeadIntelServerBridge.workspace.id;
+  const response=await fetch('/api/buyers/research?workspace_id='+encodeURIComponent(workspace),{
+   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'deep',jobId})
+  });
+  return response.status;
+ },fresh.id);
+ assert.equal(duplicate,409,'a third round cannot be started through the API');
+ await page.reload();await openScanner();
+ await panel.getByText('Deep research complete',{exact:true}).waitFor();
+ assert.equal(await panel.getByRole('button',{name:'Run deep research'}).count(),0);
+
+ const usage=f.DB.raw.prepare(`SELECT phase,CASE WHEN request_value LIKE 'Apollo people search%' THEN 'apollo' ELSE kind END bucket,
+  SUM(attempts) n FROM buyer_research_tasks WHERE job_id=? GROUP BY phase,bucket`).all(fresh.id);
+ for(const round of [1,2])for(const [bucket,limit] of Object.entries({read:10,search:10,apollo:4,independent:2})){
+  assert.ok(usage.filter(task=>task.phase.startsWith('website-'+round+'-')&&task.bucket===bucket).reduce((sum,task)=>sum+task.n,0)<=limit);
+ }
+ assert.equal(f.DB.raw.prepare('SELECT COUNT(*) n FROM additional_contact_attempts').get().n,0);
+
 
 });
