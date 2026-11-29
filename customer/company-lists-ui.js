@@ -276,7 +276,7 @@
     <div class="cl-choices cl-references">${options.references.map(r=>`<label><input type="checkbox" name="reference" value="${esc(r.id)}" ${r.active&&r.ready?'checked':''} ${r.ready?'':'disabled'}>${esc(r.name)}<small>${esc(r.group)}${r.ready?'':' · Analyze website in Profile first'}</small></label>`).join('')}</div>
    </fieldset>
    ${T?`<fieldset id="company-list-target-fields"><legend>4. Industry and business register</legend>
-    <p>Research records published employee counts and annual turnover when available. Both are for reference and have no effect on eligibility or score.</p>
+    <p>Research checks local business records for headcount, turnover or ownership requested in your project. Missing preferred figures keep a company eligible. A missing mandatory figure is flagged for verification.</p>
     <div class="cl-industry-picker">
      <div class="cl-industry-head"><div><h4>Target industries</h4><p>Find sectors that buy your offer or regularly need the work you provide.</p></div>
       <button type="button" class="secondary-btn" data-cl="suggest-industries">Suggest industries with AI</button></div>
@@ -514,7 +514,7 @@
   return `<tr>
    <td><div class="cl-ranked-name"><span class="cl-rank" aria-label="Rank ${rank}">${rank}</span><div><strong>${esc(r.company)}</strong><a href="${esc(r.website)}" target="_blank" rel="noopener noreferrer">${esc(r.domain)} ↗</a></div></div></td>
    <td class="cl-place">${esc(r.location)}${footprintHtml(r)}</td>
-   <td class="cl-fit"><details data-detail="company:${esc(r.domain)}"><summary aria-label="Company fit ${esc(r.score)} out of 100 for ${esc(r.company)}. Show score details"><b>${esc(r.score)}</b><span>/100</span></summary><div class="cl-score-evidence">${breakdown}${evidence}</div></details></td>
+   <td class="cl-fit"><details data-detail="company:${esc(r.domain)}"><summary aria-label="Company fit ${esc(r.score)} out of 100 for ${esc(r.company)}. Show score details"><b>${esc(r.score)}</b><span>/100</span></summary><div class="cl-score-evidence">${breakdown}${(r.projectChecks||[]).map(check=>'<p>'+esc(check.detail)+(check.evidence&&window.LeadIntelCompanyLists.url(check.evidence.url)?' · <a href="'+esc(check.evidence.url)+'" target="_blank" rel="noopener noreferrer">'+esc(check.evidence.quote)+'</a>':'')+'</p>').join('')}${evidence}</div></details></td>
    <td class="cl-buyer-action"><button type="button" class="secondary-btn" data-cl="buyer" data-domain="${esc(r.domain)}" ${active?'disabled title="'+esc(BUYERS_WAIT)+'"':''}>Find buyers →</button><small>Uses connected web and AI research within workspace limits.</small></td>
   </tr>`;
  }

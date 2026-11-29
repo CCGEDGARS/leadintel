@@ -52,7 +52,6 @@
   function simplifyStepOne(){
     const document=root?.document;
     if(!document)return false;
-    document.getElementById("additional-links")?.closest(".panel.source-panel")?.remove();
     const step=document.getElementById("step-1");
     if(!step)return false;
     const companyMaterials=[...step.querySelectorAll(".panel.source-panel")].find(panel=>panel.querySelector("h3")?.textContent.trim().startsWith("Company materials"));

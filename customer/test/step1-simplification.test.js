@@ -8,8 +8,7 @@ const sync=read('website-input-sync.js');
 
 test('Step 1 puts required inputs first and leaves sender identity in Messages',()=>{
   assert.match(sync,/function simplifyStepOne\(\)/);
-  assert.match(sync,/getElementById\("additional-links"\)/);
-  assert.match(sync,/closest\("\.panel\.source-panel"\)\?\.remove\(\)/);
+  assert.doesNotMatch(sync,/closest.*remove\(\)/);
   assert.match(sync,/Company materials/);
   assert.match(sync,/textContent="03"/);
   assert.doesNotMatch(sync,/companyMaterials\.after\(brand\)/);

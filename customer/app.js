@@ -208,6 +208,15 @@ function addCustomTargetMarket(){
   setTargetMarkets([...state.targetMarkets,...additions]);input.value="";showToast(`${additions.length===1?additions[0]:`${additions.length} countries`} added`);
 }
 function syncInputsFromState(){
+  const brief=$("setup-project-brief");
+  if(brief){
+    const owner=JSON.stringify([profileApprovalContext(),state.myFlow?.id||'',state.website||'']);
+    if(brief.dataset.owner!==owner||brief.dataset.dirty!=="true"){
+      brief.value=state.market?.campaignRequirements||"";
+      if(brief.dataset.owner!==owner&&$("project-brief-status"))$("project-brief-status").textContent="";
+      brief.dataset.owner=owner;delete brief.dataset.dirty;
+    }
+  }
   if($("profile-pdf-selection")&&$("profile-pdf-selection").dataset.reviewScope!==pdfSelectionScope())$("profile-pdf-selection").textContent=state.materialSelectionReviewed?"Selected materials: "+((state.documents||[]).filter(doc=>doc.managedMaterial).map(doc=>doc.name).join(", ")||"None"):"";
   if($("seller-name"))$("seller-name").value=state.sellerName||"";
   if($("seller-description"))$("seller-description").value=state.sellerDescription||"";
@@ -403,6 +412,9 @@ function commitPendingAnswers(){if(answerCommitTimer===null&&!pendingAnswerEdits
 // A reload of the saved state must not drop text typed since the last commit.
 function loadStateKeepingTypedAnswers(){const typed=[...pendingAnswerEdits].map(id=>[id,state?.answers?.[id]]);const next=loadState();for(const [id,value] of typed)if(typeof value==='string'&&next?.answers)next.answers[id]=value;return next;}
 function validateStep1(){
+  if($("setup-project-brief")?.dataset.dirty==="true"){
+    $("step1-error").textContent="Save your edited project brief before continuing.";return false;
+  }
   readSources();
   if(!state.website&&!LeadIntelProfile.hasSellerMaterial(state)){$("step1-error").textContent="Describe your company, select a readable PDF or activate a website.";return false;}
   if(!state.targetMarkets.length){$("step1-error").textContent="Choose at least one target market.";return false;}
@@ -2093,6 +2105,28 @@ function bind(){
       saveState();updateCompleteness();updateNavigationAvailability();
     });
   }
+  $("save-project-brief")?.addEventListener("click",async()=>{
+    const input=$("setup-project-brief"),status=$("project-brief-status"),button=$("save-project-brief");
+    const context=profileApprovalContext(),flow=state.myFlow?.id,website=state.website,brief=input.value;
+    const current=()=>profileApprovalCurrent(context)&&state.myFlow?.id===flow&&state.website===website;
+    if(!current())return;
+    if((state.market.campaignRequirements||"")!==brief){
+      state.market.campaignRequirements=brief;state.market.strategyApproved=false;
+    }
+    button.disabled=true;status.textContent="Saving…";
+    try{
+      if(saveState()!==true)throw Error();
+      const ack=await window.LeadIntelServerBridge?.saveNow?.({saveIntent:true,explicitSave:true});
+      if(current()&&ack?.saved===true&&input.value===brief)delete input.dataset.dirty;
+      if(current())status.textContent=ack?.saved===true&&input.value===brief?"Project brief saved.":"Check the workspace save status and save your latest changes.";
+      if(current())renderMarketStrategy();
+    }catch{if(current())status.textContent="Save incomplete. Your text is available to retry.";}
+    finally{button.disabled=false;}
+  });
+  $("setup-project-brief")?.addEventListener("input",event=>{
+    const dirty=event.target.value!==(state.market?.campaignRequirements||"");
+    event.target.dataset.dirty=String(dirty);$("project-brief-status").textContent=dirty?"Unsaved changes":"";
+  });
   $("review-profile-pdfs")?.addEventListener("click",reviewProfilePdfs);
   document.addEventListener("change",event=>{
     if(!["campaign-requirements","companies-requirements","priority-buyer-role"].includes(event.target.id))return;
@@ -2100,6 +2134,7 @@ function bind(){
     const value=event.target.value;
     if(value===state.market[key])return;
     state.market[key]=value;state.market.strategyApproved=false;
+    if(key==="campaignRequirements"&&$("setup-project-brief")){delete $("setup-project-brief").dataset.dirty;$("setup-project-brief").value=value;$("project-brief-status").textContent="";}
     if(saveState()!==true){showToast("Review the workspace save status before continuing.");return;}
     renderMarketStrategy();showToast("Campaign requirements saved. Review Strategy before the next search.");
   });

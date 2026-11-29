@@ -2,6 +2,8 @@ import {allowFullResearch} from './research-strategy.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
 import {reserveReasoning,researchPrompt} from './company-list-spend.js';
 import '../../customer/us-market.js';
+import '../../customer/evidence-policy.js';
+import '../../customer/discovery-engine.js';
 import '../../customer/company-lists.js';
 import {dossierSettings} from './company-dossier.js';
 import {createBuyerSourceSearch} from './buyer-source-search.js';
@@ -73,8 +75,8 @@ const registerInstructions=' Employee count and annual turnover are descriptive 
 const headcountReview=' Set headcountConfirmed:true only if the quoted employee count is current and explicitly refers to this legal entity. An unsupported figure has no effect on the decision.';
 const revenueInstructions=' If available, return headcount:{url,quote} for a current exact employee count with the company name on its own website. If available, return annualRevenue:{url,quote} with an exact statement of this legal entity’s actual full-year net revenue, company name, fiscal year, amount and currency from its own website. Omit projections, quarterly figures, group figures and other entities. If unavailable, omit the field and continue.';
 const financialReview=' When the candidate carries revenueEvidence, set annualRevenueConfirmed:true only if the source establishes that exact annual turnover for this legal entity, period and original currency; check for forecasts, other entities and newer contradictory figures. If unsupported, omit the figure and assess the company on its other evidence.';
-const modelCriteria=criteria=>{if(!criteria.target)return criteria;const {target,...rest}=criteria;return rest;};
-const modelCandidate=candidate=>{if(!candidate?.target)return candidate;const {target,...rest}=candidate;return rest;};
+const modelCriteria=criteria=>{const {target,...rest}=criteria;const {projectFactRules,...profile}=rest.profile||{};return {...rest,profile};};
+const modelCandidate=candidate=>{const {target,projectChecks,preferenceMatches,...rest}=candidate;return rest;};
 // The planner gets industry names, never the numbers or the word
 // "register": a live plan (20 Nov 2026) pasted "CVR ... 25-250 ansatte" into every
 // query and searched a company directory instead of companies.
@@ -328,6 +330,48 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    if(facts?.status==='unavailable'&&criteria.minimumScore&&criteria.target?.registryOnly)throw error('Required business register unavailable.','registry_offline');
    return facts;
   }
+  // Advance one budgeted operation at a time. A saved URL resumes at its page
+  // read, and a finished check never reopens the general discovery queue.
+  async function checkProjectFacts(task,pages,run){
+   const D=globalThis.LeadIntelDiscovery,profile=criteria.profile;
+   const candidate=task.candidate,domain=M.domain(candidate.website);
+   const evidence=pages.map(p=>({url:p.url,title:p.title||'',text:p.text,sourceRead:true,verifiedAt:p.readAt}));
+   if(task.businessPage)evidence.push(task.businessPage);
+   const checks=D.projectFactChecks({...candidate,domain,evidence},profile);
+   const missing=profile.projectFactRules.filter((_,i)=>checks[i].status==='unknown');
+   if(missing.length&&task.businessUrl===undefined){
+    const query=D.localBusinessQuery(candidate.company,candidate.market,missing);
+    const found=await run('search',query,async(signal,receipt,events)=>{
+     const lookup=events?makeSearch(r=>events.push(safeEvent(r))):search;
+     return lookup(query,{limit:3,signal});
+    });
+    const rows=Array.isArray(found)?found:found?.results||[];
+    const hit=rows.find(r=>D.businessRecordHost(r.url,candidate.market));
+    task.businessUrl=M.url(hit?.url);
+    task.businessTitle=clean(hit?.title,250);
+    if(task.businessUrl)return;
+   }else if(missing.length&&task.businessUrl&&!task.businessPage){
+    const raw=await run('page_read',task.businessUrl,async(signal,receipt,events)=>{
+     let result;
+     try{result=await readCompanyPage(task.businessUrl,signal);}
+     catch(cause){
+      if(signal.aborted||!(failure(cause,[],'page_read').skip||[404,410].includes(cause.httpStatus||cause.status)))throw cause;
+      result={url:task.businessUrl,text:'',researchTrace:cause.researchTrace||[]};
+     }
+     for(const trace of result.researchTrace||[])if(events)events.push(safeEvent(trace));else observe(trace);
+     return result;
+    });
+    const page=raw.data||raw,url=M.url(page.url||page.metadata?.sourceURL||task.businessUrl);
+    const text=M.domain(url)===M.domain(task.businessUrl)?String(page.markdown||page.text||'').slice(0,12000):'';
+    task.businessPage={url,title:clean(page.title||page.metadata?.title||task.businessTitle,250),text,sourceRead:!!text,verifiedAt:page.extractedAt||new Date().toISOString()};
+    return;
+   }
+   task.businessChecked=true;
+   const failed=checks.find(c=>c.mandatory&&c.status==='mismatch');
+   const unknown=checks.filter(c=>c.mandatory&&c.status==='unknown');
+   if(failed||unknown.length){finishTask(task,failed?failed.detail+' · '+(failed.evidence?.quote||'')+' '+(failed.evidence?.url||''):unknown.map(c=>c.detail).join(' · '),failed?'rejected':'needs_evidence');return;}
+   task.candidate={...candidate,projectChecks:checks,preferenceMatches:checks.filter(c=>!c.mandatory&&c.status==='match').length};
+  }
   // On the first planning outage a selected industry and market already give
   // us real search terms. Assessments and independent reviews still run normally.
   const recoverInitialPlan=cause=>{
@@ -453,6 +497,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence');
      else if(outcome.excluded)finishTask(task,outcome.reason,'rejected');
      else{task.candidate=outcome.candidate;task.registerChecked=true;}
+    }else if(task.candidate&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
+     await checkProjectFacts(task,pages,(kind,target,fn)=>laneOperation(lane,kind,target,fn));
     }else if(task.candidate){
      const review=await laneAsk(lane,{stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profileReview+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:'')},task);
      const result=M.reviewResult(task.candidate,review,criteria);
@@ -668,6 +714,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
        if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence');
      else if(outcome.excluded)finishTask(task,outcome.reason,'rejected');
        else{task.candidate=outcome.candidate;task.registerChecked=true;s.reason='Reviewing source evidence before counting a match';}
+      }else if(task.candidate&&strict&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
+       await checkProjectFacts(task,pages,operation);
       }else if(task.candidate&&strict){
        const review=await generate({stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profilePolicy?profileReview+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:''):reviewInstructions});
        const result=M.reviewResult(task.candidate,review,criteria);

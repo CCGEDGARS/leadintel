@@ -33,6 +33,13 @@ for(const mode of ['description','pdf'])test('website-free '+mode+' setup carrie
     await page.getByText('Selected PDFs: catalogue.pdf',{exact:true}).waitFor();
    }
    await page.locator('[data-target-market="Sweden"]').click();
+   const setupBrief='Prefer manufacturers with 30–250 employees.';
+   if(mode==='description'){
+    await page.locator('#setup-project-brief').fill(setupBrief);
+    await page.locator('#save-project-brief').click();
+    await page.getByText('Project brief saved.',{exact:true}).waitFor();
+    assert.equal((await f.getState()).payload.main.market.campaignRequirements,setupBrief);
+   }
    await page.locator('#to-questionnaire').click();
    await page.locator('#step-2.active').waitFor({timeout:10000});
    for(const [id,value] of Object.entries({priority_offers:'Custom steel assemblies and project fabrication',ideal_customer:'Swedish industrial equipment manufacturers',buyer_roles:'Procurement managers and engineering directors',exclusions:'Exclude residential and retail projects',buying_outcomes:'Reduce project lead time and installation delays',buying_triggers:'A confirmed factory expansion or new production line',value_proposition:'Single supplier for custom steel assemblies',differentiation:'Engineering and assembly under one roof',proof_points:'No approved proof yet',objections:'Technical scope and timing',delivery_approach:'Review drawings and agree on installation scope',meeting_value:'Review project requirements and capacity'})){
@@ -48,6 +55,7 @@ for(const mode of ['description','pdf'])test('website-free '+mode+' setup carrie
    await page.locator('#continue-market-strategy').click();
    await page.locator('#step-4.active').waitFor();
    const brief='Prefer fabricators with local assembly.\nExclude residential work.';
+   assert.equal(await page.locator('#campaign-requirements').inputValue(),mode==='description'?setupBrief:'');
    await page.locator('#campaign-requirements').fill(brief);
    await page.locator('#campaign-requirements').blur();
    await page.locator('#priority-buyer-role').fill('Procurement manager');

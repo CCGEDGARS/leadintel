@@ -1,0 +1,58 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const D=require('../discovery-engine.js');
+const P=require('../profile-engine.js');
+const candidate={company:'Amber Metal',domain:'ambermetal.lv',market:'Latvia'};
+const record={url:'https://www.firmas.lv/en/companies/amber-metal',title:'Amber Metal, SIA | Firmas.lv',sourceRead:true,verifiedAt:new Date().toISOString()};
+const intro='Amber Metal produces and installs fabricated metal structures at its factory in Latvia. The registered company website is https://ambermetal.lv/. ';
+const facts=(brief,text,overrides={})=>D.projectFactChecks({...candidate,evidence:[{...record,text:intro+text,...overrides}]},{projectFactRules:D.projectFactRules(brief)});
+test('any of the twelve answers can request country sources, independent of the Setup brief',()=>{
+ for(const field of P.QUESTION_IDS){
+  const rules=D.projectFactRules('',{[field]:'Prefer 30–250 employees'});
+  assert.equal(rules.length,1,field);assert.equal(rules[0].mandatory,false,field);
+  const queries=D.buildCandidateVerificationQueries([candidate],{projectFactRules:rules});
+  assert.match(queries.at(-1).query,/firmas\.lv.*lursoft\.lv/);
+  assert.match(D.localBusinessQuery('Other Company','Denmark',rules),/virk\.dk/);
+  assert.match(D.localBusinessQuery('Other Company','Peru',rules),/Peru.*national business register/);
+ }
+ assert.match(D.buildCandidateVerificationQueries([candidate],{}).at(-1).query,/business news/);
+ assert.deepEqual(D.projectFactRules('We employ 45 people.'),[]);
+});
+test('missing preferred figures are neutral, mandatory gaps need verification, and only an established hard mismatch disqualifies',()=>{
+ for(const mandatory of [true,false]){
+  const brief=(mandatory?'Must have':'Prefer')+' 30–250 employees',profile={projectFactRules:D.projectFactRules(brief)};
+  for(const [text,status] of [['','unknown'],['Employees: 30','match'],['Employees: 250','match'],['Employees: 251','mismatch']]){
+   const item={...candidate,evidence:[{...record,text:intro+text}]};
+   const q=D.assessCompanyQualification(item,profile);
+   assert.equal(q.projectChecks[0].status,status);
+   assert.equal(q.gaps.some(g=>/Headcount/.test(g)),mandatory&&status!=='match');
+   assert.equal(D.companyEvidencePlan(item,profile).hardFailure,mandatory&&status==='mismatch');
+   assert.equal(q.preferenceMatches,Number(!mandatory&&status==='match'));
+  }
+ }
+ const profile={projectFactRules:D.projectFactRules('',{exclusions:'Exclude fewer than 30 employees'}),exclusions:'Exclude fewer than 30 employees'};
+ const item={...candidate,evidence:[{...record,text:intro+'Employees: 50'}]};
+ assert.equal(D.evaluateExclusions(item,profile.exclusions,profile.projectFactRules).status,'clear');
+ assert.equal(D.assessCompanyQualification(item,profile).projectChecks[0].status,'match');
+});
+test('local record must be read and match both the entity and website, and turnover needs a year and comparable currency',()=>{
+ const brief='Prefer EUR 10–100 million turnover';
+ for(const text of ['Revenue 2025: EUR 24 million.','Turnover: EUR 24 million (2025).','Annual turnover 2025: 24,000,000 EUR.']){
+  const [check]=facts(brief,text);assert.equal(check.status,'match',text);assert.equal(check.evidence.url,record.url);assert.match(check.evidence.quote,/2025/);
+ }
+ for(const [text,changes] of [['Turnover: EUR 24 million.',{}],['Turnover 2025: DKK 24 million.',{}],['Forecast turnover 2025: EUR 24 million.',{}],['Turnover 2025: EUR 24 million.',{title:'Amber Metal Coating SIA | Firmas.lv'}],['Turnover 2025: EUR 24 million.',{sourceRead:false}],['Turnover 2025: EUR 24 million.',{url:'https://another.example'}]]){
+  assert.equal(facts(brief,text,changes)[0].status,'unknown');
+ }
+ const conflict='Turnover 2025: EUR 12 million. Turnover 2025: EUR 150 million.';
+ assert.equal(facts(brief,conflict)[0].status,'unknown');
+});
+test('a matching directory page survives search normalization and merging and a saved match avoids another directory query',()=>{
+ const profile={projectFactRules:D.projectFactRules('Prefer 30–250 employees')};
+ const [query]=D.buildCandidateVerificationQueries([{...candidate,verificationFocus:'business-facts'}],profile);
+ const hits=D.normalizeCompanySearchResults({data:[{...record,markdown:intro+' Employees: 52.'}]},query);
+ assert.equal(hits.length,1);
+ const [merged]=D.buildPotentialCompanyCandidates(hits,profile,{});
+ assert.ok(merged);
+ assert.equal(D.projectFactChecks(merged,profile)[0].status,'match');
+ assert.ok(!D.buildCandidateVerificationQueries([merged],profile).some(q=>q.businessFacts));
+});
