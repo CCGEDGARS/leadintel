@@ -29,7 +29,7 @@ function accountHarness(provider){
 
 test('signed-in header identifies the Google account provider and email',()=>{
   const {window,nodes,inserted}=accountHarness('google');
-  window.LeadIntelServerBridge.session={authenticated:true,user:{name:'Edgars Untals',email:'edgars@example.com'}};
+  window.LeadIntelServerBridge.session={authenticated:true,auth_provider:'google',user:{name:'Edgars Untals',email:'edgars@example.com'}};
   window.LeadIntelServerBridge.workspaces=[{id:'one',name:'Edgars workspace',role:'owner'}];
   window.LeadIntelServerBridge.workspace=window.LeadIntelServerBridge.workspaces[0];
   window.injectAccountUiForTest();
@@ -43,15 +43,15 @@ test('signed-in header identifies the Google account provider and email',()=>{
 });
 
 test('signed-in header identifies Microsoft without guessing an unknown provider',()=>{
-  const microsoft=accountHarness('microsoft');
-  microsoft.window.LeadIntelServerBridge.session={authenticated:true,user:{email:'edgars@company.com'}};
+  const microsoft=accountHarness('google');
+  microsoft.window.LeadIntelServerBridge.session={authenticated:true,auth_provider:'microsoft',user:{email:'edgars@company.com',providers:['google','microsoft']}};
   microsoft.window.LeadIntelServerBridge.workspaces=[];
   microsoft.window.injectAccountUiForTest();
   microsoft.window.renderAccountForTest();
   assert.equal(microsoft.nodes.get('server-auth-provider').textContent,'Microsoft · edgars@company.com');
 
-  const unknown=accountHarness('');
-  unknown.window.LeadIntelServerBridge.session={authenticated:true,user:{email:'edgars@example.com'}};
+  const unknown=accountHarness('google');
+  unknown.window.LeadIntelServerBridge.session={authenticated:true,auth_provider:null,user:{email:'edgars@example.com',providers:['google','microsoft']}};
   unknown.window.LeadIntelServerBridge.workspaces=[];
   unknown.window.injectAccountUiForTest();
   unknown.window.renderAccountForTest();

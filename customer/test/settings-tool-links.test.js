@@ -56,7 +56,12 @@ test('signed-in workspace cards keep authentication controls inside LeadIntel on
  for(const provider of ['google','microsoft','']){const w=await mounted(provider);try{
   const check=()=>{
    for(const id of ['google','microsoft-account']){const card=w.document.querySelector(`[data-integration="${id}"]`);assert.equal(card.querySelector('a'),null);assert.ok(card.querySelector('[data-settings-signout], [data-settings-switch]'));assert.doesNotMatch(card.textContent,/Create account|Manage account|Session active/);}
-   if(provider){const active=w.document.querySelector(`[data-integration="${provider==='google'?'google':'microsoft-account'}"]`);assert.match(active.textContent,/Signed in/);assert.match(active.textContent,/user@example.com/);assert.ok(active.querySelector('[data-settings-signout]'));}
+   if(provider){const active=w.document.querySelector(`[data-integration="${provider==='google'?'google':'microsoft-account'}"]`);assert.match(active.textContent,/Signed in/);assert.match(active.textContent,/user@example.com/);assert.ok(active.querySelector('[data-settings-signout]'));
+    const alternate=w.document.querySelector(`[data-settings-switch="${provider==='google'?'microsoft':'google'}"]`).closest('.workspace-provider-card');
+    assert.equal(alternate.querySelector('.integration-status').textContent,'Available');
+   }else{
+    assert.deepEqual([...w.document.querySelectorAll('.workspace-provider-card .integration-status')].map(node=>node.textContent),['Unconfirmed','Unconfirmed']);
+   }
   };check();w.document.getElementById('close-settings').click();w.document.getElementById('open-settings').click();await new Promise(r=>setTimeout(r,25));check();
  }finally{w.disposeObservers();w.close();}}
 });

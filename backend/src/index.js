@@ -18,10 +18,10 @@ const json = (value,status=200,headers={}) => new Response(JSON.stringify(value)
 const error = (message,status,headers) => json({error:message},status,headers);
 const uuid = () => crypto.randomUUID();
 
-async function sessionUser(request, env) {
+async function sessionUser(request, env, includeProvider) {
   const token=cookieValue(request,"leadintel_session"); if(!token)return null;
   const tokenHash=await sha256(token);
-  return env.DB.prepare(`SELECT users.id,users.email,users.display_name,users.role,sessions.expires_at
+  return env.DB.prepare(`SELECT users.id,users.email,users.display_name,users.role,sessions.expires_at${includeProvider ? ",sessions.auth_provider" : ""}
     FROM sessions JOIN users ON users.id=sessions.user_id
     WHERE sessions.token_hash=? AND sessions.expires_at>datetime('now')`).bind(tokenHash).first();
 }
@@ -62,13 +62,13 @@ async function router(request,env) {
     return json({user:{id:user.id,email:user.email,name:user.display_name,role:user.role}},200,{...cors,"Set-Cookie":sessionCookie(token,hours*3600)});
   }
 
-  const user=await sessionUser(request,env);
+  const user=await sessionUser(request,env,url.pathname==="/api/session");
   if(url.pathname==="/api/session"){
     if(!user)return json({authenticated:false},401,cors);
-    // The sign-in providers come from the server so Settings never has to guess from browser storage (new device, cleared storage).
+    // Linked identities describe the account. Only the session row identifies how this browser signed in.
     const {results:identities=[]}=await env.DB.prepare("SELECT provider FROM user_identities WHERE user_id=? ORDER BY updated_at DESC").bind(user.id).all();
     // platform_admin lets the account menu show the Admin entry to exactly the configured accounts; every admin route re-checks it server-side.
-    return json({authenticated:true,user:{id:user.id,email:user.email,name:user.display_name,role:user.role,providers:identities.map(row=>row.provider),platform_admin:isPlatformAdmin(env,user)}},200,cors);
+    return json({authenticated:true,auth_provider:user.auth_provider??null,user:{id:user.id,email:user.email,name:user.display_name,role:user.role,providers:identities.map(row=>row.provider),platform_admin:isPlatformAdmin(env,user)}},200,cors);
   }
   if(!user)return error("Authentication required",401,cors);
 
