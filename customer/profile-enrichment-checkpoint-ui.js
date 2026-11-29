@@ -76,6 +76,8 @@
   }
   function interceptProfileAction(event){
     if(bypassOnce){bypassOnce=false;return;}
+    const questions=window.LeadIntelStep2Brief?.FIELD_IDS;
+    if(questions?.length&&questions.every(id=>document.querySelector(`#step-2 [data-question="${id}"]`)?.value.trim()))return;
     const pending=pendingItems();if(!pending.length)return;
     event.preventDefault();event.stopImmediatePropagation();openDialog(pending,event.currentTarget);
   }

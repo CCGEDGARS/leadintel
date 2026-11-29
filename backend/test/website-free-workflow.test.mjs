@@ -110,6 +110,19 @@ for(const mode of ['description','pdf','country only'])test('website-free '+mode
    for(const [id,value] of Object.entries({priority_offers:'Custom steel assemblies and project fabrication',ideal_customer:'Swedish industrial equipment manufacturers',buyer_roles:'Procurement managers and engineering directors',exclusions:'Exclude residential and retail projects',buying_outcomes:'Reduce project lead time and installation delays',buying_triggers:'A confirmed factory expansion or new production line',value_proposition:'Single supplier for custom steel assemblies',differentiation:'Engineering and assembly under one roof',proof_points:'No approved proof yet',objections:'Technical scope and timing',delivery_approach:'Review drawings and agree on installation scope',meeting_value:'Review project requirements and capacity'})){
     await page.locator('[data-question="'+id+'"]').fill(value);
    }
+   if(mode!=='description'){
+    const readAnswers=()=>page.locator('#step-2 [data-question]').evaluateAll(fields=>Object.fromEntries(fields.map(field=>[field.dataset.question,field.value])));
+    const completed=await readAnswers();
+    assert.equal(Object.values(completed).filter(Boolean).length,12);
+    await page.getByRole('button',{name:'Review your Profile'}).click();
+    await page.locator('#step-3.active #profile-content').waitFor({timeout:6500});
+    assert.equal(await page.evaluate(()=>LeadIntelTargeting.isConfirmed(JSON.parse(localStorage.getItem('leadintel_customer_v2_state')))),false);
+    assert.equal(await page.evaluate(()=>LeadIntelPageQuality.require('profile','approve')),false);
+    assert.equal(await page.evaluate(()=>LeadIntelPageQuality.require('profile','research')),false);
+    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_state')).answers),completed);
+    await page.evaluate(()=>LeadIntelCustomerNavigation.setStep(2));
+    assert.deepEqual(await readAnswers(),completed);
+   }
    await page.locator('#confirm-targeting').click();
    await page.waitForFunction(()=>document.getElementById('targeting-confirmation-status').textContent.includes('Saved.'));
    await page.locator('#analyze-company').click();
