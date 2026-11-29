@@ -1,3 +1,4 @@
+import {removeUnavailableMaterials} from './company-material-cleanup.js';
 import {readAdditionalContactPolicy} from './additional-contact-services.js';
 import {readStoredPayload,readOwnedPayload,preparePayloadRecord,payloadRecordWrites,MAX_WORKSPACE_TRANSFER_BYTES} from './workspace-record-store.js';
 import FlowState from '../../customer/my-flows.js';
@@ -10,7 +11,7 @@ export const decode=(row,env)=>JSON.parse(row?.payload_json||'{}')?.format==='le
 export const encode=payload=>JSON.stringify(stateBudget.prepareForSync(payload,{allowSectionPacking:true,allowBundlePacking:true,allowCompressionPacking:true,maxSyncBytes:MAX_WORKSPACE_TRANSFER_BYTES}).payload);
 export async function currentPayload(env,workspaceId){return (await readOwnedPayload(env,workspaceId,await env.DB.prepare('SELECT payload_json FROM customer_workspace_state WHERE workspace_id=?').bind(workspaceId).first())).payload;}
 export async function savedFlowRow(env,workspaceId,id){return env.DB.prepare('SELECT * FROM saved_flows WHERE workspace_id=? AND id=?').bind(workspaceId,id).first();}
-export async function savedFlowPayload(env,row){const current=await currentPayload(env,row.workspace_id);const saved=row.id==='legacy-'+row.workspace_id&&!current.main?.myFlow?.id?current:await decode(row,env);return FlowState.composePayload(saved,current,row);}
+export async function savedFlowPayload(env,row){const current=await currentPayload(env,row.workspace_id);const saved=row.id==='legacy-'+row.workspace_id&&!current.main?.myFlow?.id?current:await decode(row,env);const payload=FlowState.composePayload(saved,current,row);await removeUnavailableMaterials(env,row.workspace_id,payload);return payload;}
 export async function sharedHash(payload){return fingerprint(FlowState.sharedBusiness(payload));}
 export async function savedFlowView(env,row){
  const payload=await savedFlowPayload(env,row),context=approvedContext({...payload.main,messageStudio:payload.outreach?.messageStudio});

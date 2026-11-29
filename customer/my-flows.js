@@ -17,7 +17,6 @@
       out.meta={...(out.meta||{}),persistence:{explicit_saved:true}};return out;
     }
     const out=copy(saved),main=copy(current.main);for(const key of flowMainKeys)if(Object.prototype.hasOwnProperty.call(saved.main||{},key))main[key]=copyValue(saved.main[key]);else delete main[key];
-    if(saved.main?.materialSelectionReviewed){main.documents=copyValue(saved.main.documents||[]);main.materialSelectionReviewed=true;}
     const answers={...(current.main?.answers||{})};for(const key of flowAnswers)if(Object.prototype.hasOwnProperty.call(saved.main?.answers||{},key))answers[key]=saved.main.answers[key];else delete answers[key];main.answers=answers;
     if(saved.main?.profile){main.profile={...saved.main.profile,...sharedBusiness(current).profile};for(const key of flowProfile)if(Object.prototype.hasOwnProperty.call(saved.main.profile,key))main.profile[key]=copyValue(saved.main.profile[key]);}
     main.myFlow={id:flow.id,name:flow.name,stateVersion:flow.state_version};out.main=main;

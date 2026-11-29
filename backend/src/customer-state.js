@@ -1,3 +1,4 @@
+import {removeUnavailableMaterials,packMaterialPayload,materialWriteGuard} from './company-material-cleanup.js';
 import {messageBatch} from './message-operation-authority.js';
 import {WORKSPACE_RECORD_CODEC,MAX_WORKSPACE_TRANSFER_BYTES,preparePayloadRecord,payloadRecordWrites,payloadRecordCleanup,readStoredPayload,readOwnedPayload} from './workspace-record-store.js';
 import {flowProjectionStatements} from './saved-flow-store.js';
@@ -26,19 +27,23 @@ export async function getCustomerState(env,workspaceId){
   let row=await env.DB.prepare('SELECT workspace_id,schema_version,version,payload_json,updated_at FROM customer_workspace_state WHERE workspace_id=?').bind(workspaceId).first();
   if(!row)return {...emptyCustomerState(workspaceId),state_codec:'workspace-sections-v1',bundle_codec:'workspace-bundle-v1',compression_codec:'workspace-lzw-v2',record_codec:WORKSPACE_RECORD_CODEC,max_sync_bytes:MAX_WORKSPACE_TRANSFER_BYTES};
   const owned=await readOwnedPayload(env,workspaceId,row);row=owned.row;const payload=normalizeCustomerPayload(owned.payload);
+  await removeUnavailableMaterials(env,workspaceId,payload);
   return {workspace_id:row.workspace_id,schema_version:Number(row.schema_version)||1,version:Number(row.version)||1,payload,record_backed:JSON.parse(row.payload_json||'{}')?.format==='leadintel-workspace-records-v1',updated_at:row.updated_at||null,state_codec:'workspace-sections-v1',bundle_codec:'workspace-bundle-v1',compression_codec:'workspace-lzw-v2',record_codec:WORKSPACE_RECORD_CODEC,max_sync_bytes:MAX_WORKSPACE_TRANSFER_BYTES};
 }
-export async function putCustomerState(env,{workspaceId,userId,expectedVersion,schemaVersion,payload,role,allowFlowSwitch=false,trustedSnapshotOriginals=false,operationContext=null,operationAssertions=[]}){
+export async function putCustomerState(env,{workspaceId,userId,expectedVersion,schemaVersion,payload,role,allowFlowSwitch=false,trustedSnapshotOriginals=false,operationContext=null,operationAssertions=[]},retryMaterialRace=true){
   const current=await getCustomerState(env,workspaceId);const decision=validateCustomerStateWrite(current,{expectedVersion,schemaVersion,payload,maxBytes:MAX_WORKSPACE_TRANSFER_BYTES});if(decision.conflict)return decision;
   const restored=stateBudget.restoreFromSync(decision.next.payload);
+  if(await removeUnavailableMaterials(env,workspaceId,restored))decision.next.payload=packMaterialPayload(restored);
   if(!allowFlowSwitch&&current.payload?.main?.myFlow?.id!==restored.main?.myFlow?.id&&(current.payload?.main?.myFlow?.id||restored.main?.myFlow?.id))throw new Error('Open a flow through My Flows before changing the active flow');
   // Only the authenticated saved-flow route can restore a trusted, CAS-guarded
   // database snapshot. Browser payloads never receive this internal authority.
   if(!(allowFlowSwitch&&trustedSnapshotOriginals&&operationContext&&operationAssertions.length))await validatePlatformOriginalScriptsWrite(env,current.payload,restored,userId);
   const next=decision.next,record=await preparePayloadRecord(next.payload,{forceRecords:current.record_backed===true}),encoded=record.encoded;
   const projection=await flowProjectionStatements(env,workspaceId,current.payload,restored,encoded,next.version);
-  const guardSql=projection.guard?' AND EXISTS(SELECT 1 FROM saved_flows WHERE workspace_id=? AND id=? AND revision=?)':'';
+  let guardSql=projection.guard?' AND EXISTS(SELECT 1 FROM saved_flows WHERE workspace_id=? AND id=? AND revision=?)':'';
   const guardArgs=projection.guard?[workspaceId,projection.guard.id,projection.guard.revision]:[];
+  const libraryGuard=materialWriteGuard(env,restored.main);
+  if(libraryGuard){guardSql+=libraryGuard.sql;guardArgs.push(workspaceId,...libraryGuard.ids,libraryGuard.ids.length);}
   let statement;
   if(current.version===0){
     statement=env.DB.prepare(`INSERT OR IGNORE INTO customer_workspace_state(workspace_id,schema_version,version,payload_json,updated_by,updated_at) SELECT ?,?,?,?,?,CURRENT_TIMESTAMP WHERE 1=1${guardSql}`).bind(workspaceId,next.schema_version,next.version,encoded,userId,...guardArgs);
@@ -50,7 +55,11 @@ export async function putCustomerState(env,{workspaceId,userId,expectedVersion,s
   if(record.chunks.length||current.record_codec&&customerStateSize(current.payload)>384*1024)writes.push(payloadRecordCleanup(env,workspaceId));
   writes.push(...chunks);
   const result=operationContext?(await messageBatch(env,operationContext,writes,operationAssertions)).slice(-writes.length)[0]:writes.length>1?(await env.DB.batch(writes))[0]:await statement.run();
-  if(Number(result?.meta?.changes||0)<1)return {conflict:true,current:await getCustomerState(env,workspaceId)};
+  if(Number(result?.meta?.changes||0)<1){
+    const latest=await getCustomerState(env,workspaceId);
+    if(libraryGuard&&retryMaterialRace&&latest.version===current.version)return putCustomerState(env,{workspaceId,userId,expectedVersion,schemaVersion,payload,role,allowFlowSwitch,trustedSnapshotOriginals,operationContext,operationAssertions},false);
+    return {conflict:true,current:latest};
+  }
   // Return the revision this CAS committed, never a later writer's payload.
   return {conflict:false,state:{workspace_id:workspaceId,...next,updated_at:null}};
 }

@@ -414,7 +414,6 @@
       step:[1,2,3,4,5,6,7].includes(Number(value.step))?Number(value.step):1,
       website:normalizeUrl(value.website),
       sellerName:clean(value.sellerName).slice(0,180),sellerDescription:String(value.sellerDescription||"").slice(0,8000),
-      ...(value.materialSelectionReviewed===true?{materialSelectionReviewed:true}:{}),
       ...(typeof value.setupWebsiteDraft==='string'?{setupWebsiteDraft:normalizeUrl(value.setupWebsiteDraft)}:{}),
       ...(typeof value.researchResultsLanguage==='string'?{researchResultsLanguage:value.researchResultsLanguage.slice(0,12)}:{}),
       targetMarkets,...US?.scope(targetMarkets,value.usStates),

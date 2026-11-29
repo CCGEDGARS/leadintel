@@ -65,7 +65,7 @@
     // cannot carry answers and documents into another company's workspace.
     const sameCompany=isSameCompanyActivation(base,url);
     const isolatedContext=sameCompany?{}:{
-      sellerName:"",sellerDescription:"",materialSelectionReviewed:false,
+      sellerName:"",sellerDescription:"",
       additionalLinks:[],
       documents:[],
       answers:{},

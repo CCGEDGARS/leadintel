@@ -61,7 +61,7 @@ function captureResearchContext(state){return {
   workspaceId:window.LeadIntelServerBridge?.workspace?.id||'',
   inputs:researchInputs(state)
 };}
-function researchInputs(state){return JSON.stringify([state.myFlow?.id,state.sellerDescription,state.website,state.targetMarkets||[],state.additionalLinks||[],state.documents||[],state.scrapedSources||[],state.answers||{},state.profile||null,Boolean(state.approved),state.market?.campaignRequirements||'',Boolean(state.materialSelectionReviewed),state.targetingConfirmation||null]);}
+function researchInputs(state){return JSON.stringify([state.myFlow?.id,state.sellerDescription,state.website,state.targetMarkets||[],state.additionalLinks||[],state.documents||[],state.scrapedSources||[],state.answers||{},state.profile||null,Boolean(state.approved),state.market?.campaignRequirements||'',state.targetingConfirmation||null]);}
 function researchContextCurrent(context,state=readState()){
   return (!window.LeadIntelAccountCache||window.LeadIntelAccountCache.current())&&
     context.account===localStorage.getItem('leadintel_account_context_v1')&&
@@ -203,7 +203,7 @@ function renderResearchReview(){
       const field=Array.from(document.querySelectorAll('[data-question]')).find(node=>node.dataset.question===button.dataset.researchFocus);
       field?.scrollIntoView?.({behavior:'smooth',block:'center'});field?.focus();
     }));
-    if(!state.website&&selectedMarkets(state).length&&(setupPreparationError?.owner===adviceOwner()||projectBrief(state)||state.documents?.length||!state.materialSelectionReviewed&&document.querySelector('#company-material-list [data-material-review]'))){
+    if(!state.website&&selectedMarkets(state).length&&(setupPreparationError?.owner===adviceOwner()||projectBrief(state)||state.documents?.length||document.querySelector('#company-material-list [data-material-review]'))){
       const prepare=document.createElement('button');prepare.type='button';prepare.className='research-rerun';prepare.disabled=running;
       prepare.textContent='Prepare answers from Setup';prepare.addEventListener('click',()=>prepareSetupEvidence(true));summary.appendChild(prepare);
     }
@@ -350,29 +350,35 @@ function combineDrafts(fallback,ai){
 
 
 function materialSignature(documents=[]){return JSON.stringify(documents.filter(d=>String(d.id||'').startsWith('material:')).map(d=>[d.id,d.materialRevision]));}
-async function workflowMaterialEvidence(state,materials){
- if(state.materialSelectionReviewed){
-  const selected=(state.documents||[]).filter(doc=>String(doc.id||'').startsWith('material:'));
-  if(!selected.length)return [];
-  const cards=await materials.listCards();
-  return selected.filter(doc=>cards.some(card=>card.status==='Ready'&&'material:'+card.id===doc.id&&card.revision===doc.materialRevision));
- }
- const documents=await materials.profileDocuments();
- if(!Array.isArray(documents))throw Error('Company material evidence could not be loaded. Retry before preparing your profile.');
- return documents;
-}
 async function hydrateMaterialEvidence(){
- const state=readState(),context=captureResearchContext(state),materials=window.LeadIntelCompanyMaterials;
- if(typeof materials?.profileDocuments!=='function')return state;
- const documents=await workflowMaterialEvidence(state,materials);assertResearchContext(context,readState());
- const legacy=(state.documents||[]).filter(d=>!String(d.id||'').startsWith('material:'));
- const next={...readState(),documents:[...legacy,...documents].slice(0,20)};
- if(JSON.stringify(next.documents)!==JSON.stringify(state.documents||[])){writeState(next);window.dispatchEvent(new CustomEvent('leadintel:company-research-updated',{detail:{website:next.website,materialsUpdated:true}}));}
+ const materials=window.LeadIntelCompanyMaterials;
+ if(typeof materials?.profileDocuments!=='function')return readState();
+ const before=readState(),owner=adviceOwner(),flow=before.myFlow?.id;
+ const documents=await materials.profileDocuments();
+ if(owner!==adviceOwner()||readState().myFlow?.id!==flow)throw Error('Workspace changed while reading materials.');
+ if(!Array.isArray(documents))throw Error('Company material evidence could not be loaded.');
+ const state=readState(),lifecycle=window.LeadIntelMaterialEvidence;
+ const live=new Map(documents.map(doc=>[doc.id,doc.materialRevision]));
+ const removed=new Set([...lifecycle.sourceIds(state)].filter(id=>!live.has(id)));
+ for(const doc of state.documents||[])if(live.has(doc.id)&&live.get(doc.id)!==doc.materialRevision)removed.add(doc.id);
+ const cleared=lifecycle.removeSources(state,removed);
+ const next=[...(state.documents||[]).filter(doc=>!String(doc.id||'').startsWith('material:')),...documents].slice(0,20);
+ if(cleared||state.materialSelectionReviewed||JSON.stringify(next)!==JSON.stringify(state.documents||[])){
+  delete state.materialSelectionReviewed;
+  state.documents=next;
+  writeState(state);
+  if(cleared){
+   writeMeta(state.researchMeta||{website:state.website||''});
+   profileAdvice=null;profileAdviceUndo=null;document.getElementById('profile-advice-review')?.remove();
+  }
+  window.dispatchEvent(new CustomEvent('leadintel:company-research-updated',{detail:{materialsUpdated:true}}));
+  window.dispatchEvent(new CustomEvent('leadintel:workspace-dirty',{detail:{source:'company-materials'}}));
+ }
  return readState();
 }
 async function assertMaterialEvidenceCurrent(state){
  const materials=window.LeadIntelCompanyMaterials;if(typeof materials?.profileDocuments!=='function')return;
- try{const saved=readState();const documents=await workflowMaterialEvidence(saved,materials);
+ try{const documents=await materials.profileDocuments();
  if(materialSignature(documents)!==materialSignature(state.documents||[]))throw Error('Company material changed during preparation. Your previous answers were preserved; prepare the profile again.');
  }catch(error){error.materialEvidence=true;throw error;}
 }
@@ -708,11 +714,25 @@ function prepareProfileAnswers(event){
   event.preventDefault();event.stopImmediatePropagation();
   void runCompanyResearch();
 }
+let materialSyncTimer,materialSyncAttempt=0;
+function syncReadyMaterials(){
+ clearTimeout(materialSyncTimer);
+ if(!window.LeadIntelServerBridge?.session?.authenticated||window.LeadIntelServerBridge.conflict)return;
+ const owner=adviceOwner();
+ hydrateMaterialEvidence().then(()=>{materialSyncAttempt=0;}).catch(()=>{
+  if(owner!==adviceOwner())return;
+  const delay=Math.min(60000,5000*2**Math.min(4,materialSyncAttempt++));
+  clearTimeout(materialSyncTimer);
+  materialSyncTimer=setTimeout(syncReadyMaterials,delay);
+ });
+}
 function bind(){
   ensureResearchUi();
   document.addEventListener('click',prepareProfileAnswers,{capture:true});
   // Restoring Profile must never start another paid research run automatically.
   document.getElementById('step-2')?.addEventListener('click',handleReviewAction);
+  window.addEventListener('leadintel:ready-materials-changed',syncReadyMaterials);
+  if(window.LeadIntelCompanyMaterials?.libraryLoaded?.())syncReadyMaterials();
   window.addEventListener('leadintel:website-activated',renderResearchReview);
   window.addEventListener('leadintel:module-opened',event=>{if(Number(event.detail?.step)===2){renderResearchReview();}});
   window.addEventListener('leadintel:server-ready',()=>{renderResearchReview();});
