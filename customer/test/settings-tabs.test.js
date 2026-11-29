@@ -152,13 +152,15 @@ test('Delivery stacks every card, and connecting Gmail pre-selects the signed-in
   assert.match(settings,/connectGmail\?\.\(\{choose:mailButton\.dataset\.gmailChoose==='1'\}\)/);
 });
 
-test('identity cards: the server names the sign-in providers, the bridge adopts them, the copy no longer says "Not identified"',()=>{
+test('identity cards read the active session provider and handle pre-migration sessions',()=>{
   assert.match(backend,/SELECT provider FROM user_identities WHERE user_id=\?/);
   assert.match(backend,/providers:identities\.map\(row=>row\.provider\)/);
-  assert.match(bridge,/payload\.user\.providers/);
-  assert.match(bridge,/!bridge\.authProvider&&providers\.length/);
+  assert.match(backend,/auth_provider:user\.auth_provider\?\?null/);
+  assert.match(bridge,/bridge\.session\.auth_provider/);
+  assert.doesNotMatch(bridge,/payload\.user\.providers|localStorage\.getItem\(AUTH_PROVIDER_KEY\)/);
   assert.doesNotMatch(settings,/Not identified|sign-in provider is unavailable|Optional workspace sign-in/);
   assert.match(settings,/label:'Signed in'/);
+  assert.match(settings,/label:'Unconfirmed'/);
   assert.match(settings,/Use \$\{providerLabel\(provider\)\} instead/);
   assert.match(settings,/<small>Workspace sign-in<\/small>/);
 });
