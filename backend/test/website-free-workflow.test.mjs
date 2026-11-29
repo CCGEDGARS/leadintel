@@ -60,7 +60,8 @@ for(const mode of ['description','pdf'])test('website-free '+mode+' setup carrie
     await page.reload();await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&document.querySelector('#setup-project-brief').value);
     assert.equal(await page.locator('#setup-project-brief').inputValue(),setupBrief);
     await activeBrief.waitFor();
-    assert.equal(await activeBrief.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(13, 93, 79)');
+    // The shared button style transitions from white to the active green.
+    await page.waitForFunction(()=>getComputedStyle(document.getElementById('save-project-brief')).backgroundColor==='rgb(13, 93, 79)');
     // A failed request must leave the draft editable without the active indicator.
     await page.locator('#setup-project-brief').fill('Revised project brief');
     await page.route('**/api/customer/state?*',route=>route.request().method()==='PUT'
