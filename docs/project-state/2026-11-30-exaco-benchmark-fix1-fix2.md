@@ -45,6 +45,10 @@ Kim Cook now shows Past President; Graf Rain Barrels and Maciej Krasuski are gon
 
 Paused at the 30-minute limit, 174 Firecrawl credits, no recommended buyers. Scott Richey was "On hold · Current role needs verification" (paid buttons and Proceed disabled) because the dossier recorded a role conflict between "General Manager" (exaco.com) and "General Manager, Exaco" (northparkgroup.com team page). Follow-up: `reconcile` (customer/company-dossier.js) now ignores a trailing employer phrase naming the target when comparing titles; a really different role still conflicts.
 
+## Run on 71e47dc finished, 17:2x local
+
+Correct people: Scott Richey (General Manager, LinkedIn), Kim Cook (Past President, held as former), Andrew Cook (Founder, LinkedIn); no Polish namesakes, no product titles. Paused at 30 minutes in review, 173 Firecrawl credits. Scott still displayed "On hold" because the job reused the saved dossier whose stored conflict list still held the old Scott entry; `obsoleteRoleConflict`, `roleConsensus` and `resolveBuyerRoleHold` compared raw titles. They now use the same employer-suffix rule. Andrew Cook was briefly held mid-run for a LinkedIn employer conflict (post-acquisition), then cleared.
+
 ## Still open (needs the live run on the released SHA)
 
 - Live scan summary covers business, model, size, HQ and the acquisition.
