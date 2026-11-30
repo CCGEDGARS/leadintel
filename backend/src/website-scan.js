@@ -7,6 +7,7 @@ import {sha256} from './security.js';
 import {findCrmCompanyByDomain,upsertCrmCompany} from './crm.js';
 import {contactError,contactSql} from './website-contact-store.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
+import {buildCompanyBrief} from './website-company-brief.js';
 
 function looksLikeDirectory(page){
  return /\b(?:directory|rankings?|member list|companies listed|top \d+ companies)\b/i.test(page.title+' '+page.text.slice(0,1200));
@@ -90,5 +91,10 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh}){
  const company=known||(await upsertCrmCompany(env.DB,scope,{company_name:row.name,website:actual,domain,source:'website_scan'})).company;
  if(['suppressed','archived'].includes(company.lifecycle_status))throw contactError('Review the company’s CRM status before starting contact research.');
  Object.assign(row,{name:company.company_name,crmId:company.id,website:actual,identityUrl:actual,identityEvidence:page.title,identityStatus:'verified'});
+ // Step 2 summary: business, model, size, HQ and ownership, each quoted from a checked source. Best effort: a
+ // failed brief never blocks the verified company or Find buyers.
+ const ai=metered?await productionProvider(env,workspaceId).catch(()=>null):null;
+ row.brief=await buildCompanyBrief(env,workspaceId,{company:{name:company.company_name,domain},homepage:{url:actual,text:page.text,links:page.links},metered,ai,signal}).catch(()=>null);
+ await guard();
  return {url,rows,fastResearch:true,notice};
 }

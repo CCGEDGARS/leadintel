@@ -11,3 +11,11 @@
 .website-contact-results .website-contact-linkedin-status{display:block;margin-top:8px;line-height:1.5;color:#365c4b}
 .website-contact-results .website-contact-linkedin-actions{margin-top:0}
 @media(prefers-reduced-motion:reduce){.website-contact-results .website-scan-actions button{transition:none}}
+
+/* Step 2 company summary (single-company scan) */
+.website-scan-brief{border:1px solid var(--line,#d9e2dc);border-radius:10px;padding:12px 14px;background:var(--surface,#fff);margin:2px 0 8px}
+.website-scan-brief h4{margin:0 0 8px;font-size:14px}
+.website-scan-brief ul{margin:0;padding-left:18px;display:grid;gap:4px}
+.website-scan-brief li{line-height:1.45}
+.website-scan-brief-ownership{background:#fff7e6;border-radius:6px;padding:4px 6px;list-style-position:inside;margin-left:-18px}
+.website-scan-brief details{margin-top:8px;font-size:13px}
