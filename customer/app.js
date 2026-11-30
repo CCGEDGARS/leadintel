@@ -1070,7 +1070,7 @@ function syncResearchContextStale(){
 function returnToProfileResearch(){closeStrategyHandoff();void window.LeadIntelProfileMarket?.open?.();}
 function researchProfile(){
   const profile=state.market.icps.some(item=>item.active!==false)?LeadIntelMarket.effectiveTargetingProfile(state.profile,state.market):state.profile;
-  return {...profile,researchMarkets:LeadIntelProfile.expandTargetMarkets(profile.targetMarkets)};
+  return {...profile,campaignRequirements:state.market.campaignRequirements||profile.campaignRequirements||"",researchMarkets:LeadIntelProfile.expandTargetMarkets(profile.targetMarkets)};
 }
 function closeResearchPreview(){
   pendingResearchMode="";pendingResearchDraft=null;

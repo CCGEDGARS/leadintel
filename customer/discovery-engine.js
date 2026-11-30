@@ -1106,20 +1106,31 @@
     if(marketState.icps?.length&&!marketState.icps.some(item=>item.active!==false))return [];
     if(![profile.website,profile.companyName,profile.priorityOffers,profile.idealCustomer].some(clean))return [];
     const context=discoverySearchContext(profile,marketState),families=queryFamilies(context,followUp),attempted=new Set(previousQueries.map(x=>clean(x?.query||x).toLowerCase())),results=[];
+    const guidance=context.mode==='balanced'?Market.companyResearchBrief(context.profile,marketState).examples:[];
+    const guided=new Set();
+    for(const row of guidance){
+      const phrase=searchPhrase(row.traits.join(' '),6),key=row.market+'|'+phrase;
+      if(!phrase||guided.has(key))continue;
+      guided.add(key);
+      const route=followUp?' association directory':Market.channelProject(context.profile)?' official company catalogue':' official company services capabilities';
+      families.splice(guided.size-1,0,{route:'market_evidence',market:row.market,phrase:phrase+route,sourceUrl:row.url});
+      if(guided.size===2)break;
+    }
     const checked=followUp?(context.profile.discoveryResearchOutcome?.checkedDomains||[]).map(companyIdentityDomain):[];
     const excluded=[...new Set([...context.excluded,...checked].filter(Boolean))].slice(0,45).map(x=>'-site:'+x).join(' ');
     for(const [index,family] of families.entries())for(const market of context.markets){
       if(results.length>=limit)break;
+      if(family.market&&family.market!==market)continue;
       const signalRow=context.signals[(family.signalIndex||0)%Math.max(context.signals.length,1)]||{};
       const signal=family.route==='signal'?splitList(signalRow.keywords||signalRow.name).map(x=>searchPhrase(x,8)).slice(0,2).join(' '):'';
       const positive=family.route!=='signal'?context.positive.slice(0,4).join(' '):'';
       const codes=market==='United States'?profile.usStates:null;
       const area=codes?.length?(index%2===0?US.states[codes[Math.floor(index/2)%codes.length]]+' operating locations projects showrooms':'US importers distributors private label brands'):'';
-      let query=clean([marketSearchNames(market),area,context.audience,signal,family.phrase,positive,index%3===0?marketSiteFilter(market):''].filter(Boolean).join(' '));
+      let query=clean([marketSearchNames(market),area,family.sourceUrl?'':context.audience,signal,family.phrase,positive,index%3===0?marketSiteFilter(market):''].filter(Boolean).join(' '));
       if(query.length>480)query=query.slice(0,481).replace(/\s+\S*$/,'').slice(0,480);
       for(const token of excluded.split(' ').filter(Boolean))if(query.length+token.length+1<=600)query+=' '+token;
       if(attempted.has(query.toLowerCase()))continue;
-      attempted.add(query.toLowerCase());results.push({id:`${followUp?'discover-followup':'discover'}-${slug(market)}-${index+1}`,market,query,offer:splitList(context.profile.priorityOffers)[0]||'',discoveryRoute:family.route,lookalike:family.route==='lookalike',kind:'market',country:marketRule(market)?.code?.toUpperCase()||''});
+      attempted.add(query.toLowerCase());results.push({id:`${followUp?'discover-followup':'discover'}-${slug(market)}-${index+1}`,market,query,offer:splitList(context.profile.priorityOffers)[0]||'',discoveryRoute:family.route,...(family.sourceUrl?{guidanceSource:family.sourceUrl}:{}),lookalike:family.route==='lookalike',kind:'market',country:marketRule(market)?.code?.toUpperCase()||''});
     }
     return results;
   }
@@ -1133,7 +1144,7 @@
     const follow=plannedDiscoveryQueries(profile,marketState,limit,Array.isArray(attemptedQueries)?attemptedQueries:[],true);
     return follow;
   }
-  function prioritizeCompanyMentions(mentions=[],evidence=[],profile={},limit=30){
+  function prioritizeCompanyMentions(mentions=[],evidence=[],profile={},limit=30,guidance=[]){
     const context=discoverySearchContext(profile,{}),seen=new Set(),rows=[];
     const namePatterns=[...new Set(mentions.map(row=>companyMentionKey(row?.company)).filter(Boolean))].sort((a,b)=>b.length-a.length).map(key=>({key,pattern:new RegExp('(?<![\\p{L}\\p{N}])'+key.split(' ').join('[\\s\\p{P}]+')+'(?![\\p{L}\\p{N}])','giu')}));
     const attributed=new Map();
@@ -1157,7 +1168,8 @@
       const ownSentences=attributedSentences(source,key);
       const matched=targetTerms.filter(term=>evidenceContainsTerm(ownSentences,term)).length;
       const preferred=context.positive.filter(term=>evidenceContainsTerm(ownSentences,term)).length;
-      rows.push({item,index,priority:matched*3+preferred+(domain?1:0)});
+      const supported=guidance.some(example=>clean(example.market).toLowerCase()===clean(item.market||source?.market).toLowerCase()&&example.traits.every(term=>evidenceContainsTerm(ownSentences,term)));
+      rows.push({item,index,priority:matched*3+preferred+(supported?6:0)+(domain?1:0)});
     }
     return rows.sort((a,b)=>b.priority-a.priority||a.index-b.index).slice(0,Math.max(0,Math.min(60,Number(limit)||0))).map(row=>row.item);
   }
@@ -4021,7 +4033,7 @@
       searchFeedback:normalizeSearchFeedback(input.searchFeedback),
       savingMode:input.savingMode===true,
       status:clearOldResults&&input.status!=="running"?"idle":allowedStatus.has(input.status)?input.status:"idle",
-      queries:(clearOldResults?[]:(Array.isArray(input.queries)?input.queries:[])).slice(0,14).map(q=>({id:clean(q.id),market:clean(q.market),query:clean(q.query),offer:clean(q.offer),...(['need','lookalike','signal'].includes(q.discoveryRoute)?{discoveryRoute:q.discoveryRoute}:{}),...(q.language?{language:clean(q.language).slice(0,10)}:{})})).filter(q=>q.id&&q.query),
+      queries:(clearOldResults?[]:(Array.isArray(input.queries)?input.queries:[])).slice(0,14).map(q=>({id:clean(q.id),market:clean(q.market),query:clean(q.query),offer:clean(q.offer),...(['need','lookalike','signal','market_evidence'].includes(q.discoveryRoute)?{discoveryRoute:q.discoveryRoute}:{}),...(q.discoveryRoute==='market_evidence'&&normalizeUrl(q.guidanceSource)?{guidanceSource:normalizeUrl(q.guidanceSource)}:{}),...(q.language?{language:clean(q.language).slice(0,10)}:{})})).filter(q=>q.id&&q.query),
       rawResults:(clearOldResults?[]:(Array.isArray(input.rawResults)?input.rawResults:[])).map(normalizeRaw).filter(item=>item.url&&item.domain),
       candidates:safeCandidates,
       companyMentions:(Array.isArray(input.companyMentions)?input.companyMentions:[]).slice(0,MAX_DISCOVERY_COMPANY_CHECKS).map(safeCompanyMention).filter(item=>item.company&&item.sourceUrl),
