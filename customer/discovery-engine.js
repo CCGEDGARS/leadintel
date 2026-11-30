@@ -3549,7 +3549,16 @@
   // Words in such a sentence that speak of leaving or of another relation to the company. Where they occur the
   // title's role is not kept over the sentence and the row is read as before.
   const LEFT_OR_RELATED=/(?<![\p{L}\p{N}])(?:left|leav\p{L}*|last\s+day|farewell|goodbye|retir\p{L}*|pension\p{L}*|resign\p{L}*|step(?:s|ping|ped)?\s+down|replac\p{L}*|successor\p{L}*|afsked\p{L}*|fratr\p{L}*|forlad\p{L}*|forlod|stopp\p{L}*|slut\p{L}*|lämna\p{L}*|avsked\p{L}*|verl(?:ässt|assen|ieß)\p{L}*|abschied\p{L}*|customers?|kunde\p{L}*|kund\p{L}*|suppliers?|leverand\p{L}*|leverant\p{L}*|partners?|clients?|cases?|referenc\p{L}*|alumn\p{L}*)(?![\p{L}\p{N}])/iu;
-  function malformedBuyerRole(value){return /https?:\/\/|\]\(|#{2,}|\b[\w-]+\.(?:com|org|net|se|lv|uk)\//i.test(clean(value));}
+  function malformedBuyerRole(value){return /https?:\/\/|\]\(|#{2,}|\*\*|\b[\w-]+\.(?:com|org|net|se|lv|uk)\//i.test(clean(value));}
+  // Legal forms printed after a brand ("EXACO Trading Co.", "Exaco Sp. z o.o."). When the company's own pages print one
+  // form and a public source prints only another, that source is about a namesake (live EXACO run, 30 Nov 2026).
+  const NAMESAKE_FORMS='sp\\. ?z ?o\\.? ?o\\.?|s\\.r\\.o\\.?|a\\/s|aps|gmbh|ag|kg|ltd|limited|llc|inc|plc|corp|corporation|bv|nv|sas|sarl|srl|spa|sia|uab|oü|oyj|oy|ab|asa|as|co|company';
+  function brandLegalForms(text,brand){
+    const forms=new Set();if(!brand||brand.length<3)return forms;
+    const pattern=new RegExp('(?:^|[^\\p{L}\\p{N}])'+brand.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?:[ \\t]+[\\p{L}&]+){0,2}?[ \\t]+('+NAMESAKE_FORMS+')\\.?(?=[\\s,;:)|*]|$)','giu');
+    for(const match of String(text||'').matchAll(pattern))forms.add(match[1].toLowerCase().replace(/[\s.]/g,''));
+    return forms;
+  }
   function tracePublicBuyers(rows=[],company='',profile={}){
     const people=[],diagnostics=[],seen=new Set(),companyText=clean(company);
     const escaped=companyText.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -3609,6 +3618,8 @@
       }
       return null;
     };
+    const officialForms=new Set();
+    if(profile.companyDomain)for(const row of rows)if(row.sourceRead===true&&companyIdentityDomain(normalizeUrl(row.url||row.metadata?.sourceURL))===companyIdentityDomain(profile.companyDomain))for(const form of brandLegalForms(String(row.markdown||row.content||'').slice(0,60000).replace(/[*_]/g,' '),brand))officialForms.add(form);
     const officialClaims=[];
     for(const row of rows){
       const url=normalizeUrl(row.url||row.metadata?.sourceURL);
@@ -3677,6 +3688,8 @@
       const explicitCompany=Boolean(explicitCompanyPart);
       const evidencedEmployer=titleEvidence?.employer||(explicitCompanyPart&&!companyNameMatches(explicitCompanyPart,companyText)?clean(explicitCompanyPart):'');
       const officialSource=companyIdentityDomain(rawUrl)===companyIdentityDomain(profile.companyDomain||'');
+      if(officialForms.size&&!officialSource){const forms=brandLegalForms([row.title,row.description,String(row.markdown||row.content||'').slice(0,4000)].join('\n').replace(/[*_]/g,' '),brand);
+        if(forms.size&&![...forms].some(form=>officialForms.has(form))){reject('companyVerification','Namesake: the source names the brand with a legal form the company website does not use');continue;}}
       if(!companyText||!(companyPattern.test(context)||headline)||(!employment&&!explicitCompany&&!officialSource&&!titleEmploymentPart&&!snippetEmployer)){reject('companyVerification','Result has no exact target-company employment evidence');continue;}
       // A past job elsewhere must not invalidate an explicitly current target role.
       const formerPattern=new RegExp('(?:former|previous|past|ex-|formerly|worked at|tidigare)[^.!?\\n|]{0,100}'+escaped,'iu');
