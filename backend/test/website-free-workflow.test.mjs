@@ -120,6 +120,22 @@ for(const mode of ['description','pdf','country only'])test('website-free '+mode
     assert.equal(await page.evaluate(()=>LeadIntelPageQuality.require('profile','approve')),false);
     assert.equal(await page.evaluate(()=>LeadIntelPageQuality.require('profile','research')),false);
     assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_state')).answers),completed);
+    if(mode==='pdf'){
+     const objective=page.locator('.intel-objective-review');
+     const proposed=await objective.locator('blockquote').innerText();
+     assert.ok(proposed.trim());
+     await objective.locator('summary').click();
+     const updated='Find distributors in Sweden for custom steel assemblies.';
+     await objective.getByRole('textbox').fill(updated);
+     await objective.getByRole('button',{name:'Save objective'}).click();
+     await objective.waitFor({state:'detached'});
+     const save=await page.evaluate(()=>LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true}));
+     assert.equal(save.saved,true);await page.reload();await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready);
+     await page.locator('#step-3.active [data-intel-field="commercialObjective"]').getByText(updated,{exact:true}).waitFor();
+     assert.equal(await objective.count(),0);
+     assert.equal((await f.getState()).payload.main.workspaceGoals.successOutcome,updated);
+    }
+
     await page.locator('#approve-profile').click();
     const review=page.locator('[data-li-confirm]');
     await review.waitFor({timeout:3500});

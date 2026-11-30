@@ -48,5 +48,18 @@ test('user input does not imply independently verified high confidence',()=>{
  const html=UI.renderCoreCard('decisionMakers',{value:'Sales Director',status:'user_confirmed',confidence:'high'});
  assert.match(html,/Provided by you/);assert.doesNotMatch(html,/High confidence/);
  const review=UI.renderAttention({canonical:{diagnostics:[{field:'commercialObjective',state:'missing'}]}});
- assert.match(review,/Needs your attention/);assert.match(review,/Commercial Objective: not yet provided/);
+ assert.match(review,/Add your commercial objective/);assert.doesNotMatch(review,/data-confirm-objective|signals require review/);
+});
+
+test('only active conflicting signals appear with their actual names and Strategy consequence',()=>{
+ const brain=globalThis.LeadIntelCompanyBrain;globalThis.LeadIntelCompanyBrain=require('../company-brain');
+ try{
+  const profile={exclusions:'No tenders',recommendedSignals:[{name:'Obsolete tender recommendation'}]};
+  const market={signals:[{name:'Public procurement notices'},{name:'Factory openings'},{name:'Inactive tender',active:false}]};
+  const html=UI.renderAttention(profile,market);
+  assert.match(html,/Public procurement notices/);assert.match(html,/before activating Strategy/);
+  assert.doesNotMatch(html,/Obsolete tender|Factory openings|Inactive tender/);
+  profile.exclusions='Exclude lowest price tenders';assert.match(UI.renderAttention(profile,market),/if relevant/);
+  profile.exclusions='Retail only';assert.equal(UI.renderAttention(profile,market),'');
+ }finally{globalThis.LeadIntelCompanyBrain=brain;}
 });

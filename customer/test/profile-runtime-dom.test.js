@@ -8,7 +8,7 @@ const root=path.join(__dirname,'..');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8');
 const MAIN='leadintel_customer_v2_state';
 
-function harness({step=3,canonicalBeforeInit=false}={}){
+function harness({step=3,canonicalBeforeInit=false,pendingObjective=false}={}){
   const errors=[];
   const console=new VirtualConsole();console.on('jsdomError',error=>errors.push(error));
   // Use the shipping document. In particular, do not add back the gaps panel
@@ -24,7 +24,7 @@ function harness({step=3,canonicalBeforeInit=false}={}){
   w.eval(read('evidence-view.js').slice(read('evidence-view.js').indexOf('(function(root,factory)')));
   const answers=Object.fromEntries(w.LeadIntelStep2Brief.FIELD_IDS.map(id=>[id,`Confirmed ${id}`]));
   Object.assign(answers,{priority_offers:'Industrial maintenance and installation services',ideal_customer:'Manufacturing plants',buyer_roles:'Maintenance Director; Operations Director',exclusions:'Residential customers',buying_triggers:'Factory expansion and equipment upgrades',buying_outcomes:'Reliable production and shorter downtime'});
-  const saved={step,website:'https://seller.example/',targetMarkets:['Sweden'],answers,answerStatus:Object.fromEntries(Object.keys(answers).map(key=>[key,'user'])),documents:[],additionalLinks:[],scrapedSources:[{url:'https://seller.example/',type:'website',title:'Seller',text:'Seller provides industrial maintenance and equipment installation services for manufacturing plants.',status:'ready'}],approved:true,market:{strategyApproved:true},workspaceGoals:{successOutcome:'Research suitable manufacturers'}};
+  const saved={step,website:'https://seller.example/',targetMarkets:['Sweden'],answers,answerStatus:Object.fromEntries(Object.keys(answers).map(key=>[key,'user'])),documents:[],additionalLinks:[],scrapedSources:[{url:'https://seller.example/',type:'website',title:'Seller',text:'Seller provides industrial maintenance and equipment installation services for manufacturing plants.',status:'ready'}],approved:true,market:{strategyApproved:true},workspaceGoals:{successOutcome:pendingObjective?'':'Research suitable manufacturers'}};
   saved.profile=w.LeadIntelProfile.buildCompanyIntelligenceProfile(saved);
   saved.targetingConfirmation=w.LeadIntelTargeting.confirm(saved);
   w.localStorage.setItem(MAIN,JSON.stringify(saved));
@@ -164,5 +164,36 @@ test('canonical offer edits rebase current core ICPs while preserving custom str
   state.market.researchStatus='running';state.market.researchResults=[{url:'https://research.example/new'}];
   const runtime=h.w.LeadIntelIntelligenceProfileRuntime;runtime.enterEditMode();const input=h.w.document.querySelector('[data-profile-field="priorityOffers"]');input.value='New reviewed maintenance offer';assert.equal(runtime.saveCanonicalEdits(),true);
   const saved=h.saved();assert.equal(saved.market.icps[0].offers,input.value);assert.equal(saved.market.icps[0].buyerRoles,'Current buyer');assert.equal(saved.market.icps[1].offers,'Manual offer');assert.equal(saved.market.researchStatus,'running');assert.equal(saved.market.researchResults[0].url,'https://research.example/new');
+ }finally{h.close();}
+});
+
+for(const action of ['confirm','edit','stale'])test('commercial objective attention card handles '+action+' on Profile',()=>{
+ const h=harness({pendingObjective:true,canonicalBeforeInit:true});
+ try{
+  h.init();const doc=h.w.document,card=doc.querySelector('.intel-objective-review');
+  const original=h.saved().profile.canonical.fields.commercialObjective;
+  assert.equal(card.querySelector('blockquote').textContent,original.value);
+  assert.doesNotMatch(card.textContent,/signals/);
+  const next=action==='edit'?'Find US retail partners for greenhouse resale':original.value;
+  if(action==='edit'){
+   card.querySelector('summary').click();card.querySelector('textarea').value=next;card.querySelector('[data-save-objective]').click();
+  }else{
+   if(action==='stale'){
+    const changed=h.saved();changed.profile.canonical.fields.commercialObjective.value='Newer objective';
+    h.w.localStorage.setItem(MAIN,JSON.stringify(changed));
+   }
+   card.querySelector('[data-confirm-objective]').click();
+  }
+  const saved=h.saved();
+  if(action==='stale'){assert.equal(saved.profile.canonical.fields.commercialObjective.value,'Newer objective');assert.match(doc.querySelector('#toast').textContent,/profile changed/i);return;}
+  assert.equal(h.state().workspaceGoals.successOutcome,next);
+  assert.equal(saved.profile.canonical.fields.commercialObjective.status,'user_confirmed');
+  assert.equal(saved.profile.canonical.diagnostics.find(row=>row.field==='commercialObjective').state,'known');
+  assert.equal(saved.approved,false);
+  if(action==='confirm')assert.ok(original.sourceIds.every(id=>saved.profile.canonical.fields.commercialObjective.sourceIds.includes(id)));
+  h.w.LeadIntelCustomerNavigation.setStep(2);h.w.LeadIntelCustomerNavigation.setStep(3);
+  assert.equal(doc.querySelector('.intel-objective-review'),null);assert.match(doc.querySelector('[data-intel-field="commercialObjective"]').textContent,/Provided by you/);
+  assert.equal(h.w.LeadIntelProfile.normalizeSavedState(saved).workspaceGoals.successOutcome,next);
+  assert.deepEqual(h.errors,[]);
  }finally{h.close();}
 });
