@@ -1036,17 +1036,17 @@ async function extractResearchPages(results,mode,signal,{previouslyExtracted=[],
     }catch(error){assertMarketResearchRun(run,signal);run?.recordError?.("Firecrawl extraction",item.url,error);return item;}
   },{concurrency:2});
 }
-async function verifyResearchWithGemini(mode,profile,results,signals,signal){
-  const unavailable=reason=>({status:"unavailable",provider:"gemini",role:"verification",web_search:false,reason});
+async function verifyResearchEvidence(mode,profile,results,signals,signal){
+  const unavailable=reason=>({status:"unavailable",provider:"none",role:"verification",web_search:false,reason});
   const run=signal?.leadIntelResearchRun,context=run?.context||captureStrategyContext(true);assertMarketResearchRun(run,signal);
-  if(!["deep","intelligence"].includes(mode))return {status:"idle",provider:"gemini",role:"verification",web_search:false,reason:"Verification is reserved for Market Research and Deep Analysis"};
+  if(!["deep","intelligence"].includes(mode))return {status:"idle",provider:"none",role:"verification",web_search:false,reason:"Verification is reserved for Market Research and Deep Analysis"};
   if(!results.length)return unavailable("No evidence was available to verify");
   const bridge=await waitForMarketServerBridge();assertStrategyContext(context);assertMarketResearchRun(run,signal);const workspace=bridge?.workspace;
-  if(!bridge?.session?.authenticated||!workspace?.id)return unavailable("Sign in to use Gemini verification");
+  if(!bridge?.session?.authenticated||!workspace?.id)return unavailable("Sign in to review the evidence");
   const payload=globalThis.LeadIntelResearchVerification.buildVerificationPayload({mode,profile,signals,results});
   const response=await fetch(`${LEADINTEL_API}/api/ai/research-verification?workspace_id=${encodeURIComponent(workspace.id)}`,{method:"POST",credentials:"include",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(payload),signal});
   const data=await response.json().catch(()=>({}));assertStrategyContext(context);assertMarketResearchRun(run,signal);
-  if(!response.ok)return unavailable(data.error||`Gemini verification returned ${response.status}`);return data;
+  if(!response.ok)return unavailable(data.error||`Evidence review returned ${response.status}`);return data;
 }
 function readResearchSettings(sourceTypesChanged=false){
   const sourceTypes=[...document.querySelectorAll('#research-source-types input:checked')].map(input=>input.value);
@@ -1083,12 +1083,12 @@ function researchModeUi(mode){
   return selected==="intelligence"?{
     label:"Deep Analysis",
     estimate:"usually 5–10 minutes",
-    method:"LeadIntel performs the widest investigation across active buying signals and selected source categories. Your selected researcher discovers relevant public pages; Firecrawl extracts evidence and checks specific URLs; Gemini independently cross-checks only the collected evidence.",
+    method:"LeadIntel performs the widest investigation across active buying signals and selected source categories. Your selected researcher discovers relevant public pages; Firecrawl extracts evidence and checks specific URLs; your selected second researcher checks the collected passages.",
     discoveryNote:"Deep Analysis adds broad strategic context. The Companies stage still runs its own search and applies the same qualification checks."
   }:selected==="deep"?{
     label:"Market Research",
     estimate:"usually 2–4 minutes",
-    method:"LeadIntel rotates across more active buying signals and the source categories you selected. Your selected researcher discovers relevant public pages; Firecrawl extracts evidence and checks specific URLs; Gemini independently cross-checks only the collected evidence.",
+    method:"LeadIntel rotates across more active buying signals and the source categories you selected. Your selected researcher discovers relevant public pages; Firecrawl extracts evidence and checks specific URLs; your selected second researcher checks the collected passages.",
     discoveryNote:"Market Research is the recommended starting point for Companies. The Companies stage runs its own search and checks each match against your active market and buying signals."
   }:{
     label:"Quick Overview",
@@ -1097,6 +1097,12 @@ function researchModeUi(mode){
     discoveryNote:"Quick Overview collects a lighter market evidence set. The Companies stage still runs a separate search and the selected company target stays the same, but it has less context for ranking matches. Market Research is recommended for a fuller starting point."
   };
 }
+function updateResearchPreviewProviders(){
+  if(!pendingResearchMode)return;
+  const providerNotice=globalThis.LeadIntelAttentionModel?.researchProviderNotice?.(globalThis.LeadIntelAttention?.providerStatus?.()||{},pendingResearchMode)||"";
+  const providerNode=$("research-preview-providers");if(providerNode){providerNode.textContent=providerNotice;providerNode.hidden=!providerNotice;}
+}
+window.addEventListener("leadintel:provider-status",updateResearchPreviewProviders);
 function openResearchPreview(mode){
   if(!state.profile){showToast("Add company information and a target market in Setup first");return;}
   pendingResearchMode=normalizeResearchMode(mode);
@@ -1117,8 +1123,7 @@ function openResearchPreview(mode){
   $("research-preview-sources").textContent=labels.join(", ")||"No source categories selected";
   $("research-preview-method").textContent=modeUi.method;
   $("research-preview-discovery-note").textContent=modeUi.discoveryNote;
-  const providerNotice=globalThis.LeadIntelAttentionModel?.researchProviderNotice?.(globalThis.LeadIntelAttention?.providerStatus?.()||{})||"";
-  const providerNode=$("research-preview-providers");if(providerNode){providerNode.textContent=providerNotice;providerNode.hidden=!providerNotice;}
+  updateResearchPreviewProviders();
   const suggestions=LeadIntelMarket.buildSuggestedSources(profile,state.market.signals,sourceTypes,language);const added=new Set(state.market.researchCustomSources||[]);
   $("research-suggested-sources").innerHTML=suggestions.length?suggestions.map((item,index)=>`<label><input type="checkbox" data-suggested-source value="${esc(item.url)}" ${added.has(item.url)?"checked disabled":""}><span><strong>${esc(item.name)}</strong><small>${esc(item.reason)}</small><code>${esc(item.url)}</code></span></label>`).join(""):"<p>No specific site recommendations are available for the selected market and source categories. You can still add any public URL manually.</p>";
   $("add-suggested-sources").hidden=!suggestions.length;$("add-suggested-sources").disabled=!suggestions.some(item=>!added.has(item.url));
@@ -1158,7 +1163,7 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
   if(previewDraft)renderResearchControls();
   const runtime=LeadIntelMarket.researchRuntimePolicy(mode),limits=LeadIntelMarket.RESEARCH_MODES[mode],run=beginMarketResearchRun(mode,runtime);if(!run)return;
   let started=false,totalJobs=0,completedJobs=0,taskId,elapsedTimer;
-  const taskCentre=window.LeadIntelTaskCentre,requestsGemini=["deep","intelligence"].includes(mode),researchButtons=[$("run-market-research"),$("run-detailed-research"),$("run-market-intelligence")].filter(Boolean);
+  const taskCentre=window.LeadIntelTaskCentre,requestsReview=["deep","intelligence"].includes(mode),researchButtons=[$("run-market-research"),$("run-detailed-research"),$("run-market-intelligence")].filter(Boolean);
   const previous={results:[...state.market.researchResults],opportunities:[...state.market.opportunities],conditions:state.market.marketConditions,quality:state.market.researchQuality,lastResearchAt:state.market.lastResearchAt,fingerprint:state.market.researchContextFingerprint,verification:state.market.researchVerification};
   let profile,signals,outcomeBuilt=false;
   let results=[],openAiAvailable=true,openAiSuccesses=0,openAiFailures=0,firecrawlSuccesses=0,firecrawlFailures=0;
@@ -1169,9 +1174,7 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
   const buildOutcome=()=>{
     outcomeBuilt=true;selectOutcomeEvidence();
     state.market.researchResults=mergeRetainedResearchEvidence(previous.results,results);
-    const usable=results.filter(item=>(!["model_summary","search_excerpt"].includes(item.evidenceKind)||item.extractedAt)&&item.verification?.relevance!=="reject"&&!item.verification?.contradiction);
-    if(results.length){state.market.opportunities=LeadIntelMarket.buildMarketOpportunities(profile,state.market.icps,signals,results,contentLanguage());state.market.marketConditions=mode==="quick"?null:globalThis.LeadIntelMarketConditions?.buildPack(usable)||null;}
-    state.market.researchQuality=globalThis.LeadIntelMarketConditions?.buildQualityGate(usable,{mode})||null;
+    applyReviewedMarketOutcome(mode,profile,signals,results);
   };
   const publish=()=>{assertMarketResearchRun(run);state.market.researchExecution=JSON.parse(JSON.stringify(run.execution));if(saveState()===false)throw Error("Research evidence could not be saved; resolve workspace synchronization before retrying");assertMarketResearchRun(run);renderResearchStatus();};
   const recordResearchError=(provider,query,error)=>{assertMarketResearchRun(run);if(state.market.researchErrors.length>=12)return;state.market.researchErrors.push({provider,query:String(query||"").slice(0,180),message:String(error?.message||error||"Request failed").replace(/\s+/g," ").trim().slice(0,240)});};run.recordError=recordResearchError;
@@ -1194,8 +1197,8 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
     state.market.researchQuality=null;state.market.researchContextStale=false;state.market.researchContextFingerprint=run.context.signature;
     state.market.researchQueries=queries;state.market.researchResults=previous.results;state.market.researchErrors=retryOnly?state.market.researchErrors.filter(item=>!["ai discovery","openai"].includes(String(item.provider).toLowerCase())):[];
     state.market.researchStatus="running";state.market.researchStartedAt=run.startedAt;state.market.researchPhase="finding";state.market.strategyApproved=false;
-    state.market.researchSourceStatus={...state.market.researchSourceStatus,discovery:queries.length?"running":"idle",openai:"idle",anthropic:"idle",...(state.market.researchSourceStatus.perplexity?{perplexity:"idle"}:{}),...(!retryOnly?{firecrawl:"running",gemini:requestsGemini?"running":"idle"}:{})};
-    if(!retryOnly)state.market.researchVerification={status:requestsGemini?"running":"idle",provider:"gemini",role:"verification",webSearch:false,reason:"",summary:"",disagreements:[],missingEvidence:[],verifiedAt:""};
+    state.market.researchSourceStatus={...state.market.researchSourceStatus,discovery:queries.length?"running":"idle",openai:"idle",anthropic:"idle",...(state.market.researchSourceStatus.perplexity?{perplexity:"idle"}:{}),...(!retryOnly?{firecrawl:"running",gemini:"idle"}:{})};
+    if(!retryOnly)state.market.researchVerification={status:requestsReview?"running":"idle",provider:"none",role:"verification",webSearch:false,reason:"",summary:"",disagreements:[],missingEvidence:[],verifiedAt:""};
     state.market.researchProgress={completed:0,total:totalJobs};if(retryOnly)state.market.openAiRetryProgress={completed:0,total:queries.length,attempt:1,startedAt:run.startedAt,deadlineAt:run.deadlineAt};publish();renderMarketStrategy();
     elapsedTimer=setInterval(()=>{if(marketResearchScopeCurrent(run)&&!run.controller.signal.aborted)renderResearchStatus();},1000);researchElapsedTimer=elapsedTimer;
     researchButtons.forEach(button=>{button.disabled=true;button.textContent="Researching…";});
@@ -1213,7 +1216,7 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
       const firecrawlJob=async()=>{if(!job.firecrawl)return [];try{const rows=await marketResearchRequest(run,signal=>searchMarket(query,limits.resultsPerQuery,signal),runtime.requestTimeoutMs,"Firecrawl search",job.firecrawl);assertMarketResearchRun(run);firecrawlSuccesses++;run.acceptResults(rows);return rows;}catch(error){assertMarketResearchRun(run);firecrawlFailures++;recordResearchError("Firecrawl",query.query,error);return [];}};
       const found=await Promise.all([openAiJob(),firecrawlJob()]);assertMarketResearchRun(run);completedJobs++;updateProgress();return found;
     };
-    const verificationReceipt=requestsGemini&&!retryOnly?recordMarketResearchReceipt(run,"gemini","verification","Collected evidence"):null;
+    const verificationReceipt=requestsReview&&!retryOnly?recordMarketResearchReceipt(run,"ai","verification","Collected evidence"):null;
     const customJobs=customSources.map((url,index)=>({url,index,receipt:recordMarketResearchReceipt(run,"firecrawl","custom_source",url)}));
     await LeadIntelMarket.mapWithConcurrency(queries.map(queryReceipts),executeQuery,{concurrency:runtime.concurrency});assertMarketResearchRun(run);
     await LeadIntelMarket.mapWithConcurrency(customJobs,async job=>{assertMarketResearchRun(run);try{const rows=await marketResearchRequest(run,signal=>searchCustomSource(job.url,job.index,signal),runtime.requestTimeoutMs,"Custom source",job.receipt);assertMarketResearchRun(run);firecrawlSuccesses++;addResults(rows);}catch(error){assertMarketResearchRun(run);firecrawlFailures++;recordResearchError("Custom URL",job.url,error);}completedJobs++;updateProgress();},{concurrency:runtime.concurrency});assertMarketResearchRun(run);
@@ -1231,15 +1234,15 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
     }
     // Verification IDs and coverage refer to the same deduplicated sources saved in the report.
     selectOutcomeEvidence();
-    if(requestsGemini&&!retryOnly){
+    if(requestsReview&&!retryOnly){
       state.market.researchPhase="verifying";publish();const receipt=verificationReceipt;
-      try{const payload=await marketResearchRequest(run,signal=>verifyResearchWithGemini(mode,profile,results,signals,signal),runtime.requestTimeoutMs,"Gemini verification",receipt);assertMarketResearchRun(run);const verified=globalThis.LeadIntelResearchVerification.applyVerification(results,payload);results=verified.results;state.market.researchVerification=verified.verification;state.market.researchSourceStatus.gemini=verified.verification.status;if(receipt){receipt.status=verified.verification.status;receipt.reason=verified.verification.reason;receipt.resultCount=verified.verification.coverage?.reviewed||0;}}
-      catch(error){assertMarketResearchRun(run);recordResearchError("Gemini","Verification",error);state.market.researchSourceStatus.gemini="unavailable";state.market.researchVerification={status:"unavailable",provider:"gemini",role:"verification",webSearch:false,reason:String(error?.message||"Verification did not complete").slice(0,300),summary:"",disagreements:[],missingEvidence:[],verifiedAt:""};}
+      try{const payload=await marketResearchRequest(run,signal=>verifyResearchEvidence(mode,profile,results,signals,signal),runtime.requestTimeoutMs,"Evidence review",receipt);assertMarketResearchRun(run);const verified=globalThis.LeadIntelResearchVerification.applyVerification(results,payload);results=verified.results;state.market.researchVerification=verified.verification;if(receipt){receipt.provider=payload.provider==='none'?'ai':payload.provider||'ai';receipt.status=verified.verification.status==='skipped'?'not_run':verified.verification.status;receipt.reason=verified.verification.reason;receipt.resultCount=verified.verification.coverage?.reviewed||0;}}
+      catch(error){assertMarketResearchRun(run);recordResearchError("Evidence reviewer","Verification",error);state.market.researchVerification={status:"unavailable",provider:"none",role:"verification",webSearch:false,reason:String(error?.message||"Verification did not complete").slice(0,300),summary:"",disagreements:[],missingEvidence:[],verifiedAt:""};}
     }
     assertMarketResearchRun(run);state.market.researchSourceStatus.discovery=!queries.length?"idle":!openAiAvailable?"unavailable":openAiFailures?openAiSuccesses?"partial":"error":"complete";
     if(!retryOnly)state.market.researchSourceStatus.firecrawl=firecrawlFailures?firecrawlSuccesses?"partial":"error":"complete";
     state.market.researchPhase="building";publish();buildOutcome();
-    const incomplete=openAiFailures+firecrawlFailures+state.market.researchErrors.length>0||!openAiAvailable||state.market.researchQuality?.passed===false||(requestsGemini&&state.market.researchSourceStatus.gemini!=="complete");
+    const incomplete=openAiFailures+firecrawlFailures+state.market.researchErrors.length>0||!openAiAvailable||state.market.researchQuality?.passed===false||(requestsReview&&!["complete","skipped"].includes(state.market.researchVerification?.status));
     state.market.researchStatus=!results.length?(previous.results.length?"partial":"error"):incomplete?"partial":"complete";run.execution.status=state.market.researchStatus;
     if(retryOnly)state.market.lastOpenAiRetry={attempts:run.execution.receipts.filter(item=>item.provider==="ai").reduce((n,item)=>n+item.attempt,0),responseTimeMs:Date.now()-run.startedAt,status:state.market.researchSourceStatus.discovery,failureReason:openAiFailures?"One or more discovery queries remained unavailable":""};
   }catch(error){
@@ -1251,13 +1254,12 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
       const cancelled=run.controller.signal.aborted;for(const receipt of run.execution.receipts)if(["planned","running"].includes(receipt.status)){receipt.status=receipt.status==="planned"?"not_run":"cancelled";receipt.completedAt=Date.now();}
       if(cancelled){run.execution.status="cancelled";state.market.researchErrors=[{provider:"LeadIntel",query:"Research run",message:run.stopReason||"Market research cancelled"},...state.market.researchErrors].slice(0,12);}run.execution.stopReason=run.stopReason;run.execution.completedAt=Date.now();
       for(const provider of ["openai","anthropic","firecrawl","gemini","perplexity"]){
-        if(provider==="gemini"&&requestsGemini)continue;
         if(!run.execution.receipts.some(row=>row.provider===provider))continue;
-        const receipts=run.execution.receipts.filter(row=>row.provider===provider),completed=receipts.some(row=>["complete","zero_results"].includes(row.status));
+        const receipts=run.execution.receipts.filter(row=>row.provider===provider),completed=receipts.some(row=>["partial","complete","zero_results"].includes(row.status));
         state.market.researchSourceStatus[provider]=completed?(receipts.every(row=>["complete","zero_results"].includes(row.status))?"complete":"partial"):"unavailable";
       }
       if(state.market.researchSourceStatus.discovery==="running")state.market.researchSourceStatus.discovery="unavailable";
-      if(state.market.researchVerification?.status==="running"){state.market.researchSourceStatus.gemini="unavailable";const attempted=run.execution.receipts.some(row=>row.provider==="gemini"&&row.attempt>0);state.market.researchVerification={...state.market.researchVerification,status:"unavailable",reason:(attempted?"Verification interrupted: ":"Verification not started: ")+(run.stopReason||"Research ended before verification completed")};}
+      if(state.market.researchVerification?.status==="running"){const attempted=run.execution.receipts.some(row=>row.stage==="verification"&&row.attempt>0);state.market.researchVerification={...state.market.researchVerification,status:"unavailable",reason:(attempted?"Verification interrupted: ":"Verification not started: ")+(run.stopReason||"Research ended before verification completed")};}
       // Cancellation stops provider work, not the local handoff of already acquired
       // evidence. Reuse the normal quality/scoring path without new requests.
       if(results.length&&!outcomeBuilt&&profile&&signals){
@@ -1280,6 +1282,55 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
 function stopOpenAiCountdown(){if(openAiCountdownTimer){clearInterval(openAiCountdownTimer);openAiCountdownTimer=null;}}
 function startOpenAiCountdown(){stopOpenAiCountdown();openAiCountdownTimer=setInterval(()=>{if(!state.market.openAiRetryProgress){stopOpenAiCountdown();return;}renderResearchStatus();},1000);}
 function openAiRetryStatus(progress={}){const total=Math.max(1,Number(progress.total)||1);const completed=Math.min(Number(progress.completed)||0,total);const current=Math.min(completed+1,total);const remaining=Math.max(0,Math.ceil(((Number(progress.deadlineAt)||Date.now())-Date.now())/1000));const attempt=Math.max(1,Number(progress.attempt)||1);return `AI discovery ${current}/${total} queries · attempt ${attempt}/2 · ${remaining}s remaining`;}
+function applyReviewedMarketOutcome(mode,profile,signals,results){
+    const usable=results.filter(item=>(!["model_summary","search_excerpt"].includes(item.evidenceKind)||item.extractedAt)&&item.verification?.relevance!=="reject"&&!item.verification?.contradiction);
+    if(results.length){state.market.opportunities=LeadIntelMarket.buildMarketOpportunities(profile,state.market.icps,signals,results,contentLanguage());state.market.marketConditions=mode==="quick"?null:globalThis.LeadIntelMarketConditions?.buildPack(usable)||null;}
+    state.market.researchQuality=globalThis.LeadIntelMarketConditions?.buildQualityGate(usable,{mode})||null;
+}
+async function retryEvidenceReview(button){
+  let market=state.market;const mode=market.researchMode;
+  if(market.researchContextStale||market.researchContextFingerprint!==researchContextFingerprint()){
+    showToast("The Strategy has changed. Review the current research plan.");return;
+  }
+  const pending=market.researchResults.filter(row=>!row.verification).slice(0,60);
+  if(!pending.length)return;
+  const run=beginMarketResearchRun(mode,{overallTimeoutMs:55000});if(!run)return;
+  button.disabled=true;button.textContent="Reviewing saved evidence…";
+  const receipt=recordMarketResearchReceipt(run,"ai","verification","Retry saved evidence");
+  try{
+    const profile=researchProfile(),signals=market.signals;
+    const payload=await marketResearchRequest(run,signal=>verifyResearchEvidence(mode,profile,pending,signals,signal),50000,"Evidence review",receipt);
+    assertMarketResearchRun(run);
+    market=state.market;
+    const reviewed=globalThis.LeadIntelResearchVerification.applyVerification(pending,payload);
+    const updates=new Map(reviewed.results.filter(row=>row.verification).map(row=>[row.url,row.verification]));
+    market.researchResults=market.researchResults.map(row=>updates.has(row.url)?{...row,verification:updates.get(row.url)}:row);
+    const total=market.researchResults.length,checked=market.researchResults.filter(row=>row.verification).length;
+    const verification=reviewed.verification;
+    if(["partial","complete"].includes(verification.status)){
+      verification.status=checked===total?"complete":"partial";
+      verification.coverage={supplied:total,eligible:pending.length,reviewed:checked,omitted:0,unreviewed:total-checked};
+      verification.reason=checked===total?"":`${checked} of ${total} saved sources reviewed.`;
+      market.researchErrors=(market.researchErrors||[]).filter(row=>row.query!=="Verification");
+      applyReviewedMarketOutcome(mode,profile,signals,market.researchResults);
+    }
+    receipt.provider=payload.provider==="none"?"ai":payload.provider||"ai";
+    receipt.status=verification.status==="skipped"?"not_run":verification.status;
+    receipt.resultCount=updates.size;receipt.reason=verification.reason;
+    market.researchVerification=verification;
+    const otherFailures=(market.researchErrors||[]).length||market.researchQuality?.passed===false||
+      (market.researchExecution?.receipts||[]).some(row=>row.stage!=="verification"&&["unavailable","failed","partial","cancelled","not_run"].includes(row.status));
+    market.researchStatus=otherFailures||!["complete","skipped"].includes(verification.status)?"partial":"complete";
+    if(market.researchExecution){
+      market.researchExecution.receipts.push(receipt);
+      market.researchExecution.status=market.researchStatus;
+      market.researchExecution.completedAt=Date.now();
+    }
+    if(saveState()===false)throw Error("Workspace save was not confirmed");
+    await researchReportUi?.capture();
+  }catch(error){if(marketResearchScopeCurrent(run))showToast(String(error.message||"Evidence review could not finish"));}
+  finally{const current=marketResearchScopeCurrent(run);finishMarketResearchRun(run);if(current)renderMarketStrategy();}
+}
 async function retryOpenAiDiscovery(){
   if(activeMarketResearchRun&&marketResearchScopeCurrent(activeMarketResearchRun)&&!activeMarketResearchRun.controller.signal.aborted)return;
   if(state.market.researchContextStale||state.market.researchQuality?.passed===false)return runMarketResearch(state.market.researchMode);
@@ -1324,7 +1375,7 @@ function renderMarketOpportunities(){
     <details class="opportunity-analysis"><summary>View detailed analysis</summary>
       <p class="opportunity-hypothesis" lang="${contentLanguage()}">${esc(opp.hypothesis)}</p>
       <div class="score-grid">${scoreCell("Fit",opp.score.fit)}${scoreCell("Intent",opp.score.intent)}${scoreCell("Timing",opp.score.timing)}${scoreCell("Value",opp.score.value)}${scoreCell("Evidence",opp.score.evidence)}</div>
-      <div class="evidence-links" lang="${contentLanguage()}">${opp.evidence.length?opp.evidence.map(source=>`<a href="${esc(source.url)}" target="_blank" rel="noopener"><strong>${esc(source.displayTitle||source.title)}</strong><small>${esc(source.displayDescription||source.description||source.title).slice(0,180)}</small>${source.verification?`<small class="verification-note">Gemini cross-check · ${esc(source.verification.relevance)} relevance${source.verification.commercialFit!=="unknown"?` · ${esc(source.verification.commercialFit)} commercial fit`:""}</small>`:""}</a>`).join(""):`<div class="evidence-none">No live public evidence was returned. LeadIntel has kept this as a low-evidence hypothesis instead of inventing support.</div>`}</div>
+      <div class="evidence-links" lang="${contentLanguage()}">${opp.evidence.length?opp.evidence.map(source=>`<a href="${esc(source.url)}" target="_blank" rel="noopener"><strong>${esc(source.displayTitle||source.title)}</strong><small>${esc(source.displayDescription||source.description||source.title).slice(0,180)}</small>${source.verification?`<small class="verification-note">${esc(source.verification.provider||"gemini")} cross-check · ${esc(source.verification.relevance)} relevance${source.verification.commercialFit!=="unknown"?` · ${esc(source.verification.commercialFit)} commercial fit`:""}</small>`:""}</a>`).join(""):`<div class="evidence-none">No live public evidence was returned. LeadIntel has kept this as a low-evidence hypothesis instead of inventing support.</div>`}</div>
     </details>
   </article>`).join("");
 }
@@ -1334,7 +1385,7 @@ function researchProgressView(){
   const progress=retry||state.market.researchProgress||{completed:0,total:state.market.researchQueries?.length||1};
   const total=Math.max(1,Number(progress.total)||1),completed=Math.min(total,Number(progress.completed)||0);
   const sources=state.market.researchSourceStatus||{};
-  const phase=retry?"retrying":state.market.researchPhase||(completed===0?"finding":completed<total?"extracting":sources.gemini==="running"?"verifying":"building");
+  const phase=retry?"retrying":state.market.researchPhase||(completed===0?"finding":completed<total?"extracting":state.market.researchVerification?.status==="running"?"verifying":"building");
   const labels={finding:"Finding evidence",extracting:"Extracting information and checking source pages",following:"Closing evidence gaps",verifying:"Verifying findings",building:"Building opportunities",retrying:"Retrying source discovery",complete:"Complete"};
   const workPercent=Math.round(completed/total*80);
   const percent=retry?Math.min(88,workPercent):phase==="verifying"?92:phase==="building"?96:phase==="complete"?100:Math.min(80,workPercent);
@@ -1475,10 +1526,12 @@ function renderResearchStatus(){
     }else if(state.market.openAiRetryProgress){const progress=state.market.openAiRetryProgress;statusNode.dataset.status="complete-with-warning";statusNode.innerHTML=`<span class="research-status-icon" aria-hidden="true">↻</span><span class="research-status-copy"><strong>Retrying discovery…</strong><small>${esc(openAiRetryStatus(progress))} · ${count} Firecrawl evidence source${count===1?"":"s"} preserved.</small></span><button type="button" class="secondary-btn research-recovery-action" disabled>Working…</button>`;}
     else if(completedWithEvidence){
       const warning=status==="partial"?(["unavailable","error"].includes(discoveryStatus)?"AI page discovery was unavailable. Saved evidence is preserved; review the incomplete checks below.":"Some research checks were unavailable. Saved results are preserved."):"";
-      const providerSummary=status==="complete"?`Public-source research checks completed${["deep","intelligence"].includes(state.market.researchMode)&&sources.gemini==="complete"?" · Gemini verification completed":""}.`:"";
+      const providerSummary=status==="complete"?`Public-source research checks completed${["deep","intelligence"].includes(state.market.researchMode)&&state.market.researchVerification?.status==="complete"?` · Evidence reviewed by ${state.market.researchVerification.provider}`:state.market.researchVerification?.status==="skipped"?" · Independent review skipped":""}.`:"";
       const retry=status==="partial"&&(["partial","error","unavailable"].includes(discoveryStatus)||state.market.researchQuality?.passed===false)?`<button type="button" class="secondary-btn research-recovery-action" data-extend-openai>Retry incomplete checks</button>`:"";
-      statusNode.innerHTML=`<span class="research-status-icon" aria-hidden="true">${status==="partial"?"!":"✓"}</span><span class="research-status-copy"><strong>${esc(modeLabel)} ${status==="partial"?"partially complete":"complete"} · ${count} source${count===1?"":"s"} saved</strong><small>${providerSummary?`<span>${esc(providerSummary)}</span>`:""}${warning?`<em>${esc(warning)}</em>`:""}</small></span>${retry}<button type="button" class="secondary-btn research-report-action" data-research-view-report>View report</button>`;
+      const retryReview=!state.market.researchContextStale&&["unavailable","partial"].includes(state.market.researchVerification?.status)&&state.market.researchResults.some(row=>!row.verification)?'<button type="button" class="secondary-btn research-recovery-action" data-retry-review>Retry evidence review</button>':"";
+      statusNode.innerHTML=`<span class="research-status-icon" aria-hidden="true">${status==="partial"?"!":"✓"}</span><span class="research-status-copy"><strong>${esc(modeLabel)} ${status==="partial"?"partially complete":"complete"} · ${count} source${count===1?"":"s"} saved</strong><small>${providerSummary?`<span>${esc(providerSummary)}</span>`:""}${warning?`<em>${esc(warning)}</em>`:""}</small></span>${retryReview}${retry}<button type="button" class="secondary-btn research-report-action" data-research-view-report>View report</button>`;
       statusNode.querySelector("[data-research-view-report]")?.addEventListener("click",()=>researchReportUi?.openLatest());
+      statusNode.querySelector("[data-retry-review]")?.addEventListener("click",event=>void retryEvidenceReview(event.currentTarget));
       statusNode.querySelector("[data-extend-openai]")?.addEventListener("click",()=>void retryOpenAiDiscovery());
     }else{
       const messages={error:"Research run failed · no public evidence was saved. Review the failure details below, adjust the scope if needed, and retry.",partial:`${modeLabel} partially complete · ${count} evidence sources · some provider checks were unavailable.`,idle:"Target market selected · live market research can increase confidence."};
@@ -1488,7 +1541,7 @@ function renderResearchStatus(){
   renderResearchProgressWindow(status,status==="running"?researchProgressView():null);
   const feedback=$("research-run-feedback");
   if(feedback){
-    const errors=[...(state.market.researchErrors||[]),...(state.market.researchQuality?.gaps||[]).map(gap=>({provider:"Evidence coverage",message:gap})),...(["unavailable","partial"].includes(sources.gemini)?[{provider:"Gemini",message:state.market.researchVerification?.reason||"Verification incomplete"}]:[])];const show=status==="error"||status==="partial";
+    const errors=[...(state.market.researchErrors||[]),...(state.market.researchQuality?.gaps||[]).map(gap=>({provider:"Evidence coverage",message:gap})),...(["unavailable","partial"].includes(state.market.researchVerification?.status)?[{provider:state.market.researchVerification.provider||"Evidence reviewer",message:state.market.researchVerification?.reason||"Verification incomplete"}]:[])];const show=status==="error"||status==="partial";
     feedback.hidden=!show;feedback.dataset.status=status;
     if(show)feedback.innerHTML=`<div><span class="eyebrow">Research quality</span><h4>${status==="partial"?"Research coverage gaps":"Research run failed"}</h4><p>${status==="partial"?"Saved evidence is available. Incomplete checks remain clearly marked.":"No public evidence was saved. Review the scope and try again."}</p></div>${errors.length?`<details class="research-check-details" ${status==="error"?"open":""}><summary>View incomplete checks (${errors.length})</summary><ul>${errors.slice(0,6).map(item=>`<li><strong>${esc(item.provider||"Source")}</strong><span>${esc(item.message||"Request failed")}</span><small>${esc(item.query)}</small></li>`).join("")}</ul></details>`:`<p class="research-feedback-empty">The public research providers returned no usable results. Open the research settings to change sources or add specific URLs.</p>`}`;
     else feedback.innerHTML="";
@@ -1829,7 +1882,7 @@ function strategyHandoffModel(){
   const providerStatus=globalThis.LeadIntelAttention?.providerStatus?.()||null;const providerConnected=provider=>Boolean(globalThis.LeadIntelAttentionModel?.providerConnected?.(providerStatus,provider));
   if(providerStatus){
     if(!providerConnected("apollo"))warnings.push("Apollo is not connected. Buyer identities will come from public sources only; connect Apollo in Settings for decision-maker search.");
-    if(!providerConnected("openai")&&!providerConnected("anthropic")&&!providerConnected("gemini"))warnings.push("No AI research provider is connected. Company discovery will rely on Firecrawl search only.");
+    if(!providerConnected("openai")&&!providerConnected("anthropic")&&!providerConnected("gemini")&&!providerConnected("perplexity"))warnings.push("No AI research provider is connected. Company discovery will rely on Firecrawl search only.");
   }
   const customSources=state.market.researchCustomSources||[];
   if(customSources.length&&!monitoring.customSources?.length)warnings.push("Preferred research sources are saved but are not included in monitoring.");

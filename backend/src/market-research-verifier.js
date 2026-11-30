@@ -27,20 +27,20 @@ export function buildVerificationRequest({mode='deep',profile={},signals=[],evid
 
 function parseJson(text){
   const source=String(text||'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
-  try{return JSON.parse(source);}catch{throw new Error('Gemini verification did not return valid JSON');}
+  try{return JSON.parse(source);}catch{throw new Error('Evidence review did not return valid JSON');}
 }
 
-export function parseVerificationResponse(text,evidence=[]){
+export function parseVerificationResponse(text,evidence=[],provider='gemini'){
   const parsed=parseJson(text);const allowed=new Set(safeEvidence(evidence).map(item=>item.id)),seen=new Set();
   const verdicts=(Array.isArray(parsed?.verdicts)?parsed.verdicts:[]).filter(item=>{const id=clean(item?.evidence_id,80);if(!allowed.has(id)||seen.has(id))return false;seen.add(id);return true;}).slice(0,allowed.size).map(item=>({
     evidence_id:clean(item.evidence_id,80),relevance:RELEVANCE.has(item.relevance)?item.relevance:'weak',commercial_fit:COMMERCIAL_FIT.has(item.commercial_fit)?item.commercial_fit:'unknown',contradiction:Boolean(item.contradiction),rationale:clean(item.rationale,600),missing_evidence:list(item.missing_evidence,8,240)
   }));
   const coverage={supplied:evidence.length,eligible:allowed.size,reviewed:verdicts.length,omitted:evidence.length-allowed.size,unreviewed:allowed.size-verdicts.length};
-  return {status:coverage.supplied>0&&!coverage.omitted&&!coverage.unreviewed?'complete':'partial',coverage,provider:'gemini',role:'verification',web_search:false,summary:clean(parsed?.summary,1000),verdicts,disagreements:list(parsed?.disagreements,12,400),missing_evidence:list(parsed?.missing_evidence,12,400)};
+  return {status:coverage.supplied>0&&!coverage.omitted&&!coverage.unreviewed?'complete':'partial',coverage,provider,role:'verification',web_search:false,summary:clean(parsed?.summary,1000),verdicts,disagreements:list(parsed?.disagreements,12,400),missing_evidence:list(parsed?.missing_evidence,12,400)};
 }
 
-export async function verifyMarketResearch({apiKey,model,mode,profile,signals,evidence,generate=generateText,signal}={}){
+export async function verifyMarketResearch({provider='gemini',apiKey,model,mode,profile,signals,evidence,generate=generateText,signal}={}){
   const request=buildVerificationRequest({mode,profile,signals,evidence});
-  const generated=await generate({provider:'gemini',apiKey,model,system:request.system,prompt:request.prompt,maxOutputTokens:request.maxOutputTokens,signal});
-  return {...parseVerificationResponse(generated.text,evidence),model,usage:generated.usage||{input_tokens:0,output_tokens:0}};
+  const generated=await generate({provider,apiKey,model,system:request.system,prompt:request.prompt,maxOutputTokens:request.maxOutputTokens,signal});
+  return {...parseVerificationResponse(generated.text,evidence,provider),model,usage:generated.usage||{input_tokens:0,output_tokens:0}};
 }

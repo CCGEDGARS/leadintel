@@ -81,13 +81,26 @@
   }
   function providerConnected({ai={},services={}}={},provider){return [...(ai?.providers||[]),...(services?.providers||[])].some(row=>row?.provider===provider&&Boolean(row.configured||row.source==='managed'));}
   // Pre-flight text for the market-research plan: which research tools are missing before a paid run starts.
-  function researchProviderNotice(status={}){
+  function researchRoles(status={}){
+    const connected=['openai','anthropic','gemini','perplexity'].filter(p=>providerConnected(status,p));
+    const saved=status.ai?.research_settings||{};
+    if(saved.unavailable)return {main:null,second:null,connected,unavailable:true};
+    const active=status.ai?.providers?.find(row=>row.active)?.provider;
+    if(!saved.primary_provider&&connected.length===1&&connected[0]===saved.secondary_provider)return {main:connected[0],second:null,connected};
+    const main=saved.primary_provider||[active,...connected].find(p=>p!==saved.secondary_provider&&connected.includes(p));
+    const second=saved.secondary_provider||connected.find(p=>p!==main);
+    return {main,second,connected};
+  }
+  function researchProviderNotice(status={},mode='deep'){
     if(!status||(!status.ai&&!status.services))return '';
-    const has=provider=>providerConnected(status,provider);const parts=[];
-    if(!has('firecrawl'))parts.push('Firecrawl is not connected: no evidence can be extracted. Connect it in Settings before starting.');
-    if(!['openai','anthropic','gemini'].some(has))parts.push('No AI research provider is connected: page discovery will run on Firecrawl search only.');
-    if(!has('gemini'))parts.push('Google Gemini is not connected: independent evidence verification is off.');
+    const {main,second,connected,unavailable}=researchRoles(status);
+    if(unavailable)return 'Researcher settings could not be loaded.';
+    const parts=[],name=id=>({openai:'OpenAI',anthropic:'Claude',gemini:'Gemini',perplexity:'Perplexity'})[id]||id;
+    if(!providerConnected(status,'firecrawl'))parts.push('Firecrawl is not connected: no evidence can be extracted. Connect it in Settings before starting.');
+    if(!main)parts.push('No AI research provider is connected: page discovery will run on Firecrawl search only.');
+    else parts.push(connected.includes(main)?`Page discovery: ${name(main)}.`:`Selected main researcher ${name(main)} is disconnected.`);
+    if(mode!=='quick')parts.push(!main||!second?'Independent review skipped — no separate second researcher.':connected.includes(second)?`Evidence review: ${name(second)} will check the collected passages.`:`Selected reviewer ${name(second)} is disconnected. Review research settings.`);
     return parts.join(' ');
   }
-  return {aiProviderIssueFromResearch,providerCreditIssues,providerConnectionIssues,healthSummary,buildAttentionItems,providerConnected,researchProviderNotice,syncBudgetNotice};
+  return {aiProviderIssueFromResearch,providerCreditIssues,providerConnectionIssues,healthSummary,buildAttentionItems,providerConnected,researchRoles,researchProviderNotice,syncBudgetNotice};
 });

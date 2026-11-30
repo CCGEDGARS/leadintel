@@ -71,11 +71,11 @@ export async function searchPerplexityWeb(env,workspaceId,{credential,query,maxR
 
 // Sonar Chat Completions ended on 27 September 2026 (HTTP 403 chat_completions_not_available).
 // The Agent API rejects unknown fields; a request with a model and no tools does not search the web.
-export async function extractPerplexityEvidence({apiKey,model,prompt,signal,fetchImpl=fetch}){
+export async function extractPerplexityEvidence({apiKey,model,prompt,system,maxOutputTokens=3000,signal,fetchImpl=fetch}){
  const response=await fetchImpl('https://api.perplexity.ai/v1/agent',{
   method:'POST',headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},signal,
-  body:JSON.stringify({model:String(model||'sonar').includes('/')?model:'perplexity/'+(model||'sonar'),max_output_tokens:3000,
-   instructions:'Extract sourced business facts only from the supplied passages. Return JSON.',input:prompt})
+  body:JSON.stringify({model:String(model||'sonar').includes('/')?model:'perplexity/'+(model||'sonar'),max_output_tokens:Math.min(8000,Math.max(1,Math.floor(Number(maxOutputTokens)||3000))),
+   instructions:system||'Extract sourced business facts only from the supplied passages. Return JSON.',input:prompt})
  });
  if(!response.ok)throw Error('Perplexity extraction request failed ('+response.status+')');
  const result=await response.json(),message=(Array.isArray(result.output)?result.output:[]).find(item=>item?.type==='message');

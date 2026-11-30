@@ -63,6 +63,16 @@ export async function step1Fixture({legacyMarkets=[],profileResearch=false,exter
    if(new URL(body.url).hostname!=='seller.example')throw Error('Controlled research cannot read another company');
    return Response.json({success:true,data:{markdown:websiteText,links:[],metadata:{title:'Fixture Industrial',sourceURL:body.url,statusCode:200}}});
   }
+  function verificationText(prompt){
+    const context=JSON.parse(prompt.slice(prompt.lastIndexOf('\n\n')+2)),rows=context.evidence;
+    const selected=marketVerification==='partial'?rows.slice(0,-1):rows;
+    return JSON.stringify({summary:'Controlled evidence cross-check',verdicts:selected.map((row,i)=>({evidence_id:row.id,relevance:marketVerification==='partial'&&i===0?'reject':'moderate',commercial_fit:'moderate',contradiction:marketVerification==='partial'&&i===0,rationale:'Controlled supplied-evidence verdict',missing_evidence:[]})),disagreements:[],missing_evidence:[]});
+  }
+  if(url.hostname==='api.perplexity.ai'&&url.pathname==='/v1/agent'&&controlledMarketResearch){
+   const body=JSON.parse(options.body);aiRequests.push({url:url.href,body});
+   if(body.tools?.length||!body.input.includes('Cross-check the supplied evidence'))throw Error('Unexpected reviewer task');
+   return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:verificationText(body.input)}]}]});
+  }
   if(url.hostname==='api.anthropic.com'){
    const body=JSON.parse(options.body);aiRequests.push({url:url.origin+url.pathname,body});
    if(body.tools?.some(tool=>tool.name==='web_search')){
@@ -75,11 +85,7 @@ export async function step1Fixture({legacyMarkets=[],profileResearch=false,exter
   if(url.hostname==='generativelanguage.googleapis.com'){
    const body=JSON.parse(options.body);aiRequests.push({url:url.origin+url.pathname,body});
    const prompt=(body.contents||[]).flatMap(row=>row.parts||[]).map(part=>part.text||'').join('\n');
-   if(controlledMarketResearch&&prompt.includes('Cross-check the supplied evidence')){
-    const context=JSON.parse(prompt.slice(prompt.lastIndexOf('\n\n')+2)),rows=context.evidence;
-    const selected=marketVerification==='partial'?rows.slice(0,-1):rows;
-    return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify({summary:'Controlled evidence cross-check',verdicts:selected.map((row,i)=>({evidence_id:row.id,relevance:marketVerification==='partial'&&i===0?'reject':'moderate',commercial_fit:'moderate',contradiction:marketVerification==='partial'&&i===0,rationale:'Controlled supplied-evidence verdict',missing_evidence:[]})),disagreements:[],missing_evidence:[]})}]}}],usageMetadata:{}});
-   }
+   if(controlledMarketResearch&&prompt.includes('Cross-check the supplied evidence'))return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:verificationText(prompt)}]}}],usageMetadata:{}});
    const id=DB.raw.prepare("SELECT id FROM company_materials WHERE workspace_id=? AND status='Ready' ORDER BY created_at LIMIT 1").get(workspaceId)?.id;
    const value={fields:{proof_points:{value:sourceQuote,confidence:'high',draft_type:'fact',source_ids:id?['material:'+id]:[],rationale:'Exact words from the uploaded company material; no outcome or approval is implied.'}}};
    if(profileResearch&&!id)value.fields.ideal_customer={value:'Manufacturers planning production equipment projects',confidence:'medium',draft_type:'hypothesis',source_ids:['S1'],rationale:'Potential customers inferred from the supplied machinery and engineering source.'};
@@ -87,5 +93,9 @@ export async function step1Fixture({legacyMarkets=[],profileResearch=false,exter
   }
   throw Error('Acceptance harness blocked unplanned external request: '+url.origin+url.pathname);
  };
- return {DB,env,origin,objects,calls,externalCalls,aiRequests,async settleBackground(){while(pending.size)await Promise.allSettled([...pending]);},getState:()=>getCustomerState(env,workspaceId),runJobs:()=>runCompanyMaterialJobs(env),async connectControlledExtraction(){env.OAUTH_TOKEN_ENCRYPTION_KEY=Buffer.alloc(32,13).toString('base64');const encrypted=await encryptSecret('controlled-extraction-key',await importAesKey(env.OAUTH_TOKEN_ENCRYPTION_KEY));DB.raw.prepare("INSERT INTO workspace_service_integrations(workspace_id,provider,encrypted_api_key,key_hint,metadata_json) VALUES(?,'firecrawl',?,'test','{}')").run(workspaceId,encrypted);},async connectControlledAi(provider='gemini',{active=true}={}){env.OAUTH_TOKEN_ENCRYPTION_KEY=Buffer.alloc(32,13).toString('base64');const encrypted=await encryptSecret('controlled-test-key',await importAesKey(env.OAUTH_TOKEN_ENCRYPTION_KEY));if(active)DB.raw.prepare("UPDATE workspace_ai_integrations SET active=0 WHERE workspace_id=?").run(workspaceId);DB.raw.prepare("INSERT INTO workspace_ai_integrations(workspace_id,provider,encrypted_api_key,key_hint,model,active) VALUES(?,?,?,'test','fixture-model',?)").run(workspaceId,provider,encrypted,active?1:0);},setControlledMarketResearch(value=true,{verification="complete",market="Sweden"}={}){controlledMarketResearch=value;marketVerification=verification;marketLabel=market;},failSaves(value=true){failedSaves=value;},holdWebsite(){let started,release;const began=new Promise(resolve=>started=resolve),wait=new Promise(resolve=>release=resolve);gate={started,wait};return {began,release(){gate=null;release();}};},async close(){gate=null;globalThis.fetch=originalFetch;await Promise.allSettled([...pending]);await new Promise(resolve=>server.close(resolve));DB.raw.close();}};
+ return {DB,env,origin,objects,calls,externalCalls,aiRequests,async settleBackground(){while(pending.size)await Promise.allSettled([...pending]);},getState:()=>getCustomerState(env,workspaceId),runJobs:()=>runCompanyMaterialJobs(env),async connectControlledExtraction(){env.OAUTH_TOKEN_ENCRYPTION_KEY=Buffer.alloc(32,13).toString('base64');const encrypted=await encryptSecret('controlled-extraction-key',await importAesKey(env.OAUTH_TOKEN_ENCRYPTION_KEY));DB.raw.prepare("INSERT INTO workspace_service_integrations(workspace_id,provider,encrypted_api_key,key_hint,metadata_json) VALUES(?,'firecrawl',?,'test','{}')").run(workspaceId,encrypted);},async selectPerplexityReviewer(main){
+  const encrypted=await encryptSecret('controlled-review-key',await importAesKey(env.OAUTH_TOKEN_ENCRYPTION_KEY));
+  DB.raw.prepare("INSERT INTO workspace_service_integrations(workspace_id,provider,encrypted_api_key,key_hint,metadata_json) VALUES(?,'perplexity',?,'test','{}')").run(workspaceId,encrypted);
+  DB.raw.prepare("INSERT INTO workspace_research_settings(workspace_id,primary_provider,secondary_provider) VALUES(?,?,'perplexity')").run(workspaceId,main);
+ },async connectControlledAi(provider='gemini',{active=true}={}){env.OAUTH_TOKEN_ENCRYPTION_KEY=Buffer.alloc(32,13).toString('base64');const encrypted=await encryptSecret('controlled-test-key',await importAesKey(env.OAUTH_TOKEN_ENCRYPTION_KEY));if(active)DB.raw.prepare("UPDATE workspace_ai_integrations SET active=0 WHERE workspace_id=?").run(workspaceId);DB.raw.prepare("INSERT INTO workspace_ai_integrations(workspace_id,provider,encrypted_api_key,key_hint,model,active) VALUES(?,?,?,'test','fixture-model',?)").run(workspaceId,provider,encrypted,active?1:0);},setControlledMarketResearch(value=true,{verification="complete",market="Sweden"}={}){controlledMarketResearch=value;marketVerification=verification;marketLabel=market;},failSaves(value=true){failedSaves=value;},holdWebsite(){let started,release;const began=new Promise(resolve=>started=resolve),wait=new Promise(resolve=>release=resolve);gate={started,wait};return {began,release(){gate=null;release();}};},async close(){gate=null;globalThis.fetch=originalFetch;await Promise.allSettled([...pending]);await new Promise(resolve=>server.close(resolve));DB.raw.close();}};
 }

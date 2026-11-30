@@ -210,12 +210,12 @@ test('runtime errors are shown once with a customer-facing message, not the exce
 test('research provider notice names the missing research tools before a paid run',()=>{
   const status=providers=>({ai:{providers:providers.filter(p=>['openai','anthropic','gemini'].includes(p.provider))},services:{providers:providers.filter(p=>['firecrawl','apollo','hunter'].includes(p.provider))}});
   const row=(provider,configured=true)=>({provider,configured});
-  assert.equal(Attention.researchProviderNotice(status([row('openai'),row('gemini'),row('firecrawl')])),'');
-  assert.match(Attention.researchProviderNotice(status([row('anthropic'),row('firecrawl')])),/Gemini is not connected/);
-  assert.equal(Attention.researchProviderNotice(status([row('gemini'),row('firecrawl')])),'');
-  assert.equal(Attention.researchProviderNotice(status([row('anthropic'),row('gemini'),row('firecrawl')])),'');
+  assert.match(Attention.researchProviderNotice(status([row('openai'),row('gemini'),row('firecrawl')])),/Evidence review: Gemini/);
+  assert.match(Attention.researchProviderNotice(status([row('anthropic'),row('firecrawl')])),/Independent review skipped/);
+  assert.match(Attention.researchProviderNotice(status([row('gemini'),row('firecrawl')])),/Independent review skipped/);
+  assert.match(Attention.researchProviderNotice(status([row('anthropic'),row('gemini'),row('firecrawl')])),/Evidence review: Gemini/);
   assert.match(Attention.researchProviderNotice(status([row('firecrawl')])),/No AI research provider is connected/);
-  assert.match(Attention.researchProviderNotice(status([row('openai'),row('firecrawl')])),/Gemini is not connected/);
+  assert.match(Attention.researchProviderNotice(status([row('openai'),row('firecrawl')])),/Independent review skipped/);
   assert.match(Attention.researchProviderNotice(status([row('openai'),row('gemini'),row('firecrawl',false)])),/Firecrawl is not connected/);
   assert.equal(Attention.researchProviderNotice({}),'');
   assert.equal(Attention.providerConnected(status([row('apollo',false),row('firecrawl')]),'apollo'),false);
@@ -265,4 +265,13 @@ test('a completed active stage never raises optional improvements as an attentio
 test('an explicitly inactive legacy current marker cannot create an active-stage warning',()=>{
  const items=Attention.buildAttentionItems({workspaceStarted:true,model:[{id:1,active:false,status:'current',steps:[{id:'old',complete:false}]}]});
  assert.deepEqual(items,[]);
+});
+test('the market preview names the selected service researcher even with multiple connected engines',()=>{
+ const status={ai:{research_settings:{primary_provider:'anthropic',secondary_provider:'perplexity'},providers:[
+   {provider:'openai',active:true,configured:true},{provider:'anthropic',configured:true},{provider:'gemini',configured:false}
+ ]},services:{providers:[{provider:'perplexity',configured:true},{provider:'firecrawl',configured:true}]}};
+ assert.match(Attention.researchProviderNotice(status,'deep'),/Page discovery: Claude.*Evidence review: Perplexity/);
+ assert.doesNotMatch(Attention.researchProviderNotice(status,'quick'),/review|Gemini/i);
+ status.services.providers[0].configured=false;
+ assert.match(Attention.researchProviderNotice(status,'deep'),/Perplexity is disconnected/);
 });

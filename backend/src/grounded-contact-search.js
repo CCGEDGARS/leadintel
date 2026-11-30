@@ -1,7 +1,7 @@
 const clean=(value,limit=300)=>String(value??'').replace(/\s+/g,' ').trim().slice(0,limit);
 export function groundedGenerationConfig(model,maxOutputTokens){return {maxOutputTokens,...(/^gemini-[34](?:[.-])/.test(model)?{thinkingConfig:{thinkingLevel:'low'}}:/^gemini-2\.5(?:[.-])/.test(model)?{thinkingConfig:{thinkingBudget:1024}}:{})};}
 function domainOf(value){try{return new URL(value).hostname.toLowerCase().replace(/^www\./,'');}catch{return '';}}
-function allowedSource(value,domain,external=false){
+export function allowedContactSource(value,domain,external=false){
   try{const url=new URL(value);if(url.protocol!=='https:'||url.username||url.password)return '';
     if(url.hostname==='localhost'||url.hostname.endsWith('.local')||url.hostname.endsWith('.internal')||/^[\d.]+$/.test(url.hostname)||url.hostname.includes(':'))return '';
     const host=domainOf(url.href);if(host==='vertexaisearch.cloud.google.com')return '';
@@ -18,13 +18,13 @@ export async function boundedGroundedOperation(operation,parent,ms){
   finally{clearTimeout(timer);parent?.removeEventListener('abort',stop);controller.abort();}
 }
 async function citationUrl(value,domain,fetchImpl,signal,external=false,timeoutMs=2000){
-  const direct=allowedSource(value,domain,external);if(direct)return direct;
+  const direct=allowedContactSource(value,domain,external);if(direct)return direct;
   let redirect;try{redirect=new URL(value);}catch{return '';}
   if(redirect.protocol!=='https:'||redirect.hostname!=='vertexaisearch.cloud.google.com'||!redirect.pathname.startsWith('/grounding-api-redirect/'))return '';
   try{
     const response=await boundedGroundedOperation(child=>fetchImpl(redirect.href,{method:'GET',redirect:'manual',signal:child}),signal,timeoutMs);
     if(response.status<300||response.status>=400)return '';
-    return allowedSource(new URL(response.headers.get('location'),redirect).href,domain,external);
+    return allowedContactSource(new URL(response.headers.get('location'),redirect).href,domain,external);
   }catch{return '';}
 }
 export async function groundedContactSearch({apiKey,model,company,domain,person,signal,fetchImpl=fetch,timeoutMs=25000,redirectTimeoutMs=2000}={}){
