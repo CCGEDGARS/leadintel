@@ -35,17 +35,24 @@ export const authoritySql=`EXISTS(SELECT 1 FROM sessions s JOIN workspace_member
 const callerSql=`EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.user_id=? AND s.expires_at>datetime('now') AND m.workspace_id=? AND m.role IN ${allowed})`;
 const callerArgs=(workspaceId,user)=>[user.sessionTokenHash,user.id,workspaceId];
 export const lost=()=>Object.assign(Error('Buyer research authorization or job context changed'),{code:'CANCELED',status:409});
-export function activeBuyerProfile(payload={}){
+function buyerProfileWithExclusions(payload,exclusions){
  const main=payload.main||{},referenceDomains=(main.referenceCustomers?.rows||[]).map(r=>D.canonicalDomain(r.website||r.domain));
- const base={...(main.profile||{}),...globalThis.LeadIntelTargeting?.profileFields?.(main),website:main.website||main.profile?.website,referenceDomains,exclusions:[main.profile?.exclusions,main.answers?.exclusions,...referenceDomains].filter(Boolean).join('; '),targetMarkets:(main.targetMarkets||[]).join(', ')||main.profile?.targetMarkets};
+ const base={...(main.profile||{}),...globalThis.LeadIntelTargeting?.profileFields?.(main),website:main.website||main.profile?.website,referenceDomains,exclusions:[...exclusions,...referenceDomains].filter(Boolean).join('; '),targetMarkets:(main.targetMarkets||[]).join(', ')||main.profile?.targetMarkets};
  return D.effectiveTargetingProfile(base,globalThis.LeadIntelStrategyIntegrity.executionMarketForState(main));
+}
+export function activeBuyerProfile(payload={}){
+ const main=payload.main||{};
+ return buyerProfileWithExclusions(payload,[String(main.answers?.exclusions||'').trim()||main.profile?.exclusions]);
 }
 export async function workspaceBuyerContext(env,workspaceId,taskId){
  const row=await stmt(env,'SELECT version,payload_json FROM customer_workspace_state WHERE workspace_id=?',workspaceId).first();
  let {payload}=await readOwnedPayload(env,workspaceId,row);
  if(taskId){const task=await stmt(env,'SELECT input_json FROM copilot_research_tasks WHERE id=? AND workspace_id=?',taskId,workspaceId).first();if(!task)throw lost();payload={main:parse(task.input_json).main};}
  const main=payload.main||{};
- return {payload,version:Number(row?.version)||0,hash:await sha256(JSON.stringify([main.website||'',main.targetMarkets||[],D.buyerFitContext(activeBuyerProfile(payload))]))};
+ // Persisted job ownership hashes include both source fields. Keep their format
+ // stable so an unchanged workspace can resume jobs created before this fix.
+ const ownershipProfile=buyerProfileWithExclusions(payload,[main.profile?.exclusions,main.answers?.exclusions]);
+ return {payload,version:Number(row?.version)||0,hash:await sha256(JSON.stringify([main.website||'',main.targetMarkets||[],D.buyerFitContext(ownershipProfile)]))};
 }
 export function normalizeBuyerInput(body,stored={}){
  const raw=body?.candidate||{},original=String(raw.domain||raw.website||'').trim();

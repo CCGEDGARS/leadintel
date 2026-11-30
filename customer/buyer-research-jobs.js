@@ -21,9 +21,9 @@
   const rolesFor=(owner,profile)=>[...new Set(roleSelection(owner,profile).map(fold))].sort();
   // Only research inputs cross this boundary. Credentials, workspace snapshots,
   // enrichment approvals and delivery actions never belong to a public job.
-  const PROFILE=['companyName','website','priorityOffers','idealCustomer','targetMarkets','currentMarkets','exclusions','decisionMakers','products','services','industry','description','valueProposition','buyerRoles','companyDomain'];
+  const REQUEST_PROFILE=['priorityOffers','idealCustomer','targetMarkets','exclusions','website','decisionMakers','campaignRequirements','priorityBuyerRole'];
+  const PROFILE=[...REQUEST_PROFILE,'companyName','currentMarkets','products','services','industry','description','valueProposition','buyerRoles','companyDomain'];
   const CANDIDATE=['id','crmId','company','companyName','domain','website','market','buyerRoles','buyerRolesSource','buyerRolesChanged','buyerSearchMode','fitDescription','qualified','needsRecheck','strategyFingerprint','matchedSignals','peopleStatus','publicContactStatus','publicContactVersion'];
-  const REQUEST_PROFILE=['priorityOffers','idealCustomer','targetMarkets','exclusions','website','decisionMakers'];
   const PERSON_INPUT=['id','name','publicName','title','organization','identityStatus','nameVerification','identitySource','identityEvidenceDate','publicNameUrl','publicLinkedinUrl','linkedin_url','publicEmail','publicEmailUrl','publicPhone','publicPhoneUrl','city','country','seniority','corporateRoleEvidence','decisionEvidence','roleReview','opportunityScope','linkedinIdentityEvidence','linkedinProfileReview','linkedinConfirmedUrl','linkedinConfirmedAt','linkedinConfirmationMethod','kept','keptAt','contactPurpose','companyContactSource'];
   const LOCAL_PERSON=['kept','keptAt','flowSelected','flowConfirmEmail','flowConfirmPhone','flowEmailCompletedFor','flowPhoneCompletedFor','linkedinConfirmedUrl','linkedinConfirmedAt','phoneEnrichment','contactData','hunterChecks','hunterFound'];
   function bounded(value,depth=0){
