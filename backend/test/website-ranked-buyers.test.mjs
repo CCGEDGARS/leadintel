@@ -11,6 +11,12 @@ test('a saved website scan starts the ranked public job and opens Messages for i
  t.after(()=>f.close());
  const state=await f.getState(),{payload}=state,c=f.candidate,url='https://'+c.domain+'/';
  payload.main.step=2;
+ payload.main.market.campaignRequirements='Find US wholesale distributors of premium European glass greenhouses.';
+ payload.main.market.priorityBuyerRole='Head of Purchasing';
+ payload.main.profile.exclusions='Historical targeting before review';
+ payload.main.answers.exclusions='Direct-to-consumer only';
+ payload.main.targetingConfirmation=globalThis.LeadIntelTargeting.confirm(payload.main);
+ payload.main.market.strategyApproval=globalThis.LeadIntelStrategyIntegrity.approval(payload.main);
  payload.meta.discovery.visibleStep=2;
  payload.discovery.selectedProspects=[];
  payload.main.websiteScans={activeId:'scan',items:[{id:'scan',name:'Website prospects',url,managementLimit:5,rows:[{id:'row',name:c.company,website:url,crmId:c.crmId,sourceUrl:url,quote:'Forge Industries builds equipment.',selected:true,identityStatus:'verified',identityUrl:url}]}]};
@@ -31,7 +37,12 @@ test('a saved website scan starts the ranked public job and opens Messages for i
  try{await page.waitForFunction(()=>discovery?.selectedProspects?.some(c=>c.buyerResearchJob?.id),null,{timeout:9000});}
  catch(error){throw Error('Scanner job did not start: '+await panel.innerText()+' '+errors.join(', ')+' '+JSON.stringify(f.calls.slice(-8)),{cause:error});}
  const job=f.DB.raw.prepare('SELECT * FROM buyer_research_jobs').get();
- assert.equal(JSON.parse(job.input_json).fullResearch,true);assert.ok(!JSON.parse(job.input_json).paidResearch);
+ const input=JSON.parse(job.input_json);
+ assert.equal(input.profile.campaignRequirements,payload.main.market.campaignRequirements);
+ assert.equal(input.profile.priorityBuyerRole,payload.main.market.priorityBuyerRole);
+ assert.ok(input.profile.exclusions.includes('Direct-to-consumer only'));
+ assert.ok(!input.profile.exclusions.includes('Historical targeting'));
+ assert.equal(input.fullResearch,true);assert.ok(!JSON.parse(job.input_json).paidResearch);
  for(let n=0;n<16;n++){
   const current=f.DB.raw.prepare('SELECT status FROM buyer_research_jobs WHERE id=?').get(job.id);
   if(!['queued','running'].includes(current.status))break;
