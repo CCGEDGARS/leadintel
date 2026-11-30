@@ -44,3 +44,20 @@ test('a masked identity with two possible full names is not merged',()=>{
   [{id:'a2',name:'Kim',firstName:'Kim',surnameMask:'c***k',title:'Past President',organization:'Exaco',identityStatus:'pending',identitySource:'apollo'}],{});
  assert.deepEqual(pool.filter(p=>p.identityStatus==='confirmed').map(p=>[p.name,p.title]),[['Kim Cook','Founder'],['Kim Crook','Buyer']]);
 });
+
+test('a former directory title survives later merges of the same website card',()=>{
+ const candidate={company:'EXACO',domain:'exaco.com',website:'https://exaco.com/'};
+ const apollo=D.traceIdentityBuyers({people:[{id:'a2',name:'Kim',last_name_obfuscated:'Co***k',title:'Past President',organization_name:'Exaco'}]},candidate,{collectAllCompanyContacts:true}).people;
+ const site=()=>D.discoverCompanyContacts(fixture.rows,fixture.candidate,[]);
+ let pool=D.mergeBuyerPool(site(),apollo,{});pool=D.mergeBuyerPool(pool,site(),{});pool=D.mergeBuyerPool(D.mergeBuyerPool([],pool,{}),site(),{});
+ assert.equal(pool.find(p=>p.name==='Kim Cook').title,'Past President');
+});
+
+// Live run 30 Nov 2026: a product page title on exaco.com became "Graf Rain Barrels · Water Harvesting Products and Accessories".
+test('a page-title identity without any job word is not a person',()=>{
+ const base={companyContactSource:'public_identity',organization:'EXACO',publicNameUrl:'http://www.exaco.com/rain-barrels-graf.php',identityStatus:'confirmed'};
+ const pool=D.mergeBuyerPool([],[{...base,id:'p1',name:'Graf Rain Barrels',publicName:'Graf Rain Barrels',title:'Water Harvesting Products and Accessories'},
+  {...base,id:'p2',name:'Jane Holm',publicName:'Jane Holm',title:'Head of Procurement'},
+  {...base,id:'p3',name:'Ola Berg',publicName:'Ola Berg',title:'Indkøbschef'}],{});
+ assert.deepEqual(pool.map(p=>p.name),['Jane Holm','Ola Berg']);
+});

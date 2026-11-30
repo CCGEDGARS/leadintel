@@ -58,3 +58,16 @@ test('without an AI engine the brief reports the gap and still lists ownership s
  assert.equal(brief.status,'partial');assert.equal(brief.ownershipSignals.length,1);
  assert.ok(brief.gaps.some(gap=>/Connect an AI engine/.test(gap)));
 });
+
+// Live run 30 Nov 2026: LinkedIn profiles at "Exaco Sp. z o.o." (Poland) were accepted as EXACO (Texas) staff.
+test('a profile employer with a different legal form than the official pages is a namesake',async()=>{
+ const {readPublicProfilePeople,officialLegalForms}=await import('../src/public-profile-people.js');
+ await import('../../customer/discovery-engine.js');const D=globalThis.LeadIntelDiscovery;
+ const cand={company:'EXACO',domain:'exaco.com'};
+ const official={url:'https://exaco.com/contact-us/',sourceRead:true,markdown:'EXACO Trading Co. 16001 Impact Way, Pflugerville, TX 78660'};
+ const profile=(name,employer,role)=>({url:'https://www.linkedin.com/in/'+name.toLowerCase().replace(/\s+/g,'-')+'-1',title:name+' - '+role+' | LinkedIn',sourceRead:true,markdown:'# '+name+'\n\n- **'+role+'**\n**'+employer+'**\nMarch 2014 - Present\n'});
+ assert.deepEqual([...officialLegalForms([official],cand,D)],['co']);
+ const rows=[official,profile('Maciej Krasuski','Exaco Sp. z o.o.','CEO'),profile('Scott Richey','Exaco','General Manager')];
+ assert.deepEqual(readPublicProfilePeople(rows,cand,{D}).people.map(p=>p.name),['Scott Richey']);
+ assert.deepEqual(readPublicProfilePeople(rows.slice(1),cand,{D}).people.map(p=>p.name),['Maciej Krasuski','Scott Richey'],'without official pages the form is unknown and nothing changes');
+});
