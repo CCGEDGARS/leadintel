@@ -265,7 +265,7 @@
   // Search context is never company qualification. Geography and commercial evidence
   // must be present on the page itself before it can guide another company's search.
   function channelProject(profile){
-    return /\b(resell(?:s|er|ers)?|resale|distributors?|dealers?|retailers?|private[- ]label)\b/i.test([profile.idealCustomer,profile.campaignRequirements].filter(Boolean).join(' '));
+    return /\b(resell(?:s|er|ers)?|resale|distributors?|importers?|wholesalers?|dealers?|retailers?|private[- ]label)\b/i.test([profile.idealCustomer,profile.campaignRequirements].filter(Boolean).join(' '));
   }
   function normalizeMarketAdvice(advice={}){
     return Object.fromEntries(['quote','observation','tradeoff','question','trigger','search_term'].map(key=>[key,clean(advice[key]).slice(0,key==='quote'?400:300)]).filter(([,value])=>value));
@@ -277,7 +277,7 @@
     const shared=offer.filter(term=>audience.some(word=>stem(word)===stem(term)));
     return {offer:shared.length?shared:offer.slice(0,8),audience,stem};
   }
-  const distributionRole=/\b(dealers?|distributors?|retailers?|showrooms?|stockists?|resellers?|resells?|private[- ]label|brands we carry)\b/i;
+  const distributionRole=/\b(dealers?|distributors?|importers?|wholesalers?|retailers?|showrooms?|stockists?|resellers?|resells?|private[- ]label|brands we carry)\b/i;
   function marketExample(profile,item,market,terms=commercialTerms(profile)){
     if(!canonicalUrl(item.url)||!EvidencePolicy?.usable(item))return null;
     const usEvidence=/^united states(?: of america)?$/i.test(market)&&/\b(?:USA|U\.S\.(?:A\.)?|US(?=\s+(?:dealer|market|retail|distribut|based|showroom|customer)))/.test([item.title,item.description,item.text].join(' '));
@@ -327,7 +327,10 @@
       seen.add(host);examples.push(example);
       if(examples.length===limit)break;
     }
-    return {examples};
+    const role=clean(profile.idealCustomer).match(distributionRole)?.[0];
+    const profileSearch=!examples.length&&channelProject(profile)&&role&&terms.offer.length?
+      [terms.offer.slice(0,3).join(' '),role.toLowerCase(),'product catalogue'].join(' '):'';
+    return {examples,profileSearch};
   }
 
   function buildCommercialResearchPlan(profile={},signals=[],input={},count=4){

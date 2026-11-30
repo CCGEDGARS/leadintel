@@ -30,7 +30,12 @@ for(const mode of ['quick','deep','intelligence']){
     assert.equal(query.guidanceSource,useful.url);
     assert.match(query.query,/greenhouses dealers/i);
     assert.ok(Companies.buildDiscoveryQueries(profile,{...market,researchContextStale:true},3).every(row=>!row.guidanceSource));
-    assert.deepEqual(Market.companyResearchBrief(profile,{...market,researchResults:wrong}).examples,[]);
+    const thin={...market,researchResults:wrong};
+    assert.deepEqual(Market.companyResearchBrief(profile,thin).examples,[]);
+    const fallback=Companies.buildDiscoveryQueries(profile,thin,1)[0];
+    assert.match(fallback.query,/greenhouses.*dealers.*catalogue/i);
+    assert.equal(fallback.discoveryRoute,'profile_channel');
+    assert.equal(fallback.guidanceSource,undefined);
     const plans=Market.buildResearchPlan(profile,market.signals,{mode,sourceTypes:['company']});
     assert.ok(plans.some(row=>/dealer|retailer/i.test(row.query)));
     assert.ok(plans.every(row=>!row.query.includes('EU Funding')));

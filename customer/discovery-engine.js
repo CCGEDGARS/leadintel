@@ -1106,9 +1106,10 @@
     if(marketState.icps?.length&&!marketState.icps.some(item=>item.active!==false))return [];
     if(![profile.website,profile.companyName,profile.priorityOffers,profile.idealCustomer].some(clean))return [];
     const context=discoverySearchContext(profile,marketState),families=queryFamilies(context,followUp),attempted=new Set(previousQueries.map(x=>clean(x?.query||x).toLowerCase())),results=[];
-    const guidance=context.mode==='balanced'?Market.companyResearchBrief(context.profile,marketState).examples:[];
+    const brief=context.mode==='balanced'&&marketState.researchResults?.length?Market.companyResearchBrief(context.profile,marketState):{examples:[]};
+    if(brief.profileSearch)families.unshift({route:'profile_channel',phrase:searchPhrase(brief.profileSearch,10)+(followUp?' member directory':'')});
     const guided=new Set();
-    for(const row of guidance){
+    for(const row of brief.examples){
       const phrase=searchPhrase(row.traits.join(' '),6),key=row.market+'|'+phrase;
       if(!phrase||guided.has(key))continue;
       guided.add(key);
@@ -1126,7 +1127,7 @@
       const positive=family.route!=='signal'?context.positive.slice(0,4).join(' '):'';
       const codes=market==='United States'?profile.usStates:null;
       const area=codes?.length?(index%2===0?US.states[codes[Math.floor(index/2)%codes.length]]+' operating locations projects showrooms':'US importers distributors private label brands'):'';
-      let query=clean([marketSearchNames(market),area,family.sourceUrl?'':context.audience,signal,family.phrase,positive,index%3===0?marketSiteFilter(market):''].filter(Boolean).join(' '));
+      let query=clean([marketSearchNames(market),area,family.sourceUrl||family.route==='profile_channel'?'':context.audience,signal,family.phrase,positive,index%3===0?marketSiteFilter(market):''].filter(Boolean).join(' '));
       if(query.length>480)query=query.slice(0,481).replace(/\s+\S*$/,'').slice(0,480);
       for(const token of excluded.split(' ').filter(Boolean))if(query.length+token.length+1<=600)query+=' '+token;
       if(attempted.has(query.toLowerCase()))continue;
@@ -4033,7 +4034,7 @@
       searchFeedback:normalizeSearchFeedback(input.searchFeedback),
       savingMode:input.savingMode===true,
       status:clearOldResults&&input.status!=="running"?"idle":allowedStatus.has(input.status)?input.status:"idle",
-      queries:(clearOldResults?[]:(Array.isArray(input.queries)?input.queries:[])).slice(0,14).map(q=>({id:clean(q.id),market:clean(q.market),query:clean(q.query),offer:clean(q.offer),...(['need','lookalike','signal','market_evidence'].includes(q.discoveryRoute)?{discoveryRoute:q.discoveryRoute}:{}),...(q.discoveryRoute==='market_evidence'&&normalizeUrl(q.guidanceSource)?{guidanceSource:normalizeUrl(q.guidanceSource)}:{}),...(q.language?{language:clean(q.language).slice(0,10)}:{})})).filter(q=>q.id&&q.query),
+      queries:(clearOldResults?[]:(Array.isArray(input.queries)?input.queries:[])).slice(0,14).map(q=>({id:clean(q.id),market:clean(q.market),query:clean(q.query),offer:clean(q.offer),...(['need','lookalike','signal','market_evidence','profile_channel'].includes(q.discoveryRoute)?{discoveryRoute:q.discoveryRoute}:{}),...(q.discoveryRoute==='market_evidence'&&normalizeUrl(q.guidanceSource)?{guidanceSource:normalizeUrl(q.guidanceSource)}:{}),...(q.language?{language:clean(q.language).slice(0,10)}:{})})).filter(q=>q.id&&q.query),
       rawResults:(clearOldResults?[]:(Array.isArray(input.rawResults)?input.rawResults:[])).map(normalizeRaw).filter(item=>item.url&&item.domain),
       candidates:safeCandidates,
       companyMentions:(Array.isArray(input.companyMentions)?input.companyMentions:[]).slice(0,MAX_DISCOVERY_COMPANY_CHECKS).map(safeCompanyMention).filter(item=>item.company&&item.sourceUrl),

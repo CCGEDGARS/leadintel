@@ -22,6 +22,7 @@
   function guidanceHtml(r,citation){
     const examples=r.guidance.examples;
     const queries=[...new Set(examples.map(row=>[row.market,...row.traits].join(' ')))];
+    const fallback=r.guidance.profileSearch?'<p>Search from your original brief: '+esc([r.markets,r.guidance.profileSearch].filter(Boolean).join(' '))+'</p>':'';
     const fields={observation:'Local preference or competitive position',tradeoff:'Competitive trade-off',trigger:'Buying trigger',question:'Before contacting a buyer'};
     const cards=examples.map(row=>{
       const advice=row.advice||{};
@@ -31,7 +32,7 @@
     });
     const summary=examples.length?'The research found '+examples.length+' distinct sources connecting the target offering to buyer activity in the selected market. Use the examples below to find comparable companies.':'The collected evidence does not yet support changing the target channels.';
     const check=examples.length?'Verify the product and buyer role on each company’s own pages. Check timing independently before outreach.':'Keep the priorities in the project brief. Check company catalogues, member directories or operating pages for evidence of the offer and buyer role together.';
-    return '<h2>Market assessment</h2><p>'+summary+'</p><h2>Company Research brief</h2><p>'+check+'</p>'+(queries.length?'<p>Search priorities supported by local sources</p><ul>'+queries.map(q=>'<li>'+esc(q)+'</li>').join('')+'</ul>':'<p>The saved pages do not establish a local example that would justify changing the company search.</p>')+'<h2>Local market examples</h2>'+cards.join('');
+    return '<h2>Market assessment</h2><p>'+summary+'</p><h2>Company Research brief</h2><p>'+check+'</p>'+(queries.length?'<p>Search priorities supported by local sources</p><ul>'+queries.map(q=>'<li>'+esc(q)+'</li>').join('')+'</ul>':'<p>The saved pages do not establish a local example that would justify changing the company search.</p>'+fallback)+'<h2>Local market examples</h2>'+cards.join('');
   }
   function body(r){const sources=r.sources||[];const citation=s=>{const index=sources.findIndex(x=>x.url===s.url);return index>=0?`<a href="#source-${index+1}">[${index+1}]</a>`:'';};
     const gaps=[...(r.quality?.gaps||[]),...(r.errors||[]).map(x=>`${x.provider||'Source'}: ${x.message||'Unavailable'}`),...(['unavailable','partial'].includes(r.verification?.status)?[`Verification: ${r.verification.reason||'Unavailable'}`]:[]),...(r.stale?['This report retains earlier evidence. Context needs review before reuse.']:[])];
