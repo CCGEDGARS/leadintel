@@ -5,8 +5,8 @@
   const clone=value=>JSON.parse(JSON.stringify(value,(key,item)=>typeof item==='string'&&['text','description'].includes(key)?item.slice(0,900):item));
   const modes={quick:'Quick Overview',deep:'Market Research',intelligence:'Deep Analysis'};
   function snapshot(main={},id=`report-${Date.now()}`){const m=main.market||{};const engine=typeof module==='object'&&module.exports?require('./market-engine.js'):globalThis.LeadIntelMarket;
-    const profile=engine.effectiveTargetingProfile(main.profile||{},m);
-    const guidance=engine.companyResearchBrief(profile,m);
+    const profile=engine?.effectiveTargetingProfile(main.profile||{},m)||main.profile||{};
+    const guidance=engine?.companyResearchBrief(profile,m)||{examples:[]};
     return clone({id,guidance,objective:profile.commercialObjective||'',requirements:profile.campaignRequirements||'',createdAt:new Date().toISOString(),researchedAt:m.lastResearchAt||'',company:main.profile?.companyName||'Your company',website:main.profile?.website||main.website||'',markets:main.profile?.targetMarkets||'',offers:main.profile?.priorityOffers||'',customer:main.profile?.idealCustomer||'',mode:m.researchMode||'quick',status:m.researchStatus||'idle',stale:m.researchContextStale===true,quality:m.researchQuality||null,providers:m.researchSourceStatus||{},errors:m.researchErrors||[],verification:m.researchVerification||{},sources:m.researchResults||[],opportunities:m.opportunities||[],conditions:m.marketConditions||null,signals:(m.signals||[]).filter(x=>x.active!==false).map(x=>({name:x.name,keywords:x.keywords}))});}
   function normalize(history){return (Array.isArray(history)?history:[]).filter(x=>x&&typeof x.id==='string'&&Array.isArray(x.sources)).slice(0,10).map(clone);}
   function append(history,report){return normalize([report,...normalize(history).filter(x=>x.id!==report.id)]);}
