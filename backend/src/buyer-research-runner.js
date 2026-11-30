@@ -52,7 +52,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const freeContactChecks=siteOnly&&input.publicContactChecks===true;
   const allowedFreePhase=phase=>['official','identities'].includes(phase)||freeContactChecks&&phase==='contacts';
   const peopleFirst=input.peopleFirst&&standaloneBuyerDiscovery(input);
-  const nextPhase=input.fullResearch?{...standardPhaseOrder,official:'identities',identities:'dossier',dossier:'contacts',review:'done'}:peopleFirst?{...standardPhaseOrder,official:'identities',identities:'contacts',contacts:input.dossierPassFinished?'review':'dossier',dossier:'review'}:standardPhaseOrder;
+  // Website Find buyers (30 Nov 2026): official pages -> people (Apollo free, domain-anchored searches, LinkedIn)
+  // -> free public contact checks -> AI review -> done. No company dossier and no metered contact searches.
+  const decisionMakers=input.decisionMakers===true&&Boolean(input.websiteScanId)&&input.fullResearch===true;
+  const nextPhase=decisionMakers?{...standardPhaseOrder,official:'identities',identities:'contacts',dossier:'contacts',contacts:'review',review:'done'}:input.fullResearch?{...standardPhaseOrder,official:'identities',identities:'dossier',dossier:'contacts',review:'done'}:peopleFirst?{...standardPhaseOrder,official:'identities',identities:'contacts',contacts:input.dossierPassFinished?'review':'dossier',dossier:'review'}:standardPhaseOrder;
   const {contactOptions}=await loadBuyerContactContext(env,{workspaceId:row.workspace_id},reconciledCandidate);
   // A stale legacy paid slice first settles through the existing paid evidence
   // gate. Keep it eligible for terminal recovery, which captures its original
@@ -153,6 +156,12 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   // the workspace's own Perplexity key (live, five queries sharing one request's 20 results drifted to a namesake abroad).
   // Only metered Expand research reaches the phase that calls it; a workspace without the key sends nothing. Each answer
   // is a reusable task receipt that keeps only personal profile and directory person rows.
+  // Free public contact search for the decision-maker run: the shared public index only, saved as task receipts.
+  const freeSearch=async query=>restoreSearch(await task('search','Free public index | '+query,async()=>{
+   const rows=await (services.publicIndex||searchManagementIndex)(query,AbortSignal.any([controller.signal,AbortSignal.timeout(6000)]),fetchDirectPublicPage);
+   observe({provider:'public_index',operation:'search',status:rows.length?'succeeded':'zero_results',results:rows.length});
+   return {rows:searchRows(rows),providers:['public_index'],researchTrace:[]};
+  }));
   const searchPeople=async()=>{
    const queries=publicPeopleQueries(candidate,input.roles||[],{D});if(!queries.length)return;
    let lookup=services.peopleSearch;
@@ -180,7 +189,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      return {...page,reused:true,researchTrace:[{provider:'saved',operation:'extract',status:'reused',results:1}]};
     }
    }
-   let raw;try{raw=await (services.read||(siteOnly?((url,signal)=>fetchDirectPublicPage(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readPublicBuyerPage(env,row.workspace_id,url,{signal,totalTimeoutMs:18000,directTimeoutMs:3000,firecrawlTimeoutMs:12000,preferFirecrawl:input.fullResearch&&D.canonicalDomain(url)===row.domain,meter:creditMeter})))(url,controller.signal);}catch(error){for(const entry of error.researchTrace||[])observe(entry);throw error;}
+   let raw;try{raw=await (services.read||(siteOnly||decisionMakers&&phase==='contacts'?((url,signal)=>fetchDirectPublicPage(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readPublicBuyerPage(env,row.workspace_id,url,{signal,totalTimeoutMs:18000,directTimeoutMs:3000,firecrawlTimeoutMs:12000,preferFirecrawl:input.fullResearch&&!decisionMakers&&D.canonicalDomain(url)===row.domain,meter:creditMeter})))(url,controller.signal);}catch(error){for(const entry of error.researchTrace||[])observe(entry);throw error;}
    const page=raw?.data||raw||{};
    if(raw?.success===false||page.error||Number(page.metadata?.statusCode)>=400)throw Error('Source read unavailable');
    const supplied=[page.url,page.metadata?.sourceURL,page.metadata?.url].filter(v=>v!==undefined&&v!==null).map(C.url),actual=supplied[0]||C.url(url),text=String(page.markdown||page.content||page.text||'').slice(0,60000);
@@ -252,6 +261,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const diagnostics=parse(row.diagnostic_json,[]);
   if(rescopeOfficial)diagnostics.push({phase:'official',reason:'Resuming the contact-source objective after a legacy financial-archive limit; completed source tasks retained',at:new Date().toISOString()});
   const settleQuality=async()=>{
+   if(decisionMakers){status=candidate.people?.length?'complete':'needs_review';if(!candidate.people?.length)diagnostics.push({phase:'done',reason:'No decision-makers were supported by the checked sources',at:new Date().toISOString()});return;}
    const quality=input.paidResearch?(await publicBuyerJob(env,{...row,result_json:JSON.stringify(candidate)})).quality:D.buyerQualityAssessment(candidate,{contactOptions});
    const scopedComplete=input.scope==='selected_buyers'&&quality.researchPassed&&quality.aiReviewStatus==='complete'&&!(candidate.publicResearch.conflicts||[]).length;
    if(input.paidResearch?.workEmailSearch){
@@ -402,7 +412,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      // Continue from the saved public pass before retrying slow queries.
      // A changed shortlist can still introduce another buyer later in this slice.
      if(input.contactSchedulingVersion)await checkPriorityEmails();
-     scheduledContactWork=true;report=await D.runMandatoryBuyerResearch(candidate,{search,readPage:read,rows,guard,signal:controller.signal,contactOptions,rankedPriorities:input.fullResearch===true||freeContactChecks,recheckPlans:input.recheck?.plans,maxDurationMs:Math.min(remaining,input.recheck?Math.max(1,input.recheck.maxActiveMs-phaseMs):180000),observeTools:false,buyerAgentContext:D.buyerAgentContext(candidate,input.profile),accountability:report,crossCheck:freeContactChecks?undefined:async person=>task('independent',JSON.stringify([person.id,person.name,person.title,...(services.independent?[]:['grounded-low-v1'])]),async()=>{let result;try{result=await (services.independent?services.independent(person,controller.signal):searchWorkspaceBuyerContact(env,row.workspace_id,{company:candidate.company,domain:row.domain,person,signal:controller.signal}));}catch(error){observe({provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw error;}if(result.status==='not_configured'||result.status==='unavailable'&&/not configured/i.test(result.reason||'')){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'skipped',reason:'Independent provider not configured'});return {...result,status:'not_configured'};}if(result.status!=='complete'||result.web_search===false){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw Error('Independent research unavailable');}observe({provider:result.provider||'grounded',operation:'search',status:'succeeded',results:result.results?.length||0});return result;})});
+     scheduledContactWork=true;report=await D.runMandatoryBuyerResearch(candidate,{search:decisionMakers?freeSearch:search,readPage:read,rows,guard,signal:controller.signal,contactOptions,rankedPriorities:input.fullResearch===true||freeContactChecks,recheckPlans:input.recheck?.plans,maxDurationMs:Math.min(remaining,input.recheck?Math.max(1,input.recheck.maxActiveMs-phaseMs):180000),observeTools:false,buyerAgentContext:D.buyerAgentContext(candidate,input.profile),accountability:report,crossCheck:freeContactChecks?undefined:async person=>task('independent',JSON.stringify([person.id,person.name,person.title,...(services.independent?[]:['grounded-low-v1'])]),async()=>{let result;try{result=await (services.independent?services.independent(person,controller.signal):searchWorkspaceBuyerContact(env,row.workspace_id,{company:candidate.company,domain:row.domain,person,signal:controller.signal}));}catch(error){observe({provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw error;}if(result.status==='not_configured'||result.status==='unavailable'&&/not configured/i.test(result.reason||'')){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'skipped',reason:'Independent provider not configured'});return {...result,status:'not_configured'};}if(result.status!=='complete'||result.web_search===false){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw Error('Independent research unavailable');}observe({provider:result.provider||'grounded',operation:'search',status:'succeeded',results:result.results?.length||0});return result;})});
      confirmNamed();
      await checkPriorityEmails();
      // A retained dispatch is not sent again, so it is not work this phase can still retry.

@@ -269,6 +269,9 @@ export async function startBuyerJob(env,workspaceId,user,body,trusted=null){
    input.freeDiscovery=true;input.publicContactChecks=true;
   }
  }
+ // Website Find buyers: decision-makers with free contact details only (no dossier, no paid lookups). See
+ // docs/project-state/2026-11-30-website-decision-makers.md.
+ if(body.decisionMakers===true&&input.fullResearch&&typeof body.websiteScanId==='string')input.decisionMakers=true;
  input.emailWaterfallVersion=1;
  input.executionWindowStartedAt=new Date().toISOString();
  input.contactContinuationVersion=1;

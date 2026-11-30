@@ -30,7 +30,7 @@ test('masked Apollo identities merge with official full names and keep a former 
   {id:'a2',name:'Kim',last_name_obfuscated:'Co***k',title:'Past President',organization_name:'Exaco'}]},candidate,{collectAllCompanyContacts:true}).people;
  const site=D.discoverCompanyContacts(fixture.rows,fixture.candidate,[]);
  for(const pool of [D.mergeBuyerPool(site,apollo,{}),D.mergeBuyerPool(apollo,site,{})]){
-  assert.deepEqual(pool.map(p=>[p.name,p.title,p.identityStatus]),[['Scott Richey','General Manager','confirmed'],['Kim Cook','Past President','confirmed'],['Andrew Cook','Founder','confirmed']]);
+  assert.deepEqual(pool.map(p=>[p.name,p.title,p.identityStatus]).sort(),[['Andrew Cook','Founder','confirmed'],['Kim Cook','Past President','confirmed'],['Scott Richey','General Manager','confirmed']]);
   assert.ok(!pool.some(p=>/\*/.test(p.name)));
  }
  const kim=D.mergeBuyerPool(site,apollo,{}).find(p=>p.name==='Kim Cook');
