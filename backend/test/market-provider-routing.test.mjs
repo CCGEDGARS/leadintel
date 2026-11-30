@@ -71,11 +71,12 @@ test('Perplexity research selection saves, reloads, searches and falls back usin
   }
   if(url.hostname!=='api.perplexity.ai')return null;
   assert.equal(new Headers(options.headers).get('Authorization'),'Bearer pplx-workspace-test-key');
-  if(url.pathname==='/chat/completions'){
+  assert.notEqual(url.pathname,'/chat/completions','Sonar Chat Completions ended on 27 September 2026');
+  if(url.pathname==='/v1/agent'){
    assert.equal(dossier,true);
-   const body=JSON.parse(options.body);assert.equal(body.disable_search,true);assert.equal(body.model,'sonar');
-   assert.match(body.messages[1].content,/Alex Smith is Operations Director/);
-   return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({people:[{name:'Alex Smith',title:'Operations Director',organization:'Example',status:'current',evidenceId:'s0p0'}],facts:[],channels:[]})}}]});
+   const body=JSON.parse(options.body);assert.deepEqual(Object.keys(body).sort(),['input','instructions','max_output_tokens','model']);assert.equal(body.model,'perplexity/sonar');
+   assert.match(body.input,/Alex Smith is Operations Director/);
+   return Response.json({status:'completed',model:'perplexity/sonar',tools:[],output:[{type:'message',role:'assistant',status:'completed',content:[{type:'output_text',annotations:[],text:JSON.stringify({people:[{name:'Alex Smith',title:'Operations Director',organization:'Example',status:'current',evidenceId:'s0p0'}],facts:[],channels:[]})}]}],usage:{input_tokens:107,output_tokens:55}});
   }
   const {query,max_results}=JSON.parse(options.body);
   if(Array.isArray(query))return Response.json({error:{type:'invalid_request'}},{status:400});
