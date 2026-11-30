@@ -83,3 +83,18 @@ test('a title that only appends the target employer is not a dossier role confli
  assert.equal(C.reconcile([pass('openai','General Manager','https://exaco.com/meet-our-staff/'),pass('perplexity','General Manager at EXACO Trading Co.','https://northparkgroup.com/team/')],context).conflicts.length,0);
  assert.equal(C.reconcile([pass('openai','General Manager','https://exaco.com/meet-our-staff/'),pass('perplexity','Chief Financial Officer','https://northparkgroup.com/team/')],context).conflicts.length,1);
 });
+
+// Live run on 71e47dc: the reused saved dossier still carried the old Scott Richey conflict, so the hold stayed.
+test('a saved employer-suffix conflict is obsolete and no longer holds the buyer',()=>{
+ const C=require('../company-dossier.js');
+ const company={company:'EXACO',domain:'exaco.com'},name='Scott Richey';
+ const passes=[['openai','General Manager','https://exaco.com/meet-our-staff/'],['perplexity','General Manager, Exaco','https://northparkgroup.com/team/']].map(([provider,title,sourceUrl])=>{
+  const quote=name+' is '+title+' at EXACO.';
+  return C.validatePass({provider,webSearch:true,people:[{name,title,status:'current',sourceUrl,quote}]},[{url:sourceUrl,text:quote}],company);
+ });
+ const dossier=C.reconcile(passes,company);
+ dossier.conflicts=[{name,reason:'Different role or employment status in source-backed research',sources:['https://exaco.com/meet-our-staff/','https://northparkgroup.com/team/'],titles:['General Manager','General Manager, Exaco']}];
+ const saved=C.safe(JSON.parse(JSON.stringify(dossier)),company.domain);
+ assert.equal(C.holdReason({name},saved),'');
+ assert.equal(C.resolveBuyerRoleHold({name,title:'General Manager',opportunityScope:{status:'review_required',reason:'Dossier role conflict requires review'}},saved).opportunityScope,null);
+});

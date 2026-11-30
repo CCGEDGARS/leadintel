@@ -26,9 +26,9 @@ function appointmentDateBound(person){
  });
 }
 function effectiveAssignmentStatus(person,today=new Date().toISOString().slice(0,10)){return person.status==='incoming'&&person.date&&person.date<=today&&appointmentDateBound(person)?'current':person.status;}
-function roleConsensus(rows,target){
- const today=new Date().toISOString().slice(0,10);
- if(new Set(rows.map(p=>p.provider)).size<2||!rows.length||!rows.every(p=>roleKey(p.title)===roleKey(rows[0].title)))return false;
+function roleConsensus(rows,target,company=''){
+ const today=new Date().toISOString().slice(0,10),key=title=>roleKey(withoutEmployer(title,{company,domain:target}));
+ if(new Set(rows.map(p=>p.provider)).size<2||!rows.length||!rows.every(p=>key(p.title)===key(rows[0].title)))return false;
  const current=p=>effectiveAssignmentStatus(p,today)==='current'&&(!p.date||p.date<=today)&&(!p.departureDate||p.departureDate>today),active=rows.filter(current),dated=active.filter(p=>p.date&&officialSource(p.sourceUrl,target)&&appointmentDateBound(p));
  const currentRoster=active.some(p=>!p.date&&officialSource(p.sourceUrl,target)&&dated.some(d=>url(d.sourceUrl)!==url(p.sourceUrl)));
  return rows.every(p=>current(p)||p.status==='incoming'&&!p.date&&dated.length&&currentRoster);
@@ -37,7 +37,7 @@ function resolveBuyerRoleHold(person,dossier){
  if(person?.opportunityScope?.reason!=='Dossier role conflict requires review'||!dossier)return person;
  const age=Date.now()-Date.parse(dossier.checkedAt);if(!Number.isFinite(age)||age<0||age>=30*86400000)return person;
  const name=clean(person.publicName||person.name).toLowerCase(),rows=(dossier.assignments||[]).filter(p=>clean(p.name).toLowerCase()===name),today=new Date().toISOString().slice(0,10);
- if(!roleConsensus(rows,dossier.domain)||(dossier.conflicts||[]).some(p=>clean(p.name).toLowerCase()===name)||!rows.every(p=>roleKey(p.title)===roleKey(person.title)))return person;
+ if(!roleConsensus(rows,dossier.domain,dossier.company)||(dossier.conflicts||[]).some(p=>clean(p.name).toLowerCase()===name)||!rows.every(p=>roleKey(withoutEmployer(p.title,dossier))===roleKey(withoutEmployer(person.title,dossier))))return person;
  return {...person,opportunityScope:null};
 }
 function url(v){try{const u=new URL(v);if(!['https:','http:'].includes(u.protocol)||u.username||u.password||u.hostname==='localhost'||u.hostname.endsWith('.local')||/^[\d.]+$/.test(u.hostname)||u.hostname.includes(':'))return '';u.hash='';return u.href;}catch{return '';}}
@@ -102,7 +102,7 @@ function safe(value,expectedDomain){if(value?.version!==VERSION||domain(value.do
   if(!passCoverageComplete(pass,plan)||!pass.sources.length||!pass.webSearch||!(pass.people.length+pass.facts.length+pass.channels.length))pass.status='partial';
  }
  const projection=reconcile(passes,{company:value.company,domain:expectedDomain,formulas:plan?.formulas||[]});
- const obsoleteRoleConflict=r=>{const name=clean(r.name).toLowerCase(),rows=projection.assignments.filter(p=>p.name.toLowerCase()===name);return r.reason==='Different role or employment status in source-backed research'&&r.titles?.length>=2&&r.titles.every(title=>roleKey(title)===roleKey(r.titles[0]))&&roleConsensus(rows,expectedDomain)&&!projection.conflicts.some(p=>p.name.toLowerCase()===name);};
+ const obsoleteRoleConflict=r=>{const name=clean(r.name).toLowerCase(),rows=projection.assignments.filter(p=>p.name.toLowerCase()===name);return r.reason==='Different role or employment status in source-backed research'&&r.titles?.length>=2&&r.titles.every(title=>roleKey(withoutEmployer(title,{company:value.company,domain:expectedDomain}))===roleKey(withoutEmployer(r.titles[0],{company:value.company,domain:expectedDomain})))&&roleConsensus(rows,expectedDomain,value.company)&&!projection.conflicts.some(p=>p.name.toLowerCase()===name);};
  // The original serializer retained aggregate claims plus completed extraction
  // receipts. Preserve that historical material separately; it cannot supply
  // current provider coverage, facts or buyer-role verification.
