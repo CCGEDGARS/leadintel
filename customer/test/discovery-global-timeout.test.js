@@ -721,7 +721,7 @@ test('independent grounded Gemini source resolves a profile missed by Firecrawl 
     bridgeImpl:{session:{authenticated:true},workspace:{id:'workspace-1'}},
     fetchImpl:async(url,options)=>{
       const target=String(url);
-      if(target.includes('/api/ai/grounded-contact-search'))return {ok:true,json:async()=>({status:'complete',web_search:true,results:[{url:'https://se.linkedin.com/in/lottalyra',title:'Lotta Lyrå – CEO & President på Södra | LinkedIn',description:'CEO & President på Södra'}]})};
+      if(target.includes('/api/ai/grounded-contact-search'))return {ok:true,json:async()=>({status:'complete',provider:'gemini',web_search:true,results:[{url:'https://se.linkedin.com/in/lottalyra',title:'Lotta Lyrå – CEO & President på Södra | LinkedIn',description:'CEO & President på Södra'}]})};
       if(target.includes('/api/ai/web-search'))return {ok:true,json:async()=>({results:[]})};
       if(target.includes('/api/ai/contact-evidence-review'))return {ok:true,json:async()=>({status:'complete',conflicts:[]})};
       if((/\/firecrawl(?:-scrape|\/scrape)/.test(target)))return {ok:true,json:async()=>({data:{metadata:{sourceURL:'https://sodra.com/'},markdown:'[Contact](https://sodra.com/en/global/contact/)'}})};

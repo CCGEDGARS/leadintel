@@ -438,17 +438,22 @@ export async function searchWorkspaceBuyerContact(env,workspaceId,{company,domai
   const roles=await workspaceResearchRoles(env,workspaceId),provider=roles.second;
   const connection=await researchCredential(env,workspaceId,roles,provider);
   if(!connection)return {status:provider?'unavailable':'not_configured',provider:provider||'none',web_search:false,results:[],reason:provider?'Selected second researcher is disconnected':'No second researcher configured'};
-  if(provider==='gemini')return observeSpecialist(env,workspaceId,connection,'grounded_contact_search',()=>groundedContactSearch({...connection,company,domain,person,signal}),{signal});
-  const name=String(person?.name||'').trim().slice(0,120),host=String(domain||'').trim().slice(0,180);
-  if(!name||!host)return {status:'unavailable',provider,web_search:false,results:[],reason:'Person and company domain required'};
-  const query=`"${name}" "${String(company||host).slice(0,160)}" (site:${host} OR site:linkedin.com/in/) role professional contact`;
-  const options={...connection,query,maxResults:8,purpose:'contact_research',signal};
-  const result=provider==='perplexity'?await searchPerplexityWeb(env,workspaceId,{...options,credential:connection}):await observeSpecialist(env,workspaceId,connection,'grounded_contact_search',()=>(provider==='openai'?searchWeb:searchAnthropicWeb)(options),{signal});
-  const results=(result.results||[]).flatMap(row=>{
-    const url=allowedContactSource(row.url,host.toLowerCase().replace(/^www\./,''));
-    return url?[{...row,url}]:[];
-  });
-  return {provider,model:connection.model,results,query_count:1,web_search:result.web_search===true,status:result.web_search?'complete':'unavailable'};
+  try{
+    if(provider==='gemini')return await observeSpecialist(env,workspaceId,connection,'grounded_contact_search',()=>groundedContactSearch({...connection,company,domain,person,signal}),{signal});
+    const name=String(person?.name||'').trim().slice(0,120),host=String(domain||'').trim().slice(0,180);
+    if(!name||!host)return {status:'unavailable',provider,web_search:false,results:[],reason:'Person and company domain required'};
+    const query=`"${name}" "${String(company||host).slice(0,160)}" (site:${host} OR site:linkedin.com/in/) role professional contact`;
+    const options={...connection,query,maxResults:8,purpose:'contact_research',signal};
+    const result=provider==='perplexity'?await searchPerplexityWeb(env,workspaceId,{...options,credential:connection}):await observeSpecialist(env,workspaceId,connection,'grounded_contact_search',()=>(provider==='openai'?searchWeb:searchAnthropicWeb)(options),{signal});
+    const results=(result.results||[]).flatMap(row=>{
+      const url=allowedContactSource(row.url,host.toLowerCase().replace(/^www\./,''));
+      return url?[{...row,url}]:[];
+    });
+    return {provider,model:connection.model,results,query_count:1,web_search:result.web_search===true,status:result.web_search?'complete':'unavailable'};
+  }catch(error){
+    signal?.throwIfAborted();
+    return {status:'unavailable',provider,web_search:false,results:[],reason:'Selected second researcher could not finish the contact search'};
+  }
 
 }
 

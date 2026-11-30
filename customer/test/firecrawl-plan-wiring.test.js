@@ -25,6 +25,6 @@ test('market research preview and the Companies budget line show credits, and mi
 
 test('the Companies estimate is redrawn when the first provider status arrives, so the plan and minutes appear',()=>{
   const centre=read('attention-centre.js'),ui=read('discovery-ui.js');
-  assert.match(centre,/lastProviderStatus=\{ai,services,checkedAt:Date\.now\(\)\};try\{root\.dispatchEvent\(new root\.CustomEvent\('leadintel:provider-status'/);
+  assert.match(centre,/lastProviderStatus=\{ai,services,workspaceId,checkedAt:Date\.now\(\)\};try\{root\.dispatchEvent\(new root\.CustomEvent\('leadintel:provider-status'/);
   assert.match(ui,/window\.addEventListener\('leadintel:provider-status',\(\)=>\{try\{renderDiscoveryEstimate\(\);\}catch\{\}\}\)/);
 });
