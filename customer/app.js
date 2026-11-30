@@ -362,15 +362,17 @@ async function reviewTargetingConflict(context){
     return true;
   }finally{if(targetingSaveOwner===operation)targetingSaveOwner=null;renderTargetingConfirmation();}
 }
-async function confirmTargeting(){
+async function confirmTargeting({profileReview}={}){
   if(targetingSaveOwner)return false;
   targetingSaveError="";
   const context=profileApprovalContext();let operation,timer;
   try{
-    if(readAnswers({fields:Object.keys(LeadIntelTargeting.fields)})===false||window.__leadIntelLocalStrategyConflict){
-      if(window.__leadIntelLocalStrategyConflict&&await reviewTargetingConflict(context))return await confirmTargeting();
+    const reviewedFields=profileReview?.fields||Object.keys(LeadIntelTargeting.fields);
+    if(readAnswers({fields:profileReview?[]:reviewedFields})===false||window.__leadIntelLocalStrategyConflict){
+      if(!profileReview&&window.__leadIntelLocalStrategyConflict&&await reviewTargetingConflict(context))return await confirmTargeting();
       throw Error(window.__leadIntelLocalStrategyConflict?"Conflicting changes were not applied. Both versions are retained. Press Review conflicting changes to compare them.":"Targeting could not be saved locally. Your answers are retained; retry saving.");
     }
+    if(profileReview&&!profileReview.current())throw Error("The profile changed. Review the current answers before approving.");
     const missing=LeadIntelTargeting.missing(state);
     for(const id of Object.keys(LeadIntelTargeting.fields)){const input=document.querySelector(`[data-question="${id}"]`);input?.setAttribute("aria-invalid",missing.includes(id)?"true":"false");}
     if(missing.length){targetingSaveError=`Complete ${missing.length} required ${missing.length===1?"answer":"answers"} before confirming targeting.`;document.querySelector(`[data-question="${missing[0]}"]`)?.focus();return false;}
@@ -382,11 +384,11 @@ async function confirmTargeting(){
     try{
       const key="leadintel_customer_v2_research_meta_v1",latest=JSON.parse(localStorage.getItem(STORAGE_KEY)||"{}"),meta=Object.hasOwn(latest,'researchMeta')?latest.researchMeta:JSON.parse(localStorage.getItem(key)||"{}");
       if((meta?.website||latest.researchMeta?.kind==='setup-evidence')&&LeadIntelProfile.normalizeUrl(meta.website)===LeadIntelProfile.normalizeUrl(state.website)){
-        for(const id of Object.keys(LeadIntelTargeting.fields))if(meta.fields?.[id]){meta.fields[id].reviewed=true;meta.fields[id].origin="user";}
+        for(const id of reviewedFields)if(meta.fields?.[id]){meta.fields[id].reviewed=true;if(!profileReview)meta.fields[id].origin="user";}
         latest.researchMeta=meta;state.researchMeta=meta;localStorage.setItem(STORAGE_KEY,JSON.stringify(latest));localStorage.setItem(key,JSON.stringify(meta));
       }
     }catch{}
-    for(const id of Object.keys(LeadIntelTargeting.fields))if(state.answerStatus[id]!=="user")state.answerStatus[id]="accepted";
+    for(const id of reviewedFields)if(state.answerStatus[id]!=="user")state.answerStatus[id]="accepted";
     if(state.profile){Object.assign(state.profile,LeadIntelTargeting.profileFields(state));for(const key of Object.values(LeadIntelTargeting.fields)){const record=state.profile.canonical?.fields?.[key];if(record)Object.assign(record,{value:state.profile[key],status:"user_confirmed",provenance:"user",confidence:"high"});}}
     if(saveState()===false)throw Error("Targeting could not be saved locally. Your edits are retained; retry after resolving the workspace save status.");
     renderTargetingConfirmation();
@@ -670,6 +672,26 @@ async function saveStrategyApproval(context){
   if(bridge?.conflict)throw Error('Resolve the workspace synchronization conflict before activating Strategy.');
   if(!bridge?.session?.authenticated||!bridge.workspace?.id||typeof bridge.saveNow!=='function')throw Error('Sign in and save this workspace before activating Strategy.');
   let timer;try{const result=await Promise.race([Promise.resolve().then(()=>{assertStrategyContext(context);if(bridge.conflict)throw Error('Resolve the workspace synchronization conflict before activating Strategy.');return bridge.saveNow({saveIntent:true,explicitSave:true});}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Strategy save timed out. Your reviewed work is retained; retry save.')),STRATEGY_SAVE_TIMEOUT_MS);})]);assertStrategyContext(context);if(!strategyReviewCurrent()){const error=Error('Strategy changed in another view during saving. Reopen and review its latest version; your local work is retained.');error.code='STRATEGY_STALE';throw error;}if(result?.saved!==true)throw Error(result?.conflict?'Resolve the workspace synchronization conflict before activating Strategy.':'Strategy is retained locally but workspace save was not confirmed. Retry activation after saving.');return true;}finally{clearTimeout(timer);}
+}
+async function requestProfileApproval(){
+  if(targetingSaveOwner)return false;
+  const pending=LeadIntelStep2Brief.confirmationMissing(state,'message');
+  if(!pending.length&&LeadIntelTargeting.isConfirmed(state)&&!targetingSaveError)return approveProfile();
+  if(!LeadIntelPageQuality.require('profile','review-approval'))return false;
+  if(!profileReviewCurrent()||saveProfileEdits()===false){showToast('Reopen the current profile to review the latest changes.');return false;}
+  const fields=[...new Set([...Object.keys(LeadIntelTargeting.fields),...pending])];
+  const signature=profileApprovalSignature(state),account=profileApprovalContext(),flow=state.myFlow?.id;
+  const sameProfile=()=>state.step===3&&state.myFlow?.id===flow&&profileApprovalCurrent(account)&&profileReviewCurrent()&&!window.LeadIntelServerBridge?.conflict;
+  const current=()=>sameProfile()&&signature===profileApprovalSignature(state);
+  const values=fields.map(id=>[window.LeadIntelStep2Readiness?.QUESTION_COPY?.[id]?.question||id.replaceAll('_',' '),state.answers[id]].join('\n'));
+  const accepted=await window.LeadIntelDialogs.confirm(values.join('\n\n'),{title:'Confirm answers and approve profile',action:'Confirm and approve',danger:false});
+  if(!accepted)return false;
+  if(!current()){showToast('The profile changed. Review the current answers before approving.');return false;}
+  const saving=confirmTargeting({profileReview:{fields,current}});
+  const reviewedSignature=profileApprovalSignature(state);
+  if(!await saving)return false;
+  if(!sameProfile()||profileApprovalSignature(state)!==reviewedSignature){showToast('The profile changed. Review the current answers before approving.');return false;}
+  return approveProfile();
 }
 function approveProfile(){
   const context=profileApprovalContext(),operation=window.LeadIntelReliabilityTrace?.begin('profile_approval');let previous,outcome='blocked';
@@ -2121,7 +2143,7 @@ function bind(){
   $("pdf-input").addEventListener("change",e=>handlePdfFiles(e.target.files));
   $("document-list").addEventListener("click",e=>{const btn=e.target.closest("[data-remove-doc]");if(!btn)return;state.documents.splice(Number(btn.dataset.removeDoc),1);saveState();renderDocuments();});
   const zone=$("upload-zone");["dragenter","dragover"].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.add("dragging");}));["dragleave","drop"].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.remove("dragging");}));zone.addEventListener("drop",e=>handlePdfFiles(e.dataTransfer.files));
-  $("edit-profile").addEventListener("click",toggleEdit);$("approve-profile").addEventListener("click",()=>approveProfile());$("continue-market-strategy").addEventListener("click",openMarketStrategy);$("recommended-signals").addEventListener("change",()=>{saveProfileEdits();seedMarketStrategy();saveState();updateApprovalUI();showToast("Profile changed · approve it again before continuing");});$("improve-profile")?.addEventListener("click",()=>openModule(2));
+  $("edit-profile").addEventListener("click",toggleEdit);$("approve-profile").addEventListener("click",requestProfileApproval);$("continue-market-strategy").addEventListener("click",openMarketStrategy);$("recommended-signals").addEventListener("change",()=>{saveProfileEdits();seedMarketStrategy();saveState();updateApprovalUI();showToast("Profile changed · approve it again before continuing");});$("improve-profile")?.addEventListener("click",()=>openModule(2));
   $("back-to-profile").addEventListener("click",()=>openModule(3));
   $("add-custom-signal").addEventListener("click",addCustomSignal);$("run-market-research").addEventListener("click",()=>openResearchPreview("quick"));$("run-detailed-research").addEventListener("click",()=>openResearchPreview("deep"));$("run-market-intelligence").addEventListener("click",()=>openResearchPreview("intelligence"));$("confirm-market-research").addEventListener("click",confirmResearchPreview);document.addEventListener("keydown",handleResearchPreviewKeydown);$("cancel-market-research").addEventListener("click",closeResearchPreview);$("add-suggested-sources").addEventListener("click",addSuggestedSources);$("edit-research-settings").addEventListener("click",()=>{const settings=$("research-settings");settings.open=true;closeResearchPreview();settings.scrollIntoView({behavior:"smooth",block:"start"});});
   document.querySelectorAll("[data-minimize-research-window]").forEach(button=>button.addEventListener("click",minimizeResearchProgressWindow));

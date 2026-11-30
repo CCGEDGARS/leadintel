@@ -21,6 +21,15 @@ test('missing confirmations block an actual approval click and give the next req
  const h=harness();h.missing=['proof_points'];let approvals=0;const button=h.w.document.getElementById('approve-profile');button.addEventListener('click',()=>approvals++);button.click();assert.equal(approvals,0);assert.match(h.w.document.getElementById('toast').textContent,/Review and confirm/);
  h.missing=[];button.click();assert.equal(approvals,1);h.w.LeadIntelServerBridge.conflict=true;button.click();assert.equal(approvals,1);h.close();
 });
+test('a supplied draft can be reviewed on Profile while final approval still requires confirmation',()=>{
+ const h=harness();h.main.answers.proof_points='Catalogue supplied by customer';h.missing=['proof_points'];
+ h.w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify(h.main));
+ assert.equal(h.api.require('profile','review-approval'),true);
+ assert.equal(h.api.require('profile','approve'),false);
+ delete h.main.answers.proof_points;h.w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify(h.main));
+ assert.equal(h.api.require('profile','review-approval'),false);
+ assert.equal(h.api.getReport('profile').checks.find(row=>row.id==='profile-confirmed').target.selector,'[data-question="proof_points"]');h.close();
+});
 test('current action checks block stale enabled Flow controls without rewriting a saved message',()=>{
  const h=harness();let saved=true,flows=0;const original='My exact saved message';h.api.register('messages',{read:()=>({loaded:true,inputs:{original},checks:[h.api.check('save','Saved',saved,'Save this message first.',{actions:['flow']})]})});h.w.document.getElementById('mw-add-flow').addEventListener('click',()=>flows++);
  h.w.document.getElementById('mw-add-flow').click();assert.equal(flows,1);saved=false;h.w.document.getElementById('mw-add-flow').click();assert.equal(flows,1);assert.equal(original,'My exact saved message');h.close();

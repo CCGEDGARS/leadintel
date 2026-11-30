@@ -2,7 +2,7 @@
   'use strict';
   const Q=root.LeadIntelPageQuality;if(root.__leadIntelPageQualityUI)return;root.__leadIntelPageQualityUI=true;
   const guarded={
-    'to-questionnaire':['setup','advance'], 'analyze-company':['profile','prepare'], 'confirm-market-research':['profile','research'], 'approve-profile':['profile','approve'],
+    'to-questionnaire':['setup','advance'], 'analyze-company':['profile','prepare'], 'confirm-market-research':['profile','research'], 'approve-profile':['profile','review-approval'],
     'run-company-discovery':['companies','research'], 'activate-market-strategy':['strategy','prepare'], 'confirm-strategy-handoff':['strategy','advance'],
     'message-generate':['messages','generate'], 'approve-outreach':['messages','approve'],
     'mw-add-flow':['messages','flow'], 'mw-mark-default':['messages','library'], 'message-save-as-template':['messages','library'],
@@ -24,11 +24,18 @@
     const checks=[make('target-markets','Target markets selected',Array.isArray(main.targetMarkets)&&main.targetMarkets.some(has),'Choose at least one target market.',{target:{step:1,id:'target-market-selector'}})];
     if(page==='setup'&&main.website)checks.push(make('website-activated','Company website activated',Boolean(root.LeadIntelWebsiteActivation?.isCurrentWebsiteActive?.(main.website)),'Activate your company website before continuing.',{actions:['advance'],target:{step:1,id:'activate-website'}}));
     if(page!=='setup'){
-      checks.push(make('profile-confirmed','Profile answers reviewed',confirmed!==undefined&&!fields,'Review and confirm the required Profile answers.',{actions:page==='profile'?['approve']:['approve','research','advance'],target:{step:2,selector:'[data-question]'}}));
-      checks.push(make('targeting-confirmed','Targeting confirmed',root.LeadIntelTargeting?.isConfirmed?.(main)===true,'Confirm your targeting answers in Profile.',{actions:['approve','research','advance'],target:{step:2,id:'confirm-targeting'}}));
+      const emptyAnswer=confirmed?.find(id=>!has(main.answers?.[id]));
+      const targetingGap=root.LeadIntelTargeting?.missing?.(main)?.[0];
+      const answerTarget=emptyAnswer||confirmed?.[0];
+      const answerActions=page==='profile'?['approve']:['approve','research','advance'];
+      if(emptyAnswer||!Array.isArray(confirmed))answerActions.push('review-approval');
+      checks.push(make('profile-confirmed','Profile answers reviewed',confirmed!==undefined&&!fields,'Review and confirm the required Profile answers.',{actions:answerActions,target:{step:2,selector:answerTarget?`[data-question="${answerTarget}"]`:'[data-question]'}}));
+      const targetingActions=['approve','research','advance'];
+      if(targetingGap||!root.LeadIntelTargeting)targetingActions.push('review-approval');
+      checks.push(make('targeting-confirmed','Targeting confirmed',root.LeadIntelTargeting?.isConfirmed?.(main)===true,'Confirm your targeting answers in Profile.',{actions:targetingActions,target:targetingGap?{step:2,selector:`[data-question="${targetingGap}"]`}:{step:2,id:'confirm-targeting'}}));
     }
     if(page==='profile'){const required=root.LeadIntelStep2Brief?.confirmationMissing?.(main,'research');checks.push(make('profile-research-confirmed','Required research answers reviewed',Array.isArray(required)&&!required.length,'Review the required research answers in Profile.',{actions:['research'],target:{step:2,selector:'[data-question]'}}));}
-    if(page==='profile')checks.push(make('profile-built','Company profile generated',Boolean(main.profile),'Generate your company profile before approval.',{actions:['approve'],target:{step:2,id:'analyze-company'}}));
+    if(page==='profile')checks.push(make('profile-built','Company profile generated',Boolean(main.profile),'Generate your company profile before approval.',{actions:['approve','review-approval'],target:{step:2,id:'analyze-company'}}));
     if(page==='strategy'){
       checks.push(make('profile-approved','Profile approved',Boolean(main.profile&&main.approved),'Review and approve your Profile.',{target:{step:3,id:'approve-profile'}}));
       checks.push(make('active-icp','Customer definition selected',active(market.icps).length>0,'Activate at least one customer definition.',{target:{step:4,selector:'[data-icp-field="active"]'}}));
