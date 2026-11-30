@@ -5035,6 +5035,8 @@ async function openListCompany(row,{fullResearch=false}={}){
   const existing=(discovery.selectedProspects||[]).find(c=>canonicalDomain(c.domain)===key);
   const candidate=existing||{company:row.company,domain:key,website:row.website,crmId:row.crmId,market:row.market,people:[],peopleStatus:'idle',buyerSearchMode:'user_selected_target',qualified:false,qualificationGaps:['List relevance is not confirmed buying intent'],evidence:row.matches.map(m=>({url:m.url,excerpt:m.quote,sourceRead:true})),companyListEvidence:row};
   if(!candidate.crmId)candidate.crmId=row.crmId;
+  // A company already in Buyers also takes the list's review: the newest row replaces an older kept one.
+  if(existing){existing.companyListEvidence=row;delete existing.companyListReview;}
   const roles=LeadIntelDiscovery.buyerRolesForTarget(mainState(),candidate);if(roles&&!candidate.buyerRoles)candidate.buyerRoles=roles;
   rememberSelectedProspect(candidate);focusBuyerCompany(candidate);setJourneyFocus('buyers',{scroll:false});saveDiscovery();renderAll();
   if(fullResearch)void runDurableBuyerResearch(candidate,{fullResearch:true});

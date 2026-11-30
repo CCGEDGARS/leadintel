@@ -181,3 +181,12 @@ test('lost status and its recovery, through the real status client: the line com
  lost=false;assert.equal(await ctx.runDurableBuyerResearch(candidate,{restore:true,onError}),true);
  assert.equal(candidate.__leadIntelBuyerStartMessage,undefined);assert.equal(candidate.buyerResearchProgress.connection,'connected');assert.equal(posts,1,'reading the status again starts nothing');
 });
+test('Find buyers in a list hands the list review to the company, also when it is already in Buyers',async()=>{
+ const saved=listCompanyRuntime();Object.assign(saved.candidate,{people:[{name:'Anna Andersson'}],peopleStatus:'complete',companyListReview:{domain:'example.com',score:80}});
+ assert.equal(await saved.ctx.openListCompany(saved.row),true);await new Promise(setImmediate);
+ assert.equal(saved.candidate.companyListEvidence,saved.row,'the newest list row replaces an older kept review');
+ assert.deepEqual(saved.candidate.people,[{name:'Anna Andersson'}],'saved buyers stay');
+ const fresh=listCompanyRuntime();fresh.ctx.discovery.selectedProspects=[];
+ assert.equal(await fresh.ctx.openListCompany(fresh.row),true);await new Promise(setImmediate);
+ assert.equal(fresh.ctx.discovery.selectedProspects[0].companyListEvidence,fresh.row);
+});
