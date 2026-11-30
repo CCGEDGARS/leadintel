@@ -16,6 +16,6 @@ test('Claude research receipts and source provenance survive serialization witho
 
 test('Claude and Gemini connection status does not produce an OpenAI connection warning',()=>{
  const status={ai:{providers:[{provider:'anthropic',configured:true},{provider:'gemini',configured:true}]},services:{providers:[{provider:'firecrawl',configured:true}]}};
- assert.equal(Attention.researchProviderNotice(status),'');status.ai.providers.pop();
- assert.match(Attention.researchProviderNotice(status),/verification is off/);assert.doesNotMatch(Attention.researchProviderNotice(status),/OpenAI|search only/);
+ assert.match(Attention.researchProviderNotice(status),/Page discovery: Claude.*Evidence review: Gemini/);status.ai.providers.pop();
+ assert.match(Attention.researchProviderNotice(status),/Independent review skipped/);assert.doesNotMatch(Attention.researchProviderNotice(status),/OpenAI|search only/);
 });

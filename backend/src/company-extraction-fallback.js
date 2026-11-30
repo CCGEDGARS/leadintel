@@ -19,23 +19,23 @@ export async function generateCompanyExtraction({
   }catch(primaryError){
     const reason=retryReason(primaryError);
     const isEligible=['company-extraction','buyer-fit'].includes(task)
-      &&fallbackProvider==='gemini'
-      &&['openai','anthropic'].includes(primaryIntegration?.provider)
+      &&['researcher','gemini'].includes(fallbackProvider)
+      &&primaryIntegration?.provider
       &&Boolean(reason);
     if(!isEligible)return {ok:false,error:primaryError,fallback:{status:'not_used',used:false}};
 
     let fallbackIntegration;
     try{fallbackIntegration=await getFallbackIntegration?.();}
-    catch{return {ok:false,error:primaryError,fallback:{status:'lookup_failed',used:false,provider:'gemini',reason}};}
-    if(fallbackIntegration?.provider!=='gemini'){
-      return {ok:false,error:primaryError,fallback:{status:'not_configured',used:false,provider:'gemini',reason}};
+    catch{return {ok:false,error:primaryError,fallback:{status:'lookup_failed',used:false,provider:fallbackIntegration?.provider||fallbackProvider,reason}};}
+    if(!fallbackIntegration||fallbackIntegration.provider===primaryIntegration.provider){
+      return {ok:false,error:primaryError,fallback:{status:'not_configured',used:false,provider:fallbackIntegration?.provider||fallbackProvider,reason}};
     }
 
     try{
       const result=await runProvider(fallbackIntegration,request);
-      return {ok:true,result,fallback:{status:'used',used:true,from:primaryIntegration.provider,provider:'gemini',reason}};
+      return {ok:true,result,fallback:{status:'used',used:true,from:primaryIntegration.provider,provider:fallbackIntegration?.provider||fallbackProvider,reason}};
     }catch(error){
-      return {ok:false,error,fallback:{status:'failed',used:false,from:primaryIntegration.provider,provider:'gemini',reason}};
+      return {ok:false,error,fallback:{status:'failed',used:false,from:primaryIntegration.provider,provider:fallbackIntegration?.provider||fallbackProvider,reason}};
     }
   }
 }

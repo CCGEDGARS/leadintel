@@ -74,13 +74,13 @@ test('a bounded verification response cannot label unsubmitted evidence as check
  assert.equal(applied.verification.status,'partial');assert.equal(applied.verification.coverage.reviewed,60);assert.equal(applied.verification.coverage.unreviewed,1);assert.equal(applied.results[60].verification,undefined);
 });
 
-test('deep research wires Gemini as verifier, never as web discovery',()=>{
+test('deep research attributes verdicts and receipts to the evidence reviewer',()=>{
   const app=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8');
   const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
   assert.match(app,/\/api\/ai\/research-verification/);
-  assert.match(app,/verifyResearchWithGemini\(mode,profile,results,signals,signal\)/);
+  assert.match(app,/verifyResearchEvidence\(mode,profile,results,signals,signal\)/);
   assert.match(app,/applyVerification\(results,payload\)/);
-  assert.match(app,/state\.market\.researchSourceStatus\.gemini=verified\.verification\.status/);
+  assert.match(app,/receipt\.provider=payload\.provider/);
   assert.doesNotMatch(app,/Gemini (web )?search/i);
   assert.match(html,/market-research-verification\.js\?v=20260916-gemini-verification-v1/);
 });

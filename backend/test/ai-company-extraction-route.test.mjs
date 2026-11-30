@@ -15,12 +15,15 @@ class FakeD1{
       async first(){
         if(sql.includes('JOIN users ON users.id=sessions.user_id'))return {id:'user-1',email:'owner@example.com',display_name:'Owner',role:'owner',expires_at:'2099-01-01T00:00:00Z'};
         if(sql.includes('SELECT role FROM workspace_members'))return {role:'owner'};
+        if(sql.includes('FROM workspace_research_settings'))return database.settings||{primary_provider:database.integrations.active.provider,secondary_provider:'gemini'};
+        if(sql.includes('FROM workspace_service_integrations'))return database.services?.[values[1]]||null;
+        if(sql.includes('FROM workspace_ai_integrations')&&sql.includes('provider=?'))return database.integrations[values[1]]||null;
         if(sql.includes("provider='openai'"))return database.integrations.openai||null;
         if(sql.includes('active=1 LIMIT 1'))return database.integrations.active||database.integrations.openai;
         if(sql.includes("provider='gemini'"))return database.integrations.gemini||null;
         return null;
       },
-      async all(){return {results:[]};},
+      async all(){return {results:sql.includes('FROM workspace_ai_integrations')?Object.entries(database.integrations).filter(([id])=>id!=='active').map(([,row])=>row):[]};},
       async run(){
         if(sql.includes('UPDATE workspace_ai_integrations SET last_used_at'))database.lastUsed.push(values[1]);
         if(sql.includes('INSERT INTO audit_events'))database.audits.push({provider:values[5],metadata:JSON.parse(values[6])});
@@ -149,4 +152,44 @@ test('company extraction uses the selected Claude main engine',async()=>{
     assert.match(calls[0],/api\.anthropic\.com/);
     assert.deepEqual(env.DB.lastUsed,['anthropic']);
   }finally{globalThis.fetch=originalFetch;}
+});
+
+test('Perplexity reviews passages and searches buyer sources using separate APIs with Gemini disconnected',async()=>{
+  const env=await makeEnv(),db=env.DB;
+  delete db.integrations.gemini;
+  db.settings={primary_provider:'openai',secondary_provider:'perplexity'};
+  db.services={perplexity:{provider:'perplexity',encrypted_api_key:await encryptSecret('perplexity-test-key',await importAesKey(ENCRYPTION_KEY))}};
+  const calls=[],original=globalThis.fetch;
+  const post=async(path,body)=>{
+    const response=await handleAiRoute(new Request('https://api.example/api/ai/'+path+'?workspace_id='+WORKSPACE,{
+      method:'POST',headers:{Cookie:'leadintel_session=test-session','Content-Type':'application/json'},body:JSON.stringify(body)
+    }),env,{});
+    assert.equal(response.status,200);return response.json();
+  };
+  const page={url:'https://manufacturer.example/team',text:'Jane Doe is the production director.'};
+  const person={id:'jane',name:'Jane Doe',title:'Production director'};
+  const contact={company:'Manufacturer',domain:'manufacturer.example',person};
+  const verification={mode:'deep',evidence:[{...page,id:'evidence-1'}]};
+  const reviewResponse=text=>Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]});
+  globalThis.fetch=async(url,options)=>{
+    const {hostname,pathname}=new URL(url);
+    assert.equal(hostname,'api.perplexity.ai');
+    const body=JSON.parse(options.body);calls.push(pathname);
+    if(pathname==='/search')return Response.json({results:[{...page,title:'Company team',snippet:page.text},{url:'https://unrelated.example',title:'Other'}]});
+    assert.equal(pathname,'/v1/agent');assert.equal(body.tools,undefined);assert.equal(body.model,'perplexity/sonar');
+    if(body.input.includes('Cross-check the supplied evidence'))return reviewResponse(JSON.stringify({verdicts:[{evidence_id:'evidence-1',relevance:'strong',commercial_fit:'strong'}]}));
+    return reviewResponse(JSON.stringify({reviewed_person_ids:['jane']}));
+  };
+  try{
+    const market=await post('research-verification',verification);
+    assert.equal(market.status,'complete');assert.equal(market.provider,'perplexity');assert.equal(market.web_search,false);
+    const buyer=await post('contact-evidence-review',{...contact,people:[person],evidence:[{...page,excerpt:page.text}]});
+    assert.equal(buyer.provider,'perplexity');assert.equal(buyer.supervisor.status,'complete');
+    const grounded=await post('grounded-contact-search',contact);
+    assert.equal(grounded.provider,'perplexity');assert.equal(grounded.web_search,true);assert.deepEqual(grounded.results.map(r=>r.url),[page.url]);
+    delete db.services.perplexity;
+    const disconnected=await post('research-verification',verification);
+    assert.equal(disconnected.status,'unavailable');assert.equal(disconnected.provider,'perplexity');
+    assert.deepEqual(calls,['/v1/agent','/v1/agent','/search']);
+  }finally{globalThis.fetch=original;}
 });

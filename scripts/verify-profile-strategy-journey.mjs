@@ -4,7 +4,7 @@ import {step1Fixture} from '../backend/test/step1-journey-fixture.mjs';
 import {loadPlaywright,sessionToken,workspaceId} from '../backend/test/step5-journey-fixture.mjs';
 
 export async function verifyProfileStrategyJourney({artifactDir='/tmp/leadintel-profile-strategy',researchHandoff=false,failResearchSave=false,legacyOpportunityContext=false,companyProgress=false,researchMode="quick",marketModeChecks=false,profileRefreshRecovery=false,mainAiProvider="gemini",geminiReviewer=true}={}){
- const f=await step1Fixture({profileResearch:profileRefreshRecovery});await f.connectControlledExtraction();if(mainAiProvider!=="gemini"&&geminiReviewer)await f.connectControlledAi("gemini");await f.connectControlledAi(mainAiProvider);const {chromium}=await loadPlaywright(),browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
+ const f=await step1Fixture({profileResearch:profileRefreshRecovery});await f.connectControlledExtraction();if(!marketModeChecks&&mainAiProvider!=="gemini"&&geminiReviewer)await f.connectControlledAi("gemini");await f.connectControlledAi(mainAiProvider);if(marketModeChecks&&mainAiProvider==="anthropic")await f.selectPerplexityReviewer(mainAiProvider);const {chromium}=await loadPlaywright(),browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
  const researchRequests=()=>({publicReads:f.externalCalls.filter(c=>{const u=new URL(c.url);return u.hostname==='seller.example'||u.hostname==='api.firecrawl.dev'&&/\/(search|scrape)$/.test(u.pathname);}).length,profileSynthesis:f.calls.filter(c=>c.body?.task==='profile-synthesis').length});
  const errors=[],evidence={};let releaseCompanyResponse;await fs.mkdir(artifactDir,{recursive:true});
  async function approveAndOpenCompanies(page){
@@ -119,16 +119,22 @@ export async function verifyProfileStrategyJourney({artifactDir='/tmp/leadintel-
    if(marketModeChecks){
     assert.equal(reopened.researchMode,researchMode);assert.ok(reopened.opportunities.some(o=>o.evidence.length));
     const verificationCalls=f.calls.filter(c=>c.path==='/api/ai/research-verification');assert.equal(verificationCalls.length,researchMode==='quick'?0:1);
-    if(researchMode!=='quick'){
+    if(researchMode!=='quick'&&mainAiProvider==='gemini'){
+     assert.equal(reopened.researchVerification.status,'skipped');
+     assert.equal(reopened.researchVerification.provider,'none');
+    }
+    if(researchMode!=='quick'&&mainAiProvider==='anthropic'){
+     assert.equal(reopened.researchVerification.provider,'perplexity');
+     assert.equal(f.externalCalls.filter(c=>new URL(c.url).hostname==='generativelanguage.googleapis.com').length,0);
      assert.equal(verificationCalls[0].status,200);assert.ok(reopened.researchVerification.coverage.reviewed>0);
      assert.equal(reopened.researchVerification.coverage.supplied,sourceCount);
-     assert.equal(reopened.researchSourceStatus.gemini,'partial');
+     assert.ok(['complete','partial'].includes(reopened.researchVerification.status));
      if(researchMode==='deep'){const rejected=reopened.researchResults.find(r=>r.verification?.relevance==='reject');assert.ok(rejected);assert.ok(reopened.opportunities.every(o=>o.evidence.every(e=>e.url!==rejected.url)));}
     }
     await p.locator('.steps [data-step-marker="4"]').click();await p.locator('#strategy-research-action').click();
     for(const id of ['run-market-research','run-detailed-research','run-market-intelligence'])assert.equal(await p.locator('#'+id).isEnabled(),true);
     await p.screenshot({path:artifactDir+'/research-desktop.png',fullPage:true});await p.setViewportSize({width:390,height:844});await p.screenshot({path:artifactDir+'/research-mobile.png',fullPage:true});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
-    await p.locator('[data-research-view-report]').click();const report=p.frameLocator('#research-report-dialog iframe');await report.getByRole('heading',{name:'Commercial implications'}).waitFor();assert.ok(await report.locator('a.source-link').count()>0);if(researchMode!=='quick')assert.match(await report.locator('body').textContent(),/evidence sources reviewed/);await p.locator('[data-report-close]').click();
+    await p.locator('[data-research-view-report]').click();const report=p.frameLocator('#research-report-dialog iframe');await report.getByRole('heading',{name:'Commercial implications'}).waitFor();assert.ok(await report.locator('a.source-link').count()>0);if(researchMode!=='quick'&&mainAiProvider==='anthropic')assert.match(await report.locator('body').textContent(),/evidence sources reviewed/);await p.locator('[data-report-close]').click();
     await p.evaluate(()=>{const original=LeadIntelDiscovery.buildDiscoveryQueries;LeadIntelDiscovery.buildDiscoveryQueries=(...args)=>{window.__marketDiscoveryInput=structuredClone(args[1]);return original(...args);};});
     let held=false;const responseGate=new Promise(resolve=>releaseCompanyResponse=resolve);
     await p.route('**/api/ai/generate?*',async route=>{if(!held&&route.request().postDataJSON()?.task==='company-extraction'){held=true;const response=await route.fetch();await responseGate;await route.fulfill({response}).catch(()=>{});}else await route.continue();});
@@ -138,7 +144,7 @@ export async function verifyProfileStrategyJourney({artifactDir='/tmp/leadintel-
     const input=await p.evaluate(()=>window.__marketDiscoveryInput);assert.equal(input.researchResults.length,sourceCount);assert.equal(input.researchMode,researchMode);assert.ok(input.opportunities.some(o=>o.evidence.length));
     await p.locator('[data-cancel-company-search]').click();releaseCompanyResponse();await p.waitForFunction(()=>document.getElementById('company-search-progress')?.dataset.state==='canceled');await p.waitForFunction(()=>!LeadIntelWorkspacePersistence.hasUnsavedChanges());
     const downstream=(await f.getState()).payload.main.market;assert.equal(downstream.researchResults.length,sourceCount);assert.equal(downstream.researchReports.length,1);assert.ok(downstream.opportunities.some(o=>o.evidence.length));
-    evidence.marketMode={mode:researchMode,sourceCount,gemini:reopened.researchSourceStatus.gemini,coverage:reopened.researchVerification.coverage,reportOpened:true,mobile:true,companiesHandoff:true};
+    evidence.marketMode={mode:researchMode,sourceCount,reviewer:reopened.researchVerification.provider,coverage:reopened.researchVerification.coverage,reportOpened:true,mobile:true,companiesHandoff:true};
    }else if(companyProgress){
     let held=false;const responseGate=new Promise(resolve=>releaseCompanyResponse=resolve);
     await p.route('**/api/ai/generate?*',async route=>{if(!held&&route.request().postDataJSON()?.task==='company-extraction'){held=true;const response=await route.fetch();await responseGate;await route.fulfill({response}).catch(()=>{});}else await route.continue();});

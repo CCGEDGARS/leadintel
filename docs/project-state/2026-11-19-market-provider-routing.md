@@ -20,3 +20,11 @@ Authenticated HTTP/SQL tests cover Claude-only discovery, explicit researcher vs
 The existing browser acceptance harness now runs Quick Overview, Market Research and Deep Analysis with Claude as well as Gemini. It exercises the actual controls, authenticated APIs, report generation, fresh-browser reload, desktop/mobile views and Strategy → Companies handoff. External services use controlled provider-shaped responses; no customer research credits or outreach are used. Separate lifecycle regressions cover cancellation, late responses, duplicate clicks and partial evidence checkpoints.
 
 Exact production verification is required through the repository release proof. A proven release establishes deployed code and mandatory checks; it does not establish the customer's current provider balance, model entitlement or a successful private-account research run.
+
+## 30 November 2026 follow-up
+
+Discovery already read the workspace researcher settings. Market verification, buyer contact cross-checks and the company extraction fallback still selected Gemini separately. A workspace using Claude and Perplexity could discover pages successfully while its preflight showed a Gemini warning.
+
+Market verification now resolves the selected second researcher and reviews only collected passages. With one researcher it records a skipped independent review. An explicitly disconnected second researcher produces an unavailable review. The evidence-review retry sends only unchecked saved passages and preserves the earlier source verdicts. The browser journey exercises Claude discovery and Perplexity review with Gemini disconnected, and a single Gemini researcher with review skipped.
+
+Buyer contact cross-checks use the selected second researcher's web adapter. Buyer quality supervision and company extraction report the actual provider used. Native PDF transcription and book analysis have separate specialist settings.

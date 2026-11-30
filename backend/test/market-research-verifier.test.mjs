@@ -52,12 +52,12 @@ test('malformed verifier output fails closed',()=>{
   assert.throws(()=>parseVerificationResponse('not json',evidence),/valid JSON/i);
 });
 
-test('research verification is non-fatal when Gemini is not configured',async()=>{
-  const DB={prepare(sql){return {bind(){return {first:async()=>sql.includes('FROM sessions')?{id:'user-1'}:sql.includes('workspace_members')?{role:'researcher'}:null};}};}};
+test('one connected researcher skips the independent review',async()=>{
+  const DB={prepare(sql){return {bind(){return {all:async()=>({results:[{provider:'openai',active:1}]}),first:async()=>sql.includes('FROM sessions')?{id:'user-1'}:sql.includes('workspace_members')?{role:'researcher'}:null};}};}};
   const request=new Request('https://api.example/api/ai/research-verification?workspace_id=workspace-1',{method:'POST',headers:{Cookie:'leadintel_session=session-token','Content-Type':'application/json'},body:JSON.stringify({mode:'deep',profile:{},signals:[],evidence})});
   const response=await handleAiRoute(request,{DB,OAUTH_TOKEN_ENCRYPTION_KEY:'configured-key'},{});
   assert.equal(response.status,200);
-  assert.deepEqual(await response.json(),{status:'unavailable',provider:'gemini',role:'verification',web_search:false,reason:'Gemini is not configured'});
+  assert.deepEqual(await response.json(),{status:'skipped',provider:'none',role:'verification',web_search:false,reason:'No separate second researcher is selected'});
 });
 
 test('verification cannot claim complete when required evidence was omitted or repeated',()=>{

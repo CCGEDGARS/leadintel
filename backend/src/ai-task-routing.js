@@ -56,8 +56,7 @@ export async function observeSpecialist(env,workspaceId,credential,task,run,{gua
  await env.DB.prepare(`UPDATE ${table} SET last_used_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND provider=?`).bind(workspaceId,credential.provider).run();
  return result;
 }
-export async function searchWorkspaceResearch(env,workspaceId,{query,maxResults=5,purpose='general',signal,fetchImpl=fetch,guard=()=>{},skipPerplexity=false}){
- await guard();cancelled(signal);
+export async function workspaceResearchRoles(env,workspaceId,{skipPerplexity=false}={}){
  const rows=(await env.DB.prepare('SELECT provider,active FROM workspace_ai_integrations WHERE workspace_id=?').bind(workspaceId).all()).results||[];
  const settings=await env.DB.prepare('SELECT primary_provider,secondary_provider FROM workspace_research_settings WHERE workspace_id=?').bind(workspaceId).first()||{};
  const connected=['openai','anthropic','gemini'].filter(p=>rows.some(row=>row.provider===p));
@@ -67,7 +66,16 @@ export async function searchWorkspaceResearch(env,workspaceId,{query,maxResults=
  const preferred=skipPerplexity&&settings.primary_provider==='perplexity'
   ?connected.find(provider=>provider===settings.secondary_provider):settings.primary_provider;
  const {main:primary,second}=researchProviderPair(connected,preferred,skipPerplexity&&settings.primary_provider==='perplexity'?null:settings.secondary_provider,rows.find(row=>row.active)?.provider);
- if(!connected.includes(primary))throw Object.assign(Error(preferred?'Selected main researcher is not connected. Review research settings before retrying.':'Connect a research provider in Settings before running research discovery. No search was started.'),{status:409,code:'AI_SEARCH_PROVIDER_NOT_CONNECTED'});
+ return {main:primary,second,connected,perplexity};
+}
+export function researchCredential(env,workspaceId,roles,provider){
+ if(!roles.connected.includes(provider))return null;
+ return provider==='perplexity'?{...roles.perplexity,model:'sonar'}:workspaceCredential(env,workspaceId,provider);
+}
+export async function searchWorkspaceResearch(env,workspaceId,{query,maxResults=5,purpose='general',signal,fetchImpl=fetch,guard=()=>{},skipPerplexity=false}){
+ await guard();cancelled(signal);
+ const {connected,main:primary,second,perplexity}=await workspaceResearchRoles(env,workspaceId,{skipPerplexity});
+ if(!connected.includes(primary))throw Object.assign(Error(primary?'Selected main researcher is not connected. Review research settings before retrying.':'Connect a research provider in Settings before running research discovery. No search was started.'),{status:409,code:'AI_SEARCH_PROVIDER_NOT_CONNECTED'});
  // At most one connected fallback per query; a single provider is sufficient for discovery.
  const secondary=connected.includes(second)?second:undefined;
  const attempts=[];

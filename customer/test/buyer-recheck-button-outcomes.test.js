@@ -23,7 +23,7 @@ function setup(r,{available=false}={}){
  const prior={url,markdown:`Avery Buyer — Procurement Director at Example. Phone ${oldPhone}`,sourceRead:true,extractedAt:old};r.candidate.people=[r.person];Object.assign(r.person,D.matchPublicBuyerDetails([r.person],[prior],'example.com','Example')[0]);r.candidate.__leadIntelBuyerSources=[prior];
  const reads=[],queries=[];let paid=0;
  r.c.LeadIntelCompanyDossierUi={research:async()=>({}),evidenceRows:()=>[{...prior,extractedAt:undefined}]};
- r.c.searchBuyerPublicPages=async query=>{queries.push(query);return [];};r.c.groundedGeminiPersonSearch=async()=>({status:'not_configured',results:[]});
+ r.c.searchBuyerPublicPages=async query=>{queries.push(query);return [];};r.c.groundedSecondPersonSearch=async()=>({status:'not_configured',results:[]});
  r.c.fetchFirecrawlBuyerResearch=async(_kind,body)=>{reads.push(body.url);if(!available)return {ok:false,json:async()=>({error:'Controlled source unavailable'})};return {ok:true,json:async()=>({data:{url:body.url,markdown:body.url===url?`Avery Buyer — Procurement Director at Example. Phone ${newPhone}`:'Example official business website'}})};};
  r.c.fetch=async()=>({ok:false,json:async()=>({error:'Controlled fallback unavailable'})});r.c.reviewBuyerPublicEvidence=async()=>({status:'unavailable',reason:'Controlled offline review unavailable'});r.c.LeadIntelAdditionalContacts={auto:async()=>{paid++;}};
  r.b.saveCrmContacts=async()=>({ok:true});r.b.saveCrmCompany=async()=>({ok:true,company:{id:'company',workspace_id:'w',normalized_domain:'example.com'}});

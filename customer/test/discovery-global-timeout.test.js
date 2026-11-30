@@ -721,7 +721,7 @@ test('independent grounded Gemini source resolves a profile missed by Firecrawl 
     bridgeImpl:{session:{authenticated:true},workspace:{id:'workspace-1'}},
     fetchImpl:async(url,options)=>{
       const target=String(url);
-      if(target.includes('/api/ai/grounded-contact-search'))return {ok:true,json:async()=>({status:'complete',web_search:true,results:[{url:'https://se.linkedin.com/in/lottalyra',title:'Lotta Lyrå – CEO & President på Södra | LinkedIn',description:'CEO & President på Södra'}]})};
+      if(target.includes('/api/ai/grounded-contact-search'))return {ok:true,json:async()=>({status:'complete',provider:'gemini',web_search:true,results:[{url:'https://se.linkedin.com/in/lottalyra',title:'Lotta Lyrå – CEO & President på Södra | LinkedIn',description:'CEO & President på Södra'}]})};
       if(target.includes('/api/ai/web-search'))return {ok:true,json:async()=>({results:[]})};
       if(target.includes('/api/ai/contact-evidence-review'))return {ok:true,json:async()=>({status:'complete',conflicts:[]})};
       if((/\/firecrawl(?:-scrape|\/scrape)/.test(target)))return {ok:true,json:async()=>({data:{metadata:{sourceURL:'https://sodra.com/'},markdown:'[Contact](https://sodra.com/en/global/contact/)'}})};
@@ -1716,7 +1716,7 @@ test('purchasing-fit retry reuses saved evidence and retains the existing shortl
  const researchedAt=new Date().toISOString(),calls=[];
  const evidence=[{url:'https://northstar.com/about',verifiedAt:researchedAt,text:'Northstar manufactures industrial equipment in Latvia and uses industrial automation for its own manufacturing and production assembly operations.'},{url:'https://journal.example/northstar',text:'Northstar manufactures industrial equipment in Latvia for local and international business customers.'}];
  const ctx=loadDiscoveryRunner({renderNodes:true,requestTimeout:1000,bridgeImpl:{session:{authenticated:true},workspace:{id:'w1'}},fetchImpl:async(url,options)=>{
-  calls.push(url);assert.match(url,/api\/ai\/generate/);assert.equal(JSON.parse(options.body).fallback_provider,'gemini');return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'northstar.com',fit:90,purchase:'industrial automation',reason:'Manufacturing assembly uses automation equipment.',buyerRole:'industrial manufacturer',evidence:[{url:evidence[0].url,quote:evidence[0].text}]}]})})};
+  calls.push(url);assert.match(url,/api\/ai\/generate/);assert.equal(JSON.parse(options.body).fallback_provider,'researcher');return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'northstar.com',fit:90,purchase:'industrial automation',reason:'Manufacturing assembly uses automation equipment.',buyerRole:'industrial manufacturer',evidence:[{url:evidence[0].url,quote:evidence[0].text}]}]})})};
  }});
  ctx.__setDiscovery({lastRunAt:researchedAt,status:'partial',potentialMatches:[{company:'Northstar',domain:'northstar.com',market:'Latvia',evidence,qualificationGaps:['Purchasing application unverified']}],selectedProspects:[{company:'Kept',domain:'kept.example',buyerSearchMode:'user_selected_target'}],searchFailures:[{phase:'buyer-fit',domain:'northstar.com',company:'Northstar',reason:'timeout',status:408}]});
  await ctx.__retryFailedDiscoveryChecks();

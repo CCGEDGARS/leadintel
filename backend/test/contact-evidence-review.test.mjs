@@ -44,10 +44,24 @@ test('supervisor follow-up findings must cite a supplied source and existing per
  assert.equal(result.supervisor.findings.length,1);assert.equal(result.supervisor.findings[0].person_id,'a');
 });
 
+function reviewerEnv(secret,encrypted,second){
+ const primary='openai',providers=[primary,second].filter(Boolean);
+ return {OAUTH_TOKEN_ENCRYPTION_KEY:secret,DB:{prepare(sql){let args=[];return {
+   bind(...v){args=v;return this;},
+   async all(){return {results:providers.map(provider=>({provider,active:provider===primary}))};},
+   async first(){
+     if(sql.includes('FROM workspace_research_settings'))return {primary_provider:primary,secondary_provider:second};
+     if(sql.includes('FROM workspace_ai_integrations')&&providers.includes(args[1]))return {provider:args[1],encrypted_api_key:encrypted,model:'fixture'};
+     return null;
+   },
+   async run(){return {};}
+ };}}};
+}
+
 test('the workspace supervisor uses the configured active AI when Gemini is absent and reports the actual provider',async()=>{
  const {reviewWorkspaceBuyerEvidence}=await import('../src/ai-routes.js'),{importAesKey,encryptSecret}=await import('../src/oauth.js');
  const secret=btoa(String.fromCharCode(...new Uint8Array(32).fill(9))),encrypted=await encryptSecret('fixture-provider-key',await importAesKey(secret)),calls=[];
- const env={OAUTH_TOKEN_ENCRYPTION_KEY:secret,DB:{prepare(sql){return {bind(){return this;},async first(){return sql.includes('active=1')?{provider:'openai',encrypted_api_key:encrypted,model:'fixture-model'}:null;},async run(){return {};}};}}};
+ const env=reviewerEnv(secret,encrypted);
  const result=await reviewWorkspaceBuyerEvidence(env,'w',{company:'Example',people:[{id:'a',name:'Anna Buyer',role:'CEO'}],evidence:[{url:'https://example.com/team',excerpt:'Anna Buyer CEO'}]},{generate:async options=>{calls.push(options.provider);return {text:JSON.stringify({reviewed_person_ids:['a'],conflicts:[]})};}});
  assert.deepEqual(calls,['openai']);assert.equal(result.provider,'openai');assert.equal(result.supervisor.status,'complete');
 });
@@ -55,7 +69,7 @@ test('the workspace supervisor uses the configured active AI when Gemini is abse
 test('failed selected Gemini review can fall back to configured OpenAI even when OpenAI is not active',async()=>{
  const {reviewWorkspaceBuyerEvidence}=await import('../src/ai-routes.js'),{importAesKey,encryptSecret}=await import('../src/oauth.js');
  const secret=btoa(String.fromCharCode(...new Uint8Array(32).fill(8))),encrypted=await encryptSecret('fixture-key',await importAesKey(secret)),calls=[];
- const env={OAUTH_TOKEN_ENCRYPTION_KEY:secret,DB:{prepare(sql){return {bind(){return this;},async first(){return {provider:sql.includes("provider='openai'")?'openai':'gemini',encrypted_api_key:encrypted,model:'fixture'};},async run(){return {};}};}}};
+ const env=reviewerEnv(secret,encrypted, 'gemini');
  const result=await reviewWorkspaceBuyerEvidence(env,'w',{company:'Example',people:[{id:'a',name:'Anna Buyer',role:'CEO'}],evidence:[{url:'https://example.com/team',excerpt:'Anna Buyer CEO'}]},{generate:async options=>{calls.push(options.provider);if(options.provider==='gemini')throw Error('Provider unavailable');return {text:JSON.stringify({reviewed_person_ids:['a'],conflicts:[]})};}});
  assert.deepEqual(calls,['gemini','openai']);assert.equal(result.provider,'openai');assert.equal(result.supervisor.status,'complete');
 });
@@ -63,7 +77,7 @@ test('failed selected Gemini review can fall back to configured OpenAI even when
 test('a primary reviewer ignoring cancellation cannot consume the fallback deadline',async()=>{
  const {reviewWorkspaceBuyerEvidence}=await import('../src/ai-routes.js'),{importAesKey,encryptSecret}=await import('../src/oauth.js');
  const secret=btoa(String.fromCharCode(...new Uint8Array(32).fill(6))),encrypted=await encryptSecret('fixture-key',await importAesKey(secret)),calls=[];
- const env={OAUTH_TOKEN_ENCRYPTION_KEY:secret,DB:{prepare(sql){return {bind(){return this;},async first(){return {provider:sql.includes("provider='openai'")?'openai':'gemini',encrypted_api_key:encrypted,model:'fixture'};},async run(){return {};}};}}};
+ const env=reviewerEnv(secret,encrypted, 'gemini');
  const result=await Promise.race([reviewWorkspaceBuyerEvidence(env,'w',{company:'Example',people:[{id:'a',name:'Anna Buyer',role:'CEO'}],evidence:[{url:'https://example.com/team',excerpt:'Anna Buyer CEO'}]},{signal:new AbortController().signal,maxDurationMs:60,generate:async options=>{calls.push(options.provider);if(options.provider==='gemini')return new Promise(()=>{});assert.equal(options.reasoningEffort,'low');return {text:JSON.stringify({reviewed_person_ids:['a'],conflicts:[]})};}}),new Promise(resolve=>setTimeout(()=>resolve({hung:true}),200))]);
  assert.equal(result.hung,undefined);assert.deepEqual(calls,['gemini','openai']);assert.equal(result.provider,'openai');
 });
@@ -78,7 +92,7 @@ test('independent reviewer receives the company trigger, employer and exact prof
 
 test('native AI-review fallback retains a safe timeout code instead of hiding the failed primary',async()=>{
  const {reviewWorkspaceBuyerEvidence}=await import('../src/ai-routes.js'),{importAesKey,encryptSecret}=await import('../src/oauth.js'),secret=btoa(String.fromCharCode(...new Uint8Array(32).fill(26))),encrypted=await encryptSecret('fixture-key',await importAesKey(secret));
- const env={OAUTH_TOKEN_ENCRYPTION_KEY:secret,DB:{prepare(sql){return {bind(){return this;},async first(){return {provider:sql.includes("provider='openai'")?'openai':'gemini',encrypted_api_key:encrypted,model:'fixture'};},async run(){return {};}};}}};
+ const env=reviewerEnv(secret,encrypted, 'gemini');
  const result=await reviewWorkspaceBuyerEvidence(env,'w',{company:'Example',people:[{id:'a',name:'Anna Buyer',role:'CEO'}],evidence:[{url:'https://example.com/team',excerpt:'Anna Buyer CEO'}]},{generate:async options=>{if(options.provider==='gemini')throw Error('Gemini request timed out');return {text:JSON.stringify({reviewed_person_ids:['a'],findings:[],conflicts:[]})};}});assert.equal(result.provider,'openai');assert.equal(result.researchTrace[0].code,'AI_REVIEW_TIMEOUT');assert.equal(result.researchTrace[0].failureKind,'timeout');assert.equal(result.researchTrace[1].status,'succeeded');assert.doesNotMatch(JSON.stringify(result),/fixture-key/);
 });
 

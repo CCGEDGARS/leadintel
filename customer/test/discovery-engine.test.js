@@ -100,12 +100,12 @@ test('a successful empty OpenAI answer is not described as a Gemini fallback',()
   assert.doesNotMatch(outcome.message,/Gemini fallback/i);
 });
 
-test('failed company extraction status explains whether Gemini was unconfigured or also failed',()=>{
+test('failed company extraction status distinguishes a missing second researcher from a failed Perplexity fallback',()=>{
   const missing=Discovery.describeCompanyExtractionOutcome({provider:'openai',fallback:{status:'not_configured'},textNames:1,responseOk:false});
-  assert.match(missing.message,/Gemini fallback is not configured/i);
+  assert.match(missing.message,/second researcher is not connected/i);
   assert.match(missing.message,/text matching recovered 1 company name/i);
-  const failed=Discovery.describeCompanyExtractionOutcome({provider:'openai',fallback:{status:'failed'},textNames:0,responseOk:false});
-  assert.match(failed.message,/Gemini fallback also failed/i);
+  const failed=Discovery.describeCompanyExtractionOutcome({provider:'openai',fallback:{status:'failed',provider:'perplexity',from:'openai'},textNames:0,responseOk:false});
+  assert.match(failed.message,/Perplexity fallback also failed/i);
   assert.match(failed.message,/text matching recovered 0 company names/i);
 });
 
