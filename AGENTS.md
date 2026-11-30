@@ -102,3 +102,17 @@ Owner amendment, 10 November 2026: Ask LeadIntel may run saved public research j
 ## Book-derived workspace skills
 
 User-approved 27 October 2026: Content Library → Books and Skills. Up to three source books and thirty independent saved skills per workspace; zero to three relevant skills per answer. Turn to skill requires completed book analysis and confirmation. Skills must cover all readable source sections, retain honest coverage, survive book deletion and export as self-contained SKILL.md/reference packages. Never retrain or claim retraining of the underlying model. Workspace isolation, owner-only management, quota accounting, revision/lease guards, explicit deletion and protected master/advisory boundaries apply. Temporary source text is removed after successful generation. Skills used must come from validated supplied skill IDs, not model-invented attribution.
+
+## Working speed and verification cadence
+
+Owner instruction, 30 November 2026: keep quality, cut waiting time and research spend. These rules set how often expensive checks run. They do not weaken the acceptance, release-integrity or evidence rules above.
+
+1. **Batch fixes.** Group related fixes (target 3–5 per batch). Each PR still needs CI and the test-baseline check before merge, but not its own full live run.
+2. **Fast check between PRs.** Run the pipeline on a fixed 3–5 company subset of the reference benchmark. Keep the subset unchanged so results stay comparable. A subset pass is a regression signal, not customer acceptance.
+3. **One full live run per batch.** Run the full benchmark once at the end of each batch, and before any acceptance or completion claim. Log duration and Firecrawl credits every time.
+4. **Test baseline.** Keep the known failing test IDs (469 on 30 November 2026) in a committed baseline file, with a script that fails only on new failures and reports newly passing ones. Use it instead of manual failure diffs. Until it exists, building it is the first task of the next batch.
+5. **Run test suites sequentially, never in parallel.** Parallel runs have corrupted captured results.
+6. **Stay skeptical.** A sudden large change in failure count, credits, run time or benchmark score is verified before acting on it.
+7. **Run budget.** If one full run exceeds 250 Firecrawl credits or 45 minutes, stop and find out why before continuing.
+8. **Batch report.** After each batch, report to the owner in at most 5 lines: fixes merged, benchmark score before → after, run time, credits used, next batch plan.
+9. **Backlog.** After the current Step 2 company scan / buyer-finding work, reduce the baseline failures: delete obsolete tests, fix real ones.
