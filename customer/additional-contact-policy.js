@@ -12,7 +12,10 @@
     }
     const manualReviewPending=options.automatic!==true&&q?.version===2&&q.qualificationKind==='company'&&gaps.length>0&&gaps.every(gap=>gap==='Verify a specific purchasing application for a confirmed offer'||pendingCompanyChecks.has(gap));
     const manualFitPending=manualReviewPending&&gaps.includes('Verify a specific purchasing application for a confirmed offer'),manualExclusionsPending=manualReviewPending&&gaps.some(gap=>pendingCompanyChecks.has(gap));
-    if((!q?.eligible&&!manualReviewPending)||candidate.needsRecheck||['suppressed','archived'].includes(candidate.lifecycle_status))return {eligible:false,reason:'Review company qualification in Companies before a paid lookup.'+(gaps.length?' '+gaps.slice(0,2).join(' · '):''),code:'ADDITIONAL_CONTACT_COMPANY_REQUIRED'};
+    // The discovery recheck flag marks evidence of a discovery run as stale. A company verified by a reviewed
+    // company list carries that review's own date, which the freshness check below still enforces.
+    const recheckPending=candidate.needsRecheck&&!(options.automatic!==true&&q?.companyListReview);
+    if((!q?.eligible&&!manualReviewPending)||recheckPending||['suppressed','archived'].includes(candidate.lifecycle_status))return {eligible:false,reason:'Review company qualification in Companies before a paid lookup.'+(gaps.length?' '+gaps.slice(0,2).join(' · '):''),code:'ADDITIONAL_CONTACT_COMPANY_REQUIRED'};
     const now=Date.parse(options.now||new Date().toISOString()),researched=Date.parse(q.researchedAt||'');
     if(!Number.isFinite(researched)||researched>now+300000||now-researched>30*86400000)return {eligible:false,reason:'Refresh company verification in Companies before a paid lookup.',code:'ADDITIONAL_CONTACT_COMPANY_REQUIRED'};
     return {eligible:true,manualFitPending,manualExclusionsPending};
