@@ -72,3 +72,14 @@ test('indexed profiles that name the brand with another legal form than the offi
  assert.deepEqual(D.tracePublicBuyers([polish,scott],'EXACO',profile).people.map(p=>p.name),['Andrzej Tabara','Scott Richey'],'unchanged without official pages');
  assert.equal(D.mergeBuyerPool([],[{companyContactSource:'public_identity',id:'x',name:'Ann Lee',publicName:'Ann Lee',title:'**Ann Lee** **COO**',organization:'X',publicLinkedinUrl:'https://www.linkedin.com/in/ann-lee-1'}],{}).length,0);
 });
+
+// Live run on 35acadc: Scott Richey was held for review because the new owner's team page says
+// "General Manager, Exaco" while exaco.com says "General Manager". A trailing employer phrase is not a different role.
+test('a title that only appends the target employer is not a dossier role conflict',()=>{
+ const C=require('../company-dossier.js');
+ const pass=(provider,title,src)=>({provider,webSearch:true,status:'complete',facts:[],channels:[],sources:[src],people:[{name:'Scott Richey',title,status:'current',sourceUrl:src,quote:'Scott Richey '+title,date:''}]});
+ const context={company:'EXACO',domain:'exaco.com'};
+ assert.equal(C.reconcile([pass('openai','General Manager','https://exaco.com/meet-our-staff/'),pass('perplexity','General Manager, Exaco','https://northparkgroup.com/team/')],context).conflicts.length,0);
+ assert.equal(C.reconcile([pass('openai','General Manager','https://exaco.com/meet-our-staff/'),pass('perplexity','General Manager at EXACO Trading Co.','https://northparkgroup.com/team/')],context).conflicts.length,0);
+ assert.equal(C.reconcile([pass('openai','General Manager','https://exaco.com/meet-our-staff/'),pass('perplexity','Chief Financial Officer','https://northparkgroup.com/team/')],context).conflicts.length,1);
+});

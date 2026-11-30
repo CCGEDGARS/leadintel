@@ -41,6 +41,10 @@ Customer suite: 469 failures before and after (pre-existing, environment); no ne
 
 Kim Cook now shows Past President; Graf Rain Barrels and Maciej Krasuski are gone; Andrew Cook has a LinkedIn profile. Andrzej Tabara ("Exaco Sp. z o.o.") still entered through the indexed LinkedIn path in `tracePublicBuyers`, with a raw `**` title. Follow-up: the same official-legal-form rule now applies there (`brandLegalForms`), and `**` counts as malformed role markup.
 
+## Run on 35acadc finished, 16:1x local
+
+Paused at the 30-minute limit, 174 Firecrawl credits, no recommended buyers. Scott Richey was "On hold · Current role needs verification" (paid buttons and Proceed disabled) because the dossier recorded a role conflict between "General Manager" (exaco.com) and "General Manager, Exaco" (northparkgroup.com team page). Follow-up: `reconcile` (customer/company-dossier.js) now ignores a trailing employer phrase naming the target when comparing titles; a really different role still conflicts.
+
 ## Still open (needs the live run on the released SHA)
 
 - Live scan summary covers business, model, size, HQ and the acquisition.
