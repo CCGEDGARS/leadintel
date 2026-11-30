@@ -29,3 +29,7 @@ Eight behavioral regressions exercise score agreement, supplied problems, role r
 ## Prevention
 
 One field model must govern review, score, approval and downstream context. Retiring an intake field requires updating its canonical source mapping. Test extension load order as well as reload; a wrapper must not overwrite an already canonical value. A suggested operating objective is configuration requiring review, never externally verified evidence.
+
+### Commercial objective on the review card · 30 November 2026
+
+The attention banner previously listed the field status without the objective and displayed a signal warning for every issue. It now displays the canonical objective and lets the user confirm it or edit and save it in place. Both actions use the Profile editor's persistence path and update the workspace goal. A tender conflict identifies the affected active signal and the consequence for Strategy. The website-free PDF browser regression edits the objective, acknowledges the workspace save, reloads, and continues through approval. DOM regressions also cover unchanged confirmation and a competing edit.

@@ -18,15 +18,28 @@
   function renderContradictions(items=[]){if(!items.length)return '';return `<section class="intel-contradictions"><h3>Contradictions & Review</h3>${items.map(item=>`<article><strong>${esc(item.field)}</strong><p>${esc(item.canonicalClaim)} ↔ ${esc(item.conflictingClaim)}</p><small>${esc(item.resolution||'Primary retained · review recommended')}</small></article>`).join('')}</section>`;}
   function renderInterpretation(profile={}){const i=profile.interpretation||profile.analysis?.interpretation||{};const items=[['Commercial Focus',i.commercialFocus],['Strongest Opportunity Conditions',i.strongestOpportunityConditions],['Main Commercial Risk',i.mainCommercialRisk],['Recommended Next Move',i.recommendedNextMove]].filter(([,v])=>String(v||'').trim());if(!items.length)return '';return `<section class="intel-interpretation"><h3>LeadIntel Interpretation</h3><div>${items.map(([k,v])=>`<article><strong>${esc(k)}</strong><p>${esc(v)}</p></article>`).join('')}</div></section>`;}
   function renderSupporting(profile={},referenceState={}){const items=[['Company overview',profile.companyOverview],['Current markets',Array.isArray(profile.currentMarkets)?profile.currentMarkets.join('; '):profile.currentMarkets],['Exclusions',profile.exclusions],['Commercial value',profile.opportunityValue],['Buying outcomes',profile.buyingOutcomes],['Reference customers',referenceState.activated?`${(referenceState.activeIds||[]).length} active customers`:'Not active']].filter(([,v])=>String(v||'').trim());return `<details class="intel-supporting"><summary>Supporting Context</summary><div class="intel-supporting-grid">${items.map(([k,v])=>`<div><strong>${esc(k)}</strong><p>${esc(v)}</p></div>`).join('')}</div></details>`;}
-  function renderAttention(profile={},market={}){
-    const issues=(profile.canonical?.diagnostics||[]).filter(item=>item.state!=='known').map(item=>`${LABELS[item.field]||item.field}: ${item.state==='missing'?'not yet provided':'needs your confirmation'}`);
-    const roles=globalThis.LeadIntelCompanyBrain?.unrelatedBuyerRoles?.(profile,[])||[];
-    if(roles.length)issues.push('Some buyer roles do not match the active offer. Review the suggested buying functions before approval.');
-    const conflicts=globalThis.LeadIntelCompanyBrain?.strategyConflicts?.(profile,profile.recommendedSignals||[])||[];
-    issues.push(...conflicts.map(item=>item.message));
+  function renderAttention(profile={},market={},edit=false){
+    const pending=(profile.canonical?.diagnostics||[]).filter(item=>item.state!=='known');
+    const objective=pending.find(item=>item.field==='commercialObjective');
+    const value=profile.canonical?.fields?.commercialObjective?.value||'';
+    let objectiveReview='';
+    if(objective&&!edit){
+      const title=value?'Confirm your commercial objective':'Add your commercial objective';
+      objectiveReview=`<div class="intel-objective-review"><h3>${title}</h3>${value?`<blockquote>${esc(value)}</blockquote><button type="button" class="secondary-btn small" data-confirm-objective>Confirm objective</button>`:''}<details${value?'':' open'}><summary>${value?'Edit objective':'Write an objective'}</summary><label>What do you want this campaign to achieve?<textarea data-objective-input rows="3">${esc(value)}</textarea></label><button type="button" class="secondary-btn small" data-save-objective>Save objective</button></details></div>`;
+    }
+    const issues=pending.filter(item=>edit||item!==objective).map(item=>`${LABELS[item.field]||item.field}: ${item.state==='missing'?'not yet provided':'needs your confirmation'}`);
+    const brain=globalThis.LeadIntelCompanyBrain;
+    const roles=brain?.unrelatedBuyerRoles?.(profile,[])||[];
+    if(roles.length)issues.push(`Review buyer roles for this offer: ${roles.join(', ')}.`);
+    const signals=market.signals?.length?market.signals:profile.recommendedSignals||[];
+    const signalIssues=signals.flatMap(signal=>(brain?.strategyConflicts?.(profile,[signal])||[]).map(issue=>
+      `“${signal.name||signal.id}” — ${issue.blocking?'turn off this signal or revise your exclusion before activating Strategy.':'review in Strategy if relevant. Your exclusions rule out lowest-price tenders.'}`
+    ));
     const research=market.researchResults?.length?`<p class="intel-research-linked">Research available: ${market.researchResults.length} saved sources · ${market.researchStatus==='complete'?'complete':'partial'} coverage. <button type="button" class="secondary-btn small" data-open-profile-market>Review research</button></p>`:'';
-    return issues.length?`<section class="intel-review-attention"><h3>Needs your attention</h3><ul>${issues.map(item=>`<li>${esc(item)}</li>`).join('')}</ul><p>Suggested problems and signals require review.</p><button type="button" class="secondary-btn small" data-profile-review-edit>Edit profile</button>${research}</section>`:research;
+    if(!objectiveReview&&!issues.length&&!signalIssues.length)return research;
+    const otherIssues=[...issues,...signalIssues];
+    return `<section class="intel-review-attention">${objectiveReview}${otherIssues.length?`<h3>Profile items to review</h3><ul>${otherIssues.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:''}${issues.length&&!edit?'<button type="button" class="secondary-btn small" data-profile-review-edit>Edit profile</button>':''}${research}</section>`;
   }
-  function render(profile={},options={}){const fields=profile.canonical?.fields||{};const diagnostics=profile.canonical?.diagnostics||[];const contradictions=profile.canonical?.contradictions||[];const sources=[...(profile.evidenceSources||[]),...(profile.externalValidationSources||[])];return `<div class="intel-profile-shell">${renderAttention(profile,options.market||{})}<section class="intel-core-grid">${CORE_FIELDS.map(key=>renderCoreCard(key,fields[key]||{value:profile[key],status:'unknown',confidence:'low'},Boolean(options.edit),sources,profile.canonical?.fieldHistory?.[key]||[])).join('')}</section>${renderInterpretation(profile)}<section class="intel-quality"><h3>Core Profile Quality</h3>${renderProfileQuality(diagnostics)}</section>${renderContradictions(contradictions)}${renderSupporting(profile,options.referenceCustomers||{})}</div>`;}
+  function render(profile={},options={}){const fields=profile.canonical?.fields||{};const diagnostics=profile.canonical?.diagnostics||[];const contradictions=profile.canonical?.contradictions||[];const sources=[...(profile.evidenceSources||[]),...(profile.externalValidationSources||[])];return `<div class="intel-profile-shell">${renderAttention(profile,options.market||{},Boolean(options.edit))}<section class="intel-core-grid">${CORE_FIELDS.map(key=>renderCoreCard(key,fields[key]||{value:profile[key],status:'unknown',confidence:'low'},Boolean(options.edit),sources,profile.canonical?.fieldHistory?.[key]||[])).join('')}</section>${renderInterpretation(profile)}<section class="intel-quality"><h3>Core Profile Quality</h3>${renderProfileQuality(diagnostics)}</section>${renderContradictions(contradictions)}${renderSupporting(profile,options.referenceCustomers||{})}</div>`;}
   return {CORE_FIELDS,LABELS,renderCoreCard,renderProfileQuality,renderContradictions,renderInterpretation,renderSupporting,renderAttention,render};
 });

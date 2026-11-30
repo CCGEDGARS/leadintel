@@ -146,3 +146,11 @@
 
 /* Profile review separates completeness, inference and evidence. */
 .intel-core-grid{align-items:start}.intel-core-card p{line-height:1.65;white-space:pre-line}.intel-review-attention{padding:22px;background:#fff8e8;border:1px solid #e6cf96;border-radius:12px;margin-bottom:22px}.intel-review-attention h3{margin:0 0 12px;font-size:18px}.intel-review-attention li{margin:8px 0;line-height:1.5}.intel-review-attention p{font-size:13px;color:#756449}.intel-supporting{margin-top:20px}
+
+.intel-objective-review blockquote{margin:0 0 1rem;padding-left:1rem;border-left:3px solid #b28736;white-space:pre-wrap;overflow-wrap:anywhere}
+.intel-objective-review details{margin:.75rem 0 0}
+.intel-objective-review summary{cursor:pointer;font-weight:600}
+.intel-objective-review label{display:block;margin:.75rem 0}
+.intel-objective-review textarea{display:block;width:100%;box-sizing:border-box;margin-top:.35rem}
+.intel-objective-review:has(details[open]) [data-confirm-objective]{display:none}
+.intel-objective-review + h3{margin-top:1.25rem}
