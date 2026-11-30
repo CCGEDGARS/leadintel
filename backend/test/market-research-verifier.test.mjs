@@ -74,3 +74,11 @@ test('verification rejects ambiguous evidence IDs and unsafe source URLs',()=>{
  const r=parseVerificationResponse(JSON.stringify({verdicts:unsafe.map(row=>({evidence_id:row.id,relevance:'strong'}))}),unsafe);
  assert.equal(r.status,'partial');assert.equal(r.verdicts.length,0);
 });
+
+test('commercial advice survives only with a real quote from its own evidence row',()=>{
+  const verdict={evidence_id:'evidence-1',relevance:'strong',commercial_fit:'strong',advice:{quote:evidence[0].description,question:'When will the new line open?'}};
+  const parse=v=>parseVerificationResponse(JSON.stringify({verdicts:[v]}),evidence).verdicts[0];
+  assert.equal(parse(verdict).advice.question,verdict.advice.question);
+  assert.equal(parse({...verdict,evidence_id:'evidence-2'}).advice,undefined);
+  assert.equal(parse({...verdict,contradiction:true}).advice,undefined);
+});

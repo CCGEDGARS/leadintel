@@ -44,3 +44,9 @@ Validation:
 - `npm run build` and `git diff --check`: passed.
 
 CI now runs the three-mode browser journey as a dedicated mandatory job and preserves its evidence artifacts. Existing Profile/Strategy CI continues to run interruption persistence and earlier Quick Overview acceptance cases. Deployment and authenticated customer acceptance are separate gates; this document does not establish either.
+
+## 30 November 2026 · market evidence used by Companies
+
+The earlier three-mode acceptance exercised persistence, researcher selection and navigation. It did not measure the relevance of the exported findings or the order of companies selected for verification. A customer export held 80 sources and 12 extractions but foregrounded EU grants, earnings transcripts and a job login for a US dealer campaign. Replaying its source records through the local-example selector yielded zero supported channel examples.
+
+All three existing depth choices now derive a Company Research brief from local extracted passages connecting the offering to a buyer role. Selected source types, query budgets and strategy approval still govern acquisition. Reports retain the source appendix and expose weak coverage. Within the approved search, local examples inform searches and the order of names checked. A company's own evidence must still satisfy qualification. Controlled tests in customer/test/market-company-guidance.test.js cover initial planning, extraction priority, report reload, geographic exclusions, stale guidance, adaptive fallback and company prioritization. The controlled top-ten comparison is distinct from a measured change in live discovery precision.

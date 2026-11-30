@@ -40,6 +40,16 @@
 
   function selectDiverseEvidence(results=[],limit=20,options={}){
     const ranked=assessEvidence(results,options).results,selected=[],seen=new Set();
+    if(options.profile?.idealCustomer&&options.profile?.priorityOffers){
+      const profile=options.profile,markets=Market.effectiveResearchMarkets(profile),terms=Market.commercialTerms(profile),hosts=new Set();
+      for(const row of ranked){
+        const domain=host(row.url);
+        if(hosts.has(domain)||!markets.some(country=>Market.marketExample(profile,row,country,terms)))continue;
+        selected.push(row);hosts.add(domain);seen.add(row.sourceClass);
+        if(selected.length>=limit)return selected;
+        if(selected.length===5)break;
+      }
+    }
     for(const item of ranked){const key=item.sourceClass;if(!seen.has(key)){selected.push(item);seen.add(key);if(selected.length>=limit)return selected;}}
     const domains=new Set(selected.map(x=>host(x.url)));
     for(const item of ranked){if(!domains.has(host(item.url))&&!selected.includes(item)){selected.push(item);domains.add(host(item.url));if(selected.length>=limit)return selected;}}
@@ -99,6 +109,15 @@
       intents[category]+=" independent source corroboration cross-check contradictions";
     }
     const market=clean(input.market)||"target market",offer=clean(input.offer)||"priority offer";
+    const partner=Market.channelProject(input.profile||{});
+    if(partner&&selected.includes('company')){
+      const terms=Market.commercialTerms(input.profile);
+      const examples=Market.companyResearchBrief(input.profile,{researchMode:mode,researchResults:results}).examples;
+      const keywords=examples.find(row=>row.market===market)?.traits.join(' ')||terms.offer.slice(0,3).join(' ');
+      const routes=['dealer locator retailer brands carried','specialist trade association member directory','distributor product catalogue display locations'];
+      return restrict({gaps:examples.length?['independent channel examples']:['local channel evidence'],queries:routes.map((route,index)=>({id:'adaptive-channel-'+index,market,offer,sourceType:'company',researchCategory:'commercial',query:[market,keywords,route].filter(Boolean).join(' ')}))});
+    }
+    if(!/\b(?:EU|European Union)\b/i.test(market))intents.funding='national or regional investment programmes eligibility deadline';
     const strongest=results.filter(item=>item.researchCategory==="commercial"&&item.verification?.relevance!=="reject"&&!item.verification?.contradiction&&clean(item.title)).slice(0,mode==="intelligence"?2:1);
     const followUps=strongest.map((item,index)=>({id:`adaptive-event-${index+1}`,market:clean(item.market)||market,offer,researchCategory:"commercial",sourceType:"company",query:`${clean(item.market)||market} "${clean(item.title).replace(/["\\]/g,"").split(/\s+/).slice(0,10).join(" ")}" official company announcement confirm event publication date ${offer}`}));
     if(mode==="intelligence")for(const [index,item] of strongest.entries())followUps.splice(index*2+1,0,{id:`adaptive-corroboration-${index+1}`,market:clean(item.market)||market,offer,researchCategory:"commercial",sourceType:"news",query:`${clean(item.market)||market} "${clean(item.title).replace(/["\\]/g,"").split(/\s+/).slice(0,10).join(" ")}" independent reporting corroboration contradictions ${offer}`});

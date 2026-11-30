@@ -262,6 +262,78 @@
     const defaults=input.mode==="quick"?["company","news","investments"]:["news","jobs","investments","company","registries"];
     return filterResearchSourceTypes(input.sourceTypesCustomized===false?defaults:(input.sourceTypes??defaults),signals);
   }
+  // Search context is never company qualification. Geography and commercial evidence
+  // must be present on the page itself before it can guide another company's search.
+  function channelProject(profile){
+    return /\b(resell(?:s|er|ers)?|resale|distributors?|importers?|wholesalers?|dealers?|retailers?|private[- ]label)\b/i.test([profile.idealCustomer,profile.campaignRequirements].filter(Boolean).join(' '));
+  }
+  function normalizeMarketAdvice(advice={}){
+    return Object.fromEntries(['quote','observation','tradeoff','question','trigger','search_term'].map(key=>[key,clean(advice[key]).slice(0,key==='quote'?400:300)]).filter(([,value])=>value));
+  }
+  function commercialTerms(profile){
+    const words=value=>(EvidencePolicy?.terms(value)||[]).filter(word=>!['premium','classic','direct','first','sales','brand','brands','private','label','display','large','standard','order','resale','partners','partner','model','models','million'].includes(word));
+    const stem=term=>term.replace(/s$/,'');
+    const offer=words(profile.priorityOffers),audience=words(profile.idealCustomer);
+    const shared=offer.filter(term=>audience.some(word=>stem(word)===stem(term)));
+    return {offer:shared.length?shared:offer.slice(0,8),audience,stem};
+  }
+  const distributionRole=/\b(dealers?|distributors?|importers?|wholesalers?|retailers?|showrooms?|stockists?|resellers?|resells?|private[- ]label|brands we carry)\b/i;
+  function marketExample(profile,item,market,terms=commercialTerms(profile)){
+    if(!canonicalUrl(item.url)||!EvidencePolicy?.usable(item))return null;
+    const usEvidence=/^united states(?: of america)?$/i.test(market)&&/\b(?:USA|U\.S\.(?:A\.)?|US(?=\s+(?:dealer|market|retail|distribut|based|showroom|customer)))/.test([item.title,item.description,item.text].join(' '));
+    if(!usEvidence&&!EvidencePolicy.supportsMarketContext(item,market))return null;
+    const review=item.verification;
+    if(review&&(review.contradiction||['reject','weak'].includes(review.relevance)||review.commercialFit==='weak'))return null;
+    const title=clean(item.title);
+    if(/\b(?:login|log in|sign.in|job seeker)\b/i.test(title))return null;
+    const lines=EvidencePolicy.claimText([item.text,item.description].filter(Boolean).join('\n')).split(/\n+/).map(clean).filter(line=>line.length>=20&&!EvidencePolicy.isResearchBoilerplate(line));
+    const channels=channelProject(profile);
+    const accepted=review&&['strong','moderate'].includes(review.relevance)&&['strong','moderate'].includes(review.commercialFit);
+    const candidates=[];
+    for(const line of lines){
+      if(/\b(?:not (?:a |an )?(?:verified|measure|evidence)|does not (?:establish|demonstrate|confirm))\b/i.test(line))continue;
+      const vocabulary=new Set((EvidencePolicy.terms(line)||[]).map(terms.stem));
+      const matches=terms.offer.filter(word=>vocabulary.has(terms.stem(word)));
+      const audience=terms.audience.filter(word=>vocabulary.has(terms.stem(word))&&!matches.includes(word));
+      const role=channels?line.match(distributionRole)?.[0]:'';
+      if(!matches.length||channels&&!role||!channels&&!audience.length&&!accepted)continue;
+      if(channels&&/\b(?:not (?:an? |our )?|no longer (?:an? )?|seeking |looking for |recruiting )(?:authorized |authorised |new )?(?:dealers?|distributors?|retailers?|resellers?)\b/i.test(line))continue;
+      const traits=[...new Set([...matches.slice(0,3),...(role?[role.toLowerCase()]:audience.slice(0,2))])];
+      candidates.push({quote:line.slice(0,430),traits,score:matches.length+Math.min(3,audience.length)});
+    }
+    const best=candidates.sort((a,b)=>b.score-a.score)[0];
+    if(!best)return null;
+    const validAdvice=accepted&&review.advice?.quote&&lines.some(line=>line.includes(review.advice.quote))?review.advice:null;
+    const traits=[...best.traits];
+    if(validAdvice?.search_term&&!traits.includes(validAdvice.search_term.toLowerCase()))traits.push(validAdvice.search_term.toLowerCase());
+    return {...best,traits,url:item.url,market,title:title||EvidencePolicy.host(item.url),date:item.date||'',reviewed:Boolean(accepted),advice:validAdvice};
+  }
+  function companyResearchBrief(profile={},market={}){
+    const examples=[],seen=new Set(),terms=commercialTerms(profile);
+    if(market.researchContextStale)return {examples};
+    const limit={quick:3,deep:4,intelligence:5}[market.researchMode]||3;
+    const markets=effectiveResearchMarkets(profile);
+    const candidates=[];
+    for(const item of market.researchResults||[]){
+      if(!item.extractedAt)continue;
+      for(const country of markets){
+        const example=marketExample(profile,item,country,terms);
+        if(example)candidates.push(example);
+      }
+    }
+    candidates.sort((a,b)=>Number(b.reviewed)-Number(a.reviewed)||b.score-a.score);
+    for(const example of candidates){
+      const host=EvidencePolicy.companyDomain(example.url);
+      if(seen.has(host))continue;
+      seen.add(host);examples.push(example);
+      if(examples.length===limit)break;
+    }
+    const role=clean(profile.idealCustomer).match(distributionRole)?.[0];
+    const profileSearch=!examples.length&&channelProject(profile)&&role&&terms.offer.length?
+      [terms.offer.slice(0,3).join(' '),role.toLowerCase(),'product catalogue'].join(' '):'';
+    return {examples,profileSearch};
+  }
+
   function buildCommercialResearchPlan(profile={},signals=[],input={},count=4){
     const markets=effectiveResearchMarkets(profile);
     const offers=splitList(profile.priorityOffers).slice(0,3);
@@ -280,7 +352,18 @@
       const signalTerm=compactResearchTerm(terms[Math.floor(index/active.length)%Math.max(terms.length,1)],7);
       const sourceType=sources[index%sources.length];
       const sourceTerm=(isLv(input.language)?SOURCE_TYPES_LV:SOURCE_TYPES)[sourceType].split(" ").slice(0,2).join(" ");
-      const query=[market,offer,compactResearchTerm(buyer,2),signalTerm,intents[index%intents.length],sourceTerm,compactResearchTerm(input.instructions,8),new Date().getUTCFullYear()].filter(Boolean).join(" ");
+      const channel=channelProject(profile);
+      const routes={
+        company:['dealer locator brands carried catalogue','regional distributor assortment showroom','retailer best sellers competing brands','private label distribution launch'],
+        news:['dealer new brand partnership showroom opening','retailer launches new product range'],
+        jobs:['specialist retailer category buyer hiring','distributor product manager recruitment'],
+        investments:['dealer showroom expansion investment','distributor new warehouse investment'],
+        registries:['distributor business register wholesale trade classification','retailer industry association members'],
+        tenders:['reseller distribution procurement contracts']
+      };
+      const family=routes[sourceType]||routes.company;
+      const channelTerms=channel?commercialTerms(profile).offer.slice(0,3).join(' '):'';
+      const query=channel?[market,channelTerms||offer,family[Math.floor(index/sources.length)%family.length],compactResearchTerm(input.instructions,8)].filter(Boolean).join(" "):[market,offer,compactResearchTerm(buyer,2),signalTerm,intents[index%intents.length],sourceTerm,compactResearchTerm(input.instructions,8),new Date().getUTCFullYear()].filter(Boolean).join(" ");
       planned.push({id:`q-${slug(market)}-commercial-${index+1}`,market,offer,sourceType,researchCategory:"commercial",signalName:clean(signal.name),query});
     }
     return planned;
@@ -302,12 +385,15 @@
       const intents=RESEARCH_CATEGORY_INTENTS[category];
       for(let index=0;index<allocation[category];index++){
         const market=markets[index%markets.length];
-        const rawIntent=intents[index%intents.length];
+        const outsideEU=!/^(?:austria|belgium|bulgaria|croatia|cyprus|czechia|czech republic|denmark|estonia|finland|france|germany|greece|hungary|ireland|italy|latvia|lithuania|luxembourg|malta|netherlands|poland|portugal|romania|slovakia|slovenia|spain|sweden|european union|eu)$/i.test(market);
+        const partner=channelProject(profile);
+        const channelIntents={direction:["specialist retailers product assortment","trade association distribution channels","store openings showroom expansion","dealer survey purchasing preferences","category demand trend"],competition:["brands carried dealer catalogues","dealer locator competing brands","dealer support service warranty","regional retail assortment"],funding:["dealer investment new showrooms","retailer expansion distribution facilities","distributor investments","new sales locations"],pricing:["retail catalogue published prices","comparable product dealer price","dealer display terms"]};
+        const rawIntent=partner?channelIntents[category][index%channelIntents[category].length]:category==="funding"&&outsideEU?["national investment agency active programmes","local grants eligibility","industry investment announcements","regional development funding"][index%4]:intents[index%intents.length];
         const intent=allowTenders?rawIntent:rawIntent.replace(/EU Funding and Tenders Portal/g,"EU Funding grants portal").replace(/tender participation/g,"supplier participation").replace(/public procurement/g,"published supplier");
         const variation=index>=intents.length?`follow-up ${index+1}`:"";
         const preferred=category==="funding"?"investments":category==="direction"?"registries":"news";
         const sourceType=selectedSources.includes(preferred)?preferred:selectedSources[0]||"news";
-        planned.push({id:`q-${slug(market)}-${category}-${index+1}`,market,offer,sourceType,researchCategory:category,query:[market,offer,context,intent,variation,compactResearchTerm(input.instructions,8)].filter(Boolean).join(" ")});
+        planned.push({id:`q-${slug(market)}-${category}-${index+1}`,market,offer,sourceType,researchCategory:category,query:[market,partner?(commercialTerms(profile).offer.slice(0,3).join(" ")||offer):offer,context,intent,variation,compactResearchTerm(input.instructions,8)].filter(Boolean).join(" ")});
       }
     }
     planned.push(...buildCommercialResearchPlan(profile,signals,input,allocation.commercial-(input.reserveFollowUps===true?(mode==="intelligence"?4:2):0)));
@@ -472,7 +558,7 @@
     const markets=effectiveResearchMarkets(profile);
     const offer=splitList(profile.priorityOffers)[0]||"priority offer";
     return (markets.length?markets:["Priority market"]).slice(0,6).map(market=>{
-      const evidence=(researchResults||[]).filter(item=>(!["model_summary","search_excerpt"].includes(item.evidenceKind)||item.extractedAt)&&clean(item.market).toLowerCase()===clean(market).toLowerCase()&&EvidencePolicy?.supportsMarketContext(item,market)===true&&item?.verification?.relevance!=="reject"&&!item?.verification?.contradiction&&(hasActiveTenderSignal(signals)||!isTenderSignal({name:item.title,keywords:item.url}))).slice(0,5);
+      const evidence=(researchResults||[]).filter(item=>(!channelProject(profile)||marketExample(profile,item,market))&&(!["model_summary","search_excerpt"].includes(item.evidenceKind)||item.extractedAt)&&clean(item.market).toLowerCase()===clean(market).toLowerCase()&&EvidencePolicy?.supportsMarketContext(item,market)===true&&item?.verification?.relevance!=="reject"&&!item?.verification?.contradiction&&(hasActiveTenderSignal(signals)||!isTenderSignal({name:item.title,keywords:item.url}))).slice(0,5);
       const independentStories=new Set(evidence.map(item=>clean(item.text||item.description||item.title).toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu," ").trim()));
       const score=evidence.length?{
         fit:fitScore(evidence),
@@ -556,7 +642,7 @@
     // Mode limits bound newly selected run evidence. Durable citations survive mode changes and reruns; workspace byte quotas govern persistence.
     const researchResults=(Array.isArray(input.researchResults)?input.researchResults:[]).map(item=>({
       queryId:clean(item?.queryId),market:clean(item?.market),query:clean(item?.query),researchCategory:clean(item?.researchCategory)||"commercial",url:canonicalUrl(item?.url),title:clean(item?.title),description:clean(item?.description),text:String(item?.text||"").slice(0,12000),date:clean(item?.date),dateSource:clean(item?.dateSource),sourceProviders:normalizeProviders(item?.sourceProviders),extractedBy:clean(item?.extractedBy),extractedAt:clean(item?.extractedAt),qualityScore:Math.max(0,Math.min(100,Number(item?.qualityScore)||0)),sourceClass:clean(item?.sourceClass),...(item?.evidenceKind?{evidenceKind:item.extractedAt?"source_excerpt":clean(item.evidenceKind).slice(0,40)}:{}),
-      ...(item?.verification&&typeof item.verification==="object"?{verification:{provider:clean(item.verification.provider||"gemini"),role:"verification",relevance:["strong","moderate","weak","reject"].includes(item.verification.relevance)?item.verification.relevance:"weak",commercialFit:["strong","moderate","weak","unknown"].includes(item.verification.commercialFit)?item.verification.commercialFit:"unknown",contradiction:Boolean(item.verification.contradiction),rationale:clean(item.verification.rationale).slice(0,600),missingEvidence:(Array.isArray(item.verification.missingEvidence)?item.verification.missingEvidence:[]).map(clean).filter(Boolean).slice(0,8)}}:{})
+      ...(item?.verification&&typeof item.verification==="object"?{verification:{provider:clean(item.verification.provider||"gemini"),role:"verification",relevance:["strong","moderate","weak","reject"].includes(item.verification.relevance)?item.verification.relevance:"weak",commercialFit:["strong","moderate","weak","unknown"].includes(item.verification.commercialFit)?item.verification.commercialFit:"unknown",contradiction:Boolean(item.verification.contradiction),rationale:clean(item.verification.rationale).slice(0,600),...(item.verification.advice?{advice:normalizeMarketAdvice(item.verification.advice)}:{}),missingEvidence:(Array.isArray(item.verification.missingEvidence)?item.verification.missingEvidence:[]).map(clean).filter(Boolean).slice(0,8)}}:{})
     })).filter(item=>item.url);
     const opportunities=(Array.isArray(input.opportunities)?input.opportunities:[]).slice(0,12).map(item=>{
       const hasEvidence=Array.isArray(item?.evidence)&&item.evidence.length>0;
@@ -617,5 +703,5 @@
     return results;
   }
 
-  return {strategyActivationRequirement,profilePurposeHeadline,effectiveTargetingProfile,DEFAULT_MARKET_STATE,RESEARCH_MODES,SOURCE_TYPES,researchRuntimePolicy,effectiveResearchMarkets,buildIcpCandidates,normalizeSignals,removeSignal,restoreRemovedSignal,addCustomSignal,filterResearchSourceTypes,buildResearchQueries,buildResearchPlan,buildResearchRecommendations,buildSuggestedSources,normalizeSearchResults,mergeResearchResults,buildMarketOpportunities,revalidateMarketOpportunities,localizeGeneratedState,normalizeMarketState,recoverInterruptedResearch,withTimeout,mapWithConcurrency,normalizeMonitoring,appendResearchHistory,getMarketJourneyState,splitList};
+  return {channelProject,companyResearchBrief,marketExample,commercialTerms,strategyActivationRequirement,profilePurposeHeadline,effectiveTargetingProfile,DEFAULT_MARKET_STATE,RESEARCH_MODES,SOURCE_TYPES,researchRuntimePolicy,effectiveResearchMarkets,buildIcpCandidates,normalizeSignals,removeSignal,restoreRemovedSignal,addCustomSignal,filterResearchSourceTypes,buildResearchQueries,buildResearchPlan,buildResearchRecommendations,buildSuggestedSources,normalizeSearchResults,mergeResearchResults,buildMarketOpportunities,revalidateMarketOpportunities,localizeGeneratedState,normalizeMarketState,recoverInterruptedResearch,withTimeout,mapWithConcurrency,normalizeMonitoring,appendResearchHistory,getMarketJourneyState,splitList};
 });
