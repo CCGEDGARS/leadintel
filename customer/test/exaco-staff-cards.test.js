@@ -61,3 +61,14 @@ test('a page-title identity without any job word is not a person',()=>{
   {...base,id:'p3',name:'Ola Berg',publicName:'Ola Berg',title:'Indkøbschef'}],{});
  assert.deepEqual(pool.map(p=>p.name),['Jane Holm','Ola Berg']);
 });
+
+// Live run on 35acadc: a LinkedIn search row for "Exaco Sp. z o.o." still entered through the indexed-contacts path.
+test('indexed profiles that name the brand with another legal form than the official pages are namesakes',()=>{
+ const official={url:'https://exaco.com/contact-us/',sourceRead:true,markdown:'EXACO Trading Co. 16001 Impact Way, Pflugerville'};
+ const polish={url:'https://www.linkedin.com/in/andrzej-tabara-7870843',title:'Andrzej Tabara - Chief Operating Officer - EXACO | LinkedIn',description:'**Andrzej Tabara** **Chief Operating Officer & Board Member at Exaco Sp. z o.o.**'};
+ const scott={url:'https://www.linkedin.com/in/scott-richey-47766417',title:'Scott Richey - General Manager - EXACO | LinkedIn',description:'General Manager at EXACO. Pflugerville, Texas'};
+ const profile={companyDomain:'exaco.com',collectAllCompanyContacts:true,includeIndexedCompanyContacts:true};
+ assert.deepEqual(D.tracePublicBuyers([official,polish,scott],'EXACO',profile).people.map(p=>p.name),['Scott Richey']);
+ assert.deepEqual(D.tracePublicBuyers([polish,scott],'EXACO',profile).people.map(p=>p.name),['Andrzej Tabara','Scott Richey'],'unchanged without official pages');
+ assert.equal(D.mergeBuyerPool([],[{companyContactSource:'public_identity',id:'x',name:'Ann Lee',publicName:'Ann Lee',title:'**Ann Lee** **COO**',organization:'X',publicLinkedinUrl:'https://www.linkedin.com/in/ann-lee-1'}],{}).length,0);
+});

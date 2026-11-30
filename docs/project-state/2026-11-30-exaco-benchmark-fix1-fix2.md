@@ -37,6 +37,10 @@ Customer suite: 469 failures before and after (pre-existing, environment); no ne
   - Kim Cook carried `directoryTitle: Past President` but a later website-card merge restored "Founder": a former directory title now persists across merges.
   - Not fixed: Ihya Boutahar, LinkedIn "Expert-comptable" at a bare "EXACO" (a French namesake). No legal form to compare; the profile location is not retained, so a country check would be a guess. Remains open.
 
+## Live run on 35acadc (PROVEN PRODUCTION), 30 November 15:4x local
+
+Kim Cook now shows Past President; Graf Rain Barrels and Maciej Krasuski are gone; Andrew Cook has a LinkedIn profile. Andrzej Tabara ("Exaco Sp. z o.o.") still entered through the indexed LinkedIn path in `tracePublicBuyers`, with a raw `**` title. Follow-up: the same official-legal-form rule now applies there (`brandLegalForms`), and `**` counts as malformed role markup.
+
 ## Still open (needs the live run on the released SHA)
 
 - Live scan summary covers business, model, size, HQ and the acquisition.
