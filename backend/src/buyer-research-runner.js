@@ -54,7 +54,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const peopleFirst=input.peopleFirst&&standaloneBuyerDiscovery(input);
   // Website Find buyers (30 Nov 2026): official pages -> people (Apollo free, domain-anchored searches, LinkedIn)
   // -> free public contact checks -> AI review -> done. No company dossier and no metered contact searches.
-  const decisionMakers=input.decisionMakers===true&&Boolean(input.websiteScanId)&&input.fullResearch===true;
+  const decisionMakers=input.decisionMakers===true&&input.fullResearch===true;
   const nextPhase=decisionMakers?{...standardPhaseOrder,official:'identities',identities:'contacts',dossier:'contacts',contacts:'review',review:'done'}:input.fullResearch?{...standardPhaseOrder,official:'identities',identities:'dossier',dossier:'contacts',review:'done'}:peopleFirst?{...standardPhaseOrder,official:'identities',identities:'contacts',contacts:input.dossierPassFinished?'review':'dossier',dossier:'review'}:standardPhaseOrder;
   const {contactOptions}=await loadBuyerContactContext(env,{workspaceId:row.workspace_id},reconciledCandidate);
   // A stale legacy paid slice first settles through the existing paid evidence
@@ -381,7 +381,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     for(const query of (strategy?strategy.queries:plan.queries.slice(0,6))){await guard();try{await search(query);}catch(error){if(error.code==='CANCELED'||controller.signal.aborted)throw error;}}
     if(!strategy||strategy.findMorePeople)await searchPeople();
     const identityRows=await allRows();
-    if(input.websiteScanId)await fillNamedWebsiteProfiles(identityRows);
+    if(input.websiteScanId||decisionMakers)await fillNamedWebsiteProfiles(identityRows);
     await resolveDirectoryNames(search,identityRows);
     const trace=D.tracePublicBuyers(identityRows,candidate.company,{...input.profile,companyDomain:candidate.domain});
     const profileRows=[...identityRows];

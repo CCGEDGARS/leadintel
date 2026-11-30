@@ -17,7 +17,7 @@ const prose='Small and medium size dealers and garden centers: the owner decides
 const staffPage='# Meet Our Staff - EXACO\n\nExaco, a small family-run business started in 1988.\n\n#### General Manager\n\n![](https://exaco.com/a.jpg)\n\n#### Scott Richey\n\nGeneral Manager\n\n#### Our Staff\n\n![](https://exaco.com/b.jpg)\n\n#### Claudia\n\nCustomer Service Manager\n\n#### Meet the Founders\n\n![](https://exaco.com/c.jpg)\n\n#### Kim Cook\n\nFounder\n\nRead Bio\n\n![](https://exaco.com/d.jpg)\n\n#### Andrew Cook\n\nFounder\n\nRead Bio\n';
 const pages=new Map([[home,'# EXACO\n\nPremium European Greenhouses. [Meet Our Staff]('+staff+') [Contact](https://exaco.com/contact-us/)\n\nCall Now: (877) 760-8500'],[staff,staffPage],['https://exaco.com/contact-us/','EXACO Trading Co. 16001 Impact Way, Pflugerville, TX 78660. Toll free (877) 760-8500']]);
 
-test('website Find buyers runs the decision-maker sequence without a dossier and ranks the General Manager first',{timeout:60000},async t=>{
+for(const scan of [{websiteScanId:'scan-exaco-1'},{}])test('website Find buyers'+(scan.websiteScanId?'':' (older saved scan without an id)')+' runs the decision-maker sequence without a dossier and ranks the General Manager first',{timeout:60000},async t=>{
  const f=await buyerJobsFixture(t),calls={dossier:0,metered:[],publicIndex:[],review:0,apollo:0};
  const services={
   read:async url=>{const markdown=pages.get(url);if(!markdown)throw Error('Page unavailable in fixture');return {url,markdown,links:[...pages.keys()],metadata:{sourceURL:url,source:'direct-fallback'},researchTrace:[{provider:'direct',status:'succeeded',operation:'extract',results:1}]};},
@@ -35,7 +35,7 @@ test('website Find buyers runs the decision-maker sequence without a dossier and
  const version=f.DB.raw.prepare('SELECT version FROM customer_workspace_state WHERE workspace_id=?').get(workspaceId).version;
  await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:version,payload:{...f.payload,main:{...f.payload.main,profile:{...profile,exclusions:''},website:profile.website,answers:{...(f.payload.main.answers||{}),priority_offers:profile.priorityOffers,ideal_customer:profile.idealCustomer,buyer_roles:profile.decisionMakers,exclusions:''}},discovery:{selectedProspects:[candidate]}}});
 
- const job=await startBuyerJob(f.env,workspaceId,f.users.owner,{action:'start',candidate,peopleFirst:true,fullResearch:true,allowFreeFallback:true,websiteScanId:'scan-exaco-1',decisionMakers:true});
+ const job=await startBuyerJob(f.env,workspaceId,f.users.owner,{action:'start',candidate,peopleFirst:true,fullResearch:true,allowFreeFallback:true,...scan,decisionMakers:true});
  const input=JSON.parse(f.DB.raw.prepare('SELECT input_json FROM buyer_research_jobs WHERE id=?').get(job.id).input_json);
  assert.equal(input.decisionMakers,true);
  const phases=[];let row;
