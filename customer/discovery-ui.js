@@ -3688,11 +3688,6 @@ async function searchBuyerEmailPatterns(candidate,existingRows,signal,{force=fal
   const rejected=outcomes.find(row=>row.status==='rejected');if(rejected)throw rejected.reason;
   return {searches,failed,evidence:LeadIntelDiscovery.buyerReviewEvidence(people,evidence,28)};
 }
-function groundedSourceSummary(research){
-  const names={openai:'OpenAI',gemini:'Gemini',anthropic:'Claude',perplexity:'Perplexity'};
-  const counts=Object.keys(research.providerResults||{}).length?research.providerResults:{openai:research.openaiResults,gemini:research.geminiResults};
-  return Object.entries(counts).filter(([id,count])=>names[id]&&Number(count)>0).map(([id,count])=>Number(count)+' '+names[id]+' source results').join(' · ')||'0 grounded source results';
-}
 async function groundedBuyerFollowUp(candidate,signal){
   const workspace=bridge()?.workspace;if(!crmAuthenticated()||!workspace?.id)return {status:'unavailable',rows:[],reason:'Sign in to enable grounded follow-up'};
   const names=(candidate.people||[]).map(person=>person.publicName||person.name).filter(Boolean).slice(0,10);
@@ -4165,6 +4160,11 @@ function publicResearchOutcome(candidate){
   const phones=people.filter(person=>person.publicPhone&&person.publicPhoneEvidence?.version===2&&person.publicPhoneUrl===person.publicPhoneEvidence.url).length;
   const checked=people.filter(person=>person.emailResearch?.status==='complete').length;
   return `${people.length} people suggested · ${named} public full names · ${profiles} direct profiles · ${emails} public email listings · ${phones} source-attributed phone listings. Contact checks complete: ${checked}/${people.length}; missing contact data stays explicit. Company contacts below are general routes, not personal contacts.`;
+}
+function groundedSourceSummary(research){
+  const names={openai:'OpenAI',gemini:'Gemini',anthropic:'Claude',perplexity:'Perplexity'};
+  const counts=Object.keys(research.providerResults||{}).length?research.providerResults:{openai:research.openaiResults,gemini:research.geminiResults};
+  return Object.entries(counts).filter(([id,count])=>names[id]&&Number(count)>0).map(([id,count])=>Number(count)+' '+names[id]+' source results').join(' · ')||'0 grounded source results';
 }
 function buyerResearchIncomplete(status){return !status||Object.values(status).some(row=>!['complete','not_needed'].includes(row?.status));}
 function buyerProviderFailure(error={},query=''){return {status:Number(error.status)||0,code:String(error.code||error.name||'').slice(0,80),message:String(error.message||error.error||'Provider failed').slice(0,300),query:String(query).slice(0,600)};}

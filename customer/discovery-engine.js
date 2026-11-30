@@ -2798,7 +2798,7 @@
       if(options.recheckPlans?.[String(person.id)]?.queries?.length)await run('followup',options.recheckPlans[String(person.id)].queries);
       if(options.crossCheck&&(!attributable(person)||!person.publicPhone))await run('independent',[`Independent grounded check: ${name} | ${company} | ${person.title}`],async()=>{
         let result;try{result=await options.crossCheck(person);}catch(error){error.researchTrace=[{provider:'grounded',status:'failed',reason:'Independent grounded check failed'}];throw error;}await guard();
-        const provider=result?.provider||'grounded';
+        const provider=BUYER_RESEARCH_TOOLS.includes(result?.provider)?result.provider:'grounded';
         const rows=(result?.results||[]).map(row=>({...row,searchProvider:provider}));
         if(result?.status==='not_configured'){rows.skipped=true;rows.reason=result.reason||'Independent provider not configured';rows.researchTrace=[{provider,status:'skipped',reason:rows.reason}];}
         else if(result?.status!=='complete'||result.web_search===false)throw Object.assign(Error(result?.reason||'Independent grounded research unavailable'),{researchTrace:[{provider,status:'failed',reason:'Independent grounded research unavailable'}]});
