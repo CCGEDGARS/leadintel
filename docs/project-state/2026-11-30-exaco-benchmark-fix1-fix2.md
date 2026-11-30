@@ -1,0 +1,36 @@
+# EXACO benchmark: Step 2 company summary and staff/Apollo buyer identities — 30 November 2026
+
+Acceptance test: `docs/benchmarks/exaco-com-2026-11-30.md`.
+
+## Baseline observed (production, authenticated MLK workspace, before this change)
+
+Website Scanning → Scan website → Find buyers on exaco.com, started 13:37 local time:
+
+- Step 2 showed only the page title ("Premium European Greenhouses - EXACO"). No business model, size, HQ or ownership; the Arcadia GlassHouse / North Park Group acquisition was absent.
+- Saved people: `Scott Richey | General Manager`, `Our Staff | General Manager`, `Kim Cook | Meet the Founders`, `About Exaco | As the founder of Exaco, Andrew Cook…`. Andrew Cook missing. No LinkedIn URLs.
+- Apollo Free ran (identity receipt: 4 results, 4 accepted, 0 credits) but its people stayed `pending` single first names and never joined the website names, so "Past President" never reached Kim Cook.
+- Company dossier: OpenAI partial, Perplexity failed, zero facts. Its leadership query asks for changes "since 2026-09-01", so a May 2026 acquisition is outside its window by design.
+- After 19 minutes: 93 Firecrawl credits, no recommended buyers. Stopped by us to save credits (manual benchmark used about 18).
+
+## Root causes
+
+1. `officialCompanyContactInventory` (customer/discovery-engine.js) chose the role direction for a whole page from the first card. EXACO puts a "General Manager" heading above Scott Richey only, so every later card read the line above it. Section headings ("Our Staff", "About Exaco") passed the name check and headings/sentences ("Meet the Founders", "As the founder of …") passed the role check.
+2. `mergeBuyerPool` had no rule for a masked directory identity ("Kim" + `co***k`) and a confirmed full name ("Kim Cook"), so Apollo titles never reached website people. `resolvePendingBuyerIdentities` spends two searches per person and rejects any "past" role, so it can never resolve "Past President".
+3. The Step 2 scan read only the homepage for a single company and produced no summary.
+
+## Changes
+
+- Staff cards: the role-above layout must win a vote across all cards (and still be true for the first card); section-heading words are rejected as names; headings and sentences are rejected as roles. Regression: `customer/test/exaco-staff-cards.test.js` with the recorded markdown in `customer/test/fixtures/exaco-staff-pages.cjs`, plus a role-above layout guard.
+- Masked identities: `maskedDirectoryMatch` joins a pending directory identity to exactly one same-employer full name with the same first name and a surname that fits the mask, in either order. The official title stays unless the directory title is former ("Past President"), which then applies the existing `FORMER_ROLE` block.
+- Step 2 summary: `backend/src/website-company-brief.js` reads up to three official pages (about/history, team, contact) through the shared page reader (direct first, Firecrawl only for a difficult page), runs one exact-name ownership search (public index first, Firecrawl search only if the index fails) and asks the workspace AI for fixed fields. A field is kept only when its quote is found verbatim in the cited source; ownership quotes must name the company. Namesake excerpts (Execo, Exacto…) never reach the model. Saved with the scan snapshot and shown as "Company summary" under the company row. Test: `backend/test/website-company-brief.test.mjs`.
+
+## Test evidence
+
+Customer suite: 469 failures before and after (pre-existing, environment); no new failures. Backend suite: 191 before and after; no new failures. New tests fail on the old code and pass on the new code.
+
+## Still open (needs the live run on the released SHA)
+
+- Live scan summary covers business, model, size, HQ and the acquisition.
+- Buyers show Scott Richey #1, Andrew Cook, Kim Cook as Past President, with LinkedIn URLs.
+- Dossier "since 2026-09-01" window, run duration and Firecrawl spend (93 credits baseline vs about 18 manual).
+- Rabia Kh***i and Katarzyna G. (Apollo only, not on the website) have no full names without a paid lookup and are not shown as buyers.

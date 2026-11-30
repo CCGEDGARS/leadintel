@@ -2041,6 +2041,15 @@
     }
     return {people:people.map(person=>resolved.get(person.id)||person),diagnostics,issues};
   }
+  // Apollo Free masks surnames ("Scott Ri***y"). A pending directory identity joins a confirmed full name of the same
+  // employer when the first name is equal and the surname fits the mask. No search or credit is needed; two
+  // matching full names stay unmerged because mergeBuyerPool merges only a single match.
+  function maskedDirectoryMatch(a={},b={}){
+    const [pending,full]=a.identityStatus==='pending'?[a,b]:b.identityStatus==='pending'?[b,a]:[];
+    if(!pending||full.identityStatus==='pending')return false;
+    const mask=surnameMask(pending.surnameMask),first=clean(pending.firstName||pending.name).split(/\s+/)[0].toLowerCase(),name=clean(full.publicName||full.name);
+    return Boolean(mask&&first)&&hasFullBuyerName(name)&&name.toLowerCase().split(/\s+/)[0]===first&&matchesSurnameMask(name,mask);
+  }
   function mergeBuyerPoolRecord(old,person,idConflict=false){
     const url=normalizeLinkedInUrl(person.publicLinkedinUrl||person.linkedin_url);
     const sourceIds=[old.id,...(old.identitySourceIds||[]),person.id,...(person.identitySourceIds||[])].map(value=>clean(value)).filter(Boolean);
@@ -2054,6 +2063,12 @@
       if(!next.opportunityScope&&old.opportunityScope?.reason?.startsWith('Public profile employer conflict: '))next.opportunityScope=old.opportunityScope;
     }
     if(person.identityStatus==='pending'&&old.identityStatus!=='pending'&&clean(old.publicName||old.name).split(/\s+/).length>=2&&old.publicNameUrl){next.name=old.publicName||old.name;next.identityStatus='confirmed';next.nameVerification=old.nameVerification||'confirmed';}
+    // A masked directory identity merged with a confirmed name keeps that full name (in either order). The official
+    // title stays current unless the directory states the role is former ("Past President"), which then blocks it.
+    {const masked=maskedDirectoryMatch(old,person)?(old.identityStatus==='pending'?[old,person]:[person,old]):null;
+     if(masked){const [directory,confirmed]=masked;Object.assign(next,{name:confirmed.publicName||confirmed.name,publicName:confirmed.publicName||confirmed.name,identityStatus:'confirmed',nameVerification:confirmed.nameVerification||'confirmed',directoryTitle:clean(directory.title),directorySource:directory.identitySource||'apollo',sourceTitle:clean(confirmed.title)});
+      for(const field of ['publicNameUrl','publicLinkedinUrl','companyContactSource','publishedStaffCard'])if(confirmed[field])next[field]=confirmed[field];
+      next.title=FORMER_ROLE.test(clean(directory.title))?clean(directory.title):clean(confirmed.title)||clean(directory.title);}}
     for(const field of ['publicName','publicNameUrl','publicEmail','publicEmailUrl','publicPhone','publicPhoneUrl','publicLinkedinUrl','linkedin_url'])if(!next[field]&&old[field])next[field]=old[field];
     if(!safeLinkedInProfileReview(next.linkedinProfileReview)&&!next.linkedinIdentityEvidence&&old.linkedinIdentityEvidence&&normalizeLinkedInUrl(next.publicLinkedinUrl||next.linkedin_url)===normalizeLinkedInUrl(old.publicLinkedinUrl||old.linkedin_url))next.linkedinIdentityEvidence=old.linkedinIdentityEvidence;
     // Directory checkpoints have no manual review authority. Keep the exact
@@ -2103,6 +2118,7 @@
         const sameEmployer=!person.organization||!old.organization||companyNameMatches(person.organization,old.organization);
         // A name variant (middle name missing or an initial) needs the same profile or two compatible roles; a
         // missing title is never enough for it.
+        if(full!==oldFull&&sameEmployer&&maskedDirectoryMatch(person,old))return true;
         if(full!==oldFull)return buyerNameVariant(full,oldFull)&&(!url||!oldUrl||url===oldUrl)&&sameEmployer&&(url&&oldUrl&&url===oldUrl||variantLeadsCompany(person)&&variantLeadsCompany(old)||sharedRoleWord(person.title,old.title));
         // Two titles that both lead the company ("CEO", "Administrerende direktør", "Ejer") are one role for one name.
         return full.split(/\s+/).length>=2&&(!url||!oldUrl||url===oldUrl)&&sameEmployer&&(url&&oldUrl&&url===oldUrl||!person.title||!old.title||Boolean(roleRelevance(person,[old.title]))||isExecutiveBuyer(person)&&isExecutiveBuyer(old));
@@ -3115,6 +3131,11 @@
   const FORMER_ROLE=/(?<![\p{L}\p{N}])(?:former|formerly|previous|past|tidigare|f\.d|före detta|pensionerad|tidligere|tidl|forhenværende|fhv|pensioneret)(?![\p{L}\p{N}])/iu;
 
   function isOfficeContactRole(value){return /^(?:head office|headquarters|corporate office)$/i.test(clean(value));}
+  // Section headings on team pages ("Our Staff", "About Exaco", "Meet the Founders") are not people.
+  const SECTION_HEADING_WORD=/(?:^|[\s'’-])(?:about|our|meet|staff|founders|history|welcome|story|mission|values|careers|news|customers|services|products|people|leadership|executives|marketing|support|inventory|accounting)(?=$|[\s'’-])/i;
+  // A staff-card role is a short label: not a heading such as "Meet the Founders" and not a sentence such as
+  // "As the founder of Exaco, Andrew Cook has made it his mission ...".
+  function staffRoleShape(value){const role=clean(value);return Boolean(role)&&role.split(/\s+/).length<=16&&!/[.!?]$/.test(role)&&!/^(?:meet|about|our|as|the|read|learn|view|see)\b/i.test(role);}
   function namedStaffRole(value){
     const role=clean(value);return Boolean(role&&!isOfficeContactRole(role)&&role.length<=120&&/[\p{L}]/u.test(role)&&(!/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}[\p{L}’'.-]+){1,4}$/u.test(role)||/manager|engineer|director|chief|president|officer|specialist|designer|head|partner|consultant|advisor|accountant|attorney|developer|therapist|nurse|vadītāj|priekšsēdētāj|chef|direktör|administration/i.test(role))&&!/@|https?:|^(?:tel(?:efon)?\.?|phone|e-post|email|contact us|read more)\b|\b(?:former|previous|retired|tidigare)\b/i.test(role));
   }
@@ -3239,8 +3260,8 @@
     const domain=companyIdentityDomain(candidate.domain),contacts=new Map(),channels=new Map(),routes=new Map(),sourcePages=[],sourceEvidence=[];
     const shared=/^(?:ir|media|sustainability|info|sales|support|contact|office|hello|team|press|procurement|purchasing|reception|enquiries|inquiries|accounts|accounting|invoice|invoices|web)(?:[._+-]|$)/i;
     const emailValid=value=>/^[a-z0-9]+(?:[._+-][a-z0-9]+)*@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value)&&value.length<=254&&!/@(?:gmail|googlemail|outlook|hotmail|yahoo)\./i.test(value);
-    const nameValid=name=>hasFullBuyerName(name)&&/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}[\p{L}’'.-]+){1,4}$/u.test(name)&&!/(?:contact|relations|president|manager|officer|director|group|board|organization|management|team|privacy|sustainability|media|governance|business)/i.test(name);
-    const roleValid=role=>namedStaffRole(role)&&/\b(?:CEO|CFO|COO|CTO|CIO|CMO|CHRO)\b|president|officer|manager|director|chief|head|engineer|owner|founder|partner|consultant|specialist|chef|direktör|direktør|værkfører|projektled(?:er|else)|vadītāj/i.test(role);
+    const nameValid=name=>hasFullBuyerName(name)&&/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}[\p{L}’'.-]+){1,4}$/u.test(name)&&!/(?:contact|relations|president|manager|officer|director|group|board|organization|management|team|privacy|sustainability|media|governance|business)/i.test(name)&&!SECTION_HEADING_WORD.test(name);
+    const roleValid=role=>staffRoleShape(role)&&namedStaffRole(role)&&/\b(?:CEO|CFO|COO|CTO|CIO|CMO|CHRO)\b|president|officer|manager|director|chief|head|engineer|owner|founder|partner|consultant|specialist|chef|direktör|direktør|værkfører|projektled(?:er|else)|vadītāj/i.test(role);
     for(const row of rows){
       const url=normalizeUrl(row.url||row.metadata?.sourceURL);
       const provenance=companyContactSource(row,candidate);if(!provenance)continue;
@@ -3279,7 +3300,13 @@
         if(nameValid(name))headings.push({index,endIndex,name});
       }
       const adjacent=(index,direction)=>{for(let at=index+direction;at>=0&&at<lines.length;at+=direction)if(plain(lines[at]))return {text:plain(lines[at]),index:at};return {text:'',index:-1};};
-      const first=headings[0],roleBefore=first&&!first.inlineTitle&&roleValid(adjacent(first.index,-1).text);
+      const first=headings[0],headingAt=new Set(headings.map(item=>item.index));
+      // A role line directly above the first name only sets the page layout when most cards agree. A role heading over the
+      // first card alone ("General Manager" / "Scott Richey" / "General Manager") must not shift every later card onto the
+      // line above it. A role below a name counts only when it is not immediately followed by the next named card.
+      const ownRoleAfter=item=>{const after=adjacent(item.endIndex,1);return !item.inlineTitle&&roleValid(after.text)&&!headingAt.has(adjacent(after.index,1).index);};
+      const ownRoleBefore=item=>!item.inlineTitle&&roleValid(adjacent(item.index,-1).text);
+      const roleBefore=Boolean(first&&ownRoleBefore(first)&&headings.filter(ownRoleBefore).length>headings.filter(ownRoleAfter).length);
       const cards=headings.map(item=>{const before=adjacent(item.index,-1),after=adjacent(item.endIndex,1),role=roleBefore?before:after;return {...item,title:item.inlineTitle||(roleValid(role.text)?role.text:''),roleIndex:item.inlineTitle?item.index:role.index};}).filter(item=>item.title);
       const addChannel=(value,personName='',quote='')=>{
         value=value.toLowerCase();if(!emailValid(value))return null;
