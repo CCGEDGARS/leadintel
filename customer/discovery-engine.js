@@ -246,6 +246,18 @@
     if(words.length<2||words.length>4)return [];
     return [...new Set([words.map(word=>word[0]).join(''),words[0][0]+words[words.length-1][0]])].filter(local=>!STAFF_FUNCTION_MAILBOXES.has(local));
   }
+  // Where the person's name starts a card. A portrait on a line of its own whose alternative text is the person's name
+  // (read as "!Name" once links are opened) may stand above the name heading; that line is not the name (seen live on
+  // 30 Nov 2026: every card of a company's contact page began that way and none was read).
+  function staffNameStart(text,name){
+    let at=text.indexOf(name);
+    while(at>=0){
+      const lineEnd=text.indexOf('\n',at),line=text.slice(text.lastIndexOf('\n',at)+1,lineEnd<0?text.length:lineEnd).trim();
+      if(line!=='!'+name)return at;
+      at=text.indexOf(name,at+name.length);
+    }
+    return -1;
+  }
   // A staff card's address may also be the first initial with the first two letters of the last name ("mth" for a Michael
   // Thomasen; seen live on 30 Nov 2026, 20 of 36 addresses of one company). Like the initials it proves nothing by itself:
   // it is used only where a strict card or the person's own headed block does the proving, never as a search guess.
@@ -276,7 +288,7 @@
     // Contact pages often print every name as a plain line. Only where the page never shows this person's name as a heading
     // or in bold, a plain name starts a card, and only when the line before it closes a block (nothing, a heading, a picture
     // or the previous card's phone or address): a heading card stays the one that is walked and prose still proves nothing.
-    const at=open.indexOf(name);if(at<0)return '';
+    const at=staffNameStart(open,name);if(at<0)return '';
     const lineStart=open.lastIndexOf('\n',at)+1,prefix=open.slice(lineStart,at),before=open.slice(0,lineStart).replace(/\s+$/,'').split('\n').pop()||'';
     const headingNamed=new RegExp('^[ \\t]*(?:#{1,6}[ \\t]*|\\*{1,2})'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'mu').test(decodePublishedEmailText(String(row.markdown||row.content||'')).replace(/\[email[\s\u00a0]+protected\]/gi,' ').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1'));
     const plainStart=!headingNamed&&prefix.trim()===''&&(before===''||/^\s*(?:#{1,6}\s|!\[)/.test(before)||/(?:@[\w-]+(?:\.[\w-]+)+|\d[\d\s().-]{5,}\d)\s*$/.test(before));
@@ -295,11 +307,19 @@
     const part='(?:'+label+'[\\s.:]*){0,3}(?:'+number+')?',contact=new RegExp('^'+part+'(?:\\s*[/|·]\\s*'+part+'){0,2}$','i');
     const found=new Set();
     const first=titleBelow?1:0;
-    for(let index=first;index<lines.length&&index<first+8;index++){
+    // Under the title a card may print up to two further role labels before its contact lines ("DIREKTØR / EJER OG
+    // STIFTER / Mobil … / address", seen live on 30 Nov 2026): a few words of letters only, not a person's name, and not
+    // directly above an address — a label on the line above an address names a department's mailbox.
+    const roleLabel=line=>line.length<=40&&line.split(' ').length<=4&&/^\p{L}[\p{L} &/-]*$/u.test(line)&&(!/^\p{Lu}[\p{L}’'-]+(?: \p{Lu}[\p{L}’'-]+){1,3}$/u.test(line)||/(?:^| )(?:og|and|of|und|och|for|&)(?: |$)/i.test(line));
+    let roleLabels=0,contactSeen=false;
+    const hasAddress=line=>/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(line||'');
+    for(let index=first;index<lines.length&&index<=first+7;index++){
       if(titleBelow&&index===1&&(/^!\[\]\([^()\s@]*\)$/.test(lines[1])||lines[1]==='!'+name))continue;
       const line=lines[index],addresses=(line.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(address=>address.toLowerCase());
       const rest=line.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,' ').replace(/\s+/g,' ').trim();
+      if(titleBelow&&!contactSeen&&!addresses.length&&roleLabels<2&&roleLabel(line)&&!contact.test(rest)&&!hasAddress(lines[index+1])){roleLabels++;continue;}
       if(rest.length>120||!contact.test(rest))break;
+      contactSeen=true;
       for(const address of addresses)found.add(address);
     }
     const [address]=found;
@@ -340,7 +360,7 @@
     if(!host||row.sourceRead!==true||!EvidencePolicy.firstParty(row.url||row.metadata?.sourceURL,host)||!hasFullBuyerName(name)||!title)return null;
     const headed=headedStaffContacts(person,row,host);if(headed?.email)return headed;
     const body=decodePublishedEmailText(String(row.markdown||row.content||'')).replace(/\[([^\]]+)\]\([^)]*\)/g,'$1');
-    const at=body.indexOf(name);if(at<0)return null;
+    const at=staffNameStart(body,name);if(at<0)return null;
     const prefix=body.slice(body.lastIndexOf('\n',at)+1,at);
     if(!/^\s*(?:#{1,6}\s*|\*{1,2})?$/u.test(prefix))return null;
     const tail=body.slice(at+name.length,at+name.length+700).replace(/^\*{1,2}/,'').trimStart();

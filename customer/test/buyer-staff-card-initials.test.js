@@ -319,3 +319,29 @@ test('the free reader\'s shape of a title-above card gives the same address',()=
  assert.equal(attach(buyer('Jonas Berg','Ingeniør'),own).publicEmail,'jb@'+domain);
  assert.equal(attach(buyer('Karla Holm','Økonomichef'),row).publicEmail||'','','another title than the one above the name');
 });
+
+// Read live on 30 Nov 2026 (a fresh full run, 13 people with addresses on the company's own page, none attached): every card
+// starts with the portrait on a line of its own, and the picture's alternative text is the person's name. That is the first
+// place the name occurs, it is not a heading, and the card under it was never looked at.
+const portrait=(name,title,local,phone='Direkte +45 12 34 56 78')=>`![${name}](https://${domain}/uploads/${name.replace(/ /g,'-')}-crop.jpg)\n\n#### ${name}\n\n${title}\n\n${phone}\n\n[${local}@${domain}](mailto:${local}@${domain})`;
+
+test('a portrait whose alternative text is the person\'s name above the name heading does not hide the card',()=>{
+ const row=page(['## kontakt',portrait('Karla Holm','TEKNISK CHEF','kh'),portrait('Jonas Berg','INGENIØR','jb','Mobil +45 23 45 67 89'),portrait('Mette Lund','ØKONOMICHEF','mlu','Direkte +45 34 56 78 90')].join('\n\n'));
+ for(const [name,title,local] of [['Karla Holm','TEKNISK CHEF','kh'],['Jonas Berg','INGENIØR','jb'],['Mette Lund','ØKONOMICHEF','mlu']]){
+  const person=attach(buyer(name,title),row);
+  assert.equal(person.publicEmail,local+'@'+domain,name);assert.equal(accepted(person),local+'@'+domain,name+': accepted after a reload');
+ }
+ assert.equal(attach(buyer('Karla Holm','Indkøbschef'),row).publicEmail||'','','another title than the card\'s');
+ const picturesOnly=page(`![Karla Holm](https://${domain}/uploads/karla.jpg)\n\nVores tekniske chef kan kontaktes på [kh@${domain}](mailto:kh@${domain}).`);
+ assert.equal(attach(buyer('Karla Holm','TEKNISK CHEF'),picturesOnly).publicEmail||'','','a picture with the name and prose is not a card');
+});
+
+test('a second role line directly under the title belongs to the card; a name or a sentence there still ends it',()=>{
+ // Seen live on 30 Nov 2026: "#### <name> / DIREKTØR / EJER OG STIFTER / Mobil … / <initials>@…".
+ const two=(second,local='kh')=>page(`#### Karla Holm\n\nDIREKTØR\n\n${second}\n\nMobil +45 12 34 56 78\n\n[${local}@${domain}](mailto:${local}@${domain})\n\n#### Jonas Berg\n\nINGENIØR\n\n[jb@${domain}](mailto:jb@${domain})`);
+ for(const second of ['EJER OG STIFTER','Ejer og stifter','Salg og indkøb','Head of Production'])assert.equal(attach(buyer('Karla Holm','DIREKTØR'),two(second)).publicEmail,'kh@'+domain,second);
+ assert.equal(accepted(attach(buyer('Karla Holm','DIREKTØR'),two('EJER OG STIFTER'))),'kh@'+domain,'accepted after a reload');
+ for(const second of ['Kim Hansen','Karla har været hos os siden 2019 og kender alle vores kunder.','Skriv til Kim på nedenstående adresse','Se også vores salgsafdeling på www.eksempel.dk'])assert.equal(attach(buyer('Karla Holm','DIREKTØR'),two(second)).publicEmail||'','',second);
+ const three=page(`#### Karla Holm\n\nDIREKTØR\n\nEJER\n\nSTIFTER\n\nBESTYRELSESFORMAND\n\n[kh@${domain}](mailto:kh@${domain})`);
+ assert.equal(attach(buyer('Karla Holm','DIREKTØR'),three).publicEmail||'','','more than two further role lines is not a card we know');
+});
