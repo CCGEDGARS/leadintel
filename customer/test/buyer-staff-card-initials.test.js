@@ -299,3 +299,23 @@ test('a card address may be the first initial with the first two letters of the 
  for(const local of ['khx','hol','kh1','kol'])assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),team([above('Karla Holm','Teknisk Chef',local)])).publicEmail||'','',local+' is not a form of the name');
  assert.ok(!JSON.stringify(D.buyerResearchQueryPlan({company,domain},buyer('Karla Holm','Teknisk Chef'))).includes('kho@'),'not a search guess');
 });
+
+// The same page through the platform's free reader (direct read, 30 Nov 2026, live): no portrait line, no blank lines, the phone
+// label starts on a new line, and Cloudflare's address protection leaves the address twice in a link label that spans two
+// lines, followed by the text "[email protected]" and a /cdn-cgi/l/email-protection target instead of mailto.
+const direct=(name,title,local,phone='+45 12 34 56 78')=>`${title}\n#### ${name}\n[\n${phone}](tel:${phone})\n${local?`[${local}@${domain}\n${local}@${domain} [email protected] ](https://${domain}/cdn-cgi/l/email-protection#650e081725161100170e004b010e)`:''}`;
+const directTeam=cards=>page(['## Team','#### Administration',...cards].join('\n'));
+
+test('the free reader\'s shape of a title-above card gives the same address',()=>{
+ const row=directTeam([direct('Karla Holm','Teknisk Chef','kh'),direct('Jonas Berg','Ingeniør','jbe','+45 23 45 67 89'),direct('Mette Lund','Økonomichef','ml','+45 34 56 78 90')]);
+ for(const [name,title,local] of [['Karla Holm','Teknisk Chef','kh'],['Jonas Berg','Ingeniør','jbe'],['Mette Lund','Økonomichef','ml']]){
+  const person=attach(buyer(name,title),row);
+  assert.equal(person.publicEmail,local+'@'+domain,name);assert.equal(accepted(person),local+'@'+domain,name+': accepted after a reload');
+ }
+ const plain=directTeam([direct('Karla Holm','Teknisk Chef','kh').replace('[email protected]','[email protected]')]);
+ assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),plain).publicEmail,'kh@'+domain,'the placeholder with an ordinary space');
+ const own=directTeam([direct('Karla Holm','Teknisk Chef',''),direct('Jonas Berg','Ingeniør','jb')]);
+ assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),own).publicEmail||'','','a card without an address never takes the next card\'s');
+ assert.equal(attach(buyer('Jonas Berg','Ingeniør'),own).publicEmail,'jb@'+domain);
+ assert.equal(attach(buyer('Karla Holm','Økonomichef'),row).publicEmail||'','','another title than the one above the name');
+});

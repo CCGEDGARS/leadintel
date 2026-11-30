@@ -268,7 +268,9 @@
   function staffInitialsCard(person={},row={},host=''){
     const name=clean(person.publicName||person.name),title=clean(person.title);
     if(row.evidenceKind==='model_summary')return '';
-    const open=decodePublishedEmailText(String(row.markdown||row.content||'')).replace(/\r/g,'').replace(/\[([^\]]*)\]\(mailto:([^)?\s]+)[^)]*\)/gi,'$1 $2 ').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1');
+    // Cloudflare's address protection, as a direct read shows it, prints the address in the link label and adds the text
+    // "[email protected]"; that text is dropped before links are opened, the printed address stays.
+    const open=decodePublishedEmailText(String(row.markdown||row.content||'')).replace(/\r/g,'').replace(/\[email[\s\u00a0]+protected\]/gi,' ').replace(/\[([^\]]*)\]\(mailto:([^)?\s]+)[^)]*\)/gi,'$1 $2 ').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1');
     // The heading or bold start is checked on this reading of the page, at the occurrence that is walked: with mailto
     // targets visible the name's first occurrence can be another one than in the text the caller looked at.
     // Contact pages often print every name as a plain line. Only where the page never shows this person's name as a heading
@@ -276,7 +278,7 @@
     // or the previous card's phone or address): a heading card stays the one that is walked and prose still proves nothing.
     const at=open.indexOf(name);if(at<0)return '';
     const lineStart=open.lastIndexOf('\n',at)+1,prefix=open.slice(lineStart,at),before=open.slice(0,lineStart).replace(/\s+$/,'').split('\n').pop()||'';
-    const headingNamed=new RegExp('^[ \\t]*(?:#{1,6}[ \\t]*|\\*{1,2})'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'mu').test(decodePublishedEmailText(String(row.markdown||row.content||'')).replace(/\[([^\]]*)\]\([^)]*\)/g,'$1'));
+    const headingNamed=new RegExp('^[ \\t]*(?:#{1,6}[ \\t]*|\\*{1,2})'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'mu').test(decodePublishedEmailText(String(row.markdown||row.content||'')).replace(/\[email[\s\u00a0]+protected\]/gi,' ').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1'));
     const plainStart=!headingNamed&&prefix.trim()===''&&(before===''||/^\s*(?:#{1,6}\s|!\[)/.test(before)||/(?:@[\w-]+(?:\.[\w-]+)+|\d[\d\s().-]{5,}\d)\s*$/.test(before));
     if(!/^\s*(?:#{1,6}\s*|\*{1,2})$/u.test(prefix)&&!plainStart)return '';
     // The reader escapes a "+" that starts a number in a link label ("[\\+ 45 …](tel:…)").
