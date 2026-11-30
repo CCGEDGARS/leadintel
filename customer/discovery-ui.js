@@ -2085,7 +2085,7 @@ async function findDecisionMakers(index){
   if(!candidateIsActionable(candidate)){showToast("Company qualification is incomplete · run Discovery again");return false;}
   return searchDecisionMakers(candidate,{pipeline:Boolean(candidate.saved),retry:()=>findDecisionMakers(index)});
 }
-async function findPotentialDecisionMakers(domain,{refreshDossier=false,explicitSelection=false,forceResearch=false,resumeExisting=false}={}){
+async function findPotentialDecisionMakers(domain,{refreshDossier=false,explicitSelection=false,forceResearch=false,resumeExisting=false,decisionMakers=false}={}){
   const canonical=canonicalDomain(domain);
   const selected=(discovery.selectedProspects||[]).find(item=>canonicalDomain(item.domain||item.website)===canonical);
   const currentHandoff=buyerSelectionRows().find(item=>canonicalDomain(item.domain||item.website)===canonical);
@@ -2116,7 +2116,7 @@ async function findPotentialDecisionMakers(domain,{refreshDossier=false,explicit
     if(!explicitSelection&&!hadResearch&&(candidate.people?.length||candidate.buyerDiscovery?.checkedAt)&&!refreshDossier&&!forceResearch&&!(resumeExisting&&candidate.buyerResearchJob?.id)){saveDiscovery();renderAll();return true;}
     const roles=String(LeadIntelDiscovery.buyerRolesForTarget(mainState(),candidate)||"").trim();
     if(!roles)return fail("Add buyer roles to your company profile before searching");
-    return await searchDecisionMakers(candidate,{fullResearch:explicitSelection&&!resumeExisting,refreshDossier,forceResearch,resumeExisting,allowCrmSync:Boolean(crmCompanyByDomain(domain)),retry:()=>findPotentialDecisionMakers(domain,{explicitSelection}),onError:message=>{if(current())fail(message);}});
+    return await searchDecisionMakers(candidate,{fullResearch:explicitSelection&&!resumeExisting,decisionMakers,refreshDossier,forceResearch,resumeExisting,allowCrmSync:Boolean(crmCompanyByDomain(domain)),retry:()=>findPotentialDecisionMakers(domain,{explicitSelection}),onError:message=>{if(current())fail(message);}});
   }
   catch(error){if(current())return fail(error.message||'Buyer research could not start. Please retry.');return false;}
   finally{if(candidate.__leadIntelBuyerStart===token)delete candidate.__leadIntelBuyerStart;if(current())renderAll();}
@@ -2257,7 +2257,7 @@ async function runDurableBuyerResearch(candidate,options={}){
     if(lastRevision!==revision){lastRevision=revision;saveDiscovery();renderAll();}
     options.persist?.(candidate,job);
   };
-  const settings={profile,paidResearch,jobId:options.jobId,scanId:options.scanId,legacyScan:options.legacyScan,fullResearch:options.fullResearch===true,paidEmailLimit:options.paidEmailLimit,allowMeteredPublicResearch:options.allowMeteredPublicResearch===true,onMismatch:error=>{if(!current())return;candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),lastError:{name:error.code||error.name,message:error.message,phase:error.phase||'start'}};saveDiscovery();},resumeExisting:options.resumeExisting===true,personIds:options.personIds,force:options.force===true,resumeIncomplete:options.resumeIncomplete===true,signal:options.signal,isCurrent:current,persist,hydrateCrm:(owner,detail)=>{
+  const settings={profile,paidResearch,jobId:options.jobId,scanId:options.scanId,legacyScan:options.legacyScan,fullResearch:options.fullResearch===true,decisionMakers:options.decisionMakers===true,paidEmailLimit:options.paidEmailLimit,allowMeteredPublicResearch:options.allowMeteredPublicResearch===true,onMismatch:error=>{if(!current())return;candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),lastError:{name:error.code||error.name,message:error.message,phase:error.phase||'start'}};saveDiscovery();},resumeExisting:options.resumeExisting===true,personIds:options.personIds,force:options.force===true,resumeIncomplete:options.resumeIncomplete===true,signal:options.signal,isCurrent:current,persist,hydrateCrm:(owner,detail)=>{
     if(!current()||!buyerHydrationScope(owner,detail))return;
     for(const person of owner.people||[]){const ids=options.personIds||owner.buyerResearchJob?.personIds;if(ids?.length&&!ids.map(String).includes(String(person.id)))continue;const contact=buyerHydrationContact(owner,person,detail);if(contact)enrichmentResults.set(personKey(owner,person),{contact,request:{status:LeadIntelDiscovery.phoneLookupState?.(contact,detail.phoneRequests||[],person.id)||'not_requested'}});
       const raw=(detail.contactData||[]).find(data=>String(data.personId)===String(person.id)),data=raw&&LeadIntelDiscovery.safeContactData(raw,person,owner.domain);if(data&&(!person.contactData||Date.parse(data.checkedAt)>=Date.parse(person.contactData.checkedAt||'')))person.contactData=data;
@@ -2291,7 +2291,7 @@ async function runDurableBuyerResearch(candidate,options={}){
     return false;
   }finally{if(current())renderAll();}
 }
-async function searchDecisionMakers(candidate,{pipeline=false,retry,allowCrmSync=true,fullResearch=false,refreshDossier=false,forceResearch=false,resumeExisting=false,onError}={}){
+async function searchDecisionMakers(candidate,{pipeline=false,retry,allowCrmSync=true,fullResearch=false,decisionMakers=false,refreshDossier=false,forceResearch=false,resumeExisting=false,onError}={}){
   function armBuyerResearchDeadline(controller,previous,ms){clearTimeout(previous);return setTimeout(()=>controller.abort(Object.assign(new Error('Buyer research stage deadline reached; saved checks can be resumed'),{name:'TimeoutError',code:'BUYER_STAGE_TIMEOUT'})),ms);}
   if(window.LeadIntelPageQuality&&!window.LeadIntelPageQuality.require('buyers','research')){const message=window.LeadIntelPageQuality.getReport('buyers').message;onError?.(message);showToast(message);return false;}
   const main=mainState();
@@ -2305,7 +2305,7 @@ async function searchDecisionMakers(candidate,{pipeline=false,retry,allowCrmSync
   const retainedOwners=['selectedProspects','candidates','potentialMatches','pipeline'].filter(key=>(discovery[key]||[]).includes(candidate)).map(key=>({key,owner:candidate}));
   if(!retainedOwners.length&&pipeline){const stored=(discovery.pipeline||[]).find(row=>canonicalDomain(row.domain||row.website)===canonicalDomain(candidate.domain));if(stored)retainedOwners.push({key:'pipeline',owner:stored});}
   if(!retainedOwners.length)return false;
-  if(window.LeadIntelBuyerResearchJobs)return runDurableBuyerResearch(retainedOwners[0].owner,{fullResearch,force:forceResearch,resumeExisting,resumeIncomplete:refreshDossier,onError});
+  if(window.LeadIntelBuyerResearchJobs)return runDurableBuyerResearch(retainedOwners[0].owner,{fullResearch,decisionMakers,force:forceResearch,resumeExisting,resumeIncomplete:refreshDossier,onError});
   const companyInputKey=()=>JSON.stringify([String(candidate.company||'').trim(),canonicalDomain(candidate.domain),canonicalDomain(candidate.website||candidate.domain)]);
   const companyInput=companyInputKey();
   const runToken={};Object.defineProperty(candidate,'__leadIntelBuyerDiscoveryRun',{value:runToken,writable:true,configurable:true});
@@ -5037,11 +5037,11 @@ function openWebsiteBuyers(rows,host,isCurrent,{restoreOnly=false,scanId=null,le
     if(scanId){
       const current=()=>websiteBuyerPanel===view&&isCurrent()&&!host.hidden;
       const onError=message=>{if(current()){view.messages.set(row.crmId,message);renderWebsiteBuyerPanel();}};
-      void runDurableBuyerResearch(candidate,{scanId,restore:restoreOnly,fullResearch:!restoreOnly,isCurrent:current,onError}).then(found=>{
+      void runDurableBuyerResearch(candidate,{scanId,restore:restoreOnly,fullResearch:!restoreOnly,decisionMakers:!restoreOnly,isCurrent:current,onError}).then(found=>{
         if(!found&&current()&&!view.messages.has(row.crmId))onError('No buyer run was saved for this scan. Choose Find buyers to start it.');
       });
     }else if(restoreOnly||candidate.buyerResearchJob?.id&&['running','queued'].includes(candidate.buyerResearchJob.status))void runDurableBuyerResearch(candidate,{restore:true,legacyScan});
-    else void findPotentialDecisionMakers(candidate.domain,{explicitSelection:true});
+    else void findPotentialDecisionMakers(candidate.domain,{explicitSelection:true,decisionMakers:true});
   }
   return true;
 }

@@ -1,0 +1,27 @@
+# Website Find buyers: decision-maker run — 30 November 2026
+
+Owner decision, 30 Nov evening. Step 2 Website scan → Find buyers must scan the site and show the decision-makers with free contact details, at least as well as `docs/benchmarks/exaco-com-2026-11-30.md`. TREG and paid Apollo/Hunter are not part of this step.
+
+## Why it produced nothing (observed in production on 0d1d92d, MLK workspace, exaco.com)
+
+1. **Roles.** The workspace describes its buyers in prose. `buyerSelectionRoles` cut it at commas, so the "roles" were sentence fragments ("the CEO approves. At distributors the VP Sales …"). No title matched: Scott Richey, Andrew Cook and every other person scored "Role 0/20 · No supported role match", nobody qualified, and the decision-maker list was always empty.
+2. **Leadership titles.** "General Manager" and "Founder" were not treated as company leadership, so a small company's top people did not match "Executive leadership" either.
+3. **Run shape.** Website Find buyers started full research: dossier with two AI providers, a contact plan with metered searches for every person, a 30-minute window. Runs ended paused with 170+ Firecrawl credits and an empty list.
+
+## Change
+
+- `decisionMakers` run (website Find buyers only; `customer/buyer-research-jobs.js` sends it with the scan id; `backend/src/buyer-research-store.js` accepts it with full research and a scan id): official pages → people (Apollo free, domain-anchored searches, LinkedIn profile reads) → free public contact checks (public index search, direct page reads) → AI review → done. No company dossier, no metered contact searches; the run is complete once people are found (`backend/src/buyer-research-runner.js`).
+- Prose buyer descriptions yield role titles (`buyerRoleTitles`); a short list is kept as written.
+- General Manager, Founder, Co-founder and Proprietor are leadership; with equal scores the person running the company ranks before a founder-only title.
+
+Tests: `backend/test/website-decision-makers.test.mjs` (HTTP start → runner slices; fails on main), `customer/test/buyer-role-titles.test.js`, updated `backend/test/website-ranked-buyers.test.mjs` (browser journey: no dossier).
+
+## Known system issues to fix later (owner asked to keep them in view, 30 Nov)
+
+| Issue | Impact | Proposed solution |
+|---|---|---|
+| Stage display contradicts itself; Resume does not say what remains or what it costs | Users cannot tell what happened; paying to resume is a blind bet | Honest stage states; show remaining work and expected cost before Resume |
+| People extraction relies on many site-layout rules | Each new layout lets junk in or drops people | Domain-anchored evidence, with one AI review as the final gate |
+| Several contributors change the same Buyers code on the same day | Changes can silently undo each other | One owner for the Buyers path and a live check after every merge |
+| Full research (other entry points) still runs dossier + metered contact plan with a 30-minute window | Slow, expensive, can end empty | Apply the decision-maker shape or show partial ranked results when a run stops |
+| 469 customer / 111 backend (with a local `unpdf` stub; 191 without) known failing tests | Real regressions hide in the noise | Committed baseline file and script (AGENTS.md rule 4), then reduce the backlog |

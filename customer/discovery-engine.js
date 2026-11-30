@@ -1885,7 +1885,9 @@
     if(danishParts.some(part=>danishLeader.test(part))&&danishParts.every(part=>danishLeader.test(part)||/^(?:partner|stifter|founder|ceo|owner)$/iu.test(part)))return true;
     const authority=(person.decisionEvidence||[]).some(row=>companyIdentityDomain(row.url)===companyIdentityDomain(person.publicNameUrl)&&clean(row.quote).toLowerCase().includes(clean(person.publicName||person.name).toLowerCase())&&/full authority/i.test(row.quote)&&/report(?:s|ing)? directly to (?:the )?CEO/i.test(row.quote)&&/delivery area|project/i.test(row.quote));
     if(/\b(?:area|delivery) director\b/i.test(title)&&authority)return true;
-    return /\b(?:CEO|COO|chief executive officer|chief operating officer|managing director|division head|divisional director|head of (?:a |the )?(?:division|business area)|business area (?:head|director)|senior vice president,? business area|direktör,? affärsområde|verkställande direktör|koncernchef|affärsområdeschef)\b/i.test(title)||/^(?:owner|business owner|managing partner|founder\s*(?:&|and)\s*(?:owner|CEO))$/i.test(title)||/^(?:group |company )?president(?:\s*(?:&|and)\s*CEO)?$/i.test(title);
+    return /\b(?:CEO|COO|chief executive officer|chief operating officer|managing director|division head|divisional director|head of (?:a |the )?(?:division|business area)|business area (?:head|director)|senior vice president,? business area|direktör,? affärsområde|verkställande direktör|koncernchef|affärsområdeschef)\b/i.test(title)||/^(?:owner|business owner|managing partner|founder\s*(?:&|and)\s*(?:owner|CEO))$/i.test(title)
+      // A small company's General Manager or founder leads it (EXACO benchmark: Scott Richey, Andrew Cook).
+      ||/^(?:general manager|gm|co-?founder|founder(?:\s*(?:&|and|\/|,)\s*(?:owner|ceo|president|chairman|director))?|proprietor)(?:\s*[,–-]\s*[\p{L}.&' ]{2,40})?$/iu.test(title)||/^(?:group |company )?president(?:\s*(?:&|and)\s*CEO)?$/i.test(title);
   }
   // Empty saved arrays are absence, not an intentional replacement for the
   // current buying committee. Use this same selection at both job boundaries.
@@ -1893,8 +1895,28 @@
     const selected=[candidate.buyerRoles,candidate.buyerDiscovery?.opportunityRoles,profile.decisionMakers,fallbackProfile.decisionMakers].find(value=>splitList(value).length);
     return buyerSelectionRoles({decisionMakers:selected});
   }
+  // A buyer description is often prose ("Small dealers: the owner decides. Retailers: the purchasing, merchandise or
+  // category manager selects..."). Cutting it at commas gave sentence fragments as roles, so no title ever matched and
+  // Find buyers recommended nobody (live EXACO run, 30 Nov 2026). Short entries stay as written; sentences yield the
+  // role titles they name.
+  const PROSE_ROLE_TITLES=[[/\bowners?\b/i,'Owner'],[/\bceo\b|chief executive/i,'CEO'],[/\bmanaging director\b/i,'Managing Director'],[/\bgeneral manager\b/i,'General Manager'],
+    [/\bpresident\b/i,'President'],[/\bfounders?\b/i,'Founder'],[/\b(?:vp|vice president)[ ,]+(?:of )?sales\b/i,'VP Sales'],[/\bsales director\b|head of sales/i,'Sales Director'],
+    [/\bhead of sourcing\b|\bsourcing\b/i,'Head of Sourcing'],[/product development/i,'Head of Product Development'],[/\bpurchasing\b/i,'Purchasing Manager'],
+    [/\bprocurement\b/i,'Procurement Manager'],[/\bcategory manager\b|\bcategory\b/i,'Category Manager'],[/\bmerchandis\w*/i,'Merchandise Manager'],[/\bbuyers?\b/i,'Buyer'],
+    [/\bcfo\b|\bfinance\b|chief financial/i,'CFO'],[/\bquality\b/i,'Quality Manager'],[/\btechnical (?:lead|director|manager)\b|\btechnical\b/i,'Technical Lead'],[/\boperations?\b/i,'Operations Manager'],[/\bcoo\b|chief operating/i,'COO']];
+  function buyerRoleTitles(value){
+    const out=[];
+    for(const item of splitList(value)){
+      const text=clean(item);if(!text)continue;
+      // A title may carry an explanation after a dash or in brackets ("Project Director — technical approval"): judge the title part.
+      const head=text.split(/\s+[—–-]\s+|\s*\(/)[0];
+      if(head.split(/\s+/).length<=5&&!/[.:;!?]/.test(head)&&!/\b(?:selects?|decides?|approves?|owns?|checks?|is|are|in|for|also|otherwise|target|who|which)\b/i.test(head)){out.push(text);continue;}
+      for(const [pattern,title] of PROSE_ROLE_TITLES)if(pattern.test(text))out.push(title);
+    }
+    return out;
+  }
   function buyerSelectionRoles(profile={}){
-    return [...new Set(['Executive leadership','Procurement Director',...splitList(profile.decisionMakers)])].slice(0,16);
+    return [...new Set(['Executive leadership','Procurement Director',...buyerRoleTitles(profile.decisionMakers)])].slice(0,16);
   }
   function roleRelevance(person,roles){
     const title=clean(person?.title).toLowerCase();if(!title)return null;
@@ -2245,7 +2267,10 @@
     const identities=new Set();
     const preferred=clean(profile.priorityBuyerRole);
     const preferredMatch=person=>Boolean(preferred&&roleRelevance(person,[preferred]));
-    const compare=(a,b)=>Number(preferredMatch(b))-Number(preferredMatch(a))||b.buyerQualification.total-a.buyerQualification.total||b.buyerRelevanceScore-a.buyerRelevanceScore;
+    // Equal scores: the person running the company comes before a founder-only title (EXACO: the General Manager
+    // runs it after the acquisition; the founders' roles are unconfirmed).
+    const operating=person=>Number(/\b(?:CEO|chief executive|managing director|general manager|president|owner|COO)\b/i.test(clean(person.title))&&!FORMER_ROLE.test(clean(person.title)));
+    const compare=(a,b)=>Number(preferredMatch(b))-Number(preferredMatch(a))||b.buyerQualification.total-a.buyerQualification.total||operating(b)-operating(a)||b.buyerRelevanceScore-a.buyerRelevanceScore;
     const ranked=eligible.map(person=>{const match=roleRelevance(person,buyerSelectionRoles(profile));return match?{...person,buyerRelevanceScore:Math.max(1,Math.min(100,Math.round(match.score))),matchedBuyerRole:match.role,buyerQualification:qualifyBuyer(person,profile,candidate)}:null;}).filter(Boolean).filter(person=>person.buyerQualification.eligible).sort(compare).filter(person=>{const key=clean(person.publicName||person.name).toLowerCase()+'|'+clean(person.organization).toLowerCase();if(identities.has(key))return false;identities.add(key);return true;});
     const supportedExecutive=person=>isExecutiveBuyer(person)&&(person.identitySource==='apollo'||person.identityEvidenceDate||safeCorporateRoleEvidence(person.corporateRoleEvidence)&&companyNameMatches(person.corporateRoleEvidence.company,candidate.company)||candidate.domain&&companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain));
     const researched=ranked.filter(person=>buyerResearchAssessment(person).status==='complete');

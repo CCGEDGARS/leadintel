@@ -42,7 +42,7 @@ test('a saved website scan starts the ranked public job and opens Messages for i
  assert.equal(input.profile.priorityBuyerRole,payload.main.market.priorityBuyerRole);
  assert.ok(input.profile.exclusions.includes('Direct-to-consumer only'));
  assert.ok(!input.profile.exclusions.includes('Historical targeting'));
- assert.equal(input.fullResearch,true);assert.ok(!JSON.parse(job.input_json).paidResearch);
+ assert.equal(input.fullResearch,true);assert.equal(input.decisionMakers,true);assert.ok(!JSON.parse(job.input_json).paidResearch);
  for(let n=0;n<16;n++){
   const current=f.DB.raw.prepare('SELECT status FROM buyer_research_jobs WHERE id=?').get(job.id);
   if(!['queued','running'].includes(current.status))break;
@@ -128,6 +128,7 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
     sequence.push('AI search plan');
     return {queries:queries.slice(0,4),findMorePeople:false};
    },
+   publicIndex:async()=>{sequence.push('free contact search');return [];},
    dossier:async()=>{sequence.push('company research');return {status:'partial',continuation:false,people:[],facts:[],channels:[],sources:[],passes:[]};},
    review:async()=>({supervisor:{status:'not_assessed'},conflicts:[]}),
    emailWaterfall:async(_env,_workspace,owner,names,options)=>{
@@ -197,8 +198,9 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  assert.ok(first('company website')<first('Apollo identities'));
  assert.ok(first('Apollo identities')<first('AI search plan'));
  assert.ok(first('AI search plan')<first('public people search'));
- assert.ok(first('public people search')<first('company research'));
- assert.ok(first('company research')<first('priority email lookup'));
+ // Website Find buyers is a decision-maker run (30 Nov 2026): no company dossier before the list, free contact checks only.
+ assert.ok(!sequence.includes('company research'),'the company dossier must not run for website Find buyers');
+ assert.ok(first('public people search')<first('priority email lookup'));
  const callsBeforeReload=[...sequence];
  assert.equal((await page.evaluate(()=>LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true}))).saved,true);
  await page.reload();await openScanner();await assertResults();
