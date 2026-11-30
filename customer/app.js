@@ -1741,7 +1741,6 @@ async function runMonitoringNow(){
 async function markMonitoringAlertRead(id){const context=captureMonitoringContext();try{await monitoringApi(`/api/market-monitoring/alerts/${encodeURIComponent(id)}`,{method:'PATCH',body:JSON.stringify({status:'read'})},context);if(monitoringContextCurrent(context))await loadMonitoringServerState(true);}catch(error){if(monitoringContextCurrent(context))showToast(error.message);}}
 function renderMarketStrategy(){
   if($("priority-buyer-role")&&document.activeElement!==$("priority-buyer-role"))$("priority-buyer-role").value=state.market.priorityBuyerRole||"";
-  if($("campaign-requirements")&&document.activeElement!==$("campaign-requirements"))$("campaign-requirements").value=state.market.campaignRequirements||"";
   renderResearchReports();
   if(!state.profile)return;
   // Display saved Strategy as-is. Preparation and prerequisite enforcement run
@@ -2116,15 +2115,12 @@ function bind(){
     const dirty=event.target.value!==(state.market?.campaignRequirements||"");
     event.target.dataset.dirty=String(dirty);$("project-brief-status").textContent=dirty?"Unsaved changes":"";renderProjectBriefButton();
   });
-  document.addEventListener("change",event=>{
-    if(!["campaign-requirements","companies-requirements","priority-buyer-role"].includes(event.target.id))return;
-    const key=event.target.id==="priority-buyer-role"?"priorityBuyerRole":"campaignRequirements";
+  $("priority-buyer-role")?.addEventListener("change",event=>{
     const value=event.target.value;
-    if(value===state.market[key])return;
-    state.market[key]=value;state.market.strategyApproved=false;
-    if(key==="campaignRequirements"&&$("setup-project-brief")){delete $("setup-project-brief").dataset.dirty;$("setup-project-brief").value=value;$("project-brief-status").textContent="";renderProjectBriefButton();}
+    if(value===state.market.priorityBuyerRole)return;
+    state.market.priorityBuyerRole=value;state.market.strategyApproved=false;
     if(saveState()!==true){showToast("Review the workspace save status before continuing.");return;}
-    renderMarketStrategy();showToast("Campaign requirements saved. Review Strategy before the next search.");
+    renderMarketStrategy();showToast("Buyer role saved. Review Strategy before the next search.");
   });
   // The optional Setup simplifier can remove this retired control before the
   // verified app starts. Keep binding activation and the remaining journey.
