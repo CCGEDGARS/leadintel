@@ -297,6 +297,7 @@
       const audience=terms.audience.filter(word=>vocabulary.has(terms.stem(word))&&!matches.includes(word));
       const role=channels?line.match(distributionRole)?.[0]:'';
       if(!matches.length||channels&&!role||!channels&&!audience.length&&!accepted)continue;
+      if(channels&&/\b(?:not (?:an? |our )?|no longer (?:an? )?|seeking |looking for |recruiting )(?:authorized |authorised |new )?(?:dealers?|distributors?|retailers?|resellers?)\b/i.test(line))continue;
       const traits=[...new Set([...matches.slice(0,3),...(role?[role.toLowerCase()]:audience.slice(0,2))])];
       candidates.push({quote:line.slice(0,430),traits,score:matches.length+Math.min(3,audience.length)});
     }
@@ -351,9 +352,18 @@
       const signalTerm=compactResearchTerm(terms[Math.floor(index/active.length)%Math.max(terms.length,1)],7);
       const sourceType=sources[index%sources.length];
       const sourceTerm=(isLv(input.language)?SOURCE_TYPES_LV:SOURCE_TYPES)[sourceType].split(" ").slice(0,2).join(" ");
-      const channel=channelProject(profile)&&sourceType==="company";
-      const channelSearch=["dealer locator brands carried catalogue","regional distributor assortment showroom","retailer best sellers competing brands","private label distribution launch"];
-      const query=channel?[market,commercialTerms(profile).offer.slice(0,3).join(" ")||offer,channelSearch[Math.floor(index/sources.length)%channelSearch.length],compactResearchTerm(input.instructions,8)].filter(Boolean).join(" "):[market,offer,compactResearchTerm(buyer,2),signalTerm,intents[index%intents.length],sourceTerm,compactResearchTerm(input.instructions,8),new Date().getUTCFullYear()].filter(Boolean).join(" ");
+      const channel=channelProject(profile);
+      const routes={
+        company:['dealer locator brands carried catalogue','regional distributor assortment showroom','retailer best sellers competing brands','private label distribution launch'],
+        news:['dealer new brand partnership showroom opening','retailer launches new product range'],
+        jobs:['specialist retailer category buyer hiring','distributor product manager recruitment'],
+        investments:['dealer showroom expansion investment','distributor new warehouse investment'],
+        registries:['distributor business register wholesale trade classification','retailer industry association members'],
+        tenders:['reseller distribution procurement contracts']
+      };
+      const family=routes[sourceType]||routes.company;
+      const channelTerms=channel?commercialTerms(profile).offer.slice(0,3).join(' '):'';
+      const query=channel?[market,channelTerms||offer,family[Math.floor(index/sources.length)%family.length],compactResearchTerm(input.instructions,8)].filter(Boolean).join(" "):[market,offer,compactResearchTerm(buyer,2),signalTerm,intents[index%intents.length],sourceTerm,compactResearchTerm(input.instructions,8),new Date().getUTCFullYear()].filter(Boolean).join(" ");
       planned.push({id:`q-${slug(market)}-commercial-${index+1}`,market,offer,sourceType,researchCategory:"commercial",signalName:clean(signal.name),query});
     }
     return planned;
