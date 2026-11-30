@@ -35,9 +35,24 @@ function employerKey(value){
   return withoutLegalForm(text).replace(/[/.&]+/g,' ').replace(/\s+/g,' ').trim();
 }
 const domainBrand=domain=>String(domain||'').toLowerCase().replace(/^https?:\/\//,'').replace(/^www\./,'').split(/[./]/)[0].replace(/[^a-z0-9]/g,'');
-function sameEmployer(employer,candidate){
+// The legal form printed after the brand on the company's own pages ("EXACO Trading Co."). A profile employer with a
+// different legal form ("Exaco Sp. z o.o.", a Polish namesake of a Texas distributor) is another company.
+const formKey=value=>String(value||'').toLowerCase().replace(/[\s.]/g,'');
+function legalForm(value){return formKey(clean(value).match(new RegExp('(?:^|\\s)('+LEGAL_FORMS+')\\.?$','iu'))?.[1]);}
+export function officialLegalForms(rows=[],candidate={},D=globalThis.LeadIntelDiscovery){
+  const brand=domainBrand(candidate.domain),forms=new Set();if(brand.length<3)return forms;
+  const pattern=new RegExp('(?:^|[^\\p{L}\\p{N}])'+brand+'(?:[ \\t]+[\\p{L}&]+){0,2}?[ \\t]+('+LEGAL_FORMS+'|co|company)\\.?(?=[\\s,;:)]|$)','giu');
+  for(const row of rows){
+    if(row?.sourceRead!==true||!D?.canonicalDomain||D.canonicalDomain(row.url)!==domainHost(candidate.domain))continue;
+    for(const match of String(row.markdown||row.content||'').slice(0,60000).matchAll(pattern))forms.add(formKey(match[1]));
+  }
+  return forms;
+}
+const domainHost=domain=>String(domain||'').toLowerCase().replace(/^https?:\/\//,'').replace(/^www\./,'').split('/')[0];
+function sameEmployer(employer,candidate,forms){
   const key=employerKey(employer),company=employerKey(candidate.company);
   if(key.length<2)return false;
+  if(forms?.size){const form=legalForm(employer);if(form&&!forms.has(form))return false;}
   if(company&&key===company)return true;
   const brand=domainBrand(candidate.domain);
   return brand.length>=4&&key.replace(/\s+/g,'')===brand;
@@ -106,13 +121,14 @@ export function namedCompanyProfile(person,pages,candidate,{D,now=new Date().toI
 export function readPublicProfilePeople(rows=[],candidate={},{D=globalThis.LeadIntelDiscovery,now=new Date().toISOString()}={}){
   const people=new Map(),former=new Map(),names=new Set(),fullName=name=>Boolean(name)&&!/[\d@]/.test(name)&&(D?.hasFullBuyerName?D.hasFullBuyerName(name):/\s/.test(name));
   if(!employerKey(candidate.company))return {people:[],former:[]};
+  const forms=officialLegalForms(rows,candidate,D);
   // Profiles first: a person both a profile and a directory page name keeps the profile's dated entry.
   const ordered=[...rows.filter(row=>PROFILE_URL.test(String(row?.url||''))),...rows.filter(row=>DIRECTORY_URL.test(String(row?.url||'')))];
   for(const row of ordered){
     const url=String(row?.url||'').match(PROFILE_URL)?.[0];
     if(!url){
       const page=String(row.url).match(DIRECTORY_URL)[0],pageKey=page.toLowerCase().replace(/\/+$/,''),entry=directoryEntry(row);
-      if(people.has(pageKey)||!entry||!fullName(entry.name)||names.has(entry.name.toLowerCase())||!sameEmployer(entry.employer,candidate))continue;
+      if(people.has(pageKey)||!entry||!fullName(entry.name)||names.has(entry.name.toLowerCase())||!sameEmployer(entry.employer,candidate,forms))continue;
       names.add(entry.name.toLowerCase());
       people.set(pageKey,{id:'public-directory-'+pageKey.replace(/^.*\/org-chart\//,'').replace(/[^a-z0-9%-]+/g,'-').slice(0,80),name:entry.name,publicName:entry.name,title:entry.role,
         organization:clean(candidate.company),publicNameUrl:page,companyContactSource:'public_identity',identityEvidenceDate:clean(row.lastUpdated||row.last_updated).slice(0,40),
@@ -126,7 +142,7 @@ export function readPublicProfilePeople(rows=[],candidate={},{D=globalThis.LeadI
     if(!fullName(name)||names.has(name.toLowerCase()))continue;
     const entries=[...text.matchAll(ENTRY)].map(match=>({role:clean(match[1]),employer:clean(match[2]),since:clean(match[3]),until:clean(match[4]),quote:match[0].replace(/^\n/,'').trim()}));
     entries.push(...employmentHistory(text));
-    const atTarget=entries.filter(entry=>sameEmployer(entry.employer,candidate));
+    const atTarget=entries.filter(entry=>sameEmployer(entry.employer,candidate,forms));
     const current=atTarget.find(entry=>ONGOING.test(entry.until));
     if(current){
       former.delete(key);names.add(name.toLowerCase());

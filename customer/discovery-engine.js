@@ -2069,6 +2069,8 @@
      if(masked){const [directory,confirmed]=masked;Object.assign(next,{name:confirmed.publicName||confirmed.name,publicName:confirmed.publicName||confirmed.name,identityStatus:'confirmed',nameVerification:confirmed.nameVerification||'confirmed',directoryTitle:clean(directory.title),directorySource:directory.identitySource||'apollo',sourceTitle:clean(confirmed.title)});
       for(const field of ['publicNameUrl','publicLinkedinUrl','companyContactSource','publishedStaffCard'])if(confirmed[field])next[field]=confirmed[field];
       next.title=FORMER_ROLE.test(clean(directory.title))?clean(directory.title):clean(confirmed.title)||clean(directory.title);}}
+    // Later merges of the same website card must not restore a role the directory already reports as former.
+    if(FORMER_ROLE.test(clean(next.directoryTitle))&&!FORMER_ROLE.test(clean(next.title)))next.title=clean(next.directoryTitle);
     for(const field of ['publicName','publicNameUrl','publicEmail','publicEmailUrl','publicPhone','publicPhoneUrl','publicLinkedinUrl','linkedin_url'])if(!next[field]&&old[field])next[field]=old[field];
     if(!safeLinkedInProfileReview(next.linkedinProfileReview)&&!next.linkedinIdentityEvidence&&old.linkedinIdentityEvidence&&normalizeLinkedInUrl(next.publicLinkedinUrl||next.linkedin_url)===normalizeLinkedInUrl(old.publicLinkedinUrl||old.linkedin_url))next.linkedinIdentityEvidence=old.linkedinIdentityEvidence;
     // Directory checkpoints have no manual review authority. Keep the exact
@@ -2106,10 +2108,18 @@
     for(const field of ['flowSelected','flowConfirmEmail','flowConfirmPhone','flowEmailCompletedFor','flowPhoneCompletedFor'])if(old[field])next[field]=old[field];
     return preserveConfirmedPublicEmail(old,next);
   }
+  // A person read from a page title or search excerpt (not a profile, staff card or directory) needs a job word in the
+  // title: "Graf Rain Barrels | Water Harvesting Products and Accessories" on exaco.com is a product page, not a person.
+  const JOB_TITLE_WORD=/(?<![\p{L}])(?:manager|managing|director|officer|president|founder|co-founder|owner|head|chief|ceo|cfo|coo|cto|cmo|cio|cso|vp|vice|lead|leader|chair\p{L}*|partner|principal|executive|supervisor|coordinator|specialist|engineer|accountant|accounting|controller|analyst|consultant|advisor|adviser|buyer|purchas\p{L}*|procure\p{L}*|sales|marketing|operations|service|support|assistant|administrator|admin\p{L}*|representative|agent|associate|secretary|treasurer|board|member|designer|architect|developer|technician|planner|foreman|superintendent|inspector|estimator|editor|clerk|receptionist|direktør|direktör|chef|leder|ledare|ansvarlig|ansvarig|indkøb\p{L}*|inköp\p{L}*|einkauf\p{L}*|geschäftsführer\p{L}*|leiter\p{L}*|prezes|dyrektor|kierownik|vadītāj\p{L}*|valdes|johtaja|toimitusjohtaja|comptable|gérant|directeur|responsable|direktor\p{L}*)(?![\p{L}])/iu;
+  function untitledPageIdentity(person={}){
+    if(person.companyContactSource!=='public_identity'||person.identitySource==='apollo'||person.identityEvidence?.kind)return false;
+    if(/linkedin\.com\/in\//i.test(String(person.publicLinkedinUrl||person.linkedin_url||person.publicNameUrl||'')))return false;
+    return !JOB_TITLE_WORD.test(clean(person.title));
+  }
   function mergeBuyerPool(previous=[],incoming=[],profile={}){
     const merged=new Map(),aliases=new Map();
     for(const person of [...previous,...incoming]){
-      if(malformedBuyerRole(person.title)||isNonPersonBuyerHeading(person.publicName||person.name)||isOfficeContactRole(person.title))continue;
+      if(malformedBuyerRole(person.title)||isNonPersonBuyerHeading(person.publicName||person.name)||isOfficeContactRole(person.title)||untitledPageIdentity(person))continue;
       let key=buyerIdentity(person);if(!key)continue;
       const full=clean(person.publicName||person.name).toLowerCase(),url=linkedInProfileKey(person.publicLinkedinUrl||person.linkedin_url);
       const same=[...merged.entries()].filter(([oldKey,old])=>{

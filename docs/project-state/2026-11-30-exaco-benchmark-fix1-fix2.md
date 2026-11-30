@@ -28,6 +28,15 @@ Website Scanning → Scan website → Find buyers on exaco.com, started 13:37 lo
 
 Customer suite: 469 failures before and after (pre-existing, environment); no new failures. Backend suite: 191 before and after; no new failures. New tests fail on the old code and pass on the new code.
 
+## Live run on db9bc3c (PROVEN PRODUCTION), 30 November 14:5x local
+
+- Step 2 Company summary on exaco.com: ownership (Arcadia GlassHouse, a North Park Group portfolio company, acquired Exaco Trading Co), what they do, business model, size, founded 1988, HQ 16001 Impact Way Pflugerville, phones. All sourced. Fix 1 accepted on the live product.
+- Buyers: Scott Richey (General Manager, LinkedIn scott-richey-47766417), Kim Cook, Andrew Cook from the staff page; no heading people. New defects found and fixed in the follow-up:
+  - "Exaco Sp. z o.o." (Poland) LinkedIn profiles (Andrzej Tabara, Maciej Krasuski) were accepted as EXACO staff: `sameEmployer` drops legal forms. Now an employer whose legal form differs from the one the company's own pages print after the brand ("EXACO Trading Co.") is a namesake (`officialLegalForms`, backend/src/public-profile-people.js).
+  - "Graf Rain Barrels · Water Harvesting Products and Accessories" (a product page title) became a person: page-title identities now need a job word (`untitledPageIdentity`).
+  - Kim Cook carried `directoryTitle: Past President` but a later website-card merge restored "Founder": a former directory title now persists across merges.
+  - Not fixed: Ihya Boutahar, LinkedIn "Expert-comptable" at a bare "EXACO" (a French namesake). No legal form to compare; the profile location is not retained, so a country check would be a guess. Remains open.
+
 ## Still open (needs the live run on the released SHA)
 
 - Live scan summary covers business, model, size, HQ and the acquisition.
