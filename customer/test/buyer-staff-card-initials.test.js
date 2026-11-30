@@ -30,7 +30,7 @@ test('several contact lines may stand between the title and the address, however
  assert.deepEqual(D.sourcedBuyerEmails(buyer('Tine Dahl','Regnskabschef'),domain,[row],company).map(found=>found.email),['td@'+domain],'read straight from the live page, more than 160 characters after the name');
 });
 
-test('initials of all name words, or of the first and the last, are recognised; other letters are not',()=>{
+test('initials of all name words, or of the first and the last, or the first initial with two letters of the last name are recognised; other letters are not',()=>{
  const found=(name,title,local)=>D.sourcedBuyerEmails(buyer(name,title),domain,[page(card(name,title,local))],company).map(row=>row.email);
  assert.deepEqual(found('Karla Bech Holm','Teknisk Chef','kbh'),['kbh@'+domain]);
  assert.deepEqual(found('Karla Bech Holm','Teknisk Chef','kh'),['kh@'+domain]);
@@ -38,7 +38,10 @@ test('initials of all name words, or of the first and the last, are recognised; 
  assert.deepEqual(found('Karla Holm','Teknisk Chef','kb'),[]);
  assert.deepEqual(found('Karla Holm','Teknisk Chef','hk'),[]);
  assert.deepEqual(found('Karla Holm','Teknisk Chef','k'),[]);
- assert.deepEqual(found('Karla Holm','Teknisk Chef','kho'),[]);
+ // 30 Nov 2026, live: a company wrote 20 of 36 staff addresses as the first initial with two letters of the last name.
+ assert.deepEqual(found('Karla Holm','Teknisk Chef','kho'),['kho@'+domain]);
+ assert.deepEqual(found('Karla Holm','Teknisk Chef','kol'),[]);
+ assert.deepEqual(found('Karla Holm','Teknisk Chef','khol'),[]);
 });
 
 test('a neighbour\'s address is never taken, even when the initials are the same',()=>{
@@ -117,7 +120,9 @@ test('initials need a card that starts with a heading or a bold name, and no sec
  nothing('Karla Holm','Teknisk Chef',`Karla Holm\nTeknisk Chef\nTlf. 12 34 56 78\n${link('kh')}`,'plain lines are not a card');
  nothing('Karla Holm','Teknisk Chef',`Kontakt\nKarla Holm\nTeknisk Chef\nTlf. 12 34 56 78\n[E-mail](mailto:kho@${domain})\nKim Hansen\nIngeniør\nTlf. 23 45 67 89\n${link('kh')}`,'own address behind a label, neighbour\'s in the open');
  nothing('Karla Holm','Teknisk Chef',`### Karla Holm\nTeknisk Chef\n[Send mail](mailto:karla@${domain})\n${link('kh')}`,'two addresses, one behind a label');
- nothing('Karla Holm','Teknisk Chef',`### Karla Holm\nTeknisk Chef\n[E-mail](mailto:kho@${domain})\nKim Hansen\nIngeniør\n${link('kh')}`,'her own address behind a label inside her card, the neighbour\'s in the open after it');
+ // Since 30 Nov 2026 "kho" is a recognised form of her name: her own address is taken, the neighbour's "kh" still is not.
+ assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),page(`### Karla Holm\nTeknisk Chef\n[E-mail](mailto:kho@${domain})\nKim Hansen\nIngeniør\n${link('kh')}`)).publicEmail,'kho@'+domain,'her own address behind a label inside her card, the neighbour\'s in the open after it');
+ nothing('Karla Holm','Teknisk Chef',`### Karla Holm\nTeknisk Chef\n[E-mail](mailto:kol@${domain})\nKim Hansen\nIngeniør\n${link('kh')}`,'an address that is no form of her name behind a label, the neighbour\'s initials in the open after it');
  nothing('Karla Holm','Teknisk Chef',`### Karla Holm\nTeknisk Chef\n[E-mail](mailto:karla@${domain})\n${link('kh')}`,'two addresses, the first behind an e-mail label');
  const bold=attach(buyer('Karla Holm','Teknisk Chef'),page(`**Karla Holm**\nTeknisk Chef\n${link('kh')}\n**Kim Hansen**\nIngeniør\n${link('kih')}`));
  assert.equal(bold.publicEmail,'kh@'+domain,'a bold name starts a card');
@@ -246,4 +251,51 @@ test('nested staff headings keep labelled local numbers and initials on the righ
  assert.equal(D.confirmedBuyerPhone(company,restored[0]),'25 16 94 20');
  assert.equal(restored[1].publicEmail,'');assert.equal(restored[2].publicEmail,'');assert.equal(restored[2].publicPhone,'');
  assert.equal(D.validResearchEmail('pb@fjord-engineering.dkpb@fjord-engineering.dk',company.domain),false);
+});
+
+// Read live on 30 Nov 2026: a company's own contact page listed 36 people as portrait, title, name heading, phone link,
+// address link — the title ABOVE the name — and ten saved buyers got no address although six of them stood on that page.
+// The reader's markdown puts a blank line between all of these lines and escapes a "+" that starts a number.
+const above=(name,title,local,phone='+45 12 34 56 78')=>`![](https://${domain}/uploads/${local}-468x500.jpg)\n\n${title}\n\n#### ${name}\n\n[${phone.replace(/^\+ /,'\\+ ')}](tel:${phone})\n\n[${local}@${domain}](mailto:${local}@${domain})`;
+const team=cards=>page(['## Team','#### Administration',...cards].join('\n\n'));
+const titleAbove=team([above('Karla Holm','Teknisk Chef','kh'),above('Jonas Berg','Ingeniør','jb','+ 45 23 45 67 89'),above('Mette Lund','Økonomichef','ml','+45 34 56 78 90')]);
+
+test('a card with the title directly above the name heading gives the person the card\'s initials address',()=>{
+ for(const [name,title,local] of [['Karla Holm','Teknisk Chef','kh'],['Jonas Berg','Ingeniør','jb'],['Mette Lund','Økonomichef','ml']]){
+  const person=attach(buyer(name,title),titleAbove);
+  assert.equal(person.publicEmail,local+'@'+domain,name);
+  assert.equal(person.publicEmailUrl,url);assert.equal(person.publicEmailEvidence.sourceKind,'official');
+  assert.equal(accepted(person),local+'@'+domain,name+': accepted from the saved evidence alone');
+ }
+});
+
+test('the line above the name must be this person\'s title, and the card must hold one address of the person',()=>{
+ const none=(person,row,why)=>assert.equal(attach(person,row).publicEmail||'','',why);
+ none(buyer('Karla Holm','Økonomichef'),titleAbove,'another title than the one printed above the name');
+ none(buyer('Nina Holm','Teknisk Chef'),titleAbove,'a person who is not on the page');
+ none(buyer('Karla Holm','Teknisk Chef'),team([above('Karla Holm','Teknisk Chef','jb')]),'an address that is not the person\'s initials');
+ none(buyer('Karla Holm','Teknisk Chef'),team([above('Karla Holm','Teknisk Chef','kh')+`\n\n[jb@${domain}](mailto:jb@${domain})`]),'two addresses in the card');
+ none(buyer('Karla Holm','Teknisk Chef'),team([`Kontakt vores tekniske chef på [kh@${domain}](mailto:kh@${domain}) eller ring.\n\nTeknisk Chef\n\n#### Karla Holm\n\nSkriv gerne til Jonas på [jb@${domain}](mailto:jb@${domain}).`]),'prose around the name is not a card');
+ none(buyer('Karla Holm','Teknisk Chef'),team([`Teknisk Chef\n\nVi glæder os til at høre fra dig.\n\n#### Karla Holm\n\n[kh@${domain}](mailto:kh@${domain})`]),'a sentence between the title and the name');
+ none(buyer('Karla Holm','Teknisk Chef'),team([`Vores afdeling ledes af en erfaren Teknisk Chef\n\n#### Karla Holm\n\n[kh@${domain}](mailto:kh@${domain})`]),'the title only inside a sentence above the name');
+ none(buyer('Karla Holm','Teknisk Chef'),team([`Vi har travlt i denne uge.\n\nTeknisk Chef\n\n#### Karla Holm\n\n[kh@${domain}](mailto:kh@${domain})`]),'the title line does not start a block');
+});
+
+test('the neighbouring card\'s address is never taken when the own card has none',()=>{
+ const row=team([`![](https://${domain}/uploads/kh.jpg)\n\nTeknisk Chef\n\n#### Karla Holm\n\n[+45 12 34 56 78](tel:+45 12 34 56 78)`,above('Jonas Berg','Ingeniør','jb')]);
+ assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),row).publicEmail||'','');
+ assert.equal(attach(buyer('Jonas Berg','Ingeniør'),row).publicEmail,'jb@'+domain);
+});
+
+test('a card address may be the first initial with the first two letters of the last name; search guesses do not grow',()=>{
+ // Seen live on 30 Nov 2026: one company wrote 20 of its 36 staff addresses this way ("mth" for a Michael Thomasen).
+ const row=team([above('Karla Holm','Teknisk Chef','kho'),above('Jonas Berg','Ingeniør','jbe','+ 45 23 45 67 89'),above('Mette Søndergaard Lund','Økonomichef','mlu','+45 34 56 78 90')]);
+ for(const [name,title,local] of [['Karla Holm','Teknisk Chef','kho'],['Jonas Berg','Ingeniør','jbe'],['Mette Søndergaard Lund','Økonomichef','mlu']]){
+  const person=attach(buyer(name,title),row);
+  assert.equal(person.publicEmail,local+'@'+domain,name);assert.equal(accepted(person),local+'@'+domain,name+': accepted after a reload');
+ }
+ const below=page([card('Karla Holm','Teknisk Chef','kho'),card('Jonas Berg','Ingeniør','jb','23 45 67 89')].join('\n'));
+ assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),below).publicEmail,'kho@'+domain,'the same form on a card with the title under the name');
+ for(const local of ['khx','hol','kh1','kol'])assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),team([above('Karla Holm','Teknisk Chef',local)])).publicEmail||'','',local+' is not a form of the name');
+ assert.ok(!JSON.stringify(D.buyerResearchQueryPlan({company,domain},buyer('Karla Holm','Teknisk Chef'))).includes('kho@'),'not a search guess');
 });

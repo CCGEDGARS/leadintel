@@ -246,6 +246,14 @@
     if(words.length<2||words.length>4)return [];
     return [...new Set([words.map(word=>word[0]).join(''),words[0][0]+words[words.length-1][0]])].filter(local=>!STAFF_FUNCTION_MAILBOXES.has(local));
   }
+  // A staff card's address may also be the first initial with the first two letters of the last name ("mth" for a Michael
+  // Thomasen; seen live on 30 Nov 2026, 20 of 36 addresses of one company). Like the initials it proves nothing by itself:
+  // it is used only where a strict card or the person's own headed block does the proving, never as a search guess.
+  function staffCardLocals(person={}){
+    const words=clean(person.publicName||person.name).toLowerCase().replace(/ø/g,'o').replace(/æ/g,'ae').replace(/å/g,'aa').normalize('NFKD').replace(/[^a-z\s-]/g,'').split(/[\s-]+/).filter(Boolean);
+    const last=words[words.length-1]||'',short=words.length>=2&&words.length<=4&&last.length>=2?words[0][0]+last.slice(0,2):'';
+    return [...new Set([...staffEmailInitials(person),...(short&&!STAFF_FUNCTION_MAILBOXES.has(short)?[short]:[])])];
+  }
   // Initials are two or three letters and prove little by themselves, so the card has to do the proving. This reads the
   // card again with every mailto target visible and accepts `email` only when all of this holds: the page is not a model's
   // summary; the name starts the card as a heading or in bold; the next line is the person's title and nothing else; every
@@ -271,14 +279,22 @@
     const headingNamed=new RegExp('^[ \\t]*(?:#{1,6}[ \\t]*|\\*{1,2})'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'mu').test(decodePublishedEmailText(String(row.markdown||row.content||'')).replace(/\[([^\]]*)\]\([^)]*\)/g,'$1'));
     const plainStart=!headingNamed&&prefix.trim()===''&&(before===''||/^\s*(?:#{1,6}\s|!\[)/.test(before)||/(?:@[\w-]+(?:\.[\w-]+)+|\d[\d\s().-]{5,}\d)\s*$/.test(before));
     if(!/^\s*(?:#{1,6}\s*|\*{1,2})$/u.test(prefix)&&!plainStart)return '';
-    const plainLine=line=>line.replace(/^[-+*•>]\s+/,'').replace(/[*_]/g,'').replace(/\s+/g,' ').trim();
+    // The reader escapes a "+" that starts a number in a link label ("[\\+ 45 …](tel:…)").
+    const plainLine=line=>line.replace(/^[-+*•>]\s+/,'').replace(/[*_]/g,'').replace(/\\(?=[+()\d.-])/g,'').replace(/\s+/g,' ').trim();
     const lines=open.slice(at+name.length,at+name.length+1500).replace(/^\*{1,2}/,'').trimStart().split('\n').map(plainLine).filter(Boolean);
-    if(!lines.length||lines[0].toLowerCase()!==title.toLowerCase())return '';
+    const titleBelow=lines.length>0&&lines[0].toLowerCase()===title.toLowerCase();
+    // A card may also print the title directly above the name: portrait, title, name, contact lines (seen live on
+    // 30 Nov 2026). Then the name is a heading or in bold, the line above it is the person's title and nothing else, and
+    // that title line starts a block (nothing, a heading, a picture, or the previous card's phone or address above it).
+    const aboveLines=open.slice(0,lineStart).replace(/\s+$/,'').split('\n'),titleLine=plainLine(aboveLines.pop()||''),aboveTitle=aboveLines.join('\n').replace(/\s+$/,'').split('\n').pop()||'';
+    const titleAbove=!titleBelow&&!plainStart&&titleLine.toLowerCase()===title.toLowerCase()&&(aboveTitle===''||/^\s*(?:#{1,6}\s|!\[)/.test(aboveTitle)||/(?:@[\w-]+(?:\.[\w-]+)+|\d[\d\s().-]{5,}\d)\)?\s*$/.test(aboveTitle));
+    if(!titleBelow&&!titleAbove)return '';
     const label='(?:direkte|dir|tlf|telefon|tel|mobil|mob|phone|e-?mail|mail|e-post|nr|nummer|[tme](?=\\s*[:.]))',number='[+\\d][\\d\\s().-]{5,}';
     const part='(?:'+label+'[\\s.:]*){0,3}(?:'+number+')?',contact=new RegExp('^'+part+'(?:\\s*[/|·]\\s*'+part+'){0,2}$','i');
     const found=new Set();
-    for(let index=1;index<lines.length&&index<=8;index++){
-      if(index===1&&(/^!\[\]\([^()\s@]*\)$/.test(lines[1])||lines[1]==='!'+name))continue;
+    const first=titleBelow?1:0;
+    for(let index=first;index<lines.length&&index<first+8;index++){
+      if(titleBelow&&index===1&&(/^!\[\]\([^()\s@]*\)$/.test(lines[1])||lines[1]==='!'+name))continue;
       const line=lines[index],addresses=(line.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(address=>address.toLowerCase());
       const rest=line.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,' ').replace(/\s+/g,' ').trim();
       if(rest.length>120||!contact.test(rest))break;
@@ -310,7 +326,7 @@
     }
     const address=emails.length===1?emails[0]:'';
     const parts=name.split(/[\s-]+/).map(word=>word[0].toLowerCase());
-    const matchesName=emailLocalPatterns(person).some(p=>p.local===address.split('@')[0])||staffEmailInitials(person).includes(address.split('@')[0])||parts.length>2&&address.split('@')[0]===parts[0]+parts[1];
+    const matchesName=emailLocalPatterns(person).some(p=>p.local===address.split('@')[0])||staffCardLocals(person).includes(address.split('@')[0])||parts.length>2&&address.split('@')[0]===parts[0]+parts[1];
     const email=matchesName&&validResearchEmail(address,host)&&!STAFF_FUNCTION_MAILBOXES.has(address.split('@')[0])?address:'';
     const phone=numbers.length===1?numbers[0]:'',digits=phone.replace(/\D/g,'');
     const overlaps=phone?body.split(/\r?\n/).filter(line=>/telefon|tlf|phone|tel\b|mobil/i.test(line)&&line.replace(/\D/g,'').endsWith(digits)).length:0;
@@ -327,7 +343,9 @@
     if(!/^\s*(?:#{1,6}\s*|\*{1,2})?$/u.test(prefix))return null;
     const tail=body.slice(at+name.length,at+name.length+700).replace(/^\*{1,2}/,'').trimStart();
     const role=clean(tail.split(/\n/)[0]).replace(/[*_]/g,'').trim();
-    if(role.toLowerCase()!==title.toLowerCase()||!namedStaffRole(role))return null;
+    if(!namedStaffRole(title))return null;
+    // The title is the line after the name, or (strict card only, below) the line directly above a heading name.
+    if(role.toLowerCase()===title.toLowerCase()){
     const afterRole=tail.slice(tail.toLowerCase().indexOf(role.toLowerCase())+role.length);
     const bounded=afterRole.split(/\n\s*(?:#{1,6}\s|!\[|\*{1,2}\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}[\p{L}’'.-]+){1,4}\*{1,2})/u)[0];
     const emails=[...new Set((bounded.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(email=>email.toLowerCase()))].filter(email=>validResearchEmail(email,host));
@@ -335,11 +353,12 @@
       const local=emails[0].split('@')[0],first=emailNameParts(person)?.first;
       if(local===first||emailLocalPatterns(person).some(pattern=>pattern.local===local))return {email:emails[0],url:normalizeUrl(row.url||row.metadata?.sourceURL),quote:clean(name+' '+role+' '+bounded).slice(0,700)};
     }
+    }
     // Not an address that resembles the name: the strict card reads the page for itself (it sees mailto targets and the
     // portrait line, which `bounded` above does not) and names the card's one address, which must be the initials or, when
     // `bounded` ran into the next plain card, an address that resembles the name.
     const email=staffInitialsCard(person,row,host),cardLocal=email.split('@')[0];
-    if(!email||!(staffEmailInitials(person).includes(cardLocal)||cardLocal===emailNameParts(person)?.first||emailLocalPatterns(person).some(pattern=>pattern.local===cardLocal)))return null;
+    if(!email||!(staffCardLocals(person).includes(cardLocal)||cardLocal===emailNameParts(person)?.first||emailLocalPatterns(person).some(pattern=>pattern.local===cardLocal)))return null;
     // The proof kept for an initials address is the card's name, the person's title and the address: what the saved
     // evidence is read back as (acceptedOfficialBuyerEmail), with nothing of the card's other lines or of a neighbour.
     return {email,url:normalizeUrl(row.url||row.metadata?.sourceURL),quote:clean(name+' '+title+' '+email)};
