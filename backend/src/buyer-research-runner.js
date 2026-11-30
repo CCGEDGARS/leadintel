@@ -97,6 +97,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const readProjection=(value,requested)=>D.buyerSourceReadLocation(candidate,requested,value)?{...value,sourceRead:true}:{url:value.url,metadata:{sourceURL:value.metadata?.sourceURL,url:value.metadata?.url,statusCode:value.metadata?.statusCode},sourceRead:false};
   // Full research keeps a metered dispatch whose outcome is unknown and never sends it again.
   const retainsDispatch=value=>Boolean(input.fullResearch)&&!value.startsWith('Apollo people search')&&!value.startsWith('Free public index');
+  const ownHtmlPage=value=>{try{const url=new URL(String(value));return D.companyIdentityDomain(url.href)===D.companyIdentityDomain(candidate.domain||row.domain)&&!/\.pdf$/i.test(url.pathname);}catch{return false;}};
   const executeTaskBody=async(kind,value,operation,{phase:taskPhase=phase}={})=>{
    await guard();const key=await sha256(kind+'|'+value),prior=await stmt(env,'SELECT * FROM buyer_research_tasks WHERE job_id=? AND task_key=?',row.id,key).first();
    if(taskPhase==='contacts')contactTasks.add(key);
@@ -106,13 +107,17 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    // A worker that lost its lease after a metered dispatch cannot establish
    // whether the provider billed it. Keep that receipt for review.
    const potentiallyMetered=retainsDispatch(value);
-   if(potentiallyMetered&&prior?.status==='running'){
+   // The company's own page is the one read a run cannot do without: it lists the staff. A read of it that a slice cut
+   // off is sent once more; that costs at most one page credit (seen live on 30 Nov 2026: the contact page was in flight
+   // when the first slice ended and was never read). A second cut-off, a PDF file and every other dispatch stay retained.
+   const ownPageRetry=kind==='read'&&prior?.status==='running'&&Number(prior.attempts||0)<2&&ownHtmlPage(value);
+   if(potentiallyMetered&&prior?.status==='running'&&!ownPageRetry){
     throw Object.assign(Error('A prior provider request has no confirmed outcome. Its dispatch was retained.'),{code:'UNCERTAIN_DISPATCH'});
    }
    // A running row belongs to the previous expired/canceled slice. It is not
    // a provider-failure receipt. Keep earlier real failures, but restore the
    // interrupted dispatch; bounded tasks and consecutive idle slices still bound work.
-   const attempts=prior?.status==='running'?(prior.error&&!/time budget reached/i.test(prior.error)?Math.max(0,Number(prior.attempts||0)-1):0):Number(prior?.attempts||0);
+   const attempts=ownPageRetry?Math.max(1,Number(prior.attempts||1)):prior?.status==='running'?(prior.error&&!/time budget reached/i.test(prior.error)?Math.max(0,Number(prior.attempts||0)-1):0):Number(prior?.attempts||0);
    if(attempts>=2)throw Object.assign(Error('Source task attempt limit reached'+(prior?.error?' ('+prior.error+')':'')),{code:'TASK_LIMIT'});
    // Grounded contact search owns a 25s deadline. Do not dispatch it into the
    // final seconds of a slice where it cannot return and save a receipt.
