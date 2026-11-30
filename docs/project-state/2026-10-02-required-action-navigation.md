@@ -11,3 +11,9 @@ Optional references, deeper research and monitoring remain optional. No automati
 Profile review and targeting approval are separate actions. The page-wide click handler classified Review your Profile as research. The website-free browser journey had always confirmed targeting before attempting review, hiding a failure for people who used the review button directly. With all 12 answers entered and targeting unconfirmed, the PDF and country-only browser fixtures both stayed on Step 2.
 
 The review button now uses the Profile preparation checks and skips the optional enrichment prompt when all 12 fields contain text. Targeting confirmation and downstream approval keep their own checks. The regression in `backend/test/website-free-workflow.test.mjs` clicks Review directly, checks the twelve answers and confirms targeting separately. The fixtures do not establish the contents or history of any individual customer workspace.
+
+### Approve a completed Profile · 30 November 2026
+
+The 29 November regression clicked Review your Profile, then deliberately navigated back to the questionnaire to confirm targeting before clicking Approve. It missed the customer's next click on the Profile screen. The document-level approval guard redirected to Step 2 when targeting or supplied answers still needed confirmation. Its fallback selected the first question.
+
+The approval button now opens an in-place review of the existing targeting answers and any supplied drafts that need confirmation. Confirm and approve saves the explicit targeting confirmation before final approval. A failed save can be retried on Profile. Already-confirmed profiles retain their direct approval path. A genuinely missing answer points to that field. The website-free browser fixture covers cancellation, retry, preserving the twelve answers and continuation to Strategy and Companies. It does not inspect an individual customer's saved workspace.

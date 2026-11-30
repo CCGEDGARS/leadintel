@@ -13,7 +13,7 @@ test('profile approval and Strategy navigation are separate user actions',()=>{
 
   assert.match(html,/profile-approval-actions[\s\S]*id="edit-profile"[\s\S]*id="approve-profile"[\s\S]*Approve profile/);
   assert.match(html,/profile-next-action[\s\S]*id="continue-market-strategy"[\s\S]*Continue to Strategy/);
-  assert.match(app,/\$\("approve-profile"\)\.addEventListener\("click",\(\)=>approveProfile\(\)\)/);
+  assert.match(app,/\$\("approve-profile"\)\.addEventListener\("click",requestProfileApproval\)/);
   assert.match(app,/\$\("continue-market-strategy"\)\.addEventListener\("click",openMarketStrategy\)/);
   assert.match(approvalUI,/continueButton\.disabled=!approved/);
   assert.match(runtime,/continue-market-strategy/);

@@ -120,15 +120,40 @@ for(const mode of ['description','pdf','country only'])test('website-free '+mode
     assert.equal(await page.evaluate(()=>LeadIntelPageQuality.require('profile','approve')),false);
     assert.equal(await page.evaluate(()=>LeadIntelPageQuality.require('profile','research')),false);
     assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_state')).answers),completed);
-    await page.evaluate(()=>LeadIntelCustomerNavigation.setStep(2));
-    assert.deepEqual(await readAnswers(),completed);
+    await page.locator('#approve-profile').click();
+    const review=page.locator('[data-li-confirm]');
+    await review.waitFor({timeout:3500});
+    assert.ok(await page.locator('#step-3.active').count());
+    assert.match(await review.textContent(),/Swedish industrial equipment manufacturers/);
+    await review.locator('[data-li-cancel]').click();
+    assert.equal(await page.evaluate(()=>Boolean(JSON.parse(localStorage.getItem('leadintel_customer_v2_state')).approved)),false);
+    await page.locator('#approve-profile').click();
+    if(mode==='country only'){
+     await page.evaluate(()=>{
+      const save=LeadIntelServerBridge.saveNow;
+      LeadIntelServerBridge.saveNow=(options)=>{
+       if(!options?.explicitSave)return save.call(LeadIntelServerBridge,options);
+       LeadIntelServerBridge.saveNow=save;
+       return Promise.resolve({saved:false});
+      };
+     });
+     await review.locator('[data-li-accept]').click();
+     await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Workspace save was not confirmed'));
+     assert.ok(await page.locator('#step-3.active').count());
+     assert.equal(await page.locator('#continue-market-strategy').isDisabled(),true);
+     await page.locator('#approve-profile').click();
+    }
+    await review.locator('[data-li-accept]').click();
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_state')).approved);
+    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_state')).answers),completed);
+   }else{
+    await page.locator('#confirm-targeting').click();
+    await page.waitForFunction(()=>document.getElementById('targeting-confirmation-status').textContent.includes('Saved.'));
+    await page.locator('#analyze-company').click();
+    const skip=page.locator('[data-continue-without-enrichment]');if(await skip.isVisible())await skip.click();
+    await page.locator('#step-3.active #profile-content').waitFor({timeout:6500});
+    await page.locator('#approve-profile').click();
    }
-   await page.locator('#confirm-targeting').click();
-   await page.waitForFunction(()=>document.getElementById('targeting-confirmation-status').textContent.includes('Saved.'));
-   await page.locator('#analyze-company').click();
-   const skip=page.locator('[data-continue-without-enrichment]');if(await skip.isVisible())await skip.click();
-   await page.locator('#step-3.active #profile-content').waitFor({timeout:6500});
-   await page.locator('#approve-profile').click();
    await page.waitForFunction(()=>!document.getElementById('continue-market-strategy').disabled);
    await page.locator('#continue-market-strategy').click();
    await page.locator('#step-4.active').waitFor();
@@ -257,6 +282,23 @@ test('Continue drafts from the active brief and both ready PDFs without a websit
   assert.equal(saved.researchMeta.fields.exclusions.origin,'hypothesis_draft');
   await page.locator('#back-to-sources').click();await page.locator('#to-questionnaire').click();
   await page.locator('#step-2.active').waitFor();assert.equal(prompts.length,1);
+  const fields=page.locator('#step-2 [data-question]');
+  for(const field of await fields.all()){
+   if(!(await field.inputValue()).trim())await field.fill('Customer supplied requirements for this project');
+  }
+  await page.getByRole('button',{name:'Review your Profile'}).click();
+  await page.locator('#step-3.active #approve-profile').click();
+  const review=page.locator('[data-li-confirm]');
+  assert.match(await review.textContent(),/Adjustable shelf configurations/i);
+  await review.locator('[data-li-accept]').click();
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_state')).approved);
+  await page.locator('#continue-market-strategy').click();await page.locator('#step-4.active').waitFor();
+  assert.equal((await page.evaluate(()=>LeadIntelServerBridge.saveNow({explicitSave:true,saveIntent:true}))).saved,true);
+  await page.reload();await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready);
+  const approved=(await f.getState()).payload.main;
+  assert.equal(approved.approved,true);assert.equal(approved.answerStatus.delivery_approach,'accepted');
+  assert.deepEqual(approved.researchMeta.fields.delivery_approach.sourceIds,['material:catalogue']);
+
  }finally{await browser.close();await f.close();}
 });
 
