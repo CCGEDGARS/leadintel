@@ -230,7 +230,10 @@
         }
         let job=observedJob;
         if(job&&!matching(scope,job)){options.onMismatch?.(contextFailure(scope,job));job=null;}
-        if(!readOnly&&options.fullResearch&&!(scope.scanId&&job)){
+        if(!readOnly&&options.readStaff){
+          if(!job||job.id!==options.jobId||!TERMINAL.has(job.status))throw Error('Open the saved website research to read its staff directory.');
+          job=await request(scope,'POST',{action:'read_staff',jobId:job.id,expectedRevision:job.revision,websiteScanId:scope.scanId},null,controller);
+        }else if(!readOnly&&options.fullResearch&&!(scope.scanId&&job)){
           if(scope.bridge.conflict)throw Error('Resolve the workspace sync conflict before starting Full research.');
           const input=requestInput(scope.scanId?{...owner,people:[],buyerDiscovery:undefined}:owner,scope.profile);
           job=await request(scope,'POST',{action:'start',...input,peopleFirst:true,fullResearch:true,allowFreeFallback:true,...(scope.scanId?{websiteScanId:scope.scanId}:{}),...(options.decisionMakers||scope.scanId?{decisionMakers:true}:{}),...(options.force?{force:true}:{}),...(options.resumeExisting?{resumeIncomplete:true}:{})},null,controller);

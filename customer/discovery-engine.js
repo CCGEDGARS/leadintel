@@ -3654,7 +3654,8 @@
     const domain=companyIdentityDomain(candidate.domain),official=url=>Boolean(contactResearchUrl(url)&&companyIdentityDomain(url)===domain),read=new Map(),queue=new Map(),attempted=new Set(),failures=[],receipts=[],reads=[],freshRows=[],planned=new Map((reusable?previous.research.plannedUrls||[]:[]).map(url=>[canonicalBuyerSource(url),url])),completed=new Set(reusable?(previous.research.completedUrls||previous.sourcePages):[]),readKeys=new Set(),completedKeys=new Set([...completed].map(canonicalBuyerSource));let sourceLimit=reusable&&previous.research.discoveryTruncated===true,checkpointInventory=previous;
     // Reach actionable company channels before spending the bounded pass on policy documents.
     // A staff directory is also linked as "Organization", "Employees" or "Administration" (seen live on 1 Dec 2026).
-    const priority=url=>peopleFirst&&(/kontakt|contact|team|ledelse|medarbejder|management|leadership|employees?|ansatte|personale|organi[sz]ation|administration/i.test(url)||/\/(?:about(?:-us)?|om-oss?)\/?$/i.test(new URL(url).pathname))?-1:/invoice|invoicing|payment|accounting|\/finance\//i.test(url)?0:/\.pdf(?:$|\?)/i.test(url)?4:/contact|kontakt|get-in-touch|supplier|procurement|privacy/i.test(url)?1:companyPublicationUrl(url,candidate)?2:/management|leadership|team|investor/i.test(url)?3:5;
+    const directoryRoute=url=>/(?:^|[\/_-])(?:staff|team|people|leadership|ledelse|medarbejdere?|employees?|ansatte|personale)(?:[/.#?_-]|$)/i.test(new URL(url).pathname);
+    const priority=url=>peopleFirst&&official(url)&&directoryRoute(url)?-2:peopleFirst&&(/kontakt|contact|team|ledelse|medarbejder|management|leadership|employees?|ansatte|personale|organi[sz]ation|administration/i.test(url)||/\/(?:about(?:-us)?|om-oss?)\/?$/i.test(new URL(url).pathname))?-1:/invoice|invoicing|payment|accounting|\/finance\//i.test(url)?0:/\.pdf(?:$|\?)/i.test(url)?4:/contact|kontakt|get-in-touch|supplier|procurement|privacy/i.test(url)?1:companyPublicationUrl(url,candidate)?2:/management|leadership|team|investor/i.test(url)?3:5;
     const legacyArchive=previous?.research&&previous.research.status!=='complete'&&previous.research.discoveryScope!==policy.scopeVersion;
     const financialArchive=(url,label='')=>{const u=new URL(url);return (/annual[-_ ]?report|interim[-_ ]?report|quarterly[-_ ]?report|financial[-_ ]?report|year[-_ ]?end[-_ ]?report|årsredovisning|arsredovisning|%c3%a5rsredovisning|del[aå]rsrapport|kvartalsrapport|q[1-4][-_ ]*20\d{2}|20\d{2}[-_ ]*q[1-4]/i.test(u.pathname+' '+label)||u.searchParams.has('year')||u.searchParams.has('y')||/investor|financial|report/i.test(u.pathname)&&/reports?(?:[-/]|$)/i.test(u.pathname))&&!/contact|kontakt|supplier|procurement|invoice|e-mail|email|phone|e-post/i.test(label);};
     const contactIntent=/\b(?:contacts?|kontakt(?:er)?|get[- ]in[- ]touch|teams?|people|staff|management|leadership|ledning|ledelse|medarbejdere?|employees?|ansatte|personale|organi[sz]ation(?:en)?|administration(?:en)?|direktion|suppliers?|procurement|inkop|privacy|invoices?|invoicing|payments?|accounting|e-mails?|emails?|phones?|e-post)\b/i;
@@ -3675,7 +3676,7 @@
       return !u.search&&parts.length>0&&parts.length<=2&&parts.every(part=>sections.has(part));
     };
     const contactNavigation=(url,label='')=>contactDestination(url,label)||!financialArchive(url,label)&&contactContainer(url);
-    const add=(url,source=null,first=false)=>{url=contactResearchUrl(url);if(!url||!(official(url)||url.startsWith('https:')&&(savedCompanyContactSource(source,candidate)||companyPublicationUrl(url,candidate))))return;const key=canonicalBuyerSource(url);if(!planned.has(key)){if(planned.size>=120){sourceLimit=true;return;}planned.set(key,url);}if(readKeys.has(key)||completedKeys.has(key)||queue.has(key))return;queue.set(key,{url,source,priority:(first?-1:priority(url))+(previous?.research?.reads?.some(row=>row.url===url&&row.status==='failed')?20:0)});};
+    const add=(url,source=null,first=false)=>{url=contactResearchUrl(url);if(!url||!(official(url)||url.startsWith('https:')&&(savedCompanyContactSource(source,candidate)||companyPublicationUrl(url,candidate))))return;const key=canonicalBuyerSource(url);if(!planned.has(key)){if(planned.size>=120){sourceLimit=true;return;}planned.set(key,url);}if(readKeys.has(key)||completedKeys.has(key)||queue.has(key))return;queue.set(key,{url,source,priority:(first?Math.min(-1,priority(url)):priority(url))+(previous?.research?.reads?.some(row=>row.url===url&&row.status==='failed')?20:0)});};
     const links=row=>{
       if(!official(row.url))return;
       for(const link of companyContactLinks(row)){
@@ -3688,6 +3689,7 @@
       }
     };
     if(!force&&(!previous||reusable))for(const row of rows){const source=companyContactSource(row,candidate);if(source){read.set(source.url,{...row,url:source.url});readKeys.add(canonicalBuyerSource(source.url));if(!financialArchive(source.url))links(row);}}
+    if(peopleFirst&&siteOnly)add(candidate.website||'https://'+domain+'/',null,true);
     for(const url of seedUrls)add(url,previous?.research?.pendingSources?.find(source=>source.url===url),true);
     if(legacyArchive)add(candidate.website||'https://'+domain+'/',null,true);
     for(const url of previous?.research?.pendingUrls||[]){const source=previous?.research?.pendingSources?.find(source=>source.url===url);if(!legacyArchive||contactNavigation(url,cleanEvidenceText(source?.linkQuote||'')))add(url,source);}
@@ -3724,7 +3726,7 @@
         for(const path of danish?['kontakt/','om-os/']:['contact/','about-us/'])add(new URL(prefix+path,home).href);
       }
       if(peopleFirst){
-        const peoplePages=[...queue.values()].filter(entry=>entry.priority<0&&!attempted.has(canonicalBuyerSource(entry.url))).slice(0,policy.concurrency);
+        const peoplePages=[...queue.values()].filter(entry=>entry.priority<0&&!attempted.has(canonicalBuyerSource(entry.url))).sort((a,b)=>a.priority-b.priority).slice(0,policy.concurrency);
         await bounded(()=>Promise.all(peoplePages.map(fetchOne)));
       }
       if(!siteOnly)await discover(queries);let followed=siteOnly;
@@ -3870,23 +3872,33 @@
       if(row.sourceRead!==true||!profile.companyDomain||companyIdentityDomain(url)!==companyIdentityDomain(profile.companyDomain))continue;
       const body=withoutInlineData(String(row.markdown||row.content||'')).slice(0,60000);
       if(!/contact|kontakt|team|staff|people|management|leadership|personal|om-oss|about/i.test(url)&&!/^#{1,4}\s*(?:personal|team|staff|people|management|leadership|ledning)\b/im.test(body))continue;
-      const lines=[];
-      let staffSection=/\/(?:team|staff|people|management|leadership|ledning|personal)(?:\/|$)/i.test(new URL(url).pathname);
+      const lines=[],linkedLines=new Set();
+      let staffSection=/\/(?:team|staff|people|management|leadership|ledning|personal)(?:\/|$)/i.test(new URL(url).pathname),legalSectionLevel=0;
       for(const rawLine of body.split(/\r?\n/)){
         const line=rawLine.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|[*_]/g,'').trim();
         if(!line)continue;
+        // A navigation link to "Meet Our Staff" is not the start of the directory.
+        const linkedLabel=/^\s*\[[^\]]+\]\(https?:[^)]+\)\s*$/i.test(rawLine);
+        if(linkedLabel&&/^(?:(?:our|meet (?:our|the))\s+)?(?:staff|team|people|leadership)$/i.test(line)){lines.push('');continue;}
+        const level=rawLine.match(/^\s*(#{1,6})\s/)?.[1].length||0;
+        if(level&&/^(?:cookie|privacy|preferences|navigation)\b/i.test(line)){legalSectionLevel=level;lines.push('');continue;}
+        if(legalSectionLevel){
+          if(!level||level>legalSectionLevel)continue;
+          legalSectionLevel=0;
+        }
+        if(linkedLabel&&!staffSection)continue;
         if(/^(?:(?:our|meet (?:our|the)|vårt|våra)\s+)?(?:personal|team|staff|people|management|leadership|ledning|komanda|darbinieki|vadība)\s*[:.]?$/iu.test(line)){staffSection=true;continue;}
-        if(/^\s*#{1,6}\s/.test(rawLine)&&isNonPersonBuyerHeading(line)){if(staffSection)lines.push(line);continue;}
-        if(/^\s*#{1,6}\s/.test(rawLine)&&(!hasFullBuyerName(line)||/customer|client|testimonial|partner|kunder|former|previous|tidigare|kontakta|contact|öppettider|opening|visit/i.test(line))){staffSection=false;continue;}
+        if(/^\s*#{1,6}\s/.test(rawLine)&&isNonPersonBuyerHeading(line)){if(staffSection)lines.push('');continue;}
+        if(/^\s*#{1,6}\s/.test(rawLine)&&(!hasFullBuyerName(line)||/customer|client|testimonial|partner|kunder|former|previous|tidigare|kontakta|contact|öppettider|opening|visit/i.test(line))){staffSection=false;lines.push('');continue;}
         if(staffSection){
           const inline=rawLine.trim().match(/^\*\*([^*]+)\*\*\s+(.+)$/u);
           if(inline&&hasFullBuyerName(inline[1])&&(profile.collectAllCompanyContacts?namedStaffRole(inline[2]):roleRelevance({title:inline[2]},buyerSelectionRoles(profile))))lines.push(inline[1].trim(),inline[2].trim());
-          else lines.push(line);
+          else {if(linkedLabel)linkedLines.add(lines.length);lines.push(line);}
         }
       }
       for(let i=0;i+1<lines.length;i++){
         const name=lines[i],role=lines[i+1];
-        if(name.length>100||role.length>120||!hasFullBuyerName(name)||!/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}[\p{L}’'.-]+){1,4}$/u.test(name)||/\b(?:former|previous|retired|tidigare)\b/i.test(role))continue;
+        if(linkedLines.has(i+1)||!name||!role||!staffRoleShape(role)||isNonPersonBuyerHeading(name)||name.length>100||role.length>120||!hasFullBuyerName(name)||!/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}[\p{L}’'.-]+){1,4}$/u.test(name)||/\b(?:former|previous|retired|tidigare)\b/i.test(role))continue;
         if(!(profile.collectAllCompanyContacts?namedStaffRole(role):roleRelevance({title:role},buyerSelectionRoles(profile))))continue;
         officialClaims.push({...row,title:name+' | '+role+' | '+companyText,description:name+'\n'+role});
       }

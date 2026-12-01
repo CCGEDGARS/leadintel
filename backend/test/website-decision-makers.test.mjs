@@ -1,3 +1,5 @@
+import {readFileSync} from 'node:fs';
+import {fetchDirectPublicPage} from '../src/service-integrations.js';
 import staffFixture from '../../customer/test/fixtures/exaco-staff-pages.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,8 +19,11 @@ const pages=new Map([[home,'# EXACO\n\nPremium European Greenhouses. [Meet Our S
 
 for(const scan of [{websiteScanId:'scan-exaco-1'},{}])test('website Find contacts'+(scan.websiteScanId?'':' (older saved scan without an id)')+' runs the decision-maker sequence without a dossier and ranks the General Manager first',{timeout:60000},async t=>{
  const f=await buyerJobsFixture(t),calls={dossier:0,metered:[],publicIndex:[],review:0,apollo:0};
+ const directHtml=readFileSync(new URL('./fixtures/exaco-staff-direct.html',import.meta.url));
+ const originalFetch=globalThis.fetch;
+ t.mock.method(globalThis,'fetch',(url,options)=>url===staff?new Response(directHtml,{headers:{'Content-Type':'text/html'}}):originalFetch(url,options));
  const services={
-  read:async url=>{const markdown=pages.get(url);if(!markdown)throw Error('Page unavailable in fixture');return {url,markdown,links:[...pages.keys()],metadata:{sourceURL:url,source:'direct-fallback'},researchTrace:[{provider:'direct',status:'succeeded',operation:'extract',results:1}]};},
+  read:async url=>{if(scan.websiteScanId&&url===staff)return fetchDirectPublicPage(url);const markdown=pages.get(url);if(!markdown)throw Error('Page unavailable in fixture');return {url,markdown,links:url===home?[staff]:[],metadata:{sourceURL:url,source:'direct-fallback'},researchTrace:[{provider:'direct',status:'succeeded',operation:'extract',results:1}]};},
   search:async query=>{calls.metered.push(query);return Object.assign([],{searchProviders:['controlled']});},
   publicIndex:async query=>{calls.publicIndex.push(query);return [];},
   apollo:async()=>{calls.apollo++;return {people:[{id:'a1',first_name:'Scott',last_name_obfuscated:'Ri***y',title:'General Manager',organization:{name:'Exaco'}},{id:'a2',first_name:'Kim',last_name_obfuscated:'Co***k',title:'Past President',organization:{name:'Exaco'}},{id:'a3',first_name:'Rabia',last_name_obfuscated:'Kh***i',title:'Management Controller',organization:{name:'Exaco'}},{id:'a4',first_name:'Katarzyna',last_name_obfuscated:'G',title:'Executive Assistant',organization:{name:'Exaco'}}]};},
@@ -55,7 +60,7 @@ for(const scan of [{websiteScanId:'scan-exaco-1'},{}])test('website Find contact
  assert.equal(row.status,'complete',JSON.stringify({status:row.status,error:row.last_error,people:result.people?.map(p=>p.name)}));
  const names=result.people.map(p=>p.name);
  for(const name of ['Scott Richey','Andrew Cook','Kim Cook'])assert.ok(names.includes(name),name+' in '+names.join(', '));
- for(const junk of ['Our Staff','Meet The Founders','Scott Ri***y'])assert.ok(!names.includes(junk),junk);
+ for(const junk of ['Our Staff','Meet The Founders','Scott Ri***y','Gardening Tips','Customer Reviews','Toggle Essential Essential'])assert.ok(!names.includes(junk),junk);
  const roster=view.candidate.buyerDiscovery.officialStaffRoster;
  const published={
   'Scott Richey':'General Manager',Claudia:'Customer Service Manager',Diane:'Customer Service',Tyler:'Customer Service',
