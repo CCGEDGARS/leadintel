@@ -3516,7 +3516,20 @@
       const contactLine=/^(?:\[\s*$|\[?\\?\+?\d[\d\s().-]{5,}|[\w.+-]+@[\w-]+\.|(?:tlf|tel|telefon|mob|mobil|phone|direkte|e-?mail)\b)/i;
       const roleAboveContactBelow=headings.filter(item=>ownRoleBefore(item)&&contactLine.test(adjacent(item.endIndex,1).text)).length;
       const roleBefore=Boolean(first&&(ownRoleBefore(first)&&headings.filter(ownRoleBefore).length>headings.filter(ownRoleAfter).length||roleAboveContactBelow>=2&&roleAboveContactBelow>headings.filter(ownRoleAfter).length));
-      const cards=headings.map(item=>{const before=adjacent(item.index,-1),after=adjacent(item.endIndex,1),role=roleBefore?before:after;return {...item,title:item.inlineTitle||(roleValid(role.text)?role.text:''),roleIndex:item.inlineTitle?item.index:role.index};}).filter(item=>item.title);
+      // A name directly under a quotation, with no phone or address in the lines that follow it, signs a testimonial:
+      // a customer's employee, not a member of staff (read on 1 Dec 2026: three customers saved as a company's buyers).
+      const testimonialSignature=item=>{
+        const above=lines.slice(0,item.index).reverse().find(line=>line.trim())||'';
+        if(!/[”"»][\s_*]*$/.test(above))return false;
+        for(let at=item.endIndex+1,seen=0;at<lines.length&&seen<4;at++){
+          if(!lines[at].trim())continue;
+          if(/^\s*#{1,6}\s/.test(lines[at]))break;
+          seen++;
+          if(/\]\((?:tel|mailto):/i.test(lines[at])||/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.test(lines[at])||/^(?:tlf|tel|telefon|phone|mobil|mob|direct|direkte)\.?\s*:?\s*\+?\d/i.test(plain(lines[at])))return false;
+        }
+        return true;
+      };
+      const cards=headings.map(item=>{const before=adjacent(item.index,-1),after=adjacent(item.endIndex,1),role=roleBefore?before:after;return {...item,title:item.inlineTitle||(roleValid(role.text)?role.text:''),roleIndex:item.inlineTitle?item.index:role.index};}).filter(item=>item.title&&!testimonialSignature(item));
       const addChannel=(value,personName='',quote='')=>{
         value=value.toLowerCase();if(!emailValid(value))return null;
         const channel={kind:'email',value,url,status:'published_listing',type:shared.test(value)?'shared_department':personName?'named_work_listing':'company_channel',purpose:/^invoices?[._@]/i.test(value)?'invoices':/^account(?:ing|s)?[._@]/i.test(value)?'finance':/^press[._@]/i.test(value)?'press':/^web[._@]/i.test(value)?'website_privacy':'company_contact',sourceKind:provenance.kind,emailDomain:value.split('@')[1],quote:clean(quote).slice(0,700)};
