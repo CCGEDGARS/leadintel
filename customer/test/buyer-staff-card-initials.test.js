@@ -429,3 +429,21 @@ test('three letters with the first initial and the last name\'s initial may hold
  assert.equal(attach(buyer('Carl Eriksen Olsen','Direktør'),page(dane('Carl Eriksen Olsen','Direktør','ceo'))).publicEmail||'','','a function mailbox');
  assert.ok(!JSON.stringify(D.buyerResearchQueryPlan({company,domain},buyer('Karla Holm','Teknisk Chef'))).includes('kbh@'),'not a search guess');
 });
+
+// Read on 1 Dec 2026 with the platform's own reader settings (a company's staff page, 18 people, none attached): under the
+// title every card has a heading "CONTACT", mostly with the first name in any letter case, then the address as plain text.
+const contactHeading=(name,title,local,heading)=>`### ${name}\n\n${title}\n\n### ${heading}\n\n${local}@${domain}\n\n+45 2886 1953`;
+
+test('a heading "Contact" or "Contact <first name>" between the title and the contact lines belongs to the card',()=>{
+ const row=page(['PROJECT MANAGERS',contactHeading('Karla Holm','TEKNISK CHEF','kh','CONTACT KARLA'),contactHeading('Jonas Berg','Ingeniør','jonas','Contact Jonas'),contactHeading('Mette Lund','Purchasing manager','ml','CONTACT')].join('\n\n'));
+ for(const [name,title,local] of [['Karla Holm','TEKNISK CHEF','kh'],['Jonas Berg','Ingeniør','jonas'],['Mette Lund','Purchasing manager','ml'],['Mette Lund','Indkøbschef','ml']]){
+  const person=attach(buyer(name,title),row);
+  assert.equal(person.publicEmail,local+'@'+domain,name+' / '+title);assert.equal(accepted(person),local+'@'+domain,name+': after a reload');
+ }
+ const none=(markdown,why)=>assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),page(markdown)).publicEmail||'','',why);
+ none(contactHeading('Karla Holm','Teknisk Chef','kh','CONTACT JONAS'),'the heading names somebody else');
+ none(contactHeading('Karla Holm','Teknisk Chef','kh','Contact our team'),'another heading');
+ none(contactHeading('Karla Holm','Teknisk Chef','kh','Jonas Berg'),'the next person\'s heading');
+ none(`### Karla Holm\n\nTeknisk Chef\n\n+45 2886 1953\n\n### CONTACT\n\nkh@${domain}`,'a contact heading after the card\'s contact lines starts something else');
+ none(`### Karla Holm\n\nTeknisk Chef\n\n### CONTACT KARLA\n\n### CONTACT KARLA\n\nkh@${domain}`,'only one such heading');
+});

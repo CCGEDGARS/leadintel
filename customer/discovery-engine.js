@@ -341,12 +341,16 @@
     // STIFTER / Mobil … / address", seen live on 30 Nov 2026): a few words of letters only, not a person's name, and not
     // directly above an address — a label on the line above an address names a department's mailbox.
     const roleLabel=line=>line.length<=40&&line.split(' ').length<=4&&/^\p{L}[\p{L} &/-]*$/u.test(line)&&(!/^\p{Lu}[\p{L}’'-]+(?: \p{Lu}[\p{L}’'-]+){1,3}$/u.test(line)||/(?:^| )(?:og|and|of|und|och|for|&)(?: |$)/i.test(line));
-    let roleLabels=0,contactSeen=false;
+    let roleLabels=0,contactSeen=false,contactHeadings=0;
     const hasAddress=line=>/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(line||'');
+    // One heading "Contact" or "Contact <the person's first name>" may stand between the title and the contact lines
+    // ("### Name / TITLE / ### CONTACT NAME / address / phone"; a staff page of 18 such cards read on 1 Dec 2026).
+    const contactHeading=new RegExp('^#{1,6}\\s*(?:contact|kontakt)(?:\\s+'+name.split(/\s+/)[0].replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')?$','iu');
     for(let index=first;index<lines.length&&index<=first+7;index++){
       if(titleBelow&&index===1&&(/^!\[\]\([^()\s@]*\)$/.test(lines[1])||lines[1]==='!'+name))continue;
       const line=lines[index],addresses=(line.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(address=>address.toLowerCase());
       const rest=line.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,' ').replace(/\s+/g,' ').trim();
+      if(titleBelow&&!contactSeen&&!contactHeadings&&contactHeading.test(line)){contactHeadings++;continue;}
       if(titleBelow&&!contactSeen&&!addresses.length&&roleLabels<2&&roleLabel(line)&&!contact.test(rest)&&!hasAddress(lines[index+1])){roleLabels++;continue;}
       if(rest.length>120||!contact.test(rest))break;
       contactSeen=true;
@@ -3418,7 +3422,9 @@
         const bold=lines[index].match(/^\s*(?:#{2,5}\s+)?\*\*([^*]+)\*\*\s+(.+)$/u);
         if(bold&&nameValid(clean(bold[1]))&&roleValid(clean(bold[2]))){headings.push({index,endIndex:index,name:clean(bold[1]),inlineTitle:clean(bold[2])});continue;}
         const label=clean(plain(lines[index])),at=label.search(roleStart),inlineName=at>0?label.slice(0,at).trim():'',inlineTitle=at>0?label.slice(at).trim():'';
-        if(nameValid(inlineName)&&roleValid(inlineTitle)){headings.push({index,endIndex:index,name:inlineName,inlineTitle});continue;}
+        // A privacy or cookie policy lists services under headings of their own ("Google Tag Manager"): there a heading is
+        // never split into a name and a title. A person with a role line of their own is still read.
+        if(!/privacy|cookie|gdpr|privatliv|persondata|datenschutz/i.test(new URL(url).pathname)&&nameValid(inlineName)&&roleValid(inlineTitle)){headings.push({index,endIndex:index,name:inlineName,inlineTitle});continue;}
         let name=label,endIndex=index;
         if(!nameValid(name)&&/^\p{Lu}[\p{L}’'.-]+$/u.test(name)){
           let next=index+1;while(next<lines.length&&!plain(lines[next]))next++;
@@ -3542,10 +3548,11 @@
     const bounded=async operation=>{await ensure();let abort;const stopped=new Promise((_,reject)=>{abort=()=>reject(new Error('Company contact research stopped'));controller.signal.addEventListener('abort',abort,{once:true});});try{const result=await Promise.race([operation(),stopped]);await ensure();return result;}finally{controller.signal.removeEventListener('abort',abort);}};
     const domain=companyIdentityDomain(candidate.domain),official=url=>Boolean(contactResearchUrl(url)&&companyIdentityDomain(url)===domain),read=new Map(),queue=new Map(),attempted=new Set(),failures=[],receipts=[],reads=[],freshRows=[],planned=new Map((reusable?previous.research.plannedUrls||[]:[]).map(url=>[canonicalBuyerSource(url),url])),completed=new Set(reusable?(previous.research.completedUrls||previous.sourcePages):[]),readKeys=new Set(),completedKeys=new Set([...completed].map(canonicalBuyerSource));let sourceLimit=reusable&&previous.research.discoveryTruncated===true,checkpointInventory=previous;
     // Reach actionable company channels before spending the bounded pass on policy documents.
-    const priority=url=>peopleFirst&&(/kontakt|contact|team|ledelse|medarbejder|management|leadership/i.test(url)||/\/(?:about(?:-us)?|om-oss?)\/?$/i.test(new URL(url).pathname))?-1:/invoice|invoicing|payment|accounting|\/finance\//i.test(url)?0:/\.pdf(?:$|\?)/i.test(url)?4:/contact|kontakt|get-in-touch|supplier|procurement|privacy/i.test(url)?1:companyPublicationUrl(url,candidate)?2:/management|leadership|team|investor/i.test(url)?3:5;
+    // A staff directory is also linked as "Organization", "Employees" or "Administration" (seen live on 1 Dec 2026).
+    const priority=url=>peopleFirst&&(/kontakt|contact|team|ledelse|medarbejder|management|leadership|employees?|ansatte|personale|organi[sz]ation|administration/i.test(url)||/\/(?:about(?:-us)?|om-oss?)\/?$/i.test(new URL(url).pathname))?-1:/invoice|invoicing|payment|accounting|\/finance\//i.test(url)?0:/\.pdf(?:$|\?)/i.test(url)?4:/contact|kontakt|get-in-touch|supplier|procurement|privacy/i.test(url)?1:companyPublicationUrl(url,candidate)?2:/management|leadership|team|investor/i.test(url)?3:5;
     const legacyArchive=previous?.research&&previous.research.status!=='complete'&&previous.research.discoveryScope!==policy.scopeVersion;
     const financialArchive=(url,label='')=>{const u=new URL(url);return (/annual[-_ ]?report|interim[-_ ]?report|quarterly[-_ ]?report|financial[-_ ]?report|year[-_ ]?end[-_ ]?report|årsredovisning|arsredovisning|%c3%a5rsredovisning|del[aå]rsrapport|kvartalsrapport|q[1-4][-_ ]*20\d{2}|20\d{2}[-_ ]*q[1-4]/i.test(u.pathname+' '+label)||u.searchParams.has('year')||u.searchParams.has('y')||/investor|financial|report/i.test(u.pathname)&&/reports?(?:[-/]|$)/i.test(u.pathname))&&!/contact|kontakt|supplier|procurement|invoice|e-mail|email|phone|e-post/i.test(label);};
-    const contactIntent=/\b(?:contacts?|kontakt(?:er)?|get[- ]in[- ]touch|teams?|people|staff|management|leadership|ledning|ledelse|medarbejdere?|direktion|suppliers?|procurement|inkop|privacy|invoices?|invoicing|payments?|accounting|e-mails?|emails?|phones?|e-post)\b/i;
+    const contactIntent=/\b(?:contacts?|kontakt(?:er)?|get[- ]in[- ]touch|teams?|people|staff|management|leadership|ledning|ledelse|medarbejdere?|employees?|ansatte|personale|organi[sz]ation(?:en)?|administration(?:en)?|direktion|suppliers?|procurement|inkop|privacy|invoices?|invoicing|payments?|accounting|e-mails?|emails?|phones?|e-post)\b/i;
     const normalizeIntent=value=>clean(value).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
     const navigationPath=value=>{try{return decodeURI(value);}catch{return value;}};
     const contactDestination=(url,label='')=>{
@@ -3601,7 +3608,7 @@
     try{
       await ensure();finish(true,true);
       if(!read.size){const first=[...queue.values()].sort((a,b)=>a.priority-b.priority)[0];if(first)await fetchOne(first);}
-      const staffRoute=url=>/\/(?:about(?:-us)?|om-oss?|team|staff|people|management|leadership|ledelse|medarbejdere?)(?:[/.#?-]|$)/i.test(new URL(url).pathname);
+      const staffRoute=url=>/\/(?:about(?:-us)?|om-oss?|team|staff|people|management|leadership|ledelse|medarbejdere?|employees?|ansatte|personale|organi[sz]ation(?:en)?|administration(?:en)?)(?:[/.#?-]|$)/i.test(new URL(url).pathname);
       const lacksStaffRoute=peopleFirst&&!candidate.people?.length&&![...queue.values()].some(entry=>staffRoute(entry.url))&&![...read.keys()].some(staffRoute);
       if((siteOnly&&!read.size||lacksStaffRoute)&&!controller.signal.aborted){
         // A blocked homepage or a read with no staff navigation can still have

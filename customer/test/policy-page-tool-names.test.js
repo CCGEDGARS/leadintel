@@ -1,0 +1,17 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),D=require('../discovery-engine.js');
+// Live, 1 Dec 2026 (job ad488031): a privacy policy lists the services a site uses under headings of their own. The heading
+// "Google Tag Manager" was split into a person "Google Tag" with the title "Manager" and saved as a buyer.
+const candidate={company:'Eksempel Hydraulik A/S',domain:'eksempel-hydraulik.dk',website:'https://eksempel-hydraulik.dk/',market:'Denmark'};
+const row=(path,markdown)=>({url:candidate.website+path,markdown,sourceRead:true,metadata:{sourceURL:candidate.website+path},extractedAt:new Date().toISOString()});
+const policy='# Privacy Policy of Eksempel Hydraulik\n## Types of Data collected\n### Tag management\n### Google Tag Manager\nPersonal Data: Trackers; Usage Data\n### Analytics\n### Example Insights Director\nPersonal Data: Usage Data\n## Contact information\n### Owner and Data Controller\nEKSEMPEL HYDRAULIK A/S\nTlf.: +45 98 93 69 44\n**Owner contact email:** info@eksempel-hydraulik.dk';
+const names=rows=>D.officialCompanyContactInventory(rows,candidate).contacts.map(person=>person.name);
+
+test('service names in a privacy or cookie policy are not people',()=>{
+ for(const path of ['privacy-policy/','da/privatlivspolitik/','cookies/','hytek/gdpr-for-kunder/'])assert.deepEqual(names([row(path,policy)]),[],path);
+});
+
+test('a named person with a role line of their own on a policy page stays a person, and other pages split headings as before',()=>{
+ const dpo='# Privacy policy\n### Karla Holm\nData Protection Officer\n[karla.holm@eksempel-hydraulik.dk](mailto:karla.holm@eksempel-hydraulik.dk)';
+ assert.deepEqual(names([row('privacy-policy/',dpo)]),['Karla Holm']);
+ assert.deepEqual(names([row('management/','# Management\n### Karla Holm Managing Director\n[+45 12 34 56 78](tel:+4512345678)')]),['Karla Holm']);
+});
