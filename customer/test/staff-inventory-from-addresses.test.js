@@ -47,3 +47,12 @@ test('the neighbour\'s address makes nobody of the person above it',()=>{
  const page=`### Karla Holm\n\nIndehaver\n\nTlf: [+45 8657 2011](tel:86572011)\n\n### Kim Hansen\n\nLagermedarbejder\n\n${mail('kh')}`;
  assert.deepEqual(people(page),[['Kim Hansen','Lagermedarbejder']]);
 });
+
+// "**Name** Title" on one line, and a title as a heading above a plain name (both read on 1 Dec 2026).
+test('a bold name with its title on the same line, and a title heading above a plain name, give people from their addresses',()=>{
+ const inline=`## Service og support\n\n![Portræt](https://eksempel-smedie.dk/u/k.webp)\n\n**Karla Holm** Servicetekniker\n\n+45 30 94 77 03\n\n${mail('kh')}\n\n![Portræt](https://eksempel-smedie.dk/u/j.webp)\n\n**Jonas Berg** Lagermedarbejder\n\n+45 30 94 77 04\n\n${mail('jbe')}`;
+ assert.deepEqual(people(inline),[['Karla Holm','Servicetekniker'],['Jonas Berg','Lagermedarbejder']]);
+ const headed=`![](https://eksempel-smedie.dk/u/k.jpg)\n\n## DIREKTØR\n\nKarla H. Holm\n\nEmail: ${mail('khh')}\n\nMobil: [51 57 39 00](tel:51573900)\n\n![](https://eksempel-smedie.dk/u/j.jpg)\n\n## BOGHOLDER\n\nJonas Berg\n\nEmail: ${mail('jb')}`;
+ assert.deepEqual(people(headed),[['Karla H. Holm','DIREKTØR'],['Jonas Berg','BOGHOLDER']]);
+ assert.deepEqual(people(`**Karla Holm** har arbejdet hos os siden 2019 og kender alle kunder.\n\n${mail('kh')}`),[],'a sentence after a bold name');
+});

@@ -474,3 +474,41 @@ test('an encoded space in a mailto target does not make a second address',()=>{
  const other=page(`#### Karla Holm\n\nTeknisk Chef\n\n[kh@${domain}](mailto:%20jb@${domain})`);
  assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),other).publicEmail||'','','a label and a target that differ are still two addresses');
 });
+
+// Four card shapes from the staff pages of 20 companies no run had touched (read on 1 Dec 2026 with the platform's reader
+// settings); each hid every card of its page.
+test('a phone and an address with their labels on one line are contact lines',()=>{
+ const row=page(`#### Karla Holm\n\nEjer & Direktør\n\nTelefon: **[+45 23 39 69 40](tel:+4523396940)** E-mail: **[kh@${domain}](mailto:kh@${domain})**\n\n![](https://${domain}/u/jb.jpg)\n\n#### Jonas Berg\n\nSalgschef\n\nTelefon: [**+45 40 26 11 13**](tel:+4540261113)\n\nE-mail: **[jb@${domain}](mailto:jb@${domain})**`);
+ for(const [name,title,local] of [['Karla Holm','Ejer & Direktør','kh'],['Jonas Berg','Salgschef','jb']]){
+  const person=attach(buyer(name,title),row);
+  assert.equal(person.publicEmail,local+'@'+domain,name);assert.equal(accepted(person),local+'@'+domain,name+': after a reload');
+ }
+ const two=page(`#### Karla Holm\n\nDirektør\n\nTelefon: [+45 23 39 69 40](tel:+4523396940) E-mail: [kh@${domain}](mailto:kh@${domain}) E-mail: [jb@${domain}](mailto:jb@${domain})`);
+ assert.equal(attach(buyer('Karla Holm','Direktør'),two).publicEmail||'','','two addresses on the line');
+ const words=page(`#### Karla Holm\n\nDirektør\n\nTelefon: [+45 23 39 69 40](tel:+4523396940) eller skriv til [kh@${domain}](mailto:kh@${domain})`);
+ assert.equal(attach(buyer('Karla Holm','Direktør'),words).publicEmail||'','','words between the two are still a sentence');
+});
+
+test('a title printed as a heading above a plain name starts the card',()=>{
+ const titled=(title,name,local)=>`![](https://${domain}/u/${local}.jpg)\n\n## ${title}\n\n${name}\n\nEmail: [${local}@${domain}](mailto:${local}@${domain})\n\nMobil: [51 57 39 00](tel:51573900)`;
+ const row=page([titled('DIREKTØR','Karla H. Holm','khh'),titled('SALGSCHEF','Jonas Berg','jb'),titled('PRODUKT OG UDVIKLINGSCHEF','Mette Lund','ml')].join('\n\n'));
+ for(const [name,title,local] of [['Karla H. Holm','Direktør','khh'],['Jonas Berg','Salgschef','jb'],['Mette Lund','Udviklingschef','ml']]){
+  const person=attach(buyer(name,title),row);
+  assert.equal(person.publicEmail,local+'@'+domain,name);assert.equal(accepted(person),local+'@'+domain,name+': after a reload');
+ }
+ const prose=page(`## Vi glæder os til at høre fra dig\n\nKarla Holm\n\nEmail: [kh@${domain}](mailto:kh@${domain})`);
+ assert.equal(attach(buyer('Karla Holm','Direktør'),prose).publicEmail||'','','a heading that is a clause is no title');
+ const neighbour=page(`## DIREKTØR\n\nKarla Holm\n\nMobil: [51 57 39 00](tel:51573900)\n\n## LAGER\n\nKim Hansen\n\nEmail: [kh@${domain}](mailto:kh@${domain})`);
+ assert.equal(attach(buyer('Karla Holm','Direktør'),neighbour).publicEmail||'','','the next card\'s address');
+});
+
+test('a small picture in front of a phone or an address on its own line belongs to that line',()=>{
+ const icon=`![](https://${domain}/u/ikon-300x300.png)`;
+ const row=page(`![](https://${domain}/u/karla.png)\n\nKarla Holm\n\nService Coordinator\n\n${icon}[24 90 61 65](tel:+45 24 90 61 65)\n\n${icon}[kh@${domain}](mailto:kh@${domain})\n\n![](https://${domain}/u/jonas.png)\n\nJonas Berg\n\nIngeniør\n\n${icon}[20 33 47 59](tel:+45  20 33 47 59)\n\n${icon}[jonas@${domain}](mailto:jonas@${domain})`);
+ for(const [name,title,local] of [['Karla Holm','Service Coordinator','kh'],['Jonas Berg','Ingeniør','jonas']]){
+  const person=attach(buyer(name,title),row);
+  assert.equal(person.publicEmail,local+'@'+domain,name);assert.equal(accepted(person),local+'@'+domain,name+': after a reload');
+ }
+ const second=page(`### Karla Holm\n\nIngeniør\n\n![](https://${domain}/u/a.png)\n\n![Kim Hansen](https://${domain}/u/kim.png)[kh@${domain}](mailto:kh@${domain})`);
+ assert.equal(attach(buyer('Karla Holm','Ingeniør'),second).publicEmail||'','','a picture that names somebody else still ends the card');
+});
