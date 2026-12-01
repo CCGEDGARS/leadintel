@@ -387,7 +387,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    return {queries};
   };
   const generate=async prompt=>operation(prompt.stage==='review'?'evidence_review':'analysis',prompt.stage==='plan'?'search plan':s.pending[0]?.url||prompt.stage,(signal,receipt)=>ask(prompt,signal,receipt));
-  const recordGap=(task,reason,status='needs_evidence')=>{s.reviews.push({url:task.url,company:clean(task.candidate?.company,180),status,reason:clean(reason,700),at:new Date().toISOString()});s.reviews=s.reviews.slice(-500);s.lastGaps=clean(reason,700);};
+  // `check` names the evidence check that refused a full answer of the model (M.refusedCheck); the list shows `reason`.
+  const recordGap=(task,reason,status='needs_evidence',check='')=>{s.reviews.push({url:task.url,company:clean(task.candidate?.company,180),status,reason:clean(reason,700),...(check?{check:clean(check,60)}:{}),at:new Date().toISOString()});s.reviews=s.reviews.slice(-500);s.lastGaps=clean(reason,700);};
   const followup=(task,raw,pages)=>{
    if((task.depth||0)>=3)return false;
    const allowed=new Set(pages.flatMap(p=>[...(p.links||[]),...(p.text.match(/https?:\/\/[^\s<>"\]\)]+/g)||[])]).map(M.url).filter(Boolean));
@@ -418,7 +419,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    s.pending.splice(s.pending.indexOf(task)+1,0,...additions);return additions.length>0;
   };
   const drop=task=>{const at=s.pending.indexOf(task);if(at>=0)s.pending.splice(at,1);};
-  const finishTask=(task,reason,status)=>{if(reason)recordGap(task,reason,status);s.checked++;drop(task);s.reason=`${s.results.length} of ${criteria.count} companies matched`;};
+  const finishTask=(task,reason,status,check)=>{if(reason)recordGap(task,reason,status,check);s.checked++;drop(task);s.reason=`${s.results.length} of ${criteria.count} companies matched`;};
   const allowance=async()=>{s.failureCode='allowance';s.reason='Research allowance reached. Completed matches are retained. Resume grants the displayed additional allowance.';await checkpoint('incomplete');};
   // Several companies at once inside one slice (COMPANY_LIST_LANES above 1). A lane takes one pending page of a website
   // no other lane holds through the same steps as the one-lane loop below; one lane at a time searches or plans when
@@ -526,7 +527,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      const raw=await laneAsk(lane,{stage:'assess',criteria:modelCriteria(criteria),pages,instructions:profileAssessment+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:'')},task);
      const result=M.assess(raw,criteria,pages);
      if(result&&result.commercialFit){task.candidate=result;task.assessment={...lane.last};s.phase='reviewing';}
-     else{if(raw.excluded!==true)followup(task,raw,pages);finishTask(task,(raw.gaps||[]).map(g=>clean(g)).join(' · ')||(raw.excluded?'Company excluded':'Identity, market, selected signal or commercial-fit evidence is incomplete.'),raw.excluded?'rejected':'needs_evidence');}
+     else{if(raw.excluded!==true)followup(task,raw,pages);finishTask(task,(raw.gaps||[]).map(g=>clean(g)).join(' · ')||(raw.excluded?'Company excluded':'Identity, market, selected signal or commercial-fit evidence is incomplete.'),raw.excluded?'rejected':'needs_evidence',result?'':M.refusedCheck(raw,criteria,pages));}
     }
     save();
    };
@@ -616,7 +617,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     const maxRounds=Math.max(10,Math.ceil(criteria.count/5));
     if((!criteria.runToTarget&&s.round>=maxRounds)||s.noProgressRounds>=3||s.seen.length>=4000){drained={end:'incomplete',code:'search_exhausted',phase:'exhausted',reason:'The bounded search plan finished below target. Saved matches passed their checks; no weaker matches were added to fill the list.'};return;}
     try{
-     const prompt={stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12),round:s.round,instructions:profilePlanning+targetPlanning(criteria)};
+     const prompt={stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,...review})=>review),round:s.round,instructions:profilePlanning+targetPlanning(criteria)};
      const plan=await laneOperation(me,'analysis','search plan',(signal,receipt)=>ask(prompt,signal,receipt,true)).catch(recoverInitialPlan);
      const queries=newQueries(plan,s.queries);
      s.round++;s.roundStart={seen:s.seen.length,matches:s.results.length};s.queries.push(...queries);
@@ -742,7 +743,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
         else{retain(result);finishTask(task);}
        }else{
         if(raw.excluded!==true)followup(task,raw,pages);
-        finishTask(task,(raw.gaps||[]).map(g=>clean(g)).join(' · ')||(raw.excluded?'Company excluded':'Identity, market, selected signal or commercial-fit evidence is incomplete.'),raw.excluded?'rejected':'needs_evidence');
+        finishTask(task,(raw.gaps||[]).map(g=>clean(g)).join(' · ')||(raw.excluded?'Company excluded':'Identity, market, selected signal or commercial-fit evidence is incomplete.'),raw.excluded?'rejected':'needs_evidence',match?'':M.refusedCheck(raw,profilePolicy?criteria:{...criteria,mode:'any'},pages));
        }
       }
       await checkpoint();
@@ -755,7 +756,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      if(s.roundStart){s.noProgressRounds=(s.seen.length===s.roundStart.seen&&s.results.length===s.roundStart.matches)?(s.noProgressRounds||0)+1:0;s.roundStart=null;}
      const maxRounds=Math.max(10,Math.ceil(criteria.count/5));
      if((!criteria.runToTarget&&s.round>=maxRounds)||s.noProgressRounds>=3||s.seen.length>=4000){s.failureCode='search_exhausted';s.phase='exhausted';s.reason='The bounded search plan finished below target. Saved matches passed their checks; no weaker matches were added to fill the list.';await checkpoint('incomplete');return [row.id];}
-     const plan=await generate({stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12),round:s.round,instructions:profilePolicy?profilePlanning+targetPlanning(criteria):'Return {queries:[strings]}. Plan at most eight distinct company searches for ONLY selected signals and target markets. For Lookalike, use selected reference source-backed operations, products and relevant purchasing applications; no unrelated hiring, investment or tender requirement. Reference countries are not target markets. Use local business language and English. Diversify relevant industry subsegments and official company sites, trade associations and specialist sources. Avoid previous queries and matched companies. Resolve the supplied evidence gaps where useful. Never invent company names. Empty queries only when no further useful research is justified.'}).catch(recoverInitialPlan);
+     const plan=await generate({stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,...review})=>review),round:s.round,instructions:profilePolicy?profilePlanning+targetPlanning(criteria):'Return {queries:[strings]}. Plan at most eight distinct company searches for ONLY selected signals and target markets. For Lookalike, use selected reference source-backed operations, products and relevant purchasing applications; no unrelated hiring, investment or tender requirement. Reference countries are not target markets. Use local business language and English. Diversify relevant industry subsegments and official company sites, trade associations and specialist sources. Avoid previous queries and matched companies. Resolve the supplied evidence gaps where useful. Never invent company names. Empty queries only when no further useful research is justified.'}).catch(recoverInitialPlan);
      const queries=newQueries(plan,s.queries);
      s.round++;s.roundStart={seen:s.seen.length,matches:s.results.length};s.queries.push(...queries);s.phase=queries.length?'researching':'exhausted';s.reason=queries.length?(profilePolicy?'Researching your selected profiles and buying signals':'Researching your selected signals'):'No further useful queries. Completed matches are retained; review the criteria.';
      if(!queries.length)s.failureCode='search_exhausted';await checkpoint(queries.length?'running':'incomplete');if(!queries.length)return [row.id];

@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
+import {putCustomerState} from '../src/customer-state.js';
+import {runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
+import app from '../src/app.js';
+import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
+
+// Read on 1 Dec 2026: in 19 company lists of one workspace the evidence check refused 385 answers the model had given
+// in full, and every refusal was saved with the same sentence. Which check had refused could only be found by replaying
+// the answer by hand. The saved review now carries the name of the check; the sentence the list shows stays as it was,
+// and the planning request gets the reviews as before.
+async function setup(t){const f=await buyerJobsFixture(t);f.payload.main={...f.payload.main,...profileMain()};f.version=1;await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:f.version++,payload:f.payload});return f;}
+async function request(f,body,params={},waits=[]){return app.fetch(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,...params}),{method:body?'POST':'GET',headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),f.env,{waitUntil:p=>waits.push(p)});}
+async function start(f){const fingerprint=(await (await request(f,null,{options:'1'})).json()).options.contextFingerprint,waits=[],r=await request(f,{action:'start',name:'Refused check',count:3,budget:100,profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Sweden'],contextFingerprint:fingerprint},{},waits);assert.equal(r.status,200,await r.clone().text());const body=await r.json();await Promise.all(waits);return body.list;}
+async function tick(f,now=Date.now()){const waits=[],noop=async()=>{};await app.scheduled({cron:'* * * * *',scheduledTime:now},f.env,{waitUntil:p=>waits.push(p)},{runCompanyListJobs,runWritingReferenceJobs:noop,runWorkspaceSkillJobs:noop,runCompanyMaterialJobs:noop,runLanguagePackJobs:noop});await Promise.all(waits);}
+async function finish(f,id){for(let i=0;i<14;i++){const list=await readCompanyList(f.env,workspaceId,id);if(['complete','incomplete'].includes(list.status))return list;await tick(f,list.progress.nextAttemptAt?list.progress.nextAttemptAt+1:Date.now());}assert.fail('Company-list scheduler did not finish');}
+const stateOf=(f,id)=>JSON.parse(f.DB.raw.prepare('SELECT state_json FROM company_lists WHERE id=?').get(id).state_json);
+
+test('a full answer the evidence check refuses is saved with the name of the check',async t=>{
+ const f=await setup(t),plans=[],base=profileServices({count:3,observe:p=>{if(p.stage==='plan')plans.push(p);}});
+ f.env.COMPANY_LIST_TEST_SERVICES={...base,generate:async p=>{
+  const answer=await base.generate(p);
+  // Factory0's answer is complete, but its identity quote is a line of the page that does not name the company.
+  return p.stage==='assess'&&answer.company==='Factory0'?{...answer,identity:{url:answer.website,quote:'builds automated production equipment.'}}:answer;
+ }};
+ const list=await finish(f,(await start(f)).id),state=stateOf(f,list.id);
+ assert.deepEqual(state.results.map(r=>r.company),['Factory1','Factory2']);
+ const refused=state.reviews.find(r=>new URL(r.url).hostname==='factory0.example');
+ assert.equal(refused.status,'needs_evidence');
+ assert.equal(refused.reason,'Identity, market, selected signal or commercial-fit evidence is incomplete.','the sentence the list shows is unchanged');
+ assert.equal(refused.check,'identity_not_named');
+ const later=plans.filter(p=>(p.gaps||[]).length);
+ assert.ok(later.length,'a later planning request carries the reviews');
+ for(const p of later)for(const gap of p.gaps)assert.equal(Object.hasOwn(gap,'check'),false,'the planning request is as before');
+});

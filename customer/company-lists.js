@@ -51,15 +51,21 @@
   return {version:2,qualityVersion:QUALITY_VERSION,name:clean(raw.name,120)||'Company list',count,...US?.scope(markets,available.usStates),signals,referenceIds:selected,references:ids.includes('lookalike')?references:[],markets,mode:raw.mode==='all'?'all':'any',weights,budget,profile:available.profile||{}};
  }
  const contains=(text,quote)=>clean(quote,3000).length>=12&&clean(text,60000).toLowerCase().includes(clean(quote,3000).toLowerCase());
- function assess(raw,config,pages,now=Date.now()){
-  const result=assessCompany(raw,config,pages,now);
+ function assess(raw,config,pages,now=Date.now(),trace){
+  const result=assessCompany(raw,config,pages,now,trace);
   if(!result||result.market!=='United States')return result;
   const evidence=US.ownEvidence(result.website,[result.identity,result.locationEvidence,result.commercialFit,...(result.profileMatches||[]),...(result.matches||[]),...pages]);
   const match=US.match(config.usStates||[],evidence,result.company);
+  if(!match&&config.usStates?.length&&trace)trace.check='us_state_footprint';
   return match?{...result,usFootprint:match}:config.usStates?.length?null:result;
  }
- function assessCompany(raw,config,pages,now){
-  if(config.qualityVersion===PROFILE_VERSION)return assessProfiles(raw,config,pages,now);
+ // The name of the check that refused an answer ('' when the answer passes). It runs the same code as the verdict.
+ function refusedCheck(raw,config,pages,now=Date.now()){
+  const trace={};
+  return assess(raw||{},config,pages,now,trace)?'':trace.check||'unspecified';
+ }
+ function assessCompany(raw,config,pages,now,trace){
+  if(config.qualityVersion===PROFILE_VERSION)return assessProfiles(raw,config,pages,now,trace);
   const website=url(raw.website),host=domain(website),company=clean(raw.company,180);if(!host||!company||host===domain(config.profile.website)||config.references.some(r=>domain(r.website)===host)||raw.excluded===true)return null;
   const proof=e=>{const page=pages.find(p=>p.url===url(e?.url));return page&&contains(page.text,e.quote)?{url:page.url,quote:clean(e.quote,1000),readAt:page.readAt,date:clean(e.date,40)}:null;};
   const attributed=e=>config.qualityVersion===QUALITY_VERSION?attributedProof(proof(e),pages,host,company):proof(e);
@@ -233,13 +239,30 @@
   if(counts.length!==1||/group|koncern|target|forecast|expected|more than|over |approximately|cirka|at least|fewer than|less than|up to/i.test(proof.quote))return null;
   return {...proof,count:Number(counts[0][1].replace(/,/g,''))};
  }
- function assessProfiles(raw,c,pages,now){
+ // Why a quoted proof does not count: its page was not read, the quote is too short to be one, the page does not hold
+ // it, or another site's page does not tie it to this company.
+ function proofGap(pages,e){
+  const page=pages.find(p=>p.url===url(e?.url));
+  return !page?'page_not_read':clean(e.quote,3000).length<12?'quote_too_short':!contains(page.text,e.quote)?'quote_not_on_page':'not_attributed';
+ }
+ function assessProfiles(raw,c,pages,now,trace){
+  const refuse=check=>{if(trace)trace.check=check;return null;};
   const website=url(raw.website),host=domain(website),company=clean(raw.company,180);
-  if(!host||!company||host===domain(c.profile.website)||c.references.some(r=>domain(r.website)===host)||raw.excluded===true)return null;
+  if(!host||!company)return refuse('company_or_website_missing');
+  if(host===domain(c.profile.website)||c.references.some(r=>domain(r.website)===host))return refuse('own_or_reference_site');
+  if(raw.excluded===true)return refuse('excluded');
   const attributed=e=>attributedProof(sourceProof(pages,e),pages,host,company);
   const identity=sourceProof(pages,raw.identity),location=attributed(raw.location),commercial=attributed(raw.commercialFit);
-  if(!identity||domain(identity.url)!==host||!namedOnOwnPage(identity.quote,company)||!location||!c.markets.includes(raw.location?.market)||!clean(raw.location?.label)||!location.quote.toLowerCase().includes(clean(raw.location.label).toLowerCase()))return null;
-  if(!commercial||raw.commercialFit?.status!=='supported'||!clean(raw.commercialFit.reason))return null;
+  if(!identity)return refuse('identity_'+proofGap(pages,raw.identity));
+  if(domain(identity.url)!==host)return refuse('identity_other_domain');
+  if(!namedOnOwnPage(identity.quote,company))return refuse('identity_not_named');
+  if(!location)return refuse('location_'+proofGap(pages,raw.location));
+  if(!c.markets.includes(raw.location?.market))return refuse('market_not_selected');
+  if(!clean(raw.location?.label))return refuse('location_label_missing');
+  if(!location.quote.toLowerCase().includes(clean(raw.location.label).toLowerCase()))return refuse('location_label_not_in_quote');
+  if(!commercial)return refuse('commercial_'+proofGap(pages,raw.commercialFit));
+  if(raw.commercialFit?.status!=='supported')return refuse('commercial_not_supported');
+  if(!clean(raw.commercialFit.reason))return refuse('commercial_reason_missing');
   const signalMatches=[];
   if(c.signalMode!=='off')for(const s of c.signals){
    const m=(raw.signalMatches||[]).find(m=>m?.signalId===s.id);
@@ -248,26 +271,28 @@
    const recency=e.age<=90?1:e.age<=180?.9:.75,source=domain(e.url)===host?1:.85;
    signalMatches.push({kind:'signal',signalId:s.id,name:s.name,...e,strength,score:Math.round(strength*recency*source),reason:clean(m.reason,700)});
   }
-  if(c.signalMode==='require'&&!signalRule(signalMatches,c))return null;
-  const profileMatches=[];
+  if(c.signalMode==='require'&&!signalRule(signalMatches,c))return refuse('required_signal_missing');
+  const profileMatches=[];let profileGap='';
+  const miss=check=>{profileGap||=check;};
   for(const p of c.profiles){
    const m=(raw.profileMatches||[]).find(m=>m?.profileId===p.id);
    const e=m&&attributed(m),strength=matchStrength(m?.strength);
-   if(!e||!clean(m.reason)||!strength)continue;
+   if(!e||!clean(m.reason)||!strength){miss(!m?'profile_no_answer':!e?'profile_'+proofGap(pages,m):!clean(m.reason)?'profile_reason_missing':'profile_strength_invalid');continue;}
    const extra={};
    if(p.type==='lookalike'){
-    const ref=c.references.find(r=>r.id===m.referenceId),evidence=ref?.evidence.find(e=>contains(e.quote,m.referenceQuote));if(!evidence)continue;
+    const ref=c.references.find(r=>r.id===m.referenceId),evidence=ref?.evidence.find(e=>contains(e.quote,m.referenceQuote));if(!evidence){miss('profile_reference_quote');continue;}
     Object.assign(extra,{referenceId:ref.id,referenceName:ref.name,referenceQuote:clean(m.referenceQuote,700),referenceUrl:evidence.url});
    }
-   if(p.type==='trigger-led'&&!signalRule(signalMatches,c))continue;
+   if(p.type==='trigger-led'&&!signalRule(signalMatches,c)){miss('profile_signal_missing');continue;}
    if(p.type==='opportunity-led'){
     const opportunity=c.opportunities.find(o=>o.id===m.opportunityId),proof=opportunity?.evidence.find(e=>contains(e.quote,m.opportunityQuote));
-    if(!proof||!datedProof(pages,m,now))continue;
+    if(!proof||!datedProof(pages,m,now)){miss('profile_opportunity_proof');continue;}
     Object.assign(extra,{opportunityId:opportunity.id,opportunityTitle:opportunity.title,opportunityQuote:clean(m.opportunityQuote,1000),opportunityUrl:proof.url});
    }
    profileMatches.push({kind:'profile',profileId:p.id,type:p.type,name:p.name,...e,...extra,strength,score:Math.min(90,strength),reason:clean(m.reason,700)});
   }
-  if(!profileMatches.length||c.profileMode==='all'&&profileMatches.length!==c.profiles.length)return null;
+  if(!profileMatches.length)return refuse(profileGap||'profile_no_answer');
+  if(c.profileMode==='all'&&profileMatches.length!==c.profiles.length)return refuse(profileGap||'profile_all_required');
   // A quoted statement of the company's activity on its own read page can later
   // confirm the industry when the register code says otherwise.
   const stated=c.target?.industries?.length&&/^\d{2}$/.test(clean(raw.industry?.division,4))?sourceProof(pages,raw.industry):null;
@@ -392,5 +417,5 @@
   for(const [name,text] of Object.entries(files)){const n=enc.encode(name),b=enc.encode(text),checksum=crc(b),h=new Uint8Array(30+n.length),d=new DataView(h.buffer);d.setUint32(0,0x04034b50,true);d.setUint16(4,20,true);d.setUint32(14,checksum,true);d.setUint32(18,b.length,true);d.setUint32(22,b.length,true);d.setUint16(26,n.length,true);h.set(n,30);chunks.push(h,b);const c=new Uint8Array(46+n.length),v=new DataView(c.buffer);v.setUint32(0,0x02014b50,true);v.setUint16(4,20,true);v.setUint16(6,20,true);v.setUint32(16,checksum,true);v.setUint32(20,b.length,true);v.setUint32(24,b.length,true);v.setUint16(28,n.length,true);v.setUint32(42,offset,true);c.set(n,46);central.push(c);offset+=h.length+b.length;}
   const size=central.reduce((n,c)=>n+c.length,0),end=new Uint8Array(22),v=new DataView(end.buffer);v.setUint32(0,0x06054b50,true);v.setUint16(8,central.length,true);v.setUint16(10,central.length,true);v.setUint32(12,size,true);v.setUint32(16,offset,true);chunks.push(...central,end);const result=new Uint8Array(offset+size+22);let i=0;for(const c of chunks){result.set(c,i);i+=c.length;}return result;
  }
- return {QUALITY_VERSION,PROFILE_VERSION,recommendedBudget,options,configuration,assess,reviewResult,targetOutcome,criteriaSummary,mergeResult,ranked,inScoreOrder,hasCompanyScore,searchSnapshot,normalizeSearchSnapshot,exportRows,csv,xlsx,safeCell,url,domain};
+ return {QUALITY_VERSION,PROFILE_VERSION,recommendedBudget,options,configuration,assess,refusedCheck,reviewResult,targetOutcome,criteriaSummary,mergeResult,ranked,inScoreOrder,hasCompanyScore,searchSnapshot,normalizeSearchSnapshot,exportRows,csv,xlsx,safeCell,url,domain};
 });
