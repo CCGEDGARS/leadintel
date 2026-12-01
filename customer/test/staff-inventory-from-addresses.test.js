@@ -83,3 +83,17 @@ test('a second name under a name is still no title',()=>{
  assert.deepEqual(people(`### Karla Holm\n\nJonas Salgaard\n\n${mail('kh')}`),[]);
 
 });
+
+// Live on 1 Dec 2026 (job 12cc99b2): the cards above were read, and seven of ten people got "1571341661315-" as their
+// phone — digits of the portrait's address, which follows the name in the picture's alternative text. A number is never
+// read out of a link's or a picture's address; the card's own number is.
+test('a phone is the card\'s number, never digits of a picture or link address',()=>{
+ const card=(name,title,phone,local,stamp)=>`[![${name}](https://images.eksempel-cdn.com/content/v1/57513eed8a65e2657d161445/${stamp}-GHCGUV0JRANGBJ9T9ZXP/IMG_20190822_123202.jpg)](https://eksempel-smedie.dk/kontakt)\n\n[${name}](https://eksempel-smedie.dk/kontakt)\n\n${title}\n\nT: ${phone}\n\nE: ${mail(local)}\n\n[Læs mere →](https://eksempel-smedie.dk/medarbejder-gallery/2016/10/22/${local})`;
+ const page=['## Ledelse',card('Karla Vinding Holm','Adm. direktør / Medejer','[+45 51 84 70 64](tel: +45 51 84 70 64)','kvh','1571341661315'),card('Jonas Berg','Chef for pladebearbejdning','+45 51 33 83 23','jb','1616876808992'),card('Mette Lund','Økonomi','[+45 24 63 68 52](tel:+4524636852)','ml','1552822424447')].join('\n\n');
+ for(const [name,phone] of [['Karla Vinding Holm','+45 51 84 70 64'],['Jonas Berg','+45 51 33 83 23'],['Mette Lund','+45 24 63 68 52']]){
+  const person=inventory(page).contacts.find(contact=>contact.name===name);
+  assert.equal(person.publicPhone,phone,name+': read by the inventory');
+  const attached=D.matchPublicBuyerDetails([{...person}],[row(page)],candidate.domain,candidate.company)[0];
+  assert.equal(attached.publicPhone,phone,name+': kept by the matcher');
+ }
+});

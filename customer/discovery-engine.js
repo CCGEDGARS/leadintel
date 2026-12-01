@@ -647,7 +647,9 @@
       after=after.slice(0,match.index);break;
     }
     for(const match of after.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi))if(match[0].toLowerCase()!==personalEmail){after=after.slice(0,match.index);break;}
-    const phone=(after.match(/(?:\+\d{1,3}[\s().-]*)?(?:\d[\s().-]*){8,15}/g)||[]).find(value=>validPublishedPhone(value.trim())&&value.replace(/\D/g,'').length>=9&&value.replace(/\D/g,'').length<=15&&/[+\s()-]/.test(value)&&! /\b(?:19|20)\d{2}[-./ ]\d{1,2}[-./ ]\d{1,2}\b/.test(value))||'';
+    // A number is never read out of a link's or a picture's address ("…/content/v1/…/1571341661315-GHC…/portrait.jpg"
+    // gave seven people that number as their phone, live on 1 Dec 2026): targets and bare addresses are dropped, labels stay.
+    const phone=(after.replace(/\]\([^)]*\)/g,'] ').replace(/https?:\/\/\S+/gi,' ').match(/(?:\+\d{1,3}[\s().-]*)?(?:\d[\s().-]*){8,15}/g)||[]).find(value=>validPublishedPhone(value.trim())&&value.replace(/\D/g,'').length>=9&&value.replace(/\D/g,'').length<=15&&/[+\s()-]/.test(value)&&! /\b(?:19|20)\d{2}[-./ ]\d{1,2}[-./ ]\d{1,2}\b/.test(value))||'';
     return {phone:phone.trim().replace(/[.,;]+$/,''),quote:clean(name+after)};
   }
   function preserveConfirmedPublicEmail(previous,next,candidate={}){
@@ -700,10 +702,11 @@
           // markdown paragraphs. Bridge only that exact named role/phone block;
           // ordinary prose, the next employee and general contact sections stay bounded.
           if(!passage.phone&&official&&row.sourceRead===true){
-            const blocks=text.slice(match.index+name.length,match.index+name.length+400).replace(/^\*{1,2}/,'').trimStart().split(/\n\s*\n/);
+            // The name may be the label of a link ("[Name](page)"): what closes that link is not part of the card.
+            const blocks=text.slice(match.index+name.length,match.index+name.length+400).replace(/^(?:\]\([^)]*\))+/,'').replace(/^\*{1,2}/,'').trimStart().split(/\n\s*\n/);
             const role=clean(blocks[0]).replace(/[*_]/g,''),labelled=blocks[1]||'';
             const aliases=localBuyerRoleAliases(person.title);
-            if(role&&role.length<120&&(clean(person.title).toLowerCase().includes(role.toLowerCase())||aliases.some(alias=>alias.toLowerCase()===role.toLowerCase()))&&(/^(?:Tel(?:efon)?\.?|Phone)\s*[:.]?\s*(?:\[)?[+\d]/i.test(labelled)||/^\s*\[[+\d][\d ().-]+\]\(tel:[+\d]{8,16}\)\s*$/i.test(labelled)))passage=directPhonePassage(name+'\n'+role+'\n'+labelled,0,name,person,personal);
+            if(role&&role.length<120&&(clean(person.title).toLowerCase().includes(role.toLowerCase())||aliases.some(alias=>alias.toLowerCase()===role.toLowerCase()))&&(/^(?:Tel(?:efon)?\.?|Tlf\.?|Mobil|Mob\.?|Phone|[TM](?=\s*:))\s*[:.]?\s*(?:\[)?[+\d]/i.test(labelled)||/^\s*\[[+\d][\d ().-]+\]\(tel:[+\d]{8,16}\)\s*$/i.test(labelled)))passage=directPhonePassage(name+'\n'+role+'\n'+labelled,0,name,person,personal);
           }
           if(row.sourceRead!==true)passage.phone='';
           if(!roleSupported&&!personal)continue;
