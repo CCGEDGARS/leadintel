@@ -3606,7 +3606,7 @@
     const inventory=safeOfficialContactInventory(candidate.buyerDiscovery?.officialContactInventory,candidate.domain),research=inventory?.research,age=Date.parse(options.now||new Date().toISOString())-Date.parse(inventory?.checkedAt||''),queries=officialContactResearchQueries(candidate);
     return Boolean(research?.policyVersion===OFFICIAL_CONTACT_RESEARCH_POLICY.version&&research.status==='complete'&&age>=0&&age<30*86400000&&!research.failures.length&&!research.pendingUrls.length&&!research.discoveryTruncated&&research.queries.length===queries.length&&queries.every(query=>research.queries.some(row=>row.query===query&&row.status==='complete'))&&research.completedUrls.length>0&&inventory.sourcePages.some(url=>research.completedUrls.includes(url))&&research.reads.every(row=>row.status==='complete'));
   }
-  async function runOfficialContactResearch(candidate,{rows=[],search,readPage,signal,guard=()=>{},onProgress=()=>{},onSignal=()=>{},onCheckpoint=()=>{},force=false,seedUrls=[],peopleFirst=false,siteOnly=false,maxDurationMs=OFFICIAL_CONTACT_RESEARCH_POLICY.maxDurationMs}={}){
+  async function runOfficialContactResearch(candidate,{rows=[],search,readPage,signal,guard=()=>{},onProgress=()=>{},onSignal=()=>{},onCheckpoint=()=>{},force=false,seedUrls=[],peopleFirst=false,siteOnly=false,maxPages=OFFICIAL_CONTACT_RESEARCH_POLICY.maxPages,maxDurationMs=OFFICIAL_CONTACT_RESEARCH_POLICY.maxDurationMs}={}){
     const policy=OFFICIAL_CONTACT_RESEARCH_POLICY,previous=safeOfficialContactInventory(candidate.buyerDiscovery?.officialContactInventory,candidate.domain),ledgerAt=previous?.research?.status==='complete'?previous.checkedAt:previous?.research?.startedAt||previous?.checkedAt,reusable=!force&&!(previous?.research&&previous.research.status!=='complete'&&previous.research.discoveryScope!==policy.scopeVersion)&&previous?.research?.policyVersion===policy.version&&Date.now()-Date.parse(ledgerAt)>=0&&Date.now()-Date.parse(ledgerAt)<30*86400000,startedAt=reusable?previous.research.startedAt||previous.checkedAt:new Date().toISOString(),fresh=reusable&&officialContactCoveragePassed(candidate)&&Boolean(previous.contacts.length||previous.channels.length||previous.routes.length);
     if(fresh&&!force&&!siteOnly)return {inventory:previous,rows,freshRows:[]};
     const controller=new AbortController();onSignal(controller.signal);const cancel=()=>controller.abort(),timer=setTimeout(cancel,maxDurationMs);signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
@@ -3660,7 +3660,7 @@
       try{const page=await bounded(()=>readPage(entry.url,controller.signal)),actual=buyerSourceReadLocation(candidate,entry.url,page),body=String(page.markdown||page.content||page.text||'');
         if(!actual||!body.trim()||/^(?:access denied|just a moment|verify you are human)/i.test(body.trim()))throw new Error('Source unavailable or redirected outside its attribution');
         const row={...page,url:actual,markdown:body,sourceRead:true,extractedAt:Number.isFinite(Date.parse(page.extractedAt))?page.extractedAt:new Date().toISOString(),...(entry.source?{sourceEvidence:entry.source}:{})},source=companyContactSource(row,candidate);if(!source)throw new Error('Company attribution could not be established');
-        read.set(actual,row);readKeys.add(canonicalBuyerSource(actual));completed.add(actual);completed.add(entry.url);completedKeys.add(canonicalBuyerSource(actual));completedKeys.add(canonicalBuyerSource(entry.url));rows.push(row);freshRows.push(row);queue.delete(canonicalBuyerSource(entry.url));queue.delete(canonicalBuyerSource(actual));reads.push({url:actual,status:'complete',reason:''});links(row);finish(true,true);onProgress({label:`Reading company contact sources · ${attempted.size}/${policy.maxPages} new page requests · ${read.size} source bodies available`,pageRequests:attempted.size,pageRequestLimit:policy.maxPages,sourceBodies:read.size});
+        read.set(actual,row);readKeys.add(canonicalBuyerSource(actual));completed.add(actual);completed.add(entry.url);completedKeys.add(canonicalBuyerSource(actual));completedKeys.add(canonicalBuyerSource(entry.url));rows.push(row);freshRows.push(row);queue.delete(canonicalBuyerSource(entry.url));queue.delete(canonicalBuyerSource(actual));reads.push({url:actual,status:'complete',reason:''});links(row);finish(true,true);onProgress({label:`Reading company contact sources · ${attempted.size}/${maxPages} new page requests · ${read.size} source bodies available`,pageRequests:attempted.size,pageRequestLimit:maxPages,sourceBodies:read.size});
       }catch(error){if(controller.signal.aborted)throw error;failures.push('Could not read '+entry.url+': '+error.message);reads.push({url:entry.url,status:'failed',reason:String(error.message).slice(0,220)});}
     };
     const finish=(stopped,checkpoint=false)=>{
@@ -3689,12 +3689,12 @@
         await bounded(()=>Promise.all(peoplePages.map(fetchOne)));
       }
       if(!siteOnly)await discover(queries);let followed=siteOnly;
-      while(attempted.size<policy.maxPages){
+      while(attempted.size<maxPages){
         const inventory=officialCompanyContactInventory([...read.values()],candidate);
         let pending=[...queue.values()].filter(entry=>!attempted.has(canonicalBuyerSource(entry.url))&&!readKeys.has(canonicalBuyerSource(entry.url))).sort((a,b)=>a.priority-b.priority);
         if(!followed&&(read.size>=4||attempted.size>=4||!pending.length)){followed=true;await discover(followUps);pending=[...queue.values()].filter(entry=>!attempted.has(canonicalBuyerSource(entry.url))&&!readKeys.has(canonicalBuyerSource(entry.url))).sort((a,b)=>a.priority-b.priority);}
         if(!pending.length)break;
-        await bounded(()=>Promise.all(pending.slice(0,Math.min(policy.concurrency,policy.maxPages-attempted.size)).map(fetchOne)));
+        await bounded(()=>Promise.all(pending.slice(0,Math.min(policy.concurrency,maxPages-attempted.size)).map(fetchOne)));
       }
       await ensure();return finish(siteOnly);
     }catch(error){if(signal?.aborted)return {inventory:checkpointInventory,rows,freshRows,canceled:true};try{await guard();}catch{return {inventory:checkpointInventory,rows,freshRows,canceled:true};}failures.push(String(error.message||error));return finish(true);}
