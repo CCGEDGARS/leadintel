@@ -60,7 +60,7 @@ function fitHtml(row,key,profile){
    (question?'<p><strong>Worth checking</strong> '+esc(question)+'</p>':'')+
    (S.safeUrl(source?.url)?'<details><summary>Fit evidence</summary><blockquote>'+esc(source.quote)+'</blockquote><a href="'+esc(S.safeUrl(source.url))+'" target="_blank" rel="noopener noreferrer">Company source ↗</a></details>':'');
 }
-async function assessRows(rows,{signal,isCurrent}){
+async function assessRows(rows,{signal,isCurrent,manual=false}){
  const profile=scanProfile(),engine=root.LeadIntelDiscovery;
  if(!profile||!rows.length)return;
  const key=engine.fitProjectKey(profile),scanId=snapshot.id;
@@ -77,7 +77,7 @@ async function assessRows(rows,{signal,isCurrent}){
    if(target)target.assessment={key,evidenceKey:engine.fitEvidenceKey(candidate),buyerFit:candidate.buyerFit||null,issue:issue||candidate.buyerFitIssue||'Fit check unavailable. Check fit again.'};
  };
  if(!pending.length)return;
- if(snapshot.fitAllowed===false){pending.forEach(c=>saveResult(c,'AI research is off in Search strategy.'));persist();return;}
+ if(snapshot.fitAllowed===false&&!manual){pending.forEach(c=>saveResult(c,'AI research is off in Search strategy.'));persist();return;}
  status='Comparing company evidence with your project brief and Profile answers…';render();
  const generate=async prompt=>{
    if(!active())throw Error('Project changed.');
@@ -130,7 +130,7 @@ async function act(action,id){
  if(action==='select-all'||action==='select-none'){closeContacts();snapshot?.rows.forEach(r=>r.selected=action==='select-all');persist();render();return;}
  if(action==='remove'){closeContacts();snapshot.rows=snapshot.rows.filter(r=>r.id!==id);persist();render();return;}
  if(action==='delete'){closeContacts();const deleteScope=scope(),deleteId=snapshot?.id;if(!(await (root.LeadIntelDialogs?.confirm('Delete this saved scan? Its CRM companies and saved buyer research are kept.')??false)))return;if(deleteScope!==scope()||snapshot?.id!==deleteId){status='Delete canceled because the active workspace or scan changed.';render();return;}const state=read(),c=collection();c.items=c.items.filter(v=>v.id!==deleteId);c.activeId=c.items[0]?.id||'';state.websiteScans=c;root.localStorage.setItem(KEY,JSON.stringify(state));root.dispatchEvent(new root.CustomEvent('leadintel:workspace-dirty'));snapshot=c.items[0]||null;urlDraft=snapshot?.url||'';nameDraft=snapshot?.name||'';status='Scan deleted. CRM records were preserved.';render();return;}
- const ticket=scope();if(!ticket){status='Sign in before scanning websites.';render();return;}context=ticket;const flow=read().myFlow?.id;const current=()=>ticket===scope()&&read().myFlow?.id===flow;const operation=new AbortController();controller=operation;const timer=setTimeout(()=>operation.abort(),180000);busy=action;status='Preparing…';render();const progress=(message,row)=>{if(!current())return;status=message;if(row&&snapshot){const i=snapshot.rows.findIndex(v=>v.id===row.id);if(i>=0)snapshot.rows[i]={...row};persist();}render();};
+ const ticket=scope();if(!ticket){status='Sign in before scanning websites.';render();return;}context=ticket;const flow=read().myFlow?.id;const current=()=>ticket===scope()&&read().myFlow?.id===flow;const operation=new AbortController();controller=operation;const timer=setTimeout(()=>operation.abort(),180000);busy=action;status='Preparing…';render();const progress=(message,row)=>{if(!current()||operation.signal.aborted)return;status=message;if(row&&snapshot){const i=snapshot.rows.findIndex(v=>v.id===row.id);if(i>=0)snapshot.rows[i]={...row};persist();}render();};
  try{
  if(action==='scan'){
   const url=S.safeUrl(urlDraft);if(!url)throw Error('Enter a public source page URL.');
@@ -167,7 +167,7 @@ async function act(action,id){
    const selected=S.selectedRows(snapshot?.rows||[]),toRead=action==='verify'?selected:selected.filter(r=>r.identityStatus!=='verified'||!S.fitCandidate(r)?.evidence.length);
    if(toRead.length)await runner.verify(toRead,{signal:operation.signal,isCurrent:current,onProgress:progress,timeout:25000});
    if(!current()||operation.signal.aborted)return;
-   await assessRows(snapshot.rows.filter(r=>r.selected),{signal:operation.signal,isCurrent:current});
+   await assessRows(snapshot.rows.filter(r=>r.selected),{signal:operation.signal,isCurrent:current,manual:action==='assess'});
    if(!current()||operation.signal.aborted)return;
    status=action==='verify'?'Website checks finished. Review each company below.':'Company fit checks finished. Review each company below.';
    snapshot.notice=status;persist();
@@ -189,7 +189,7 @@ async function act(action,id){
  }
  const result=await handoff.save(rows,{signal:controller.signal,onSaved:row=>{if(!current())throw Error('Workspace changed.');snapshot.rows=snapshot.rows.map(r=>r.id===row.id?row:r);persist();},onProgress:p=>progress('Saved '+p.completed+' of '+p.total+' reviewed companies.')});if(!current())throw Error('Workspace changed.');status=result.saved.length+' companies saved in CRM.'+(result.errors.length?' '+result.errors.map(e=>e.error).join(' '):'');if(controller.signal.aborted)throw Error('Import canceled. Already saved companies remain in CRM.');if(action==='buyers'&&result.saved.length&&!result.errors.length){openRankedBuyers(result.saved);const ids=new Set(result.saved.map(row=>row.id));for(const row of snapshot.rows)if(ids.has(row.id))row.rankedBuyers=true;status+=' Ranked buyer research opened.';}if(action==='campaign'&&result.saved.length&&!result.errors.length){await root.LeadIntelCampaignModuleLoader?.(6);if(controller.signal.aborted)throw Error('Campaign handoff canceled. Your companies remain in CRM.');if(!root.LeadIntelEmailCampaignUI?.openCompanyList)throw Error(status+' Campaign tools are still loading; try Prepare campaign again.');const opened=await root.LeadIntelEmailCampaignUI.openCompanyList(result.saved,{name:snapshot.name,sourceUrl:snapshot.url,signal:controller.signal,openBuyers:action==='buyers'});if(!current())throw Error('Workspace changed.');status+=opened?.notice?' '+opened.notice:' A company-list campaign is ready for review.';}snapshot.notice=status;persist();}
  }catch(error){operation.abort();if(current()){status=error.message||'The scan could not complete. Saved results remain available.';if(snapshot&&action!=='scan'){snapshot.notice=status;persist();}}}
- finally{clearTimeout(timer);if(current()){busy=false;render();if(action==='buyers'&&!d.getElementById('website-buyer-results')?.matches(':not([hidden])'))$('website-scanning-status')?.scrollIntoView?.({behavior:'smooth',block:'center'});}else load();}
+ finally{clearTimeout(timer);if(current()){busy=false;render();if(action==='buyers'&&!d.getElementById('website-buyer-results')?.matches(':not([hidden])'))$('website-scanning-status')?.scrollIntoView?.({behavior:'smooth',block:'center'});}else if(controller===operation){busy=false;load();}}
 }
 function openMonitoring(){closeContacts();mount();if(!loaded)load();mode='monitor';$('website-scanning-workspace').hidden=false;$('website-scanning-open').hidden=true;$('website-scanning-open').setAttribute('aria-expanded','true');render();if($('monitoring-settings')?.hidden)$('toggle-monitoring-settings')?.click();root.dispatchEvent(new root.CustomEvent('leadintel:monitoring-opened'));$('monitoring-custom-sources')?.focus({preventScroll:true});return true;}
 root.addEventListener('leadintel:workspace-dirty',()=>{
