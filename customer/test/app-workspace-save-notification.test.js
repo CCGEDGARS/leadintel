@@ -26,7 +26,7 @@ test('an active research run does not import an extra snapshot before its final 
  const start=app.indexOf('function renderResearchReports(){'),end=app.indexOf('\nfunction setActivationFeedback',start);
  const state={market:{researchResults:[{url:'https://manufacturer.example/news'}],researchStatus:'complete',researchReports:[]}};
  let imports=0;
- const context={state,activeMarketResearchRun:{id:'finishing'},saveState(){},window:{dispatchEvent(){}},LeadIntelResearchReport:{snapshot(){imports++;return {};},install(){return {render(){}};}}};
+ const context={state,retryEvidenceReview(){},retryOpenAiDiscovery(){},activeMarketResearchRun:{id:'finishing'},saveState(){},window:{dispatchEvent(){}},LeadIntelResearchReport:{snapshot(){imports++;return {};},install(){return {render(){}};}}};
  vm.createContext(context);vm.runInContext('let researchReportUi;'+app.slice(start,end)+';renderResearchReports()',context);
  assert.equal(imports,0);assert.deepEqual(state.market.researchReports,[]);
  context.activeMarketResearchRun=null;vm.runInContext('renderResearchReports()',context);assert.equal(imports,0,'viewing retained evidence must not create a report copy when automatic copies may be off');assert.equal(state.market.researchResults.length,1);assert.deepEqual(state.market.researchReports,[]);

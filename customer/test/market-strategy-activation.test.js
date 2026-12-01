@@ -48,7 +48,7 @@ test("pre-flight blocks zero signals and explains partial research without imply
   assert.match(app, /Approve Strategy and open Companies/);
   assert.match(app, /Fewer than 3 evidence sources/);
   assert.match(app, /hasLimitedResults:lowSignalCoverage\|\|lowEvidenceCoverage\|\|incompleteResearch/);
-  assert.match(app, /Some research checks were unavailable; your \$\{evidence.length\} saved sources will still be used/);
+  assert.doesNotMatch(app, /Some research checks were unavailable; your \$\{evidence.length\} saved sources will still be used/);
 });
 
 test("recommended tender signals are not silently disabled by research-source settings", () => {
