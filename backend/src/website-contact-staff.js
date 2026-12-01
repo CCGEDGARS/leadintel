@@ -47,12 +47,42 @@ function nestedStaffCards(page,input){
  }
  return people;
 }
+const staffPath=/(?:^|[\/_-])(?:staff|team|management|leadership|ledelse|medarbejdere|bestyrelse|ledning|vadiba|komanda)(?=$|[\/_.-])/i;
+const staffHeading=/^#{1,4}\s*(?:(?:meet\s+)?(?:our|the)\s+)?(?:team|staff|founders|ledelse|medarbejdere|ledning|komanda)\s*$/imu;
+
+// This is a source inventory. A first name and a staff role can be published
+// together even when there is too little evidence to recommend the person.
+export function officialStaffRoster(pages,candidate,previous=[],contacts=[]){
+ const official=pages.filter(page=>page.sourceRead===true&&D.canonicalDomain(page.url)===candidate.domain);
+ const refreshed=new Set(official.map(page=>page.url));
+ const roster=previous.filter(person=>!refreshed.has(person.url));
+ for(const page of official){
+  if(!staffPath.test(new URL(page.url).pathname)&&!staffHeading.test(page.markdown))continue;
+  for(const person of contacts.filter(p=>p.publicNameUrl===page.url&&D.isIndependentContactPerson(p)&&page.markdown.includes(p.publicName||p.name)&&page.markdown.includes(p.title))){
+   roster.push({name:person.publicName||person.name,title:person.title,url:page.url});
+  }
+  const lines=String(page.markdown||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+  for(let i=0;i<lines.length-1;i++){
+   const heading=lines[i].match(/^(#{2,6})\s+(.+)$/u);
+   if(!heading)continue;
+   const nextHeading=lines[i+1].match(/^(#+)\s/);
+   if(nextHeading&&nextHeading[1].length<=heading[1].length)continue;
+   const name=heading[2].replace(/\*\*/g,'').trim(),title=lines[i+1].replace(/^#{2,6}\s+|\*\*/g,'').trim();
+   if(!/^\p{Lu}[\p{L}’'.-]+(?:\s+[\p{L}’'.-]+){0,4}$/u.test(name)||
+      /\b(?:our|meet|team|staff|leadership|contact|services?|department|manager|founders?|privacy|about|hours|support|marketing|sales)\b/i.test(name))continue;
+   if(!/^[\p{L}][\p{L} &/,’'()-]{1,95}$/u.test(title)||title.split(/\s+/).length>10||
+      /^(?:read|meet|view|learn|click|contact us|our staff|our team)\b/i.test(title))continue;
+   roster.push({name,title,url:page.url});
+  }
+ }
+ return D.normalizeOfficialStaffRoster(roster,candidate.domain);
+}
 export function websiteStaffCards(page,input,{includePartial=false}={}){
  const found=[],role=/\b(?:CEO|CFO|COO|CTO|CIO|CRO|CLO|CMO|CHRO|chief|director|head|manager|president|founder|chairman|chairwoman)\b|direktør|direktör|koncernchef|bestyrels|afdelingschef|vadītāj|priekšsēdētāj|valdes locekl/i;
  // Neutral website research also accepts local-language staff cards. Require
  // a named company-domain email or an explicit official leadership/team page;
  // a name mentioned on a homepage alone does not establish employment.
- const directoryPath=/(?:^|[\/_-])(?:staff|team|management|leadership|ledelse|medarbejdere|bestyrelse|ledning|vadiba|komanda)(?=$|[\/_.-])/i.test(new URL(page.url).pathname);
+ const directoryPath=staffPath.test(new URL(page.url).pathname);
  const staffPage=directoryPath||/ledelse|medarbejd|bestyrelse|ledning|management|leadership|team|vadiba|komanda/i.test(page.url)||/^#{1,4}\s*(?:our\s+)?(?:ledelse|medarbejdere|bestyrelse|ledning|management|leadership|team|vadība|komanda)\s*$/imu.test(page.markdown);
  for(const match of page.markdown.matchAll(/^#{2,5}[ \t]+([^\n]+)\n+[ \t]*([^\s#\n][^\n]{2,119})/gm)){
   const name=clean(match[1]),title=clean(match[2]);

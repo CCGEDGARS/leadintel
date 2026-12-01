@@ -1,3 +1,4 @@
+import staffFixture from '../../customer/test/fixtures/exaco-staff-pages.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
@@ -11,7 +12,7 @@ const D=globalThis.LeadIntelDiscovery;
 // A manually selected website uses the workspace research sequence for current and legacy scans.
 const domain='exaco.com',home='https://exaco.com/',staff=home+'meet-our-staff/';
 const prose='Small and medium size dealers and garden centers: the owner decides. Retailers and online stores: the purchasing, merchandise or category manager selects, the owner or finance approves. Importers, distributors and private-label brands: the head of sourcing or product development selects, the CEO approves. Target the owner in small firms, otherwise the buyer for outdoor products.';
-const staffPage='# Meet Our Staff - EXACO\n\nExaco, a small family-run business started in 1988.\n\n#### General Manager\n\n![](https://exaco.com/a.jpg)\n\n#### Scott Richey\n\nGeneral Manager\n\n#### Our Staff\n\n![](https://exaco.com/b.jpg)\n\n#### Claudia\n\nCustomer Service Manager\n\n#### Michael\n\nSales Manager\n\n#### Jodie\n\nMarketing\n\n#### Meet the Founders\n\n![](https://exaco.com/c.jpg)\n\n#### Kim Cook\n\nFounder\n\nRead Bio\n\n![](https://exaco.com/d.jpg)\n\n#### Andrew Cook\n\nFounder\n\nRead Bio\n';
+const staffPage=staffFixture.rows[0].markdown;
 const pages=new Map([[home,'# EXACO\n\nPremium European Greenhouses. [Meet Our Staff]('+staff+') [Contact](https://exaco.com/contact-us/)\n\nCall Now: (877) 760-8500'],[staff,staffPage],['https://exaco.com/contact-us/','EXACO Trading Co. 16001 Impact Way, Pflugerville, TX 78660. Toll free (877) 760-8500']]);
 
 for(const scan of [{websiteScanId:'scan-exaco-1'},{}])test('website Find contacts'+(scan.websiteScanId?'':' (older saved scan without an id)')+' runs the decision-maker sequence without a dossier and ranks the General Manager first',{timeout:60000},async t=>{
@@ -55,6 +56,16 @@ for(const scan of [{websiteScanId:'scan-exaco-1'},{}])test('website Find contact
  const names=result.people.map(p=>p.name);
  for(const name of ['Scott Richey','Andrew Cook','Kim Cook'])assert.ok(names.includes(name),name+' in '+names.join(', '));
  for(const junk of ['Our Staff','Meet The Founders','Scott Ri***y'])assert.ok(!names.includes(junk),junk);
+ const roster=view.candidate.buyerDiscovery.officialStaffRoster;
+ const published={
+  'Scott Richey':'General Manager',Claudia:'Customer Service Manager',Diane:'Customer Service',Tyler:'Customer Service',
+  Alan:'IT & Customer Support',Erwin:'Accounting',Michael:'Sales Manager',Greg:'Data & Inventory',Jodie:'Marketing',
+  'Kim Cook':'Founder','Andrew Cook':'Founder'
+ };
+ assert.equal(roster.length,11,'repeated founder bios must count once');
+ assert.deepEqual(Object.fromEntries(roster.map(p=>[p.name,p.title])),published);
+ assert.ok(roster.every(p=>p.url===staff));
+ assert.deepEqual(D.buyerResearchDiagnostic(view.candidate).officialStaffRoster,roster);
  const pool=view.candidate.buyerDiscovery.pool;
  assert.deepEqual(pool.filter(p=>p.identityStatus==='pending').map(p=>p.name).sort(),['Claudia','Jodie','Katarzyna','Michael','Rabia']);
  assert.equal(pool.length,8,'three full names and five partial identities across both sources');
