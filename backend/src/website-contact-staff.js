@@ -47,14 +47,23 @@ function nestedStaffCards(page,input){
  }
  return people;
 }
-export function websiteStaffCards(page,input){
+export function websiteStaffCards(page,input,{includePartial=false}={}){
  const found=[],role=/\b(?:CEO|CFO|COO|CTO|CIO|CRO|CLO|CMO|CHRO|chief|director|head|manager|president|founder|chairman|chairwoman)\b|direktør|direktör|koncernchef|bestyrels|afdelingschef|vadītāj|priekšsēdētāj|valdes locekl/i;
  // Neutral website research also accepts local-language staff cards. Require
  // a named company-domain email or an explicit official leadership/team page;
  // a name mentioned on a homepage alone does not establish employment.
- const staffPage=/ledelse|medarbejd|bestyrelse|ledning|management|leadership|team|vadiba|komanda/i.test(page.url)||/^#{1,4}\s*(?:our\s+)?(?:ledelse|medarbejdere|bestyrelse|ledning|management|leadership|team|vadība|komanda)\s*$/imu.test(page.markdown);
+ const directoryPath=/(?:^|[\/_-])(?:staff|team|management|leadership|ledelse|medarbejdere|bestyrelse|ledning|vadiba|komanda)(?=$|[\/_.-])/i.test(new URL(page.url).pathname);
+ const staffPage=directoryPath||/ledelse|medarbejd|bestyrelse|ledning|management|leadership|team|vadiba|komanda/i.test(page.url)||/^#{1,4}\s*(?:our\s+)?(?:ledelse|medarbejdere|bestyrelse|ledning|management|leadership|team|vadība|komanda)\s*$/imu.test(page.markdown);
  for(const match of page.markdown.matchAll(/^#{2,5}[ \t]+([^\n]+)\n+[ \t]*([^\s#\n][^\n]{2,119})/gm)){
-  const name=clean(match[1]),title=clean(match[2]);if(!D.hasFullBuyerName(name)||!role.test(title)||/contact|kontakt|privacy|company|management|leadership|team|group/i.test(name)||/former|previous|retired|tidigare/i.test(title))continue;
+  const name=clean(match[1]),title=clean(match[2]);
+  if(includePartial&&directoryPath&&page.sourceRead===true&&D.canonicalDomain(page.url)===input.domain&&
+     /^\p{Lu}[\p{Ll}’'-]{1,39}$/u.test(name)&&!/^(?:contact|staff|team|about|sales|marketing|management|founder|leadership|director|manager|support|home|privacy)$/i.test(name)&&
+     /^(?:(?:[\p{L}&-]+\s+){0,4}(?:manager|director|lead|officer)|marketing|sales|procurement|purchasing)$/iu.test(title)){
+   found.push({id:'staff:'+input.domain+':'+name.toLowerCase()+':'+title.toLowerCase(),name,firstName:name,title,organization:input.company,publicNameUrl:page.url,
+    identitySource:'public',identityStatus:'pending',nameVerification:'pending',companyContactSource:'official_staff'});
+   continue;
+  }
+  if(!D.hasFullBuyerName(name)||!role.test(title)||/contact|kontakt|privacy|company|management|leadership|team|group/i.test(name)||/former|previous|retired|tidigare/i.test(title))continue;
   const person={name,publicName:name,title,organization:input.company,publicNameUrl:page.url,identitySource:'public',identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff'};
   const named=D.sourcedBuyerEmails(person,input.domain,[page],input.company).some(row=>row.email.endsWith('@'+input.domain));
   if(!named&&!staffPage)continue;

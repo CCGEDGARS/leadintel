@@ -162,6 +162,8 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   // the workspace's own Perplexity key (live, five queries sharing one request's 20 results drifted to a namesake abroad).
   // Only metered Expand research reaches the phase that calls it; a workspace without the key sends nothing. Each answer
   // is a reusable task receipt that keeps only personal profile and directory person rows.
+  const websiteIdentityQuery=query=>decisionMakers&&!query.toLowerCase().includes(candidate.domain.toLowerCase())
+   ?query+' "'+candidate.domain+'"':query;
   const searchPeople=async()=>{
    const queries=publicPeopleQueries(candidate,input.roles||[],{D});if(!queries.length)return;
    let lookup=services.peopleSearch;
@@ -171,7 +173,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     const country=publicPeopleCountry(candidate.market);
     lookup=(query,signal)=>searchPublicPeople(env,row.workspace_id,query,{credential,country,observe,signal});
    }
-   for(const query of queries){
+   for(const query of queries.map(websiteIdentityQuery)){
     try{await task('search','Public people · '+query,async()=>{const found=await lookup(query,controller.signal);return {rows:searchRows((Array.isArray(found)?found:[]).filter(isPublicProfileRow),PERPLEXITY_MAX_RESULTS),providers:['perplexity']};});}
     catch(error){if(error.code==='CANCELED'||controller.signal.aborted)throw error;}
    }
@@ -216,7 +218,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    const newPages=acquiredRows.filter(page=>page.markdown&&parsedBodies.get(page.url)!==page.markdown);
    for(const page of newPages)parsedBodies.set(page.url,page.markdown);
    if(newPages.length){candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),companyContacts:D.discoverCompanyContacts(newPages,candidate,candidate.buyerDiscovery?.companyContacts||[])};candidate.people=D.matchPublicBuyerDetails(candidate.people||[],acquiredRows,candidate.domain,candidate.company);}
-   const sources=[...(candidate.buyerDiscovery?.companyContacts||[]),...newPages.filter(r=>r.sourceRead&&typeof r.markdown==='string'&&D.canonicalDomain(r.url)===candidate.domain).flatMap(page=>websiteStaffCards(page,candidate))],dossier=C.buyers(candidate.buyerDiscovery?.companyDossier,candidate.company);
+   const sources=[...(candidate.buyerDiscovery?.companyContacts||[]),...newPages.filter(r=>r.sourceRead&&typeof r.markdown==='string'&&D.canonicalDomain(r.url)===candidate.domain).flatMap(page=>websiteStaffCards(page,candidate,{includePartial:decisionMakers}))],dossier=C.buyers(candidate.buyerDiscovery?.companyDossier,candidate.company);
    const merged=D.mergeBuyerPool([...(candidate.buyerDiscovery?.pool||[]),...(candidate.people||[])],[...sources,...dossier],input.profile);
    const reconciled=D.reconcileBuyerEvidence({...candidate,people:merged},{trustedAgentSources:true});candidate.buyerDiscovery=reconciled.buyerDiscovery;candidate.publicResearch=reconciled.publicResearch;
    reassessRoles(merged);
@@ -244,7 +246,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    for(const person of eligible){
     const name=person.publicName||person.name;
     try{
-     const results=await search(`"${name}" "${candidate.company}" site:linkedin.com/in`);
+     const results=await search(websiteIdentityQuery(`"${name}" "${candidate.company}" site:linkedin.com/in`));
      const profiles=results.filter(hit=>D.normalizeLinkedInUrl(hit.url)&&
        String(hit.title||'').split(/\s+[–—-]\s+|\s*\|/)[0].trim().normalize('NFKC').toLowerCase()===name.normalize('NFKC').toLowerCase()).slice(0,3);
      const readProfiles=[];
@@ -347,7 +349,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     if(decisionMakers){
      const strategy=await planResearch(D.buyerResearchPlan(candidate,input.profile),rows);
      // At most three independent searches. Wait for every dispatched receipt before releasing the lease.
-     const results=await Promise.allSettled(strategy.queries.slice(0,3).map(query=>search(query)));
+     const results=await Promise.allSettled(strategy.queries.slice(0,3).map(query=>search(websiteIdentityQuery(query))));
      for(const result of results){
       if(result.status==='rejected'){if(sliceEnds(result.reason))throw result.reason;continue;}
       seedUrls.push(...result.value.filter(hit=>D.canonicalDomain(hit.url)===candidate.domain).slice(0,2).map(hit=>hit.url));
