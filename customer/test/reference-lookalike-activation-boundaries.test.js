@@ -56,3 +56,25 @@ test('a genuine legacy reference model remains usable before the portfolio runti
   assert.equal(r.Market.localizeGeneratedState({icps:[]},{},'en').icps.find(item=>item.id==='icp-reference-lookalike').active,true);
   assert.equal(r.Discovery.mergeCompanyCandidates(candidates(),{})[0].lookalikeMatch.active,true);
 });
+
+test('Profile follows the analyzed model across list changes and a project switch',()=>{
+  const {JSDOM}=require('jsdom');
+  const dom=new JSDOM('<div id="profile-editor"></div>',{url:'https://workspace.example',runScripts:'outside-only'});
+  const w=dom.window;
+  try{
+    w.LeadIntelIntelligenceProfileUI=require('../intelligence-profile-ui.js');
+    w.LeadIntelReferenceCustomerPortfolio=Portfolio;w.LeadIntelReferenceCustomers=Ref;
+    const saved=activeWorkspace();
+    const update=(state,flow='health')=>{
+      w.localStorage.setItem(key,JSON.stringify({...state,myFlow:{id:flow},profile:{canonical:{fields:{},diagnostics:[]}}}));
+      w.LeadIntelIntelligenceProfileRuntime.apply();
+      return w.document.querySelector('.intel-supporting').textContent;
+    };
+    w.eval(fs.readFileSync(require.resolve('../intelligence-profile-runtime.js'),'utf8'));
+    assert.match(update(saved),/1 analyzed reference company · Healthcare references/);
+    const off=Portfolio.setListActive(saved,saved.referenceCustomerPortfolio.selectedListId,false);
+    assert.doesNotMatch(update(off),/Healthcare references|1 analyzed reference/);
+    assert.match(update(saved),/Healthcare references/);
+    assert.doesNotMatch(update({...saved,referenceCustomerPortfolio:{lists:[]}},'greenhouses'),/Healthcare references|1 analyzed reference/);
+  }finally{w.close();}
+});

@@ -9,3 +9,9 @@ Correction: recover a model deterministically from saved analyses with company-o
 The reference resolver now loads before the app renders Strategy, rather than waiting for the optional AI editor loader. Strategy and Discovery use the same portfolio resolver. Regression coverage includes actual analysis-runtime -> synced list -> Strategy availability -> Discovery qualification, saved one/three-company lists, mixed industries, stable reloads, last-list deletion and source ownership.
 
 The previous production proof established the previous source revision and smoke checks, not successful activation in this customer's authenticated workspace. This release adds specific recovery smoke checks; customer-visible state remains separate evidence.
+
+## 1 December 2026 · Profile and Strategy
+
+The previous activation checks covered Strategy and Companies. Profile still counted IDs in the open reference draft, so a deleted or disabled list could look active there. Profile now displays the analyzed reference count and list names from the active model. The regression in `customer/test/reference-lookalike-activation-boundaries.test.js` covers deactivation, reactivation and switching to a flow with an empty portfolio.
+
+Profile review and regeneration previously seeded new suggestions as enabled buying signals. New suggestions now enter Strategy switched off, and existing saved Strategy choices survive regeneration. The authenticated Profile-to-Companies journey checks that the first selection happens in Strategy. Evidence coverage on Profile now identifies the specific missing company overview, including for previously saved profiles.

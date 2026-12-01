@@ -9,8 +9,8 @@ test('renders narrow product evidence with its source, scope, supported field an
       id:'E1',type:'Official website',title:'Instrumentu skapis SUPPLY',url:'https://www.ajprodukti.lv/instrumentu-skapis',scope:'product',scopeLabel:'Limited product evidence',confidence:'High source confidence · narrow scope',excerpt:'Izturīgs metāla skapis efektīvai instrumentu un detaļu uzglabāšanai.',supports:['Priority offer']
     }]
   });
-  assert.match(html,/Limited coverage/);
-  assert.match(html,/does not support the complete company profile/);
+  assert.match(html,/Company overview unverified/);
+  assert.match(html,/company overview page or document/i);
   assert.match(html,/Limited product evidence/);
   assert.match(html,/Priority offer/);
   assert.match(html,/href="https:\/\/www\.ajprodukti\.lv\/instrumentu-skapis"/);

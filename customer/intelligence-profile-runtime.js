@@ -30,11 +30,18 @@ const REFERENCE_CUSTOMERS_CSS_VERSION='20260923-reference-interface-v1&target-se
     const editor=document.getElementById('profile-editor');if(!editor)return;
     const state=readState(),profile=state.profile;if(!profile?.canonical?.fields)return;
     const edit=profileIsEditing();
-    const signature=JSON.stringify([contextIdentity(state),profile.canonical.fields.commercialObjective,state.market?.signals,profile.recommendedSignals,profile.exclusions,profile.canonical.generatedAt,profile.canonical.diagnostics,profile.canonical.contradictions,state.referenceCustomers?.fingerprint,state.referenceCustomers?.analyzedAt,edit]);
+    const portfolio=root.LeadIntelReferenceCustomerPortfolio;
+    const hasLists=Array.isArray(state.referenceCustomerPortfolio?.lists);
+    const lookupState=!hasLists&&state.referenceCustomers?.rows?.length&&portfolio?portfolio.migrateLegacy(state):state;
+    const model=portfolio?.getCombinedActiveModel?.(lookupState)
+      ||(!hasLists?root.LeadIntelReferenceCustomers?.getActiveReferenceModel?.(state.referenceCustomers||{}):null);
+    const referenceCount=model?.activeCount||model?.dna?.activeCount||model?.activeRows?.length||0;
+    const referenceLists=(model?.models||[]).map(item=>item.listName).filter(Boolean);
+    const signature=JSON.stringify([contextIdentity(state),profile.canonical.fields.commercialObjective,state.market?.signals,profile.recommendedSignals,profile.exclusions,profile.canonical.generatedAt,profile.canonical.diagnostics,profile.canonical.contradictions,model?.fingerprint,referenceCount,referenceLists,edit]);
     if(!force&&editor.dataset.canonicalSignature===signature&&editor.querySelector('.intel-profile-shell')){installCanonicalCompat(editor);setEditButton(edit);return;}
     objectiveContext={identity:contextIdentity(state),record:profile.canonical.fields.commercialObjective};
-    editor.className='intel-profile-mount';editor.innerHTML=UI.render(profile,{edit,referenceCustomers:state.referenceCustomers||{},targetMarkets:state.targetMarkets||[],market:state.market||{}});installCanonicalCompat(editor);editor.dataset.canonicalSignature=signature;
-    setEditButton(edit);upgradeStatus(state);compactSignals(profile);compactEvidence(profile);retireLegacyLookalike();
+    editor.className='intel-profile-mount';editor.innerHTML=UI.render(profile,{edit,referenceCount,referenceLists,targetMarkets:state.targetMarkets||[],market:state.market||{}});installCanonicalCompat(editor);editor.dataset.canonicalSignature=signature;
+    setEditButton(edit);upgradeStatus(state);compactEvidence(profile);retireLegacyLookalike();
   }
   function contextIdentity(state){return JSON.stringify([localStorage.getItem('leadintel_account_context_v1'),root.LeadIntelServerBridge?.workspace?.id||'',root.LeadIntelServerBridge?.session?.user?.id||'',state.website||'',state.myFlow?.id||'']);}
   function enterEditMode(){const state=readState();editContext={identity:contextIdentity(state),fields:JSON.parse(JSON.stringify(state.profile?.canonical?.fields||{}))};editing=true;const editor=document.getElementById('profile-editor');if(editor)delete editor.dataset.canonicalSignature;replaceProfileGrid(true);setEditButton(true);setTimeout(()=>document.querySelector('#profile-editor [data-profile-field]:not([data-canonical-compat])')?.focus(),0);}
@@ -94,7 +101,6 @@ const REFERENCE_CUSTOMERS_CSS_VERSION='20260923-reference-interface-v1&target-se
     const score=document.getElementById('profile-completeness');if(score&&profile)score.textContent=`${profile.completeness}%`;
     const label=score?.parentElement?.querySelector?.('small');if(label)label.textContent='Profile review completeness';
     const status=document.getElementById('profile-status');if(!status)return;const diagnostics=state.profile?.canonical?.diagnostics||[];const known=diagnostics.filter(x=>x.state==='known').length,review=diagnostics.filter(x=>x.state==='needs_confirmation').length,missing=diagnostics.filter(x=>x.state==='missing').length;status.textContent=state.approved?'Confirmed profile':`${known} known · ${review} review · ${missing} missing`;}
-  function compactSignals(profile){const list=document.getElementById('recommended-signals');const panel=list?.closest('.signals-panel');if(!list||!panel)return;const market=readState().market||{};const configured=Boolean(market.signals?.length);const active=(configured?market.signals:profile.recommendedSignals||[]).filter(x=>x.active!==false);panel.classList.add('intel-signal-summary-panel','intel-attention-panel');const title=panel.querySelector('.section-title');if(title)title.innerHTML=`<div><span class="eyebrow">Signal focus</span><h3>${active.length} ${configured?'enabled buying signals':'suggested buying signals'}</h3><p>Approve the profile below, then edit signal weights and keywords in Strategy.</p></div>`;list.innerHTML=`<div class="intel-signal-summary" role="list" aria-label="Buying signals">${active.slice(0,5).map((x,index)=>`<article class="intel-signal-theme" role="listitem"><span>${String(index+1).padStart(2,'0')}</span><strong>${escapeHtml(x.name)}</strong></article>`).join('')}</div>`;}
   function compactEvidence(profile){
     const lower=document.querySelector('.profile-lower-grid');if(!lower)return;
     const panels=[...lower.children];if(!panels.length)return;

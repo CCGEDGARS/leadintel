@@ -17,7 +17,7 @@ async function openCompanies(browser, fixture, contexts, errors) {
     return new URL(route.request().url()).origin===fixture.origin ? route.continue() : route.abort();
   });
   const page=await context.newPage();
-  page.on('pageerror',error=>errors.push(error.message));
+  page.on('pageerror',error=>errors.push(error.stack||error.message));
   await page.goto(fixture.origin+'/customer/');
   await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&window.LeadIntelCompanyListUI&&window.LeadIntelDiscoveryUI);
   await page.waitForLoadState('networkidle');

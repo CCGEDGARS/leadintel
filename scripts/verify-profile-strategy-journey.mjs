@@ -32,6 +32,13 @@ export async function verifyProfileStrategyJourney({artifactDir='/tmp/leadintel-
    const reads=researchRequests();await p.locator('[data-complete-market-profile]').click();await p.locator('#step-3.active').waitFor();await p.locator('#profile-content').waitFor({state:'visible'});
    assert.deepEqual(researchRequests(),reads,'review reuses saved evidence without another provider request');evidence.directEmptyReview=true;
   }else await p.locator('#analyze-company').click();if(await p.locator('#profile-enrichment-checkpoint').isVisible()){await p.keyboard.press('Escape');assert.equal(await p.locator('#step-2').isVisible(),true);await p.locator('#analyze-company').click();await p.locator('[data-continue-without-enrichment]').click();evidence.optionalEnrichmentControls=true;}await p.locator('#step-3.active').waitFor();await p.locator('#profile-content').waitFor({state:'visible'});await p.locator('#approve-profile').click();await p.waitForFunction(()=>!document.getElementById('continue-market-strategy')?.disabled);evidence.profileReviewedAndApproved=true;
+  assert.equal(await p.locator('#step-3 input[data-signal-field], #step-3 [data-signal-index]').count(),0);
+  await p.locator('#continue-market-strategy').click();await p.locator('#step-4.active').waitFor();
+  const suggestions=p.locator('#signal-designer [data-signal-field="active"]');
+  assert.ok(await suggestions.count()>0);assert.equal(await p.locator('#signal-designer [data-signal-field="active"]:checked').count(),0,'Profile approval leaves new suggestions off');
+  await suggestions.first().check({force:true});
+  assert.equal(await suggestions.first().isChecked(),true);
+  await p.evaluate(()=>LeadIntelCustomerNavigation.setStep(3));
   if(researchHandoff){
    f.setControlledMarketResearch(true,{verification:marketModeChecks&&researchMode==="deep"?"partial":"complete"});if(failResearchSave)f.failSaves(true);
    await p.locator('[data-workflow-stage="2"] strong').click();if(await p.locator('[data-open-profile-market]:visible').count())await p.locator('[data-open-profile-market]:visible').first().click();else {await p.locator('[data-reference-customers-manage]:visible').first().click();await p.locator('[data-company-segment="market"]').click();}
