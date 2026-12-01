@@ -8,10 +8,7 @@ import '../../customer/discovery-engine.js';
 import '../../customer/company-dossier.js';
 const D=globalThis.LeadIntelDiscovery;
 
-// Website Find buyers (owner decision, 30 Nov 2026; benchmark docs/benchmarks/exaco-com-2026-11-30.md): official pages ->
-// people (Apollo free, domain-anchored searches, LinkedIn) -> free public contact checks -> AI review -> done. No company
-// dossier, no metered contact searches, and the run is complete once decision-makers are found. The seller describes its
-// buyers in prose, which earlier produced no matching role at all.
+// A manually selected website uses the workspace research sequence for current and legacy scans.
 const domain='exaco.com',home='https://exaco.com/',staff=home+'meet-our-staff/';
 const prose='Small and medium size dealers and garden centers: the owner decides. Retailers and online stores: the purchasing, merchandise or category manager selects, the owner or finance approves. Importers, distributors and private-label brands: the head of sourcing or product development selects, the CEO approves. Target the owner in small firms, otherwise the buyer for outdoor products.';
 const staffPage='# Meet Our Staff - EXACO\n\nExaco, a small family-run business started in 1988.\n\n#### General Manager\n\n![](https://exaco.com/a.jpg)\n\n#### Scott Richey\n\nGeneral Manager\n\n#### Our Staff\n\n![](https://exaco.com/b.jpg)\n\n#### Claudia\n\nCustomer Service Manager\n\n#### Meet the Founders\n\n![](https://exaco.com/c.jpg)\n\n#### Kim Cook\n\nFounder\n\nRead Bio\n\n![](https://exaco.com/d.jpg)\n\n#### Andrew Cook\n\nFounder\n\nRead Bio\n';
@@ -53,9 +50,10 @@ for(const scan of [{websiteScanId:'scan-exaco-1'},{}])test('website Find buyers'
  for(const name of ['Scott Richey','Andrew Cook','Kim Cook'])assert.ok(names.includes(name),name+' in '+names.join(', '));
  for(const junk of ['Our Staff','Meet The Founders','Scott Ri***y'])assert.ok(!names.includes(junk),junk);
  assert.equal(result.people.find(p=>p.name==='Kim Cook').title,'Past President');
- // Contact checks used the free public index only.
+ // Individual checks continue through the workspace providers, with no paid contact reveals.
  const contactQueries=result.people.flatMap(person=>D.buyerGmailResearchQueries(result,person));
- assert.ok(!calls.metered.some(query=>contactQueries.includes(query)),'no metered contact searches');
+ assert.ok(calls.metered.some(query=>contactQueries.includes(query)),'adaptive person-specific checks use the configured search');
+ assert.equal(calls.publicIndex.length,0);
  const ranked=D.rankedBuyerShortlist(result.people,input.profile,result);
  assert.equal(ranked.people[0]?.name,'Scott Richey',JSON.stringify(ranked.people.map(p=>[p.name,p.buyerQualification?.total])));
  assert.ok(ranked.priorityIds.includes('Scott Richey')||ranked.priorityIds.some(id=>String(id).includes('scott')),JSON.stringify(ranked.priorityIds));

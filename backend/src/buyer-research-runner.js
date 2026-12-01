@@ -52,8 +52,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const freeContactChecks=siteOnly&&input.publicContactChecks===true;
   const allowedFreePhase=phase=>['official','identities'].includes(phase)||freeContactChecks&&phase==='contacts';
   const peopleFirst=input.peopleFirst&&standaloneBuyerDiscovery(input);
-  // Website Find buyers (30 Nov 2026): official pages -> people (Apollo free, domain-anchored searches, LinkedIn)
-  // -> free public contact checks -> AI review -> done. No company dossier and no metered contact searches.
+  // Website contact discovery uses the shared search providers and adaptive contact checks, and skips the company dossier.
   const decisionMakers=input.decisionMakers===true&&input.fullResearch===true;
   const nextPhase=decisionMakers?{...standardPhaseOrder,official:'identities',identities:'contacts',dossier:'contacts',contacts:'review',review:'done'}:input.fullResearch?{...standardPhaseOrder,official:'identities',identities:'dossier',dossier:'contacts',review:'done'}:peopleFirst?{...standardPhaseOrder,official:'identities',identities:'contacts',contacts:input.dossierPassFinished?'review':'dossier',dossier:'review'}:standardPhaseOrder;
   const {contactOptions}=await loadBuyerContactContext(env,{workspaceId:row.workspace_id},reconciledCandidate);
@@ -121,7 +120,8 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    if(attempts>=2)throw Object.assign(Error('Source task attempt limit reached'+(prior?.error?' ('+prior.error+')':'')),{code:'TASK_LIMIT'});
    // Grounded contact search owns a 25s deadline. Do not dispatch it into the
    // final seconds of a slice where it cannot return and save a receipt.
-   const independentWindow=services.independent?Number(services.independentMinimumMs)||0:30000;
+   const websitePlan=decisionMakers&&value==='Full research query plan';
+   const independentWindow=services.independent?Number(services.independentMinimumMs)||0:websitePlan?12000:30000;
    if(kind==='independent'&&windowMs-(clock()-start)<independentWindow)throw Object.assign(Error('Independent check deferred to the next processing slice'),{code:'TIME_BUDGET'});
    // Each finite phase owns its task allowance. Retained official/dossier
    // receipts are reusable evidence, not admissions against the contact plan.
@@ -161,12 +161,6 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   // the workspace's own Perplexity key (live, five queries sharing one request's 20 results drifted to a namesake abroad).
   // Only metered Expand research reaches the phase that calls it; a workspace without the key sends nothing. Each answer
   // is a reusable task receipt that keeps only personal profile and directory person rows.
-  // Free public contact search for the decision-maker run: the shared public index only, saved as task receipts.
-  const freeSearch=async query=>restoreSearch(await task('search','Free public index | '+query,async()=>{
-   const rows=await (services.publicIndex||searchManagementIndex)(query,AbortSignal.any([controller.signal,AbortSignal.timeout(6000)]),fetchDirectPublicPage);
-   observe({provider:'public_index',operation:'search',status:rows.length?'succeeded':'zero_results',results:rows.length});
-   return {rows:searchRows(rows),providers:['public_index'],researchTrace:[]};
-  }));
   const searchPeople=async()=>{
    const queries=publicPeopleQueries(candidate,input.roles||[],{D});if(!queries.length)return;
    let lookup=services.peopleSearch;
@@ -194,7 +188,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      return {...page,reused:true,researchTrace:[{provider:'saved',operation:'extract',status:'reused',results:1}]};
     }
    }
-   let raw;try{raw=await (services.read||(siteOnly||decisionMakers&&phase==='contacts'?((url,signal)=>fetchDirectPublicPage(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readPublicBuyerPage(env,row.workspace_id,url,{signal,totalTimeoutMs:18000,directTimeoutMs:3000,firecrawlTimeoutMs:12000,preferFirecrawl:input.fullResearch&&!decisionMakers&&D.canonicalDomain(url)===row.domain,meter:creditMeter})))(url,controller.signal);}catch(error){for(const entry of error.researchTrace||[])observe(entry);throw error;}
+   let raw;try{raw=await (services.read||(siteOnly?((url,signal)=>fetchDirectPublicPage(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readPublicBuyerPage(env,row.workspace_id,url,{signal,totalTimeoutMs:18000,directTimeoutMs:3000,firecrawlTimeoutMs:12000,preferFirecrawl:input.fullResearch&&!decisionMakers&&D.canonicalDomain(url)===row.domain,meter:creditMeter})))(url,controller.signal);}catch(error){for(const entry of error.researchTrace||[])observe(entry);throw error;}
    const page=raw?.data||raw||{};
    if(raw?.success===false||page.error||Number(page.metadata?.statusCode)>=400)throw Error('Source read unavailable');
    const supplied=[page.url,page.metadata?.sourceURL,page.metadata?.url].filter(v=>v!==undefined&&v!==null).map(C.url),actual=supplied[0]||C.url(url),text=D.withoutInlineData(page.markdown||page.content||page.text||'').slice(0,60000);
@@ -249,7 +243,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    for(const person of eligible){
     const name=person.publicName||person.name;
     try{
-     const results=await search(`"${name}" "${candidate.company}" LinkedIn`);
+     const results=await search(`"${name}" "${candidate.company}" site:linkedin.com/in`);
      const profiles=results.filter(hit=>D.normalizeLinkedInUrl(hit.url)&&
        String(hit.title||'').split(/\s+[–—-]\s+|\s*\|/)[0].trim().normalize('NFKC').toLowerCase()===name.normalize('NFKC').toLowerCase()).slice(0,3);
      const readProfiles=[];
@@ -278,6 +272,25 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    status=(quality.passed||scopedComplete)&&(!input.paidResearch||['complete','disabled'].includes(candidate.publicResearch?.paidResearch?.status))?'complete':'needs_review';
    if(status==='needs_review')diagnostics.push({phase:'quality',reason:quality.gaps.join(' · ').slice(0,600),at:new Date().toISOString()});
   };
+  const sliceEnds=error=>controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','CREDIT_LIMIT','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED'].includes(error?.code);
+  async function planResearch(plan,rows){
+    let strategy=null;
+    try{strategy=await task('independent','Full research query plan',async()=>{
+     const options={candidate,profile:input.profile,queries:plan.queries,pages:rows,signal:decisionMakers?AbortSignal.any([controller.signal,AbortSignal.timeout(10000)]):controller.signal};
+     try{return await (services.plan||planBuyerSearch)(env,row.workspace_id,options);}
+     catch(error){
+      if(controller.signal.aborted||['CANCELED','CONTEXT_CHANGED','LEASE_EXPIRED','TIME_BUDGET','RUN_WINDOW','CREDIT_LIMIT'].includes(error.code))throw error;
+      await guard();
+      return {queries:plan.queries.slice(0,3),findMorePeople:true,provider:'rules',unavailable:errorReason(error,'planning')};
+     }
+    });}catch(error){
+     if(controller.signal.aborted||!['UNCERTAIN_DISPATCH','TASK_LIMIT'].includes(error.code))throw error;
+     strategy={queries:plan.queries.slice(0,3),findMorePeople:true,provider:'rules',unavailable:'earlier planning request has no usable answer'};
+     if(!diagnostics.some(d=>d.code==='planner_fallback'))diagnostics.push({phase,code:'planner_fallback',reason:'Used the saved research questions after the planning request failed to return a usable answer.',at:new Date().toISOString()});
+    }
+    if(strategy&&!diagnostics.some(d=>d.code==='query_plan'))diagnostics.push({phase,code:'query_plan',reason:'Search plan · '+strategy.provider+' · '+strategy.queries.length+' targeted queries'+(strategy.unavailable?' · planning model: '+strategy.unavailable:''),at:new Date().toISOString()});
+    return strategy;
+  }
   let status='queued';
   try{
    await guard();const context=await workspaceBuyerContext(env,row.workspace_id,input.taskId);if(context.hash!==input.workspaceContext)throw Object.assign(Error('The seller context changed'),{code:'CONTEXT_CHANGED'});
@@ -310,7 +323,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    const register=candidate.buyerDiscovery?.registerManagement;
    // A register answer saved before it carried the company's city is asked once more for it (free).
    if(input.scope!=='selected_buyers'&&!['official','done'].includes(phase)&&(!register||register.status==='unavailable'&&Number(register.attempts)<2||register.status==='found'&&!register.city&&Number(register.attempts)<2)){
-    const before=new Set((candidate.people||[]).map(person=>person.id)),sliceEnds=error=>controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','CREDIT_LIMIT','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED'].includes(error?.code);let answer,added=false;
+    const before=new Set((candidate.people||[]).map(person=>person.id));let answer,added=false;
     try{answer=await (services.registry||lookupCompanyManagement)({market:candidate.market,company:candidate.company,website:candidate.website||candidate.domain,pages:rows.filter(source=>source.sourceRead===true).map(source=>({url:source.url,text:String(source.markdown||'')}))},{signal:controller.signal});}
     catch(error){if(sliceEnds(error))throw error;answer={status:'unavailable'};}
     await guard();
@@ -329,8 +342,18 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     }
    }
    if(phase==='official'){
-    await D.runOfficialContactResearch(candidate,{rows,search,readPage:read,signal:controller.signal,guard,peopleFirst,siteOnly,force:false,maxDurationMs:Math.min(remaining,180000),seedUrls:(candidate.people||[]).flatMap(p=>[p.publicNameUrl,p.publicEmailUrl,p.publicPhoneUrl]).filter(url=>D.canonicalDomain(url)===candidate.domain),onCheckpoint:({rows:checkpointRows})=>{if(checkpointRows.some(r=>r.sourceRead&&r.markdown&&parsedBodies.get(r.url)!==r.markdown)){acquiredRows=checkpointRows.filter(r=>r.sourceRead);acquirePeople();}}});acquiredRows=(await allRows()).filter(r=>r.sourceRead===true);acquirePeople();
-    if(siteOnly||D.officialContactCoveragePassed(candidate)||Number(phaseRuns)>=2&&!changed)phase=nextPhase[phase];
+    const seedUrls=(candidate.people||[]).flatMap(p=>[p.publicNameUrl,p.publicEmailUrl,p.publicPhoneUrl]).filter(url=>D.canonicalDomain(url)===candidate.domain);
+    if(decisionMakers){
+     const strategy=await planResearch(D.buyerResearchPlan(candidate,input.profile),rows);
+     // At most three independent searches. Wait for every dispatched receipt before releasing the lease.
+     const results=await Promise.allSettled(strategy.queries.slice(0,3).map(query=>search(query)));
+     for(const result of results){
+      if(result.status==='rejected'){if(sliceEnds(result.reason))throw result.reason;continue;}
+      seedUrls.push(...result.value.filter(hit=>D.canonicalDomain(hit.url)===candidate.domain).slice(0,2).map(hit=>hit.url));
+     }
+    }
+    await D.runOfficialContactResearch(candidate,{rows,search,readPage:read,signal:controller.signal,guard,peopleFirst,siteOnly:siteOnly||decisionMakers,force:false,...(decisionMakers?{maxPages:8}:{}),maxDurationMs:Math.min(remaining,decisionMakers?35000:180000),seedUrls,onCheckpoint:({rows:checkpointRows})=>{if(checkpointRows.some(r=>r.sourceRead&&r.markdown&&parsedBodies.get(r.url)!==r.markdown)){acquiredRows=checkpointRows.filter(r=>r.sourceRead);acquirePeople();}}});acquiredRows=(await allRows()).filter(r=>r.sourceRead===true);acquirePeople();
+    if(siteOnly||decisionMakers||D.officialContactCoveragePassed(candidate)||Number(phaseRuns)>=2&&!changed)phase=nextPhase[phase];
    }else if(phase==='dossier'){
     if(candidate.buyerDiscovery?.companyDossier?.status==='complete'){phase=nextPhase[phase];}
     else if(phaseMs>=phaseBudget.dossier){diagnostics.push({phase,reason:'Company research time limit reached; continuing buyer checks with saved evidence',at:new Date().toISOString()});phase=nextPhase[phase];}
@@ -368,22 +391,8 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      }
     }else if(input.scope==='selected_buyers'){phase=nextPhase[phase];}else{
     const plan=D.buyerResearchPlan(candidate,input.profile);
-    let strategy=null;
-    if(input.fullResearch)try{strategy=await task('independent','Full research query plan',async()=>{
-     const options={candidate,profile:input.profile,queries:plan.queries,pages:rows,signal:controller.signal};
-     try{return await (services.plan||planBuyerSearch)(env,row.workspace_id,options);}
-     catch(error){
-      if(controller.signal.aborted||['CANCELED','CONTEXT_CHANGED','LEASE_EXPIRED','TIME_BUDGET','RUN_WINDOW','CREDIT_LIMIT'].includes(error.code))throw error;
-      await guard();
-      return {queries:plan.queries.slice(0,3),findMorePeople:true,provider:'rules',unavailable:errorReason(error,'planning')};
-     }
-    });}catch(error){
-     if(controller.signal.aborted||!['UNCERTAIN_DISPATCH','TASK_LIMIT'].includes(error.code))throw error;
-     strategy={queries:plan.queries.slice(0,3),findMorePeople:true,provider:'rules',unavailable:'earlier planning request has no usable answer'};
-     if(!diagnostics.some(d=>d.code==='planner_fallback'))diagnostics.push({phase,code:'planner_fallback',reason:'Used the saved research questions after the planning request failed to return a usable answer.',at:new Date().toISOString()});
-    }
-    if(strategy&&!diagnostics.some(d=>d.code==='query_plan'))diagnostics.push({phase,code:'query_plan',reason:'Search plan · '+strategy.provider+' · '+strategy.queries.length+' targeted queries'+(strategy.unavailable?' · planning model: '+strategy.unavailable:''),at:new Date().toISOString()});
-    for(const query of (strategy?strategy.queries:plan.queries.slice(0,6))){await guard();try{await search(query);}catch(error){if(error.code==='CANCELED'||controller.signal.aborted)throw error;}}
+    const strategy=input.fullResearch?await planResearch(plan,rows):null;
+    if(!decisionMakers)for(const query of (strategy?strategy.queries:plan.queries.slice(0,6))){await guard();try{await search(query);}catch(error){if(error.code==='CANCELED'||controller.signal.aborted)throw error;}}
     if(!strategy||strategy.findMorePeople)await searchPeople();
     const identityRows=await allRows();
     if(input.websiteScanId||decisionMakers)await fillNamedWebsiteProfiles(identityRows);
@@ -417,7 +426,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      // Continue from the saved public pass before retrying slow queries.
      // A changed shortlist can still introduce another buyer later in this slice.
      if(input.contactSchedulingVersion)await checkPriorityEmails();
-     scheduledContactWork=true;report=await D.runMandatoryBuyerResearch(candidate,{search:decisionMakers?freeSearch:search,readPage:read,rows,guard,signal:controller.signal,contactOptions,rankedPriorities:input.fullResearch===true||freeContactChecks,recheckPlans:input.recheck?.plans,maxDurationMs:Math.min(remaining,input.recheck?Math.max(1,input.recheck.maxActiveMs-phaseMs):180000),observeTools:false,buyerAgentContext:D.buyerAgentContext(candidate,input.profile),accountability:report,crossCheck:freeContactChecks?undefined:async person=>task('independent',JSON.stringify([person.id,person.name,person.title,...(services.independent?[]:['grounded-low-v1'])]),async()=>{let result;try{result=await (services.independent?services.independent(person,controller.signal):searchWorkspaceBuyerContact(env,row.workspace_id,{company:candidate.company,domain:row.domain,person,signal:controller.signal}));}catch(error){observe({provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw error;}if(result.status==='not_configured'||result.status==='unavailable'&&/not configured/i.test(result.reason||'')){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'skipped',reason:'Independent provider not configured'});return {...result,status:'not_configured'};}if(result.status!=='complete'||result.web_search===false){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw Error('Independent research unavailable');}observe({provider:result.provider||'grounded',operation:'search',status:'succeeded',results:result.results?.length||0});return result;})});
+     scheduledContactWork=true;report=await D.runMandatoryBuyerResearch(candidate,{search,readPage:read,rows,guard,signal:controller.signal,contactOptions,rankedPriorities:input.fullResearch===true||freeContactChecks,recheckPlans:input.recheck?.plans,maxDurationMs:Math.min(remaining,input.recheck?Math.max(1,input.recheck.maxActiveMs-phaseMs):180000),observeTools:false,buyerAgentContext:D.buyerAgentContext(candidate,input.profile),accountability:report,crossCheck:freeContactChecks?undefined:async person=>task('independent',JSON.stringify([person.id,person.name,person.title,...(services.independent?[]:['grounded-low-v1'])]),async()=>{let result;try{result=await (services.independent?services.independent(person,controller.signal):searchWorkspaceBuyerContact(env,row.workspace_id,{company:candidate.company,domain:row.domain,person,signal:controller.signal}));}catch(error){observe({provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw error;}if(result.status==='not_configured'||result.status==='unavailable'&&/not configured/i.test(result.reason||'')){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'skipped',reason:'Independent provider not configured'});return {...result,status:'not_configured'};}if(result.status!=='complete'||result.web_search===false){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw Error('Independent research unavailable');}observe({provider:result.provider||'grounded',operation:'search',status:'succeeded',results:result.results?.length||0});return result;})});
      confirmNamed();
      await checkPriorityEmails();
      // A retained dispatch is not sent again, so it is not work this phase can still retry.

@@ -30,7 +30,7 @@ test('a saved website scan starts the ranked public job and opens Messages for i
  await page.goto(f.origin+'/customer/#buyer-email-evidence='+encodeURIComponent(JSON.stringify(evidence)));await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&window.LeadIntelServerBridge?.session?.authenticated&&window.LeadIntelDiscoveryUI?.openWebsiteBuyers);
  await page.locator('[data-step-marker="2"]').click();
  await page.locator('#website-scanning-open').click();
- const find=page.getByRole('button',{name:'Find buyers',exact:true}).filter({visible:true});
+ const find=page.getByRole('button',{name:'Find contacts',exact:true}).filter({visible:true});
  await find.click();
  const panel=page.locator('#website-buyer-results');
  await panel.waitFor();
@@ -114,7 +114,7 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
     return {data:{url,markdown,links:[],metadata:{sourceURL:url,statusCode:200}}};
    },
    search:async query=>{
-    if(/^"Lars Jensen" "Fjord Form" LinkedIn$/.test(query))return [{url:decoy,title:'Lars Jensen - Unrelated Company | LinkedIn'},{url:ceoProfile,title:'Lars Jensen - Fjord Powder | LinkedIn'}];
+    if(/^"Lars Jensen" "Fjord Form" site:linkedin\.com\/in$/.test(query))return [{url:decoy,title:'Lars Jensen - Unrelated Company | LinkedIn'},{url:ceoProfile,title:'Lars Jensen - Fjord Powder | LinkedIn'}];
     if(/linkedin|projekt|project|manager/i.test(query)){
      if(sequence.includes('AI search plan'))sequence.push('public people search');
      return [{url:profile,title:'Karl Vester - Projektleder',description:'Projektleder · Erfaring: Fjord Form'}];
@@ -162,7 +162,7 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  await page.locator('#website-scanning-url').fill(home);
  await page.getByRole('button',{name:'Scan website',exact:true}).click();
  await page.getByRole('table',{name:'Website scan results'}).waitFor();
- await page.getByRole('button',{name:'Find buyers',exact:true}).filter({visible:true}).click();
+ await page.getByRole('button',{name:'Find contacts',exact:true}).filter({visible:true}).click();
  await page.waitForFunction(()=>discovery?.selectedProspects?.some(c=>c.buyerResearchJob?.id));
  const job=f.DB.raw.prepare('SELECT id FROM buyer_research_jobs WHERE domain=?').get(domain);
  for(let i=0;i<25;i++){
@@ -196,8 +196,8 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  await assertResults();
  const first=stage=>{assert.ok(sequence.includes(stage),stage+' must run');return sequence.indexOf(stage);};
  assert.ok(first('company website')<first('Apollo identities'));
- assert.ok(first('Apollo identities')<first('AI search plan'));
- assert.ok(first('AI search plan')<first('public people search'));
+ assert.ok(first('AI search plan')<first('company website'));
+ assert.ok(first('public people search')<first('Apollo identities'));
  // Website Find buyers is a decision-maker run (30 Nov 2026): no company dossier before the list, free contact checks only.
  assert.ok(!sequence.includes('company research'),'the company dossier must not run for website Find buyers');
  assert.ok(first('public people search')<first('priority email lookup'));
@@ -227,7 +227,7 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
   const request=response.request();
   return request.method()==='POST'&&new URL(response.url()).pathname==='/api/buyers/research'&&request.postDataJSON()?.websiteScanId===newScan;
  });
- await page.getByRole('button',{name:'Find buyers',exact:true}).filter({visible:true}).click();
+ await page.getByRole('button',{name:'Find contacts',exact:true}).filter({visible:true}).click();
  const response=await started;
  assert.ok(response.ok(),await response.text());
  const fresh=f.DB.raw.prepare("SELECT * FROM buyer_research_jobs WHERE json_extract(input_json,'$.websiteScanId')=?").get(newScan);
