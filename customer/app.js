@@ -15,7 +15,7 @@ import './profile-approval-ui.js?v=20260924-friendly-workflow-labels-v1';
 import './strategy-integrity.js?strategy-audit=20261030-v1&company-search-recovery=20261119-v1&strategy-review-recovery=20261119-v1&profile-entry=20261129-v1';
 import './state-budget.js?v=20261009-workspace-section-sync-v1&lossless-recovery=20261009-v1&my-flows=20261010-v1&capacity-diagnostics=20261011-v1&bundle-sync=20261011-v1&text-compression=20261011-v3&codec-loader=20261011-v1&snapshot-quota=20261011-v1&local-storage=20261016-v1&startup-cleanup=20261016-v1&research-recovery=20261020-v1&research-storage=20261101-v1&workspace-transfer=20261110-v1&decoded-local-references=20261114-v6&byte-decode=20261117-v1';
 import './workspace-persistence.js?v=20260928-sync-timeout-v1&refresh-protection=1&auto-save=1&research-sync=20261002-v1&sync-recovery=20261004-v2&nested-research-sync=20261005-v3&sync-baseline=20261005-v3&section-capability=20261009-v1&sync-contention=20261011-v1&capacity-diagnostics=20261011-v1&bundle-sync=20261011-v1&text-compression=20261011-v3&snapshot-quota=20261011-v1&indexed-snapshot=20261011-v1&snapshot-body=20261016-v1&sync-budget=20261019-v1&company-save=20261019-v1&research-recovery=20261020-v1&workspace-save=20261020-v1&finish-core=20261024-v1&sender-identity-save=20261025-v1&research-storage=20261101-v1&workspace-transfer=20261110-v1&strategy-recovery=20261114-v2&browser-recovery=20261114-v3&snapshot-owner=20261114-v7&save-ack=20261114-v8&save-latency=20261116-v1&change-save=20261116-v1&baseline-cache=20261117-v1&navigation-save=20261118-v1&unanswered-save=20261121-v1';
-import {withOpenAiRetry,cleanOpenAiResearchQuery,describePartialCoverage} from './market-research-provider-resilience.js?v=20260916-latency-fix-v2&diagnostics=20261001-v1&timing=20261001-v1&market-provider-routing=20261119-v1';
+import {withOpenAiRetry,cleanOpenAiResearchQuery} from './market-research-provider-resilience.js?v=20260916-latency-fix-v2&diagnostics=20261001-v1&timing=20261001-v1&market-provider-routing=20261119-v1';
 
 const STORAGE_KEY="leadintel_customer_v2_state";
 const FIRECRAWL_PROXY="https://apollo-proxy.edgars-7e7.workers.dev";
@@ -1274,8 +1274,11 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
       researchButtons.forEach(button=>{button.disabled=false;});
       try{if(saveState()===false)throw Error("Workspace save was not confirmed");}catch(error){if(!marketResearchScopeCurrent(run))return;state.market.researchStatus=state.market.researchResults.length?"partial":"error";state.market.researchExecution.status="failed";taskCentre?.fail(taskId,"Research results remain in memory; the workspace save did not complete",{canRetry:true,resultCount:results.length});renderMarketStrategy();showToast("Research results remain in memory. Workspace save did not complete; check storage and synchronization before leaving.");return;}
       if(!marketResearchScopeCurrent(run))return;renderMarketStrategy();if(!marketResearchScopeCurrent(run))return;await researchReportUi?.capture();if(!marketResearchScopeCurrent(run))return;
-      if(cancelled||state.market.researchStatus==="error")taskCentre?.fail(taskId,cancelled?"Market research stopped; collected evidence was retained":"Market research could not complete",{canRetry:true,resultCount:results.length});else taskCentre?.complete(taskId,{status:state.market.researchStatus,stage:state.market.researchStatus==="partial"?'Completed with source warnings':'Market research complete',resultCount:results.length});
-      showToast(`${cancelled?"Market research stopped":state.market.researchStatus==="complete"?"Market research complete":"Market research partially complete"} · ${results.length} new evidence sources · saved evidence retained`);
+      const outcome=marketReportOutcome();
+      if(outcome==="ready")taskCentre?.complete(taskId,{status:"complete",stage:"Market research report ready",resultCount:results.length});
+      else taskCentre?.fail(taskId,cancelled?"Market research stopped":"Market research could not complete",{canRetry:true,resultCount:results.length});
+      showToast(`${outcome==="ready"?"Market research report ready":cancelled?"Market research stopped":"Market research did not finish"} · ${results.length} new evidence sources`);
+
     }}finally{finishMarketResearchRun(run);}
   }
 }
@@ -1510,40 +1513,36 @@ function renderRunningResearchStatus(statusNode,view){
   statusNode.querySelector("#market-research-progress-meta").textContent=view.meta;
   updateQuickResearchInsight(statusNode,view);
 }
+function marketReportOutcome(){
+  const m=state.market;
+  return LeadIntelResearchReport.outcome(m.researchStatus,m.researchResults.length,m.researchContextStale,m.researchExecution?.status);
+}
 function renderResearchStatus(){
   const resultStatus=$('profile-market-result-status');if(resultStatus&&window.LeadIntelProfileMarket?.resultsMessage)resultStatus.textContent=window.LeadIntelProfileMarket.resultsMessage(state);
-  const status=state.market.researchStatus;const count=state.market.researchResults.length;const queries=state.market.researchQueries.length;const sources=state.market.researchSourceStatus||{openai:"idle",firecrawl:"idle",gemini:"idle"};
+  const status=state.market.researchStatus,count=state.market.researchResults.length;
   const modeLabel=researchModeUi(state.market.researchMode).label;
-  const discoveryStatus=sources.discovery||sources.openai;
-  const partialCoverage=status==="partial"?describePartialCoverage({modeLabel,count,openAiStatus:discoveryStatus,firecrawlStatus:sources.firecrawl}):null;
+  const outcome=marketReportOutcome();
   const statusNode=$("market-research-status");
-  const completedWithEvidence=(status==="complete"||status==="partial")&&count>0;
   if(statusNode){
-    statusNode.dataset.status=completedWithEvidence?(status==="partial"?"complete-with-warning":"complete"):status;
+    statusNode.dataset.status=outcome==="ready"?"complete":status;
     if(status==="running"&&!state.market.openAiRetryProgress){
       const view=researchProgressView();
       renderRunningResearchStatus(statusNode,view);
     }else if(state.market.openAiRetryProgress){const progress=state.market.openAiRetryProgress;statusNode.dataset.status="complete-with-warning";statusNode.innerHTML=`<span class="research-status-icon" aria-hidden="true">↻</span><span class="research-status-copy"><strong>Retrying discovery…</strong><small>${esc(openAiRetryStatus(progress))} · ${count} Firecrawl evidence source${count===1?"":"s"} preserved.</small></span><button type="button" class="secondary-btn research-recovery-action" disabled>Working…</button>`;}
-    else if(completedWithEvidence){
-      const warning=status==="partial"?(["unavailable","error"].includes(discoveryStatus)?"AI page discovery was unavailable. Saved evidence is preserved; review the incomplete checks below.":"Some research checks were unavailable. Saved results are preserved."):"";
-      const providerSummary=status==="complete"?`Public-source research checks completed${["deep","intelligence"].includes(state.market.researchMode)&&state.market.researchVerification?.status==="complete"?` · Evidence reviewed by ${state.market.researchVerification.provider}`:state.market.researchVerification?.status==="skipped"?" · Independent review skipped":""}.`:"";
-      const retry=status==="partial"&&(["partial","error","unavailable"].includes(discoveryStatus)||state.market.researchQuality?.passed===false)?`<button type="button" class="secondary-btn research-recovery-action" data-extend-openai>Retry incomplete checks</button>`:"";
-      const retryReview=!state.market.researchContextStale&&["unavailable","partial"].includes(state.market.researchVerification?.status)&&state.market.researchResults.some(row=>!row.verification)?'<button type="button" class="secondary-btn research-recovery-action" data-retry-review>Retry evidence review</button>':"";
-      statusNode.innerHTML=`<span class="research-status-icon" aria-hidden="true">${status==="partial"?"!":"✓"}</span><span class="research-status-copy"><strong>${esc(modeLabel)} ${status==="partial"?"partially complete":"complete"} · ${count} source${count===1?"":"s"} saved</strong><small>${providerSummary?`<span>${esc(providerSummary)}</span>`:""}${warning?`<em>${esc(warning)}</em>`:""}</small></span>${retryReview}${retry}<button type="button" class="secondary-btn research-report-action" data-research-view-report>View report</button>`;
+    else if(count&&["complete","partial","error"].includes(status)){
+      const title=outcome==="ready"?modeLabel+" report ready":outcome==="stale"?"Earlier market research available":"Market research stopped";
+      statusNode.innerHTML=`<span class="research-status-icon" aria-hidden="true">${outcome==="ready"?"✓":"·"}</span><span class="research-status-copy"><strong>${esc(title)} · ${count} source${count===1?"":"s"} ${outcome==="ready"?"saved":"available"}</strong></span><button type="button" class="secondary-btn research-report-action" data-research-view-report>View report</button>`;
       statusNode.querySelector("[data-research-view-report]")?.addEventListener("click",()=>researchReportUi?.openLatest());
-      statusNode.querySelector("[data-retry-review]")?.addEventListener("click",event=>void retryEvidenceReview(event.currentTarget));
-      statusNode.querySelector("[data-extend-openai]")?.addEventListener("click",()=>void retryOpenAiDiscovery());
     }else{
-      const messages={error:"Research run failed · no public evidence was saved. Review the failure details below, adjust the scope if needed, and retry.",partial:`${modeLabel} partially complete · ${count} evidence sources · some provider checks were unavailable.`,idle:"Target market selected · live market research can increase confidence."};
-      statusNode.textContent=status==="partial"&&partialCoverage?partialCoverage.status:(messages[status]||messages.idle);
+      statusNode.textContent=["partial","error","complete"].includes(status)?"No usable market evidence was saved. Review the run details and try again.":"Target market selected · live market research can increase confidence.";
     }
   }
   renderResearchProgressWindow(status,status==="running"?researchProgressView():null);
   const feedback=$("research-run-feedback");
   if(feedback){
-    const errors=[...(state.market.researchErrors||[]),...(state.market.researchQuality?.gaps||[]).map(gap=>({provider:"Evidence coverage",message:gap})),...(["unavailable","partial"].includes(state.market.researchVerification?.status)?[{provider:state.market.researchVerification.provider||"Evidence reviewer",message:state.market.researchVerification?.reason||"Verification incomplete"}]:[])];const show=status==="error"||status==="partial";
+    const errors=[...(state.market.researchErrors||[]),...(state.market.researchQuality?.gaps||[]).map(gap=>({provider:"Evidence coverage",message:gap})),...(["unavailable","partial"].includes(state.market.researchVerification?.status)?[{provider:state.market.researchVerification.provider||"Evidence reviewer",message:state.market.researchVerification?.reason||"Verification incomplete"}]:[])];const show=["partial","error","complete"].includes(status)&&!count;
     feedback.hidden=!show;feedback.dataset.status=status;
-    if(show)feedback.innerHTML=`<div><span class="eyebrow">Research quality</span><h4>${status==="partial"?"Research coverage gaps":"Research run failed"}</h4><p>${status==="partial"?"Saved evidence is available. Incomplete checks remain clearly marked.":"No public evidence was saved. Review the scope and try again."}</p></div>${errors.length?`<details class="research-check-details" ${status==="error"?"open":""}><summary>View incomplete checks (${errors.length})</summary><ul>${errors.slice(0,6).map(item=>`<li><strong>${esc(item.provider||"Source")}</strong><span>${esc(item.message||"Request failed")}</span><small>${esc(item.query)}</small></li>`).join("")}</ul></details>`:`<p class="research-feedback-empty">The public research providers returned no usable results. Open the research settings to change sources or add specific URLs.</p>`}`;
+    if(show)feedback.innerHTML=`<div><span class="eyebrow">Research quality</span><h4>Research run failed</h4><p>No public evidence was saved. Review the scope and try again.</p></div>${errors.length?`<details class="research-check-details" ${status==="error"?"open":""}><summary>View incomplete checks (${errors.length})</summary><ul>${errors.slice(0,6).map(item=>`<li><strong>${esc(item.provider||"Source")}</strong><span>${esc(item.message||"Request failed")}</span><small>${esc(item.query)}</small></li>`).join("")}</ul></details>`:`<p class="research-feedback-empty">The public research providers returned no usable results. Open the research settings to change sources or add specific URLs.</p>`}`;
     else feedback.innerHTML="";
   }
   const actions=[["run-market-research","Quick Overview","Retry Quick Overview"],["run-detailed-research","Market Research","Retry Market Research"],["run-market-intelligence","Deep Analysis","Retry Deep Analysis"]];
@@ -1819,7 +1818,7 @@ let researchReportUi;
 function renderResearchReports(){
   if(!globalThis.LeadIntelResearchReport)return;
   // Viewing research must not create an extra stored report copy.
-  researchReportUi ||= globalThis.LeadIntelResearchReport.install({getState:()=>state,save:saveState,onStrategy:()=>window.dispatchEvent(new CustomEvent('leadintel:open-market-strategy'))});
+  researchReportUi ||= globalThis.LeadIntelResearchReport.install({getState:()=>state,save:saveState,onRetryReview:retryEvidenceReview,onRetryDiscovery:retryOpenAiDiscovery,onStrategy:()=>window.dispatchEvent(new CustomEvent('leadintel:open-market-strategy'))});
   researchReportUi.render();
 }
 window.LeadIntelStorageReports={
@@ -1877,7 +1876,6 @@ function strategyHandoffModel(){
   if(signals.length===1)warnings.push("Only one active buying signal. Companies can be found, but ranking will be narrow. At least 3 active signals are recommended.");
   else if(signals.length===2)warnings.push("Only 2 active buying signals. Companies can be found, but at least 3 active signals are recommended.");
   if(lowEvidenceCoverage)warnings.push("Fewer than 3 evidence sources were saved. Discovery confidence may be limited.");
-  if(incompleteResearch&&!earlierResearch)warnings.push(`Some research checks were unavailable; your ${evidence.length} saved sources will still be used.`);
   if(!monitoring.enabled&&!earlierResearch)warnings.push("Monitoring is off (optional). To enable scheduled checks once Strategy is active, go to Step 2 → Profile → Website Scanning → Monitor websites. Choose websites, buying signals and frequency, tick Enable monitoring, then click Save and close. Scheduled checks use your connected provider credits.");
   const providerStatus=globalThis.LeadIntelAttention?.providerStatus?.()||null;const providerConnected=provider=>Boolean(globalThis.LeadIntelAttentionModel?.providerConnected?.(providerStatus,provider));
   if(providerStatus){

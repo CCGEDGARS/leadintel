@@ -71,7 +71,7 @@
     let researchLabel='Market research not run';
     if(market.researchStatus==='running')researchLabel='Market research in progress';
     else if(researchStale)researchLabel='Saved market research is outdated';
-    else if(researchComplete)researchLabel=market.researchStatus==='partial'?'Research saved · partial coverage':'Market research completed';
+    else if(researchComplete)researchLabel='Market research available';
     const studioReady=studio&&everyField(studio.essentials,['offer','target','value','sender','company','meetingValue','calendly']);
     return {
       1:[

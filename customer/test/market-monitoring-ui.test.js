@@ -79,7 +79,7 @@ test('failed research keeps actionable diagnostics and clearly labels retry acti
 test('research status copy does not repeat the word research',()=>{
   assert.doesNotMatch(app,/\$\{modeLabel(?:\.toLowerCase\(\))?\} research/);
   assert.match(app,/title:\`\$\{retry\?"Retrying":"Researching"\} \$\{market\}\`/);
-  assert.match(app,/partially complete/);
+  assert.match(app,/Market research report ready/);
 });
 
 test('market research cannot remain indefinitely busy and exposes live progress',()=>{

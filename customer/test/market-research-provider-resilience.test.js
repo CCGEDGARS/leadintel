@@ -30,10 +30,9 @@ test('provider resilience is loaded before research starts and wraps the OpenAI 
   const evidenceView=fs.readFileSync(evidenceViewPath,'utf8');
   const app=fs.readFileSync(appPath,'utf8');
   assert.match(evidenceView,/market-research-provider-resilience\.js\?v=20260916-latency-fix-v2/);
-  assert.match(app,/import\s*{\s*withOpenAiRetry\s*,\s*cleanOpenAiResearchQuery\s*,\s*describePartialCoverage\s*}\s*from\s*['"]\.\/market-research-provider-resilience\.js\?v=20260916-latency-fix-v2&diagnostics=20261001-v1&timing=20261001-v1&market-provider-routing=20261119-v1['"]/);
+  assert.match(app,/import\s*{\s*withOpenAiRetry\s*,\s*cleanOpenAiResearchQuery\s*}\s*from\s*['"]\.\/market-research-provider-resilience\.js\?v=20260916-latency-fix-v2&diagnostics=20261001-v1&timing=20261001-v1&market-provider-routing=20261119-v1['"]/);
   assert.match(app,/withOpenAiRetry\(attempt=>\{assertMarketResearchRun\(run\)/);
   assert.match(app,/marketResearchRequest\(run,signal=>searchOpenAiWeb/);
-  assert.match(app,/describePartialCoverage\(/);
 });
 
 test('provider failures cannot trigger owner-funded retry routes',()=>{
@@ -133,16 +132,16 @@ test('research completion is prominent while provider gaps remain explicit',()=>
   assert.match(index,/market\.css\?v=20260924-completion-status-space-v1/);
   assert.match(index,/app\.js\?v=20260928-signal-research-plan-v1/);
   assert.match(index,/id="market-research-status" role="status" aria-live="polite"/);
-  assert.match(app,/complete-with-warning/);
+  assert.match(app,/outcome==="ready"\?"complete":status/);
   assert.match(app,/research-status-icon/);
-  assert.match(app,/source\$\{count===1\?"":"s"\} saved/);
+  assert.match(app,/outcome==="ready"\?"saved":"available"/);
   assert.match(css,/\.research-panel>\.research-status\[data-status="complete"\]/);
   assert.match(css,/min-height:112px/);
   assert.match(css,/margin:24px 0 16px/);
   assert.match(css,/@media\(max-width:680px\)[\s\S]*?min-height:0/);
   assert.match(css,/\.research-status-icon/);
   assert.match(css,/\.research-status-copy em/);
-  assert.match(app,/const show=status==="error"/);
+  assert.match(app,/const show=.*includes\(status\)&&!count/);
 });
 
 test('partial coverage offers an OpenAI-only recovery that preserves Firecrawl evidence',()=>{
@@ -150,16 +149,16 @@ test('partial coverage offers an OpenAI-only recovery that preserves Firecrawl e
   assert.match(app,/async function retryOpenAiDiscovery\(/);
   assert.match(app,/runMarketResearch\(state\.market\.researchMode,\{retryOnly:true\}\)/);
   assert.match(app,/mergeRetainedResearchEvidence\(previous.results,state.market.researchResults\)/);
-  assert.match(app,/data-extend-openai/);
-  assert.match(app,/Retry incomplete checks/);
+  assert.match(fs.readFileSync(require.resolve("../research-report.js"),"utf8"),/data-extend-openai/);
+  assert.match(fs.readFileSync(require.resolve("../research-report.js"),"utf8"),/Retry incomplete checks/);
   assert.match(app,/openAiRetryStatus/);
 });
 
 
 test('partial research offers one inline OpenAI extension action with live countdown progress',()=>{
   const app=fs.readFileSync(appPath,'utf8');
-  assert.match(app,/Retry incomplete checks/);
-  assert.match(app,/data-extend-openai/);
+  assert.match(fs.readFileSync(require.resolve("../research-report.js"),"utf8"),/Retry incomplete checks/);
+  assert.match(fs.readFileSync(require.resolve("../research-report.js"),"utf8"),/data-extend-openai/);
   assert.match(app,/function openAiRetryStatus/);
   assert.match(app,/s remaining/);
   assert.match(app,/AI discovery \${current}\/\${total} queries/);

@@ -80,7 +80,7 @@ test("workspace attention exposes only the next actionable requirement", () => {
 test("market research health labels distinguish not run, running and completed states", () => {
   assert.match(journey, /Market research not run/);
   assert.match(journey, /Market research in progress/);
-  assert.match(journey, /Market research completed/);
+  assert.match(journey, /Market research available/);
   assert.doesNotMatch(journey, /researchStatus==='running'\?'Market research in progress':'Market research completed'/);
 });
 
