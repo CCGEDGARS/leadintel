@@ -174,6 +174,9 @@ for(const mode of ['description','pdf','country only'])test('website-free '+mode
    await page.locator('#continue-market-strategy').click();
    await page.locator('#step-4.active').waitFor();
    assert.equal(await page.locator('#campaign-requirements').count(),0);
+   const toggles=page.locator('#signal-designer [data-signal-field="active"]');
+   assert.equal(await page.locator('#signal-designer [data-signal-field="active"]:checked').count(),0);
+   await toggles.first().check({force:true});
    await page.locator('#priority-buyer-role').fill('Procurement manager');
    await page.locator('#priority-buyer-role').blur();
    await page.locator('#activate-market-strategy').click();
