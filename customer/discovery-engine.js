@@ -315,10 +315,11 @@
     if(!/^\s*(?:#{1,6}\s*|\*{1,2})$/u.test(prefix)&&!plainStart)return '';
     // Contact lines may be list items, numbered ones too ("1. address / 2. phone", read on 1 Dec 2026).
     // The reader escapes a "+" that starts a number in a link label ("[\\+ 45 …](tel:…)").
-    const plainLine=line=>line.replace(/^(?:[-+*•>]|\d{1,2}[.)])\s+/,'').replace(/[*_]/g,'').replace(/\\(?=[+()\d.-])/g,'').replace(/\s+/g,' ').trim();
+    // A small picture without text in front of a phone or an address on the same line (an icon) belongs to that line.
+    const plainLine=line=>line.replace(/^(?:!\[\]\([^()\s@]*\)\s*)+(?=\S)/,'').replace(/^(?:[-+*•>]|\d{1,2}[.)])\s+/,'').replace(/[*_]/g,'').replace(/\\(?=[+()\d.-])/g,'').replace(/\s+/g,' ').trim();
     const lines=open.slice(at+name.length,at+name.length+1500).replace(/^\*{1,2}/,'').trimStart().split('\n').map(plainLine).filter(Boolean);
     const label='(?:direkte|dir|tlf|telefon|tel|mobil|mob|phone|e-?mail|mail|e-post|nr|nummer|[tme](?=\\s*[:.]))',number='[+\\d][\\d\\s().-]{5,}';
-    const part='(?:'+label+'[\\s.:]*){0,3}(?:'+number+')?',contact=new RegExp('^'+part+'(?:\\s*[/|·]\\s*'+part+'){0,2}$','i');
+    const part='(?:'+label+'[\\s.:]*){0,3}(?:'+number+')?',contact=new RegExp('^'+part+'(?:(?:\\s*[/|·]\\s*|\\s+)'+part+'){0,2}$','i');
     // The title line anchors the card's shape. It is the person's saved title, or — measured on 1 Dec 2026: the saved
     // title often differs from the page's, by language or by source — any role label, when the page has one card for the
     // name. A page that repeats the card (one person under several departments) still has one: every line that is the name
@@ -335,9 +336,11 @@
     // 30 Nov 2026). Then the name is a heading or in bold, the line above it is the person's title and nothing else, and
     // that title line starts a block (nothing, a heading, a picture, or the previous card's phone or address above it).
     const aboveLines=open.slice(0,lineStart).replace(/\s+$/,'').split('\n'),titleLine=plainLine(aboveLines.pop()||''),aboveTitle=aboveLines.join('\n').replace(/\s+$/,'').split('\n').pop()||'';
-    const titleAbove=!titleBelow&&!plainStart&&(titleLine.toLowerCase()===title.toLowerCase()||cardTitle(titleLine))&&(aboveTitle===''||/^\s*(?:#{1,6}\s|!\[)/.test(aboveTitle)||/(?:@[\w-]+(?:\.[\w-]+)+|\d[\d\s().-]{5,}\d)\)?\s*$/.test(aboveTitle));
+    // The title may also be a heading above a plain name ("## DIREKTØR / Name / Email: …", read on 1 Dec 2026).
+    const headingTitle=plainStart&&/^#{1,6}\s+\S/.test(titleLine)?titleLine.replace(/^#{1,6}\s+/,''):'';
+    const titleAbove=!titleBelow&&(!plainStart||Boolean(headingTitle))&&((headingTitle||titleLine).toLowerCase()===title.toLowerCase()||cardTitle(headingTitle||titleLine))&&(aboveTitle===''||/^\s*(?:#{1,6}\s|!\[)/.test(aboveTitle)||/(?:@[\w-]+(?:\.[\w-]+)+|\d[\d\s().-]{5,}\d)\)?\s*$/.test(aboveTitle));
     if(!titleBelow&&!titleAbove)return '';
-    seen.title=titleBelow?lines[0]:titleLine;
+    seen.title=titleBelow?lines[0]:headingTitle||titleLine;
     const found=new Set();
     const first=titleBelow?1:0;
     // Under the title a card may print up to two further role labels before its contact lines ("DIREKTØR / EJER OG
@@ -437,8 +440,9 @@
       for(const address of new Set((line.raw.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(value=>value.toLowerCase()))){
         if(!validResearchEmail(address,host))continue;
         for(let at=index-1;at>=Math.max(0,index-8);at--){
-          const name=lines[at].text;if(!nameShape(name))continue;
-          if(!people.has(name.toLowerCase()))for(const title of [lines[at+1]?.text||'',lines[at-1]?.text||'']){
+          // "**Name** Title" on one line: the bold part is the name, the rest of the line the title.
+          const inline=lines[at].raw.match(/^\s*(?:#{1,6}\s*)?\*\*([^*]+)\*\*\s+(\S.*)$/u),name=inline&&nameShape(clean(inline[1]))?clean(inline[1]):lines[at].text;if(!nameShape(name))continue;
+          if(!people.has(name.toLowerCase()))for(const title of inline&&name===clean(inline[1])?[strip(inline[2])]:[lines[at+1]?.text||'',lines[at-1]?.text||'']){
             if(!title||title.length>80||/@|\d{4}/.test(title)||nameShape(title))continue;
             const claim=officialStaffEmailClaim({name,publicName:name,title},row,host);
             if(claim?.email!==address)continue;
