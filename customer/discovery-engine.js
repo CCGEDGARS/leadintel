@@ -246,6 +246,10 @@
     if(words.length<2||words.length>4)return [];
     return [...new Set([words.map(word=>word[0]).join(''),words[0][0]+words[words.length-1][0]])].filter(local=>!STAFF_FUNCTION_MAILBOXES.has(local));
   }
+  // A portrait may itself be a link ("[![Name](picture)](page)", read on 1 Dec 2026: a staff page of 16 such cards gave
+  // no address). The link around a picture is dropped, so that the line reads as the portrait it is; a mail link stays,
+  // because its target is an address of the card.
+  function unlinkedPortraits(text){return String(text||'').replace(/\[(!\[[^\]]*\]\([^)]*\))\]\((?!\s*mailto:)[^)]*\)/gi,'$1');}
   // Where the person's name starts a card. A portrait on a line of its own whose alternative text is the person's name
   // (read as "!Name" once links are opened) may stand above the name heading; that line is not the name (seen live on
   // 30 Nov 2026: every card of a company's contact page began that way and none was read).
@@ -299,7 +303,7 @@
     if(row.evidenceKind==='model_summary')return '';
     // Cloudflare's address protection, as a direct read shows it, prints the address in the link label and adds the text
     // "[email protected]"; that text is dropped before links are opened, the printed address stays.
-    const open=decodePublishedEmailText(String(row.markdown||row.content||'')).replace(/[\r\u200b-\u200d\ufeff\u2060]/g,'').replace(/\[email[\s\u00a0]+protected\]/gi,' ').replace(/\[([^\]]*)\]\(mailto:([^)?\s]+)[^)]*\)/gi,(_,label,target)=>{let address=target;try{address=decodeURIComponent(target);}catch{}return label+' '+address.trim()+' ';}).replace(/\[([^\]]+)\]\([^)]*\)/g,'$1');
+    const open=unlinkedPortraits(decodePublishedEmailText(String(row.markdown||row.content||''))).replace(/[\r\u200b-\u200d\ufeff\u2060]/g,'').replace(/\[email[\s\u00a0]+protected\]/gi,' ').replace(/\[([^\]]*)\]\(mailto:([^)?\s]+)[^)]*\)/gi,(_,label,target)=>{let address=target;try{address=decodeURIComponent(target);}catch{}return label+' '+address.trim()+' ';}).replace(/\[([^\]]+)\]\([^)]*\)/g,'$1');
     // A mailto target may be written with encoded characters ("mailto:%20address", read on 1 Dec 2026); it is decoded,
     // so that the label and the target of one link are one address.
     // The heading or bold start is checked on this reading of the page, at the occurrence that is walked: with mailto
@@ -309,7 +313,7 @@
     // or the previous card's phone or address): a heading card stays the one that is walked and prose still proves nothing.
     const at=staffNameStart(open,name);if(at<0)return '';
     const lineStart=open.lastIndexOf('\n',at)+1,prefix=open.slice(lineStart,at),before=open.slice(0,lineStart).replace(/\s+$/,'').split('\n').pop()||'';
-    const headingNamed=new RegExp('^[ \\t]*(?:#{1,6}[ \\t]*|\\*{1,2})'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'mu').test(decodePublishedEmailText(String(row.markdown||row.content||'')).replace(/\[email[\s\u00a0]+protected\]/gi,' ').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1'));
+    const headingNamed=new RegExp('^[ \\t]*(?:#{1,6}[ \\t]*|\\*{1,2})'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'mu').test(unlinkedPortraits(decodePublishedEmailText(String(row.markdown||row.content||''))).replace(/\[email[\s\u00a0]+protected\]/gi,' ').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1'));
     // The person's own portrait directly above a plain name closes the block before it too (read as "!Name").
     const plainStart=!headingNamed&&prefix.trim()===''&&(before===''||before.trim()==='!'+name||/^\s*(?:#{1,6}\s|!\[)/.test(before)||/(?:@[\w-]+(?:\.[\w-]+)+|\d[\d\s().-]{5,}\d)\s*$/.test(before));
     if(!/^\s*(?:#{1,6}\s*|\*{1,2})$/u.test(prefix)&&!plainStart)return '';
@@ -399,7 +403,7 @@
     const host=companyIdentityDomain(domain),name=clean(person.publicName||person.name),title=clean(person.title);
     if(!host||row.sourceRead!==true||!EvidencePolicy.firstParty(row.url||row.metadata?.sourceURL,host)||!hasFullBuyerName(name)||!title)return null;
     const headed=headedStaffContacts(person,row,host);if(headed?.email)return headed;
-    const body=decodePublishedEmailText(String(row.markdown||row.content||'')).replace(/\[([^\]]+)\]\([^)]*\)/g,'$1');
+    const body=unlinkedPortraits(decodePublishedEmailText(String(row.markdown||row.content||''))).replace(/\[([^\]]+)\]\([^)]*\)/g,'$1');
     const at=staffNameStart(body,name);if(at<0)return null;
     const prefix=body.slice(body.lastIndexOf('\n',at)+1,at);
     if(!/^\s*(?:#{1,6}\s*|\*{1,2})?$/u.test(prefix))return null;
@@ -434,7 +438,11 @@
     if(!host||!url||row.sourceRead!==true||row.evidenceKind==='model_summary'||!EvidencePolicy.firstParty(url,host))return [];
     const strip=line=>line.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*/,'').replace(/[*_]/g,'').replace(/\s+/g,' ').trim();
     const lines=withoutInlineData(decodePublishedEmailText(String(row.markdown||row.content||''))).slice(0,60000).split(/\r?\n/).map(raw=>({raw,text:strip(raw)})).filter(line=>line.text||/mailto:/i.test(line.raw));
-    const nameShape=text=>/^\p{Lu}[\p{L}’'.-]+(?: \p{Lu}(?! *$)[\p{L}’'.-]*){0,3} \p{Lu}[\p{L}’'.-]+$/u.test(text)&&hasFullBuyerName(text);
+    // A name may hold a lower-case particle between its words ("Jon van Dijk").
+    const nameShape=text=>/^\p{Lu}[\p{L}’'.-]+(?: (?:\p{Lu}(?! *$)[\p{L}’'.-]*|van|von|de|der|den|af|ten|ter)){0,3} \p{Lu}[\p{L}’'.-]+$/u.test(text)&&hasFullBuyerName(text);
+    // A title in Title Case reads like a name ("Senior Projektleder"). It is a title when it is a role label and its last
+    // word ends in a role noun; a surname that merely holds a role word ("Salgaard") stays a name.
+    const titleCaseRole=text=>staffRoleLabel(text)&&/(?:leder|chef|direktør|fører|designer|manager|ingeniør|tekniker|konstruktør|koordinator|assistent|ansvarlig|medarbejder|rådgiver|konsulent|sælger|indkøber|planlægger|controller|bogholder|engineer|director|officer|specialist|supervisor|planner|purchaser|coordinator|technician|accountant|developer|consultant|advisor)$/i.test(text);
     const people=new Map();
     lines.forEach((line,index)=>{
       for(const address of new Set((line.raw.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(value=>value.toLowerCase()))){
@@ -443,14 +451,16 @@
           // "**Name** Title" on one line: the bold part is the name, the rest of the line the title.
           const inline=lines[at].raw.match(/^\s*(?:#{1,6}\s*)?\*\*([^*]+)\*\*\s+(\S.*)$/u),name=inline&&nameShape(clean(inline[1]))?clean(inline[1]):lines[at].text;if(!nameShape(name))continue;
           if(!people.has(name.toLowerCase()))for(const title of inline&&name===clean(inline[1])?[strip(inline[2])]:[lines[at+1]?.text||'',lines[at-1]?.text||'']){
-            if(!title||title.length>80||/@|\d{4}/.test(title)||nameShape(title))continue;
+            if(!title||title.length>80||/@|\d{4}/.test(title)||nameShape(title)&&!titleCaseRole(title))continue;
             const claim=officialStaffEmailClaim({name,publicName:name,title},row,host);
             if(claim?.email!==address)continue;
             // The card's own phone: a tel link or an international number between the name and the line after the address.
             const block=lines.slice(at+1,index+2).map(row=>row.raw).join('\n'),link=block.match(/\[([^\]]*)\]\(tel:[+\d][\d(). %-]*\)/i),phone=clean((link?.[1]||block.match(/\+\d[\d ().-]{7,25}/)?.[0]||'').replace(/[*_\\]/g,''));
             people.set(name.toLowerCase(),{name,title,email:address,quote:claim.quote,phone:validPublishedPhone(phone)&&phone.replace(/\D/g,'').length>=8?phone:''});break;
           }
-          break;
+          // Such a title stands between the name and the address. Where that line proved nobody, the name is looked for
+          // above it; any other line ends the search as before.
+          if(people.get(name.toLowerCase())?.email===address||!titleCaseRole(name))break;
         }
       }
     });

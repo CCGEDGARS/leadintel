@@ -56,3 +56,30 @@ test('a bold name with its title on the same line, and a title heading above a p
  assert.deepEqual(people(headed),[['Karla H. Holm','DIREKTØR'],['Jonas Berg','BOGHOLDER']]);
  assert.deepEqual(people(`**Karla Holm** har arbejdet hos os siden 2019 og kender alle kunder.\n\n${mail('kh')}`),[],'a sentence after a bold name');
 });
+
+// Read on 1 Dec 2026 (head-to-head, five fresh companies: 47 personal addresses by hand, 17 accepted by one press).
+// A staff page of 16 cards printed every name as a link under a linked portrait, with "T:" and "E:" contact lines and a
+// "read more" link closing the card: 7 people, no address. The portrait's link is not the name.
+test('a name printed as a link under its linked portrait starts a card',()=>{
+ const card=(name,title,phone,local)=>`[![${name}](https://eksempel-smedie.dk/u/p.jpg)](https://eksempel-smedie.dk/kontakt)\n\n[${name}](https://eksempel-smedie.dk/kontakt)\n\n${title}\n\nT: ${phone}\n\nE: ${mail(local)}\n\n[Læs mere →](https://eksempel-smedie.dk/medarbejder/${local})`;
+ const page=['## Ledelse','Featured',card('Karla Vinding Holm','Adm. direktør / Medejer','[+45 51 84 70 64](tel: +45 51 84 70 64)','kvh'),card('Jonas Berg','Chef for pladebearbejdning','+45 51 33 83 23','jb'),card('Mette Lund','Økonomi','[+45 24 63 68 52](tel:+4524636852)','ml')].join('\n\n');
+ assert.deepEqual(people(page),[['Karla Vinding Holm','Adm. direktør / Medejer'],['Jonas Berg','Chef for pladebearbejdning'],['Mette Lund','Økonomi']]);
+ for(const [name,local] of [['Karla Vinding Holm','kvh'],['Jonas Berg','jb'],['Mette Lund','ml']]){
+  const person=inventory(page).contacts.find(contact=>contact.name===name);
+  const attached=D.matchPublicBuyerDetails([{...person}],[row(page)],candidate.domain,candidate.company)[0];
+  assert.equal(D.acceptedOfficialBuyerEmail(candidate,JSON.parse(JSON.stringify(attached))),local+'@eksempel-smedie.dk',name);
+ }
+});
+
+// The same day: a title in Title Case ("Senior Projektleder", "Teknisk Designer") was taken for a second name and the
+// card gave nobody; a name with a lower-case particle ("Jon van Dijk") was no name at all.
+test('a title in Title Case that is a role, and a name with a lower-case particle, give people from their addresses',()=>{
+ const card=(name,title,local)=>`![](https://eksempel-smedie.dk/u/p.jpg)\n\n## ${name}\n\n${title}\n\n[+45 31 76 67 78](tel:+4531766778)\n\n${mail(local)}`;
+ const page=['## MONTAGE',card('Karla Holm','Senior Projektleder','karla'),card('Jonas Berg','Teknisk Designer','jonas'),card('Jon van Dijk','Assisterende Værkfører','jon')].join('\n\n');
+ assert.deepEqual(people(page),[['Karla Holm','Senior Projektleder'],['Jonas Berg','Teknisk Designer'],['Jon van Dijk','Assisterende Værkfører']]);
+});
+
+test('a second name under a name is still no title',()=>{
+ assert.deepEqual(people(`### Karla Holm\n\nJonas Salgaard\n\n${mail('kh')}`),[]);
+
+});
