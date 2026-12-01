@@ -113,6 +113,8 @@ test('website scan uses the saved brief and 12 answers, validates the quote, and
  w.LeadIntelDiscovery=engine;w.LeadIntelStep2Brief=schema;w.LeadIntelTargeting=require('../targeting-policy.js');
  const profileFn=ui.slice(ui.indexOf('function companyQualificationProfile('),ui.indexOf('\n}',ui.indexOf('function companyQualificationProfile('))+2);
  w.LeadIntelDiscoveryUI={companyQualificationProfile:w.eval('(function(){const discoveryMarket=m=>m.market;const canonicalDomain=LeadIntelDiscovery.canonicalDomain;'+profileFn+';return companyQualificationProfile;})()')};
+ const scoreFn=ui.slice(ui.indexOf('function companyFitScoreHtml('),ui.indexOf('function companyRankedCardHtml('));
+ w.LeadIntelDiscoveryUI.companyFitScoreHtml=w.eval('(function(){const esc=String;'+scoreFn+';return companyFitScoreHtml;})()');
  const answers=Object.fromEntries(schema.FIELD_IDS.map(id=>[id,'Saved answer for '+id]));
  answers.priority_offers='Glass greenhouses';answers.ideal_customer='US greenhouse dealers';
  const main={profile:{companyName:'Seller'},targetMarkets:['United States'],answers,market:{campaignRequirements:'Prioritize greenhouse dealers.'}};
@@ -127,7 +129,7 @@ test('website scan uses the saved brief and 12 answers, validates the quote, and
    if(path.includes('/websites/contacts'))return {ok:true,json:async()=>({url:'https://alpha.example/',fastResearch:true,rows:[{id:'one',name:'Alpha Tools',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:quote,selected:true}]})};
    const body=JSON.parse(options.body);assert.equal(body.task,'buyer-fit');
    const seller=JSON.parse(body.prompt.split(' Seller: ')[1].split('. Companies: ')[0]);prompts.push(seller);
-   const fit=seller.campaignRequirements.includes('dealers')?84:34;
+   const fit=seller.campaignRequirements.includes('dealers')?84:0;
    return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit,buyerRole:'Distributor',relationship:'buyer',offerId:'offer-0',reason:'Official catalogue lists a US dealer network.',openQuestion:'Does the dealer accept private-label units?',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})};
  };
  await wait();d.querySelector('#website-scanning-open').click();
@@ -135,6 +137,10 @@ test('website scan uses the saved brief and 12 answers, validates the quote, and
  d.querySelector('[data-scan-action="scan"]').click();await wait();await wait();
  const results=()=>d.querySelector('#website-scanning-results').textContent;
  assert.match(results(),/84\/100/);assert.match(results(),/private-label units/);assert.equal(prompts.length,1);
+ assert.equal(d.querySelectorAll('.website-scan-table th')[2].textContent,'Company fit');
+ assert.equal(d.querySelector('.website-scan-score-cell .company-row-score strong').textContent,'84/100');
+ assert.equal(d.querySelector('.website-scan-score-cell .company-row-score small').textContent,'Current score');
+ assert.equal(d.querySelector('.website-scan-fit-details').open,false);
  assert.deepEqual(prompts[0].questionnaire,answers);
  let saved=JSON.parse(w.localStorage.getItem(key)),row=saved.websiteScans.items[0].rows[0];
  const candidate={...w.LeadIntelWebsiteScanning.fitCandidate(row),buyerFit:row.assessment.buyerFit};
@@ -147,7 +153,7 @@ test('website scan uses the saved brief and 12 answers, validates the quote, and
  w.LeadIntelWebsiteScanUI.refresh();assert.match(results(),/84\/100/);
  d.querySelector('[data-scan-action="assess"]').click();await wait();assert.equal(prompts.length,1);
  saved.market.campaignRequirements='Prioritize commercial installers.';w.localStorage.setItem(key,JSON.stringify(saved));w.dispatchEvent(new w.CustomEvent('leadintel:workspace-dirty'));
- assert.match(results(),/Project criteria changed/);assert.doesNotMatch(results(),/84\/100/);
- d.querySelector('[data-scan-action="assess"]').click();await wait();assert.match(results(),/34\/100/);assert.equal(prompts.length,2);
+ assert.equal(d.querySelector('.website-scan-score-cell').textContent,'Awaiting score');assert.match(results(),/Project criteria changed/);assert.doesNotMatch(results(),/84\/100/);
+ d.querySelector('[data-scan-action="assess"]').click();await wait();assert.equal(d.querySelector('.website-scan-score-cell strong').textContent,'0/100');assert.equal(prompts.length,2);
  w.close();
 });
