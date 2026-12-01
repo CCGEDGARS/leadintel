@@ -3873,14 +3873,19 @@
       const body=withoutInlineData(String(row.markdown||row.content||'')).slice(0,60000);
       if(!/contact|kontakt|team|staff|people|management|leadership|personal|om-oss|about/i.test(url)&&!/^#{1,4}\s*(?:personal|team|staff|people|management|leadership|ledning)\b/im.test(body))continue;
       const lines=[],linkedLines=new Set();
-      let staffSection=/\/(?:team|staff|people|management|leadership|ledning|personal)(?:\/|$)/i.test(new URL(url).pathname);
+      let staffSection=/\/(?:team|staff|people|management|leadership|ledning|personal)(?:\/|$)/i.test(new URL(url).pathname),legalSectionLevel=0;
       for(const rawLine of body.split(/\r?\n/)){
         const line=rawLine.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|[*_]/g,'').trim();
         if(!line)continue;
         // A navigation link to "Meet Our Staff" is not the start of the directory.
         const linkedLabel=/^\s*\[[^\]]+\]\(https?:[^)]+\)\s*$/i.test(rawLine);
         if(linkedLabel&&/^(?:(?:our|meet (?:our|the))\s+)?(?:staff|team|people|leadership)$/i.test(line)){lines.push('');continue;}
-        if(/^#{1,6}\s+(?:cookie|privacy|preferences|navigation)\b/i.test(rawLine)){staffSection=false;lines.push('');continue;}
+        const level=rawLine.match(/^\s*(#{1,6})\s/)?.[1].length||0;
+        if(level&&/^(?:cookie|privacy|preferences|navigation)\b/i.test(line)){legalSectionLevel=level;lines.push('');continue;}
+        if(legalSectionLevel){
+          if(!level||level>legalSectionLevel)continue;
+          legalSectionLevel=0;
+        }
         if(linkedLabel&&!staffSection)continue;
         if(/^(?:(?:our|meet (?:our|the)|vårt|våra)\s+)?(?:personal|team|staff|people|management|leadership|ledning|komanda|darbinieki|vadība)\s*[:.]?$/iu.test(line)){staffSection=true;continue;}
         if(/^\s*#{1,6}\s/.test(rawLine)&&isNonPersonBuyerHeading(line)){if(staffSection)lines.push('');continue;}
