@@ -447,3 +447,30 @@ test('a heading "Contact" or "Contact <first name>" between the title and the co
  none(`### Karla Holm\n\nTeknisk Chef\n\n+45 2886 1953\n\n### CONTACT\n\nkh@${domain}`,'a contact heading after the card\'s contact lines starts something else');
  none(`### Karla Holm\n\nTeknisk Chef\n\n### CONTACT KARLA\n\n### CONTACT KARLA\n\nkh@${domain}`,'only one such heading');
 });
+
+// Read on 1 Dec 2026 with the platform's reader settings: a contact page prints each card's contact lines as a numbered list.
+test('a card whose contact lines are a numbered list gives the address',()=>{
+ const numbered=(name,title,local)=>`![${name}](https://${domain}/files/${local}.jpeg)\n\n${name}\n\n${title}\n\n1. [${local}@${domain}](mailto:${local}@${domain})\n2. [+45 63 63 16 01](tel:+4563631601)\n3. [+45 40 26 16 08](tel:+4540261608)`;
+ const row=page(['- CVR: 12345678',numbered('Karla Holm','Teknisk Chef','kh'),numbered('Jonas Berg','Produktionschef','jb')].join('\n\n'));
+ for(const [name,title,local] of [['Karla Holm','Teknisk Chef','kh'],['Jonas Berg','Produktionschef','jb']]){
+  const person=attach(buyer(name,title),row);
+  assert.equal(person.publicEmail,local+'@'+domain,name);assert.equal(accepted(person),local+'@'+domain,name+': after a reload');
+ }
+ const two=page(`### Karla Holm\nTeknisk Chef\n1. [kh@${domain}](mailto:kh@${domain})\n2. [jb@${domain}](mailto:jb@${domain})`);
+ assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),two).publicEmail||'','','two addresses in a numbered card');
+ const prose=page(`### Karla Holm\nTeknisk Chef\n1. Skriv til os i dag\n2. [kh@${domain}](mailto:kh@${domain})`);
+ assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),prose).publicEmail||'','','a numbered sentence is still a sentence');
+});
+
+// Read on 1 Dec 2026: four cards of one staff page write the link as "mailto:%20address" (an encoded space before the
+// address). The label and the target are one address, not two.
+test('an encoded space in a mailto target does not make a second address',()=>{
+ const spaced=(name,title,local,shown=local)=>`![](https://${domain}/u/${local}.png)\n\n#### ${name}\n\n${title}\n\n[${shown}@${domain}](mailto:%20${shown}@${domain})\n\n[+45 5077 7679](tel:%20+4550777679)`;
+ const row=page(['## Project Managers',spaced('Karla Holm','Teknisk Chef','kh'),spaced('Jonas Berg','Ingeniør','jbe','JBE')].join('\n\n'));
+ for(const [name,title,local] of [['Karla Holm','Teknisk Chef','kh'],['Jonas Berg','Ingeniør','jbe']]){
+  const person=attach(buyer(name,title),row);
+  assert.equal(person.publicEmail,local+'@'+domain,name);assert.equal(accepted(person),local+'@'+domain,name+': after a reload');
+ }
+ const other=page(`#### Karla Holm\n\nTeknisk Chef\n\n[kh@${domain}](mailto:%20jb@${domain})`);
+ assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),other).publicEmail||'','','a label and a target that differ are still two addresses');
+});

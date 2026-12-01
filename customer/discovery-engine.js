@@ -299,7 +299,9 @@
     if(row.evidenceKind==='model_summary')return '';
     // Cloudflare's address protection, as a direct read shows it, prints the address in the link label and adds the text
     // "[email protected]"; that text is dropped before links are opened, the printed address stays.
-    const open=decodePublishedEmailText(String(row.markdown||row.content||'')).replace(/\r/g,'').replace(/\[email[\s\u00a0]+protected\]/gi,' ').replace(/\[([^\]]*)\]\(mailto:([^)?\s]+)[^)]*\)/gi,'$1 $2 ').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1');
+    const open=decodePublishedEmailText(String(row.markdown||row.content||'')).replace(/\r/g,'').replace(/\[email[\s\u00a0]+protected\]/gi,' ').replace(/\[([^\]]*)\]\(mailto:([^)?\s]+)[^)]*\)/gi,(_,label,target)=>{let address=target;try{address=decodeURIComponent(target);}catch{}return label+' '+address.trim()+' ';}).replace(/\[([^\]]+)\]\([^)]*\)/g,'$1');
+    // A mailto target may be written with encoded characters ("mailto:%20address", read on 1 Dec 2026); it is decoded,
+    // so that the label and the target of one link are one address.
     // The heading or bold start is checked on this reading of the page, at the occurrence that is walked: with mailto
     // targets visible the name's first occurrence can be another one than in the text the caller looked at.
     // Contact pages often print every name as a plain line. Only where the page never shows this person's name as a heading
@@ -311,8 +313,9 @@
     // The person's own portrait directly above a plain name closes the block before it too (read as "!Name").
     const plainStart=!headingNamed&&prefix.trim()===''&&(before===''||before.trim()==='!'+name||/^\s*(?:#{1,6}\s|!\[)/.test(before)||/(?:@[\w-]+(?:\.[\w-]+)+|\d[\d\s().-]{5,}\d)\s*$/.test(before));
     if(!/^\s*(?:#{1,6}\s*|\*{1,2})$/u.test(prefix)&&!plainStart)return '';
+    // Contact lines may be list items, numbered ones too ("1. address / 2. phone", read on 1 Dec 2026).
     // The reader escapes a "+" that starts a number in a link label ("[\\+ 45 …](tel:…)").
-    const plainLine=line=>line.replace(/^[-+*•>]\s+/,'').replace(/[*_]/g,'').replace(/\\(?=[+()\d.-])/g,'').replace(/\s+/g,' ').trim();
+    const plainLine=line=>line.replace(/^(?:[-+*•>]|\d{1,2}[.)])\s+/,'').replace(/[*_]/g,'').replace(/\\(?=[+()\d.-])/g,'').replace(/\s+/g,' ').trim();
     const lines=open.slice(at+name.length,at+name.length+1500).replace(/^\*{1,2}/,'').trimStart().split('\n').map(plainLine).filter(Boolean);
     const label='(?:direkte|dir|tlf|telefon|tel|mobil|mob|phone|e-?mail|mail|e-post|nr|nummer|[tme](?=\\s*[:.]))',number='[+\\d][\\d\\s().-]{5,}';
     const part='(?:'+label+'[\\s.:]*){0,3}(?:'+number+')?',contact=new RegExp('^'+part+'(?:\\s*[/|·]\\s*'+part+'){0,2}$','i');
@@ -625,7 +628,7 @@
         const url=normalizeUrl(row?.url||row?.metadata?.sourceURL||row?.metadata?.url);
         if(!url)continue;
         const official=EvidencePolicy.firstParty(url,domain),company=clean(companyName||person.organization);
-        const body=decodePublishedEmailText(row.markdown||row.content||'');
+        const body=withoutInlineData(decodePublishedEmailText(row.markdown||row.content||''));
         // External listings require underlying text, a named company-domain
         // address and the employer. A generated summary cannot establish contact ownership.
         if(!official&&(!fullName||!body||!company||!body.toLowerCase().includes(company.toLowerCase())||!sourcedBuyerEmails(person,domain,[{url,markdown:body}],company).some(item=>item.email.endsWith('@'+domain))))continue;
@@ -3343,6 +3346,9 @@
   function contactResearchUrl(value){
     try{const u=new URL(value);if(/^\/cdn-cgi\/l\/email-protection(?:\/|$)/i.test(u.pathname)||!['https:','http:'].includes(u.protocol)||u.username||u.password||u.port&&u.port!=='443'||!u.hostname.includes('.')||/^(?:\d+\.){3}\d+$|[:\[\]]|(?:^|\.)(?:localhost|local|internal|test)$/i.test(u.hostname)||[...u.searchParams.keys()].some(key=>/token|credential|signature|api.?key|authorization/i.test(key)))return '';u.hash='';u.searchParams.delete('nav');u.searchParams.delete('cookie-settings');if(u.searchParams.get('search')==='true')u.searchParams.delete('search');return u.href;}catch{return '';}
   }
+  // Inline "data:" pictures (icons, maps) can be most of a page's text: 59,000 of 94,000 characters on a contact page read
+  // on 1 Dec 2026, with the staff section behind them. They carry nothing to read and are emptied before a page is cut.
+  function withoutInlineData(text){return String(text||'').replace(/\(data:[^)\s]*\)/g,'()');}
   function companyContactLinks(row){
     const base=row.url||row.metadata?.sourceURL,body=String(row.markdown||row.content||'');
     return [...[...body.matchAll(/\[([^\]]*)\]\(([^\s)]+)\)/g)].map(match=>({href:match[2],label:match[1]})),...(row.links||[]).map(link=>typeof link==='string'?{href:link,label:''}:{href:link.url||link.href,label:link.text||''})].flatMap(link=>{try{const url=contactResearchUrl(new URL(link.href,base).href);return url?[{url,label:clean(link.label).slice(0,160)}]:[];}catch{return [];}});
@@ -3397,7 +3403,7 @@
       const url=normalizeUrl(row.url||row.metadata?.sourceURL);
       const provenance=companyContactSource(row,candidate);if(!provenance)continue;
       sourcePages.push(url);sourceEvidence.push(provenance);
-      const body=decodePublishedEmailText(String(row.markdown||row.content||row.text||'')).slice(0,60000);
+      const body=withoutInlineData(decodePublishedEmailText(String(row.markdown||row.content||row.text||''))).slice(0,60000);
       if(provenance.kind==='official'){
         for(const leader of officialLeadershipInProse(body,url,candidate)){
           const key=leader.name.toLowerCase();
@@ -3759,7 +3765,7 @@
     for(const row of rows){
       const url=normalizeUrl(row.url||row.metadata?.sourceURL);
       if(row.sourceRead!==true||!profile.companyDomain||companyIdentityDomain(url)!==companyIdentityDomain(profile.companyDomain))continue;
-      const body=String(row.markdown||row.content||'').slice(0,60000);
+      const body=withoutInlineData(String(row.markdown||row.content||'')).slice(0,60000);
       if(!/contact|kontakt|team|staff|people|management|leadership|personal|om-oss|about/i.test(url)&&!/^#{1,4}\s*(?:personal|team|staff|people|management|leadership|ledning)\b/im.test(body))continue;
       const lines=[];
       let staffSection=/\/(?:team|staff|people|management|leadership|ledning|personal)(?:\/|$)/i.test(new URL(url).pathname);

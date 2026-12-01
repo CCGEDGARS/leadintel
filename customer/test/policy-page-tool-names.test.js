@@ -15,3 +15,18 @@ test('a named person with a role line of their own on a policy page stays a pers
  assert.deepEqual(names([row('privacy-policy/',dpo)]),['Karla Holm']);
  assert.deepEqual(names([row('management/','# Management\n### Karla Holm Managing Director\n[+45 12 34 56 78](tel:+4512345678)')]),['Karla Holm']);
 });
+
+// Read on 1 Dec 2026 with the platform's reader settings: a contact page of 94,000 characters, 59,000 of them inline
+// "data:" pictures (icons in the menu and a map). The staff section starts at character 83,000, behind the 60,000 the
+// inventory reads, so the page gave no people at all.
+test('inline pictures do not push a staff section out of the part of the page that is read',()=>{
+ const icon='[![](data:image/svg+xml,'+'%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%20150%2054%27%3E%3C/svg%3E'.repeat(12)+')]('+candidate.website+')';
+ const staff='## Management\n\n![](https://eksempel-hydraulik.dk/uploads/karla.png)\n\n#### Karla Holm\n\nCEO\n\n[kh@eksempel-hydraulik.dk](mailto:kh@eksempel-hydraulik.dk)\n\n[+45 4244 0444](tel:42440444)';
+ const markdown='# Contact\n\n'+Array.from({length:70},()=>icon).join('\n\n')+'\n\n'+staff;
+ assert.ok(markdown.indexOf('## Management')>60000,'the fixture puts the staff section behind the limit: '+markdown.indexOf('## Management'));
+ const inventory=D.officialCompanyContactInventory([row('contact/',markdown)],candidate);
+ assert.deepEqual(inventory.contacts.map(person=>[person.name,person.title]),[['Karla Holm','CEO']]);
+ // The same person gets the card's address: matching reads the page under the same limit.
+ const person=D.matchPublicBuyerDetails([{...inventory.contacts[0]}],[row('contact/',markdown)],candidate.domain,candidate.company)[0];
+ assert.equal(person.publicEmail,'kh@eksempel-hydraulik.dk');
+});
