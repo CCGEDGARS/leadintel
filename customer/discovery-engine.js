@@ -422,6 +422,36 @@
     // evidence is read back as (acceptedOfficialBuyerEmail), with nothing of the card's other lines or of a neighbour.
     return {email,url:normalizeUrl(row.url||row.metadata?.sourceURL),quote:clean(name+' '+(seen.title||title)+' '+email)};
   }
+  // People from the address side. The inventory's layouts and role words miss most cards (measured on 1 Dec 2026 on twenty
+  // staff pages: about 110 personal own-domain addresses, 50 people). A card is also a person when its address proves it:
+  // for an own-domain personal address, the nearest name line above it (at most eight lines) with the line beside the name
+  // as the title — and only when the strict card reading above attaches that very address to that name.
+  function staffCardPeople(row={},domain=''){
+    const host=companyIdentityDomain(domain),url=normalizeUrl(row.url||row.metadata?.sourceURL);
+    if(!host||!url||row.sourceRead!==true||row.evidenceKind==='model_summary'||!EvidencePolicy.firstParty(url,host))return [];
+    const strip=line=>line.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*/,'').replace(/[*_]/g,'').replace(/\s+/g,' ').trim();
+    const lines=withoutInlineData(decodePublishedEmailText(String(row.markdown||row.content||''))).slice(0,60000).split(/\r?\n/).map(raw=>({raw,text:strip(raw)})).filter(line=>line.text||/mailto:/i.test(line.raw));
+    const nameShape=text=>/^\p{Lu}[\p{L}’'.-]+(?: \p{Lu}(?! *$)[\p{L}’'.-]*){0,3} \p{Lu}[\p{L}’'.-]+$/u.test(text)&&hasFullBuyerName(text);
+    const people=new Map();
+    lines.forEach((line,index)=>{
+      for(const address of new Set((line.raw.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(value=>value.toLowerCase()))){
+        if(!validResearchEmail(address,host))continue;
+        for(let at=index-1;at>=Math.max(0,index-8);at--){
+          const name=lines[at].text;if(!nameShape(name))continue;
+          if(!people.has(name.toLowerCase()))for(const title of [lines[at+1]?.text||'',lines[at-1]?.text||'']){
+            if(!title||title.length>80||/@|\d{4}/.test(title)||nameShape(title))continue;
+            const claim=officialStaffEmailClaim({name,publicName:name,title},row,host);
+            if(claim?.email!==address)continue;
+            // The card's own phone: a tel link or an international number between the name and the line after the address.
+            const block=lines.slice(at+1,index+2).map(row=>row.raw).join('\n'),link=block.match(/\[([^\]]*)\]\(tel:[+\d][\d(). %-]*\)/i),phone=clean((link?.[1]||block.match(/\+\d[\d ().-]{7,25}/)?.[0]||'').replace(/[*_\\]/g,''));
+            people.set(name.toLowerCase(),{name,title,email:address,quote:claim.quote,phone:validPublishedPhone(phone)&&phone.replace(/\D/g,'').length>=8?phone:''});break;
+          }
+          break;
+        }
+      }
+    });
+    return [...people.values()];
+  }
   function sourcedBuyerEmails(person={},domain='',rows=[],company=''){
     const name=clean(person.publicName||person.name),host=companyIdentityDomain(domain),findings=[];
     if(!emailNameParts(person)||!host)return findings;
@@ -3477,6 +3507,12 @@
         for(const field of ['publicPhone','publicPhoneUrl','publicLinkedinUrl'])if(!merged[field]&&prior?.[field])merged[field]=prior[field];
         merged.companyChannels=[...new Map([...(prior?.companyChannels||[]),...companyChannels].map(channel=>[channel.value+'|'+channel.url,channel])).values()];
         contacts.set(key,merged);
+      }
+      // Cards the layouts above did not read, proven by their own address.
+      if(provenance.kind==='official')for(const found of staffCardPeople({...row,url},candidate.domain)){
+        const key=found.name.toLowerCase();if(contacts.has(key))continue;
+        const channel=addChannel(found.email,found.name,found.quote);
+        contacts.set(key,{id:'public-'+slug(url+'|'+key),name:found.name,publicName:found.name,title:found.title,organization:candidate.company,companyContactSource:'official_staff',publicNameUrl:url,publicPhone:found.phone,publicPhoneUrl:found.phone?url:'',publicLinkedinUrl:'',companyChannels:channel?[channel]:[]});
       }
       // General company channels do not require a named employee card.
       for(const match of body.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi))if(companyIdentityDomain(match[0].split('@')[1])===domain)addChannel(match[0],'',body.slice(Math.max(0,match.index-100),match.index+300));
