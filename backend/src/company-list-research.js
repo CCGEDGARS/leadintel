@@ -175,16 +175,22 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   if(s.flying?.length){for(const id of s.flying){const prior=s.receipts.find(r=>r.id===id);if(prior?.status==='started'){prior.status='interrupted';s.operationTotals.interrupted++;}}s.flying=[];}
   const guard=async()=>{const live=await sql(env,`SELECT id FROM company_lists WHERE id=? AND lease_token=? AND status='running' AND ${authority}`,row.id,token).first();if(!live)throw error('Research authority changed.','authority',403);};
   let evidenceWrite;
+  // One register entry is one company, whatever address the search found it under (1 Dec 2026: a company was kept
+  // under its own site and again under a hosted careers page, both rows with the same register entry). The row kept
+  // first stays; a company the register did not name has no key and is never taken for another.
+  const registerKey=r=>r?.registerKey||(r?.target?.register?.id?`${r.target.register.registry}:${r.target.register.id}`:'');
+  const keptElsewhere=candidate=>{const key=registerKey(candidate);return Boolean(key)&&s.results.some(prior=>prior.domain!==candidate.domain&&registerKey(prior)===key);};
   const retain=result=>{
    const index=s.results.findIndex(prior=>prior.domain===result.domain);
    if(index>=0&&s.results[index].score>result.score)return;
+   if(index<0&&keptElsewhere(result))return;
    let entry=result;
    // Larger lists grow one independent row per company. Also spill unusually
    // detailed short lists before the combined D1 owner row reaches 2 MB.
    if(criteria.count>20||s.evidenceCheckpoint||new TextEncoder().encode(JSON.stringify([criteria,s,result])).length>512*1024){
     s.evidenceCheckpoint=crypto.randomUUID();
     const encoded=JSON.stringify(result);
-    entry={evidenceId:s.evidenceCheckpoint,evidenceBytes:new TextEncoder().encode(encoded).byteLength,company:result.company,domain:result.domain,score:result.score,matchCount:result.matches.length};
+    entry={evidenceId:s.evidenceCheckpoint,evidenceBytes:new TextEncoder().encode(encoded).byteLength,company:result.company,domain:result.domain,score:result.score,matchCount:result.matches.length,...(registerKey(result)?{registerKey:registerKey(result)}:{})};
     evidenceWrite=sql(env,`INSERT INTO company_list_evidence(workspace_id,list_id,domain,evidence_id,result_json)
      SELECT workspace_id,id,?,?,? FROM company_lists WHERE id=? AND workspace_id=? AND lease_token=? AND json_extract(state_json,'$.evidenceCheckpoint')=?
      ON CONFLICT(workspace_id,list_id,domain) DO UPDATE SET evidence_id=excluded.evidence_id,result_json=excluded.result_json`,
@@ -500,6 +506,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      const outcome=M.targetOutcome(candidate,facts,criteria);
      if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence');
      else if(outcome.excluded)finishTask(task,outcome.reason,'rejected');
+     else if(keptElsewhere(outcome.candidate))finishTask(task,'The register names a company this list already holds.','resolved','same_register_entry');
      else{task.candidate=outcome.candidate;task.registerChecked=true;}
     }else if(task.candidate&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
      await checkProjectFacts(task,pages,(kind,target,fn)=>laneOperation(lane,kind,target,fn));
@@ -717,6 +724,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
        const outcome=M.targetOutcome(candidate,facts,criteria);
        if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence');
      else if(outcome.excluded)finishTask(task,outcome.reason,'rejected');
+       else if(keptElsewhere(outcome.candidate))finishTask(task,'The register names a company this list already holds.','resolved','same_register_entry');
        else{task.candidate=outcome.candidate;task.registerChecked=true;s.reason='Reviewing source evidence before counting a match';}
       }else if(task.candidate&&strict&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
        await checkProjectFacts(task,pages,operation);
