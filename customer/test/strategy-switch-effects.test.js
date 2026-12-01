@@ -28,7 +28,7 @@ test('buyer roles follow enabled non-core ICP when core is off',()=>{
  assert.equal(Discovery.buyerRolesForTarget({profile,market:{icps}},{}),'Hotel manager');
 });
 test('discovery qualification consumes selected ICP fields and preserves exclusions',()=>{
- const source=fn(ui,'function companyQualificationProfile(','\n',);
+ const source=fn(ui,'function companyQualificationProfile(','\n}')+'\n}';
  const context={LeadIntelDiscovery:Discovery,main:{profile,market:{icps},answers:{exclusions:'blocked.example'},targetMarkets:['Latvia']},canonicalDomain:x=>x,window:{LeadIntelMarket:Market,LeadIntelTargeting:{profileFields:()=>({targetMarkets:'Latvia'})}}};
  context.discoveryMarket=main=>main.market;
  const result=vm.runInNewContext(source+';companyQualificationProfile(main)',context);
