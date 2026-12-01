@@ -198,7 +198,7 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  assert.ok(first('company website')<first('Apollo identities'));
  assert.ok(first('AI search plan')<first('company website'));
  assert.ok(first('public people search')<first('Apollo identities'));
- // Website Find buyers is a decision-maker run (30 Nov 2026): no company dossier before the list, free contact checks only.
+ // Website contact discovery skips the company dossier and preserves the separate paid reveal actions.
  assert.ok(!sequence.includes('company research'),'the company dossier must not run for website Find buyers');
  assert.ok(first('public people search')<first('priority email lookup'));
  const callsBeforeReload=[...sequence];

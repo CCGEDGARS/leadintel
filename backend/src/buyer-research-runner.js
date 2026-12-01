@@ -36,6 +36,7 @@ function restoreSearch(value){const rows=value.rows||[];Object.defineProperty(ro
 export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowMs=50000,services={},clock=Date.now,jobId}={}){
  const results=[];
  for(let n=0;n<maxJobs;n++){
+  let continuation;
   const invocationBudget=env.bookInvocationBudget;
   if(invocationBudget&&!invocationBudget.admit(160))break;
   try{
@@ -538,8 +539,22 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    // Revocation cannot authorize a result write; only settle the stale job metadata.
    if(!updated.meta.changes)await stmt(env,"UPDATE buyer_research_jobs SET status=?,lease_token=NULL,lease_until=0,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token=? AND status='running'",status==='canceled'?'canceled':'queued',row.id,lease).run();
    results.push({id:row.id,status:updated.meta.changes?status:'discarded',phase,completedTasks:changed});
+   // A website job can use the unused part of this slice after saving its checkpoint.
+   // Leave time for the next provider and reacquire the lease before doing more work.
+   if(decisionMakers&&updated.meta.changes&&status==='queued'&&nextPhase[row.phase]===phase&&!invocationExhausted){
+    const timeLeft=windowMs-(clock()-start);
+    const minimum={identities:16000,contacts:31000,review:46000}[phase];
+    if(minimum&&timeLeft>=minimum)continuation={jobId:row.id,windowMs:timeLeft};
+   }
   }
   }finally{invocationBudget?.release(160);}
+  if(continuation){
+   const [next]=await runBuyerResearchJobs(env,{...continuation,maxJobs:1,now:clock(),clock,services});
+   if(next){
+    const prior=results.pop();
+    results.push({...next,completedTasks:prior.completedTasks+next.completedTasks});
+   }
+  }
  }
  return results;
 }

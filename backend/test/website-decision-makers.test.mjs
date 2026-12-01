@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
-import {startBuyerJob,readBuyerJob} from '../src/buyer-research-store.js';
+import {startBuyerJob,readBuyerJob,publicBuyerJob} from '../src/buyer-research-store.js';
 import {putCustomerState} from '../src/customer-state.js';
 import {runBuyerResearchJobs} from '../src/buyer-research-runner.js';
 import '../../customer/discovery-engine.js';
@@ -14,7 +14,7 @@ const prose='Small and medium size dealers and garden centers: the owner decides
 const staffPage='# Meet Our Staff - EXACO\n\nExaco, a small family-run business started in 1988.\n\n#### General Manager\n\n![](https://exaco.com/a.jpg)\n\n#### Scott Richey\n\nGeneral Manager\n\n#### Our Staff\n\n![](https://exaco.com/b.jpg)\n\n#### Claudia\n\nCustomer Service Manager\n\n#### Meet the Founders\n\n![](https://exaco.com/c.jpg)\n\n#### Kim Cook\n\nFounder\n\nRead Bio\n\n![](https://exaco.com/d.jpg)\n\n#### Andrew Cook\n\nFounder\n\nRead Bio\n';
 const pages=new Map([[home,'# EXACO\n\nPremium European Greenhouses. [Meet Our Staff]('+staff+') [Contact](https://exaco.com/contact-us/)\n\nCall Now: (877) 760-8500'],[staff,staffPage],['https://exaco.com/contact-us/','EXACO Trading Co. 16001 Impact Way, Pflugerville, TX 78660. Toll free (877) 760-8500']]);
 
-for(const scan of [{websiteScanId:'scan-exaco-1'},{}])test('website Find buyers'+(scan.websiteScanId?'':' (older saved scan without an id)')+' runs the decision-maker sequence without a dossier and ranks the General Manager first',{timeout:60000},async t=>{
+for(const scan of [{websiteScanId:'scan-exaco-1'},{}])test('website Find contacts'+(scan.websiteScanId?'':' (older saved scan without an id)')+' runs the decision-maker sequence without a dossier and ranks the General Manager first',{timeout:60000},async t=>{
  const f=await buyerJobsFixture(t),calls={dossier:0,metered:[],publicIndex:[],review:0,apollo:0};
  const services={
   read:async url=>{const markdown=pages.get(url);if(!markdown)throw Error('Page unavailable in fixture');return {url,markdown,links:[...pages.keys()],metadata:{sourceURL:url,source:'direct-fallback'},researchTrace:[{provider:'direct',status:'succeeded',operation:'extract',results:1}]};},
@@ -39,10 +39,16 @@ for(const scan of [{websiteScanId:'scan-exaco-1'},{}])test('website Find buyers'
  for(let pass=0;pass<30;pass++){
   row=await readBuyerJob(f.env,workspaceId,{id:job.id});
   if(!['queued','running'].includes(row.status))break;
-  phases.push(row.phase);await runBuyerResearchJobs(f.env,{jobId:job.id,maxJobs:1,windowMs:2000,services});
+  phases.push(row.phase);
+  const continueImmediately=scan.websiteScanId&&pass===0;
+  await runBuyerResearchJobs(f.env,{jobId:job.id,maxJobs:1,windowMs:continueImmediately?50000:2000,services});
+  if(continueImmediately)assert.equal(calls.apollo,1,'the first scheduler tick must reach identity discovery without a minute of idle time');
  }
  assert.ok(!['queued','running'].includes(row.status),'the run must finish');
- assert.deepEqual([...new Set(phases)].filter(phase=>phase!=='review'),['official','identities','contacts']);
+ if(!scan.websiteScanId)assert.deepEqual([...new Set(phases)].filter(phase=>phase!=='review'),['official','identities','contacts']);
+ const view=await publicBuyerJob(f.env,row);
+ assert.equal(view.input.decisionMakers,true);
+ assert.equal(view.progress.stages.official,true,'the targeted official site read satisfies the website stage');
  assert.equal(calls.dossier,0);assert.equal(calls.apollo,1);assert.equal(calls.review,1);
  const result=JSON.parse(row.result_json);
  assert.equal(row.status,'complete',JSON.stringify({status:row.status,error:row.last_error,people:result.people?.map(p=>p.name)}));
