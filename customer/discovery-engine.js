@@ -4091,12 +4091,12 @@
   }
 
   function fitProjectKey(profile){
-    return fitInputDigest(buyerFitContext(profile));
+    return fitInputDigest(JSON.stringify([buyerFitContext(profile),profile.fitAnswers||{},profile.usStates||[]]));
   }
   function fitEvidenceKey(candidate){
     return fitInputDigest(JSON.stringify([candidate.company,candidate.domain,candidate.matchedSignals||[],buyerFitSources(candidate).map(e=>[e.url,e.title,e.text])]));
   }
-  function buyerFitContext(profile={}){return JSON.stringify({assessmentPolicy:'independent-offer-application-v3',...(profile.fitAnswers?{questionnaire:fitInputDigest(JSON.stringify(profile.fitAnswers))}:{}),...(profile.usStates?.length?{states:profile.usStates}:{}),...(profile.priorityBuyerRole?{priorityBuyerRole:profile.priorityBuyerRole}:{}),...(profile.campaignRequirements?{campaignRequirements:String(profile.campaignRequirements).slice(0,4000)}:{}),offers:clean(profile.priorityOffers),buyers:clean(profile.idealCustomer),markets:clean(profile.targetMarkets),exclusions:clean(profile.exclusions),website:companyIdentityDomain(profile.website)});}
+  function buyerFitContext(profile={}){return JSON.stringify({assessmentPolicy:'independent-offer-application-v3',...(profile.priorityBuyerRole?{priorityBuyerRole:profile.priorityBuyerRole}:{}),...(profile.campaignRequirements?{campaignRequirements:String(profile.campaignRequirements).slice(0,4000)}:{}),offers:clean(profile.priorityOffers),buyers:clean(profile.idealCustomer),markets:clean(profile.targetMarkets),exclusions:clean(profile.exclusions),website:companyIdentityDomain(profile.website)});}
   function companyVerificationEvidence(rows,query){
     const official=rows.filter(row=>readableOfficialCompanyPage(row,query.domain));
     if(!official.some(row=>companyOperatingEvidence(row.text||row.markdown).length>=120))return false;
@@ -4135,7 +4135,7 @@
       if(!clean(row.reason)||!clean(row.buyerRole))return issue('Purchasing reasoning or buyer category was missing.');
       const relationship=['buyer','competitor','supplier','reseller','unrelated'].includes(row.relationship)?row.relationship:/unverified|not established|unknown|insufficient/i.test(row.buyerRole)?'unverified':/competitor|reseller|unrelated|material supplier/i.test(row.buyerRole)?'unrelated':'buyer';
       if(relationship==='unverified')return issue('Insufficient operating evidence to establish a purchasing application.','insufficient_evidence');
-      return {...candidate,buyerFit:{version:2,fit:Math.round(numericFit),...(clean(row.openQuestion)?{openQuestion:clean(row.openQuestion).slice(0,320)}:{}),relationship,purchase:offer,reason:clean(row.reason).slice(0,700),buyerRole:clean(row.buyerRole).slice(0,120),relevantSignalUrls:(Array.isArray(row.relevantSignalUrls)?row.relevantSignalUrls:[]).filter(url=>(candidate.matchedSignals||[]).some(s=>(s.evidence||[]).some(e=>e.url===url))).slice(0,12),needStatus:row.needStatus==='evidenced'?'evidenced':'inferred',evidence:quotes,context:buyerFitContext(profile)}};
+      return {...candidate,buyerFit:{version:2,fit:Math.round(numericFit),...(clean(row.openQuestion)?{openQuestion:clean(row.openQuestion).slice(0,320)}:{}),relationship,purchase:offer,reason:clean(row.reason).slice(0,700),buyerRole:clean(row.buyerRole).slice(0,120),relevantSignalUrls:(Array.isArray(row.relevantSignalUrls)?row.relevantSignalUrls:[]).filter(url=>(candidate.matchedSignals||[]).some(s=>(s.evidence||[]).some(e=>e.url===url))).slice(0,12),needStatus:row.needStatus==='evidenced'?'evidenced':'inferred',evidence:quotes,...(profile.fitAnswers||profile.usStates?.length?{projectKey:fitProjectKey(profile)}:{}),context:buyerFitContext(profile)}};
     });
   }
   async function researchBuyerFit(candidates=[],profile={},generate,{signal,onProgress,onFailure,concurrency=2,batchSize=4,retryAttempts=1}={}){
@@ -4176,6 +4176,7 @@
   }
   function verifiedBuyerFit(candidate={},profile={}){
     const assessment=candidate.buyerFit;if(assessment?.version!==2||assessment.context!==buyerFitContext(profile))return null;
+    if((assessment.projectKey||profile.fitAnswers||profile.usStates?.length)&&assessment.projectKey!==fitProjectKey(profile))return null;
     return parseBuyerFit(JSON.stringify({companies:[{domain:candidate.domain,...assessment}]}),[{...candidate,buyerFit:undefined}],profile)[0].buyerFit||null;
   }
   function footprintFor(candidate,codes){
