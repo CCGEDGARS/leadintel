@@ -1,4 +1,6 @@
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimit,buyerRecordLimitMessage} from './buyer-checkpoint.js';
+import {readPublishedRoster} from './website-contact-staff.js';
+import {fetchDirectPublicPage} from './service-integrations.js';
 import {recoverOfficialBuyers} from './fast-research-evidence.js';
 import {applySavedEmails} from './firecrawl-buyer-email.js';
 import {allowFullResearch,meteredBuyerResearchAllowed} from './research-strategy.js';
@@ -405,6 +407,23 @@ export async function commandBuyerJob(env,workspaceId,user,body){
  const row=await readBuyerJob(env,workspaceId,{id:body.jobId,domain:body.candidate?.domain||body.domain});
  if(!row)throw Object.assign(Error('Buyer research job not found'),{status:404});
  if(body.expectedRevision!==undefined&&Number(body.expectedRevision)!==row.revision)throw Object.assign(Error('Buyer research changed; reload its saved progress'),{status:409});
+ if(body.action==='read_staff'){
+  const input=parse(row.input_json);
+  if(!body.jobId||!input.decisionMakers||input.taskId||input.scope==='selected_buyers'||!['complete','needs_review'].includes(row.status)||
+     (body.websiteScanId||null)!==(input.websiteScanId||null))throw Object.assign(Error('Open the saved website contact run to read its staff directory.'),{status:409});
+  const candidate=readBuyerCheckpoint(row.result_json,input.candidate);
+  if(candidate.buyerDiscovery?.officialStaffRoster?.length)return row;
+  let roster;
+  try{roster=await readPublishedRoster(candidate,fetchDirectPublicPage);}
+  catch{throw Object.assign(Error('The company website could not be read. Its saved research is available.'),{status:502});}
+  if(!roster.length)throw Object.assign(Error('No readable staff cards were found on the homepage or its linked staff directories.'),{status:422});
+  candidate.buyerDiscovery={...candidate.buyerDiscovery,officialStaffRoster:roster};
+  const result=compactBuyerCheckpoint(JSON.stringify(candidate));
+  const saved=await stmt(env,`UPDATE buyer_research_jobs SET result_json=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP
+   WHERE workspace_id=? AND id=? AND revision=? AND ${callerSql}`,result,workspaceId,row.id,row.revision,...callerArgs(workspaceId,user)).run();
+  if(!saved.meta.changes)throw lost();
+  return readBuyerJob(env,workspaceId,{id:row.id});
+ }
  if(body.action==='cancel'){
   const updated=await stmt(env,`UPDATE buyer_research_jobs SET status='canceled',lease_token=NULL,lease_until=0,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND revision=? AND ${callerSql}`,row.id,row.revision,...callerArgs(workspaceId,user)).run();if(!updated.meta.changes)throw Object.assign(Error('Buyer research changed; reload its saved progress'),{status:409});
  }else{

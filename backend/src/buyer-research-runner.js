@@ -1,6 +1,6 @@
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimitMessage} from './buyer-checkpoint.js';
 import {checkFreeEmails} from './firecrawl-buyer-email.js';
-import {websiteStaffCards,officialStaffRoster} from './website-contact-staff.js';
+import {websiteStaffCards,officialStaffRoster,restoreDirectHeadings} from './website-contact-staff.js';
 import {savedFastResearch} from './fast-research-evidence.js';
 import {planBuyerSearch} from './buyer-search-plan.js';
 import {buyerRunWindow,BUYER_RUN_WINDOW_REASON} from './buyer-research-window.js';
@@ -94,7 +94,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const scopedWrite=async(build,checkpoint=false)=>{for(let attempt=0;attempt<3;attempt++){const args=await current(checkpoint),result=await build(args).run();if(result.meta.changes)return result;}throw lost();};
   let fastEvidence=null;
   const inflightTasks=new Map(),contactTasks=new Set();
-  const readProjection=(value,requested)=>D.buyerSourceReadLocation(candidate,requested,value)?{...value,sourceRead:true}:{url:value.url,metadata:{sourceURL:value.metadata?.sourceURL,url:value.metadata?.url,statusCode:value.metadata?.statusCode},sourceRead:false};
+  const readProjection=(value,requested)=>D.buyerSourceReadLocation(candidate,requested,value)?{...restoreDirectHeadings(value),sourceRead:true}:{url:value.url,metadata:{sourceURL:value.metadata?.sourceURL,url:value.metadata?.url,statusCode:value.metadata?.statusCode},sourceRead:false};
   // Full research keeps a metered dispatch whose outcome is unknown and never sends it again.
   const retainsDispatch=value=>Boolean(input.fullResearch)&&!value.startsWith('Apollo people search')&&!value.startsWith('Free public index');
   const ownHtmlPage=value=>{try{const url=new URL(String(value));return D.companyIdentityDomain(url.href)===D.companyIdentityDomain(candidate.domain||row.domain)&&!/\.pdf$/i.test(url.pathname);}catch{return false;}};

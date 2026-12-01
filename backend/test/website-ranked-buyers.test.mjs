@@ -1,6 +1,7 @@
 import test from 'node:test';
 import {access} from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import {readBuyerCheckpoint} from '../src/buyer-checkpoint.js';
 import {journeyFixture,loadPlaywright,sessionToken} from './step5-journey-fixture.mjs';
 
 test('a saved website scan starts the ranked public job and opens Messages for its exact buyer',{timeout:85000},async t=>{
@@ -274,4 +275,63 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  assert.equal(await panel.isVisible(),false);
  assert.equal(f.DB.raw.prepare('SELECT COUNT(*) n FROM buyer_research_jobs WHERE domain=?').get(domain).n,2,'Scanning alone starts no buyer lookup');
 
+});
+
+test('a saved scan recovers its directory after reopening, including when a page receipt is missing',{timeout:75000},async t=>{
+ const executablePath=process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium';
+ let chromium;
+ try{({chromium}=await loadPlaywright());await access(executablePath);}
+ catch(error){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw error;t.skip('Chromium unavailable');return;}
+ const f=await journeyFixture({durableJobs:true});t.after(()=>f.close());
+ const {payload,version}=await f.getState(),c=f.candidate,url='https://'+c.domain+'/';
+ payload.main.step=2;payload.meta.discovery.visibleStep=2;
+ payload.main.websiteScans={activeId:'scan',items:[{id:'scan',scopedBuyers:true,url,name:c.company,rows:[{id:'row',name:c.company,website:url,crmId:c.crmId,sourceUrl:url,quote:c.company,selected:true,identityStatus:'verified',identityUrl:url}]}]};
+ await f.replace(payload,version);
+ const browser=await chromium.launch({executablePath,args:['--no-sandbox']});t.after(()=>browser.close());
+ const context=await browser.newContext(),page=await context.newPage();
+ await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
+ await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.continue():route.abort());
+ async function openScan(){
+  await page.goto(f.origin+'/customer/');
+  await page.waitForFunction(()=>window.LeadIntelDiscoveryUI?.openWebsiteBuyers&&window.LeadIntelServerBridge?.ready);
+  await page.locator('[data-step-marker="2"]').click();await page.locator('#website-scanning-open').click();
+ }
+ await openScan();
+ const started=page.waitForResponse(r=>r.request().method()==='POST'&&r.request().postDataJSON()?.action==='start'&&new URL(r.url()).pathname==='/api/buyers/research');
+ await page.getByRole('button',{name:'Find contacts',exact:true}).filter({visible:true}).click();await started;
+ const job=f.DB.raw.prepare('SELECT * FROM buyer_research_jobs').get();
+ for(let i=0;i<20;i++){
+  if(!['queued','running'].includes(f.DB.raw.prepare('SELECT status FROM buyer_research_jobs WHERE id=?').get(job.id).status))break;
+  await f.runJobs(job.id);
+ }
+ const panel=page.locator('#website-buyer-results');
+ const roster=panel.getByText('2 people listed on the company website',{exact:true});
+ const assertRoster=async()=>{await roster.click();assert.deepEqual(await roster.locator('..').locator('li strong').allTextContents(),['Robert Lund','Alice Berg']);await roster.click();};
+ await assertRoster();
+ const commands=f.calls.filter(call=>call.action==='start').length;
+ await page.evaluate(()=>LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true}));
+ // A terminal scan with existing buyers used to skip recovery entirely. Replay
+ // the old direct-reader receipt, where indentation split the heading and name.
+ const db=f.DB.raw;
+ const checkpoint=readBuyerCheckpoint(db.prepare('SELECT result_json FROM buyer_research_jobs WHERE id=?').get(job.id).result_json);
+ delete checkpoint.buyerDiscovery.officialStaffRoster;
+ db.prepare('UPDATE buyer_research_jobs SET result_json=? WHERE id=?').run(JSON.stringify(checkpoint),job.id);
+ const receipt=db.prepare("SELECT task_key,result_json FROM buyer_research_tasks WHERE job_id=? AND request_value=? AND status='complete'").get(job.id,url+'team');
+ assert.ok(receipt);
+ const oldPage=JSON.parse(receipt.result_json);
+ oldPage.metadata={...oldPage.metadata,source:'direct-fallback'};
+ oldPage.markdown='###\nRobert Lund\nHead of Procurement\n###\nAlice Berg\nChief Operating Officer';
+ db.prepare('UPDATE buyer_research_tasks SET result_json=? WHERE job_id=? AND task_key=?').run(JSON.stringify(oldPage),job.id,receipt.task_key);
+ await openScan();
+ await assertRoster();
+ // If the directory receipt was never saved, repair only this scan using
+ // the public homepage's published staff link. The rest of the job is retained.
+ db.prepare('DELETE FROM buyer_research_tasks WHERE job_id=? AND task_key=?').run(job.id,receipt.task_key);
+ await openScan();
+ try{await panel.getByRole('button',{name:'Read company staff directory'}).click({timeout:12000});}catch(error){throw Error('Missing recovery action: '+(await panel.innerText()).slice(0,2000),{cause:error});}
+ await assertRoster();
+ assert.equal(f.calls.filter(call=>call.action==='read_staff').length,1);
+ assert.equal(f.calls.filter(call=>call.action==='start').length,commands);
+ const repaired=readBuyerCheckpoint(db.prepare('SELECT result_json FROM buyer_research_jobs WHERE id=?').get(job.id).result_json);
+ assert.deepEqual(repaired.buyerDiscovery.officialStaffRoster.map(p=>p.name),['Robert Lund','Alice Berg']);
 });

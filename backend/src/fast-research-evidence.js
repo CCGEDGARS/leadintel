@@ -1,5 +1,5 @@
 import {websiteIdentitySupport,websiteNameKey} from './website-contact-evidence.js';
-import {websiteStaffCards} from './website-contact-staff.js';
+import {websiteStaffCards,officialStaffRoster,restoreDirectHeadings} from './website-contact-staff.js';
 // Step 2 owns these receipts. Step 4 reads them in place, without copying page
 // bodies into a second storage allowance or counting them as new provider calls.
 export async function savedFastResearch(env,workspaceId,candidate,now=Date.now()){
@@ -54,14 +54,23 @@ export async function fastCompanyPage(env,workspaceId,url,domain){
 // Recover a failed standalone search from its own completed page reads and
 // the selected company's recent website research, without dispatching a lookup.
 export async function recoverOfficialBuyers(env,row,input,candidate){
- if(candidate.people?.length||input.scope==='selected_buyers'||input.taskId||input.recheck||input.paidResearch||!input.fullResearch||row.status!=='needs_review')return;
+ if(input.scope==='selected_buyers'||input.taskId||input.recheck||input.paidResearch||!input.fullResearch)return;
+ const websiteRoster=input.decisionMakers&&['complete','needs_review'].includes(row.status)&&!candidate.buyerDiscovery?.officialStaffRoster?.length;
+ if(!websiteRoster&&(candidate.people?.length||row.status!=='needs_review'))return;
  const D=globalThis.LeadIntelDiscovery;
- const saved=await savedFastResearch(env,row.workspace_id,candidate);
- const reads=await env.DB.prepare("SELECT request_value,result_json FROM buyer_research_tasks WHERE job_id=? AND kind='read' AND status='complete' AND updated_at>=datetime('now','-30 days') ORDER BY updated_at DESC LIMIT 40").bind(row.id).all();
+ const saved=websiteRoster?null:await savedFastResearch(env,row.workspace_id,candidate);
+ const reads=await env.DB.prepare(`SELECT request_value,result_json FROM buyer_research_tasks
+ WHERE job_id=? AND kind='read' AND status='complete' AND (? OR updated_at>=datetime('now','-30 days'))
+ ORDER BY updated_at DESC LIMIT 160`).bind(row.id,websiteRoster?1:0).all();
  const pages=new Map(saved?.pages||[]);
  for(const item of reads.results||[]){
   const page=JSON.parse(item.result_json),age=Date.now()-Date.parse(page.extractedAt);
-  if(page.sourceRead===true&&age>=0&&age<=30*86400000&&D.canonicalDomain(page.url)===candidate.domain&&D.buyerSourceReadLocation(candidate,item.request_value,page)&&typeof page.markdown==='string')pages.set(page.url,page);
+  if(page.sourceRead===true&&(websiteRoster||age>=0&&age<=30*86400000)&&D.canonicalDomain(page.url)===candidate.domain&&D.buyerSourceReadLocation(candidate,item.request_value,page)&&typeof page.markdown==='string')pages.set(page.url,restoreDirectHeadings(page));
+ }
+ if(websiteRoster){
+  const roster=officialStaffRoster([...pages.values()],candidate);
+  if(roster.length)candidate.buyerDiscovery={...candidate.buyerDiscovery,officialStaffRoster:roster};
+  if(candidate.people?.length||row.status==='complete')return;
  }
  const staffPage=page=>/team|staff|people|management|leadership|contact|about|kontakt|ledelse|om-os|medarbejd/i.test(page.url);
  const official=[...pages.values()].filter(p=>D.canonicalDomain(p.url)===candidate.domain).sort((a,b)=>Number(staffPage(b))-Number(staffPage(a))).slice(0,10);

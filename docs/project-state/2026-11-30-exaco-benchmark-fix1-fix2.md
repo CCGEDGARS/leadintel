@@ -55,3 +55,11 @@ Correct people: Scott Richey (General Manager, LinkedIn), Kim Cook (Past Preside
 - Buyers show Scott Richey #1, Andrew Cook, Kim Cook as Past President, with LinkedIn URLs.
 - Dossier "since 2026-09-01" window, run duration and Firecrawl spend (93 credits baseline vs about 18 manual).
 - Rabia Kh***i and Katarzyna G. (Apollo only, not on the website) have no full names without a paid lookup and are not shown as buyers.
+
+## 1 December · website directory missing beside one saved buyer
+
+The previous roster test supplied preformatted Markdown and injected staff links. The customer saw one buyer and no directory. Reading the published EXACO HTML through the direct adapter reproduced an empty directory: indentation inside the name heading placed the Markdown marker on its own line. The old saved-result recovery also stopped when even one buyer existed. The screenshot does not establish which pages the customer's job retained.
+
+The direct adapter now keeps heading text attached. Terminal website jobs project the roster from their own retained read receipts on reopen. A separate direct directory read can save the roster if that page was never captured. Neither path requires re-running contact research. Public navigation links and cookie controls did appear as people during the full HTML replay, which led to an additional staff-section parsing correction. The actual homepage and staff-page capture returned all eleven published name/role pairs, with Scott, Andrew and Kim as full identities in the controlled runner. The ranked shortlist, published roster and contact evidence have distinct counts.
+
+Regression coverage: backend/test/website-decision-makers.test.mjs and backend/test/website-ranked-buyers.test.mjs. Customer acceptance requires observation of the original authenticated saved run.

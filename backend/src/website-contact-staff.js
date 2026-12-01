@@ -1,5 +1,10 @@
 import '../../customer/discovery-engine.js';
 const D=globalThis.LeadIntelDiscovery,clean=v=>String(v||'').replace(/\s+/g,' ').trim();
+// Older direct HTML reads saved indented heading text on a separate line.
+export function restoreDirectHeadings(page){
+ if(page.metadata?.source!=='direct-fallback'||typeof page.markdown!=='string')return page;
+ return {...page,markdown:page.markdown.replace(/^(#{1,6})[ \t]*\r?\n[ \t]*(?=[\p{L}\p{N}])/gmu,'$1 ')};
+}
 export function websiteSourceChunks(page){
  const blocks=String(page.markdown||'').split(/\n(?=#{2,6}\s)/);if(blocks.length<=30)return [page];
  const header=blocks.shift(),chunks=[];
@@ -58,7 +63,10 @@ export function officialStaffRoster(pages,candidate,previous=[],contacts=[]){
  const roster=previous.filter(person=>!refreshed.has(person.url));
  for(const page of official){
   if(!staffPath.test(new URL(page.url).pathname)&&!staffHeading.test(page.markdown))continue;
-  for(const person of contacts.filter(p=>p.publicNameUrl===page.url&&D.isIndependentContactPerson(p)&&page.markdown.includes(p.publicName||p.name)&&page.markdown.includes(p.title))){
+  // Alternate layouts can expose a named work address or professional profile.
+  // A pair of navigation labels on the same page does not establish a staff card.
+  for(const person of contacts.filter(p=>p.publicNameUrl===page.url&&D.isIndependentContactPerson(p)&&
+     (p.publicEmail||p.publicLinkedinUrl||p.publicPhone)&&page.markdown.includes(p.publicName||p.name)&&page.markdown.includes(p.title))){
    roster.push({name:person.publicName||person.name,title:person.title,url:page.url});
   }
   const lines=String(page.markdown||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
@@ -69,11 +77,34 @@ export function officialStaffRoster(pages,candidate,previous=[],contacts=[]){
    if(nextHeading&&nextHeading[1].length<=heading[1].length)continue;
    const name=heading[2].replace(/\*\*/g,'').trim(),title=lines[i+1].replace(/^#{2,6}\s+|\*\*/g,'').trim();
    if(!/^\p{Lu}[\p{L}’'.-]+(?:\s+[\p{L}’'.-]+){0,4}$/u.test(name)||
-      /\b(?:our|meet|team|staff|leadership|contact|services?|department|manager|founders?|privacy|about|hours|support|marketing|sales)\b/i.test(name))continue;
+      /\b(?:our|meet|team|staff|leadership|contact|services?|department|manager|founders?|privacy|cookies?|preferences|navigation|about|hours|support|marketing|sales)\b/i.test(name))continue;
    if(!/^[\p{L}][\p{L} &/,’'()-]{1,95}$/u.test(title)||title.split(/\s+/).length>10||
       /^(?:read|meet|view|learn|click|contact us|our staff|our team)\b/i.test(title))continue;
    roster.push({name,title,url:page.url});
   }
+ }
+ return D.normalizeOfficialStaffRoster(roster,candidate.domain);
+}
+// A saved scan can lack a staff receipt altogether. Follow only directory links
+// published on its official homepage, using the direct reader and a single deadline.
+export async function readPublishedRoster(candidate,read){
+ const signal=AbortSignal.timeout(10000),home='https://'+candidate.domain+'/';
+ async function pageAt(url){
+  const {data}=await read(url,{signal});
+  const actual=data?.metadata?.sourceURL;
+  if(!actual||D.canonicalDomain(actual)!==candidate.domain)return null;
+  return {...data,url:actual,sourceRead:true};
+ }
+ const page=await pageAt(home);
+ if(!page)return [];
+ const roster=officialStaffRoster([page],candidate);
+ const directories=[...new Set(page.links)].filter(link=>{
+  if(D.canonicalDomain(link)!==candidate.domain||link===page.url)return false;
+  return staffPath.test(new URL(link).pathname);
+ }).slice(0,2);
+ for(const link of directories){
+  try{const staff=await pageAt(link);if(staff)roster.push(...officialStaffRoster([staff],candidate));}
+  catch(error){if(signal.aborted&&!roster.length)throw error;}
  }
  return D.normalizeOfficialStaffRoster(roster,candidate.domain);
 }

@@ -2281,7 +2281,7 @@ async function runDurableBuyerResearch(candidate,options={}){
     if(lastRevision!==revision){lastRevision=revision;saveDiscovery();renderAll();}
     options.persist?.(candidate,job);
   };
-  const settings={profile,paidResearch,jobId:options.jobId,scanId:options.scanId,legacyScan:options.legacyScan,fullResearch:options.fullResearch===true,decisionMakers:options.decisionMakers===true,paidEmailLimit:options.paidEmailLimit,allowMeteredPublicResearch:options.allowMeteredPublicResearch===true,onMismatch:error=>{if(!current())return;candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),lastError:{name:error.code||error.name,message:error.message,phase:error.phase||'start'}};saveDiscovery();},resumeExisting:options.resumeExisting===true,personIds:options.personIds,force:options.force===true,resumeIncomplete:options.resumeIncomplete===true,signal:options.signal,isCurrent:current,persist,hydrateCrm:(owner,detail)=>{
+  const settings={profile,paidResearch,readStaff:options.readStaff===true,jobId:options.jobId,scanId:options.scanId,legacyScan:options.legacyScan,fullResearch:options.fullResearch===true,decisionMakers:options.decisionMakers===true,paidEmailLimit:options.paidEmailLimit,allowMeteredPublicResearch:options.allowMeteredPublicResearch===true,onMismatch:error=>{if(!current())return;candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),lastError:{name:error.code||error.name,message:error.message,phase:error.phase||'start'}};saveDiscovery();},resumeExisting:options.resumeExisting===true,personIds:options.personIds,force:options.force===true,resumeIncomplete:options.resumeIncomplete===true,signal:options.signal,isCurrent:current,persist,hydrateCrm:(owner,detail)=>{
     if(!current()||!buyerHydrationScope(owner,detail))return;
     for(const person of owner.people||[]){const ids=options.personIds||owner.buyerResearchJob?.personIds;if(ids?.length&&!ids.map(String).includes(String(person.id)))continue;const contact=buyerHydrationContact(owner,person,detail);if(contact)enrichmentResults.set(personKey(owner,person),{contact,request:{status:LeadIntelDiscovery.phoneLookupState?.(contact,detail.phoneRequests||[],person.id)||'not_requested'}});
       const raw=(detail.contactData||[]).find(data=>String(data.personId)===String(person.id)),data=raw&&LeadIntelDiscovery.safeContactData(raw,person,owner.domain);if(data&&(!person.contactData||Date.parse(data.checkedAt)>=Date.parse(person.contactData.checkedAt||'')))person.contactData=data;
@@ -4564,7 +4564,7 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
       const startError=candidate.__leadIntelBuyerStartMessage||candidate.buyerDiscovery?.lastError?.message;
       const progress=candidate.buyerResearchProgress||researchBusy?buyerResearchProgressHtml(candidate):'';
       const roster=LeadIntelDiscovery.normalizeOfficialStaffRoster(candidate.buyerDiscovery?.officialStaffRoster,domain);
-      const rosterHtml=roster.length?`<details class="buyer-other-contacts"><summary>${roster.length} ${roster.length===1?'person':'people'} listed on the company website</summary><ul>${roster.map(person=>`<li><strong>${esc(person.name)}</strong> · ${esc(person.title)} · <a href="${esc(person.url)}" target="_blank" rel="noopener noreferrer">Source</a></li>`).join('')}</ul></details>`:'';
+      const rosterHtml=roster.length?`<details class="buyer-other-contacts"><summary>${roster.length} ${roster.length===1?'person':'people'} listed on the company website</summary><ul>${roster.map(person=>`<li><strong>${esc(person.name)}</strong> · ${esc(person.title)} · <a href="${esc(person.url)}" target="_blank" rel="noopener noreferrer">Source</a></li>`).join('')}</ul></details>`:job?.id&&['complete','needs_review'].includes(job.status)?`<p>Staff directory missing from this scan. <button class="secondary-btn small" type="button" data-read-staff="${esc(job.id)}">Read company staff directory</button></p>`:'';
       return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4>${window.LeadIntelAdditionalContacts?.evidenceImportControl?.(candidate)||''}${progress}${rosterHtml}${startError?`<p role="status">${esc(startError)}</p>`:''}${recommendedPeople.length?researchSummary+buyerGroupHtml(recommendedPeople,'priority buyers','Ranked for the selected company and buyer roles')+compactBuyersHtml:people.length?'<p>No recommended buyers yet.</p>'+compactBuyersHtml:peopleHtml}${pendingBuyerIdentitiesHtml(candidate,Math.max(0,10-people.length))}${shortlistControl}${candidate.buyerResearchJob?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
     }
     const publicContacts=(candidate.publicContacts||[]).filter(row=>row.personId||row.personName).map(row=>`<li><strong>${esc(row.value)}</strong> · Public listing near ${esc(row.personName||'identified buyer')} · <a href="${esc(row.url)}" target="_blank" rel="noopener noreferrer">Source ↗</a></li>`).join("");
@@ -5046,6 +5046,11 @@ function websiteBuyerClick(event){
   const row=button.closest('[data-buyer-company]'),domain=row?.dataset.buyerCompany;
   const candidate=discovery.selectedProspects.find(item=>canonicalDomain(item.domain)===domain&&view.rows.some(scan=>scan.crmId===item.crmId));
   if(candidate){
+    if(button.dataset.readStaff){
+      button.disabled=true;button.textContent='Reading staff directory…';
+      void runDurableBuyerResearch(candidate,{readStaff:true,jobId:button.dataset.readStaff,scanId:view.scanId,isCurrent:()=>websiteBuyerPanel===view&&view.isCurrent(),onError:message=>showToast(message)}).finally(()=>{if(websiteBuyerPanel===view)renderWebsiteBuyerPanel();});
+      return;
+    }
     if(button.dataset.personId)view.results.get(candidate.crmId)?.editedPeople.add(button.dataset.personId);
     pipelineClickHandler?.(event);
   }
