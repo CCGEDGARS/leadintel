@@ -169,6 +169,17 @@
   const text=quote.toLowerCase();name=name.toLowerCase();let at=text.indexOf(name);
   while(at>=0){if(!/[\p{L}\p{N}]/u.test(text[at-1]||'')&&!/[\p{L}\p{N}]/u.test(text[at+name.length]||''))return true;at=text.indexOf(name,at+1);}return false;
  }
+ // On the company's own domain a line that names the company without its legal form identifies it: a page says
+ // "Name A/S" in its title and "Name is a steel manufacturing company based in …" in its text (read on 1 Dec 2026: an
+ // answer that took the name from the one and the quote from the other was refused; one company 23 times in 19 lists).
+ // Only a legal form at the end of the name may be missing, and what is left is a name of at least three characters.
+ // Figures of a legal entity (revenue, headcount) and quotes on other sites keep the full name.
+ const LEGAL_FORM=/[\s,]+(?:a\/s|aps|as|asa|ab|oy|oyj|gmbh|ag|kg|se|plc|ltd\.?|limited|llc|inc\.?|b\.?v\.?|n\.?v\.?|s\.?a\.?|s\.?r\.?l\.?|sia|uab|oü|i\/s|k\/s|p\/s|ivs)$/i;
+ function namedOnOwnPage(quote,name){
+  if(namedIdentity(quote,name))return true;
+  const full=clean(name,180),bare=full.replace(LEGAL_FORM,'').trim();
+  return bare.length>=3&&bare.length<full.length&&namedIdentity(quote,bare);
+ }
  // External pages can cover multiple companies. Keep a quote only when it
  // identifies the target, or sits directly under a heading naming the target.
  function attributedProof(proof,pages,host,company){
@@ -227,7 +238,7 @@
   if(!host||!company||host===domain(c.profile.website)||c.references.some(r=>domain(r.website)===host)||raw.excluded===true)return null;
   const attributed=e=>attributedProof(sourceProof(pages,e),pages,host,company);
   const identity=sourceProof(pages,raw.identity),location=attributed(raw.location),commercial=attributed(raw.commercialFit);
-  if(!identity||domain(identity.url)!==host||!namedIdentity(identity.quote,company)||!location||!c.markets.includes(raw.location?.market)||!clean(raw.location?.label)||!location.quote.toLowerCase().includes(clean(raw.location.label).toLowerCase()))return null;
+  if(!identity||domain(identity.url)!==host||!namedOnOwnPage(identity.quote,company)||!location||!c.markets.includes(raw.location?.market)||!clean(raw.location?.label)||!location.quote.toLowerCase().includes(clean(raw.location.label).toLowerCase()))return null;
   if(!commercial||raw.commercialFit?.status!=='supported'||!clean(raw.commercialFit.reason))return null;
   const signalMatches=[];
   if(c.signalMode!=='off')for(const s of c.signals){
