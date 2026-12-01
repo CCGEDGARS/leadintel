@@ -47,3 +47,17 @@ test('proof already saved in the raw form of a bold-name card is accepted',()=>{
  assert.equal(D.acceptedOfficialBuyerEmail(candidate,saved('Karla Holm** CFO Mobile: [+45 23 23 59 93](tel:+45 23 23 59 93) E-mail: [karla@eksempel-stainless.dk](mailto:karla@eksempel-stainless.dk) E-mail: [jonas@eksempel-stainless.dk](mailto:jonas@eksempel-stainless.dk)')),'','two addresses in the saved card');
  assert.equal(D.acceptedOfficialBuyerEmail(candidate,saved('Jonas Berg** CFO E-mail: [karla@eksempel-stainless.dk](mailto:karla@eksempel-stainless.dk)')),'','another person\'s card');
 });
+
+// Live, 1 Dec 2026 (job 15b56616): the page prints "Christian Mosevang · Direktør · cm@…", the address was accepted. The
+// business register then gave the same person a middle name; the saved proof starts with the page's form of the name and
+// was no longer read back, so the managing director's address dropped out of the card.
+test('proof that names the person as the page prints them reads back after the saved name gained or lost a middle name',()=>{
+ const saved=(name,quote,email='kh@eksempel-stainless.dk')=>({id:'p',name,publicName:name,title:'Direktør',organization:candidate.company,companyContactSource:'official_staff',publicNameUrl:url,identityStatus:'confirmed',nameVerification:'confirmed',publicEmail:email,publicEmailUrl:url,publicEmailEvidence:{version:2,url,quote,sourceKind:'official',sourceRead:true,checkedAt:new Date().toISOString()}});
+ const accepted=person=>D.acceptedOfficialBuyerEmail(candidate,person);
+ assert.equal(accepted(saved('Karla Bech Holm','Karla Holm Direktør kh@eksempel-stainless.dk')),'kh@eksempel-stainless.dk','a middle name added by another source');
+ assert.equal(accepted(saved('Karla Holm','Karla Bech Holm Direktør kbh@eksempel-stainless.dk','kbh@eksempel-stainless.dk')),'kbh@eksempel-stainless.dk','the page prints the middle name');
+ assert.equal(accepted(saved('Karla Holm','Karla Holm Direktør kh@eksempel-stainless.dk')),'kh@eksempel-stainless.dk','the same name, as before');
+ assert.equal(accepted(saved('Karla Bech Holm','Karla Holt Direktør kh@eksempel-stainless.dk')),'','another last name');
+ assert.equal(accepted(saved('Karla Bech Holm','Kim Holm Direktør kh@eksempel-stainless.dk')),'','another first name');
+ assert.equal(accepted(saved('Karla Bech Holm','Karla Dahl Holm Direktør kh@eksempel-stainless.dk')),'','another middle name');
+});

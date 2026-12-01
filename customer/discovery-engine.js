@@ -3191,7 +3191,16 @@
     if(!domain||!hasFullBuyerName(person.publicName||person.name)||person.identityStatus==='pending'||person.nameVerification==='pending'||!validResearchEmail(email,domain)||!url||!/^https:\/\//i.test(url)||!EvidencePolicy.firstParty(url,domain)||evidence?.version!==2||evidence.sourceRead!==true||evidence.sourceKind!=='official'||normalizeUrl(evidence.url)!==url||!Number.isFinite(age)||age<0||age>=30*86400000)return '';
     const check=person.publicEmailSourceCheck;if(check?.status==='failed'&&clean(check.email).toLowerCase()===email&&normalizeUrl(check.url)===url)return '';
     // Proof saved from a bold-name card before 1 Dec 2026 starts "Name** Title …"; the marker is dropped, nothing else.
-    const full=clean(person.publicName||person.name),raw=String(evidence.quote||'').trim(),quote=raw.startsWith(full+'** ')?full+' '+raw.slice(full.length+3):raw,prefix=full+' '+clean(person.title)+' ';
+    const saved=clean(person.publicName||person.name),raw=String(evidence.quote||'').trim();
+    // The proof names the person as the page prints them. Another source may since have added or dropped middle names
+    // ("Christian Mosevang" on the page, "Christian Ravn Mosevang" from the register; seen live on 1 Dec 2026): the page's
+    // form counts when first and last name are the same and one form's words stand in the other's, in order.
+    const within=(short,long)=>{let at=0;for(const word of long)if(word===short[at])at++;return at===short.length;};
+    const shown=(()=>{if(raw.startsWith(saved+' ')||raw.startsWith(saved+'** '))return saved;const words=saved.toLowerCase().split(' '),lead=raw.split(' ').slice(0,5);
+      for(let count=2;count<=lead.length;count++){const form=lead.slice(0,count),lower=form.map(word=>word.toLowerCase());if(lower[0]===words[0]&&lower[count-1]===words[words.length-1]&&(within(lower,words)||within(words,lower))&&hasFullBuyerName(form.join(' ')))return form.join(' ');}
+      return saved;})();
+    if(shown!==saved)person={...person,name:shown,publicName:shown};
+    const full=shown,quote=raw.startsWith(full+'** ')?full+' '+raw.slice(full.length+3):raw,prefix=full+' '+clean(person.title)+' ';
     // A strict card's proof is "name, the card's title, address"; the card's title need not be the saved one.
     const cardTitle=quote.startsWith(full+' ')&&quote.toLowerCase().endsWith(' '+email)?quote.slice(full.length+1,quote.length-email.length-1).trim():'';
     const body=quote.startsWith(prefix)?'### '+full+'\n'+clean(person.title)+'\n'+quote.slice(prefix.length):cardTitle?'### '+full+'\n'+cardTitle+'\n'+email:quote;
