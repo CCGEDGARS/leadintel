@@ -8428,7 +8428,7 @@
       "type": "text",
       "url": "/customer/website-scanning-ui.js",
       "status": 200,
-      "contains": ["Find buyers", "openRankedBuyers(result.saved)", "restoreRankedBuyers"]
+      "contains": ["Find contacts", "openRankedBuyers(result.saved)", "restoreRankedBuyers"]
     },
     {
       "id": "website-scan-shared-buyer-cards",
