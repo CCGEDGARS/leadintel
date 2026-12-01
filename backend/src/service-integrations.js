@@ -147,8 +147,25 @@ function publicResearchUrl(value,base){
   if(!hostname||hostname==='localhost'||hostname.endsWith('.localhost')||hostname.endsWith('.local')||hostname.endsWith('.internal')||hostname.endsWith('.lan')||privateIpv4(hostname)||privateIpv6(hostname))return null;
   return url;
 }
+// Named entities of the letters and marks that European company pages write that way ("St&aring;lkonstruktion",
+// "caf&eacute;", "&ndash;"). Read on 1 Dec 2026: a page with 86 such entities reached the model as written, the model
+// quoted the text with the real letters, and no quote was found on the page. A soft hyphen is no part of a word.
+const NAMED_HTML_ENTITIES={nbsp:' ',amp:'&',quot:'"',apos:"'",lt:'<',gt:'>',shy:'',zwnj:'',zwj:'',ensp:' ',emsp:' ',thinsp:' ',
+  aring:'å',Aring:'Å',oslash:'ø',Oslash:'Ø',aelig:'æ',AElig:'Æ',auml:'ä',Auml:'Ä',ouml:'ö',Ouml:'Ö',uuml:'ü',Uuml:'Ü',szlig:'ß',
+  eacute:'é',Eacute:'É',egrave:'è',Egrave:'È',ecirc:'ê',Ecirc:'Ê',euml:'ë',Euml:'Ë',aacute:'á',Aacute:'Á',agrave:'à',Agrave:'À',acirc:'â',Acirc:'Â',atilde:'ã',Atilde:'Ã',
+  iacute:'í',Iacute:'Í',igrave:'ì',Igrave:'Ì',icirc:'î',Icirc:'Î',iuml:'ï',Iuml:'Ï',oacute:'ó',Oacute:'Ó',ograve:'ò',Ograve:'Ò',ocirc:'ô',Ocirc:'Ô',otilde:'õ',Otilde:'Õ',
+  uacute:'ú',Uacute:'Ú',ugrave:'ù',Ugrave:'Ù',ucirc:'û',Ucirc:'Û',yacute:'ý',Yacute:'Ý',yuml:'ÿ',ccedil:'ç',Ccedil:'Ç',ntilde:'ñ',Ntilde:'Ñ',eth:'ð',ETH:'Ð',thorn:'þ',THORN:'Þ',
+  ndash:'–',mdash:'—',hellip:'…',lsquo:'‘',rsquo:'’',sbquo:'‚',ldquo:'“',rdquo:'”',bdquo:'„',laquo:'«',raquo:'»',bull:'•',middot:'·',
+  copy:'©',reg:'®',trade:'™',euro:'€',pound:'£',deg:'°',sup2:'²',sup3:'³',frac12:'½',frac14:'¼',frac34:'¾',times:'×',sect:'§',para:'¶',micro:'µ',plusmn:'±'};
+// One pass: an entity that is itself written out as text ("&amp;aring;") is decoded once and stays text.
 function decodeHtmlEntities(value){
-  return String(value||'').replace(/&nbsp;/gi,' ').replace(/&amp;/gi,'&').replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'").replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Math.min(1114111,Number(n)||32))).replace(/&#x([0-9a-f]+);/gi,(_,n)=>String.fromCodePoint(Math.min(1114111,parseInt(n,16)||32)));
+  return String(value||'').replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z][a-z0-9]{1,7}));/gi,(whole,decimal,hex,name)=>{
+    if(decimal)return String.fromCodePoint(Math.min(1114111,Number(decimal)||32));
+    if(hex)return String.fromCodePoint(Math.min(1114111,parseInt(hex,16)||32));
+    if(Object.hasOwn(NAMED_HTML_ENTITIES,name))return NAMED_HTML_ENTITIES[name];
+    // The six markup entities were always read in any case ("&AMP;").
+    return /^(?:nbsp|amp|quot|apos|lt|gt)$/i.test(name)?NAMED_HTML_ENTITIES[name.toLowerCase()]:whole;
+  });
 }
 function htmlText(html,baseUrl){
   const withoutNoise=exposePublishedEmailHtml(String(html||'').replace(/<!--[\s\S]*?-->/g,' ').replace(/<(script|style|noscript|svg|template)\b[^>]*>[\s\S]*?<\/\1>/gi,' '));
