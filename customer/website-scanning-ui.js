@@ -77,7 +77,7 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    if(target)target.assessment={key,evidenceKey:engine.fitEvidenceKey(candidate),buyerFit:candidate.buyerFit||null,issue:issue||candidate.buyerFitIssue||'Fit check unavailable. Check fit again.'};
  };
  if(!pending.length)return;
- if(snapshot.fitAllowed===false&&!manual){pending.forEach(c=>saveResult(c,'AI research is off in Search strategy.'));persist();return;}
+ if(snapshot.fitAllowed===false&&!manual){pending.forEach(c=>saveResult(c,'Company fit needs an active AI provider and enabled AI research.'));persist();return;}
  status='Comparing company evidence with your project brief and Profile answers…';render();
  const generate=async prompt=>{
    if(!active())throw Error('Project changed.');
@@ -169,7 +169,7 @@ async function act(action,id){
    if(!current()||operation.signal.aborted)return;
    await assessRows(snapshot.rows.filter(r=>r.selected),{signal:operation.signal,isCurrent:current,manual:action==='assess'});
    if(!current()||operation.signal.aborted)return;
-   status=action==='verify'?'Website checks finished. Review each company below.':'Company fit checks finished. Review each company below.';
+   status=action==='verify'?'Website checks finished. '+snapshot.rows.filter(r=>r.selected&&r.identityStatus==='verified').length+' of '+selected.length+' verified.':'Company fit checks finished. Review each company below.';
    snapshot.notice=status;persist();
  }
  else if(['save','campaign','buyers'].includes(action)){

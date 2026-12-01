@@ -96,5 +96,5 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh}){
  const ai=metered?await productionProvider(env,workspaceId).catch(()=>null):null;
  row.brief=await buildCompanyBrief(env,workspaceId,{company:{name:company.company_name,domain},homepage:{url:actual,text:page.text,links:page.links},metered,ai,signal}).catch(()=>null);
  await guard();
- return {url,rows,fastResearch:true,notice,fitAllowed:metered};
+ return {url,rows,fastResearch:true,notice,fitAllowed:Boolean(ai)};
 }
