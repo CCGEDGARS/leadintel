@@ -30,13 +30,11 @@ test('canonical edit mode is controlled only by runtime state, never stale edita
   assert.doesNotMatch(source,/textarea:not\(\[readonly\]\)/);
 });
 
-test('Step 3 summarises signals without a broken link into the approval-gated next stage',()=>{
-  assert.match(source,/enabled buying signals/i);
-  assert.match(source,/Approve the profile below/i);
-  assert.match(source,/intel-attention-panel/);
-  assert.match(source,/intel-signal-theme/);
-  assert.match(source,/role="list"/);
-  assert.doesNotMatch(source,/Open Signal Designer|data-open-signal-designer/);
+test('signal controls belong to Strategy and are absent from Profile',()=>{
+  const shell=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+  assert.doesNotMatch(shell,/id="recommended-signals"/);
+  assert.match(shell,/id="signal-designer"/);
+  assert.doesNotMatch(source,/enabled buying signals|suggested buying signals/);
 });
 
 test('legacy lookalike textarea is retired from visible Step 2 intake',()=>{

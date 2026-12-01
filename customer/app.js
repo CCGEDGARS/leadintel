@@ -10,7 +10,7 @@ import './business-identity.js?v=20260924-workspace-profile-english-v1&startup-t
 import './reference-customers.js?v=20261030-reference-reliability-v1';
 import './reference-customer-library.js?v=20260924-reference-consensus-v1&reference-similarity=20260930-v1&reference-refresh=6&reference-save-stability=2&reference-auto=20261101-v1';
 import './reference-customer-portfolio.js?v=20260923-reference-interface-v1&reference-discovery=5&reference-similarity=20260930-v1&reference-refresh=6&reference-save-stability=2&list-lifecycle=20261002-v1&qualification-context=20261020-v1&reference-auto=20261101-v1';
-import './evidence-view.js?v=20260924-friendly-workflow-labels-v1&profile-overview-hygiene=1&reference-interface=20260923&target-segments=1&profile-ux=1&target-list-edit=1&opportunity-map=1&profile-source=1&map-activation-guide=1&reference-discovery=5&reference-similarity=20260930-v1&reference-activation=6&company-workflow=20261001-v2&profile-market=20261001-v1&guidance-copy=20261001-v1&actual-themes=20261001-v1&adaptive-context=20261001-v1&profile-review=20261001-v2&profile-repair=20261002-v1&rescue=20261013-v1&icp-intent=20261015-v1&observer-stability=20261016-v1&profile-clocks=20261020-v1&profile-audit=20261030-v1&accepted-context=20261101-v1&activation-gates=20261101-v1&reference-auto=20261101-v1&research-row=20261101-v1&research-title-alignment=20261101-v1&confirmed-profile=20261104-v1&opportunity-auto=20261109-v1&confirmed-authority=20261113-v1&company-lifecycle=20261114-v1&research-preview=20261114-v4&strategy-refresh=20261115-v1&company-lists=20261118-v1&profile-research-preservation=20261119-v1&objective-review=1';
+import './evidence-view.js?v=20260924-friendly-workflow-labels-v1&profile-overview-hygiene=1&reference-interface=20260923&target-segments=1&profile-ux=1&target-list-edit=1&opportunity-map=1&profile-source=1&map-activation-guide=1&reference-discovery=5&reference-similarity=20260930-v1&reference-activation=6&company-workflow=20261001-v2&profile-market=20261001-v1&guidance-copy=20261001-v1&actual-themes=20261001-v1&adaptive-context=20261001-v1&profile-review=20261001-v2&profile-repair=20261002-v1&rescue=20261013-v1&icp-intent=20261015-v1&observer-stability=20261016-v1&profile-clocks=20261020-v1&profile-audit=20261030-v1&accepted-context=20261101-v1&activation-gates=20261101-v1&reference-auto=20261101-v1&research-row=20261101-v1&research-title-alignment=20261101-v1&confirmed-profile=20261104-v1&opportunity-auto=20261109-v1&confirmed-authority=20261113-v1&company-lifecycle=20261114-v1&research-preview=20261114-v4&strategy-refresh=20261115-v1&company-lists=20261118-v1&profile-research-preservation=20261119-v1&objective-review=1&profile-strategy-ownership=1';
 import './profile-approval-ui.js?v=20260924-friendly-workflow-labels-v1';
 import './strategy-integrity.js?strategy-audit=20261030-v1&company-search-recovery=20261119-v1&strategy-review-recovery=20261119-v1&profile-entry=20261129-v1';
 import './state-budget.js?v=20261009-workspace-section-sync-v1&lossless-recovery=20261009-v1&my-flows=20261010-v1&capacity-diagnostics=20261011-v1&bundle-sync=20261011-v1&text-compression=20261011-v3&codec-loader=20261011-v1&snapshot-quota=20261011-v1&local-storage=20261016-v1&startup-cleanup=20261016-v1&research-recovery=20261020-v1&research-storage=20261101-v1&workspace-transfer=20261110-v1&decoded-local-references=20261114-v6&byte-decode=20261117-v1';
@@ -414,7 +414,7 @@ function readAnswers(options={}){
     for(const id of changed)state.answerStatus[id]='accepted';
     if(state.profile&&globalThis.LeadIntelCompanyBrain?.classifyCompany)state.profile.companyClassification=LeadIntelCompanyBrain.classifyCompany(state);
     try{const key='leadintel_customer_v2_outreach',data=JSON.parse(localStorage.getItem(key)||'{}');const invalidate=item=>item&&typeof item==='object'?{...item,approved:false,reapprovalRequired:true,contextNeedsRefresh:true}:item;data.items=(data.items||[]).map(invalidate);if(data.buyerDrafts&&typeof data.buyerDrafts==='object'&&!Array.isArray(data.buyerDrafts))data.buyerDrafts=Object.fromEntries(Object.entries(data.buyerDrafts).map(([key,item])=>[key,invalidate(item)]));localStorage.setItem(key,JSON.stringify(data));}catch{}
-    if(changed.includes('buying_triggers')&&state.profile){state.profile.recommendedSignals=LeadIntelCompanyBrain.recommendSignals({profile:state.profile,answers:state.answers});state.market.signals=LeadIntelMarket.normalizeSignals(state.profile.recommendedSignals,state.market.signals||[],state.market.deletedSignalIds);/* keep customer-defined (custom-*) signals when triggers change */}
+    if(changed.includes('buying_triggers')&&state.profile){state.profile.recommendedSignals=LeadIntelCompanyBrain.recommendSignals({profile:state.profile,answers:state.answers});state.market.signals=LeadIntelMarket.normalizeSignals(state.profile.recommendedSignals,state.market.signals||[],state.market.deletedSignalIds,{suggestionsOnly:true});/* keep customer-defined (custom-*) signals when triggers change */}
     try{const key='leadintel_customer_v2_discovery',data=JSON.parse(localStorage.getItem(key)||'{}');data.needsRefresh=true;localStorage.setItem(key,JSON.stringify(data));}catch{}
   }
   const saved=saveState();if(changed.length&&typeof CustomEvent!=='undefined')globalThis.window?.dispatchEvent?.(new CustomEvent('leadintel:commercial-context-changed',{detail:{fields:changed}}));
@@ -532,7 +532,6 @@ function renderProfile(){
     globalThis.LeadIntelIntelligenceProfileRuntime.apply();updateApprovalUI();return;
   }
   $("profile-editor").innerHTML=profileFields.map(([key,label,wide])=>`<div class="profile-field ${wide?"wide":""}"><label for="profile-${key}">${esc(label)}</label><textarea id="profile-${key}" data-profile-field="${key}" rows="${wide?3:2}" ${editMode?"":"readonly"}>${esc(fieldValue(p,key))}</textarea></div>`).join("");
-  $("recommended-signals").innerHTML=(p.recommendedSignals||[]).map((signal,index)=>`<label class="signal-item"><input type="checkbox" data-signal-index="${index}" ${signal.active===false?"":"checked"}><div><strong>${esc(signal.name)}</strong><small>${esc(signal.reason)}</small></div><span class="priority">${esc(signal.priority)}</span></label>`).join("");
   const sourceSummary=p.sourceSummary||{website:0,additionalLinks:0,documents:0,total:0};
   $("source-summary").innerHTML=`<span class="source-chip">Website ${sourceSummary.website}</span><span class="source-chip">Additional links ${sourceSummary.additionalLinks}</span><span class="source-chip">PDFs ${sourceSummary.documents}</span><span class="source-chip">Total evidence sources ${sourceSummary.total}</span>`;
   $("evidence-digest").innerHTML=globalThis.LeadIntelEvidenceView?.renderEvidence(p)||`<div class="evidence-empty">${esc(p.evidenceDigest||"No readable public/document evidence was collected.")}</div>`;
@@ -544,7 +543,6 @@ function saveProfileEdits(){
   if(state.profile?.canonical?.fields&&canonicalRuntime?.profileIsEditing?.())return canonicalRuntime.saveCanonicalEdits();
   let changed=false;
   document.querySelectorAll("textarea[data-profile-field]").forEach(el=>{const key=el.dataset.profileField;const previous=fieldValue(state.profile,key);if(el.value.trim()===previous.trim())return;const next=key==="currentMarkets"?el.value.split(/;|,/).map(x=>x.trim()).filter(Boolean):el.value.trim();state.profile[key]=next;changed=true;if(key==="customerPainPoints")state.profile.customerPainPointsStatus="Customer-confirmed";});
-  document.querySelectorAll("[data-signal-index]").forEach(el=>{const signal=state.profile.recommendedSignals[Number(el.dataset.signalIndex)];if(signal&&(signal.active!==false)!==el.checked){signal.active=el.checked;changed=true;}});
   if(!changed)return true;
   state.profile.researchMarkets=LeadIntelProfile.expandTargetMarkets(state.profile.targetMarkets);
   state.approved=false;saveState();
@@ -588,8 +586,8 @@ function seedMarketStrategy(){
   const icps=LeadIntelMarket.buildIcpCandidates(state.profile,language).map(item=>{const saved=(previous.icps||[]).find(old=>old.id===item.id);return saved?{...item,active:saved.active,requestedActive:typeof saved.requestedActive==="boolean"?saved.requestedActive:saved.active!==false}:item;});
   for(const saved of previous.icps||[])if(!icps.some(item=>item.id===saved.id))icps.push(saved);
   const previousSignals=previous.signals||[];
-  const recommendations=(state.profile.recommendedSignals||[]).map(item=>previousSignals.length&&!previousSignals.some(old=>old.id===item.id)?{...item,active:false}:item);
-  const signals=LeadIntelMarket.normalizeSignals(recommendations,previousSignals,previous.deletedSignalIds);
+  const recommendations=state.profile.recommendedSignals||[];
+  const signals=LeadIntelMarket.normalizeSignals(recommendations,previousSignals,previous.deletedSignalIds,{suggestionsOnly:true});
   const opportunities=LeadIntelMarket.buildMarketOpportunities(state.profile,icps,signals,[],language);
   state.market=LeadIntelMarket.normalizeMarketState({...previous,icps,signals,opportunities:previous.researchResults?.length?LeadIntelMarket.buildMarketOpportunities(state.profile,icps,signals,previous.researchResults,language):opportunities,researchStatus:previous.researchStatus||"idle",strategyApproved:false,contentLanguage:language});
 }
@@ -728,7 +726,7 @@ function ensureMarketStrategySeeded(){
   if(!state.profile.recommendedSignals?.length&&generatedSignals.length)state.profile.recommendedSignals=generatedSignals;
   // Existing signals are the reviewed selection, including a deliberate subset.
   // Updated recommendations become settings through the signal editor.
-  if(!state.market.signals.length&&!state.market.deletedSignalIds?.length)state.market.signals=LeadIntelMarket.normalizeSignals(generatedSignals,state.market.signals,state.market.deletedSignalIds);
+  if(!state.market.signals.length&&!state.market.deletedSignalIds?.length)state.market.signals=LeadIntelMarket.normalizeSignals(generatedSignals,state.market.signals,state.market.deletedSignalIds,{suggestionsOnly:true});
   if(!state.market.opportunities.length)state.market.opportunities=LeadIntelMarket.buildMarketOpportunities(state.profile,state.market.icps,state.market.signals,state.market.researchResults||[],language);
   state.market=LeadIntelMarket.localizeGeneratedState(state.market,state.profile,language);
   syncResearchContextStale();saveState();
@@ -1956,7 +1954,7 @@ function retrySignalRecommendationsFromHandoff(){
   const unique=[];const seen=new Set();
   for(const signal of candidates){const id=String(signal?.id||"").trim();if(!id||seen.has(id))continue;seen.add(id);unique.push(signal);if(unique.length===5)break;}
   state.profile.recommendedSignals=unique;
-  state.market.signals=LeadIntelMarket.normalizeSignals(unique,state.market.signals,state.market.deletedSignalIds);
+  state.market.signals=LeadIntelMarket.normalizeSignals(unique,state.market.signals,state.market.deletedSignalIds,{suggestionsOnly:true});
   state.market.strategyApproved=false;state.market.strategyApprovedAt="";
   saveState();renderMarketStrategy();renderStrategyHandoff();
   showToast(`${state.market.signals.length} buying signal recommendations are ready for review`);
@@ -2190,7 +2188,7 @@ function bind(){
   $("pdf-input").addEventListener("change",e=>handlePdfFiles(e.target.files));
   $("document-list").addEventListener("click",e=>{const btn=e.target.closest("[data-remove-doc]");if(!btn)return;state.documents.splice(Number(btn.dataset.removeDoc),1);saveState();renderDocuments();});
   const zone=$("upload-zone");["dragenter","dragover"].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.add("dragging");}));["dragleave","drop"].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.remove("dragging");}));zone.addEventListener("drop",e=>handlePdfFiles(e.dataTransfer.files));
-  $("edit-profile").addEventListener("click",toggleEdit);$("approve-profile").addEventListener("click",requestProfileApproval);$("continue-market-strategy").addEventListener("click",openMarketStrategy);$("recommended-signals").addEventListener("change",()=>{saveProfileEdits();seedMarketStrategy();saveState();updateApprovalUI();showToast("Profile changed · approve it again before continuing");});$("improve-profile")?.addEventListener("click",()=>openModule(2));
+  $("edit-profile").addEventListener("click",toggleEdit);$("approve-profile").addEventListener("click",requestProfileApproval);$("continue-market-strategy").addEventListener("click",openMarketStrategy);$("improve-profile")?.addEventListener("click",()=>openModule(2));
   $("back-to-profile").addEventListener("click",()=>openModule(3));
   $("add-custom-signal").addEventListener("click",addCustomSignal);$("run-market-research").addEventListener("click",()=>openResearchPreview("quick"));$("run-detailed-research").addEventListener("click",()=>openResearchPreview("deep"));$("run-market-intelligence").addEventListener("click",()=>openResearchPreview("intelligence"));$("confirm-market-research").addEventListener("click",confirmResearchPreview);document.addEventListener("keydown",handleResearchPreviewKeydown);$("cancel-market-research").addEventListener("click",closeResearchPreview);$("add-suggested-sources").addEventListener("click",addSuggestedSources);$("edit-research-settings").addEventListener("click",()=>{const settings=$("research-settings");settings.open=true;closeResearchPreview();settings.scrollIntoView({behavior:"smooth",block:"start"});});
   document.querySelectorAll("[data-minimize-research-window]").forEach(button=>button.addEventListener("click",minimizeResearchProgressWindow));

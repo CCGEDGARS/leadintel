@@ -163,13 +163,13 @@
     };
   }
 
-  function normalizeSignals(profileSignals=[],savedSignals=[],deletedSignalIds=[]){
+  function normalizeSignals(profileSignals=[],savedSignals=[],deletedSignalIds=[],{suggestionsOnly=false}={}){
     const deleted=new Set(deletedSignalIds||[]);
     const savedMap=new Map((savedSignals||[]).map(item=>[clean(item?.id),item]));
     const result=[];
     for(const seed of (profileSignals||[]).slice(0,5)){
       const id=clean(seed?.id)||`signal-${slug(seed?.name)}`;
-      if(!deleted.has(id))result.push(normalizeSignal({...seed,id,...(savedMap.get(id)||{})}));
+      if(!deleted.has(id))result.push(normalizeSignal({...seed,id,...(suggestionsOnly?{active:false}:{}),...(savedMap.get(id)||{})}));
       savedMap.delete(id);
     }
     for(const saved of savedMap.values()){
