@@ -1,6 +1,6 @@
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimitMessage} from './buyer-checkpoint.js';
 import {checkFreeEmails} from './firecrawl-buyer-email.js';
-import {websiteStaffCards} from './website-contact-staff.js';
+import {websiteStaffCards,officialStaffRoster} from './website-contact-staff.js';
 import {savedFastResearch} from './fast-research-evidence.js';
 import {planBuyerSearch} from './buyer-search-plan.js';
 import {buyerRunWindow,BUYER_RUN_WINDOW_REASON} from './buyer-research-window.js';
@@ -218,6 +218,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    const newPages=acquiredRows.filter(page=>page.markdown&&parsedBodies.get(page.url)!==page.markdown);
    for(const page of newPages)parsedBodies.set(page.url,page.markdown);
    if(newPages.length){candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),companyContacts:D.discoverCompanyContacts(newPages,candidate,candidate.buyerDiscovery?.companyContacts||[])};candidate.people=D.matchPublicBuyerDetails(candidate.people||[],acquiredRows,candidate.domain,candidate.company);}
+   if(decisionMakers&&newPages.length){
+    const discovery=candidate.buyerDiscovery;
+    discovery.officialStaffRoster=officialStaffRoster(newPages,candidate,discovery.officialStaffRoster,discovery.companyContacts);
+   }
    const sources=[...(candidate.buyerDiscovery?.companyContacts||[]),...newPages.filter(r=>r.sourceRead&&typeof r.markdown==='string'&&D.canonicalDomain(r.url)===candidate.domain).flatMap(page=>websiteStaffCards(page,candidate,{includePartial:decisionMakers}))],dossier=C.buyers(candidate.buyerDiscovery?.companyDossier,candidate.company);
    const merged=D.mergeBuyerPool([...(candidate.buyerDiscovery?.pool||[]),...(candidate.people||[])],[...sources,...dossier],input.profile);
    const reconciled=D.reconcileBuyerEvidence({...candidate,people:merged},{trustedAgentSources:true});candidate.buyerDiscovery=reconciled.buyerDiscovery;candidate.publicResearch=reconciled.publicResearch;

@@ -116,3 +116,7 @@ Owner instruction, 30 November 2026: keep quality, cut waiting time and research
 7. **Run budget.** If one full run exceeds 250 Firecrawl credits or 45 minutes, stop and find out why before continuing.
 8. **Batch report.** After each batch, report to the owner in at most 5 lines: fixes merged, benchmark score before → after, run time, credits used, next batch plan.
 9. **Backlog.** After the current Step 2 company scan / buyer-finding work, reduce the baseline failures: delete obsolete tests, fix real ones.
+
+## Mandatory Step 2 contact research quality
+
+Read the official staff directory before ranking. Keep every distinct published person and role with its source, including first-name-only staff, and show that roster count separately. Rank up to ten relevant contacts and show up to four as priorities. A parent-company contact, a former officer and a person with uncertain employment must retain those distinctions. Never infer a surname or direct contact detail. For changes to discovery, ranking or persistence, verify the saved EXACO reference by name and role through the Step 2 job and reload. The captured official page has eleven people. Report controlled replay and live outcomes separately.

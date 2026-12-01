@@ -51,6 +51,14 @@ test('a saved website scan starts the ranked public job and opens Messages for i
  const cards=panel.locator('.selected-prospect-person'),card=cards.filter({hasText:'Robert Lund'});
  try{await card.getByRole('button',{name:'Proceed',exact:true}).waitFor({timeout:18000});}
  catch(error){throw Error('Missing ranked buyer: '+await panel.innerText()+' '+errors.join(', '),{cause:error});}
+ const roster=panel.locator('details').filter({has:page.getByText('2 people listed on the company website',{exact:true})});
+ const assertRoster=async()=>{
+  await roster.locator('summary').click();
+  assert.deepEqual(await roster.locator('li strong').allTextContents(),['Robert Lund','Alice Berg']);
+  assert.ok((await roster.locator('li a').allTextContents()).every(label=>label==='Source'));
+  await roster.locator('summary').click();
+ };
+ await assertRoster();
  assert.equal(await cards.count(),2);
  assert.deepEqual(await card.locator('.buyer-four-actions button').allTextContents(),['Paid email','Paid phone','Refresh','Proceed']);
  assert.match(await card.innerText(),/robert@forge.example/);
@@ -74,6 +82,7 @@ test('a saved website scan starts the ranked public job and opens Messages for i
  await page.locator('[data-step-marker="2"]').click();await page.locator('#website-scanning-open').click();
  await card.getByRole('button',{name:'Proceed',exact:true}).waitFor();
  await alice.getByText('Imported provider report · Test finder · valid').waitFor();
+ await assertRoster();
  assert.equal(f.calls.filter(call=>call.path.startsWith('/api/buyers/research')&&call.action==='start').length,commands);
  await card.getByRole('button',{name:'Proceed',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('#step-6.active'));
