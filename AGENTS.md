@@ -26,6 +26,8 @@ Use the fixed release labels defined by the release-integrity skill: **LATEST CO
 
 ## Cooperation and completion rules
 
+If a project rule, saved setting or requested approach appears to conflict with the owner’s goal, raise it as soon as you notice it. Name the rule, explain its likely effect on the result, time or cost, and recommend a concrete alternative. Say what you observed and what still needs checking. Ask for the owner’s decision when the trade-off changes the agreed outcome or requires new spending or permission. Continue independent work and use judgment on routine, reversible choices.
+
 The owner authorizes deployment as part of completing approved LeadIntel changes. After testing, proceed with the normal release and production verification without requesting separate deployment approval, unless the owner asks to hold the release.
 
 Mandatory user rule (20 October 2026): finish delegated tasks completely and provide a clear completion confirmation. Carry authorized work through implementation, regression checks, release when required, and verification against the requested acceptance criteria. Do not end with a plan, partial result or defect inventory when the authorized fix remains feasible. Resolve discovered defects within the delegated flow before handing it back. Completion claims must be backed by evidence; a genuine external blocker must be disclosed rather than concealed with a false 100% claim.
