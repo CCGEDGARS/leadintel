@@ -3445,7 +3445,12 @@
       // line above it. A role below a name counts only when it is not immediately followed by the next named card.
       const ownRoleAfter=item=>{const after=adjacent(item.endIndex,1);return !item.inlineTitle&&roleValid(after.text)&&!headingAt.has(adjacent(after.index,1).index);};
       const ownRoleBefore=item=>!item.inlineTitle&&roleValid(adjacent(item.index,-1).text);
-      const roleBefore=Boolean(first&&ownRoleBefore(first)&&headings.filter(ownRoleBefore).length>headings.filter(ownRoleAfter).length);
+      // The first heading that looks like a name may be something else (a division above the team section; seen live on
+      // 30 Nov 2026, one "person" found on a page of 36). Then the layout shows in the cards themselves: a role above the
+      // name and a phone or an address directly under it, in at least two cards and in more than have their role below.
+      const contactLine=/^(?:\[\s*$|\[?\\?\+?\d[\d\s().-]{5,}|[\w.+-]+@[\w-]+\.|(?:tlf|tel|telefon|mob|mobil|phone|direkte|e-?mail)\b)/i;
+      const roleAboveContactBelow=headings.filter(item=>ownRoleBefore(item)&&contactLine.test(adjacent(item.endIndex,1).text)).length;
+      const roleBefore=Boolean(first&&(ownRoleBefore(first)&&headings.filter(ownRoleBefore).length>headings.filter(ownRoleAfter).length||roleAboveContactBelow>=2&&roleAboveContactBelow>headings.filter(ownRoleAfter).length));
       const cards=headings.map(item=>{const before=adjacent(item.index,-1),after=adjacent(item.endIndex,1),role=roleBefore?before:after;return {...item,title:item.inlineTitle||(roleValid(role.text)?role.text:''),roleIndex:item.inlineTitle?item.index:role.index};}).filter(item=>item.title);
       const addChannel=(value,personName='',quote='')=>{
         value=value.toLowerCase();if(!emailValid(value))return null;
