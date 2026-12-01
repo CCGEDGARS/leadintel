@@ -1,3 +1,4 @@
+import {allowFullResearch as allowWebsiteFitResearch} from './research-strategy.js';
 import {messageOutputValidator} from './message-ai-validation.js';
 import {contactRequestGuard} from './contact-operation-authority.js';
 import {getLanguagePack} from './language-packs.js';
@@ -347,6 +348,9 @@ export async function handleAiRoute(request,env,cors={}){
     if(!assistant&&(!prompt||prompt.length>80000||system.length>20000))return error('AI generation prompt is invalid or too large',400,cors);
     const boundedResearch=!assistant&&['company-extraction','buyer-fit'].includes(body.task);
     const profileSynthesis=!assistant&&body.task==='profile-synthesis';
+    if(body.task==='buyer-fit'&&body.context==='website_scan'){
+      try{await allowWebsiteFitResearch(env,workspaceId);}catch(cause){return error(cause.message,cause.status||503,cors);}
+    }
     const roles=boundedResearch?await workspaceResearchRoles(env,workspaceId):null;
     const integration=roles?await researchCredential(env,workspaceId,roles,roles.main):await activeIntegration(env,workspaceId);
     if(!integration)return error('No active AI provider is configured for this workspace',409,cors,boundedResearch?{provider:'main',fallback:{status:'not_used',used:false}}:{});

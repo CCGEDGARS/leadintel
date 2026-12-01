@@ -84,17 +84,17 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh}){
  const rows=S.parseExtraction(extracted,page);
  const single=!looksLikeDirectory(page)&&extracted.pageType==='company'&&rows.length===1&&S.domain(rows[0].website)===domain&&S.assessIdentity(rows[0],page).verified;
  const notice=S.scanCoverage(page,rows);
- if(!single){await guard();return {url,rows,notice};}
+ if(!single){await guard();return {url,rows,notice,fitAllowed:metered};}
  const row=rows[0];
  if(known&&!S.assessIdentity({name:known.company_name},page).verified)throw contactError('This domain is saved under '+known.company_name+'. Review the company identity in CRM.');
  await guard();
  const company=known||(await upsertCrmCompany(env.DB,scope,{company_name:row.name,website:actual,domain,source:'website_scan'})).company;
  if(['suppressed','archived'].includes(company.lifecycle_status))throw contactError('Review the company’s CRM status before starting contact research.');
- Object.assign(row,{name:company.company_name,crmId:company.id,website:actual,identityUrl:actual,identityEvidence:page.title,identityStatus:'verified'});
+ Object.assign(row,{officialText:page.text.slice(0,4500),name:company.company_name,crmId:company.id,website:actual,identityUrl:actual,identityEvidence:page.title,identityStatus:'verified'});
  // Step 2 summary: business, model, size, HQ and ownership, each quoted from a checked source. Best effort: a
  // failed brief never blocks the verified company or Find buyers.
  const ai=metered?await productionProvider(env,workspaceId).catch(()=>null):null;
  row.brief=await buildCompanyBrief(env,workspaceId,{company:{name:company.company_name,domain},homepage:{url:actual,text:page.text,links:page.links},metered,ai,signal}).catch(()=>null);
  await guard();
- return {url,rows,fastResearch:true,notice};
+ return {url,rows,fastResearch:true,notice,fitAllowed:Boolean(ai)};
 }
