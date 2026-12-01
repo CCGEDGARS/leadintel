@@ -299,7 +299,7 @@
     if(row.evidenceKind==='model_summary')return '';
     // Cloudflare's address protection, as a direct read shows it, prints the address in the link label and adds the text
     // "[email protected]"; that text is dropped before links are opened, the printed address stays.
-    const open=decodePublishedEmailText(String(row.markdown||row.content||'')).replace(/\r/g,'').replace(/\[email[\s\u00a0]+protected\]/gi,' ').replace(/\[([^\]]*)\]\(mailto:([^)?\s]+)[^)]*\)/gi,(_,label,target)=>{let address=target;try{address=decodeURIComponent(target);}catch{}return label+' '+address.trim()+' ';}).replace(/\[([^\]]+)\]\([^)]*\)/g,'$1');
+    const open=decodePublishedEmailText(String(row.markdown||row.content||'')).replace(/[\r\u200b-\u200d\ufeff\u2060]/g,'').replace(/\[email[\s\u00a0]+protected\]/gi,' ').replace(/\[([^\]]*)\]\(mailto:([^)?\s]+)[^)]*\)/gi,(_,label,target)=>{let address=target;try{address=decodeURIComponent(target);}catch{}return label+' '+address.trim()+' ';}).replace(/\[([^\]]+)\]\([^)]*\)/g,'$1');
     // A mailto target may be written with encoded characters ("mailto:%20address", read on 1 Dec 2026); it is decoded,
     // so that the label and the target of one link are one address.
     // The heading or bold start is checked on this reading of the page, at the occurrence that is walked: with mailto
@@ -3190,7 +3190,8 @@
     const domain=companyIdentityDomain(candidate.domain),email=clean(person.publicEmail).toLowerCase(),evidence=person.publicEmailEvidence,url=normalizeUrl(person.publicEmailUrl),now=new Date(options.now??Date.now()).getTime(),age=now-Date.parse(evidence?.checkedAt||'');
     if(!domain||!hasFullBuyerName(person.publicName||person.name)||person.identityStatus==='pending'||person.nameVerification==='pending'||!validResearchEmail(email,domain)||!url||!/^https:\/\//i.test(url)||!EvidencePolicy.firstParty(url,domain)||evidence?.version!==2||evidence.sourceRead!==true||evidence.sourceKind!=='official'||normalizeUrl(evidence.url)!==url||!Number.isFinite(age)||age<0||age>=30*86400000)return '';
     const check=person.publicEmailSourceCheck;if(check?.status==='failed'&&clean(check.email).toLowerCase()===email&&normalizeUrl(check.url)===url)return '';
-    const quote=String(evidence.quote||'').trim(),full=clean(person.publicName||person.name),prefix=full+' '+clean(person.title)+' ';
+    // Proof saved from a bold-name card before 1 Dec 2026 starts "Name** Title …"; the marker is dropped, nothing else.
+    const full=clean(person.publicName||person.name),raw=String(evidence.quote||'').trim(),quote=raw.startsWith(full+'** ')?full+' '+raw.slice(full.length+3):raw,prefix=full+' '+clean(person.title)+' ';
     // A strict card's proof is "name, the card's title, address"; the card's title need not be the saved one.
     const cardTitle=quote.startsWith(full+' ')&&quote.toLowerCase().endsWith(' '+email)?quote.slice(full.length+1,quote.length-email.length-1).trim():'';
     const body=quote.startsWith(prefix)?'### '+full+'\n'+clean(person.title)+'\n'+quote.slice(prefix.length):cardTitle?'### '+full+'\n'+cardTitle+'\n'+email:quote;
@@ -3701,7 +3702,11 @@
       if(emails.length!==1||!block.includes(person.title))continue;
       const email=emails[0],local=email.split('@')[0],first=emailNameParts(person)?.first;
       if(local!==first&&!emailLocalPatterns(person).some(pattern=>pattern.local===local))continue;
-      person.publicEmail=email;person.publicEmailUrl=normalizeUrl(row.url);person.publicEmailEvidence={version:2,url:person.publicEmailUrl,quote:clean(block).slice(0,700),sourceKind:'official',sourceRead:true,checkedAt:new Date().toISOString()};
+      // An address already attached with proof that reads back is kept as it is. Seen live on 1 Dec 2026: the raw text
+      // of a bold-name card ("Name** CFO Mobile: [..](tel:..) E-mail: [..](mailto:..)") replaced such proof and the address
+      // was no longer accepted. Where proof is written here, it is the card's text without markup.
+      if(person.publicEmail===email&&acceptedOfficialBuyerEmail(candidate,person)===email)continue;
+      person.publicEmail=email;person.publicEmailUrl=normalizeUrl(row.url);person.publicEmailEvidence={version:2,url:person.publicEmailUrl,quote:clean(block.replace(/!\[[^\]]*\]\([^)]*\)/g,' ').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/\*\*|[\u200b-\u200d\ufeff\u2060]/g,'')).slice(0,700),sourceKind:'official',sourceRead:true,checkedAt:new Date().toISOString()};
     }
     return mergeCompanyContacts(previous,[...matched,...registeredCompanyContacts(rows,candidate)],candidate).map(person=>matchBuyerScopeEvidence(person,official,candidate));
   }
