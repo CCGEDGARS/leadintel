@@ -594,7 +594,7 @@ async function refreshCrmState({render=true}={}){
   if(render)renderAll();recoverRuntime?.();refreshed=true;return true;}finally{if(refreshCrmState.owner===owner){crmRefreshing=false;delete refreshCrmState.owner;if(refreshed)window.dispatchEvent(new CustomEvent('leadintel:crm-refreshed',{detail:{workspaceId}}));}}}
 
 function injectDiscoveryUI(){
-  if(!document.querySelector('link[data-leadintel-asset="discovery-css"]')){const link=document.createElement("link");link.rel="stylesheet";link.href=asset("discovery.css")+"&company-progress=20261109-v1&company-ranking-css=20261116-v1&company-readability-css=20261117-v1&company-review-queue=20261119-v1&company-sync-recovery=20261120-v1&review-blocked-note=20261123-v1";link.dataset.leadintelAsset="discovery-css";document.head.appendChild(link);}
+  if(!document.querySelector('link[data-leadintel-asset="discovery-css"]')){const link=document.createElement("link");link.rel="stylesheet";link.href=asset("discovery.css")+"&company-progress=20261109-v1&company-ranking-css=20261116-v1&company-readability-css=20261117-v1&company-review-queue=20261119-v1&company-sync-recovery=20261120-v1&review-blocked-note=20261123-v1&fit-score-colors=1";link.dataset.leadintelAsset="discovery-css";document.head.appendChild(link);}
   $("continue-to-discovery")?.remove();
   const content=document.querySelector("main.content");if(content&&!$("step-5"))content.insertAdjacentHTML("beforeend",`<section class="step-view" id="step-5" data-step="5">
     <div class="profile-header discovery-header"><div><span class="eyebrow" id="discovery-stage-kicker">Step 4 · Companies</span><h1 id="discovery-stage-title">Find your next customers</h1><p id="discovery-stage-description">LeadIntel searches the selected markets, checks public evidence, verifies company websites and ranks each match against your approved strategy.</p></div><div class="profile-header-actions"><span class="profile-status" id="discovery-status">Ready</span><button class="secondary-btn small" id="back-to-strategy" type="button">← Strategy</button></div></div>
@@ -1974,7 +1974,8 @@ function companyStrategyReviewNoticeHtml(view){
   return `<p class="company-strategy-notice" role="note"><strong>Saved scores need rechecking.</strong> ${esc(message)} Earlier ratings are labeled Previous score.</p>`;
 }
 function companyFitScoreHtml(score,label){
-  return `<div class="company-row-score"><strong>${esc(score)}<span>/100</span></strong><small>${esc(label)}</small></div>`;
+  const tone=label==='Previous score'?'neutral':score>=80?'high':score>=50?'mid':'low';
+  return `<div class="company-row-score" data-fit-tone="${tone}"><strong>${esc(score)}<span>/100</span></strong><small>${esc(label)}</small></div>`;
 }
 function companyRankedCardHtml(entry,rank){
   const c=entry.candidate,domain=canonicalDomain(c.domain||c.website),open=companyRowState().get(entry.key)===true;
