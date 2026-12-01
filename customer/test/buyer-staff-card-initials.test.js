@@ -68,13 +68,16 @@ test('a department mailbox that happens to equal the initials is not a personal 
  }
 });
 
-test('the card must be on the company\'s own site, read by the platform, and carry the person\'s own title',()=>{
+test('the card must be on the company\'s own site and read by the platform; the saved title may differ from the card\'s',()=>{
  const text=card('Karla Holm','Teknisk Chef','kh');
  assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),page(text,{sourceRead:false})).publicEmail||'','','a search excerpt is not a read page');
  const elsewhere={...page(company+'\n'+text),url:'https://katalog-eksempel.dk/eksempel-beton',metadata:{sourceURL:'https://katalog-eksempel.dk/eksempel-beton'}};
  assert.equal(attach({...buyer('Karla Holm','Teknisk Chef'),publicNameUrl:elsewhere.url},elsewhere).publicEmail||'','','a listing on another site');
- assert.equal(attach(buyer('Karla Holm','Indkøbschef'),page(text)).publicEmail||'','','another title than the card\'s');
- assert.deepEqual(D.sourcedBuyerEmails(buyer('Karla Holm','Indkøbschef'),domain,[page(text)],company),[]);
+ // Until 1 Dec 2026 another saved title than the card's gave nothing. Measured on six companies' pages that day, it was the
+ // reason for 12 of 19 missed addresses: the saved title comes from a register or a profile, in another language or wording.
+ assert.equal(attach(buyer('Karla Holm','Indkøbschef'),page(text)).publicEmail,'kh@'+domain,'another saved title, one card for the name on the page');
+ assert.deepEqual(D.sourcedBuyerEmails(buyer('Karla Holm','Indkøbschef'),domain,[page(text)],company).map(row=>row.email),['kh@'+domain]);
+ assert.equal(attach(buyer('Karla Holm',''),page(text)).publicEmail||'','','a saved person without any title');
 });
 
 test('an address written as the name keeps working as before',()=>{
@@ -178,7 +181,8 @@ test('an address on the name line or the title line is the card\'s own and count
  const kim='Tlf. 12 34 56 78\nKim Hansen (barsel)\nIngeniør\nTlf. 23 45 67 89\n'+link('kh');
  nothing('Karla Holm','Teknisk Chef',`### [Karla Holm](mailto:kho@${domain})\nTeknisk chef\n${kim}`,'the name is a mail link');
  nothing('Karla Holm','Teknisk Chef',`### Karla Holm\n[Teknisk chef](mailto:kho@${domain})\n${kim}`,'the title is a mail link');
- nothing('Karla Holm','Teknisk Chef',`### Karla Holm\nTeknisk chef og indkøber\n${link('kh')}`,'the title line holds more than the title');
+ // A title line that says more than the saved title is still the card's title line (since 1 Dec 2026).
+ assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),page(`### Karla Holm\nTeknisk chef og indkøber\n${link('kh')}`)).publicEmail,'kh@'+domain,'the title line holds more than the saved title');
  nothing('Karla Holm','Teknisk Chef',`### Karla Holm\n[Teknisk chef](mailto:kho@${domain})\nTlf. 12 34 56 78\n${link('kh')}`,'an address behind the title and a second one below, nothing but contact lines between');
 });
 
@@ -269,9 +273,9 @@ test('a card with the title directly above the name heading gives the person the
  }
 });
 
-test('the line above the name must be this person\'s title, and the card must hold one address of the person',()=>{
+test('the line above the name must be a title line, and the card must hold one address of the person',()=>{
  const none=(person,row,why)=>assert.equal(attach(person,row).publicEmail||'','',why);
- none(buyer('Karla Holm','Økonomichef'),titleAbove,'another title than the one printed above the name');
+ assert.equal(attach(buyer('Karla Holm','Økonomichef'),titleAbove).publicEmail,'kh@'+domain,'another saved title than the one printed above the name (accepted since 1 Dec 2026)');
  none(buyer('Nina Holm','Teknisk Chef'),titleAbove,'a person who is not on the page');
  none(buyer('Karla Holm','Teknisk Chef'),team([above('Karla Holm','Teknisk Chef','jb')]),'an address that is not the person\'s initials');
  none(buyer('Karla Holm','Teknisk Chef'),team([above('Karla Holm','Teknisk Chef','kh')+`\n\n[jb@${domain}](mailto:jb@${domain})`]),'two addresses in the card');
@@ -296,7 +300,7 @@ test('a card address may be the first initial with the first two letters of the 
  }
  const below=page([card('Karla Holm','Teknisk Chef','kho'),card('Jonas Berg','Ingeniør','jb','23 45 67 89')].join('\n'));
  assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),below).publicEmail,'kho@'+domain,'the same form on a card with the title under the name');
- for(const local of ['khx','hol','kh1','kol'])assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),team([above('Karla Holm','Teknisk Chef',local)])).publicEmail||'','',local+' is not a form of the name');
+ for(const local of ['hol','kh1','kol','xkh'])assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),team([above('Karla Holm','Teknisk Chef',local)])).publicEmail||'','',local+' is not a form of the name');
  assert.ok(!JSON.stringify(D.buyerResearchQueryPlan({company,domain},buyer('Karla Holm','Teknisk Chef'))).includes('kho@'),'not a search guess');
 });
 
@@ -317,7 +321,7 @@ test('the free reader\'s shape of a title-above card gives the same address',()=
  const own=directTeam([direct('Karla Holm','Teknisk Chef',''),direct('Jonas Berg','Ingeniør','jb')]);
  assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),own).publicEmail||'','','a card without an address never takes the next card\'s');
  assert.equal(attach(buyer('Jonas Berg','Ingeniør'),own).publicEmail,'jb@'+domain);
- assert.equal(attach(buyer('Karla Holm','Økonomichef'),row).publicEmail||'','','another title than the one above the name');
+ assert.equal(attach(buyer('Karla Holm','Økonomichef'),row).publicEmail,'kh@'+domain,'another saved title than the one above the name (accepted since 1 Dec 2026)');
 });
 
 // Read live on 30 Nov 2026 (a fresh full run, 13 people with addresses on the company's own page, none attached): every card
@@ -331,7 +335,7 @@ test('a portrait whose alternative text is the person\'s name above the name hea
   const person=attach(buyer(name,title),row);
   assert.equal(person.publicEmail,local+'@'+domain,name);assert.equal(accepted(person),local+'@'+domain,name+': accepted after a reload');
  }
- assert.equal(attach(buyer('Karla Holm','Indkøbschef'),row).publicEmail||'','','another title than the card\'s');
+ assert.equal(attach(buyer('Karla Holm','Indkøbschef'),row).publicEmail,'kh@'+domain,'another saved title than the card\'s (accepted since 1 Dec 2026)');
  const picturesOnly=page(`![Karla Holm](https://${domain}/uploads/karla.jpg)\n\nVores tekniske chef kan kontaktes på [kh@${domain}](mailto:kh@${domain}).`);
  assert.equal(attach(buyer('Karla Holm','TEKNISK CHEF'),picturesOnly).publicEmail||'','','a picture with the name and prose is not a card');
 });
@@ -344,4 +348,84 @@ test('a second role line directly under the title belongs to the card; a name or
  for(const second of ['Kim Hansen','Karla har været hos os siden 2019 og kender alle vores kunder.','Skriv til Kim på nedenstående adresse','Se også vores salgsafdeling på www.eksempel.dk'])assert.equal(attach(buyer('Karla Holm','DIREKTØR'),two(second)).publicEmail||'','',second);
  const three=page(`#### Karla Holm\n\nDIREKTØR\n\nEJER\n\nSTIFTER\n\nBESTYRELSESFORMAND\n\n[kh@${domain}](mailto:kh@${domain})`);
  assert.equal(attach(buyer('Karla Holm','DIREKTØR'),three).publicEmail||'','','more than two further role lines is not a card we know');
+});
+
+// Measured on 1 Dec 2026 over six companies' own contact pages as live jobs read them: 9 of 28 saved buyers who stand on
+// such a page with an address got it, and for about twelve of the other nineteen the only reason was that the saved title
+// differs from the card's — the page is in English and the title was saved in Danish, or it came from another source.
+// The title line anchors the card's shape; who the card belongs to is proven by the full name being the only such card on the
+// company's own page and by the address being a form of that name.
+const dane=(name,title,local)=>`![${name}](https://${domain}/uploads/${local}-300x300.png)\n\n${name}\n\n${title}\n\n[${local}@${domain}](mailto:${local}@${domain})`;
+
+test('the card\'s title may differ from the saved title when the name is the page\'s only such card and the address is a form of the name',()=>{
+ const row=page(['## Management',dane('Karla Holm','Chief Technical Officer','kh'),dane('Jonas Berg','Strategic Purchaser','jbe'),dane('Mette Lund','Project Manager / Supply Chain & Engineering','ml')].join('\n\n'));
+ for(const [name,saved,local] of [['Karla Holm','Teknisk Chef','kh'],['Jonas Berg','Strategisk Indkøber','jbe'],['Mette Lund','Projektleder','ml']]){
+  const person=attach(buyer(name,saved),row);
+  assert.equal(person.publicEmail,local+'@'+domain,name);
+  assert.equal(accepted(person),local+'@'+domain,name+': accepted from the saved evidence alone, after a save and reload');
+ }
+ const heading=page(`### Karla Holm\nChief Technical Officer\nTlf. 12 34 56 78\n${link('kh')}\n### Jonas Berg\nIngeniør\n${link('jb')}`);
+ assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),heading).publicEmail,'kh@'+domain,'the same under a heading name');
+ const above=page(`![](https://${domain}/u/kh.jpg)\n\nChief Technical Officer\n\n#### Karla Holm\n\n[+45 12 34 56 78](tel:+45 12 34 56 78)\n\n${link('kh')}`);
+ assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),above).publicEmail,'kh@'+domain,'and with the title above the name');
+});
+
+test('a differing title still needs one card for the name, a role label as the title line and an address of the name',()=>{
+ const none=(person,markdown,why)=>assert.equal(attach(person,page(markdown)).publicEmail||'','',why);
+ const karla=buyer('Karla Holm','Teknisk Chef');
+ none(karla,[dane('Karla Holm','Chief Technical Officer','kh'),dane('Karla Holm','Receptionist','kho')].join('\n\n'),'two cards carry the name');
+ none(karla,dane('Karla Holm','Chief Technical Officer','jb'),'the address is no form of the name');
+ none(karla,dane('Karla Holm','Kim Hansen','kh'),'a name where the title should be');
+ none(karla,dane('Karla Holm','Karla har arbejdet hos os siden 2019 og kender alle kunder.','kh'),'a sentence where the title should be');
+ none(karla,dane('Karla Holm','Tlf. 12 34 56 78','kh'),'a contact line where the title should be');
+ none(karla,dane('Karla Holm','Vores afdeling ledes af en erfaren chef','kh'),'a clause without a full stop where the title should be');
+ none(karla,`Vores tekniske chef Karla Holm\n\nChief Technical Officer\n\n${link('kh')}`,'the name inside a sentence is not a card');
+ none(buyer('Karla Holm',''),dane('Karla Holm','Chief Technical Officer','kh'),'a saved person without any title');
+});
+
+test('the person\'s own portrait above a plain name starts the card; another person\'s portrait does not',()=>{
+ const own=page(`## Management\n\n![Karla Holm](https://${domain}/u/kh.png)\n\nKarla Holm\n\nTeknisk Chef\n\n${link('kh')}`);
+ assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),own).publicEmail,'kh@'+domain);
+ const other=page(`Vi glæder os til at høre fra dig.\n\n![Kim Hansen](https://${domain}/u/kim.png)\n\nKarla Holm\n\nTeknisk Chef\n\n${link('kh')}`);
+ assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),other).publicEmail||'','','a plain name under somebody else\'s picture');
+});
+
+// Measured on 1 Dec 2026 with the benchmark of six companies' own pages as live jobs read them (28 buyers with an address
+// under their name): after the differing title, these four shapes were what still hid a card.
+test('one person printed under several departments is one card when every copy leads to the same address',()=>{
+ const twice=page(['#### Administration',dane('Karla Holm','Chief Technical Officer','kh'),dane('Jonas Berg','Ingeniør','jb'),'#### Production',dane('Karla Holm','Chief Technical Officer','kh')].join('\n\n'));
+ const person=attach(buyer('Karla Holm','Teknisk Chef'),twice);
+ assert.equal(person.publicEmail,'kh@'+domain);assert.equal(accepted(person),'kh@'+domain);
+ const namesakes=page([dane('Karla Holm','Chief Technical Officer','kh'),dane('Karla Holm','Receptionist','kho')].join('\n\n'));
+ assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),namesakes).publicEmail||'','','two people of one name');
+ const oneWithout=page([dane('Karla Holm','Chief Technical Officer','kh'),'#### Karla Holm\n\nChief Technical Officer\n\nVi glæder os til at høre fra dig.\n\n-\n\n-\n\n-\n\n-\n\n-\n\n-\n\n-\n\n-'].join('\n\n'));
+ assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),oneWithout).publicEmail||'','','a second card of the name without an address');
+});
+
+test('a saved title in Title Case is a role when it holds a word of a trade or a function',()=>{
+ const row=page(dane('Jonas Berg','Strategic Purchaser','jbe'));
+ for(const saved of ['Strategisk Indkøber','Technical Documentation Employee','Strategic Purchaser']){
+  const person=attach(buyer('Jonas Berg',saved),row);
+  assert.equal(person.publicEmail,'jbe@'+domain,saved);assert.equal(accepted(person),'jbe@'+domain,saved+': after a reload');
+ }
+ assert.equal(attach(buyer('Jonas Berg','Kim Hansen'),row).publicEmail||'','','a name saved as the title');
+});
+
+test('the card under the bold or heading name is read even when a sentence mentions the person first',()=>{
+ const news=page(`Karla Holm, Teknisk Chef hos ${company}, udtaler:\n\n_"Vi glæder os til samarbejdet."_\n\n**For yderligere information:**\n\n**Karla Holm**\n\nTeknisk Chef\n\nPhone: +45 12 34 56 78\n\nEmail: [karla@${domain}](mailto:karla@${domain})\n\n![](https://${domain}/u/foto.jpg)`);
+ const person=attach(buyer('Karla Holm','Teknisk Chef'),news);
+ assert.equal(person.publicEmail,'karla@'+domain);assert.equal(accepted(person),'karla@'+domain);
+ const prose=page(`Karla Holm, Teknisk Chef hos ${company}, udtaler:\n\nSkriv til [kh@${domain}](mailto:kh@${domain}).`);
+ assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),prose).publicEmail||'','','a mention in a sentence alone is still no card');
+});
+
+test('three letters with the first initial and the last name\'s initial may hold a letter of a name the page does not print',()=>{
+ for(const local of ['kbh','khv']){
+  const person=attach(buyer('Karla Holm','Teknisk Chef'),page(dane('Karla Holm','Teknisk Chef',local)));
+  assert.equal(person.publicEmail,local+'@'+domain,local);assert.equal(accepted(person),local+'@'+domain,local+': after a reload');
+ }
+ for(const local of ['kbv','bkh','kbhv','kb'])assert.equal(attach(buyer('Karla Holm','Teknisk Chef'),page(dane('Karla Holm','Teknisk Chef',local))).publicEmail||'','',local);
+ // "ceo" and other function mailboxes stay refused whoever the card names.
+ assert.equal(attach(buyer('Carl Eriksen Olsen','Direktør'),page(dane('Carl Eriksen Olsen','Direktør','ceo'))).publicEmail||'','','a function mailbox');
+ assert.ok(!JSON.stringify(D.buyerResearchQueryPlan({company,domain},buyer('Karla Holm','Teknisk Chef'))).includes('kbh@'),'not a search guess');
 });

@@ -249,14 +249,20 @@
   // Where the person's name starts a card. A portrait on a line of its own whose alternative text is the person's name
   // (read as "!Name" once links are opened) may stand above the name heading; that line is not the name (seen live on
   // 30 Nov 2026: every card of a company's contact page began that way and none was read).
+  // A page may mention the person in a sentence before the card ("Karla Holm, technical manager, says: …", then a contact
+  // block under the bold name; seen live on 1 Dec 2026). The occurrence that starts a line as a heading or in bold is the
+  // card; only where there is none, the first mention is.
   function staffNameStart(text,name){
-    let at=text.indexOf(name);
+    let at=text.indexOf(name),first=-1;
     while(at>=0){
-      const lineEnd=text.indexOf('\n',at),line=text.slice(text.lastIndexOf('\n',at)+1,lineEnd<0?text.length:lineEnd).trim();
-      if(line!=='!'+name)return at;
+      const lineStart=text.lastIndexOf('\n',at)+1,lineEnd=text.indexOf('\n',at),line=text.slice(lineStart,lineEnd<0?text.length:lineEnd).trim();
+      if(line!=='!'+name){
+        if(/^[ \t]*(?:#{1,6}[ \t]*|\*{1,2})$/.test(text.slice(lineStart,at)))return at;
+        if(first<0)first=at;
+      }
       at=text.indexOf(name,at+name.length);
     }
-    return -1;
+    return first;
   }
   // A staff card's address may also be the first initial with the first two letters of the last name ("mth" for a Michael
   // Thomasen; seen live on 30 Nov 2026, 20 of 36 addresses of one company). Like the initials it proves nothing by itself:
@@ -265,6 +271,17 @@
     const words=clean(person.publicName||person.name).toLowerCase().replace(/ø/g,'o').replace(/æ/g,'ae').replace(/å/g,'aa').normalize('NFKD').replace(/[^a-z\s-]/g,'').split(/[\s-]+/).filter(Boolean);
     const last=words[words.length-1]||'',short=words.length>=2&&words.length<=4&&last.length>=2?words[0][0]+last.slice(0,2):'';
     return [...new Set([...staffEmailInitials(person),...(short&&!STAFF_FUNCTION_MAILBOXES.has(short)?[short]:[])])];
+  }
+  // A label in Title Case reads like a name to `namedStaffRole` ("Strategic Purchaser", "Strategisk Indkøber"); a word of
+  // a trade or a function tells them apart. Used for staff cards only.
+  const STAFF_ROLE_WORD=/purchas|buyer|indkøb|inköp|innkjøp|einkauf|sales|salg|sælger|sälj|produ[ck]tion|foreman|værkfører|leder|ledare|supervisor|ejer|owner|founder|stifter|tekniker|technician|ingeniør|ingenjör|planner|planlægger|controller|assisten|koordinator|coordinator|konstruktør|proje[ck]t|kvalitet|quality|logisti|supply|warehouse|service|support|marketing|økonomi|finance|regnskab|bogholder|employee|medarbejder|ansvarlig|responsible|kalkulatør|estimator|receptionist|sekretær|secretary/i;
+  function staffRoleLabel(value){const role=clean(value);return namedStaffRole(role)||STAFF_ROLE_WORD.test(role)&&namedStaffRole(role.toLowerCase());}
+  // Three letters that start with the first name's initial and hold the last name's initial as the second or third letter:
+  // the remaining letter is a name the page does not print ("ksk" for a Kent Kvejborg, "pvh" for a Per Vadsholt; both seen
+  // live on 1 Dec 2026). Used only for the one address of a strict card, never as a search guess.
+  function staffCardHiddenInitial(person={},local=''){
+    const words=clean(person.publicName||person.name).toLowerCase().replace(/ø/g,'o').replace(/æ/g,'ae').replace(/å/g,'aa').normalize('NFKD').replace(/[^a-z\s-]/g,'').split(/[\s-]+/).filter(Boolean),last=words[words.length-1]||'';
+    return words.length>=2&&words.length<=4&&/^[a-z]{3}$/.test(local)&&!STAFF_FUNCTION_MAILBOXES.has(local)&&local[0]===words[0][0]&&(local[1]===last[0]||local[2]===last[0]);
   }
   // Initials are two or three letters and prove little by themselves, so the card has to do the proving. This reads the
   // card again with every mailto target visible and accepts `email` only when all of this holds: the page is not a model's
@@ -277,7 +294,7 @@
   // What a card may hold is listed here; what the next card, a footer or a department line may look like is not, because
   // that list never ends. A sentence between the title and the address ends the card too: whose address a sentence
   // announces ("contact my colleague at…") cannot be checked. Such cards are a known miss, not a guess.
-  function staffInitialsCard(person={},row={},host=''){
+  function staffInitialsCard(person={},row={},host='',seen={}){
     const name=clean(person.publicName||person.name),title=clean(person.title);
     if(row.evidenceKind==='model_summary')return '';
     // Cloudflare's address protection, as a direct read shows it, prints the address in the link label and adds the text
@@ -291,20 +308,33 @@
     const at=staffNameStart(open,name);if(at<0)return '';
     const lineStart=open.lastIndexOf('\n',at)+1,prefix=open.slice(lineStart,at),before=open.slice(0,lineStart).replace(/\s+$/,'').split('\n').pop()||'';
     const headingNamed=new RegExp('^[ \\t]*(?:#{1,6}[ \\t]*|\\*{1,2})'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'mu').test(decodePublishedEmailText(String(row.markdown||row.content||'')).replace(/\[email[\s\u00a0]+protected\]/gi,' ').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1'));
-    const plainStart=!headingNamed&&prefix.trim()===''&&(before===''||/^\s*(?:#{1,6}\s|!\[)/.test(before)||/(?:@[\w-]+(?:\.[\w-]+)+|\d[\d\s().-]{5,}\d)\s*$/.test(before));
+    // The person's own portrait directly above a plain name closes the block before it too (read as "!Name").
+    const plainStart=!headingNamed&&prefix.trim()===''&&(before===''||before.trim()==='!'+name||/^\s*(?:#{1,6}\s|!\[)/.test(before)||/(?:@[\w-]+(?:\.[\w-]+)+|\d[\d\s().-]{5,}\d)\s*$/.test(before));
     if(!/^\s*(?:#{1,6}\s*|\*{1,2})$/u.test(prefix)&&!plainStart)return '';
     // The reader escapes a "+" that starts a number in a link label ("[\\+ 45 …](tel:…)").
     const plainLine=line=>line.replace(/^[-+*•>]\s+/,'').replace(/[*_]/g,'').replace(/\\(?=[+()\d.-])/g,'').replace(/\s+/g,' ').trim();
     const lines=open.slice(at+name.length,at+name.length+1500).replace(/^\*{1,2}/,'').trimStart().split('\n').map(plainLine).filter(Boolean);
-    const titleBelow=lines.length>0&&lines[0].toLowerCase()===title.toLowerCase();
+    const label='(?:direkte|dir|tlf|telefon|tel|mobil|mob|phone|e-?mail|mail|e-post|nr|nummer|[tme](?=\\s*[:.]))',number='[+\\d][\\d\\s().-]{5,}';
+    const part='(?:'+label+'[\\s.:]*){0,3}(?:'+number+')?',contact=new RegExp('^'+part+'(?:\\s*[/|·]\\s*'+part+'){0,2}$','i');
+    // The title line anchors the card's shape. It is the person's saved title, or — measured on 1 Dec 2026: the saved
+    // title often differs from the page's, by language or by source — any role label, when the page has one card for the
+    // name. A page that repeats the card (one person under several departments) still has one: every line that is the name
+    // must lead to the same first address within eight lines. Whose card it is, is then proven by that name and, at the
+    // caller, by an address that is a form of it.
+    const pageLines=open.split('\n').map(line=>plainLine(line.replace(/^\s*#{1,6}\s*/,''))).filter(Boolean);
+    const cardAddresses=new Set(pageLines.flatMap((line,index)=>line===name?[(pageLines.slice(index+1,index+9).join('\n').match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)||[''])[0].toLowerCase()]:[]));
+    const oneCard=cardAddresses.size===1&&!cardAddresses.has('');
+    // A clause is not a label, with or without a full stop: it holds a pronoun, an article or a verb of address.
+    const clause=/(?<![\p{L}])(?:vores|vi|du|dig|jeg|er|har|kan|bliver|en|et|den|det|our|we|you|your|is|are|has|have|can|a|an|this|that|please|kontakt|contact|ring|skriv|call|write)(?![\p{L}])/iu;
+    const cardTitle=line=>Boolean(title)&&oneCard&&line.length<=80&&line.split(' ').length<=8&&!/[.!?:]$/.test(line)&&!/\d{4,}/.test(line)&&staffRoleLabel(line)&&!clause.test(line)&&!contact.test(line);
+    const titleBelow=lines.length>0&&(lines[0].toLowerCase()===title.toLowerCase()||cardTitle(lines[0]));
     // A card may also print the title directly above the name: portrait, title, name, contact lines (seen live on
     // 30 Nov 2026). Then the name is a heading or in bold, the line above it is the person's title and nothing else, and
     // that title line starts a block (nothing, a heading, a picture, or the previous card's phone or address above it).
     const aboveLines=open.slice(0,lineStart).replace(/\s+$/,'').split('\n'),titleLine=plainLine(aboveLines.pop()||''),aboveTitle=aboveLines.join('\n').replace(/\s+$/,'').split('\n').pop()||'';
-    const titleAbove=!titleBelow&&!plainStart&&titleLine.toLowerCase()===title.toLowerCase()&&(aboveTitle===''||/^\s*(?:#{1,6}\s|!\[)/.test(aboveTitle)||/(?:@[\w-]+(?:\.[\w-]+)+|\d[\d\s().-]{5,}\d)\)?\s*$/.test(aboveTitle));
+    const titleAbove=!titleBelow&&!plainStart&&(titleLine.toLowerCase()===title.toLowerCase()||cardTitle(titleLine))&&(aboveTitle===''||/^\s*(?:#{1,6}\s|!\[)/.test(aboveTitle)||/(?:@[\w-]+(?:\.[\w-]+)+|\d[\d\s().-]{5,}\d)\)?\s*$/.test(aboveTitle));
     if(!titleBelow&&!titleAbove)return '';
-    const label='(?:direkte|dir|tlf|telefon|tel|mobil|mob|phone|e-?mail|mail|e-post|nr|nummer|[tme](?=\\s*[:.]))',number='[+\\d][\\d\\s().-]{5,}';
-    const part='(?:'+label+'[\\s.:]*){0,3}(?:'+number+')?',contact=new RegExp('^'+part+'(?:\\s*[/|·]\\s*'+part+'){0,2}$','i');
+    seen.title=titleBelow?lines[0]:titleLine;
     const found=new Set();
     const first=titleBelow?1:0;
     // Under the title a card may print up to two further role labels before its contact lines ("DIREKTØR / EJER OG
@@ -365,7 +395,7 @@
     if(!/^\s*(?:#{1,6}\s*|\*{1,2})?$/u.test(prefix))return null;
     const tail=body.slice(at+name.length,at+name.length+700).replace(/^\*{1,2}/,'').trimStart();
     const role=clean(tail.split(/\n/)[0]).replace(/[*_]/g,'').trim();
-    if(!namedStaffRole(title))return null;
+    if(!staffRoleLabel(title))return null;
     // The title is the line after the name, or (strict card only, below) the line directly above a heading name.
     if(role.toLowerCase()===title.toLowerCase()){
     const afterRole=tail.slice(tail.toLowerCase().indexOf(role.toLowerCase())+role.length);
@@ -379,11 +409,11 @@
     // Not an address that resembles the name: the strict card reads the page for itself (it sees mailto targets and the
     // portrait line, which `bounded` above does not) and names the card's one address, which must be the initials or, when
     // `bounded` ran into the next plain card, an address that resembles the name.
-    const email=staffInitialsCard(person,row,host),cardLocal=email.split('@')[0];
-    if(!email||!(staffCardLocals(person).includes(cardLocal)||cardLocal===emailNameParts(person)?.first||emailLocalPatterns(person).some(pattern=>pattern.local===cardLocal)))return null;
+    const seen={},email=staffInitialsCard(person,row,host,seen),cardLocal=email.split('@')[0];
+    if(!email||!(staffCardLocals(person).includes(cardLocal)||staffCardHiddenInitial(person,cardLocal)||cardLocal===emailNameParts(person)?.first||emailLocalPatterns(person).some(pattern=>pattern.local===cardLocal)))return null;
     // The proof kept for an initials address is the card's name, the person's title and the address: what the saved
     // evidence is read back as (acceptedOfficialBuyerEmail), with nothing of the card's other lines or of a neighbour.
-    return {email,url:normalizeUrl(row.url||row.metadata?.sourceURL),quote:clean(name+' '+title+' '+email)};
+    return {email,url:normalizeUrl(row.url||row.metadata?.sourceURL),quote:clean(name+' '+(seen.title||title)+' '+email)};
   }
   function sourcedBuyerEmails(person={},domain='',rows=[],company=''){
     const name=clean(person.publicName||person.name),host=companyIdentityDomain(domain),findings=[];
@@ -3119,7 +3149,10 @@
     const domain=companyIdentityDomain(candidate.domain),email=clean(person.publicEmail).toLowerCase(),evidence=person.publicEmailEvidence,url=normalizeUrl(person.publicEmailUrl),now=new Date(options.now??Date.now()).getTime(),age=now-Date.parse(evidence?.checkedAt||'');
     if(!domain||!hasFullBuyerName(person.publicName||person.name)||person.identityStatus==='pending'||person.nameVerification==='pending'||!validResearchEmail(email,domain)||!url||!/^https:\/\//i.test(url)||!EvidencePolicy.firstParty(url,domain)||evidence?.version!==2||evidence.sourceRead!==true||evidence.sourceKind!=='official'||normalizeUrl(evidence.url)!==url||!Number.isFinite(age)||age<0||age>=30*86400000)return '';
     const check=person.publicEmailSourceCheck;if(check?.status==='failed'&&clean(check.email).toLowerCase()===email&&normalizeUrl(check.url)===url)return '';
-    const quote=String(evidence.quote||'').trim(),prefix=clean(person.publicName||person.name)+' '+clean(person.title)+' ',body=quote.startsWith(prefix)?'### '+clean(person.publicName||person.name)+'\n'+clean(person.title)+'\n'+quote.slice(prefix.length):quote;
+    const quote=String(evidence.quote||'').trim(),full=clean(person.publicName||person.name),prefix=full+' '+clean(person.title)+' ';
+    // A strict card's proof is "name, the card's title, address"; the card's title need not be the saved one.
+    const cardTitle=quote.startsWith(full+' ')&&quote.toLowerCase().endsWith(' '+email)?quote.slice(full.length+1,quote.length-email.length-1).trim():'';
+    const body=quote.startsWith(prefix)?'### '+full+'\n'+clean(person.title)+'\n'+quote.slice(prefix.length):cardTitle?'### '+full+'\n'+cardTitle+'\n'+email:quote;
     return sourcedBuyerEmails(person,domain,[{url,markdown:body,sourceRead:true}],candidate.company).some(row=>row.email===email)?email:'';
   }
   function confirmedBuyerContactData(candidate={},person={},options={}){
