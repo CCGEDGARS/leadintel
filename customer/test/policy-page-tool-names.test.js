@@ -30,3 +30,13 @@ test('inline pictures do not push a staff section out of the part of the page th
  const person=D.matchPublicBuyerDetails([{...inventory.contacts[0]}],[row('contact/',markdown)],candidate.domain,candidate.company)[0];
  assert.equal(person.publicEmail,'kh@eksempel-hydraulik.dk');
 });
+
+// Live, 1 Dec 2026 (jobs 6f327378 and 15b56616): four of six saved "buyers" of one company were its section headings —
+// "Reach Out · Project Managers", "Project Managers · Project Engineers", "Project Engineers · Sales and Marketing",
+// "Surface Treatment · Warehouse" — and another run saved "Partnership Manufacturing".
+test('section headings of a contact page are not people',()=>{
+ for(const heading of ['Reach Out','Project Managers','Project Engineers','Sales and Marketing','Surface Treatment','Partnership Manufacturing','Workshop Managers','Get In Touch'])assert.equal(D.hasFullBuyerName(heading),false,heading);
+ for(const name of ['Karla Holm','Jonas R Berg','Morten Hausted Bruun','Marie-Louise Bloch Nielsen','Søren N. Fredsø'])assert.equal(D.hasFullBuyerName(name),true,name);
+ const sections='# Contact\n\n#### Reach Out\n\n## Project Managers\n\n![](https://eksempel-hydraulik.dk/u/k.png)\n\n#### Karla Holm\n\nProject Manager\n\n[kh@eksempel-hydraulik.dk](mailto:kh@eksempel-hydraulik.dk)\n\n## Project Engineers\n\n## Sales and Marketing\n\n## Surface Treatment\n\n## Warehouse';
+ assert.deepEqual(names([row('contact/',sections)]),['Karla Holm']);
+});

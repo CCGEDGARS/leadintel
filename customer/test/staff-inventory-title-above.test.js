@@ -26,3 +26,13 @@ test('cards with the title under the name keep their own title, with or without 
  const compact=people.map(([name,title])=>`#### ${name}\n${title}`).join('\n');
  assert.deepEqual(names('# Ledelse\n'+compact),people.map(([name,title])=>[name,title]));
 });
+
+// Read on 1 Dec 2026: a management section lists "Henrik R Jensen · COO" and "Tinna W Knudsen · CFO" style names. A middle
+// initial without a full stop made the heading no name, and both were missing from the people of that page.
+test('a one-letter middle initial is part of a name; a one-letter first or last name is not',()=>{
+ const card=(name,title,local)=>`#### ${name}\n\n${title}\n\n[${local}@eksempel-maskin.dk](mailto:${local}@eksempel-maskin.dk)\n\n[+45 6011 1354](tel:60111354)`;
+ const page='## Management\n\n'+[card('Karla Holm','CEO','kh'),card('Jonas R Berg','COO','jrb'),card('Mette W. Lund','CFO','mwl'),card('Erik D','CTO','ed'),card('K Dahl','Head of Sales','kd')].join('\n\n');
+ assert.deepEqual(names(page),[['Karla Holm','CEO'],['Jonas R Berg','COO'],['Mette W. Lund','CFO']]);
+ const person=D.matchPublicBuyerDetails([{...D.officialCompanyContactInventory([row(page)],candidate).contacts[1]}],[row(page)],candidate.domain,candidate.company)[0];
+ assert.equal(person.publicEmail,'jrb@eksempel-maskin.dk');
+});
