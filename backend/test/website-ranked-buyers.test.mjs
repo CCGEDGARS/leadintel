@@ -114,7 +114,7 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
     return {data:{url,markdown,links:[],metadata:{sourceURL:url,statusCode:200}}};
    },
    search:async query=>{
-    if(/^"Lars Jensen" "Fjord Form" site:linkedin\.com\/in$/.test(query))return [{url:decoy,title:'Lars Jensen - Unrelated Company | LinkedIn'},{url:ceoProfile,title:'Lars Jensen - Fjord Powder | LinkedIn'}];
+    if(query==='"Lars Jensen" "Fjord Form" site:linkedin.com/in "fjord-form.dk"')return [{url:decoy,title:'Lars Jensen - Unrelated Company | LinkedIn'},{url:ceoProfile,title:'Lars Jensen - Fjord Powder | LinkedIn'}];
     if(/linkedin|projekt|project|manager/i.test(query)){
      if(sequence.includes('AI search plan'))sequence.push('public people search');
      return [{url:profile,title:'Karl Vester - Projektleder',description:'Projektleder · Erfaring: Fjord Form'}];

@@ -11,7 +11,7 @@ const D=globalThis.LeadIntelDiscovery;
 // A manually selected website uses the workspace research sequence for current and legacy scans.
 const domain='exaco.com',home='https://exaco.com/',staff=home+'meet-our-staff/';
 const prose='Small and medium size dealers and garden centers: the owner decides. Retailers and online stores: the purchasing, merchandise or category manager selects, the owner or finance approves. Importers, distributors and private-label brands: the head of sourcing or product development selects, the CEO approves. Target the owner in small firms, otherwise the buyer for outdoor products.';
-const staffPage='# Meet Our Staff - EXACO\n\nExaco, a small family-run business started in 1988.\n\n#### General Manager\n\n![](https://exaco.com/a.jpg)\n\n#### Scott Richey\n\nGeneral Manager\n\n#### Our Staff\n\n![](https://exaco.com/b.jpg)\n\n#### Claudia\n\nCustomer Service Manager\n\n#### Meet the Founders\n\n![](https://exaco.com/c.jpg)\n\n#### Kim Cook\n\nFounder\n\nRead Bio\n\n![](https://exaco.com/d.jpg)\n\n#### Andrew Cook\n\nFounder\n\nRead Bio\n';
+const staffPage='# Meet Our Staff - EXACO\n\nExaco, a small family-run business started in 1988.\n\n#### General Manager\n\n![](https://exaco.com/a.jpg)\n\n#### Scott Richey\n\nGeneral Manager\n\n#### Our Staff\n\n![](https://exaco.com/b.jpg)\n\n#### Claudia\n\nCustomer Service Manager\n\n#### Michael\n\nSales Manager\n\n#### Jodie\n\nMarketing\n\n#### Meet the Founders\n\n![](https://exaco.com/c.jpg)\n\n#### Kim Cook\n\nFounder\n\nRead Bio\n\n![](https://exaco.com/d.jpg)\n\n#### Andrew Cook\n\nFounder\n\nRead Bio\n';
 const pages=new Map([[home,'# EXACO\n\nPremium European Greenhouses. [Meet Our Staff]('+staff+') [Contact](https://exaco.com/contact-us/)\n\nCall Now: (877) 760-8500'],[staff,staffPage],['https://exaco.com/contact-us/','EXACO Trading Co. 16001 Impact Way, Pflugerville, TX 78660. Toll free (877) 760-8500']]);
 
 for(const scan of [{websiteScanId:'scan-exaco-1'},{}])test('website Find contacts'+(scan.websiteScanId?'':' (older saved scan without an id)')+' runs the decision-maker sequence without a dossier and ranks the General Manager first',{timeout:60000},async t=>{
@@ -20,7 +20,7 @@ for(const scan of [{websiteScanId:'scan-exaco-1'},{}])test('website Find contact
   read:async url=>{const markdown=pages.get(url);if(!markdown)throw Error('Page unavailable in fixture');return {url,markdown,links:[...pages.keys()],metadata:{sourceURL:url,source:'direct-fallback'},researchTrace:[{provider:'direct',status:'succeeded',operation:'extract',results:1}]};},
   search:async query=>{calls.metered.push(query);return Object.assign([],{searchProviders:['controlled']});},
   publicIndex:async query=>{calls.publicIndex.push(query);return [];},
-  apollo:async()=>{calls.apollo++;return {people:[{id:'a1',first_name:'Scott',last_name_obfuscated:'Ri***y',title:'General Manager',organization:{name:'Exaco'}},{id:'a2',first_name:'Kim',last_name_obfuscated:'Co***k',title:'Past President',organization:{name:'Exaco'}}]};},
+  apollo:async()=>{calls.apollo++;return {people:[{id:'a1',first_name:'Scott',last_name_obfuscated:'Ri***y',title:'General Manager',organization:{name:'Exaco'}},{id:'a2',first_name:'Kim',last_name_obfuscated:'Co***k',title:'Past President',organization:{name:'Exaco'}},{id:'a3',first_name:'Rabia',last_name_obfuscated:'Kh***i',title:'Management Controller',organization:{name:'Exaco'}},{id:'a4',first_name:'Katarzyna',last_name_obfuscated:'G',title:'Executive Assistant',organization:{name:'Exaco'}}]};},
   plan:async(_env,_ws,{queries})=>({queries:queries.slice(0,3),findMorePeople:false}),
   registry:async()=>({status:'unsupported'}),
   dossier:async()=>{calls.dossier++;throw Error('The company dossier must not run for website Find buyers');},
@@ -55,7 +55,13 @@ for(const scan of [{websiteScanId:'scan-exaco-1'},{}])test('website Find contact
  const names=result.people.map(p=>p.name);
  for(const name of ['Scott Richey','Andrew Cook','Kim Cook'])assert.ok(names.includes(name),name+' in '+names.join(', '));
  for(const junk of ['Our Staff','Meet The Founders','Scott Ri***y'])assert.ok(!names.includes(junk),junk);
+ const pool=view.candidate.buyerDiscovery.pool;
+ assert.deepEqual(pool.filter(p=>p.identityStatus==='pending').map(p=>p.name).sort(),['Claudia','Jodie','Katarzyna','Michael','Rabia']);
+ assert.equal(pool.length,8,'three full names and five partial identities across both sources');
  assert.equal(result.people.find(p=>p.name==='Kim Cook').title,'Past President');
+ assert.equal(pool.find(p=>p.name==='Kim Cook').directoryTitle,'Past President');
+ assert.ok(calls.metered.slice(0,3).every(q=>q.includes(domain)),'website identity searches must be tied to the exact company');
+ assert.ok(names.every(n=>!['Michael','Jodie','Claudia','Rabia','Katarzyna'].includes(n)),'partial identities cannot qualify for outreach');
  // Individual checks continue through the workspace providers, with no paid contact reveals.
  const contactQueries=result.people.flatMap(person=>D.buyerGmailResearchQueries(result,person));
  assert.ok(calls.metered.some(query=>contactQueries.includes(query)),'adaptive person-specific checks use the configured search');
