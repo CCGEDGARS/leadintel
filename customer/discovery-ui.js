@@ -1023,7 +1023,7 @@ async function runCompanyDiscovery({targetOnly=false,savingMode=false,targetDoma
           const buyerFit=LeadIntelDiscovery.verifiedBuyerFit({...enriched,buyerFit:row.assessment.buyerFit},profile);
           return buyerFit?{...enriched,buyerFit}:enriched;
         });
-        for(const c of input)if(!cachedFit(c)&&LeadIntelDiscovery.verifiedBuyerFit(c,profile))fitCache.set(c.domain,{key:fitEvidenceKey(c),buyerFit:c.buyerFit});
+        for(const c of input)if(!cachedFit(c)&&LeadIntelDiscovery.verifiedBuyerFit(c,profile,{freshResearch:true}))fitCache.set(c.domain,{key:fitEvidenceKey(c),buyerFit:c.buyerFit});
         let pool=[...new Map(input.map(c=>[canonicalDomain(c.domain),c])).values()].map(c=>cachedFit(c)?{...c,buyerFit:cachedFit(c).buyerFit,buyerFitIssue:cachedFit(c).buyerFitIssue,buyerFitIssueCode:cachedFit(c).buyerFitIssueCode}:c);
         const pending=pool.filter(c=>!cachedFit(c));
         if(!pending.length)return assessPool(pool);

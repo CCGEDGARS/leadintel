@@ -4174,9 +4174,11 @@
     }));
     return out.flat();
   }
-  function verifiedBuyerFit(candidate={},profile={}){
+  function verifiedBuyerFit(candidate={},profile={},options={}){
     const assessment=candidate.buyerFit;if(assessment?.version!==2||assessment.context!==buyerFitContext(profile))return null;
-    if((assessment.projectKey||profile.fitAnswers||profile.usStates?.length)&&assessment.projectKey!==fitProjectKey(profile))return null;
+    // Historical scores can still support saved selections. Fresh research must
+    // recheck a legacy score when the project has additional scoring criteria.
+    if((assessment.projectKey||(options.freshResearch&&(profile.fitAnswers||profile.usStates?.length)))&&assessment.projectKey!==fitProjectKey(profile))return null;
     return parseBuyerFit(JSON.stringify({companies:[{domain:candidate.domain,...assessment}]}),[{...candidate,buyerFit:undefined}],profile)[0].buyerFit||null;
   }
   function footprintFor(candidate,codes){

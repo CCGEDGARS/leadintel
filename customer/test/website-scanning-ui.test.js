@@ -139,6 +139,11 @@ test('website scan uses the saved brief and 12 answers, validates the quote, and
  let saved=JSON.parse(w.localStorage.getItem(key)),row=saved.websiteScans.items[0].rows[0];
  const candidate={...w.LeadIntelWebsiteScanning.fitCandidate(row),buyerFit:row.assessment.buyerFit};
  assert.equal(engine.assessCompanyQualification(candidate,profile).companyScore,84);
+ const legacy=structuredClone(candidate);delete legacy.buyerFit.projectKey;
+ assert.equal(engine.verifiedBuyerFit(legacy,profile)?.fit,84,'saved company selections stay accessible');
+ assert.equal(engine.verifiedBuyerFit(legacy,profile,{freshResearch:true}),null,'new research must check the additional criteria');
+ const changedAnswers={...profile,fitAnswers:{...profile.fitAnswers,proof:'New evidence about our offer'}};
+ assert.equal(engine.verifiedBuyerFit(candidate,changedAnswers),null,'a scored company cannot retain a current score after an answer edit');
  w.LeadIntelWebsiteScanUI.refresh();assert.match(results(),/84\/100/);
  d.querySelector('[data-scan-action="assess"]').click();await wait();assert.equal(prompts.length,1);
  saved.market.campaignRequirements='Prioritize commercial installers.';w.localStorage.setItem(key,JSON.stringify(saved));w.dispatchEvent(new w.CustomEvent('leadintel:workspace-dirty'));
