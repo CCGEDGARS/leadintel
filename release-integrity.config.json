@@ -9303,6 +9303,20 @@
       ]
     },
     {
+      "id": "company-fit-classification-engine",
+      "type": "text",
+      "url": "/customer/discovery-engine.js",
+      "status": 200,
+      "contains": ["function buyerFitRelationship(", "The assessment did not classify the company"]
+    },
+    {
+      "id": "company-fit-classification-cache-entry",
+      "type": "text",
+      "url": "/customer/",
+      "status": 200,
+      "contains": ["company-fit-classification=20261202-v1"]
+    },
+    {
       "id": "listed-company-email-policy",
       "type": "text",
       "url": "/customer/contact-confirmation-policy.js",
