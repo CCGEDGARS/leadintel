@@ -2171,26 +2171,36 @@
   }
   // Company name variants used outside the company's own site ("EXACO" on the website, "Exaco Trading Co"
   // on LinkedIn, Apollo and contact-data sites). Search with these, not with the web address.
-  function companyNameVariants(candidate={}){
-    const names=[candidate.company,candidate.legalName,...(candidate.buyerDiscovery?.pool||[]).map(p=>p.organization||p.organization_name),...(candidate.people||[]).map(p=>p.organization)]
+  function companyNameVariants(candidate={},rows=[]){
+    // The company's own pages often use a longer trading name ("Exaco Trading ®", "Exaco Trading Co.").
+    const own=clean(candidate.company).replace(/[®™]/g,'').trim().split(/\s+/)[0],ownDomain=companyIdentityDomain(candidate.domain),pageNames=[];
+    if(own&&ownDomain)for(const row of rows||[]){
+      if(companyIdentityDomain(row?.url||row?.metadata?.sourceURL||'')!==ownDomain)continue;
+      const text=String(row?.markdown||row?.content||row?.description||'').slice(0,60000);
+      for(const hit of text.matchAll(new RegExp('\\b('+own.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s+(?:Trading|USA|OpCo|International|Industries)(?:\\s+(?:Co|Company|Inc|LLC|Ltd))?)\\b','gi')))pageNames.push(hit[1]);
+    }
+    const names=[candidate.company,...pageNames,candidate.legalName,...(candidate.buyerDiscovery?.pool||[]).map(p=>p.organization||p.organization_name),...(candidate.people||[]).map(p=>p.organization)]
       .map(value=>clean(value).replace(/[®™]/g,'').replace(/\s+-\s+.*$/,'').replace(/[,\s]+(?:co|inc|llc|ltd|corp|company|gmbh|ab|as|oy|sia|plc)\.?$/i,'').trim()).filter(value=>value.length>=3&&value.length<=60);
     const base=clean(candidate.company).replace(/[®™]/g,'').toLowerCase().split(/\s+/)[0];
     const seen=new Set(),out=[];
     for(const name of names){const key=name.toLowerCase();if(seen.has(key)||(base&&!key.includes(base)))continue;seen.add(key);out.push(name);if(out.length===3)break;}
     return out;
   }
-  function probableSurnameQuery(person={},candidate={}){
-    const first=clean(person.firstName||person.name).split(/\s+/)[0].replace(/"/g,''),variants=companyNameVariants(candidate);
+  function probableSurnameQuery(person={},candidate={},rows=[]){
+    // One focused query: the most specific company name (a trading name beats the short brand), the first name and
+    // the role, each quoted. Search engines drop contact-data listings for OR-ed name variants.
+    const first=clean(person.firstName||person.name).split(/\s+/)[0].replace(/"/g,''),variants=companyNameVariants(candidate,rows);
     if(!first||!variants.length)return '';
-    const roles=localBuyerRoleAliases(clean(person.title),candidate.market).slice(0,3).map(alias=>'"'+clean(alias).replace(/"/g,'')+'"');
-    return '"'+first+'" ('+variants.map(v=>'"'+v.replace(/"/g,'')+'"').join(' OR ')+')'+(roles.length?' ('+roles.join(' OR ')+')':'');
+    const company=[...variants].sort((a,b)=>b.split(/\s+/).length-a.split(/\s+/).length)[0].replace(/"/g,'');
+    const role=clean(person.title).replace(/"/g,'');
+    return '"'+company+'" "'+first+'"'+(role?' "'+role+'"':'');
   }
   // A surname seen only on contact-data or listing sites is "probable": the first name, the company and the
   // role must appear together in one result, and every such result must agree on the same surname.
-  function probableBuyerSurname(person={},rows=[],candidate={}){
+  function probableBuyerSurname(person={},rows=[],candidate={},pages=[]){
     const first=clean(person.firstName||person.name).split(/\s+/)[0];
     if(!first||hasFullBuyerName(clean(person.publicName||person.name)))return null;
-    const variants=companyNameVariants(candidate).map(v=>v.toLowerCase());
+    const variants=companyNameVariants(candidate,pages).map(v=>v.toLowerCase());
     const roleWords=[...new Set(localBuyerRoleAliases(clean(person.title),candidate.market).map(alias=>clean(alias).toLowerCase()).filter(alias=>alias.length>=3))];
     const escaped=first.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),found=new Map();
     for(const row of rows){
