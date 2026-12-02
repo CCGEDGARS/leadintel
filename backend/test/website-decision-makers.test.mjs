@@ -21,7 +21,7 @@ const staffPage=staffFixture.rows[0].markdown;
 const pages=new Map([[home,'# EXACO\n\nPremium European Greenhouses. [Meet Our Staff]('+staff+') [Contact](https://exaco.com/contact-us/)\n\nCall Now: (877) 760-8500'],[staff,staffPage],['https://exaco.com/contact-us/','EXACO Trading Co. 16001 Impact Way, Pflugerville, TX 78660. Toll free (877) 760-8500']]);
 
 for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{websiteScanId:'scan-directory-unavailable',shortlistOnly:true},{websiteScanId:'scan-blocked-direct',shortlistOnly:true},{websiteScanId:'scan-exaco-1'},{}])test('website Find contacts'+(scan.websiteScanId==='scan-blocked-direct'?' (direct reader blocked)':scan.websiteScanId==='scan-directory-unavailable'?' (directory unavailable)':scan.shortlistOnly?' (shortlist)':scan.websiteScanId?'':' (older saved scan without an id)')+' runs the decision-maker sequence without a dossier and ranks the General Manager first',{timeout:60000},async t=>{
- const f=await buyerJobsFixture(t),calls={dossier:0,metered:[],publicIndex:[],review:0,apollo:0};
+ const f=await buyerJobsFixture(t),calls={dossier:0,metered:[],publicIndex:[],review:0,apollo:0,order:[]};
  const directHtml=readFileSync(new URL('./fixtures/exaco-staff-direct.html',import.meta.url));
  const originalFetch=globalThis.fetch;
  const directoryReads=[];
@@ -40,10 +40,12 @@ for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{we
   read:async url=>{if(withDocument&&url===priceList)return {url,markdown:documentBody,metadata:{sourceURL:url}};if(scan.shortlistOnly&&url===home)return {url,markdown:'# EXACO\nPremium European Greenhouses',links:[],metadata:{sourceURL:home}};
    if(scan.shortlistOnly&&url===staff&&scan.websiteScanId!=='scan-blocked-direct')throw Error('Provider did not return directory content');
    if(scan.websiteScanId&&url===staff)return fetchDirectPublicPage(url);const markdown=pages.get(url);if(!markdown)throw Error('Page unavailable in fixture');return {url,markdown,links:url===home?[staff]:[],metadata:{sourceURL:url,source:'direct-fallback'},researchTrace:[{provider:'direct',status:'succeeded',operation:'extract',results:1}]};},
-  search:async query=>{calls.metered.push(query);
+  search:async query=>{calls.metered.push(query);if(/@gmail\.com/.test(query)&&!calls.order.includes('person research'))calls.order.push('person research');
    const hits=withDocument&&query.includes('filetype:pdf')?[{url:priceList,title:'Dealer price list'}]:scan.websiteScanId==='scan-blocked-direct'&&query==='site:exaco.com staff team leadership directory'?[{url:staff,title:'Meet our staff'}]:[];
    return Object.assign(hits,{searchProviders:['controlled']});},
   publicIndex:async query=>{calls.publicIndex.push(query);return [];},
+  emailWaterfall:async(_env,_ws,_domain,names)=>{calls.order.push('email lookup');return names.map(name=>({status:'not_found',reason:'fixture'}));},
+  mailboxVerify:async(_env,_ws,emails)=>{calls.order.push('mailbox check');return emails.map(()=>({status:'invalid'}));},
   apollo:async()=>{calls.apollo++;return {people:[{id:'a1',first_name:'Scott',last_name_obfuscated:'Ri***y',title:'General Manager',organization:{name:'Exaco'}},{id:'a2',first_name:'Kim',last_name_obfuscated:'Co***k',title:'Past President',organization:{name:'Exaco'}},{id:'a3',first_name:'Rabia',last_name_obfuscated:'Kh***i',title:'Management Controller',organization:{name:'Exaco'}},{id:'a4',first_name:'Katarzyna',last_name_obfuscated:'G',title:'Executive Assistant',organization:{name:'Exaco'}}]};},
   plan:async(_env,_ws,{queries})=>({queries:queries.slice(0,3),findMorePeople:false}),
   registry:async()=>({status:'unsupported'}),
@@ -113,6 +115,8 @@ for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{we
   assert.deepEqual(view.input.personIds,[]);
   assert.equal(Date.parse(view.progress.timing.runWindow.deadlineAt)-Date.parse(view.progress.timing.runWindow.startedAt),480000);
   assert.ok(phases.includes('contacts'),'Find buyers runs the contact phase for the listed managers');
+  // Live EXACO run, 2 Dec: the e-mail lookup must run before the long per-person research uses up the window.
+  if(calls.order.includes('email lookup')&&calls.order.includes('person research'))assert.ok(calls.order.indexOf('email lookup')<calls.order.indexOf('person research'),calls.order.join(' > '));
   if(withDocument){
    const claudia=pool.find(p=>p.name==='Claudia Hausken');
    assert.ok(claudia,'the shortlist resolves the official first-name staff card from the late catalogue row');
