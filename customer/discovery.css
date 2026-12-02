@@ -919,3 +919,8 @@
 .website-shortlist-person .selected-prospect-person-details p:last-child {
   overflow-wrap: anywhere;
 }
+
+.shortlist-progress { margin: 12px 0; padding: 14px 18px; border: 1px solid #c8dfd6; border-radius: 12px; background: #f3f9f6; color: #174c3d; }
+.shortlist-progress > div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.shortlist-progress progress { display: block; width: 100%; height: 8px; margin: 10px 0 6px; accent-color: #126652; }
+.shortlist-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
