@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import {step1Fixture} from '../backend/test/step1-journey-fixture.mjs';
 import {loadPlaywright,sessionToken,workspaceId} from '../backend/test/step5-journey-fixture.mjs';
 
-export async function verifyProfileStrategyJourney({artifactDir='/tmp/leadintel-profile-strategy',researchHandoff=false,failResearchSave=false,legacyOpportunityContext=false,companyProgress=false,researchMode="quick",marketModeChecks=false,profileRefreshRecovery=false,mainAiProvider="gemini",geminiReviewer=true}={}){
+export async function verifyProfileStrategyJourney({artifactDir='/tmp/leadintel-profile-strategy',researchHandoff=false,failResearchSave=false,legacyOpportunityContext=false,companyProgress=false,researchMode="quick",marketModeChecks=false,profileRefreshRecovery=false,mainAiProvider="gemini",geminiReviewer=true,customerSizing=false}={}){
  const f=await step1Fixture({profileResearch:profileRefreshRecovery});await f.connectControlledExtraction();if(!marketModeChecks&&mainAiProvider!=="gemini"&&geminiReviewer)await f.connectControlledAi("gemini");await f.connectControlledAi(mainAiProvider);if(marketModeChecks&&mainAiProvider==="anthropic")await f.selectPerplexityReviewer(mainAiProvider);const {chromium}=await loadPlaywright(),browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
  const researchRequests=()=>({publicReads:f.externalCalls.filter(c=>{const u=new URL(c.url);return u.hostname==='seller.example'||u.hostname==='api.firecrawl.dev'&&/\/(search|scrape)$/.test(u.pathname);}).length,profileSynthesis:f.calls.filter(c=>c.body?.task==='profile-synthesis').length});
  const errors=[],evidence={};let releaseCompanyResponse;await fs.mkdir(artifactDir,{recursive:true});
@@ -40,7 +40,14 @@ export async function verifyProfileStrategyJourney({artifactDir='/tmp/leadintel-
   assert.equal(await suggestions.first().isChecked(),true);
   await p.evaluate(()=>LeadIntelCustomerNavigation.setStep(3));
   if(researchHandoff){
-   f.setControlledMarketResearch(true,{verification:marketModeChecks&&researchMode==="deep"?"partial":"complete"});if(failResearchSave)f.failSaves(true);
+   f.setControlledMarketResearch(true,{verification:marketModeChecks&&researchMode==="deep"?"partial":"complete",customerSizing});
+   if(customerSizing)await p.evaluate(()=>{
+     const key='leadintel_customer_v2_state',saved=JSON.parse(localStorage.getItem(key));
+     const fingerprint='controlled-reference-sizing';
+     const model={active:true,fingerprint,activeCount:4,confidence:'high',dna:{active:true,calibrationVersion:2,fingerprint,activeCount:4,dimensions:[{key:'industry',values:['manufacturing'],confidence:'high',evidenceCount:4}]}};
+     saved.referenceCustomerPortfolio={version:1,selectedListId:'fixture-ref',lists:[{id:'fixture-ref',name:'Controlled reference examples',markets:['Sweden'],active:true,reference:{publishedModel:model}}]};
+     localStorage.setItem(key,JSON.stringify(saved));
+   });if(failResearchSave)f.failSaves(true);
    await p.locator('[data-workflow-stage="2"] strong').click();if(await p.locator('[data-open-profile-market]:visible').count())await p.locator('[data-open-profile-market]:visible').first().click();else {await p.locator('[data-reference-customers-manage]:visible').first().click();await p.locator('[data-company-segment="market"]').click();}
    await p.locator(({quick:'#run-market-research',deep:'#run-detailed-research',intelligence:'#run-market-intelligence'})[researchMode]).click();assert.equal(await p.locator('#research-run-preview').getAttribute('data-research-mode'),researchMode);await p.locator('#confirm-market-research').click();
    await p.waitForFunction(()=>{const m=JSON.parse(localStorage.getItem('leadintel_customer_v2_state')).market;return m.researchExecution?.completedAt&&m.researchStatus!=="running";},null,{timeout:120000});
@@ -60,6 +67,15 @@ export async function verifyProfileStrategyJourney({artifactDir='/tmp/leadintel-
    }
    await p.waitForFunction(()=>document.getElementById('workspace-save-state')?.textContent==='Saved automatically to LeadIntel');
    const saved=(await f.getState()).payload.main;
+   if(customerSizing){
+     assert.equal(saved.market.researchCustomerEstimate.value,440);
+     assert.equal(saved.market.researchReports[0].customerEstimate.value,440);
+     assert.equal(saved.market.researchReports[0].customerEstimate.sources.length,3);
+     assert.equal(saved.market.researchExecution.receipts.filter(r=>r.stage==='market_sizing').length,0,'reuse already executed source reads');
+     assert.ok(saved.market.researchQueries.length<=12);
+     assert.ok(saved.market.opportunities.every(opp=>(opp.evidence||[]).every(row=>!row.url.includes('/controlled-count'))));
+     evidence.customerSizing={reported:440,sources:3,fixture:true};
+   }
    assert.equal(saved.market.researchResults.length,sourceCount);assert.equal(saved.market.researchReports.length,1);assert.equal(saved.market.researchProfileLink.sourceCount,sourceCount);assert.equal(saved.market.strategyApproved,false);
    const opportunity=saved.market.icps.find(x=>x.type==='opportunity-led');assert.equal(opportunity.active,true);assert.equal(opportunity.requestedActive,true);assert.equal(saved.market.researchContextStale,false);assert.equal(opportunity.value,'');
    assert.match(await p.locator('#strategy-research-handoff').textContent(),new RegExp(sourceCount+' research sources'));
@@ -141,7 +157,8 @@ export async function verifyProfileStrategyJourney({artifactDir='/tmp/leadintel-
     await p.locator('.steps [data-step-marker="4"]').click();await p.locator('#strategy-research-action').click();
     for(const id of ['run-market-research','run-detailed-research','run-market-intelligence'])assert.equal(await p.locator('#'+id).isEnabled(),true);
     await p.screenshot({path:artifactDir+'/research-desktop.png',fullPage:true});await p.setViewportSize({width:390,height:844});await p.screenshot({path:artifactDir+'/research-mobile.png',fullPage:true});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
-    await p.locator('[data-research-view-report]').click();const report=p.frameLocator('#research-report-dialog iframe');await report.getByRole('heading',{name:'Commercial implications'}).waitFor();assert.ok(await report.locator('a.source-link').count()>0);if(researchMode!=='quick'&&mainAiProvider==='anthropic')assert.match(await report.locator('body').textContent(),/evidence sources reviewed/);await p.locator('[data-report-close]').click();
+    if(customerSizing)assert.match(await p.locator('[data-market-size-summary]').textContent(),/440 companies/);
+    await p.locator('[data-research-view-report]').click();const report=p.frameLocator('#research-report-dialog iframe');await report.getByRole('heading',{name:'Commercial implications'}).waitFor();assert.ok(await report.locator('a.source-link').count()>0);if(researchMode!=='quick'&&mainAiProvider==='anthropic')assert.match(await report.locator('body').textContent(),/evidence sources reviewed/);if(customerSizing){assert.match(await report.locator('[data-market-customer-estimate]').textContent(),/440 companies/);evidence.customerSizing.reopened=true;}await p.locator('[data-report-close]').click();
     await p.evaluate(()=>{const original=LeadIntelDiscovery.buildDiscoveryQueries;LeadIntelDiscovery.buildDiscoveryQueries=(...args)=>{window.__marketDiscoveryInput=structuredClone(args[1]);return original(...args);};});
     let held=false;const responseGate=new Promise(resolve=>releaseCompanyResponse=resolve);
     await p.route('**/api/ai/generate?*',async route=>{if(!held&&route.request().postDataJSON()?.task==='company-extraction'){held=true;const response=await route.fetch();await responseGate;await route.fulfill({response}).catch(()=>{});}else await route.continue();});

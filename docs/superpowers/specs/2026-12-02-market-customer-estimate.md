@@ -1,0 +1,7 @@
+# Market Research customer estimate
+
+Approved Dec 2: one informational count or estimated range in Market Research and its saved/printable report. Derive the target scope from the approved buyer profile and activated, evidence-backed reference-company attributes. Never use the uploaded examples as the population. Use 3–5 actually read sources, deduplicate publishers and overlapping registries, retain their roles, relevant excerpts, dates, and filters. No figure from snippets, unsupported claims, broad registry counts, or thin evidence. Settings, Strategy and Companies stay unchanged.
+
+## Evidence and scope boundaries
+
+The initial implementation sizes one selected market at a time; it does not add totals across countries or use a directory result count. It reuses page excerpts obtained in the current Market Research run, with at most one otherwise unused search slot. It does not replace existing opportunity or pricing follow-ups. The existing independent evidence review supplies proposed scope and citations; the same number is checked again deterministically against the exact page excerpts before display. If a separate reviewer is not configured, the estimate fails closed without changing settings. For a sample-based result, only an explicitly documented probability sample with matched and sampled counts is eligible; the range is calculated from those counts and the sourced eligible population. The report retains the market, fit filters, period, extracted quotes, dates and source roles.

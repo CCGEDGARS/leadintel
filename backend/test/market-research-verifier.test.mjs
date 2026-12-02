@@ -82,3 +82,19 @@ test('commercial advice survives only with a real quote from its own evidence ro
   assert.equal(parse({...verdict,evidence_id:'evidence-2'}).advice,undefined);
   assert.equal(parse({...verdict,contradiction:true}).advice,undefined);
 });
+
+test('sizing evidence is reviewed separately; invented or miscopied counts cannot leave the verifier',()=>{
+  const customerSizing={scope:{market:'Latvia',customer:'Metal fabrication companies',traits:[{key:'industry',value:'metal fabrication'}]},evidence:[
+    {url:'https://data.stat.gov.lv/table/metal',text:'In Latvia, 440 active metal fabrication companies operated in 2025.',extractedAt:'2026-12-02'},
+    {url:'https://www.firmas.lv/en/metal',text:'Latvia metal fabrication records show company status and industrial classification.',extractedAt:'2026-12-02'},
+    {url:'https://trade-association.example/metal',text:'The Latvia metal fabrication directory covers domestic specialists.',extractedAt:'2026-12-02'}
+  ]};
+  const proposal={full_scope:true,method:'count',value:440,period:2025,claims:customerSizing.evidence.map((row,i)=>({id:'size-'+(i+1),role:['count','classification','crosscheck'][i],quote:row.text}))};
+  const output=value=>JSON.stringify({verdicts:evidence.map(row=>({evidence_id:row.id,relevance:'strong'})),customer_estimate:{...proposal,value}});
+  const good=parseVerificationResponse(output(440),evidence,'gemini',customerSizing);
+  assert.equal(good.customer_estimate.value,440);
+  assert.deepEqual(good.verdicts.map(v=>v.evidence_id),['evidence-1','evidence-2']);
+  assert.equal(parseVerificationResponse(output(441),evidence,'gemini',customerSizing).customer_estimate,null);
+  assert.match(buildVerificationRequest({mode:'deep',evidence,customerSizing}).prompt,/customer_sizing/);
+  assert.doesNotMatch(buildVerificationRequest({mode:'intelligence',evidence,customerSizing}).prompt,/customer_sizing/);
+});

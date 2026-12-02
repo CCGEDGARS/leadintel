@@ -310,7 +310,7 @@ export async function handleAiRoute(request,env,cors={}){
       const connection=await researchCredential(env,workspaceId,roles,provider);
       if(!connection)return outcome('unavailable','The selected second researcher is disconnected');
       const guard=()=>assertResearchCurrent(request,env,workspaceId,access.user.id);
-      const result=await observeSpecialist(env,workspaceId,connection,'market_evidence_review',()=>boundedBuyerReview(signal=>verifyMarketResearch({...connection,generate:generateResearchText,mode:body.mode,profile:body.profile,signals:body.signals,evidence,signal}),request.signal,45000,'Research verification'),{guard,signal:request.signal});
+      const result=await observeSpecialist(env,workspaceId,connection,'market_evidence_review',()=>boundedBuyerReview(signal=>verifyMarketResearch({...connection,generate:generateResearchText,mode:body.mode,profile:body.profile,signals:body.signals,evidence,customerSizing:body.mode==='deep'?body.customer_sizing:null,signal}),request.signal,45000,'Research verification'),{guard,signal:request.signal});
       return json(result,200,cors);
     }catch(cause){
       try{await assertResearchCurrent(request,env,workspaceId,access.user.id);}catch(stale){return error(stale.message,stale.status||502,cors);}
