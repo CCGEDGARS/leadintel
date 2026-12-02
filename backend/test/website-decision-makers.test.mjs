@@ -4,7 +4,7 @@ import staffFixture from '../../customer/test/fixtures/exaco-staff-pages.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
-import {startBuyerJob,readBuyerJob,publicBuyerJob} from '../src/buyer-research-store.js';
+import {startBuyerJob,readBuyerJob,publicBuyerJob,commandBuyerJob} from '../src/buyer-research-store.js';
 import {putCustomerState} from '../src/customer-state.js';
 import {runBuyerResearchJobs} from '../src/buyer-research-runner.js';
 import '../../customer/discovery-engine.js';
@@ -82,6 +82,17 @@ for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{we
  const contactQueries=result.people.flatMap(person=>D.buyerGmailResearchQueries(result,person));
  assert.equal(calls.metered.some(query=>contactQueries.includes(query)),!scan.shortlistOnly,'adaptive person-specific checks use the configured search');
  assert.equal(calls.publicIndex.length,0);
+ if(scan.shortlistOnly){
+  assert.deepEqual(view.input.personIds,[]);
+  assert.equal(Date.parse(view.progress.timing.runWindow.deadlineAt)-Date.parse(view.progress.timing.runWindow.startedAt),300000);
+  const michael=pool.find(p=>p.name==='Michael'),open={action:'open_profile',jobId:job.id,websiteScanId:scan.websiteScanId,personId:michael.id};
+  await assert.rejects(commandBuyerJob(f.env,workspaceId,f.users.owner,{...open,websiteScanId:'different-scan'}),/finished website shortlist/);
+  await assert.rejects(commandBuyerJob(f.env,workspaceId,f.users.owner,{...open,personId:'unknown-person'}),/absent/);
+  const [first,again]=await Promise.all([commandBuyerJob(f.env,workspaceId,f.users.owner,open),commandBuyerJob(f.env,workspaceId,f.users.owner,open)]);
+  assert.equal(first.id,again.id);
+  assert.deepEqual(JSON.parse(first.input_json).personIds,[michael.id]);
+  assert.deepEqual(JSON.parse(first.result_json).people.map(p=>[p.name,p.title]),[['Michael','Sales Manager']]);
+ }
  const ranked=D.rankedBuyerShortlist(result.people,input.profile,result);
  assert.equal(ranked.people[0]?.name,'Scott Richey',JSON.stringify(ranked.people.map(p=>[p.name,p.buyerQualification?.total])));
  assert.ok(ranked.priorityIds.includes('Scott Richey')||ranked.priorityIds.some(id=>String(id).includes('scott')),JSON.stringify(ranked.priorityIds));

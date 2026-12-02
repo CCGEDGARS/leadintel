@@ -390,11 +390,11 @@ test('Find buyers stops at the shortlist and Proceed opens one saved person prof
  const child=jobs()[1],input=JSON.parse(child.input_json);assert.deepEqual(input.personIds,[personId]);assert.equal(input.sourceShortlistId,parent.id);assert.equal(child.phase,'contacts');
  assert.deepEqual(JSON.parse(child.result_json).people.map(p=>p.name),['Alice Berg']);
  await panel.getByRole('button',{name:'Back to shortlist'}).click();await select();assert.equal(jobs().length,2);
- console.error('child tick'); await f.runJobs(child.id); console.error('child tick finished');
+ await f.runJobs(child.id);
  const updated=jobs()[1];
  assert.deepEqual(readBuyerCheckpoint(updated.result_json).people.map(p=>p.name),['Alice Berg']);
  assert.equal(jobs()[0].revision,parentFinal.revision);
  await page.evaluate(()=>LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true}));
- await openScan();console.error('reopened',await panel.innerText().catch(()=>''));await select();assert.equal(jobs().length,2);
+ await openScan();await select();assert.equal(jobs().length,2);
  assert.deepEqual(errors,[]);
 });

@@ -4573,7 +4573,12 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
           if(!priorities.has(person.id)&&!LeadIntelDiscovery.selectDecisionMakers([person],prioritiesProfile,1).length&&!/manager|director|chief|head of|president|founder|controller|partner|owner/i.test(person.title||''))continue;
           byId.set(person.id,person);
         }
-        const list=[...byId.values()].slice(0,10),ready=job&&['complete','needs_review'].includes(job.status);
+        const current=[],review=[];
+        for(const person of byId.values()){
+          const former=LeadIntelDiscovery.qualifyBuyer(person,prioritiesProfile,candidate).gaps.includes('Former role');
+          (former||person.opportunityScope?.status==='review_required'?review:current).push(person);
+        }
+        const list=[...current,...review].slice(0,10),primary=current.slice(0,4),ready=job&&['complete','needs_review'].includes(job.status);
         const row=person=>{
           const profile=LeadIntelDiscovery.normalizeLinkedInUrl(person.publicLinkedinUrl||person.linkedin_url);
           const source=window.LeadIntelWebsiteScanning.safeUrl(person.publicNameUrl);
@@ -4593,8 +4598,8 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
         const seconds=Math.round((Date.parse(job?.updatedAt)-Date.parse(timing?.startedAt))/1000);
         const elapsed=Number.isFinite(seconds)&&seconds>=0?' · '+Math.floor(seconds/60)+'m '+seconds%60+'s':'';
         const status=ready?((job.status==='needs_review'?'Search ended with gaps':'Search finished')+elapsed):(candidate.buyerResearchProgress?.label||'Finding managers…');
-        const other=list.slice(4);
-        return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4><p role="status">${esc(startError||status)}</p>${list.length?group(list.slice(0,4),'priority buyers'):ready?'<p>No management contacts found in the checked sources.</p>':''}${other.length?'<details class="buyer-other-contacts"><summary>Show other contacts ('+other.length+')</summary>'+group(other,'other contacts')+'</details>':''}${rosterHtml}${shortlistControl}${job?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
+        const other=list.slice(primary.length);
+        return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4><p role="status">${esc(startError||status)}</p>${primary.length?group(primary,'priority buyers'):ready&&!list.length?'<p>No management contacts found in the checked sources.</p>':''}${other.length?'<details class="buyer-other-contacts"><summary>Show other contacts ('+other.length+')</summary>'+group(other,'other contacts')+'</details>':''}${rosterHtml}${shortlistControl}${job?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
       }
       return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4>${window.LeadIntelAdditionalContacts?.evidenceImportControl?.(candidate)||''}${progress}${rosterHtml}${startError?`<p role="status">${esc(startError)}</p>`:''}${recommendedPeople.length?researchSummary+buyerGroupHtml(recommendedPeople,'priority buyers','Ranked for the selected company and buyer roles')+compactBuyersHtml:people.length?'<p>No recommended buyers yet.</p>'+compactBuyersHtml:peopleHtml}${pendingBuyerIdentitiesHtml(candidate,Math.max(0,10-people.length))}${shortlistControl}${candidate.buyerResearchJob?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
     }
@@ -5049,6 +5054,9 @@ async function saveVisibleShortlist(button){
   }
   for(const person of group.querySelectorAll('ol.selected-prospect-people > li')){
     lines.push('',sourceText(person.querySelector('.selected-prospect-person-name')),sourceText(person.querySelector('.selected-prospect-person-details > p')));
+    if(person.classList.contains('website-shortlist-person')){
+      for(const field of person.querySelectorAll('.selected-prospect-person-details > small, .selected-prospect-person-details > p:last-child'))lines.push(sourceText(field));
+    }
     for(const field of person.querySelectorAll('[data-contact-channel]'))lines.push(sourceText(field.querySelector('strong'))+' — '+sourceText(field.querySelector('span')));
   }
   button.disabled=true;
