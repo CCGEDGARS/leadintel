@@ -350,11 +350,16 @@ test('a saved scan recovers its directory after reopening, including when a page
  assert.deepEqual(repaired.buyerDiscovery.officialStaffRoster.map(p=>p.name),['Robert Lund','Alice Berg']);
 });
 
-test('Find buyers stops at the shortlist and Proceed opens one saved person profile', {timeout:80000}, async t=>{
+for(const partial of [false,true])test(partial?'An unresolved profile explains the paid hold and Refresh can confirm the selected identity':'Find buyers stops at the shortlist and Proceed opens one saved person profile', {timeout:80000}, async t=>{
  const executablePath=process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium';
  let chromium;
  try{({chromium}=await loadPlaywright());await access(executablePath);}catch(error){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw error;t.skip('Chromium unavailable');return;}
- const f=await journeyFixture({durableJobs:true,durableWebsite:true});
+ let publishSurname=false;
+ const researchServices=partial?{
+  apollo:async()=>({people:[{id:'michael-identity',first_name:'Michael',last_name_obfuscated:'Fi***e',title:'Head of Procurement',organization:{name:'Forge Industries'}}]}),
+  search:async query=>publishSurname&&query.includes('"Michael"')?[{url:'https://www.linkedin.com/in/michael-fixture',title:'Michael Fixture - Head of Procurement at Forge Industries | LinkedIn',description:'Michael Fixture, Head of Procurement at Forge Industries.'}]:[]
+ }:undefined;
+ const f=await journeyFixture({durableJobs:true,durableWebsite:true,researchServices});
  let browser;
  t.after(async()=>{try{await browser?.close();}finally{await f.close();}});
  const {payload,version}=await f.getState(),c=f.candidate,home='https://'+c.domain+'/';
@@ -378,7 +383,7 @@ test('Find buyers stops at the shortlist and Proceed opens one saved person prof
  await f.runJobs(parent.id);
  for(let i=0;i<8&&['queued','running'].includes(jobs()[0].status);i++)await f.runJobs(parent.id);
  const panel=page.locator('#website-buyer-results');
- const row=panel.locator('.selected-prospect-person').filter({hasText:'Alice Berg'});
+ const row=panel.locator('.selected-prospect-person').filter({hasText:partial?'Michael':'Alice Berg'});
  try{await row.locator('[data-open-scan-person]:enabled').waitFor({timeout:15000});}catch(e){throw Error(await panel.innerText()+' '+errors.join('; '),{cause:e});}
  t.diagnostic('Controlled click to shortlist '+((Date.now()-time)/1000).toFixed(1)+' seconds (simulated providers).');
  assert.equal(jobs()[0].phase,'done');assert.equal(jobs().length,1);assert.equal(await panel.locator('.buyer-four-actions').count(),0);
@@ -390,6 +395,23 @@ test('Find buyers stops at the shortlist and Proceed opens one saved person prof
   assert.deepEqual((await panel.locator('.buyer-four-actions button').allTextContents()).map(label=>label==='Refreshing…'?'Refresh':label),['Paid email','Paid phone','Refresh','Proceed']);
  }
  await select();
+ if(partial){
+  await f.runJobs(jobs()[1].id);
+  await panel.getByText(/Paid email and phone lookups need a confirmed full name/).waitFor();
+  assert.ok(await panel.getByRole('button',{name:'Paid phone'}).isDisabled());
+  assert.ok(await panel.getByRole('button',{name:'Paid email'}).isDisabled());
+  publishSurname=true;
+  const response=page.waitForResponse(r=>r.request().method()==='POST'&&r.request().postDataJSON()?.retryIdentityJobId===jobs()[1].id);
+  await panel.getByRole('button',{name:'Refresh',exact:true}).click();
+  assert.equal((await response).status(),200);
+  assert.equal(jobs().length,3);
+  const retry=jobs()[2];
+  for(let i=0;i<12&&['running','queued'].includes(jobs()[2].status);i++)await f.runJobs(retry.id);
+  await panel.locator('.selected-prospect-person-name strong').getByText('Michael Fixture',{exact:true}).waitFor();
+  await page.waitForFunction(()=>{const b=document.querySelector('#website-buyer-results [data-prospect-enrich-phone]');return b&&!b.disabled;});
+  assert.ok(await panel.getByRole('button',{name:'Paid email'}).isEnabled());
+  assert.deepEqual(errors,[]);return;
+ }
  const child=jobs()[1],input=JSON.parse(child.input_json);assert.deepEqual(input.personIds,[personId]);assert.equal(input.sourceShortlistId,parent.id);assert.equal(child.phase,'contacts');
  assert.deepEqual(JSON.parse(child.result_json).people.map(p=>p.name),['Alice Berg']);
  await panel.getByRole('button',{name:'Back to shortlist'}).click();await select();assert.equal(jobs().length,2);

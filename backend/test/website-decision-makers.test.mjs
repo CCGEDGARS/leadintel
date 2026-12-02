@@ -92,6 +92,26 @@ for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{we
   assert.equal(first.id,again.id);
   assert.deepEqual(JSON.parse(first.input_json).personIds,[michael.id]);
   assert.deepEqual(JSON.parse(first.result_json).people.map(p=>[p.name,p.title]),[['Michael','Sales Manager']]);
+  const beforeSearch=calls.metered.length;
+  const wrongRole=async query=>{
+   calls.metered.push(query);
+   return [{url:'https://www.linkedin.com/in/michael-other',title:'Michael Other - General Manager at EXACO | LinkedIn',description:'Michael Other, General Manager at EXACO.'}];
+  };
+  await runBuyerResearchJobs(f.env,{jobId:first.id,maxJobs:1,windowMs:50000,services:{...services,search:wrongRole}});
+  const stopped=await readBuyerJob(f.env,workspaceId,{id:first.id}),outcome=await publicBuyerJob(f.env,stopped);
+  assert.equal(stopped.status,'needs_review');
+  assert.ok(outcome.diagnostics.some(d=>d.code==='selected_identity_unresolved'));
+  assert.ok(calls.metered.slice(beforeSearch).some(q=>q.includes('Michael')&&q.includes('linkedin.com')&&q.includes(domain)));
+  assert.equal((await commandBuyerJob(f.env,workspaceId,f.users.owner,open)).id,first.id);
+  const retry={...open,retryIdentityJobId:first.id};
+  const retried=await commandBuyerJob(f.env,workspaceId,f.users.owner,retry);
+  assert.notEqual(retried.id,first.id);
+  assert.equal((await commandBuyerJob(f.env,workspaceId,f.users.owner,retry)).id,retried.id);
+  const identitySearch=async q=>q.includes('"Michael"')?[{url:'https://www.linkedin.com/in/michael-fixture',title:'Michael Fixture - Sales Manager at EXACO | LinkedIn',description:'Michael Fixture, Sales Manager at EXACO.'}]:[];
+  await runBuyerResearchJobs(f.env,{jobId:retried.id,maxJobs:1,windowMs:50000,services:{...services,search:identitySearch}});
+  const found=await publicBuyerJob(f.env,await readBuyerJob(f.env,workspaceId,{id:retried.id}));
+  assert.ok(found.diagnostics.some(d=>d.code==='selected_identity_confirmed'),JSON.stringify(found.diagnostics));
+  assert.deepEqual(found.candidate.people.map(p=>[p.id,p.publicName]),[[michael.id,'Michael Fixture']]);
  }
  const ranked=D.rankedBuyerShortlist(result.people,input.profile,result);
  assert.equal(ranked.people[0]?.name,'Scott Richey',JSON.stringify(ranked.people.map(p=>[p.name,p.buyerQualification?.total])));

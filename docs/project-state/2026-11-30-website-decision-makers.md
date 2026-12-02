@@ -43,3 +43,9 @@ The 1 December directory recovery restored all eleven EXACO staff in the control
 New Step 2 website scans stop at company evidence and project fit. Find buyers runs official-source and identity discovery within a five-minute elapsed budget and keeps the ranked results and published directory. It excludes the automatic per-person email, phone, Gmail and final contact-review stages. Proceed opens the standard buyer profile and requests public checks for one person from the saved job. The same selection reopens the existing profile job. Paid actions retain their individual approval gates. Older saved full-research jobs keep their original receipts and controls.
 
 The measured acceptance target is 3–5 minutes from the Find buyers click, including queueing. Record production timings separately from the captured EXACO and signed-in scheduler/browser tests. No provider timing can be inferred from replay speed.
+
+### First-name profiles after Proceed
+
+EXACO listed Michael as Sales Manager. Opening his card used to send a first-name record directly into contact checks that require a full identity. The browser test opened a fully named buyer and the EXACO test stopped after creating Michael’s job. Neither exercised this gap.
+
+A selected partial identity now checks its published source and searches for its full name using the employer and role. A supported match continues under the original person ID. The profile explains an inconclusive search and lets the user retry it with Refresh. Reopening an existing result reuses it. The EXACO scheduler regression and signed-in Chromium journey cover the inconclusive result, targeted retry and successful identification with controlled source data.

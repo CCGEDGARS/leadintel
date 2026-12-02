@@ -2281,13 +2281,17 @@ async function runDurableBuyerResearch(candidate,options={}){
     if(lastRevision!==revision){lastRevision=revision;saveDiscovery();renderAll();}
     options.persist?.(candidate,job);
   };
-  const settings={profile,paidResearch,clickedAt:options.clickedAt,shortlistId:options.shortlistId,parentScanId:options.parentScanId,readStaff:options.readStaff===true,jobId:options.jobId,scanId:options.scanId,legacyScan:options.legacyScan,fullResearch:options.fullResearch===true,decisionMakers:options.decisionMakers===true,paidEmailLimit:options.paidEmailLimit,allowMeteredPublicResearch:options.allowMeteredPublicResearch===true,onMismatch:error=>{if(!current())return;candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),lastError:{name:error.code||error.name,message:error.message,phase:error.phase||'start'}};saveDiscovery();},resumeExisting:options.resumeExisting===true,personIds:options.personIds,force:options.force===true,resumeIncomplete:options.resumeIncomplete===true,signal:options.signal,isCurrent:current,persist,hydrateCrm:(owner,detail)=>{
+  const settings={profile,paidResearch,clickedAt:options.clickedAt,shortlistId:options.shortlistId,retryIdentityJobId:options.retryIdentityJobId,parentScanId:options.parentScanId,readStaff:options.readStaff===true,jobId:options.jobId,scanId:options.scanId,legacyScan:options.legacyScan,fullResearch:options.fullResearch===true,decisionMakers:options.decisionMakers===true,paidEmailLimit:options.paidEmailLimit,allowMeteredPublicResearch:options.allowMeteredPublicResearch===true,onMismatch:error=>{if(!current())return;candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),lastError:{name:error.code||error.name,message:error.message,phase:error.phase||'start'}};saveDiscovery();},resumeExisting:options.resumeExisting===true,personIds:options.personIds,force:options.force===true,resumeIncomplete:options.resumeIncomplete===true,signal:options.signal,isCurrent:current,persist,hydrateCrm:(owner,detail)=>{
     if(!current()||!buyerHydrationScope(owner,detail))return;
     for(const person of owner.people||[]){const ids=options.personIds||owner.buyerResearchJob?.personIds;if(ids?.length&&!ids.map(String).includes(String(person.id)))continue;const contact=buyerHydrationContact(owner,person,detail);if(contact)enrichmentResults.set(personKey(owner,person),{contact,request:{status:LeadIntelDiscovery.phoneLookupState?.(contact,detail.phoneRequests||[],person.id)||'not_requested'}});
       const raw=(detail.contactData||[]).find(data=>String(data.personId)===String(person.id)),data=raw&&LeadIntelDiscovery.safeContactData(raw,person,owner.domain);if(data&&(!person.contactData||Date.parse(data.checkedAt)>=Date.parse(person.contactData.checkedAt||'')))person.contactData=data;
     }
   },onProgress:detail=>{
     if(!current())return;observedJob=detail.job;
+    if(options.shortlistId&&detail.job.input?.sourceShortlistId===options.shortlistId){
+      const selection=websiteBuyerPanel?.profiles?.get(candidate.crmId);
+      if(selection&&selection.id===options.personIds?.[0])selection.job=detail.job;
+    }
     const view=options.scanId?websiteBuyerPanel:null;
     if(view?.scanId&&view.isCurrent()&&detail.job.input?.websiteScanId===view.scanId){
       view.results.set(candidate.crmId,{editedPeople:view.results.get(candidate.crmId)?.editedPeople||new Set(),job:detail.job,progress:candidate.buyerResearchProgress,reference:candidate.buyerResearchJob});
@@ -4523,9 +4527,11 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
       const location=[person.city,person.country].filter(Boolean).join(", ");
       const apolloProfile=LeadIntelDiscovery.normalizeLinkedInUrl(person.linkedin_url);
       const publicProfile=LeadIntelDiscovery.normalizeLinkedInUrl(person.publicLinkedinUrl);
+      const partialProfile=profileCandidate!==candidate&&!LeadIntelDiscovery.hasFullBuyerName(person.publicName||person.name);
+      const partialSource=partialProfile&&window.LeadIntelWebsiteScanning?.safeUrl(person.publicNameUrl);
       const direct=apolloProfile||publicProfile;
       const linkedIn=direct||linkedInSearchUrl(person,candidate);
-      return `<li class="selected-prospect-person"><span class="selected-prospect-rank">${rank}</span><div class="selected-prospect-person-details"><div class="selected-prospect-person-name"><strong>${esc(name||"Name unavailable")}</strong>${LeadIntelDiscovery.isExecutiveBuyer(person)&&priorities.has(person.id||LeadIntelDiscovery.buyerIdentity(person))?'<small class="buyer-recommendation">Executive leadership</small>':''}${recommendations.has(person.id||LeadIntelDiscovery.buyerIdentity(person))?'<small class="buyer-recommendation">Recommended</small>':""}${name&&!/\s/.test(name)?'<small>First name only</small>':publicName&&!verifiedName?`<small>Public name · <a href="${esc(person.publicNameUrl)}" target="_blank" rel="noopener noreferrer">Source ↗</a></small>`:""}</div><p><research-reading>${esc(LeadIntelDiscovery.buyerDisplayTitle(person.title)||"Role not provided")}</research-reading></p>${location?`<small class="selected-prospect-person-location">${esc(location)}</small>`:""}${buyerQualificationHtml(candidate,person)}${buyerContactRows(person,candidate,enrichmentResults.get(personKey(candidate,person)))}${enrichmentResultHtml(enrichmentResults.get(personKey(candidate,person)),{hideContacts:true})}</div>${prospectContactControls(profileCandidate,person)}</li>`;
+      return `<li class="selected-prospect-person"><span class="selected-prospect-rank">${rank}</span><div class="selected-prospect-person-details"><div class="selected-prospect-person-name"><strong>${esc(name||"Name unavailable")}</strong>${LeadIntelDiscovery.isExecutiveBuyer(person)&&priorities.has(person.id||LeadIntelDiscovery.buyerIdentity(person))?'<small class="buyer-recommendation">Executive leadership</small>':''}${recommendations.has(person.id||LeadIntelDiscovery.buyerIdentity(person))?'<small class="buyer-recommendation">Recommended</small>':""}${name&&!/\s/.test(name)?`<small>First name only${partialSource?' · <a href="'+esc(partialSource)+'" target="_blank" rel="noopener noreferrer">Source ↗</a>':''}</small>`:publicName&&!verifiedName?`<small>Public name · <a href="${esc(person.publicNameUrl)}" target="_blank" rel="noopener noreferrer">Source ↗</a></small>`:""}</div><p><research-reading>${esc(LeadIntelDiscovery.buyerDisplayTitle(person.title)||"Role not provided")}</research-reading></p>${location?`<small class="selected-prospect-person-location">${esc(location)}</small>`:""}${partialProfile?'<p class="people-note">Contact checks start once the full name is confirmed.</p>':buyerQualificationHtml(profileCandidate,person)+buyerContactRows(person,profileCandidate,enrichmentResults.get(personKey(candidate,person)))}${enrichmentResultHtml(enrichmentResults.get(personKey(candidate,person)),{hideContacts:true})}</div>${prospectContactControls(profileCandidate,person)}</li>`;
     }).join("");
     const contactAnchor=person=>'buyer-contact-'+encodeURIComponent(domain)+'-'+encodeURIComponent(person.id||LeadIntelDiscovery.buyerIdentity(person));
     const compactBuyersHtml=potentialPeople.length?`<details class="buyer-other-contacts"><summary>Show other contacts (${potentialPeople.length})</summary><section class="buyer-shortlist-group"><div class="selected-prospect-buyers-heading"><strong>${potentialPeople.length} ${candidate.buyerRolesChanged?'saved people · role review pending':'other potential buyers'}</strong><span>Names and roles first · contact evidence inside each card</span><button class="secondary-btn small" type="button" data-research-remaining="${esc(domain)}" ${candidate.publicContactStatus==='loading'?'disabled':''}>Research these ${potentialPeople.length} buyers</button></div><ol class="buyer-potential-list">${potentialPeople.map(person=>{const qualification=LeadIntelDiscovery.qualifyBuyer(person,{decisionMakers:person.matchedBuyerRole||person.title},candidate),complete=LeadIntelDiscovery.buyerResearchAssessment(person).status==='complete';return `<li><details><summary id="${esc(contactAnchor(person))}"><strong>${esc(person.publicName||person.name)}</strong><span><research-reading>${esc(LeadIntelDiscovery.buyerDisplayTitle(person.title))}</research-reading></span><small>${qualification.eligible===false?`On hold · ${esc('Current role needs verification')}`:`${complete?'Researched':'Provisional'} priority ${Number(qualification.total)||0}/100`}</small></summary>${!complete?`<p>${esc(LeadIntelDiscovery.buyerResearchAssessment(person).reason)} Decision authority remains unconfirmed.</p>`:''}<ol class="selected-prospect-people">${buyerCardsHtml([person])}</ol><button class="secondary-btn small" type="button" data-research-buyer="${esc(domain)}" data-person-id="${esc(person.id)}" data-person-identity="${esc(buyerActionIdentity(candidate,person,true))}" ${candidate.publicContactStatus==='loading'?'disabled':''}>${complete?'Refresh this buyer':'Research this buyer'}</button></details></li>`;}).join('')}</ol></section></details>`:'';
@@ -4590,9 +4596,14 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
         const person=selection&&list.find(p=>String(p.id)===selection.id);
         const group=(items,label)=>`<section class="buyer-shortlist-group"><div class="selected-prospect-buyers-heading"><strong>${items.length} ${label}</strong></div><ol class="selected-prospect-people">${items.map(row).join('')}</ol></section>`;
         const owner=discovery.selectedProspects.find(c=>c.crmId===candidate.crmId);
-        const details=person&&(owner?.people||[]).find(p=>String(p.id)===selection.id&&LeadIntelDiscovery.buyerResearchIdentityKey(owner,p)===LeadIntelDiscovery.buyerResearchIdentityKey(candidate,person))||person;
+        const child=selection?.job;
+        const resolved=child?.diagnostics?.some(d=>d.code==='selected_identity_confirmed')&&child.candidate?.people?.find(p=>String(p.id)===selection.id);
+        const details=person&&(owner?.people||[]).find(p=>String(p.id)===selection.id&&LeadIntelDiscovery.buyerResearchIdentityKey(owner,p)===LeadIntelDiscovery.buyerResearchIdentityKey(candidate,resolved||person))||person;
         if(person&&owner){
-          return `<article data-buyer-company="${esc(domain)}"><button type="button" class="secondary-btn small" data-back-to-shortlist>Back to shortlist</button><h4>${esc(candidate.company)}</h4><ol class="selected-prospect-people">${buyerCardsHtml([details],owner)}</ol>${selection.error?'<p role="status">'+esc(selection.error)+'</p>':''}</article>`;
+          const partial=!LeadIntelDiscovery.hasFullBuyerName(details.publicName||details.name);
+          const outcome=child?.diagnostics?.findLast(d=>d.code==='selected_identity_unresolved');
+          const message=outcome?outcome.reason+'. Paid email and phone lookups need a confirmed full name.':partial&&(!child||['running','queued'].includes(child.status))?'Checking the full name against the company and role…':'';
+          return `<article data-buyer-company="${esc(domain)}"><button type="button" class="secondary-btn small" data-back-to-shortlist>Back to shortlist</button><h4>${esc(candidate.company)}</h4>${message?'<p role="status">'+esc(message)+'</p>':''}<ol class="selected-prospect-people">${buyerCardsHtml([details],owner)}</ol>${selection.error?'<p role="status">'+esc(selection.error)+'</p>':''}</article>`;
         }
         const timing=candidate.buyerResearchProgress?.timing?.runWindow;
         const seconds=Math.round((Date.parse(job?.updatedAt)-Date.parse(timing?.startedAt))/1000);
@@ -5091,15 +5102,17 @@ function websiteBuyerClick(event){
   const candidate=discovery.selectedProspects.find(item=>canonicalDomain(item.domain)===domain&&view.rows.some(scan=>scan.crmId===item.crmId));
   if(candidate){
     if(button.hasAttribute('data-back-to-shortlist')){view.profiles.delete(candidate.crmId);renderWebsiteBuyerPanel();return;}
-    if(button.dataset.openScanPerson){
-      const result=view.results.get(candidate.crmId),id=button.dataset.openScanPerson;
+    const selectedProfile=view.profiles.get(candidate.crmId);
+    const retry=button.dataset.recheckBuyer&&selectedProfile?.job?.diagnostics?.some(d=>d.code==='selected_identity_unresolved')&&selectedProfile.id===button.dataset.personId;
+    if(button.dataset.openScanPerson||retry){
+      const result=view.results.get(candidate.crmId),id=button.dataset.openScanPerson||selectedProfile.id;
       const snapshot=result?.job.candidate;
       const person=[...(snapshot?.people||[]),...(snapshot?.buyerDiscovery?.pool||[])].find(p=>String(p.id)===id);
       if(!person||!result.job.input.shortlistOnly)return;
       if(!(candidate.people||[]).some(p=>String(p.id)===id))candidate.people.push({...person});
       const selection={id};view.profiles.set(candidate.crmId,selection);result.editedPeople.add(id);renderWebsiteBuyerPanel();
       const current=()=>websiteBuyerPanel===view&&view.isCurrent()&&view.profiles.get(candidate.crmId)===selection;
-      void runDurableBuyerResearch(candidate,{personIds:[id],shortlistId:result.job.id,parentScanId:view.scanId,isCurrent:current,onError:message=>{selection.error=message;if(current())renderWebsiteBuyerPanel();}});
+      void runDurableBuyerResearch(candidate,{personIds:[id],shortlistId:result.job.id,retryIdentityJobId:retry?selectedProfile.job.id:undefined,parentScanId:view.scanId,isCurrent:current,onError:message=>{selection.error=message;if(current())renderWebsiteBuyerPanel();}});
       return;
     }
     if(button.dataset.readStaff){
