@@ -352,13 +352,16 @@ test('a saved scan recovers its directory after reopening, including when a page
 
 test('Find buyers stops at the shortlist and Proceed opens one saved person profile', {timeout:80000}, async t=>{
  const executablePath=process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium';
- try{await access(executablePath);}catch(error){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw error;t.skip('Chromium unavailable');return;}
+ let chromium;
+ try{({chromium}=await loadPlaywright());await access(executablePath);}catch(error){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw error;t.skip('Chromium unavailable');return;}
  const f=await journeyFixture({durableJobs:true,durableWebsite:true});
+ let browser;
+ t.after(async()=>{try{await browser?.close();}finally{await f.close();}});
  const {payload,version}=await f.getState(),c=f.candidate,home='https://'+c.domain+'/';
  payload.main.step=2;payload.meta.discovery.visibleStep=2;
  payload.main.websiteScans={activeId:'scan',items:[{id:'scan',scopedBuyers:true,url:home,name:c.company,rows:[{id:'row',name:c.company,website:home,crmId:c.crmId,sourceUrl:home,quote:c.company,selected:true,identityStatus:'verified',identityUrl:home}]}]};
  await f.replace(payload,version);
- const {chromium}=await loadPlaywright(),browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});t.after(async()=>{await browser.close();await f.close();});
+ browser=await chromium.launch({executablePath,args:['--no-sandbox']});
  const ctx=await browser.newContext(),page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await ctx.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
  await ctx.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.continue():route.abort());
