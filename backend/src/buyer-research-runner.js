@@ -1,6 +1,7 @@
 import {documentReceiptText,reviewShortlistDocuments} from './shortlist-documents.js';
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimitMessage} from './buyer-checkpoint.js';
 import {checkFreeEmails,SHORTLIST_EMAIL_CREDIT_CAP} from './firecrawl-buyer-email.js';
+import {checkPatternEmails} from './buyer-email-pattern.js';
 import {websiteStaffCards,officialStaffRoster,restoreDirectHeadings,publishedDirectoryLinks,readPublishedRoster,mergePublishedStaff} from './website-contact-staff.js';
 import {savedFastResearch} from './fast-research-evidence.js';
 import {planBuyerSearch} from './buyer-search-plan.js';
@@ -473,7 +474,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       const listed=new Set(ranked.slice(0,10));
       const pending=(candidate.people||[]).filter(p=>listed.has(String(p.id))&&!D.hasFullBuyerName(p.publicName||p.name)).slice(0,6);
       if(pending.length){
-       const resolved=await D.resolvePendingBuyerIdentities(pending.map(p=>({...p,identityStatus:'pending'})),rows,candidate,input.profile,query=>search(query+' "'+candidate.domain+'"'));
+       const resolved=await D.resolvePendingBuyerIdentities(pending.map(p=>({...p,identityStatus:'pending'})),rows,candidate,input.profile,query=>search(query));
        await guard();
        const byId=new Map((resolved.people||[]).map(p=>[String(p.id),p]));let named=0;
        candidate.people=candidate.people.map(person=>{
@@ -484,6 +485,19 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
         if(ok)named++;return ok?{...person,...found,id:person.id}:person;
        });
        diagnostics.push({phase,code:'shortlist_identities_resolved',reason:'Full names confirmed for '+named+' of '+pending.length+' first-name managers',at:new Date().toISOString()});
+       // Contact-data and listing sites name staff by company name ("Exaco Trading"), not web address. A surname
+       // found there with the same first name and role is kept as probable, with its sources.
+       const stillPending=(candidate.people||[]).filter(p=>listed.has(String(p.id))&&!D.hasFullBuyerName(p.publicName||p.name)).slice(0,6);
+       let probable=0;
+       for(const person of stillPending){
+        const query=D.probableSurnameQuery(person,candidate);if(!query)continue;
+        let found=[];try{found=await search(query);}catch(error){if(error?.name==='AbortError'||['RUN_WINDOW','TIME_BUDGET','CANCELED','LEASE_EXPIRED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error?.code))throw error;}
+        await guard();
+        const match=D.probableBuyerSurname(person,Array.isArray(found)?found:[],candidate);
+        if(!match)continue;probable++;
+        candidate.people=candidate.people.map(p=>String(p.id)===String(person.id)?{...p,name:match.name,publicName:match.name,firstName:p.firstName||String(p.name).split(/\s+/)[0],identityStatus:'confirmed',nameVerification:'probable',nameConfidence:'probable',nameSources:match.sources,publicNameUrl:p.publicNameUrl||match.sources[0]}:p);
+       }
+       if(stillPending.length)diagnostics.push({phase,code:'shortlist_probable_surnames',reason:'Probable surnames from contact-data sites for '+probable+' of '+stillPending.length+' first-name managers',at:new Date().toISOString()});
       }
       candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),shortlistIdentitiesResolved:true};
      }
@@ -530,6 +544,13 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      scheduledContactWork=true;report=await D.runMandatoryBuyerResearch(candidate,{search,readPage:read,rows,guard,signal:controller.signal,contactOptions,rankedPriorities:input.fullResearch===true||freeContactChecks,recheckPlans:input.recheck?.plans,maxDurationMs:Math.min(remaining,input.recheck?Math.max(1,input.recheck.maxActiveMs-phaseMs):180000),observeTools:false,buyerAgentContext:D.buyerAgentContext(candidate,input.profile),accountability:report,crossCheck:freeContactChecks?undefined:async person=>task('independent',JSON.stringify([person.id,person.name,person.title,...(services.independent?[]:['grounded-low-v1'])]),async()=>{let result;try{result=await (services.independent?services.independent(person,controller.signal):searchWorkspaceBuyerContact(env,row.workspace_id,{company:candidate.company,domain:row.domain,person,signal:controller.signal}));}catch(error){observe({provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw error;}if(result.status==='not_configured'||result.status==='unavailable'&&/not configured/i.test(result.reason||'')){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'skipped',reason:'Independent provider not configured'});return {...result,status:'not_configured'};}if(result.status!=='complete'||result.web_search===false){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw Error('Independent research unavailable');}observe({provider:result.provider||'grounded',operation:'search',status:'succeeded',results:result.results?.length||0});return result;})});
      confirmNamed();
      await checkPriorityEmails();
+     // Listed managers still without an e-mail get the company's own address pattern, used only after a mailbox check.
+     if(input.shortlistOnly&&!input.sourceShortlistId&&input.emailWaterfallVersion){
+      const listedIds=new Set(D.rankedBuyerShortlist(candidate.people||[],input.profile,candidate).people.slice(0,10).map(person=>String(person.id||D.buyerIdentity(person))));
+      const listedPeople=(candidate.people||[]).filter(person=>listedIds.has(String(person.id||D.buyerIdentity(person))));
+      const summary=await withTaskBudget(()=>checkPatternEmails(env,{workspaceId:row.workspace_id},candidate,listedPeople,{signal:controller.signal,guard,...(services.mailboxVerify?{verify:services.mailboxVerify}:{})}));
+      if(summary&&summary.checked)diagnostics.push({phase,code:'shortlist_pattern_emails',reason:'Company e-mail pattern '+summary.pattern+': '+summary.deliverable+' of '+summary.checked+' mailboxes exist'+(summary.status==='catch_all'?' (domain accepts every address, so unconfirmed)':''),at:new Date().toISOString()});
+     }
      // A retained dispatch is not sent again, so it is not work this phase can still retry.
      const retryable=report.status!=='complete'&&!changed&&report.stopReason!=='time_budget'?(await stmt(env,"SELECT task_key,status,request_value FROM buyer_research_tasks WHERE job_id=? AND phase='contacts' AND status<>'complete' AND (status='running' OR attempts<2)",row.id).all()).results.filter(task=>contactTasks.has(task.task_key)&&!(task.status==='running'&&retainsDispatch(task.request_value))).length:0;
      if(report.status==='complete'||!changed&&report.stopReason!=='time_budget'&&!retryable){

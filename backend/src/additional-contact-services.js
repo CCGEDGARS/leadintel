@@ -70,7 +70,7 @@ async function resolvePerson(env,candidate,person,phone=false){
   const people=D.normalizeApolloPeople(await response.json()),name=String(person.publicName||person.name).toLowerCase().trim();
   const profile=D.normalizeLinkedInUrl(person.publicLinkedinUrl||person.linkedin_url);
   const matches=phone?people.filter(p=>String(p.name).trim().toLowerCase()===name&&String(p.organization).trim().toLowerCase()===String(person.organization||candidate.company).trim().toLowerCase()&&(profile?D.normalizeLinkedInUrl(p.linkedin_url)===profile:String(p.title).trim().toLowerCase()===String(person.title).trim().toLowerCase())):people.filter(p=>profile&&D.normalizeLinkedInUrl(p.linkedin_url)===profile||String(p.name).toLowerCase().trim()===name);
-  if(matches.length!==1)throw fail('No unique provider identity matched this qualified buyer');
+  if(matches.length!==1)throw fail('No unique provider identity matched this qualified buyer',409,'ADDITIONAL_CONTACT_NO_APOLLO_IDENTITY');
   return {...person,id:matches[0].id};
 }
 function requireAutomaticReview(candidate,person){
@@ -93,7 +93,10 @@ export async function lookupAdditionalEmail(env,context,companyId,input={},deps=
   if((dataLookup||includePhone)&&(providerName!=='treg'||includePhone&&!dataLookup||input.automatic!==true&&input.approved!==true))throw fail('Data research requires explicit approval',403,'ADDITIONAL_CONTACT_APPROVAL_REQUIRED');
   const policy=await readAdditionalContactPolicy(env,context.workspaceId);
   if(providerName==='firecrawl'&&!policy.enabled)throw fail('Activate paid email lookups before approving Firecrawl.',403);
-  if(providerName==='treg'&&!(input.phone_sequence===true&&policy.provider==='apollo')&&(policy.provider!=='treg'||includeEmail&&!policy.enabled||includePhone&&!policy.phoneEnabled||!includeEmail&&!includePhone))throw fail('The requested paid email or phone search is off. Activate it in Setup.',403,'ADDITIONAL_CONTACT_APPROVAL_REQUIRED');
+  // Owner spec 2 Dec 2026: Treg is the approved fallback after Apollo. A clicked, approved e-mail or phone lookup may use it
+  // even when Apollo is the saved provider; automatic research still follows the saved provider only.
+  const tregFallback=Boolean(deps.tregFallback||deps.phoneFallbackIdentity),manualEmailFallback=input.approved===true&&input.automatic!==true&&includeEmail&&!includePhone;
+  if(providerName==='treg'&&!(input.phone_sequence===true&&policy.provider==='apollo')&&!tregFallback&&(policy.provider!=='treg'&&!manualEmailFallback||includeEmail&&!policy.enabled||includePhone&&!policy.phoneEnabled||!includeEmail&&!includePhone))throw fail('The requested paid email or phone search is off. Activate it in Setup.',403,'ADDITIONAL_CONTACT_APPROVAL_REQUIRED');
   if(input.automatic===true?(providerName!=='treg'&&(!policy.enabled||policy.provider!==providerName)):input.approved!==true)throw fail('Paid contact research requires explicit approval',403,'ADDITIONAL_CONTACT_APPROVAL_REQUIRED');
   const detail=await (deps.getCompany||getCrmCompany)(env.DB,context,companyId),candidate=deps.researchScope?await deps.researchScope.candidate(detail):fromSnapshot(detail);
   const selectedId=String(input.person_id??'').trim(),identities=selectedId?candidate.people.filter(p=>String(p.id)===selectedId):[];
@@ -107,9 +110,13 @@ export async function lookupAdditionalEmail(env,context,companyId,input={},deps=
     if(!includePhone||includeEmail||input.approved!==true||input.automatic===true)throw fail('Approve this buyer phone lookup.',403);
     const contact=D.buyerPhoneContact(detail,person);
     if(D.confirmedBuyerPhone(candidate,person,contact||{},{workspaceId:context.workspaceId,companyId}))return {cached:true,contact,request:{status:'already_confirmed',credits_used:0}};
-    if(!env.APOLLO_API_KEY)throw fail('Connect Apollo before starting a phone lookup.');
-    const resolved=await resolvePerson(env,candidate,person,true);
-    return startBuyerPhone(env,context,companyId,person,resolved.id,{guard:parentGuard,signal:deps.signal});
+    // Owner spec 2 Dec 2026: Apollo first; when Apollo has no record of this person, TREG searches by name and domain.
+    let resolved=null;
+    if(env.APOLLO_API_KEY){try{resolved=await (deps.resolvePhoneIdentity||resolvePerson)(env,candidate,person,true);}catch(error){if(error.code!=='ADDITIONAL_CONTACT_NO_APOLLO_IDENTITY')throw error;}}
+    if(resolved)return startBuyerPhone(env,context,companyId,person,resolved.id,{guard:parentGuard,signal:deps.signal});
+    if(!(await (deps.credential||resolveWorkspaceServiceCredential)(env,context.workspaceId,'treg')).configured)throw fail(env.APOLLO_API_KEY?'Apollo has no record of this person, and Treg is not connected for the fallback.':'Connect Apollo or Treg before starting a phone lookup.');
+    const fallback=await lookupAdditionalEmail(env,context,companyId,{...input,phone_sequence:false,provider:'treg',data_lookup:true,phone_approved:true,email_lookup:false},{...deps,tregFallback:true});
+    return {...fallback,fallback:{from:'apollo',to:'treg',reason:'Apollo has no record of this person.'}};
   }
   const confirmationLevel=await loadConfirmationLevel(env,context.workspaceId);
   let existing=detail.contacts?.filter(c=>String(c.external_person_id)===String(person.id)&&String(c.name).trim().toLowerCase()===String(person.publicName||person.name).trim().toLowerCase()).find(c=>C.accepted(c,candidate.domain,confirmationLevel));
@@ -192,7 +199,7 @@ export async function lookupAdditionalEmail(env,context,companyId,input={},deps=
     if(providerName==='treg'){
       if(input.automatic===true)requireAutomaticReview(active,selected);
       const current=await readAdditionalContactPolicy(env,context.workspaceId);
-      if(current.provider!=='treg'||(phase==='phone'?!current.phoneEnabled:phase?includeEmail&&!current.enabled:includeEmail&&!current.enabled||includePhone&&!current.phoneEnabled))throw fail('Paid search was deactivated.');
+      if(current.provider!=='treg'&&!tregFallback&&!manualEmailFallback||!tregFallback&&(phase==='phone'?!current.phoneEnabled:phase?includeEmail&&!current.enabled:includeEmail&&!current.enabled||includePhone&&!current.phoneEnabled)||tregFallback&&includeEmail&&!current.enabled)throw fail('Paid search was deactivated.');
     }
     await parentGuard();
   };

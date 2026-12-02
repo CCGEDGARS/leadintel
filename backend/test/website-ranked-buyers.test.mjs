@@ -68,7 +68,10 @@ test('a saved website scan starts the ranked public job and opens Messages for i
  const assertRoster=async()=>{
   await roster.locator('summary').click();
   assert.deepEqual(await roster.locator('li strong').allTextContents(),['Robert Lund','Alice Berg']);
-  assert.ok((await roster.locator('li a').allTextContents()).every(label=>label==='Source'));
+  assert.deepEqual(await roster.locator('li a').allTextContents(),['Source','Source']);
+  // Each listed staff member says whether they are in the buyer list or offers Research (owner request, 2 Dec 2026).
+  const statuses=await roster.locator('li').evaluateAll(rows=>rows.map(row=>row.querySelector('[data-open-scan-person]')?'research':(row.textContent.match(/In buyer list #\d+/)||['none'])[0]));
+  assert.ok(statuses.every(status=>status==='research'||/^In buyer list #\d+$/.test(status)),statuses.join(', '));
   await roster.locator('summary').click();
  };
  await assertRoster();

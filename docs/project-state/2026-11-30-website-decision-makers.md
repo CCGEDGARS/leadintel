@@ -61,3 +61,30 @@ This amendment replaces the "shortlist without contact research" rule above. The
 - **Proceed** opens the person view with four buttons: Paid e-mail, Paid phone, Refresh and Proceed (to messages). Refresh checks again for anything missing from the list step. Paid e-mail and Paid phone try Apollo first when Apollo Free matched the person, and TREG otherwise or as the fallback. They never charge twice when the first one succeeds.
 - **Run window.** Eight minutes.
 - **Reference.** Done by hand with Claude and Firecrawl on exaco.com (2 Dec): 6 staff-page managers and 2 owner-level people, verified e-mails for 5 of them (scott@, andrew@, kim.cook@, claudia@exaco.com, ryans@northparkgroup.net), about 29 Firecrawl credits, about 10 minutes. The app must match this or do better on people found, contact details, time and credits.
+
+## 2 December (owner amendment, evening) · first-name staff, staff research, paid fallback
+
+Case: in the owner's run, Michael (Sales Manager) and Claudia stayed first-name only. The person view then blocked Paid e-mail, Paid phone and Proceed. Kim Cook had no LinkedIn link, although the app's own query returns her profile first.
+
+Evidence (hand checks on 2 Dec):
+- Apollo Free returns first names with masked surnames ("Jodie M***a"), so it cannot supply surnames.
+- The LinkedIn company "People" page cannot be read by Firecrawl or by any compliant app path.
+- SignalHire lists "Michael Cook · Exaco Trading · Regional Sales Manager". ZoomInfo lists "Michael Cook · Operations Coordinator" next to "Kimberly Cook · President".
+- michael@exaco.com passed a mailbox check; michael.cook@ and a made-up address were rejected.
+- The surname search failed because it added `"exaco.com"` to every query. Contact-data sites name the company ("Exaco Trading"), not the web address.
+
+Owner decisions:
+- **Probable surname.** A surname that appears only on contact-data or listing sites counts when the first name, a company-name variant and the role appear together, and every such result agrees. It is shown as "probable surname" with its sources, never as confirmed. This is sourced, not inferred, so it is consistent with the Step 2 rule.
+- **Company e-mail pattern.** Use the pattern only when at least two verified colleague addresses agree, and they make up two-thirds of the known ones. The address is used only after a mailbox check passes and a made-up address at the same domain is rejected. It is labelled "from the company's e-mail pattern, mailbox verified" and is never presented as published. Each check costs about 5 Firecrawl credits, with at most 5 people per company.
+- **Staff Research.** Staff listed on the website show "In buyer list #n" or a Research button, which runs the per-person research (the same path as Proceed).
+- **Parent company.** People whose employer on record is another company (owner, parent, investor) are listed separately and do not take one of the 10 places.
+- **Paid e-mail.** Apollo goes first when Apollo Free matched the person, Treg first otherwise; then the other provider is tried. The first contact found ends the sequence. A provider other than the saved default asks for approval. Automatic research still uses only the saved provider.
+- **Paid phone.** Apollo first. When Apollo has no record of the person, Treg searches instead. The Apollo → Treg fallback after a definitive Apollo miss now works when Apollo is the saved provider, as the phone dialog already promised.
+
+Kim Cook's missing LinkedIn is still open. Replaying the app's matcher with her two real search results picks linkedin.com/in/kim-cook-4b46346. The cause in the owner's run needs that run's saved job.
+
+Tests:
+- backend/test/probable-surname.test.mjs
+- backend/test/buyer-email-pattern.test.mjs
+- backend/test/additional-contact-services.test.mjs (Treg e-mail fallback, Treg phone fallback)
+- the roster status check in backend/test/website-ranked-buyers.test.mjs
