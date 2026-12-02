@@ -437,7 +437,7 @@ for(const partial of [false,true])test(partial?'An unresolved profile explains t
  await select();
  if(partial){
   await f.runJobs(jobs()[1].id);
-  await panel.getByText(/Paid email and phone lookups need a confirmed full name/).waitFor();
+  await panel.getByText(/Full name not confirmed for Michael.*Paid e-mail and phone need a full name/).waitFor();
   assert.ok(await panel.getByRole('button',{name:'Paid phone'}).isDisabled());
   assert.ok(await panel.getByRole('button',{name:'Paid email'}).isDisabled());
   publishSurname=true;
