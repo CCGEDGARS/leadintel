@@ -23,3 +23,11 @@ Acceptance must record code checks, exact-release proof and authenticated UI evi
 ## 10 November acquisition amendment
 
 See `2026-11-10-company-research-yield-audit.md`. Normal discovery now explicitly targets strong-fit (80+) companies; lower-score checked results still remain available for manual selection. Deliberate saved-target rechecks and campaign checks retain their checked-company completion semantics. Keep the goal and its actual count in the page and journey model consistent. Use fresh saved operating evidence before another web request, country/operations queries for static gaps, small complete acquisition/fit batches and a request-scoped deduplicated operation ledger. Earlier runs without receipts display aggregate totals only. Whole-request spending must be compared with whole-request counters, never the last-pass website count.
+
+## 2 December · Company-fit model response boundary
+
+The retained previous dashboard could take a sourced 85/100 assessment labelled `Competitor` and store it as a buyer. Uppercase or padded `Insufficient` evidence could instead trigger provider retries even though the provider answered. The original November classification PR did not reach main; its fixture assertions for old score grouping do not describe the current screen.
+
+Normalize stated relationship and evidence status before interpreting fit or exact first-party evidence. A stated unknown relationship fails validation rather than falling back to buyer. A genuinely omitted relationship keeps the established compatibility fallback. Comparable identifier formats can only select supplied offers, sources and quote choices. Preserve project checks, questions, evidence provenance, current score ordering, old saved records and manual/automatic qualification boundaries. This does not reclassify historical rows whose raw model answer was never retained, change the newer background list algorithm or alter research budgets.
+
+Regression: `customer/test/company-fit-classification.test.js` covers the model response, saved round trip, score ordering, and evidence-review outcome without retry. A bounded post-change provider benchmark and authenticated customer shortlist acceptance remain separate from fixture and release proof.

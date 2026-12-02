@@ -364,7 +364,7 @@ test('the real review button qualifies retained operating pages without web requ
    if(/firecrawl(?:\/|-)search|firecrawl(?:\/|-)scrape/.test(url.pathname)){web.push(request.url());return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({success:true,data:[]})});}
    if(url.pathname==='/api/ai/generate'){
     const body=request.postDataJSON();ai.push(body);const companies=JSON.parse(body.prompt.split('. Companies: ')[1]);
-    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({text:JSON.stringify({companies:companies.map(c=>({domain:c.domain,fit:85,relationship:'buyer',offerId:'offer-0',reason:'Production facilities are a purchasing application for industrial automation.',buyerRole:'industrial manufacturer',evidence:[{sourceId:c.evidence[0].sourceId,quoteId:c.evidence[0].quoteOptions.find(q=>q.quote.includes('Sweden')).quoteId}]}))})})});
+    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({text:JSON.stringify({companies:companies.map(c=>({domain:c.domain,fit:85,relationship:c.domain==='retainedmanufacturer7.example'?'Competitor':'buyer',offerId:'offer-0',reason:'Production facilities are a purchasing application for industrial automation.',buyerRole:'industrial manufacturer',evidence:[{sourceId:c.evidence[0].sourceId,quoteId:c.evidence[0].quoteOptions.find(q=>q.quote.includes('Sweden')).quoteId}]}))})})});
    }
    return url.origin===f.origin?route.continue():route.abort();
   });
@@ -392,6 +392,27 @@ test('the real review button qualifies retained operating pages without web requ
   await page.evaluate(()=>{const c={company:'Retained Manufacturer 6',domain:'retainedmanufacturer6.example',website:'https://retainedmanufacturer6.example/',market:'Sweden',evidence:[{url:'https://retainedmanufacturer6.example/',text:'Retained Manufacturer 6 is mentioned in Sweden.',sourceRead:false}]};discovery.potentialMatches=[c];saveMeta({...loadMeta(),autonomousDiscovery:{callsUsed:4,callLimit:4}});saveDiscovery();renderDiscoverySafely();});
   if(await page.locator('.company-other-results').count()&&!await page.locator('.company-other-results').evaluate(node=>node.open))await page.locator('.company-other-results > summary').click();await page.locator('.company-result-row').filter({hasText:'Retained Manufacturer 6'}).locator(':scope > summary').click();await page.locator('.research-check-row').filter({hasText:'Retained Manufacturer 6'}).getByRole('button',{name:'Review saved evidence',exact:true}).click();await page.waitForFunction(()=>discovery.status!=='running'&&loadMeta().lastCompanyRun?.savedEvidenceOnly);await settleInitialSave(page);await page.waitForFunction(()=>document.getElementById('discovery-status')?.textContent.includes('6 checked'));assert.equal(web.length,0);const latest=(await f.getState()).payload.meta.discovery.lastCompanyRun;assert.equal(latest.callsUsed,0);assert.equal(latest.callLimit,0);assert.equal(ai.length,6,'unread source gaps must not buy another AI assessment');
   await context.close();page=await open();await page.waitForFunction(()=>document.getElementById('company-candidates')?.textContent.includes('6 checked companies'));assert.equal((await f.getState()).payload.discovery.candidates.length,6);assert.match(await page.locator('#discovery-status').textContent(),/6 checked/);assert.equal(web.length,0);assert.equal(ai.length,6,'reopening cannot repeat paid AI assessment');
+  await page.evaluate(()=>{
+   const company='Retained Manufacturer 7',domain='retainedmanufacturer7.example',website='https://'+domain+'/',verifiedAt=new Date().toISOString();
+   const text=company+' operates industrial manufacturing facilities in Sweden. Our engineering teams use industrial automation systems to coordinate machinery and production operations across our manufacturing business facilities.';
+   const evidence=[{url:website,sourceRead:true,verifiedAt,text}];
+   discovery.potentialMatches=[{company,domain,website,market:'Sweden',evidence}];discovery.rawResults.push(...evidence);saveDiscovery();renderDiscoverySafely();
+  });
+  if(await page.locator('.company-other-results').count()&&!await page.locator('.company-other-results').evaluate(node=>node.open))await page.locator('.company-other-results > summary').click();
+  const previousStartedAt=await page.evaluate(()=>loadMeta().lastCompanyRun?.startedAt);
+  await page.locator('.company-result-row').filter({hasText:'Retained Manufacturer 7'}).locator(':scope > summary').click();
+  await page.locator('.research-check-row').filter({hasText:'Retained Manufacturer 7'}).getByRole('button',{name:'Review saved evidence',exact:true}).click();
+  await page.waitForFunction(startedAt=>discovery.status!=='running'&&loadMeta().lastCompanyRun?.savedEvidenceOnly&&loadMeta().lastCompanyRun?.startedAt!==startedAt,previousStartedAt);
+  await settleInitialSave(page);
+  assert.equal(ai.length,7,'one controlled assessment for the competitor');
+  assert.equal(web.length,0,'company assessment must reuse the saved source');
+  async function checkCompetitor(){
+   const state=(await f.getState()).payload.discovery;
+   assert.equal(state.candidates.length,6,'the 85-point competitor must not be added to the qualified Companies view');
+   assert.ok(!state.candidates.some(c=>c.domain==='retainedmanufacturer7.example'));
+   assert.ok(state.potentialMatches.some(c=>c.domain==='retainedmanufacturer7.example'&&c.evidence.some(e=>e.sourceRead)),'the unqualified company and its source must be retained');
+  }
+  await checkCompetitor();await context.close();page=await open();await checkCompetitor();assert.equal(ai.length,7);assert.equal(web.length,0);
  }catch(error){const page=context?.pages().at(-1);if(page){await page.screenshot({path:dir+'/failure.png',fullPage:true});const diagnostic=await page.evaluate(()=>({active:document.querySelector('.step-view.active')?.id,status:typeof discovery!=='undefined'?discovery?.status:null,pending:typeof discovery!=='undefined'?discovery?.potentialMatches?.length:null,checked:typeof discovery!=='undefined'?discovery?.candidates?.length:null,body:document.body.innerText.slice(-10000),panel:document.getElementById('company-review-batch')?.textContent}));await fs.writeFile(dir+'/failure.json',JSON.stringify(diagnostic,null,2));console.error(JSON.stringify(diagnostic));}throw error;
  }finally{await context?.close();await browser.close();await f.close();}
 });
