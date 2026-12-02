@@ -106,11 +106,13 @@ for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{we
  assert.ok(names.every(n=>!['Michael','Jodie','Claudia','Rabia','Katarzyna'].includes(n)),'partial identities cannot qualify for outreach');
  // Individual checks continue through the workspace providers, with no paid contact reveals.
  const contactQueries=result.people.flatMap(person=>D.buyerGmailResearchQueries(result,person));
- assert.equal(calls.metered.some(query=>contactQueries.includes(query)),!scan.shortlistOnly,'adaptive person-specific checks use the configured search');
+ // Owner spec 2 Dec 2026: Find buyers gathers the listed managers' public contact details in the same run.
+ assert.equal(calls.metered.some(query=>contactQueries.includes(query)),true,'adaptive person-specific checks use the configured search');
  assert.equal(calls.publicIndex.length,0);
  if(scan.shortlistOnly){
   assert.deepEqual(view.input.personIds,[]);
-  assert.equal(Date.parse(view.progress.timing.runWindow.deadlineAt)-Date.parse(view.progress.timing.runWindow.startedAt),300000);
+  assert.equal(Date.parse(view.progress.timing.runWindow.deadlineAt)-Date.parse(view.progress.timing.runWindow.startedAt),480000);
+  assert.ok(phases.includes('contacts'),'Find buyers runs the contact phase for the listed managers');
   if(withDocument){
    const claudia=pool.find(p=>p.name==='Claudia Hausken');
    assert.ok(claudia,'the shortlist resolves the official first-name staff card from the late catalogue row');

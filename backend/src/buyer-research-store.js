@@ -431,7 +431,10 @@ export async function commandBuyerJob(env,workspaceId,user,body){
    !(readBuyerCheckpoint(prior.result_json,{}).people||[]).some(p=>String(p.id)===personId&&D.hasFullBuyerName(p.publicName||p.name));
   if(prior&&!retry)return prior;
   const key=retry?await sha256(JSON.stringify([baseKey,prior.id])):baseKey;
-  const candidate={...parent.candidate,people:[person],buyerDiscovery:{opportunityRoles:parent.roles,pool:[person]},publicResearch:{},publicContacts:[]};
+  // Proceed reuses the contact checks Find buyers already completed (owner spec, 2 Dec 2026), so the profile only
+  // researches what is still missing; Refresh in the profile re-checks on request.
+  const priorResearch=snapshot.publicResearch?.accountability?{accountability:snapshot.publicResearch.accountability}:{};
+  const candidate={...parent.candidate,people:[person],buyerDiscovery:{opportunityRoles:parent.roles,pool:[person]},publicResearch:priorResearch,publicContacts:Array.isArray(snapshot.publicContacts)?snapshot.publicContacts:[]};
   const input={candidate,profile:parent.profile,roles:parent.roles,scope:'selected_buyers',personIds:[personId],sourceShortlistId:row.id,profileKey:baseKey,workspaceContext:context.hash,emailWaterfallVersion:1,executionContinuationVersion:4,contactContinuationVersion:1,contactSourceScope:D.OFFICIAL_CONTACT_RESEARCH_POLICY.scopeVersion,executionWindowStartedAt:new Date().toISOString()};
   const id=crypto.randomUUID();
   await stmt(env,`INSERT INTO buyer_research_jobs(id,workspace_id,requested_by,session_hash,domain,context_key,input_json,result_json,phase)

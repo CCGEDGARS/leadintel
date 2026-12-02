@@ -25,10 +25,14 @@ export function interpretEmail(row,domain){
  if(verifier?.email&&key(verifier.email)!==email)return incomplete('Finder and verifier returned different addresses.');
  if(verifier?.is_role_account===true||verifier?.is_disposable===true||['invalid','undeliverable'].includes(verifier?.status))return incomplete('The returned mailbox failed its provider checks.');
  const deliverable=verifier?.substatus==='deliverable'&&verifier.status==='safe'&&verifier.is_domain_catch_all===false;
- return {status:'found',email,finder:provider,qualification:short(verifier?.qualification||verifier?.status),mailbox:deliverable?'deliverable':verifier?.is_domain_catch_all===true?'catch_all':'unverified',...(deliverable?{verifier:provider}:{}),...(Number.isFinite(verifier?.confidence)?{confidence:verifier.confidence}:{}),...(typeof verifier?.is_domain_catch_all==='boolean'?{catchAll:verifier.is_domain_catch_all}:{})};
+ return {status:'found',email,finder:provider,...(field.verified===true?{providerVerified:true}:{}),qualification:short(verifier?.qualification||verifier?.status),mailbox:deliverable?'deliverable':verifier?.is_domain_catch_all===true?'catch_all':'unverified',...(deliverable?{verifier:provider}:{}),...(Number.isFinite(verifier?.confidence)?{confidence:verifier.confidence}:{}),...(typeof verifier?.is_domain_catch_all==='boolean'?{catchAll:verifier.is_domain_catch_all}:{})};
 }
-export async function lookupFirecrawlEmails(env,workspaceId,domain,people,{maxCredits=0,signal,requestId,guard,fetchImpl=fetch}={}){
- if(![0,10].includes(maxCredits)||maxCredits>0&&people.length!==1)throw invalid('Use a zero-credit batch or one approved work email lookup.');
+// Step 2 Find buyers (owner decision, 2 Dec 2026): the listed managers get one capped batch lookup
+// (SHORTLIST_EMAIL_CREDIT_CAP per company); misses are free. The paid e-mail button keeps its one-person lookup.
+export const SHORTLIST_EMAIL_CREDIT_CAP=30;
+export async function lookupFirecrawlEmails(env,workspaceId,domain,people,{maxCredits=0,signal,requestId,guard,fetchImpl=fetch,shortlistBatch=false}={}){
+ const allowed=maxCredits===0||maxCredits===10&&people.length===1||shortlistBatch&&maxCredits>0&&maxCredits<=SHORTLIST_EMAIL_CREDIT_CAP&&people.length<=10;
+ if(!allowed)throw invalid('Use a zero-credit batch, the capped shortlist batch or one approved work email lookup.');
  requestId ||= crypto.randomUUID();
  const credential=await resolveWorkspaceServiceCredential(env,workspaceId,'firecrawl');
  if(!credential.configured)return people.map(()=>incomplete('Connect Firecrawl to check email providers.'));
@@ -92,7 +96,7 @@ async function batchRequestId(jobId,names){
  const hex=Array.from(bytes.slice(0,16),b=>b.toString(16).padStart(2,'0')).join('');
  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
 }
-export async function checkFreeEmails(env,context,candidate,companyId,people,{confirmedEmail,lookup=lookupFirecrawlEmails,signal,refresh=false,jobId}){
+export async function checkFreeEmails(env,context,candidate,companyId,people,{confirmedEmail,lookup=lookupFirecrawlEmails,signal,refresh=false,jobId,maxCredits=0}){
  if(!companyId||!people.length)return;
  await applySavedEmails(env,context.workspaceId,companyId,candidate);
  const due=people.filter(person=>{
@@ -100,15 +104,17 @@ export async function checkFreeEmails(env,context,candidate,companyId,people,{co
   if(confirmedEmail?.(person)||D.acceptedOfficialBuyerEmail(candidate,person)||D.listedBuyerEmailSource(candidate,person)?.email||people.filter(p=>key(personName(p))===key(personName(person))).length!==1)return false;
   if(jobId&&saved?.jobId===jobId)return false;
   if(saved?.status==='found')return Boolean(refresh&&saved.checkedAt&&Date.now()-Date.parse(saved.checkedAt)>30*86400000);
+  // A lookup made with a smaller credit allowance could not reach the providers that charge per hit.
+  if(maxCredits>(Number(saved?.creditCap)||0))return true;
   return refresh||!saved||Date.now()-Date.parse(saved.checkedAt)>86400000;
  });
  if(!due.length)return;
  let results;
- try{results=await lookup(env,context.workspaceId,D.canonicalDomain(candidate.domain),due.map(personName),{maxCredits:0,requestId:jobId?await batchRequestId(jobId,due.map(personName)):undefined,guard:context.guard,signal});}
+ try{results=await lookup(env,context.workspaceId,D.canonicalDomain(candidate.domain),due.map(personName),{maxCredits,shortlistBatch:maxCredits>0,requestId:jobId?await batchRequestId(jobId,due.map(personName)):undefined,guard:context.guard,signal});}
  catch(error){if(signal?.aborted)throw error;results=due.map(()=>incomplete('Firecrawl email service was unavailable.'));}
  for(const [i,person] of due.entries()){
   await context.guard?.();
-  const evidence={...results[i],checkedAt:results[i].checkedAt||new Date().toISOString(),jobId};
+  const evidence={...results[i],checkedAt:results[i].checkedAt||new Date().toISOString(),jobId,creditCap:maxCredits};
   await saveLiveEmail(env,context,candidate,person,companyId,evidence);
  }
  await applySavedEmails(env,context.workspaceId,companyId,candidate);

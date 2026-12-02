@@ -49,3 +49,15 @@ The measured acceptance target is 3–5 minutes from the Find buyers click, incl
 EXACO listed Michael as Sales Manager. Opening his card used to send a first-name record directly into contact checks that require a full identity. The browser test opened a fully named buyer and the EXACO test stopped after creating Michael’s job. Neither exercised this gap.
 
 A selected partial identity now checks its published source and searches for its full name using the employer and role. A supported match continues under the original person ID. The profile explains an inconclusive search and lets the user retry it with Refresh. Reopening an existing result reuses it. The EXACO scheduler regression and signed-in Chromium journey cover the inconclusive result, targeted retry and successful identification with controlled source data.
+
+## 2 December (owner spec) · contact details in the list, paid lookups per person
+
+This amendment replaces the "shortlist without contact research" rule above. The owner's specification for Step 2 is as follows.
+
+- **Find buyers** lists up to 10 management-level people. Each person shows every contact detail found by search (Perplexity), Firecrawl and Apollo Free, with its source. That means e-mail, phone and LinkedIn.
+- **Surnames.** First-name managers get their full name resolved during Find buyers, before the list is shown.
+- **Firecrawl e-mail lookup.** Every listed manager with a full name gets one batch lookup, capped at 30 Firecrawl credits per company. Misses cost nothing. A found e-mail is reused after Proceed and Refresh, with no second charge. People who were only checked at 0 credits are checked again.
+- **Paid lookups.** Apollo paid and TREG are never used in Find buyers.
+- **Proceed** opens the person view with four buttons: Paid e-mail, Paid phone, Refresh and Proceed (to messages). Refresh checks again for anything missing from the list step. Paid e-mail and Paid phone try Apollo first when Apollo Free matched the person, and TREG otherwise or as the fallback. They never charge twice when the first one succeeds.
+- **Run window.** Eight minutes.
+- **Reference.** Done by hand with Claude and Firecrawl on exaco.com (2 Dec): 6 staff-page managers and 2 owner-level people, verified e-mails for 5 of them (scott@, andrew@, kim.cook@, claudia@exaco.com, ryans@northparkgroup.net), about 29 Firecrawl credits, about 10 minutes. The app must match this or do better on people found, contact details, time and credits.

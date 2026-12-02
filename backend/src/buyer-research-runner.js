@@ -1,6 +1,6 @@
 import {documentReceiptText,reviewShortlistDocuments} from './shortlist-documents.js';
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimitMessage} from './buyer-checkpoint.js';
-import {checkFreeEmails} from './firecrawl-buyer-email.js';
+import {checkFreeEmails,SHORTLIST_EMAIL_CREDIT_CAP} from './firecrawl-buyer-email.js';
 import {websiteStaffCards,officialStaffRoster,restoreDirectHeadings,publishedDirectoryLinks,readPublishedRoster,mergePublishedStaff} from './website-contact-staff.js';
 import {savedFastResearch} from './fast-research-evidence.js';
 import {planBuyerSearch} from './buyer-search-plan.js';
@@ -56,7 +56,9 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const peopleFirst=input.peopleFirst&&standaloneBuyerDiscovery(input);
   // Website contact discovery uses the shared search providers and adaptive contact checks, and skips the company dossier.
   const decisionMakers=input.decisionMakers===true&&input.fullResearch===true;
-  const nextPhase=input.shortlistOnly?{official:'identities',identities:'done'}:decisionMakers?{...standardPhaseOrder,official:'identities',identities:'contacts',dossier:'contacts',contacts:'review',review:'done'}:input.fullResearch?{...standardPhaseOrder,official:'identities',identities:'dossier',dossier:'contacts',review:'done'}:peopleFirst?{...standardPhaseOrder,official:'identities',identities:'contacts',contacts:input.dossierPassFinished?'review':'dossier',dossier:'review'}:standardPhaseOrder;
+  // Step 2 Find buyers (owner spec, 2 Dec 2026): official pages -> people (Apollo Free, Perplexity/Firecrawl search)
+  // -> public contact details for the listed managers -> done. Paid lookups stay per person, after Proceed.
+  const nextPhase=input.shortlistOnly?{official:'identities',identities:'contacts',contacts:'done'}:decisionMakers?{...standardPhaseOrder,official:'identities',identities:'contacts',dossier:'contacts',contacts:'review',review:'done'}:input.fullResearch?{...standardPhaseOrder,official:'identities',identities:'dossier',dossier:'contacts',review:'done'}:peopleFirst?{...standardPhaseOrder,official:'identities',identities:'contacts',contacts:input.dossierPassFinished?'review':'dossier',dossier:'review'}:standardPhaseOrder;
   const {contactOptions}=await loadBuyerContactContext(env,{workspaceId:row.workspace_id},reconciledCandidate);
   // A stale legacy paid slice first settles through the existing paid evidence
   // gate. Keep it eligible for terminal recovery, which captures its original
@@ -67,7 +69,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const rescopeOfficial=sourceScopeChanged&&!deferSemanticStamp&&!input.recheck;
   if(adoptLegacyJob||siteOnly&&!allowedFreePhase(phase)){phase=row.phase='official';phaseMs=0;phaseRuns=0;}
   if(rescopeOfficial){phase=row.phase='official';phaseMs=0;phaseRuns=0;}
-  const runWindow=buyerRunWindow(row,input,clock()),windowPause=()=>Object.assign(Error(input.shortlistOnly?'The five-minute shortlist window ended. Available contacts are saved.':BUYER_RUN_WINDOW_REASON),{code:'RUN_WINDOW'});
+  const runWindow=buyerRunWindow(row,input,clock()),windowPause=()=>Object.assign(Error(input.shortlistOnly?'The eight-minute buyer search window ended. Available contacts are saved.':BUYER_RUN_WINDOW_REASON),{code:'RUN_WINDOW'});
   const timer=setTimeout(()=>controller.abort(runWindow.remainingMs<=windowMs?windowPause():Object.assign(Error('Job processing slice ended'),{code:'TIME_BUDGET'})),Math.max(1,Math.min(windowMs,runWindow.remainingMs)));
   const guard=async({checkpoint=false}={})=>{
    if(!checkpoint&&!activeTaskReservations&&invocationBudget&&!invocationBudget.hasRoom(32)){invocationExhausted=true;throw Object.assign(Error('Shared invocation query budget reached; saved work will continue'),{code:'TIME_BUDGET'});}
@@ -462,6 +464,30 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     if(profiled.length)candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),pool:D.mergeBuyerPool(candidate.buyerDiscovery?.pool||candidate.people||[],profiled,input.profile)};
     candidate.people=D.retainBuyerIdentities(D.mergeBuyerPool(candidate.people||[],[...trace.people,...profiled],input.profile),input.profile,candidate).slice(0,10);acquirePeople();phase=nextPhase[phase];}
    }else if(phase==='contacts'){
+    if(input.shortlistOnly&&!input.documentReviewOnly){
+     // Published documents first, then a domain-anchored surname search for first-name managers in the top ten,
+     // so their contact details are researched under the full name. Accepted only with the published role.
+     await reviewDocuments(rows);await guard();
+     if(!candidate.buyerDiscovery?.shortlistIdentitiesResolved){
+      const ranked=D.rankedBuyerShortlist(candidate.people||[],input.profile,candidate).people.map(p=>String(p.id));
+      const listed=new Set(ranked.slice(0,10));
+      const pending=(candidate.people||[]).filter(p=>listed.has(String(p.id))&&!D.hasFullBuyerName(p.publicName||p.name)).slice(0,6);
+      if(pending.length){
+       const resolved=await D.resolvePendingBuyerIdentities(pending.map(p=>({...p,identityStatus:'pending'})),rows,candidate,input.profile,query=>search(query+' "'+candidate.domain+'"'));
+       await guard();
+       const byId=new Map((resolved.people||[]).map(p=>[String(p.id),p]));let named=0;
+       candidate.people=candidate.people.map(person=>{
+        const found=byId.get(String(person.id));if(!found)return person;
+        const title=String(found.title||'').trim().toLowerCase();
+        const roleMatches=D.localBuyerRoleAliases(person.title,candidate.market).some(alias=>title===alias.toLowerCase());
+        const ok=found.identityStatus==='confirmed'&&D.hasFullBuyerName(found.publicName||found.name)&&Boolean(found.publicNameUrl)&&roleMatches;
+        if(ok)named++;return ok?{...person,...found,id:person.id}:person;
+       });
+       diagnostics.push({phase,code:'shortlist_identities_resolved',reason:'Full names confirmed for '+named+' of '+pending.length+' first-name managers',at:new Date().toISOString()});
+      }
+      candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),shortlistIdentitiesResolved:true};
+     }
+    }
     const selected=input.sourceShortlistId&&input.candidate.people[0];
     const currentPerson=selected&&candidate.people.find(p=>String(p.id)===String(selected.id));
     if(selected&&!D.hasFullBuyerName(currentPerson?.publicName||currentPerson?.name)){
@@ -488,12 +514,14 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       if(!input.emailWaterfallVersion||!(input.fullResearch||input.sourceShortlistId||freeContactChecks||input.recheck))return;
       await guard();
       const ranked=D.rankedBuyerShortlist(candidate.people,input.profile,candidate);
-      const priorityIds=new Set(ranked.priorityIds);
+      // Website Find buyers lists up to 10 managers, so every listed manager with a full name gets the e-mail lookup.
+      const listedIds=input.shortlistOnly&&!input.sourceShortlistId?ranked.people.slice(0,10).filter(person=>D.hasFullBuyerName(person.publicName||person.name)).map(person=>person.id||D.buyerIdentity(person)):null;
+      const priorityIds=new Set(listedIds||ranked.priorityIds);
       const emailOwner=person=>JSON.stringify([person.id,person.publicName||person.name,person.title]);
       const selected=candidate.people.filter(person=>priorityIds.has(person.id||D.buyerIdentity(person))&&!checkedEmailOwners.has(emailOwner(person)));
       if(!selected.length||!contactOptions.companyId)return;
       const context={workspaceId:row.workspace_id,userId:row.requested_by,guard,writeAuthority:()=>({sql:writeGuard,args:[row.id,lease,clock(),contextVersion]})};
-      await withTaskBudget(()=>checkFreeEmails(env,context,candidate,contactOptions.companyId,selected,{confirmedEmail:contactOptions.confirmedEmail,lookup:services.emailWaterfall,signal:controller.signal,refresh:!!input.recheck,jobId:row.id}));
+      await withTaskBudget(()=>checkFreeEmails(env,context,candidate,contactOptions.companyId,selected,{confirmedEmail:contactOptions.confirmedEmail,lookup:services.emailWaterfall,signal:controller.signal,refresh:!!input.recheck,jobId:row.id,maxCredits:listedIds?SHORTLIST_EMAIL_CREDIT_CAP:0}));
       for(const person of selected)checkedEmailOwners.add(emailOwner(person));
      };
      // Continue from the saved public pass before retrying slow queries.
@@ -549,7 +577,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    if(storageFailure(error)||storageFailure(controller.signal.reason)){
     phase=row.phase;status='needs_review';report.stopReason='workspace_records_full';
     diagnostics.push({phase,code:'workspace_records_full',reason:buyerRecordLimitMessage,at:new Date().toISOString()});
-   }else if(error.code==='RUN_WINDOW'||controller.signal.reason?.code==='RUN_WINDOW'){status='needs_review';report.status=report.status==='complete'?'complete':'partial';report.stopReason='run_window';diagnostics.push({phase,code:'run_window',reason:input.shortlistOnly?'The five-minute shortlist window ended. Available contacts are saved.':BUYER_RUN_WINDOW_REASON,at:new Date().toISOString()});}
+   }else if(error.code==='RUN_WINDOW'||controller.signal.reason?.code==='RUN_WINDOW'){status='needs_review';report.status=report.status==='complete'?'complete':'partial';report.stopReason='run_window';diagnostics.push({phase,code:'run_window',reason:input.shortlistOnly?'The eight-minute buyer search window ended. Available contacts are saved.':BUYER_RUN_WINDOW_REASON,at:new Date().toISOString()});}
    else if(error.code==='CREDIT_LIMIT'||controller.signal.reason?.code==='CREDIT_LIMIT'){
     // The pause keeps the phase the slice started in: an engine step that swallowed the refusal may have moved on.
     phase=row.phase;status='needs_review';report.status=report.status==='complete'?'complete':'partial';report.stopReason='credit_limit';diagnostics.push({phase,code:'credit_limit',reason:(error.code==='CREDIT_LIMIT'?error:controller.signal.reason).message,at:new Date().toISOString()});}

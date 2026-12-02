@@ -58,3 +58,29 @@ test('a deliverability response cannot reassign an existing address or revive a 
   assert.equal(DB.raw.prepare("SELECT email_status FROM crm_contacts").get().email_status,'suppressed');
  }
 });
+
+test('website Find buyers sends one capped batch and re-checks buyers only looked up at zero credits',async t=>{
+ const {DB,env,context}=fixture(t);
+ const encrypted=await encryptSecret('test-api-token',await importAesKey(env.OAUTH_TOKEN_ENCRYPTION_KEY));
+ DB.raw.prepare('INSERT INTO workspace_service_integrations(workspace_id,provider,encrypted_api_key,key_hint) VALUES(?,?,?,?)').run(workspaceId,'firecrawl',encrypted,'test');
+ await assert.rejects(lookupFirecrawlEmails(env,workspaceId,domain,['Ada Smith','Sam Smith'],{maxCredits:30}),/capped shortlist batch/);
+ await assert.rejects(lookupFirecrawlEmails(env,workspaceId,domain,['Ada Smith','Sam Smith'],{maxCredits:31,shortlistBatch:true}),/capped shortlist batch/);
+ const budgets=[];
+ const fetchImpl=async(url,request)=>{
+  const options=JSON.parse(request.body).alexandria[0].options;budgets.push(options.max_credits);
+  const found=options.max_credits>0;
+  return Response.json({success:true,data:{alexandria:[{data:{credits_used:found?2:0,people:options.people.map((_,i)=>found
+   ?{input_index:i,calls:[{provider:'anymailfinder',status:'found'}],...receipt(['ada','sam'][i]+'@forge.example','anymailfinder',{email_status:'valid'})}
+   :{input_index:i,calls:[]})}}]}});
+ };
+ const lookup=(env,id,domain,names,options)=>lookupFirecrawlEmails(env,id,domain,names,{...options,fetchImpl});
+ const c=candidate();
+ await checkFreeEmails(env,context,c,companyId,c.people,{jobId:'free',lookup});
+ assert.deepEqual(c.people.map(p=>p.waterfallEmail.status),['incomplete','incomplete']);
+ await checkFreeEmails(env,context,c,companyId,c.people,{jobId:'capped',lookup,maxCredits:30});
+ assert.deepEqual(budgets,[0,30]);
+ assert.deepEqual(c.people.map(p=>[p.waterfallEmail.email,p.waterfallEmail.providerVerified]),[['ada@forge.example',true],['sam@forge.example',true]]);
+ const reopened=candidate();
+ await checkFreeEmails(env,context,reopened,companyId,reopened.people,{jobId:'proceed',lookup,maxCredits:30});
+ assert.deepEqual(budgets,[0,30],'a found e-mail is reused without another paid lookup');
+});
