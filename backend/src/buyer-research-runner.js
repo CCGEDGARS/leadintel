@@ -327,10 +327,23 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      let staff;
      try{staff=await readPublishedRoster(candidate,services.readStaffPage||fetchDirectPublicPage,controller.signal);}
      catch(error){if(sliceEnds(error))throw error;}
-     await guard();
      if(staff?.roster.length)mergePublishedStaff(candidate,staff,input.profile);
-     diagnostics.push({phase,code:'staff_directory_checked',reason:staff?.roster.length?
-      'Read '+staff.roster.length+' people from the official website.':staff?'No readable staff cards were found on the official website.':'The official staff directory could not be read.',at:new Date().toISOString()});
+     else if(input.fullResearch){
+      // Some official sites block the direct reader. Use the already-authorized
+      // search and page reader, restricted to published company directory URLs.
+      try{
+       const hits=await search('site:'+candidate.domain+' staff team leadership directory');
+       const urls=publishedDirectoryLinks({url:'https://'+candidate.domain+'/',links:hits.map(hit=>hit.url)},candidate.domain);
+       for(const url of urls.slice(0,2)){
+        try{acquiredRows=[await read(url)];acquirePeople();}
+        catch(error){if(sliceEnds(error))throw error;}
+        if(candidate.buyerDiscovery?.officialStaffRoster?.length)break;
+       }
+      }catch(error){if(sliceEnds(error))throw error;}
+     }
+     await guard();
+     diagnostics.push({phase,code:'staff_directory_checked',reason:candidate.buyerDiscovery?.officialStaffRoster?.length?
+      'Read '+candidate.buyerDiscovery.officialStaffRoster.length+' people from the official website.':staff?'No readable staff cards were found on the official website.':'The official staff directory could not be read.',at:new Date().toISOString()});
     }
    }
    if(input.scope!=='selected_buyers'&&!apolloIdentityChecked&&['identities','contacts','review','paid'].includes(phase)){

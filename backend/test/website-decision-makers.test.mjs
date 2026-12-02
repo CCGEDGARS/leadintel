@@ -17,7 +17,7 @@ const prose='Small and medium size dealers and garden centers: the owner decides
 const staffPage=staffFixture.rows[0].markdown;
 const pages=new Map([[home,'# EXACO\n\nPremium European Greenhouses. [Meet Our Staff]('+staff+') [Contact](https://exaco.com/contact-us/)\n\nCall Now: (877) 760-8500'],[staff,staffPage],['https://exaco.com/contact-us/','EXACO Trading Co. 16001 Impact Way, Pflugerville, TX 78660. Toll free (877) 760-8500']]);
 
-for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{websiteScanId:'scan-directory-unavailable',shortlistOnly:true},{websiteScanId:'scan-exaco-1'},{}])test('website Find contacts'+(scan.websiteScanId==='scan-directory-unavailable'?' (directory unavailable)':scan.shortlistOnly?' (shortlist)':scan.websiteScanId?'':' (older saved scan without an id)')+' runs the decision-maker sequence without a dossier and ranks the General Manager first',{timeout:60000},async t=>{
+for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{websiteScanId:'scan-directory-unavailable',shortlistOnly:true},{websiteScanId:'scan-blocked-direct',shortlistOnly:true},{websiteScanId:'scan-exaco-1'},{}])test('website Find contacts'+(scan.websiteScanId==='scan-blocked-direct'?' (direct reader blocked)':scan.websiteScanId==='scan-directory-unavailable'?' (directory unavailable)':scan.shortlistOnly?' (shortlist)':scan.websiteScanId?'':' (older saved scan without an id)')+' runs the decision-maker sequence without a dossier and ranks the General Manager first',{timeout:60000},async t=>{
  const f=await buyerJobsFixture(t),calls={dossier:0,metered:[],publicIndex:[],review:0,apollo:0};
  const directHtml=readFileSync(new URL('./fixtures/exaco-staff-direct.html',import.meta.url));
  const originalFetch=globalThis.fetch;
@@ -26,7 +26,7 @@ for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{we
  // The independently read public homepage still publishes the directory.
  const readStaffPage=async(url,options)=>{
   directoryReads.push(url);
-  if(scan.websiteScanId==='scan-directory-unavailable')throw Error('Homepage unavailable');
+  if(['scan-blocked-direct','scan-directory-unavailable'].includes(scan.websiteScanId))throw Error('Homepage unavailable');
   if(url===home)return {data:{markdown:'# EXACO',links:[staff],metadata:{sourceURL:home}}};
   return fetchDirectPublicPage(url,options);
  };
@@ -34,9 +34,11 @@ for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{we
  const services={
   readStaffPage,
   read:async url=>{if(scan.shortlistOnly&&url===home)return {url,markdown:'# EXACO\nPremium European Greenhouses',links:[],metadata:{sourceURL:home}};
-   if(scan.shortlistOnly&&url===staff)throw Error('Provider did not return directory content');
+   if(scan.shortlistOnly&&url===staff&&scan.websiteScanId!=='scan-blocked-direct')throw Error('Provider did not return directory content');
    if(scan.websiteScanId&&url===staff)return fetchDirectPublicPage(url);const markdown=pages.get(url);if(!markdown)throw Error('Page unavailable in fixture');return {url,markdown,links:url===home?[staff]:[],metadata:{sourceURL:url,source:'direct-fallback'},researchTrace:[{provider:'direct',status:'succeeded',operation:'extract',results:1}]};},
-  search:async query=>{calls.metered.push(query);return Object.assign([],{searchProviders:['controlled']});},
+  search:async query=>{calls.metered.push(query);
+   const hits=scan.websiteScanId==='scan-blocked-direct'&&query==='site:exaco.com staff team leadership directory'?[{url:staff,title:'Meet our staff'}]:[];
+   return Object.assign(hits,{searchProviders:['controlled']});},
   publicIndex:async query=>{calls.publicIndex.push(query);return [];},
   apollo:async()=>{calls.apollo++;return {people:[{id:'a1',first_name:'Scott',last_name_obfuscated:'Ri***y',title:'General Manager',organization:{name:'Exaco'}},{id:'a2',first_name:'Kim',last_name_obfuscated:'Co***k',title:'Past President',organization:{name:'Exaco'}},{id:'a3',first_name:'Rabia',last_name_obfuscated:'Kh***i',title:'Management Controller',organization:{name:'Exaco'}},{id:'a4',first_name:'Katarzyna',last_name_obfuscated:'G',title:'Executive Assistant',organization:{name:'Exaco'}}]};},
   plan:async(_env,_ws,{queries})=>({queries:queries.slice(0,3),findMorePeople:false}),
@@ -74,7 +76,7 @@ for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{we
   assert.ok(view.candidate.buyerDiscovery.pool.some(p=>p.name==='Rabia'));
   return;
  }
- if(scan.shortlistOnly)assert.deepEqual(directoryReads,[home,staff]);
+ if(scan.shortlistOnly)assert.deepEqual(directoryReads,scan.websiteScanId==='scan-blocked-direct'?[home]:[home,staff]);
  assert.equal(calls.dossier,0);assert.equal(calls.apollo,1);assert.equal(calls.review,scan.shortlistOnly?0:1);
  const result=JSON.parse(row.result_json);
  assert.equal(row.status,'complete',JSON.stringify({status:row.status,error:row.last_error,people:result.people?.map(p=>p.name)}));
