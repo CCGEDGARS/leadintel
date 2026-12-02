@@ -3300,12 +3300,21 @@ window.addEventListener?.('leadintel:service-settings-changed',()=>{void refresh
 if(window.addEventListener&&crmAuthenticated())void refreshBuyerConfirmationPolicy();
 // Step 2 list card: every free/public contact detail found for one manager, each with its source. Possible e-mails
 // found by search stay marked unconfirmed; "none found" is shown only after the search has finished.
+// The Firecrawl e-mail lookup result, only when it is bound to this company, name and role.
+function finderEmail(candidate,person){
+  const domain=canonicalDomain(candidate.domain),found=person.waterfallEmail;
+  return Boolean(found&&found.status==='found'&&found.domain===domain&&found.identityName===(person.publicName||person.name)&&found.identityRole===person.title&&typeof found.email==='string'&&found.email.endsWith('@'+domain));
+}
 function shortlistContactLines(candidate,person,{source,profile,email,published,emailSource,searching}={}){
   const link=(url,text)=>'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(text)+'</a>';
   const safe=url=>window.LeadIntelWebsiteScanning.safeUrl(url);
   const lines=[];
   if(emailSource&&published)lines.push('<strong>E-mail:</strong> '+link(emailSource,published+' ↗')+' <small>published</small>');
   else if(email)lines.push('<strong>E-mail:</strong> '+esc(email)+' <small>verified</small>');
+  else if(finderEmail(candidate,person)){
+    const found=person.waterfallEmail;
+    lines.push('<strong>E-mail:</strong> '+esc(found.email)+' <small>'+(found.mailbox==='deliverable'||found.providerVerified?'found by Firecrawl e-mail search, verified':'found by Firecrawl e-mail search, unverified')+'</small>');
+  }
   else{
     const possible=(Array.isArray(person.gmailMatches)?person.gmailMatches:[]).filter(row=>row?.email).slice(0,2);
     if(possible.length)lines.push('<strong>E-mail:</strong> '+possible.map(row=>safe(row.url)?link(safe(row.url),row.email+' ↗'):esc(row.email)).join(', ')+' <small>possible match, unconfirmed</small>');

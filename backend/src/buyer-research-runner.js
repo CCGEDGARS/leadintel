@@ -1,6 +1,6 @@
 import {documentReceiptText,reviewShortlistDocuments} from './shortlist-documents.js';
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimitMessage} from './buyer-checkpoint.js';
-import {checkFreeEmails} from './firecrawl-buyer-email.js';
+import {checkFreeEmails,SHORTLIST_EMAIL_CREDIT_CAP} from './firecrawl-buyer-email.js';
 import {websiteStaffCards,officialStaffRoster,restoreDirectHeadings,publishedDirectoryLinks,readPublishedRoster,mergePublishedStaff} from './website-contact-staff.js';
 import {savedFastResearch} from './fast-research-evidence.js';
 import {planBuyerSearch} from './buyer-search-plan.js';
@@ -514,12 +514,14 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       if(!input.emailWaterfallVersion||!(input.fullResearch||input.sourceShortlistId||freeContactChecks||input.recheck))return;
       await guard();
       const ranked=D.rankedBuyerShortlist(candidate.people,input.profile,candidate);
-      const priorityIds=new Set(ranked.priorityIds);
+      // Website Find buyers lists up to 10 managers, so every listed manager with a full name gets the e-mail lookup.
+      const listedIds=input.shortlistOnly&&!input.sourceShortlistId?ranked.people.slice(0,10).filter(person=>D.hasFullBuyerName(person.publicName||person.name)).map(person=>person.id||D.buyerIdentity(person)):null;
+      const priorityIds=new Set(listedIds||ranked.priorityIds);
       const emailOwner=person=>JSON.stringify([person.id,person.publicName||person.name,person.title]);
       const selected=candidate.people.filter(person=>priorityIds.has(person.id||D.buyerIdentity(person))&&!checkedEmailOwners.has(emailOwner(person)));
       if(!selected.length||!contactOptions.companyId)return;
       const context={workspaceId:row.workspace_id,userId:row.requested_by,guard,writeAuthority:()=>({sql:writeGuard,args:[row.id,lease,clock(),contextVersion]})};
-      await withTaskBudget(()=>checkFreeEmails(env,context,candidate,contactOptions.companyId,selected,{confirmedEmail:contactOptions.confirmedEmail,lookup:services.emailWaterfall,signal:controller.signal,refresh:!!input.recheck,jobId:row.id}));
+      await withTaskBudget(()=>checkFreeEmails(env,context,candidate,contactOptions.companyId,selected,{confirmedEmail:contactOptions.confirmedEmail,lookup:services.emailWaterfall,signal:controller.signal,refresh:!!input.recheck,jobId:row.id,maxCredits:listedIds?SHORTLIST_EMAIL_CREDIT_CAP:0}));
       for(const person of selected)checkedEmailOwners.add(emailOwner(person));
      };
      // Continue from the saved public pass before retrying slow queries.
