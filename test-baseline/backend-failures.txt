@@ -1,0 +1,30 @@
+80% readable PDF skips native recovery of missing pages and needs no extraction review
+a fully unreadable PDF remains retryable; no fabricated Ready result is returned
+a public supplier PDF is read directly with no provider credential or enrichment call
+an unavailable AI service cannot erase deterministic PDF text or fabricate factual analysis
+cancelled native extraction cannot return partially accepted source
+delete verifies workspace ownership and commits audit before deleting bytes
+disabled remote import still enforces authentication while multipart upload remains functional
+failed upload intention audit prevents the R2 put and leaves no orphan
+forged signature, wrong mode and unknown Customer cannot grant storage
+genuine PNG, stuffed-entropy JPEG, and VP8 WebP fixtures return decoded dimensions
+job stores usable source excerpts as Ready and profile context exposes their text and revision
+mixed PDF retains sufficient deterministic text even if Gemini offers a longer replacement
+new checkouts use the edited monthly price and previous subscription invoices still grant storage
+only the decoder matching the declared image format is loaded
+profile context keeps every page intact when an uneven brochure fits the total document budget
+public GET returns only validated bytes with strict immutable headers
+readable brochure pages remain usable without an AI key; blank/visual pages are an explicit coverage gap
+route deletion leaves bytes intact when the required audit write fails
+saved provider-only contacts retain free priority through authenticated force refresh and scheduler continuation
+short actual native PDF text survives OCR disagreement through saved Profile and writing evidence
+signed paid invoice grants the scoped workspace; duplicate and late failures do not erase paid renewal
+successful upload records an authorized attempt before the R2 put
+test/treg-worker-connection.test.mjs
+test/workspace-storage-worker.test.mjs
+test/writing-reference-worker.test.mjs
+the official contact pass can read a larger catalogue without a paid extractor
+unpaid checkout does not grant storage; payment failure is red and cancellation preserves saved records
+unreadable PDF invokes native specialist and preserves original bytes and review provenance
+upload requires workspace membership with owner or researcher role
+uploads use fully random uncorrelated IDs and persist the validated byte digest privately
