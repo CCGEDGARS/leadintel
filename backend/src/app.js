@@ -1,3 +1,4 @@
+import {collectPilotSuggestions} from './copilot-suggestions.js';
 import {runBuyerPhoneFallbacks} from './buyer-phone-lookup.js';
 import {runResearchTasks} from './copilot-tasks.js';
 import {handleCompanyListsRoute,runCompanyListJobs} from './company-lists.js';
@@ -146,6 +147,9 @@ export default {
     const observed=(task,operation)=>observeScheduledTask(env,task,operation,{scheduledAt:now.getTime()});
     if(storageEnv.WORKSPACE_STORAGE_ENABLED==='true')ctx.waitUntil(observeScheduledTask(storageEnv,'storage_reconciliation',()=>jobs.reconcileStorageObjects(storageEnv),{scheduledAt:now.getTime()}).catch(()=>console.warn('Workspace file accounting needs a retry')));
     if(controller.cron==='* * * * *'){ctx.waitUntil(Promise.allSettled([...(jobs.runBuyerPhoneFallbacks?[jobs.runBuyerPhoneFallbacks(env)]:[]),...(jobs.runResearchTasks?[observed('copilot_tasks',()=>jobs.runResearchTasks(env,{now:now.getTime()}))]:[]),...(jobs.runCompanyListJobs?[observed('company_lists',()=>jobs.runCompanyListJobs(env,{now:now.getTime(),windowMs:COMPANY_LIST_MINUTE_WINDOW_MS}))]:[]),...(jobs.runWebsiteContactJobs?[observed('website_contacts',()=>jobs.runWebsiteContactJobs(env,{now:now.getTime()}))]:[]),...(jobs.runCopilotResearchJobs?[observed('copilot_research',()=>jobs.runCopilotResearchJobs(env,{now:now.getTime()}))]:[]),...(jobs.runBuyerResearchJobs?[observed('buyer_research',()=>jobs.runBuyerResearchJobs(env,{now:now.getTime()}))]:[]),observed('writing_references',()=>jobs.runWritingReferenceJobs(env,{now:now.getTime()})),observed('workspace_skills',()=>jobs.runWorkspaceSkillJobs(env,{now:now.getTime()})),observed('company_materials',()=>jobs.runCompanyMaterialJobs(env,{now:now.getTime()})),observed('language_packs',()=>jobs.runLanguagePackJobs(env,{now:now.getTime()}))]));return;}
+    if(controller.cron==='0 * * * *'&&env.SUGGESTIONS_PILOT_WORKSPACE_ID&&env.SUGGESTIONS_PILOT_EMAIL){
+      ctx.waitUntil(collectPilotSuggestions(env,now).catch(()=>console.warn('Suggestions pilot signal collection failed')));
+    }
     const outreachCycle=observed('saved_flows',()=>jobs.runSavedFlows(env,{now})).then(()=>observed('approved_workflows',()=>jobs.runApprovedWorkflows(env,{now}))).catch(cause=>console.error('Approved workflow cycle failed',cause)).then(()=>observed('conversation_poll',()=>jobs.pollConversations(env,{now}))).then(()=>observed('conversation_enrollment',()=>jobs.enrollConversationWorkflows(env,{now})).catch(cause=>console.error('Conversation workflow enrollment cycle failed',cause))).then(()=>observed('conversation_plans',()=>jobs.runConversationPlans(env,{now}))).then(()=>observed('outreach_replies',()=>jobs.pollOutreachReplies(env,{now})).then(()=>observed('outreach_delivery',()=>jobs.runOutreachAutomation(env,{now}))));
     const monitoringCycle=observed('market_monitoring',()=>jobs.runDueMarketMonitoring(env,now));
     ctx.waitUntil(Promise.allSettled([

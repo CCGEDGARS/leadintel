@@ -1,3 +1,4 @@
+import {listSuggestions,suggestionsEnabled,suggestionsUnread,updateSuggestion} from './copilot-suggestions.js';
 import {workspaceQuestionTopic} from './copilot-grounding.js';
 import {isFirecrawlUsageQuestion} from './firecrawl-usage.js';
 import {planResearchTask,readResearchTask,commandResearchTask,runResearchTasks} from './copilot-tasks.js';
@@ -34,6 +35,25 @@ async function latestConversation(env,workspaceId){return env.DB.prepare(`SELECT
 export async function handleCopilotRoute(request,env,cors={},ctx){
   const url=new URL(request.url);const path=url.pathname;if(!path.startsWith('/api/copilot/'))return null;const workspaceId=clean(url.searchParams.get('workspace_id'),180);const access=await requireMember(request,env,workspaceId);if(access.error)return error(access.error,access.status,cors);
 
+  if(path==='/api/copilot/suggestions'){
+    if(!suggestionsEnabled(env,workspaceId,access))return error('Suggestions are not available.',404,cors);
+    if(request.method!=='GET'&&request.method!=='POST')return error('Method not allowed',405,{...cors,Allow:'GET, POST'});
+    try{
+      let result;
+      if(request.method==='POST'){
+        if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type')||''))return error('JSON is required.',415,cors);
+        const raw=await request.text();if(raw.length>2048)return error('Suggestion update is too large.',413,cors);
+        let body;try{body=JSON.parse(raw);}catch{return error('Invalid suggestion update.',400,cors);}
+        const current=await requireMember(request,env,workspaceId);
+        if(!suggestionsEnabled(env,workspaceId,current))return error('Suggestions are not available.',403,cors);
+        result=await updateSuggestion(env,workspaceId,body);
+      }else result=await listSuggestions(env,workspaceId);
+      const current=await requireMember(request,env,workspaceId);
+      if(!suggestionsEnabled(env,workspaceId,current))return error('Suggestions are not available.',403,cors);
+      return result.error?error(result.error,result.status,cors):json(result,200,cors);
+    }catch{return error('Suggestions are temporarily unavailable.',503,cors);}
+  }
+
   const taskMatch=path.match(/^\/api\/copilot\/tasks\/([^/]+)$/);
   if(taskMatch){try{
     const id=decodeURIComponent(taskMatch[1]);
@@ -48,7 +68,9 @@ export async function handleCopilotRoute(request,env,cors={},ctx){
 
   if(path==='/api/copilot/attention'&&request.method==='GET'){
     const [counts,latest,updatedAt]=await Promise.all([attentionCounts(env,workspaceId),latestConversation(env,workspaceId),workspaceUpdatedAt(env,workspaceId)]);
-    return json({important:counts.important,reminders_due:counts.reminders_due,total:counts.important+counts.reminders_due,last_conversation_at:clean(latest?.updated_at,40),workspace_updated_at:updatedAt},200,cors);
+    const unread=suggestionsEnabled(env,workspaceId,access)?await suggestionsUnread(env,workspaceId).catch(()=>null):null;
+    const pilot=Number.isInteger(unread)&&suggestionsEnabled(env,workspaceId,await requireMember(request,env,workspaceId));
+    return json({important:counts.important,reminders_due:counts.reminders_due,...(pilot?{suggestions_unread:unread}:{}),total:counts.important+counts.reminders_due+(pilot?unread:0),last_conversation_at:clean(latest?.updated_at,40),workspace_updated_at:updatedAt},200,cors);
   }
   if(path==='/api/copilot/bootstrap'&&request.method==='GET'){
     const [latest,memories,remindersDue,updatedAt,ai,context]=await Promise.all([
