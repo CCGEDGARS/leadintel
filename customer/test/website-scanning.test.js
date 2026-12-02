@@ -55,7 +55,7 @@ test('company identity supports domain spellings of Nordic and European brand le
  assert.equal(S.assessIdentity({name:'Орион'},{url:'https://unrelated.example/',title:'Орион',text:'Орион provides services.'}).verified,false,'empty ASCII tokens cannot match every domain');
 });
 
-test('Find contacts recovers a saved blank website from the source homepage before spending a search',async()=>{
+test('Find buyers recovers a saved blank website from the source homepage before spending a search',async()=>{
  const source={url:'https://bogestaal.example/',title:'BØGE STÅL',text:'BØGE STÅL develops and manufactures steel constructions.'},calls=[];
  const row=S.normalizeSnapshot({rows:[{id:'saved',name:'BØGE STÅL',website:'',sourceUrl:source.url,quote:source.text,identityStatus:'unresolved'}]}).rows[0];
  const runner=S.createRunner({scrape:async url=>{calls.push(url);return source;},search:async()=>assert.fail('A confirmed supplied homepage needs no search')});

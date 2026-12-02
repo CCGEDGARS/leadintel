@@ -55,7 +55,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const peopleFirst=input.peopleFirst&&standaloneBuyerDiscovery(input);
   // Website contact discovery uses the shared search providers and adaptive contact checks, and skips the company dossier.
   const decisionMakers=input.decisionMakers===true&&input.fullResearch===true;
-  const nextPhase=decisionMakers?{...standardPhaseOrder,official:'identities',identities:'contacts',dossier:'contacts',contacts:'review',review:'done'}:input.fullResearch?{...standardPhaseOrder,official:'identities',identities:'dossier',dossier:'contacts',review:'done'}:peopleFirst?{...standardPhaseOrder,official:'identities',identities:'contacts',contacts:input.dossierPassFinished?'review':'dossier',dossier:'review'}:standardPhaseOrder;
+  const nextPhase=input.shortlistOnly?{official:'identities',identities:'done'}:decisionMakers?{...standardPhaseOrder,official:'identities',identities:'contacts',dossier:'contacts',contacts:'review',review:'done'}:input.fullResearch?{...standardPhaseOrder,official:'identities',identities:'dossier',dossier:'contacts',review:'done'}:peopleFirst?{...standardPhaseOrder,official:'identities',identities:'contacts',contacts:input.dossierPassFinished?'review':'dossier',dossier:'review'}:standardPhaseOrder;
   const {contactOptions}=await loadBuyerContactContext(env,{workspaceId:row.workspace_id},reconciledCandidate);
   // A stale legacy paid slice first settles through the existing paid evidence
   // gate. Keep it eligible for terminal recovery, which captures its original
@@ -66,7 +66,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const rescopeOfficial=sourceScopeChanged&&!deferSemanticStamp&&!input.recheck;
   if(adoptLegacyJob||siteOnly&&!allowedFreePhase(phase)){phase=row.phase='official';phaseMs=0;phaseRuns=0;}
   if(rescopeOfficial){phase=row.phase='official';phaseMs=0;phaseRuns=0;}
-  const runWindow=buyerRunWindow(row,input,clock()),windowPause=()=>Object.assign(Error(BUYER_RUN_WINDOW_REASON),{code:'RUN_WINDOW'});
+  const runWindow=buyerRunWindow(row,input,clock()),windowPause=()=>Object.assign(Error(input.shortlistOnly?'The five-minute shortlist window ended. Available contacts are saved.':BUYER_RUN_WINDOW_REASON),{code:'RUN_WINDOW'});
   const timer=setTimeout(()=>controller.abort(runWindow.remainingMs<=windowMs?windowPause():Object.assign(Error('Job processing slice ended'),{code:'TIME_BUDGET'})),Math.max(1,Math.min(windowMs,runWindow.remainingMs)));
   const guard=async({checkpoint=false}={})=>{
    if(!checkpoint&&!activeTaskReservations&&invocationBudget&&!invocationBudget.hasRoom(32)){invocationExhausted=true;throw Object.assign(Error('Shared invocation query budget reached; saved work will continue'),{code:'TIME_BUDGET'});}
@@ -218,11 +218,12 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    const newPages=acquiredRows.filter(page=>page.markdown&&parsedBodies.get(page.url)!==page.markdown);
    for(const page of newPages)parsedBodies.set(page.url,page.markdown);
    if(newPages.length){candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),companyContacts:D.discoverCompanyContacts(newPages,candidate,candidate.buyerDiscovery?.companyContacts||[])};candidate.people=D.matchPublicBuyerDetails(candidate.people||[],acquiredRows,candidate.domain,candidate.company);}
-   if(decisionMakers&&newPages.length){
+   if((decisionMakers||input.shortlistOnly)&&newPages.length){
     const discovery=candidate.buyerDiscovery;
     discovery.officialStaffRoster=officialStaffRoster(newPages,candidate,discovery.officialStaffRoster,discovery.companyContacts);
    }
-   const sources=[...(candidate.buyerDiscovery?.companyContacts||[]),...newPages.filter(r=>r.sourceRead&&typeof r.markdown==='string'&&D.canonicalDomain(r.url)===candidate.domain).flatMap(page=>websiteStaffCards(page,candidate,{includePartial:decisionMakers}))],dossier=C.buyers(candidate.buyerDiscovery?.companyDossier,candidate.company);
+   if(input.sourceShortlistId)return;
+   const sources=[...(candidate.buyerDiscovery?.companyContacts||[]),...newPages.filter(r=>r.sourceRead&&typeof r.markdown==='string'&&D.canonicalDomain(r.url)===candidate.domain).flatMap(page=>websiteStaffCards(page,candidate,{includePartial:decisionMakers||input.shortlistOnly}))],dossier=C.buyers(candidate.buyerDiscovery?.companyDossier,candidate.company);
    const merged=D.mergeBuyerPool([...(candidate.buyerDiscovery?.pool||[]),...(candidate.people||[])],[...sources,...dossier],input.profile);
    const reconciled=D.reconcileBuyerEvidence({...candidate,people:merged},{trustedAgentSources:true});candidate.buyerDiscovery=reconciled.buyerDiscovery;candidate.publicResearch=reconciled.publicResearch;
    reassessRoles(merged);
@@ -267,6 +268,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const diagnostics=parse(row.diagnostic_json,[]);
   if(rescopeOfficial)diagnostics.push({phase:'official',reason:'Resuming the contact-source objective after a legacy financial-archive limit; completed source tasks retained',at:new Date().toISOString()});
   const settleQuality=async()=>{
+   if(input.shortlistOnly){status='complete';return;}
    if(decisionMakers){status=candidate.people?.length?'complete':'needs_review';if(!candidate.people?.length)diagnostics.push({phase:'done',reason:'No decision-makers were supported by the checked sources',at:new Date().toISOString()});return;}
    const quality=input.paidResearch?(await publicBuyerJob(env,{...row,result_json:JSON.stringify(candidate)})).quality:D.buyerQualityAssessment(candidate,{contactOptions});
    const scopedComplete=input.scope==='selected_buyers'&&quality.researchPassed&&quality.aiReviewStatus==='complete'&&!(candidate.publicResearch.conflicts||[]).length;
@@ -371,7 +373,9 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      if(result.status==='complete'||result.continuation===false){if(result.status!=='complete')diagnostics.push({phase,reason:'Bounded dossier attempt incomplete; continuing contact research with its evidence gaps retained',at:new Date().toISOString()});phase=nextPhase[phase];}
     }catch(error){if(error.code==='CANCELED'||error.code==='CONTEXT_CHANGED'||controller.signal.aborted)throw error;diagnostics.push({phase,reason:errorReason(error,phase),at:new Date().toISOString()});phase=nextPhase[phase];}
    }else if(phase==='identities'){
-    if(siteOnly){
+    if(siteOnly&&input.shortlistOnly){
+     acquiredRows=(await allRows()).filter(source=>source.sourceRead===true);acquirePeople();phase='done';
+    }else if(siteOnly){
      acquiredRows=(await allRows()).filter(source=>source.sourceRead===true);acquirePeople();
      const indexReport=await findPublicBuyerContactPages(candidate,{
       profile:input.profile,
@@ -400,7 +404,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     const plan=D.buyerResearchPlan(candidate,input.profile);
     const strategy=input.fullResearch?await planResearch(plan,rows):null;
     if(!decisionMakers)for(const query of (strategy?strategy.queries:plan.queries.slice(0,6))){await guard();try{await search(query);}catch(error){if(error.code==='CANCELED'||controller.signal.aborted)throw error;}}
-    if(!strategy||strategy.findMorePeople)await searchPeople();
+    if(input.shortlistOnly||!strategy||strategy.findMorePeople)await searchPeople();
     const identityRows=await allRows();
     if(input.websiteScanId||decisionMakers)await fillNamedWebsiteProfiles(identityRows);
     await resolveDirectoryNames(search,identityRows);
@@ -419,7 +423,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     if(candidate.people?.length){
      const checkedEmailOwners=new Set();
      const checkPriorityEmails=async()=>{
-      if(!input.emailWaterfallVersion||!(input.fullResearch||freeContactChecks||input.recheck))return;
+      if(!input.emailWaterfallVersion||!(input.fullResearch||input.sourceShortlistId||freeContactChecks||input.recheck))return;
       await guard();
       const ranked=D.rankedBuyerShortlist(candidate.people,input.profile,candidate);
       const priorityIds=new Set(ranked.priorityIds);
@@ -478,7 +482,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    if(storageFailure(error)||storageFailure(controller.signal.reason)){
     phase=row.phase;status='needs_review';report.stopReason='workspace_records_full';
     diagnostics.push({phase,code:'workspace_records_full',reason:buyerRecordLimitMessage,at:new Date().toISOString()});
-   }else if(error.code==='RUN_WINDOW'||controller.signal.reason?.code==='RUN_WINDOW'){status='needs_review';report.status=report.status==='complete'?'complete':'partial';report.stopReason='run_window';diagnostics.push({phase,code:'run_window',reason:BUYER_RUN_WINDOW_REASON,at:new Date().toISOString()});}
+   }else if(error.code==='RUN_WINDOW'||controller.signal.reason?.code==='RUN_WINDOW'){status='needs_review';report.status=report.status==='complete'?'complete':'partial';report.stopReason='run_window';diagnostics.push({phase,code:'run_window',reason:input.shortlistOnly?'The five-minute shortlist window ended. Available contacts are saved.':BUYER_RUN_WINDOW_REASON,at:new Date().toISOString()});}
    else if(error.code==='CREDIT_LIMIT'||controller.signal.reason?.code==='CREDIT_LIMIT'){
     // The pause keeps the phase the slice started in: an engine step that swallowed the refusal may have moved on.
     phase=row.phase;status='needs_review';report.status=report.status==='complete'?'complete':'partial';report.stopReason='credit_limit';diagnostics.push({phase,code:'credit_limit',reason:(error.code==='CREDIT_LIMIT'?error:controller.signal.reason).message,at:new Date().toISOString()});}
@@ -517,8 +521,8 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    candidate.people=collapseSameRecords(candidate.people);
    if(Array.isArray(candidate.buyerDiscovery?.pool))candidate.buyerDiscovery={...candidate.buyerDiscovery,pool:collapseSameRecords(candidate.buyerDiscovery.pool)};
    candidate.peopleStatus=candidate.people?.length?'complete':status==='queued'?'loading':'empty';
-   candidate.publicContactStatus=['queued','running'].includes(status)?'loading':status==='complete'?'complete':'error';
-   candidate.publicContactVersion='20261021-adaptive-depth-v3';
+   candidate.publicContactStatus=input.shortlistOnly?'idle':['queued','running'].includes(status)?'loading':status==='complete'?'complete':'error';
+   if(!input.shortlistOnly)candidate.publicContactVersion='20261021-adaptive-depth-v3';
    // The user may have requested contact checks after this worker loaded the
    // identity-only plan. Compare the saved flags at commit under the same lease.
    const finishedFreePass=siteOnly&&status==='needs_review'&&diagnostics.at(-1)?.code==='free_discovery_finished';

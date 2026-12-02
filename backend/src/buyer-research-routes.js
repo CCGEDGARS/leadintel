@@ -27,7 +27,7 @@ export async function handleBuyerResearchRoute(request,env,cors={},ctx){
   if(Number(request.headers.get('Content-Length')||0)>262144)return json({error:'Buyer context exceeds the request limit'},413,cors);
   const body=await request.json().catch(()=>null);
   if(!body||typeof body!=='object'||Array.isArray(body)||new TextEncoder().encode(JSON.stringify(body)).byteLength>262144)return json({error:'A bounded buyer context is required'},400,cors);
-  if(!['start','resume','cancel','read_staff'].includes(body.action||'start'))return json({error:'Unknown buyer research command'},400,cors);
+  if(!['start','resume','cancel','read_staff','open_profile'].includes(body.action||'start'))return json({error:'Unknown buyer research command'},400,cors);
   if(body.paidEmailLimit!==undefined||body.peopleFirst===true&&body.paidResearch===true){
    return json({error:'Approve paid contact research on the individual buyer and field.'},400,cors);
   }

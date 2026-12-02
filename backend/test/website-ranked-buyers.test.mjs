@@ -4,6 +4,17 @@ import assert from 'node:assert/strict';
 import {readBuyerCheckpoint} from '../src/buyer-checkpoint.js';
 import {journeyFixture,loadPlaywright,sessionToken} from './step5-journey-fixture.mjs';
 
+// Simulate requests issued by the previous client so its saved full-research
+// jobs continue to support reopens, reports, contact evidence and CRM handoff.
+async function previousWebsiteJob(route){
+ const req=route.request();
+ if(req.method()!=='POST')return route.fallback();
+ const data=req.postDataJSON();
+ if(!data?.shortlistOnly)return route.fallback();
+ delete data.shortlistOnly;
+ return route.continue({postData:JSON.stringify(data)});
+}
+
 test('a saved website scan starts the ranked public job and opens Messages for its exact buyer',{timeout:85000},async t=>{
  let chromium;
  try{({chromium}=await loadPlaywright());await access(process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium');}
@@ -25,13 +36,14 @@ test('a saved website scan starts the ranked public job and opens Messages for i
  const browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});t.after(()=>browser.close());
  const context=await browser.newContext(),page=await context.newPage(),errors=[];
  page.on('pageerror',error=>errors.push(error.message));
- await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.continue():route.abort());
+ await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.fallback():route.abort());
+ await context.route('**/api/buyers/research?*',previousWebsiteJob);
  await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
  const evidence={version:1,domain:c.domain,records:[{name:'Alice Berg',email:'alice@forge.example',finder:'Test finder',qualification:'valid'}]};
  await page.goto(f.origin+'/customer/#buyer-email-evidence='+encodeURIComponent(JSON.stringify(evidence)));await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&window.LeadIntelServerBridge?.session?.authenticated&&window.LeadIntelDiscoveryUI?.openWebsiteBuyers);
  await page.locator('[data-step-marker="2"]').click();
  await page.locator('#website-scanning-open').click();
- const find=page.getByRole('button',{name:'Find contacts',exact:true}).filter({visible:true});
+ const find=page.getByRole('button',{name:'Find buyers',exact:true}).filter({visible:true});
  await find.click();
  const panel=page.locator('#website-buyer-results');
  await panel.waitFor();
@@ -160,8 +172,9 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  await f.replace(state.payload,state.version);
  const browser=await chromium.launch({executablePath,args:['--no-sandbox']});t.after(()=>browser.close());
  const context=await browser.newContext();
+ await context.route('**/api/buyers/research?*',previousWebsiteJob);
  await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
- await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.continue():route.abort());
+ await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.fallback():route.abort());
  const page=await context.newPage();
  async function openScanner(){
   await page.waitForFunction(()=>window.LeadIntelServerBridge?.session?.authenticated&&window.LeadIntelDiscoveryUI?.openWebsiteBuyers);
@@ -172,7 +185,7 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  await page.locator('#website-scanning-url').fill(home);
  await page.getByRole('button',{name:'Scan website',exact:true}).click();
  await page.getByRole('table',{name:'Website scan results'}).waitFor();
- await page.getByRole('button',{name:'Find contacts',exact:true}).filter({visible:true}).click();
+ await page.getByRole('button',{name:'Find buyers',exact:true}).filter({visible:true}).click();
  await page.waitForFunction(()=>discovery?.selectedProspects?.some(c=>c.buyerResearchJob?.id));
  const job=f.DB.raw.prepare('SELECT id FROM buyer_research_jobs WHERE domain=?').get(domain);
  for(let i=0;i<25;i++){
@@ -237,7 +250,7 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
   const request=response.request();
   return request.method()==='POST'&&new URL(response.url()).pathname==='/api/buyers/research'&&request.postDataJSON()?.websiteScanId===newScan;
  });
- await page.getByRole('button',{name:'Find contacts',exact:true}).filter({visible:true}).click();
+ await page.getByRole('button',{name:'Find buyers',exact:true}).filter({visible:true}).click();
  const response=await started;
  assert.ok(response.ok(),await response.text());
  const fresh=f.DB.raw.prepare("SELECT * FROM buyer_research_jobs WHERE json_extract(input_json,'$.websiteScanId')=?").get(newScan);
@@ -289,8 +302,9 @@ test('a saved scan recovers its directory after reopening, including when a page
  await f.replace(payload,version);
  const browser=await chromium.launch({executablePath,args:['--no-sandbox']});t.after(()=>browser.close());
  const context=await browser.newContext(),page=await context.newPage();
+ await context.route('**/api/buyers/research?*',previousWebsiteJob);
  await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
- await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.continue():route.abort());
+ await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.fallback():route.abort());
  async function openScan(){
   await page.goto(f.origin+'/customer/');
   await page.waitForFunction(()=>window.LeadIntelDiscoveryUI?.openWebsiteBuyers&&window.LeadIntelServerBridge?.ready);
@@ -298,7 +312,7 @@ test('a saved scan recovers its directory after reopening, including when a page
  }
  await openScan();
  const started=page.waitForResponse(r=>r.request().method()==='POST'&&r.request().postDataJSON()?.action==='start'&&new URL(r.url()).pathname==='/api/buyers/research');
- await page.getByRole('button',{name:'Find contacts',exact:true}).filter({visible:true}).click();await started;
+ await page.getByRole('button',{name:'Find buyers',exact:true}).filter({visible:true}).click();await started;
  const job=f.DB.raw.prepare('SELECT * FROM buyer_research_jobs').get();
  for(let i=0;i<20;i++){
   if(!['queued','running'].includes(f.DB.raw.prepare('SELECT status FROM buyer_research_jobs WHERE id=?').get(job.id).status))break;
@@ -334,4 +348,56 @@ test('a saved scan recovers its directory after reopening, including when a page
  assert.equal(f.calls.filter(call=>call.action==='start').length,commands);
  const repaired=readBuyerCheckpoint(db.prepare('SELECT result_json FROM buyer_research_jobs WHERE id=?').get(job.id).result_json);
  assert.deepEqual(repaired.buyerDiscovery.officialStaffRoster.map(p=>p.name),['Robert Lund','Alice Berg']);
+});
+
+test('Find buyers stops at the shortlist and Proceed opens one saved person profile', {timeout:80000}, async t=>{
+ const executablePath=process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium';
+ let chromium;
+ try{({chromium}=await loadPlaywright());await access(executablePath);}catch(error){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw error;t.skip('Chromium unavailable');return;}
+ const f=await journeyFixture({durableJobs:true,durableWebsite:true});
+ let browser;
+ t.after(async()=>{try{await browser?.close();}finally{await f.close();}});
+ const {payload,version}=await f.getState(),c=f.candidate,home='https://'+c.domain+'/';
+ payload.main.step=2;payload.meta.discovery.visibleStep=2;
+ payload.main.websiteScans={activeId:'scan',items:[{id:'scan',scopedBuyers:true,url:home,name:c.company,rows:[{id:'row',name:c.company,website:home,crmId:c.crmId,sourceUrl:home,quote:c.company,selected:true,identityStatus:'verified',identityUrl:home}]}]};
+ await f.replace(payload,version);
+ browser=await chromium.launch({executablePath,args:['--no-sandbox']});
+ const ctx=await browser.newContext(),page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await ctx.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
+ await ctx.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.continue():route.abort());
+ async function openScan(){
+  await page.goto(f.origin+'/customer/');
+  await page.waitForFunction(()=>window.LeadIntelDiscoveryUI?.openWebsiteBuyers&&window.LeadIntelServerBridge?.ready);
+  await page.locator('[data-step-marker="2"]').click();await page.locator('#website-scanning-open').click();
+ }
+ const db=f.DB.raw, jobs=()=>db.prepare('SELECT * FROM buyer_research_jobs ORDER BY rowid').all();
+ await openScan();assert.equal(jobs().length,0);
+ const start=page.waitForResponse(r=>r.request().method()==='POST'&&r.request().postDataJSON()?.action==='start');
+ const time=Date.now();await page.locator('#website-scanning-workspace').getByRole('button',{name:'Find buyers',exact:true}).click();await start;
+ const parent=jobs()[0];assert.ok(JSON.parse(parent.input_json).shortlistOnly);
+ await f.runJobs(parent.id);
+ for(let i=0;i<8&&['queued','running'].includes(jobs()[0].status);i++)await f.runJobs(parent.id);
+ const panel=page.locator('#website-buyer-results');
+ const row=panel.locator('.selected-prospect-person').filter({hasText:'Alice Berg'});
+ try{await row.locator('[data-open-scan-person]:enabled').waitFor({timeout:15000});}catch(e){throw Error(await panel.innerText()+' '+errors.join('; '),{cause:e});}
+ t.diagnostic('Controlled click to shortlist '+((Date.now()-time)/1000).toFixed(1)+' seconds (simulated providers).');
+ assert.equal(jobs()[0].phase,'done');assert.equal(jobs().length,1);assert.equal(await panel.locator('.buyer-four-actions').count(),0);
+ const parentFinal=jobs()[0];
+ const personId=await row.locator('button').getAttribute('data-open-scan-person');
+ async function select(){
+  const response=page.waitForResponse(r=>r.request().method()==='POST'&&r.request().postDataJSON()?.action==='open_profile');
+  await row.getByRole('button',{name:'Proceed'}).click();const res=await response;assert.equal(res.status(),200,await res.text());
+  assert.deepEqual((await panel.locator('.buyer-four-actions button').allTextContents()).map(label=>label==='Refreshing…'?'Refresh':label),['Paid email','Paid phone','Refresh','Proceed']);
+ }
+ await select();
+ const child=jobs()[1],input=JSON.parse(child.input_json);assert.deepEqual(input.personIds,[personId]);assert.equal(input.sourceShortlistId,parent.id);assert.equal(child.phase,'contacts');
+ assert.deepEqual(JSON.parse(child.result_json).people.map(p=>p.name),['Alice Berg']);
+ await panel.getByRole('button',{name:'Back to shortlist'}).click();await select();assert.equal(jobs().length,2);
+ await f.runJobs(child.id);
+ const updated=jobs()[1];
+ assert.deepEqual(readBuyerCheckpoint(updated.result_json).people.map(p=>p.name),['Alice Berg']);
+ assert.equal(jobs()[0].revision,parentFinal.revision);
+ await page.evaluate(()=>LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true}));
+ await openScan();await select();assert.equal(jobs().length,2);
+ assert.deepEqual(errors,[]);
 });

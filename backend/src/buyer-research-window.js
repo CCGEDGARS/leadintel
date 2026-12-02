@@ -6,5 +6,6 @@ export function buyerRunWindow(row,input={},now=Date.now()){
  const raw=input.executionWindowStartedAt||row.created_at;
  const parsed=Date.parse(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(String(raw))?raw.replace(' ','T')+'Z':raw);
  const start=Number.isFinite(parsed)?Math.min(parsed,now):now;
- return {startedAt:new Date(start).toISOString(),deadlineAt:new Date(start+BUYER_RUN_WINDOW_MS).toISOString(),expired:now>=start+BUYER_RUN_WINDOW_MS,remainingMs:Math.max(0,start+BUYER_RUN_WINDOW_MS-now)};
+ const duration=input.shortlistOnly?5*60*1000:BUYER_RUN_WINDOW_MS;
+ return {startedAt:new Date(start).toISOString(),deadlineAt:new Date(start+duration).toISOString(),expired:now>=start+duration,remainingMs:Math.max(0,start+duration-now)};
 }
