@@ -42,7 +42,7 @@ function contactJourney({verified=false,unresolved=false,stalled=false}={}){
   w.LeadIntelDiscoveryUI={openWebsiteBuyers(rows,host,current){assert.ok(current());events.push(['ranked',rows.map(r=>r.crmId)]);host.textContent=rows[0].name;host.hidden=false;}};
  return {w,events,release:()=>release?.()};
 }
-async function settled(w){for(let i=0;i<100;i++){await wait();if(!w.document.querySelector('[data-scan-action="buyers"]').disabled)return;}assert.fail('Find contacts did not settle');}
+async function settled(w){for(let i=0;i<100;i++){await wait();if(!w.document.querySelector('[data-scan-action="buyers"]').disabled)return;}assert.fail('Find buyers did not settle');}
 
 test('Find buyers verifies an unchecked company and hands the saved CRM identity to the inline ranked shortlist',async()=>{
  const {w,events}=contactJourney();try{
@@ -59,7 +59,7 @@ test('Find buyers verifies an unchecked company and hands the saved CRM identity
   assert.deepEqual(events.map(e=>e[0]),['save','activity','ranked']);
  }finally{w.LeadIntelWebsiteContacts.close();w.close();}
 });
-test('Find contacts preserves unresolved companies and explains why no CRM or research request can start',async()=>{
+test('Find buyers preserves unresolved companies and explains why no CRM or research request can start',async()=>{
  const {w,events}=contactJourney({unresolved:true});try{
   await wait();w.document.querySelector('[data-scan-action="buyers"]').click();await settled(w);
   assert.deepEqual(events.map(e=>e[0]),['verify']);
