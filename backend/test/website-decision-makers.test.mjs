@@ -171,3 +171,13 @@ test('ambiguous surnames, outside domains, excerpts and mismatched roles leave a
   assert.equal(added,0);assert.deepEqual(candidate,base);
  }
 });
+
+test('an empty document index falls back to the official signed bulletin without guessing an address',async()=>{
+ const {reviewShortlistDocuments}=await import('../src/shortlist-documents.js');
+ const person={id:'staff:exaco.com:claudia:customer service manager',name:'Claudia',title:'Customer Service Manager',publicNameUrl:staff,identityStatus:'pending'};
+ const candidate={company:'EXACO',domain,people:[person],buyerDiscovery:{pool:[person]}};
+ const bulletin=home+'wp-content/uploads/2026/06/Exaco-Retailer-June-News-and-Promos-2026.pdf',queries=[];
+ const count=await reviewShortlistDocuments(candidate,{rows:[],search:async q=>{queries.push(q);return queries.length===2?[{url:bulletin}]:[];},read:async url=>({url,sourceRead:true,markdown:'Thank you!\n\nClaudia Hausken\n\nCustomer Service Manager & Greenhouse Manager'}),interrupted:()=>false});
+ assert.equal(count,1);assert.equal(queries.length,2);assert.equal(candidate.people[0].name,'Claudia Hausken');
+ assert.equal(candidate.people[0].publicNameUrl,bulletin);assert.equal(candidate.people[0].publicEmail,undefined);
+});

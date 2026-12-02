@@ -44,10 +44,20 @@ export async function reviewShortlistDocuments(candidate,{rows,search,read,inter
  const names=[...new Set(targets.map(p=>(p.publicName||p.name).split(' ')[0]))];
  const ranked=new Set();
  if(search){
-  try{
-   const hits=await search('site:'+candidate.domain+' filetype:pdf ('+names.map(name=>'"'+name.replace(/"/g,'')+'"').join(' OR ')+') contact');
-   for(const hit of hits){const url=documentUrl(hit.url,hit.url,candidate.domain);if(url)ranked.add(url);}
-  }catch(error){if(interrupted(error))throw error;}
+  // Some company indexes return no documents for an OR query. A published
+  // title and first name can locate a signed bulletin even without an email.
+  const specific=[...targets].sort((a,b)=>b.title.length-a.title.length)[0];
+  const queries=['site:'+candidate.domain+' filetype:pdf ('+names.map(name=>'"'+name.replace(/"/g,'')+'"').join(' OR ')+') contact',
+   'site:'+candidate.domain+' "'+specific.title.replace(/"/g,'')+'" '+(specific.publicName||specific.name).split(' ')[0]];
+  for(const query of queries){
+   try{
+    for(const hit of await search(query)){
+     const url=documentUrl(hit.url,hit.url,candidate.domain);
+     if(url)ranked.add(url);
+    }
+   }catch(error){if(interrupted(error))throw error;}
+   if(ranked.size||urls.size)break;
+  }
  }
  for(const url of [...new Set([...ranked,...urls])].filter(url=>!documents.has(url)).slice(0,2)){
   try{
@@ -57,8 +67,14 @@ export async function reviewShortlistDocuments(candidate,{rows,search,read,inter
  }
  const claims=[];
  for(const page of documents.values()){
-  for(const line of documentLines(String(page.markdown||''))){
-   const record=D.documentContactLine(line,candidate.domain);
+  const lines=documentLines(String(page.markdown||'')).map(line=>line.replace(/\*\*/g,'').trim()).filter(Boolean);
+  for(const [index,line] of lines.entries()){
+   let record=D.documentContactLine(line,candidate.domain);
+   if(!record&&/^[\p{Lu}][\p{L}’'.-]+(?: [\p{Lu}][\p{L}’'.-]+){1,3}$/u.test(line)&&D.hasFullBuyerName(line)){
+    const titles=(lines[index+1]||'').split(/\s+(?:&|and)\s+/i);
+    const target=targets.find(person=>line.split(' ')[0].toLowerCase()===(person.publicName||person.name).toLowerCase()&&titles.some(t=>t.toLowerCase()===person.title.toLowerCase()));
+    if(target)record={name:line,title:target.title};
+   }
    if(record)claims.push({...record,url:page.url,checkedAt:page.extractedAt||new Date().toISOString()});
   }
  }
@@ -69,14 +85,20 @@ export async function reviewShortlistDocuments(candidate,{rows,search,read,inter
   const name=(person.publicName||person.name||'').toLowerCase(),partial=!D.hasFullBuyerName(name);
   if(partial&&!targets.includes(person))continue;
   const matches=claims.filter(c=>partial?c.name.split(' ')[0].toLowerCase()===name&&c.title.toLowerCase()===person.title.toLowerCase():c.name.toLowerCase()===name);
-  if(!matches.length||new Set(matches.map(c=>c.name.toLowerCase()+'|'+c.email)).size!==1)continue;
-  const claim=matches[0];
+  if(!matches.length||new Set(matches.map(c=>c.name.toLowerCase())).size!==1)continue;
+  const emails=matches.filter(c=>c.email);
+  if(new Set(emails.map(c=>c.email)).size>1)continue;
+  const claim=emails[0]||matches[0];
+  if(!partial&&!claim.email)continue;
   if(people.some(p=>p.id!==person.id&&((p.publicName||p.name||'').toLowerCase()===claim.name.toLowerCase()||partial&&(p.publicName||p.name||'').toLowerCase()===name&&p.title===person.title)))continue;
-  if(person.publicEmail&&person.publicEmail.toLowerCase()!==claim.email||globalThis.LeadIntelContactPolicy.rejectedListing(claim.email,claim.url,person))continue;
-  const update={...person,...(partial?{name:claim.name,publicName:claim.name,publicNameUrl:claim.url,identityStatus:'confirmed',nameVerification:'confirmed',identitySource:'public'}:{}),
-   publicEmail:claim.email,publicEmailUrl:claim.url,publicEmailEvidence:{version:2,url:claim.url,quote:claim.quote,sourceKind:'official',sourceRead:true,checkedAt:claim.checkedAt}};
-  if(!D.acceptedOfficialBuyerEmail(candidate,update))continue;
-  update.publicEmailSourceCheck={version:2,status:'confirmed',email:claim.email,url:claim.url,checkedAt:claim.checkedAt};
+  const update={...person};
+  if(partial)Object.assign(update,{name:claim.name,publicName:claim.name,publicNameUrl:claim.url,identityStatus:'confirmed',nameVerification:'confirmed',identitySource:'public'});
+  if(claim.email){
+   if(person.publicEmail&&person.publicEmail.toLowerCase()!==claim.email||globalThis.LeadIntelContactPolicy.rejectedListing(claim.email,claim.url,person))continue;
+   Object.assign(update,{publicEmail:claim.email,publicEmailUrl:claim.url,publicEmailEvidence:{version:2,url:claim.url,quote:claim.quote,sourceKind:'official',sourceRead:true,checkedAt:claim.checkedAt}});
+   if(!D.acceptedOfficialBuyerEmail(candidate,update))continue;
+   update.publicEmailSourceCheck={version:2,status:'confirmed',email:claim.email,url:claim.url,checkedAt:claim.checkedAt};
+  }
   updates.set(person.id,update);
  }
  candidate.buyerDiscovery.pool=(candidate.buyerDiscovery.pool||[]).map(p=>updates.get(p.id)||p);

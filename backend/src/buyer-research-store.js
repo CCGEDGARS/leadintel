@@ -422,6 +422,7 @@ export async function commandBuyerJob(env,workspaceId,user,body){
   const profileIdentity=['website-person',row.id,personId,context.hash];
   const publication=D.documentContactLine(person.publicEmailEvidence?.quote,row.domain);
   if(publication&&D.acceptedOfficialBuyerEmail(snapshot,person))profileIdentity.push(publication.name,publication.email,person.publicEmailUrl);
+  else if(D.hasFullBuyerName(person.name)&&String(person.id).startsWith('staff:')&&person.name!==person.firstName)profileIdentity.push(person.name);
   const baseKey=await sha256(JSON.stringify(profileIdentity));
   const existing=()=>stmt(env,`SELECT * FROM buyer_research_jobs WHERE workspace_id=? AND domain=? AND (context_key=? OR json_extract(input_json,'$.profileKey')=?) ORDER BY rowid DESC LIMIT 1`,workspaceId,row.domain,baseKey,baseKey).first();
   const prior=await existing(),pending=!D.hasFullBuyerName(person.publicName||person.name);
