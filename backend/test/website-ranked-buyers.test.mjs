@@ -412,7 +412,10 @@ for(const partial of [false,true])test(partial?'An unresolved profile explains t
  const parent=jobs()[0];assert.ok(JSON.parse(parent.input_json).shortlistOnly);
  const progress=page.locator('#website-buyer-results .shortlist-progress');
  if(!partial){
-  await progress.getByText('Waiting for a worker').waitFor();
+  // Owner, 2 Dec 2026: the search says what it is doing, why, what comes next and about how long it takes.
+  await progress.getByText(/^Step \d of 5 · (About \d+ min left|Less than a minute left)$/).waitFor();
+  assert.ok(await progress.getByText(/^Next: /).isVisible());
+  assert.equal(await progress.getByText(/saved checks|credits/i).count(),0);
   assert.ok(await progress.getByRole('progressbar').isVisible());
   const clock=progress.locator('[data-shortlist-clock]');
   const firstTime=await clock.textContent();
@@ -427,7 +430,7 @@ for(const partial of [false,true])test(partial?'An unresolved profile explains t
  try{await row.locator('[data-open-scan-person]:enabled').waitFor({timeout:15000});}catch(e){throw Error(await panel.innerText()+' '+errors.join('; '),{cause:e});}
  t.diagnostic('Controlled click to shortlist '+((Date.now()-time)/1000).toFixed(1)+' seconds (simulated providers).');
  assert.equal(jobs()[0].phase,'done');assert.equal(jobs().length,1);assert.equal(await panel.locator('.buyer-four-actions').count(),0);
- assert.equal(await progress.getByRole('progressbar').getAttribute('value'),'2');
+ assert.equal(await progress.getByRole('progressbar').getAttribute('value'),'5','all five steps are shown as done');
  assert.equal(await progress.locator('[data-shortlist-clock]').count(),0);
  assert.match(await progress.innerText(),/Search finished/);
  const parentFinal=jobs()[0];

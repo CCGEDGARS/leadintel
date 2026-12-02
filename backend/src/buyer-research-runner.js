@@ -29,6 +29,11 @@ const phaseBudget={official:180000,dossier:360000,identities:90000,contacts:1800
 // The public engine's 180s deadline bounds one pass. Scheduler slices resume
 // that same finite task plan; their accumulated wall time is not completion.
 const phaseExhausted=(phase,ms,runs)=>runs>=18||(!['official','contacts'].includes(phase)&&ms>=phaseBudget[phase]);
+// Website Find buyers (owner, 2 Dec 2026: "make sure it is not going to stick on 8 min again"): the contact stage
+// gets its own budget. Names, the Firecrawl e-mail lookup and the company pattern run first; when this budget is
+// spent, or less than 2 minutes of the eight-minute window is left, the search finishes with what it has instead of
+// repeating per-person deep checks until the window cuts it off.
+export const SHORTLIST_CONTACTS_MS=150000,SHORTLIST_FINISH_MARGIN_MS=120000;
 const standardPhaseOrder={official:'dossier',dossier:'identities',identities:'contacts',contacts:'review',review:'paid',paid:'done'};
 const errorReason=(error,phase)=>`${phase}: ${error?.name==='TimeoutError'?'provider deadline reached':/\((?:4|5)\d{2}\)/.test(error?.message||'')?'provider HTTP '+error.message.match(/\((\d{3})\)/)[1]:error?.code==='TIME_BUDGET'||error?.name==='AbortError'?'time budget reached':error?.status===401||error?.status===403?'authorization changed':/limit|budget/i.test(error?.message||'')?'bounded work limit reached':'provider or source unavailable'}`;
 const jsonSize=value=>new TextEncoder().encode(JSON.stringify(value)).byteLength;
@@ -70,7 +75,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const rescopeOfficial=sourceScopeChanged&&!deferSemanticStamp&&!input.recheck;
   if(adoptLegacyJob||siteOnly&&!allowedFreePhase(phase)){phase=row.phase='official';phaseMs=0;phaseRuns=0;}
   if(rescopeOfficial){phase=row.phase='official';phaseMs=0;phaseRuns=0;}
-  const runWindow=buyerRunWindow(row,input,clock()),windowPause=()=>Object.assign(Error(input.shortlistOnly?'The eight-minute buyer search window ended. Available contacts are saved.':BUYER_RUN_WINDOW_REASON),{code:'RUN_WINDOW'});
+  const runWindow=buyerRunWindow(row,input,clock()),shortlistContactsDone=()=>Boolean(input.shortlistOnly&&!input.sourceShortlistId&&phase==='contacts'&&(phaseMs>=SHORTLIST_CONTACTS_MS||runWindow.remainingMs-(clock()-start)<SHORTLIST_FINISH_MARGIN_MS)),windowPause=()=>Object.assign(Error(input.shortlistOnly?'The eight-minute buyer search window ended. Available contacts are saved.':BUYER_RUN_WINDOW_REASON),{code:'RUN_WINDOW'});
   const timer=setTimeout(()=>controller.abort(runWindow.remainingMs<=windowMs?windowPause():Object.assign(Error('Job processing slice ended'),{code:'TIME_BUDGET'})),Math.max(1,Math.min(windowMs,runWindow.remainingMs)));
   const guard=async({checkpoint=false}={})=>{
    if(!checkpoint&&!activeTaskReservations&&invocationBudget&&!invocationBudget.hasRoom(32)){invocationExhausted=true;throw Object.assign(Error('Shared invocation query budget reached; saved work will continue'),{code:'TIME_BUDGET'});}
@@ -547,17 +552,24 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      };
      // Website Find buyers: the cheap, high-value checks (Firecrawl e-mail lookup, company pattern) run before the long
      // per-person research, so the eight-minute window cannot cut them off.
-     if(input.shortlistOnly&&!input.sourceShortlistId){await checkPriorityEmails();await checkPatterns();}
+     if(input.shortlistOnly&&!input.sourceShortlistId){
+      await checkPriorityEmails();await checkPatterns();
+      // Marks the end of the e-mail step for the progress narration.
+      if(!diagnostics.some(d=>d.code==='shortlist_emails_checked'))diagnostics.push({phase,code:'shortlist_emails_checked',reason:'Work e-mails checked for the listed managers',at:new Date().toISOString()});
+     }
      // Continue from the saved public pass before retrying slow queries.
      // A changed shortlist can still introduce another buyer later in this slice.
      if(input.contactSchedulingVersion)await checkPriorityEmails();
-     scheduledContactWork=true;report=await D.runMandatoryBuyerResearch(candidate,{search,readPage:read,rows,guard,signal:controller.signal,contactOptions,rankedPriorities:input.fullResearch===true||freeContactChecks,recheckPlans:input.recheck?.plans,maxDurationMs:Math.min(remaining,input.recheck?Math.max(1,input.recheck.maxActiveMs-phaseMs):180000),observeTools:false,buyerAgentContext:D.buyerAgentContext(candidate,input.profile),accountability:report,crossCheck:freeContactChecks?undefined:async person=>task('independent',JSON.stringify([person.id,person.name,person.title,...(services.independent?[]:['grounded-low-v1'])]),async()=>{let result;try{result=await (services.independent?services.independent(person,controller.signal):searchWorkspaceBuyerContact(env,row.workspace_id,{company:candidate.company,domain:row.domain,person,signal:controller.signal}));}catch(error){observe({provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw error;}if(result.status==='not_configured'||result.status==='unavailable'&&/not configured/i.test(result.reason||'')){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'skipped',reason:'Independent provider not configured'});return {...result,status:'not_configured'};}if(result.status!=='complete'||result.web_search===false){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw Error('Independent research unavailable');}observe({provider:result.provider||'grounded',operation:'search',status:'succeeded',results:result.results?.length||0});return result;})});
+     // Find buyers: a spent contact budget starts no new deep per-person searches; the search finishes with its results.
+     const contactBudgetSpent=shortlistContactsDone();
+     if(contactBudgetSpent)diagnostics.push({phase,code:'shortlist_contacts_finished',reason:'Contact checks finished within the search time; deeper per-person searches were skipped',at:new Date().toISOString()});
+     scheduledContactWork=true;report=contactBudgetSpent?report:await D.runMandatoryBuyerResearch(candidate,{search,readPage:read,rows,guard,signal:controller.signal,contactOptions,rankedPriorities:input.fullResearch===true||freeContactChecks,recheckPlans:input.recheck?.plans,maxDurationMs:Math.min(remaining,input.recheck?Math.max(1,input.recheck.maxActiveMs-phaseMs):180000),observeTools:false,buyerAgentContext:D.buyerAgentContext(candidate,input.profile),accountability:report,crossCheck:freeContactChecks?undefined:async person=>task('independent',JSON.stringify([person.id,person.name,person.title,...(services.independent?[]:['grounded-low-v1'])]),async()=>{let result;try{result=await (services.independent?services.independent(person,controller.signal):searchWorkspaceBuyerContact(env,row.workspace_id,{company:candidate.company,domain:row.domain,person,signal:controller.signal}));}catch(error){observe({provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw error;}if(result.status==='not_configured'||result.status==='unavailable'&&/not configured/i.test(result.reason||'')){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'skipped',reason:'Independent provider not configured'});return {...result,status:'not_configured'};}if(result.status!=='complete'||result.web_search===false){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw Error('Independent research unavailable');}observe({provider:result.provider||'grounded',operation:'search',status:'succeeded',results:result.results?.length||0});return result;})});
      confirmNamed();
      await checkPriorityEmails();
      await checkPatterns();
      // A retained dispatch is not sent again, so it is not work this phase can still retry.
      const retryable=report.status!=='complete'&&!changed&&report.stopReason!=='time_budget'?(await stmt(env,"SELECT task_key,status,request_value FROM buyer_research_tasks WHERE job_id=? AND phase='contacts' AND status<>'complete' AND (status='running' OR attempts<2)",row.id).all()).results.filter(task=>contactTasks.has(task.task_key)&&!(task.status==='running'&&retainsDispatch(task.request_value))).length:0;
-     if(report.status==='complete'||!changed&&report.stopReason!=='time_budget'&&!retryable){
+     if(contactBudgetSpent||report.status==='complete'||!changed&&report.stopReason!=='time_budget'&&!retryable){
       phase=nextPhase[phase];
      }
     }else if(!candidate.people?.length){diagnostics.push({phase,reason:'No complete buyer identities were supported by the available sources',at:new Date().toISOString()});phase=nextPhase[phase];}
@@ -591,7 +603,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    }
    if(invocationExhausted){phase=row.phase;throw Object.assign(Error('Shared invocation query budget reached; saved work will continue'),{code:'TIME_BUDGET'});}
    await guard();phaseMs+=Math.max(1,clock()-phaseStart);phaseRuns=phase==='contacts'&&changed>0?0:phaseRuns+1;
-   if(status==='queued'&&phase===row.phase&&(phaseExhausted(phase,phaseMs,phaseRuns)||input.recheck&&phase==='contacts'&&phaseMs>=input.recheck.maxActiveMs)){
+   if(status==='queued'&&phase===row.phase&&shortlistContactsDone()){
+    diagnostics.push({phase,code:'shortlist_contacts_finished',reason:'Contact checks finished within the search time; deeper per-person searches were skipped',at:new Date().toISOString()});phase=nextPhase[phase];
+   }
+   else if(status==='queued'&&phase===row.phase&&(phaseExhausted(phase,phaseMs,phaseRuns)||input.recheck&&phase==='contacts'&&phaseMs>=input.recheck.maxActiveMs)){
     diagnostics.push({phase,reason:'Phase work budget reached; completed evidence retained',at:new Date().toISOString()});phase=nextPhase[phase];
    }
    if(phase!==row.phase){phaseMs=0;phaseRuns=0;}
@@ -612,7 +627,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     status='needs_review';diagnostics.push({phase,code:error.code,reason:error.message,at:new Date().toISOString()});
    }else if(error.code==='CANCELED'||error.code==='CONTEXT_CHANGED')status='canceled';
    else if(error.code==='LEASE_EXPIRED'||error.code==='PHASE_DEFERRED')status='queued';
-   else if(controller.signal.aborted||error.code==='TIME_BUDGET'){status='queued';if(!phaseAdvanced){phaseMs+=Math.max(1,clock()-start);phaseRuns=phase==='contacts'&&changed>0?0:phaseRuns+1;if((phaseExhausted(phase,phaseMs,phaseRuns)||input.recheck&&phase==='contacts'&&phaseMs>=input.recheck.maxActiveMs)){diagnostics.push({phase,reason:'Phase time budget reached; saved work retained',at:new Date().toISOString()});phase=nextPhase[phase]||'done';phaseMs=0;phaseRuns=0;}}}
+   else if(controller.signal.aborted||error.code==='TIME_BUDGET'){status='queued';if(!phaseAdvanced){phaseMs+=Math.max(1,clock()-start);phaseRuns=phase==='contacts'&&changed>0?0:phaseRuns+1;if(shortlistContactsDone()){diagnostics.push({phase,code:'shortlist_contacts_finished',reason:'Contact checks finished within the search time; deeper per-person searches were skipped',at:new Date().toISOString()});phase=nextPhase[phase]||'done';phaseMs=0;phaseRuns=0;}else if((phaseExhausted(phase,phaseMs,phaseRuns)||input.recheck&&phase==='contacts'&&phaseMs>=input.recheck.maxActiveMs)){diagnostics.push({phase,reason:'Phase time budget reached; saved work retained',at:new Date().toISOString()});phase=nextPhase[phase]||'done';phaseMs=0;phaseRuns=0;}}}
    else{status='needs_review';diagnostics.push({phase,reason:['TASK_REQUIRED_CHECK','UNCERTAIN_DISPATCH'].includes(error.code)?error.message:errorReason(error,phase),at:new Date().toISOString()});}
   }finally{
    accepting=false;clearTimeout(timer);controller.abort();await creditMeter.flush();
