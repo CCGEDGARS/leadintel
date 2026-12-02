@@ -5035,7 +5035,8 @@ function websiteShortlistProgress(view,job,message){
   const ticking=active&&!message;
   const activities={official:'Reading company sources',identities:'Finding and ranking managers'};
   const outcomes={complete:'Search finished',needs_review:'Search ended with gaps',failed:'Search failed',canceled:'Search stopped'};
-  const label=message||outcomes[status]||(status==='queued'?'Waiting for a worker':activities[phase]||'Starting buyer search');
+  const missingRoster=['complete','needs_review'].includes(status)&&!job?.candidate?.buyerDiscovery?.officialStaffRoster?.length;
+  const label=message||(missingRoster?'Shortlist saved · staff directory unconfirmed':outcomes[status])||(status==='queued'?'Waiting for a worker':activities[phase]||'Starting buyer search');
   const done=status==='complete'?2:phase==='identities'?1:Number(Boolean(job?.progress?.stages?.official));
   const checked=Number(job?.progress?.completed)||0;
   const last=Date.parse(job?.progress?.timing?.lastResultAt||job?.progress?.lastActivityAt);

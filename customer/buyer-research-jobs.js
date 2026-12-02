@@ -241,8 +241,11 @@
         }
         let job=observedJob;
         if(job&&!matching(scope,job)){options.onMismatch?.(contextFailure(scope,job));job=null;}
-        if(!readOnly&&options.readStaff){
-          if(!job||job.id!==options.jobId||!TERMINAL.has(job.status))throw Error('Open the saved website research to read its staff directory.');
+        const repairShortlist=!readOnly&&options.fullResearch&&scope.scanId&&job?.input?.shortlistOnly&&
+          ['complete','needs_review'].includes(job.status)&&!job.candidate?.buyerDiscovery?.officialStaffRoster?.length;
+        if(!readOnly&&(options.readStaff||repairShortlist)){
+          if(!job||options.jobId&&job.id!==options.jobId||!TERMINAL.has(job.status))throw Error('Open the saved website research to read its staff directory.');
+          apply(scope,job,options);
           job=await request(scope,'POST',{action:'read_staff',jobId:job.id,expectedRevision:job.revision,websiteScanId:scope.scanId},null,controller);
         }else if(!readOnly&&options.fullResearch&&!(scope.scanId&&job)){
           if(scope.bridge.conflict)throw Error('Resolve the workspace sync conflict before starting Full research.');

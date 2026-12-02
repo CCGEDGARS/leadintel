@@ -1,5 +1,5 @@
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimit,buyerRecordLimitMessage} from './buyer-checkpoint.js';
-import {readPublishedRoster} from './website-contact-staff.js';
+import {readPublishedRoster,mergePublishedStaff} from './website-contact-staff.js';
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {recoverOfficialBuyers} from './fast-research-evidence.js';
 import {applySavedEmails} from './firecrawl-buyer-email.js';
@@ -437,18 +437,20 @@ export async function commandBuyerJob(env,workspaceId,user,body){
  }
  if(body.action==='read_staff'){
   const input=parse(row.input_json);
-  if(!body.jobId||!input.decisionMakers||input.taskId||input.scope==='selected_buyers'||!['complete','needs_review'].includes(row.status)||
+  if(!body.jobId||!(input.decisionMakers||input.shortlistOnly&&input.websiteScanId)||input.taskId||input.scope==='selected_buyers'||!['complete','needs_review'].includes(row.status)||
      (body.websiteScanId||null)!==(input.websiteScanId||null))throw Object.assign(Error('Open the saved website contact run to read its staff directory.'),{status:409});
   const candidate=readBuyerCheckpoint(row.result_json,input.candidate);
   if(candidate.buyerDiscovery?.officialStaffRoster?.length)return row;
-  let roster;
-  try{roster=await readPublishedRoster(candidate,fetchDirectPublicPage);}
+  let staff;
+  try{staff=await readPublishedRoster(candidate,fetchDirectPublicPage);}
   catch{throw Object.assign(Error('The company website could not be read. Its saved research is available.'),{status:502});}
-  if(!roster.length)throw Object.assign(Error('No readable staff cards were found on the homepage or its linked staff directories.'),{status:422});
-  candidate.buyerDiscovery={...candidate.buyerDiscovery,officialStaffRoster:roster};
+  if(!staff.roster.length)throw Object.assign(Error('No readable staff cards were found on the homepage or its linked staff directories.'),{status:422});
+  if(input.shortlistOnly)mergePublishedStaff(candidate,staff,input.profile);
+  else candidate.buyerDiscovery={...candidate.buyerDiscovery,officialStaffRoster:staff.roster};
   const result=compactBuyerCheckpoint(JSON.stringify(candidate));
-  const saved=await stmt(env,`UPDATE buyer_research_jobs SET result_json=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP
-   WHERE workspace_id=? AND id=? AND revision=? AND ${callerSql}`,result,workspaceId,row.id,row.revision,...callerArgs(workspaceId,user)).run();
+  const status=row.status==='needs_review'&&parse(row.diagnostic_json,[]).at(-1)?.code==='shortlist_staff_gap'?'complete':row.status;
+  const saved=await stmt(env,`UPDATE buyer_research_jobs SET result_json=?,status=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP
+   WHERE workspace_id=? AND id=? AND revision=? AND ${callerSql}`,result,status,workspaceId,row.id,row.revision,...callerArgs(workspaceId,user)).run();
   if(!saved.meta.changes)throw lost();
   return readBuyerJob(env,workspaceId,{id:row.id});
  }

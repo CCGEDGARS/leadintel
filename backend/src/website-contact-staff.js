@@ -85,28 +85,48 @@ export function officialStaffRoster(pages,candidate,previous=[],contacts=[]){
  }
  return D.normalizeOfficialStaffRoster(roster,candidate.domain);
 }
+export function publishedDirectoryLinks(page,domain){
+ const links=new Set();
+ const markdownLinks=Array.from(String(page.markdown||'').matchAll(/\[[^\]]*\]\(([^\s)]+)\)/g),match=>match[1]);
+ for(const href of [...(Array.isArray(page.links)?page.links:[]),...markdownLinks]){
+  if(typeof href!=='string')continue;
+  let url;
+  try{url=new URL(href,page.url);}catch{continue;}
+  url.hash='';
+  if(D.canonicalDomain(url.href)===domain&&url.href!==page.url&&staffPath.test(url.pathname)&&!/\.(?:pdf|jpg|jpeg|png|svg|webp|gif)$/i.test(url.pathname))links.add(url.href);
+ }
+ return [...links];
+}
 // A saved scan can lack a staff receipt altogether. Follow only directory links
 // published on its official homepage, using the direct reader and a single deadline.
-export async function readPublishedRoster(candidate,read){
- const signal=AbortSignal.timeout(10000),home='https://'+candidate.domain+'/';
+export async function readPublishedRoster(candidate,read,parentSignal){
+ const deadline=AbortSignal.timeout(10000);
+ const signal=parentSignal?AbortSignal.any([parentSignal,deadline]):deadline;
+ const home='https://'+candidate.domain+'/';
  async function pageAt(url){
-  const {data}=await read(url,{signal});
+  const response=await read(url,{signal});
+  const data=response?.data||response;
   const actual=data?.metadata?.sourceURL;
   if(!actual||D.canonicalDomain(actual)!==candidate.domain)return null;
   return {...data,url:actual,sourceRead:true};
  }
  const page=await pageAt(home);
- if(!page)return [];
- const roster=officialStaffRoster([page],candidate);
- const directories=[...new Set(page.links)].filter(link=>{
-  if(D.canonicalDomain(link)!==candidate.domain||link===page.url)return false;
-  return staffPath.test(new URL(link).pathname);
- }).slice(0,2);
+ if(!page)throw Error('Official homepage unavailable');
+ const pages=[page];
+ const directories=publishedDirectoryLinks(page,candidate.domain).slice(0,2);
  for(const link of directories){
-  try{const staff=await pageAt(link);if(staff)roster.push(...officialStaffRoster([staff],candidate));}
-  catch(error){if(signal.aborted&&!roster.length)throw error;}
+  try{const staff=await pageAt(link);if(staff)pages.push(staff);}
+  catch(error){if(signal.aborted)throw error;}
  }
- return D.normalizeOfficialStaffRoster(roster,candidate.domain);
+ const roster=officialStaffRoster(pages,candidate);
+ const people=[...D.discoverCompanyContacts(pages,candidate),...pages.flatMap(page=>websiteStaffCards(page,candidate,{includePartial:true}))];
+ return {roster,people};
+}
+export function mergePublishedStaff(candidate,staff,profile){
+ const discovery=candidate.buyerDiscovery||{};
+ const pool=D.mergeBuyerPool([...(discovery.pool||[]),...(candidate.people||[])],staff.people,profile);
+ candidate.buyerDiscovery={...discovery,officialStaffRoster:staff.roster,pool};
+ candidate.people=D.retainBuyerIdentities(pool,profile,candidate).slice(0,10);
 }
 export function websiteStaffCards(page,input,{includePartial=false}={}){
  const found=[],role=/\b(?:CEO|CFO|COO|CTO|CIO|CRO|CLO|CMO|CHRO|chief|director|head|manager|president|founder|chairman|chairwoman)\b|direktør|direktör|koncernchef|bestyrels|afdelingschef|vadītāj|priekšsēdētāj|valdes locekl/i;
