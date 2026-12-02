@@ -14,6 +14,9 @@ const D=globalThis.LeadIntelDiscovery;
 // A manually selected website uses the workspace research sequence for current and legacy scans.
 const domain='exaco.com',home='https://exaco.com/',staff=home+'meet-our-staff/';
 const prose='Small and medium size dealers and garden centers: the owner decides. Retailers and online stores: the purchasing, merchandise or category manager selects, the owner or finance approves. Importers, distributors and private-label brands: the head of sourcing or product development selects, the CEO approves. Target the owner in small firms, otherwise the buyer for outdoor products.';
+const priceList=home+'wp-content/uploads/2026/05/2026-July-20-Exaco-Dealer-pricelist-FINAL.pdf';
+// Transcribed contact rows from page 26, after a long product table.
+const documentBody='Product catalogue\n'.repeat(4100)+'Customer Service Manager: Claudia Hausken - claudia@exaco.com 512-407-8500 ext 701\nSales/V.P.: Andrew Cook - Andrew@exaco.com (ext 705)';
 const staffPage=staffFixture.rows[0].markdown;
 const pages=new Map([[home,'# EXACO\n\nPremium European Greenhouses. [Meet Our Staff]('+staff+') [Contact](https://exaco.com/contact-us/)\n\nCall Now: (877) 760-8500'],[staff,staffPage],['https://exaco.com/contact-us/','EXACO Trading Co. 16001 Impact Way, Pflugerville, TX 78660. Toll free (877) 760-8500']]);
 
@@ -31,13 +34,14 @@ for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{we
   return fetchDirectPublicPage(url,options);
  };
  t.mock.method(globalThis,'fetch',(url,options)=>url===staff?new Response(directHtml,{headers:{'Content-Type':'text/html'}}):originalFetch(url,options));
+ const withDocument=scan.websiteScanId==='scan-exaco-shortlist';
  const services={
   readStaffPage,
-  read:async url=>{if(scan.shortlistOnly&&url===home)return {url,markdown:'# EXACO\nPremium European Greenhouses',links:[],metadata:{sourceURL:home}};
+  read:async url=>{if(withDocument&&url===priceList)return {url,markdown:documentBody,metadata:{sourceURL:url}};if(scan.shortlistOnly&&url===home)return {url,markdown:'# EXACO\nPremium European Greenhouses',links:[],metadata:{sourceURL:home}};
    if(scan.shortlistOnly&&url===staff&&scan.websiteScanId!=='scan-blocked-direct')throw Error('Provider did not return directory content');
    if(scan.websiteScanId&&url===staff)return fetchDirectPublicPage(url);const markdown=pages.get(url);if(!markdown)throw Error('Page unavailable in fixture');return {url,markdown,links:url===home?[staff]:[],metadata:{sourceURL:url,source:'direct-fallback'},researchTrace:[{provider:'direct',status:'succeeded',operation:'extract',results:1}]};},
   search:async query=>{calls.metered.push(query);
-   const hits=scan.websiteScanId==='scan-blocked-direct'&&query==='site:exaco.com staff team leadership directory'?[{url:staff,title:'Meet our staff'}]:[];
+   const hits=withDocument&&query.includes('filetype:pdf')?[{url:priceList,title:'Dealer price list'}]:scan.websiteScanId==='scan-blocked-direct'&&query==='site:exaco.com staff team leadership directory'?[{url:staff,title:'Meet our staff'}]:[];
    return Object.assign(hits,{searchProviders:['controlled']});},
   publicIndex:async query=>{calls.publicIndex.push(query);return [];},
   apollo:async()=>{calls.apollo++;return {people:[{id:'a1',first_name:'Scott',last_name_obfuscated:'Ri***y',title:'General Manager',organization:{name:'Exaco'}},{id:'a2',first_name:'Kim',last_name_obfuscated:'Co***k',title:'Past President',organization:{name:'Exaco'}},{id:'a3',first_name:'Rabia',last_name_obfuscated:'Kh***i',title:'Management Controller',organization:{name:'Exaco'}},{id:'a4',first_name:'Katarzyna',last_name_obfuscated:'G',title:'Executive Assistant',organization:{name:'Exaco'}}]};},
@@ -94,7 +98,7 @@ for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{we
  assert.ok(roster.every(p=>p.url===staff));
  assert.deepEqual(D.buyerResearchDiagnostic(view.candidate).officialStaffRoster,roster);
  const pool=view.candidate.buyerDiscovery.pool;
- assert.deepEqual(pool.filter(p=>p.identityStatus==='pending').map(p=>p.name).sort(),['Claudia','Jodie','Katarzyna','Michael','Rabia']);
+ assert.deepEqual(pool.filter(p=>p.identityStatus==='pending').map(p=>p.name).sort(),(withDocument?[]:['Claudia']).concat(['Jodie','Katarzyna','Michael','Rabia']));
  assert.equal(pool.length,8,'three full names and five partial identities across both sources');
  assert.equal(result.people.find(p=>p.name==='Kim Cook').title,'Past President');
  assert.equal(pool.find(p=>p.name==='Kim Cook').directoryTitle,'Past President');
@@ -107,6 +111,18 @@ for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{we
  if(scan.shortlistOnly){
   assert.deepEqual(view.input.personIds,[]);
   assert.equal(Date.parse(view.progress.timing.runWindow.deadlineAt)-Date.parse(view.progress.timing.runWindow.startedAt),300000);
+  if(withDocument){
+   const claudia=pool.find(p=>p.name==='Claudia Hausken');
+   assert.ok(claudia,'the shortlist resolves the official first-name staff card from the late catalogue row');
+   assert.equal(D.acceptedOfficialBuyerEmail(view.candidate,claudia),'claudia@exaco.com');
+   assert.equal(claudia.publicEmailUrl,priceList);
+   assert.equal(D.acceptedOfficialBuyerEmail(view.candidate,pool.find(p=>p.name==='Andrew Cook')),'andrew@exaco.com');
+   const command={action:'open_profile',jobId:job.id,websiteScanId:scan.websiteScanId,personId:claudia.id};
+   const child=await commandBuyerJob(f.env,workspaceId,f.users.owner,command);
+   const childView=await publicBuyerJob(f.env,child);
+   assert.equal(D.acceptedOfficialBuyerEmail(childView.candidate,childView.candidate.people[0]),'claudia@exaco.com');
+   await commandBuyerJob(f.env,workspaceId,f.users.owner,{action:'cancel',jobId:child.id,expectedRevision:child.revision});
+  }
   const michael=pool.find(p=>p.name==='Michael'),open={action:'open_profile',jobId:job.id,websiteScanId:scan.websiteScanId,personId:michael.id};
   await assert.rejects(commandBuyerJob(f.env,workspaceId,f.users.owner,{...open,websiteScanId:'different-scan'}),/finished website shortlist/);
   await assert.rejects(commandBuyerJob(f.env,workspaceId,f.users.owner,{...open,personId:'unknown-person'}),/absent/);
@@ -138,4 +154,30 @@ for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{we
  const ranked=D.rankedBuyerShortlist(result.people,input.profile,result);
  assert.equal(ranked.people[0]?.name,'Scott Richey',JSON.stringify(ranked.people.map(p=>[p.name,p.buyerQualification?.total])));
  assert.ok(ranked.priorityIds.includes('Scott Richey')||ranked.priorityIds.some(id=>String(id).includes('scott')),JSON.stringify(ranked.priorityIds));
+});
+
+test('ambiguous surnames, outside domains, excerpts and mismatched roles leave a partial identity intact',async()=>{
+ const {reviewShortlistDocuments}=await import('../src/shortlist-documents.js');
+ const person={id:'official-1',name:'Claudia',title:'Customer Service Manager',publicNameUrl:staff,identityStatus:'pending'};
+ const base={company:'EXACO',domain,people:[person],buyerDiscovery:{pool:[person]}};
+ const line='Customer Service Manager: Claudia Hausken - claudia@exaco.com';
+ for(const [url,markdown,sourceRead] of [
+  [priceList,line+'\nCustomer Service Manager: Claudia Jones - claudia.jones@exaco.com',true],
+  ['https://other.example/guide.pdf',line,true],[priceList,line,false],
+  [priceList,line.replace('Service Manager','Service Assistant'),true]
+ ]){
+  const candidate=structuredClone(base);
+  const added=await reviewShortlistDocuments(candidate,{rows:[{url,description:line,markdown,sourceRead}],search:null,read:async()=>({url,markdown,sourceRead}),interrupted:()=>false});
+  assert.equal(added,0);assert.deepEqual(candidate,base);
+ }
+});
+
+test('an empty document index falls back to the official signed bulletin without guessing an address',async()=>{
+ const {reviewShortlistDocuments}=await import('../src/shortlist-documents.js');
+ const person={id:'staff:exaco.com:claudia:customer service manager',name:'Claudia',title:'Customer Service Manager',publicNameUrl:staff,identityStatus:'pending'};
+ const candidate={company:'EXACO',domain,people:[person],buyerDiscovery:{pool:[person]}};
+ const bulletin=home+'wp-content/uploads/2026/06/Exaco-Retailer-June-News-and-Promos-2026.pdf',queries=[];
+ const count=await reviewShortlistDocuments(candidate,{rows:[],search:async q=>{queries.push(q);return queries.length===2?[{url:bulletin}]:[];},read:async url=>({url,sourceRead:true,markdown:'Thank you!\n\nClaudia Hausken\n\nCustomer Service Manager & Greenhouse Manager'}),interrupted:()=>false});
+ assert.equal(count,1);assert.equal(queries.length,2);assert.equal(candidate.people[0].name,'Claudia Hausken');
+ assert.equal(candidate.people[0].publicNameUrl,bulletin);assert.equal(candidate.people[0].publicEmail,undefined);
 });

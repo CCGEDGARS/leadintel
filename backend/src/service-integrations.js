@@ -182,25 +182,28 @@ function htmlMeta(html,name){
   }
   return '';
 }
-async function boundedPageBytes(response,signal){
+async function boundedPageBytes(response,signal,limit=MAX_DIRECT_PAGE_BYTES){
   if(!response.body)return new Uint8Array();
   const reader=response.body.getReader(),chunks=[];let bytes=0;
-  try{for(;;){signal?.throwIfAborted();const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>MAX_DIRECT_PAGE_BYTES)throw new Error('Website page is too large to read safely');chunks.push(value);}signal?.throwIfAborted();const data=new Uint8Array(bytes);let offset=0;for(const chunk of chunks){data.set(chunk,offset);offset+=chunk.byteLength;}return data;}
+  try{for(;;){signal?.throwIfAborted();const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>limit)throw new Error('Website page is too large to read safely');chunks.push(value);}signal?.throwIfAborted();const data=new Uint8Array(bytes);let offset=0;for(const chunk of chunks){data.set(chunk,offset);offset+=chunk.byteLength;}return data;}
   catch(cause){await reader.cancel().catch(()=>{});throw cause;}finally{reader.releaseLock();}
 }
 async function boundedPageText(response,signal){return new TextDecoder().decode(await boundedPageBytes(response,signal));}
-async function publicPdfText(response,url,signal){
-  const declared=Number(response.headers.get('content-length')||0);if(declared>MAX_DIRECT_PAGE_BYTES)throw Error('Website page is too large to read safely');
-  const bytes=await boundedPageBytes(response,signal);if(new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-')throw Error('Invalid PDF signature');signal?.throwIfAborted();
+async function publicPdfText(response,url,signal,contactDocument){
+  const limit=contactDocument?12_000_000:MAX_DIRECT_PAGE_BYTES;
+  const declared=Number(response.headers.get('content-length')||0);if(declared>limit)throw Error('Website page is too large to read safely');
+  const bytes=await boundedPageBytes(response,signal,limit);if(new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-')throw Error('Invalid PDF signature');signal?.throwIfAborted();
   const {getDocumentProxy}=await import('unpdf');
   const pdf=await getDocumentProxy(bytes,{isEvalSupported:false,useSystemFonts:true,disableFontFace:true});
   try{
     if(pdf.numPages>40)throw Error('Public PDF exceeds the 40-page direct extraction limit');const sections=[];let characters=0;
-    for(let n=1;n<=pdf.numPages;n++){signal?.throwIfAborted();const page=await pdf.getPage(n);try{const content=await page.getTextContent(),text=content.items.map(item=>typeof item.str==='string'?item.str+(item.hasEOL?'\n':' '):'').join('').trim();characters+=text.length;if(characters>MAX_DIRECT_PAGE_CHARS)throw Error('Public PDF exceeds the direct extraction text limit');if(text)sections.push('## Page '+n+'\n'+text);}finally{page.cleanup();}}
+    for(let n=1;n<=pdf.numPages;n++){signal?.throwIfAborted();const page=await pdf.getPage(n);try{const content=await page.getTextContent(),text=content.items.map(item=>typeof item.str==='string'?item.str+(item.hasEOL?'\n':' '):'').join('').trim();characters+=text.length;
+      if(characters>(contactDocument?1_000_000:MAX_DIRECT_PAGE_CHARS))throw Error('Public PDF exceeds the direct extraction text limit');
+      if(text)sections.push('## Page '+n+'\n'+text);}finally{page.cleanup();}}
     signal?.throwIfAborted();if(!sections.length)throw Error('PDF has no readable text');return {success:true,data:{markdown:sections.join('\n\n'),links:[],metadata:{title:new URL(url).pathname.split('/').pop(),sourceURL:url,url,statusCode:response.status,source:'direct-pdf',totalPages:pdf.numPages,readablePages:sections.length}}};
   }finally{await pdf.loadingTask.destroy();}
 }
-export async function fetchDirectPublicPage(value,{signal=AbortSignal.timeout(10000)}={}){
+export async function fetchDirectPublicPage(value,{signal=AbortSignal.timeout(10000),contactDocument=false}={}){
   let current=publicResearchUrl(value);if(!current)throw new Error('A valid public research URL is required');
   for(let redirects=0;redirects<=MAX_DIRECT_REDIRECTS;redirects++){
     signal?.throwIfAborted();
@@ -212,7 +215,7 @@ export async function fetchDirectPublicPage(value,{signal=AbortSignal.timeout(10
     }
     if(!response.ok)throw Object.assign(new Error(`Website returned ${response.status}`),{status:response.status});
     const contentType=(response.headers.get('content-type')||'').toLowerCase();
-    if(contentType.includes('application/pdf')||/\.pdf$/i.test(current.pathname)&&contentType.includes('application/octet-stream'))return publicPdfText(response,current.href,signal);
+    if(contentType.includes('application/pdf')||/\.pdf$/i.test(current.pathname)&&contentType.includes('application/octet-stream'))return publicPdfText(response,current.href,signal,contactDocument&&current.hostname===new URL(value).hostname);
     const sitemap=/\/(?:[^/]*sitemap[^/]*)\.xml$/i.test(current.pathname)&&/xml/i.test(contentType);
     if(!sitemap&&contentType&&!contentType.includes('text/html')&&!contentType.includes('application/xhtml+xml')&&!contentType.includes('text/plain'))throw new Error('Website did not return readable text');
     const declared=Number(response.headers.get('content-length')||0);if(declared>MAX_DIRECT_PAGE_BYTES)throw new Error('Website page is too large to read safely');
@@ -305,7 +308,7 @@ async function extractionFallback(env,url,access,workspaceId,credential,status,s
   await audit(env,{workspaceId,userId:access.user.id,type:'service.firecrawl_scrape',provider:'firecrawl',metadata:{operation_id:operationId,source:direct.data.metadata.source,upstream_source:'customer',upstream_status:status,researchTrace}});
   return {...direct,researchTrace};
 }
-export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortController().signal,totalTimeoutMs=25000,directTimeoutMs=10000,firecrawlTimeoutMs=20000,purpose='buyer_research',preferFirecrawl=false,meter}={}){
+export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortController().signal,totalTimeoutMs=25000,directTimeoutMs=10000,firecrawlTimeoutMs=20000,purpose='buyer_research',preferFirecrawl=false,contactDocument=false,meter}={}){
   if(!publicResearchUrl(url))throw Object.assign(new Error('A valid public research URL is required'),{status:400});
   const totalBudget=Math.max(100,Math.min(55000,Math.floor(Number(totalTimeoutMs)||25000))),deadline=Date.now()+totalBudget;
   const pageSignal=AbortSignal.any([signal,AbortSignal.timeout(totalBudget)]),remaining=()=>Math.max(0,deadline-Date.now());
@@ -326,9 +329,9 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
   check();
   let budget,attempt,started;
   const direct=async()=>{
-    budget=Math.max(1,Math.min(Number(directTimeoutMs)||10000,10000,remaining(),hasScrapling?totalBudget*.2:totalBudget));attempt=attemptSignal(budget);started=Date.now();
+    budget=Math.max(1,Math.min(Number(directTimeoutMs)||10000,10000,remaining(),hasScrapling&&!contactDocument?totalBudget*.2:totalBudget));attempt=attemptSignal(budget);started=Date.now();
     try{
-      const result=await fetchDirectPublicPage(url,{signal:attempt});check();if(!valid(result.data))throw blocked();
+      const result=await fetchDirectPublicPage(url,{signal:attempt,contactDocument});check();if(!valid(result.data))throw blocked();
       researchTrace.push({provider:'direct',operation:'extract',status:'succeeded',results:1});
       if(!preferFirecrawl)unused('firecrawl');unused('scrapling');return {...result,researchTrace};
     }catch(cause){failed('direct',cause,started,budget,attempt);check();}
