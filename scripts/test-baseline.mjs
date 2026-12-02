@@ -17,11 +17,13 @@ const files = readdirSync(new URL('../' + folder + '/', import.meta.url))
 if (!files.length) throw new Error('No tests found for ' + suite);
 process.chdir(suite === 'backend' ? fileURLToPath(new URL('../backend/', import.meta.url)) : root);
 const execArgv = suite === 'backend' ? ['--import', fileURLToPath(new URL('../backend/test/register-wasm-loader.mjs', import.meta.url))] : [];
+const concurrency = Number(process.env.LEADINTEL_TEST_CONCURRENCY || 4);
+if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16) throw new Error('Test concurrency must be between 1 and 16');
 const expected = new Set(baseline[suite]);
 const failures = new Map(), passed = new Set();
 let totals = null;
 const testId = d => (d.file ? relative(root, d.file) : '(unknown file)') + ' :: ' + d.name;
-for await (const event of run({files, execArgv})) {
+for await (const event of run({files, execArgv, concurrency})) {
   const d = event.data;
   if (event.type === 'test:pass' && !d.skip && !d.todo) passed.add(testId(d));
   if (event.type === 'test:fail' && !d.skip && !d.todo && d.details?.error?.failureType !== 'subtestsFailed') {
@@ -29,7 +31,7 @@ for await (const event of run({files, execArgv})) {
   }
   if (event.type === 'test:summary' && !d.file) totals = d.counts;
 }
-if (!totals || !totals.tests || (totals.failed && !failures.size)) {
+if (!totals || !totals.tests || ((totals.failed || totals.cancelled) && !failures.size)) {
   console.error(suite + ': test results were incomplete; refusing to compare the baseline');
   process.exit(2);
 }
