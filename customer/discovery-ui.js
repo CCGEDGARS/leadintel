@@ -594,7 +594,7 @@ async function refreshCrmState({render=true}={}){
   if(render)renderAll();recoverRuntime?.();refreshed=true;return true;}finally{if(refreshCrmState.owner===owner){crmRefreshing=false;delete refreshCrmState.owner;if(refreshed)window.dispatchEvent(new CustomEvent('leadintel:crm-refreshed',{detail:{workspaceId}}));}}}
 
 function injectDiscoveryUI(){
-  if(!document.querySelector('link[data-leadintel-asset="discovery-css"]')){const link=document.createElement("link");link.rel="stylesheet";link.href=asset("discovery.css")+"&company-progress=20261109-v1&company-ranking-css=20261116-v1&company-readability-css=20261117-v1&company-review-queue=20261119-v1&company-sync-recovery=20261120-v1&review-blocked-note=20261123-v1&fit-score-colors=1&shortlist-progress=1";link.dataset.leadintelAsset="discovery-css";document.head.appendChild(link);}
+  if(!document.querySelector('link[data-leadintel-asset="discovery-css"]')){const link=document.createElement("link");link.rel="stylesheet";link.href=asset("discovery.css")+"&step2-contacts-css=20261202-v1&company-progress=20261109-v1&company-ranking-css=20261116-v1&company-readability-css=20261117-v1&company-review-queue=20261119-v1&company-sync-recovery=20261120-v1&review-blocked-note=20261123-v1&fit-score-colors=1&shortlist-progress=1";link.dataset.leadintelAsset="discovery-css";document.head.appendChild(link);}
   $("continue-to-discovery")?.remove();
   const content=document.querySelector("main.content");if(content&&!$("step-5"))content.insertAdjacentHTML("beforeend",`<section class="step-view" id="step-5" data-step="5">
     <div class="profile-header discovery-header"><div><span class="eyebrow" id="discovery-stage-kicker">Step 4 · Companies</span><h1 id="discovery-stage-title">Find your next customers</h1><p id="discovery-stage-description">LeadIntel searches the selected markets, checks public evidence, verifies company websites and ranks each match against your approved strategy.</p></div><div class="profile-header-actions"><span class="profile-status" id="discovery-status">Ready</span><button class="secondary-btn small" id="back-to-strategy" type="button">← Strategy</button></div></div>
@@ -3298,6 +3298,26 @@ window.addEventListener?.('leadintel:server-ready',()=>{void refreshBuyerConfirm
 window.addEventListener?.('leadintel:contact-policy-changed',()=>{void refreshBuyerConfirmationPolicy();});
 window.addEventListener?.('leadintel:service-settings-changed',()=>{void refreshBuyerConfirmationPolicy();});
 if(window.addEventListener&&crmAuthenticated())void refreshBuyerConfirmationPolicy();
+// Step 2 list card: every free/public contact detail found for one manager, each with its source. Possible e-mails
+// found by search stay marked unconfirmed; "none found" is shown only after the search has finished.
+function shortlistContactLines(candidate,person,{source,profile,email,published,emailSource,searching}={}){
+  const link=(url,text)=>'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(text)+'</a>';
+  const safe=url=>window.LeadIntelWebsiteScanning.safeUrl(url);
+  const lines=[];
+  if(emailSource&&published)lines.push('<strong>E-mail:</strong> '+link(emailSource,published+' ↗')+' <small>published</small>');
+  else if(email)lines.push('<strong>E-mail:</strong> '+esc(email)+' <small>verified</small>');
+  else{
+    const possible=(Array.isArray(person.gmailMatches)?person.gmailMatches:[]).filter(row=>row?.email).slice(0,2);
+    if(possible.length)lines.push('<strong>E-mail:</strong> '+possible.map(row=>safe(row.url)?link(safe(row.url),row.email+' ↗'):esc(row.email)).join(', ')+' <small>possible match, unconfirmed</small>');
+    else if(!searching)lines.push('<strong>E-mail:</strong> <small>none published</small>');
+  }
+  const phoneUrl=safe(person.publicPhoneUrl);
+  if(person.publicPhone&&phoneUrl)lines.push('<strong>Phone:</strong> '+link(phoneUrl,person.publicPhone+' ↗'));
+  else if(!searching)lines.push('<strong>Phone:</strong> <small>no direct line published</small>');
+  if(profile)lines.push('<strong>LinkedIn:</strong> '+link(profile,'Profile ↗'));
+  if(source)lines.push(link(source,'Source ↗'));
+  return '<ul class="website-shortlist-contacts">'+lines.map(line=>'<li>'+line+'</li>').join('')+'</ul>';
+}
 function verifiedBuyerEmail(candidate,person,contact={},options={}){
   const policy=window.LeadIntelContactPolicy;
   if(!policy?.accepted||!candidate||!person||!contact||person.opportunityScope?.status==='review_required'||LeadIntelDiscovery.qualifyBuyer&&LeadIntelDiscovery.qualifyBuyer(person,{decisionMakers:person.matchedBuyerRole||person.title},candidate).eligible===false)return '';
@@ -4587,7 +4607,8 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
           const former=LeadIntelDiscovery.qualifyBuyer(person,prioritiesProfile,candidate).gaps.includes('Former role');
           (former||person.opportunityScope?.status==='review_required'?review:current).push(person);
         }
-        const list=[...current,...review].slice(0,10),primary=current.slice(0,4),ready=job&&['complete','needs_review'].includes(job.status);
+        // Owner spec 2 Dec 2026: show up to ten managers in one list, each with the contact details found.
+        const list=[...current,...review].slice(0,10),primary=list,ready=job&&['complete','needs_review'].includes(job.status);
         const row=person=>{
           const profile=LeadIntelDiscovery.normalizeLinkedInUrl(person.publicLinkedinUrl||person.linkedin_url);
           const source=window.LeadIntelWebsiteScanning.safeUrl(person.publicNameUrl);
@@ -4595,7 +4616,7 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
           const published=LeadIntelDiscovery.acceptedOfficialBuyerEmail(candidate,person);
           const emailSource=published&&window.LeadIntelWebsiteScanning.safeUrl(person.publicEmailUrl);
           const note=person.roleReview?.reason||person.opportunityScope?.reason||'';
-          return `<li class="selected-prospect-person website-shortlist-person"><span class="selected-prospect-rank">${list.indexOf(person)+1}</span><div class="selected-prospect-person-details"><div class="selected-prospect-person-name"><strong>${esc(person.publicName||person.name)}</strong></div><p>${esc(person.title)} · ${esc(person.organization||candidate.company)}</p>${note?'<small>'+esc(note)+'</small>':''}${person.identityStatus==='pending'?'<small>Full name unconfirmed</small>':''}<p>${[source&&'<a href="'+esc(source)+'" target="_blank" rel="noopener noreferrer">Source ↗</a>',profile&&'<a href="'+esc(profile)+'" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a>',emailSource?'<a href="'+esc(emailSource)+'" target="_blank" rel="noopener noreferrer">'+esc(published)+' · Published work email ↗</a>':email&&esc(email),person.publicPhone&&person.publicPhoneUrl&&esc(person.publicPhone)].filter(Boolean).join(' · ')}</p></div><button type="button" class="secondary-btn small" data-open-scan-person="${esc(person.id)}" ${ready?'':'disabled'}>Proceed</button></li>`;
+          return `<li class="selected-prospect-person website-shortlist-person"><span class="selected-prospect-rank">${list.indexOf(person)+1}</span><div class="selected-prospect-person-details"><div class="selected-prospect-person-name"><strong>${esc(person.publicName||person.name)}</strong></div><p>${esc(person.title)} · ${esc(person.organization||candidate.company)}</p>${note?'<small>'+esc(note)+'</small>':''}${person.identityStatus==='pending'?'<small>Full name unconfirmed</small>':''}${shortlistContactLines(candidate,person,{source,profile,email,published,emailSource,searching:!ready})}</div><button type="button" class="secondary-btn small" data-open-scan-person="${esc(person.id)}" ${ready?'':'disabled'}>Proceed</button></li>`;
         };
         const person=selection&&list.find(p=>String(p.id)===selection.id);
         const group=(items,label)=>`<section class="buyer-shortlist-group"><div class="selected-prospect-buyers-heading"><strong>${items.length} ${label}</strong></div><ol class="selected-prospect-people">${items.map(row).join('')}</ol></section>`;
@@ -4606,13 +4627,14 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
         if(person&&owner){
           const partial=!LeadIntelDiscovery.hasFullBuyerName(details.publicName||details.name);
           const outcome=child?.diagnostics?.findLast(d=>d.code==='selected_identity_unresolved');
-          const message=outcome?outcome.reason+'. Paid email and phone lookups need a confirmed full name.':partial&&(!child||['running','queued'].includes(child.status))?'Checking the full name against the company and role…':'';
+          const who=(details.publicName||details.name)+(details.title?' ('+details.title+')':'');
+          const message=outcome&&partial?'Full name not confirmed for '+who+' in public sources. Paid e-mail and phone need a full name. Use Refresh to search again.':partial&&(!child||['running','queued'].includes(child.status))?'Checking the full name against the company and role…':'';
           return `<article data-buyer-company="${esc(domain)}"><button type="button" class="secondary-btn small" data-back-to-shortlist>Back to shortlist</button><h4>${esc(candidate.company)}</h4>${message?'<p role="status">'+esc(message)+'</p>':''}<ol class="selected-prospect-people">${buyerCardsHtml([details],owner)}</ol>${selection.error?'<p role="status">'+esc(selection.error)+'</p>':''}</article>`;
         }
         const result=websiteBuyerPanel.results.get(candidate.crmId);
         const progressPanel=websiteShortlistProgress(websiteBuyerPanel,result.job,websiteBuyerPanel.messages.get(candidate.crmId)||startError);
         const other=list.slice(primary.length);
-        return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4>${progressPanel}${primary.length?group(primary,'priority buyers'):ready&&!list.length?'<p>No management contacts found in the checked sources.</p>':''}${other.length?'<details class="buyer-other-contacts"><summary>Show other contacts ('+other.length+')</summary>'+group(other,'other contacts')+'</details>':''}${rosterHtml}${shortlistControl}${job?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
+        return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4>${progressPanel}${primary.length?group(primary,primary.length===1?'manager found':'managers found'):ready&&!list.length?'<p>No management contacts found in the checked sources.</p>':''}${other.length?'<details class="buyer-other-contacts"><summary>Show other contacts ('+other.length+')</summary>'+group(other,'other contacts')+'</details>':''}${rosterHtml}${shortlistControl}${job?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
       }
       return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4>${window.LeadIntelAdditionalContacts?.evidenceImportControl?.(candidate)||''}${progress}${rosterHtml}${startError?`<p role="status">${esc(startError)}</p>`:''}${recommendedPeople.length?researchSummary+buyerGroupHtml(recommendedPeople,'priority buyers','Ranked for the selected company and buyer roles')+compactBuyersHtml:people.length?'<p>No recommended buyers yet.</p>'+compactBuyersHtml:peopleHtml}${pendingBuyerIdentitiesHtml(candidate,Math.max(0,10-people.length))}${shortlistControl}${candidate.buyerResearchJob?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
     }
