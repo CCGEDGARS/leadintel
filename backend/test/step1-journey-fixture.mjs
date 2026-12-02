@@ -20,7 +20,7 @@ export const sourceQuote='KNOWN EXACT SOURCE';
 // Same all-migration SQL and hashed-cookie authorization used by Step 5. This
 // fixture starts before activation, with no approved profile, targeting or buyer.
 export async function step1Fixture({legacyMarkets=[],profileResearch=false,externalFetch}={}){
- const DB=storageDb(),objects=new Map(),calls=[],externalCalls=[],aiRequests=[],pending=new Set();let gate=null,failedSaves=false,controlledMarketResearch=false,marketSequence=0,marketVerification="complete",marketLabel="Sweden";
+ const DB=storageDb(),objects=new Map(),calls=[],externalCalls=[],aiRequests=[],pending=new Set();let gate=null,failedSaves=false,controlledMarketResearch=false,marketSequence=0,marketVerification="complete",marketLabel="Sweden",withCustomerSizing=false;
  DB.raw.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,'storage-owner',datetime('now','+1 day'))").run(await sha256(sessionToken));
  const bucket={async put(key,value){objects.set(key,typeof value==='string'?value:Uint8Array.from(value));},async get(key){const value=objects.get(key);return value==null?null:{async text(){return typeof value==='string'?value:new TextDecoder().decode(value);},async arrayBuffer(){return typeof value==='string'?new TextEncoder().encode(value).buffer:value.slice().buffer;}};},async delete(key){objects.delete(key);}};
  const env={DB,WRITING_REFERENCES_BUCKET:bucket,APP_ORIGIN:'',CUSTOMER_APP_URL:'',AUTOMATIC_GMAIL_DELIVERY_MODE:'manual_only'};
@@ -55,6 +55,13 @@ export async function step1Fixture({legacyMarkets=[],profileResearch=false,exter
   if(url.hostname==='api.firecrawl.dev'){
    const body=JSON.parse(options.body);
    if(url.pathname.endsWith('/search')){
+    if(withCustomerSizing&&/official statistics sector output|number of economically active enterprises/.test(String(body.query))){
+      return Response.json({success:true,data:[
+        {url:'https://www.scb.se/controlled-count',title:'Controlled statistical count',markdown:'In Sweden, 440 active manufacturing companies planning production equipment upgrades operated in 2025.'},
+        {url:'https://manufacturing-association.example/coverage',title:'Controlled industry definition',markdown:'In Sweden, the manufacturing classification covers businesses planning production equipment upgrades.'},
+        {url:'https://industrial-census.example/check',title:'Controlled coverage check',markdown:'The Sweden manufacturing data separately checks firms planning production equipment upgrades.'}
+      ]});
+    }
     const batch=marketSequence++;
     return Response.json({success:true,data:controlledMarketResearch?Array.from({length:5},(_,i)=>({url:`https://factory-${batch*5+i}.example/${i%2?"news":"projects"}/expansion`,date:new Date().toISOString(),dateSource:"metadata.datePublished",title:`${marketLabel} industrial manufacturer ${batch*5+i} expands production facility`,description:`Manufacturer${batch*5+i} announces factory expansion and production equipment in ${marketLabel}.`,markdown:`Manufacturer${batch*5+i} announces a production facility expansion in ${marketLabel}. Engineering and machinery manufacturing are required. This is an explicitly synthetic acceptance source.`})):[]});
    }
@@ -66,7 +73,11 @@ export async function step1Fixture({legacyMarkets=[],profileResearch=false,exter
   function verificationText(prompt){
     const context=JSON.parse(prompt.slice(prompt.lastIndexOf('\n\n')+2)),rows=context.evidence;
     const selected=marketVerification==='partial'?rows.slice(0,-1):rows;
-    return JSON.stringify({summary:'Controlled evidence cross-check',verdicts:selected.map((row,i)=>({evidence_id:row.id,relevance:marketVerification==='partial'&&i===0?'reject':'moderate',commercial_fit:'moderate',contradiction:marketVerification==='partial'&&i===0,rationale:'Controlled supplied-evidence verdict',missing_evidence:[]})),disagreements:[],missing_evidence:[]});
+    const size=context.customer_sizing?.evidence||[];
+    const claims=withCustomerSizing?['controlled-count','coverage','check'].map((part,i)=>{
+      const row=size.find(item=>item.url.endsWith('/'+part));return row?{id:row.id,role:['count','classification','crosscheck'][i],quote:row.text}:null;
+    }).filter(Boolean):[];
+    return JSON.stringify({...(claims.length===3?{customer_estimate:{full_scope:true,method:'count',period:2025,value:440,claims}}:{}),summary:'Controlled evidence cross-check',verdicts:selected.map((row,i)=>({evidence_id:row.id,relevance:marketVerification==='partial'&&i===0?'reject':'moderate',commercial_fit:'moderate',contradiction:marketVerification==='partial'&&i===0,rationale:'Controlled supplied-evidence verdict',missing_evidence:[]})),disagreements:[],missing_evidence:[]});
   }
   if(url.hostname==='api.perplexity.ai'&&url.pathname==='/v1/agent'&&controlledMarketResearch){
    const body=JSON.parse(options.body);aiRequests.push({url:url.href,body});
@@ -97,5 +108,5 @@ export async function step1Fixture({legacyMarkets=[],profileResearch=false,exter
   const encrypted=await encryptSecret('controlled-review-key',await importAesKey(env.OAUTH_TOKEN_ENCRYPTION_KEY));
   DB.raw.prepare("INSERT INTO workspace_service_integrations(workspace_id,provider,encrypted_api_key,key_hint,metadata_json) VALUES(?,'perplexity',?,'test','{}')").run(workspaceId,encrypted);
   DB.raw.prepare("INSERT INTO workspace_research_settings(workspace_id,primary_provider,secondary_provider) VALUES(?,?,'perplexity')").run(workspaceId,main);
- },async connectControlledAi(provider='gemini',{active=true}={}){env.OAUTH_TOKEN_ENCRYPTION_KEY=Buffer.alloc(32,13).toString('base64');const encrypted=await encryptSecret('controlled-test-key',await importAesKey(env.OAUTH_TOKEN_ENCRYPTION_KEY));if(active)DB.raw.prepare("UPDATE workspace_ai_integrations SET active=0 WHERE workspace_id=?").run(workspaceId);DB.raw.prepare("INSERT INTO workspace_ai_integrations(workspace_id,provider,encrypted_api_key,key_hint,model,active) VALUES(?,?,?,'test','fixture-model',?)").run(workspaceId,provider,encrypted,active?1:0);},setControlledMarketResearch(value=true,{verification="complete",market="Sweden"}={}){controlledMarketResearch=value;marketVerification=verification;marketLabel=market;},failSaves(value=true){failedSaves=value;},holdWebsite(){let started,release;const began=new Promise(resolve=>started=resolve),wait=new Promise(resolve=>release=resolve);gate={started,wait};return {began,release(){gate=null;release();}};},async close(){gate=null;globalThis.fetch=originalFetch;await Promise.allSettled([...pending]);await new Promise(resolve=>server.close(resolve));DB.raw.close();}};
+ },async connectControlledAi(provider='gemini',{active=true}={}){env.OAUTH_TOKEN_ENCRYPTION_KEY=Buffer.alloc(32,13).toString('base64');const encrypted=await encryptSecret('controlled-test-key',await importAesKey(env.OAUTH_TOKEN_ENCRYPTION_KEY));if(active)DB.raw.prepare("UPDATE workspace_ai_integrations SET active=0 WHERE workspace_id=?").run(workspaceId);DB.raw.prepare("INSERT INTO workspace_ai_integrations(workspace_id,provider,encrypted_api_key,key_hint,model,active) VALUES(?,?,?,'test','fixture-model',?)").run(workspaceId,provider,encrypted,active?1:0);},setControlledMarketResearch(value=true,{verification="complete",market="Sweden",customerSizing=false}={}){controlledMarketResearch=value;marketVerification=verification;marketLabel=market;withCustomerSizing=customerSizing;},failSaves(value=true){failedSaves=value;},holdWebsite(){let started,release;const began=new Promise(resolve=>started=resolve),wait=new Promise(resolve=>release=resolve);gate={started,wait};return {began,release(){gate=null;release();}};},async close(){gate=null;globalThis.fetch=originalFetch;await Promise.allSettled([...pending]);await new Promise(resolve=>server.close(resolve));DB.raw.close();}};
 }

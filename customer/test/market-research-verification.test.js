@@ -78,7 +78,7 @@ test('deep research attributes verdicts and receipts to the evidence reviewer',(
   const app=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8');
   const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
   assert.match(app,/\/api\/ai\/research-verification/);
-  assert.match(app,/verifyResearchEvidence\(mode,profile,results,signals,signal\)/);
+  assert.match(app,/verifyResearchEvidence\(mode,profile,results,signals,signal,sizingPacket\)/);
   assert.match(app,/applyVerification\(results,payload\)/);
   assert.match(app,/receipt\.provider=payload\.provider/);
   assert.doesNotMatch(app,/Gemini (web )?search/i);
