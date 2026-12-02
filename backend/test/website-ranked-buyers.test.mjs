@@ -380,6 +380,16 @@ for(const partial of [false,true])test(partial?'An unresolved profile explains t
  const start=page.waitForResponse(r=>r.request().method()==='POST'&&r.request().postDataJSON()?.action==='start');
  const time=Date.now();await page.locator('#website-scanning-workspace').getByRole('button',{name:'Find buyers',exact:true}).click();await start;
  const parent=jobs()[0];assert.ok(JSON.parse(parent.input_json).shortlistOnly);
+ const progress=page.locator('#website-buyer-results .shortlist-progress');
+ if(!partial){
+  await progress.getByText('Waiting for a worker').waitFor();
+  assert.ok(await progress.getByRole('progressbar').isVisible());
+  const clock=progress.locator('[data-shortlist-clock]');
+  const firstTime=await clock.textContent();
+  await page.waitForFunction(value=>{const clock=document.querySelector('#website-buyer-results [data-shortlist-clock]');return clock&&clock.textContent!==value;},firstTime);
+  assert.match(await clock.textContent(),/^\d+:\d{2}$/);
+ }
+
  await f.runJobs(parent.id);
  for(let i=0;i<8&&['queued','running'].includes(jobs()[0].status);i++)await f.runJobs(parent.id);
  const panel=page.locator('#website-buyer-results');
@@ -387,6 +397,9 @@ for(const partial of [false,true])test(partial?'An unresolved profile explains t
  try{await row.locator('[data-open-scan-person]:enabled').waitFor({timeout:15000});}catch(e){throw Error(await panel.innerText()+' '+errors.join('; '),{cause:e});}
  t.diagnostic('Controlled click to shortlist '+((Date.now()-time)/1000).toFixed(1)+' seconds (simulated providers).');
  assert.equal(jobs()[0].phase,'done');assert.equal(jobs().length,1);assert.equal(await panel.locator('.buyer-four-actions').count(),0);
+ assert.equal(await progress.getByRole('progressbar').getAttribute('value'),'2');
+ assert.equal(await progress.locator('[data-shortlist-clock]').count(),0);
+ assert.match(await progress.innerText(),/Search finished/);
  const parentFinal=jobs()[0];
  const personId=await row.locator('button').getAttribute('data-open-scan-person');
  async function select(){
