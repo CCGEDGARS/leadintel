@@ -142,6 +142,9 @@ test('website scan uses the saved brief and 12 answers, validates the quote, and
  assert.equal(d.querySelector('.website-scan-score-cell .company-row-score').dataset.fitTone,'high');
  assert.equal(d.querySelector('.website-scan-score-cell .company-row-score small').textContent,'Current score');
  assert.equal(d.querySelector('.website-scan-fit-details').open,false);
+ // Owner, 3 Dec 2026: the reason sits in the score cell, right under the score, not in the Review column.
+ assert.match(d.querySelector('.website-scan-score-cell .website-scan-fit-why').textContent,/US dealer network/);
+ assert.equal(d.querySelector('.website-scan-company-row td:last-child .website-scan-fit-details'),null);
  assert.deepEqual(prompts[0].questionnaire,answers);
  let saved=JSON.parse(w.localStorage.getItem(key)),row=saved.websiteScans.items[0].rows[0];
  const candidate={...w.LeadIntelWebsiteScanning.fitCandidate(row),buyerFit:row.assessment.buyerFit};
@@ -154,7 +157,7 @@ test('website scan uses the saved brief and 12 answers, validates the quote, and
  w.LeadIntelWebsiteScanUI.refresh();assert.match(results(),/84\/100/);
  d.querySelector('[data-scan-action="assess"]').click();await wait();assert.equal(prompts.length,1);
  saved.market.campaignRequirements='Prioritize commercial installers.';w.localStorage.setItem(key,JSON.stringify(saved));w.dispatchEvent(new w.CustomEvent('leadintel:workspace-dirty'));
- assert.equal(d.querySelector('.website-scan-score-cell').textContent,'Awaiting score');assert.match(results(),/Project criteria changed/);assert.doesNotMatch(results(),/84\/100/);
+ assert.equal(d.querySelector('.website-scan-score-cell .website-scan-awaiting-score').textContent,'Awaiting score');assert.match(d.querySelector('.website-scan-score-cell').textContent,/Project criteria changed/);assert.doesNotMatch(results(),/84\/100/);
  d.querySelector('[data-scan-action="assess"]').click();await wait();assert.equal(d.querySelector('.website-scan-score-cell strong').textContent,'0/100');assert.equal(d.querySelector('.website-scan-score-cell .company-row-score').dataset.fitTone,'low');assert.equal(prompts.length,2);
  w.close();
 });
