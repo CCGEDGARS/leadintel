@@ -1,3 +1,4 @@
+import {documentReceiptText,reviewShortlistDocuments} from './shortlist-documents.js';
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimitMessage} from './buyer-checkpoint.js';
 import {checkFreeEmails} from './firecrawl-buyer-email.js';
 import {websiteStaffCards,officialStaffRoster,restoreDirectHeadings,publishedDirectoryLinks,readPublishedRoster,mergePublishedStaff} from './website-contact-staff.js';
@@ -191,10 +192,11 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      return {...page,reused:true,researchTrace:[{provider:'saved',operation:'extract',status:'reused',results:1}]};
     }
    }
-   let raw;try{raw=await (services.read||(siteOnly?((url,signal)=>fetchDirectPublicPage(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readPublicBuyerPage(env,row.workspace_id,url,{signal,totalTimeoutMs:18000,directTimeoutMs:3000,firecrawlTimeoutMs:12000,preferFirecrawl:input.fullResearch&&!decisionMakers&&D.canonicalDomain(url)===row.domain,meter:creditMeter})))(url,controller.signal);}catch(error){for(const entry of error.researchTrace||[])observe(entry);throw error;}
+   const contactDocument=Boolean(input.shortlistOnly&&D.canonicalDomain(url)===candidate.domain&&/\.pdf$/i.test(new URL(url).pathname));
+   let raw;try{raw=await (services.read||(siteOnly?((url,signal)=>fetchDirectPublicPage(url,{contactDocument,signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readPublicBuyerPage(env,row.workspace_id,url,{signal,totalTimeoutMs:18000,contactDocument,directTimeoutMs:contactDocument?8000:3000,firecrawlTimeoutMs:12000,preferFirecrawl:input.fullResearch&&!decisionMakers&&D.canonicalDomain(url)===row.domain,meter:creditMeter})))(url,controller.signal);}catch(error){for(const entry of error.researchTrace||[])observe(entry);throw error;}
    const page=raw?.data||raw||{};
    if(raw?.success===false||page.error||Number(page.metadata?.statusCode)>=400)throw Error('Source read unavailable');
-   const supplied=[page.url,page.metadata?.sourceURL,page.metadata?.url].filter(v=>v!==undefined&&v!==null).map(C.url),actual=supplied[0]||C.url(url),text=D.withoutInlineData(page.markdown||page.content||page.text||'').slice(0,60000);
+   const supplied=[page.url,page.metadata?.sourceURL,page.metadata?.url].filter(v=>v!==undefined&&v!==null).map(C.url),actual=supplied[0]||C.url(url),body=D.withoutInlineData(page.markdown||page.content||page.text||''),text=input.shortlistOnly&&actual?documentReceiptText(actual,body):body.slice(0,60000);
    if(!actual||!D.buyerSourceReadLocation(candidate,url,page,{move:true})||!text.trim())throw Error('Source read empty or attribution metadata conflicts');
    const trace=page.researchTrace||raw.researchTrace||[];if(trace.length)trace.forEach(observe);else{const provider=({'direct-fallback':'direct','scrapling-fallback':'scrapling',firecrawl:'firecrawl'})[page.metadata?.source];if(provider)observe({provider,operation:'extract',status:'succeeded',results:1});}
    let links=Array.isArray(page.links)?page.links:[];
@@ -306,6 +308,11 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     if(strategy&&!diagnostics.some(d=>d.code==='query_plan'))diagnostics.push({phase,code:'query_plan',reason:'Search plan · '+strategy.provider+' · '+strategy.queries.length+' targeted queries'+(strategy.unavailable?' · planning model: '+strategy.unavailable:''),at:new Date().toISOString()});
     return strategy;
   }
+  const reviewDocuments=async rows=>{
+   if(diagnostics.some(item=>item.code==='shortlist_documents_checked'))return;
+   const count=await reviewShortlistDocuments(candidate,{rows,search:siteOnly?null:search,read,interrupted:sliceEnds});
+   diagnostics.push({phase:'identities',code:'shortlist_documents_checked',reason:'Official document review added evidence for '+count+' contacts.',at:new Date().toISOString()});
+  };
   let status='queued';
   try{
    await guard();const context=await workspaceBuyerContext(env,row.workspace_id,input.taskId);if(context.hash!==input.workspaceContext)throw Object.assign(Error('The seller context changed'),{code:'CONTEXT_CHANGED'});
@@ -317,9 +324,12 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     }
    }
    const rows=await allRows(),phaseStart=clock(),remaining=Math.max(1000,windowMs-(clock()-start)-500);
-   if(fastEvidence?.staff?.length)addIdentities(fastEvidence.staff);
-   if(fastEvidence?.pages.size||!candidate.people?.length&&rows.some(r=>r.sourceRead)){acquiredRows=rows.filter(r=>r.sourceRead);acquirePeople();}
-    if(fastEvidence?.active&&input.fullResearch)throw Object.assign(Error('Waiting for Fast research to finish its source checks.'),{code:'FAST_RESEARCH_ACTIVE'});
+   if(input.shortlistOnly&&input.documentReviewOnly){
+    await reviewDocuments(rows);phase='done';
+   }
+   if(phase!=='done'&&fastEvidence?.staff?.length)addIdentities(fastEvidence.staff);
+   if(phase!=='done'&&(fastEvidence?.pages.size||!candidate.people?.length&&rows.some(r=>r.sourceRead))){acquiredRows=rows.filter(r=>r.sourceRead);acquirePeople();}
+    if(phase!=='done'&&fastEvidence?.active&&input.fullResearch)throw Object.assign(Error('Waiting for Fast research to finish its source checks.'),{code:'FAST_RESEARCH_ACTIVE'});
    if(input.shortlistOnly&&phase==='identities'&&!candidate.buyerDiscovery?.officialStaffRoster?.length){
     // A provider can return homepage content without its navigation. Read the
     // published directory before ranking and retain first-name-only staff, too.
@@ -520,6 +530,11 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     if(!finished&&candidate.publicResearch.paidResearch.code===PAID_PRIORITY_RESEARCH_REQUIRED){phase='contacts';diagnostics.push({phase,reason:'Completing the newly displayed buyer’s deeper public checks before resuming the saved paid attempt',at:new Date().toISOString()});}
     else if(finished)phase='done';
     }
+   }
+   if(input.shortlistOnly&&phase==='done'&&!input.documentReviewOnly){
+    phase='identities';
+    await reviewDocuments(await allRows());
+    phase='done';
    }
    if(invocationExhausted){phase=row.phase;throw Object.assign(Error('Shared invocation query budget reached; saved work will continue'),{code:'TIME_BUDGET'});}
    await guard();phaseMs+=Math.max(1,clock()-phaseStart);phaseRuns=phase==='contacts'&&changed>0?0:phaseRuns+1;

@@ -11,3 +11,12 @@ test('a claimed PDF with an invalid signature cannot become contact evidence',as
  const original=globalThis.fetch;globalThis.fetch=async()=>new Response('Invented address accounting@company.example',{headers:{'Content-Type':'application/pdf'}});
  try{await assert.rejects(fetchDirectPublicPage('https://company.example/supplier.pdf'),/PDF signature/);}finally{globalThis.fetch=original;}
 });
+test('the official contact pass can read a larger catalogue without a paid extractor',async t=>{
+ const contact='Sales Manager: Dana Smith - dana@company.example';
+ const bytes=Buffer.concat([pdf(contact),Buffer.alloc(2_000_001,32)]);
+ t.mock.method(globalThis,'fetch',async()=>new Response(bytes,{headers:{'Content-Type':'application/pdf','Content-Length':String(bytes.length)}}));
+ const url='https://company.example/dealer-guide.pdf';
+ await assert.rejects(fetchDirectPublicPage(url),/too large/);
+ const result=await readPublicBuyerPage({},'workspace',url,{contactDocument:true});
+ assert.ok(result.data.markdown.includes(contact));assert.equal(result.data.metadata.source,'direct-pdf');
+});

@@ -73,3 +73,11 @@ The shortlist worker previously marked completion unconditionally. Find buyers r
 The public EXACO staff page still listed eleven distinct names and roles on 2 December. The controlled EXACO worker regression omits the staff link from the provider result, replays the official HTML via the direct reader, checks all eleven roles, verifies the merged Apollo identities and holds the former president. A second case checks an unavailable directory with surviving contacts. The authenticated local browser regression exercises Find buyers and reload on a saved job lacking both the directory receipt and ranked contacts. No customer session or end-to-end live EXACO provider run was used for these tests.
 
 An additional replay used Firecrawl's retrieved current homepage links and current staff-page Markdown with the repaired directory reader: it followed the published staff link, returned all eleven roster entries and produced six sourced candidates before external identities or ranking. A separate controlled case blocks the direct reader and recovers the eleven staff entries via a domain-restricted search and the job's already-authorized page reader.
+
+## 2 December · published dealer contacts
+
+The 3:04 EXACO run collected 11 website staff and shortlisted six people. Its identity checks left Claudia's surname unresolved, and the card displayed the configured VP Sales buyer role beneath Michael's published Sales Manager title.
+
+Find buyers now checks company documents when an official management contact has only a first name or a role conflict. One domain-scoped search and at most two new document reads use the existing shortlist deadline. A first-name match requires agreement on the published role and a single full name and work address. The shortlist and selected profile keep the contact ID, the quoted evidence and the document URL. An explicit Find buyers click can update an older saved scan. Reopening it for viewing starts no research.
+
+The EXACO workflow regression uses the published dealer-list rows for Claudia Hausken and Andrew Cook. The Chromium regression reopens a saved scan, runs the document review and opens the resolved person's profile. A published address establishes attribution. Mailbox deliverability requires separate evidence.

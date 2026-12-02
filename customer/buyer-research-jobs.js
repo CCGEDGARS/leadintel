@@ -247,6 +247,10 @@
           if(!job||options.jobId&&job.id!==options.jobId||!TERMINAL.has(job.status))throw Error('Open the saved website research to read its staff directory.');
           apply(scope,job,options);
           job=await request(scope,'POST',{action:'read_staff',jobId:job.id,expectedRevision:job.revision,websiteScanId:scope.scanId},null,controller);
+        }
+        if(!readOnly&&options.fullResearch&&scope.scanId&&job?.input?.shortlistOnly&&job.candidate?.buyerDiscovery?.officialStaffRoster?.length&&
+          ['complete','needs_review'].includes(job.status)&&!job.diagnostics?.some(item=>item.code==='shortlist_documents_checked')){
+          job=await request(scope,'POST',{action:'review_documents',jobId:job.id,expectedRevision:job.revision,websiteScanId:scope.scanId},null,controller);
         }else if(!readOnly&&options.fullResearch&&!(scope.scanId&&job)){
           if(scope.bridge.conflict)throw Error('Resolve the workspace sync conflict before starting Full research.');
           const input=requestInput(scope.scanId?{...owner,people:[],buyerDiscovery:undefined}:owner,scope.profile);
@@ -261,7 +265,7 @@
           const savedPeople=(job.input?.personIds||[]).map(String).sort();
           if(stable(savedPeople)!==stable([...(scope.personIds||[])].sort()))throw Error('The selected buyers have changed. Reopen the company to see its latest progress.');
           if(TERMINAL.has(job.status)&&job.status!=='complete')job=await request(scope,'POST',{action:'resume',...(options.allowMeteredPublicResearch?{allowMeteredPublicResearch:true}:{}),jobId:job.id,expectedRevision:job.revision},null,controller);
-        }else if(!readOnly&&!(scope.scanId&&options.fullResearch&&job)){
+        }else if(!readOnly&&!options.readStaff&&!(scope.scanId&&options.fullResearch&&job)){
           if(scope.bridge.conflict)throw Error('Resolve the workspace synchronization conflict before starting or resuming buyer research.');
           const jobIds=job?.input?.personIds||job?.progress?.personIds,selected=scope.personIds?.length?new Set(scope.personIds):null;
           const jobSelected=job?.input?.scope==='selected_buyers'||Boolean(jobIds?.length),scopeCovered=selected?jobSelected&&new Set((jobIds||[]).map(String)).size===selected.size&&scope.personIds.every(id=>jobIds?.map(String).includes(id)):!jobSelected;

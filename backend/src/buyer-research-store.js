@@ -419,7 +419,10 @@ export async function commandBuyerJob(env,workspaceId,user,body){
   if(context.hash!==parent.workspaceContext)throw Object.assign(Error('The project profile has changed. Scan again to use the current profile.'),{status:409});
   const snapshot=readBuyerCheckpoint(row.result_json,{}),person=[...(snapshot.people||[]),...(snapshot.buyerDiscovery?.pool||[])].find(p=>String(p.id)===personId);
   if(!person)throw Object.assign(Error('This person is absent from the saved shortlist.'),{status:404});
-  const baseKey=await sha256(JSON.stringify(['website-person',row.id,personId,context.hash]));
+  const profileIdentity=['website-person',row.id,personId,context.hash];
+  const publication=D.documentContactLine(person.publicEmailEvidence?.quote,row.domain);
+  if(publication&&D.acceptedOfficialBuyerEmail(snapshot,person))profileIdentity.push(publication.name,publication.email,person.publicEmailUrl);
+  const baseKey=await sha256(JSON.stringify(profileIdentity));
   const existing=()=>stmt(env,`SELECT * FROM buyer_research_jobs WHERE workspace_id=? AND domain=? AND (context_key=? OR json_extract(input_json,'$.profileKey')=?) ORDER BY rowid DESC LIMIT 1`,workspaceId,row.domain,baseKey,baseKey).first();
   const prior=await existing(),pending=!D.hasFullBuyerName(person.publicName||person.name);
   const retry=prior&&pending&&!activeBuyerJob(prior.status)&&
@@ -434,6 +437,20 @@ export async function commandBuyerJob(env,workspaceId,user,body){
    SELECT ?,?,?,?,?,?,?,?,'contacts' WHERE ${callerSql} AND NOT EXISTS (SELECT 1 FROM buyer_research_jobs WHERE workspace_id=? AND context_key=?) ON CONFLICT DO NOTHING`,id,workspaceId,user.id,user.sessionTokenHash,row.domain,key,JSON.stringify(input),JSON.stringify(candidate),...callerArgs(workspaceId,user),workspaceId,key).run();
   const job=await existing();if(job&&(!retry||job.id!==prior.id))return job;
   throw Object.assign(Error('Another research job is running for this company. Reopen this profile when it finishes.'),{status:409});
+ }
+ if(body.action==='review_documents'){
+  const input=parse(row.input_json);
+  if(!input.shortlistOnly||!input.websiteScanId||input.websiteScanId!==body.websiteScanId||!['complete','needs_review'].includes(row.status))throw Object.assign(Error('Open the saved website shortlist to review its documents.'),{status:409});
+  if(parse(row.diagnostic_json,[]).some(item=>item.code==='shortlist_documents_checked'))return row;
+  const context=await workspaceBuyerContext(env,workspaceId);
+  if(context.hash!==input.workspaceContext)throw Object.assign(Error('The project profile has changed. Scan again to use the current profile.'),{status:409});
+  if(input.fullResearch)await allowFullResearch(env,workspaceId);
+  const updated=await stmt(env,`UPDATE buyer_research_jobs SET phase='identities',status='queued',next_at=0,phase_runs=0,phase_ms=0,lease_until=0,lease_token=NULL,
+   requested_by=?,session_hash=?,input_json=json_set(input_json,'$.documentReviewOnly',json('true'),'$.executionWindowStartedAt',?),revision=revision+1,updated_at=CURRENT_TIMESTAMP
+   WHERE workspace_id=? AND id=? AND revision=? AND ${callerSql} AND NOT EXISTS(SELECT 1 FROM buyer_research_jobs other WHERE other.workspace_id=? AND other.domain=? AND other.status IN ('queued','running'))`,
+   user.id,user.sessionTokenHash,new Date().toISOString(),workspaceId,row.id,row.revision,...callerArgs(workspaceId,user),workspaceId,row.domain).run();
+  if(!updated.meta.changes)throw lost();
+  return readBuyerJob(env,workspaceId,{id:row.id});
  }
  if(body.action==='read_staff'){
   const input=parse(row.input_json);

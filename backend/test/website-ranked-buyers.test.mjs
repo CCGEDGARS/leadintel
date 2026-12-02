@@ -295,7 +295,9 @@ test('a saved scan recovers its directory after reopening, including when a page
  let chromium;
  try{({chromium}=await loadPlaywright());await access(executablePath);}
  catch(error){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw error;t.skip('Chromium unavailable');return;}
- const f=await journeyFixture({durableJobs:true});t.after(()=>f.close());
+ const documentUrl='https://forge.example/dealer-guide.pdf';
+ const services={};
+ const f=await journeyFixture({durableJobs:true,researchServices:services});t.after(()=>f.close());
  const {payload,version}=await f.getState(),c=f.candidate,url='https://'+c.domain+'/';
  payload.main.step=2;payload.meta.discovery.visibleStep=2;
  payload.main.websiteScans={activeId:'scan',items:[{id:'scan',scopedBuyers:true,url,name:c.company,rows:[{id:'row',name:c.company,website:url,crmId:c.crmId,sourceUrl:url,quote:c.company,selected:true,identityStatus:'verified',identityUrl:url}]}]};
@@ -353,6 +355,26 @@ test('a saved scan recovers its directory after reopening, including when a page
  assert.ok(repaired.buyerDiscovery.pool.some(p=>p.name==='Alice Berg'));
  await openScan();await assertRoster();
  assert.deepEqual(repaired.buyerDiscovery.officialStaffRoster.map(p=>p.name),['Robert Lund','Alice Berg']);
+ // Replay a previously completed scan whose buyer list predates document review.
+ const dana={id:'staff:forge.example:dana:sales manager',name:'Dana',title:'Sales Manager',organization:c.company,companyContactSource:'official_staff',publicNameUrl:url+'team',identityStatus:'pending',nameVerification:'pending',identitySource:'public'};
+ repaired.buyerDiscovery.pool.push(dana);
+ db.prepare("UPDATE buyer_research_jobs SET result_json=?,diagnostic_json='[]' WHERE id=?").run(JSON.stringify(repaired),job.id);
+ services.search=async()=>[{url:documentUrl,title:'Dealer contacts'}];
+ services.read=async address=>({url:address,markdown:'<td>Sales Manager: Dana Smith - dana@forge.example (ext 15)<br></td>',metadata:{sourceURL:address}});
+ await openScan();await assertRoster();
+ assert.equal(f.calls.filter(call=>call.action==='review_documents').length,0);
+ const review=page.waitForResponse(r=>r.request().method()==='POST'&&r.request().postDataJSON()?.action==='review_documents');
+ await page.getByRole('button',{name:'Find buyers',exact:true}).filter({visible:true}).click();
+ assert.equal((await review).status(),200);
+ await f.runJobs(job.id);
+ const matched=panel.locator('.website-shortlist-person').filter({hasText:'Dana Smith'});
+ const published=matched.getByRole('link',{name:/dana@forge.example/});
+ await published.waitFor();assert.equal(await published.getAttribute('href'),documentUrl);
+ await matched.getByRole('button',{name:'Proceed'}).click();
+ await panel.locator('.buyer-four-actions').waitFor();
+ await panel.getByText('dana@forge.example',{exact:true}).first().waitFor();
+ assert.equal(db.prepare('SELECT count(*) n FROM buyer_research_jobs WHERE id<>?').get(job.id).n,1);
+
 });
 
 for(const partial of [false,true])test(partial?'An unresolved profile explains the paid hold and Refresh can confirm the selected identity':'Find buyers stops at the shortlist and Proceed opens one saved person profile', {timeout:80000}, async t=>{
