@@ -48,6 +48,33 @@ function newQueries(plan,previous){
  }
  return queries;
 }
+// One website gets this many pages in a list. Live list of 2 Dec 2026 (4bfce1b5): 82 of 253 queued pages sat on six
+// websites that gave one company between them, while 98 % of the kept companies had at most six pages of their site queued.
+const PAGES_PER_SITE=6;
+const LISTED_PER_PAGE=30;
+// A name or a host label for comparison: lower case, Nordic and German letters spelled out, accents and marks dropped.
+const plain=value=>String(value??'').toLowerCase().replace(/å/g,'aa').replace(/[æä]/g,'ae').replace(/[øö]/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').normalize('NFKD').replace(/[^a-z0-9]+/g,'');
+const LEGAL_WORD=/^(?:a\/s|aps|as|asa|ab|oy|oyj|gmbh|ag|kg|se|plc|ltd\.?|limited|llc|inc\.?|b\.?v\.?|n\.?v\.?|s\.?a\.?|s\.?r\.?l\.?|sia|uab|oü|i\/s|k\/s|p\/s|ivs)$/i;
+const nameWords=company=>clean(company,180).split(/[\s,]+/).filter(word=>word&&!LEGAL_WORD.test(word)).map(plain).filter(Boolean);
+// The search hit that is a named company's own website: the first one whose address is made of the company's name.
+// The host's own label is part of the name ("csk" of CSK Stålindustri), is spelled by the name's letters in order from
+// its first letter ("cswoffshore" of CS Wind Offshore), or holds the name's first word ("pcp-corp" of PcP Danmark).
+// Measured on 2 Dec 2026 with 25 Danish manufacturers and a search for "<name> Denmark": the own website was the first
+// hit for 19, a later hit for 2, and absent for 4, where the first hit was a company directory; this rule picked a site
+// for 21 (for 20 the site the hand search had found) and never a directory. A wrong pick is only read: the assessment
+// still has to find the company named on that site.
+export function ownSite(company,rows){
+ const words=nameWords(company),name=words.join('');
+ if(name.length<3)return '';
+ const spelledBy=(part,whole)=>{let at=0;for(const letter of whole)if(letter===part[at]&&++at===part.length)return true;return false;};
+ for(const row of rows){
+  const url=M.url(row?.url),labels=M.domain(url).split('.');
+  if(!url||labels.length<2)continue;
+  const label=plain(labels.at(labels.length>2&&/^(?:co|com|org|net)$/.test(labels.at(-2))?-3:-2));
+  if(label.length>=3&&(name.includes(label)||label[0]===name[0]&&spelledBy(label,name)||words[0].length>=3&&label.includes(words[0])))return url;
+ }
+ return '';
+}
 const error=(message,code,status=503)=>Object.assign(Error(message),{code,status});
 // The shape of a refused answer is kept in the receipt; the answer itself is not.
 const unusable=detail=>Object.assign(error('Reasoning response needs retry.','invalid_response'),{detail});
@@ -65,6 +92,10 @@ const profileScoring = [
 const profileAssessment='Return {company,website,excluded,identity:{url,quote},location:{market,label,url,quote},commercialFit:{status:"supported|unknown",url,quote,reason},profileMatches:[{profileId,url,quote,date,strength,reason,referenceId,referenceQuote,opportunityId,opportunityQuote}],signalMatches:[{signalId,url,quote,date,strength,reason}],gaps:[],followupUrls:[]}. Every quote must occur in the supplied read pages and belong to this company. On external pages quote the sentence naming the prospect or a passage under a heading naming that company. For unattributed claims find the official page. Copy each quote exactly as it is written on the page, at least 12 characters long. Identity must name the company on its official domain; the identity quote is a phrase or line that contains the company name, never the name alone. location.label is a place name copied exactly as it is written inside location.quote, for example the town from the address; add no country or other words to it. Commercial fit needs a sourced operation/application relevant to the selected offers. Check all exclusions. For missing required evidence suggest up to three URLs from the supplied pages/links. Return excluded:true for a confirmed exclusion. '+profileRules+' '+profileScoring;
 const profileReview='Independently audit the candidate against the read pages, selected profiles, references and opportunities; do not trust its assessment. Return {decision:"pass|needs_evidence|reject",identityConfirmed:boolean,marketConfirmed:boolean,commercialFitConfirmed:boolean,exclusionsChecked:boolean,supportedProfileIds:[],supportedSignalIds:[],reason,gaps:[],followupUrls:[]}. Pass only supported company identity, operating market, commercial application, profile matches and required signals with resolved exclusions. Verify the meaning and attribution of every quote and business comparison. In profile any mode, unsupported optional profiles may be omitted from supportedProfileIds if another selected profile is verified. In profile all mode, every selected profile is mandatory. Unsupported optional signals may be omitted from supportedSignalIds without rejecting valid profile matches; mandatory gaps require needs_evidence. Wrong identity or confirmed exclusion means reject. Missing optional events are not mandatory gaps. Only supplied links can be proposed. Check each retained match against its unadjusted strength when present. For earlier candidates with only a calculated score, audit the source evidence and account for its source and recency adjustments. '+profileRules+' '+profileScoring;
 const profilePlanning='Return {queries:[strings]}. Plan at most eight distinct searches for the selected profiles and list countries. Use Core definitions, selected reference traits for Lookalike, selected buying events for Trigger-led, and source-backed saved opportunity themes for Opportunity-led. Respect profile any/all and signal off/boost/require. In boost mode discover profile fits broadly as well as candidates with selected events. In require mode seek both. Do not add inactive or unselected profiles/signals, or require events for a profiles-only Lookalike search. Use local business language and English; diversify official websites, industry associations and specialist sources. Avoid previous queries and matched companies. Resolve the supplied evidence gaps. Do not invent names or URLs. Return no queries only when no useful research remains. '+profileRules;
+// A page that lists companies is a source of companies, not a company. Live list of 2 Dec 2026 (4bfce1b5): the member
+// lists of a trade association and a suppliers' directory were assessed as one company each and refused; seven of the
+// 25 companies a hand search had found are linked from those pages.
+const listedCompanies=' When the supplied page is not one company\'s own page but a list of several companies, such as a member list, a supplier directory or a register extract, return company:"" and website:"" and add listed:[{company,website}]: at most '+LISTED_PER_PAGE+' of the listed companies that could fit the selected profiles and markets, each name copied exactly as the page writes it, and website only when the page itself links that company\'s own site. Never return as listed the customers, partners or suppliers named on a company\'s own page.';
 // Structured target criteria are decided by business-register facts, not by the
 // model, so no prompt carries them or the register outcome: a live assessment that
 // saw "25-250 employees, register only" (20 Nov 2026) asked every company website
@@ -154,18 +185,25 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const seenSources=new Set(s.seen.map(sourceKey));
   // Older checkpoints can contain several unread aliases. Prefer the task with
   // saved evidence and preserve independent follow-ups carrying their own context.
+  // (A listed company still to be searched carries the address of the list that named it, as its siblings do.)
   const queuedSources=new Set(s.pending.filter(task=>task.context||task.page||task.candidate).map(task=>sourceKey(task.url)));
   s.pending=s.pending.filter(task=>{
-   if(task.context||task.page||task.candidate)return true;
+   if(task.context||task.page||task.candidate||task.find)return true;
    const key=sourceKey(task.url);
    if(queuedSources.has(key))return false;
    queuedSources.add(key);return true;
   });
+  // How many pages of each website this list has queued so far, whatever became of them.
+  const sitePages=new Map();
+  const countSite=url=>{const site=M.domain(url);if(site)sitePages.set(site,(sitePages.get(site)||0)+1);};
+  for(const url of s.seen)countSite(url);
+  const siteFull=url=>(sitePages.get(M.domain(url))||0)>=PAGES_PER_SITE;
+  const see=url=>{s.seen.push(url);seenSources.add(sourceKey(url));countSite(url);};
   const queueHits=rows=>{
    for(const hit of rows.slice(0,10)){
     const url=M.url(hit.url),key=sourceKey(url);
-    if(!key||seenSources.has(key)||s.seen.length>=4000||s.results.some(r=>r.domain===M.domain(url)))continue;
-    seenSources.add(key);s.seen.push(url);s.pending.push({url});
+    if(!key||seenSources.has(key)||s.seen.length>=4000||siteFull(url)||s.results.some(r=>r.domain===M.domain(url)))continue;
+    see(url);s.pending.push({url});
    }
   };
   // Older jobs keep their existing accounting. Do not invent past receipts.
@@ -326,7 +364,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    }
    if(Array.isArray(value))throw unusable('top_level_list');
    if(!value||typeof value!=='object')throw unusable('not_an_object');
-   const listField=['gaps','followupUrls','matches','profileMatches','signalMatches','queries','supportedProfileIds','supportedSignalIds'].find(k=>value[k]!==undefined&&!Array.isArray(value[k]));
+   const listField=['gaps','followupUrls','listed','matches','profileMatches','signalMatches','queries','supportedProfileIds','supportedSignalIds'].find(k=>value[k]!==undefined&&!Array.isArray(value[k]));
    if(listField)throw unusable('field_not_list:'+listField);
    if(prompt.stage==='plan'&&!Array.isArray(value.queries))throw unusable('plan_without_queries');
    if(prompt.stage==='review'&&!['pass','needs_evidence','reject'].includes(value.decision))throw unusable('review_without_decision');
@@ -418,11 +456,65 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     // Promote that unread hit so its assessment keeps the evidence that led here.
     const queued=s.pending.findIndex(p=>p!==task&&!held.has(p)&&sourceKey(p.url)===key&&!p.context&&!p.page);
     if(queued>=0)s.pending.splice(queued,1);
-    else if(seenSources.has(key)||s.seen.length>=4000)continue;
-    else{s.seen.push(url);seenSources.add(key);}
+    else if(seenSources.has(key)||s.seen.length>=4000||siteFull(url))continue;
+    else see(url);
     additions.push({url,context:pages.slice(-4),depth:(task.depth||0)+1});
    }
    s.pending.splice(s.pending.indexOf(task)+1,0,...additions);return additions.length>0;
+  };
+  // The companies a list page names (`listedCompanies` above), each once in a list however many pages name it. A
+  // company whose site the page links is queued as a page of its own right after the list, unless the list has been on
+  // that site before; one the page only names is first searched by its name (`findListed`). The company then passes
+  // every check on its own pages: nothing is kept on the word of the list, and a page reached from a list is not itself
+  // read as a list. Returns how many of the answer's companies the page names.
+  const queueListed=(task,raw,pages)=>{
+   if(!profilePolicy||!Array.isArray(raw.listed)||task.listed)return 0;
+   const page=pages.at(-1),own=M.domain(page.url),text=clean(page.text,20000).toLowerCase(),linked=new Map();
+   for(const link of [...(page.links||[]),...(page.text.match(/https?:\/\/[^\s<>"\]\)]+/g)||[])]){
+    const url=M.url(link),site=M.domain(url);
+    if(site&&site!==own&&!linked.has(site))linked.set(site,url);
+   }
+   const names=new Set(s.listedNames||[]),additions=[];let named=0;
+   for(const entry of raw.listed.slice(0,LISTED_PER_PAGE)){
+    const company=clean(entry?.company,180),key=nameWords(company).join('');
+    if(key.length<2||!text.includes(company.toLowerCase()))continue;
+    named++;
+    if(names.has(key)||s.seen.length+additions.length>=4000)continue;
+    names.add(key);
+    const site=M.domain(entry?.website),url=linked.get(site);
+    if(!url)additions.push({url:task.url,find:{company},listed:true});
+    else if(!sitePages.has(site)&&!s.results.some(r=>r.domain===site)){see(url);additions.push({url,listed:true});}
+   }
+   s.listedNames=[...names].slice(-2000);
+   s.pending.splice(s.pending.indexOf(task)+1,0,...additions);
+   return named&&{named,queued:additions.length};
+  };
+  // A listed company without a link: one search by its name and the list's markets, and the hit that is its own website
+  // (`ownSite`) takes its place in the queue. Nothing is read when the search does not return such a site.
+  const findListed=async(task,run)=>{
+   const company=task.find.company,query=clean(company+' '+criteria.markets.join(' '),350);
+   const found=await run('search',query,async(signal,receipt,events)=>{
+    const lookup=events?makeSearch(r=>events.push(safeEvent(r))):search;
+    return lookup(query,{limit:5,signal});
+   });
+   const url=ownSite(company,Array.isArray(found)?found:found?.results||[]),site=M.domain(url),at=s.pending.indexOf(task);
+   if(!url)recordGap({url:task.url,candidate:{company}},'The page lists this company without a link, and a search by its name did not return its own website.','needs_evidence','listed_site_not_found');
+   else if(at>=0&&site!==M.domain(task.url)&&!sitePages.has(site)&&s.seen.length<4000&&!s.results.some(r=>r.domain===site)){see(url);s.pending.splice(at+1,0,{url,listed:true});}
+   drop(task);
+  };
+  // Lists of the largest companies of each selected industry and market, searched before the plan's first queries. The
+  // plan itself is told to search for companies' own websites and stays so; these lists are read by `queueListed`.
+  const industrySeeds=()=>{
+   if(!profilePolicy||s.round||!criteria.target?.industries?.length)return [];
+   const labels=T.DIVISIONS.filter(d=>criteria.target.industries.includes(d.code)).map(d=>d.label),known=new Set(s.queries.map(q=>clean(q,350).toLowerCase()));
+   return labels.flatMap(label=>criteria.markets.map(market=>`largest ${label} companies in ${market} list by number of employees`)).filter(q=>!known.has(q.toLowerCase())).slice(0,4);
+  };
+  // An assessment that named no company: a list page hands its companies on, any other page its follow-up pages.
+  const refusedAssessment=(task,raw,pages,check)=>{
+   const list=check==='company_or_website_missing'&&raw.excluded!==true?queueListed(task,raw,pages):0;
+   if(list){finishTask(task,'This page lists companies; '+list.queued+' of the '+list.named+' it names are queued for their own check.','resolved','listed_companies');return;}
+   if(raw.excluded!==true)followup(task,raw,pages);
+   finishTask(task,(raw.gaps||[]).map(g=>clean(g)).join(' · ')||(raw.excluded?'Company excluded':'Identity, market, selected signal or commercial-fit evidence is incomplete.'),raw.excluded?'rejected':'needs_evidence',check);
   };
   const drop=task=>{const at=s.pending.indexOf(task);if(at>=0)s.pending.splice(at,1);};
   const finishTask=(task,reason,status,check)=>{if(reason)recordGap(task,reason,status,check);s.checked++;drop(task);s.reason=`${s.results.length} of ${criteria.count} companies matched`;};
@@ -488,6 +580,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const save=()=>{checkpoint().catch(cause=>halt({fatal:cause}));};
    // One step for one page: read it, assess it, check the register, or review the evidence.
    const step=async(lane,task)=>{
+    if(task.find){await findListed(task,(kind,target,fn)=>laneOperation(lane,kind,target,fn));save();return;}
     if(s.results.some(r=>r.domain===M.domain(task.url))){drop(task);save();return;}
     if(!task.page){
      const raw=await laneOperation(lane,'page_read',task.url,async(signal,receipt,events)=>{
@@ -531,10 +624,10 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      if(review.decision!=='reject')followup(task,review,pages);
      finishTask(task,(review.gaps||[]).map(g=>clean(g)).join(' · ')||clean(review.reason)||'Required evidence review did not pass.',review.decision==='reject'?'rejected':'needs_evidence');
     }else{
-     const raw=await laneAsk(lane,{stage:'assess',criteria:modelCriteria(criteria),pages,instructions:profileAssessment+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:'')},task);
+     const raw=await laneAsk(lane,{stage:'assess',criteria:modelCriteria(criteria),pages,instructions:profileAssessment+listedCompanies+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:'')},task);
      const result=M.assess(raw,criteria,pages);
      if(result&&result.commercialFit){task.candidate=result;task.assessment={...lane.last};s.phase='reviewing';}
-     else{if(raw.excluded!==true)followup(task,raw,pages);finishTask(task,(raw.gaps||[]).map(g=>clean(g)).join(' · ')||(raw.excluded?'Company excluded':'Identity, market, selected signal or commercial-fit evidence is incomplete.'),raw.excluded?'rejected':'needs_evidence',result?'':M.refusedCheck(raw,criteria,pages));}
+     else refusedAssessment(task,raw,pages,result?'':M.refusedCheck(raw,criteria,pages));
     }
     save();
    };
@@ -626,7 +719,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     try{
      const prompt={stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,...review})=>review),round:s.round,instructions:profilePlanning+targetPlanning(criteria)};
      const plan=await laneOperation(me,'analysis','search plan',(signal,receipt)=>ask(prompt,signal,receipt,true)).catch(recoverInitialPlan);
-     const queries=newQueries(plan,s.queries);
+     const queries=[...industrySeeds(),...newQueries(plan,s.queries)];
      s.round++;s.roundStart={seen:s.seen.length,matches:s.results.length};s.queries.push(...queries);
      if(!queries.length)drained={end:'incomplete',code:'search_exhausted',phase:'exhausted',reason:'No further useful queries. Completed matches are retained; review the criteria.'};
      else{s.phase='researching';s.reason='Researching your selected profiles and buying signals';}
@@ -702,6 +795,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    for(let stage=0;stage<12&&clock()-start<windowMs-10000;stage++){
     if(s.pending.length){
      const task=s.pending[0];
+     if(task.find){await findListed(task,operation);await checkpoint();continue;}
      if(s.results.some(r=>r.domain===M.domain(task.url))){s.pending.shift();await checkpoint();continue;}
      if(!task.page){
       const raw=await operation('page_read',task.url,async signal=>{
@@ -741,7 +835,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
         retain(result);finishTask(task);
        }else{if(review.decision!=='reject')followup(task,review,pages);finishTask(task,(review.gaps||[]).map(g=>clean(g)).join(' · ')||clean(review.reason)||'Required evidence review did not pass.',review.decision==='reject'?'rejected':'needs_evidence');}
       }else{
-       const raw=await generate({stage:'assess',criteria:modelCriteria(criteria),pages,instructions:profilePolicy?profileAssessment+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:''):assessmentInstructions});let match=M.assess(raw,profilePolicy?criteria:{...criteria,mode:'any'},pages);
+       const raw=await generate({stage:'assess',criteria:modelCriteria(criteria),pages,instructions:profilePolicy?profileAssessment+listedCompanies+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:''):assessmentInstructions});let match=M.assess(raw,profilePolicy?criteria:{...criteria,mode:'any'},pages);
        // Legacy jobs can finish their already-evidenced multi-signal matches.
        // Their older policy is retained and never relabelled as a new review.
        if(!strict&&match){s.partial||={};match=M.mergeResult(s.partial[match.domain],match,criteria);if(Object.keys(s.partial).length<500)s.partial[match.domain]=match;}
@@ -749,10 +843,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
        if(result&&(!strict||result.commercialFit)){
         if(strict){task.candidate=result;task.assessment={...lastOperation};s.phase='reviewing';s.reason=criteria.target?'Checking the business register':'Reviewing source evidence before counting a match';}
         else{retain(result);finishTask(task);}
-       }else{
-        if(raw.excluded!==true)followup(task,raw,pages);
-        finishTask(task,(raw.gaps||[]).map(g=>clean(g)).join(' · ')||(raw.excluded?'Company excluded':'Identity, market, selected signal or commercial-fit evidence is incomplete.'),raw.excluded?'rejected':'needs_evidence',match?'':M.refusedCheck(raw,profilePolicy?criteria:{...criteria,mode:'any'},pages));
-       }
+       }else refusedAssessment(task,raw,pages,match?'':M.refusedCheck(raw,profilePolicy?criteria:{...criteria,mode:'any'},pages));
       }
       await checkpoint();
      }
@@ -765,7 +856,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      const maxRounds=Math.max(10,Math.ceil(criteria.count/5));
      if((!criteria.runToTarget&&s.round>=maxRounds)||s.noProgressRounds>=3||s.seen.length>=4000){s.failureCode='search_exhausted';s.phase='exhausted';s.reason='The bounded search plan finished below target. Saved matches passed their checks; no weaker matches were added to fill the list.';await checkpoint('incomplete');return [row.id];}
      const plan=await generate({stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,...review})=>review),round:s.round,instructions:profilePolicy?profilePlanning+targetPlanning(criteria):'Return {queries:[strings]}. Plan at most eight distinct company searches for ONLY selected signals and target markets. For Lookalike, use selected reference source-backed operations, products and relevant purchasing applications; no unrelated hiring, investment or tender requirement. Reference countries are not target markets. Use local business language and English. Diversify relevant industry subsegments and official company sites, trade associations and specialist sources. Avoid previous queries and matched companies. Resolve the supplied evidence gaps where useful. Never invent company names. Empty queries only when no further useful research is justified.'}).catch(recoverInitialPlan);
-     const queries=newQueries(plan,s.queries);
+     const queries=[...industrySeeds(),...newQueries(plan,s.queries)];
      s.round++;s.roundStart={seen:s.seen.length,matches:s.results.length};s.queries.push(...queries);s.phase=queries.length?'researching':'exhausted';s.reason=queries.length?(profilePolicy?'Researching your selected profiles and buying signals':'Researching your selected signals'):'No further useful queries. Completed matches are retained; review the criteria.';
      if(!queries.length)s.failureCode='search_exhausted';await checkpoint(queries.length?'running':'incomplete');if(!queries.length)return [row.id];
     }

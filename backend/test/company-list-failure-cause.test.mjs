@@ -102,7 +102,10 @@ test('a first OpenAI planning outage can discover from the selected industry and
   f.env.COMPANY_LIST_TEST_SERVICES={...services,search:async(q,o)=>{queries.push(q);return services.search(q,o);},registry:async()=>({status:'found',active:true,industry:{code:'2511'}})};
   const list=await finish(f,(await start(f,{target:{industries:['25'],registryOnly:false}})).id);
   assert.equal(list.status,'complete',list.progress.reason);assert.equal(list.results.length,1);
-  assert.match(queries[0],/Fabricated metal products companies Sweden/);
+  // The industry's list search comes first since 2 Dec 2026 (company-list-industry-seed.test.mjs); the recovered plan's
+  // query is planned right after it, and is not searched when the first search already fills the list.
+  assert.match(queries[0],/Fabricated metal products companies in Sweden/);
+  assert.deepEqual(JSON.parse(f.DB.raw.prepare('SELECT state_json FROM company_lists WHERE id=?').get(list.id).state_json).queries.slice(1),['Fabricated metal products companies Sweden']);
   assert.equal(list.results[0].quality.status,'reviewed');
   assert.ok(list.receipts.some(r=>r.stage==='plan'&&r.status==='failed'&&r.http===502));
  });
