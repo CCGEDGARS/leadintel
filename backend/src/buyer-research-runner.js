@@ -430,10 +430,13 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      }
      const resolved=await D.resolvePendingBuyerIdentities([{...selected,identityStatus:'pending'}],sourceRows,candidate,input.profile,query=>search(query+' "'+candidate.domain+'"'));
      await guard();
-     const person=resolved.people[0],verified=person.identityStatus==='confirmed'&&D.hasFullBuyerName(person.publicName||person.name)&&Boolean(person.publicNameUrl);
+     const person=resolved.people[0];
+     const title=String(person.title||'').trim().toLowerCase();
+     const roleMatches=D.localBuyerRoleAliases(selected.title,candidate.market).some(alias=>title===alias.toLowerCase());
+     const verified=person.identityStatus==='confirmed'&&D.hasFullBuyerName(person.publicName||person.name)&&Boolean(person.publicNameUrl)&&roleMatches;
      candidate.people=[verified?person:selected];
      candidate.buyerDiscovery.pool=candidate.people;
-     const reason=verified?'Full name matched to company and role.':resolved.diagnostics[0]?.rejectionReason||'Full name could not be confirmed.';
+     const reason=verified?'Full name matched to company and role':resolved.diagnostics[0]?.rejectionReason||'Full name could not be confirmed for this role';
      diagnostics.push({phase,code:verified?'selected_identity_confirmed':'selected_identity_unresolved',reason,at:new Date().toISOString()});
      if(!verified){status='needs_review';report.status='partial';}
     }

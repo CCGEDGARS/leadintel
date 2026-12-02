@@ -93,7 +93,11 @@ for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{we
   assert.deepEqual(JSON.parse(first.input_json).personIds,[michael.id]);
   assert.deepEqual(JSON.parse(first.result_json).people.map(p=>[p.name,p.title]),[['Michael','Sales Manager']]);
   const beforeSearch=calls.metered.length;
-  await runBuyerResearchJobs(f.env,{jobId:first.id,maxJobs:1,windowMs:50000,services});
+  const wrongRole=async query=>{
+   calls.metered.push(query);
+   return [{url:'https://www.linkedin.com/in/michael-other',title:'Michael Other - General Manager at EXACO | LinkedIn',description:'Michael Other, General Manager at EXACO.'}];
+  };
+  await runBuyerResearchJobs(f.env,{jobId:first.id,maxJobs:1,windowMs:50000,services:{...services,search:wrongRole}});
   const stopped=await readBuyerJob(f.env,workspaceId,{id:first.id}),outcome=await publicBuyerJob(f.env,stopped);
   assert.equal(stopped.status,'needs_review');
   assert.ok(outcome.diagnostics.some(d=>d.code==='selected_identity_unresolved'));
