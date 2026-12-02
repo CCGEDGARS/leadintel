@@ -27,7 +27,7 @@ function mount(){const step=$('step-2');if(!step)return;if(!$('website-scanning-
  const card=$('website-scanning-card'),ref=step.querySelector('[data-reference-intelligence-card]'),home=$('campaign-planning-host');if(ref&&ref.nextElementSibling!==card)ref.after(card);else if(!ref&&home&&card.nextElementSibling!==home)home.before(card);
  const monitoring=$('monitoring-panel');if(monitoring&&monitoring.parentElement!==$('website-scanning-monitor'))$('website-scanning-monitor').append(monitoring);
  root.LeadIntelIntelligenceSources?.mount?.();
- if(!d.querySelector('link[data-website-scanning-css]')){const link=d.createElement('link');link.rel='stylesheet';link.href='website-scanning.css?v=20261201-score-layout';link.dataset.websiteScanningCss='true';d.head.append(link);}render();
+ if(!d.querySelector('link[data-website-scanning-css]')){const link=d.createElement('link');link.rel='stylesheet';link.href='website-scanning.css?v=20261201-score-layout&fit-layout=20261203-v1';link.dataset.websiteScanningCss='true';d.head.append(link);}render();
 }
 const BRIEF_LABELS=[['ownership','Ownership'],['whatTheyDo','What they do'],['businessModel','Business model'],['size','Size'],['founded','Founded'],['headquarters','Headquarters'],['phones','Phones']];
 // Step 2 company summary. Each line links to the source that states it; unknown fields stay listed as gaps.
@@ -49,17 +49,19 @@ function fitHtml(row,key,profile){
    const reason=!key?'Add an offer and target customer in Profile to assess fit.':
      saved?.key&&saved.key!==key?'Project criteria changed. Check fit again.':
      (matches&&saved.issue)||(row.identityStatus==='verified'?'Company fit has not been assessed.':'Check the official website to assess fit.');
-   return {score:'<span class="website-scan-awaiting-score">Awaiting score</span>',details:'<p>'+esc(reason)+'</p>'};
+   return {score:'<span class="website-scan-awaiting-score">Awaiting score</span><p class="website-scan-fit-why">'+esc(reason)+'</p>',details:''};
  }
  const source=fit.evidence?.[0];
  const criteria=[profile.campaignRequirements?'Project brief':'',Object.keys(profile.fitAnswers||{}).length+' saved Profile answers'].filter(Boolean).join(' · ');
  const checks=root.LeadIntelDiscovery.projectFactChecks(candidate,profile).filter(check=>check.status==='unknown'||check.status==='mismatch');
  const question=fit.openQuestion||(fit.needStatus==='inferred'?'Does the company currently source '+fit.purchase+'?':'');
- const details='<details class="website-scan-fit-details"><summary>Fit details</summary><p>'+esc(fit.reason)+'</p><small>'+esc(criteria)+'</small>'+
+ // Owner, 3 Dec 2026: the reason sits right under the score; the evidence opens below it in the same cell.
+ const why=String(fit.reason||'').split(/(?<=[.!?])\s+/)[0];
+ const details='<p class="website-scan-fit-why">'+esc(why)+'</p><details class="website-scan-fit-details"><summary>Why this score</summary><p>'+esc(fit.reason)+'</p><small>'+esc(criteria)+'</small>'+
    checks.map(check=>'<p>'+esc(check.detail)+'</p>').join('')+
    (question?'<p><strong>Worth checking</strong> '+esc(question)+'</p>':'')+
    (S.safeUrl(source?.url)?'<details><summary>Fit evidence</summary><blockquote>'+esc(source.quote)+'</blockquote><a href="'+esc(S.safeUrl(source.url))+'" target="_blank" rel="noopener noreferrer">Company source ↗</a></details>':'')+'</details>';
- return {score:root.LeadIntelDiscoveryUI.companyFitScoreHtml(fit.fit,'Current score'),details};
+ return {score:root.LeadIntelDiscoveryUI.companyFitScoreHtml(fit.fit,'Current score')+details,details:''};
 }
 async function assessRows(rows,{signal,isCurrent,manual=false}){
  const profile=scanProfile(),engine=root.LeadIntelDiscovery;
