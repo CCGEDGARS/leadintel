@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {startBuyerJob,readBuyerJob,publicBuyerJob,commandBuyerJob} from '../src/buyer-research-store.js';
 import {putCustomerState} from '../src/customer-state.js';
-import {runBuyerResearchJobs} from '../src/buyer-research-runner.js';
+import {runBuyerResearchJobs,SHORTLIST_CONTACTS_MS} from '../src/buyer-research-runner.js';
 import '../../customer/discovery-engine.js';
 import '../../customer/company-dossier.js';
 const D=globalThis.LeadIntelDiscovery;
@@ -61,13 +61,17 @@ for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{we
  const job=await startBuyerJob(f.env,workspaceId,f.users.owner,{action:'start',candidate,peopleFirst:true,fullResearch:true,allowFreeFallback:true,...scan,decisionMakers:true});
  const input=JSON.parse(f.DB.raw.prepare('SELECT input_json FROM buyer_research_jobs WHERE id=?').get(job.id).input_json);
  assert.equal(input.decisionMakers,true);
- const phases=[];let row;
+ const phases=[];let row,budgetSpent=false;
  for(let pass=0;pass<30;pass++){
   row=await readBuyerJob(f.env,workspaceId,{id:job.id});
   if(!['queued','running'].includes(row.status))break;
+  // Owner, 2 Dec 2026: a contact stage that has used its budget must finish the search, not wait for the window.
+  if(scan.websiteScanId==='scan-exaco-shortlist'&&row.phase==='contacts'&&!budgetSpent){f.DB.raw.prepare('UPDATE buyer_research_jobs SET phase_ms=? WHERE id=?').run(SHORTLIST_CONTACTS_MS,job.id);budgetSpent=true;}
   phases.push(row.phase);
   const continueImmediately=scan.websiteScanId&&pass===0;
-  await runBuyerResearchJobs(f.env,{jobId:job.id,maxJobs:1,windowMs:continueImmediately?50000:2000,services});
+  // While the spent budget is being tested, searches are slower than the slice, as in the live runs.
+  const slow=budgetSpent&&row.phase==='contacts'?{...services,search:async(query,options)=>{await new Promise(resolve=>setTimeout(resolve,2500));return services.search(query,options);}}:services;
+  await runBuyerResearchJobs(f.env,{jobId:job.id,maxJobs:1,windowMs:continueImmediately?50000:2000,services:slow});
   if(continueImmediately)assert.equal(calls.apollo,1,'the first scheduler tick must reach identity discovery without a minute of idle time');
  }
  assert.ok(!['queued','running'].includes(row.status),'the run must finish');
@@ -86,6 +90,7 @@ for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{we
  assert.equal(calls.dossier,0);assert.equal(calls.apollo,1);assert.equal(calls.review,scan.shortlistOnly?0:1);
  const result=JSON.parse(row.result_json);
  assert.equal(row.status,'complete',JSON.stringify({status:row.status,error:row.last_error,people:result.people?.map(p=>p.name)}));
+ if(budgetSpent)assert.ok(view.diagnostics.some(d=>d.code==='shortlist_contacts_finished'),'the spent contact budget finishes the search as complete');
  const names=result.people.map(p=>p.name);
  for(const name of ['Scott Richey','Andrew Cook','Kim Cook'])assert.ok(names.includes(name),name+' in '+names.join(', '));
  for(const junk of ['Our Staff','Meet The Founders','Scott Ri***y','Gardening Tips','Customer Reviews','Toggle Essential Essential'])assert.ok(!names.includes(junk),junk);

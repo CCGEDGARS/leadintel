@@ -594,7 +594,7 @@ async function refreshCrmState({render=true}={}){
   if(render)renderAll();recoverRuntime?.();refreshed=true;return true;}finally{if(refreshCrmState.owner===owner){crmRefreshing=false;delete refreshCrmState.owner;if(refreshed)window.dispatchEvent(new CustomEvent('leadintel:crm-refreshed',{detail:{workspaceId}}));}}}
 
 function injectDiscoveryUI(){
-  if(!document.querySelector('link[data-leadintel-asset="discovery-css"]')){const link=document.createElement("link");link.rel="stylesheet";link.href=asset("discovery.css")+"&step2-contacts-css=20261202-v1&company-progress=20261109-v1&company-ranking-css=20261116-v1&company-readability-css=20261117-v1&company-review-queue=20261119-v1&company-sync-recovery=20261120-v1&review-blocked-note=20261123-v1&fit-score-colors=1&shortlist-progress=1";link.dataset.leadintelAsset="discovery-css";document.head.appendChild(link);}
+  if(!document.querySelector('link[data-leadintel-asset="discovery-css"]')){const link=document.createElement("link");link.rel="stylesheet";link.href=asset("discovery.css")+"&step2-contacts-css=20261202-v2&company-progress=20261109-v1&company-ranking-css=20261116-v1&company-readability-css=20261117-v1&company-review-queue=20261119-v1&company-sync-recovery=20261120-v1&review-blocked-note=20261123-v1&fit-score-colors=1&shortlist-progress=1";link.dataset.leadintelAsset="discovery-css";document.head.appendChild(link);}
   $("continue-to-discovery")?.remove();
   const content=document.querySelector("main.content");if(content&&!$("step-5"))content.insertAdjacentHTML("beforeend",`<section class="step-view" id="step-5" data-step="5">
     <div class="profile-header discovery-header"><div><span class="eyebrow" id="discovery-stage-kicker">Step 4 · Companies</span><h1 id="discovery-stage-title">Find your next customers</h1><p id="discovery-stage-description">LeadIntel searches the selected markets, checks public evidence, verifies company websites and ranks each match against your approved strategy.</p></div><div class="profile-header-actions"><span class="profile-status" id="discovery-status">Ready</span><button class="secondary-btn small" id="back-to-strategy" type="button">← Strategy</button></div></div>
@@ -5092,25 +5092,49 @@ function shortlistDuration(ms){
   const seconds=Math.max(0,Math.floor(ms/1000));
   return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
 }
+// Find buyers progress (owner, 2 Dec 2026): say what is happening now, why it matters and what comes next, with a
+// time estimate. Step times come from a Firecrawl timing test on exaco.com (provider time about 2 minutes) plus the
+// app's scheduling; the contact steps share one 2.5-minute budget, and the run always ends before its window.
+const SHORTLIST_STEPS=[
+  {label:'Reading the company website',why:'The staff page shows who works there and in which role.',ms:45000},
+  {label:'Finding managers on the website, in Apollo and on the web',why:'We look for up to 10 people who can decide on a purchase.',ms:90000},
+  {label:'Finding full names for staff listed by first name',why:'A full name is needed to find a direct e-mail and phone.',ms:30000},
+  {label:'Checking work e-mails',why:'A verified e-mail lets you write to the right person directly.',ms:30000},
+  {label:'Checking LinkedIn profiles and phone numbers',why:'LinkedIn shows the person still works there; a direct line is the quickest way to reach them.',ms:90000}
+];
+function shortlistStep(job){
+  const phase=job?.phase,codes=new Set((job?.diagnostics||[]).map(d=>d.code));
+  if(phase==='official')return 0;
+  if(phase==='identities'||!phase)return phase?1:0;
+  if(phase!=='contacts')return SHORTLIST_STEPS.length;
+  if(codes.has('shortlist_emails_checked'))return 4;
+  const pending=(job?.candidate?.people||[]).some(p=>!LeadIntelDiscovery.hasFullBuyerName(p.publicName||p.name));
+  return codes.has('shortlist_identities_resolved')||codes.has('shortlist_probable_surnames')||!pending?3:2;
+}
+function shortlistRemainingMs(job,step,now=Date.now()){
+  const marks=(job?.diagnostics||[]).map(d=>Date.parse(d.at)).filter(Number.isFinite);
+  const stepStart=marks.length?Math.max(...marks):Date.parse(job?.progress?.timing?.runWindow?.startedAt||job?.createdAt)||now;
+  let remaining=Math.max(15000,SHORTLIST_STEPS[step].ms-(now-stepStart));
+  for(const later of SHORTLIST_STEPS.slice(step+1))remaining+=later.ms;
+  const deadline=Date.parse(job?.progress?.timing?.runWindow?.deadlineAt);
+  return Number.isFinite(deadline)?Math.max(15000,Math.min(remaining,deadline-now)):remaining;
+}
 function websiteShortlistProgress(view,job,message){
   const status=job?.status,active=!status||['queued','running'].includes(status);
-  const phase=job?.phase;
   const started=Date.parse(job?.progress?.timing?.runWindow?.startedAt||job?.createdAt)||view.startedAt;
   const ended=Date.parse(job?.updatedAt);
   const ticking=active&&!message;
-  const activities={official:'Reading company sources',identities:'Finding and ranking managers'};
-  const outcomes={complete:'Search finished',needs_review:'Search ended with gaps',failed:'Search failed',canceled:'Search stopped'};
+  const outcomes={complete:'Search finished',needs_review:'Search finished with some checks open',failed:'Search failed',canceled:'Search stopped'};
   const missingRoster=['complete','needs_review'].includes(status)&&!job?.candidate?.buyerDiscovery?.officialStaffRoster?.length;
-  const label=message||(missingRoster?'Shortlist saved · staff directory unconfirmed':outcomes[status])||(status==='queued'?'Waiting for a worker':activities[phase]||'Starting buyer search');
-  const done=status==='complete'?2:phase==='identities'?1:Number(Boolean(job?.progress?.stages?.official));
-  const checked=Number(job?.progress?.completed)||0;
-  const last=Date.parse(job?.progress?.timing?.lastResultAt||job?.progress?.lastActivityAt);
-  const checkpoint=checked&&Number.isFinite(last)?' · Last update '+new Date(last).toLocaleTimeString():'';
+  const step=active?Math.min(shortlistStep(job),SHORTLIST_STEPS.length-1):SHORTLIST_STEPS.length;
+  const current=active?SHORTLIST_STEPS[step]:null,next=active?SHORTLIST_STEPS[step+1]:null;
+  const firstNames=step===2?(job?.candidate?.people||[]).filter(p=>!LeadIntelDiscovery.hasFullBuyerName(p.publicName||p.name)).map(p=>p.publicName||p.name).slice(0,4):[];
+  const label=message||(missingRoster?'Shortlist saved · staff directory unconfirmed':outcomes[status])||(status==='queued'&&!job?.phase?'Starting the search':current.label+(firstNames.length?' ('+firstNames.join(', ')+')':''));
   const elapsed=started&&(ticking||Number.isFinite(ended))?`<span class="shortlist-time">Elapsed <time ${ticking?'data-shortlist-clock="'+started+'"':''}>${shortlistDuration((ticking?Date.now():ended)-started)}</time></span>`:'';
-  const stage=active&&phase&&activities[phase]?activities[phase]:'';
-  const stageNumber=phase==='official'?1:phase==='identities'?2:0;
-  const info=[active&&stageNumber?'Stage '+stageNumber+' of 2'+(status==='queued'?' · '+stage:''):'',job?(checked+' saved '+(checked===1?'check':'checks')+checkpoint):''].filter(Boolean).join(' · ');
-  return `<section class="shortlist-progress" aria-label="Buyer search progress"><div><strong role="status">${esc(label)}</strong>${elapsed}</div><progress aria-label="Buyer search stages completed" max="2" ${!done&&ticking?'':'value="'+done+'"'}></progress>${info?'<small>'+esc(info)+'</small>':''}</section>`;
+  const left=ticking?shortlistRemainingMs(job,step):0;
+  const eta=ticking?(left<60000?'Less than a minute left':'About '+Math.ceil(left/60000)+' min left'):'';
+  const lines=ticking?[`Step ${step+1} of ${SHORTLIST_STEPS.length} · ${eta}`,current.why,next?'Next: '+next.label.charAt(0).toLowerCase()+next.label.slice(1):'Next: your list of managers with their contact details']:[];
+  return `<section class="shortlist-progress" aria-label="Buyer search progress"><div><strong role="status">${esc(label)}</strong>${elapsed}</div><progress aria-label="Buyer search steps completed" max="${SHORTLIST_STEPS.length}" value="${active?step:SHORTLIST_STEPS.length}"></progress>${lines.map(line=>'<small>'+esc(line)+'</small>').join('')}</section>`;
 }
 function updateShortlistClock(view){
   clearInterval(view.clock);
