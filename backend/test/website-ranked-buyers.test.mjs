@@ -302,7 +302,7 @@ test('a saved scan recovers its directory after reopening, including when a page
  await f.replace(payload,version);
  const browser=await chromium.launch({executablePath,args:['--no-sandbox']});t.after(()=>browser.close());
  const context=await browser.newContext(),page=await context.newPage();
- await context.route('**/api/buyers/research?*',previousWebsiteJob);
+
  await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
  await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.fallback():route.abort());
  async function openScan(){
@@ -341,12 +341,17 @@ test('a saved scan recovers its directory after reopening, including when a page
  // If the directory receipt was never saved, repair only this scan using
  // the public homepage's published staff link. The rest of the job is retained.
  db.prepare('DELETE FROM buyer_research_tasks WHERE job_id=? AND task_key=?').run(job.id,receipt.task_key);
+ checkpoint.people=[];checkpoint.buyerDiscovery.pool=[];
+ db.prepare('UPDATE buyer_research_jobs SET result_json=? WHERE id=?').run(JSON.stringify(checkpoint),job.id);
  await openScan();
- try{await panel.getByRole('button',{name:'Read company staff directory'}).click({timeout:12000});}catch(error){throw Error('Missing recovery action: '+(await panel.innerText()).slice(0,2000),{cause:error});}
+ await panel.getByText('Shortlist saved · staff directory unconfirmed').waitFor();
+ await page.getByRole('button',{name:'Find buyers',exact:true}).filter({visible:true}).click();
  await assertRoster();
  assert.equal(f.calls.filter(call=>call.action==='read_staff').length,1);
  assert.equal(f.calls.filter(call=>call.action==='start').length,commands);
  const repaired=readBuyerCheckpoint(db.prepare('SELECT result_json FROM buyer_research_jobs WHERE id=?').get(job.id).result_json);
+ assert.ok(repaired.buyerDiscovery.pool.some(p=>p.name==='Alice Berg'));
+ await openScan();await assertRoster();
  assert.deepEqual(repaired.buyerDiscovery.officialStaffRoster.map(p=>p.name),['Robert Lund','Alice Berg']);
 });
 

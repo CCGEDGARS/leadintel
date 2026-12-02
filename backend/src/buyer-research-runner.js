@@ -1,6 +1,6 @@
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimitMessage} from './buyer-checkpoint.js';
 import {checkFreeEmails} from './firecrawl-buyer-email.js';
-import {websiteStaffCards,officialStaffRoster,restoreDirectHeadings} from './website-contact-staff.js';
+import {websiteStaffCards,officialStaffRoster,restoreDirectHeadings,publishedDirectoryLinks,readPublishedRoster,mergePublishedStaff} from './website-contact-staff.js';
 import {savedFastResearch} from './fast-research-evidence.js';
 import {planBuyerSearch} from './buyer-search-plan.js';
 import {buyerRunWindow,BUYER_RUN_WINDOW_REASON} from './buyer-research-window.js';
@@ -197,7 +197,9 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    const supplied=[page.url,page.metadata?.sourceURL,page.metadata?.url].filter(v=>v!==undefined&&v!==null).map(C.url),actual=supplied[0]||C.url(url),text=D.withoutInlineData(page.markdown||page.content||page.text||'').slice(0,60000);
    if(!actual||!D.buyerSourceReadLocation(candidate,url,page,{move:true})||!text.trim())throw Error('Source read empty or attribution metadata conflicts');
    const trace=page.researchTrace||raw.researchTrace||[];if(trace.length)trace.forEach(observe);else{const provider=({'direct-fallback':'direct','scrapling-fallback':'scrapling',firecrawl:'firecrawl'})[page.metadata?.source];if(provider)observe({provider,operation:'extract',status:'succeeded',results:1});}
-   return readProjection({url:actual,markdown:text,links:Array.isArray(page.links)?page.links.slice(0,100):[],metadata:{sourceURL:actual,statusCode:200,source:page.metadata?.source||'unknown'},researchTrace:page.researchTrace||raw.researchTrace||[],sourceRead:true,extractedAt:new Date().toISOString()},url);
+   let links=Array.isArray(page.links)?page.links:[];
+   if(input.shortlistOnly&&D.canonicalDomain(actual)===candidate.domain)links=[...new Set([...publishedDirectoryLinks({...page,url:actual},candidate.domain),...links])];
+   return readProjection({url:actual,markdown:text,links:links.slice(0,100),metadata:{sourceURL:actual,statusCode:200,source:page.metadata?.source||'unknown'},researchTrace:page.researchTrace||raw.researchTrace||[],sourceRead:true,extractedAt:new Date().toISOString()},url);
   });
   const allRows=async()=>{
    // Read bodies own factual attribution. A large search index must not evict
@@ -268,7 +270,11 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const diagnostics=parse(row.diagnostic_json,[]);
   if(rescopeOfficial)diagnostics.push({phase:'official',reason:'Resuming the contact-source objective after a legacy financial-archive limit; completed source tasks retained',at:new Date().toISOString()});
   const settleQuality=async()=>{
-   if(input.shortlistOnly){status='complete';return;}
+   if(input.shortlistOnly){
+    status=candidate.buyerDiscovery?.officialStaffRoster?.length?'complete':'needs_review';
+    if(status==='needs_review')diagnostics.push({phase:'done',code:'shortlist_staff_gap',reason:'The shortlist is saved. Staff directory coverage is unconfirmed.',at:new Date().toISOString()});
+    return;
+   }
    if(decisionMakers){status=candidate.people?.length?'complete':'needs_review';if(!candidate.people?.length)diagnostics.push({phase:'done',reason:'No decision-makers were supported by the checked sources',at:new Date().toISOString()});return;}
    const quality=input.paidResearch?(await publicBuyerJob(env,{...row,result_json:JSON.stringify(candidate)})).quality:D.buyerQualityAssessment(candidate,{contactOptions});
    const scopedComplete=input.scope==='selected_buyers'&&quality.researchPassed&&quality.aiReviewStatus==='complete'&&!(candidate.publicResearch.conflicts||[]).length;
@@ -314,6 +320,19 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    if(fastEvidence?.staff?.length)addIdentities(fastEvidence.staff);
    if(fastEvidence?.pages.size||!candidate.people?.length&&rows.some(r=>r.sourceRead)){acquiredRows=rows.filter(r=>r.sourceRead);acquirePeople();}
     if(fastEvidence?.active&&input.fullResearch)throw Object.assign(Error('Waiting for Fast research to finish its source checks.'),{code:'FAST_RESEARCH_ACTIVE'});
+   if(input.shortlistOnly&&phase==='identities'&&!candidate.buyerDiscovery?.officialStaffRoster?.length){
+    // A provider can return homepage content without its navigation. Read the
+    // published directory before ranking and retain first-name-only staff, too.
+    if(!diagnostics.some(d=>d.code==='staff_directory_checked')){
+     let staff;
+     try{staff=await readPublishedRoster(candidate,services.readStaffPage||fetchDirectPublicPage,controller.signal);}
+     catch(error){if(sliceEnds(error))throw error;}
+     await guard();
+     if(staff?.roster.length)mergePublishedStaff(candidate,staff,input.profile);
+     diagnostics.push({phase,code:'staff_directory_checked',reason:staff?.roster.length?
+      'Read '+staff.roster.length+' people from the official website.':staff?'No readable staff cards were found on the official website.':'The official staff directory could not be read.',at:new Date().toISOString()});
+    }
+   }
    if(input.scope!=='selected_buyers'&&!apolloIdentityChecked&&['identities','contacts','review','paid'].includes(phase)){
     const before=new Set((candidate.people||[]).map(person=>person.id));
     const directory=await discoverApolloBuyerIdentities({candidate,profile:input.profile,task,guard,record:observe,observed:input.apolloIdentityReceipts,savedDirectory:fastEvidence?.directory,
