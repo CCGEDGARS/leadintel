@@ -110,3 +110,25 @@ html.leadintel-copilot-ready body{transition:padding-right .28s cubic-bezier(.2,
 .copilot-grounding p {margin:6px 0;line-height:1.5;}
 .copilot-evidence-row {padding:8px 0;border-top:1px solid #526077;}
 .copilot-grounding .copilot-evidence-warning {color:#ffd58a;}
+
+/* Private Suggestions pilot. Hidden views must override the drawer's default flex/grid styling. */
+.leadintel-copilot-drawer .copilot-view-tabs[hidden],
+.leadintel-copilot-drawer .copilot-body[hidden],
+.leadintel-copilot-drawer .copilot-head-actions[hidden],
+.leadintel-copilot-drawer .leadintel-advice-inbox[hidden]{display:none}
+.copilot-view-tabs{grid-column:1/-1;display:flex;gap:8px}
+.copilot-view-tabs button,.leadintel-advice-card button,.leadintel-advice-card input,.leadintel-advice-card select{font:inherit;color:#e2e8f0;background:#242e43;border:1px solid #57647d;border-radius:8px;padding:8px}
+.copilot-view-tabs button[aria-selected="true"]{border-color:#e5c270;color:#e5c270}
+.leadintel-advice-inbox{flex:1 1 auto;min-height:0;overflow:auto;padding:16px 18px;color:#dbe5f4;overflow-wrap:anywhere}
+.leadintel-advice-inbox [role="status"]:empty{display:none}
+.leadintel-advice-card{margin:0 0 12px;padding:14px 16px;border:1px solid #3e4a60;border-radius:12px;background:#1c2338}
+.leadintel-advice-card h3{margin:6px 0;color:#f8fafc;font-size:16px}
+.leadintel-advice-card p{margin:7px 0;line-height:1.45}
+.leadintel-advice-card a,.leadintel-advice-status{color:#e5c270}
+.leadintel-advice-card button{margin-top:8px}
+.leadintel-advice-card details{margin-top:10px}
+.leadintel-advice-card fieldset{margin:10px 0 0;min-inline-size:0}
+.leadintel-advice-card label,.leadintel-advice-card label input{display:block;width:100%;box-sizing:border-box}
+.leadintel-advice-card label{margin-bottom:8px}
+
+.leadintel-advice-card label[hidden]{display:none}
