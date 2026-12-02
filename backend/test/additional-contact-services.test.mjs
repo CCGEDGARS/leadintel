@@ -473,3 +473,24 @@ test('Firecrawl requires per-buyer email approval, keeps a valid-only result and
  assert.equal((await lookupAdditionalEmail(f.env,f.context,'c',input,deps)).cached,true);
  assert.equal(dispatched,1);
 });
+
+test('a clicked Paid e-mail may fall back to Treg when Apollo is the saved provider, but never automatically',async()=>{
+ const f=fixture();f.raw.exec("INSERT INTO additional_contact_policies(workspace_id,enabled,phone_enabled,provider,max_per_company) VALUES('w',1,0,'apollo',1)");
+ f.deps.credential=async()=>({configured:true});let treg=0;f.deps.findTreg=async()=>{treg++;return {research:{status:'not_found'}};};
+ await lookupAdditionalEmail(f.env,f.context,'c',{person_id:'p0',provider:'treg',approved:true},f.deps);
+ assert.equal(treg,1,'manual approved e-mail fallback ran');
+ await assert.rejects(lookupAdditionalEmail(f.env,f.context,'c',{person_id:'p1',provider:'treg',automatic:true},f.deps),/off|approved|approval|deactivated|strongest|review/i);
+ await assert.rejects(lookupAdditionalEmail(f.env,f.context,'c',{person_id:'p1',provider:'treg',approved:true,data_lookup:true,phone_approved:true,email_lookup:false},f.deps),/off|approved|approval|deactivated/i,'phone is not opened by the e-mail fallback');
+ assert.equal(treg,1);
+});
+
+test('Paid phone: Apollo first; when Apollo has no record of the person, Treg searches instead',async()=>{
+ const f=fixture();f.raw.exec("INSERT INTO additional_contact_policies(workspace_id,enabled,phone_enabled,provider,max_per_company) VALUES('w',1,0,'apollo',1)");
+ f.deps.credential=async()=>({configured:true});
+ f.deps.resolvePhoneIdentity=async()=>{throw Object.assign(Error('No unique provider identity matched this qualified buyer'),{status:409,code:'ADDITIONAL_CONTACT_NO_APOLLO_IDENTITY'});};
+ const asked=[];f.deps.findTreg=async(...args)=>{asked.push(args);return {research:{status:'not_found'}};};
+ const result=await lookupAdditionalEmail(f.env,f.context,'c',{person_id:'p0',provider:'treg',approved:true,phone_sequence:true,data_lookup:true,phone_approved:true,email_lookup:false},f.deps);
+ assert.equal(asked.length,1);assert.deepEqual(result.fallback,{from:'apollo',to:'treg',reason:'Apollo has no record of this person.'});
+ f.deps.credential=async()=>({configured:false});
+ await assert.rejects(lookupAdditionalEmail(f.env,f.context,'c',{person_id:'p1',provider:'treg',approved:true,phone_sequence:true,data_lookup:true,phone_approved:true,email_lookup:false},f.deps),/Treg is not connected/);
+});

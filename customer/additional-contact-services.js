@@ -250,8 +250,12 @@
         if(busyPolicy)throw Error('Paid service preferences are changing. Retry after saving finishes.');
         const authority=authoritySignature(),checkAuthority=()=>{check();if(authority!==authoritySignature())throw Error('Paid service approval, connection or limits changed. Review current settings and retry.');};
         const phoneSequence=phoneOnly&&!automatic;
-        const tregReady=(dataLookup||policy.provider==='treg')&&treg?.configured&&treg.source==='customer';
-        const apolloReady=!dataLookup&&policy.provider!=='treg'&&provider?.configured&&provider.source==='customer'&&provider.metadata?.email_enrichment_enabled===true;
+        // Owner spec 2 Dec 2026: a clicked Paid e-mail can use both Apollo and Treg, one after the other; the first that
+        // finds a contact ends the sequence, so nothing is charged twice. Each provider other than the saved default asks first.
+        const manualEmail=paidOnly&&emailOnly&&!automatic&&policy.enabled===true;
+        const tregReady=(dataLookup||policy.provider==='treg'||manualEmail)&&treg?.configured&&treg.source==='customer';
+        const apolloReady=!dataLookup&&(policy.provider!=='treg'||manualEmail)&&provider?.configured&&provider.source==='customer'&&provider.metadata?.email_enrichment_enabled===true;
+        const apolloMatched=person.identitySource==='apollo'||/^[0-9a-f]{24}$/i.test(String(person.id))||(person.identitySourceIds||[]).length>0;
         const hunterReady=!dataLookup&&policy.provider!=='treg'&&!automatic&&hunter?.configured&&hunter.source==='customer'&&hunter.metadata?.additional_verification_enabled===true;
         let useFirecrawl=false;
         if(paidOnly&&emailOnly&&!automatic&&policy.enabled&&firecrawl?.configured&&firecrawl.source==='customer'){
@@ -261,7 +265,7 @@
           useFirecrawl=choice===true;
         }
         if(!useFirecrawl&&!phoneSequence&&!tregReady&&!apolloReady&&!hunterReady)throw Error('Connect Treg in Settings before paid email research.');
-        for(const service of useFirecrawl?['firecrawl']:phoneSequence?['treg']:[...(tregReady?['treg']:[]),...(apolloReady?['apollo']:[]),...(hunterReady?['hunter']:[])]){
+        for(const service of useFirecrawl?['firecrawl']:phoneSequence?['treg']:[...(apolloMatched&&manualEmail?[...(apolloReady?['apollo']:[]),...(tregReady?['treg']:[])]:[...(tregReady?['treg']:[]),...(apolloReady?['apollo']:[])]),...(hunterReady?['hunter']:[])]){
           check();const name=service==='firecrawl'?'Firecrawl':service==='treg'?'Treg':service==='apollo'?'Apollo':'Hunter';
           if(phoneOnly&&policy.provider==='treg'&&!policy.phoneEnabled)throw Error('Paid phone search is off. Activate it in Setup.');
           if(emailOnly&&!policy.enabled)throw Error('Paid email search is off. Activate it in Step 1 or Settings.');
@@ -344,6 +348,11 @@
             receipts.push(`${/^ADDITIONAL_CONTACT_(?:DAILY|MONTHLY|COMPANY)_LIMIT$/.test(error.code||'')?'LeadIntel · blocked':name+' · error'}: ${error.message}`);record(candidate,person,receipts.join(' · '),{status:'error',lookup:{provider:service,phone:includePhone,email:includeEmail,code:error.code||'PROVIDER_ERROR'}});
             // A failed provider is visible and does not impersonate a successful zero-result search.
           }finally{root.clearInterval(progressTimer);paidProgress.delete(identity);adapter.pending(candidate,pendingPerson,false,pendingToken);if(current())adapter.render();}
+        }
+        if(receipts.length&&!phoneSequence&&current()){
+          const tried=[...new Set(receipts.map(row=>row.split(' · ')[0]))].join(' and ');
+          const message='No work '+(phoneOnly?'phone':'e-mail')+' found for '+(person.publicName||person.name)+' by '+tried+'.';
+          record(candidate,person,receipts.join(' · ')+' · '+message);adapter?.toast?.(message);
         }
         return false;
       }catch(error){if(current()){record(candidate,person,error.message,{status:'error',lookup:{provider:policy?.provider||'unknown',phone:!emailOnly&&(phoneOnly||dataLookup&&policy?.phoneEnabled===true),email:!phoneOnly&&(emailOnly||policy?.provider!=='treg'||policy?.enabled===true),code:error.code||'CONTACT_CHECK_BLOCKED'}});adapter.toast?.(error.message);}return false;}
