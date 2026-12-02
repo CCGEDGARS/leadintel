@@ -420,7 +420,24 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     if(profiled.length)candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),pool:D.mergeBuyerPool(candidate.buyerDiscovery?.pool||candidate.people||[],profiled,input.profile)};
     candidate.people=D.retainBuyerIdentities(D.mergeBuyerPool(candidate.people||[],[...trace.people,...profiled],input.profile),input.profile,candidate).slice(0,10);acquirePeople();phase=nextPhase[phase];}
    }else if(phase==='contacts'){
-    if(candidate.people?.length){
+    const selected=input.sourceShortlistId&&input.candidate.people[0];
+    const currentPerson=selected&&candidate.people.find(p=>String(p.id)===String(selected.id));
+    if(selected&&!D.hasFullBuyerName(currentPerson?.publicName||currentPerson?.name)){
+     const sourceRows=[...rows];
+     if(D.canonicalDomain(selected.publicNameUrl)===candidate.domain){
+      try{sourceRows.push(await read(selected.publicNameUrl));}
+      catch(error){if(sliceEnds(error))throw error;}
+     }
+     const resolved=await D.resolvePendingBuyerIdentities([{...selected,identityStatus:'pending'}],sourceRows,candidate,input.profile,query=>search(query+' "'+candidate.domain+'"'));
+     await guard();
+     const person=resolved.people[0],verified=person.identityStatus==='confirmed'&&D.hasFullBuyerName(person.publicName||person.name)&&Boolean(person.publicNameUrl);
+     candidate.people=[verified?person:selected];
+     candidate.buyerDiscovery.pool=candidate.people;
+     const reason=verified?'Full name matched to company and role.':resolved.diagnostics[0]?.rejectionReason||'Full name could not be confirmed.';
+     diagnostics.push({phase,code:verified?'selected_identity_confirmed':'selected_identity_unresolved',reason,at:new Date().toISOString()});
+     if(!verified){status='needs_review';report.status='partial';}
+    }
+    if(status==='queued'&&candidate.people?.length){
      const checkedEmailOwners=new Set();
      const checkPriorityEmails=async()=>{
       if(!input.emailWaterfallVersion||!(input.fullResearch||input.sourceShortlistId||freeContactChecks||input.recheck))return;
@@ -445,7 +462,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      if(report.status==='complete'||!changed&&report.stopReason!=='time_budget'&&!retryable){
       phase=nextPhase[phase];
      }
-    }else{diagnostics.push({phase,reason:'No complete buyer identities were supported by the available sources',at:new Date().toISOString()});phase=nextPhase[phase];}
+    }else if(!candidate.people?.length){diagnostics.push({phase,reason:'No complete buyer identities were supported by the available sources',at:new Date().toISOString()});phase=nextPhase[phase];}
    }else if(phase==='review'){
     // The HTTP wake owns 18s; the configured reviewer and its fallback own 45s.
     // Yield before dispatch instead of spending a shortened failed attempt.

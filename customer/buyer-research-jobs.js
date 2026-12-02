@@ -139,10 +139,16 @@
           owner.people=owner.people.filter(p=>!displaced.includes(p));
         }
       }
-      for(const person of (unchanged?[]:source.people||[]).slice(0,10)){
+      const selectedProfile=options.shortlistId&&job.input?.sourceShortlistId===options.shortlistId;
+      const incomingPeople=selectedProfile?job.candidate?.people:source.people;
+      for(const person of (unchanged?[]:incomingPeople||[]).slice(0,10)){
         const existing=byId.get(String(person.id));if(selected&&!selected.has(String(person.id)))continue;
         if(existing){
-          if(personIdentity(existing)!==personIdentity(person))continue;
+          if(personIdentity(existing)!==personIdentity(person)){
+            const original=job.input?.originalPerson;
+            if(!selectedProfile||personIdentity(existing)!==personIdentity(original)||person.identityStatus!=='confirmed'||!person.publicNameUrl||
+              !job.diagnostics?.some(d=>d.code==='selected_identity_confirmed'))continue;
+          }
           const local={...pick(existing,LOCAL_PERSON),...scope.localEdits(existing)},next=bounded(person);
           // Sparse checkpoints must not discard accepted, sourced channels.
           for(const field of ['publicEmail','publicEmailUrl','publicEmailSourceCheck','publicPhone','publicPhoneUrl','publicLinkedinUrl','publicNameUrl'])if(!next[field]&&existing[field])next[field]=existing[field];
@@ -219,7 +225,7 @@
       const entry={scope,controller,promise:null,readOnly,fullResearch:options.fullResearch===true};
       entry.promise=(async()=>{
         if(options.shortlistId){
-          const job=await request(scope,'POST',{action:'open_profile',jobId:options.shortlistId,websiteScanId:options.parentScanId,personId:scope.personIds[0]},null,controller);
+          const job=await request(scope,'POST',{action:'open_profile',jobId:options.shortlistId,websiteScanId:options.parentScanId,personId:scope.personIds[0],retryIdentityJobId:options.retryIdentityJobId},null,controller);
           if(job?.input?.scope!=='selected_buyers'||stable(job.input.personIds)!==stable(scope.personIds))throw Error('The saved profile does not match the selected buyer.');
           return observe(scope,job,options,controller);
         }
