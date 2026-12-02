@@ -79,6 +79,15 @@ test('a title in Title Case that is a role, and a name with a lower-case particl
  assert.deepEqual(people(page),[['Karla Holm','Senior Projektleder'],['Jonas Berg','Teknisk Designer'],['Jon van Dijk','Assisterende Værkfører']]);
 });
 
+// Live on 2 Dec 2026 (hedema.dk, job a92e7f43): two of fourteen people with a personal address had the title "Teknisk
+// Salg" under a heading with their name. Two capitalised words read like a name, the title ends in no role noun, and the
+// search for the name stopped there. A title whose last word is a department ("Salg", "Indkøb", "Production Management") is a title.
+test('a title in Title Case that ends in a department gives the person named above it',()=>{
+ const card=(name,title,local)=>`![](https://eksempel-smedie.dk/u/p.jpg)\n#### ${name}\n${title}\n${mail(local)}\n[+45 70 00 00 01](tel:+4570000001)`;
+ const page=['## Mød teamet',card('Jens Karlsen','Teknisk Salg','jk'),card('Rikke Jakobsen','Teknisk Salg','rj'),card('Søren Holm','Produktionschef','sh'),card('Mette Lund','Strategisk Indkøb','ml'),card('Malik Kaya','Daily Production Management','mk')].join('\n');
+ assert.deepEqual(people(page).sort(),[['Jens Karlsen','Teknisk Salg'],['Malik Kaya','Daily Production Management'],['Mette Lund','Strategisk Indkøb'],['Rikke Jakobsen','Teknisk Salg'],['Søren Holm','Produktionschef']]);
+});
+
 test('a second name under a name is still no title',()=>{
  assert.deepEqual(people(`### Karla Holm\n\nJonas Salgaard\n\n${mail('kh')}`),[]);
 

@@ -442,7 +442,10 @@
     const nameShape=text=>/^\p{Lu}[\p{L}’'.-]+(?: (?:\p{Lu}(?! *$)[\p{L}’'.-]*|van|von|de|der|den|af|ten|ter)){0,3} \p{Lu}[\p{L}’'.-]+$/u.test(text)&&hasFullBuyerName(text);
     // A title in Title Case reads like a name ("Senior Projektleder"). It is a title when it is a role label and its last
     // word ends in a role noun; a surname that merely holds a role word ("Salgaard") stays a name.
-    const titleCaseRole=text=>staffRoleLabel(text)&&/(?:leder|chef|direktør|fører|designer|manager|ingeniør|tekniker|konstruktør|koordinator|assistent|ansvarlig|medarbejder|rådgiver|konsulent|sælger|indkøber|planlægger|controller|bogholder|engineer|director|officer|specialist|supervisor|planner|purchaser|coordinator|technician|accountant|developer|consultant|advisor)$/i.test(text);
+    // So is a title whose last word is a department ("Teknisk Salg", "Strategisk Indkøb"): a whole word, never the
+    // beginning of a surname.
+    const departmentTitle=text=>/(?:^|\s)(?:salg|indkøb|produktion|kvalitet|økonomi|regnskab|bogholderi|logistik|lager|administration|marketing|service|support|udvikling|konstruktion|montage|sales|purchasing|procurement|production|quality|finance|accounting|logistics|operations|engineering|development|management)$/i.test(text);
+    const titleCaseRole=text=>staffRoleLabel(text)&&(/(?:leder|chef|direktør|fører|designer|manager|ingeniør|tekniker|konstruktør|koordinator|assistent|ansvarlig|medarbejder|rådgiver|konsulent|sælger|indkøber|planlægger|controller|bogholder|engineer|director|officer|specialist|supervisor|planner|purchaser|coordinator|technician|accountant|developer|consultant|advisor)$/i.test(text)||departmentTitle(text));
     const people=new Map();
     lines.forEach((line,index)=>{
       for(const address of new Set((line.raw.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(value=>value.toLowerCase()))){
@@ -3694,7 +3697,10 @@
       return !u.search&&parts.length>0&&parts.length<=2&&parts.every(part=>sections.has(part));
     };
     const contactNavigation=(url,label='')=>contactDestination(url,label)||!financialArchive(url,label)&&contactContainer(url);
-    const add=(url,source=null,first=false)=>{url=contactResearchUrl(url);if(!url||!(official(url)||url.startsWith('https:')&&(savedCompanyContactSource(source,candidate)||companyPublicationUrl(url,candidate))))return;const key=canonicalBuyerSource(url);if(!planned.has(key)){if(planned.size>=120){sourceLimit=true;return;}planned.set(key,url);}if(readKeys.has(key)||completedKeys.has(key)||queue.has(key))return;queue.set(key,{url,source,priority:(first?Math.min(-1,priority(url)):priority(url))+(previous?.research?.reads?.some(row=>row.url===url&&row.status==='failed')?20:0)});};
+    // A picture is never a contact source, whichever way its address arrives: from a page, a search or a saved person.
+    // The file type may stand in the path or in a parameter ("/f/thumb?src=%2Fblog%2Fa.jpg&w=370").
+    const picture=url=>{try{const u=new URL(url),type=/\.(?:jpe?g|png|gif|webp|svg|avif|bmp|ico)(?:$|[&#])/i;return type.test(u.pathname)||type.test(u.search);}catch{return false;}};
+    const add=(url,source=null,first=false)=>{url=contactResearchUrl(url);if(!url||picture(url)||!(official(url)||url.startsWith('https:')&&(savedCompanyContactSource(source,candidate)||companyPublicationUrl(url,candidate))))return;const key=canonicalBuyerSource(url);if(!planned.has(key)){if(planned.size>=120){sourceLimit=true;return;}planned.set(key,url);}if(readKeys.has(key)||completedKeys.has(key)||queue.has(key))return;queue.set(key,{url,source,priority:(first?Math.min(-1,priority(url)):priority(url))+(previous?.research?.reads?.some(row=>row.url===url&&row.status==='failed')?20:0)});};
     const links=row=>{
       if(!official(row.url))return;
       for(const link of companyContactLinks(row)){

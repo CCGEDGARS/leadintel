@@ -220,8 +220,10 @@ export async function fetchDirectPublicPage(value,{signal=AbortSignal.timeout(10
     if(!sitemap&&contentType&&!contentType.includes('text/html')&&!contentType.includes('application/xhtml+xml')&&!contentType.includes('text/plain'))throw new Error('Website did not return readable text');
     const declared=Number(response.headers.get('content-length')||0);if(declared>MAX_DIRECT_PAGE_BYTES)throw new Error('Website page is too large to read safely');
     const raw=await boundedPageText(response,signal);
-    const links=[...raw.matchAll(sitemap?/<loc>\s*([^<]+)\s*<\/loc>/gi:/<a\b[^>]*href=["']([^"']+)["']/gi)].map(match=>publicResearchUrl(decodeHtmlEntities(match[1]),current.href)?.href).filter(Boolean).slice(0,500);
-    const text=sitemap?'# Sitemap\n'+links.map(link=>'['+link+']('+link+')').join('\n'):contentType.includes('text/plain')?clean(raw,MAX_DIRECT_PAGE_CHARS):htmlText(raw,current.href);if(!text)throw new Error('No readable website content was returned');
+    // A document's relative links resolve against its base address when it declares one (<base href>), as in a browser.
+    const baseHref=sitemap?'':raw.match(/<base\b[^>]*\bhref\s*=\s*["']([^"']+)["']/i)?.[1]||'',base=baseHref&&publicResearchUrl(decodeHtmlEntities(baseHref),current.href)?.href||current.href;
+    const links=[...raw.matchAll(sitemap?/<loc>\s*([^<]+)\s*<\/loc>/gi:/<a\b[^>]*href=["']([^"']+)["']/gi)].map(match=>publicResearchUrl(decodeHtmlEntities(match[1]),base)?.href).filter(Boolean).slice(0,500);
+    const text=sitemap?'# Sitemap\n'+links.map(link=>'['+link+']('+link+')').join('\n'):contentType.includes('text/plain')?clean(raw,MAX_DIRECT_PAGE_CHARS):htmlText(raw,base);if(!text)throw new Error('No readable website content was returned');
     const title=contentType.includes('text/plain')?'':htmlMeta(raw,'title');const description=contentType.includes('text/plain')?'':htmlMeta(raw,'description');
     return {success:true,data:{markdown:text,links,metadata:{title:sitemap?'Sitemap':title||current.hostname,description,sourceURL:current.href,url:current.href,statusCode:response.status,source:'direct-fallback'}}};
   }
