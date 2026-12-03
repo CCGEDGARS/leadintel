@@ -2037,11 +2037,13 @@ async function refreshStrategyHandoffFreshness(){
   // The review is an approval gate: confirm no other session saved a newer
   // workspace version while this tab was open. Dirty/conflict states are
   // handled by the existing sync-conflict flow and report checked:false.
-  const dialog=$("strategy-handoff-dialog");if(!dialog)return;
-  const result=await window.LeadIntelServerBridge?.workspaceFreshness?.();
-  if(!dialog.open||result?.checked!==true||result.stale!==true)return;
-  dialog.dataset.staleWorkspace="true";
-  const notice=$("strategy-handoff-stale");if(notice)notice.hidden=false;
+  try{
+    const dialog=$("strategy-handoff-dialog");if(!dialog)return;
+    const result=await globalThis.LeadIntelServerBridge?.workspaceFreshness?.();
+    if(!dialog.open||result?.checked!==true||result.stale!==true)return;
+    dialog.dataset.staleWorkspace="true";
+    const notice=$("strategy-handoff-stale");if(notice)notice.hidden=false;
+  }catch{/* The probe is best-effort: a failed check never blocks the review. */}
 }
 function closeStrategyHandoff(){
   const dialog=$("strategy-handoff-dialog");
