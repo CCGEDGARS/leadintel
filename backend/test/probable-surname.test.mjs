@@ -32,3 +32,17 @@ test('commenters, reviewers, former staff and disagreeing sources give no surnam
  assert.equal(D.probableBuyerSurname(michael,[signalhire,{url:'https://x.example/2',title:'',description:'Michael Stone · Exaco Trading · Sales Manager'}],candidate),null);
  assert.equal(D.probableBuyerSurname({...michael,name:'Michael Cook'},[signalhire],candidate),null,'a full name is left alone');
 });
+
+test('the LinkedIn company page address gives the trading name when the company pages do not (owner run, 3 Dec)',()=>{
+ const live={company:'EXACO',domain:'exaco.com',market:'United States',buyerDiscovery:{pool:[{organization:'Exaco'}]},people:[]};
+ const linkedin={url:'https://www.linkedin.com/company/exaco-trading-co',title:'Exaco',description:'Website: https://www.exaco.com/. Industry: Wholesale ; Headquarters: Pflugerville, Texas'};
+ assert.deepEqual(D.companyNameVariants(live,[linkedin]),['EXACO','Exaco Trading']);
+ assert.equal(D.probableSurnameQuery(michael,live,[linkedin]),'"Exaco Trading" "Michael" "Sales Manager"');
+ assert.equal(D.probableBuyerSurname(michael,[signalhire],live,[linkedin]).name,'Michael Cook');
+});
+
+test('a LinkedIn company page that does not name the website, or another brand, adds no name',()=>{
+ const live={company:'EXACO',domain:'exaco.com',people:[]};
+ assert.deepEqual(D.companyNameVariants(live,[{url:'https://www.linkedin.com/company/exaco-trading-co',title:'Exaco',description:'Industry: Wholesale'}]),['EXACO']);
+ assert.deepEqual(D.companyNameVariants(live,[{url:'https://www.linkedin.com/company/execo-legal',title:'Execo',description:'Website: https://exaco.com'}]),['EXACO']);
+});

@@ -70,8 +70,8 @@ test('a saved website scan starts the ranked public job and opens Messages for i
   assert.deepEqual(await roster.locator('li strong').allTextContents(),['Robert Lund','Alice Berg']);
   assert.deepEqual(await roster.locator('li a').allTextContents(),['Source','Source']);
   // Each listed staff member says whether they are in the buyer list or offers Research (owner request, 2 Dec 2026).
-  const statuses=await roster.locator('li').evaluateAll(rows=>rows.map(row=>row.querySelector('[data-open-scan-person]')?'research':(row.textContent.match(/In buyer list #\d+/)||['none'])[0]));
-  assert.ok(statuses.every(status=>status==='research'||/^In buyer list #\d+$/.test(status)),statuses.join(', '));
+  const statuses=await roster.locator('li').evaluateAll(rows=>rows.map(row=>row.querySelector('[data-open-scan-person]')?'research':(row.textContent.match(/Buyer #\d+/)||['none'])[0]));
+  assert.ok(statuses.every(status=>status==='research'||/^Buyer #\d+$/.test(status)),statuses.join(', '));
   await roster.locator('summary').click();
  };
  await assertRoster();
@@ -373,7 +373,7 @@ test('a saved scan recovers its directory after reopening, including when a page
  const matched=panel.locator('.website-shortlist-person').filter({hasText:'Dana Smith'});
  const published=matched.getByRole('link',{name:/dana@forge.example/});
  await published.waitFor();assert.equal(await published.getAttribute('href'),documentUrl);
- await matched.getByRole('button',{name:'Proceed'}).click();
+ await matched.getByRole('button',{name:'Open',exact:true}).click();
  await panel.locator('.buyer-four-actions').waitFor();
  await panel.getByText('dana@forge.example',{exact:true}).first().waitFor();
  assert.equal(db.prepare('SELECT count(*) n FROM buyer_research_jobs WHERE id<>?').get(job.id).n,1);
@@ -437,7 +437,7 @@ for(const partial of [false,true])test(partial?'An unresolved profile explains t
  const personId=await row.locator('button').getAttribute('data-open-scan-person');
  async function select(){
   const response=page.waitForResponse(r=>r.request().method()==='POST'&&r.request().postDataJSON()?.action==='open_profile');
-  await row.getByRole('button',{name:'Proceed'}).click();const res=await response;assert.equal(res.status(),200,await res.text());
+  await row.getByRole('button',{name:'Open',exact:true}).click();const res=await response;assert.equal(res.status(),200,await res.text());
   assert.deepEqual((await panel.locator('.buyer-four-actions button').allTextContents()).map(label=>label==='Refreshing…'?'Refresh':label),['Paid email','Paid phone','Refresh','Proceed']);
  }
  await select();

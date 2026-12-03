@@ -2179,6 +2179,15 @@
       const text=String(row?.markdown||row?.content||row?.description||'').slice(0,60000);
       for(const hit of text.matchAll(new RegExp('\\b('+own.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s+(?:Trading|USA|OpCo|International|Industries)(?:\\s+(?:Co|Company|Inc|LLC|Ltd))?)\\b','gi')))pageNames.push(hit[1]);
     }
+    // The company's LinkedIn page names it by its trading name in the address ("linkedin.com/company/exaco-trading-co"),
+    // even when its title is only the brand. Counted only when the result names the company's own website.
+    if(own&&ownDomain)for(const row of rows||[]){
+      const slug=String(row?.url||'').match(/^https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/company\/([a-z0-9-]+)\/?(?:[?#].*)?$/i)?.[1];
+      if(!slug||!slug.toLowerCase().startsWith(own.toLowerCase()+'-'))continue;
+      const text=String([row?.title,row?.description,row?.markdown].filter(Boolean).join(' ')).slice(0,20000).toLowerCase();
+      if(!text.includes(ownDomain.toLowerCase()))continue;
+      pageNames.push(slug.split('-').filter(Boolean).map(word=>word[0].toUpperCase()+word.slice(1)).join(' '));
+    }
     const names=[candidate.company,...pageNames,candidate.legalName,...(candidate.buyerDiscovery?.pool||[]).map(p=>p.organization||p.organization_name),...(candidate.people||[]).map(p=>p.organization)]
       .map(value=>clean(value).replace(/[®™]/g,'').replace(/\s+-\s+.*$/,'').replace(/[,\s]+(?:co|inc|llc|ltd|corp|company|gmbh|ab|as|oy|sia|plc)\.?$/i,'').trim()).filter(value=>value.length>=3&&value.length<=60);
     const base=clean(candidate.company).replace(/[®™]/g,'').toLowerCase().split(/\s+/)[0];
