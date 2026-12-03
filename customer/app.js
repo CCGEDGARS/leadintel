@@ -2029,7 +2029,21 @@ function openStrategyHandoff(){
   if(!activeIcps||!activeSignals){LeadIntelTargeting.focusControl(window,{step:4,selector:activeIcps?'[data-signal-field="active"]':'[data-icp-field="active"]',message:activeIcps?'Enable at least one buying signal before continuing.':'Enable at least one customer profile before continuing.'});return false;}
   const dialog=$("strategy-handoff-dialog");
   dialog.dataset.reviewedScope=strategyIntegrity().signature(state);
+  delete dialog.dataset.staleWorkspace;const staleNotice=$("strategy-handoff-stale");if(staleNotice)staleNotice.hidden=true;
   if(typeof dialog.showModal==="function")dialog.showModal();else dialog.setAttribute("open","");
+  void refreshStrategyHandoffFreshness();
+}
+async function refreshStrategyHandoffFreshness(){
+  // The review is an approval gate: confirm no other session saved a newer
+  // workspace version while this tab was open. Dirty/conflict states are
+  // handled by the existing sync-conflict flow and report checked:false.
+  try{
+    const dialog=$("strategy-handoff-dialog");if(!dialog)return;
+    const result=await globalThis.LeadIntelServerBridge?.workspaceFreshness?.();
+    if(!dialog.open||result?.checked!==true||result.stale!==true)return;
+    dialog.dataset.staleWorkspace="true";
+    const notice=$("strategy-handoff-stale");if(notice)notice.hidden=false;
+  }catch{/* The probe is best-effort: a failed check never blocks the review. */}
 }
 function closeStrategyHandoff(){
   const dialog=$("strategy-handoff-dialog");
@@ -2067,6 +2081,7 @@ async function activateMarketStrategy(){
     if(monitoring&&!monitoringApprovalCurrent(monitoringOwner))throw Error('Monitoring review changed. Reopen monitoring before approving Strategy.');
     if(!strategyIntegrity())throw Error('Strategy verification is still loading. Retry in a moment.');
     if(window.LeadIntelServerBridge?.conflict)throw Error('Resolve the workspace synchronization conflict before activating Strategy.');
+    if(review?.dataset.staleWorkspace==='true')throw Error('This workspace was updated in another session. Load the latest version and review again before approving.');
     if(!strategyReviewCurrent()||review?.dataset.reviewedScope&&review.dataset.reviewedScope!==context.signature){
       throw Error('Strategy changed in another view. Reopen and review the saved Strategy before activating.');
     }
@@ -2246,7 +2261,7 @@ function bind(){
   $("activate-market-strategy").addEventListener("click",event=>{
     event.preventDefault();
     clearMonitoringApproval();openStrategyHandoff();
-  });$("update-strategy-research")?.addEventListener("click",returnToProfileResearch);$("cancel-strategy-handoff").addEventListener("click",cancelStrategyHandoff);$("confirm-strategy-handoff").addEventListener("click",()=>void activateMarketStrategy());$("strategy-handoff-dialog").addEventListener("click",event=>{if(event.target===$("strategy-handoff-dialog"))cancelStrategyHandoff();});$("toggle-monitoring-settings").addEventListener("click",()=>$("monitoring-settings").hidden?openMonitoringSettings():requestCloseMonitoringSettings());$("close-monitoring-settings").addEventListener("click",requestCloseMonitoringSettings);$("save-monitoring-close").addEventListener("click",saveMonitoringConfig);$("discard-monitoring-close").addEventListener("click",discardMonitoringEdits);$("keep-editing-monitoring").addEventListener("click",keepEditingMonitoring);$("monitoring-close-dialog").addEventListener("cancel",event=>{if(monitoringBusy)event.preventDefault();});window.addEventListener("leadintel:monitoring-opened",()=>{renderMonitoringControls();void loadMonitoringServerState(true);});$("monitoring-settings").addEventListener("input",updateMonitoringDisclosure);$("monitoring-settings").addEventListener("change",updateMonitoringDisclosure);$("monitoring-review-strategy").addEventListener("click",beginMonitoringApproval);$("monitoring-enabled").addEventListener("change",()=>void saveMonitoringConfig({closeAfterSave:false}));$("save-monitoring").addEventListener("click",saveMonitoringConfig);$("run-monitoring-now").addEventListener("click",runMonitoringNow);$("refresh-monitoring")?.addEventListener("click",()=>void loadMonitoringServerState(true));
+  });$("update-strategy-research")?.addEventListener("click",returnToProfileResearch);$("cancel-strategy-handoff").addEventListener("click",cancelStrategyHandoff);$("strategy-handoff-load-latest")?.addEventListener("click",()=>location.reload());$("confirm-strategy-handoff").addEventListener("click",()=>void activateMarketStrategy());$("strategy-handoff-dialog").addEventListener("click",event=>{if(event.target===$("strategy-handoff-dialog"))cancelStrategyHandoff();});$("toggle-monitoring-settings").addEventListener("click",()=>$("monitoring-settings").hidden?openMonitoringSettings():requestCloseMonitoringSettings());$("close-monitoring-settings").addEventListener("click",requestCloseMonitoringSettings);$("save-monitoring-close").addEventListener("click",saveMonitoringConfig);$("discard-monitoring-close").addEventListener("click",discardMonitoringEdits);$("keep-editing-monitoring").addEventListener("click",keepEditingMonitoring);$("monitoring-close-dialog").addEventListener("cancel",event=>{if(monitoringBusy)event.preventDefault();});window.addEventListener("leadintel:monitoring-opened",()=>{renderMonitoringControls();void loadMonitoringServerState(true);});$("monitoring-settings").addEventListener("input",updateMonitoringDisclosure);$("monitoring-settings").addEventListener("change",updateMonitoringDisclosure);$("monitoring-review-strategy").addEventListener("click",beginMonitoringApproval);$("monitoring-enabled").addEventListener("change",()=>void saveMonitoringConfig({closeAfterSave:false}));$("save-monitoring").addEventListener("click",saveMonitoringConfig);$("run-monitoring-now").addEventListener("click",runMonitoringNow);$("refresh-monitoring")?.addEventListener("click",()=>void loadMonitoringServerState(true));
   // Read saved progress only while this panel is visible. Never start research
   // or replace an unsaved form through a timer.
   setInterval(()=>{if(document.visibilityState==='hidden'||monitoringBusy||monitoringRefreshing||monitoringHasEdits()||!$("monitoring-settings")?.getClientRects().length)return;void loadMonitoringServerState(true);},60000);

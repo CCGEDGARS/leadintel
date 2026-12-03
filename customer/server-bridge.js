@@ -29,7 +29,7 @@
   const bridge={ready:false,session:null,get authProvider(){
     const provider=bridge.session?.authenticated?bridge.session.auth_provider:null;
     return provider==='google'||provider==='microsoft'?provider:'';
-  },workspaces:[],workspace:null,stateVersion:0,gmail:{configured:false,connected:false,email:'',role:'',loading:true,loaded:false,error:''},microsoftMail:{configured:false,connected:false,email:'',role:'',loading:true,loaded:false,error:''},status:'local',openSavedFlow,conflict:false,conflictState:null,conflictDetails:null,saveNow,checkDeliveryStatus,refreshGmailStatus,refreshMicrosoftMailStatus,syncReplies,sendGmail,sendMicrosoftMail,connectGmail,connectMicrosoftMail,disconnectGmail,disconnectMicrosoftMail,uploadBrandAsset,importBrandAsset,deleteBrandAsset,deleteAllBrandAssets,flushBrandAssetCleanup,invalidateBrandAssetTransactions,signIn,signOut,selectWorkspace,resolveConflictKeepLocal,resolveConflictUseServer,downloadSyncRecovery,getResearchCosts,listConversations,listCrmCompanies,getCrmCompany,getCrmRecipient,getCrmActivities,saveCrmCompany,addCrmToPipeline,removeCrmFromPipeline,archiveCrmCompany,restoreCrmCompany,suppressCrmCompany,markCrmCustomer,saveCrmContacts,archiveCrmContact,enrichCrmContact,searchApolloPeople,recordCrmActivity,deleteCrmCompany,migrateLocalPipeline,switchProvider};
+  },workspaces:[],workspace:null,stateVersion:0,gmail:{configured:false,connected:false,email:'',role:'',loading:true,loaded:false,error:''},microsoftMail:{configured:false,connected:false,email:'',role:'',loading:true,loaded:false,error:''},status:'local',openSavedFlow,conflict:false,conflictState:null,conflictDetails:null,saveNow,checkDeliveryStatus,refreshGmailStatus,refreshMicrosoftMailStatus,syncReplies,sendGmail,sendMicrosoftMail,connectGmail,connectMicrosoftMail,disconnectGmail,disconnectMicrosoftMail,uploadBrandAsset,importBrandAsset,deleteBrandAsset,deleteAllBrandAssets,flushBrandAssetCleanup,invalidateBrandAssetTransactions,signIn,signOut,selectWorkspace,resolveConflictKeepLocal,resolveConflictUseServer,downloadSyncRecovery,getResearchCosts,listConversations,listCrmCompanies,getCrmCompany,getCrmRecipient,getCrmActivities,saveCrmCompany,addCrmToPipeline,removeCrmFromPipeline,archiveCrmCompany,restoreCrmCompany,suppressCrmCompany,markCrmCustomer,saveCrmContacts,archiveCrmContact,enrichCrmContact,searchApolloPeople,recordCrmActivity,deleteCrmCompany,migrateLocalPipeline,switchProvider,workspaceFreshness};
   root.LeadIntelServerBridge=bridge;
   bridge.isWorkspaceSaving=workspaceId=>workspaceSaveTransactions.has(String(workspaceId||bridge.workspace?.id||''));
   bridge.pendingWorkspaceSave=workspaceId=>workspaceSaveTransactions.get(String(workspaceId||bridge.workspace?.id||''))||null;
@@ -208,6 +208,18 @@
   // request never got a response: network, VPN, blocked origin) and the path it was for, so the recovery screen says
   // what failed (2026-10-26: 'startup_failed / startup' told nobody anything).
   function startupFailure(cause,requestPath){const error=cause&&typeof cause==='object'?cause:new Error(String(cause));if(!error.code)error.code='startup_'+String(error.name||'error').toLowerCase().replace(/[^a-z0-9]+/g,'_');if(!error.requestPath)error.requestPath=requestPath;if(!error.phase)error.phase='request';return error;}
+  async function workspaceFreshness(){
+    // Asks the server whether another session saved a newer workspace version.
+    // Dirty local changes and open conflicts stay with the existing conflict flow.
+    const assess=root.LeadIntelWorkspaceFreshness?.assess;
+    if(!assess||!bridge.session?.authenticated||!bridge.workspace)return null;
+    if(bridge.conflict||hasDirtyLocalState())return assess({serverVersion:0,localVersion:0,dirty:hasDirtyLocalState(),conflict:Boolean(bridge.conflict)});
+    try{
+      const {response,payload}=await api(`/api/customer/state?workspace_id=${encodeURIComponent(bridge.workspace.id)}&meta=1`,{timeoutMs:8000});
+      if(!response.ok)return null;
+      return assess({serverVersion:payload?.version,localVersion:bridge.stateVersion,dirty:false,conflict:false});
+    }catch{return null;}
+  }
   async function fetchSession(){const {response,payload}=await bootstrapRead('/api/session',value=>typeof value?.authenticated==='boolean'&&(!value.authenticated||(typeof value.user?.id==='string'&&value.user.id.length>0)),{allowUnauthorized:true});bridge.session=response.ok?payload:{authenticated:false};return bridge.session;}
   const validWorkspaces=value=>Array.isArray(value?.workspaces)&&value.workspaces.every(item=>typeof item?.id==='string'&&item.id.length>0);
   async function fetchWorkspaces(){const {payload}=await bootstrapRead('/api/workspaces',validWorkspaces);bridge.workspaces=payload.workspaces;return bridge.workspaces;}
