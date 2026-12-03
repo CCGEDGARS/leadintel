@@ -501,6 +501,7 @@
             <form method="dialog" class="strategy-handoff-card">
               <div class="strategy-handoff-head"><span class="eyebrow" id="strategy-handoff-eyebrow">Companies review</span><h3 id="strategy-handoff-title">Review before finding companies</h3><p id="strategy-handoff-purpose">Confirm exactly what LeadIntel will use to find and rank companies.</p></div>
               <div class="strategy-handoff-summary" id="strategy-handoff-summary"></div>
+              <section class="strategy-handoff-notice strategy-handoff-blockers" id="strategy-handoff-stale" hidden><strong>This workspace changed in another session</strong><ul><li>The details above may be out of date. Load the latest version before approving.</li></ul><button class="secondary-btn" id="strategy-handoff-load-latest" type="button">Load the latest version</button></section>
               <section class="strategy-handoff-notice strategy-handoff-blockers" id="strategy-handoff-blockers" hidden><strong>Complete before continuing</strong><ul></ul></section>
               <section class="strategy-handoff-notice strategy-handoff-warnings" id="strategy-handoff-warnings" hidden><strong>Optional notes</strong><ul></ul></section>
               <div class="strategy-handoff-repair-actions" id="strategy-handoff-repair-actions" hidden><button class="secondary-btn" id="repair-buyer-roles" type="button" hidden>Use industrial buyer roles · keep research</button><button class="secondary-btn" id="review-buying-signals" type="button">Review buying signals</button><button class="secondary-btn" id="retry-signal-recommendations" type="button">Retry signal recommendations</button></div>
@@ -551,6 +552,7 @@
   <script defer src="content-variants.js?v=20260929-public-first-email-v1&app-dialogs=20261017-v1"></script>
   <script defer src="targeting-policy.js?v=20261001-confirm-targeting-v1&required-focus=20261002-v1&research-row=20261101-v1"></script>
   <script defer src="step2-brief-schema.js?foundation=20261006-v12&v=20260916-commercial-brief-v1&step2-context=20261001-v1"></script>
+  <script defer src="workspace-freshness.js?v=20261203-v1"></script>
   <script defer src="strategy-integrity.js?strategy-audit=20261030-v1&company-search-recovery=20261119-v1&strategy-review-recovery=20261119-v1&profile-entry=20261129-v1"></script>
   <script defer src="setup-operation-trace.js?v=20261030-v1&profile-audit=20261030-v1&strategy-audit=20261030-v1&companies-audit=20261031-v1&buyers-audit=20261031-v1&messages-reliability=20261031-v1&delivery-reliability=20261031-v1"></script>
   <script defer src="us-market.js"></script>
