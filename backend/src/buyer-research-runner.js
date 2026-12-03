@@ -35,6 +35,18 @@ const phaseExhausted=(phase,ms,runs)=>runs>=18||(!['official','contacts'].includ
 // repeating per-person deep checks until the window cuts it off.
 export const SHORTLIST_CONTACTS_MS=150000,SHORTLIST_FINISH_MARGIN_MS=120000;
 const standardPhaseOrder={official:'dossier',dossier:'identities',identities:'contacts',contacts:'review',review:'paid',paid:'done'};
+// A provider that rejects its key or refuses for billing will reject every retry
+// in this run. Retrying it for the rest of the 30-minute window burns scheduler
+// slices and reads while the user watches "Researching buyers…" (live Ercon run,
+// 3 Dec 2026: OpenAI key disconnected mid-run, jobs ground on silently).
+const SLICE_END_CODES=['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED','CREDIT_LIMIT','PROVIDER_UNAVAILABLE'];
+const stickyProviderFailure=error=>{
+ if(!error||error.name==='AbortError'||SLICE_END_CODES.includes(error.code))return '';
+ const message=String(error.message||'');
+ if(error.status===401||error.status===403||/\((?:401|403)\)/.test(message))return 'authorization';
+ if(error.status===402||/\b(?:api key|invalid key|incorrect api key|insufficient[_ ]quota|payment required)\b|\((?:402)\)/i.test(message))return 'billing';
+ return '';
+};
 const errorReason=(error,phase)=>`${phase}: ${error?.name==='TimeoutError'?'provider deadline reached':/\((?:4|5)\d{2}\)/.test(error?.message||'')?'provider HTTP '+error.message.match(/\((\d{3})\)/)[1]:error?.code==='TIME_BUDGET'||error?.name==='AbortError'?'time budget reached':error?.status===401||error?.status===403?'authorization changed':/limit|budget/i.test(error?.message||'')?'bounded work limit reached':'provider or source unavailable'}`;
 const jsonSize=value=>new TextEncoder().encode(JSON.stringify(value)).byteLength;
 const resultRows=result=>Array.isArray(result)?result:result?.results||[];
@@ -77,6 +89,14 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   if(rescopeOfficial){phase=row.phase='official';phaseMs=0;phaseRuns=0;}
   const runWindow=buyerRunWindow(row,input,clock()),shortlistContactsDone=()=>Boolean(input.shortlistOnly&&!input.sourceShortlistId&&phase==='contacts'&&(phaseMs>=SHORTLIST_CONTACTS_MS||runWindow.remainingMs-(clock()-start)<SHORTLIST_FINISH_MARGIN_MS)),windowPause=()=>Object.assign(Error(input.shortlistOnly?'The eight-minute buyer search window ended. Available contacts are saved.':BUYER_RUN_WINDOW_REASON),{code:'RUN_WINDOW'});
   const timer=setTimeout(()=>controller.abort(runWindow.remainingMs<=windowMs?windowPause():Object.assign(Error('Job processing slice ended'),{code:'TIME_BUDGET'})),Math.max(1,Math.min(windowMs,runWindow.remainingMs)));
+  // Two sticky refusals of the same kind in one slice mean every later retry
+  // will fail the same way: pause for the user instead of grinding the window.
+  const providerFailures=new Map();
+  const noteProviderFailure=error=>{
+   const kind=stickyProviderFailure(error);if(!kind)return;
+   const count=(providerFailures.get(kind)||0)+1;providerFailures.set(kind,count);
+   if(count>=2&&accepting&&!controller.signal.aborted)controller.abort(Object.assign(Error(kind==='authorization'?'A connected research provider rejected its key or authorization, so this run cannot continue. Reconnect the provider in Settings → AI & Tools, then resume buyer research; completed checks are saved.':'A connected research provider refused for billing or quota, so this run cannot continue. Check the provider account, then resume buyer research; completed checks are saved.'),{code:'PROVIDER_UNAVAILABLE'}));
+  };
   const guard=async({checkpoint=false}={})=>{
    if(!checkpoint&&!activeTaskReservations&&invocationBudget&&!invocationBudget.hasRoom(32)){invocationExhausted=true;throw Object.assign(Error('Shared invocation query budget reached; saved work will continue'),{code:'TIME_BUDGET'});}
    if(!checkpoint&&(runWindow.expired||clock()>=Date.parse(runWindow.deadlineAt)))throw windowPause();
@@ -143,6 +163,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     const saved=await scopedWrite(args=>stmt(env,`UPDATE buyer_research_tasks SET status='complete',result_json=?,error='',updated_at=CURRENT_TIMESTAMP WHERE job_id=? AND task_key=? AND ${writeGuard}`,JSON.stringify(result),row.id,key,...args));
     if(!saved.meta.changes)throw lost();changed++;return result;
    }catch(error){
+    noteProviderFailure(error);
     // A refusal at the credit limit ends the whole slice as a pause, whoever raised it.
     if(error.code==='CREDIT_LIMIT'&&!controller.signal.aborted)controller.abort(error);
     // Do not let an expired, canceled or revoked worker record a late receipt.
@@ -269,11 +290,11 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      const readProfiles=[];
      for(const hit of profiles){
       try{readProfiles.push(await read(hit.url));}
-      catch(error){if(controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error.code))throw error;}
+      catch(error){noteProviderFailure(error);if(controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error.code))throw error;}
      }
      const match=namedCompanyProfile(person,[...pages,...readProfiles],candidate,{D});
      if(match)updates.push(match);
-    }catch(error){if(controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error.code))throw error;}
+    }catch(error){noteProviderFailure(error);if(controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error.code))throw error;}
    }
    if(updates.length)addIdentities(updates);
   };
@@ -462,7 +483,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     const profileRows=[...identityRows];
     for(const url of unresolvedProfileUrls(identityRows,candidate,D)){
      try{const page=await read(url);if(page?.sourceRead)profileRows.push(page);}
-     catch(error){if(controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CONTEXT_CHANGED','CANCELED','CREDIT_LIMIT'].includes(error.code))throw error;}
+     catch(error){noteProviderFailure(error);if(controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CONTEXT_CHANGED','CANCELED','CREDIT_LIMIT'].includes(error.code))throw error;}
     }
     const profiled=unheldProfilePeople(profileRows,candidate,{D});
     // Profile people join the pool first, as the free index's identities do: the ten shown are ranked from everyone
@@ -497,13 +518,13 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
        // ("Exaco Trading"), which contact-data sites use. A failed search leaves the brand query as before.
        if(stillPending.length&&D.companyNameVariants(candidate,rows).length<2){
         try{const hits=await search('site:linkedin.com/company/ "'+candidate.domain+'"');if(Array.isArray(hits))rows.push(...hits);}
-        catch(error){if(error?.name==='AbortError'||['RUN_WINDOW','TIME_BUDGET','CANCELED','LEASE_EXPIRED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error?.code))throw error;}
+        catch(error){noteProviderFailure(error);if(error?.name==='AbortError'||['RUN_WINDOW','TIME_BUDGET','CANCELED','LEASE_EXPIRED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error?.code))throw error;}
         await guard();
        }
        let probable=0;
        for(const person of stillPending){
         const query=D.probableSurnameQuery(person,candidate,rows);if(!query)continue;
-        let found=[];try{found=await search(query);}catch(error){if(error?.name==='AbortError'||['RUN_WINDOW','TIME_BUDGET','CANCELED','LEASE_EXPIRED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error?.code))throw error;}
+        let found=[];try{found=await search(query);}catch(error){noteProviderFailure(error);if(error?.name==='AbortError'||['RUN_WINDOW','TIME_BUDGET','CANCELED','LEASE_EXPIRED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error?.code))throw error;}
         await guard();
         const match=D.probableBuyerSurname(person,Array.isArray(found)?found:[],candidate,rows);
         if(!match)continue;probable++;
@@ -628,6 +649,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    else if(error.code==='CREDIT_LIMIT'||controller.signal.reason?.code==='CREDIT_LIMIT'){
     // The pause keeps the phase the slice started in: an engine step that swallowed the refusal may have moved on.
     phase=row.phase;status='needs_review';report.status=report.status==='complete'?'complete':'partial';report.stopReason='credit_limit';diagnostics.push({phase,code:'credit_limit',reason:(error.code==='CREDIT_LIMIT'?error:controller.signal.reason).message,at:new Date().toISOString()});}
+   else if(error.code==='PROVIDER_UNAVAILABLE'||controller.signal.reason?.code==='PROVIDER_UNAVAILABLE'){
+    const cause=error.code==='PROVIDER_UNAVAILABLE'?error:controller.signal.reason;
+    phase=row.phase;status='needs_review';report.status=report.status==='complete'?'complete':'partial';report.stopReason='provider_unavailable';
+    diagnostics.push({phase,code:'provider_unavailable',reason:cause.message,at:new Date().toISOString()});}
    else if(error.code==='FAST_RESEARCH_ACTIVE'){
     status='queued';if(diagnostics.at(-1)?.code!==error.code)diagnostics.push({phase,code:error.code,reason:error.message,at:new Date().toISOString()});
    }else if(error.code==='FULL_RESEARCH_DISABLED'){
