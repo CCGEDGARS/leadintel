@@ -39,3 +39,16 @@ test('mailbox check: deliverable only when a made-up address is rejected; catch-
  const all=await checkPatternEmails({}, {workspaceId:'w'},d,d.people,{verify:async(_e,_w,emails)=>emails.map(()=>({status:'deliverable'})),random:()=>'r'});
  assert.equal(all.status,'catch_all');assert.equal(d.people[4].patternEmail.mailbox,'catch_all');
 });
+
+test('the Nordisk Staal initials addresses give the initials pattern (owner run, 3 Dec)',()=>{
+ const found=email=>({status:'found',email,domain:'nordisk-staal.dk'});
+ const c={domain:'nordisk-staal.dk',company:'Nordisk Staal',people:[
+  {id:'1',name:'Jan Sørensen',title:'CEO',waterfallEmail:found('js@nordisk-staal.dk')},
+  {id:'2',name:'Jesper Themsen',title:'Production Director',waterfallEmail:found('jt@nordisk-staal.dk')},
+  {id:'3',name:'Claus',title:'Project Manager',identityStatus:'pending'}
+ ]};
+ const pattern=companyEmailPattern(c);
+ assert.equal(pattern.shape,'initials');assert.equal(pattern.count,2);
+ assert.equal(patternAddress({name:'Claus Mathiesen'},pattern),'cm@nordisk-staal.dk');
+ assert.ok(!patternAddress({name:'Claus'},pattern),'no address while the surname is unknown');
+});
