@@ -42,7 +42,7 @@ Tier B — steel-building and erhvervsbyggeri total contractors, the classic buy
 | 14 | Kaj Bech A/S | kajbech.dk — stålhaller, lagerhaller in totalentreprise |
 | 15 | SaaByg | saabyg.dk — stålhal and lagerbygninger |
 
-Tier C — Danish steel contractors and fabricators with their own workshops. **Owner ruling needed** (same question as Norway): for Ercon are these overflow-capacity customers or competitors? The answer decides whether they count toward recall or go to exclusions.
+Tier C — Danish steel contractors and fabricators with their own workshops. **Owner ruling, 3 Dec 2026 (20:19): targets.** They buy Ercon's workforce rental and overflow fabrication capacity — the owner's own live scan of Nordisk Staal (a Danish fabricator, scored 74/100 for the workforce-rental offer) set the precedent. They count toward recall. The two proposed exclusions below stay listed so the benchmark checks that Step 4 judges them for the right reason; the owner may still strike any entry before the baseline run.
 
 | # | Company | Evidence |
 |---|---|---|
@@ -59,8 +59,8 @@ Tier C — Danish steel contractors and fabricators with their own workshops. **
 - Danish staff-page words and Danish buyer titles (Indkøbschef, Projektleder, Teknisk chef) are already in the app, so misses in the run point at search and qualification, not language coverage.
 
 Open items for the owner:
-1. Tier C ruling (customers or competitors), and DS Flexhal in or out.
-2. Strike or add companies; then the file is frozen.
+1. Strike or add companies if wanted; otherwise the file is frozen as of 3 Dec 2026, 20:19 (Tier C ruled targets).
+2. Before the baseline run: switch Core ICP on in the Ercon workspace, so the search uses the written Denmark and size rules, not only lookalikes.
 3. Baseline run: one Companies search for Denmark in the Ercon test workspace, exported report sent back.
 
 Build cost: 6 Firecrawl credits (3 searches), no scrapes, no paid lookups.
