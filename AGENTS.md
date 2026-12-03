@@ -1,5 +1,9 @@
 # LeadIntel Repository Operating Rules
 
+## Shared operating manual (owner-approved 3 December 2026)
+
+Every agent (Claude, Codex, others) reads `docs/policies/agent-operating-manual.md` first, every session. It sets the mission, priorities, working method, quality rules, approval gates and report format. Where it conflicts with an older rule below, the manual wins unless a later dated owner amendment says otherwise. The sections below keep the detailed feature contracts.
+
 ## Core message templates are governed
 
 For any AI work involving core outreach templates, factual field preparation, subjects, translation, rewriting or message length/spacing, read `docs/policies/core-template-ai-rules.md`. The approved text in `customer/approved-reference-scripts.js` is the canonical source, not a copywriting suggestion. Preserve every literal outside the declared slots, each style's own sequence and spacing, and its measured body word ceiling. Core AI may prepare designated fields only. Explicit Rewrite is a separate working alternative and cannot redefine the master or first tailored original. Unknown evidence permits only a declared omission/fallback; it never permits guessed facts or a new sentence. Personal templates, AI Original, LinkedIn and translated copies have separate authority. Changes to approved wording or new variable/omission permissions require explicit user approval; do not reinterpret a request to improve personalization as that approval. Verify master preservation, invalid AI responses, save/reload and context-race protection when changing these paths.
@@ -28,7 +32,7 @@ Use the fixed release labels defined by the release-integrity skill: **LATEST CO
 
 If a project rule, saved setting or requested approach appears to conflict with the owner’s goal, raise it as soon as you notice it. Name the rule, explain its likely effect on the result, time or cost, and recommend a concrete alternative. Say what you observed and what still needs checking. Ask for the owner’s decision when the trade-off changes the agreed outcome or requires new spending or permission. Continue independent work and use judgment on routine, reversible choices.
 
-The owner authorizes deployment as part of completing approved LeadIntel changes. After testing, proceed with the normal release and production verification without requesting separate deployment approval, unless the owner asks to hold the release.
+Superseded 3 December 2026: merging to main (= production deploy) needs the owner's explicit OK, via a PR with preview link and benchmark result (manual section 7). After the owner merges, run the normal release and production verification.
 
 Mandatory user rule (20 October 2026): finish delegated tasks completely and provide a clear completion confirmation. Carry authorized work through implementation, regression checks, release when required, and verification against the requested acceptance criteria. Do not end with a plan, partial result or defect inventory when the authorized fix remains feasible. Resolve discovered defects within the delegated flow before handing it back. Completion claims must be backed by evidence; a genuine external blocker must be disclosed rather than concealed with a false 100% claim.
 
@@ -62,6 +66,8 @@ For new company selections and durable Buyer research commands, use `docs/projec
 ## Mandatory Buyers research depth and accountability
 
 For Step 5 contact research, follow `docs/policies/buyer-research-depth.md`. For the four visible buyer controls, follow the owner-approved `docs/policies/buyer-contact-button-contract.md`: per-person Recheck does not spend paid contact credits; under the 26 November owner amendment, standalone Find buyers and Refresh buyers stay free and paid contact lookups require separate explicit approval; E-mail and Phone independently request their paid channel, with confirmed data reused. Manual and automatic flows must use the shared adaptive-depth policy in `customer/discovery-engine.js`. Preserve evidence, per-tool execution outcomes and incomplete checks through workspace/CRM save and reload. A configured provider is never evidence that it ran. Paid Apollo and Hunter contact actions retain separate approval gates.
+
+Owner decision, 3 December 2026: Find buyers and Refresh are free and never start a paid lookup. Find email and Find phone are explicit paid clicks for one person and one channel; provider order for both is Apollo first, then Treg only if Apollo finds nothing. Confirmed data is reused, never bought again. This supersedes older text that made Treg the primary email provider.
 
 Owner amendment, 16 November 2026: a named publicly listed company email, including a retained third-party directory listing, counts for manual E-mail/Proceed without paid verification or another source read. Follow the latest listed-email amendment in the button contract. Preserve exact identity/domain/source, explicit rejection holds and stronger existing proof. Label it as an accepted listing with mailbox unverified; message approval and sending remain separate.
 

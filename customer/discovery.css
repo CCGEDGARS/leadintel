@@ -929,3 +929,16 @@
 /* Step 2 list card: contact details found for each manager (2 Dec 2026). */
 .website-shortlist-contacts { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; font-size: 13px; }
 .website-shortlist-contacts small { color: var(--muted, #66706b); }
+
+/* Website staff roster (3 Dec 2026): one compact row per person, grouped by status. */
+.website-roster-counts{margin:6px 0 0;font-size:13px;color:var(--muted,#66706b)}
+.website-roster-group{margin:14px 0 6px;font-size:13px;font-weight:700;color:#274a3a}
+ul.website-roster{list-style:none;margin:0;padding:0;border:1px solid #e3ece7;border-radius:10px;overflow:hidden}
+ul.website-roster>li{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.5fr) 150px 72px;align-items:center;gap:12px;padding:8px 12px;font-size:14px}
+ul.website-roster>li+li{border-top:1px solid #e3ece7}
+ul.website-roster>li>span small{color:var(--muted,#66706b)}
+.website-roster-chip{justify-self:start;font-size:12px;padding:2px 10px;border-radius:999px;background:#e6f2ec;color:#1d5a43}
+.website-roster-chip.background{background:#fbf1de;color:#7a4b0c}
+ul.website-roster>li>button,ul.website-roster>li>small{justify-self:start}
+.website-roster-source{justify-self:end;font-size:12px;color:var(--muted,#66706b)}
+@media (max-width:720px){ul.website-roster>li{grid-template-columns:1fr auto}ul.website-roster>li>span{grid-column:1/-1}}

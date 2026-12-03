@@ -174,15 +174,14 @@ for(const mode of ['description','pdf','country only'])test('website-free '+mode
    await page.locator('#continue-market-strategy').click();
    await page.locator('#step-4.active').waitFor();
    assert.equal(await page.locator('#campaign-requirements').count(),0);
+   assert.equal(await page.getByLabel('Buyer role to prioritise (optional)',{exact:true}).count(),0);
    const toggles=page.locator('#signal-designer [data-signal-field="active"]');
    assert.equal(await page.locator('#signal-designer [data-signal-field="active"]:checked').count(),0);
    await toggles.first().check({force:true});
-   await page.locator('#priority-buyer-role').fill('Procurement manager');
-   await page.locator('#priority-buyer-role').blur();
    await page.locator('#activate-market-strategy').click();
    await page.locator('#strategy-handoff-dialog').waitFor({state:'visible'});
    if(mode==='pdf')assert.ok((await page.locator('#strategy-handoff-dialog').textContent()).includes(setupBrief));
-   assert.match(await page.locator('#strategy-handoff-dialog').textContent(),/Procurement manager/);
+   assert.equal(await page.locator('#strategy-handoff-dialog').getByText('Prioritise among qualified buyers',{exact:true}).count(),0);
    await page.locator('#confirm-strategy-handoff').click();
    await page.locator('#step-5.active').waitFor({timeout:10000});
    assert.equal(await page.locator('#companies-requirements,#companies-requirements-panel').count(),0);
@@ -199,7 +198,7 @@ for(const mode of ['description','pdf','country only'])test('website-free '+mode
    assert.equal(saved.website,'');assert.equal(saved.sellerDescription,mode==='description'?description:'');
    if(mode==='description')assert.equal(saved.profile.companyName,'Fixture Fabrication');
    if(mode==='pdf')assert.deepEqual(saved.documents.map(doc=>doc.name).sort(),['catalogue.pdf','mixed-native.pdf']);
-   assert.equal(saved.market.campaignRequirements,revised);assert.equal(saved.market.strategyApproved,false);assert.equal(saved.market.priorityBuyerRole,'Procurement manager');
+   assert.equal(saved.market.campaignRequirements,revised);assert.equal(saved.market.strategyApproved,false);assert.equal(saved.market.priorityBuyerRole,undefined);
    assert.equal(saved.sellerName,mode==='description'?'Fixture Fabrication':'');assert.deepEqual(saved.targetMarkets,['Sweden']);
    assert.ok(!f.calls.some(call=>call.path.includes('firecrawl/scrape')));assert.deepEqual(errors,[]);
   }finally{await browser.close();}

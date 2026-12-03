@@ -1,5 +1,9 @@
 # Buyer contact buttons — owner-approved contract, 31 October 2026
 
+## 3 December 2026 owner decision — free search, paid clicks, Apollo then Treg
+
+Find buyers and Refresh are free public research and never start a paid lookup, even when paid providers are connected. Find email (E-mail) and Find phone (Phone) are explicit paid clicks; each click approves one lookup for that exact person and channel. Provider order for both channels is Apollo first, then Treg only when Apollo returns no result. Confirmed data is reused without another purchase. Every paid attempt is counted and shows found / nothing found / provider error. This supersedes older text that made Treg the primary email provider (including the "Find buyers + verify work emails" section below) and any instruction letting company Refresh continue into paid lookups. Automatic paid research rules below stay unchanged until the owner decides otherwise.
+
 ## 26 November 2026 amendment for standalone company Refresh
 
 Find buyers and Refresh buyers run free public discovery, including when the workspace has enabled a paid provider and saved spending limits. Expand web research authorizes metered public-source research only. A paid contact lookup requires separate explicit approval for that lookup or paid workflow. Reopening a result grants no new spending permission. This supersedes the earlier automatic paid continuation instructions for standalone company Refresh.

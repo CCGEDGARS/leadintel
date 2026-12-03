@@ -81,3 +81,14 @@ test('Norwegian and Swedish official pages are recognized (Ercon focus, 3 Dec: o
  const dk=['https://smede.dk/om-os/','https://smede.dk/medarbejdere/','https://smede.dk/kontakt/'];
  assert.deepEqual(briefPageCandidates('https://smede.dk/',dk,'smede.dk'),['https://smede.dk/om-os/','https://smede.dk/medarbejdere/','https://smede.dk/kontakt/']);
 });
+
+test('the ownership search uses the trading name from the company pages (EXACO missed its acquisition on 3 Dec)',async()=>{
+ const {ownershipSearchName,ownershipQuery,ownershipSignals}=await import('../src/website-company-brief.js');
+ const home={url:'https://exaco.com/',markdown:'Premium European Greenhouses. EXACO® and EXACO TRADING® are nationally registered trademarks | Copyright© 2016-present, Track Trading Co.'};
+ const name=ownershipSearchName({name:'EXACO',domain:'exaco.com'},[home]);
+ assert.equal(name.toLowerCase(),'exaco trading');
+ assert.match(ownershipQuery(name),/^"EXACO TRADING" acquired/i);
+ assert.equal(ownershipSearchName({name:'Forge',domain:'forge.example'},[{url:'https://forge.example/',markdown:'Forge makes tools.'}]),'Forge');
+ const rows=[{url:'https://www.linkedin.com/posts/ryan-sullivan-b2253a1_x',title:"RYAN SULLIVAN's Post",description:'North Park Group portfolio company Arcadia GlassHouse has acquired Exaco Trading Co — a leading greenhouse distribution business based in Austin'}];
+ assert.equal(ownershipSignals(rows,'EXACO').length,1);
+});
