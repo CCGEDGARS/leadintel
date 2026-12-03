@@ -1,0 +1,22 @@
+# Decisions log
+
+What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
+
+## 2026-12-03 — One shared operating manual for all agents
+- **Decided by:** Edgars.
+- **Decision:** `docs/policies/agent-operating-manual.md` governs Claude, Codex and any other agent. `AGENTS.md` points to it and keeps the detailed feature contracts; the manual wins on conflict unless a later dated owner amendment says otherwise.
+- **Why:** the project manual said AGENTS.md was a copy of it, but the two had drifted apart, so different agents were following different rules.
+
+## 2026-12-03 — Merging to main needs Edgars' explicit OK
+- **Decided by:** Edgars (manual section 7).
+- **Decision:** supersedes the older AGENTS.md line that pre-authorized deployment after testing.
+
+## 2026-12-03 — Buyer buttons: free search, paid clicks, Apollo then Treg
+- **Decided by:** Edgars.
+- **Decision:** Find buyers and Refresh are free and never start a paid lookup. Find email and Find phone are explicit paid clicks for one person and channel; Apollo first, then Treg only if Apollo finds nothing. Confirmed data is reused.
+- **Why:** three documents disagreed (manual: Apollo then Treg for phone; button contract: Treg for email; an earlier note: no paid lookups in the Buyers step). The backend already follows Apollo-then-Treg (`backend/src/additional-contact-services.js`, owner spec 2 Dec 2026); the written rules now match it.
+
+## 2026-12-03 — Safety fixes jump the priority queue
+- **Decided by:** Claude (lead engineer), delegated by Edgars.
+- **Decision:** a confirmed defect that can email an opted-out person, send to the wrong person, or write into the wrong workspace or list is fixed first, as a small separate PR, then work returns to priority 1 (correct results).
+- **Why:** the 3 Dec overnight audit reproduced that a manually recorded unsubscribe is not saved where the send guard checks it (P0), and that an Excel import can land in the wrong list (P1). These are small fixes, and the harm they prevent is legal and reputational, not just quality.
