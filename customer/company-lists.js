@@ -97,7 +97,18 @@
   const commercialProof=attributed(raw.commercialFit),commercialFit=raw.commercialFit?.status==='supported'&&commercialProof&&clean(raw.commercialFit.reason)?{...commercialProof,reason:clean(raw.commercialFit.reason,700),status:'supported',buyingIntent:'unconfirmed'}:null;
   return {company,website,domain:host,location:clean(raw.location.label,180)||raw.location.market,market:raw.location.market,score,matches,identity,locationEvidence:location,commercialFit,checkedAt:new Date(now).toISOString(),buyingIntent:'unconfirmed'};
  }
+ // Owner ruling, 3 Dec 2026: employee counts and turnover are reference figures, never a rule.
+ // A review gap that only reports a missing or out-of-preference figure does not hold the company;
+ // the note is kept on the result as reference. Every other gap and a reject stand unchanged.
+ const SIZE_REFERENCE_GAP=/\b(employees?|headcount|ansatte|medarbe[ji]dere?|medarbetare|staff count|turnover|revenue|oms[æä]tt?ning)\b/i;
+ function sizeReferenceReview(review){
+  if(!review||!Array.isArray(review.gaps)||!review.gaps.length)return review;
+  const reference=review.gaps.filter(gap=>SIZE_REFERENCE_GAP.test(String(gap)));
+  if(!reference.length)return review;
+  return {...review,gaps:review.gaps.filter(gap=>!SIZE_REFERENCE_GAP.test(String(gap))),sizeReference:reference.map(gap=>clean(gap,300))};
+ }
  function reviewResult(candidate,review,config,now=Date.now()){
+  review=sizeReferenceReview(review);
   if(config.qualityVersion===PROFILE_VERSION)return reviewProfiles(candidate,review,config,now);
   if(!candidate||!candidate.commercialFit||review?.decision!=='pass'||!clean(review.reason))return null;
   if(['identityConfirmed','marketConfirmed','commercialFitConfirmed','exclusionsChecked'].some(k=>review[k]!==true))return null;

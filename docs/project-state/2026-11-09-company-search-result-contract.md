@@ -47,3 +47,7 @@ Owner baseline run (20:23–20:46, Ercon workspace, Denmark, target 10, blank bu
 Repair (`step4/pause-kill-switch`, stacked on the whole-run caps): pause skips the revision gate — stopping is idempotent and loses nothing — flips a queued/running list to `canceled` with the lease cleared, and succeeds as a no-op on an already-stopped list. Delete, resume, extend and save keep the strict revision check. Regression: `backend/test/company-list-caps.test.mjs` pauses a hot run with a stale revision through the real route and rejects the runner's late work.
 
 Open (needs the owner's export to diagnose): why all 323 checks failed — found-but-rejected (evidence/size gates) vs never-found (query quality). The saved list's receipts and the rejection reasons decide; no fix before that evidence.
+
+## 3 December (21:10) · Owner ruling: employee counts and turnover are reference, never a rule
+
+A company whose other criteria match is kept when a figure is missing, unpublished or outside the stated preference; the note stays on the result as reference. Already true in the register layer (TargetCriteria reports sizes, never excludes). Now enforced at the review gate too: a size-only review gap no longer holds or rejects a company (`sizeReferenceReview` in `customer/company-lists.js`), and the shared prompt instruction says so outright. Mixed gaps keep their non-size parts and still hold the company. Codex's #1054 ranks by these preferences; this ruling settles the enforcement side and #1054 remains the ranking follow-up after rebase.
