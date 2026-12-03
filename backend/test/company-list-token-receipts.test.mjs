@@ -81,18 +81,20 @@ test('a list researched through the test reasoning service keeps no token counts
  assert.equal(list.status,'complete');assert.equal(Object.hasOwn(state,'modelUse'),false);
 });
 
-test('a legacy spend-paused list resumes toward the target without another dollar approval',async t=>{
+test('a spend-paused list resumes only after the explicit $1 approval (3 Dec 2026: the approval applies to every path, not only Ask tasks)',async t=>{
  const {f,served}=await setup(t,{answer:priced});
  const {id}=await start(f);
  const state=stateOf(f,id);
  Object.assign(state,{phase:'planning',results:[],pending:[],queries:[],queryIndex:0,seen:[],round:0,roundStart:null,noProgressRounds:0,
-  checked:20,yieldBaseline:{checked:0,matches:0},operations:100,allowance:100,failureCode:'research_spend',
+  checked:20,yieldBaseline:{checked:0,matches:0},operations:100,allowance:400,failureCode:'research_spend',
   reasoningSpend:{used:999999,limit:1000000}});
  f.DB.raw.prepare("UPDATE company_lists SET status='incomplete',state_json=?,lease_until=0 WHERE id=?").run(JSON.stringify(state),id);
  const before=served.length,paused=await readCompanyList(f.env,workspaceId,id),waits=[];
- const resumed=await request(f,{action:'resume',id,revision:paused.revision},{},waits);
+ const refused=await request(f,{action:'resume',id,revision:paused.revision},{},[]);
+ assert.equal(refused.status,400,'a plain resume does not silently reopen spending');
+ assert.match((await refused.json()).error,/\$1/);
+ const resumed=await request(f,{action:'resume',id,revision:paused.revision,additionalReasoningUsd:1},{},waits);
  assert.equal(resumed.status,200,await resumed.clone().text());
- assert.equal((await resumed.json()).list.progress.runToTarget,true);
  await Promise.all(waits);
  const complete=await finish(f,id);
  assert.equal(complete.status,'complete',complete.progress.reason);

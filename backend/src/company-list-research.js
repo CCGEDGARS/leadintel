@@ -137,7 +137,7 @@ function failure(cause,events=[],operation=''){
  return kind?{...issue,cause:{provider:PROVIDER_NAMES[seen.id],kind,...(seen.status&&{status:seen.status}),...(seen.code&&{code:seen.code})}}:issue;
 }
 function classify(cause,events=[],operation=''){
- if(cause.code==='research_spend'||['research_yield','research_price','search_budget'].includes(cause.code))return {code:cause.code,retry:false,reason:cause.message};
+ if(cause.code==='research_spend'||['research_yield','research_price','search_budget','time_budget'].includes(cause.code))return {code:cause.code,retry:false,reason:cause.message};
  const traces=[...(cause.researchTrace||[]),...events];
  // The reasoning and search adapters expose sanitized HTTP errors in their messages.
  const reportedStatus=message=>Number(String(message||'').match(/(?:request failed \(|\bHTTP )(\d{3})\b/i)?.[1]);
@@ -292,7 +292,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const observe=r=>{operationEvents.push(safeEvent(r));};
   const beforeGrounded=async()=>{
    const cap=s.groundedLimit??3;
-   if(criteria.taskId&&(s.groundedQueries||0)>=cap)throw error('The paid AI web-search allowance is used. Review results before approving more searches.','search_budget');
+   if((s.groundedQueries||0)>=cap)throw error('The paid AI web-search allowance is used. Review results before approving more searches.','search_budget');
    s.groundedQueries=(s.groundedQueries||0)+1;
    await checkpoint();
   };
@@ -307,6 +307,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const refused=(r,e)=>{const seen=refusal(e);if(!seen.id)return;if(!r.provider)r.provider=seen.id;if(seen.status)r.http=seen.status;if(seen.code)r.providerCode=seen.code;};
   const operation=async(kind,target,fn)=>{
    await guard();if(controller.signal.aborted)throw error('Research slice finished.','slice_finished');
+   // One run works inside one 45-minute window (owner cadence rule, 30 Nov). Resume opens a fresh window; matches are kept.
+   if(Date.now()-(s.run?.startedAt||Date.now())>2700000)throw error('This run used its 45-minute research window. Completed matches are retained; resume to continue in a new window.','time_budget');
    if(atAllowance())throw error('Research allowance reached.','allowance',409);
    const r={id:++s.operations,operation:kind,target:clean(target,500),status:'started',at:new Date().toISOString()};
    s.operationTotals.started++;s.receipts.push(r);s.receipts=s.receipts.slice(-250);s.inFlight={id:r.id,operation:kind,target:r.target};lastOperation=r;operationEvents=[];
@@ -341,9 +343,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     receipt.transport=stream?'stream':'json';
     const baseline=s.yieldBaseline||{checked:0,matches:0};
     if(s.results.length>baseline.matches)s.yieldBaseline={checked:s.checked,matches:s.results.length};
-    else if(criteria.taskId&&s.checked-baseline.checked>=20)throw error('Research paused after 20 source assessments without a new verified match. Review the criteria before continuing.','research_yield');
+    else if(s.checked-baseline.checked>=20)throw error('Research paused after 20 source assessments without a new verified match. Review the criteria before continuing.','research_yield');
     const payload=JSON.stringify(prompt);
-    const settleSpend=reserveReasoning(s,model,system+payload,3500,{enforceLimit:Boolean(criteria.taskId)});
+    const settleSpend=reserveReasoning(s,model,system+payload,3500,{enforceLimit:true});
     await checkpoint();
     signal.throwIfAborted();
     let result;
