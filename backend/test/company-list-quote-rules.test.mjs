@@ -36,3 +36,16 @@ test('the assessment prompt states the quote rules that the application enforces
  assert.match(instructions,/the identity quote is a phrase or line that contains the company name, never the name alone\./);
  assert.match(instructions,/location\.label is a place name copied exactly as it is written inside location\.quote, for example the town from the address; add no country or other words to it\./);
 });
+
+test('quotes of visible text pass although the page is markdown (3 Dec: heading-styled names and links rejected 323/323 live checks)',async t=>{
+ const f=await setup(t),base=profileServices({count:3});
+ f.env.COMPANY_LIST_TEST_SERVICES={...base,
+  read:async url=>{const page=await base.read(url);
+   // Real pages: the company name is a styled heading, the sentence carries a link and curly punctuation.
+   const name=page.markdown.split(' ')[0];
+   return {...page,markdown:'# **'+name+'**\n\n#### '+page.markdown.slice(name.length+1).replace('production equipment','production [equipment](https://example.com/e)').replace(/'/g,'’')};
+  }};
+ const list=await finish(f,(await start(f)).id);
+ const state=stateOf(f,list.id);
+ assert.ok(state.results.length>=1,JSON.stringify(state.reviews?.slice(-3)||state.reason));
+});

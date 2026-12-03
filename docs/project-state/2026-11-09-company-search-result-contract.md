@@ -32,6 +32,22 @@ Normalize stated relationship and evidence status before interpreting fit or exa
 
 Regression: `customer/test/company-fit-classification.test.js` covers the model response, saved round trip, score ordering, and evidence-review outcome without retry. A bounded post-change provider benchmark and authenticated customer shortlist acceptance remain separate from fixture and release proof.
 
+## 3 December · Whole-run caps on standalone lists (audit finding 4)
+
+Owner delegated the repair (18:09). Confirmed in code: a blank budget set `runToTarget`, which disabled the operation allowance that `configuration()` had already defaulted (40 an asked company); the AI web-search cap, the 20-check no-yield pause and the reasoning spend ledger were enforced only for Ask tasks (`criteria.taskId`); and a resume after an allowance, spend or search-budget stop silently re-armed `runToTarget`.
+
+Change: a blank budget keeps the recommended default allowance; the grounded-search cap, no-yield pause and $1 reasoning ledger apply to every path; one run works inside one 45-minute window (`time_budget`, matches the 30 Nov cadence rule); an allowance stop resumes only with an explicitly added 10–5,000 operations (UI shows and confirms the exact number); the $1 and +3-searches approvals now appear for standalone lists too; every explicit resume grants a fresh no-yield window. Legacy saved lists that already carry `runToTarget` keep their allowance behaviour but gain the time window and yield pause.
+
+Superseded test updated: "a legacy spend-paused list resumes without another dollar approval" now asserts the explicit approval (`backend/test/company-list-token-receipts.test.mjs`). New regression: `backend/test/company-list-caps.test.mjs` (default allowance; refused plain resume after an allowance stop with matches kept; approved top-up completes; 45-minute window stop and fresh-window resume). Fixture evidence only; live yield and cost are measured by the Ercon → Norway benchmark run.
+
+## 3 December · Live Ercon → Denmark run: Pause lost the revision race; stopped only by disconnecting a provider
+
+Owner baseline run (20:23–20:46, Ercon workspace, Denmark, target 10, blank budget → `runToTarget` on the deployed version): **1,302 operations, 318 sources assessed, ~$10.85 estimated AI reasoning plus provider charges, 0 of 10 matched, 323 incomplete/rejected source checks.** Pause failed every time with "The list progressed in another session. Refresh and try again." (screenshot, 20:37): the runner checkpoints every operation and each checkpoint bumps `revision` (`company-list-research.js` checkpoint UPDATE), so a revision-matched pause can never land on a hot run. The owner stopped the spend only by disconnecting the OpenAI key (auth failures stop immediately).
+
+Repair (`step4/pause-kill-switch`, stacked on the whole-run caps): pause skips the revision gate — stopping is idempotent and loses nothing — flips a queued/running list to `canceled` with the lease cleared, and succeeds as a no-op on an already-stopped list. Delete, resume, extend and save keep the strict revision check. Regression: `backend/test/company-list-caps.test.mjs` pauses a hot run with a stale revision through the real route and rejects the runner's late work.
+
+Open (needs the owner's export to diagnose): why all 323 checks failed — found-but-rejected (evidence/size gates) vs never-found (query quality). The saved list's receipts and the rejection reasons decide; no fix before that evidence.
+
 ## 3 December (21:10) · Owner ruling: employee counts and turnover are reference, never a rule
 
 A company whose other criteria match is kept when a figure is missing, unpublished or outside the stated preference; the note stays on the result as reference. Already true in the register layer (TargetCriteria reports sizes, never excludes). Now enforced at the review gate too: a size-only review gap no longer holds or rejects a company (`sizeReferenceReview` in `customer/company-lists.js`), and the shared prompt instruction says so outright. Mixed gaps keep their non-size parts and still hold the company. Codex's #1054 ranks by these preferences; this ruling settles the enforcement side and #1054 remains the ranking follow-up after rebase.

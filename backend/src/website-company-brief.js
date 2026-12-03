@@ -6,13 +6,15 @@
 import {readPublicBuyerPage,fetchDirectPublicPage,requireWorkspaceServiceCredential} from './service-integrations.js';
 import {searchManagementIndex} from './website-management.js';
 import {requestFirecrawl} from './firecrawl-request.js';
+import '../../customer/discovery-engine.js';
+const D=globalThis.LeadIntelDiscovery;
 
 export const COMPANY_BRIEF_VERSION='20261130-scan-brief-v1';
 export const BRIEF_FIELDS=['whatTheyDo','businessModel','size','founded','headquarters','phones','ownership'];
 const PAGE_KINDS=[
- ['about',/(?:^|\/)(?:about(?:-us)?|history|our-story|story|who-we-are|heritage|company|om-os|ueber-uns|uber-uns|par-mums)(?:\/|$)/i],
- ['team',/(?:^|\/)(?:team|our-team|staff|meet-our-staff|meet-the-team|leadership|management|people|ledelse|medarbejdere|komanda)(?:\/|$)/i],
- ['contact',/(?:^|\/)(?:contact(?:-us)?|kontakt|kontakti|locations?)(?:\/|$)/i]
+ ['about',/(?:^|\/)(?:about(?:-us)?|history|our-story|story|who-we-are|heritage|company|om-oss?|om-selskapet|om-foretaget|ueber-uns|uber-uns|par-mums)(?:\/|$)/i],
+ ['team',/(?:^|\/)(?:team|our-team|staff|meet-our-staff|meet-the-team|leadership|management|people|ledelse|ledning|medarbejdere|medarbe[ij]dere|medarbetare|ansatte|vare-ansatte|personale?|komanda)(?:\/|$)/i],
+ ['contact',/(?:^|\/)(?:contact(?:-us)?|kontakta?(?:-oss)?|kontakti|locations?)(?:\/|$)/i]
 ];
 const OWNERSHIP=/\b(?:acquir\w*|acquisition|merg(?:e|ed|er)|parent company|portfolio company|subsidiary|owned by|bought|buys|sold to|sale of)\b/i;
 const clean=value=>String(value??'').replace(/\s+/g,' ').trim();
@@ -33,6 +35,13 @@ export function briefPageCandidates(homeUrl,links=[],domain){
 }
 
 export function ownershipQuery(name){return `"${clean(name)}" acquired OR acquisition OR acquires OR "parent company" OR "portfolio company"`;}
+
+// News names a company by its trading name ("Arcadia GlassHouse has acquired Exaco Trading Co"), not its brand
+// ("EXACO"): the brand search found nothing on 3 Dec 2026. The longest name the company's own pages use is searched.
+export function ownershipSearchName(company={},pages=[]){
+ const variants=D.companyNameVariants({company:company.name,domain:company.domain},pages);
+ return [...variants].sort((a,b)=>b.split(/\s+/).length-a.split(/\s+/).length)[0]||company.name;
+}
 
 // Search excerpts that name the company exactly and speak of ownership. Namesakes ("Execo", "Exacto") never match.
 export function ownershipSignals(rows=[],name){
@@ -93,7 +102,7 @@ export async function buildCompanyBrief(env,workspaceId,{company,homepage,metere
  const urls=briefPageCandidates(homepage.url,homepage.links,company.domain);
  const [pages,search]=await Promise.all([
   Promise.all(urls.map(async url=>{try{const raw=await read(url,{signal:budget});const text=String(raw?.data?.markdown||'');receipts.push({provider:raw?.data?.metadata?.source||'direct',operation:'read',url,status:text.trim().length>=40?'succeeded':'empty',results:text.trim().length>=40?1:0});return text.trim().length>=40?{url,text}:null;}catch{receipts.push({provider:'page_reader',operation:'read',url,status:'failed',results:0});return null;}})),
-  searchOwnership(env,workspaceId,company.name,{signal:budget,metered,services})
+  searchOwnership(env,workspaceId,ownershipSearchName(company,[{url:homepage.url,markdown:homepage.text}]),{signal:budget,metered,services})
  ]);
  receipts.push(...search.receipts);
  const signals=ownershipSignals(search.rows,company.name);

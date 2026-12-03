@@ -1847,7 +1847,6 @@ async function runMonitoringNow(){
 }
 async function markMonitoringAlertRead(id){const context=captureMonitoringContext();try{await monitoringApi(`/api/market-monitoring/alerts/${encodeURIComponent(id)}`,{method:'PATCH',body:JSON.stringify({status:'read'})},context);if(monitoringContextCurrent(context))await loadMonitoringServerState(true);}catch(error){if(monitoringContextCurrent(context))showToast(error.message);}}
 function renderMarketStrategy(){
-  if($("priority-buyer-role")&&document.activeElement!==$("priority-buyer-role"))$("priority-buyer-role").value=state.market.priorityBuyerRole||"";
   renderResearchReports();
   if(!state.profile)return;
   // Display saved Strategy as-is. Preparation and prerequisite enforcement run
@@ -2220,13 +2219,6 @@ function bind(){
   $("setup-project-brief")?.addEventListener("input",event=>{
     const dirty=event.target.value!==(state.market?.campaignRequirements||"");
     event.target.dataset.dirty=String(dirty);$("project-brief-status").textContent=dirty?"Unsaved changes":"";renderProjectBriefButton();
-  });
-  $("priority-buyer-role")?.addEventListener("change",event=>{
-    const value=event.target.value;
-    if(value===state.market.priorityBuyerRole)return;
-    state.market.priorityBuyerRole=value;state.market.strategyApproved=false;
-    if(saveState()!==true){showToast("Review the workspace save status before continuing.");return;}
-    renderMarketStrategy();showToast("Buyer role saved. Review Strategy before the next search.");
   });
   // The optional Setup simplifier can remove this retired control before the
   // verified app starts. Keep binding activation and the remaining journey.
