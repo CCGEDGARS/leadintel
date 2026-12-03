@@ -12,9 +12,9 @@ const D=globalThis.LeadIntelDiscovery;
 export const COMPANY_BRIEF_VERSION='20261130-scan-brief-v1';
 export const BRIEF_FIELDS=['whatTheyDo','businessModel','size','founded','headquarters','phones','ownership'];
 const PAGE_KINDS=[
- ['about',/(?:^|\/)(?:about(?:-us)?|history|our-story|story|who-we-are|heritage|company|om-os|ueber-uns|uber-uns|par-mums)(?:\/|$)/i],
- ['team',/(?:^|\/)(?:team|our-team|staff|meet-our-staff|meet-the-team|leadership|management|people|ledelse|medarbejdere|komanda)(?:\/|$)/i],
- ['contact',/(?:^|\/)(?:contact(?:-us)?|kontakt|kontakti|locations?)(?:\/|$)/i]
+ ['about',/(?:^|\/)(?:about(?:-us)?|history|our-story|story|who-we-are|heritage|company|om-oss?|om-selskapet|om-foretaget|ueber-uns|uber-uns|par-mums)(?:\/|$)/i],
+ ['team',/(?:^|\/)(?:team|our-team|staff|meet-our-staff|meet-the-team|leadership|management|people|ledelse|ledning|medarbejdere|medarbe[ij]dere|medarbetare|ansatte|vare-ansatte|personale?|komanda)(?:\/|$)/i],
+ ['contact',/(?:^|\/)(?:contact(?:-us)?|kontakta?(?:-oss)?|kontakti|locations?)(?:\/|$)/i]
 ];
 const OWNERSHIP=/\b(?:acquir\w*|acquisition|merg(?:e|ed|er)|parent company|portfolio company|subsidiary|owned by|bought|buys|sold to|sale of)\b/i;
 const clean=value=>String(value??'').replace(/\s+/g,' ').trim();

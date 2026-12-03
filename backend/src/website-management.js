@@ -79,7 +79,7 @@ export async function findPublicBuyerContactPages(candidate,{index,read,refresh,
    const text=(hit.title+' '+hit.description).toLowerCase();
    if(addresses.some(email=>text.includes(email)))return 3;
    if(name)return text.includes(name.toLowerCase())?2:0;
-   return /(?:team|leadership|management team|our people|staff|medarbejdere|ledelse|contact|kontakt)/i.test(hit.title+' '+new URL(hit.url).pathname)&&!/\.pdf$/i.test(new URL(hit.url).pathname)?2:0;
+   return /(?:team|leadership|management team|our people|staff|medarbejdere|medarbetare|ansatte|medarbeidere|personale?|ledelse|ledning|contact|kontakt)/i.test(hit.title+' '+new URL(hit.url).pathname)&&!/\.pdf$/i.test(new URL(hit.url).pathname)?2:0;
   };
   targets.sort((a,b)=>priority(b)-priority(a));
   for(const hit of targets.slice(0,2)){
@@ -88,7 +88,7 @@ export async function findPublicBuyerContactPages(candidate,{index,read,refresh,
   }
  };
  if(!candidate.people?.length){
-  await lookup('site:'+candidate.domain+' (management OR leadership OR team OR ledelse OR kontakt)');
+  await lookup('site:'+candidate.domain+' (management OR leadership OR team OR ledelse OR ansatte OR medarbetare OR kontakt)');
   await refresh();
  }
  if(!indexUnavailable&&addIdentities&&(candidate.people||[]).filter(p=>D.sourcedBuyerIdentity(p,candidate)).length<4){
