@@ -50,7 +50,13 @@
   const weights={};for(const s of signals){const w=Number(raw.weights?.[s.id]??1);if(!Number.isFinite(w)||w<1||w>5)fail('Signal importance must be between 1 and 5.');weights[s.id]=w;}
   return {version:2,qualityVersion:QUALITY_VERSION,name:clean(raw.name,120)||'Company list',count,...US?.scope(markets,available.usStates),signals,referenceIds:selected,references:ids.includes('lookalike')?references:[],markets,mode:raw.mode==='all'?'all':'any',weights,budget,profile:available.profile||{}};
  }
- const contains=(text,quote)=>clean(quote,3000).length>=12&&clean(text,60000).toLowerCase().includes(clean(quote,3000).toLowerCase());
+ // A quote must exist in the cited page, but pages arrive as markdown and models quote the visible
+ // text: on 3 Dec 2026 a live Danish run lost 323 of 323 checks because company names sit in styled
+ // headings ("# **Hobro Rustfri Procesteknik**") and sentences carry [links](…), so no identity quote
+ // could ever match. Folding strips markdown syntax and normalizes punctuation on both sides; it adds
+ // no words, so an invented quote still fails.
+ const foldEvidence=v=>String(v??'').replace(/!\[[^\]]*\]\([^()]*\)/g,' ').replace(/\[([^\]]*)\]\(([^()]|\([^()]*\))*\)/g,'$1').replace(/[*_#>`~|]/g,' ').replace(/[\u2018\u2019\u201A\u2032]/g,"'").replace(/[\u201C\u201D\u201E\u00AB\u00BB\u2033]/g,'"').replace(/[\u2010-\u2015\u2212]/g,'-').replace(/\s+/g,' ').trim().toLowerCase();
+ const contains=(text,quote)=>{const q=foldEvidence(clean(quote,3000));return q.length>=12&&foldEvidence(clean(text,60000)).includes(q);};
  function assess(raw,config,pages,now=Date.now(),trace){
   const result=assessCompany(raw,config,pages,now,trace);
   if(!result||result.market!=='United States')return result;
