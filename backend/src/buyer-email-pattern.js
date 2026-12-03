@@ -16,7 +16,8 @@ const SHAPES={
  firstlast:(f,l)=>l&&f+l,
  flast:(f,l)=>l&&f[0]+l,
  'f.last':(f,l)=>l&&f[0]+'.'+l,
- 'first.l':(f,l)=>l&&f+'.'+l[0]
+ 'first.l':(f,l)=>l&&f+'.'+l[0],
+ initials:(f,l)=>l&&f[0]+l[0]
 };
 
 function knownAddress(candidate,person,domain){
