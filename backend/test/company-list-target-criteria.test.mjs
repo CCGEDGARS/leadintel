@@ -118,3 +118,23 @@ test('register outage retains a qualified candidate and resumes at its register 
  assert.equal(list.results.length,1);
  assert.equal(reads,before);
 });
+
+test('a size-only review gap keeps the company; the figure note stays as reference (owner ruling, 3 Dec)',async t=>{
+ const f=await setup(t),base=profileServices({count:3});
+ f.env.COMPANY_LIST_TEST_SERVICES={...base,generate:async p=>{
+  const answer=await base.generate(p);
+  if(p.stage==='review')return {...answer,gaps:['Employee count not published on the official website']};
+  return answer;
+ }};
+ const list=await finish(f,(await start(f)).id);
+ const state=stateOf(f,list.id);
+ assert.ok(state.results.length>=1,'companies with only a missing headcount stay matched: '+JSON.stringify((state.reviews||[]).slice(-2)));
+ const mixed=await setup(t),mixedBase=profileServices({count:3});
+ mixed.env.COMPANY_LIST_TEST_SERVICES={...mixedBase,generate:async p=>{
+  const answer=await mixedBase.generate(p);
+  if(p.stage==='review')return {...answer,gaps:['Employee count not published on the official website','Operating market quote does not name the company']};
+  return answer;
+ }};
+ const held=await finish(mixed,(await start(mixed)).id);
+ assert.equal(stateOf(mixed,held.id).results.length,0,'a real gap still holds the company');
+});
