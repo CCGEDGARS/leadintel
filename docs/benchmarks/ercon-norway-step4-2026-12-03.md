@@ -1,6 +1,6 @@
-# Step 4 benchmark · Ercon → Norway (frozen comparator)
+# Step 4 benchmark · Ercon → Norway (frozen comparator — PARKED)
 
-Proposed 3 December 2026 by Claude; **not yet owner-approved**. Once Edgars approves this file it is frozen: never change it in the same PR as code (manual §5/§7). Companion case (MLK Houses → Denmark) follows after the Ercon baseline.
+Parked 3 December 2026 (owner, 19:32): Ercon searches in **Denmark** first — the active case is `ercon-denmark-step4-2026-12-03.md`. This Norway case waits for the Scandinavian expansion. Proposed 3 December 2026 by Claude; **not yet owner-approved**. Once Edgars approves this file it is frozen: never change it in the same PR as code (manual §5/§7). Companion case (MLK Houses → Denmark) follows after the Ercon baseline.
 
 ## Purpose
 
