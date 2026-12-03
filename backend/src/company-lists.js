@@ -122,6 +122,16 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
     if(parent&&(body.action!=='buyer'||parent.status==='running'))throw fail(body.action==='delete'?'Delete the task conversation before deleting its retained company list.':'Pause or continue this research task in Ask LeadIntel.');
     if(!parent&&body.action==='resume')throw fail('This task was deleted. Create a new reviewed list; saved results can still be exported or saved in CRM.');
    }
+   // Pause is safety: a running list checkpoints every operation and bumps its revision many
+   // times a minute, so a revision-matched pause always lost the race (owner run, 3 Dec: the only
+   // way to stop an uncapped run was disconnecting a provider). Stopping is idempotent and loses
+   // nothing, so pause skips the revision gate; every other action stays strict.
+   if(body.action==='pause'){
+    if(!active(row.status))return respond({list:await readCompanyList(env,workspaceId,row.id),nextCursor:null});
+    const paused=await sql(env,`UPDATE company_lists SET last_error=NULL,status='canceled',state_json=json_set(state_json,'$.reason','Paused by you; completed research is retained','$.inFlight',json('null'),'$.nextAttemptAt',0),lease_token=NULL,lease_until=0,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND workspace_id=? AND status IN ('queued','running') AND EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.user_id=? AND m.workspace_id=? AND m.role IN ('owner','researcher','sales'))`,String(body.id||''),workspaceId,user.hash,user.id,workspaceId).run();
+    void paused; // A list that stopped by itself in the race is already paused: either way, success.
+    return respond({list:await readCompanyList(env,workspaceId,row.id),nextCursor:null});
+   }
    if(row.revision!==body.revision)throw fail('The list progressed in another session. Refresh and try again.');
    if(!['extend','pause','resume','save','delete','buyer'].includes(body.action))throw fail('Unknown list action.',400);
    if(active(row.status)&&['save','delete','buyer'].includes(body.action))throw fail('Pause research before saving, deleting or selecting companies.');

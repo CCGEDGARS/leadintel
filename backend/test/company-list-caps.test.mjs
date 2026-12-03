@@ -57,3 +57,23 @@ test('one run works inside one 45-minute window; resume opens a fresh window',as
  }
  assert.equal(list.status,'complete');
 });
+
+test('Pause stops a hot run even with a stale revision; it is idempotent (owner run, 3 Dec: pause lost the revision race ~900 operations)',async t=>{
+ const f=await setup(t);
+ let entered,release;const seen=new Promise(r=>entered=r),gate=new Promise(r=>release=r),base=services();
+ f.env.COMPANY_LIST_TEST_SERVICES={...base,read:async url=>{entered();await gate;return base.read(url);}};
+ const waits=[],{list:first}=await (await route(f,input,'owner',{},waits)).json();
+ await seen;
+ // The runner has checkpointed since the page loaded: the client's revision is stale.
+ const stale=await route(f,{action:'pause',id:first.id,revision:first.revision-1||0});
+ assert.equal(stale.status,200,await stale.clone().text());
+ release();await Promise.all(waits);
+ const list=await readCompanyList(f.env,workspaceId,first.id);
+ assert.equal(list.status,'canceled');
+ assert.match(list.progress.reason,/Paused by you/);
+ const again=await route(f,{action:'pause',id:first.id,revision:999});
+ assert.equal(again.status,200,'pausing a stopped list is a calm no-op');
+ assert.equal((await readCompanyList(f.env,workspaceId,first.id)).status,'canceled');
+ // Delete and resume stay strict about the revision.
+ assert.equal((await route(f,{action:'delete',id:first.id,revision:list.revision-1})).status,409);
+});
