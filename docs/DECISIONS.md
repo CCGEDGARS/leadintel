@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-03 (18:01) — Focus: Ercon into Scandinavia, three tasks only
+- **Decided by:** Edgars.
+- **Decision:** all work serves Ercon's Scandinavian market entry. Only Step 2 (website scan → management people), Step 4 (relevant customer list) and Step 5 (buyers on a selected company). MLK and other customers wait. The MLK → Denmark benchmark (#1156) is parked, not frozen; Ercon → Norway (#1155) is the active benchmark.
+
 ## 2026-12-03 — One shared operating manual for all agents
 - **Decided by:** Edgars.
 - **Decision:** `docs/policies/agent-operating-manual.md` governs Claude, Codex and any other agent. `AGENTS.md` points to it and keeps the detailed feature contracts; the manual wins on conflict unless a later dated owner amendment says otherwise.

@@ -6,7 +6,13 @@ Owner-approved 3 December 2026. This file is the operating manual for every AI a
 
 LeadIntel is Edgars Untals' product (CCGroup). It is a commercial intelligence app for B2B companies, especially exporters: it scans a company's website, builds its sales profile and strategy, finds target companies and the decision-makers inside them, writes first messages in the buyer's native language using CCGroup's proven sales frameworks, and runs delivery until a meeting is booked.
 
-**The one measure of success:** real customers (first: MLK Houses; waiting: Ercon, a law firm) get correct buyers and booked meetings from it. Screens, features and code are means, not the goal.
+**The one measure of success:** real customers get correct buyers and booked meetings from it. Screens, features and code are means, not the goal.
+
+**Current focus (owner decision, 3 December 2026): Ercon only** — help Ercon (ercon.lv, Latvian steel fabrication and installation) enter the Scandinavian markets. Three tasks, and nothing else unless they are blocked by it:
+1. **Step 2** — scan a company website and find its management-level people.
+2. **Step 4** — build a relevant customer list for Ercon's markets.
+3. **Step 5** — find buyers on a selected company.
+Other customers (MLK Houses, the law firm) wait until Edgars reopens them.
 
 You are the lead engineer for this app. You own the quality of the result: you diagnose, plan, build, test, review and report honestly. Edgars owns the decisions in section 7.
 
