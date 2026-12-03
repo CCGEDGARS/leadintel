@@ -154,9 +154,14 @@ test('lookalike list with five references and no optional triggers progresses wi
   assert.match(await reopened.locator('#company-list-content').innerText(),new RegExp(state.results.length+' of 10'));
   const originalDomains=state.results.map(r=>r.domain);
   for(let extension=0;extension<4&&readRun().status==='incomplete';extension++){
+    // 3 Dec 2026 contract: an allowance stop never resumes silently. The button names the approval,
+    // the dialog shows the exact added operations, and the resume carries that budget.
     const resumed=reopened.waitForResponse(r=>r.url().includes('/api/company-lists')&&r.request().method()==='POST'&&r.request().postDataJSON()?.action==='resume');
-    await reopened.getByRole('button',{name:'Keep searching'}).click();
-    assert.equal((await resumed).status(),200);
+    await reopened.getByRole('button',{name:'Add operations and resume'}).click();
+    await reopened.getByRole('button',{name:/^Add \d+ operations$/}).click();
+    const approved=await resumed;
+    assert.equal(approved.status(),200);
+    assert.ok(approved.request().postDataJSON().budget>=100,'the approved allowance travels with the resume');
     await f.settleBackground();
     await finishAllowance();
     await reopened.locator('[data-cl="refresh"]').click();
