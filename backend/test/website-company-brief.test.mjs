@@ -71,3 +71,13 @@ test('a profile employer with a different legal form than the official pages is 
  assert.deepEqual(readPublicProfilePeople(rows,cand,{D}).people.map(p=>p.name),['Scott Richey']);
  assert.deepEqual(readPublicProfilePeople(rows.slice(1),cand,{D}).people.map(p=>p.name),['Maciej Krasuski','Scott Richey'],'without official pages the form is unknown and nothing changes');
 });
+
+test('Norwegian and Swedish official pages are recognized (Ercon focus, 3 Dec: om-oss, ansatte, medarbetare, kontakt-oss)',()=>{
+ const no=['https://smed.no/om-oss/','https://smed.no/ansatte/','https://smed.no/kontakt-oss/','https://smed.no/prosjekter/'];
+ assert.deepEqual(briefPageCandidates('https://smed.no/',no,'smed.no'),['https://smed.no/om-oss/','https://smed.no/ansatte/','https://smed.no/kontakt-oss/']);
+ const se=['https://verk.se/om-foretaget/','https://verk.se/medarbetare/','https://verk.se/kontakta-oss/'];
+ assert.deepEqual(briefPageCandidates('https://verk.se/',se,'verk.se'),['https://verk.se/om-foretaget/','https://verk.se/medarbetare/','https://verk.se/kontakta-oss/']);
+ // The Danish forms that worked before still work.
+ const dk=['https://smede.dk/om-os/','https://smede.dk/medarbejdere/','https://smede.dk/kontakt/'];
+ assert.deepEqual(briefPageCandidates('https://smede.dk/',dk,'smede.dk'),['https://smede.dk/om-os/','https://smede.dk/medarbejdere/','https://smede.dk/kontakt/']);
+});
