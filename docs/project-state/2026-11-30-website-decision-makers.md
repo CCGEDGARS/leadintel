@@ -88,3 +88,22 @@ Tests:
 - backend/test/buyer-email-pattern.test.mjs
 - backend/test/additional-contact-services.test.mjs (Treg e-mail fallback, Treg phone fallback)
 - the roster status check in backend/test/website-ranked-buyers.test.mjs
+
+## 3 December · owner run on exaco.com, and owner decisions
+
+Owner run (screenshots, 13:36): 11 of 11 staff with sources, 6 managers, 5:33. Missed against the benchmark: the Arcadia GlassHouse acquisition, Michael's probable surname and michael@, Kim Cook's LinkedIn, the owner level. Rabia (Apollo free only) showed no source.
+
+Cause found (controlled live searches, 3 Dec, Firecrawl):
+- Both the ownership search and the surname search used the brand "EXACO". `"EXACO" acquired OR …` returns nothing; `"Exaco Trading" acquired OR …` returns the acquisition five times (Ryan Sullivan's post, the LinkedIn company page). `"EXACO" "Michael" "Sales Manager"` finds no surname; with "Exaco Trading" it finds SignalHire "Michael Cook". The trading name only reached the search when the contact page happened to be read in that run; the LinkedIn company page was ignored because it is not on the company's own domain.
+- How the earlier tests passed: they supplied "Exaco Trading" through the Apollo pool or a contact-page fixture, the condition the live run lacked.
+
+Fix: the LinkedIn company page address (`linkedin.com/company/exaco-trading-co`) counts as a name source when the result names the company's own website; the surname step searches for it once when only the brand is known; the ownership search uses the longest name on the company's own pages ("EXACO TRADING®" in the homepage footer). Tests: `backend/test/probable-surname.test.mjs`, `backend/test/website-company-brief.test.mjs`.
+
+Still open: why michael@ was not shown (the pattern step works on the replayed EXACO data; the run's saved diagnostics are needed), Kim Cook's LinkedIn (same), owner-company people (Ryan Sullivan) are not yet searched once an owner is found.
+
+Owner decisions, 3 Dec:
+- Any website, related to the workspace or not, gets the full Step 2 result. Company fit is information only and never stops or shortens the buyer search.
+- On the list the per-person button is **Open**. **Proceed** means only "proceed to Messages".
+- A former officer (Apollo "Past President") is a background contact: shown apart, not one of the ten.
+- People found only in Apollo's free search say so on their card.
+- The website roster is grouped: In buyer list (Buyer #n), Background, Not researched yet (Research button always visible).

@@ -493,6 +493,13 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
        // Contact-data and listing sites name staff by company name ("Exaco Trading"), not web address. A surname
        // found there with the same first name and role is kept as probable, with its sources.
        const stillPending=(candidate.people||[]).filter(p=>listed.has(String(p.id))&&!D.hasFullBuyerName(p.publicName||p.name)).slice(0,6);
+       // Only the brand is known ("EXACO"): one search for the company's LinkedIn page gives its trading name
+       // ("Exaco Trading"), which contact-data sites use. A failed search leaves the brand query as before.
+       if(stillPending.length&&D.companyNameVariants(candidate,rows).length<2){
+        try{const hits=await search('site:linkedin.com/company/ "'+candidate.domain+'"');if(Array.isArray(hits))rows.push(...hits);}
+        catch(error){if(error?.name==='AbortError'||['RUN_WINDOW','TIME_BUDGET','CANCELED','LEASE_EXPIRED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error?.code))throw error;}
+        await guard();
+       }
        let probable=0;
        for(const person of stillPending){
         const query=D.probableSurnameQuery(person,candidate,rows);if(!query)continue;

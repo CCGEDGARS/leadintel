@@ -71,3 +71,14 @@ test('a profile employer with a different legal form than the official pages is 
  assert.deepEqual(readPublicProfilePeople(rows,cand,{D}).people.map(p=>p.name),['Scott Richey']);
  assert.deepEqual(readPublicProfilePeople(rows.slice(1),cand,{D}).people.map(p=>p.name),['Maciej Krasuski','Scott Richey'],'without official pages the form is unknown and nothing changes');
 });
+
+test('the ownership search uses the trading name from the company pages (EXACO missed its acquisition on 3 Dec)',async()=>{
+ const {ownershipSearchName,ownershipQuery,ownershipSignals}=await import('../src/website-company-brief.js');
+ const home={url:'https://exaco.com/',markdown:'Premium European Greenhouses. EXACO® and EXACO TRADING® are nationally registered trademarks | Copyright© 2016-present, Track Trading Co.'};
+ const name=ownershipSearchName({name:'EXACO',domain:'exaco.com'},[home]);
+ assert.equal(name.toLowerCase(),'exaco trading');
+ assert.match(ownershipQuery(name),/^"EXACO TRADING" acquired/i);
+ assert.equal(ownershipSearchName({name:'Forge',domain:'forge.example'},[{url:'https://forge.example/',markdown:'Forge makes tools.'}]),'Forge');
+ const rows=[{url:'https://www.linkedin.com/posts/ryan-sullivan-b2253a1_x',title:"RYAN SULLIVAN's Post",description:'North Park Group portfolio company Arcadia GlassHouse has acquired Exaco Trading Co — a leading greenhouse distribution business based in Austin'}];
+ assert.equal(ownershipSignals(rows,'EXACO').length,1);
+});
