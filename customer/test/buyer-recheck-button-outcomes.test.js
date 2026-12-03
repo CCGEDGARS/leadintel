@@ -80,7 +80,7 @@ test('durable selected recheck marks only that buyer busy and preserves other re
  }finally{r.close();}
 });
 test('contact progress reports unknown estimates honestly and queue waits explicitly',()=>{
- const r=runtime();try{r.candidate.buyerResearchProgress={startedAt:new Date(Date.now()-10000).toISOString(),executionStatus:'queued',label:'Contact evidence',timing:{estimate:{samples:1,lowerSeconds:30,upperSeconds:60}}};assert.match(r.c.buyerContactProgressText(r.candidate),/Waiting to continue.*10s elapsed.*Time estimate not available yet/);}finally{r.close();}
+ const r=runtime();try{r.candidate.buyerResearchProgress={startedAt:new Date(Date.now()-10000).toISOString(),executionStatus:'queued',label:'Contact evidence',timing:{estimate:{samples:1,lowerSeconds:30,upperSeconds:60}}};assert.match(r.c.buyerContactProgressText(r.candidate),/Waiting to continue.*10s elapsed.*Up to 30 min for one person/);}finally{r.close();}
 });
 
 

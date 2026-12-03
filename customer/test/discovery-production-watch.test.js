@@ -213,7 +213,7 @@ const boundedDiscoveryRuntime = [
   'Contact checks complete for Contact checks pending AI evidence review: (terminal||queued)&&progress.stages !terminal&&!queued&&index+1===active',
   'id="company-search-progress" function renderCompanySearchProgress() data-cancel-company-search discoveryProgress.completed=Math.floor(offset/16)+1 company-progress=20261109-v1',
   'function restoreDiscoveryNavigation() window.LeadIntelCustomerNavigation?.currentStep?.() (!current||current===5)',
-  'function buyerContactResearchScope( data-buyer-contact-progress Time estimate not available yet buyerRecheckOutcomes Recheck finished · aria-live="polite"',
+  'function buyerContactResearchScope( data-buyer-contact-progress Up to 30 min for one person buyerRecheckOutcomes Recheck finished · aria-live="polite"',
   'channelOnly:true aria-pressed="${emailConfirmed}" const emailConfirmed=verified,linkedinConfirmed= const ready=verified&&crmAuthenticated() Confirm this person’s email to continue official pages read in this run',
   'inheritedDiscoveryRun inheritedRows?{rows:existingRows researchTaskId Checking retained buyer contacts',
   'rolesEvidenceChecked candidate.people=retainedPeople; dossierFailure LeadIntelDiscovery.retainBuyerIdentities(saved,profile,candidate)',

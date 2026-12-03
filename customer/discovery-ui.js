@@ -3497,7 +3497,7 @@ function buyerContactResearchScope(candidate){
 function buyerContactProgressText(candidate){
  const p=candidate.buyerResearchProgress||{},started=Date.parse(p.startedAt||candidate.buyerResearchJob?.startedAt),elapsed=Number.isFinite(started)?Math.max(0,Math.floor((Date.now()-started)/1000)):0;
  const estimate=p.timing?.estimate,hasEstimate=Number(estimate?.samples)>=5&&Number(estimate?.upperSeconds)>0;
- const time=hasEstimate?(elapsed>=estimate.upperSeconds?'Taking longer than estimated':`About ${Math.max(1,Math.ceil((Number(estimate.lowerSeconds)-elapsed)/60))}–${Math.max(1,Math.ceil((Number(estimate.upperSeconds)-elapsed)/60))} min remaining`):'Time estimate not available yet';
+ const time=hasEstimate?(elapsed>=estimate.upperSeconds?'Taking longer than estimated':`About ${Math.max(1,Math.ceil((Number(estimate.lowerSeconds)-elapsed)/60))}–${Math.max(1,Math.ceil((Number(estimate.upperSeconds)-elapsed)/60))} min remaining`):'Up to 30 min for one person · continues in the background and pauses itself · progress is saved if you leave';
  const activity=p.executionStatus==='queued'?'Waiting to continue':p.label||'Researching available free sources';
  return `${activity} · ${elapsed}s elapsed · ${time}`;
 }
@@ -4630,7 +4630,7 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
       const startError=candidate.__leadIntelBuyerStartMessage||candidate.buyerDiscovery?.lastError?.message;
       const progress=candidate.buyerResearchProgress||researchBusy?buyerResearchProgressHtml(candidate):'';
       const roster=LeadIntelDiscovery.normalizeOfficialStaffRoster(candidate.buyerDiscovery?.officialStaffRoster,domain);
-      const rosterHtml=roster.length?websiteRosterHtml(roster,[...recommendedPeople,...people,...(candidate.buyerDiscovery?.pool||[])],recommendedPeople,Boolean(job?.id&&['complete','needs_review'].includes(job.status))):job?.id&&['complete','needs_review'].includes(job.status)?`<p>Staff directory missing from this scan. <button class="secondary-btn small" type="button" data-read-staff="${esc(job.id)}">Read company staff directory</button></p>`:'';
+      const rosterHtml=roster.length?websiteRosterHtml(roster,[...recommendedPeople,...people,...(candidate.buyerDiscovery?.pool||[])],recommendedPeople,Boolean(job?.id&&['complete','needs_review'].includes(job.status))):job?.id&&['complete','needs_review'].includes(job.status)?`<p>${esc((candidate.buyerResearchProgress?.diagnostics||job.diagnostics||[]).findLast(d=>d.code==='staff_directory_checked')?.reason||'The staff directory was not read in this scan.')} <button class="secondary-btn small" type="button" data-read-staff="${esc(job.id)}">Read company staff directory</button></p>`:'';
       if(candidate.websiteShortlist){
         const byId=new Map();
         for(const person of [...recommendedPeople,...people,...(candidate.buyerDiscovery?.pool||[])]){
