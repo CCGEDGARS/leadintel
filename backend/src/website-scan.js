@@ -1,6 +1,6 @@
 import S from '../../customer/website-scanning.js';
 import {fetchDirectPublicPage,readPublicBuyerPage} from './service-integrations.js';
-import {productionProvider} from './copilot-service.js';
+import {productionProvider,bulkTierModel} from './copilot-service.js';
 import {allowFullResearch} from './research-strategy.js';
 import {contactRequestGuard} from './contact-operation-authority.js';
 import {sha256} from './security.js';
@@ -78,7 +78,8 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh}){
   await guard();await allowFullResearch(env,workspaceId);
   const ai=await productionProvider(env,workspaceId);
   if(!ai)throw contactError('Connect an AI engine to extract companies from this page, or enter the company homepage.',422);
-  const result=await ai.generate({...S.buildPrompt(page,null,S.MAX_COMPANIES),maxOutputTokens:10000,signal});
+  // Page extraction is copy-work: the provider's small tier reads it (owner cost decision, 4 Dec 2026).
+  const result=await ai.generate({...S.buildPrompt(page,null,S.MAX_COMPANIES),maxOutputTokens:10000,signal,...bulkTierModel(ai)});
   extracted=S.parseScanResponse(result.text||result.output_text);
  }
  const rows=S.parseExtraction(extracted,page);
