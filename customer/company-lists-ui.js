@@ -255,12 +255,13 @@
    <div id="cl-edit-fields"><div class="cl-grid"><input type="hidden" name="name" value="My company list">
     <label>Companies to find<select name="preset"><option>5</option><option selected>10</option><option>20</option><option>50</option><option>100</option><option>200</option><option value="custom">Custom</option></select><input name="count" type="number" min="1" max="200" value="10" aria-label="Custom company count" hidden></label>
     <label>Target countries or markets<textarea name="markets" rows="2" required>${esc(options.markets.join('\n'))}</textarea><small>One per line. These countries apply to this list; references may be elsewhere.</small></label></div>
-   <fieldset><legend>1. Targeting profiles</legend><p>Choose one or combine active profiles. Manage their definitions and switches in Strategy. Off profiles have no influence on this list.</p>
+   <details class="cl-strategy-summary" id="company-list-strategy-details"><summary><strong>Targeting</strong> · Using your approved Strategy: ${esc(profiles.filter(p=>p.active&&p.ready).map(p=>p.name).join(' · ')||'no active profiles')} · Signals: ${trigger?'prioritized':'profiles only'} <span class="cl-strategy-adjust">Adjust</span></summary>
+   <fieldset><legend>Targeting profiles</legend><p>Choose one or combine active profiles. Manage their definitions and switches in Strategy. Off profiles have no influence on this list.</p>
     <div class="cl-choices cl-profiles">${profiles.map(p=>`<label><input type="checkbox" name="profile" value="${esc(p.id)}" ${p.active&&p.ready?'checked':'disabled'}><strong>${esc(p.name)}</strong><small>${esc(p.status)}</small><span>${esc(p.description)}</span></label>`).join('')}</div>
     <label>Combine profiles<select name="profileMode"><option value="any">Match any selected profile</option><option value="all">Match all selected profiles</option></select></label>
     <small>Any keeps companies fitting at least one selected profile. All requires evidence for each selected profile.</small>
    </fieldset>
-   <fieldset><legend>2. Buying signals</legend><label>How should buying signals affect the list?<select name="signalMode"><option value="off" ${trigger?'':'selected'}>Profiles only</option><option value="boost" ${trigger?'selected':''}>Prioritize buying signals</option><option value="require">Require buying signals</option></select></label>
+   <fieldset><legend>Buying signals</legend><label>How should buying signals affect the list?<select name="signalMode"><option value="off" ${trigger?'':'selected'}>Profiles only</option><option value="boost" ${trigger?'selected':''}>Prioritize buying signals</option><option value="require">Require buying signals</option></select></label>
     <p>Profiles only adds no buying-event requirement. Prioritize keeps profile matches and adds up to 10 ranking points for verified signals. Require filters for selected signals. Buying signals cannot replace profile fit.</p>
     <p id="company-list-trigger-note" hidden>Trigger-led matches always need buying-signal evidence. Choose Prioritize or Require and select signals, or deselect Trigger-led. Opportunity-led uses saved, sourced opportunities independently of additional buying signals.</p>
     <fieldset id="company-list-buying-fields"><legend>Active buying signals from Strategy</legend><div class="cl-choices">${signals.map(s=>`<label><input type="checkbox" name="signal" value="${esc(s.id)}" checked>${esc(s.name)}<small>${esc(s.description||s.keywords?.join(', '))}</small></label>`).join('')}</div>
@@ -271,11 +272,12 @@
      <details><summary>Signal importance</summary><div class="cl-grid">${signals.map(s=>`<label>${esc(s.name)} importance<select name="weight:${esc(s.id)}">${[1,2,3,4,5].map(n=>`<option value="${n}">${n}</option>`).join('')}</select></label>`).join('')}</div></details>
     </fieldset>
    </fieldset>
-   <fieldset id="company-list-reference-fields"><legend>3. Lookalike references</legend><p>Start with one reference, or combine up to 15 analyzed references. Larger libraries remain available.</p>
+   </details>
+   <fieldset id="company-list-reference-fields"><legend>Lookalike references</legend><p>Start with one reference, or combine up to 15 analyzed references. Larger libraries remain available.</p>
     <label>Choose references<select name="referenceGroup"><option value="active">All active references</option><option value="custom">Choose individual references</option>${options.groups.map(g=>`<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}</select></label>
     <div class="cl-choices cl-references">${options.references.map(r=>`<label><input type="checkbox" name="reference" value="${esc(r.id)}" ${r.active&&r.ready?'checked':''} ${r.ready?'':'disabled'}>${esc(r.name)}<small>${esc(r.group)}${r.ready?'':' · Analyze website in Profile first'}</small></label>`).join('')}</div>
    </fieldset>
-   ${T?`<fieldset id="company-list-target-fields"><legend>4. Industry and business register</legend>
+   ${T?`<fieldset id="company-list-target-fields"><legend>Industry and business register</legend>
     <p>Research checks local business records for headcount, turnover or ownership requested in your project. Missing preferred figures keep a company eligible. A missing mandatory figure is flagged for verification.</p>
     <div class="cl-industry-picker">
      <div class="cl-industry-head"><div><h4>Target industries</h4><p>Find sectors that buy your offer or regularly need the work you provide.</p></div>
@@ -294,7 +296,7 @@
     <label><input type="checkbox" name="registryOnly">Leave out companies the business register does not hold</label>
 
    </fieldset>`:''}
-   <div class="cl-grid"><label>Optional research operation limit<input type="number" name="budget" min="10" max="5000" placeholder="Run toward the target" aria-describedby="company-list-allowance-note"><small>Leave blank to continue while the search finds useful leads. Your connected providers bill for their usage.</small></label></div>
+   <div class="cl-grid"><label>Optional research operation limit<input type="number" name="budget" min="10" max="5000" placeholder="Run toward the target" aria-describedby="company-list-allowance-note"><small>Blank uses the standard allowance: 40 research operations per company (at least 100), with a 45-minute cap per run. Your connected providers bill for their usage.</small></label></div>
    <p id="company-list-allowance-note" role="status" hidden></p>
    <p>The same evidence checks apply at every list size. You can close the app while research continues. A target is not a guarantee. Saved lists keep their original criteria; changed profiles or signals apply when you build a new list.</p>
    <button type="button" class="primary-btn" data-cl="review">Review criteria</button></div><div id="company-list-preview"></div>

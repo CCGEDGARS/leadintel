@@ -1956,7 +1956,7 @@ function strategyHandoffModel(){
       ["Evidence",evidence.length+" saved source"+(evidence.length===1?"":"s")],
       ["Monitoring",monitoring.enabled?(monitoring.frequency+" · minimum score "+monitoring.minimumScore):"Off (optional) · Set up: Step 2 → Profile → Website Scanning → Monitor websites"],
       ["Company search","Approval opens Companies without starting research."],
-      ["Next",searchPlan?`Choose when to search in Companies. Your saved target is ${searchPlan.targetCount} companies with a limit of ${searchPlan.callLimit} Firecrawl calls. You can adjust both before searching.`:"Choose your search settings in Companies and start when ready."]
+      ["Next",searchPlan?`Choose when to search in Companies. Earlier saved search plan: ${searchPlan.targetCount} companies, ${searchPlan.callLimit} research operations. Adjust both before searching; a blank limit uses the standard allowance (40 operations per company, 45-minute cap).`:"Choose your search settings in Companies and start when ready."]
     ]
   };
 }
