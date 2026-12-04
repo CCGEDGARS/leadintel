@@ -43,10 +43,13 @@ export function spendLedger(state) {
 // operations, at least $1. A flat $1 paused a standard 400-operation run at 26
 // operations (live Ercon Denmark run, 4 Dec 2026) and would have asked for ten
 // $1 approvals; the guard still pauses visibly at the scaled ceiling.
-export function defaultReasoningLimit(state) {
-  const allowance = Number(state?.allowance);
-  if (!Number.isFinite(allowance) || allowance <= 0) return spendIncrement;
-  return Math.max(1, Math.ceil(allowance / 40)) * spendIncrement;
+// Owner decision, 4 Dec 2026: the first $1 is a deliberate early checkpoint —
+// every list pauses once so the customer sees real cost before committing more;
+// each approval then adds $5 (resumeReasoningStep). With bulk stages routed to
+// the provider's small tier, $1 covers most of a standard run's research.
+export const resumeReasoningStep = 5 * spendIncrement;
+export function defaultReasoningLimit() {
+  return spendIncrement;
 }
 export function reserveReasoning(state, model, text, maxOutput, {enforceLimit=true}={}) {
   if (!enforceLimit && !rates.has(model)) return () => {};

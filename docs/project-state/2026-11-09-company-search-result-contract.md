@@ -70,3 +70,13 @@ both attempts on the ledger and the receipt (`routing: bulk` / `routing: escalat
 Contract tests: company-list-token-receipts ("bulk stages route…", plus the per-model sums in the two
 provider-path tests). Validation rule: the fixed benchmark subset must return the same matches, or the
 routing change does not ship.
+
+## Case: the $0.58 pause read as an error (owner decision, 4 Dec 2026: $1 checkpoint + $5 steps)
+The live run's first spend pause ("Approve $1 more and resume") looked like a failure. Decision: the
+first $1 ceiling stays, reframed as a deliberate early cost preview — the pause copy now opens with
+"Normal cost checkpoint, not an error" — and each approval adds $5 (`resumeReasoningStep`), so a run is
+interrupted once, not every dollar. The resume contract takes `additionalReasoningUsd: 5`; the old `1`
+is refused so a stale page cannot under-approve. This supersedes the allowance-scaled default ceiling
+(same day): with bulk stages routed to the small tier, $1 covers most of a standard run's research, and
+the early checkpoint is wanted. Contract tests: company-list-token-receipts ("every list pauses once at
+the $1 checkpoint…", "a spend-paused list resumes only after the explicit $5 approval…").

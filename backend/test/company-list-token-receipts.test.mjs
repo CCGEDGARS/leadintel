@@ -99,7 +99,7 @@ test('a list researched through the test reasoning service keeps no token counts
  assert.equal(list.status,'complete');assert.equal(Object.hasOwn(state,'modelUse'),false);
 });
 
-test('a spend-paused list resumes only after the explicit $1 approval (3 Dec 2026: the approval applies to every path, not only Ask tasks)',async t=>{
+test('a spend-paused list resumes only after the explicit $5 approval (3 Dec 2026: the approval applies to every path, not only Ask tasks)',async t=>{
  const {f,served}=await setup(t,{answer:priced});
  const {id}=await start(f);
  const state=stateOf(f,id);
@@ -110,8 +110,10 @@ test('a spend-paused list resumes only after the explicit $1 approval (3 Dec 202
  const before=served.length,paused=await readCompanyList(f.env,workspaceId,id),waits=[];
  const refused=await request(f,{action:'resume',id,revision:paused.revision},{},[]);
  assert.equal(refused.status,400,'a plain resume does not silently reopen spending');
- assert.match((await refused.json()).error,/\$1/);
- const resumed=await request(f,{action:'resume',id,revision:paused.revision,additionalReasoningUsd:1},{},waits);
+ assert.match((await refused.json()).error,/\$5/);
+ const stale=await request(f,{action:'resume',id,revision:paused.revision,additionalReasoningUsd:1},{},[]);
+ assert.equal(stale.status,400,'the old $1 step is refused, so a stale page cannot under-approve');
+ const resumed=await request(f,{action:'resume',id,revision:paused.revision,additionalReasoningUsd:5},{},waits);
  assert.equal(resumed.status,200,await resumed.clone().text());
  await Promise.all(waits);
  const complete=await finish(f,id);
@@ -140,14 +142,11 @@ test('bulk stages route to the provider small tier; review and escalations keep 
  assert.match(runner,/const settleRetry=reserveReasoning\(s,model,system\+payload,3500,\{enforceLimit:true\}\)/,'the escalated attempt is on the ledger too');
 });
 
-test('the reasoning ceiling scales with the operations allowance instead of a flat $1 (live Ercon run, 4 Dec 2026: paused at 26 of 400 operations)',async()=>{
- const {spendLedger,spendIncrement,defaultReasoningLimit}=await import('../src/company-list-spend.js');
- assert.equal(defaultReasoningLimit({allowance:400}),10*spendIncrement,'$1 per 40 operations');
- assert.equal(defaultReasoningLimit({allowance:100}),3*spendIncrement,'rounded up');
- assert.equal(defaultReasoningLimit({}),spendIncrement,'no allowance keeps the conservative $1');
- assert.equal(spendLedger({allowance:400}).limit,10*spendIncrement,'a fresh standard run starts with the scaled ceiling');
- // A list stuck under the old flat ceiling jumps to the scaled one on the $1 approval
- // (covered end to end by the spend-paused test above: allowance 400, used $0.999999).
+test('every list pauses once at the $1 checkpoint; each approval adds $5 (owner decision, 4 Dec 2026)',async()=>{
+ const {spendLedger,spendIncrement,defaultReasoningLimit,resumeReasoningStep}=await import('../src/company-list-spend.js');
+ assert.equal(defaultReasoningLimit(),spendIncrement,'the first checkpoint is a deliberate $1 cost preview');
+ assert.equal(spendLedger({allowance:400}).limit,spendIncrement,'the allowance no longer scales the first ceiling');
+ assert.equal(resumeReasoningStep,5*spendIncrement,'each approval adds $5');
 });
 
 test('parallel calls reserve once per attempt, retaining reservations after failure or restart',async()=>{
