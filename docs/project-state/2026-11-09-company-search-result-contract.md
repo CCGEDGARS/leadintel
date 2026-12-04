@@ -121,3 +121,22 @@ customer typed. (2) "The bounded search plan finished below target" misdescribed
 now "The search ran out of useful new queries below the target." (3) The blank-limit form line now
 states the one cost fact worth knowing upfront: "AI reasoning asks for your OK at each $5."
 Contract: company-list-paused-words.test.js (amended with the supersession note).
+
+## Restored case entries (lost to merge-conflict resolution between #1178–#1181, same day)
+
+### Old drafts and legacy search results — reuse the knowledge, remove the spam (owner decision, 4 Dec 2026)
+Saved search copies (`kind: search_snapshot`) feed `priorListKnowledge`: a legacy company is seeded
+when its market tag fits or names none, evidence checks decide. A dead start (0 results, 0
+operations, not running, never saved, no CRM link, no task) is auto-removed 3 minutes after its last
+touch — "remove spam in 3 minutes … unless there is useful info for next research" — so drafts with
+matches or spent operations are never auto-removed. Default-named drafts display as
+"<markets> · target N · <date>". Contract tests: company-list-reuse.
+
+### The owner's OpenAI credits ran out (4 Dec 2026) — funds pause proven; any provider can drive
+Through real boundaries (workspace key, provider HTTP, app.scheduled): the first 402 with OpenAI's
+insufficient_quota body pauses the run at once (`failureCode: funds`, billing copy), and a plain
+resume after credits return completes it (company-list-provider-funds.test.mjs). Anthropic and
+Gemini each drive a full Step 4 run with bulk stages on their small tier and per-model usage counted
+(company-list-any-provider.test.mjs); Settings already offers all three with "Use X instead". The
+resume button for funds/connection pauses reads "Resume research" (restored here after the merge
+dropped it).
