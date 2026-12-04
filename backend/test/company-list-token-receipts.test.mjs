@@ -142,10 +142,10 @@ test('bulk stages route to the provider small tier; review and escalations keep 
  assert.match(runner,/const settleRetry=reserveReasoning\(s,model,system\+payload,3500,\{enforceLimit:true\}\)/,'the escalated attempt is on the ledger too');
 });
 
-test('every list pauses once at the $1 checkpoint; each approval adds $5 (owner decision, 4 Dec 2026)',async()=>{
+test('one checkpoint size: the first ceiling and every approval are $5 (owner amendment, 4 Dec 2026)',async()=>{
  const {spendLedger,spendIncrement,defaultReasoningLimit,resumeReasoningStep}=await import('../src/company-list-spend.js');
- assert.equal(defaultReasoningLimit(),spendIncrement,'the first checkpoint is a deliberate $1 cost preview');
- assert.equal(spendLedger({allowance:400}).limit,spendIncrement,'the allowance no longer scales the first ceiling');
+ assert.equal(defaultReasoningLimit(),5*spendIncrement,'the confusing $1 first pause is gone');
+ assert.equal(spendLedger({allowance:400}).limit,5*spendIncrement,'the allowance does not scale the first ceiling');
  assert.equal(resumeReasoningStep,5*spendIncrement,'each approval adds $5');
 });
 
