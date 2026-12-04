@@ -9,6 +9,7 @@ import {putCustomerState} from '../src/customer-state.js';
 import app from '../src/app.js';
 import {runCompanyListJobs} from '../src/company-lists.js';
 const require=createRequire(import.meta.url),Ref=require('../../customer/reference-customers.js');
+async function openStrategyControls(page){const d=page.locator('#company-list-strategy-details');if(await d.count()&&!(await d.evaluate(e=>e.open)))await d.locator('summary').click();}
 async function openCompanies(browser, fixture, contexts, errors) {
   const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});
   contexts.push(context);
@@ -40,10 +41,13 @@ test('company-list browser chooses one reference, verifies criteria, builds 200 
  assert.equal(await p.locator('#step-5 .discovery-panel > #event-discovery-panel').count(),1);
  assert.equal(await p.locator('#company-list-panel').count(),1);
  await p.locator('[data-cl="new"]').click();await p.waitForSelector('#company-list-form');
+ // Profiles and signals sit behind the approved-Strategy summary; a user opens it to adjust.
+ assert.match(await p.locator('#company-list-strategy-details summary').textContent(),/Using your approved Strategy:/);
+ await openStrategyControls(p);
  assert.equal(await p.locator('[name="profile"]').count(),4);assert.equal(await p.locator('[name="profile"]:checked').count(),4);assert.equal(await p.locator('[name="signalMode"]').inputValue(),'boost');
  await p.locator('[name="profileMode"]').selectOption('all');await p.locator('[name="signalMode"]').selectOption('require');await p.locator('[name="mode"]').selectOption('all');
  await p.locator('[data-cl="review"]').click();assert.match(await p.locator('#company-list-preview').textContent(),/Profiles \(all\).*Core.*Lookalike.*Trigger-led.*Opportunity-led.*Require \(all\).*Hiring/);
- await p.locator('[data-cl="edit"]').click();await p.locator('[name="profile"][value="icp-core"]').uncheck();assert.equal(await p.locator('[data-cl="start"]').count(),0,'changing a selection invalidates review');
+ await p.locator('[data-cl="edit"]').click();await openStrategyControls(p);await p.locator('[name="profile"][value="icp-core"]').uncheck();assert.equal(await p.locator('[data-cl="start"]').count(),0,'changing a selection invalidates review');
  await p.locator('[name="profile"][value="icp-trigger-led"]').uncheck();await p.locator('[name="profile"][value="icp-opportunity-led"]').uncheck();await p.locator('[name="profileMode"]').selectOption('any');await p.locator('[name="signalMode"]').selectOption('off');assert.equal(await p.locator('#company-list-buying-fields').isVisible(),false);
  await fs.mkdir('/tmp/leadintel-company-lists',{recursive:true});await p.locator('#company-list-panel').screenshot({path:'/tmp/leadintel-company-lists/profiles-desktop.png'});
  await p.setViewportSize({width:390,height:900});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);await p.locator('#company-list-panel').screenshot({path:'/tmp/leadintel-company-lists/profiles-mobile.png'});await p.locator('[name="profile"][value="icp-reference-lookalike"]').scrollIntoViewIfNeeded();await p.screenshot({path:'/tmp/leadintel-company-lists/profiles-mobile-viewport.png'});await p.setViewportSize({width:1440,height:1000});
@@ -112,7 +116,7 @@ test('lookalike list with five references and no optional triggers progresses wi
     }
   };
   const errors=[],contexts=[],page=await openCompanies(browser,f,contexts,errors);
-  await page.locator('[data-cl="new"]').click();
+  await page.locator('[data-cl="new"]').click();await openStrategyControls(page);
   for(const id of ['icp-core','icp-trigger-led','icp-opportunity-led'])await page.locator('[name="profile"][value="'+id+'"]').uncheck();
   await page.locator('[name="signal"][value="tender"]').uncheck();
   await page.locator('[name="budget"]').fill('10');
