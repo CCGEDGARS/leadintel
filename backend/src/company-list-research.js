@@ -1,6 +1,6 @@
 import {allowFullResearch} from './research-strategy.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
-import {reserveReasoning,researchPrompt} from './company-list-spend.js';
+import {reserveReasoning,researchPrompt,routeStageModel} from './company-list-spend.js';
 import '../../customer/us-market.js';
 import '../../customer/evidence-policy.js';
 import '../../customer/discovery-engine.js';
@@ -334,8 +334,12 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    else{
     const provider=await productionProvider(env,row.workspace_id);if(!provider)throw error('Connect a reasoning provider.','provider_missing');
     // A streamed answer frees the Worker's outgoing-connection slot as soon as its headers arrive.
-    const [name,model]=provider.key.split(':');
-    receipt.provider=name;receipt.model=model;receipt.stage=prompt.stage;
+    const [name,selectedModel]=provider.key.split(':');
+    // Bulk stages run on the provider's small tier; the final review and any
+    // escalated retry use the selected model (owner cost decision, 4 Dec 2026).
+    const route=routeStageModel({provider:name,model:selectedModel,stage:prompt.stage});
+    let model=route.model;
+    receipt.provider=name;receipt.model=model;receipt.stage=prompt.stage;if(route.tier==='bulk')receipt.routing='bulk';
     // A resumed legacy run can have only an HTTP code on its previous receipt.
     const prior=s.receipts.findLast(r=>r.id<receipt.id&&r.operation===receipt.operation&&r.target===receipt.target&&r.provider===name);
     const retryWithoutStream=name==='openai'&&prior?.status==='failed'&&(prior.http>=500||prior.transport==='stream');
@@ -350,12 +354,30 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     signal.throwIfAborted();
     let result;
     try{
-     result=await provider.generate({system,prompt:payload,maxOutputTokens:3500,reasoningEffort:'low',signal,...(stream?{onDelta(){}}:{})});
+     result=await provider.generate({system,prompt:payload,maxOutputTokens:3500,reasoningEffort:'low',signal,model,...(stream?{onDelta(){}}:{})});
     }catch(cause){
      if(stream&&name==='openai'&&failure(cause,[],receipt.operation).code==='provider_temporary')s.openAiJsonModel=model;
      throw cause;
     }
     settleSpend(result.usage);
+    // A bulk-tier answer that does not parse is retried once on the selected
+    // model inside the same operation, with both attempts on the ledger.
+    if(route.tier==='bulk'){
+     let parsed;try{parsed=JSON.parse(String(result.text||'').replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,''));}catch{}
+     if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)){
+      // The unusable bulk attempt was still paid for: count it per model and
+      // keep its tokens on the receipt beside the escalated attempt's.
+      {const used=result.usage||{},spent={input:Number(used.input_tokens)||0,output:Number(used.output_tokens)||0};
+       const total=(s.modelUse||={})[clean(result.provider,40)+':'+clean(result.model,100)]||={calls:0,input:0,output:0};
+       total.calls++;total.input+=spent.input;total.output+=spent.output;
+       receipt.bulkInput=spent.input;receipt.bulkOutput=spent.output;}
+      model=selectedModel;receipt.model=model;receipt.routing='escalated';
+      const settleRetry=reserveReasoning(s,model,system+payload,3500,{enforceLimit:true});
+      signal.throwIfAborted();
+      result=await provider.generate({system,prompt:payload,maxOutputTokens:3500,reasoningEffort:'low',signal,model,...(stream?{onDelta(){}}:{})});
+      settleRetry(result.usage);
+     }
+    }
     receipt.provider=clean(result.provider,40);receipt.model=clean(result.model,100);
     // What the call used, as the provider reported it: on its receipt, and summed per model for the whole list, because
     // only the last 250 receipts are kept. An answer that turns out unusable below was still paid for.

@@ -8,6 +8,20 @@ const rates = new Map([
   ['gemini-2.5-flash-lite', [.1, .4]]
 ]);
 export const spendIncrement = 1000000;
+// Bulk research stages (query planning, page extraction) are copy-work: route
+// them to the provider's small tier and keep the selected model for the final
+// review. Owner cost decision, 4 Dec 2026. The route applies only when the
+// bulk model is genuinely cheaper than the selected one.
+const bulkModels = new Map([['openai', 'gpt-6-luna'], ['anthropic', 'claude-haiku-5-5'], ['gemini', 'gemini-3.8-flash']]);
+export function routeStageModel({provider, model, stage, escalated = false} = {}) {
+  const selected = {model, tier: 'selected'};
+  if (stage === 'review' || escalated) return selected;
+  const bulk = bulkModels.get(provider);
+  if (!bulk || !rates.has(bulk) || !rates.has(model)) return selected;
+  const [bulkIn, bulkOut] = rates.get(bulk), [selIn, selOut] = rates.get(model);
+  if (bulkIn >= selIn && bulkOut >= selOut) return selected;
+  return {model: bulk, tier: 'bulk'};
+}
 const pause = message => Object.assign(new Error(message), {code: 'research_spend'});
 function price(model, input, output) {
   const rate = rates.get(model);
