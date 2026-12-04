@@ -111,3 +111,11 @@ gauge. An explicit limit typed into the form remains a real cap with the explici
 run-to-target on its next resume. This also honors the form's own promise: "Leave blank to continue
 while the search finds useful leads." Contract tests: company-list-caps ("a blank budget runs to the
 target…", "a blank-limit list paused under the old allowance rule resumes…").
+
+## Case: the owner's OpenAI credits ran out mid-evening (4 Dec 2026) — Step 4 funds pause proven
+Audit finding: healthy. Through the real boundaries (workspace key, provider HTTP 402 with OpenAI's
+insufficient_quota body, app.scheduled), the run pauses on the FIRST payment-required answer — no
+three-strike grinding — with `failureCode: funds` and copy naming billing in Settings, and a plain
+resume after credits return completes the list with its verified matches intact. Regression contract:
+backend/test/company-list-provider-funds.test.mjs. One polish: the resume button for funds/connection
+pauses now reads "Resume research" (was "Resume within remaining allowance" on bounded lists).
