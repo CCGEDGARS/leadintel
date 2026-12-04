@@ -20,12 +20,12 @@ test('profiles and signals sit behind one approved-Strategy summary with the con
  assert.equal(ui.includes('<legend>1. Targeting profiles</legend>'),false,'no stale section numbering');
 });
 
-test('the allowance copy states the standard default instead of implying an open-ended run',()=>{
- assert.match(ui,/Blank uses the standard allowance: 40 research operations per company \(at least 100\), with a 45-minute cap per run\./);
- assert.equal(ui.includes('Leave blank to continue while the search finds useful leads'),false);
+test('the allowance copy matches the run-to-target rule (supersedes the 3 Dec standard-allowance copy, owner decision 4 Dec 2026)',()=>{
+ assert.match(ui,/Leave blank to continue while the search finds useful leads\. Your connected providers bill for their usage; AI reasoning asks for your OK at each \$5\./);
+ assert.equal(ui.includes('Blank uses the standard allowance'),false,'the superseded cap copy is gone');
 });
 
-test('the review modal speaks in research operations, not Firecrawl calls',()=>{
+test('the review modal speaks in research operations, not Firecrawl calls, and states the run-to-target rule',()=>{
  assert.equal(app.includes('Firecrawl calls. You can adjust both before searching.'),false);
- assert.match(app,/research operations\. Adjust both before searching; a blank limit uses the standard allowance \(40 operations per company, 45-minute cap\)\./);
+ assert.match(app,/research operations\. Adjust both before searching; a blank limit runs to the target, pausing only at each \$5 of AI reasoning\./);
 });
