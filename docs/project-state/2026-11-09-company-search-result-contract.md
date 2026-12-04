@@ -58,3 +58,15 @@ Live run, 11:49: the rebuilt Denmark list (target 10, allowance 400 operations) 
 ## 4 December 2026 · The second size gate: register verification parked fitting companies
 
 Live Denmark run, 12:31: eight fitting Danish steel/industrial-service companies (MT Stålindustri, Danish Steel Manufacturing, Skanda, JKL Stålteknik, Limfjordens Smede & Montage, Lolks Industrial Services, 3W Industri Service) sat in "Incomplete or rejected source checks" on "Headcount · Needs verification · Turnover · Needs verification" while the list showed 0 of 10. Prior case: the 3 December size ruling, applied then only to the review-gap path (sizes-are-reference). New evidence: `checkProjectFacts` holds a second gate — a candidate with mandatory-flagged size rules of status unknown was parked as needs_evidence after one register search + lookup found no figures. How the earlier test passed while the user saw the failure: the 3 Dec regression exercised review gaps, not the project-fact register gate. Corrected conclusion: the ruling binds every gate; unverifiable headcount/turnover now annotate the candidate (`sizeReference`) and it proceeds to evidence review; an evidence-backed mismatch on a mandatory size rule still fails, and other mandatory facts (ownership) still require evidence. Regression: company-list-target-criteria "unverifiable headcount and turnover never park a candidate", through authenticated HTTP start and the registered scheduler, failing-before confirmed on the pre-fix runner. Open: the resumed live Denmark list accepting the parked companies — live observation pending.
+
+## Case: every reasoning stage ran on the workspace's flagship model (owner cost decision, 4 Dec 2026)
+The live Ercon Denmark run priced every call — query planning, page extraction, final review — at the
+selected model's rate, ~$0.012 per operation with a 50× spread between the provider's tiers. The owner
+chose: bulk stages (plan, assess) run on the connected provider's small tier (gpt-6-luna,
+claude-haiku-5-5, gemini-3.8-flash); the final evidence review keeps the workspace-selected model; a
+bulk answer that does not parse escalates once to the selected model inside the same operation, with
+both attempts on the ledger and the receipt (`routing: bulk` / `routing: escalated`, plus
+`bulkInput`/`bulkOutput` for the paid first attempt). An already-cheap selection is never rerouted.
+Contract tests: company-list-token-receipts ("bulk stages route…", plus the per-model sums in the two
+provider-path tests). Validation rule: the fixed benchmark subset must return the same matches, or the
+routing change does not ship.
