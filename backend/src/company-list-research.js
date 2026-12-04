@@ -355,9 +355,12 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     const retryWithoutStream=name==='openai'&&prior?.status==='failed'&&(prior.http>=500||prior.transport==='stream');
     const stream=streamed&&!retryWithoutStream&&!(name==='openai'&&s.openAiJsonModel===model);
     receipt.transport=stream?'stream':'json';
+    // Owner decision, 4 Dec 2026: the run pauses only at the money checkpoint.
+    // The old yield guard (20 assessments without a new match) no longer pauses;
+    // the reasoning ceiling, the operations allowance and the run window are the
+    // brakes. The baseline is kept so progress stays visible in the state.
     const baseline=s.yieldBaseline||{checked:0,matches:0};
     if(s.results.length>baseline.matches)s.yieldBaseline={checked:s.checked,matches:s.results.length};
-    else if(s.checked-baseline.checked>=20)throw error('Research paused after 20 source assessments without a new verified match. Review the criteria before continuing.','research_yield');
     const payload=JSON.stringify(prompt);
     const settleSpend=reserveReasoning(s,model,system+payload,3500,{enforceLimit:true});
     await checkpoint();

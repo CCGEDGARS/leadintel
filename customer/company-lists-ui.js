@@ -401,7 +401,7 @@
  // When a provider refused, the panel names it, says what happened and what to do. The server keeps who refused and
  // how (`failureCause`); every other stop keeps the server's own sentence.
  function causeText(l,active){
-  if(l.failureCode==='research_spend')return 'Normal cost checkpoint, not an error: every list pauses once at $1 of AI reasoning so you see the real cost early. Approve $5 more to continue; found matches and completed checks are kept.';
+  if(l.failureCode==='research_spend')return 'Normal cost checkpoint, not an error: this run has used its approved AI reasoning budget. Approve $5 more to continue; found matches and completed checks are kept.';
   const c=l.failureCause,p=c?.provider;if(!p)return '';
   const diagnostic=[c.status&&'error '+c.status,c.code].filter(Boolean).join(' · ');
   const error=diagnostic?' ('+diagnostic+')':'';
