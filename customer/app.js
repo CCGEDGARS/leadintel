@@ -1338,7 +1338,6 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
       // it satisfies switch on here (owner rule, 4 Dec 2026), never during
       // view-only rendering. Best-effort: activation must never break the
       // evidence handoff that follows.
-      try{enforceIcpActivationRequirements();}catch{}
       researchButtons.forEach(button=>{button.disabled=false;});
       try{if(saveState()===false)throw Error("Workspace save was not confirmed");}catch(error){if(!marketResearchScopeCurrent(run))return;state.market.researchStatus=state.market.researchResults.length?"partial":"error";state.market.researchExecution.status="failed";taskCentre?.fail(taskId,"Research results remain in memory; the workspace save did not complete",{canRetry:true,resultCount:results.length});renderMarketStrategy();showToast("Research results remain in memory. Workspace save did not complete; check storage and synchronization before leaving.");return;}
       if(!marketResearchScopeCurrent(run))return;renderMarketStrategy();if(!marketResearchScopeCurrent(run))return;await researchReportUi?.capture();if(!marketResearchScopeCurrent(run))return;
@@ -1346,6 +1345,11 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
       if(outcome==="ready")taskCentre?.complete(taskId,{status:"complete",stage:"Market research report ready",resultCount:results.length});
       else taskCentre?.fail(taskId,cancelled?"Market research stopped":"Market research could not complete",{canRetry:true,resultCount:results.length});
       showToast(`${outcome==="ready"?"Market research report ready":cancelled?"Market research stopped":"Market research did not finish"} · ${results.length} new evidence sources`);
+      // Completed research is a real state change: profiles whose prerequisites
+      // it satisfies switch on now (owner rule, 4 Dec 2026) — after the final
+      // scope checks, because activation changes the strategy signature, and
+      // never during view-only rendering. Best-effort by design.
+      try{enforceIcpActivationRequirements();renderIcps();}catch{}
 
     }}finally{finishMarketResearchRun(run);}
   }
