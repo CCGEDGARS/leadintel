@@ -104,6 +104,16 @@ test('a spend-paused list resumes only after the explicit $1 approval (3 Dec 202
  assert.ok(served.length>before);
 });
 
+test('the reasoning ceiling scales with the operations allowance instead of a flat $1 (live Ercon run, 4 Dec 2026: paused at 26 of 400 operations)',async()=>{
+ const {spendLedger,spendIncrement,defaultReasoningLimit}=await import('../src/company-list-spend.js');
+ assert.equal(defaultReasoningLimit({allowance:400}),10*spendIncrement,'$1 per 40 operations');
+ assert.equal(defaultReasoningLimit({allowance:100}),3*spendIncrement,'rounded up');
+ assert.equal(defaultReasoningLimit({}),spendIncrement,'no allowance keeps the conservative $1');
+ assert.equal(spendLedger({allowance:400}).limit,10*spendIncrement,'a fresh standard run starts with the scaled ceiling');
+ // A list stuck under the old flat ceiling jumps to the scaled one on the $1 approval
+ // (covered end to end by the spend-paused test above: allowance 400, used $0.999999).
+});
+
 test('parallel calls reserve once per attempt, retaining reservations after failure or restart',async()=>{
  const {reserveReasoning,researchPrompt}=await import('../src/company-list-spend.js');
  const state={reasoningSpend:{used:0,limit:50000}};
