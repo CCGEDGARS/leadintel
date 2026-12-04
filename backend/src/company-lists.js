@@ -1,5 +1,5 @@
 import {allowFullResearch} from './research-strategy.js';
-import {spendLedger,spendIncrement} from './company-list-spend.js';
+import {spendLedger,resumeReasoningStep} from './company-list-spend.js';
 import '../../customer/us-market.js';
 import '../../customer/company-lists.js';
 import {sha256,cookieValue} from './security.js';
@@ -61,6 +61,40 @@ async function saveSearchSnapshot(env,workspaceId,user,body){
  const saved=await readCompanyList(env,workspaceId,id);if(!saved)throw fail('The list could not be saved. Check workspace access or delete an unused list if you have reached the 50-list limit.');return saved;
 }
 async function access(request,env,workspaceId){const token=cookieValue(request,'leadintel_session');if(!token)throw fail('Sign in to use company lists.',401);const hash=await sha256(token),row=await sql(env,"SELECT s.user_id,m.role FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.workspace_id=?",hash,workspaceId).first();if(!row||!['owner','researcher','sales'].includes(row.role))throw fail('Workspace research access required.',403);return {id:row.user_id,role:row.role,hash};}
+// Reuse before search (owner cost decision, 4 Dec 2026): a new list starts from
+// what earlier lists of this workspace already paid to learn. Matches from lists
+// in a shared market are seeded as candidates (verified afresh, but found without
+// search operations), and list pages that named no usable companies are never
+// read again. Only knowledge from this workspace's own lists is reused.
+export async function priorListKnowledge(env,workspaceId,criteria){
+ const markets=new Set((criteria.markets||[]).map(m=>String(m).toLowerCase()));
+ const rows=await sql(env,'SELECT input_json,state_json FROM company_lists WHERE workspace_id=? ORDER BY updated_at DESC LIMIT 20',workspaceId).all();
+ const candidates=[],snapshotSeeds=[],seen=new Set(),exhausted=new Set();
+ for(const r of rows.results||[]){
+  let prior,st;try{prior=parse(r.input_json);st=parse(r.state_json);}catch{continue;}
+  for(const review of st.reviews||[])if(review.check==='listed_companies'&&/; 0 of the /.test(review.reason||'')){const d=M.domain(M.url(review.url));if(d)exhausted.add(d);}
+  if(prior.kind==='search_snapshot'){
+   // Saved copies of the older Company Search rank real companies but carry no
+   // market criteria of their own: a result is seeded when its own market tag
+   // fits (or names none), and the normal evidence checks decide the rest.
+   for(const match of st.results||[]){
+    const url=M.url(match.website||'');const d=M.domain(url);
+    if(!url||!d||seen.has(d)||snapshotSeeds.length>=30)continue;
+    const market=String(match.market||'').toLowerCase();
+    if(market&&markets.size&&!markets.has(market))continue;
+    seen.add(d);snapshotSeeds.push({url,reused:true});
+   }
+   continue;
+  }
+  if(!(prior.markets||[]).some(m=>markets.has(String(m).toLowerCase())))continue;
+  for(const match of st.results||[]){
+   const url=M.url(match.website||(match.domain?'https://'+match.domain+'/':''));const d=M.domain(url);
+   if(!url||!d||seen.has(d)||candidates.length>=30)continue;
+   seen.add(d);candidates.push({url,reused:true});
+  }
+ }
+ return {candidates:[...candidates,...snapshotSeeds].slice(0,30),exhaustedListPages:[...exhausted].slice(0,200)};
+}
 export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  if(!trusted?.taskId)await allowFullResearch(env,workspaceId);
  const options=trusted?.options||await companyListOptions(env,workspaceId);
@@ -68,12 +102,17 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  if(!trusted&&options.profileConfigurationPresent&&!Object.hasOwn(raw,'profileIds'))throw fail('Reload Build company list to choose the active targeting profiles and buying signals.');
  const criteria=M.configuration(raw,options);if(raw.minimumScore===80)criteria.minimumScore=80;
  if(trusted?.taskId)criteria.taskId=trusted.taskId;
- else if(raw.budget==null)criteria.defaultAllowance=true;
+ // Owner decision, 4 Dec 2026: a blank operation limit runs to the target —
+ // the $5 reasoning checkpoint is the brake, the allowance only a gauge. An
+ // explicit limit stays a real cap. This honors the form's own promise:
+ // "Leave blank to continue while the search finds useful leads."
+ else if(raw.budget==null){criteria.defaultAllowance=true;criteria.runToTarget=true;}
  if(trusted?.id){const retained=await readCompanyList(env,workspaceId,trusted.id);if(retained)return retained;}
  const count=await sql(env,'SELECT COUNT(*) n FROM company_lists WHERE workspace_id=?',workspaceId).first();if(count.n>=50)throw fail('Keep up to 50 company lists. Delete an unused list before creating another.');
  const existing=await sql(env,"SELECT id FROM company_lists WHERE workspace_id=? AND status IN ('queued','running')",workspaceId).first();if(existing)throw fail('A company list is already building. Open it or pause it first.');
  if(trusted?.taskId&&!await sql(env,"SELECT id FROM copilot_research_tasks WHERE id=? AND workspace_id=? AND status='running'",trusted.taskId,workspaceId).first())throw fail('Task research authorization changed.',403);
- const id=trusted?.id||crypto.randomUUID(),state={sizeEvidenceRecoveryApplied:true,registerRecoveryApplied:true,run:{startedAt:Date.now(),baseline:0,milestones:{}},phase:'planning',results:[],partial:{},queries:[],queryIndex:0,round:0,pending:[],seen:[],checked:0,operations:0,allowance:criteria.budget,receipts:[],reason:'Preparing the selected criteria'};
+ const reuse=await priorListKnowledge(env,workspaceId,criteria);
+ const id=trusted?.id||crypto.randomUUID(),state={sizeEvidenceRecoveryApplied:true,registerRecoveryApplied:true,run:{startedAt:Date.now(),baseline:0,milestones:{}},phase:'planning',results:[],partial:{},queries:[],queryIndex:0,round:0,pending:reuse.candidates,seen:reuse.candidates.map(c=>c.url),checked:0,operations:0,allowance:criteria.budget,receipts:reuse.candidates.length||reuse.exhaustedListPages.length?[{id:crypto.randomUUID(),provider:'leadintel',operation:'knowledge_reuse',status:'complete',target:reuse.candidates.length+' earlier matches queued first, '+reuse.exhaustedListPages.length+' fruitless list pages skipped',at:new Date().toISOString()}]:[],...(reuse.exhaustedListPages.length?{knownListPages:reuse.exhaustedListPages}:{}),reason:'Preparing the selected criteria'};
  await sql(env,`INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,input_json,state_json) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.user_id=? AND m.workspace_id=? AND m.role IN ('owner','researcher','sales'))`,id,workspaceId,user.id,user.hash,JSON.stringify(criteria),JSON.stringify(state),user.hash,user.id,workspaceId).run();
  const saved=await readCompanyList(env,workspaceId,id);if(!saved)throw fail('Research authorization changed.',403);return saved;
 }
@@ -104,10 +143,20 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    if(u.searchParams.has('options'))return respond({options:await companyListOptions(env,workspaceId)});
    if(u.searchParams.has('search_snapshot')){const fingerprint=u.searchParams.get('search_snapshot');if(!/^[a-f0-9]{64}$/.test(fingerprint))throw fail('Invalid saved-list reference.',400);return respond({list:await readCompanyList(env,workspaceId,'search_'+await sha256(workspaceId+'\0'+fingerprint))});}
    if(u.searchParams.has('id'))return respond({list:await readCompanyList(env,workspaceId,u.searchParams.get('id'))});
+   // Draft hygiene (owner decision, 4 Dec 2026): a dead start — no companies,
+   // no research operations, not running, never saved — vanishes after 3
+   // minutes. Anything with matches or spent operations holds knowledge for
+   // the next run's reuse and is never auto-removed.
+   await sql(env,`DELETE FROM company_lists WHERE workspace_id=? AND saved=0 AND status NOT IN('queued','running')
+    AND json_extract(input_json,'$.kind') IS NULL AND json_extract(input_json,'$.taskId') IS NULL
+    AND COALESCE(json_extract(input_json,'$.crmList'),0)=0
+    AND COALESCE(json_array_length(state_json,'$.results'),0)=0
+    AND COALESCE(json_extract(state_json,'$.operations'),0)=0
+    AND updated_at < datetime('now','-3 minutes')`,workspaceId).run();
    const rows=await sql(env,`SELECT id,status,saved,revision,created_at,updated_at,last_error,
-    json_object('name',json_extract(input_json,'$.name'),'kind',json_extract(input_json,'$.kind'),'crmList',json_extract(input_json,'$.crmList'),'taskId',json_extract(input_json,'$.taskId'),'runToTarget',json_extract(input_json,'$.runToTarget'),'count',json_extract(input_json,'$.count'),'budget',json_extract(input_json,'$.budget')) AS input_json,
+    json_object('name',json_extract(input_json,'$.name'),'markets',json_extract(input_json,'$.markets'),'kind',json_extract(input_json,'$.kind'),'crmList',json_extract(input_json,'$.crmList'),'taskId',json_extract(input_json,'$.taskId'),'runToTarget',json_extract(input_json,'$.runToTarget'),'count',json_extract(input_json,'$.count'),'budget',json_extract(input_json,'$.budget')) AS input_json,
     json_object('reasoningSpend',json_extract(state_json,'$.reasoningSpend'),'run',json_extract(state_json,'$.run'),'resultCount',json_array_length(state_json,'$.results'),'pendingCount',json_array_length(state_json,'$.pending'),'operations',json_extract(state_json,'$.operations'),'allowance',json_extract(state_json,'$.allowance'),'checked',json_extract(state_json,'$.checked'),'reason',json_extract(state_json,'$.reason'),'phase',json_extract(state_json,'$.phase'),'nextAttemptAt',json_extract(state_json,'$.nextAttemptAt'),'operationTotals',json_extract(state_json,'$.operationTotals')) AS state_json
-    FROM company_lists WHERE workspace_id=? ORDER BY created_at DESC,rowid DESC LIMIT 50`,workspaceId).all();return respond({lists:(rows.results||[]).map(row=>{const l=publicList(row,parse(row.state_json));return {id:l.id,name:l.name,kind:l.criteria.kind,taskOwned:Boolean(l.criteria.taskId),crmList:Boolean(l.criteria.crmList||l.saved),status:l.status,saved:l.saved,progress:l.progress,updatedAt:l.updatedAt};})});
+    FROM company_lists WHERE workspace_id=? ORDER BY created_at DESC,rowid DESC LIMIT 50`,workspaceId).all();return respond({lists:(rows.results||[]).map(row=>{const l=publicList(row,parse(row.state_json));return {id:l.id,name:l.name,markets:l.criteria.markets||[],kind:l.criteria.kind,taskOwned:Boolean(l.criteria.taskId),crmList:Boolean(l.criteria.crmList||l.saved),status:l.status,saved:l.saved,progress:l.progress,updatedAt:l.updatedAt};})});
   }
   if(request.method!=='POST')throw fail('Method not allowed.',405);
   const text=await request.text();if(text.length>1024*1024)throw fail('List request is too large.',413);const body=parse(text,null);if(!body||typeof body!=='object')throw fail('List request required.',400);if(body.action!=='snapshot'&&text.length>24000)throw fail('List request is too large.',413);
@@ -158,8 +207,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
       criteria.budget=body.budget;
       s.allowance=s.operations+body.budget;
       delete criteria.runToTarget;
-     }else{const added=M.recommendedBudget(body.additional);criteria.budget=(criteria.budget||0)+added;s.allowance=s.operations+added;criteria.defaultAllowance=true;}
-     delete criteria.runToTarget;
+     }else{const added=M.recommendedBudget(body.additional);criteria.budget=(criteria.budget||0)+added;s.allowance=s.operations+added;criteria.defaultAllowance=true;criteria.runToTarget=true;}
      s.saveCursor=0;
      s.phase='researching';
      s.noProgressRounds=0;
@@ -191,13 +239,16 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
      s.sizeEvidenceRecoveryApplied=true;
     }
     if(body.action==='resume'&&s.failureCode==='research_spend'){
-     if(body.additionalReasoningUsd!==1)throw fail('Approve the additional $1 reasoning allowance before resuming.',400);
-     const ledger=spendLedger(s);ledger.limit=Math.max(ledger.limit,ledger.used)+spendIncrement;
+     if(body.additionalReasoningUsd!==5)throw fail('Approve the additional $5 reasoning allowance before resuming.',400);
+     const ledger=spendLedger(s);ledger.limit=Math.max(ledger.limit,ledger.used)+resumeReasoningStep;
     }
     if(body.action==='resume'&&s.failureCode==='search_budget'){
      if(body.additionalGroundedQueries!==3)throw fail('Approve three additional AI web searches before resuming.',400);
      s.groundedLimit=(s.groundedLimit??3)+3;
     }
+    // Migration (owner decision, 4 Dec 2026): a blank-limit list paused under the
+    // old allowance rule switches to run-to-target on its next resume.
+    if(body.action==='resume'&&s.failureCode==='allowance'&&criteria.defaultAllowance&&!criteria.taskId)criteria.runToTarget=true;
     if(body.action==='resume'&&s.failureCode==='allowance'&&!criteria.runToTarget){
      if(body.budget!=null){if(!Number.isInteger(body.budget)||body.budget<10||body.budget>5000)throw fail('Choose 10 to 5,000 research operations.',400);criteria.budget=(criteria.budget||0)+body.budget;s.allowance=s.operations+body.budget;}
      else throw fail('The research allowance is used. Add 10 to 5,000 operations to continue; completed matches are retained.',400);

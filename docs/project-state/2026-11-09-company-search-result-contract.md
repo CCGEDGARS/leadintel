@@ -51,3 +51,92 @@ Open (needs the owner's export to diagnose): why all 323 checks failed — found
 ## 3 December (21:10) · Owner ruling: employee counts and turnover are reference, never a rule
 
 A company whose other criteria match is kept when a figure is missing, unpublished or outside the stated preference; the note stays on the result as reference. Already true in the register layer (TargetCriteria reports sizes, never excludes). Now enforced at the review gate too: a size-only review gap no longer holds or rejects a company (`sizeReferenceReview` in `customer/company-lists.js`), and the shared prompt instruction says so outright. Mixed gaps keep their non-size parts and still hold the company. Codex's #1054 ranks by these preferences; this ruling settles the enforcement side and #1054 remains the ranking follow-up after rebase.
+
+## 4 December 2026 · The second size gate: register verification parked fitting companies
+
+Live run, 11:49: the rebuilt Denmark list (target 10, allowance 400 operations) paused at 26 operations / $0.58 with "Research paused before the next AI call would exceed the estimated reasoning budget." `spendLedger` initialized every run's reasoning limit to a flat $1 — sized for Ask-LeadIntel task budgets, not standard list runs — so a standard run would have needed ~ten $1 approvals. Correction: the default ceiling scales with the operations allowance ($1 per 40 operations, minimum $1; 400 ops → $10, in line with the 3 Dec baseline's real cost), and the $1 resume approval re-bases a list stuck under the old flat ceiling to the scaled one. The visible pause-at-ceiling guard and the explicit approval contract stay. Regression: company-list-token-receipts (scaled-ceiling test plus the end-to-end spend-paused resume at allowance 400). Live observation still open: the resumed/ re-run Denmark list completing within the scaled ceiling.
+## 4 December 2026 · The second size gate: register verification parked fitting companies
+
+Live Denmark run, 12:31: eight fitting Danish steel/industrial-service companies (MT Stålindustri, Danish Steel Manufacturing, Skanda, JKL Stålteknik, Limfjordens Smede & Montage, Lolks Industrial Services, 3W Industri Service) sat in "Incomplete or rejected source checks" on "Headcount · Needs verification · Turnover · Needs verification" while the list showed 0 of 10. Prior case: the 3 December size ruling, applied then only to the review-gap path (sizes-are-reference). New evidence: `checkProjectFacts` holds a second gate — a candidate with mandatory-flagged size rules of status unknown was parked as needs_evidence after one register search + lookup found no figures. How the earlier test passed while the user saw the failure: the 3 Dec regression exercised review gaps, not the project-fact register gate. Corrected conclusion: the ruling binds every gate; unverifiable headcount/turnover now annotate the candidate (`sizeReference`) and it proceeds to evidence review; an evidence-backed mismatch on a mandatory size rule still fails, and other mandatory facts (ownership) still require evidence. Regression: company-list-target-criteria "unverifiable headcount and turnover never park a candidate", through authenticated HTTP start and the registered scheduler, failing-before confirmed on the pre-fix runner. Open: the resumed live Denmark list accepting the parked companies — live observation pending.
+
+## Case: every reasoning stage ran on the workspace's flagship model (owner cost decision, 4 Dec 2026)
+The live Ercon Denmark run priced every call — query planning, page extraction, final review — at the
+selected model's rate, ~$0.012 per operation with a 50× spread between the provider's tiers. The owner
+chose: bulk stages (plan, assess) run on the connected provider's small tier (gpt-6-luna,
+claude-haiku-5-5, gemini-3.8-flash); the final evidence review keeps the workspace-selected model; a
+bulk answer that does not parse escalates once to the selected model inside the same operation, with
+both attempts on the ledger and the receipt (`routing: bulk` / `routing: escalated`, plus
+`bulkInput`/`bulkOutput` for the paid first attempt). An already-cheap selection is never rerouted.
+Contract tests: company-list-token-receipts ("bulk stages route…", plus the per-model sums in the two
+provider-path tests). Validation rule: the fixed benchmark subset must return the same matches, or the
+routing change does not ship.
+
+## Case: the $0.58 pause read as an error (owner decision, 4 Dec 2026: $1 checkpoint + $5 steps)
+The live run's first spend pause ("Approve $1 more and resume") looked like a failure. Decision: the
+first $1 ceiling stays, reframed as a deliberate early cost preview — the pause copy now opens with
+"Normal cost checkpoint, not an error" — and each approval adds $5 (`resumeReasoningStep`), so a run is
+interrupted once, not every dollar. The resume contract takes `additionalReasoningUsd: 5`; the old `1`
+is refused so a stale page cannot under-approve. This supersedes the allowance-scaled default ceiling
+(same day): with bulk stages routed to the small tier, $1 covers most of a standard run's research, and
+the early checkpoint is wanted. Contract tests: company-list-token-receipts ("every list pauses once at
+the $1 checkpoint…", "a spend-paused list resumes only after the explicit $5 approval…").
+
+## Case: a fresh list re-paid for what earlier lists had learned (owner cost decision, 4 Dec 2026)
+The live Denmark run re-read ~10 directory pages that an earlier list had already found fruitless, and
+a repeat run would re-search for companies earlier lists had already matched. Reuse before search: at
+start, `priorListKnowledge` seeds the new list with earlier lists' matches from a shared market (up to
+30, queued first and verified afresh — found without search operations) and records list pages whose
+`listed_companies` review queued 0 companies; `queueHits` never queues those domains again and notes
+the skip once per domain (`reused_list_page`, resolved, so it informs without cluttering incomplete
+checks). Only this workspace's own lists are mined; another market's matches are not assumed to fit.
+A `knowledge_reuse` receipt opens the list's record. Contract tests: company-list-reuse (both
+failing-before proven: 0/2 without the implementation, 2/2 with it).
+
+## Amendment, 4 Dec 2026 evening (2): the yield guard no longer pauses
+The yield pause ("Resume to continue with the saved criteria and matches.", after 20 assessments
+without a new match) read as an error just like the $1 checkpoint did — the owner asked twice in one
+run. Owner decision: a run pauses only at the money checkpoint; it otherwise continues until the
+target is reached, the operations allowance ends, or the run window closes. The runner no longer
+throws `research_yield` (the progress baseline is kept in state); legacy lists already paused under
+the old guard still resume through the existing resume path and UI branch. Contract test: "the run
+pauses only at the money checkpoint…" in company-list-token-receipts.
+
+## Amendment, 4 Dec 2026 evening (3): a blank limit runs to the target
+The allowance pause interrupted the owner again at 400/400 operations with 4 of 10 found ("normally i
+dont want to be interrupted unless we reach 5 usd or finish"). Decision: with a blank operation limit,
+`criteria.runToTarget` is set at start — the run continues until the target, the $5 reasoning
+checkpoint, the 45-minute window, or genuine search exhaustion; the allowance stays visible as a
+gauge. An explicit limit typed into the form remains a real cap with the explicit-approval resume
+(audit finding 4 narrows to that case). A blank-limit list paused under the old rule switches to
+run-to-target on its next resume. This also honors the form's own promise: "Leave blank to continue
+while the search finds useful leads." Contract tests: company-list-caps ("a blank budget runs to the
+target…", "a blank-limit list paused under the old allowance rule resumes…").
+
+## Case: Step 4 content review (owner request, 4 Dec 2026 evening)
+Three content errors found and fixed. (1) The allowance pause said "The search paused: X of Y…"
+without its cause — the deliberate 25 Nov plain-words fix overshot, and the owner asked twice in one
+evening whether a pause was an error; it now opens "Your operation limit is used:" — still the
+customer's words, and since the run-to-target amendment this pause only exists for limits the
+customer typed. (2) "The bounded search plan finished below target" misdescribed run-to-target lists;
+now "The search ran out of useful new queries below the target." (3) The blank-limit form line now
+states the one cost fact worth knowing upfront: "AI reasoning asks for your OK at each $5."
+Contract: company-list-paused-words.test.js (amended with the supersession note).
+
+## Restored case entries (lost to merge-conflict resolution between #1178–#1181, same day)
+
+### Old drafts and legacy search results — reuse the knowledge, remove the spam (owner decision, 4 Dec 2026)
+Saved search copies (`kind: search_snapshot`) feed `priorListKnowledge`: a legacy company is seeded
+when its market tag fits or names none, evidence checks decide. A dead start (0 results, 0
+operations, not running, never saved, no CRM link, no task) is auto-removed 3 minutes after its last
+touch — "remove spam in 3 minutes … unless there is useful info for next research" — so drafts with
+matches or spent operations are never auto-removed. Default-named drafts display as
+"<markets> · target N · <date>". Contract tests: company-list-reuse.
+
+### The owner's OpenAI credits ran out (4 Dec 2026) — funds pause proven; any provider can drive
+Through real boundaries (workspace key, provider HTTP, app.scheduled): the first 402 with OpenAI's
+insufficient_quota body pauses the run at once (`failureCode: funds`, billing copy), and a plain
+resume after credits return completes it (company-list-provider-funds.test.mjs). Anthropic and
+Gemini each drive a full Step 4 run with bulk stages on their small tier and per-model usage counted
+(company-list-any-provider.test.mjs); Settings already offers all three with "Use X instead". The
+resume button for funds/connection pauses reads "Resume research" (restored here after the merge
+dropped it).

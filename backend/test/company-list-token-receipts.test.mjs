@@ -25,7 +25,7 @@ async function setup(t,{answer=(prompt,fixture)=>fixture(prompt)}={}){
  // The provider's HTTP answer: the fixture's reasoning answer as text, with the token counts a provider reports.
  f.env.COPILOT_FETCH_IMPL=async(url,init={})=>{
   assert.match(String(url),/^https:\/\/api\.openai\.com\/v1\/responses$/);
-  const prompt=JSON.parse(JSON.parse(init.body).input),call={stage:prompt.stage,...await answer(prompt,services.generate,served.length)};
+  const body=JSON.parse(init.body),prompt=JSON.parse(body.input),call={stage:prompt.stage,model:body.model,...await answer(prompt,services.generate,served.length)};
   served.push(call);
   if(call.http)return new Response(JSON.stringify({error:{message:'upstream failed'}}),{status:call.http,headers:{'Content-Type':'application/json'}});
   return new Response(JSON.stringify({output_text:call.text,usage:{input_tokens:call.input,output_tokens:call.output}}),{status:200,headers:{'Content-Type':'application/json'}});
@@ -50,11 +50,20 @@ test('every reasoning call of a list keeps the tokens the provider reported, and
  const state=stateOf(f,list.id),asked=state.receipts.filter(r=>['analysis','evidence_review'].includes(r.operation));
  assert.equal(asked.length,served.length,'one receipt per call');
  for(const receipt of asked){
-  assert.equal(receipt.provider,'openai');assert.equal(receipt.model,'gpt-6.1-sol');
-  const [input,output]=receipt.operation==='evidence_review'?sizes.review:receipt.target==='search plan'?sizes.plan:sizes.assess;
+  assert.equal(receipt.provider,'openai');
+  // Bulk stages route to the small tier; the final review keeps the selected model.
+  const review=receipt.operation==='evidence_review';
+  assert.equal(receipt.model,review?'gpt-6.1-sol':'gpt-6-luna',receipt.operation+' '+receipt.target);
+  assert.equal(receipt.routing,review?undefined:'bulk');
+  const [input,output]=review?sizes.review:receipt.target==='search plan'?sizes.plan:sizes.assess;
   assert.equal(receipt.input,input,receipt.operation+' '+receipt.target);assert.equal(receipt.output,output);
  }
- assert.deepEqual(state.modelUse,{'openai:gpt-6.1-sol':{calls:served.length,input:sum(served,'input'),output:sum(served,'output')}});
+ const byModel=model=>served.filter(c=>c.model===model);
+ assert.ok(byModel('gpt-6-luna').length&&byModel('gpt-6.1-sol').length,'setup: both tiers were asked');
+ assert.deepEqual(state.modelUse,{
+  'openai:gpt-6-luna':{calls:byModel('gpt-6-luna').length,input:sum(byModel('gpt-6-luna'),'input'),output:sum(byModel('gpt-6-luna'),'output')},
+  'openai:gpt-6.1-sol':{calls:byModel('gpt-6.1-sol').length,input:sum(byModel('gpt-6.1-sol'),'input'),output:sum(byModel('gpt-6.1-sol'),'output')}
+ });
  // A page read, a search or a register check is not a reasoning call and carries no token counts.
  for(const receipt of state.receipts.filter(r=>!asked.includes(r)))assert.equal(Object.hasOwn(receipt,'input')||Object.hasOwn(receipt,'output'),false,receipt.operation);
 });
@@ -69,9 +78,18 @@ test('an answer that cannot be used was still paid for and is counted; a call th
  const list=await finish(f,(await start(f)).id),state=stateOf(f,list.id);
  const paid=served.filter(c=>!c.http);
  assert.ok(served.some(c=>c.http===500),'setup: one call was refused');assert.ok(paid.some(c=>c.text==='I could not decide.'),'setup: one answer was unusable');
- assert.deepEqual(state.modelUse,{'openai:gpt-6.1-sol':{calls:paid.length,input:sum(paid,'input'),output:sum(paid,'output')}});
+ // The unusable bulk answer escalates to the selected model inside the same
+ // operation; both attempts are paid and both are counted per model.
+ const byModel=model=>paid.filter(c=>c.model===model);
+ assert.deepEqual(state.modelUse,{
+  'openai:gpt-6-luna':{calls:byModel('gpt-6-luna').length,input:sum(byModel('gpt-6-luna'),'input'),output:sum(byModel('gpt-6-luna'),'output')},
+  'openai:gpt-6.1-sol':{calls:byModel('gpt-6.1-sol').length,input:sum(byModel('gpt-6.1-sol'),'input'),output:sum(byModel('gpt-6.1-sol'),'output')}
+ });
+ const escalated=state.receipts.filter(r=>r.routing==='escalated');
+ assert.equal(escalated.length,1,'the unusable bulk answer escalated once');
+ assert.equal(escalated[0].bulkInput,9000);assert.equal(escalated[0].bulkOutput,25);
+ assert.equal(escalated[0].model,'gpt-6.1-sol');
  const failed=state.receipts.filter(r=>r.status==='failed'&&r.operation==='analysis');
- assert.equal(failed.filter(r=>r.input===9000&&r.output===25).length,1,'the unusable answer keeps its counts on its receipt');
  assert.equal(failed.filter(r=>!Object.hasOwn(r,'input')).length,1,'the refused call has none');
 });
 
@@ -81,7 +99,7 @@ test('a list researched through the test reasoning service keeps no token counts
  assert.equal(list.status,'complete');assert.equal(Object.hasOwn(state,'modelUse'),false);
 });
 
-test('a spend-paused list resumes only after the explicit $1 approval (3 Dec 2026: the approval applies to every path, not only Ask tasks)',async t=>{
+test('a spend-paused list resumes only after the explicit $5 approval (3 Dec 2026: the approval applies to every path, not only Ask tasks)',async t=>{
  const {f,served}=await setup(t,{answer:priced});
  const {id}=await start(f);
  const state=stateOf(f,id);
@@ -92,8 +110,10 @@ test('a spend-paused list resumes only after the explicit $1 approval (3 Dec 202
  const before=served.length,paused=await readCompanyList(f.env,workspaceId,id),waits=[];
  const refused=await request(f,{action:'resume',id,revision:paused.revision},{},[]);
  assert.equal(refused.status,400,'a plain resume does not silently reopen spending');
- assert.match((await refused.json()).error,/\$1/);
- const resumed=await request(f,{action:'resume',id,revision:paused.revision,additionalReasoningUsd:1},{},waits);
+ assert.match((await refused.json()).error,/\$5/);
+ const stale=await request(f,{action:'resume',id,revision:paused.revision,additionalReasoningUsd:1},{},[]);
+ assert.equal(stale.status,400,'the old $1 step is refused, so a stale page cannot under-approve');
+ const resumed=await request(f,{action:'resume',id,revision:paused.revision,additionalReasoningUsd:5},{},waits);
  assert.equal(resumed.status,200,await resumed.clone().text());
  await Promise.all(waits);
  const complete=await finish(f,id);
@@ -102,6 +122,39 @@ test('a spend-paused list resumes only after the explicit $1 approval (3 Dec 202
  assert.ok(complete.progress.operations>100);
  assert.ok(complete.progress.reasoningSpend.used>1000000);
  assert.ok(served.length>before);
+});
+
+test('bulk stages route to the provider small tier; review and escalations keep the selected model (owner cost decision, 4 Dec 2026)',async()=>{
+ const {routeStageModel}=await import('../src/company-list-spend.js');
+ assert.deepEqual(routeStageModel({provider:'openai',model:'gpt-6-astra',stage:'plan'}),{model:'gpt-6-luna',tier:'bulk'});
+ assert.deepEqual(routeStageModel({provider:'openai',model:'gpt-6-astra',stage:'assess'}),{model:'gpt-6-luna',tier:'bulk'});
+ assert.deepEqual(routeStageModel({provider:'openai',model:'gpt-6-astra',stage:'review'}),{model:'gpt-6-astra',tier:'selected'},'the final judgment stays on the selected model');
+ assert.deepEqual(routeStageModel({provider:'openai',model:'gpt-6-astra',stage:'assess',escalated:true}),{model:'gpt-6-astra',tier:'selected'},'an escalated retry uses the selected model');
+ assert.deepEqual(routeStageModel({provider:'anthropic',model:'claude-opus-5-5',stage:'assess'}),{model:'claude-haiku-5-5',tier:'bulk'});
+ assert.deepEqual(routeStageModel({provider:'gemini',model:'gemini-3.1-pro-preview',stage:'plan'}),{model:'gemini-3.8-flash',tier:'bulk'});
+ assert.deepEqual(routeStageModel({provider:'openai',model:'gpt-6-luna',stage:'assess'}),{model:'gpt-6-luna',tier:'selected'},'an already-cheap selection is never rerouted');
+ assert.deepEqual(routeStageModel({provider:'perplexity',model:'sonar',stage:'assess'}),{model:'sonar',tier:'selected'},'unknown providers and unpriced models stay untouched');
+ const fs=await import('node:fs');
+ const runner=fs.readFileSync(new URL('../src/company-list-research.js',import.meta.url),'utf8');
+ assert.match(runner,/routeStageModel\(\{provider:name,model:selectedModel,stage:prompt\.stage\}\)/,'the production path routes by stage');
+ assert.match(runner,/receipt\.routing='bulk'/,'bulk-tier calls are visible on their receipts');
+ assert.match(runner,/receipt\.routing='escalated'/,'escalations are visible on their receipts');
+ assert.match(runner,/const settleRetry=reserveReasoning\(s,model,system\+payload,3500,\{enforceLimit:true\}\)/,'the escalated attempt is on the ledger too');
+});
+
+test('one checkpoint size: the first ceiling and every approval are $5 (owner amendment, 4 Dec 2026)',async()=>{
+ const {spendLedger,spendIncrement,defaultReasoningLimit,resumeReasoningStep}=await import('../src/company-list-spend.js');
+ assert.equal(defaultReasoningLimit(),5*spendIncrement,'the confusing $1 first pause is gone');
+ assert.equal(spendLedger({allowance:400}).limit,5*spendIncrement,'the allowance does not scale the first ceiling');
+ assert.equal(resumeReasoningStep,5*spendIncrement,'each approval adds $5');
+});
+
+test('the run pauses only at the money checkpoint: the yield guard never pauses a run (owner decision, 4 Dec 2026)',async()=>{
+ const fs=await import('node:fs');
+ const runner=fs.readFileSync(new URL('../src/company-list-research.js',import.meta.url),'utf8');
+ assert.ok(!runner.includes("'research_yield')"),'no code path throws research_yield any more');
+ assert.match(runner,/if\(s\.results\.length>baseline\.matches\)s\.yieldBaseline=\{checked:s\.checked,matches:s\.results\.length\};/,'the progress baseline is still kept');
+ assert.ok(runner.includes("['research_yield','research_price','search_budget','time_budget']"),'legacy lists paused under the old guard still resume cleanly');
 });
 
 test('parallel calls reserve once per attempt, retaining reservations after failure or restart',async()=>{

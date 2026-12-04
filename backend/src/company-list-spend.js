@@ -8,6 +8,20 @@ const rates = new Map([
   ['gemini-2.5-flash-lite', [.1, .4]]
 ]);
 export const spendIncrement = 1000000;
+// Bulk research stages (query planning, page extraction) are copy-work: route
+// them to the provider's small tier and keep the selected model for the final
+// review. Owner cost decision, 4 Dec 2026. The route applies only when the
+// bulk model is genuinely cheaper than the selected one.
+const bulkModels = new Map([['openai', 'gpt-6-luna'], ['anthropic', 'claude-haiku-5-5'], ['gemini', 'gemini-3.8-flash']]);
+export function routeStageModel({provider, model, stage, escalated = false} = {}) {
+  const selected = {model, tier: 'selected'};
+  if (stage === 'review' || escalated) return selected;
+  const bulk = bulkModels.get(provider);
+  if (!bulk || !rates.has(bulk) || !rates.has(model)) return selected;
+  const [bulkIn, bulkOut] = rates.get(bulk), [selIn, selOut] = rates.get(model);
+  if (bulkIn >= selIn && bulkOut >= selOut) return selected;
+  return {model: bulk, tier: 'bulk'};
+}
 const pause = message => Object.assign(new Error(message), {code: 'research_spend'});
 function price(model, input, output) {
   const rate = rates.get(model);
@@ -21,9 +35,21 @@ export function spendLedger(state) {
       const model = key.split(':')[1];
       used += rates.has(model) ? price(model, usage.input, usage.output) : spendIncrement;
     }
-    state.reasoningSpend = {used, limit: spendIncrement};
+    state.reasoningSpend = {used, limit: defaultReasoningLimit(state)};
   }
   return state.reasoningSpend;
+}
+// The reasoning ceiling scales with the run's operations allowance: $1 per 40
+// operations, at least $1. A flat $1 paused a standard 400-operation run at 26
+// operations (live Ercon Denmark run, 4 Dec 2026) and would have asked for ten
+// $1 approvals; the guard still pauses visibly at the scaled ceiling.
+// Owner decision, 4 Dec 2026 (amended same day): one checkpoint size — $5.
+// The earlier $1 first pause confused more than it informed; with bulk stages
+// routed to the provider's small tier a standard 10-company run usually stays
+// under $5, so most runs never pause at all. Each approval also adds $5.
+export const resumeReasoningStep = 5 * spendIncrement;
+export function defaultReasoningLimit() {
+  return resumeReasoningStep;
 }
 export function reserveReasoning(state, model, text, maxOutput, {enforceLimit=true}={}) {
   if (!enforceLimit && !rates.has(model)) return () => {};

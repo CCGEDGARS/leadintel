@@ -1,6 +1,6 @@
 import {allowFullResearch} from './research-strategy.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
-import {reserveReasoning,researchPrompt} from './company-list-spend.js';
+import {reserveReasoning,researchPrompt,routeStageModel} from './company-list-spend.js';
 import '../../customer/us-market.js';
 import '../../customer/evidence-policy.js';
 import '../../customer/discovery-engine.js';
@@ -199,10 +199,20 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   for(const url of s.seen)countSite(url);
   const siteFull=url=>(sitePages.get(M.domain(url))||0)>=PAGES_PER_SITE;
   const see=url=>{s.seen.push(url);seenSources.add(sourceKey(url));countSite(url);};
+  // A list page an earlier list of this workspace read and found fruitless is
+  // never read again; the skip is recorded once per domain (reuse decision, 4 Dec 2026).
+  const knownListPages=new Set(s.knownListPages||[]),reuseNoted=new Set((s.reviews||[]).filter(r=>r.check==='reused_list_page').map(r=>M.domain(r.url)));
+  const reusedSkip=url=>{
+   const domain=M.domain(url);
+   if(!knownListPages.has(domain))return false;
+   if(!reuseNoted.has(domain)){reuseNoted.add(domain);s.reviews.push({url,status:'resolved',reason:'Skipped: an earlier list of this workspace read this page and it named no usable companies.',check:'reused_list_page',at:new Date().toISOString()});s.reviews=s.reviews.slice(-500);}
+   return true;
+  };
   const queueHits=rows=>{
    for(const hit of rows.slice(0,10)){
     const url=M.url(hit.url),key=sourceKey(url);
     if(!key||seenSources.has(key)||s.seen.length>=4000||siteFull(url)||s.results.some(r=>r.domain===M.domain(url)))continue;
+    if(reusedSkip(url))continue;
     see(url);s.pending.push({url});
    }
   };
@@ -334,28 +344,53 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    else{
     const provider=await productionProvider(env,row.workspace_id);if(!provider)throw error('Connect a reasoning provider.','provider_missing');
     // A streamed answer frees the Worker's outgoing-connection slot as soon as its headers arrive.
-    const [name,model]=provider.key.split(':');
-    receipt.provider=name;receipt.model=model;receipt.stage=prompt.stage;
+    const [name,selectedModel]=provider.key.split(':');
+    // Bulk stages run on the provider's small tier; the final review and any
+    // escalated retry use the selected model (owner cost decision, 4 Dec 2026).
+    const route=routeStageModel({provider:name,model:selectedModel,stage:prompt.stage});
+    let model=route.model;
+    receipt.provider=name;receipt.model=model;receipt.stage=prompt.stage;if(route.tier==='bulk')receipt.routing='bulk';
     // A resumed legacy run can have only an HTTP code on its previous receipt.
     const prior=s.receipts.findLast(r=>r.id<receipt.id&&r.operation===receipt.operation&&r.target===receipt.target&&r.provider===name);
     const retryWithoutStream=name==='openai'&&prior?.status==='failed'&&(prior.http>=500||prior.transport==='stream');
     const stream=streamed&&!retryWithoutStream&&!(name==='openai'&&s.openAiJsonModel===model);
     receipt.transport=stream?'stream':'json';
+    // Owner decision, 4 Dec 2026: the run pauses only at the money checkpoint.
+    // The old yield guard (20 assessments without a new match) no longer pauses;
+    // the reasoning ceiling, the operations allowance and the run window are the
+    // brakes. The baseline is kept so progress stays visible in the state.
     const baseline=s.yieldBaseline||{checked:0,matches:0};
     if(s.results.length>baseline.matches)s.yieldBaseline={checked:s.checked,matches:s.results.length};
-    else if(s.checked-baseline.checked>=20)throw error('Research paused after 20 source assessments without a new verified match. Review the criteria before continuing.','research_yield');
     const payload=JSON.stringify(prompt);
     const settleSpend=reserveReasoning(s,model,system+payload,3500,{enforceLimit:true});
     await checkpoint();
     signal.throwIfAborted();
     let result;
     try{
-     result=await provider.generate({system,prompt:payload,maxOutputTokens:3500,reasoningEffort:'low',signal,...(stream?{onDelta(){}}:{})});
+     result=await provider.generate({system,prompt:payload,maxOutputTokens:3500,reasoningEffort:'low',signal,model,...(stream?{onDelta(){}}:{})});
     }catch(cause){
      if(stream&&name==='openai'&&failure(cause,[],receipt.operation).code==='provider_temporary')s.openAiJsonModel=model;
      throw cause;
     }
     settleSpend(result.usage);
+    // A bulk-tier answer that does not parse is retried once on the selected
+    // model inside the same operation, with both attempts on the ledger.
+    if(route.tier==='bulk'){
+     let parsed;try{parsed=JSON.parse(String(result.text||'').replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,''));}catch{}
+     if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)){
+      // The unusable bulk attempt was still paid for: count it per model and
+      // keep its tokens on the receipt beside the escalated attempt's.
+      {const used=result.usage||{},spent={input:Number(used.input_tokens)||0,output:Number(used.output_tokens)||0};
+       const total=(s.modelUse||={})[clean(result.provider,40)+':'+clean(result.model,100)]||={calls:0,input:0,output:0};
+       total.calls++;total.input+=spent.input;total.output+=spent.output;
+       receipt.bulkInput=spent.input;receipt.bulkOutput=spent.output;}
+      model=selectedModel;receipt.model=model;receipt.routing='escalated';
+      const settleRetry=reserveReasoning(s,model,system+payload,3500,{enforceLimit:true});
+      signal.throwIfAborted();
+      result=await provider.generate({system,prompt:payload,maxOutputTokens:3500,reasoningEffort:'low',signal,model,...(stream?{onDelta(){}}:{})});
+      settleRetry(result.usage);
+     }
+    }
     receipt.provider=clean(result.provider,40);receipt.model=clean(result.model,100);
     // What the call used, as the provider reported it: on its receipt, and summed per model for the whole list, because
     // only the last 250 receipts are kept. An answer that turns out unusable below was still paid for.
@@ -417,9 +452,18 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    }
    task.businessChecked=true;
    const failed=checks.find(c=>c.mandatory&&c.status==='mismatch');
-   const unknown=checks.filter(c=>c.mandatory&&c.status==='unknown');
+   // Owner ruling (3 Dec 2026, applied to this second gate 4 Dec after the live
+   // Denmark run parked eight fitting steel companies on 'Headcount · Needs
+   // verification'): headcount and turnover are reference figures, never a
+   // gate. When the register cannot verify them, the candidate proceeds with
+   // the figures annotated as unverified; an evidence-backed mismatch on a
+   // mandatory size rule still fails, and other mandatory facts (ownership)
+   // still require evidence.
+   const sizeLabel=label=>label==='Headcount'||label==='Turnover';
+   const unknown=checks.filter(c=>c.mandatory&&c.status==='unknown'&&!sizeLabel(c.label));
+   const sizeUnverified=checks.filter(c=>sizeLabel(c.label)&&c.status==='unknown');
    if(failed||unknown.length){finishTask(task,failed?failed.detail+' · '+(failed.evidence?.quote||'')+' '+(failed.evidence?.url||''):unknown.map(c=>c.detail).join(' · '),failed?'rejected':'needs_evidence');return;}
-   task.candidate={...candidate,projectChecks:checks,preferenceMatches:checks.filter(c=>!c.mandatory&&c.status==='match').length};
+   task.candidate={...candidate,projectChecks:checks,...(sizeUnverified.length?{sizeReference:sizeUnverified.map(c=>c.label+' unverified · reference only')}:{}),preferenceMatches:checks.filter(c=>!c.mandatory&&c.status==='match').length};
   }
   // On the first planning outage a selected industry and market already give
   // us real search terms. Assessments and independent reviews still run normally.
@@ -717,7 +761,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     const me={last:null,events:[]};
     if(s.roundStart){s.noProgressRounds=(s.seen.length===s.roundStart.seen&&s.results.length===s.roundStart.matches)?(s.noProgressRounds||0)+1:0;s.roundStart=null;}
     const maxRounds=Math.max(10,Math.ceil(criteria.count/5));
-    if((!criteria.runToTarget&&s.round>=maxRounds)||s.noProgressRounds>=3||s.seen.length>=4000){drained={end:'incomplete',code:'search_exhausted',phase:'exhausted',reason:'The bounded search plan finished below target. Saved matches passed their checks; no weaker matches were added to fill the list.'};return;}
+    if((!criteria.runToTarget&&s.round>=maxRounds)||s.noProgressRounds>=3||s.seen.length>=4000){drained={end:'incomplete',code:'search_exhausted',phase:'exhausted',reason:'The search ran out of useful new queries below the target. Saved matches passed their checks; no weaker matches were added to fill the list.'};return;}
     try{
      const prompt={stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,...review})=>review),round:s.round,instructions:profilePlanning+targetPlanning(criteria)};
      const plan=await laneOperation(me,'analysis','search plan',(signal,receipt)=>ask(prompt,signal,receipt,true)).catch(recoverInitialPlan);
@@ -856,7 +900,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     }else{
      if(s.roundStart){s.noProgressRounds=(s.seen.length===s.roundStart.seen&&s.results.length===s.roundStart.matches)?(s.noProgressRounds||0)+1:0;s.roundStart=null;}
      const maxRounds=Math.max(10,Math.ceil(criteria.count/5));
-     if((!criteria.runToTarget&&s.round>=maxRounds)||s.noProgressRounds>=3||s.seen.length>=4000){s.failureCode='search_exhausted';s.phase='exhausted';s.reason='The bounded search plan finished below target. Saved matches passed their checks; no weaker matches were added to fill the list.';await checkpoint('incomplete');return [row.id];}
+     if((!criteria.runToTarget&&s.round>=maxRounds)||s.noProgressRounds>=3||s.seen.length>=4000){s.failureCode='search_exhausted';s.phase='exhausted';s.reason='The search ran out of useful new queries below the target. Saved matches passed their checks; no weaker matches were added to fill the list.';await checkpoint('incomplete');return [row.id];}
      const plan=await generate({stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,...review})=>review),round:s.round,instructions:profilePolicy?profilePlanning+targetPlanning(criteria):'Return {queries:[strings]}. Plan at most eight distinct company searches for ONLY selected signals and target markets. For Lookalike, use selected reference source-backed operations, products and relevant purchasing applications; no unrelated hiring, investment or tender requirement. Reference countries are not target markets. Use local business language and English. Diversify relevant industry subsegments and official company sites, trade associations and specialist sources. Avoid previous queries and matched companies. Resolve the supplied evidence gaps where useful. Never invent company names. Empty queries only when no further useful research is justified.'}).catch(recoverInitialPlan);
      const queries=[...industrySeeds(),...newQueries(plan,s.queries)];
      s.round++;s.roundStart={seen:s.seen.length,matches:s.results.length};s.queries.push(...queries);s.phase=queries.length?'researching':'exhausted';s.reason=queries.length?(profilePolicy?'Researching your selected profiles and buying signals':'Researching your selected signals'):'No further useful queries. Completed matches are retained; review the criteria.';
