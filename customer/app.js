@@ -1334,6 +1334,10 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
       state.market.researchExecution=JSON.parse(JSON.stringify(run.execution));state.market.researchPhase="complete";state.market.researchProgress={completed:completedJobs,total:totalJobs};
       state.market.lastResearchAt=results.length?new Date().toISOString():previous.lastResearchAt;
       state.market.researchHistory=LeadIntelMarket.appendResearchHistory(state.market.researchHistory,{id:run.id,mode,status:state.market.researchStatus,sourceCount:results.length,queryCount:state.market.researchQueries.length,completedAt:new Date().toISOString()});
+      // Completed research is a real state change: profiles whose prerequisites
+      // it satisfies switch on here (owner rule, 4 Dec 2026), never during
+      // view-only rendering.
+      enforceIcpActivationRequirements();
       researchButtons.forEach(button=>{button.disabled=false;});
       try{if(saveState()===false)throw Error("Workspace save was not confirmed");}catch(error){if(!marketResearchScopeCurrent(run))return;state.market.researchStatus=state.market.researchResults.length?"partial":"error";state.market.researchExecution.status="failed";taskCentre?.fail(taskId,"Research results remain in memory; the workspace save did not complete",{canRetry:true,resultCount:results.length});renderMarketStrategy();showToast("Research results remain in memory. Workspace save did not complete; check storage and synchronization before leaving.");return;}
       if(!marketResearchScopeCurrent(run))return;renderMarketStrategy();if(!marketResearchScopeCurrent(run))return;await researchReportUi?.capture();if(!marketResearchScopeCurrent(run))return;
@@ -1877,7 +1881,6 @@ function renderMarketStrategy(){
   $("strategy-activation-card").classList.toggle("approved",state.market.strategyApproved);
   if(state.market.strategyApprovalInvalidated&&$("activate-market-strategy")?.dataset.activationBusy!=='true')setActivationFeedback(state.market.strategyApprovalInvalidated.reason,'warning');
   renderStrategyRecovery();
-  enforceIcpActivationRequirements();
   renderIcps();renderSignalDesigner();renderResearchControls();renderResearchStatus();renderResearchHistory();renderMarketConditions();renderMarketOpportunities();renderMonitoringControls();renderMarketJourney();loadMonitoringServerState();
 }
 let researchReportUi;
