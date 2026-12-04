@@ -263,6 +263,11 @@ test('Active tools lists every customer-owned tool that is ready, from the fast 
   assert.deepEqual(platform.map(i=>i.name),['Gmail'],'platform-owned rows are not the customer\'s tools');
   const apollo=helper({active:null,integrations:{},serviceRows:[{provider:'apollo',configured:true,source:'customer',state:'good'}],calendly:null});
   assert.deepEqual(apollo.map(i=>i.name),['Apollo.io']);
+  const standby=helper({active,providers:[{name:'OpenAI',model:'gpt-6.1-sol',configured:true,active:true},{name:'Anthropic',model:'claude-sonnet-5-5',configured:true},{name:'Google Gemini',model:'gemini-3.8-flash',configured:false}],integrations:{},serviceRows:rows,calendly:null});
+  assert.deepEqual(standby.map(i=>i.name),['OpenAI','Anthropic','Firecrawl','Treg'],'every connected AI provider shows, unconnected ones do not');
+  assert.deepEqual(standby.slice(0,2).map(i=>i.state),['ACTIVE','READY']);
+  assert.match(standby[1].detail,/AI standby · claude-sonnet-5-5/,'a connected non-active provider is a visible standby engine');
+  assert.match(js,/providers:status\.providers\|\|\[\]/,'the live caller passes every provider row');
   assert.match(js,/function activeToolItems\(active\)\{[\s\S]{0,400}LeadIntelServiceIntegrationStatus[\s\S]{0,300}LeadIntelCalendlyStatus/);
   assert.match(js,/addEventListener\('leadintel:service-status',\(\)=>\{renderIntegrationMonitoring\(\);renderActiveToolsSummary\(\);\}\)/);
   assert.match(js,/addEventListener\('leadintel:calendly-status',\(\)=>renderActiveToolsSummary\(\)\)/);
