@@ -2270,9 +2270,6 @@ async function runDurableBuyerResearch(candidate,options={}){
   if(!options.restore&&b.conflict){showToast('Resolve the workspace synchronization conflict before starting or resuming buyer research.');return false;}
   if(!options.restore&&!options.resumeExisting&&options.paidResearch===true&&!options.personIds?.length){await window.LeadIntelAdditionalContacts?.load();if(!current()||options.signal?.aborted)return false;}
   const paidPolicy=window.LeadIntelAdditionalContacts?.policy?.(),paidResearch=options.paidResearch===true&&!options.personIds?.length&&Boolean(paidPolicy?.enabled||paidPolicy?.phoneEnabled);
-  if(options.paidEmailLimit&&(!paidResearch||paidPolicy.provider!=='treg'||!paidPolicy.enabled)){
-    showToast('Enable Treg work-email lookup in Settings to use this search.');return false;
-  }
   const taskCentre=window.LeadIntelTaskCentre;let taskId='',lastRevision='',observedJob=null;
   const persist=(_owner,job)=>{
     if(!current())return;
@@ -2281,7 +2278,7 @@ async function runDurableBuyerResearch(candidate,options={}){
     if(lastRevision!==revision){lastRevision=revision;saveDiscovery();renderAll();}
     options.persist?.(candidate,job);
   };
-  const settings={profile,paidResearch,clickedAt:options.clickedAt,shortlistId:options.shortlistId,retryIdentityJobId:options.retryIdentityJobId,parentScanId:options.parentScanId,readStaff:options.readStaff===true,jobId:options.jobId,scanId:options.scanId,legacyScan:options.legacyScan,fullResearch:options.fullResearch===true,decisionMakers:options.decisionMakers===true,paidEmailLimit:options.paidEmailLimit,allowMeteredPublicResearch:options.allowMeteredPublicResearch===true,onMismatch:error=>{if(!current())return;candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),lastError:{name:error.code||error.name,message:error.message,phase:error.phase||'start'}};saveDiscovery();},resumeExisting:options.resumeExisting===true,personIds:options.personIds,force:options.force===true,resumeIncomplete:options.resumeIncomplete===true,signal:options.signal,isCurrent:current,persist,hydrateCrm:(owner,detail)=>{
+  const settings={profile,paidResearch,clickedAt:options.clickedAt,shortlistId:options.shortlistId,retryIdentityJobId:options.retryIdentityJobId,parentScanId:options.parentScanId,readStaff:options.readStaff===true,jobId:options.jobId,scanId:options.scanId,legacyScan:options.legacyScan,fullResearch:options.fullResearch===true,decisionMakers:options.decisionMakers===true,allowMeteredPublicResearch:options.allowMeteredPublicResearch===true,onMismatch:error=>{if(!current())return;candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),lastError:{name:error.code||error.name,message:error.message,phase:error.phase||'start'}};saveDiscovery();},resumeExisting:options.resumeExisting===true,personIds:options.personIds,force:options.force===true,resumeIncomplete:options.resumeIncomplete===true,signal:options.signal,isCurrent:current,persist,hydrateCrm:(owner,detail)=>{
     if(!current()||!buyerHydrationScope(owner,detail))return;
     for(const person of owner.people||[]){const ids=options.personIds||owner.buyerResearchJob?.personIds;if(ids?.length&&!ids.map(String).includes(String(person.id)))continue;const contact=buyerHydrationContact(owner,person,detail);if(contact)enrichmentResults.set(personKey(owner,person),{contact,request:{status:LeadIntelDiscovery.phoneLookupState?.(contact,detail.phoneRequests||[],person.id)||'not_requested'}});
       const raw=(detail.contactData||[]).find(data=>String(data.personId)===String(person.id)),data=raw&&LeadIntelDiscovery.safeContactData(raw,person,owner.domain);if(data&&(!person.contactData||Date.parse(data.checkedAt)>=Date.parse(person.contactData.checkedAt||'')))person.contactData=data;
