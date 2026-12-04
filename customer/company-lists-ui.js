@@ -214,7 +214,8 @@
    const when=utcTime(list.updatedAt);
    const time=Number.isFinite(when)?new Date(when).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'';
    const draft=!list.saved&&!list.crmList&&list.kind!=='search_snapshot';
-   const name=draft&&/^My company list(?:[-–]\d+)?$/i.test(list.name)?'Untitled draft':list.name;
+   const auto=(list.markets||[]).filter(Boolean).join(', ');
+   const name=draft&&/^My company list(?:[-–]\d+)?$/i.test(list.name)?(auto?auto+' · target '+(Number(list.progress.target)||'?')+(Number.isFinite(when)?' · '+new Date(when).toLocaleDateString(undefined,{day:'numeric',month:'short'}):''):'Untitled draft'):list.name;
    const count=Number(list.progress.count)||0;
    const status=liveActive(list)?'Research in progress':list.crmList&&!list.saved?'Changes to save':'';
    const button=(cmd,label)=>'<button type="button" class="secondary-btn" data-cl="row-'+cmd+'" data-id="'+esc(list.id)+'">'+label+'</button>';
