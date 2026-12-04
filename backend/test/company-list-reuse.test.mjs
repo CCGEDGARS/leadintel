@@ -64,3 +64,35 @@ test('a list page an earlier list found fruitless is never read again, and the s
  assert.ok(!reads.some(u=>u.includes('dead-directory.example')),'the fruitless directory was not read again');
  assert.ok(stateOf(f,id).reviews.some(r=>r.check==='reused_list_page'),'the skip is recorded for the receipts view');
 });
+
+test('a saved search copy from the older Company Search seeds new lists; mismatched markets stay out',async t=>{
+ const services=profileServices({count:2});
+ const f=await setup(t,services);
+ f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json) VALUES(?,?,?,?,'complete',?,?)")
+  .run('search_copy1',workspaceId,f.users.owner.id,'fixture-session-hash',
+   JSON.stringify({kind:'search_snapshot',name:'Saved copy',fingerprint:'f'.repeat(64),count:2}),
+   JSON.stringify({results:[{company:'Legacy Fit',website:'https://legacyfit.example/',market:'Sweden',score:84},{company:'Wrong Market',website:'https://wrongmarket.example/',market:'Denmark',score:82}]}));
+ await start(f,list=>{
+  const urls=stateOf(f,list.id).pending.map(p=>p.url);
+  assert.ok(urls.includes('https://legacyfit.example/'),'the legacy company with a fitting market tag is seeded');
+  assert.ok(!urls.includes('https://wrongmarket.example/'),'a legacy company tagged for another market is not');
+ });
+});
+
+test('a dead start vanishes after 3 minutes; drafts with knowledge stay (owner decision, 4 Dec 2026)',async t=>{
+ const f=await setup(t,profileServices({count:1}));
+ const insert=(id,state,when)=>f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json,updated_at) VALUES(?,?,?,?,'canceled',?,?,?)")
+  .run(id,workspaceId,f.users.owner.id,'fixture-session-hash',JSON.stringify({name:'My company list',count:10,markets:['Sweden']}),JSON.stringify(state),when);
+ const old='2026-12-01 10:00:00',fresh=new Date(Date.now()-60000).toISOString().replace('T',' ').slice(0,19);
+ insert('spam-old',{results:[],operations:0},old);
+ insert('spam-fresh',{results:[],operations:0},fresh);
+ insert('knowledge-old',{results:[],operations:40,reviews:[{url:'https://dir.example/x',status:'resolved',reason:'This page lists companies; 0 of the 9 it names are queued for their own check.',check:'listed_companies',at:old}]},old);
+ insert('matches-old',{results:[{domain:'kept.example',website:'https://kept.example/'}],operations:12},old);
+ const index=await request(f,null);
+ assert.equal(index.status,200);
+ const ids=(await index.json()).lists.map(l=>l.id);
+ assert.ok(!ids.includes('spam-old'),'the stale dead start is gone');
+ assert.ok(ids.includes('spam-fresh'),'a dead start under 3 minutes old survives, in case the user is still setting it up');
+ assert.ok(ids.includes('knowledge-old'),'a draft with spent operations keeps its fruitless-page knowledge');
+ assert.ok(ids.includes('matches-old'),'a draft with matches is never auto-removed');
+});

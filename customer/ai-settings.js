@@ -186,11 +186,14 @@ function workspaceProviderAction(provider){
 }
 // Every customer-owned tool that is ready, in journey order. The fast status rows (loaded with the page) feed the list
 // at once; a completed verification wins over the cached row for Firecrawl, so a failed check hides it.
-function activeToolItemsFrom({active,integrations={},serviceRows=[],calendly=null,mainResearcher}){
+function activeToolItemsFrom({active,providers=[],integrations={},serviceRows=[],calendly=null,mainResearcher}){
   const items=[];
   const row=provider=>serviceRows.find(item=>item.provider===provider)||null;
   const customerGood=item=>Boolean(item&&item.configured&&item.source==='customer'&&item.state==='good');
-  if(active)items.push({name:active.name,detail:`AI · ${active.model}`,state:'ACTIVE'});
+  if(active)items.push({name:active.name,detail:`AI · Main engine · ${active.model}`,state:'ACTIVE'});
+  // Every connected AI provider shows, not only the main engine: the summary
+  // line counts them all, so the chips must too (owner request, 4 Dec 2026).
+  for(const provider of providers)if(provider.configured&&!provider.active)items.push({name:provider.name,detail:`AI standby · ${provider.model}`,state:'READY'});
   const firecrawl=integrations.firecrawl;
   if(firecrawl?firecrawl.source==='customer'&&firecrawl.state==='good':customerGood(row('firecrawl')))items.push({name:'Firecrawl',detail:'Research · your connection',state:'READY'});
   if(customerGood(row('perplexity')))items.push({name:'Perplexity',detail:mainResearcher==='perplexity'?'Main researcher · web search':'Web and people search · your connection',state:'READY'});
@@ -224,7 +227,7 @@ function activeToolItems(active){
   const services=window.LeadIntelServiceIntegrationStatus;
   const serviceRows=services&&services.workspace_id===workspace()?.id?(services.providers||[]):[];
   const calendly=window.LeadIntelCalendlyStatus&&window.LeadIntelCalendlyStatus.workspace_id===workspace()?.id?window.LeadIntelCalendlyStatus:null;
-  return activeToolItemsFrom({active,integrations:integrationStatus,serviceRows,calendly,mainResearcher:status.research_settings?.primary_provider});
+  return activeToolItemsFrom({active,providers:status.providers||[],integrations:integrationStatus,serviceRows,calendly,mainResearcher:status.research_settings?.primary_provider});
 }
 function activeToolsSummary(active){
   const items=activeToolItems(active);
