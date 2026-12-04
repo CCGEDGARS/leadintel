@@ -80,3 +80,14 @@ is refused so a stale page cannot under-approve. This supersedes the allowance-s
 (same day): with bulk stages routed to the small tier, $1 covers most of a standard run's research, and
 the early checkpoint is wanted. Contract tests: company-list-token-receipts ("every list pauses once at
 the $1 checkpoint…", "a spend-paused list resumes only after the explicit $5 approval…").
+
+## Case: a fresh list re-paid for what earlier lists had learned (owner cost decision, 4 Dec 2026)
+The live Denmark run re-read ~10 directory pages that an earlier list had already found fruitless, and
+a repeat run would re-search for companies earlier lists had already matched. Reuse before search: at
+start, `priorListKnowledge` seeds the new list with earlier lists' matches from a shared market (up to
+30, queued first and verified afresh — found without search operations) and records list pages whose
+`listed_companies` review queued 0 companies; `queueHits` never queues those domains again and notes
+the skip once per domain (`reused_list_page`, resolved, so it informs without cluttering incomplete
+checks). Only this workspace's own lists are mined; another market's matches are not assumed to fit.
+A `knowledge_reuse` receipt opens the list's record. Contract tests: company-list-reuse (both
+failing-before proven: 0/2 without the implementation, 2/2 with it).

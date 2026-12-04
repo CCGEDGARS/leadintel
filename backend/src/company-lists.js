@@ -61,6 +61,27 @@ async function saveSearchSnapshot(env,workspaceId,user,body){
  const saved=await readCompanyList(env,workspaceId,id);if(!saved)throw fail('The list could not be saved. Check workspace access or delete an unused list if you have reached the 50-list limit.');return saved;
 }
 async function access(request,env,workspaceId){const token=cookieValue(request,'leadintel_session');if(!token)throw fail('Sign in to use company lists.',401);const hash=await sha256(token),row=await sql(env,"SELECT s.user_id,m.role FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.workspace_id=?",hash,workspaceId).first();if(!row||!['owner','researcher','sales'].includes(row.role))throw fail('Workspace research access required.',403);return {id:row.user_id,role:row.role,hash};}
+// Reuse before search (owner cost decision, 4 Dec 2026): a new list starts from
+// what earlier lists of this workspace already paid to learn. Matches from lists
+// in a shared market are seeded as candidates (verified afresh, but found without
+// search operations), and list pages that named no usable companies are never
+// read again. Only knowledge from this workspace's own lists is reused.
+export async function priorListKnowledge(env,workspaceId,criteria){
+ const markets=new Set((criteria.markets||[]).map(m=>String(m).toLowerCase()));
+ const rows=await sql(env,'SELECT input_json,state_json FROM company_lists WHERE workspace_id=? ORDER BY updated_at DESC LIMIT 20',workspaceId).all();
+ const candidates=[],seen=new Set(),exhausted=new Set();
+ for(const r of rows.results||[]){
+  let prior,st;try{prior=parse(r.input_json);st=parse(r.state_json);}catch{continue;}
+  for(const review of st.reviews||[])if(review.check==='listed_companies'&&/; 0 of the /.test(review.reason||'')){const d=M.domain(M.url(review.url));if(d)exhausted.add(d);}
+  if(!(prior.markets||[]).some(m=>markets.has(String(m).toLowerCase())))continue;
+  for(const match of st.results||[]){
+   const url=M.url(match.website||(match.domain?'https://'+match.domain+'/':''));const d=M.domain(url);
+   if(!url||!d||seen.has(d)||candidates.length>=30)continue;
+   seen.add(d);candidates.push({url,reused:true});
+  }
+ }
+ return {candidates,exhaustedListPages:[...exhausted].slice(0,200)};
+}
 export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  if(!trusted?.taskId)await allowFullResearch(env,workspaceId);
  const options=trusted?.options||await companyListOptions(env,workspaceId);
@@ -73,7 +94,8 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  const count=await sql(env,'SELECT COUNT(*) n FROM company_lists WHERE workspace_id=?',workspaceId).first();if(count.n>=50)throw fail('Keep up to 50 company lists. Delete an unused list before creating another.');
  const existing=await sql(env,"SELECT id FROM company_lists WHERE workspace_id=? AND status IN ('queued','running')",workspaceId).first();if(existing)throw fail('A company list is already building. Open it or pause it first.');
  if(trusted?.taskId&&!await sql(env,"SELECT id FROM copilot_research_tasks WHERE id=? AND workspace_id=? AND status='running'",trusted.taskId,workspaceId).first())throw fail('Task research authorization changed.',403);
- const id=trusted?.id||crypto.randomUUID(),state={sizeEvidenceRecoveryApplied:true,registerRecoveryApplied:true,run:{startedAt:Date.now(),baseline:0,milestones:{}},phase:'planning',results:[],partial:{},queries:[],queryIndex:0,round:0,pending:[],seen:[],checked:0,operations:0,allowance:criteria.budget,receipts:[],reason:'Preparing the selected criteria'};
+ const reuse=await priorListKnowledge(env,workspaceId,criteria);
+ const id=trusted?.id||crypto.randomUUID(),state={sizeEvidenceRecoveryApplied:true,registerRecoveryApplied:true,run:{startedAt:Date.now(),baseline:0,milestones:{}},phase:'planning',results:[],partial:{},queries:[],queryIndex:0,round:0,pending:reuse.candidates,seen:reuse.candidates.map(c=>c.url),checked:0,operations:0,allowance:criteria.budget,receipts:reuse.candidates.length||reuse.exhaustedListPages.length?[{id:crypto.randomUUID(),provider:'leadintel',operation:'knowledge_reuse',status:'complete',target:reuse.candidates.length+' earlier matches queued first, '+reuse.exhaustedListPages.length+' fruitless list pages skipped',at:new Date().toISOString()}]:[],...(reuse.exhaustedListPages.length?{knownListPages:reuse.exhaustedListPages}:{}),reason:'Preparing the selected criteria'};
  await sql(env,`INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,input_json,state_json) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.user_id=? AND m.workspace_id=? AND m.role IN ('owner','researcher','sales'))`,id,workspaceId,user.id,user.hash,JSON.stringify(criteria),JSON.stringify(state),user.hash,user.id,workspaceId).run();
  const saved=await readCompanyList(env,workspaceId,id);if(!saved)throw fail('Research authorization changed.',403);return saved;
 }
