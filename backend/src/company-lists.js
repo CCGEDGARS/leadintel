@@ -69,10 +69,23 @@ async function access(request,env,workspaceId){const token=cookieValue(request,'
 export async function priorListKnowledge(env,workspaceId,criteria){
  const markets=new Set((criteria.markets||[]).map(m=>String(m).toLowerCase()));
  const rows=await sql(env,'SELECT input_json,state_json FROM company_lists WHERE workspace_id=? ORDER BY updated_at DESC LIMIT 20',workspaceId).all();
- const candidates=[],seen=new Set(),exhausted=new Set();
+ const candidates=[],snapshotSeeds=[],seen=new Set(),exhausted=new Set();
  for(const r of rows.results||[]){
   let prior,st;try{prior=parse(r.input_json);st=parse(r.state_json);}catch{continue;}
   for(const review of st.reviews||[])if(review.check==='listed_companies'&&/; 0 of the /.test(review.reason||'')){const d=M.domain(M.url(review.url));if(d)exhausted.add(d);}
+  if(prior.kind==='search_snapshot'){
+   // Saved copies of the older Company Search rank real companies but carry no
+   // market criteria of their own: a result is seeded when its own market tag
+   // fits (or names none), and the normal evidence checks decide the rest.
+   for(const match of st.results||[]){
+    const url=M.url(match.website||'');const d=M.domain(url);
+    if(!url||!d||seen.has(d)||snapshotSeeds.length>=30)continue;
+    const market=String(match.market||'').toLowerCase();
+    if(market&&markets.size&&!markets.has(market))continue;
+    seen.add(d);snapshotSeeds.push({url,reused:true});
+   }
+   continue;
+  }
   if(!(prior.markets||[]).some(m=>markets.has(String(m).toLowerCase())))continue;
   for(const match of st.results||[]){
    const url=M.url(match.website||(match.domain?'https://'+match.domain+'/':''));const d=M.domain(url);
@@ -80,7 +93,7 @@ export async function priorListKnowledge(env,workspaceId,criteria){
    seen.add(d);candidates.push({url,reused:true});
   }
  }
- return {candidates,exhaustedListPages:[...exhausted].slice(0,200)};
+ return {candidates:[...candidates,...snapshotSeeds].slice(0,30),exhaustedListPages:[...exhausted].slice(0,200)};
 }
 export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  if(!trusted?.taskId)await allowFullResearch(env,workspaceId);
@@ -130,10 +143,20 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    if(u.searchParams.has('options'))return respond({options:await companyListOptions(env,workspaceId)});
    if(u.searchParams.has('search_snapshot')){const fingerprint=u.searchParams.get('search_snapshot');if(!/^[a-f0-9]{64}$/.test(fingerprint))throw fail('Invalid saved-list reference.',400);return respond({list:await readCompanyList(env,workspaceId,'search_'+await sha256(workspaceId+'\0'+fingerprint))});}
    if(u.searchParams.has('id'))return respond({list:await readCompanyList(env,workspaceId,u.searchParams.get('id'))});
+   // Draft hygiene (owner decision, 4 Dec 2026): a dead start — no companies,
+   // no research operations, not running, never saved — vanishes after 3
+   // minutes. Anything with matches or spent operations holds knowledge for
+   // the next run's reuse and is never auto-removed.
+   await sql(env,`DELETE FROM company_lists WHERE workspace_id=? AND saved=0 AND status NOT IN('queued','running')
+    AND json_extract(input_json,'$.kind') IS NULL AND json_extract(input_json,'$.taskId') IS NULL
+    AND COALESCE(json_extract(input_json,'$.crmList'),0)=0
+    AND COALESCE(json_array_length(state_json,'$.results'),0)=0
+    AND COALESCE(json_extract(state_json,'$.operations'),0)=0
+    AND updated_at < datetime('now','-3 minutes')`,workspaceId).run();
    const rows=await sql(env,`SELECT id,status,saved,revision,created_at,updated_at,last_error,
-    json_object('name',json_extract(input_json,'$.name'),'kind',json_extract(input_json,'$.kind'),'crmList',json_extract(input_json,'$.crmList'),'taskId',json_extract(input_json,'$.taskId'),'runToTarget',json_extract(input_json,'$.runToTarget'),'count',json_extract(input_json,'$.count'),'budget',json_extract(input_json,'$.budget')) AS input_json,
+    json_object('name',json_extract(input_json,'$.name'),'markets',json_extract(input_json,'$.markets'),'kind',json_extract(input_json,'$.kind'),'crmList',json_extract(input_json,'$.crmList'),'taskId',json_extract(input_json,'$.taskId'),'runToTarget',json_extract(input_json,'$.runToTarget'),'count',json_extract(input_json,'$.count'),'budget',json_extract(input_json,'$.budget')) AS input_json,
     json_object('reasoningSpend',json_extract(state_json,'$.reasoningSpend'),'run',json_extract(state_json,'$.run'),'resultCount',json_array_length(state_json,'$.results'),'pendingCount',json_array_length(state_json,'$.pending'),'operations',json_extract(state_json,'$.operations'),'allowance',json_extract(state_json,'$.allowance'),'checked',json_extract(state_json,'$.checked'),'reason',json_extract(state_json,'$.reason'),'phase',json_extract(state_json,'$.phase'),'nextAttemptAt',json_extract(state_json,'$.nextAttemptAt'),'operationTotals',json_extract(state_json,'$.operationTotals')) AS state_json
-    FROM company_lists WHERE workspace_id=? ORDER BY created_at DESC,rowid DESC LIMIT 50`,workspaceId).all();return respond({lists:(rows.results||[]).map(row=>{const l=publicList(row,parse(row.state_json));return {id:l.id,name:l.name,kind:l.criteria.kind,taskOwned:Boolean(l.criteria.taskId),crmList:Boolean(l.criteria.crmList||l.saved),status:l.status,saved:l.saved,progress:l.progress,updatedAt:l.updatedAt};})});
+    FROM company_lists WHERE workspace_id=? ORDER BY created_at DESC,rowid DESC LIMIT 50`,workspaceId).all();return respond({lists:(rows.results||[]).map(row=>{const l=publicList(row,parse(row.state_json));return {id:l.id,name:l.name,markets:l.criteria.markets||[],kind:l.criteria.kind,taskOwned:Boolean(l.criteria.taskId),crmList:Boolean(l.criteria.crmList||l.saved),status:l.status,saved:l.saved,progress:l.progress,updatedAt:l.updatedAt};})});
   }
   if(request.method!=='POST')throw fail('Method not allowed.',405);
   const text=await request.text();if(text.length>1024*1024)throw fail('List request is too large.',413);const body=parse(text,null);if(!body||typeof body!=='object')throw fail('List request required.',400);if(body.action!=='snapshot'&&text.length>24000)throw fail('List request is too large.',413);
