@@ -4,9 +4,11 @@ import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {handleCompanyListsRoute,runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
 import app from '../src/app.js';
 
-// Whole-run caps (3 Dec 2026, audit finding 4): a blank budget never means an
-// unlimited run, a stopped allowance is only raised by an explicit approval,
-// and one run works inside one 45-minute window.
+// Whole-run caps (3 Dec 2026, audit finding 4; amended 4 Dec 2026): a blank
+// budget runs to the target with the $5 reasoning checkpoint as the brake and
+// the allowance as a gauge; an explicit limit stays a real cap whose stop is
+// only raised by an explicit approval; one run works inside one 45-minute
+// window either way.
 const referenceQuote='Builds automated production equipment for factories';
 async function setup(t){const f=await buyerJobsFixture(t);f.payload.main.referenceCustomers={rows:[{id:'r1',companyName:'Reference',website:'https://reference.example/'}],analyses:{r1:{sourceEvidence:[{field:'capabilities',quote:referenceQuote,url:'https://reference.example/'}]}}};const {putCustomerState}=await import('../src/customer-state.js');await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:1,payload:f.payload});return f;}
 const input={action:'start',name:'Swedish matches',count:10,signalIds:['lookalike'],referenceIds:['current:r1'],markets:['Sweden']};
@@ -14,12 +16,12 @@ function services(n=10){return {search:async()=>Array.from({length:n},(_,i)=>({u
 async function route(f,body,role='owner',params={},waits=[]){return handleCompanyListsRoute(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,...params}),{method:body?'POST':'GET',headers:{Cookie:'leadintel_session='+f.users[role].token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),f.env,{}, {waitUntil:p=>waits.push(p)});}
 async function tick(f,now=Date.now()){const waits=[],noop=async()=>{};await app.scheduled({cron:'* * * * *',scheduledTime:now},f.env,{waitUntil:p=>waits.push(p)},{runCompanyListJobs,runWritingReferenceJobs:noop,runWorkspaceSkillJobs:noop,runCompanyMaterialJobs:noop,runLanguagePackJobs:noop});await Promise.all(waits);}
 
-test('a blank budget gets the suggested default allowance, never an unlimited run',async t=>{
+test('a blank budget runs to the target; the allowance is a gauge, not a pause (owner decision, 4 Dec 2026)',async t=>{
  const f=await setup(t);f.env.COMPANY_LIST_TEST_SERVICES=services();
  const waits=[],{list}=await (await route(f,input,'owner',{},waits)).json();await Promise.all(waits);
  const saved=await readCompanyList(f.env,workspaceId,list.id);
- assert.equal(saved.progress.allowance,400,'the recommended 40 operations per requested company');
- assert.ok(!saved.progress.runToTarget,'no unlimited flag');
+ assert.equal(saved.progress.allowance,400,'the recommended 40 operations per requested company stays visible as a gauge');
+ assert.ok(saved.progress.runToTarget,'a blank limit means run to the target, as the form promises');
  for(let i=0;i<10;i++){if((await readCompanyList(f.env,workspaceId,list.id)).status==='complete')break;await tick(f);}
  assert.equal((await readCompanyList(f.env,workspaceId,list.id)).status,'complete');
 });
@@ -39,6 +41,19 @@ test('an allowance stop resumes only with an explicit added allowance; matches a
  for(let i=0;i<10;i++){list=await readCompanyList(f.env,workspaceId,first.id);if(list.status==='complete')break;await tick(f);}
  assert.equal(list.status,'complete');assert.equal(list.progress.allowance,210);
  assert.ok(list.results.length>=kept,'earlier matches preserved');
+});
+
+test('a blank-limit list paused under the old allowance rule resumes to the target without a new cap',async t=>{
+ const f=await setup(t);f.env.COMPANY_LIST_TEST_SERVICES=services();
+ const waits=[],{list:first}=await (await route(f,input,'owner',{},waits)).json();await Promise.all(waits);
+ // Recreate the pre-amendment state: blank limit, allowance spent, paused.
+ f.DB.raw.prepare("UPDATE company_lists SET status='incomplete',input_json=json_remove(input_json,'$.runToTarget'),state_json=json_set(state_json,'$.failureCode','allowance','$.operations',400,'$.phase','researching'),lease_until=0 WHERE id=?").run(first.id);
+ let list=await readCompanyList(f.env,workspaceId,first.id);
+ assert.equal(list.failureCode,'allowance');assert.ok(!list.progress.runToTarget,'setup: an old-rule paused list');
+ const w2=[];assert.equal((await route(f,{action:'resume',id:list.id,revision:list.revision},'owner',{},w2)).status,200,'resume needs no added cap any more');await Promise.all(w2);
+ for(let i=0;i<10;i++){list=await readCompanyList(f.env,workspaceId,first.id);if(list.status==='complete')break;await tick(f);}
+ assert.equal(list.status,'complete','the resumed list ran to its target');
+ assert.ok(list.progress.runToTarget,'the list now follows the run-to-target rule');
 });
 
 test('one run works inside one 45-minute window; resume opens a fresh window',async t=>{

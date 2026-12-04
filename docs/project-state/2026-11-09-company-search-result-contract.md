@@ -100,3 +100,14 @@ target is reached, the operations allowance ends, or the run window closes. The 
 throws `research_yield` (the progress baseline is kept in state); legacy lists already paused under
 the old guard still resume through the existing resume path and UI branch. Contract test: "the run
 pauses only at the money checkpoint…" in company-list-token-receipts.
+
+## Amendment, 4 Dec 2026 evening (3): a blank limit runs to the target
+The allowance pause interrupted the owner again at 400/400 operations with 4 of 10 found ("normally i
+dont want to be interrupted unless we reach 5 usd or finish"). Decision: with a blank operation limit,
+`criteria.runToTarget` is set at start — the run continues until the target, the $5 reasoning
+checkpoint, the 45-minute window, or genuine search exhaustion; the allowance stays visible as a
+gauge. An explicit limit typed into the form remains a real cap with the explicit-approval resume
+(audit finding 4 narrows to that case). A blank-limit list paused under the old rule switches to
+run-to-target on its next resume. This also honors the form's own promise: "Leave blank to continue
+while the search finds useful leads." Contract tests: company-list-caps ("a blank budget runs to the
+target…", "a blank-limit list paused under the old allowance rule resumes…").
