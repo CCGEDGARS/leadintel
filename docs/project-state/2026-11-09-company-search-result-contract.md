@@ -119,3 +119,13 @@ three-strike grinding — with `failureCode: funds` and copy naming billing in S
 resume after credits return completes the list with its verified matches intact. Regression contract:
 backend/test/company-list-provider-funds.test.mjs. One polish: the resume button for funds/connection
 pauses now reads "Resume research" (was "Resume within remaining allowance" on bounded lists).
+
+## Case: can another provider become the main engine? (owner requirement, 4 Dec 2026)
+With the OpenAI account dry, the owner asked whether any other connected option can take over, and
+required that three options always stand ready. Finding: Settings → AI & Tools already offers all
+three (OpenAI, Anthropic, Gemini), each with its own key card, model choice and "Use X instead"
+switch — but only OpenAI had ever been proven to drive a Step 4 run. Now proven for the other two:
+company-list-any-provider.test.mjs runs a full list on Anthropic (claude-sonnet-5-5) and on Gemini
+(gemini-3.1-pro-preview) through each provider's own HTTP shape and app.scheduled, asserting
+completion, bulk stages on that provider's small tier (claude-haiku-5-5 / gemini-3.8-flash), and
+per-model usage on the receipts. OpenAI's proof lives in company-list-token-receipts.
