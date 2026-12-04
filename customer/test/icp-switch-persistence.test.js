@@ -17,17 +17,27 @@ test('missing Core starts on; existing deliberate Core off survives rendering an
  const core=h.state.market.icps.find(x=>x.type==='core');core.active=false;core.requestedActive=false;
  h.state.market=Market.normalizeMarketState(JSON.parse(JSON.stringify(h.state.market)));h.context.renderIcps();h.context.renderIcps();assert.equal(h.state.market.icps.find(x=>x.type==='core').active,false);
 });
-test('missing prerequisites clear On, and returning evidence turns the profile back on by itself (owner rule, 4 Dec 2026)',()=>{
+test('Opportunity-led stays module-owned: enforce clears lapsed prerequisites and never silently activates it',()=>{
  const h=harness([{id:'opp',type:'opportunity-led',name:'Opportunity',active:true}]);h.context.renderIcps();
  let opp=h.state.market.icps.find(x=>x.id==='opp');assert.equal(opp.active,true,'viewing does not rewrite saved settings');assert.equal(opp.requestedActive,undefined);
  assert.equal(h.document.querySelector('[data-icp-field="active"]').checked,false);assert.match(h.document.body.textContent,/Setup required/);h.context.readMarketEdits();assert.equal(opp.active,false);assert.equal(opp.requestedActive,false);
  h.state.market=Market.normalizeMarketState(JSON.parse(JSON.stringify(h.state.market)));h.context.evidenceAvailable=true;h.context.readMarketEdits();
  opp=h.state.market.icps.find(x=>x.id==='opp');
- assert.equal(opp.active,true,'the user never switched it off, so met prerequisites turn it on');
- assert.equal(opp.requestedActive,true);
+ assert.equal(opp.active,false,'activation after research belongs to autoActivateOpportunityAfterResearch, not enforce');
+ assert.equal(opp.requestedActive,false);
+});
+
+test('a ready Trigger-led profile switches on by itself unless the user switched it off (owner rule, 4 Dec 2026)',()=>{
+ const h=harness([{id:'trig',type:'trigger-led',name:'Trigger-led',active:false,requestedActive:false}]);
+ h.context.evidenceAvailable=true;
+ assert.equal(h.context.enforceIcpActivationRequirements(),true,'enforce reports that a profile switched on');
+ assert.equal(h.state.market.icps[0].active,true);
+ // An explicit off is respected afterwards.
+ h.context.recordIcpToggleIntent(h.state.market.icps[0],false);h.context.enforceIcpActivationRequirements();
+ assert.equal(h.state.market.icps[0].active,false,'the remembered off wins over readiness');
 });
 test('user can switch a profile off and it stays off when evidence returns',()=>{
- const h=harness([{id:'opp',type:'opportunity-led',name:'Opportunity',active:true}]);h.context.renderIcps();const toggle=h.document.querySelector('[data-icp-field="active"]');assert.equal(toggle.disabled,false);toggle.checked=false;
+ const h=harness([{id:'opp',type:'trigger-led',name:'Trigger-led',active:true}]);h.context.renderIcps();const toggle=h.document.querySelector('[data-icp-field="active"]');assert.equal(toggle.disabled,false);toggle.checked=false;
  // The change listener records the deliberate choice before the bulk read.
  h.context.recordIcpToggleIntent(h.state.market.icps[0],false);h.context.readMarketEdits();
  h.context.evidenceAvailable=true;h.context.readMarketEdits();
@@ -41,7 +51,7 @@ test('user can switch a profile off and it stays off when evidence returns',()=>
 });
 
 test('auto-activation flips the profile without touching the approval flag; the scope signature guard owns re-review',()=>{
- const h=harness([{id:'opp',type:'opportunity-led',name:'Opportunity',active:false,requestedActive:false}]);
+ const h=harness([{id:'trig',type:'trigger-led',name:'Trigger-led',active:false,requestedActive:false}]);
  h.state.market.strategyApproved=true;h.state.market.strategyApprovedAt='2026-12-04T07:00:00Z';
  h.context.evidenceAvailable=true;h.context.enforceIcpActivationRequirements();
  assert.equal(h.state.market.icps[0].active,true);
