@@ -9,7 +9,7 @@ import {putCustomerState} from '../src/customer-state.js';
 import app from '../src/app.js';
 import {runCompanyListJobs} from '../src/company-lists.js';
 const require=createRequire(import.meta.url),Ref=require('../../customer/reference-customers.js');
-async function openStrategyControls(page){const d=page.locator('#company-list-strategy-details');if(await d.count()&&!(await d.evaluate(e=>e.open)))await d.locator('summary').click();}
+async function openStrategyControls(page){await page.waitForSelector('#company-list-strategy-details',{state:'attached'});const d=page.locator('#company-list-strategy-details');if(!(await d.evaluate(e=>e.open)))await page.locator('#company-list-strategy-details > summary').click();}
 async function openCompanies(browser, fixture, contexts, errors) {
   const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});
   contexts.push(context);
@@ -42,7 +42,7 @@ test('company-list browser chooses one reference, verifies criteria, builds 200 
  assert.equal(await p.locator('#company-list-panel').count(),1);
  await p.locator('[data-cl="new"]').click();await p.waitForSelector('#company-list-form');
  // Profiles and signals sit behind the approved-Strategy summary; a user opens it to adjust.
- assert.match(await p.locator('#company-list-strategy-details summary').textContent(),/Using your approved Strategy:/);
+ assert.match(await p.locator('#company-list-strategy-details > summary').textContent(),/Using your approved Strategy:/);
  await openStrategyControls(p);
  assert.equal(await p.locator('[name="profile"]').count(),4);assert.equal(await p.locator('[name="profile"]:checked').count(),4);assert.equal(await p.locator('[name="signalMode"]').inputValue(),'boost');
  await p.locator('[name="profileMode"]').selectOption('all');await p.locator('[name="signalMode"]').selectOption('require');await p.locator('[name="mode"]').selectOption('all');
