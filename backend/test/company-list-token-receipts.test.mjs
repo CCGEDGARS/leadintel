@@ -149,6 +149,14 @@ test('one checkpoint size: the first ceiling and every approval are $5 (owner am
  assert.equal(resumeReasoningStep,5*spendIncrement,'each approval adds $5');
 });
 
+test('the run pauses only at the money checkpoint: the yield guard never pauses a run (owner decision, 4 Dec 2026)',async()=>{
+ const fs=await import('node:fs');
+ const runner=fs.readFileSync(new URL('../src/company-list-research.js',import.meta.url),'utf8');
+ assert.ok(!runner.includes("'research_yield')"),'no code path throws research_yield any more');
+ assert.match(runner,/if\(s\.results\.length>baseline\.matches\)s\.yieldBaseline=\{checked:s\.checked,matches:s\.results\.length\};/,'the progress baseline is still kept');
+ assert.ok(runner.includes("['research_yield','research_price','search_budget','time_budget']"),'legacy lists paused under the old guard still resume cleanly');
+});
+
 test('parallel calls reserve once per attempt, retaining reservations after failure or restart',async()=>{
  const {reserveReasoning,researchPrompt}=await import('../src/company-list-spend.js');
  const state={reasoningSpend:{used:0,limit:50000}};

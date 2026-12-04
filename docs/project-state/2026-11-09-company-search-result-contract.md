@@ -91,3 +91,12 @@ the skip once per domain (`reused_list_page`, resolved, so it informs without cl
 checks). Only this workspace's own lists are mined; another market's matches are not assumed to fit.
 A `knowledge_reuse` receipt opens the list's record. Contract tests: company-list-reuse (both
 failing-before proven: 0/2 without the implementation, 2/2 with it).
+
+## Amendment, 4 Dec 2026 evening (2): the yield guard no longer pauses
+The yield pause ("Resume to continue with the saved criteria and matches.", after 20 assessments
+without a new match) read as an error just like the $1 checkpoint did — the owner asked twice in one
+run. Owner decision: a run pauses only at the money checkpoint; it otherwise continues until the
+target is reached, the operations allowance ends, or the run window closes. The runner no longer
+throws `research_yield` (the progress baseline is kept in state); legacy lists already paused under
+the old guard still resume through the existing resume path and UI branch. Contract test: "the run
+pauses only at the money checkpoint…" in company-list-token-receipts.
