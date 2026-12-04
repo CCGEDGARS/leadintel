@@ -777,20 +777,36 @@ function icpActivationRequirement(icp={}){
   return {available:true,reason:""};
 }
 function enforceIcpActivationRequirements(){
-  let changed=false;
+  let changed=false,switchedOn=false;
   (state.market.icps||[]).forEach(icp=>{
     // Prerequisites are strict: blocked profiles retain no pending activation.
-    // A usable reference model enables its Lookalike lens automatically.
+    // Owner rule (4 Dec 2026): a profile whose prerequisites are met is on by
+    // itself; it stays off only when the user switched it off, and that choice
+    // is remembered (userDisabled). Lookalike stays fully automatic.
     if(typeof icp.requestedActive!=="boolean"){icp.requestedActive=icp.active!==false;changed=true;}
     const superseded=icp.type==="lookalike"&&(state.market.icps||[]).some(item=>item.id==="icp-reference-lookalike");
     const available=icpActivationRequirement(icp).available;
     const automatic=['lookalike','lookalike-led'].includes(icp.type)||icp.id==='icp-reference-lookalike';
-    const requested=available&&!superseded&&(automatic||icp.requestedActive);
+    // Opportunity-led activation belongs to autoActivateOpportunityAfterResearch
+    // (quality gates, run bookkeeping); here it only loses activation when its
+    // prerequisites lapse or the user switched it off.
+    const moduleOwned=icp.type==='opportunity-led';
+    const requested=available&&!superseded&&(automatic||(moduleOwned?icp.requestedActive===true&&icp.userDisabled!==true:icp.userDisabled!==true));
     const active=requested;
     if(icp.requestedActive!==requested){icp.requestedActive=requested;changed=true;}
-    if(icp.active!==active){icp.active=active;changed=true;}
+    if(icp.active!==active){if(active)switchedOn=true;icp.active=active;changed=true;}
   });
+  // A widened active set changes the strategy-integrity signature, so the
+  // existing reviewed-scope guard already forces the Companies review to show
+  // it; approval itself is not reset here.
   if(changed)saveState();
+  return switchedOn;
+}
+function recordIcpToggleIntent(icp,checked){
+  // Only a real user toggle records intent: bulk reads of rendered checkboxes
+  // must never mark blocked profiles as deliberately disabled.
+  if(!icp)return;
+  icp.userDisabled=checked?false:true;
 }
 function readMarketEdits(markDirty=true){
   // Opening review reads saved controls. Only an edit can adopt suggested cards.
@@ -872,7 +888,7 @@ function requestIcpActivation(id){
     const index=state.market.icps.indexOf(icp),toggle=document.querySelector(`[data-icp-field="active"][data-index="${index}"]`);if(toggle)toggle.checked=false;
     readMarketEdits(false);saveState();renderIcps();pointToStrategyRequirement(requirement);return;
   }
-  readMarketEdits(false);icp.requestedActive=true;icp.active=true;
+  readMarketEdits(false);icp.userDisabled=false;icp.requestedActive=true;icp.active=true;
   state.market.strategyApproved=false;state.market.strategyApprovedAt='';saveState();renderIcps();
 }
 
@@ -949,9 +965,15 @@ function finishMarketResearchRun(run){
   clearTimeout(run.deadlineTimer);clearInterval(run.scopeTimer);if(activeMarketResearchRun===run)activeMarketResearchRun=null;
   // Activation is a result of this completed run. Release its scope guard first,
   // then persist the new selection with the same researched inputs.
-  if(current&&state.market.researchExecution?.runId===run.id&&LeadIntelMarket.autoActivateOpportunityAfterResearch?.(state.market)){
-    state.market.researchContextFingerprint=researchContextFingerprint();
-    saveState();renderMarketStrategy();
+  if(current&&state.market.researchExecution?.runId===run.id){
+    const opportunity=LeadIntelMarket.autoActivateOpportunityAfterResearch?.(state.market);
+    // Other ready profiles follow the owner rule (4 Dec 2026) here too, after
+    // the scope guard released; the opportunity module keeps its own gates.
+    let generic=false;try{generic=enforceIcpActivationRequirements()===true;}catch{}
+    if(opportunity||generic){
+      state.market.researchContextFingerprint=researchContextFingerprint();
+      saveState();renderMarketStrategy();
+    }
   }
 }
 function recordMarketResearchReceipt(run,provider,stage,query,status="planned"){
@@ -1323,6 +1345,10 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
       state.market.researchExecution=JSON.parse(JSON.stringify(run.execution));state.market.researchPhase="complete";state.market.researchProgress={completed:completedJobs,total:totalJobs};
       state.market.lastResearchAt=results.length?new Date().toISOString():previous.lastResearchAt;
       state.market.researchHistory=LeadIntelMarket.appendResearchHistory(state.market.researchHistory,{id:run.id,mode,status:state.market.researchStatus,sourceCount:results.length,queryCount:state.market.researchQueries.length,completedAt:new Date().toISOString()});
+      // Completed research is a real state change: profiles whose prerequisites
+      // it satisfies switch on here (owner rule, 4 Dec 2026), never during
+      // view-only rendering. Best-effort: activation must never break the
+      // evidence handoff that follows.
       researchButtons.forEach(button=>{button.disabled=false;});
       try{if(saveState()===false)throw Error("Workspace save was not confirmed");}catch(error){if(!marketResearchScopeCurrent(run))return;state.market.researchStatus=state.market.researchResults.length?"partial":"error";state.market.researchExecution.status="failed";taskCentre?.fail(taskId,"Research results remain in memory; the workspace save did not complete",{canRetry:true,resultCount:results.length});renderMarketStrategy();showToast("Research results remain in memory. Workspace save did not complete; check storage and synchronization before leaving.");return;}
       if(!marketResearchScopeCurrent(run))return;renderMarketStrategy();if(!marketResearchScopeCurrent(run))return;await researchReportUi?.capture();if(!marketResearchScopeCurrent(run))return;
@@ -1577,6 +1603,10 @@ function renderResearchStatus(){
   const statusNode=$("market-research-status");
   if(statusNode){
     statusNode.dataset.status=outcome==="ready"?"complete":status;
+    // A pointer notice that asked for market research is satisfied the moment a
+    // run is underway or a report is ready; a finished screen must not keep an
+    // error-looking banner (owner report, 4 Dec 2026).
+    if(status==="running"||outcome==="ready"){const stale=document.getElementById("required-action-notice");if(stale&&stale.dataset.requiredFor==="run-market-research")stale.remove();}
     if(status==="running"&&!state.market.openAiRetryProgress){
       const view=researchProgressView();
       renderRunningResearchStatus(statusNode,view);
@@ -1956,7 +1986,7 @@ function strategyHandoffModel(){
       ["Evidence",evidence.length+" saved source"+(evidence.length===1?"":"s")],
       ["Monitoring",monitoring.enabled?(monitoring.frequency+" · minimum score "+monitoring.minimumScore):"Off (optional) · Set up: Step 2 → Profile → Website Scanning → Monitor websites"],
       ["Company search","Approval opens Companies without starting research."],
-      ["Next",searchPlan?`Choose when to search in Companies. Your saved target is ${searchPlan.targetCount} companies with a limit of ${searchPlan.callLimit} Firecrawl calls. You can adjust both before searching.`:"Choose your search settings in Companies and start when ready."]
+      ["Next",searchPlan?`Choose when to search in Companies. Earlier saved search plan: ${searchPlan.targetCount} companies, ${searchPlan.callLimit} research operations. Adjust both before searching; a blank limit runs to the target, pausing only at each $5 of AI reasoning.`:"Choose your search settings in Companies and start when ready."]
     ]
   };
 }
@@ -2275,6 +2305,7 @@ function bind(){
   [$("icp-list"),$("market-opportunities")].forEach(container=>{container.addEventListener("change",event=>{
     const toggle=event.target.closest('[data-icp-field="active"]');
     const icp=toggle&&state.market.icps[Number(toggle.dataset.index)];
+    if(icp)recordIcpToggleIntent(icp,toggle.checked);
     if(icp&&toggle.checked&&!icpActivationRequirement(icp).available){requestIcpActivation(icp.id);return;}
     readMarketEdits();renderIcps();renderMarketOpportunities();renderMonitoringControls();
   });});

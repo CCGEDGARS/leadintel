@@ -624,6 +624,7 @@
     const icps=(Array.isArray(input.icps)?input.icps:[]).slice(0,8).map(item=>({
       id:clean(item?.id)||`icp-${slug(item?.name)}`,type:clean(item?.type)||"custom",name:clean(item?.name)||"ICP",active:item?.active!==false,
       ...(typeof item?.requestedActive==="boolean"?{requestedActive:item.requestedActive}:{}),
+      ...(item?.userDisabled===true?{userDisabled:true}:{}),
       ...(typeof item?.referenceFingerprint==="string"?{referenceFingerprint:clean(item.referenceFingerprint)}:{}),
       ...(typeof item?.referenceModelAvailable==="boolean"?{referenceModelAvailable:item.referenceModelAvailable}:{}),
       description:clean(item?.description),targetMarkets:clean(item?.targetMarkets),buyerRoles:clean(item?.buyerRoles),value:clean(item?.value),exclusions:clean(item?.exclusions),offers:clean(item?.offers),rationale:clean(item?.rationale)
