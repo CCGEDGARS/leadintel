@@ -777,7 +777,7 @@ function icpActivationRequirement(icp={}){
   return {available:true,reason:""};
 }
 function enforceIcpActivationRequirements(){
-  let changed=false,activated=false;
+  let changed=false;
   (state.market.icps||[]).forEach(icp=>{
     // Prerequisites are strict: blocked profiles retain no pending activation.
     // Owner rule (4 Dec 2026): a profile whose prerequisites are met is on by
@@ -790,11 +790,11 @@ function enforceIcpActivationRequirements(){
     const requested=available&&!superseded&&(automatic||icp.userDisabled!==true);
     const active=requested;
     if(icp.requestedActive!==requested){icp.requestedActive=requested;changed=true;}
-    if(icp.active!==active){if(active)activated=true;icp.active=active;changed=true;}
+    if(icp.active!==active){icp.active=active;changed=true;}
   });
-  // A profile that switched itself on widens the matching scope: approval is
-  // renewed through the Companies review, which lists the whole active set.
-  if(activated&&state.market.strategyApproved){state.market.strategyApproved=false;state.market.strategyApprovedAt="";}
+  // A widened active set changes the strategy-integrity signature, so the
+  // existing reviewed-scope guard already forces the Companies review to show
+  // it; approval itself is not reset here.
   if(changed)saveState();
 }
 function recordIcpToggleIntent(icp,checked){
@@ -1336,8 +1336,9 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
       state.market.researchHistory=LeadIntelMarket.appendResearchHistory(state.market.researchHistory,{id:run.id,mode,status:state.market.researchStatus,sourceCount:results.length,queryCount:state.market.researchQueries.length,completedAt:new Date().toISOString()});
       // Completed research is a real state change: profiles whose prerequisites
       // it satisfies switch on here (owner rule, 4 Dec 2026), never during
-      // view-only rendering.
-      enforceIcpActivationRequirements();
+      // view-only rendering. Best-effort: activation must never break the
+      // evidence handoff that follows.
+      try{enforceIcpActivationRequirements();}catch{}
       researchButtons.forEach(button=>{button.disabled=false;});
       try{if(saveState()===false)throw Error("Workspace save was not confirmed");}catch(error){if(!marketResearchScopeCurrent(run))return;state.market.researchStatus=state.market.researchResults.length?"partial":"error";state.market.researchExecution.status="failed";taskCentre?.fail(taskId,"Research results remain in memory; the workspace save did not complete",{canRetry:true,resultCount:results.length});renderMarketStrategy();showToast("Research results remain in memory. Workspace save did not complete; check storage and synchronization before leaving.");return;}
       if(!marketResearchScopeCurrent(run))return;renderMarketStrategy();if(!marketResearchScopeCurrent(run))return;await researchReportUi?.capture();if(!marketResearchScopeCurrent(run))return;

@@ -40,12 +40,12 @@ test('user can switch a profile off and it stays off when evidence returns',()=>
  assert.equal(h.state.market.icps[0].userDisabled,false);
 });
 
-test('an auto-activated profile renews the strategy approval gate',()=>{
+test('auto-activation flips the profile without touching the approval flag; the scope signature guard owns re-review',()=>{
  const h=harness([{id:'opp',type:'opportunity-led',name:'Opportunity',active:false,requestedActive:false}]);
  h.state.market.strategyApproved=true;h.state.market.strategyApprovedAt='2026-12-04T07:00:00Z';
  h.context.evidenceAvailable=true;h.context.enforceIcpActivationRequirements();
  assert.equal(h.state.market.icps[0].active,true);
- assert.equal(h.state.market.strategyApproved,false,'a widened active set must pass the Companies review again');
+ assert.equal(h.state.market.strategyApproved,true,'approval is governed by the reviewed-scope signature, not reset here');
 });
 test('all profiles get one consistent status panel and blocked evidence never becomes active',()=>{
  const h=harness([{id:'icp-core',type:'core',active:false},{id:'opp',type:'opportunity-led',active:false}]);h.context.renderIcps();assert.equal(h.document.querySelectorAll('.icp-state-notice').length,2);assert.equal(h.document.querySelectorAll('.icp-state-notice[data-state="off"]').length,1);assert.equal(h.document.querySelectorAll('.icp-state-notice[data-state="blocked"]').length,1);assert.equal(h.state.market.icps[1].active,false);
