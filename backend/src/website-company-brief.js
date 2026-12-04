@@ -7,6 +7,7 @@ import {readPublicBuyerPage,fetchDirectPublicPage,requireWorkspaceServiceCredent
 import {searchManagementIndex} from './website-management.js';
 import {requestFirecrawl} from './firecrawl-request.js';
 import '../../customer/discovery-engine.js';
+import {bulkTierModel} from './copilot-service.js';
 const D=globalThis.LeadIntelDiscovery;
 
 export const COMPANY_BRIEF_VERSION='20261130-scan-brief-v1';
@@ -114,7 +115,7 @@ export async function buildCompanyBrief(env,workspaceId,{company,homepage,metere
  if(!ai){gaps.push('Connect an AI engine to write the company summary. Official pages and ownership search results are listed.');}
  else{
   try{
-   const result=await ai.generate({...briefPrompt(company,sources),maxOutputTokens:2500,signal:budget});
+   const result=await ai.generate({...briefPrompt(company,sources),maxOutputTokens:2500,signal:budget,...bulkTierModel(ai)});
    fields=validateBrief(parseJson(result?.text||result?.output_text),sources,company);
    receipts.push({provider:'ai',operation:'summarize',status:Object.keys(fields).length?'succeeded':'zero_results',results:Object.keys(fields).length});
   }catch{receipts.push({provider:'ai',operation:'summarize',status:'failed',results:0});gaps.push('The company summary could not be completed in time. Scan again to retry.');}

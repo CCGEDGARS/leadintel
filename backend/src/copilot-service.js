@@ -6,6 +6,7 @@ import {MENTOR_INSTRUCTIONS,needsMentorContext,operationalChangeRequest,copilotR
 import {importAesKey,decryptSecret} from './oauth.js';
 import {searchWorkspaceResearch} from './ai-task-routing.js';
 import {generateText,generateTextStream,searchWeb} from './ai-provider.js';
+import {routeStageModel} from './company-list-spend.js';
 import {createAnswerStream,createRedactedEmitter} from './copilot-stream.js';
 import {creditFailure,recordProviderCredit} from './provider-credit-health.js';
 import {buildCopilotWorkspaceContext} from './copilot-context.js';
@@ -64,6 +65,15 @@ export function buildExternalResearchQuery({question,context={},skillIds=[]}={})
 async function providerCredential(env,workspaceId,{openAiOnly=false}={}){
   const clause=openAiOnly?` AND provider='openai'`:` AND active=1`;const row=await env.DB.prepare(`SELECT provider,encrypted_api_key,model FROM workspace_ai_integrations WHERE workspace_id=?${clause} LIMIT 1`).bind(workspaceId).first();if(!row)return null;
   const key=await importAesKey(env.OAUTH_TOKEN_ENCRYPTION_KEY);const apiKey=await decryptSecret(row.encrypted_api_key,key);return {provider:row.provider,apiKey,model:row.model};
+}
+// Bulk research stages (extraction, planning) are copy-work: they run on the
+// connected provider's small tier; final judgments keep the selected model
+// (owner cost decision, 4 Dec 2026 — same rule as Step 4's routeStageModel).
+export function bulkTierModel(engine,stage='assess'){
+ const [provider,model]=String(engine?.key||'').split(':');
+ if(!provider||!model)return {};
+ const route=routeStageModel({provider,model,stage});
+ return route.tier==='bulk'?{model:route.model}:{};
 }
 export async function productionProvider(env,workspaceId){
   const deadline=Date.now()+TURN_TIMEOUT_MS;
