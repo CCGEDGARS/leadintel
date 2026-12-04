@@ -111,3 +111,15 @@ gauge. An explicit limit typed into the form remains a real cap with the explici
 run-to-target on its next resume. This also honors the form's own promise: "Leave blank to continue
 while the search finds useful leads." Contract tests: company-list-caps ("a blank budget runs to the
 target…", "a blank-limit list paused under the old allowance rule resumes…").
+
+## Case: old drafts and legacy search results — reuse the knowledge, remove the spam (owner decision, 4 Dec 2026)
+Eight "Untitled draft" rows (six empty) and the legacy Company Search snapshot (34 scored companies,
+never reviewed) sat unused. Decisions: (1) saved search copies (`kind: search_snapshot`) now feed
+`priorListKnowledge` — a legacy company is seeded into new lists when its own market tag fits or names
+none, evidence checks decide the rest; (2) a dead start (0 results, 0 operations, not running, never
+saved, no CRM link, no task) is auto-removed 3 minutes after its last touch — owner's words: "remove
+spam in 3 minutes … unless there is useful info for next research", so any draft with matches or spent
+operations (fruitless-page knowledge) is never auto-removed; (3) default-named drafts display as
+"<markets> · target N · <date>" instead of "Untitled draft". Contract tests: company-list-reuse
+("a saved search copy … seeds new lists", "a dead start vanishes after 3 minutes; drafts with
+knowledge stay").
