@@ -1606,7 +1606,7 @@ function renderResearchStatus(){
     // A pointer notice that asked for market research is satisfied the moment a
     // run is underway or a report is ready; a finished screen must not keep an
     // error-looking banner (owner report, 4 Dec 2026).
-    if(status==="running"||outcome==="ready"){const stale=document.getElementById("required-action-notice");if(stale&&stale.dataset.requiredFor==="run-market-research")stale.remove();}
+    if(status==="running"||outcome==="ready"){const stale=$("required-action-notice");if(stale&&stale.dataset.requiredFor==="run-market-research")stale.remove();}
     if(status==="running"&&!state.market.openAiRetryProgress){
       const view=researchProgressView();
       renderRunningResearchStatus(statusNode,view);
