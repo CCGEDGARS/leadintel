@@ -17,16 +17,35 @@ test('missing Core starts on; existing deliberate Core off survives rendering an
  const core=h.state.market.icps.find(x=>x.type==='core');core.active=false;core.requestedActive=false;
  h.state.market=Market.normalizeMarketState(JSON.parse(JSON.stringify(h.state.market)));h.context.renderIcps();h.context.renderIcps();assert.equal(h.state.market.icps.find(x=>x.type==='core').active,false);
 });
-test('missing prerequisites clear On and do not silently activate after reload',()=>{
+test('missing prerequisites clear On, and returning evidence turns the profile back on by itself (owner rule, 4 Dec 2026)',()=>{
  const h=harness([{id:'opp',type:'opportunity-led',name:'Opportunity',active:true}]);h.context.renderIcps();
  let opp=h.state.market.icps.find(x=>x.id==='opp');assert.equal(opp.active,true,'viewing does not rewrite saved settings');assert.equal(opp.requestedActive,undefined);
  assert.equal(h.document.querySelector('[data-icp-field="active"]').checked,false);assert.match(h.document.body.textContent,/Setup required/);h.context.readMarketEdits();assert.equal(opp.active,false);assert.equal(opp.requestedActive,false);
- h.state.market=Market.normalizeMarketState(JSON.parse(JSON.stringify(h.state.market)));h.context.evidenceAvailable=true;h.context.renderIcps();
- opp=h.state.market.icps.find(x=>x.id==='opp');assert.equal(opp.active,false);assert.equal(opp.requestedActive,false);
+ h.state.market=Market.normalizeMarketState(JSON.parse(JSON.stringify(h.state.market)));h.context.evidenceAvailable=true;h.context.readMarketEdits();
+ opp=h.state.market.icps.find(x=>x.id==='opp');
+ assert.equal(opp.active,true,'the user never switched it off, so met prerequisites turn it on');
+ assert.equal(opp.requestedActive,true);
 });
-test('user can switch a temporarily unavailable profile off and it stays off when evidence returns',()=>{
- const h=harness([{id:'opp',type:'opportunity-led',name:'Opportunity',active:true}]);h.context.renderIcps();const toggle=h.document.querySelector('[data-icp-field="active"]');assert.equal(toggle.disabled,false);toggle.checked=false;h.context.readMarketEdits();
- h.context.evidenceAvailable=true;h.context.renderIcps();assert.equal(h.state.market.icps[0].requestedActive,false);assert.equal(h.state.market.icps[0].active,false);
+test('user can switch a profile off and it stays off when evidence returns',()=>{
+ const h=harness([{id:'opp',type:'opportunity-led',name:'Opportunity',active:true}]);h.context.renderIcps();const toggle=h.document.querySelector('[data-icp-field="active"]');assert.equal(toggle.disabled,false);toggle.checked=false;
+ // The change listener records the deliberate choice before the bulk read.
+ h.context.recordIcpToggleIntent(h.state.market.icps[0],false);h.context.readMarketEdits();
+ h.context.evidenceAvailable=true;h.context.readMarketEdits();
+ assert.equal(h.state.market.icps[0].requestedActive,false);assert.equal(h.state.market.icps[0].active,false,'an explicit off is remembered even when prerequisites return');
+ // The choice survives save and reload.
+ h.state.market=Market.normalizeMarketState(JSON.parse(JSON.stringify(h.state.market)));
+ assert.equal(h.state.market.icps[0].userDisabled,true,'the deliberate off is persisted');
+ // Switching it back on clears the memory and reactivates immediately.
+ h.context.recordIcpToggleIntent(h.state.market.icps[0],true);h.context.readMarketEdits();
+ assert.equal(h.state.market.icps[0].userDisabled,false);
+});
+
+test('an auto-activated profile renews the strategy approval gate',()=>{
+ const h=harness([{id:'opp',type:'opportunity-led',name:'Opportunity',active:false,requestedActive:false}]);
+ h.state.market.strategyApproved=true;h.state.market.strategyApprovedAt='2026-12-04T07:00:00Z';
+ h.context.evidenceAvailable=true;h.context.enforceIcpActivationRequirements();
+ assert.equal(h.state.market.icps[0].active,true);
+ assert.equal(h.state.market.strategyApproved,false,'a widened active set must pass the Companies review again');
 });
 test('all profiles get one consistent status panel and blocked evidence never becomes active',()=>{
  const h=harness([{id:'icp-core',type:'core',active:false},{id:'opp',type:'opportunity-led',active:false}]);h.context.renderIcps();assert.equal(h.document.querySelectorAll('.icp-state-notice').length,2);assert.equal(h.document.querySelectorAll('.icp-state-notice[data-state="off"]').length,1);assert.equal(h.document.querySelectorAll('.icp-state-notice[data-state="blocked"]').length,1);assert.equal(h.state.market.icps[1].active,false);

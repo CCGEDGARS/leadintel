@@ -777,20 +777,31 @@ function icpActivationRequirement(icp={}){
   return {available:true,reason:""};
 }
 function enforceIcpActivationRequirements(){
-  let changed=false;
+  let changed=false,activated=false;
   (state.market.icps||[]).forEach(icp=>{
     // Prerequisites are strict: blocked profiles retain no pending activation.
-    // A usable reference model enables its Lookalike lens automatically.
+    // Owner rule (4 Dec 2026): a profile whose prerequisites are met is on by
+    // itself; it stays off only when the user switched it off, and that choice
+    // is remembered (userDisabled). Lookalike stays fully automatic.
     if(typeof icp.requestedActive!=="boolean"){icp.requestedActive=icp.active!==false;changed=true;}
     const superseded=icp.type==="lookalike"&&(state.market.icps||[]).some(item=>item.id==="icp-reference-lookalike");
     const available=icpActivationRequirement(icp).available;
     const automatic=['lookalike','lookalike-led'].includes(icp.type)||icp.id==='icp-reference-lookalike';
-    const requested=available&&!superseded&&(automatic||icp.requestedActive);
+    const requested=available&&!superseded&&(automatic||icp.userDisabled!==true);
     const active=requested;
     if(icp.requestedActive!==requested){icp.requestedActive=requested;changed=true;}
-    if(icp.active!==active){icp.active=active;changed=true;}
+    if(icp.active!==active){if(active)activated=true;icp.active=active;changed=true;}
   });
+  // A profile that switched itself on widens the matching scope: approval is
+  // renewed through the Companies review, which lists the whole active set.
+  if(activated&&state.market.strategyApproved){state.market.strategyApproved=false;state.market.strategyApprovedAt="";}
   if(changed)saveState();
+}
+function recordIcpToggleIntent(icp,checked){
+  // Only a real user toggle records intent: bulk reads of rendered checkboxes
+  // must never mark blocked profiles as deliberately disabled.
+  if(!icp)return;
+  icp.userDisabled=checked?false:true;
 }
 function readMarketEdits(markDirty=true){
   // Opening review reads saved controls. Only an edit can adopt suggested cards.
@@ -872,7 +883,7 @@ function requestIcpActivation(id){
     const index=state.market.icps.indexOf(icp),toggle=document.querySelector(`[data-icp-field="active"][data-index="${index}"]`);if(toggle)toggle.checked=false;
     readMarketEdits(false);saveState();renderIcps();pointToStrategyRequirement(requirement);return;
   }
-  readMarketEdits(false);icp.requestedActive=true;icp.active=true;
+  readMarketEdits(false);icp.userDisabled=false;icp.requestedActive=true;icp.active=true;
   state.market.strategyApproved=false;state.market.strategyApprovedAt='';saveState();renderIcps();
 }
 
@@ -1866,6 +1877,7 @@ function renderMarketStrategy(){
   $("strategy-activation-card").classList.toggle("approved",state.market.strategyApproved);
   if(state.market.strategyApprovalInvalidated&&$("activate-market-strategy")?.dataset.activationBusy!=='true')setActivationFeedback(state.market.strategyApprovalInvalidated.reason,'warning');
   renderStrategyRecovery();
+  enforceIcpActivationRequirements();
   renderIcps();renderSignalDesigner();renderResearchControls();renderResearchStatus();renderResearchHistory();renderMarketConditions();renderMarketOpportunities();renderMonitoringControls();renderMarketJourney();loadMonitoringServerState();
 }
 let researchReportUi;
@@ -2275,6 +2287,7 @@ function bind(){
   [$("icp-list"),$("market-opportunities")].forEach(container=>{container.addEventListener("change",event=>{
     const toggle=event.target.closest('[data-icp-field="active"]');
     const icp=toggle&&state.market.icps[Number(toggle.dataset.index)];
+    if(icp)recordIcpToggleIntent(icp,toggle.checked);
     if(icp&&toggle.checked&&!icpActivationRequirement(icp).available){requestIcpActivation(icp.id);return;}
     readMarketEdits();renderIcps();renderMarketOpportunities();renderMonitoringControls();
   });});
