@@ -417,9 +417,18 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    }
    task.businessChecked=true;
    const failed=checks.find(c=>c.mandatory&&c.status==='mismatch');
-   const unknown=checks.filter(c=>c.mandatory&&c.status==='unknown');
+   // Owner ruling (3 Dec 2026, applied to this second gate 4 Dec after the live
+   // Denmark run parked eight fitting steel companies on 'Headcount · Needs
+   // verification'): headcount and turnover are reference figures, never a
+   // gate. When the register cannot verify them, the candidate proceeds with
+   // the figures annotated as unverified; an evidence-backed mismatch on a
+   // mandatory size rule still fails, and other mandatory facts (ownership)
+   // still require evidence.
+   const sizeLabel=label=>label==='Headcount'||label==='Turnover';
+   const unknown=checks.filter(c=>c.mandatory&&c.status==='unknown'&&!sizeLabel(c.label));
+   const sizeUnverified=checks.filter(c=>sizeLabel(c.label)&&c.status==='unknown');
    if(failed||unknown.length){finishTask(task,failed?failed.detail+' · '+(failed.evidence?.quote||'')+' '+(failed.evidence?.url||''):unknown.map(c=>c.detail).join(' · '),failed?'rejected':'needs_evidence');return;}
-   task.candidate={...candidate,projectChecks:checks,preferenceMatches:checks.filter(c=>!c.mandatory&&c.status==='match').length};
+   task.candidate={...candidate,projectChecks:checks,...(sizeUnverified.length?{sizeReference:sizeUnverified.map(c=>c.label+' unverified · reference only')}:{}),preferenceMatches:checks.filter(c=>!c.mandatory&&c.status==='match').length};
   }
   // On the first planning outage a selected industry and market already give
   // us real search terms. Assessments and independent reviews still run normally.

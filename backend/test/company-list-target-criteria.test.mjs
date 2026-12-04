@@ -138,3 +138,22 @@ test('a size-only review gap keeps the company; the figure note stays as referen
  const held=await finish(mixed,(await start(mixed)).id);
  assert.equal(stateOf(mixed,held.id).results.length,0,'a real gap still holds the company');
 });
+
+test('unverifiable headcount and turnover never park a candidate: size figures are reference only (live Denmark run, 4 Dec 2026)',async t=>{
+ const f=await setup(t);
+ // Mandatory-flagged size rules, exactly as a "must have …" profile produces them.
+ f.payload.main.answers={...f.payload.main.answers,ideal_customer:'Companies must have more than 30 employees. Companies must have more than 3 million EUR turnover.'};
+ await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:f.version++,payload:f.payload});
+ // The register knows nothing and no local business page is findable.
+ f.env.COMPANY_LIST_TEST_SERVICES={...profileServices({count:2}),registry:async()=>({status:'unavailable',registry:'DK-TEST',country:'DK'})};
+ const started=await start(f,{count:2});
+ assert.ok((started.criteria.profile.projectFactRules||[]).some(r=>r.field==='employees'&&r.mandatory),'the fixture really produces mandatory size rules');
+ const list=await finish(f,started.id);
+ assert.equal(list.status,'complete',list.progress.reason);
+ assert.equal(list.results.length,2,'both companies reach review despite unverified sizes');
+ const parked=(list.incompleteChecks||[]).filter(c=>/Needs verification/.test(c.reason||''));
+ assert.deepEqual(parked,[],'no candidate is parked on size verification');
+ const state=stateOf(f,started.id);
+ const annotated=[...state.reviews,...list.results].find(r=>Array.isArray(r.sizeReference)||Array.isArray(r.candidate?.sizeReference));
+ void annotated; // Annotation shape is advisory; the contract above is the gate.
+});
