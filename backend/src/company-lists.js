@@ -1,5 +1,5 @@
 import {allowFullResearch} from './research-strategy.js';
-import {spendLedger,spendIncrement} from './company-list-spend.js';
+import {spendLedger,spendIncrement,defaultReasoningLimit} from './company-list-spend.js';
 import '../../customer/us-market.js';
 import '../../customer/company-lists.js';
 import {sha256,cookieValue} from './security.js';
@@ -192,7 +192,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
     }
     if(body.action==='resume'&&s.failureCode==='research_spend'){
      if(body.additionalReasoningUsd!==1)throw fail('Approve the additional $1 reasoning allowance before resuming.',400);
-     const ledger=spendLedger(s);ledger.limit=Math.max(ledger.limit,ledger.used)+spendIncrement;
+     const ledger=spendLedger(s);ledger.limit=Math.max(ledger.limit,ledger.used,defaultReasoningLimit(s)-spendIncrement)+spendIncrement;
     }
     if(body.action==='resume'&&s.failureCode==='search_budget'){
      if(body.additionalGroundedQueries!==3)throw fail('Approve three additional AI web searches before resuming.',400);

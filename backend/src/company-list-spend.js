@@ -21,9 +21,18 @@ export function spendLedger(state) {
       const model = key.split(':')[1];
       used += rates.has(model) ? price(model, usage.input, usage.output) : spendIncrement;
     }
-    state.reasoningSpend = {used, limit: spendIncrement};
+    state.reasoningSpend = {used, limit: defaultReasoningLimit(state)};
   }
   return state.reasoningSpend;
+}
+// The reasoning ceiling scales with the run's operations allowance: $1 per 40
+// operations, at least $1. A flat $1 paused a standard 400-operation run at 26
+// operations (live Ercon Denmark run, 4 Dec 2026) and would have asked for ten
+// $1 approvals; the guard still pauses visibly at the scaled ceiling.
+export function defaultReasoningLimit(state) {
+  const allowance = Number(state?.allowance);
+  if (!Number.isFinite(allowance) || allowance <= 0) return spendIncrement;
+  return Math.max(1, Math.ceil(allowance / 40)) * spendIncrement;
 }
 export function reserveReasoning(state, model, text, maxOutput, {enforceLimit=true}={}) {
   if (!enforceLimit && !rates.has(model)) return () => {};
