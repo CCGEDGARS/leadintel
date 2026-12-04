@@ -89,7 +89,11 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  if(!trusted&&options.profileConfigurationPresent&&!Object.hasOwn(raw,'profileIds'))throw fail('Reload Build company list to choose the active targeting profiles and buying signals.');
  const criteria=M.configuration(raw,options);if(raw.minimumScore===80)criteria.minimumScore=80;
  if(trusted?.taskId)criteria.taskId=trusted.taskId;
- else if(raw.budget==null)criteria.defaultAllowance=true;
+ // Owner decision, 4 Dec 2026: a blank operation limit runs to the target —
+ // the $5 reasoning checkpoint is the brake, the allowance only a gauge. An
+ // explicit limit stays a real cap. This honors the form's own promise:
+ // "Leave blank to continue while the search finds useful leads."
+ else if(raw.budget==null){criteria.defaultAllowance=true;criteria.runToTarget=true;}
  if(trusted?.id){const retained=await readCompanyList(env,workspaceId,trusted.id);if(retained)return retained;}
  const count=await sql(env,'SELECT COUNT(*) n FROM company_lists WHERE workspace_id=?',workspaceId).first();if(count.n>=50)throw fail('Keep up to 50 company lists. Delete an unused list before creating another.');
  const existing=await sql(env,"SELECT id FROM company_lists WHERE workspace_id=? AND status IN ('queued','running')",workspaceId).first();if(existing)throw fail('A company list is already building. Open it or pause it first.');
@@ -180,8 +184,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
       criteria.budget=body.budget;
       s.allowance=s.operations+body.budget;
       delete criteria.runToTarget;
-     }else{const added=M.recommendedBudget(body.additional);criteria.budget=(criteria.budget||0)+added;s.allowance=s.operations+added;criteria.defaultAllowance=true;}
-     delete criteria.runToTarget;
+     }else{const added=M.recommendedBudget(body.additional);criteria.budget=(criteria.budget||0)+added;s.allowance=s.operations+added;criteria.defaultAllowance=true;criteria.runToTarget=true;}
      s.saveCursor=0;
      s.phase='researching';
      s.noProgressRounds=0;
@@ -220,6 +223,9 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
      if(body.additionalGroundedQueries!==3)throw fail('Approve three additional AI web searches before resuming.',400);
      s.groundedLimit=(s.groundedLimit??3)+3;
     }
+    // Migration (owner decision, 4 Dec 2026): a blank-limit list paused under the
+    // old allowance rule switches to run-to-target on its next resume.
+    if(body.action==='resume'&&s.failureCode==='allowance'&&criteria.defaultAllowance&&!criteria.taskId)criteria.runToTarget=true;
     if(body.action==='resume'&&s.failureCode==='allowance'&&!criteria.runToTarget){
      if(body.budget!=null){if(!Number.isInteger(body.budget)||body.budget<10||body.budget>5000)throw fail('Choose 10 to 5,000 research operations.',400);criteria.budget=(criteria.budget||0)+body.budget;s.allowance=s.operations+body.budget;}
      else throw fail('The research allowance is used. Add 10 to 5,000 operations to continue; completed matches are retained.',400);
