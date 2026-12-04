@@ -111,3 +111,13 @@ gauge. An explicit limit typed into the form remains a real cap with the explici
 run-to-target on its next resume. This also honors the form's own promise: "Leave blank to continue
 while the search finds useful leads." Contract tests: company-list-caps ("a blank budget runs to the
 target…", "a blank-limit list paused under the old allowance rule resumes…").
+
+## Case: Step 4 content review (owner request, 4 Dec 2026 evening)
+Three content errors found and fixed. (1) The allowance pause said "The search paused: X of Y…"
+without its cause — the deliberate 25 Nov plain-words fix overshot, and the owner asked twice in one
+evening whether a pause was an error; it now opens "Your operation limit is used:" — still the
+customer's words, and since the run-to-target amendment this pause only exists for limits the
+customer typed. (2) "The bounded search plan finished below target" misdescribed run-to-target lists;
+now "The search ran out of useful new queries below the target." (3) The blank-limit form line now
+states the one cost fact worth knowing upfront: "AI reasoning asks for your OK at each $5."
+Contract: company-list-paused-words.test.js (amended with the supersession note).

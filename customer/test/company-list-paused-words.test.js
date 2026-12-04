@@ -11,6 +11,9 @@ const M=require('../company-lists.js');
 // four measured lists of ten (215, 325, 390, 434) and five companies with the recommended 100 stopped at 2 of 5;
 // (2) the stop spoke in the platform's own terms. The recommendation is now 40 a company, and a list that used its
 // allowance says in plain words what it found and offers one button.
+// Amended 4 Dec 2026: the plain sentence hid the cause and the owner asked twice in one evening whether a pause was
+// an error. It now names the cause in the customer's own words ("Your operation limit is used"), still no platform
+// terms. Since the run-to-target amendment, this pause only exists for limits the customer typed themselves.
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const settle=async()=>{for(let i=0;i<6;i++)await tick();};
 const options=M.options({targetMarkets:['Denmark'],answers:{ideal_customer:'Manufacturers'},market:{icps:[{id:'core',type:'core',active:true}],signals:[]}});
@@ -52,7 +55,7 @@ test('a list that used its allowance says what it found, in plain words, and off
  let sent;
  const h=await panel(t,list(),body=>{sent=body;return {list:list({status:'queued',allowance:400})};});
  const message=h.find('#company-list-content [role="status"]');
- assert.equal(message.textContent,'The search paused: 2 of 5 companies found so far, 22 pages checked. Your results are kept.');
+ assert.equal(message.textContent,'Your operation limit is used: 2 of 5 companies found so far, 22 pages checked. Your results are kept.');
  assert.equal(message.classList.contains('cl-paused'),true);
  assert.equal(message.classList.contains('cl-blocker'),false,'a pause is not an error');
  assert.doesNotMatch(h.find('#company-list-content').textContent,/allowance reached|Resume grants/i);
@@ -64,7 +67,7 @@ test('a list that used its allowance says what it found, in plain words, and off
 
 test('one company and one page are written in the singular',async t=>{
  const h=await panel(t,list({kept:1,checked:1}));
- assert.equal(h.find('#company-list-content [role="status"]').textContent,'The search paused: 1 of 5 companies found so far, 1 page checked. Your results are kept.');
+ assert.equal(h.find('#company-list-content [role="status"]').textContent,'Your operation limit is used: 1 of 5 companies found so far, 1 page checked. Your results are kept.');
 });
 
 test('a list that stopped for another reason keeps its own reason and its own button',async t=>{
