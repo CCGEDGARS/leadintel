@@ -199,10 +199,20 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   for(const url of s.seen)countSite(url);
   const siteFull=url=>(sitePages.get(M.domain(url))||0)>=PAGES_PER_SITE;
   const see=url=>{s.seen.push(url);seenSources.add(sourceKey(url));countSite(url);};
+  // A list page an earlier list of this workspace read and found fruitless is
+  // never read again; the skip is recorded once per domain (reuse decision, 4 Dec 2026).
+  const knownListPages=new Set(s.knownListPages||[]),reuseNoted=new Set((s.reviews||[]).filter(r=>r.check==='reused_list_page').map(r=>M.domain(r.url)));
+  const reusedSkip=url=>{
+   const domain=M.domain(url);
+   if(!knownListPages.has(domain))return false;
+   if(!reuseNoted.has(domain)){reuseNoted.add(domain);s.reviews.push({url,status:'resolved',reason:'Skipped: an earlier list of this workspace read this page and it named no usable companies.',check:'reused_list_page',at:new Date().toISOString()});s.reviews=s.reviews.slice(-500);}
+   return true;
+  };
   const queueHits=rows=>{
    for(const hit of rows.slice(0,10)){
     const url=M.url(hit.url),key=sourceKey(url);
     if(!key||seenSources.has(key)||s.seen.length>=4000||siteFull(url)||s.results.some(r=>r.domain===M.domain(url)))continue;
+    if(reusedSkip(url))continue;
     see(url);s.pending.push({url});
    }
   };
