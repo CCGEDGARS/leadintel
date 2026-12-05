@@ -361,6 +361,35 @@
  }
  function criteriaSummary(c){return (c.usStates?.length?US.summary(c.usStates)+" · ":"")+(c.target?TargetCriteria.describe(c.target)+' · ':'')+criteriaText(c);}
  function criteriaText(c){return c.qualityVersion===PROFILE_VERSION?'Profiles ('+c.profileMode+'): '+c.profiles.map(p=>p.name).join(', ')+' · Buying signals: '+({off:'Profiles only',boost:'Prioritize',require:'Require'})[c.signalMode]+(c.signals.length?' ('+c.mode+'): '+c.signals.map(s=>s.name).join(', '):''):c.signals.map(s=>s.name).join(', ')+' · Match '+c.mode;}
+ // 5 Dec 2026, the owner. The engine reads hard rules out of the project brief and questionnaire text (a size
+ // limit, a turnover requirement, an ownership preference) and judges every company against them — but never showed
+ // which rules it had read. A good company set aside by a size limit read from the brief looked like a bug
+ // (3 Dec: the "too large" parking). Every list now echoes the rules it understood, in plain words, or says
+ // plainly that it read none — so a misread rule is caught at the preview, not after a run.
+ function understoodCriteria(c){
+  const profile=c?.profile;
+  if(!profile||!Object.hasOwn(profile,'idealCustomer')&&!profile.projectFactRules?.length)return [];
+  const amount=(v,currency)=>{
+   const [n,suffix]=v>=1e9?[v/1e9,'B']:v>=1e6?[v/1e6,'M']:v>=1e4?[v/1e3,'k']:[v,''];
+   return (currency?currency+' ':'')+(Math.round(n*10)/10).toLocaleString('en-US')+suffix;
+  };
+  const range=(r,unit)=>{
+   const currency=r.field==='turnover'?r.currency:'';
+   const lo=r.min==null?null:amount(r.min,currency),hi=r.max==null?null:amount(r.max,currency);
+   const span=lo!=null&&hi!=null?(lo===hi?lo:lo+'–'+hi):lo!=null?(r.openMin?'more than ':'at least ')+lo:(r.openMax?'under ':'up to ')+hi;
+   return span+(unit?' '+unit:'');
+  };
+  const effect=r=>r.excluded?'excluded — such companies are set aside':r.mandatory?'required — companies outside this are set aside, and a company that publishes no figure waits for register verification':'preferred — counts toward fit, never excludes a company';
+  const labels={employees:'Company size',turnover:'Turnover',ownership:'Ownership'};
+  const lines=[];
+  for(const r of profile.projectFactRules||[]){
+   if(r.reportOnly)lines.push(labels[r.field]+': looked up and shown for each company — no limit applied');
+   else if(r.field==='ownership')lines.push('Ownership: '+r.value+' ('+(r.excluded?'excluded — such companies are set aside':r.mandatory?'required':'preferred — counts toward fit, never excludes a company')+')');
+   else lines.push(labels[r.field]+': '+range(r,r.field==='employees'?'employees':'annual turnover')+' ('+effect(r)+')');
+  }
+  if(!lines.length)lines.push('No size, turnover or ownership limits were read from your criteria — companies are judged on commercial fit and evidence only');
+  return lines;
+ }
  function mergeResult(previous,current,config){
   if(!current)return previous||null;if(!previous||previous.domain!==current.domain)return current;
   const byId=new Map();for(const m of [...previous.matches,...current.matches])if(config.signals.some(s=>s.id===m.signalId)&&(!byId.has(m.signalId)||byId.get(m.signalId).score<m.score))byId.set(m.signalId,m);
@@ -434,5 +463,5 @@
   for(const [name,text] of Object.entries(files)){const n=enc.encode(name),b=enc.encode(text),checksum=crc(b),h=new Uint8Array(30+n.length),d=new DataView(h.buffer);d.setUint32(0,0x04034b50,true);d.setUint16(4,20,true);d.setUint32(14,checksum,true);d.setUint32(18,b.length,true);d.setUint32(22,b.length,true);d.setUint16(26,n.length,true);h.set(n,30);chunks.push(h,b);const c=new Uint8Array(46+n.length),v=new DataView(c.buffer);v.setUint32(0,0x02014b50,true);v.setUint16(4,20,true);v.setUint16(6,20,true);v.setUint32(16,checksum,true);v.setUint32(20,b.length,true);v.setUint32(24,b.length,true);v.setUint16(28,n.length,true);v.setUint32(42,offset,true);c.set(n,46);central.push(c);offset+=h.length+b.length;}
   const size=central.reduce((n,c)=>n+c.length,0),end=new Uint8Array(22),v=new DataView(end.buffer);v.setUint32(0,0x06054b50,true);v.setUint16(8,central.length,true);v.setUint16(10,central.length,true);v.setUint32(12,size,true);v.setUint32(16,offset,true);chunks.push(...central,end);const result=new Uint8Array(offset+size+22);let i=0;for(const c of chunks){result.set(c,i);i+=c.length;}return result;
  }
- return {QUALITY_VERSION,PROFILE_VERSION,recommendedBudget,options,configuration,assess,refusedCheck,reviewResult,targetOutcome,criteriaSummary,mergeResult,ranked,inScoreOrder,hasCompanyScore,searchSnapshot,normalizeSearchSnapshot,exportRows,csv,xlsx,safeCell,url,domain};
+ return {QUALITY_VERSION,PROFILE_VERSION,recommendedBudget,options,configuration,assess,refusedCheck,reviewResult,targetOutcome,criteriaSummary,understoodCriteria,mergeResult,ranked,inScoreOrder,hasCompanyScore,searchSnapshot,normalizeSearchSnapshot,exportRows,csv,xlsx,safeCell,url,domain};
 });
