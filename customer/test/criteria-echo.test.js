@@ -69,6 +69,6 @@ test('the echo is rendered at the preview and in the saved list details',()=>{
  assert.ok(calls>=3,'helper defined and called at both render sites, found '+calls);
  assert.match(ui,/What LeadIntel understood from your criteria/);
  // Both sites: the preview block and the criteria details block.
- assert.match(ui,/criteriaSummary\(c\)\)\+'<\/p>'\+understoodHtml\(c\)/);
+ assert.match(ui,/criteriaSummary\(c\)\)\+'<\/p>'\+(?:\w+\(\)\+)?understoodHtml\(c\)/);
  assert.match(ui,/markets\.join\(', '\)\)\+'<\/p>'\+understoodHtml\(l\.criteria\)/);
 });

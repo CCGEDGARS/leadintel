@@ -390,6 +390,17 @@
   if(!lines.length)lines.push('No size, turnover or ownership limits were read from your criteria — companies are judged on commercial fit and evidence only');
   return lines;
  }
+ // 5 Dec 2026, the owner (Layer-2 process rule). The run preflight's words, kept pure so the warning is testable:
+ // advisory, never blocking — only the next real call can prove whether credits were added since the last failure.
+ const ENGINE_NAMES={openai:'OpenAI',anthropic:'Anthropic',gemini:'Google Gemini',perplexity:'Perplexity'};
+ function enginePreflightNotice(preflight){
+  if(!preflight)return '';
+  if(preflight.status==='missing')return 'No main AI engine is connected. Connect one in AI settings before starting research.';
+  if(preflight.status!=='credits')return '';
+  const name=ENGINE_NAMES[preflight.provider]||preflight.provider;
+  const alternatives=(preflight.alternatives||[]).map(p=>ENGINE_NAMES[p]||p);
+  return 'Your main AI engine ('+name+') last reported it was out of credits. Research started now will pause immediately unless credits were added since.'+(alternatives.length?' '+alternatives.join(' and ')+(alternatives.length===1?' is':' are')+' already connected — you can switch the main engine in AI settings.':' Add credits, or connect another engine in AI settings.');
+ }
  function mergeResult(previous,current,config){
   if(!current)return previous||null;if(!previous||previous.domain!==current.domain)return current;
   const byId=new Map();for(const m of [...previous.matches,...current.matches])if(config.signals.some(s=>s.id===m.signalId)&&(!byId.has(m.signalId)||byId.get(m.signalId).score<m.score))byId.set(m.signalId,m);
@@ -463,5 +474,5 @@
   for(const [name,text] of Object.entries(files)){const n=enc.encode(name),b=enc.encode(text),checksum=crc(b),h=new Uint8Array(30+n.length),d=new DataView(h.buffer);d.setUint32(0,0x04034b50,true);d.setUint16(4,20,true);d.setUint32(14,checksum,true);d.setUint32(18,b.length,true);d.setUint32(22,b.length,true);d.setUint16(26,n.length,true);h.set(n,30);chunks.push(h,b);const c=new Uint8Array(46+n.length),v=new DataView(c.buffer);v.setUint32(0,0x02014b50,true);v.setUint16(4,20,true);v.setUint16(6,20,true);v.setUint32(16,checksum,true);v.setUint32(20,b.length,true);v.setUint32(24,b.length,true);v.setUint16(28,n.length,true);v.setUint32(42,offset,true);c.set(n,46);central.push(c);offset+=h.length+b.length;}
   const size=central.reduce((n,c)=>n+c.length,0),end=new Uint8Array(22),v=new DataView(end.buffer);v.setUint32(0,0x06054b50,true);v.setUint16(8,central.length,true);v.setUint16(10,central.length,true);v.setUint32(12,size,true);v.setUint32(16,offset,true);chunks.push(...central,end);const result=new Uint8Array(offset+size+22);let i=0;for(const c of chunks){result.set(c,i);i+=c.length;}return result;
  }
- return {QUALITY_VERSION,PROFILE_VERSION,recommendedBudget,options,configuration,assess,refusedCheck,reviewResult,targetOutcome,criteriaSummary,understoodCriteria,mergeResult,ranked,inScoreOrder,hasCompanyScore,searchSnapshot,normalizeSearchSnapshot,exportRows,csv,xlsx,safeCell,url,domain};
+ return {QUALITY_VERSION,PROFILE_VERSION,recommendedBudget,options,configuration,assess,refusedCheck,reviewResult,targetOutcome,criteriaSummary,understoodCriteria,enginePreflightNotice,mergeResult,ranked,inScoreOrder,hasCompanyScore,searchSnapshot,normalizeSearchSnapshot,exportRows,csv,xlsx,safeCell,url,domain};
 });
