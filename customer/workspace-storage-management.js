@@ -90,7 +90,7 @@
   const cards=docs.map((doc,index)=>{
    const uploaded=['material','book'].includes(doc.kind),locked=busy||!canEdit||['Processing','Uploading','Deleting'].includes(doc.status);
    const check=canEdit?'<input type="checkbox" aria-label="Select '+esc(doc.name)+'" data-select-doc="'+index+'" '+(locked?'disabled':'')+' '+(chosen.has(documentKey(doc))?'checked':'')+'> ':'';
-   const actions=uploaded?'<a href="'+path(doc.kind,doc.id)+'/original?workspace_id='+encodeURIComponent(bridge().workspace.id)+'" target="_blank" rel="noopener">Download</a>':'<button type="button" data-open-doc="'+index+'">Open</button> <button type="button" data-download-doc="'+index+'">Download</button>';
+   const actions=uploaded?'<a href="'+esc(path(doc.kind,doc.id)+'/original?workspace_id='+encodeURIComponent(bridge().workspace.id))+'" target="_blank" rel="noopener">Download</a>':'<button type="button" data-open-doc="'+index+'">Open</button> <button type="button" data-download-doc="'+index+'">Download</button>';
    const attr=uploaded?'data-delete-file="'+files.findIndex(f=>f.id===doc.id&&f.kind===doc.kind)+'"':'data-delete-document="'+index+'"';
    return '<article class="storage-file"><div>'+check+'<strong>'+esc(doc.name)+'</strong><small>'+esc(({content:'Content library',report:'Research report',shortlist:'Buyer shortlist',book:'Book',material:'Company file'})[doc.kind])+' · '+esc(doc.date||'')+' · '+bytes(doc.bytes)+(uploaded&&!doc.measured?' accounted':'')+'</small></div><div class="storage-file-actions">'+actions+' <button class="ai-settings-btn storage-delete" type="button" '+attr+' '+(locked?'disabled':'')+'>Delete</button></div></article>';
   }).join('');
