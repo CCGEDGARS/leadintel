@@ -7,12 +7,29 @@ import {getCustomerState} from './customer-state.js';
 import {runCompanyListJobs} from './company-list-research.js';
 export {runCompanyListJobs} from './company-list-research.js';
 import {storageErrorResponse} from './workspace-storage.js';
+import {providerCreditIssue} from './provider-credit-health.js';
 import {upsertCrmCompany} from './crm.js';
 const M=globalThis.LeadIntelCompanyLists;
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v),parse=(v,f={})=>{try{return JSON.parse(v);}catch{return f;}};
 const active=s=>['queued','running'].includes(s),fail=(m,status=409)=>Object.assign(Error(m),{status});
 const clean=(v,n=500)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n);
-export async function companyListOptions(env,workspaceId){const options=M.options((await getCustomerState(env,workspaceId)).payload?.main||{});return {...options,contextFingerprint:await sha256(JSON.stringify(options))};}
+// 5 Dec 2026, the owner (Layer-2 process rule). Credit failures were recorded on every run but never consulted
+// before one started: with an exhausted main engine the customer built criteria, pressed Start, and the run died
+// on its first AI call (the 4–5 Dec OpenAI outage). The builder now learns the engine's last known state before
+// any spend. Advisory, never blocking — credits may have been added since the last failure, and only the next
+// real call can prove it — and a preflight error must never take the builder down with it.
+async function enginePreflight(env,workspaceId){
+ try{
+  const rows=await env.DB.prepare(`SELECT provider,model,active FROM workspace_ai_integrations WHERE workspace_id=?`).bind(workspaceId).all();
+  const engines=rows.results||[];
+  const active=engines.find(e=>Number(e.active)===1);
+  if(!active)return {status:'missing'};
+  const issue=await providerCreditIssue(env,workspaceId,active.provider);
+  if(!issue)return {status:'ok',provider:active.provider,model:active.model};
+  return {status:'credits',provider:active.provider,model:active.model,alternatives:[...new Set(engines.filter(e=>e.provider!==active.provider).map(e=>e.provider))]};
+ }catch{return null;}
+}
+export async function companyListOptions(env,workspaceId){const options=M.options((await getCustomerState(env,workspaceId)).payload?.main||{});return {...options,contextFingerprint:await sha256(JSON.stringify(options)),enginePreflight:await enginePreflight(env,workspaceId)};}
 function publicList(row,s){if(!row)return null;const criteria=parse(row.input_json);return {id:row.id,name:criteria.name,criteria,status:row.status,saved:Boolean(row.saved),revision:row.revision,results:criteria.kind==='search_snapshot'?M.inScoreOrder(s.results||[]):M.ranked(s.results||[]),progress:{registerEstimate:s.registerEstimate||null,reasoningSpend:s.reasoningSpend||null,runToTarget:!criteria.taskId&&Boolean(criteria.runToTarget),mainResearcher:s.mainResearcher||null,run:s.run||null,count:s.resultCount??s.results?.length??0,target:criteria.count,operations:s.operations||0,allowance:s.allowance||criteria.budget,checked:s.checked||0,reason:row.last_error==='storage_full'?'Workspace storage is full. Completed research is retained; free storage before resuming.':s.reason||'',phase:s.phase||'planning',nextAttemptAt:s.nextAttemptAt||0,pending:s.pendingCount??s.pending?.length??0,operationTotals:s.operationTotals||null},failureCode:s.failureCode||row.last_error||'',failureCause:s.failureCause&&s.failureCause.for===s.failureCode?{provider:s.failureCause.provider,kind:s.failureCause.kind,...(s.failureCause.status&&{status:s.failureCause.status}),...(s.failureCause.code&&{code:s.failureCause.code})}:null,receipts:s.receipts||[],incompleteChecks:(s.reviews||[]).filter(r=>r.status!=='resolved'),createdAt:row.created_at,updatedAt:row.updated_at};}
 async function loadEvidence(env,row,entries){
  const refs=entries.filter(r=>r.evidenceId);
