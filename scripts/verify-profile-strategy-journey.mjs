@@ -66,9 +66,14 @@ export async function verifyProfileStrategyJourney({artifactDir='/tmp/leadintel-
     evidence.failedSaveRetainedLocalResults=true;f.failSaves(false);await p.locator('#save-workspace').click();
    }
    await p.waitForFunction(()=>document.getElementById('workspace-save-state')?.textContent==='Saved automatically to LeadIntel');
-   const saved=(await f.getState()).payload.main;
+   let saved=(await f.getState()).payload.main;
    if(customerSizing){
-     assert.equal(saved.market.researchCustomerEstimate.value,440);
+     // Root cause of the recurring "undefined !== 440" (4 sightings, 4-5 Dec
+     // 2026): the save label flips on the first cloud save, while the customer
+     // estimate lands in a follow-up save; reading between the two found a
+     // payload without it. Wait for the estimate, then assert.
+     for(let i=0;i<24&&saved.market.researchCustomerEstimate?.value===undefined;i++){await new Promise(r=>setTimeout(r,500));saved=(await f.getState()).payload.main;}
+     assert.equal(saved.market.researchCustomerEstimate?.value,440);
      assert.equal(saved.market.researchReports[0].customerEstimate.value,440);
      assert.equal(saved.market.researchReports[0].customerEstimate.sources.length,3);
      assert.equal(saved.market.researchExecution.receipts.filter(r=>r.stage==='market_sizing').length,0,'reuse already executed source reads');
