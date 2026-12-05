@@ -170,3 +170,15 @@ contract is assumed from the public search UI and is NOT verifiable from the dev
 proceeds exactly as before — never wrong data. LIVE GATE OPEN: the first production Danish run's
 `register_discovery` receipt shows whether the contract matches; if it reads `unavailable`, the
 fallback worked and the request body needs adjusting against the real gateway.
+
+## Case: whole-app security review (5 Dec 2026) — isolation clean, link sinks hardened, ratchets added
+Fresh-angle review under the owner's instruction. (1) Multi-tenant isolation: full scan of SQL against
+the 125 workspace-scoped tables; every unscoped statement (61 file::table pairs) resolves to a
+reviewed safe idiom — claim-then-id lease runners, server-generated ids, signed webhooks. Verdict
+clean; scripts/scan-workspace-scope.mjs + workspace-scope-ratchet test fail on any NEW unscoped
+statement. (2) XSS/link injection: esc() escapes quotes, so attribute breakout is closed; of 24+
+string-built href sinks, one unescaped internal URL was wrapped (workspace-storage-management) and an
+app-wide capture-phase click guard now refuses javascript:/vbscript:/data: URLs, making any future
+validation miss harmless; rendered-link-safety test freezes both invariants. (3) Silent-swallow
+provider failures: architecture present platform-wide (credit-health recording, payment alerts,
+Step 5 two-strike pause); no second grind-class hole found.
