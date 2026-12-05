@@ -1,0 +1,47 @@
+{
+ "generatedAt": "2026-12-05T08:15:58.188169Z",
+ "note": "Known failing backend suites; the checker fails only on NEW failures. Shrink me: a newly passing file should be removed.",
+ "environment": "cloud dev container, Chromium-less (journey suites self-skip); 5 Dec 2026 full sequential run: 319 files",
+ "totals": {
+  "pass": 2467,
+  "fail": 19
+ },
+ "files": {
+  "test/buyer-visible-priority-journey.test.mjs": {
+   "pass": 1,
+   "fail": 1
+  },
+  "test/company-materials-recovery.test.mjs": {
+   "pass": 11,
+   "fail": 4
+  },
+  "test/public-contact-pdf.test.mjs": {
+   "pass": 1,
+   "fail": 2
+  },
+  "test/step1-materials-reliability.test.mjs": {
+   "pass": 12,
+   "fail": 1
+  },
+  "test/treg-worker-connection.test.mjs": {
+   "pass": 0,
+   "fail": 1
+  },
+  "test/workspace-storage-billing.test.mjs": {
+   "pass": 5,
+   "fail": 4
+  },
+  "test/workspace-storage-worker.test.mjs": {
+   "pass": 0,
+   "fail": 1
+  },
+  "test/writing-reference-validation.test.mjs": {
+   "pass": 4,
+   "fail": 4
+  },
+  "test/writing-reference-worker.test.mjs": {
+   "pass": 0,
+   "fail": 1
+  }
+ }
+}
