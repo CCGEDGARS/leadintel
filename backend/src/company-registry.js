@@ -125,6 +125,9 @@ export async function discoverRegisterCompanies({market,text,size=30}={},{fetch=
  let payload;try{payload=await response.json();}catch{return {status:'unavailable',registry:'DK-CVR'};}
  const list=[payload?.enhedsliste,payload?.hits,payload?.virksomheder,payload?.enheder,payload?.soegeresultater,Array.isArray(payload)?payload:null].find(Array.isArray);
  if(!list)return {status:'unavailable',registry:'DK-CVR'};
+ // The register's own total is the "approximate picture of the niche" the
+ // owner asked for on 3 Dec 2026; tolerated keys, else the page's own length.
+ const totalRaw=[payload?.antalResultater,payload?.antalAnsatteTotal,payload?.total,payload?.totalHits,payload?.hitsTotal,payload?.antal].map(Number).find(n=>Number.isFinite(n)&&n>=0);
  const rows=[],seen=new Set();
  for(const item of list.slice(0,60)){
   const name=String(item?.virksomhedsnavn||item?.navn||item?.name||'').replace(/\s+/g,' ').trim().slice(0,180);
@@ -134,7 +137,8 @@ export async function discoverRegisterCompanies({market,text,size=30}={},{fetch=
   const website=(()=>{const raw=String(item?.hjemmeside||item?.website||'').trim();if(!raw)return '';try{const u=new URL(/^https?:/i.test(raw)?raw:'https://'+raw);return u.protocol==='https:'||u.protocol==='http:'?u.href:'';}catch{return '';}})();
   rows.push({name,cvr,...(website?{website}:{})});
  }
- return rows.length?{status:'found',registry:'DK-CVR',rows:rows.slice(0,50)}:{status:'zero_results',registry:'DK-CVR'};
+ const total=Number.isFinite(totalRaw)?Math.max(totalRaw,rows.length):rows.length;
+ return rows.length?{status:'found',registry:'DK-CVR',rows:rows.slice(0,50),total}:{status:'zero_results',registry:'DK-CVR',total:Number.isFinite(totalRaw)?totalRaw:0};
 }
 export async function lookupCompanyFacts(input={},{fetch=globalThis.fetch,signal,now=Date.now(),baseUrl}={}){
  if(registryMarket(input.market)!=='DK')return {status:'unsupported'};

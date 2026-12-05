@@ -220,7 +220,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    let outcome;
    try{outcome=await (services.registerDiscovery||discoverRegisterCompanies)({market,text:firstQuery,size:30},{signal:controller.signal});}
    catch(cause){if(controller.signal.aborted)throw cause;outcome={status:'unavailable'};}
-   s.receipts.push({id:crypto.randomUUID(),provider:'register',operation:'register_discovery',status:outcome.status==='found'?'complete':outcome.status,target:'DK-CVR company search \u00b7 '+clean(firstQuery,120),results:outcome.rows?.length||0,at:new Date().toISOString()});s.receipts=s.receipts.slice(-250);
+   s.receipts.push({id:crypto.randomUUID(),provider:'register',operation:'register_discovery',status:outcome.status==='found'?'complete':outcome.status,target:'DK-CVR company search \u00b7 '+clean(firstQuery,120)+(Number.isFinite(outcome.total)&&outcome.total>0?' \u00b7 ~'+outcome.total+' active companies in the register':''),results:outcome.rows?.length||0,at:new Date().toISOString()});s.receipts=s.receipts.slice(-250);
+   if(Number.isFinite(outcome.total)&&outcome.total>0)s.registerEstimate={registry:outcome.registry||'DK-CVR',total:outcome.total,query:clean(firstQuery,120),at:new Date().toISOString()};
    if(outcome.status!=='found')return;
    queueHits(outcome.rows.filter(r=>r.website).slice(0,15).map(r=>({url:r.website})));
    for(const row of outcome.rows.filter(r=>!r.website).slice(0,15)){const query='"'+row.name+'" official website';if(!s.queries.includes(query))s.queries.push(query);}

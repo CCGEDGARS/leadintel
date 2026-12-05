@@ -559,6 +559,11 @@
     (providers.length?' Recent search attempts: '+providers.join(', ')+'.':' No search attempts recorded yet.');
    content.querySelector('progress').after(routing);
   }
+  if(l.progress.registerEstimate&&l.progress.registerEstimate.total>0){
+   const picture=document.createElement('p'),estimate=l.progress.registerEstimate;
+   picture.textContent='Official register picture: ~'+estimate.total+' active companies match this niche ('+(estimate.registry||'register')+').';
+   content.querySelector('progress').after(picture);
+  }
   if(l.progress.reasoningSpend){
    const usage=document.createElement('p'),ledger=l.progress.reasoningSpend;
    usage.textContent='Estimated AI reasoning used or reserved: $'+(ledger.used/1000000).toFixed(2)+(l.criteria.taskId?' of $'+(ledger.limit/1000000).toFixed(2):'')+'. Search provider charges are separate.';
