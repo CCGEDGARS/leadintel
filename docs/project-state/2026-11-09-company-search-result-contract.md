@@ -140,3 +140,17 @@ Gemini each drive a full Step 4 run with bulk stages on their small tier and per
 (company-list-any-provider.test.mjs); Settings already offers all three with "Use X instead". The
 resume button for funds/connection pauses reads "Resume research" (restored here after the merge
 dropped it).
+
+## Case: remaining-steps audit — bounded research tasks routed, delivery copy humanised (5 Dec 2026)
+Morning sweep of the remaining steps (Profile, Strategy/Market research, Triggers/Monitoring, CRM,
+Delivery) under the owner's standing instruction. Cost: the `/api/ai/generate` bounded research tasks
+(`company-extraction`, `buyer-fit` — Steps 1–3 triage, high-frequency) ran on the flagship; they now
+route through `bulkTierModel` to the provider's small tier, proven behaviorally (request body model
+asserted). Writing, translation and profile synthesis keep the selected model deliberately. Healthy:
+search routing (primary→specialist with receipts), research verification on the selected model,
+monitoring and CRM engines contain no direct AI calls, delivery has none and its idempotency chain
+(request hash → reservation receipt → replay match → content-revision assertion) is sound. Delivery
+UX: the interruption message told customers to "reconcile mailbox and queue receipts" — both sides
+now say what actually happens: "Review interrupted delivery" checks the mailbox and queue first, so
+nothing is sent twice. Contract tests: ai-company-extraction-route ("bounded research tasks run on
+the provider small tier…", 8/8), email-campaigns 39/39.

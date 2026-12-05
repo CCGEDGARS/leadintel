@@ -34,9 +34,9 @@ class FakeD1{
   async batch(){return {success:true};}
 }
 
-async function makeEnv(activeProvider='openai'){
+async function makeEnv(activeProvider='openai',{openaiModel='gpt-5.6'}={}){
   const key=await importAesKey(ENCRYPTION_KEY);
-  const openai={provider:'openai',encrypted_api_key:await encryptSecret('openai-test-key',key),model:'gpt-5.6',active:activeProvider==='openai'?1:0};
+  const openai={provider:'openai',encrypted_api_key:await encryptSecret('openai-test-key',key),model:openaiModel,active:activeProvider==='openai'?1:0};
   const gemini={provider:'gemini',encrypted_api_key:await encryptSecret('gemini-test-key',key),model:'gemini-3.7-flash',active:activeProvider==='gemini'?1:0};
   const anthropic={provider:'anthropic',encrypted_api_key:await encryptSecret('anthropic-test-key',key),model:'claude-sonnet-4-6',active:activeProvider==='anthropic'?1:0};
   return {
@@ -51,6 +51,17 @@ function generationRequest(task='company-extraction',signal){
     body:JSON.stringify({task,fallback_provider:'gemini',system:'Extract named companies from supplied evidence.',prompt:'E1 https://evidence.example/northstar-expansion',max_output_tokens:1800})
   });
 }
+
+test('bounded research tasks run on the provider small tier; non-research tasks keep the selected model (owner cost decision, 4 Dec 2026)',async()=>{
+ const originalFetch=globalThis.fetch,calls=[],env=await makeEnv('openai',{openaiModel:'gpt-6-astra'});
+ globalThis.fetch=async(url,options)=>{calls.push(JSON.parse(options.body));return Response.json({output_text:'{"companies":[]}'});};
+ try{
+  assert.equal((await handleAiRoute(generationRequest('company-extraction'),env,{})).status,200);
+  assert.equal(calls[0].model,'gpt-6-luna','extraction is copy-work and routes to the small tier');
+  assert.equal((await handleAiRoute(generationRequest('buyer-fit'),env,{})).status,200);
+  assert.equal(calls[1].model,'gpt-6-luna','buyer-fit triage routes to the small tier');
+ }finally{globalThis.fetch=originalFetch;}
+});
 
 test('bounded company assessments request low reasoning effort to fit the provider deadline',async()=>{
  const originalFetch=globalThis.fetch,calls=[],env=await makeEnv();
