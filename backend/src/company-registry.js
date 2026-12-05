@@ -105,6 +105,37 @@ async function denmark({company,website,pages},{fetch,signal,now,baseUrl=DK_BASE
  return entities.some(carriesName)?outcome('ambiguous'):outcome('not_found');
 }
 
+// Register-first discovery (owner cost decision, 4 Dec 2026; built 5 Dec): ask
+// the Danish register itself for active companies before paid web searching.
+// The gateway contract is taken from the public datacvr.virk.dk search UI and
+// is NOT verifiable from the development environment (its egress is blocked),
+// so the parser is tolerant and ANY unexpected shape degrades to 'unavailable'
+// — the run then proceeds exactly as before; it never degrades to wrong data.
+const DK_DISCOVERY_URL='https://datacvr.virk.dk/gateway/virksomhed/soegVirksomhed';
+export async function discoverRegisterCompanies({market,text,size=30}={},{fetch=globalThis.fetch,signal,url=DK_DISCOVERY_URL}={}){
+ if(registryMarket(market)!=='DK')return {status:'unsupported'};
+ const term=String(text||'').replace(/["\n]/g,' ').replace(/\s+/g,' ').trim().slice(0,200);
+ if(!term)return {status:'zero_results',registry:'DK-CVR'};
+ let response;
+ try{
+  const timeout=AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json','User-Agent':'LeadIntel register discovery'},body:JSON.stringify({fritekst:term,sideIndex:0,size:Math.max(1,Math.min(50,size)),virksomhedsstatus:['aktiv']}),signal:signal?AbortSignal.any([signal,timeout]):timeout});
+ }catch(cause){if(signal?.aborted)throw signal.reason;return {status:'unavailable',registry:'DK-CVR'};}
+ if(!response.ok)return {status:'unavailable',registry:'DK-CVR'};
+ let payload;try{payload=await response.json();}catch{return {status:'unavailable',registry:'DK-CVR'};}
+ const list=[payload?.enhedsliste,payload?.hits,payload?.virksomheder,payload?.enheder,payload?.soegeresultater,Array.isArray(payload)?payload:null].find(Array.isArray);
+ if(!list)return {status:'unavailable',registry:'DK-CVR'};
+ const rows=[],seen=new Set();
+ for(const item of list.slice(0,60)){
+  const name=String(item?.virksomhedsnavn||item?.navn||item?.name||'').replace(/\s+/g,' ').trim().slice(0,180);
+  const cvr=String(item?.cvrnummer||item?.cvrNummer||item?.cvr||'').replace(/\D/g,'');
+  if(!name||!/^\d{8}$/.test(cvr)||seen.has(cvr))continue;
+  seen.add(cvr);
+  const website=(()=>{const raw=String(item?.hjemmeside||item?.website||'').trim();if(!raw)return '';try{const u=new URL(/^https?:/i.test(raw)?raw:'https://'+raw);return u.protocol==='https:'||u.protocol==='http:'?u.href:'';}catch{return '';}})();
+  rows.push({name,cvr,...(website?{website}:{})});
+ }
+ return rows.length?{status:'found',registry:'DK-CVR',rows:rows.slice(0,50)}:{status:'zero_results',registry:'DK-CVR'};
+}
 export async function lookupCompanyFacts(input={},{fetch=globalThis.fetch,signal,now=Date.now(),baseUrl}={}){
  if(registryMarket(input.market)!=='DK')return {status:'unsupported'};
  return denmark(input,{fetch,signal,now,baseUrl});

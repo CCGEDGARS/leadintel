@@ -10,7 +10,7 @@ import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
 import {creditFailure} from './provider-credit-health.js';
-import {lookupCompanyFacts} from './company-registry.js';
+import {lookupCompanyFacts,discoverRegisterCompanies,registryMarket} from './company-registry.js';
 
 const M=globalThis.LeadIntelCompanyLists;
 const T=globalThis.LeadIntelTargetCriteria;
@@ -207,6 +207,23 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    if(!knownListPages.has(domain))return false;
    if(!reuseNoted.has(domain)){reuseNoted.add(domain);s.reviews.push({url,status:'resolved',reason:'Skipped: an earlier list of this workspace read this page and it named no usable companies.',check:'reused_list_page',at:new Date().toISOString()});s.reviews=s.reviews.slice(-500);}
    return true;
+  };
+  // Register-first discovery: once per list, right after the first search plan,
+  // the Danish register is asked for active companies matching the plan's own
+  // first query. Rows with a website join the normal pipeline; the rest become
+  // exact-name queries. Unavailable degrades silently to the plain plan.
+  const registerDiscovery=async firstQuery=>{
+   if(s.registerDiscovery)return;
+   const market=(criteria.markets||[]).find(m=>registryMarket(m));
+   if(!market)return;
+   s.registerDiscovery='attempted';
+   let outcome;
+   try{outcome=await (services.registerDiscovery||discoverRegisterCompanies)({market,text:firstQuery,size:30},{signal:controller.signal});}
+   catch(cause){if(controller.signal.aborted)throw cause;outcome={status:'unavailable'};}
+   s.receipts.push({id:crypto.randomUUID(),provider:'register',operation:'register_discovery',status:outcome.status==='found'?'complete':outcome.status,target:'DK-CVR company search \u00b7 '+clean(firstQuery,120),results:outcome.rows?.length||0,at:new Date().toISOString()});s.receipts=s.receipts.slice(-250);
+   if(outcome.status!=='found')return;
+   queueHits(outcome.rows.filter(r=>r.website).slice(0,15).map(r=>({url:r.website})));
+   for(const row of outcome.rows.filter(r=>!r.website).slice(0,15)){const query='"'+row.name+'" official website';if(!s.queries.includes(query))s.queries.push(query);}
   };
   const queueHits=rows=>{
    for(const hit of rows.slice(0,10)){
@@ -767,6 +784,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      const plan=await laneOperation(me,'analysis','search plan',(signal,receipt)=>ask(prompt,signal,receipt,true)).catch(recoverInitialPlan);
      const queries=[...industrySeeds(),...newQueries(plan,s.queries)];
      s.round++;s.roundStart={seen:s.seen.length,matches:s.results.length};s.queries.push(...queries);
+     await registerDiscovery(queries[0]||'');
      if(!queries.length)drained={end:'incomplete',code:'search_exhausted',phase:'exhausted',reason:'No further useful queries. Completed matches are retained; review the criteria.'};
      else{s.phase='researching';s.reason='Researching your selected profiles and buying signals';}
      await checkpoint();
@@ -903,7 +921,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      if((!criteria.runToTarget&&s.round>=maxRounds)||s.noProgressRounds>=3||s.seen.length>=4000){s.failureCode='search_exhausted';s.phase='exhausted';s.reason='The search ran out of useful new queries below the target. Saved matches passed their checks; no weaker matches were added to fill the list.';await checkpoint('incomplete');return [row.id];}
      const plan=await generate({stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,...review})=>review),round:s.round,instructions:profilePolicy?profilePlanning+targetPlanning(criteria):'Return {queries:[strings]}. Plan at most eight distinct company searches for ONLY selected signals and target markets. For Lookalike, use selected reference source-backed operations, products and relevant purchasing applications; no unrelated hiring, investment or tender requirement. Reference countries are not target markets. Use local business language and English. Diversify relevant industry subsegments and official company sites, trade associations and specialist sources. Avoid previous queries and matched companies. Resolve the supplied evidence gaps where useful. Never invent company names. Empty queries only when no further useful research is justified.'}).catch(recoverInitialPlan);
      const queries=[...industrySeeds(),...newQueries(plan,s.queries)];
-     s.round++;s.roundStart={seen:s.seen.length,matches:s.results.length};s.queries.push(...queries);s.phase=queries.length?'researching':'exhausted';s.reason=queries.length?(profilePolicy?'Researching your selected profiles and buying signals':'Researching your selected signals'):'No further useful queries. Completed matches are retained; review the criteria.';
+     s.round++;s.roundStart={seen:s.seen.length,matches:s.results.length};s.queries.push(...queries);await registerDiscovery(queries[0]||'');s.phase=queries.length||s.pending.length?'researching':'exhausted';s.reason=queries.length?(profilePolicy?'Researching your selected profiles and buying signals':'Researching your selected signals'):'No further useful queries. Completed matches are retained; review the criteria.';
      if(!queries.length)s.failureCode='search_exhausted';await checkpoint(queries.length?'running':'incomplete');if(!queries.length)return [row.id];
     }
     if(s.results.length>=criteria.count){s.reason='Requested number of matching companies reached';s.phase='done';s.failureCode='';await checkpoint('complete');return [row.id];}

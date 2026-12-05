@@ -154,3 +154,19 @@ UX: the interruption message told customers to "reconcile mailbox and queue rece
 now say what actually happens: "Review interrupted delivery" checks the mailbox and queue first, so
 nothing is sent twice. Contract tests: ai-company-extraction-route ("bounded research tasks run on
 the provider small tier…", 8/8), email-campaigns 39/39.
+
+## Case: CVR register-first discovery built; outcome guarantees for routed stages (5 Dec 2026)
+Owner: "working on cost make sure the outcome is not impacted significantly … fix cvr".
+(1) Outcome guarantees: scan extraction and the company brief now retry once on the selected model
+when a small-tier answer is unusable or empty — routing can never cost a result (contract tests in
+bulk-tier-routing). (2) Gemini connection checks surface Google's own reason (api_key_invalid with
+where to create a key, api_disabled, quota, model) instead of "400 · INVALID_ARGUMENT" — the owner's
+live Test & save failure, now 5/5 in ai-connection-check-cause. (3) Register-first discovery: after
+the first search plan, a Danish list asks datacvr.virk.dk's gateway for active companies matching the
+plan's first query — rows with a website join the normal pipeline (evidence checks decide), the rest
+become exact-name queries, everything capped at 15+15, one `register_discovery` receipt. The gateway
+contract is assumed from the public search UI and is NOT verifiable from the development environment
+(egress blocked): the parser is tolerant, anything unexpected degrades to `unavailable` and the run
+proceeds exactly as before — never wrong data. LIVE GATE OPEN: the first production Danish run's
+`register_discovery` receipt shows whether the contract matches; if it reads `unavailable`, the
+fallback worked and the request body needs adjusting against the real gateway.
