@@ -32,7 +32,7 @@ Use the fixed release labels defined by the release-integrity skill: **LATEST CO
 
 If a project rule, saved setting or requested approach appears to conflict with the owner’s goal, raise it as soon as you notice it. Name the rule, explain its likely effect on the result, time or cost, and recommend a concrete alternative. Say what you observed and what still needs checking. Ask for the owner’s decision when the trade-off changes the agreed outcome or requires new spending or permission. Continue independent work and use judgment on routine, reversible choices.
 
-Superseded 3 December 2026: merging to main (= production deploy) needs the owner's explicit OK, via a PR with preview link and benchmark result (manual section 7). After the owner merges, run the normal release and production verification.
+Superseded 3 December 2026: merging to main (= production deploy) needs the owner's explicit OK, via a PR with preview link and benchmark result (manual section 7). After the owner merges, run the normal release and production verification. For the merge procedure itself — approval gates, stacked-branch conflicts, post-merge verification — use `.agents/skills/merge-train/SKILL.md` (owner-approved 5 December 2026).
 
 Mandatory user rule (20 October 2026): finish delegated tasks completely and provide a clear completion confirmation. Carry authorized work through implementation, regression checks, release when required, and verification against the requested acceptance criteria. Do not end with a plan, partial result or defect inventory when the authorized fix remains feasible. Resolve discovered defects within the delegated flow before handing it back. Completion claims must be backed by evidence; a genuine external blocker must be disclosed rather than concealed with a false 100% claim.
 
@@ -40,7 +40,7 @@ The user agreements recorded in `docs/project-state/2026-09-30-leadintel-checkpo
 
 ## Recurring-failure reset and product acceptance
 
-**Project command: “Learn from this case.”** Apply the following steps when the owner uses this phrase, when a previously fixed outcome fails again, or when new evidence contradicts a completion claim. On the next related task, read the latest case entry before choosing a fix. This is an instruction for contributors working in this repository.
+**Project command: “Learn from this case.”** Apply the following steps when the owner uses this phrase, when a previously fixed outcome fails again, or when new evidence contradicts a completion claim. On the next related task, read the latest case entry before choosing a fix. This is an instruction for contributors working in this repository. The executable checklist is `.agents/skills/learn-from-this-case/SKILL.md` (owner-approved 5 December 2026).
 
 1. Identify the exact user action and expected result. Search the relevant project-state note, commits and tests by that action and symptom. Cite the closest previous case and say precisely what its fix and test established.
 2. Compare the earlier evidence with the new report or working benchmark. Identify the first point where results diverge, label any suspected cause, and run the cheapest check that distinguishes the explanations. For a reference implementation, compare its inputs, operations, outputs and cost using evidence available for that run.
