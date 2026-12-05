@@ -55,3 +55,29 @@ test('a broken preflight read never takes the builder options down',async t=>{
  assert.equal(payload.enginePreflight,null);
  assert.ok(Array.isArray(payload.markets),'the rest of the options still arrive');
 });
+
+// 5 Dec 2026, same owner decision, second seam: the web research provider (Firecrawl, always the customer's
+// own key) dies the same death. The preflight carries it only when a key is configured — an unconfigured
+// workspace falls back to grounded search and gets no false alarm.
+const addFirecrawl=f=>f.DB.raw.prepare("INSERT INTO workspace_service_integrations(workspace_id,provider,encrypted_api_key,key_hint) VALUES(?,?,?,?)").run(workspaceId,'firecrawl','opaque-fc','hidden');
+
+test('an exhausted configured Firecrawl key is carried beside the engine state',async t=>{
+ const f=await buyerJobsFixture(t);addEngine(f,'openai',1);addFirecrawl(f);
+ await recordProviderCredit(f.env,{workspaceId,provider:'firecrawl',kind:'failed'});
+ const preflight=(await options(f)).enginePreflight;
+ assert.equal(preflight.status,'ok','the engine itself stays ok');
+ assert.deepEqual(preflight.web,{provider:'firecrawl',status:'credits'});
+});
+
+test('an unconfigured workspace gets no Firecrawl alarm, even with a stale failure record',async t=>{
+ const f=await buyerJobsFixture(t);addEngine(f,'openai',1);
+ await recordProviderCredit(f.env,{workspaceId,provider:'firecrawl',kind:'failed'});
+ assert.equal((await options(f)).enginePreflight.web,undefined);
+});
+
+test('a recorded Firecrawl recovery clears the web warning',async t=>{
+ const f=await buyerJobsFixture(t);addEngine(f,'openai',1);addFirecrawl(f);
+ await recordProviderCredit(f.env,{workspaceId,provider:'firecrawl',kind:'failed'});
+ await recordProviderCredit(f.env,{workspaceId,provider:'firecrawl',kind:'recovered'});
+ assert.equal((await options(f)).enginePreflight.web,undefined);
+});

@@ -395,11 +395,15 @@
  const ENGINE_NAMES={openai:'OpenAI',anthropic:'Anthropic',gemini:'Google Gemini',perplexity:'Perplexity'};
  function enginePreflightNotice(preflight){
   if(!preflight)return '';
-  if(preflight.status==='missing')return 'No main AI engine is connected. Connect one in AI settings before starting research.';
-  if(preflight.status!=='credits')return '';
-  const name=ENGINE_NAMES[preflight.provider]||preflight.provider;
-  const alternatives=(preflight.alternatives||[]).map(p=>ENGINE_NAMES[p]||p);
-  return 'Your main AI engine ('+name+') last reported it was out of credits. Research started now will pause immediately unless credits were added since.'+(alternatives.length?' '+alternatives.join(' and ')+(alternatives.length===1?' is':' are')+' already connected — you can switch the main engine in AI settings.':' Add credits, or connect another engine in AI settings.');
+  const parts=[];
+  if(preflight.status==='missing')parts.push('No main AI engine is connected. Connect one in AI settings before starting research.');
+  else if(preflight.status==='credits'){
+   const name=ENGINE_NAMES[preflight.provider]||preflight.provider;
+   const alternatives=(preflight.alternatives||[]).map(p=>ENGINE_NAMES[p]||p);
+   parts.push('Your main AI engine ('+name+') last reported it was out of credits. Research started now will pause immediately unless credits were added since.'+(alternatives.length?' '+alternatives.join(' and ')+(alternatives.length===1?' is':' are')+' already connected — you can switch the main engine in AI settings.':' Add credits, or connect another engine in AI settings.'));
+  }
+  if(preflight.web?.status==='credits')parts.push('Your web research provider (Firecrawl) last reported it was out of credits. Company pages cannot be read until credits are added in the Firecrawl dashboard.');
+  return parts.join(' ');
  }
  function mergeResult(previous,current,config){
   if(!current)return previous||null;if(!previous||previous.domain!==current.domain)return current;

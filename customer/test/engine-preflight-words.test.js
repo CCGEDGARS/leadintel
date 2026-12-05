@@ -38,3 +38,11 @@ test('the preview renders the preflight and the credits pause carries the altern
  assert.match(ui,/Add credit in the '\+p\+' console, then resume\. Your results are kept\.'\+alternativesHint\(p\)/,'the credits pause sentence gains the switch-engine hint');
  assert.match(ui,/role="alert"/);
 });
+
+test('a web-provider credit issue speaks beside, or instead of, the engine warning',()=>{
+ const both=M.enginePreflightNotice({status:'credits',provider:'openai',alternatives:[],web:{provider:'firecrawl',status:'credits'}});
+ assert.match(both,/out of credits.*Firecrawl.*Company pages cannot be read until credits are added/s);
+ const webOnly=M.enginePreflightNotice({status:'ok',provider:'openai',web:{provider:'firecrawl',status:'credits'}});
+ assert.match(webOnly,/^Your web research provider \(Firecrawl\) last reported it was out of credits\./);
+ assert.doesNotMatch(webOnly,/main AI engine/);
+});

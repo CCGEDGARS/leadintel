@@ -23,10 +23,16 @@ async function enginePreflight(env,workspaceId){
   const rows=await env.DB.prepare(`SELECT provider,model,active FROM workspace_ai_integrations WHERE workspace_id=?`).bind(workspaceId).all();
   const engines=rows.results||[];
   const active=engines.find(e=>Number(e.active)===1);
-  if(!active)return {status:'missing'};
-  const issue=await providerCreditIssue(env,workspaceId,active.provider);
-  if(!issue)return {status:'ok',provider:active.provider,model:active.model};
-  return {status:'credits',provider:active.provider,model:active.model,alternatives:[...new Set(engines.filter(e=>e.provider!==active.provider).map(e=>e.provider))]};
+  const issue=active?await providerCreditIssue(env,workspaceId,active.provider):null;
+  const result=!active?{status:'missing'}
+   :issue?{status:'credits',provider:active.provider,model:active.model,alternatives:[...new Set(engines.filter(e=>e.provider!==active.provider).map(e=>e.provider))]}
+   :{status:'ok',provider:active.provider,model:active.model};
+  // The web research provider dies the same death: a Firecrawl key (always the customer's own) whose last
+  // recorded state is exhausted stops every company-page read. Warn only when a key is configured — an
+  // unconfigured workspace falls back to grounded search and gets no false alarm.
+  const firecrawl=await env.DB.prepare(`SELECT 1 AS configured FROM workspace_service_integrations WHERE workspace_id=? AND provider='firecrawl'`).bind(workspaceId).first();
+  if(firecrawl&&await providerCreditIssue(env,workspaceId,'firecrawl'))result.web={provider:'firecrawl',status:'credits'};
+  return result;
  }catch{return null;}
 }
 export async function companyListOptions(env,workspaceId){const options=M.options((await getCustomerState(env,workspaceId)).payload?.main||{});return {...options,contextFingerprint:await sha256(JSON.stringify(options)),enginePreflight:await enginePreflight(env,workspaceId)};}
