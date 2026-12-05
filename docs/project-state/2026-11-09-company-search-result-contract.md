@@ -182,3 +182,19 @@ app-wide capture-phase click guard now refuses javascript:/vbscript:/data: URLs,
 validation miss harmless; rendered-link-safety test freezes both invariants. (3) Silent-swallow
 provider failures: architecture present platform-wide (credit-health recording, payment alerts,
 Step 5 two-strike pause); no second grind-class hole found.
+
+## Case, 5 December 2026: hidden parsed rules read as bugs — every list now echoes what it understood
+
+Prior case: 3 December, a correct "too large" parking from a size limit the engine had read out of the
+brief text looked like an error; the owner also read a register-verification wait as a stall. Root
+cause was communication, not logic: `projectFactRules` (discovery-engine) silently turns brief and
+questionnaire text into hard rules, and nothing in the product showed which rules were read. Owner
+approved the fix 5 Dec ("take it over and improve this communication gap").
+
+Fix (PR #1193): pure `understoodCriteria()` in the shared model renders each parsed rule in the
+customer's words with its effect — required (set aside, no-figure waits for register verification),
+preferred (never excludes), excluded, or report-only — or says plainly that no limits were read.
+Rendered at the preview (before any spend) and in the saved list's criteria details. Legacy lists
+without a parsed profile show nothing rather than a false reassurance. Read-only; no research-path,
+provider or cost change. Regression: customer/test/criteria-echo.test.js drives the real text→rule
+extraction and asserts both render sites.
