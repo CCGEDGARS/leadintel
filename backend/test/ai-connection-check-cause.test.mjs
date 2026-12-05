@@ -34,3 +34,18 @@ test('any other refusal shows the status and the code beside the general advice'
  assert.equal(key.error,'OpenAI connection check failed (error 401 · invalid_api_key). Check the API key and model, then try again.');
  assert.doesNotMatch(JSON.stringify(key),/sk-private|private-test-key/);
 });
+
+// Live, 4 Dec 2026: the owner pasted a Gemini key and Test & save answered only
+// "error 400 · INVALID_ARGUMENT. Check the API key and model" — Google had named
+// the real reason (API_KEY_INVALID) in error.details. The check now says it.
+test('an invalid Gemini key is named plainly, with where to create a real one',async()=>{
+ const r=await check('gemini',400,{error:{code:400,message:'API key not valid. Please pass a valid API key.',status:'INVALID_ARGUMENT',details:[{'@type':'type.googleapis.com/google.rpc.ErrorInfo',reason:'API_KEY_INVALID',domain:'googleapis.com'}]}});
+ assert.equal(r.status,422);
+ assert.match(r.error,/Google Gemini connection check failed \(error 400 · api_key_invalid\)\. The API key is not valid\. Create an API key in Google AI Studio \(aistudio\.google\.com\/apikey\) and paste it exactly, with no spaces\./);
+ assert.equal(r.audit.provider_code,'api_key_invalid');assert.equal(r.audit.http_status,400);
+});
+test('a Gemini key whose project has the API disabled gets the enablement guidance',async()=>{
+ const r=await check('gemini',403,{error:{code:403,message:'Generative Language API has not been used in project 12345 before or it is disabled.',status:'PERMISSION_DENIED',details:[{reason:'SERVICE_DISABLED'}]}});
+ assert.match(r.error,/api_disabled/);
+ assert.match(r.error,/Google AI Studio instead, or enable the API/);
+});

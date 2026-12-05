@@ -58,6 +58,16 @@ export function sanitizedUpstreamError(provider,status,payload={}){
     else if(Number(status)===400)diagnostic=['invalid_request_error','Provider rejected request settings. Check model access or contact LeadIntel support.'];
     if(diagnostic)return new Error(`Anthropic request failed (${Number(status)||502}) · code: ${diagnostic[0]} · ${diagnostic[1]}`);
   }
+  if(provider==='gemini'){
+    // Live, 4 Dec 2026: a pasted key failed with only "400 · INVALID_ARGUMENT".
+    // Google names the real reason in error.details[].reason; say it plainly.
+    const reasons=(Array.isArray(detail.details)?detail.details:[]).map(d=>String(d?.reason||'')).join(' '),message=String(detail.message||''),state=String(detail.status||'');let diagnostic;
+    if(/API_KEY_INVALID/.test(reasons)||/API key not valid/i.test(message))diagnostic=['api_key_invalid','The API key is not valid. Create an API key in Google AI Studio (aistudio.google.com/apikey) and paste it exactly, with no spaces.'];
+    else if(/SERVICE_DISABLED/.test(reasons)||/has not been used|is disabled/i.test(message))diagnostic=['api_disabled','The Generative Language API is disabled for this key\u2019s project. Create the key in Google AI Studio instead, or enable the API.'];
+    else if(state==='RESOURCE_EXHAUSTED')diagnostic=['credits_exhausted','Quota or credits are exhausted for this key. Open Billing & credits at Google, then retry.'];
+    else if(state==='NOT_FOUND'&&/model/i.test(message))diagnostic=['model_unavailable','Selected model unavailable for this key. Pick another model and Test & save again.'];
+    if(diagnostic)return new Error(`Google Gemini request failed (${Number(status)||502}) \u00b7 code: ${diagnostic[0]} \u00b7 ${diagnostic[1]}`);
+  }
   const code=safeDiagnosticToken(detail.status||detail.code||detail.type),param=safeDiagnosticToken(detail.param);
   const suffix=[code?`code: ${code}`:'',param?`param: ${param}`:''].filter(Boolean).join(' · ');
   return new Error(`${PROVIDER_LABELS[provider]||'AI provider'} request failed (${Number(status)||502})${suffix?` · ${suffix}`:''}`);
