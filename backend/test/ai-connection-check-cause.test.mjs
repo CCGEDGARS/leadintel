@@ -49,3 +49,11 @@ test('a Gemini key whose project has the API disabled gets the enablement guidan
  assert.match(r.error,/api_disabled/);
  assert.match(r.error,/Google AI Studio instead, or enable the API/);
 });
+test('a plain Gemini rate limit stays retryable: it never maps to the permanent credits code',async()=>{
+ // Book processing's controlled 429 regressed to Failed on 5 Dec 2026 when
+ // RESOURCE_EXHAUSTED was mapped to credits_exhausted wholesale.
+ const r=await check('gemini',429,{error:{code:429,status:'RESOURCE_EXHAUSTED',message:'Controlled rate limit'}});
+ assert.ok(!/credits_exhausted/.test(r.error),'no permanent billing code for a rate limit');
+ const quota=await check('gemini',429,{error:{code:429,status:'RESOURCE_EXHAUSTED',message:'You exceeded your current quota. Check your plan and billing details.'}});
+ assert.match(quota.error,/credits_exhausted/);
+});
