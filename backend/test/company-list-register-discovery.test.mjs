@@ -15,8 +15,9 @@ import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 
 test('the gateway parser accepts known shape variants, rejects everything else, and never invents data',async()=>{
  const call=(status,body)=>discoverRegisterCompanies({market:'Denmark',text:'stål produktion'},{fetch:async()=>new Response(typeof body==='string'?body:JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}})});
- const found=await call(200,{enhedsliste:[{virksomhedsnavn:'MT Stålindustri A/S',cvrnummer:'12345678',hjemmeside:'mt-staal.dk'},{navn:'Skanda A/S',cvrNummer:'87654321'},{virksomhedsnavn:'MT Stålindustri A/S',cvrnummer:'12345678'},{virksomhedsnavn:'No CVR here'},{virksomhedsnavn:'Bad CVR',cvrnummer:'12'}]});
+ const found=await call(200,{antalResultater:132,enhedsliste:[{virksomhedsnavn:'MT Stålindustri A/S',cvrnummer:'12345678',hjemmeside:'mt-staal.dk'},{navn:'Skanda A/S',cvrNummer:'87654321'},{virksomhedsnavn:'MT Stålindustri A/S',cvrnummer:'12345678'},{virksomhedsnavn:'No CVR here'},{virksomhedsnavn:'Bad CVR',cvrnummer:'12'}]});
  assert.equal(found.status,'found');
+ assert.equal(found.total,132,'the register\u2019s own total is the approximate picture of the niche (owner idea, 3 Dec 2026)');
  assert.deepEqual(found.rows,[{name:'MT Stålindustri A/S',cvr:'12345678',website:'https://mt-staal.dk/'},{name:'Skanda A/S',cvr:'87654321'}],'variant keys accepted, duplicates and invalid rows dropped, bare domains normalised');
  assert.equal((await call(200,{hits:[{name:'Hit Shape ApS',cvr:'11223344'}]})).rows[0].name,'Hit Shape ApS','the hits shape is accepted too');
  for(const [status,body] of [[200,{unexpected:'shape'}],[200,'not json at all'],[500,{enhedsliste:[]}],[403,{}]])assert.equal((await call(status,body)).status,'unavailable',JSON.stringify(body));
@@ -36,7 +37,7 @@ const stateOf=(f,id)=>JSON.parse(f.DB.raw.prepare('SELECT state_json FROM compan
 test('a Danish list asks the register once after the first plan; rows join the pipeline, unavailability changes nothing',async t=>{
  const calls=[];
  const services=profileServices({count:2});
- services.registerDiscovery=async input=>{calls.push(input);return {status:'found',registry:'DK-CVR',rows:[{name:'MT Stålindustri A/S',cvr:'12345678',website:'https://mt-staal.example/'},{name:'Limfjordens Smede ApS',cvr:'22334455'}]};};
+ services.registerDiscovery=async input=>{calls.push(input);return {status:'found',registry:'DK-CVR',total:132,rows:[{name:'MT Stålindustri A/S',cvr:'12345678',website:'https://mt-staal.example/'},{name:'Limfjordens Smede ApS',cvr:'22334455'}]};};
  const f=await setup(t,services);
  const fingerprint=(await (await request(f,null,{options:'1'})).json()).options.contextFingerprint;
  const waits=[],r=await request(f,{action:'start',name:'DK list',count:2,budget:100,profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Denmark'],contextFingerprint:fingerprint},{},waits);
@@ -49,6 +50,8 @@ test('a Danish list asks the register once after the first plan; rows join the p
  assert.ok(state.queries.includes('"Limfjordens Smede ApS" official website'),'a register row without a website becomes an exact-name query');
  const receipt=state.receipts.find(r=>r.operation==='register_discovery');
  assert.equal(receipt.status,'complete');assert.equal(receipt.results,2);assert.match(receipt.target,/DK-CVR company search/);
+ assert.match(receipt.target,/~132 active companies in the register/,'the receipt carries the niche picture');
+ assert.deepEqual({registry:state.registerEstimate.registry,total:state.registerEstimate.total},{registry:'DK-CVR',total:132},'the estimate is saved for the list header');
 });
 
 test('an unavailable register degrades silently: the run proceeds on the plain plan with an honest receipt',async t=>{
