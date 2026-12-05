@@ -6,6 +6,7 @@ import {critiqueStoryselling,reserveStoryPreview} from './storyselling.js';
 import {prepareCompanyMaterialGeneration,assertCompanyMaterialsCurrent} from './company-materials-context.js';
 import {followUpContext,prepareFollowUp,validateFollowUp,followUpToken,saveFollowUp} from './follow-up-assistant.js';
 import {workspaceResearchRoles,researchCredential,observeSpecialist,searchWorkspaceResearch} from './ai-task-routing.js';
+import {bulkTierModel} from './copilot-service.js';
 import {extractPerplexityEvidence,searchPerplexityWeb} from './perplexity-request.js';
 import {searchAnthropicWeb} from './anthropic-web-search.js';
 import {requireWorkspaceServiceCredential} from './service-integrations.js';
@@ -379,7 +380,12 @@ export async function handleAiRoute(request,env,cors={}){
           timer=setTimeout(()=>{timedOut=true;controller.abort();},assistant||profileSynthesis?55000:COMPANY_EXTRACTION_PROVIDER_TIMEOUT_MS);
         }
         try{
-          const pending=generateResearchText({provider:providerIntegration.provider,apiKey,model:providerIntegration.model,...input,signal});
+          // Bounded research tasks (company-extraction, buyer-fit) are triage
+          // copy-work: they run on the provider's small tier, like every other
+          // bulk stage (owner cost decision, 4 Dec 2026). Writing, translation
+          // and profile synthesis keep the selected model.
+          const routed=boundedResearch?bulkTierModel({key:providerIntegration.provider+':'+providerIntegration.model}):{};
+          const pending=generateResearchText({provider:providerIntegration.provider,apiKey,model:providerIntegration.model,...routed,...input,signal});
           const result=await (stopped?Promise.race([pending,stopped]):pending);
           await currentProvider();
           if((profileSynthesis||boundedResearch)&&signal.aborted)throw new Error('AI generation stopped');
