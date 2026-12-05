@@ -115,8 +115,12 @@ export async function buildCompanyBrief(env,workspaceId,{company,homepage,metere
  if(!ai){gaps.push('Connect an AI engine to write the company summary. Official pages and ownership search results are listed.');}
  else{
   try{
-   const result=await ai.generate({...briefPrompt(company,sources),maxOutputTokens:2500,signal:budget,...bulkTierModel(ai)});
-   fields=validateBrief(parseJson(result?.text||result?.output_text),sources,company);
+   // Outcome guarantee (owner, 5 Dec 2026): an unusable or empty small-tier
+   // answer retries once on the selected model before the brief is given up.
+   const routed=bulkTierModel(ai);
+   const attempt=async override=>{const result=await ai.generate({...briefPrompt(company,sources),maxOutputTokens:2500,signal:budget,...override});return validateBrief(parseJson(result?.text||result?.output_text),sources,company);};
+   try{fields=await attempt(routed);if(!Object.keys(fields).length&&routed.model)fields=await attempt({});}
+   catch(cause){if(!routed.model)throw cause;fields=await attempt({});}
    receipts.push({provider:'ai',operation:'summarize',status:Object.keys(fields).length?'succeeded':'zero_results',results:Object.keys(fields).length});
   }catch{receipts.push({provider:'ai',operation:'summarize',status:'failed',results:0});gaps.push('The company summary could not be completed in time. Scan again to retry.');}
  }

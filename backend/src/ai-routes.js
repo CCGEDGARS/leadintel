@@ -63,6 +63,9 @@ function verificationMessage(provider,cause){
   const name=PROVIDER_NAMES[provider],facts=refusalFacts(cause);
   if(/billing_hard_limit_reached/.test(String(cause?.message||'')))return `${name} request failed · code: billing_hard_limit_reached · The account's spending limit is reached. Open Billing & credits, raise the limit, then retry.`;
   if(creditFailure(0,cause?.message))return `${name} request failed · code: credits_exhausted · Open Billing & credits, add API credits or review limits, then retry.`;
+  // When the adapter classified the refusal, show its guidance instead of the generic line.
+  const guidance=(String(cause?.message||'').match(/\u00b7 code: [a-z0-9_]+ \u00b7 (.+)$/i)||[])[1];
+  if(guidance)return `${name} connection check failed${facts.http_status?` (error ${facts.http_status}${facts.provider_code?' · '+facts.provider_code:''})`:''}. ${guidance}`;
   return `${name} connection check failed${facts.http_status?` (error ${facts.http_status}${facts.provider_code?' · '+facts.provider_code:''})`:''}. Check the API key and model, then try again.`;
 }
 const OWNER_SESSION_GUARD="EXISTS(SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id JOIN workspace_members wm ON wm.user_id=u.id WHERE s.token_hash=? AND s.user_id=? AND s.expires_at>datetime('now') AND wm.workspace_id=? AND wm.role='owner')";

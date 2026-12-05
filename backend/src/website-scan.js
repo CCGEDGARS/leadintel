@@ -78,9 +78,18 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh}){
   await guard();await allowFullResearch(env,workspaceId);
   const ai=await productionProvider(env,workspaceId);
   if(!ai)throw contactError('Connect an AI engine to extract companies from this page, or enter the company homepage.',422);
-  // Page extraction is copy-work: the provider's small tier reads it (owner cost decision, 4 Dec 2026).
-  const result=await ai.generate({...S.buildPrompt(page,null,S.MAX_COMPANIES),maxOutputTokens:10000,signal,...bulkTierModel(ai)});
-  extracted=S.parseScanResponse(result.text||result.output_text);
+  // Page extraction is copy-work: the provider's small tier reads it (owner cost
+  // decision, 4 Dec 2026). Outcome guarantee (owner, 5 Dec 2026): an unusable
+  // small-tier answer retries once on the selected model, so routing never
+  // costs a scan result.
+  const routed=bulkTierModel(ai);
+  const result=await ai.generate({...S.buildPrompt(page,null,S.MAX_COMPANIES),maxOutputTokens:10000,signal,...routed});
+  try{extracted=S.parseScanResponse(result.text||result.output_text);}
+  catch(cause){
+   if(!routed.model)throw cause;
+   const retry=await ai.generate({...S.buildPrompt(page,null,S.MAX_COMPANIES),maxOutputTokens:10000,signal});
+   extracted=S.parseScanResponse(retry.text||retry.output_text);
+  }
  }
  const rows=S.parseExtraction(extracted,page);
  const single=!looksLikeDirectory(page)&&extracted.pageType==='company'&&rows.length===1&&S.domain(rows[0].website)===domain&&S.assessIdentity(rows[0],page).verified;
