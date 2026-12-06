@@ -405,6 +405,32 @@
   if(preflight.web?.status==='credits')parts.push('Your web research provider (Firecrawl) last reported it was out of credits. Company pages cannot be read until credits are added in the Firecrawl dashboard.');
   return parts.join(' ');
  }
+ // 6 Dec 2026, the owner (Layer-3 quality gate, built as code). Before a Companies row is handed to Buyers, check it
+ // against what a complete company brief contains. Advisory, never blocking: it names what is thin so Buyers research
+ // and the user see the gap instead of discovering it later. Deterministic, so it costs nothing and cannot drift.
+ const HANDOFF_VERSION='company-handoff-20261206-v1';
+ const TARGET_LABELS={registry:'Business register',industry:'Industry',employees:'Employees',revenue:'Revenue'};
+ const HANDOFF_SHORT={website:'official website',evidence:'quoted fit evidence',review:'evidence review',score:'strong fit',commercial:'commercial reason',criteria:'criteria confirmation',register:'register identity'};
+ function companyHandoff(row={}){
+  const items=[],add=(key,label,status,detail)=>items.push({key,label,status,detail:clean(detail,300)});
+  const website=url(row.website),host=domain(website);
+  add('website','Official website',host?'pass':'gap',host?host:'No official website recorded — Buyers research cannot read the company’s own pages.');
+  const sourced=(row.matches||[]).filter(m=>url(m.url)&&clean(m.quote));
+  add('evidence','Source-backed fit evidence',sourced.length?'pass':'gap',sourced.length?sourced.length+' quoted source'+(sourced.length===1?'':'s'):'No quoted source supports the fit.');
+  add('review','Evidence review recorded',row.quality?'pass':'gap',row.quality?clean(row.quality.reason,200):'No separate evidence review was recorded for this company.');
+  const score=Number(row.score);
+  add('score','Strong fit (80 or higher)',Number.isFinite(score)&&score>=80?'pass':'gap',Number.isFinite(score)?'Scored '+score+'/100'+(score>=80?'':' — below strong fit'):'No reviewed score.');
+  add('commercial','Commercial fit explained',clean(row.commercialFit?.reason)?'pass':'gap',clean(row.commercialFit?.reason)?clean(row.commercialFit.reason,200):'No reason was recorded for why this company could buy from you.');
+  const checks=Array.isArray(row.target?.checks)?row.target.checks:null;
+  if(checks){
+   const open=checks.filter(c=>c.status==='unknown');
+   add('criteria','Your size, turnover and industry criteria checked',open.length?'gap':'pass',open.length?'Not confirmed: '+open.map(c=>(TARGET_LABELS[c.key]||c.key)+' — '+clean(c.detail,120)).join('; '):'All criteria confirmed from the register or the company’s own figures.');
+   const reg=row.target.register;
+   add('register','Company identity in the business register',reg?.id?'pass':'gap',reg?.id?[reg.registry,reg.id,reg.name].filter(Boolean).join(' · '):'Register identity not confirmed — check the company name before contacting buyers.');
+  }
+  const passed=items.filter(i=>i.status==='pass').length,missing=items.filter(i=>i.status==='gap');
+  return {version:HANDOFF_VERSION,items,passed,total:items.length,status:missing.length?'thin':'complete',summary:missing.length?passed+' of '+items.length+' brief checks pass · missing '+missing.map(i=>HANDOFF_SHORT[i.key]).join(', '):'Complete brief · all '+items.length+' checks pass'};
+ }
  function mergeResult(previous,current,config){
   if(!current)return previous||null;if(!previous||previous.domain!==current.domain)return current;
   const byId=new Map();for(const m of [...previous.matches,...current.matches])if(config.signals.some(s=>s.id===m.signalId)&&(!byId.has(m.signalId)||byId.get(m.signalId).score<m.score))byId.set(m.signalId,m);
@@ -478,5 +504,5 @@
   for(const [name,text] of Object.entries(files)){const n=enc.encode(name),b=enc.encode(text),checksum=crc(b),h=new Uint8Array(30+n.length),d=new DataView(h.buffer);d.setUint32(0,0x04034b50,true);d.setUint16(4,20,true);d.setUint32(14,checksum,true);d.setUint32(18,b.length,true);d.setUint32(22,b.length,true);d.setUint16(26,n.length,true);h.set(n,30);chunks.push(h,b);const c=new Uint8Array(46+n.length),v=new DataView(c.buffer);v.setUint32(0,0x02014b50,true);v.setUint16(4,20,true);v.setUint16(6,20,true);v.setUint32(16,checksum,true);v.setUint32(20,b.length,true);v.setUint32(24,b.length,true);v.setUint16(28,n.length,true);v.setUint32(42,offset,true);c.set(n,46);central.push(c);offset+=h.length+b.length;}
   const size=central.reduce((n,c)=>n+c.length,0),end=new Uint8Array(22),v=new DataView(end.buffer);v.setUint32(0,0x06054b50,true);v.setUint16(8,central.length,true);v.setUint16(10,central.length,true);v.setUint32(12,size,true);v.setUint32(16,offset,true);chunks.push(...central,end);const result=new Uint8Array(offset+size+22);let i=0;for(const c of chunks){result.set(c,i);i+=c.length;}return result;
  }
- return {QUALITY_VERSION,PROFILE_VERSION,recommendedBudget,options,configuration,assess,refusedCheck,reviewResult,targetOutcome,criteriaSummary,understoodCriteria,enginePreflightNotice,mergeResult,ranked,inScoreOrder,hasCompanyScore,searchSnapshot,normalizeSearchSnapshot,exportRows,csv,xlsx,safeCell,url,domain};
+ return {QUALITY_VERSION,PROFILE_VERSION,recommendedBudget,options,configuration,assess,refusedCheck,reviewResult,targetOutcome,criteriaSummary,understoodCriteria,enginePreflightNotice,companyHandoff,HANDOFF_VERSION,mergeResult,ranked,inScoreOrder,hasCompanyScore,searchSnapshot,normalizeSearchSnapshot,exportRows,csv,xlsx,safeCell,url,domain};
 });

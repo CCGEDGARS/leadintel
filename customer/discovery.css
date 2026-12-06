@@ -942,3 +942,5 @@ ul.website-roster>li>span small{color:var(--muted,#66706b)}
 ul.website-roster>li>button,ul.website-roster>li>small{justify-self:start}
 .website-roster-source{justify-self:end;font-size:12px;color:var(--muted,#66706b)}
 @media (max-width:720px){ul.website-roster>li{grid-template-columns:1fr auto}ul.website-roster>li>span{grid-column:1/-1}}
+/* 6 Dec 2026 · Layer-3 handoff checks inside the Message brief (Companies → Buyers, Buyers → Messages). */
+.company-message-brief .handoff-check{margin:10px 0;padding:8px 12px;border:1px solid #cfe0d9;border-radius:10px;background:#fff;font-size:13.5px}.company-message-brief .handoff-check[data-handoff-status="thin"]{border-left:4px solid #d9b45a}.company-message-brief .handoff-check summary{cursor:pointer;line-height:1.45}.company-message-brief .handoff-check ul{margin:6px 0;padding-left:18px}.company-message-brief .handoff-check li{margin:3px 0}.company-message-brief .handoff-check p{margin:4px 0;color:#526b60;font-size:12.5px}

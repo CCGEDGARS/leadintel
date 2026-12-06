@@ -2,6 +2,11 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-06 — Layer 3: handoff quality gates between steps, built as code
+- **Decided by:** Edgars asked for Layer 3 (5 Dec discussion of process skills, Layers 1–3); Claude chose the form.
+- **Decision:** the two step handoffs are checked against a written rubric. Companies → Buyers: official website, quoted fit evidence, evidence review, strong fit (80+), commercial reason, and — when the list has size/turnover/industry criteria — criteria confirmation and register identity (`company-handoff-20261206-v1`, `customer/company-lists.js`). Buyers → Messages: named buyer, role confirmed on an official source, a sourced opening, offer relevance (`message-handoff-20261206-v1`, `customer/research-brief.js`). Shown under each Find buyers button and inside the Buyers Message brief. Advisory only: never blocks, never changes research, spend or which facts a message may use.
+- **Why:** Layer 3 was first framed as AI-read skills. Every check on the rubric can be decided from data the app already holds, so it is code: free, tested, and it cannot drift. An AI-read version is only worth adding for judgments code cannot make, and only after it is scored on the Denmark benchmark with an AI key.
+
 ## 2026-12-03 (18:01) — Focus: Ercon into Scandinavia, three tasks only
 - **Decided by:** Edgars.
 - **Decision:** all work serves Ercon's Scandinavian market entry. Only Step 2 (website scan → management people), Step 4 (relevant customer list) and Step 5 (buyers on a selected company). MLK and other customers wait. The MLK → Denmark benchmark (#1156) is parked, not frozen; Ercon → Norway (#1155) is the active benchmark.
