@@ -34,3 +34,9 @@ What was decided, by whom, and why. Newest first. Each entry links its PR or com
 - **Decided by:** Claude (lead engineer), under Edgars' 3–4 Dec charge to make the flow practical.
 - **Decision:** meeting details stay optional when saving an event and choosing companies (unchanged), but the missing ones are named in Profile and in the writer, and *Prepare* is disabled until they exist. Invitation dates are written for people ("10–12 October 2027"); older drafts with ISO dates remain valid.
 - **Why:** the flow let users finish Companies and Buyers and only then fail with internal field names. Making the details mandatory up front would slow the common "find companies first" path; naming them early keeps that path and removes the dead end.
+
+## 2026-12-06 — Campaign sending: one confirmation per send action instead of a page checkbox
+- **Decided by:** Claude (lead engineer), on Edgars' request "the user has the list of buyers and simply needs to send a tailored message to all of them and each individually". Changes sending UX, so it ships only on Edgars' "deploy".
+- **Decision:** *Send all*, *Send now* (one person) and *Queue* each ask once in a dialog that names who gets what and from which mailbox; the "I authorise delivery" checkbox is removed. Approving one person from their own opened card no longer needs the page-level "I reviewed" box (Approve all still does). Nothing else about sending changed: owner-only, approved draft only, confirmed email only, idempotent per person, suppression and identity checks on the server.
+- **Why:** the checkbox sat far from the per-person buttons, so a click without it failed with a message at the top of the page; a dialog beside the action is just as explicit and is where the person is looking.
+

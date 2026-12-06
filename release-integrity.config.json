@@ -3027,7 +3027,8 @@
       "contains": [
         "Email Campaigns",
         "data-campaign-reviewed",
-        "data-campaign-delivery-approved",
+        "button('send-all'",
+        "email-campaign-buyers-entry",
         "Save your edited messages and approve them again before delivery",
         "Return held message to review",
         "<span class=\"planning-optional\">Optional</span>"
