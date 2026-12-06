@@ -1,4 +1,4 @@
-export const COPILOT_KNOWLEDGE_VERSION='2026-10-10-my-flows-v1';
+export const COPILOT_KNOWLEDGE_VERSION='2026-12-06-company-lists-v1';
 
 const STEPS=Object.freeze({
   1:{step:1,title:'Step 1 · Company & Market',freshness:'stable',summary:'Define the company LeadIntel is analyzing and the geographic or commercial markets where opportunities should be found.',guidance:['Use the public company website as primary evidence.','Select at least one target market before moving into commercial intelligence.','Additional links and company materials improve precision but are optional.']},
@@ -11,6 +11,17 @@ const STEPS=Object.freeze({
 });
 
 const TECH=Object.freeze({
+  // 6 Dec 2026, the owner (Layer-3 coaching). The mentor's knowledge predated the company-list research system,
+  // so a user asking "why did my research pause?" got guesses. This entry states the current process truthfully;
+  // it changes with the product, so amend it when the checkpoint, reuse or preflight rules change.
+  company_lists:{topic:'Company list research',freshness:'stable',summary:'Company lists research companies toward a target count using the workspace’s main AI engine and web research provider. Runs pause only for named causes and every pause keeps all results; Resume continues from the saved checkpoint.',guidance:[
+   'A blank operations budget runs to the target, pausing only at each $5 of AI reasoning as a normal cost checkpoint, not an error. Resume approves the next $5. A typed operations limit pauses when it is used up.',
+   'Other pause causes are named in the banner: provider out of credits (add credit on the provider, or switch the main engine in AI settings) and connection problems. Never treat a named checkpoint as a failure.',
+   'The list preview and its "List criteria and research receipts" show "What LeadIntel understood from your criteria": the size, turnover or ownership rules read from the user’s own text, each marked required, preferred, excluded or report-only. A company set aside by a required rule is correct behavior; the user edits the criteria text to change the rule.',
+   'Before a run starts, the preview warns when the main AI engine or the Firecrawl key last reported being out of credits. The warning is advisory: topped-up credits clear on the next successful call.',
+   'OpenAI, Anthropic and Google Gemini can each be the main engine; the owner switches in AI settings. Bulk research stages use each provider’s cost-efficient tier automatically; judgments stay on the selected model.',
+   'New runs reuse prior research: earlier lists and searches in the same markets seed candidates, and pages that previously yielded nothing are skipped, with a knowledge-reuse receipt. Where an official register is connected (Denmark CVR), the list shows "Official register picture: ~N active companies match this niche".',
+   'Research receipts under the list record each operation, its cost and outcome; use them, never estimates, when explaining spend.']},
   flows:{topic:'My Flows',freshness:'stable',summary:'My Flows replaces Workflow automation beside the seven-step workspace. Owners can save up to ten independent flows and enable at most two automated flows. Manual work is available in paused flows.',guidance:['Open a flow to load its markets, strategy, references, research and drafts. Website, business inputs, sender and connections are shared.','Duplicates start paused with a mandatory market, targeting, source, trigger, language and schedule checklist. Open and approve the market strategy before confirming it; automation still needs stage and final approval.','Saving and switching are authenticated, durable and conflict guarded. Resolve sync failures before switching; never advise discarding local work.','Cards show actual flow-linked automated sends, human replies and non-cancelled booked meetings for the last thirty days. Opening and delivery-based conversion rates and per-flow costs are not yet tracked.','Active flows share mailbox sending limits and windows. Two saved or enabled flows do not prove real provider capacity or successful outreach. Support cannot activate, change or duplicate flows for a user.']},
   openai:{topic:'OpenAI settings',freshness:'stable',summary:'LeadIntel can use a customer-owned OpenAI API key stored encrypted for the authenticated workspace. The workspace owner configures and verifies the provider in LeadIntel settings.',guidance:['Never paste API keys into Copilot chat.','Use the LeadIntel provider settings interface for credentials.','Provider UI locations, pricing and limits can change and should be freshly verified when asked.']},
   apollo:{topic:'Apollo',freshness:'stable',summary:'Apollo supports decision-maker discovery and paid contact enrichment. LeadIntel keeps enrichment deliberate so credits are spent only after qualification and user-selected actions.',guidance:['Configure credentials only in the supported integration settings.','Company and role matching should be established before paid enrichment.','Current Apollo account screens, credit rules and API-key locations should be freshly verified when needed.']},
@@ -30,7 +41,8 @@ export function productKnowledgeFor({step,topic}={}){
 export function technicalGuidanceFor(topic){
   const q=String(topic||'').toLowerCase();
   let entry=null;
-  if(/calendly|zoom|meeting booking/.test(q))entry=TECH.calendly_zoom;
+  if(/company list|list research|research (?:paused|stopped|pause)|paused research|checkpoint|operations (?:budget|limit)|run to target|reasoning budget|register picture|criteria.*(?:understood|read|rule)|why.*(?:pause|stopped).*(?:research|list|run)/.test(q))entry=TECH.company_lists;
+  else if(/calendly|zoom|meeting booking/.test(q))entry=TECH.calendly_zoom;
   else if(/apollo/.test(q))entry=TECH.apollo;
   else if(/firecrawl/.test(q))entry=TECH.firecrawl;
   else if(/gmail|google mail/.test(q))entry=TECH.gmail;
