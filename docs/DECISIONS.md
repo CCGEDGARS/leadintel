@@ -41,5 +41,7 @@ What was decided, by whom, and why. Newest first. Each entry links its PR or com
 - **Why:** the checkbox sat far from the per-person buttons, so a click without it failed with a message at the top of the page; a dialog beside the action is just as explicit and is where the person is looking.
 
 
-## 6 Dec 2026 · Step 4 shows a lead pool estimate and adds the next best leads on one click
-Owner request. The estimate comes only from the list's own checks (hit rate, queue, near misses) and the register total; it is labelled an estimate with a confidence, never a market count, and says "Likely reached the end" after search exhaustion. "Add next 10 best leads" reuses the existing extend contract. Details: docs/project-state/2026-11-09-company-search-result-contract.md.
+## 2026-12-06 — Step 4: lead pool estimate at the top of a list; one button adds the next best leads
+- **Decided by:** Claude (lead engineer), on Edgars' request "disclose the approximate number of potential leads measured by score match … then user press the button and get best scored leads added".
+- **Decision:** the estimate comes only from the list's own checks (hit rate, queue, near misses) and the register total, shown as a range with a confidence and "not a market count"; after search exhaustion it says "Likely reached the end". "Add next 10 best leads" reuses the existing extend contract.
+- **Why:** a list showed only "N of target", so nobody knew how big the pool was or when it was used up. Details: docs/project-state/2026-11-09-company-search-result-contract.md.
