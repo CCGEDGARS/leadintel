@@ -471,7 +471,10 @@ async function refreshStatus(){
   try{
     const {response,payload}=await api('/api/integrations/ai/status');
     if(!settingsCurrent(originContext)||generation!==aiStatusGeneration)return status;
-    if(!response.ok)throw new Error(payload.error||'Unable to load AI settings');status=payload;statusKnown=true;statusUnavailable='';render();return status;
+    if(!response.ok)throw new Error(payload.error||'Unable to load AI settings');
+    // An OK response whose body could not be read (interrupted stream) parses to {}. Keep the
+    // status shape every renderer relies on instead of crashing on status.providers.find.
+    if(!Array.isArray(payload?.providers))throw new Error('AI settings could not be read. Retry.');status=payload;statusKnown=true;statusUnavailable='';render();return status;
   }catch(error){if(!settingsCurrent(originContext)||generation!==aiStatusGeneration)return status;statusUnavailable=String(error.message||error);render();toast(error.message);return status;}
 }
 async function checkApolloStatus(){
