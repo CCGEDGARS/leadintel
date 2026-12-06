@@ -5,13 +5,14 @@ const path=require('node:path');
 const {JSDOM}=require('jsdom');
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 const settle=()=>new Promise(resolve=>setTimeout(resolve,35));
-async function mount({hunterPayment=false,connection=false,aiPayment=false,saveError=''}={}){
+async function mount({hunterPayment=false,connection=false,aiPayment=false,saveError='',unreadableAi=false}={}){
  const w=new JSDOM('<div class="top-actions"></div><div id="toast"></div>',{url:'https://example.test/customer/',runScripts:'outside-only'}).window;
  const observers=[],Native=w.MutationObserver,close=w.close.bind(w);w.MutationObserver=class extends Native{constructor(fn){super(fn);observers.push(this);}};w.close=()=>{observers.forEach(o=>o.disconnect());close();};
  w.LeadIntelServerBridge={session:{authenticated:true},workspace:{id:'w1',role:'owner'},microsoftMail:{configured:true,connected:false}};
  w.LeadIntelSenderIdentity={get:()=>({})};let payment=hunterPayment;
  w.fetch=async(input,options={})=>{const route=new URL(input).pathname;let payload={role:'owner',providers:[]};
   if(options.method==='PUT'&&saveError)return {ok:false,json:async()=>({error:saveError})};
+  if(route.endsWith('/ai/status')&&unreadableAi)return {ok:true,json:async()=>{throw new SyntaxError('Unexpected end of JSON input');}};
   if(route.endsWith('/ai/status'))payload={role:'owner',providers:[{provider:'openai',name:'OpenAI',configured:true,active:true,...(aiPayment?{credit_issue:{code:'credits_exhausted',source:'customer'}}:{})}]};
   if(route.endsWith('/services/status'))payload={role:'owner',providers:[{provider:'apollo',configured:true,source:'customer',state:connection?'bad':'good',metadata:{error:'API key rejected'}},{provider:'firecrawl',configured:true,source:'customer',state:connection?'bad':'good',metadata:{remaining_credits:100,error:'Connection failed'}},{provider:'hunter',configured:true,source:'customer',state:payment?'bad':connection?'bad':'good',label:payment?'Credits exhausted':'Connection error',metadata:{remaining_verifications:payment?0:100},...(payment?{credit_issue:{code:'credits_exhausted',source:'customer'}}:{})}]};
   if(route==='/api/enrichment-policy')payload={configured:true,usage:{daily:0,monthly:0},policy:{daily_credit_limit:10,monthly_credit_limit:100}};
@@ -60,5 +61,12 @@ test('Anthropic first-time billing rejection updates card and System Health whil
   assert.equal(w.document.querySelector('[data-provider-card="anthropic"].credit-alert'),null);
   assert.equal(w.document.querySelector('#integration-health-summary.credit-alert'),null);
   assert.equal(w.document.querySelector('[data-ai-error="anthropic"]').hidden,true);
+ }finally{w.close();}
+});
+test('an OK AI status answer with an unreadable body keeps the provider list and never crashes integration rendering (2026-12-06)',async()=>{
+ // Intermittent CI failure on main 5d57c82: status=payload became {} and renderIntegrationMonitoring threw on status.providers.find.
+ const {w}=await mount({unreadableAi:true});try{
+  assert.doesNotThrow(()=>w.renderIntegrationMonitoring());assert.ok(w.document.querySelector('[data-integration="firecrawl"]'));
+  assert.match(w.document.getElementById('toast').textContent,/AI settings could not be read/);
  }finally{w.close();}
 });
