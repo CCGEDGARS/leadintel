@@ -129,3 +129,16 @@ test('an exhausted list offers one way on: Search again, not a Resume that would
  assert.equal(h.find('[data-cl="resume"]'),null);
  assert.ok(h.find('[data-cl="add-best"]'));
 });
+
+test('assessment-stage gaps count as checked companies but not as close calls (Codex review)',()=>{
+ const l=list({kept:12,rejected:0,near:0,pending:10});
+ l.incompleteChecks=Array.from({length:90},(_,i)=>({url:'https://a'+i+'.example/',company:'A '+i,status:'needs_evidence',stage:'assessment',reason:'Identity evidence incomplete'}));
+ const p=M.leadPool(l);
+ assert.equal(p.assessed,102);assert.equal(p.nearMisses,0);
+ assert.ok(p.rate<0.2,'12 of 102 is no "most companies match"');
+});
+
+test('near misses never close the upper end of a list stopped at its target (Codex review)',()=>{
+ const p=M.leadPool(list({kept:12,rejected:20,near:1,pending:0}));
+ assert.equal(p.openEnded,true);assert.equal(p.high,null);assert.equal(p.remaining,null);
+});

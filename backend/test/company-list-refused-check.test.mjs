@@ -30,6 +30,10 @@ test('a full answer the evidence check refuses is saved with the name of the che
  assert.equal(refused.status,'needs_evidence');
  assert.equal(refused.reason,'Identity, market, selected signal or commercial-fit evidence is incomplete.','the sentence the list shows is unchanged');
  assert.equal(refused.check,'identity_not_named');
+ // 6 Dec 2026 (Codex review on #1203): the lead pool counts checked companies, so an assessment-stage gap names
+ // the assessed company and its stage — it is a checked non-match, not a directory page and not a close call.
+ assert.equal(refused.company,'Factory0');
+ assert.equal(refused.stage,'assessment');
  const later=plans.filter(p=>(p.gaps||[]).length);
  assert.ok(later.length,'a later planning request carries the reviews');
  for(const p of later)for(const gap of p.gaps)assert.equal(Object.hasOwn(gap,'check'),false,'the planning request is as before');

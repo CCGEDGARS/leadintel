@@ -215,3 +215,6 @@ count". Under 10 companies checked it gives no range; with nothing queued and no
 (runToTarget, $5 checkpoint unchanged). Leads from the latest addition carry a "New" badge where their score ranks
 them. An exhausted list no longer shows a Resume button that would stop again at once. Regression:
 `customer/test/company-list-lead-pool.test.js`. Open: the estimate's accuracy is unmeasured until a live Denmark run.
+Review fixes (Codex on #1203): assessment-stage gaps now save the assessed company and `stage: assessment`, so they count
+as checked non-matches (not directory pages, not close calls); a list stopped at its target with nothing queued and no
+register total stays open-ended even with near misses. Lists saved before this change lack the stage field.

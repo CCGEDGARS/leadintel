@@ -454,9 +454,11 @@
   for(const check of list.incompleteChecks||[]){
    const d=domain(check.url);
    if(!d||!clean(check.company)||matched.has(d))continue;
-   if(check.status==='needs_evidence'||!misses.has(d))misses.set(d,check.status);
+   // An assessment-stage gap is a checked non-match, not a close call: only evidence-review gaps count as near.
+   const near=check.status==='needs_evidence'&&check.stage!=='assessment';
+   if(near||!misses.has(d))misses.set(d,near?'near':'miss');
   }
-  const nearMisses=[...misses.values()].filter(status=>status==='needs_evidence').length;
+  const nearMisses=[...misses.values()].filter(status=>status==='near').length;
   const assessed=found+misses.size;
   const queued=Math.max(0,Number(progress.pending)||0);
   const register=Number(progress.registerEstimate?.total)>0?{total:Number(progress.registerEstimate.total),registry:clean(progress.registerEstimate.registry,40)||'register'}:null;
@@ -475,7 +477,8 @@
   const confidence=exhausted?'likely complete':assessed>=40?'fair':'rough';
   // Nothing queued, no register total and the search not run out: the list stopped at its target, so the pool is
   // at least what was found and its upper end is unknown. Never present that as a closed number.
-  const openEnded=!exhausted&&!queued&&!register&&high-found<1;
+  // Near misses only estimate recovery among companies already checked; they never close the upper end (Codex, #1203).
+  const openEnded=!exhausted&&!queued&&!register;
   return {...base,state:exhausted?'exhausted':active?'growing':'open',low,high:openEnded?null:high,openEnded,remaining:openEnded?null:Math.max(0,high-found),confidence,rate};
  }
  // A saved search is a view of existing research, never a new qualification.
