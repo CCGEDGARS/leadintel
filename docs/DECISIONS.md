@@ -29,3 +29,8 @@ What was decided, by whom, and why. Newest first. Each entry links its PR or com
 - **Decided by:** Claude (lead engineer), delegated by Edgars.
 - **Decision:** a confirmed defect that can email an opted-out person, send to the wrong person, or write into the wrong workspace or list is fixed first, as a small separate PR, then work returns to priority 1 (correct results).
 - **Why:** the 3 Dec overnight audit reproduced that a manually recorded unsubscribe is not saved where the send guard checks it (P0), and that an Excel import can land in the wrong list (P1). These are small fixes, and the harm they prevent is legal and reputational, not just quality.
+
+## 2026-12-06 — Event invitations: readiness shown early, required only at Prepare
+- **Decided by:** Claude (lead engineer), under Edgars' 3–4 Dec charge to make the flow practical.
+- **Decision:** meeting details stay optional when saving an event and choosing companies (unchanged), but the missing ones are named in Profile and in the writer, and *Prepare* is disabled until they exist. Invitation dates are written for people ("10–12 October 2027"); older drafts with ISO dates remain valid.
+- **Why:** the flow let users finish Companies and Buyers and only then fail with internal field names. Making the details mandatory up front would slow the common "find companies first" path; naming them early keeps that path and removes the dead end.

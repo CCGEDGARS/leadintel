@@ -53,3 +53,6 @@
 #message-studio #event-message-context{font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 #message-studio .event-message-content>button{margin:6px 8px 6px 0}
 @media(max-width:600px){#message-studio #event-message-panel>summary{padding:16px;gap:8px;grid-template-columns:14px minmax(0,1fr)}#message-studio #event-message-badge{grid-column:2;justify-self:start}#message-studio .event-message-content{padding:0 16px 16px}}
+
+/* Invitation readiness beside the primary action (2026-12-06). */
+#event-invitation-readiness{flex-basis:100%;margin:0;font-size:13px;line-height:1.5;color:#6b4a00}#event-invitation-readiness[data-state=ready]{color:#175d48}#event-invitation-readiness:empty{display:none}#event-invitation-readiness .event-readiness-add{margin-left:8px;padding:2px 10px;border:1px solid #c9a55c;border-radius:999px;background:#fff6e3;color:#6b4a00;font:inherit;font-weight:650;cursor:pointer}

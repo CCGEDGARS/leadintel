@@ -5,3 +5,6 @@
 @media(max-width:720px){.ec-columns{grid-template-columns:1fr}.ec-stage{padding:15px}.ec-actions button{flex:1}.ec-member summary span{float:none;display:block;margin-top:4px}}
 
 .ec-routes{padding-top:12px;border-top:1px solid #d5e4db}.ec-routes button:last-child{background:#18382c;color:white;border-color:#18382c}.ec-add-company,.ec-existing-contacts,.ec-writer-audience,.ec-assistant{margin:16px 0;padding:14px;border:1px solid #d5e4db;border-radius:10px;background:white}.ec-add-company>summary,.ec-existing-contacts>summary,.ec-writer-audience>summary,.ec-assistant>summary{cursor:pointer;font-weight:650}.ec-draft-text{white-space:pre-wrap;line-height:1.65}.ec-assistant-preview{margin:16px 0;padding:16px;background:#f4f8f5;border-radius:10px}.ec-stage .ec-recipient{display:flex;gap:12px;align-items:center}.ec-stage .ec-recipient span{min-width:0}.ec-stage .ec-recipient small{display:block}.ec-stage select{width:100%;padding:11px;border:1px solid #c5dacf;border-radius:9px;font:inherit;background:white;margin-top:6px}
+
+/* Event invitations: name the missing meeting details before preparing (2026-12-06). */
+.ec-event-gaps{display:grid;gap:4px;margin:10px 0 12px;padding:10px 12px;background:#fff6e3;border:1px solid #ecd3a2;border-radius:8px;color:#6b4a00;line-height:1.5}.ec-event-gaps span{font-size:13px}
