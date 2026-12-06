@@ -40,3 +40,6 @@ What was decided, by whom, and why. Newest first. Each entry links its PR or com
 - **Decision:** *Send all*, *Send now* (one person) and *Queue* each ask once in a dialog that names who gets what and from which mailbox; the "I authorise delivery" checkbox is removed. Approving one person from their own opened card no longer needs the page-level "I reviewed" box (Approve all still does). Nothing else about sending changed: owner-only, approved draft only, confirmed email only, idempotent per person, suppression and identity checks on the server.
 - **Why:** the checkbox sat far from the per-person buttons, so a click without it failed with a message at the top of the page; a dialog beside the action is just as explicit and is where the person is looking.
 
+
+## 6 Dec 2026 · Step 4 shows a lead pool estimate and adds the next best leads on one click
+Owner request. The estimate comes only from the list's own checks (hit rate, queue, near misses) and the register total; it is labelled an estimate with a confidence, never a market count, and says "Likely reached the end" after search exhaustion. "Add next 10 best leads" reuses the existing extend contract. Details: docs/project-state/2026-11-09-company-search-result-contract.md.
