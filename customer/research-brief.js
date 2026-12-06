@@ -94,5 +94,22 @@ function opening(context={}){
  if(!/^(?:your|you)\b/.test(statement))statement='that '+statement;
  return {text:'I noticed '+statement+'.',quote:sentence,url:trigger.url,verification:trigger.verification};
 }
-return Object.freeze({VERSION,SIGNAL_POLICY,signalPriority,build,safe,evidenceRows,supports,opening});
+// 6 Dec 2026, the owner (Layer-3 quality gate, built as code). Before Messages writes, check the selected buyer's brief
+// against what a message needs. Advisory: thin evidence is named here, at Buyers, instead of surfacing later as a
+// generic opening. It never blocks Proceed and never changes which facts a message may use.
+const HANDOFF_VERSION='message-handoff-20261206-v1';
+function messageHandoff(brief){
+ if(!brief?.buyer)return null;
+ const items=[],add=(key,label,status,detail)=>items.push({key,label,status,detail:clean(detail).slice(0,300)});
+ const b=brief.buyer;
+ add('buyer','Named buyer with a role',b.name&&b.title?'pass':'gap',b.name&&b.title?b.name+' · '+b.title.replace(/^As\s+/i,''):'The selected buyer has no name or role recorded.');
+ add('role','Role confirmed on an official source',b.verified?'pass':'gap',b.verified?'Confirmed on the company’s own page':'Not yet confirmed on an official source — check the title before relying on it in a message.');
+ const facts=(brief.facts||[]).length,usable=brief.signalSelection?.usable===true;
+ add('opening','Source-backed opening',usable?'pass':'gap',usable?'A current, sourced company observation can open the message':facts?facts+' sourced company fact'+(facts===1?'':'s')+', but none is a current, unqualified development — the message keeps the approved opening without a company event':'No sourced company fact yet — resume company research for a personal opening.');
+ add('relevance','Offer relevance stated',(brief.hypotheses||[]).length?'pass':'gap',(brief.hypotheses||[]).length?'Linked to your priority offers (a hypothesis to confirm in conversation)':facts?'Add priority offers to your Profile so relevance can be stated.':'Needs a sourced company fact before relevance can be stated.');
+ const passed=items.filter(i=>i.status==='pass').length,missing=items.filter(i=>i.status==='gap');
+ const short={buyer:'buyer identity',role:'role confirmation',opening:'sourced opening',relevance:'offer relevance'};
+ return {version:HANDOFF_VERSION,items,passed,total:items.length,status:missing.length?'thin':'ready',summary:missing.length?passed+' of '+items.length+' message checks pass · missing '+missing.map(i=>short[i.key]).join(', '):'Ready for Messages · all '+items.length+' checks pass'};
+}
+return Object.freeze({VERSION,SIGNAL_POLICY,signalPriority,build,safe,evidenceRows,supports,opening,messageHandoff,HANDOFF_VERSION});
 });
