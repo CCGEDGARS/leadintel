@@ -7,7 +7,7 @@ function render({empty=false,loading=false,rolesChanged=false,confirmedIds=['0',
  const dossier=Dossier.reconcile(['openai','gemini'].map(provider=>({provider,webSearch:true,status:'complete',facts,people:[],channels:[],sources:['https://example.com/news'],extractedSources:['https://example.com/news'],gaps:[]})),{company:'Example',domain:'example.com'});
  const candidate={domain:'example.com',company:'Example',buyerSearchMode:'user_selected_qualified',people:empty?[]:people,peopleStatus:loading?'loading':'complete',buyerRolesChanged:rolesChanged,buyerRoles:['Executive leadership','Procurement Director','Operations Director'],buyerDiscovery:{companyDossier:dossier,checkedAt:new Date().toISOString(),found:6}};
  const ctx={buyerCardLayouts:new WeakMap(),buyerRecheckLayouts:new WeakSet(),bridge:()=>null,verifiedBuyerEmail:(_candidate,person)=>confirmedIds.includes(person.id)?person.id+'@example.com':'',window:{LeadIntelCompanyDossierUi:UI},LeadIntelDiscovery:D,canonicalDomain:D.canonicalDomain,esc:v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'),mainState:()=>({}),loadMeta:()=>meta,saveMeta:value=>{meta=value;},enrichmentResults:new Map(),selectedBuyerEnrichment:new Set(),buyerCompanyRemovalPending:new Set(),buyerCompanySavePending:new Set(),buyerCompanySaved:()=>false,crmAuthenticated:()=>true,candidateBuyerRoles:()=>candidate.buyerRoles,personKey:(c,p)=>p.id,selectedBuyerKey:(c,p)=>p.id,linkedInSearchUrl:()=>'',buyerQualificationHtml:()=>'<p>Current role supported</p>',buyerContactRows:()=>'<div>Company email: not confirmed</div>',enrichmentResultHtml:()=>'',prospectContactControls:()=>'<button>Find email</button>',buyerResearchProgressHtml:()=>'<p role="status">Researching decision-makers…</p>',buyerQualitySupervisorHtml:()=>'<section class="buyer-quality-supervisor">Buyer quality · Needs attention</section>',companyContactDossierHtml:()=>'<details class="company-contact-dossier"><summary>All company contacts</summary></details>',buyerProviderStatusHtml:()=>'<p>Research incomplete</p>',buyerResearchAccountabilityHtml:()=>'<details><summary>Research accountability</summary></details>'};
- vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('function buyerActionIdentity('),source.indexOf('function captureBuyerAction(')),ctx);vm.runInContext(source.slice(source.indexOf('function renderSelectedProspects('),source.indexOf('function renderPipeline(')),ctx);
+ vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('function buyerActionIdentity('),source.indexOf('function captureBuyerAction(')),ctx);vm.runInContext(source.slice(source.indexOf('function briefPerson('),source.indexOf('function selectedEmailBuyer(')),ctx);vm.runInContext(source.slice(source.indexOf('function renderSelectedProspects('),source.indexOf('function renderPipeline(')),ctx);
  const rows=Array.from({length:companies},(_,i)=>i?{...structuredClone(candidate),domain:`company${i}.example`,company:`Company ${i}`} :candidate);
  ctx.buyerSelectionRows=()=>[...rows].sort((a,b)=>Number(b.domain===meta.activeBuyerCompanyDomain)-Number(a.domain===meta.activeBuyerCompanyDomain));
  const dom=new JSDOM('<div id="customer-pipeline"></div>'),doc=dom.window.document;ctx.document=doc;ctx.$=id=>doc.getElementById(id);
@@ -127,4 +127,17 @@ test('collapsed company summaries retain active research and error visibility',(
  const r=render({companies:3});r.rows[1].peopleStatus='loading';r.rows[2].peopleStatus='error';r.ctx.renderPipeline();
  assert.match(r.doc.querySelector('[data-open-buyer-company="company1.example"]').textContent,/Research in progress/);
  assert.match(r.doc.querySelector('[data-open-buyer-company="company2.example"]').textContent,/Research needs attention/);r.dom.window.close();
+});
+
+test('the Ready for Messages check describes the buyer selected now, before Proceed installs a recipient',()=>{
+ // Codex finding on #1198: scriptBuyer exists only after Proceed, so the check never appeared at the handoff
+ // it assesses, and a later visit could show the previous recipient. Selection wins; scriptBuyer is the fallback.
+ const selected=render({meta:{selectedEmailBuyer:{domain:'example.com',personId:'2',channel:'email'},scriptBuyer:{domain:'example.com',personId:'0'}}});
+ const checks=selected.doc.querySelectorAll('.handoff-check');
+ assert.ok([...checks].some(node=>node.textContent.includes('Ready for Messages')));
+ assert.match(selected.doc.querySelector('.company-message-brief').textContent,/Anna Buyer2/);
+ const fallback=render({meta:{scriptBuyer:{domain:'example.com',personId:'1'}}});
+ assert.match(fallback.doc.querySelector('.company-message-brief').textContent,/Anna Buyer1/);
+ const neither=render({});
+ assert.ok(![...neither.doc.querySelectorAll('.handoff-check')].some(node=>node.textContent.includes('Ready for Messages')));
 });

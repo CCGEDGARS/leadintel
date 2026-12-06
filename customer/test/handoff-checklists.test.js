@@ -84,3 +84,29 @@ test('checks are versioned so a later rubric change is traceable',()=>{
  assert.equal(M.HANDOFF_VERSION,'company-handoff-20261206-v1');
  assert.equal(B.HANDOFF_VERSION,'message-handoff-20261206-v1');
 });
+
+test('the Companies check survives the Buyers save/reload normalization',()=>{
+ const D=require('../discovery-engine.js');
+ const thin={...strong,quality:null};
+ const handoff=M.companyHandoff(thin);
+ const state=D.normalizeDiscoveryState({selectedProspects:[{company:'Nordisk Stål',domain:'nordisk.dk',website:'https://nordisk.dk/',market:'Denmark',people:[],buyerSearchMode:'user_selected_target',companyListEvidence:thin,companyListHandoff:handoff}]});
+ const kept=state.selectedProspects[0];
+ assert.equal(kept.companyListEvidence,undefined,'the raw row is still narrowed on reload');
+ assert.deepEqual(kept.companyListHandoff,handoff);
+ const again=D.normalizeDiscoveryState(JSON.parse(JSON.stringify(state))).selectedProspects[0];
+ assert.deepEqual(again.companyListHandoff,handoff);
+ globalThis.LeadIntelCompanyLists=M;
+ try{
+  const html=require('../company-dossier-ui.js').briefHtml(again,{});
+  assert.match(html,/Handed over from Companies:<\/strong> 6 of 7 brief checks pass · missing evidence review/);
+ }finally{delete globalThis.LeadIntelCompanyLists;}
+});
+
+test('a stored check is bounded and cannot claim keys or statuses outside the rubric',()=>{
+ const D=require('../discovery-engine.js');
+ assert.equal(D.safeCompanyListHandoff({version:'other',items:[{key:'website',status:'pass'}]}),null);
+ const s=D.safeCompanyListHandoff({version:'company-handoff-20261206-v1',summary:'x',items:[{key:'website',status:'pass',label:'Official website',detail:'a.dk'},{key:'invented',status:'pass'},{key:'score',status:'maybe'},{key:'review',status:'gap',label:'Evidence review recorded',detail:'d'.repeat(900)}]});
+ assert.deepEqual(s.items.map(i=>i.key),['website','review']);
+ assert.equal(s.items[1].detail.length,300);
+ assert.equal(s.status,'thin');
+});
