@@ -68,3 +68,17 @@ test('research activation restores the requested saved event before the campaign
  const r=ui();let main=JSON.parse(r.w.localStorage.getItem(KEY));main.eventCampaigns=M.save(M.save({}, {id:'a',name:'Event A',startDate:'2099-01-01',endDate:'2099-01-02',roles:'Engineering Director'}),{id:'b',name:'Event B',startDate:'2099-02-01',endDate:'2099-02-02',roles:'CFO'});main.eventCampaigns=M.activate(main.eventCampaigns,'b');r.w.localStorage.setItem(KEY,JSON.stringify(main));
  await r.w.LeadIntelEventCampaignUI.activateForCampaign('a');assert.equal(M.active(JSON.parse(r.w.localStorage.getItem(KEY)).eventCampaigns).id,'a');assert.equal(M.active(JSON.parse(r.w.localStorage.getItem(KEY)).eventCampaigns).roles,'Engineering Director');await assert.rejects(r.w.LeadIntelEventCampaignUI.activateForCampaign('missing'),/saved event|unavailable/i);r.w.close();
 });
+test('setup names the invitation details still missing and Add now opens the exact field (2026-12-06)',()=>{
+ const r=ui();complete(r);r.field('name').dispatchEvent(new r.w.Event('input',{bubbles:true}));
+ const readiness=r.d.getElementById('event-invitation-readiness');assert.equal(readiness.dataset.state,'missing');
+ assert.match(readiness.textContent,/Why should they meet you\?/);assert.match(readiness.textContent,/Meeting point/);assert.doesNotMatch(readiness.textContent,/visitValue|meetingPoint/);
+ readiness.querySelector('button').click();assert.equal(r.d.activeElement,r.field('visitValue'));assert.equal(r.d.getElementById('event-invitation-details').open,true);
+ r.field('visitValue').value='Compare installation plans.';r.field('meetingPoint').value='Hall A';r.field('meetingPoint').dispatchEvent(new r.w.Event('input',{bubbles:true}));
+ assert.equal(readiness.dataset.state,'ready');assert.match(readiness.textContent,/complete/);
+ r.w.LeadIntelEventCampaignUI.setup({focus:'meetingPoint'});assert.equal(r.d.activeElement,r.field('meetingPoint'));assert.match(r.status(),/“Meeting point”/);
+ r.w.close();
+});
+test('website analysis clears a stale invalid marker on the fields it fills (2026-12-06)',async()=>{
+ const r=ui();r.field('name').setAttribute('aria-invalid','true');r.field('website').value='https://forum.test/';r.w.fetch=async()=>({ok:true,json:async()=>({data:{markdown:'# Future Forum\nCity: Herning'}})});
+ await r.d.querySelector('#event-website-analyze').onclick();assert.equal(r.field('name').value,'Future Forum');assert.equal(r.field('name').hasAttribute('aria-invalid'),false);r.w.close();
+});

@@ -41,3 +41,18 @@ test('Prepare event CTA is readable and opens/closes its event editor without al
  assert.equal(JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).eventCampaigns.campaigns[0].name,'Industry Forum');
  w.close();
 });
+test('validation errors use plain field names and carry the fields to focus (2026-12-06)',()=>{
+ assert.throws(()=>M.validate({...campaign,role:'visitor',meetingPoint:'',visitValue:''}),error=>/Why should they meet you\?/.test(error.message)&&/Meeting point/.test(error.message)&&!/visitValue|meetingPoint/.test(error.message)&&error.fields.includes('meetingPoint')&&error.field==='visitValue');
+ assert.deepEqual(M.invitationGaps({...campaign,role:'visitor',meetingPoint:''}),['meetingPoint']);assert.deepEqual(M.invitationGaps(campaign),[]);
+ assert.throws(()=>M.save({},{name:'Fair',bookingUrl:'http://x.test'}),/Booking link must be a full https:\/\/ link/);
+});
+test('archived events never block saving a new event; ten live events still do (2026-12-06)',()=>{
+ let s={};for(let i=0;i<10;i++)s=M.save(s,{id:'e'+i,name:'Event '+i});assert.throws(()=>M.save(s,{name:'Eleventh'}),/Archive an event/);
+ s=M.archive(s,'e2');s=M.save(s,{name:'Eleventh'});assert.equal(s.campaigns.length,10);assert.ok(s.campaigns.some(c=>c.name==='Eleventh'));assert.ok(!s.campaigns.some(c=>c.id==='e2'));
+});
+test('invitations show dates the way people write them and still accept older ISO drafts (2026-12-06)',()=>{
+ assert.equal(M.eventDates({startDate:'2099-10-10',endDate:'2099-10-10'}),'10 October 2099');assert.equal(M.eventDates(campaign),'10–12 October 2099');assert.equal(M.eventDates({startDate:'2099-09-30',endDate:'2099-10-02'}),'30 September – 2 October 2099');assert.equal(M.eventDates({startDate:'2099-12-30',endDate:'2100-01-02'}),'30 December 2099 – 2 January 2100');
+ const d=M.draft(campaign,essentials,{name:'Robin Smith'});assert.match(d.message,/will be exhibiting at Industry Forum in Berlin, 10–12 October 2099/);assert.doesNotMatch(d.message,/2099-10-1/);M.validateDraft(campaign,d,essentials);
+ M.validateDraft(campaign,{...d,message:d.message.replace('10–12 October 2099','2099-10-10 – 2099-10-12')},essentials);assert.throws(()=>M.validateDraft(campaign,{...d,message:d.message.replace('10–12 October 2099','soon')},essentials),/retain the event, dates/);
+ const visitor=M.draft({...campaign,role:'visitor',meetingPoint:'Lobby'},essentials);assert.match(visitor.message,/will be at Industry Forum in Berlin/);assert.doesNotMatch(visitor.message,/attending in Berlin/);
+});
