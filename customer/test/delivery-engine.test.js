@@ -127,3 +127,17 @@ test('learning recommendations are generated in selected Latvian',()=>{
   assert.doesNotMatch(summary.recommendations[0],/consultative/i);
   assert.doesNotMatch(summary.recommendations[0],/\b(?:sends|reply rate|Keep prioritizing)\b/i);
 });
+
+test('activity history is per recipient; legacy company-level events still show for both (audit 7 Dec 2026, finding 6)',()=>{
+  const {activityForRecord}=require('../delivery-engine.js');
+  const benPackage=approveMessage({...approvedPackage,drafts:{...approvedPackage.drafts,emailBody:'Hello Ben,\n\nI noticed your expansion programme. Would it be useful to compare options?\n\nBest,'}},{email:'ben@example.com',name:'Ben Fixture'});
+  let state=confirmSend(emptyState(),approvedPackage,'anna@example.com','2026-08-23T09:00:00.000Z').state;
+  const ben=confirmSend(state,benPackage,'ben@example.com','2026-08-23T09:05:00.000Z');assert.equal(ben.error,'');state=ben.state;
+  state.activity.push({id:'legacy',type:'message.sent',domain:'example.com',at:'2026-08-01T09:00:00.000Z'});
+  const anna=state.opportunities.find(row=>row.recipientEmail==='anna@example.com'),benRecord=state.opportunities.find(row=>row.recipientEmail==='ben@example.com');
+  assert.ok(anna&&benRecord&&anna.id!==benRecord.id);
+  const annaRows=activityForRecord(state,anna),benRows=activityForRecord(state,benRecord);
+  assert.deepEqual(annaRows.filter(r=>r.recordId).map(r=>r.recordId),[anna.id]);
+  assert.deepEqual(benRows.filter(r=>r.recordId).map(r=>r.recordId),[benRecord.id]);
+  assert.ok(annaRows.some(r=>r.id==='legacy')&&benRows.some(r=>r.id==='legacy'),'old events stay visible as company history');
+});

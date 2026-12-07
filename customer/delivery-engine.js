@@ -126,7 +126,7 @@
       signals:splitSignals(value?.signals)
     };
   }
-  function normalizeActivity(value){return {id:clean(value?.id)||eventId("event",value?.domain||"activity",value?.at),type:clean(value?.type).slice(0,80),domain:normalizeDomain(value?.domain),at:safeIso(value?.at),category:clean(value?.category).slice(0,80),stage:clean(value?.stage).slice(0,80)};}
+  function normalizeActivity(value){return {id:clean(value?.id)||eventId("event",value?.domain||"activity",value?.at),type:clean(value?.type).slice(0,80),domain:normalizeDomain(value?.domain),at:safeIso(value?.at),category:clean(value?.category).slice(0,80),stage:clean(value?.stage).slice(0,80),recordId:clean(value?.recordId).slice(0,160)};}
   function normalizeDeliveryState(value){
     const source=value&&typeof value==="object"?value:{};
     const opportunities=Array.isArray(source.opportunities)?source.opportunities.map(normalizeOpportunity).filter(item=>item.domain):[];
@@ -157,6 +157,7 @@
     if(index>=0)next.opportunities[index]=normalized;else next.opportunities.unshift(normalized);
     next.selectedDomain=normalized.domain||next.selectedDomain;return next;
   }
+  function activityForRecord(state,record,domain=record?.domain){const rows=normalizeDeliveryState(state).activity,key=normalizeDomain(domain);return rows.filter(item=>item.recordId?(!record||item.recordId===record.id):(!key||item.domain===key));}
   function addActivity(state,event){const next=normalizeDeliveryState(state);next.activity.unshift(normalizeActivity(event));return next;}
 
   function buildSentCrmActivity(packageItem,record={},options={}){
@@ -179,7 +180,7 @@
     if(existing.sentAt)return {state:base,record:existing,error:'',duplicate:true};
     const when=safeIso(at);
     const record=normalizeOpportunity({...existing,domain,threadId:metadata.threadId,providerMessageId:metadata.providerMessageId,personId:packageItem.selectedPersonId,approvedAt:packageItem.approvedAt,company:clean(packageItem?.company)||existing.company,subject:Outreach?.buildApprovedSendPayload?.(packageItem,email)?.subject||packageItem.drafts?.emailSubject,bodyText:Outreach?.buildApprovedSendPayload?.(packageItem,email)?.textBody||packageItem.drafts?.emailBody,recipientEmail:email,sentAt:when,deliveryChannel:metadata.deliveryChannel||"gmail-compose",tone:clean(packageItem?.drafts?.tone||existing.tone).toLowerCase(),market:clean(packageItem?.dossier?.market||existing.market),offer:clean(packageItem?.dossier?.recommendedOffer||existing.offer),signals:splitSignals(packageItem?.dossier?.matchedSignals||existing.signals),replies:existing.replies||[],latestReplyCategory:existing.latestReplyCategory||"",outcomeStage:existing.outcomeStage||"",outcomeAt:existing.outcomeAt||""});
-    let next=upsertOpportunity(base,record);next=addActivity(next,{id:eventId("sent",domain,when),type:"message.sent",domain,at:when,stage:"Contacted"});
+    let next=upsertOpportunity(base,record);next=addActivity(next,{id:eventId("sent",domain,when),type:"message.sent",domain,at:when,stage:"Contacted",recordId:record.id});
     next.selectedPackageKey=packageKey(packageItem);next.selectedRecordId="";return {state:next,record:next.opportunities.find(item=>item.id===record.id),error:""};
   }
 
@@ -201,7 +202,7 @@
     const body=cleanMultiline(text);if(!body)return {state:base,record:base.opportunities[index],error:"Reply text required"};
     const when=safeIso(at);const category=classifyReply(body);const record={...base.opportunities[index]};
     record.replies=[{id:eventId("reply",key,when),text:body.slice(0,12000),category,at:when},...(record.replies||[])];record.latestReplyCategory=category;
-    let next=upsertOpportunity(base,record);const stage="Replied";next=addActivity(next,{id:eventId("reply-event",key,when),type:"reply.received",domain:key,at:when,category,stage});
+    let next=upsertOpportunity(base,record);const stage="Replied";next=addActivity(next,{id:eventId("reply-event",key,when),type:"reply.received",domain:key,at:when,category,stage,recordId:record.id});
     return {state:next,record:next.opportunities.find(item=>item.id===record.id),error:""};
   }
 
@@ -212,7 +213,7 @@
     const record={...base.opportunities[index]};const current=record.outcomeStage;
     const rank={"":0,Meeting:1,Proposal:2,Won:3,Lost:3};
     if(!current||rank[stage]>rank[current]){record.outcomeStage=stage;record.outcomeAt=safeIso(at);}
-    let next=upsertOpportunity(base,record);next=addActivity(next,{id:eventId("outcome",key,at),type:"outcome.recorded",domain:key,at:safeIso(at),stage:record.outcomeStage||stage});
+    let next=upsertOpportunity(base,record);next=addActivity(next,{id:eventId("outcome",key,at),type:"outcome.recorded",domain:key,at:safeIso(at),stage:record.outcomeStage||stage,recordId:record.id});
     return {state:next,record:next.opportunities.find(item=>item.id===record.id),error:""};
   }
 
@@ -268,5 +269,5 @@
     return {metrics:{sent:records.length,replied,replyRate:percent(replied,records.length),meetings,meetingRate:percent(meetings,records.length),proposals,won,lost,winRate:percent(won,won+lost)},byTone,byMarket,byOffer,bySignal,recommendations:recommendations.slice(0,6),minimumSample:sample};
   }
 
-  return {CONNECTOR,OUTCOME_STAGES,CRM_ORDER,submissionStorageKey,readSubmissionReceipt,saveSubmissionReceipt,packageKey,approvedDeliveryPackages,approvedRecipient,findDeliveryRecord,normalizeEmail,buildGmailComposeUrl,buildSentCrmActivity,confirmSend,classifyReply,recordReply,recordOutcome,recommendedPipelineStage,buildLearningSummary,normalizeDeliveryState,crmRecordSnapshot,restoreCrmHistory};
+  return {CONNECTOR,activityForRecord,OUTCOME_STAGES,CRM_ORDER,submissionStorageKey,readSubmissionReceipt,saveSubmissionReceipt,packageKey,approvedDeliveryPackages,approvedRecipient,findDeliveryRecord,normalizeEmail,buildGmailComposeUrl,buildSentCrmActivity,confirmSend,classifyReply,recordReply,recordOutcome,recommendedPipelineStage,buildLearningSummary,normalizeDeliveryState,crmRecordSnapshot,restoreCrmHistory};
 });
