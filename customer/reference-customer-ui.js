@@ -85,8 +85,12 @@ let pdfModule=null;
   }
   function switchSegment(value){const modal=ensureModal(),targets=value==='targets',market=value==='market',dialog=modal.querySelector('.reference-customer-dialog');dialog.classList.toggle('show-targets',targets);dialog.classList.toggle('show-market',market);dialog.classList.toggle('known-company-manager',targets);modal.querySelector('#target-companies-panel').hidden=!targets;modal.querySelector('#market-intelligence-panel').hidden=!market;for(const button of modal.querySelectorAll('[data-company-segment]')){button.hidden=targets?button.dataset.companySegment!=='targets':button.dataset.companySegment==='targets';if(button.dataset.companySegment===(targets?'targets':market?'market':'customers'))button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');}if(targets)renderTargets();if(market)root.LeadIntelProfileMarket?.mount?.(modal.querySelector('#market-intelligence-host'));}
 
-  function open(segment='customers'){const modal=ensureModal();modal.hidden=false;switchSegment(segment);render();}
-  function close(){const modal=document.getElementById('reference-customer-modal');if(modal)modal.hidden=true;}
+  // Escape closes the dialog and focus goes back to the button that opened it, like every other LeadIntel dialog
+  // (audit 7 Dec 2026, second round). An open inner confirmation handles Escape first.
+  let opener=null;
+  function open(segment='customers'){const modal=ensureModal();if(modal.hidden)opener=document.activeElement instanceof HTMLElement?document.activeElement:null;modal.hidden=false;switchSegment(segment);render();if(!modal.contains(document.activeElement))modal.querySelector('.reference-customer-dialog header button')?.focus();}
+  function close(){const modal=document.getElementById('reference-customer-modal');if(!modal||modal.hidden)return;modal.hidden=true;const back=opener;opener=null;if(back?.isConnected)back.focus();}
+  document.addEventListener('keydown',event=>{if(event.key!=='Escape'||event.defaultPrevented)return;const modal=document.getElementById('reference-customer-modal');if(!modal||modal.hidden||document.querySelector('[data-li-confirm]'))return;const inner=modal.querySelector('[data-reference-clear-confirm]');if(inner&&!inner.hidden)return;event.preventDefault();close();});
   function targets(state){return Ref.normalizeTargetCompanies(state.targetCompanies,state.website||state.profile?.website);}
   function renderTargets(){
     const modal=ensureModal(),state=ensureState(readState()),items=targets(state);

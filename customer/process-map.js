@@ -31,13 +31,13 @@
  * import './reference-customer-table-detection.js?v=20260911-reference-missing-info-v1';
  * import './reference-customer-smart-import.js?v=20260923-reference-interface-v1&audit-fixes=20261207-v1';
  * import './reference-customer-ai.js?v=20260911-invalid-json-recovery-v1&reference-similarity=20260930-v1&research-pipeline=20260930-v1';
- * import './reference-customer-ui.js?v=20260927-opportunity-map-durable-v1&opportunity-context=1&reference-discovery=5&reference-similarity=20260930-v1';
+ * import './reference-customer-ui.js?v=20260927-opportunity-map-durable-v1&opportunity-context=1&reference-discovery=5&reference-similarity=20260930-v1&audit-round2=20261207-v1';
  * import './reference-customer-clear-list.js?v=20260923-reference-interface-v1';
  * import './reference-customer-website-enrichment.js?v=20260923-reference-interface-v1&reference-discovery=5';
  * import './reference-customer-ai-runtime.js?v=20260927-opportunity-map-durable-v1&reference-discovery=5&reference-similarity=20260930-v1&research-pipeline=20260930-v1';
  * import './reference-customer-launcher.js?v=20260927-opportunity-map-durable-v1&reference-discovery=5&reference-similarity=20260930-v1';
  * import './lookalike-discovery.js?v=20260930-contact-suppression-v1&opportunity-context=1&reference-discovery=5&reference-similarity=20260930-v1&commercial-evidence=20261002-v2&qualification=20261003-qualified-v2';
- * import './intelligence-sources-ui.js?v=20260915-preferred-sources-v1&app-dialogs=20261017-v1';
+ * import './intelligence-sources-ui.js?v=20260915-preferred-sources-v1&app-dialogs=20261017-v1&audit-round2=20261207-v1';
  * import './profile-action-runtime.js?v=20260924-friendly-workflow-labels-v1';
  * import './outreach-automation-loader.js?v=20260930-contact-suppression-v1&qualification=20261003-qualified-v2&app-dialogs=20261017-v1&messages-reliability=20261031-v1&delivery-reliability=20261031-v1&delivery-setup=20261119-v1';
  * import './copilot-loader.js?v=20261011-business-research-v1&book-skills=20261027-v1&audit-fixes=20261207-v1';
