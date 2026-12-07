@@ -27,7 +27,10 @@ rm -f .vercel-static/customer/vercel.json
 release_sha="${VERCEL_GIT_COMMIT_SHA:-${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || printf 'unknown')}}"
 # The backend deploys only for commits that touch the Backend CI paths. Name the newest such commit so the page's
 # update notice waits until that Worker release is live (audit 7 Dec 2026, finding 7). Left out when no such commit is in the clone.
-backend_paths=$(sed -n '/^    paths:/,/^[^ ]/p' .github/workflows/backend-ci.yml | sed -n "s/^      - '\(.*\)'$/\1/p")
+backend_paths=""
+if [[ -f .github/workflows/backend-ci.yml ]]; then
+  backend_paths=$(sed -n '/^    paths:/,/^[^ ]/p' .github/workflows/backend-ci.yml | sed -n "s/^      - '\(.*\)'$/\1/p")
+fi
 backend_sha=""
 if [[ -n "$backend_paths" ]]; then
   # In a shallow clone the boundary commit looks as if it changed every file, so it never counts.
