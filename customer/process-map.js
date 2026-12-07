@@ -177,6 +177,12 @@ function renderStageGuide(stage){
   if(kicker)kicker.textContent=`Stage ${stage.id} · ${stageStatusLabel(stage)}`;
   if(title)title.textContent=stage.name;
   if(progress)progress.textContent=`${stage.requiredCompleted} of ${stage.requiredTotal} required ${stage.requiredTotal===1?'step':'steps'}`;
+  // The sidebar already lists each stage's steps, so the page keeps them folded behind one toggle and leads with
+  // the next action; the work itself starts higher on the page (audit 7 Dec 2026, finding 8).
+  if(guide.dataset.stepsOpen!=='true')guide.dataset.stepsOpen='false';
+  let toggle=guide.querySelector('[data-stage-steps-toggle]');
+  if(!toggle&&progress){toggle=document.createElement('button');toggle.type='button';toggle.className='journey-steps-toggle';toggle.dataset.stageStepsToggle='true';toggle.addEventListener('click',()=>{const open=guide.dataset.stepsOpen!=='true';guide.dataset.stepsOpen=String(open);toggle.textContent=open?'Hide steps':'Show steps';toggle.setAttribute('aria-expanded',String(open));});progress.after(toggle);}
+  if(toggle){const open=guide.dataset.stepsOpen==='true';toggle.textContent=open?'Hide steps':'Show steps';toggle.setAttribute('aria-expanded',String(open));}
   let next=guide.querySelector('[data-stage-next-action]');
   if(next&&next.tagName!=='BUTTON'){const button=document.createElement('button');button.type='button';button.dataset.stageNextAction='true';button.className='journey-next-action';next.replaceWith(button);next=button;}
   if(next){

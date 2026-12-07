@@ -108,3 +108,15 @@ body{font-size:var(--type-body)}.brand small{font-size:var(--type-micro)}.autosa
   .page-shell .steps :is(.sidebar-expand,.sidebar-substeps button){min-height:44px}
   .page-shell :is(.topbar-save,.topbar-ws,.account-menu-btn){min-height:44px}
 }
+
+/* Audit 7 Dec 2026, finding 8: the stage guide leads with its next action; the step list (also in the sidebar)
+   folds behind Show steps, and a ready page check is one quiet line. */
+.journey-stage-guide header{flex-wrap:wrap}
+.journey-stage-guide .journey-steps-toggle{margin-left:auto;border:0;background:none;color:#0d5d4f;font:600 13px/1.4 inherit;padding:4px 2px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.journey-stage-guide .journey-steps-toggle:focus-visible{outline:2px solid #0d684f;outline-offset:3px;border-radius:4px}
+.journey-stage-guide[data-steps-open=false] .stage-mini-steps,.journey-stage-guide[data-steps-open=false] .journey-optional{display:none}
+.journey-stage-guide[data-steps-open=false]>p{margin:12px 0 0}
+.journey-stage-guide>.page-quality{margin:10px 0 0;padding:8px 2px 0}
+.journey-stage-guide>.page-quality[data-state=ready]:not([open]){border-top:0;padding-top:2px}
+.journey-stage-guide header>div>[data-stage-guide-title]{display:none}
+@media(max-width:680px){.journey-stage-guide header{align-items:flex-start;gap:6px 12px}.journey-stage-guide .journey-steps-toggle{margin-left:0}}
