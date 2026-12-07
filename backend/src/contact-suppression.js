@@ -35,4 +35,9 @@ export async function markContactBounced(db,workspaceId,address){
   const result=await db.prepare("UPDATE crm_contacts SET email_status='bounced',updated_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND normalized_email=? AND COALESCE(email_status,'')<>'bounced'").bind(workspaceId,email).run();
   return Number(result?.meta?.changes||0);
 }
+// A one-off Delivery send to an address that already bounced cannot arrive and hurts the mailbox's reputation.
+export async function isContactBounced(db,workspaceId,address){
+  const email=normalizeEmail(address);if(!workspaceId||!email)return false;
+  return Boolean(await db.prepare("SELECT 1 FROM crm_contacts WHERE workspace_id=? AND normalized_email=? AND archived_at IS NULL AND LOWER(COALESCE(email_status,''))='bounced' LIMIT 1").bind(workspaceId,email).first());
+}
 export const DEAD_EMAIL_STATUSES=Object.freeze(['invalid','undeliverable','bounced','rejected','suppressed']);

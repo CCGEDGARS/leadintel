@@ -21,3 +21,29 @@ test('sidebar viewing stays clean without workspace writes; real edits save and 
  await p.locator('[data-workflow-stage="1"] strong').click();await p.locator('#company-website').fill('https://proposed.example/');await p.waitForFunction(()=>window.LeadIntelWorkspacePersistence.hasUnsavedChanges());assert.equal(await p.locator('#save-workspace').isDisabled(),false);await p.locator('#topbar-save').click();await p.waitForFunction(()=>!LeadIntelWorkspacePersistence.hasUnsavedChanges()&&!LeadIntelServerBridge.isWorkspaceSaving());assert.ok(writes()>initialWrites);assert.equal((await f.getState()).payload.main.setupWebsiteDraft,'https://proposed.example/');
  await p.reload();await p.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&window.LeadIntelCustomerNavigation);await p.waitForLoadState('networkidle');assert.match(await p.locator('#company-website').inputValue(),/^(https:\/\/)?proposed\.example\/?$/);assert.deepEqual(errors,[]);
 });
+test('Companies opened by a step link before the sidebar mounted it restores saved results without a page error',{timeout:120000},async t=>{
+ let chromium;try{({chromium}=await loadPlaywright());await fs.access(process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium');}catch(e){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw e;t.skip('Chromium unavailable');return;}
+ const f=await step7Fixture({activated:true}),browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});t.after(async()=>{await browser.close();await f.close();});
+ const s=await f.getState();s.payload.main.step=2;s.payload.meta.discovery.activeJourneyStage=2;s.payload.meta.discovery.visibleStep=2;await f.replace(s.payload,s.version);
+ const c=await browser.newContext();await c.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);await c.route('**/*',r=>new URL(r.request().url()).origin===f.origin?r.continue():r.abort());const p=await c.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(15000);
+ await p.goto(f.origin+'/customer/');await p.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&LeadIntelServerBridge.session?.authenticated&&window.LeadIntelCustomerNavigation);await p.waitForLoadState('networkidle');
+ // The process map and step links dispatch leadintel:open-module; this used to read discovery.pipeline before Companies was mounted.
+ await p.evaluate(()=>window.dispatchEvent(new CustomEvent('leadintel:open-module',{detail:{step:5,journeyStage:4}})));
+ await p.waitForFunction(()=>document.querySelector('#step-5.active'));await p.waitForTimeout(600);
+ assert.deepEqual(errors,[]);assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_discovery_meta')||'{}').visibleStep),5,'the open handler ran to the end');
+});
+test('Escape closes the Customers and Preferred sources dialogs and returns focus to the opener',{timeout:120000},async t=>{
+ let chromium;try{({chromium}=await loadPlaywright());await fs.access(process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium');}catch(e){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw e;t.skip('Chromium unavailable');return;}
+ const f=await step7Fixture({activated:true}),browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});t.after(async()=>{await browser.close();await f.close();});
+ const s=await f.getState();s.payload.main.step=2;s.payload.meta.discovery.activeJourneyStage=2;s.payload.meta.discovery.visibleStep=2;await f.replace(s.payload,s.version);
+ const c=await browser.newContext();await c.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);await c.route('**/*',r=>new URL(r.request().url()).origin===f.origin?r.continue():r.abort());const p=await c.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(15000);
+ await p.goto(f.origin+'/customer/');await p.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&LeadIntelServerBridge.session?.authenticated);await p.waitForLoadState('networkidle');
+ const opener=p.locator('#step-2 .step-guidance-customers');await opener.waitFor();await opener.focus();await opener.click();
+ await p.waitForFunction(()=>document.getElementById('reference-customer-modal')?.hidden===false);
+ await p.keyboard.press('Escape');await p.waitForFunction(()=>document.getElementById('reference-customer-modal')?.hidden===true);
+ assert.equal(await p.evaluate(()=>document.activeElement?.classList.contains('step-guidance-customers')),true,'focus returns to Add Customers');
+ await p.evaluate(()=>{const b=document.createElement('button');b.id='sources-opener';b.setAttribute('data-open-intelligence-sources','');document.querySelector('#step-2').append(b);b.focus();b.click();});
+ await p.waitForFunction(()=>document.getElementById('intelligence-sources-modal')?.hidden===false);
+ await p.keyboard.press('Escape');await p.waitForFunction(()=>document.getElementById('intelligence-sources-modal')?.hidden===true);
+ assert.equal(await p.evaluate(()=>document.activeElement?.id),'sources-opener');assert.deepEqual(errors,[]);
+});
