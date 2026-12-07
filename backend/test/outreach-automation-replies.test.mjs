@@ -59,3 +59,13 @@ sqliteTest('reply and unsubscribe after the final scheduled message are still sy
   const env=fixture();env.DB.raw.exec("UPDATE outreach_automation_sequences SET status='completed';UPDATE outreach_automation_queue SET status='sent' WHERE step_index>0");let crm=0;
   const result=await pollOutreachReplies(env,{now,fetchThread:async()=>threadFor({text:'Please unsubscribe me'}),onReply:async()=>{crm++;}});assert.equal(result.replies,1);assert.equal(result.stopped,1);assert.equal(crm,1);assert.equal(env.DB.raw.prepare('SELECT email FROM outreach_contact_suppression').get().email,'buyer@example.com');
 });
+
+sqliteTest('a delivery failure notice stops follow-ups as a bounce, marks the contact bounced and never counts as a prospect reply',async()=>{
+  const env=fixture();env.DB.raw.exec("CREATE TABLE crm_contacts(id TEXT PRIMARY KEY,workspace_id TEXT,normalized_email TEXT,email_status TEXT,archived_at TEXT,updated_at TEXT);INSERT INTO crm_contacts(id,workspace_id,normalized_email,email_status) VALUES('ct1','w1','buyer@example.com','verified')");
+  const thread=threadFor({text:"Address not found. Your message wasn't delivered to buyer@example.com."});thread.messages[1].payload.headers=[{name:'From',value:'Mail Delivery Subsystem <mailer-daemon@googlemail.com>'},{name:'Subject',value:'Delivery Status Notification (Failure)'}];
+  const seen=[];const result=await pollOutreachReplies(env,{now,fetchThread:async()=>thread,onReply:async ctx=>seen.push(ctx.reply)});
+  assert.equal(result.stopped,1);assert.equal(seen[0].bounce,true);assert.equal(seen[0].category,'neutral');
+  assert.equal(env.DB.raw.prepare("SELECT stop_reason FROM outreach_automation_sequences WHERE id='s1'").get().stop_reason,'bounced');
+  assert.equal(env.DB.raw.prepare("SELECT email_status FROM crm_contacts WHERE id='ct1'").get().email_status,'bounced');
+  assert.equal(env.DB.raw.prepare('SELECT COUNT(*) n FROM outreach_contact_suppression').get().n,0);
+});

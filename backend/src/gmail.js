@@ -79,12 +79,21 @@ export function classifyReply(text){
   if(/interested|sounds good|sounds interesting|tell me more|send more|please share|worth exploring|happy to discuss|makes sense/.test(value))return 'positive';
   return 'neutral';
 }
+// A delivery failure notice is not a reply from the prospect. Gmail threads the notice with the sent message, so
+// without this check Delivery's Sync replies logged "Reply from mailer-daemon", moved the company to Replied and left
+// the dead address sendable (audit 7 Dec 2026, second round). Same rule as conversations.js categoryFor.
+export function isBounceMessage(message){
+  const from=header(message,'From'),subject=header(message,'Subject');
+  if(/mailer-daemon|postmaster/i.test(from))return true;
+  if(/^(?:delivery status notification|undeliverable|undelivered mail|mail delivery (?:failed|failure|subsystem)|returned mail|delivery (?:has )?failed|failure notice)\b/i.test(subject.trim()))return true;
+  return false;
+}
 export function normalizeInboundReplies(thread,{sentMessageId,sentAt,connectedEmail}){
   const sentTime=new Date(sentAt||0).getTime();const own=normalizeEmail(connectedEmail);const out=[];
   for(const message of thread?.messages||[]){
     if(String(message?.id||'')===String(sentMessageId||''))continue;const received=Number(message?.internalDate)||new Date(header(message,'Date')||0).getTime();if(!Number.isFinite(received)||received<=sentTime)continue;
     const sender=senderEmail(message);if(!sender||sender===own||(message.labelIds||[]).includes('SENT'))continue;const text=extractMessageText(message).slice(0,20000);if(!text)continue;const authoredText=extractCurrentReplyText(message);
-    out.push({gmailMessageId:String(message.id||''),gmailThreadId:String(message.threadId||thread?.id||''),senderEmail:sender,receivedAt:new Date(received).toISOString(),bodyText:text,authoredText,category:REPLY_CATEGORIES.has(classifyReply(authoredText))?classifyReply(authoredText):'neutral'});
+    const bounce=isBounceMessage(message);out.push({gmailMessageId:String(message.id||''),gmailThreadId:String(message.threadId||thread?.id||''),senderEmail:sender,receivedAt:new Date(received).toISOString(),bodyText:text,authoredText,bounce,category:bounce?'neutral':REPLY_CATEGORIES.has(classifyReply(authoredText))?classifyReply(authoredText):'neutral'});
   }
   return out.sort((a,b)=>a.receivedAt.localeCompare(b.receivedAt));
 }
