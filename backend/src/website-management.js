@@ -8,7 +8,7 @@ export function managementLimit(value){
 function roleScore(person,roles){
  const title=websiteNameKey(person.title);
  // Titles arrive accent-folded (inköp -> inkop, verkställande -> verkstallande); ø and æ stay.
- const operational=/production|operations|procurement|purchasing|sourcing|manufacturing|plant|workshop|produktion|produksjon|indkøb|innkjøp|inkop|værkfør|verkmester|verksted|verkstad|forman|formann|driftschef|driftssjef|driftsleder|fabrikk|fabrik|platschef/.test(title);
+ const operational=/production|operations|procurement|purchasing|sourcing|manufacturing|plant|workshop|produktion|produksjon|indkøb|innkjøp|inkop|værkfør|verkmester|verksted|verkstad|forman\b|formann\b|driftschef|driftssjef|driftsleder|fabrikk|fabrik|platschef/.test(title);
  const manager=/\b(manager|director|head|chief|partner|founder|owner|president|executive|chair|lead|supervisor|ceo|cfo|coo|cto|cio|chro|vd)\b|direkt[øo]r|direktor|chef\b|sjef\b|leder\b|ansvarlig\b|ansvarig\b|værkfører|verkmester|forman\b|formann\b|bestyrels|styreleder|styremedlem|styrelseledamot|ordforande|chairman/i.test(title);
  const authority=/\b(?:responsible for|leads?|manages?)\s+(?:staffing|procurement|purchasing|suppliers)\b|indkøbsansvarlig|innkjøpsansvarlig|inkopsansvarig/i.test(title+' '+websiteNameKey(person.roleEvidence||''));
  if(!manager&&!authority||/former|retired|assistant to|executive assistant|assistent for/.test(title))return 0;

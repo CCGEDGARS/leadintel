@@ -36,3 +36,10 @@ test('manager shortlist keeps local titles and ranks buyers above board roles',(
  for(const title of titles)assert.ok(order.includes(title),`${title} lost from shortlist`);
  for(const buyer of ['Innkjøpssjef','Inköpschef','Indkøbschef','Produksjonssjef'])assert.ok(order.indexOf(buyer)<order.indexOf('Styreleder'),`${buyer} ranked below the board chair`);
 });
+
+test('local foreman words do not match inside English titles',()=>{
+ const people=[['Anna Smith','Purchasing Manager'],['Ben Carter','CEO'],['Cara Lee','Performance Marketing Manager']].map(([name,title])=>({name,title,identityOrigin:'official',publicNameUrl:'https://firma.example/team'}));
+ assert.deepEqual(managementShortlist(people,2,'').map(p=>p.title).sort(),['CEO','Purchasing Manager']);
+ const nordic=[['Anna Lund','Produktionsförman'],['Per Olsen','Verkstadsförman']].map(([name,title])=>({name,title,identityOrigin:'official',publicNameUrl:'https://firma.example/om-oss/ansatte'}));
+ assert.equal(managementShortlist(nordic,5,'').length,2);
+});
