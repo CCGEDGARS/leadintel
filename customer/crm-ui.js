@@ -117,7 +117,10 @@
     let profile={};try{profile=JSON.parse(root.localStorage?.getItem('leadintel_customer_v2_state')||'{}').profile||{};}catch{}
     if(!engine||!domain){state.buyerError='A verified company domain is required.';renderDetail();return false;}
     const payload=engine.buildApolloPeopleSearchPayload({domain},profile);
-    if(!payload.person_titles?.length){state.buyerError='Add decision-maker roles to your company profile first.';renderDetail();return false;}
+    // The provider query is broad on purpose (person_titles stays empty); the approved profile roles decide
+    // whether a search makes sense and rank the answer afterwards (audit 7 Dec 2026, finding 3).
+    const roles=typeof engine.buyerSelectionRoles==='function'?engine.buyerSelectionRoles(profile):(payload.person_titles||[]);
+    if(!roles.length){state.buyerError='Add decision-maker roles to your company profile first.';renderDetail();return false;}
     const request=++buyerRequest,operation={context};state.buyerSearching=true;state.buyerError='';renderDetail();
     try{
       const result=await b.searchApolloPeople(payload,{timeoutMs:25000});
