@@ -95,7 +95,7 @@ test('saved provider-only contacts retain free priority through authenticated fo
   for(let i=0;i<10&&['queued','running'].includes(f.row(id).status);i++)await f.tick(id,{clock:()=>now});
   assert.equal(f.row(id).phase,'done','the injected scheduler clock must let hidden continuation settle before browser reopen');
   const final=JSON.parse(f.row(id).result_json);for(const [id,checks]of before)assert.deepEqual(completedChecks(final.people.find(p=>p.id===id)),checks);
-  let chromium;try{({chromium}=await loadPlaywright());await fs.access(process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium');}catch(error){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw error;t.diagnostic('Provider-only browser reopen unavailable; required in buyer evidence CI.');}
+  let chromium;try{({chromium}=await loadPlaywright());await fs.access(process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium');}catch(error){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw error;chromium=null;t.diagnostic('Provider-only browser reopen unavailable; required in buyer evidence CI.');}
   if(chromium){
    const browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
    try{

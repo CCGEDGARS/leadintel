@@ -9,6 +9,9 @@ function ensureEntry(){
 function setAttention(counts){
   const entry=ensureEntry();const badge=entry?.querySelector('[data-copilot-badge]');if(!badge)return;
   const important=Number(counts?.important)||0,reminders=Number(counts?.reminders_due)||0,total=Number(counts?.total)||important+reminders;
+  // A failed count is unknown, not zero: show it instead of an empty badge (audit 7 Dec 2026, finding 9).
+  if(counts===undefined){badge.textContent='?';badge.title='Open checks could not load. Open Ask LeadIntel to see them.';badge.dataset.attention='unavailable';badge.hidden=false;return;}
+  delete badge.dataset.attention;
   if(total>0){badge.textContent=String(total);badge.title=`${important} important check${important===1?'':'s'} · ${reminders} reminder${reminders===1?'':'s'} due`;badge.hidden=false;}
   else{badge.textContent='';badge.removeAttribute('title');badge.hidden=true;}
 }
@@ -17,9 +20,10 @@ async function refreshAttention(bridge){
     const session=bridge?.session||window.LeadIntelServerBridge?.session;const workspace=String(bridge?.workspace?.id||window.LeadIntelServerBridge?.workspace?.id||'');
     if(!session?.authenticated||!workspace||typeof window.fetch!=='function')return;
     const response=await window.fetch(`/api/copilot/attention?workspace_id=${encodeURIComponent(workspace)}`,{credentials:'include',cache:'no-store'});
-    if(!response||response.status!==200){setAttention(null);return;}
-    setAttention(await response.json());
-  }catch{setAttention(null);}
+    const current=()=>String(window.LeadIntelServerBridge?.workspace?.id||workspace)===workspace;
+    if(!response||response.status!==200){if(current())setAttention(undefined);return;}
+    const counts=await response.json();if(current())setAttention(counts);
+  }catch{setAttention(undefined);}
 }
 if(typeof window!=='undefined')window.addEventListener('leadintel:server-ready',event=>{void refreshAttention(event?.detail);});
 function setStatus(message){const entry=ensureEntry();const badge=entry?.querySelector('[data-copilot-badge]');if(badge){badge.textContent=String(message||'').slice(0,80);badge.hidden=!badge.textContent;}}

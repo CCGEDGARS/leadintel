@@ -14,6 +14,7 @@ const SMART_XLSX_VERSION='0.18.5';
     try{const pending=root.LeadIntelServerBridge?.saveNow?.();if(pending&&typeof pending.then==='function')void Promise.resolve(pending).catch(()=>null);}catch{}
     return state;
   }
+  function operationContext(Ref,state){const scope=typeof Ref?.referenceWorkflowScope==='function'?Ref.referenceWorkflowScope(root,state):String(root.LeadIntelServerBridge?.workspace?.id||'');return JSON.stringify([scope,state.referenceCustomerPortfolio?.selectedListId||'',state.referenceCustomers?.rows||[]]);}
   function setStatus(message){const node=document.getElementById('reference-import-status');if(node)node.textContent=message;}
   function mergeRows(Ref,state,newRows,source){
     const current=Ref.normalizeReferenceState(state.referenceCustomers||{});
@@ -33,8 +34,11 @@ const SMART_XLSX_VERSION='0.18.5';
     const detector=root.LeadIntelReferenceCustomerTableDetection?.detectCustomerTable||Ref?.detectCustomerTable;
     if(!Ref?.normalizeImportedRows)throw new Error('Reference customer importer is not ready. Reload and try again.');
     if(typeof detector!=='function')throw new Error('Customer table detector failed to load. Reload and try again.');
+    // Bind the import to the workspace and list it started in, as CSV/PDF imports do: a switch while the
+    // parser loads or the workbook is read must not append rows to the newly selected list (audit 7 Dec 2026, finding 4).
+    const context=operationContext(Ref,readState());
     setStatus('Reading workbook and finding the customer table…');
-    const XLSX=await import(`https://cdn.jsdelivr.net/npm/xlsx@${SMART_XLSX_VERSION}/+esm`);
+    const XLSX=root.LeadIntelXlsx||await import(`https://cdn.jsdelivr.net/npm/xlsx@${SMART_XLSX_VERSION}/+esm`);
     const workbook=XLSX.read(await file.arrayBuffer(),{type:'array'});
     const sheets=workbook.SheetNames.map(name=>({name,rows:XLSX.utils.sheet_to_json(workbook.Sheets[name],{header:1,defval:'',raw:false})}));
     const detected=detector(sheets);
@@ -42,6 +46,7 @@ const SMART_XLSX_VERSION='0.18.5';
     const rows=Ref.normalizeImportedRows(detected.rows,{sourceType:'xlsx'});
     if(!rows.length)throw new Error(`I found the “${detected.sheetName}” table but could not identify company rows.`);
     let state=readState();
+    if(operationContext(Ref,state)!==context)throw new Error('The workspace or customer list changed while the workbook was read. Nothing was imported; choose the file again.');
     if(mode!=='append'){
       const Portfolio=root.LeadIntelReferenceCustomerPortfolio;
       if(!Portfolio?.newList)throw new Error('Reference Customer portfolio is unavailable');

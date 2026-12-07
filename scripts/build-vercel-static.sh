@@ -25,9 +25,25 @@ rm -f .vercel-static/customer/vercel.json
 # Release provenance lets us prove that a URL serves the exact Git revision we intend.
 # Verification must request release.json with Cache-Control/no-store semantics or a cache-busting query.
 release_sha="${VERCEL_GIT_COMMIT_SHA:-${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || printf 'unknown')}}"
+# The backend deploys only for commits that touch the Backend CI paths. Name the newest such commit so the page's
+# update notice waits until that Worker release is live (audit 7 Dec 2026, finding 7). Left out when no such commit is in the clone.
+backend_paths=""
+if [[ -f .github/workflows/backend-ci.yml ]]; then
+  backend_paths=$(sed -n '/^    paths:/,/^[^ ]/p' .github/workflows/backend-ci.yml | sed -n "s/^      - '\(.*\)'$/\1/p")
+fi
+backend_sha=""
+if [[ -n "$backend_paths" ]]; then
+  # In a shallow clone the boundary commit looks as if it changed every file, so it never counts.
+  shallow_file=$(git rev-parse --git-path shallow 2>/dev/null || true)
+  # shellcheck disable=SC2086
+  for candidate in $(git log --format=%H -- $backend_paths 2>/dev/null || true); do
+    if [[ -n "$shallow_file" && -f "$shallow_file" ]] && grep -qx "$candidate" "$shallow_file"; then continue; fi
+    backend_sha="$candidate"; break
+  done
+fi
 release_ref="${VERCEL_GIT_COMMIT_REF:-${GITHUB_REF_NAME:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || printf 'unknown')}}"
-node - "$release_sha" "$release_ref" > .vercel-static/release.json <<'NODE'
-const [commit, ref] = process.argv.slice(2);
+node - "$release_sha" "$release_ref" "$backend_sha" > .vercel-static/release.json <<'NODE'
+const [commit, ref, backendCommit] = process.argv.slice(2);
 const fs = require('node:fs');
 const customerHtml = '.vercel-static/customer/index.html';
 fs.writeFileSync(customerHtml, fs.readFileSync(customerHtml, 'utf8').replace('__LEADINTEL_RELEASE_SHA__', commit));
@@ -36,7 +52,8 @@ const manifest = {
   commit,
   ref,
   built_at: new Date().toISOString(),
-  provenance: 'vercel-git'
+  provenance: 'vercel-git',
+  ...(/^[a-f0-9]{40}$/.test(backendCommit || '') ? { backend_commit: backendCommit } : {})
 };
 process.stdout.write(JSON.stringify(manifest, null, 2) + '\n');
 NODE

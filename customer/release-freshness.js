@@ -13,6 +13,12 @@ function notice(text='Update available. Save any open settings, then update to l
   }
   panel.querySelector('[data-release-message]').textContent=text;return panel;
 }
+async function backendLive(commit){
+  try{const url=new URL('/api/health',root.location.href);url.searchParams.set('check',String(Date.now()));
+    const response=await root.fetch(url.href,{cache:'no-store',headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(10000)});
+    if(!response.ok)return false;const health=await response.json();return health?.status==='ok'&&health.release_sha===commit;
+  }catch{return false;}
+}
 async function check(){
   if(!valid(loaded)||checking||doc.visibilityState==='hidden')return false;
   checking=true;
@@ -21,6 +27,9 @@ async function check(){
     const response=await root.fetch(url.href,{cache:'no-store',headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(10000)});
     if(!response.ok)return false;
     const release=await response.json();if(release.service!=='leadintel-customer'||!valid(release.commit))return false;
+    // Offer the new page only once the backend it needs is live: when the manifest names the backend commit,
+    // the Worker must report that exact release (audit 7 Dec 2026, finding 7). Older manifests keep the old rule.
+    if(release.commit!==loaded&&valid(release.backend_commit)&&!await backendLive(release.backend_commit))return false;
     available=release.commit===loaded?'':release.commit;
     if(available){notice();}else doc.getElementById('leadintel-release-notice')?.remove();
     return Boolean(available);

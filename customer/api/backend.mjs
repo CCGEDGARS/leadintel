@@ -1,5 +1,13 @@
-// Fixed upstream only. Keep cookies HttpOnly and out of JavaScript/JSON/logs.
-const UPSTREAM='https://leadintel-api.edgars-7e7.workers.dev';
+// One owner-set upstream. Keep cookies HttpOnly and out of JavaScript/JSON/logs.
+// The browser modules name the Worker origin only as a token that api-transport.js rewrites to this same-origin
+// proxy, so a new backend host (staging, custom domain) is one Vercel environment variable, LEADINTEL_API_UPSTREAM,
+// never an edit of every module (audit 7 Dec 2026, finding 11). Only an https origin without path is accepted.
+export const DEFAULT_UPSTREAM='https://leadintel-api.edgars-7e7.workers.dev';
+export function upstreamOrigin(value=globalThis.process?.env?.LEADINTEL_API_UPSTREAM){
+  try{const url=new URL(String(value||''));if(url.protocol==='https:'&&!url.username&&!url.password&&url.pathname==='/'&&!url.search&&!url.hash)return url.origin;}catch{}
+  return DEFAULT_UPSTREAM;
+}
+const UPSTREAM=upstreamOrigin();
 const REQUEST_HEADERS=['accept','content-type','cookie','origin','x-csrf-token','idempotency-key','x-leadintel-operation-id'];
 export async function proxyRequest(request,fetchImpl=fetch){
   const incoming=new URL(request.url);const route=incoming.searchParams.get('route');

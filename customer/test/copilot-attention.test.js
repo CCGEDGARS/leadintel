@@ -16,7 +16,7 @@ test('the launcher asks for the attention count after the workspace is ready, th
   assert.match(html,/copilot-loader\.js\?v=[^"]*attention=\d{8}-v\d+/);
 });
 
-test('badge: the count appears when the attention answer has something, stays empty when it has nothing or fails',async()=>{
+test('badge: the count appears when the attention answer has something, stays empty when it has nothing, and shows unknown when it fails',async()=>{
   const {JSDOM}=await import('jsdom');const dom=new JSDOM('<div class="progress-panel"><div class="steps"></div></div>');
   const prior={window:globalThis.window,document:globalThis.document};globalThis.window=dom.window;globalThis.document=dom.window.document;
   try{
@@ -37,7 +37,7 @@ test('badge: the count appears when the attention answer has something, stays em
     answer={status:500,json:async()=>{throw new Error('boom');}};
     dom.window.dispatchEvent(new dom.window.CustomEvent('leadintel:server-ready',{detail:dom.window.LeadIntelServerBridge}));
     await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));
-    assert.equal(badge.textContent,'','a failed count leaves the badge empty, never an error text');
+    assert.equal(badge.textContent,'?','a failed count is unknown, never a silent zero (audit 7 Dec 2026)');assert.match(badge.title,/could not load/);assert.equal(badge.hidden,false);
   }finally{globalThis.window=prior.window;globalThis.document=prior.document;dom.window.close();}
 });
 

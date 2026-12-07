@@ -75,3 +75,20 @@ test('a CRM workspace switch clears the prior records before awaiting the new wo
 test('a late buyer search cannot save contacts after the same bridge object switches workspace',async()=>{
  let finish,saves=0;const b={workspace:{id:'one'},searchApolloPeople:()=>new Promise(resolve=>finish=resolve),saveCrmContacts:async()=>{saves++;return {ok:true};}},h=harness(b,{LeadIntelCrm:{canonicalDomain:x=>x},LeadIntelDiscovery:{buildApolloPeopleSearchPayload:()=>({person_titles:['Director']}),normalizeApolloPeople:x=>x.people,selectDecisionMakers:x=>x},localStorage:{getItem:()=>'{"profile":{}}'}});h.state.selectedId='old';h.state.detail={company:{id:'old',normalized_domain:'old.example'}};const pending=h.findBuyersForSavedCompany();b.workspace.id='two';finish({ok:true,people:[{id:'person',name:'Person'}]});assert.equal(await pending,false);assert.equal(saves,0);
 });
+
+test('CRM Find decision-makers runs with the real shared payload builder and the approved profile roles',async()=>{
+  const Engine=require('../discovery-engine.js'),calls=[];
+  const company={id:'real-1',company_name:'Forge',normalized_domain:'forge.example',lifecycle_status:'prospect',pipeline_stage:null};
+  const bridge={workspace:{id:'one'},session:{authenticated:true},
+    async searchApolloPeople(payload){calls.push(['apollo',payload]);return {ok:true,people:[{id:'p1',name:'Ola Nordmann',title:'Operations Director',organization:{primary_domain:'forge.example'}}]};},
+    async saveCrmContacts(id,contacts){calls.push(['contacts',id,contacts]);return {ok:true};},
+    async listCrmCompanies(){return {ok:true,companies:[company]};},
+    async getCrmCompany(){return {ok:true,company,contacts:[],activities:[]};}};
+  const profile={decisionMakers:['Operations Director','Procurement Director']};
+  assert.deepEqual(Engine.buildApolloPeopleSearchPayload({domain:'forge.example'},profile).person_titles,[],'the shared builder keeps the provider query broad');
+  const h=harness(bridge,{LeadIntelCrm:{canonicalDomain:value=>value},LeadIntelDiscovery:Engine,localStorage:{getItem:()=>JSON.stringify({profile})}});
+  await h.loadCompanies();h.state.selectedId=company.id;h.state.detail={company,contacts:[]};
+  await h.findBuyersForSavedCompany();
+  assert.notEqual(h.state.buyerError,'Add decision-maker roles to your company profile first.');
+  assert.equal(calls[0]?.[0],'apollo','a profile with roles reaches the free people search');
+});
