@@ -27,3 +27,12 @@ export async function suppressRecordedOptOut(db,workspaceId,activity){
   const email=normalizeEmail(metadata.recipient);if(!email)return '';
   return suppressContact(db,workspaceId,email,{reason:'unsubscribe',source:'manual_reply:'+String(metadata.reply_id||activity.id||'').slice(0,120)});
 }
+
+// A bounce proves the address is dead. Mark every CRM contact holding it so campaign sends, Send all and
+// automation skip it and the buyer card asks for a new email (audit 7 Dec 2026, finding 2).
+export async function markContactBounced(db,workspaceId,address){
+  const email=normalizeEmail(address);if(!workspaceId||!email)return 0;
+  const result=await db.prepare("UPDATE crm_contacts SET email_status='bounced',updated_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND normalized_email=? AND COALESCE(email_status,'')<>'bounced'").bind(workspaceId,email).run();
+  return Number(result?.meta?.changes||0);
+}
+export const DEAD_EMAIL_STATUSES=Object.freeze(['invalid','undeliverable','bounced','rejected','suppressed']);
