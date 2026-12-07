@@ -13,7 +13,7 @@
  * import './sync-conflict-hygiene.js?v=20260901-stale-blank-conflict-v1';
  * import './server-bridge.js?v=20260925-apollo-buyer-search-v1&research-recovery=20261020-v1&workspace-save=20261020-v1&messages-reliability=20261031-v1&delivery-reliability=20261031-v1&step7-delivery=20261102-v1&workspace-transfer=20261110-v1&browser-recovery=20261114-v3&save-ack=20261114-v8&profile-research-preservation=20261119-v1&unanswered-save=20261121-v1';
  * import './crm-presentation.js?v=20260924-crm-evidence-activity-v1';
- * import './crm-ui.js?v=20260928-crm-buyer-recovery-v1&app-dialogs=20261017-v1';
+ * import './crm-ui.js?v=20260928-crm-buyer-recovery-v1&app-dialogs=20261017-v1&audit-fixes=20261207-v1';
  * import './ai-settings.js?v=20260915-model-choice-v1&app-dialogs=20261017-v1&badge-refresh=20261024-v1&paid-controls=20261029-v1';
  * import './service-settings-extension.js?v=20260925-provider-credit-health-v1&optional-hunter=20261004-v1&app-dialogs=20261017-v1&badge-refresh=20261024-v1&paid-controls=20261029-v1';
  * import './step2-readiness-engine.js?v=20260924-friendly-workflow-labels-v1&profile-research-preservation=20261119-v1';
@@ -29,7 +29,7 @@
  * import './company-profile-handoff.js?v=20260826-intelligence-autofill-v1&in-place-handoff=20261024-v1&profile-research-preservation=20261119-v1';
  * import './reference-customers.js?v=20260927-opportunity-map-durable-v1&reference-discovery=5&reference-similarity=20260930-v1';
  * import './reference-customer-table-detection.js?v=20260911-reference-missing-info-v1';
- * import './reference-customer-smart-import.js?v=20260923-reference-interface-v1';
+ * import './reference-customer-smart-import.js?v=20260923-reference-interface-v1&audit-fixes=20261207-v1';
  * import './reference-customer-ai.js?v=20260911-invalid-json-recovery-v1&reference-similarity=20260930-v1&research-pipeline=20260930-v1';
  * import './reference-customer-ui.js?v=20260927-opportunity-map-durable-v1&opportunity-context=1&reference-discovery=5&reference-similarity=20260930-v1';
  * import './reference-customer-clear-list.js?v=20260923-reference-interface-v1';
@@ -40,7 +40,7 @@
  * import './intelligence-sources-ui.js?v=20260915-preferred-sources-v1&app-dialogs=20261017-v1';
  * import './profile-action-runtime.js?v=20260924-friendly-workflow-labels-v1';
  * import './outreach-automation-loader.js?v=20260930-contact-suppression-v1&qualification=20261003-qualified-v2&app-dialogs=20261017-v1&messages-reliability=20261031-v1&delivery-reliability=20261031-v1&delivery-setup=20261119-v1';
- * import './copilot-loader.js?v=20261011-business-research-v1&book-skills=20261027-v1';
+ * import './copilot-loader.js?v=20261011-business-research-v1&book-skills=20261027-v1&audit-fixes=20261207-v1';
  */
 
 (()=>{

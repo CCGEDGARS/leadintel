@@ -18,7 +18,7 @@ const SUPPORT_MODULES=[
   './company-profile-handoff.js?v=20260924-friendly-workflow-labels-v1&in-place-handoff=20261024-v1&profile-audit=20261030-v1&profile-research-preservation=20261119-v1',
   './reference-customers.js?v=20260927-opportunity-map-durable-v1&target-segments=1&target-status=1&reference-discovery=5&reference-similarity=20260930-v1&research-quality=6&reference-save-stability=2&profile-audit=20261030-v1',
   './reference-customer-table-detection.js?v=20260911-reference-missing-info-v1',
-  './reference-customer-smart-import.js?v=20260923-reference-interface-v1',
+  './reference-customer-smart-import.js?v=20260923-reference-interface-v1&audit-fixes=20261207-v1',
   './reference-customer-ai.js?v=20260911-invalid-json-recovery-v1&opportunity-map=1&profile-source=1&inline-activate=1&target-research=1&reference-similarity=20260930-v1&research-pipeline=20260930-v1&scrapling-fallback=20261003-v1&research-quality=6&reference-save-stability=2',
   './reference-customer-ui.js?v=20260927-opportunity-map-durable-v1&opportunity-context=1&target-segments=1&profile-ux=1&target-list-edit=1&opportunity-map=1&profile-source=1&inline-activate=1&target-research=1&saving-mode=1&map-activation-guide=1&target-controls=1&target-save=1&target-status=1&reference-discovery=5&reference-similarity=20260930-v1&individual-profiles=6&reference-save-stability=2&company-workflow=20261001-v2&profile-market=20261001-v1&guidance-copy=20261001-v1&profile-audit=20261030-v1&company-lists=20261118-v1',
   './reference-customer-clear-list.js?v=20260923-reference-interface-v1&profile-audit=20261030-v1',
@@ -36,7 +36,7 @@ async function loadSupportModules(){
   try{await import('./crm-presentation.js?v=20260924-crm-evidence-activity-v1&buyer-research=20261004-v3&public-contacts=20261004-v2&contact-archive=20261020-v1&contact-data-retention=20261021-v1&finish-core=20261024-v1&crm-action-safety=20261024-v1');crmResults.push({status:'fulfilled'});}
   catch(reason){crmResults.push({status:'rejected',reason});}
   for(const source of ['./crm-priorities.js?v=20261024-crm-daily-priorities-v1','./commercial-insights-loader.js?v=20261024-finish-core-v1']){try{await import(source);crmResults.push({status:'fulfilled'});}catch(reason){crmResults.push({status:'rejected',reason});}}
-  try{await import('./crm-ui.js?v=20260928-crm-buyer-recovery-v1&page-procedures=20261010-v1&app-dialogs=20261017-v1&contact-archive=20261020-v1&buyer-company-actions=20261021-v2&contact-data-retention=20261021-v1&finish-core=20261024-v1&crm-action-safety=20261024-v1');crmResults.push({status:'fulfilled'});}
+  try{await import('./crm-ui.js?v=20260928-crm-buyer-recovery-v1&page-procedures=20261010-v1&app-dialogs=20261017-v1&contact-archive=20261020-v1&buyer-company-actions=20261021-v2&contact-data-retention=20261021-v1&finish-core=20261024-v1&crm-action-safety=20261024-v1&audit-fixes=20261207-v1');crmResults.push({status:'fulfilled'});}
   catch(reason){crmResults.push({status:'rejected',reason});}
   const results=[...crmResults,...await Promise.allSettled(SUPPORT_MODULES.map(source=>import(source)))];
   const failed=results.filter(result=>result.status==='rejected');
