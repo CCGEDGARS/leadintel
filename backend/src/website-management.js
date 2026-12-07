@@ -7,13 +7,14 @@ export function managementLimit(value){
 }
 function roleScore(person,roles){
  const title=websiteNameKey(person.title);
- const operational=/production|operations|procurement|purchasing|sourcing|manufacturing|plant|workshop|produktion|indkøb|værkfør|driftschef/.test(title);
- const manager=/\b(manager|director|head|chief|partner|founder|owner|president|executive|chair|lead|supervisor|ceo|cfo|coo|cto|cio|chro)\b|direkt[øo]r|direktor|chef\b|leder\b|værkfører|bestyrels|chairman/i.test(title);
- const authority=/\b(?:responsible for|leads?|manages?)\s+(?:staffing|procurement|purchasing|suppliers)\b|indkøbsansvarlig/i.test(title+' '+websiteNameKey(person.roleEvidence||''));
+ // Titles arrive accent-folded (inköp -> inkop, verkställande -> verkstallande); ø and æ stay.
+ const operational=/production|operations|procurement|purchasing|sourcing|manufacturing|plant|workshop|produktion|produksjon|indkøb|innkjøp|inkop|værkfør|verkmester|verksted|verkstad|forman\b|formann\b|driftschef|driftssjef|driftsleder|fabrikk|fabrik|platschef/.test(title);
+ const manager=/\b(manager|director|head|chief|partner|founder|owner|president|executive|chair|lead|supervisor|ceo|cfo|coo|cto|cio|chro|vd)\b|direkt[øo]r|direktor|chef\b|sjef\b|leder\b|ansvarlig\b|ansvarig\b|værkfører|verkmester|forman\b|formann\b|bestyrels|styreleder|styremedlem|styrelseledamot|ordforande|chairman/i.test(title);
+ const authority=/\b(?:responsible for|leads?|manages?)\s+(?:staffing|procurement|purchasing|suppliers)\b|indkøbsansvarlig|innkjøpsansvarlig|inkopsansvarig/i.test(title+' '+websiteNameKey(person.roleEvidence||''));
  if(!manager&&!authority||/former|retired|assistant to|executive assistant|assistent for/.test(title))return 0;
  if(/payroll|bookkeep|boghold|reception|løn|administration|administrative assistant/.test(title)&&!authority&&!operational)return 0;
  const preferred=roles.some(role=>role.length>=3&&title.includes(role));
- return (preferred?60:0)+(operational?50:/board|bestyrels|chair/.test(title)?12:/direktør|director|chief|ceo|owner|founder/.test(title)?42:/project|projekt/.test(title)?35:25)+(person.identityOrigin==='official'?4:0);
+ return (preferred?60:0)+(operational?50:/board|bestyrels|chair|styreleder|styremedlem|styrelseledamot|ordforande/.test(title)?12:/direktør|direktor|director|chief|ceo|owner|founder|daglig leder|\bvd\b|verkstallande|administrerende/.test(title)?42:/project|projekt|prosjekt/.test(title)?35:25)+(person.identityOrigin==='official'?4:0);
 }
 export function managementShortlist(people,limit,roles=''){
  const requested=websiteNameKey(roles).split(/[;,\n]/).map(x=>x.trim()).filter(Boolean);
