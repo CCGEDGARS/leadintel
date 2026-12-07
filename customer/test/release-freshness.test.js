@@ -58,3 +58,12 @@ test('explicit updates checkpoint live editor text before saving workspace and b
  assert.equal(await h.api.update(),false);assert.equal(h.navigation.length,0);
  h.context.LeadIntelMessageDraftRecovery.beforeUpdate=()=>{events.push('checkpoint');return true};assert.equal(await h.api.update(),true);assert.equal(events.length,2);assert.equal(h.navigation.length,1);
 });
+
+test('a release that names its backend commit is offered only once the Worker reports that exact release (audit 7 Dec 2026, finding 7)',async t=>{
+ const h=harness();t.after(()=>h.dom.window.close());const BACKEND='3'.repeat(40);let worker='4'.repeat(40),healthCalls=0;
+ h.context.fetch=async url=>{if(String(url).includes('/api/health')){healthCalls++;return {ok:true,json:async()=>({status:'ok',release_sha:worker})};}return {ok:true,json:async()=>({service:'leadintel-customer',commit:NEW,backend_commit:BACKEND})};};
+ assert.equal(await h.api.check(),false);assert.equal(h.dom.window.document.querySelector('#leadintel-release-notice'),null,'old Worker: no update offered yet');
+ h.context.fetch=(fetch=>async url=>String(url).includes('/api/health')?{ok:false,json:async()=>({})}:fetch(url))(h.context.fetch);assert.equal(await h.api.check(),false,'unreachable health: no offer');
+ h.context.fetch=async url=>{if(String(url).includes('/api/health')){healthCalls++;return {ok:true,json:async()=>({status:'ok',release_sha:worker})};}return {ok:true,json:async()=>({service:'leadintel-customer',commit:NEW,backend_commit:BACKEND})};};
+ worker=BACKEND;assert.equal(await h.api.check(),true);assert.match(h.dom.window.document.querySelector('#leadintel-release-notice').textContent,/Update available/);assert.ok(healthCalls>=2);
+});
