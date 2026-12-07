@@ -26,3 +26,7 @@ For the legacy Cloudflare Pages project `leadintel`:
 3. Disable automatic production and preview deployments or delete only that Pages project.
 4. Preserve `leadintel-api`, D1, Worker routes, secrets, and backend deployment workflows.
 5. Open a new pull request and verify that Vercel deploys while no Cloudflare Pages deployment/comment appears.
+
+## Backend host (audit 7 Dec 2026)
+
+The browser modules still name `https://leadintel-api.edgars-7e7.workers.dev`, but only as a token: `customer/api-transport.js` rewrites every request to that origin onto the app's own `/api/*` proxy. The proxy (`customer/api/backend.mjs`) forwards to `LEADINTEL_API_UPSTREAM` when that Vercel environment variable holds a bare `https://` origin, and to the default Worker otherwise. To point a deployment at another backend (staging, custom domain), set that one variable; do not edit the modules.
