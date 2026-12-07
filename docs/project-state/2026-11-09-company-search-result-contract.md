@@ -198,3 +198,23 @@ Rendered at the preview (before any spend) and in the saved list's criteria deta
 without a parsed profile show nothing rather than a false reassurance. Read-only; no research-path,
 provider or cost change. Regression: customer/test/criteria-echo.test.js drives the real text→rule
 extraction and asserts both render sites.
+
+## Owner request, 6 Dec 2026: the lead pool estimate and "Add next 10 best leads"
+
+Owner: "maybe somewhere on the top we have to disclose the approximate number of potential leads measured by score
+match? and then user press the button and get best scored leads added?" Before this, a list showed only "N of target"
+and, once complete, a collapsed "Adjust" form; nothing said how big the pool might be or when it was used up.
+
+Change (client only, no research-path or cost change): pure `leadPool()` in `customer/company-lists.js` estimates the
+pool from the list's own measurements — matches found (and strong fit 80+), companies checked (matches plus named
+rejected/needs-evidence checks), a smoothed hit rate, sources still queued, near misses, and the DK-CVR register total
+when present. It renders directly under the list heading as a range with a stated confidence and "not a market
+count". Under 10 companies checked it gives no range; with nothing queued and no register total it is open-ended
+("12+"); after `search_exhausted` it says "Likely reached the end". A complete or exhausted list gets one button,
+"Add next 10 best leads" (exhausted: "Search again for 10 more"), which uses the existing `extend` contract
+(runToTarget, $5 checkpoint unchanged). Leads from the latest addition carry a "New" badge where their score ranks
+them. An exhausted list no longer shows a Resume button that would stop again at once. Regression:
+`customer/test/company-list-lead-pool.test.js`. Open: the estimate's accuracy is unmeasured until a live Denmark run.
+Review fixes (Codex on #1203): assessment-stage gaps now save the assessed company and `stage: assessment`, so they count
+as checked non-matches (not directory pages, not close calls); a list stopped at its target with nothing queued and no
+register total stays open-ended even with near misses. Lists saved before this change lack the stage field.

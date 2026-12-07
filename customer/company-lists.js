@@ -438,6 +438,49 @@
   return {...current,matches,score:Math.round(matches.reduce((n,m)=>n+m.score*config.weights[m.signalId],0)/total)};
  }
  function ranked(rows){const unique=new Map();for(const r of rows)if(!unique.has(r.domain)||unique.get(r.domain).score<=r.score)unique.set(r.domain,r);return [...unique.values()].sort((a,b)=>b.score-a.score||(b.preferenceMatches||0)-(a.preferenceMatches||0)||b.matches.length-a.matches.length||a.company.localeCompare(b.company));}
+ // 6 Dec 2026, the owner: "disclose the approximate number of potential leads measured by score match, then the
+ // user presses the button and gets the best scored leads added". No source can count a market exactly, so the
+ // estimate is built only from this list's own measurements: how many companies were checked, how many passed
+ // (and how many at strong fit, 80+), how many sources still wait in the queue, and — for a Danish list — the
+ // official register's own total for the niche. It is a range with a stated confidence, never a promise, and it
+ // says plainly when the search has run out of new sources.
+ const STRONG_FIT=80;
+ function leadPool(list){
+  if(!list||list.criteria?.kind==='search_snapshot'||list.criteria?.taskId)return null;
+  const results=list.results||[],progress=list.progress||{};
+  const found=results.length,strong=results.filter(r=>Number(r.score)>=STRONG_FIT).length;
+  const matched=new Set(results.map(r=>r.domain));
+  const misses=new Map();
+  for(const check of list.incompleteChecks||[]){
+   const d=domain(check.url);
+   if(!d||!clean(check.company)||matched.has(d))continue;
+   // An assessment-stage gap is a checked non-match, not a close call: only evidence-review gaps count as near.
+   const near=check.status==='needs_evidence'&&check.stage!=='assessment';
+   if(near||!misses.has(d))misses.set(d,near?'near':'miss');
+  }
+  const nearMisses=[...misses.values()].filter(status=>status==='near').length;
+  const assessed=found+misses.size;
+  const queued=Math.max(0,Number(progress.pending)||0);
+  const register=Number(progress.registerEstimate?.total)>0?{total:Number(progress.registerEstimate.total),registry:clean(progress.registerEstimate.registry,40)||'register'}:null;
+  const exhausted=list.failureCode==='search_exhausted'||progress.phase==='exhausted';
+  const active=['queued','running'].includes(list.status);
+  const base={found,strong,assessed,nearMisses,queued,register,exhausted};
+  if(assessed<10&&!exhausted)return {...base,state:'early',low:found,high:null,confidence:'too early',rate:null};
+  // Smoothed hit rate: a few early checks must not swing the estimate to zero or to everything.
+  const rate=(found+1)/(assessed+2);
+  // Near misses had a fit but lacked one piece of evidence; about half of them is a fair middle.
+  const fromQueue=queued*rate,fromNear=nearMisses*0.5;
+  let low=found+Math.floor((fromQueue+fromNear)*0.5),high=found+Math.ceil(fromQueue*1.5+nearMisses);
+  if(register&&!exhausted)high=Math.max(high,Math.round(register.total*rate));
+  if(exhausted&&!queued){low=found;high=found+Math.ceil(fromNear);}
+  high=Math.max(high,low);
+  const confidence=exhausted?'likely complete':assessed>=40?'fair':'rough';
+  // Nothing queued, no register total and the search not run out: the list stopped at its target, so the pool is
+  // at least what was found and its upper end is unknown. Never present that as a closed number.
+  // Near misses only estimate recovery among companies already checked; they never close the upper end (Codex, #1203).
+  const openEnded=!exhausted&&!queued&&!register;
+  return {...base,state:exhausted?'exhausted':active?'growing':'open',low,high:openEnded?null:high,openEnded,remaining:openEnded?null:Math.max(0,high-found),confidence,rate};
+ }
  // A saved search is a view of existing research, never a new qualification.
  // Keep its review labels separate from verified signal-list matches.
  function normalizeSearchSnapshot(input={}){
@@ -504,5 +547,5 @@
   for(const [name,text] of Object.entries(files)){const n=enc.encode(name),b=enc.encode(text),checksum=crc(b),h=new Uint8Array(30+n.length),d=new DataView(h.buffer);d.setUint32(0,0x04034b50,true);d.setUint16(4,20,true);d.setUint32(14,checksum,true);d.setUint32(18,b.length,true);d.setUint32(22,b.length,true);d.setUint16(26,n.length,true);h.set(n,30);chunks.push(h,b);const c=new Uint8Array(46+n.length),v=new DataView(c.buffer);v.setUint32(0,0x02014b50,true);v.setUint16(4,20,true);v.setUint16(6,20,true);v.setUint32(16,checksum,true);v.setUint32(20,b.length,true);v.setUint32(24,b.length,true);v.setUint16(28,n.length,true);v.setUint32(42,offset,true);c.set(n,46);central.push(c);offset+=h.length+b.length;}
   const size=central.reduce((n,c)=>n+c.length,0),end=new Uint8Array(22),v=new DataView(end.buffer);v.setUint32(0,0x06054b50,true);v.setUint16(8,central.length,true);v.setUint16(10,central.length,true);v.setUint32(12,size,true);v.setUint32(16,offset,true);chunks.push(...central,end);const result=new Uint8Array(offset+size+22);let i=0;for(const c of chunks){result.set(c,i);i+=c.length;}return result;
  }
- return {QUALITY_VERSION,PROFILE_VERSION,recommendedBudget,options,configuration,assess,refusedCheck,reviewResult,targetOutcome,criteriaSummary,understoodCriteria,enginePreflightNotice,companyHandoff,HANDOFF_VERSION,mergeResult,ranked,inScoreOrder,hasCompanyScore,searchSnapshot,normalizeSearchSnapshot,exportRows,csv,xlsx,safeCell,url,domain};
+ return {QUALITY_VERSION,PROFILE_VERSION,recommendedBudget,options,configuration,assess,refusedCheck,reviewResult,targetOutcome,criteriaSummary,understoodCriteria,enginePreflightNotice,companyHandoff,HANDOFF_VERSION,mergeResult,ranked,leadPool,STRONG_FIT,inScoreOrder,hasCompanyScore,searchSnapshot,normalizeSearchSnapshot,exportRows,csv,xlsx,safeCell,url,domain};
 });

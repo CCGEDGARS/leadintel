@@ -496,7 +496,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   };
   const generate=async prompt=>operation(prompt.stage==='review'?'evidence_review':'analysis',prompt.stage==='plan'?'search plan':s.pending[0]?.url||prompt.stage,(signal,receipt)=>ask(prompt,signal,receipt));
   // `check` names the evidence check that refused a full answer of the model (M.refusedCheck); the list shows `reason`.
-  const recordGap=(task,reason,status='needs_evidence',check='')=>{s.reviews.push({url:task.url,company:clean(task.candidate?.company,180),status,reason:clean(reason,700),...(check?{check:clean(check,60)}:{}),at:new Date().toISOString()});s.reviews=s.reviews.slice(-500);s.lastGaps=clean(reason,700);};
+  const recordGap=(task,reason,status='needs_evidence',check='')=>{s.reviews.push({url:task.url,company:clean(task.candidate?.company||task.assessedCompany,180),...(!task.candidate&&task.assessedCompany?{stage:'assessment'}:{}),status,reason:clean(reason,700),...(check?{check:clean(check,60)}:{}),at:new Date().toISOString()});s.reviews=s.reviews.slice(-500);s.lastGaps=clean(reason,700);};
   const followup=(task,raw,pages)=>{
    if((task.depth||0)>=3)return false;
    const allowed=new Set(pages.flatMap(p=>[...(p.links||[]),...(p.text.match(/https?:\/\/[^\s<>"\]\)]+/g)||[])]).map(M.url).filter(Boolean));
@@ -578,6 +578,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const list=check==='company_or_website_missing'&&raw.excluded!==true?queueListed(task,raw,pages):0;
    if(list){finishTask(task,'This page lists companies; '+list.queued+' of the '+list.named+' it names are queued for their own check.','resolved','listed_companies');return;}
    if(raw.excluded!==true)followup(task,raw,pages);
+   // The lead pool estimate counts checked companies: name the assessed company so a rejection here is not
+   // mistaken for a directory page (Codex review on #1203).
+   if(!task.candidate&&check!=='company_or_website_missing'&&clean(raw?.company,180))task.assessedCompany=clean(raw.company,180);
    finishTask(task,(raw.gaps||[]).map(g=>clean(g)).join(' · ')||(raw.excluded?'Company excluded':'Identity, market, selected signal or commercial-fit evidence is incomplete.'),raw.excluded?'rejected':'needs_evidence',check);
   };
   const drop=task=>{const at=s.pending.indexOf(task);if(at>=0)s.pending.splice(at,1);};
