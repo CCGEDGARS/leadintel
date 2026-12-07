@@ -18,3 +18,12 @@ export async function suppressContact(db,workspaceId,address,{reason='manual',so
   ]);
   return email;
 }
+
+// A reply the user records by hand in Delivery is as binding as one read from the mailbox: when it is an
+// opt-out, the exact recipient joins the do-not-contact list in the same request (audit 7 Dec 2026, finding 1).
+export async function suppressRecordedOptOut(db,workspaceId,activity){
+  const type=String(activity?.type||activity?.activity_type||''),metadata=activity?.metadata||{};
+  if(type!=='email.reply_received'||String(metadata.category||'')!=='unsubscribe')return '';
+  const email=normalizeEmail(metadata.recipient);if(!email)return '';
+  return suppressContact(db,workspaceId,email,{reason:'unsubscribe',source:'manual_reply:'+String(metadata.reply_id||activity.id||'').slice(0,120)});
+}
