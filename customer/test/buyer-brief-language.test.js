@@ -39,6 +39,6 @@ test('facts already in English show as they are, with no AI request (audit 7 Dec
  const U=ui(),f=fixture('Forge Industries is expanding its production facility.');let requests=0;f.root.fetch=async()=>{requests++;throw Error('no request expected');};
  await U.prepareBrief(f.candidate,f.context,{root:f.root});assert.equal(requests,0);
  const html=U.briefHtml(f.candidate,f.context);assert.match(html,/already in English/);assert.match(html,/Forge Industries is expanding its production facility\./);
- for(const text of ['LKAB bygger en ny fabrik med 20 anställda.','Virksomheden udvider produktionen i Aarhus og ansætter flere.','Uzņēmums paplašina ražotni.','Firma baut ein neues Werk in der Nähe'])assert.equal(U.likelyEnglish(text),false,text);
+ for(const text of ['LKAB bygger en ny fabrik med 20 anställda.','Virksomheden udvider produktionen i Aarhus og ansætter flere.','Uzņēmums paplašina ražotni.','Firma baut ein neues Werk in der Nähe','Firma Nordstal in Riga a Liepaja','Ercon A/S in Aarhus'])assert.equal(U.likelyEnglish(text),false,text);
  for(const text of ['The company opened a new plant in 2026.','Acquired by Nordic Steel Group and expanding its workshop.'])assert.equal(U.likelyEnglish(text),true,text);
 });

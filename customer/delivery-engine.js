@@ -157,7 +157,7 @@
     if(index>=0)next.opportunities[index]=normalized;else next.opportunities.unshift(normalized);
     next.selectedDomain=normalized.domain||next.selectedDomain;return next;
   }
-  function activityForRecord(state,record,domain=record?.domain){const rows=normalizeDeliveryState(state).activity,key=normalizeDomain(domain);return rows.filter(item=>item.recordId?(!record||item.recordId===record.id):(!key||item.domain===key));}
+  function activityForRecord(state,record,domain=record?.domain){const rows=normalizeDeliveryState(state).activity,key=normalizeDomain(domain);return rows.filter(item=>item.recordId&&record?item.recordId===record.id:(!key||item.domain===key));}
   function addActivity(state,event){const next=normalizeDeliveryState(state);next.activity.unshift(normalizeActivity(event));return next;}
 
   function buildSentCrmActivity(packageItem,record={},options={}){

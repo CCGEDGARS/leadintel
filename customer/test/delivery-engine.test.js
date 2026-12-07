@@ -140,4 +140,6 @@ test('activity history is per recipient; legacy company-level events still show 
   assert.deepEqual(annaRows.filter(r=>r.recordId).map(r=>r.recordId),[anna.id]);
   assert.deepEqual(benRows.filter(r=>r.recordId).map(r=>r.recordId),[benRecord.id]);
   assert.ok(annaRows.some(r=>r.id==='legacy')&&benRows.some(r=>r.id==='legacy'),'old events stay visible as company history');
+  state.activity.push({id:'other-co',type:'message.sent',domain:'other.example',at:'2026-08-24T09:00:00.000Z',recordId:'other-record'});
+  const unsent=activityForRecord(state,null,'example.com');assert.equal(unsent.some(r=>r.domain==='other.example'),false,'with no record selected, only this company\'s history shows');assert.ok(unsent.length>=3);
 });

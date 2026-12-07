@@ -83,10 +83,12 @@ function validateBriefView(source,output,language){
  return output;
 }
 const ENGLISH_WORDS=new Set(['the','and','of','to','in','for','with','is','are','its','has','have','was','were','a','an','on','by','from','that','this','as','at','new','our','their','will','into']);
+// Short shared words (a, in, on, at) also occur in other languages, so at least one distinctly English word is required.
+const STRONG_ENGLISH_WORDS=new Set(['the','and','of','with','is','are','its','has','have','was','were','that','this','their','will','from','into']);
 function likelyEnglish(text){
  const value=String(text||'');if(/[^\x00-\x7F\u2010-\u201F\u2026\u00A0\u00B7\u00B0\u20AC\u00A3]/.test(value))return false;
  const words=value.toLowerCase().match(/[a-z]+/g)||[];if(words.length<3)return words.length>0&&words.every(w=>ENGLISH_WORDS.has(w));
- const hits=words.filter(w=>ENGLISH_WORDS.has(w)).length;return hits>=1&&hits/words.length>=0.12;
+ const hits=words.filter(w=>ENGLISH_WORDS.has(w)).length,strong=words.filter(w=>STRONG_ENGLISH_WORDS.has(w)).length;return strong>=1&&hits>=2&&hits/words.length>=0.12;
 }
 async function prepareBrief(candidate,context,{root=globalThis,isCurrent=()=>true,onUpdate=()=>{},retry=false}={}){
  const input=briefInput(candidate,context),workspaceId=String(context.workspaceId||''),language=root.LeadIntelContentLanguage;
