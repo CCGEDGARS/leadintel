@@ -35,3 +35,10 @@ test('one company research action remains while selected-person resume and Stop 
 test('explicit retry bypasses a cached translation rejected for changed identifiers',async()=>{
  const U=ui(),f=fixture('LKAB bygger en ny fabrik med 20 anställda.');let calls=0;f.root.fetch=async()=>({ok:true,json:async()=>({text:JSON.stringify({fact0:++calls===1?'The company is building a new factory with 20 employees.':'LKAB is building a new factory with 20 employees.'})})});await U.prepareBrief(f.candidate,f.context,{root:f.root});assert.match(U.briefHtml(f.candidate,f.context),/translation unavailable/);await U.prepareBrief(f.candidate,f.context,{root:f.root,retry:true});assert.equal(calls,2);assert.match(U.briefHtml(f.candidate,f.context),/LKAB is building/);
 });
+test('facts already in English show as they are, with no AI request (audit 7 Dec 2026, finding 5)',async()=>{
+ const U=ui(),f=fixture('Forge Industries is expanding its production facility.');let requests=0;f.root.fetch=async()=>{requests++;throw Error('no request expected');};
+ await U.prepareBrief(f.candidate,f.context,{root:f.root});assert.equal(requests,0);
+ const html=U.briefHtml(f.candidate,f.context);assert.match(html,/already in English/);assert.match(html,/Forge Industries is expanding its production facility\./);
+ for(const text of ['LKAB bygger en ny fabrik med 20 anställda.','Virksomheden udvider produktionen i Aarhus og ansætter flere.','Uzņēmums paplašina ražotni.','Firma baut ein neues Werk in der Nähe'])assert.equal(U.likelyEnglish(text),false,text);
+ for(const text of ['The company opened a new plant in 2026.','Acquired by Nordic Steel Group and expanding its workshop.'])assert.equal(U.likelyEnglish(text),true,text);
+});
