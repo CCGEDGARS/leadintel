@@ -20,12 +20,12 @@ export function websiteSourceChunks(page){
 function nestedStaffCards(page,input){
  if(!page.sourceRead||D.canonicalDomain(page.url)!==input.domain)return [];
  const people=[],body=page.markdown;
- const directory=/(?:^|[\/_.-])(?:contacts?|kontakt|team|staff|medarbejdere|ledelse)(?:$|[\/_.-])/i.test(new URL(page.url).pathname);
+ const directory=/(?:^|[\/_.-])(?:contacts?|kontakt|team|staff|medarbejdere|medarbeidere|medarbetare|ansatte|ledelse|ledelsen|styret|styrelse)(?:$|[\/_.-])/i.test(new URL(page.url).pathname);
  const headings=/^(#{2,5})[ \t]+([^\n]+?)[ \t]*\n(?=\s*(#{3,6})[ \t]+([^\n]+))/gm;
  for(const match of body.matchAll(headings)){
   const [,nameLevel,rawName,roleLevel,rawRole]=match,name=clean(rawName.replace(/[*_]/g,'')),title=clean(rawRole.replace(/[*_]/g,''));
   if(roleLevel.length<=nameLevel.length||!/^\p{Lu}[\p{L}’'.-]+(?:\s+[\p{L}’'.-]+){1,4}$/u.test(name)||!D.isIndependentContactPerson({name,title})||/^(?:contact|kontakt|our |about |company |general |ledelse|management|team\b)/i.test(name))continue;
-  const knownRole=/\b(?:manager|president|engineer|director|coordinator|chief|head|founder|officer|CEO|CFO|COO)\b|direktør|direktör|chef\b|leder\b|ansvarlig\b|værkfører|bogholder|administration|designer/i.test(title);
+  const knownRole=/\b(?:manager|president|engineer|director|coordinator|chief|head|founder|officer|CEO|CFO|COO)\b|direktør|direktör|chef\b|sjef\b|leder\b|ansvarlig\b|ansvarig\b|værkfører|verkmester|förman|formann|bogholder|administration|designer/i.test(title);
   if((!directory&&!knownRole)||title.length>120||/[#@:\d]|former|previous|retired|tidigare|privacy|copyright/i.test(title))continue;
   const afterName=body.slice(match.index+match[0].length).trimStart();
   const details=afterName.slice(afterName.indexOf('\n')<0?afterName.length:afterName.indexOf('\n')).slice(0,700).split(/\n\s*(?:#{1,6}\s|!?\[!\[|!\[|footer\b|switchboard\b|reception\b)/i)[0];
@@ -52,7 +52,7 @@ function nestedStaffCards(page,input){
  }
  return people;
 }
-const staffPath=/(?:^|[\/_-])(?:staff|team|management|leadership|ledelse|medarbejdere|bestyrelse|ledning|vadiba|komanda)(?=$|[\/_.-])/i;
+const staffPath=/(?:^|[\/_-])(?:staff|team|management|leadership|ledelse|medarbejdere|medarbeidere|medarbetare|ansatte|personal|bestyrelse|styret|styrelse|ledning|ledelsen|vadiba|komanda)(?=$|[\/_.-])/i;
 const staffHeading=/^#{1,4}\s*(?:(?:meet\s+)?(?:our|the)\s+)?(?:team|staff|founders|ledelse|medarbejdere|ledning|komanda)\s*$/imu;
 
 // This is a source inventory. A first name and a staff role can be published
@@ -129,12 +129,14 @@ export function mergePublishedStaff(candidate,staff,profile){
  candidate.people=D.retainBuyerIdentities(pool,profile,candidate).slice(0,10);
 }
 export function websiteStaffCards(page,input,{includePartial=false}={}){
- const found=[],role=/\b(?:CEO|CFO|COO|CTO|CIO|CRO|CLO|CMO|CHRO|chief|director|head|manager|president|founder|chairman|chairwoman)\b|direktør|direktör|koncernchef|bestyrels|afdelingschef|vadītāj|priekšsēdētāj|valdes locekl/i;
+ // Role words include Danish, Norwegian and Swedish titles as published:
+ // Indkøbschef, Innkjøpssjef, Daglig leder, Inköpschef, Værkfører.
+ const found=[],role=/\b(?:CEO|CFO|COO|CTO|CIO|CRO|CLO|CMO|CHRO|chief|director|head|manager|president|founder|chairman|chairwoman)\b|direktør|direktör|koncernchef|bestyrels|afdelingschef|vadītāj|priekšsēdētāj|valdes locekl|chef\b|sjef\b|leder\b|ansvarlig\b|ansvarig\b|værkfører|verkmester|förman|formann|styreleder|styremedlem|styrelseledamot|ordförande|\bvd\b|\badm\.?\s*dir/i;
  // Neutral website research also accepts local-language staff cards. Require
  // a named company-domain email or an explicit official leadership/team page;
  // a name mentioned on a homepage alone does not establish employment.
  const directoryPath=staffPath.test(new URL(page.url).pathname);
- const staffPage=directoryPath||/ledelse|medarbejd|bestyrelse|ledning|management|leadership|team|vadiba|komanda/i.test(page.url)||/^#{1,4}\s*(?:our\s+)?(?:ledelse|medarbejdere|bestyrelse|ledning|management|leadership|team|vadība|komanda)\s*$/imu.test(page.markdown);
+ const staffPage=directoryPath||/ledelse|medarbejd|medarbeid|medarbetare|ansatte|bestyrelse|styret|styrelse|ledning|management|leadership|team|vadiba|komanda/i.test(page.url)||/^#{1,4}\s*(?:our\s+|vår\s+|våre\s+|vores\s+)?(?:ledelse|ledelsen|medarbejdere|medarbeidere|medarbetare|ansatte|bestyrelse|styret|styrelse|ledning|ledningsgrupp|management|leadership|team|vadība|komanda)\s*$/imu.test(page.markdown);
  for(const match of page.markdown.matchAll(/^#{2,5}[ \t]+([^\n]+)\n+[ \t]*([^\s#\n][^\n]{2,119})/gm)){
   const name=clean(match[1]),title=clean(match[2]);
   if(includePartial&&directoryPath&&page.sourceRead===true&&D.canonicalDomain(page.url)===input.domain&&
