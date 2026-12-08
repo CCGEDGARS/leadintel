@@ -23,6 +23,10 @@ function runProductionBuild({ customerHtml, discoveryUi }) {
     if (fs.existsSync(verifier)) {
       fs.copyFileSync(verifier, path.join(fixture, 'scripts/verify-discovery-deploy.mjs'));
     }
+    fs.copyFileSync(
+      path.join(root, 'scripts/fingerprint-static-assets.mjs'),
+      path.join(fixture, 'scripts/fingerprint-static-assets.mjs')
+    );
     fs.writeFileSync(path.join(fixture, 'index.html'), '<a href="customer/">Customer</a>');
     fs.writeFileSync(path.join(fixture, 'LeadIntel.html'), '<main>Legacy</main>');
     fs.writeFileSync(path.join(fixture, 'v2/index.html'), '<main>V2</main>');

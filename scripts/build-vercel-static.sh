@@ -58,6 +58,10 @@ const manifest = {
 process.stdout.write(JSON.stringify(manifest, null, 2) + '\n');
 NODE
 
+# Content fingerprints: every local script/stylesheet URL in the customer pages gets b=<hash> at the end,
+# and vercel.json serves such URLs as immutable. Runs after the release SHA is written into the HTML.
+node scripts/fingerprint-static-assets.mjs .vercel-static/customer/index.html .vercel-static/customer/recovery.html
+
 # Deployment safety invariant: private implementation/source trees must not be published.
 for forbidden in backend .github .agents apps-script docs make scripts; do
   if [ -e ".vercel-static/${forbidden}" ]; then
