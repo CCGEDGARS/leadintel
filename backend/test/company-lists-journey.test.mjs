@@ -10,6 +10,7 @@ import app from '../src/app.js';
 import {runCompanyListJobs} from '../src/company-lists.js';
 const require=createRequire(import.meta.url),Ref=require('../../customer/reference-customers.js');
 async function openStrategyControls(page){await page.waitForSelector('#company-list-strategy-details',{state:'attached'});const d=page.locator('#company-list-strategy-details');if(!(await d.evaluate(e=>e.open)))await page.locator('#company-list-strategy-details > summary').click();}
+async function openMoreOptions(page){await page.waitForSelector('#company-list-more-options',{state:'attached'});const d=page.locator('#company-list-more-options');if(!(await d.evaluate(e=>e.open)))await page.locator('#company-list-more-options > summary').click();}
 async function openCompanies(browser, fixture, contexts, errors) {
   const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});
   contexts.push(context);
@@ -51,7 +52,7 @@ test('company-list browser chooses one reference, verifies criteria, builds 200 
  await p.locator('[name="profile"][value="icp-trigger-led"]').uncheck();await p.locator('[name="profile"][value="icp-opportunity-led"]').uncheck();await p.locator('[name="profileMode"]').selectOption('any');await p.locator('[name="signalMode"]').selectOption('off');assert.equal(await p.locator('#company-list-buying-fields').isVisible(),false);
  await fs.mkdir('/tmp/leadintel-company-lists',{recursive:true});await p.locator('#company-list-panel').screenshot({path:'/tmp/leadintel-company-lists/profiles-desktop.png'});
  await p.setViewportSize({width:390,height:900});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);await p.locator('#company-list-panel').screenshot({path:'/tmp/leadintel-company-lists/profiles-mobile.png'});await p.locator('[name="profile"][value="icp-reference-lookalike"]').scrollIntoViewIfNeeded();await p.screenshot({path:'/tmp/leadintel-company-lists/profiles-mobile-viewport.png'});await p.setViewportSize({width:1440,height:1000});
- await p.locator('[name="referenceGroup"]').selectOption('custom');await p.locator('[name="reference"]').first().check();await p.locator('[name="preset"]').selectOption('custom');await p.locator('[name="count"]').fill('200');await p.locator('[name="count"]').blur();assert.equal(await p.locator('[name="budget"]').inputValue(),'');await p.locator('[data-cl="review"]').click();await p.waitForSelector('#company-list-preview .cl-preview');assert.match(await p.locator('#company-list-preview').textContent(),/Reference factory/);assert.equal(await p.locator('[name="signal"][value="inactive"]').count(),0);await p.locator('[data-cl="start"]').click();await p.waitForSelector('.cl-result-heading');await f.settleBackground();
+ await openMoreOptions(p);await p.locator('[name="referenceGroup"]').selectOption('custom');await p.locator('[name="reference"]').first().check();await p.locator('[name="preset"]').selectOption('custom');await p.locator('[name="count"]').fill('200');await p.locator('[name="count"]').blur();assert.equal(await p.locator('[name="budget"]').inputValue(),'');await p.locator('[data-cl="review"]').click();await p.waitForSelector('#company-list-preview .cl-preview');assert.match(await p.locator('#company-list-preview').textContent(),/Reference factory/);assert.equal(await p.locator('[name="signal"][value="inactive"]').count(),0);await p.locator('[data-cl="start"]').click();await p.waitForSelector('.cl-result-heading');await f.settleBackground();
  await p.context().close();const noop=async()=>{};for(let i=0;i<90&&f.DB.raw.prepare('SELECT status FROM company_lists').get().status!=='complete';i++){const pending=[];await app.scheduled({cron:'* * * * *',scheduledTime:Date.now()},f.env,{waitUntil:v=>pending.push(v)},{runCompanyListJobs,runWritingReferenceJobs:noop,runWorkspaceSkillJobs:noop,runCompanyMaterialJobs:noop,runLanguagePackJobs:noop});await Promise.all(pending);}
  p=await open();await p.locator('[data-cl="lists"]').click();await p.locator('[data-cl="open"]').first().click();await p.waitForFunction(()=>document.querySelectorAll('.cl-table-wrap tbody tr').length===10);assert.match(await p.locator('#company-list-content').textContent(),/200 of 200/);
  await fs.mkdir('/tmp/leadintel-company-lists',{recursive:true});await p.locator('#company-list-panel').screenshot({path:'/tmp/leadintel-company-lists/desktop.png'});await p.locator('[data-cl="show-all"]').click();assert.equal(await p.locator('.cl-table-wrap tbody tr').count(),200);await p.locator('[data-cl="show-all"]').click();assert.equal(await p.locator('.cl-table-wrap tbody tr').count(),10);
@@ -119,6 +120,7 @@ test('lookalike list with five references and no optional triggers progresses wi
   await page.locator('[data-cl="new"]').click();await openStrategyControls(page);
   for(const id of ['icp-core','icp-trigger-led','icp-opportunity-led'])await page.locator('[name="profile"][value="'+id+'"]').uncheck();
   await page.locator('[name="signal"][value="tender"]').uncheck();
+  await openMoreOptions(page);
   await page.locator('[name="budget"]').fill('10');
   assert.equal(await page.locator('[name="reference"]:checked').count(),5);
   assert.match(await page.locator('#company-list-allowance-note').innerText(),/partial list/);
@@ -189,6 +191,7 @@ test('industry suggestions stay editable and fit desktop and mobile company list
  const page=await openCompanies(browser,f,[],errors);
  await page.route('**/api/ai/generate?*',route=>route.fulfill({json:{text:JSON.stringify({suggestions:[{code:'25',reason:'Structural fabrication can require subcontracted welding.'},{code:'33',reason:'Maintenance contractors repair and install industrial equipment.'}]})}}));
  await page.locator('[data-cl="new"]').click();
+ await openMoreOptions(page);
  await page.getByRole('button',{name:'Suggest industries with AI'}).click();
  const picker=page.locator('.cl-industry-picker');
  await picker.locator('[data-industry-choice="25"]').waitFor();
