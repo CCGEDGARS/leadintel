@@ -2,6 +2,11 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-08 — Customer page assets: content fingerprints and long browser caching
+- **Decided by:** Claude (lead engineer), from the 8 Dec roadmap; Edgars approved the no-key improvement batch ("deploy").
+- **Decision:** the build appends `b=<content hash>` to the end of every local script/stylesheet URL in the customer pages, and `vercel.json` serves URLs carrying `b` as `immutable` for a year. HTML and dynamically loaded files keep the revalidating default.
+- **Why:** the customer page loads 114 scripts and stylesheets; each visit asked the server about every one. Hand-bumped query tokens were the only thing protecting users from stale code, so they could not be cached long. A content hash makes long caching safe: any changed file gets a new URL. Local 4G-like simulation: return visit 7.0 s → 1.2 s (HTTP/1.1 local server; production HTTP/2 gain is smaller).
+
 ## 2026-12-06 — Layer 3: handoff quality gates between steps, built as code
 - **Decided by:** Edgars asked for Layer 3 (5 Dec discussion of process skills, Layers 1–3); Claude chose the form.
 - **Decision:** the two step handoffs are checked against a written rubric. Companies → Buyers: official website, quoted fit evidence, evidence review, strong fit (80+), commercial reason, and — when the list has size/turnover/industry criteria — criteria confirmation and register identity (`company-handoff-20261206-v1`, `customer/company-lists.js`). Buyers → Messages: named buyer, role confirmed on an official source, a sourced opening, offer relevance (`message-handoff-20261206-v1`, `customer/research-brief.js`). Shown under each Find buyers button and inside the Buyers Message brief. Advisory only: never blocks, never changes research, spend or which facts a message may use.
