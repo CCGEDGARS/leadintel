@@ -1,0 +1,31 @@
+# Access: what engineers and agents can reach
+
+Written 8 December 2026 (operating manual §10, step 3). Update it when access changes.
+
+| Area | Who can reach it | How | Gap |
+|---|---|---|---|
+| Repository and pull requests | Agents and Edgars | GitHub (`CCGEDGARS/leadintel`) | none |
+| GitHub Actions runs and logs | Agents and Edgars | Actions tab, `gh api` | none |
+| Production release proof | Agents | Release Integrity workflow logs | the `workers.dev` host is blocked from the agents' cloud proxy, so agents read proof from workflow logs, not by calling the API |
+| Production runtime logs | Edgars (Cloudflare dashboard) | Workers & Pages → `leadintel-api` → Logs (Workers Logs, enabled in `backend/wrangler.toml` `[observability]`) | agents cannot read them directly; ask Edgars for a filtered export or a screenshot |
+| Scheduled-task health and stuck sends | Everyone with repo access | **Production Watch** workflow (every 30 min) and its issue | see below |
+| Production database (D1 `leadintel`) | CI only, with the deploy token | `wrangler d1 execute --remote` in workflows | no interactive agent access, by design |
+| AI provider keys (OpenAI, Anthropic, Gemini) | Each workspace's own keys | in-app Settings | **no capped test key for agents**: blocks the Denmark benchmark, CVR live check and per-buyer AI field prep |
+| Firecrawl, Perplexity, Apollo, Treg | Each workspace's own keys | in-app Settings | no capped test keys for agents |
+| Test inboxes for Delivery | none yet | — | **missing**: real-mail Delivery has never been verified end to end |
+
+## Production watch
+
+`.github/workflows/production-watch.yml` runs `scripts/production-watch.mjs` every 30 minutes. It reads two read-only aggregate queries from production D1:
+
+- the scheduler receipts that `observeScheduledTask` writes for each of the 21 scheduled tasks (task name, outcome, time; no workspace data), and
+- counts of Gmail, Microsoft and automatic-queue sends stuck in `sending` for over 15 minutes.
+
+When something needs attention the run fails and opens one issue titled *Production watch: scheduled work or sending needs attention* (GitHub emails the repository owner). Later failures do not add comments, so there is no email storm. The first healthy check closes the issue.
+
+What each finding means:
+
+- **scheduler_silent:** nothing ran for over 10 minutes. The Worker's cron triggers stopped (deploy problem, account limit). Check Cloudflare → `leadintel-api` → Triggers.
+- **task_stale:** one task stopped running while others still run. Usually a crash early in that task; read Workers Logs for the task's error.
+- **task_failing / task_degraded:** the task runs but fails (all runs, or half of them). Workers Logs has the exception.
+- **send_stuck:** an email is still marked `sending`. Do **not** retry it blindly: the provider may have accepted it. Check the mailbox's Sent folder, then Delivery.

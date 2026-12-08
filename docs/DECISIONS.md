@@ -2,6 +2,11 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-08 — Production watch: runtime logs on, scheduled-task and stuck-send alerts
+- **Decided by:** Claude (lead engineer), from the 8 Dec roadmap; Edgars approved the no-key improvement batch ("deploy").
+- **Decision:** Workers Logs is enabled for `leadintel-api`. A GitHub workflow reads aggregate scheduler receipts and stuck-send counts from production D1 every 30 minutes and opens one issue when something needs a person, closing it when healthy. See `docs/ACCESS.md`.
+- **Why:** production runtime logs were not visible (manual §10 gap) and the scheduler receipts were written but never read, so failures surfaced only when a user saw them. A GitHub issue reuses the repo's existing email notifications with no new service, secret or public endpoint.
+
 ## 2026-12-06 — Layer 3: handoff quality gates between steps, built as code
 - **Decided by:** Edgars asked for Layer 3 (5 Dec discussion of process skills, Layers 1–3); Claude chose the form.
 - **Decision:** the two step handoffs are checked against a written rubric. Companies → Buyers: official website, quoted fit evidence, evidence review, strong fit (80+), commercial reason, and — when the list has size/turnover/industry criteria — criteria confirmation and register identity (`company-handoff-20261206-v1`, `customer/company-lists.js`). Buyers → Messages: named buyer, role confirmed on an official source, a sourced opening, offer relevance (`message-handoff-20261206-v1`, `customer/research-brief.js`). Shown under each Find buyers button and inside the Buyers Message brief. Advisory only: never blocks, never changes research, spend or which facts a message may use.
