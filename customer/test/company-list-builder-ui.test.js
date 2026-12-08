@@ -104,3 +104,17 @@ test('sorting preserves the open evidence for the same company and labels the di
  await sort('company');assert.equal(top(),'Zinc');assert.equal(h.find('th[aria-sort]').getAttribute('aria-sort'),'descending');
  await sort('score');assert.equal(top(),'Zinc');
 });
+
+test('optional settings start folded under one line that states what they will do',async t=>{
+ const h=setup(t,()=>({error:'unused'}));
+ await h.click('new');
+ const more=h.find('#company-list-more-options');
+ assert.equal(more.open,false,'references, industries and the operation limit start folded');
+ assert.ok(more.contains(h.find('[name="budget"]')));
+ assert.ok(!more.contains(h.find('[name="markets"]'))&&!more.contains(h.find('[data-cl="review"]')),'count, markets and the action stay visible');
+ assert.equal(h.find('#cl-more-summary').textContent,'Runs toward 10');
+ h.change('budget','40');
+ assert.equal(h.find('#cl-more-summary').textContent,'Limit: 40 operations');
+ h.change('budget','');h.change('preset','20');
+ assert.equal(h.find('#cl-more-summary').textContent,'Runs toward 20');
+});
