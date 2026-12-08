@@ -27,5 +27,7 @@ What each finding means:
 
 - **scheduler_silent:** nothing ran for over 10 minutes. The Worker's cron triggers stopped (deploy problem, account limit). Check Cloudflare → `leadintel-api` → Triggers.
 - **task_stale:** one task stopped running while others still run. Usually a crash early in that task; read Workers Logs for the task's error.
+- **task_missing:** one task wrote no receipt in 26 hours while others ran. It is no longer being called; check the scheduled handler in `backend/src/app.js` and Workers Logs.
+- **task_not_finishing:** the task starts but never records an end. It hangs or is cut off (CPU/time limit); Workers Logs shows the invocation outcome.
 - **task_failing / task_degraded:** the task runs but fails (all runs, or half of them). Workers Logs has the exception.
 - **send_stuck:** an email is still marked `sending`. Do **not** retry it blindly: the provider may have accepted it. Check the mailbox's Sent folder, then Delivery.

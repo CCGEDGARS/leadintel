@@ -6,7 +6,7 @@ import {WATCHED_TASKS,evaluateProductionWatch,renderSummary,wranglerRows,SCHEDUL
 
 const now=Date.parse('2026-12-08T12:00:00Z');
 const at=minutesAgo=>new Date(now-minutesAgo*60000).toISOString().replace('T',' ').replace(/\.\d+Z$/,'');
-const healthy=()=>Object.entries(WATCHED_TASKS).map(([task,cadence])=>({task,last_seen:at(cadence===60?1:30),last_ok:at(cadence===60?1:30),failed_1h:0,finished_1h:cadence===60?60:1,failed_3h:0,finished_3h:cadence===60?180:3}));
+const healthy=()=>Object.entries(WATCHED_TASKS).map(([task,cadence])=>({task,last_seen:at(cadence===60?1:30),last_ok:at(cadence===60?1:30),last_finished:at(cadence===60?1:30),failed_1h:0,finished_1h:cadence===60?60:1,failed_3h:0,finished_3h:cadence===60?180:3}));
 
 test('watched tasks stay in step with the scheduled tasks the Worker records',()=>{
   assert.deepEqual(WATCHED_TASKS,SCHEDULED_TASKS);
@@ -76,4 +76,19 @@ test('the watch only reads: no write statements and no customer columns',()=>{
 test('production Worker sends its logs to Cloudflare Workers Logs',()=>{
   const wrangler=fs.readFileSync(new URL('../wrangler.toml',import.meta.url),'utf8');
   assert.match(wrangler,/\[observability\]\s*\nenabled\s*=\s*true/);
+});
+
+test('a task that keeps starting but never finishes is not reported healthy',()=>{
+  const rows=healthy().map(row=>row.task==='company_lists'?{...row,last_finished:at(45),finished_1h:0}:row);
+  const result=evaluateProductionWatch({scheduler:rows},{now});
+  assert.equal(result.tasks.company_lists.state,'not_finishing');assert.equal(result.status,'critical');
+  const never=healthy().map(row=>row.task==='outreach_delivery'?{...row,last_finished:null,last_ok:null,finished_3h:0}:row);
+  assert.equal(evaluateProductionWatch({scheduler:never},{now}).tasks.outreach_delivery.state,'not_finishing');
+});
+
+test('a task with no receipts while others run is reported, so the alert cannot close on it',()=>{
+  const rows=healthy().filter(row=>row.task!=='source_health');
+  const result=evaluateProductionWatch({scheduler:rows},{now});
+  assert.equal(result.tasks.source_health.state,'missing');assert.notEqual(result.status,'ok');
+  assert.ok(result.findings.some(f=>f.code==='task_missing'&&f.task==='source_health'));
 });

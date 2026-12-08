@@ -18,6 +18,7 @@ export const STUCK_SEND_MINUTES=15;
 export const SCHEDULER_SQL=`SELECT entity_type AS task,
  MAX(created_at) AS last_seen,
  MAX(CASE WHEN json_extract(metadata_json,'$.outcome') IN ('completed','partial') THEN created_at END) AS last_ok,
+ MAX(CASE WHEN json_extract(metadata_json,'$.outcome')<>'started' THEN created_at END) AS last_finished,
  SUM(CASE WHEN json_extract(metadata_json,'$.outcome')='failed' AND datetime(created_at)>=datetime('now','-1 hour') THEN 1 ELSE 0 END) AS failed_1h,
  SUM(CASE WHEN json_extract(metadata_json,'$.outcome')<>'started' AND datetime(created_at)>=datetime('now','-1 hour') THEN 1 ELSE 0 END) AS finished_1h,
  SUM(CASE WHEN json_extract(metadata_json,'$.outcome')='failed' AND datetime(created_at)>=datetime('now','-3 hours') THEN 1 ELSE 0 END) AS failed_3h,
@@ -47,15 +48,17 @@ export function evaluateProductionWatch({scheduler=[],stuck={}}={},{now=Date.now
   }
   for(const [task,cadence] of Object.entries(WATCHED_TASKS)){
     const row=byTask.get(task);
-    if(!row){tasks[task]={state:'no_recent_runs'};continue;}
-    const lastSeen=ms(row.last_seen),lastOk=ms(row.last_ok);
+    // Every watched task runs on each production cron tick, so a task with no receipt in 26 hours has stopped.
+    if(!row){tasks[task]={state:'missing'};if(scheduler.length)findings.push({code:'task_missing',severity:'warning',task,message:`${task} has not run in the last 26 hours while other scheduled tasks did.`});continue;}
+    const lastSeen=ms(row.last_seen),lastOk=ms(row.last_ok),lastFinished=ms(row.last_finished);
     const failedWindow=cadence===60?n(row.failed_1h):n(row.failed_3h),finishedWindow=cadence===60?n(row.finished_1h):n(row.finished_3h);
     const staleAfter=(cadence===60?10*60:3*3600)*1000;
     let state='ok';
     if(lastSeen!==null&&now-lastSeen>staleAfter){state='stale';findings.push({code:'task_stale',severity:'warning',task,message:`${task} last ran ${Math.round((now-lastSeen)/60000)} minutes ago (expected every ${cadence===60?'minute':'hour'}).`});}
+    else if(lastFinished===null||now-lastFinished>staleAfter){state='not_finishing';findings.push({code:'task_not_finishing',severity:'critical',task,message:`${task} keeps starting but ${lastFinished===null?'has not finished a run in 26 hours':'last finished '+Math.round((now-lastFinished)/60000)+' minutes ago'}. It may hang or be cut off before it completes.`});}
     else if(finishedWindow>0&&failedWindow===finishedWindow&&(cadence!==60||failedWindow>=3)){state='failing';findings.push({code:'task_failing',severity:'critical',task,message:`${task}: every run in the last ${cadence===60?'hour':'3 hours'} failed (${failedWindow} of ${finishedWindow}).`});}
     else if(cadence===60&&finishedWindow>=6&&failedWindow/finishedWindow>=0.5){state='degraded';findings.push({code:'task_degraded',severity:'warning',task,message:`${task}: ${failedWindow} of ${finishedWindow} runs failed in the last hour.`});}
-    tasks[task]={state,lastSeen:lastSeen?new Date(lastSeen).toISOString():null,lastOk:lastOk?new Date(lastOk).toISOString():null,failed:failedWindow,finished:finishedWindow};
+    tasks[task]={state,lastSeen:lastSeen?new Date(lastSeen).toISOString():null,lastFinished:lastFinished?new Date(lastFinished).toISOString():null,lastOk:lastOk?new Date(lastOk).toISOString():null,failed:failedWindow,finished:finishedWindow};
   }
   const stuckTotal={gmail:n(stuck.gmail_stuck),microsoft:n(stuck.microsoft_stuck),queue:n(stuck.queue_stuck)};
   for(const [channel,count] of Object.entries(stuckTotal))if(count>0)findings.push({code:'send_stuck',severity:'critical',channel,message:`${count} ${channel==='queue'?'automatic queue':channel} send(s) have been "sending" for over ${STUCK_SEND_MINUTES} minutes. Check Delivery before anyone retries: the email may already have gone out.`});
