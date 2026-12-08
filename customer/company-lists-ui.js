@@ -274,6 +274,7 @@
     </fieldset>
    </fieldset>
    </details>
+   <details class="cl-strategy-summary" id="company-list-more-options"><summary><strong>More options</strong> · <span id="cl-more-summary"></span> <span class="cl-strategy-adjust">Adjust</span></summary>
    <fieldset id="company-list-reference-fields"><legend>Lookalike references</legend><p>Start with one reference, or combine up to 15 analyzed references. Larger libraries remain available.</p>
     <label>Choose references<select name="referenceGroup"><option value="active">All active references</option><option value="custom">Choose individual references</option>${options.groups.map(g=>`<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}</select></label>
     <div class="cl-choices cl-references">${options.references.map(r=>`<label><input type="checkbox" name="reference" value="${esc(r.id)}" ${r.active&&r.ready?'checked':''} ${r.ready?'':'disabled'}>${esc(r.name)}<small>${esc(r.group)}${r.ready?'':' · Analyze website in Profile first'}</small></label>`).join('')}</div>
@@ -300,6 +301,8 @@
    <div class="cl-grid"><label>Optional research operation limit<input type="number" name="budget" min="10" max="5000" placeholder="Run toward the target" aria-describedby="company-list-allowance-note"><small>Leave blank to continue while the search finds useful leads. Your connected providers bill for their usage; AI reasoning asks for your OK at each $5.</small></label></div>
    <p id="company-list-allowance-note" role="status" hidden></p>
    <p>The same evidence checks apply at every list size. You can close the app while research continues. A target is not a guarantee. Saved lists keep their original criteria; changed profiles or signals apply when you build a new list.</p>
+   </details>
+   <p class="cl-run-note">Research keeps running if you close the app. Every company still needs a reviewed fit of 80 or more.</p>
    <button type="button" class="primary-btn" data-cl="review">Review criteria</button></div><div id="company-list-preview"></div>
    <p id="company-list-form-error" class="cl-blocker" role="alert" tabindex="-1" hidden></p></form>`;
   syncCriteriaFields();
@@ -369,8 +372,18 @@
   const perCompany=targetValue(new FormData(f))?4:3; // A read, assessment and review per verified company, plus a register check when rules are set.
   const minimum=perCompany*count+2; // At least one plan and search before the per-company work.
   const note=$('company-list-allowance-note');
+  if($('cl-more-summary'))$('cl-more-summary').textContent=moreOptionsSummary(f,references.disabled,count,budget);
   note.hidden=!Number.isInteger(count)||count<1||count>200||!Number.isInteger(budget)||budget<10||budget>=minimum;
   note.textContent=note.hidden?'':`Verifying ${count} companies takes at least ${minimum} operations for planning, discovery, page reads, assessments${perCompany===4?', register checks':''} and evidence reviews. With a limit of ${budget}, this run can only return a partial list.`;
+ }
+ // One line that says what the folded options will do, so nothing has to be opened to know it.
+ function moreOptionsSummary(f,noLookalike,count,budget){
+  const refs=f.querySelectorAll('[name="reference"]:checked').length,industries=f.querySelectorAll('[name="industry"]:checked').length;
+  const parts=[];
+  if(!noLookalike)parts.push(refs?'Lookalikes: '+refs+' reference'+(refs===1?'':'s'):'Lookalikes: no reference chosen');
+  if($('company-list-target-fields'))parts.push(industries?industries+' industr'+(industries===1?'y':'ies'):'Any industry',f.elements.registryOnly?.checked?'Register companies only':'Register check when needed');
+  parts.push(Number.isInteger(budget)&&budget>=10?'Limit: '+budget+' operations':'Runs toward '+(Number.isInteger(count)&&count>0?count:'the target'));
+  return parts.join(' · ');
  }
  function invalidateReview(){
   if($('cl-edit-fields'))$('cl-edit-fields').hidden=false;

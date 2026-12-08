@@ -2,6 +2,11 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-08 — Companies list setup: optional settings fold under one line
+- **Decided by:** Claude (lead engineer), on Edgars' 4 Dec remark that company search is over-complicated and should not re-ask what Strategy settled; Edgars approved the no-key improvement batch ("deploy").
+- **Decision:** the list form shows only companies to find, markets, the Strategy summary (from #1170) and one *More options* line that states what references, industries, register filter and operation limit will do ("Lookalikes: 3 references · Any industry · Register check when needed · Runs toward 10"). Nothing about research, defaults or spend changed.
+- **Why:** the form was 11 visible controls and ~1,100 px tall at 1440 px; the defaults were already right for most lists. It is now 3 controls and ~340 px; every option is one click away and its effect is readable without opening it.
+
 ## 2026-12-06 — Layer 3: handoff quality gates between steps, built as code
 - **Decided by:** Edgars asked for Layer 3 (5 Dec discussion of process skills, Layers 1–3); Claude chose the form.
 - **Decision:** the two step handoffs are checked against a written rubric. Companies → Buyers: official website, quoted fit evidence, evidence review, strong fit (80+), commercial reason, and — when the list has size/turnover/industry criteria — criteria confirmation and register identity (`company-handoff-20261206-v1`, `customer/company-lists.js`). Buyers → Messages: named buyer, role confirmed on an official source, a sourced opening, offer relevance (`message-handoff-20261206-v1`, `customer/research-brief.js`). Shown under each Find buyers button and inside the Buyers Message brief. Advisory only: never blocks, never changes research, spend or which facts a message may use.
