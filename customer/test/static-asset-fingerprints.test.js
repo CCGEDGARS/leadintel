@@ -67,12 +67,13 @@ test('the build fingerprints the customer pages and the host serves fingerprinte
   assert.match(build, /node scripts\/fingerprint-static-assets\.mjs \.vercel-static\/customer\/index\.html/);
   // Fingerprints must be computed after the release SHA is written into the HTML.
   assert.ok(build.indexOf('fingerprint-static-assets') > build.indexOf('__LEADINTEL_RELEASE_SHA__'));
-  const vercel = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8'));
-  const rule = vercel.routes[0];
-  assert.equal(rule.src, '/customer/(.*)\\.(js|css)');
+  // The live Vercel project uses Root Directory=/customer, so customer/vercel.json governs it.
+  const vercel = JSON.parse(fs.readFileSync(path.join(root, 'customer/vercel.json'), 'utf8'));
+  assert.equal(vercel.headers.length, 1);
+  const rule = vercel.headers[0];
+  assert.equal(rule.source, '/customer/(.*)\\.(js|css)');
   assert.deepEqual(rule.has, [{ type: 'query', key: 'b' }]);
-  assert.equal(rule.headers['Cache-Control'], 'public, max-age=31536000, immutable');
-  assert.equal(rule.continue, true);
+  assert.deepEqual(rule.headers, [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }]);
   // HTML and unfingerprinted files keep the host's revalidating default.
-  assert.ok(!vercel.routes.some(r => /html/.test(r.src || '') && /immutable/.test(JSON.stringify(r.headers || {}))));
+  assert.ok(!/html/.test(rule.source));
 });

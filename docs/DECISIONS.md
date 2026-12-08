@@ -4,7 +4,7 @@ What was decided, by whom, and why. Newest first. Each entry links its PR or com
 
 ## 2026-12-08 — Customer page assets: content fingerprints and long browser caching
 - **Decided by:** Claude (lead engineer), from the 8 Dec roadmap; Edgars approved the no-key improvement batch ("deploy").
-- **Decision:** the build appends `b=<content hash>` to the end of every local script/stylesheet URL in the customer pages, and `vercel.json` serves URLs carrying `b` as `immutable` for a year. HTML and dynamically loaded files keep the revalidating default.
+- **Decision:** the build appends `b=<content hash>` to the end of every local script/stylesheet URL in the customer pages, and `customer/vercel.json` (the live project uses Root Directory /customer) serves URLs carrying `b` as `immutable` for a year. HTML and dynamically loaded files keep the revalidating default.
 - **Why:** the customer page loads 114 scripts and stylesheets; each visit asked the server about every one. Hand-bumped query tokens were the only thing protecting users from stale code, so they could not be cached long. A content hash makes long caching safe: any changed file gets a new URL. Local 4G-like simulation: return visit 7.0 s → 1.2 s (HTTP/1.1 local server; production HTTP/2 gain is smaller).
 
 ## 2026-12-06 — Layer 3: handoff quality gates between steps, built as code
