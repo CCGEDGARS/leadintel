@@ -2,6 +2,11 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-08 — Production watch: runtime logs on, scheduled-task and stuck-send alerts
+- **Decided by:** Claude (lead engineer), from the 8 Dec roadmap; Edgars approved the no-key improvement batch ("deploy").
+- **Decision:** Workers Logs is enabled for `leadintel-api`. A GitHub workflow reads aggregate scheduler receipts and stuck-send counts from production D1 every 30 minutes and opens one issue when something needs a person, closing it when healthy. See `docs/ACCESS.md`.
+- **Why:** production runtime logs were not visible (manual §10 gap) and the scheduler receipts were written but never read, so failures surfaced only when a user saw them. A GitHub issue reuses the repo's existing email notifications with no new service, secret or public endpoint.
+
 ## 2026-12-08 — Customer page assets: content fingerprints and long browser caching
 - **Decided by:** Claude (lead engineer), from the 8 Dec roadmap; Edgars approved the no-key improvement batch ("deploy").
 - **Decision:** the build appends `b=<content hash>` to the end of every local script/stylesheet URL in the customer pages, and `customer/vercel.json` (the live project uses Root Directory /customer) serves URLs carrying `b` as `immutable` for a year. HTML and dynamically loaded files keep the revalidating default.
