@@ -43,6 +43,13 @@ SCRAPLING_SERVICE_URL = "https://leadintel-scrapling.onrender.com/api/scrapling"
 # APOLLO_WEBHOOK_SECRET (optional dedicated callback-signing key; Apollo API key can be used as the server-side fallback)
 # SCRAPLING_SERVICE_TOKEN (must match the protected Render service token)
 
+# Workers Logs: runtime logs (console output, exceptions, cron runs) are kept
+# by Cloudflare and searchable in the dashboard. Code never logs secrets or
+# customer content (see operational-observability.js).
+[observability]
+enabled = true
+head_sampling_rate = 1
+
 [assets]
 directory = "../v2"
 binding = "ASSETS"

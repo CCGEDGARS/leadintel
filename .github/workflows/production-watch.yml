@@ -1,0 +1,65 @@
+name: Production Watch
+
+# Every 30 minutes: are the scheduled tasks running, and is any email stuck in
+# "sending"? Reads production D1 (read-only aggregate counts, no customer data).
+# On a problem it opens one GitHub issue (GitHub emails the repository owner);
+# when everything is healthy again it closes that issue.
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: production-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      GH_TOKEN: ${{ github.token }}
+      ISSUE_TITLE: 'Production watch: scheduled work or sending needs attention'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+      - name: Read scheduler receipts and stuck sends
+        working-directory: backend
+        run: |
+          SQL_SCHEDULER=$(node -e "import('../scripts/production-watch.mjs').then(m=>process.stdout.write(m.SCHEDULER_SQL.replace(/\s+/g,' ')))")
+          SQL_STUCK=$(node -e "import('../scripts/production-watch.mjs').then(m=>process.stdout.write(m.STUCK_SQL.replace(/\s+/g,' ')))")
+          npx wrangler d1 execute leadintel --remote --json --command "$SQL_SCHEDULER" > /tmp/scheduler.json
+          npx wrangler d1 execute leadintel --remote --json --command "$SQL_STUCK" > /tmp/stuck.json
+      - name: Evaluate
+        id: evaluate
+        continue-on-error: true
+        run: node scripts/production-watch.mjs /tmp/scheduler.json /tmp/stuck.json /tmp/summary.md
+      - name: Open or close the watch issue
+        run: |
+          open=$(gh api "repos/${{ github.repository }}/issues?state=open&per_page=100" --jq "[.[] | select(.title==\"$ISSUE_TITLE\") | .number][0] // empty")
+          if [ "${{ steps.evaluate.outcome }}" = "success" ]; then
+            if [ -n "$open" ]; then
+              gh api -X POST "repos/${{ github.repository }}/issues/$open/comments" -f body="Recovered: the latest check found nothing wrong. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+              gh api -X PATCH "repos/${{ github.repository }}/issues/$open" -f state=closed
+            fi
+          elif [ -z "$open" ]; then
+            body="$(cat /tmp/summary.md)
+
+          Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          This issue closes itself when a later check is healthy. Runbook: docs/ACCESS.md, section Production watch."
+            gh api -X POST "repos/${{ github.repository }}/issues" -f title="$ISSUE_TITLE" -f body="$body"
+          fi
+      - name: Fail the run when something needs attention
+        if: steps.evaluate.outcome != 'success'
+        run: exit 1
