@@ -104,7 +104,7 @@ for(const apolloFinds of [false,true])test('Step 2 Find email runs Apollo before
   if(options.method==='GET')return {ok:true,json:async()=>({job,paidPolicy:{provider:'treg',enabled:true,apollo:{email:true}}})};
   const body=JSON.parse(options.body);providers.push([body.provider,body.revision]);
   const next={...job,revision:job.revision+providers.length};
-  return {ok:true,json:async()=>({job:next,result:body.provider==='apollo'&&!apolloFinds?{request:{status:'not_found'},reason:'No email returned.'}:{contact:{work_email:'jesper@steel.example'}}})};
+  return {ok:true,json:async()=>({job:next,result:body.provider==='apollo'&&!apolloFinds?{cached:true,request:{status:'not_found'},reason:'No email returned.'}:{contact:{work_email:'jesper@steel.example'}}})};
  };
  w.eval(fs.readFileSync(require.resolve('../website-contact-ui.js'),'utf8'));
  await w.LeadIntelWebsiteContacts.open([{crmId:'c',name:'Steel',website:'https://steel.example/'}]);

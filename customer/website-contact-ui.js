@@ -83,7 +83,8 @@ async function act(action,companyId,personId){if(action==='close'){close();retur
     const detail=outcome.reason||(waiting?'The provider is still processing this saved lookup. Recheck it without starting a new purchase.':found?'Lookup complete.':'No '+channel+' returned.');
     tried.push(service+': '+(found?found+' · ':'')+detail);
     if(channel!=='phone')paidFeedback.set(key,'Paid '+channel+' · '+tried.join(' · '));
-    if(found||waiting||outcome.cached)break;
+    // A cached Apollo no-result advances to Treg without buying Apollo again; only a usable or held saved contact stops.
+    if(found||waiting||['already_confirmed','needs_review'].includes(status))break;
    }
   }else value=await request({action:action==='refresh-identities'?'resume':action,jobId:job.id,revision:job.revision,...(action==='refresh-identities'?{refreshIdentities:true}:action==='check-identity'?{personId}:{})});
   if(value?.job)remember(companyId,value.job);schedule();
