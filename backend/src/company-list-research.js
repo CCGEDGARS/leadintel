@@ -1,6 +1,6 @@
 import {allowFullResearch} from './research-strategy.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
-import {reserveReasoning,researchPrompt,routeStageModel} from './company-list-spend.js';
+import {reserveReasoning,reserveGroundedSearch,researchPrompt,routeStageModel} from './company-list-spend.js';
 import '../../customer/us-market.js';
 import '../../customer/evidence-policy.js';
 import '../../customer/discovery-engine.js';
@@ -102,7 +102,12 @@ const listedCompanies=' When the supplied page is not one company\'s own page bu
 // to prove it and kept none. The model only supplies a quoted statement of the
 // company's activity, which can confirm the industry when the register code says otherwise.
 const industryStatement=' Also return industry:{division,url,quote}: the two-digit NACE division of the company\'s main activity and an exact quote from a supplied page on the company\'s own website stating that activity. Omit industry when no supplied page states the activity; never infer it from the company name.';
-const registerInstructions=' Employee count and annual turnover are descriptive evidence only. Ignore all size and revenue preferences, limits and exclusions in profile or reference prose when planning, deciding eligibility, identifying gaps or scoring fit. A missing, unpublished or out-of-preference employee count or turnover is never a gap, never lowers fit and never rejects a company; mention it as reference only. Business registration and industry codes are checked separately.';
+// Owner rule, 9 Dec 2026 (Ercon → Denmark Tier C ruling of 3 Dec, generalised for every workspace): working in the
+// seller's own trade is not by itself an exclusion. A same-trade company that subcontracts work, buys extra production
+// or installation capacity, or hires in skilled workforce is a buyer of the seller's offer. Only a supplied exclusion
+// that the evidence confirms for this company rejects it.
+const tradeInstructions=' A company in the same trade as the seller is not a competitor exclusion by itself. When its sources show it subcontracts work, buys overflow production or installation capacity, or hires in skilled workforce, treat that as a commercially relevant application of the seller offer. Reject a same-trade company only when a supplied exclusion explicitly covers it and its own sources confirm that exclusion.';
+const registerInstructions=tradeInstructions+' Employee count and annual turnover are descriptive evidence only. Ignore all size and revenue preferences, limits and exclusions in profile or reference prose when planning, deciding eligibility, identifying gaps or scoring fit. A missing, unpublished or out-of-preference employee count or turnover is never a gap, never lowers fit and never rejects a company; mention it as reference only. Business registration and industry codes are checked separately.';
 const headcountReview=' Set headcountConfirmed:true only if the quoted employee count is current and explicitly refers to this legal entity. An unsupported figure has no effect on the decision.';
 const revenueInstructions=' If available, return headcount:{url,quote} for a current exact employee count with the company name on its own website. If available, return annualRevenue:{url,quote} with an exact statement of this legal entity’s actual full-year net revenue, company name, fiscal year, amount and currency from its own website. Omit projections, quarterly figures, group figures and other entities. If unavailable, omit the field and continue.';
 const financialReview=' When the candidate carries revenueEvidence, set annualRevenueConfirmed:true only if the source establishes that exact annual turnover for this legal entity, period and original currency; check for forecasts, other entities and newer contradictory figures. If unsupported, omit the figure and assess the company on its other evidence.';
@@ -319,8 +324,10 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const safeEvent=r=>({provider:clean(r.provider,40),operation:clean(r.operation,30),status:clean(r.status,30),...(r.reason?{reason:clean(r.reason,180)}:{}),...(r.httpStatus?{httpStatus:r.httpStatus}:{}),...(Number.isFinite(r.results)?{results:r.results}:{})});
   const observe=r=>{operationEvents.push(safeEvent(r));};
   const beforeGrounded=async()=>{
-   const cap=s.groundedLimit??3;
-   if((s.groundedQueries||0)>=cap)throw error('The paid AI web-search allowance is used. Review results before approving more searches.','search_budget');
+   // Ask-LeadIntel tasks keep their bounded three-search cap. Standard lists charge each AI web search to the
+   // $5 reasoning ledger and never pause at a search count (owner rule, 9 Dec 2026: target or $5 only).
+   if(criteria.taskId){const cap=s.groundedLimit??3;if((s.groundedQueries||0)>=cap)throw error('The paid AI web-search allowance is used. Review results before approving more searches.','search_budget');}
+   else reserveGroundedSearch(s);
    s.groundedQueries=(s.groundedQueries||0)+1;
    await checkpoint();
   };
@@ -335,8 +342,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const refused=(r,e)=>{const seen=refusal(e);if(!seen.id)return;if(!r.provider)r.provider=seen.id;if(seen.status)r.http=seen.status;if(seen.code)r.providerCode=seen.code;};
   const operation=async(kind,target,fn)=>{
    await guard();if(controller.signal.aborted)throw error('Research slice finished.','slice_finished');
-   // One run works inside one 45-minute window (owner cadence rule, 30 Nov). Resume opens a fresh window; matches are kept.
-   if(Date.now()-(s.run?.startedAt||Date.now())>2700000)throw error('This run used its 45-minute research window. Completed matches are retained; resume to continue in a new window.','time_budget');
+   // Ask-LeadIntel tasks work inside one 45-minute window (cadence rule, 30 Nov). Standard lists have no time pause:
+   // owner rule, 9 Dec 2026 — a run stops only at the target, the $5 checkpoint, a typed operation limit, Pause, or exhaustion.
+   if(criteria.taskId&&Date.now()-(s.run?.startedAt||Date.now())>2700000)throw error('This run used its 45-minute research window. Completed matches are retained; resume to continue in a new window.','time_budget');
    if(atAllowance())throw error('Research allowance reached.','allowance',409);
    const r={id:++s.operations,operation:kind,target:clean(target,500),status:'started',at:new Date().toISOString()};
    s.operationTotals.started++;s.receipts.push(r);s.receipts=s.receipts.slice(-250);s.inFlight={id:r.id,operation:kind,target:r.target};lastOperation=r;operationEvents=[];
@@ -891,7 +899,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       }else if(task.candidate&&strict&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
        await checkProjectFacts(task,pages,operation);
       }else if(task.candidate&&strict){
-       const review=await generate({stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profilePolicy?profileReview+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:''):reviewInstructions});
+       const review=await generate({stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profilePolicy?profileReview+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:''):reviewInstructions+tradeInstructions});
        const result=M.reviewResult(task.candidate,review,criteria);
        if(result&&criteria.minimumScore&&result.score<criteria.minimumScore){
         finishTask(task,'Reviewed score '+result.score+' is below the required '+criteria.minimumScore+'.','rejected');
@@ -903,7 +911,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
         retain(result);finishTask(task);
        }else{if(review.decision!=='reject')followup(task,review,pages);finishTask(task,(review.gaps||[]).map(g=>clean(g)).join(' · ')||clean(review.reason)||'Required evidence review did not pass.',review.decision==='reject'?'rejected':'needs_evidence');}
       }else{
-       const raw=await generate({stage:'assess',criteria:modelCriteria(criteria),pages,instructions:profilePolicy?profileAssessment+listedCompanies+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:''):assessmentInstructions});let match=M.assess(raw,profilePolicy?criteria:{...criteria,mode:'any'},pages);
+       const raw=await generate({stage:'assess',criteria:modelCriteria(criteria),pages,instructions:profilePolicy?profileAssessment+listedCompanies+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:''):assessmentInstructions+tradeInstructions});let match=M.assess(raw,profilePolicy?criteria:{...criteria,mode:'any'},pages);
        // Legacy jobs can finish their already-evidenced multi-signal matches.
        // Their older policy is retained and never relabelled as a new review.
        if(!strict&&match){s.partial||={};match=M.mergeResult(s.partial[match.domain],match,criteria);if(Object.keys(s.partial).length<500)s.partial[match.domain]=match;}

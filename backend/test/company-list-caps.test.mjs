@@ -7,8 +7,8 @@ import app from '../src/app.js';
 // Whole-run caps (3 Dec 2026, audit finding 4; amended 4 Dec 2026): a blank
 // budget runs to the target with the $5 reasoning checkpoint as the brake and
 // the allowance as a gauge; an explicit limit stays a real cap whose stop is
-// only raised by an explicit approval; one run works inside one 45-minute
-// window either way.
+// only raised by an explicit approval. Amended 9 Dec 2026: no 45-minute pause
+// for standard lists.
 const referenceQuote='Builds automated production equipment for factories';
 async function setup(t){const f=await buyerJobsFixture(t);f.payload.main.referenceCustomers={rows:[{id:'r1',companyName:'Reference',website:'https://reference.example/'}],analyses:{r1:{sourceEvidence:[{field:'capabilities',quote:referenceQuote,url:'https://reference.example/'}]}}};const {putCustomerState}=await import('../src/customer-state.js');await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:1,payload:f.payload});return f;}
 const input={action:'start',name:'Swedish matches',count:10,signalIds:['lookalike'],referenceIds:['current:r1'],markets:['Sweden']};
@@ -56,20 +56,17 @@ test('a blank-limit list paused under the old allowance rule resumes to the targ
  assert.ok(list.progress.runToTarget,'the list now follows the run-to-target rule');
 });
 
-test('one run works inside one 45-minute window; resume opens a fresh window',async t=>{
+// Superseded 9 Dec 2026 (owner rule: a list run stops only at the target or the $5 checkpoint): the 45-minute
+// window no longer pauses a standard list. Ask-LeadIntel tasks keep it.
+test('a standard list past 45 minutes keeps running to the target (owner rule, 9 Dec 2026)',async t=>{
  const f=await setup(t);f.env.COMPANY_LIST_TEST_SERVICES=services();
  const waits=[],{list:first}=await (await route(f,input,'owner',{},waits)).json();await Promise.all(waits);
  let list=await readCompanyList(f.env,workspaceId,first.id);
  if(list.status!=='complete'){
   f.DB.raw.prepare("UPDATE company_lists SET state_json=json_set(state_json,'$.run.startedAt',?) WHERE id=?").run(Date.now()-46*60000,first.id);
-  await tick(f);
-  list=await readCompanyList(f.env,workspaceId,first.id);
-  assert.equal(list.status,'incomplete');
-  assert.equal(list.failureCode,'time_budget');
-  assert.match(list.progress.reason,/45-minute/);
-  const w2=[];assert.equal((await route(f,{action:'resume',id:list.id,revision:list.revision},'owner',{},w2)).status,200);await Promise.all(w2);
-  for(let i=0;i<10;i++){list=await readCompanyList(f.env,workspaceId,first.id);if(list.status==='complete')break;await tick(f);}
+  for(let i=0;i<10;i++){await tick(f);list=await readCompanyList(f.env,workspaceId,first.id);if(list.status!=='queued'&&list.status!=='running')break;}
  }
+ assert.notEqual(list.failureCode,'time_budget','no time pause on a standard list');
  assert.equal(list.status,'complete');
 });
 

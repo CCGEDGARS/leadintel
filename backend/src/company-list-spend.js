@@ -64,6 +64,18 @@ export function reserveReasoning(state, model, text, maxOutput, {enforceLimit=tr
     }
   };
 }
+// AI web searches (OpenAI/Anthropic/Gemini grounded search) are paid AI calls
+// whose tokens are not metered back into this ledger. Owner rule, 9 Dec 2026:
+// a list run stops only at the target or the $5 reasoning checkpoint, so each
+// grounded search is charged a conservative flat estimate here (provider search
+// fee of $0.01–0.035 plus typical tokens) instead of pausing at a separate
+// three-search cap. Reaching the $5 ceiling pauses exactly like any AI call.
+export const groundedSearchEstimate = 50000; // $0.05 in millionths
+export function reserveGroundedSearch(state) {
+  const ledger = spendLedger(state);
+  if (ledger.used + groundedSearchEstimate > ledger.limit) throw pause('Research paused before the next AI web search would exceed the estimated reasoning budget.');
+  ledger.used += groundedSearchEstimate;
+}
 export function researchPrompt(prompt) {
   if (!prompt.pages) return prompt;
   const pages = prompt.pages.map(({url, text, links = []}) => ({
