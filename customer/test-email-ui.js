@@ -36,7 +36,7 @@ function ensureDialog(){
  q('test-email-recipient').addEventListener('input',()=>{if(!active||busy||active.completed)return;q('test-email-submit').disabled=!validRecipient(q('test-email-recipient').value);});
  q('test-email-followup').addEventListener('change',()=>{const on=q('test-email-followup').checked;q('test-email-followup-fields').hidden=!on;if(active&&!busy&&!active.completed)q('test-email-submit').disabled=!validRecipient(q('test-email-recipient').value);});
  q('test-email-check-followup').onclick=()=>{void checkFollowup();};
- q('test-email-another').onclick=()=>{if(!active||busy)return;active.fresh=true;active.completed=false;q('test-email-submit').disabled=!validRecipient(q('test-email-recipient').value);q('test-email-another').hidden=true;q('test-email-recipient').disabled=false;for(const id of ['test-email-followup','test-email-followup-body','test-email-followup-delay'])q(id).disabled=false;q('test-email-check-followup').hidden=true;q('test-email-status').textContent='Ready for a new test. Confirm the address before sending.';};
+ q('test-email-another').onclick=()=>{if(!active||busy)return;active.fresh=true;active.completed=false;active.uncertain=false;q('test-email-submit').disabled=!validRecipient(q('test-email-recipient').value);q('test-email-another').hidden=true;q('test-email-recipient').disabled=false;for(const id of ['test-email-followup','test-email-followup-body','test-email-followup-delay'])q(id).disabled=false;q('test-email-check-followup').hidden=true;q('test-email-status').textContent='Ready for a new test. Confirm the address before sending.';};
  return dialog;
 }
 const senderEmail=()=>String(bridge()?.gmail?.email||'').trim().toLowerCase();
@@ -92,10 +92,11 @@ async function send(){
   }else if(result.message?.status==='failed'){
    a.completed=true;q('test-email-status').textContent=result.error||'This test attempt failed. Prepare another test to retry.';q('test-email-another').hidden=false;
   }else if(result.message?.status==='sending'||result.code==='DELIVERY_UNCONFIRMED'){
+   a.uncertain=true;q('test-email-another').hidden=false;
    q('test-email-status').textContent='Delivery is unconfirmed. Check Gmail Sent. Retry checks the same request and will not send another copy.';
   }else throw Error(result.error||'Test email could not be sent.');
  }catch(e){if(a===active)q('test-email-status').textContent=e.message+' If delivery is uncertain, check Gmail Sent before retrying.';}
- finally{busy=false;if(a===active){q('test-email-submit').disabled=Boolean(a.completed)||!validRecipient(q('test-email-recipient').value);q('test-email-recipient').disabled=Boolean(a.completed);for(const id of ['test-email-followup','test-email-followup-body','test-email-followup-delay'])q(id).disabled=Boolean(a.completed);q('test-email-close').disabled=false;q('test-email-cancel').disabled=false;}}
+ finally{busy=false;if(a===active){q('test-email-submit').disabled=Boolean(a.completed)||!validRecipient(q('test-email-recipient').value);const frozen=Boolean(a.completed||a.uncertain);q('test-email-recipient').disabled=frozen;for(const id of ['test-email-followup','test-email-followup-body','test-email-followup-delay'])q(id).disabled=frozen;q('test-email-close').disabled=false;q('test-email-cancel').disabled=false;}}
 }
 function mount(container,id,getContext){
  if(!container)return;let button=q(id);
