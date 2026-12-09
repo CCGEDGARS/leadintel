@@ -1,11 +1,12 @@
 import {allowFullResearch} from './research-strategy.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
-import {reserveReasoning,reserveGroundedSearch,researchPrompt,routeStageModel} from './company-list-spend.js';
+import {reserveReasoning,reserveGroundedSearch,settleGroundedSearch,researchPrompt,routeStageModel} from './company-list-spend.js';
 import '../../customer/us-market.js';
 import '../../customer/evidence-policy.js';
 import '../../customer/discovery-engine.js';
 import '../../customer/company-lists.js';
 import {dossierSettings} from './company-dossier.js';
+import {workspaceResearchRoles} from './ai-task-routing.js';
 import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
@@ -323,15 +324,28 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const held=new Set();   // pages a lane is working on; always empty in the one-lane loop
   const safeEvent=r=>({provider:clean(r.provider,40),operation:clean(r.operation,30),status:clean(r.status,30),...(r.reason?{reason:clean(r.reason,180)}:{}),...(r.httpStatus?{httpStatus:r.httpStatus}:{}),...(Number.isFinite(r.results)?{results:r.results}:{})});
   const observe=r=>{operationEvents.push(safeEvent(r));};
+  // The models that may answer an AI web search: the main researcher and its one fallback (never Perplexity here).
+  let groundedModelList;
+  const groundedModels=async()=>{
+   if(groundedModelList)return groundedModelList;
+   const rows=(await sql(env,'SELECT provider,model FROM workspace_ai_integrations WHERE workspace_id=?',row.workspace_id).all()).results||[];
+   const roles=await workspaceResearchRoles(env,row.workspace_id,{skipPerplexity:true}).catch(()=>({}));
+   const providers=[roles.main,roles.second].filter((p,i,a)=>p&&p!=='perplexity'&&a.indexOf(p)===i);
+   groundedModelList=(providers.length?providers:rows.map(r=>r.provider)).map(p=>rows.find(r=>r.provider===p)?.model).filter(Boolean);
+   return groundedModelList;
+  };
   const beforeGrounded=async()=>{
    // Ask-LeadIntel tasks keep their bounded three-search cap. Standard lists charge each AI web search to the
    // $5 reasoning ledger and never pause at a search count (owner rule, 9 Dec 2026: target or $5 only).
+   let ticket;
    if(criteria.taskId){const cap=s.groundedLimit??3;if((s.groundedQueries||0)>=cap)throw error('The paid AI web-search allowance is used. Review results before approving more searches.','search_budget');}
-   else reserveGroundedSearch(s);
+   else ticket=reserveGroundedSearch(s,await groundedModels());
    s.groundedQueries=(s.groundedQueries||0)+1;
    await checkpoint();
+   return ticket;
   };
-  const makeSearch=observe=>services.search||createBuyerSourceSearch(env,row.workspace_id,{purpose:'company_list',guard,observe,beforeGrounded,preferGrounded:Boolean(mainResearcher&&mainResearcher!=='perplexity'),scrapeResults:false,primaryTimeoutMs:12000});
+  const afterGrounded=async(attempts,ticket)=>{if(!ticket)return;settleGroundedSearch(s,ticket,attempts);await checkpoint();};
+  const makeSearch=observe=>services.search||createBuyerSourceSearch(env,row.workspace_id,{purpose:'company_list',guard,observe,beforeGrounded,afterGrounded,preferGrounded:Boolean(mainResearcher&&mainResearcher!=='perplexity'),scrapeResults:false,primaryTimeoutMs:12000});
   const search=makeSearch(observe);
   const readCompanyPage=async(url,signal)=>{
    const saved=await fastCompanyPage(env,row.workspace_id,url,M.domain(url));

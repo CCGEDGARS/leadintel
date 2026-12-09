@@ -226,8 +226,9 @@ amendments (2) and (3) that removed the yield and allowance pauses. Audit agains
 AI web searches and `time_budget` after 45 minutes. How the earlier tests passed while the rule was still
 broken: every list test injects `services.search`, so the grounded path and its cap never ran in a list
 test, and the window test asserted the pause as wanted behavior. Change: standard lists charge each AI web
-search $0.05 (conservative estimate; provider fee $0.01–0.035 plus tokens, which are not metered back) to
-the $5 ledger — the only spend stop; the cap and window remain for Ask-LeadIntel tasks; a legacy
+search to the $5 ledger — the only spend stop. Before the call it reserves a worst case per answering
+model (main + fallback: 30k in, 15k out, $0.035 fee); after it, each attempt settles to measured usage, and an
+attempt with no usage keeps its worst case (Codex review on #1211: a flat $0.05 undercounted expensive models); the cap and window remain for Ask-LeadIntel tasks; a legacy
 `search_budget` pause resumes without an approval and the UI shows "Resume research". The assessment and
 review prompts (profile and legacy paths) now state that a same-trade company that subcontracts, buys
 overflow capacity or hires in workforce is a commercially relevant buyer, rejected only by an explicit

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {handleCompanyListsRoute,runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
-import {reserveGroundedSearch,groundedSearchEstimate,spendLedger,resumeReasoningStep} from '../src/company-list-spend.js';
+import {reserveGroundedSearch,settleGroundedSearch,groundedSearchFee,spendLedger,resumeReasoningStep} from '../src/company-list-spend.js';
+import {createBuyerSourceSearch} from '../src/buyer-source-search.js';
 import app from '../src/app.js';
 
 // Owner rule, 9 Dec 2026: a company-list run is interrupted only at the target or the $5 AI reasoning checkpoint.
@@ -16,13 +17,41 @@ function services(seen=[]){return {search:async()=>Array.from({length:10},(_,i)=
 async function route(f,body,role='owner',params={},waits=[]){return handleCompanyListsRoute(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,...params}),{method:body?'POST':'GET',headers:{Cookie:'leadintel_session='+f.users[role].token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),f.env,{}, {waitUntil:p=>waits.push(p)});}
 async function tick(f,now=Date.now()){const waits=[],noop=async()=>{};await app.scheduled({cron:'* * * * *',scheduledTime:now},f.env,{waitUntil:p=>waits.push(p)},{runCompanyListJobs,runWritingReferenceJobs:noop,runWorkspaceSkillJobs:noop,runCompanyMaterialJobs:noop,runLanguagePackJobs:noop});await Promise.all(waits);}
 
-test('AI web searches are charged to the $5 ledger; no pause at a search count, a pause only at $5',()=>{
+test('AI web searches settle at measured cost; no pause at a search count, a pause only at $5',()=>{
  const s={};
- for(let i=0;i<10;i++)reserveGroundedSearch(s);
- assert.equal(spendLedger(s).used,10*groundedSearchEstimate,'ten searches ran with no count-based stop and were charged');
- const fit=Math.floor(resumeReasoningStep/groundedSearchEstimate);
- for(let i=10;i<fit;i++)reserveGroundedSearch(s);
- assert.throws(()=>reserveGroundedSearch(s),e=>e.code==='research_spend','the only stop is the $5 reasoning checkpoint');
+ // gpt-6-luna: $0.10 / $0.50 per million. 2,000 in + 500 out = $0.00045 plus the $0.035 fee.
+ for(let i=0;i<20;i++){const ticket=reserveGroundedSearch(s,['gpt-6-luna']);settleGroundedSearch(s,ticket,[{provider:'openai',model:'gpt-6-luna',status:'complete',usage:{input_tokens:2000,output_tokens:500}}]);}
+ assert.equal(spendLedger(s).used,20*(450+groundedSearchFee),'twenty searches ran with no count-based stop, each charged its measured cost');
+ const ticket=reserveGroundedSearch(s,['gpt-6-luna']);settleGroundedSearch(s,ticket,[]);
+ assert.equal(spendLedger(s).used,20*(450+groundedSearchFee),'a search that never called a provider costs nothing');
+});
+
+test('an expensive research model is reserved at its worst case, and an unmeasured attempt keeps it, so $5 is never overrun',()=>{
+ const s={};
+ // claude-fable-5-1 worst case: 30k in x $10 + 15k out x $50 = $1.05, plus the fee; main + fallback reserve both.
+ const ticket=reserveGroundedSearch(s,['claude-fable-5-1','gpt-6-luna']);
+ assert.ok(ticket.reserved>1050000,'the reservation covers three 5k-token turns on the selected model');
+ settleGroundedSearch(s,ticket,[{provider:'anthropic',model:'claude-fable-5-1',status:'failed'}]);
+ assert.equal(spendLedger(s).used,1050000+groundedSearchFee,'a cut-off attempt with no usage keeps its worst case');
+ settleGroundedSearch(s,ticket,[]);
+ assert.equal(spendLedger(s).used,1050000+groundedSearchFee,'a ticket settles only once');
+ for(let i=0;i<3;i++){const t=reserveGroundedSearch(s,['claude-fable-5-1']);settleGroundedSearch(s,t,[{model:'claude-fable-5-1',usage:{input_tokens:30000,output_tokens:15000}}]);}
+ assert.throws(()=>reserveGroundedSearch(s,['claude-fable-5-1']),e=>e.code==='research_spend','the next worst case would pass $5: the run pauses at the checkpoint');
+ assert.ok(spendLedger(s).used<=resumeReasoningStep,'spend never passed the approved $5');
+});
+
+test('the shared search settles the reservation with the attempts that actually ran, including fallback',async()=>{
+ const settled=[];
+ const search=createBuyerSourceSearch({},'w',{preferGrounded:true,beforeGrounded:async()=>({id:'t1'}),afterGrounded:async(attempts,ticket)=>settled.push({attempts,ticket}),
+  grounded:async()=>({status:'complete',results:[{url:'https://a.example/'}],attempts:[{provider:'anthropic',model:'claude-fable-5-1',status:'failed'},{provider:'openai',model:'gpt-6-luna',status:'complete',usage:{input_tokens:10,output_tokens:10}}]})});
+ const rows=await search('steel contractors Denmark');
+ assert.equal(rows.length,1);
+ assert.equal(settled.length,1);assert.equal(settled[0].ticket.id,'t1');assert.equal(settled[0].attempts.length,2,'primary and fallback attempts both reach the ledger');
+ const failing=createBuyerSourceSearch({},'w',{preferGrounded:true,beforeGrounded:async()=>({id:'t2'}),afterGrounded:async(attempts,ticket)=>settled.push({attempts,ticket}),
+  credential:async()=>{throw Error('no key');},perplexityCredential:async()=>{throw Error('no key');},
+  grounded:async()=>{throw Object.assign(Error('provider down'),{researchAttempts:[{provider:'openai',model:'gpt-6-luna',status:'failed'}]});}});
+ await failing('steel contractors Denmark').catch(()=>{});
+ assert.equal(settled.length,2);assert.equal(settled[1].ticket.id,'t2');assert.equal(settled[1].attempts[0].status,'failed','a failed attempt is settled too (at its worst case)');
 });
 
 test('a standard list paused under the old three-search cap resumes without a search approval and reaches its target',async t=>{
