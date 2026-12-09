@@ -60,3 +60,8 @@ What was decided, by whom, and why. Newest first. Each entry links its PR or com
 - **Decided by:** Claude (lead engineer), on Edgars' request "disclose the approximate number of potential leads measured by score match … then user press the button and get best scored leads added".
 - **Decision:** the estimate comes only from the list's own checks (hit rate, queue, near misses) and the register total, shown as a range with a confidence and "not a market count"; after search exhaustion it says "Likely reached the end". "Add next 10 best leads" reuses the existing extend contract.
 - **Why:** a list showed only "N of target", so nobody knew how big the pool was or when it was used up. Details: docs/project-state/2026-11-09-company-search-result-contract.md.
+
+## 9 December 2026 · Step 4 benchmark is scored by script, not by hand
+
+- **Decision:** `scripts/score-step4-benchmark.mjs` scores an exported Companies CSV against a frozen comparator in `docs/benchmarks/` (kept recall overall and by tier, exclusions that leaked through, misses, and companies outside the comparator listed for the manual precision check). It reads the comparator file as-is, so benchmark and code stay in separate PRs (manual §5).
+- **Why:** the Ercon → Denmark comparator existed since 3 Dec but no run was ever scored, so "Step 4 works" had no number behind it. A scored baseline is the first acceptance gate for Ercon. Raw recall still needs the run's raw hits, which the export does not include.
