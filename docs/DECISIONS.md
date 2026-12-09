@@ -2,6 +2,11 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-09 — Shortlist: estimators rank with purchasing; back-office heads after project people
+- **Decided by:** Claude (lead engineer), Ercon Step 2 / Step 5 benchmark work for Edgars.
+- **Decision:** in `managementShortlist`, estimating and tender roles (Beregner, Kalkulationschef, Tilbudsansvarlig, estimator, tender/bid manager) score with procurement and production; finance, marketing, HR, IT/BIM and quality heads score below project roles (they stay listed). A workspace's own buyer roles still add their +60 on top.
+- **Why:** on contractor sites the estimators request and compare subcontract quotes; the old scoring dropped them (score 0) and put the finance chief above them. The rule is role-based, not Ercon-specific, so other workspaces keep their own preferred roles first.
+
 ## 2026-12-08 — Production watch: runtime logs on, scheduled-task and stuck-send alerts
 - **Decided by:** Claude (lead engineer), from the 8 Dec roadmap; Edgars approved the no-key improvement batch ("deploy").
 - **Decision:** Workers Logs is enabled for `leadintel-api`. A GitHub workflow reads aggregate scheduler receipts and stuck-send counts from production D1 every 30 minutes and opens one issue when something needs a person, closing it when healthy. See `docs/ACCESS.md`.
