@@ -58,7 +58,8 @@ export async function verifyManualPaidJourney(){
   await page.waitForFunction(()=>document.querySelector('[data-prospect-enrich-email][data-person-id="buyer-anna"]')?.getAttribute('aria-pressed')==='true',null,{timeout:20000});
   assert.equal(await page.locator(proceed).isDisabled(),false);
   const detail=await getCrmCompany(f.env.DB,context,f.candidate.crmId);assert.equal(detail.contacts.find(c=>c.external_person_id==='buyer-anna')?.work_email,'anna@nordic.se');assert.equal(detail.intelligence.research_snapshot.qualification.eligible,false);
-  assert.equal(providerCalls.filter(c=>c.path.includes('email.find')).length,1);assert.equal(providerCalls.filter(c=>c.path.includes('phone')).length,0);
+  // Owner decision 3 Dec 2026: Find email runs Apollo first even with Treg as the saved default; Apollo found it, so Treg is not bought.
+  assert.equal(providerCalls.filter(c=>c.path.endsWith('/people/match')).length,1);assert.equal(providerCalls.filter(c=>c.path.includes('email.find')).length,0);assert.equal(providerCalls.filter(c=>c.path.includes('phone')).length,0);
   const phone='[data-prospect-enrich-phone][data-person-id="buyer-anna"]';
   await page.locator(phone).click();
   const response=page.waitForResponse(r=>r.url().includes('/api/additional-contact-services/email')&&r.request().method()==='POST');
@@ -70,10 +71,10 @@ export async function verifyManualPaidJourney(){
   assert.equal(callback.status,200);
   await runBuyerPhoneFallbacks(f.env);
   await runBuyerPhoneFallbacks(f.env);
-  assert.equal(providerCalls.filter(c=>c.path.endsWith('/people/match')).length,1);
+  assert.equal(providerCalls.filter(c=>c.path.endsWith('/people/match')).length,2,'one Apollo match for email, one for phone');
   assert.equal(await page.getByRole('dialog').count(),0,'Phone must also run without a second question');
   assert.equal(providerCalls.filter(c=>c.path.includes('phone.find')).length,1);
-  assert.equal(providerCalls.filter(c=>c.path.includes('email.find')).length,1,'Phone must not buy email again');
+  assert.equal(providerCalls.filter(c=>c.path.includes('email.find')).length,0,'Phone must not buy email again');
   const withPhone=await getCrmCompany(f.env.DB,context,f.candidate.crmId);
   assert.equal(withPhone.contacts.find(c=>c.external_person_id==='buyer-anna')?.phone_number,'+46701234567');
 
