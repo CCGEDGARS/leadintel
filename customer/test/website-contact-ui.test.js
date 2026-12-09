@@ -91,3 +91,28 @@ test('paid email shows progress and the provider outcome beside the approved per
  press();await tick();finish({ok:true,json:async()=>({job,result:{contact:{work_email:'jesper@steel.example'},reason:'Work email verified.'}})});await tick();
  assert.match(cards()[0].querySelector('dd').textContent,/jesper@steel.example/);
 });
+// Owner decision 3 Dec 2026: Step 2 shows one Find email button; one approval runs Apollo, then Treg only if Apollo finds nothing.
+for(const apolloFinds of [false,true])test('Step 2 Find email runs Apollo before Treg with one approval '+(apolloFinds?'(Apollo finds it)':'(Apollo finds nothing)'),async t=>{
+ const {JSDOM}=require('jsdom'),dom=new JSDOM('<main><section id="website-scanning-workspace"></section></main>',{url:'https://leadintel.example',runScripts:'outside-only'}),w=dom.window,tick=()=>new Promise(r=>setTimeout(r,5));
+ t.after(()=>w.close());
+ w.LeadIntelWebsiteScanning=require('../website-scanning.js');
+ w.LeadIntelServerBridge={workspace:{id:'w'},session:{authenticated:true,user:{id:'owner'}}};
+ let dialogs=0;w.LeadIntelDialogs={confirm:async()=>{dialogs++;return true;}};
+ const job={id:'j',companyId:'c',company:'Steel',domain:'steel.example',revision:7,status:'incomplete',people:[{name:'Jesper',id:'Jesper',paidReadiness:{eligible:true}}],counts:{discovered:1},sources:[],routes:[],channels:[],gaps:[],coverage:{}};
+ const providers=[];
+ w.fetch=async(_url,options)=>{
+  if(options.method==='GET')return {ok:true,json:async()=>({job,paidPolicy:{provider:'treg',enabled:true,apollo:{email:true}}})};
+  const body=JSON.parse(options.body);providers.push([body.provider,body.revision]);
+  const next={...job,revision:job.revision+providers.length};
+  return {ok:true,json:async()=>({job:next,result:body.provider==='apollo'&&!apolloFinds?{request:{status:'not_found'},reason:'No email returned.'}:{contact:{work_email:'jesper@steel.example'}}})};
+ };
+ w.eval(fs.readFileSync(require.resolve('../website-contact-ui.js'),'utf8'));
+ await w.LeadIntelWebsiteContacts.open([{crmId:'c',name:'Steel',website:'https://steel.example/'}]);
+ assert.equal(w.document.querySelectorAll('[data-contact-action="paid-email"]').length,1);
+ assert.equal(w.document.querySelectorAll('[data-contact-action="paid-apollo-email"]').length,0);
+ assert.match(w.document.querySelector('[data-contact-action="paid-email"]').textContent,/Apollo, then Treg/);
+ w.document.querySelector('[data-contact-action="paid-email"]').click();await tick();await tick();
+ assert.equal(dialogs,1);
+ assert.deepEqual(providers,apolloFinds?[['apollo',7]]:[['apollo',7],['treg',8]]);
+ assert.match(w.document.querySelector('.website-contact-person dd').textContent,/jesper@steel.example/);
+});

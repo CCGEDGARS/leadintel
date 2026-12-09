@@ -66,3 +66,19 @@ for(const provider of ['treg','apollo'])test('one approved phone sequence report
   assert.doesNotMatch(r.person.contactVerification.issues.join(' '),/not_requested/);
  }finally{r.close();}
 });
+// Owner decision 3 Dec 2026: Find email runs Apollo first, then Treg only when Apollo finds nothing,
+// whatever the saved default provider is, and the click itself is the only approval.
+for(const apolloFinds of [false,true])test('clicked Find email runs Apollo before Treg with the Treg default '+(apolloFinds?'(Apollo finds it)':'(Apollo finds nothing)'),async()=>{
+ const r=setup({approve:false,provider:'treg'});try{
+  const base=r.c.fetch,providers=[];
+  r.c.fetch=async(url,options={})=>{
+   if(url.includes('/services/status')){r.calls.push({url,options});return {ok:true,json:async()=>({providers:[{provider:'treg',configured:true,source:'customer'},{provider:'apollo',configured:true,source:'customer',metadata:{email_enrichment_enabled:true}}]})};}
+   if(url.includes('/email?')){const body=JSON.parse(options.body);providers.push(body.provider);if(body.provider==='apollo'&&!apolloFinds){r.calls.push({url,options});return {ok:true,json:async()=>({request:{status:'not_found'},reason:'No email returned'})};}}
+   return base(url,options);
+  };
+  await r.c.LeadIntelAdditionalContacts.load();
+  assert.equal(await r.c.confirmBuyerContact(r.candidate,0,{paidOnly:true,kind:'email',personId:r.person.id}),true);
+  assert.deepEqual(providers,apolloFinds?['apollo']:['apollo','treg']);
+  assert.equal(r.dialogs.length,0);
+ }finally{r.close();}
+});
