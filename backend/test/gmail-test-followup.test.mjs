@@ -6,7 +6,7 @@ import app from '../src/app.js';
 import {sha256} from '../src/security.js';import {importAesKey,encryptSecret} from '../src/oauth.js';
 import {base64UrlDecode,base64UrlEncode} from '../src/gmail.js';
 
-const OWNER='owner@example.test',SENDER='sender@gmail.com';
+const OWNER='tester@gmail.com',SENDER='sender@gmail.com';
 const CUSTOMER_TABLES=['gmail_messages','gmail_replies','email_activity_events','crm_activities','outreach_automation_queue','outreach_automation_sequences','conversation_state','conversation_plans'];
 async function fixture(t){
  const DB=storageDb(),env={DB,GOOGLE_OAUTH_CLIENT_ID:'id',GOOGLE_OAUTH_CLIENT_SECRET:'secret',OAUTH_TOKEN_ENCRYPTION_KEY:Buffer.alloc(32,7).toString('base64')};
@@ -36,13 +36,15 @@ test('owner schedules one test follow-up to their own sign-in email; customer ta
  assert.equal(Date.parse(row.followup_due_at)-Date.parse(row.sent_at),10*60000);
  assert.deepEqual(f.counts(),before);
 });
-test('a follow-up never goes to another address, from a sales member or to the sending mailbox itself',async t=>{
+test('a follow-up never goes to a CRM contact or company domain, a suppressed address, the sending mailbox, or from a sales member',async t=>{
  const f=await fixture(t);
- const other=await f.send({recipient:'prospect@buyer.dk'});assert.equal(other.status,409);assert.equal(other.data.code,'TEST_FOLLOWUP_RECIPIENT');
+ f.DB.raw.exec("INSERT INTO crm_companies(id,workspace_id,company_name,normalized_domain,first_seen_at,last_seen_at,created_at,updated_at) VALUES('c1','storage-w1','Buyer A/S','buyer.dk',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
+ for(const recipient of ['prospect@buyer.dk','anyone@buyer.dk']){const r=await f.send({recipient});assert.equal(r.status,409);assert.equal(r.data.code,'TEST_FOLLOWUP_PROSPECT');}
+ f.DB.raw.exec("INSERT INTO outreach_contact_suppression(workspace_id,email,reason,source) VALUES('storage-w1','optout@gmail.com','unsubscribe','test')");
+ assert.equal((await f.send({recipient:'optout@gmail.com'})).data.code,'TEST_FOLLOWUP_PROSPECT');
  for(const followup of [{body:'x',delay_minutes:1},{body:'x',delay_minutes:5000},{body:'',delay_minutes:10},{body:'x',delay_minutes:'10'}])assert.equal((await f.send({followup})).status,400);
- f.DB.raw.exec("UPDATE users SET email='"+SENDER+"' WHERE id='storage-owner'");
  const self=await f.send({recipient:SENDER});assert.equal(self.status,409);assert.equal(self.data.code,'TEST_FOLLOWUP_SELF');
- f.DB.raw.exec("UPDATE users SET email='"+OWNER+"' WHERE id='storage-owner'");f.DB.raw.exec("UPDATE workspace_members SET role='sales' WHERE workspace_id='storage-w1'");
+ f.DB.raw.exec("UPDATE workspace_members SET role='sales' WHERE workspace_id='storage-w1'");
  assert.equal((await f.send()).status,403);
  assert.equal(f.state.sends,0);
  // A plain test send without follow-up keeps its existing behaviour.
@@ -56,7 +58,7 @@ test('a due follow-up with no reply is sent once, as a reply in the same Gmail t
  const call=f.calls.filter(c=>c.url.includes('messages/send')).at(-1),payload=JSON.parse(call.options.body),mime=base64UrlDecode(payload.raw);
  assert.equal(payload.threadId,'thread-1');
  assert.match(mime,/^In-Reply-To: <orig-1@mail.gmail.com>\r\nReferences: <orig-1@mail.gmail.com>/);
- assert.match(mime,/To: owner@example.test/);assert.match(mime,/A short test follow-up\./);
+ assert.match(mime,/To: tester@gmail.com/);assert.match(mime,/A short test follow-up\./);
  assert.match(mime,/Subject: (Re: \[TEST\] |=\?UTF-8\?)/);
  assert.equal(f.row().followup_status,'sent');assert.equal(f.row().followup_gmail_message_id,'msg-2');
  await runTestFollowups(f.env,{now:f.later(30)});assert.equal(f.state.sends,2);
@@ -91,4 +93,9 @@ test('the per-minute scheduler runs test follow-ups and records a receipt',async
  await Promise.all(waits);
  assert.equal(f.row().followup_status,'sent');
  assert.ok(f.DB.raw.prepare("SELECT COUNT(*) n FROM audit_events WHERE event_type='operations.scheduler' AND entity_type='test_followups'").get().n>=2);
+});
+test('an address added to CRM after scheduling is held, not sent',async t=>{
+ const f=await fixture(t);await f.send();f.state.thread={id:'thread-1',messages:[f.original]};
+ f.DB.raw.exec("INSERT INTO crm_companies(id,workspace_id,company_name,normalized_domain,first_seen_at,last_seen_at,created_at,updated_at) VALUES('c2','storage-w1','Gmail','gmail.com',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
+ assert.equal((await runTestFollowups(f.env,{now:f.later(11)})).held,1);assert.equal(f.state.sends,1);assert.equal(f.row().followup_status,'held');
 });
