@@ -2,6 +2,11 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-09 — An approved email and its follow-up could not be tested on a test inbox
+- **Symptom:** the "finished" gate for Ercon (one approved email delivered to a test inbox, with follow-up working) could not be run. *Send test email* delivered a [TEST] copy, but no follow-up or reply-stop could follow it, and the real send path refused any test address.
+- **Cause:** by design, real sends and supervised follow-ups need a CRM contact on the company's own domain with a confirmed address (`customer/contact-confirmation-policy.js` `accepted()`). The test send wrote only `gmail_test_messages`, which no follow-up logic reads.
+- **Fix:** test inbox mode (see DECISIONS 2026-12-09). Regression: `backend/test/gmail-test-followup.test.mjs` (in-thread follow-up, reply stops it, held never retried, cancel, real `app.scheduled` per-minute wiring) and `customer/test/test-email-ui.test.js`.
+
 ## 2026-12-06 — Campaign delivery locked every Send after each send
 - **Symptom:** in Delivery, after *Send this approved email now* (or *Queue*), the page said "Campaign delivery is in progress" and every other Send button was disabled until *Refresh delivery status*. Sending to several buyers one by one meant a refresh between each.
 - **Cause:** `deliverCampaign` in `backend/src/email-campaigns.js` read the campaign for its answer *inside* the delivery lease, before the `finally` that releases it, so the answer always carried a live `deliveryRecovery`.
