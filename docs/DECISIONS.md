@@ -2,6 +2,11 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-09 — Shortlist: estimators rank with purchasing; back-office heads after project people
+- **Decided by:** Claude (lead engineer), Ercon Step 2 / Step 5 benchmark work for Edgars.
+- **Decision:** in `managementShortlist`, estimating and tender roles (Beregner, Kalkulationschef, Tilbudsansvarlig, estimator, tender/bid manager) score with procurement and production; finance, marketing, HR, IT/BIM and quality heads score below project roles (they stay listed). A workspace's own buyer roles still add their +60 on top.
+- **Why:** on contractor sites the estimators request and compare subcontract quotes; the old scoring dropped them (score 0) and put the finance chief above them. The rule is role-based, not Ercon-specific, so other workspaces keep their own preferred roles first.
+
 ## 2026-12-09 — Test inbox mode: a test follow-up in the same Gmail thread
 - **Decided by:** Edgars ("Build test inbox mode", 9 Dec 2026), to close the last "finished" gate for Ercon: one approved email in a test inbox with follow-up working.
 - **Decision:** *Send test email* (Messages and Delivery) can also schedule **one** test follow-up. It is sent by the per-minute scheduler as a reply in the same Gmail thread (In-Reply-To/References, same threadId) after 2–4320 minutes, and is stopped by any reply in that thread. Owner only; never to an address that is a CRM contact, on a CRM company domain or suppressed (checked when scheduling and again before sending); never to the sending Gmail itself (a self-reply cannot be told apart from our own message). Uncertain outcomes are held, never retried. State lives on `gmail_test_messages` (migration 0093), so test traffic never enters campaign, CRM, conversation or suppression tables.

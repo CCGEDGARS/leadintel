@@ -53,6 +53,7 @@ function nestedStaffCards(page,input){
  return people;
 }
 const staffPath=/(?:^|[\/_-])(?:staff|team|management|leadership|ledelse|medarbejdere|medarbeidere|medarbetare|ansatte|personal|bestyrelse|styret|styrelse|ledning|ledelsen|vadiba|komanda)(?=$|[\/_.-])/i;
+const contactPath=/(?:^|[\/_-])(?:contacts?|kontakt|kontakta|kontakt-os|kontakt-oss|contact-us|yhteystiedot)(?=$|[\/_.-])/i;
 const staffHeading=/^#{1,4}\s*(?:(?:meet\s+)?(?:our|the)\s+)?(?:team|staff|founders|ledelse|medarbejdere|ledning|komanda)\s*$/imu;
 
 // This is a source inventory. A first name and a staff role can be published
@@ -62,11 +63,15 @@ export function officialStaffRoster(pages,candidate,previous=[],contacts=[]){
  const refreshed=new Set(official.map(page=>page.url));
  const roster=previous.filter(person=>!refreshed.has(person.url));
  for(const page of official){
-  if(!staffPath.test(new URL(page.url).pathname)&&!staffHeading.test(page.markdown))continue;
+  // Contact pages carry the staff directory on many Danish sites (kajbech.dk/kontakt, cphsteel.dk/kontakt-os). Such a
+  // page counts when at least two people were read from it with a work address, phone or profile of their own (9 Dec 2026).
+  const reachable=contacts.filter(p=>p.publicNameUrl===page.url&&D.isIndependentContactPerson(p)&&(p.publicEmail||p.publicLinkedinUrl||p.publicPhone||(p.companyChannels||[]).some(c=>c.type==='named_work_listing')));
+  const directoryPage=staffPath.test(new URL(page.url).pathname)||staffHeading.test(page.markdown);
+  if(!directoryPage&&!(contactPath.test(new URL(page.url).pathname)&&reachable.length>=2))continue;
   // Alternate layouts can expose a named work address or professional profile.
   // A pair of navigation labels on the same page does not establish a staff card.
-  for(const person of contacts.filter(p=>p.publicNameUrl===page.url&&D.isIndependentContactPerson(p)&&
-     (p.publicEmail||p.publicLinkedinUrl||p.publicPhone)&&page.markdown.includes(p.publicName||p.name)&&page.markdown.includes(p.title))){
+  // A title joined from a card's line breaks ("Projektleder · Byggeri") is checked by its first part.
+  for(const person of reachable.filter(p=>page.markdown.includes(p.publicName||p.name)&&page.markdown.includes(String(p.title).split(' · ')[0]))){
    roster.push({name:person.publicName||person.name,title:person.title,url:page.url});
   }
   const lines=String(page.markdown||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
@@ -78,6 +83,8 @@ export function officialStaffRoster(pages,candidate,previous=[],contacts=[]){
    const name=heading[2].replace(/\*\*/g,'').trim(),title=lines[i+1].replace(/^#{2,6}\s+|\*\*/g,'').trim();
    if(!/^\p{Lu}[\p{L}’'.-]+(?:\s+[\p{L}’'.-]+){0,4}$/u.test(name)||
       /\b(?:our|meet|team|staff|leadership|contact|services?|department|manager|founders?|privacy|cookies?|preferences|navigation|about|hours|support|marketing|sales)\b/i.test(name))continue;
+   // A contact page also has address and section headings ("Kontaktdata" over "CPH Steel A/S"): there only a full name counts.
+   if(!directoryPage&&(!D.hasFullBuyerName(name)||/(?:^|\s)(?:A\/S|ApS|AB|AS|ASA|Oy|Ltd|GmbH|Inc)\.?$/u.test(title)))continue;
    if(!/^[\p{L}][\p{L} &/,’'()-]{1,95}$/u.test(title)||title.split(/\s+/).length>10||
       /^(?:read|meet|view|learn|click|contact us|our staff|our team)\b/i.test(title))continue;
    roster.push({name,title,url:page.url});
@@ -118,8 +125,8 @@ export async function readPublishedRoster(candidate,read,parentSignal){
   try{const staff=await pageAt(link);if(staff)pages.push(staff);}
   catch(error){if(signal.aborted)throw error;}
  }
- const roster=officialStaffRoster(pages,candidate);
  const people=[...D.discoverCompanyContacts(pages,candidate),...pages.flatMap(page=>websiteStaffCards(page,candidate,{includePartial:true}))];
+ const roster=officialStaffRoster(pages,candidate,[],people);
  return {roster,people};
 }
 export function mergePublishedStaff(candidate,staff,profile){

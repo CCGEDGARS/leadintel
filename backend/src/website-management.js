@@ -10,11 +10,16 @@ function roleScore(person,roles){
  // Titles arrive accent-folded (inköp -> inkop, verkställande -> verkstallande); ø and æ stay.
  const operational=/production|operations|procurement|purchasing|sourcing|manufacturing|plant|workshop|produktion|produksjon|indkøb|innkjøp|inkop|værkfør|verkmester|verksted|verkstad|forman\b|formann\b|driftschef|driftssjef|driftsleder|fabrikk|fabrik|platschef/.test(title);
  const manager=/\b(manager|director|head|chief|partner|founder|owner|president|executive|chair|lead|supervisor|ceo|cfo|coo|cto|cio|chro|vd)\b|direkt[øo]r|direktor|chef\b|sjef\b|leder\b|ansvarlig\b|ansvarig\b|værkfører|verkmester|forman\b|formann\b|bestyrels|styreleder|styremedlem|styrelseledamot|ordforande|chairman/i.test(title);
- const authority=/\b(?:responsible for|leads?|manages?)\s+(?:staffing|procurement|purchasing|suppliers)\b|indkøbsansvarlig|innkjøpsansvarlig|inkopsansvarig/i.test(title+' '+websiteNameKey(person.roleEvidence||''));
+ // Estimators and tender managers request and compare subcontract quotes (Beregner, Kalkulationschef, Tilbudsansvarlig,
+ // Anbudsansvarlig): on contractor sites they sit with purchasing, not with the back office (9 Dec 2026).
+ const estimating=/estimat|quantity surveyor|tender|bid manager|beregner|kalkul|tilbud|udbud|anbud|kalkyl/.test(title);
+ const authority=estimating||/\b(?:responsible for|leads?|manages?)\s+(?:staffing|procurement|purchasing|suppliers)\b|indkøbsansvarlig|innkjøpsansvarlig|inkopsansvarig/i.test(title+' '+websiteNameKey(person.roleEvidence||''));
  if(!manager&&!authority||/former|retired|assistant to|executive assistant|assistent for/.test(title))return 0;
  if(/payroll|bookkeep|boghold|reception|løn|administration|administrative assistant/.test(title)&&!authority&&!operational)return 0;
  const preferred=roles.some(role=>role.length>=3&&title.includes(role));
- return (preferred?60:0)+(operational?50:/board|bestyrels|chair|styreleder|styremedlem|styrelseledamot|ordforande/.test(title)?12:/direktør|direktor|director|chief|ceo|owner|founder|daglig leder|\bvd\b|verkstallande|administrerende/.test(title)?42:/project|projekt|prosjekt/.test(title)?35:25)+(person.identityOrigin==='official'?4:0);
+ // Back-office heads (finance, marketing, HR, IT/BIM, quality) are listed, after the people who run and buy for projects.
+ const support=!operational&&!estimating&&/okonomi|økonomi|regnskab|finance|financial|controller|marketing|kommunikation|communication|\bhr\b|human resources|personale|\bikt\b|\bbim\b|\bit\b|kvalitet|quality|\bkma\b|miljø|arbejdsmiljø|sikkerhed/.test(title)&&!/\b(?:ceo|cfo|coo|chief executive|managing director)\b|adm\.? direkt|administrerende|daglig leder|\bvd\b/.test(title);
+ return (preferred?60:0)+(operational||estimating?50:support?10:/board|bestyrels|chair|styreleder|styremedlem|styrelseledamot|ordforande/.test(title)?12:/direktør|direktor|director|chief|ceo|owner|founder|daglig leder|\bvd\b|verkstallande|administrerende/.test(title)?42:/project|projekt|prosjekt/.test(title)?35:25)+(person.identityOrigin==='official'?4:0);
 }
 export function managementShortlist(people,limit,roles=''){
  const requested=websiteNameKey(roles).split(/[;,\n]/).map(x=>x.trim()).filter(Boolean);

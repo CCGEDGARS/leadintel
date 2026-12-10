@@ -107,3 +107,13 @@ Owner decisions, 3 Dec:
 - A former officer (Apollo "Past President") is a background contact: shown apart, not one of the ten.
 - People found only in Apollo's free search say so on their card.
 - The website roster is grouped: In buyer list (Buyer #n), Background, Not researched yet (Research button always visible).
+
+## 9 December · Danish contractor staff pages (Ercon → Denmark)
+
+Case: no Step 2/5 reference existed for Ercon's market, only EXACO. Three staff pages from the Denmark Step 4 comparator (Vesti Olsen, Kaj Bech, CPH Steel) were read with Firecrawl (about 9 credits) and replayed through `websiteOfficialStaff`, `officialStaffRoster` and `managementShortlist`, the code Step 2 and Step 5 share. Every page publishes name, title, email and (two of three) phone per person.
+
+Why earlier tests passed: the EXACO and Nordic-title fixtures use heading-pair cards with first-name addresses. None had linked names, initials addresses, department headings above cards, phone and email on one line, or a staff directory on `/kontakt`.
+
+Causes, fix and before/after numbers: `docs/ERRORS.md` (9 Dec entry). Regression: `backend/test/danish-staff-pages.test.mjs` with the saved pages in `backend/test/fixtures/danish-staff/`.
+
+Still open: a live Step 2 and Step 5 run on these three companies in the Ercon workspace (provider timing, Apollo Free merge, LinkedIn matching), and owner approval of a frozen Ercon Denmark Step 2/5 reference.
