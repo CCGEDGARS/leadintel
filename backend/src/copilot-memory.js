@@ -36,6 +36,33 @@ export async function saveCopilotMemory(env,{workspaceId,userId,conversationId,c
   return {id,kind:normalized.kind,value:normalized.value,due:normalized.due,fingerprint:normalized.fingerprint};
 }
 
+// First-open seeding: a workspace with a saved profile but no memories ever gets 2–3 facts from
+// that profile, so the drawer never shows "Remembers 0" to a customer who already told the app
+// who they are. Runs once: any existing row, archived included, means the person has history and
+// nothing is seeded (an archived seed stays archived).
+export async function seedCopilotMemoriesFromProfile(env,workspaceId){
+  const existing=await env.DB.prepare('SELECT 1 FROM copilot_memories WHERE workspace_id=? LIMIT 1').bind(workspaceId).first();
+  if(existing)return [];
+  const {getCustomerState}=await import('./customer-state.js');
+  const state=await getCustomerState(env,workspaceId).catch(()=>null);
+  const main=state?.payload?.main||{};const profile=main.profile||{};
+  const company=clean(profile.companyName||profile.company||main.companyName,200);
+  const offers=clean(profile.priorityOffers||main.answers?.priority_offers,300);
+  const markets=(Array.isArray(main.targetMarkets)?main.targetMarkets:[]).map(item=>clean(item,80)).filter(Boolean).slice(0,6).join(', ')||clean(profile.targetMarkets,200);
+  const roles=clean(profile.decisionMakers||main.answers?.buyer_roles,300);
+  // No saved profile yet means the seed is not consumed: an early drawer open before the Profile
+  // is built must not permanently block the seller/offers/roles facts (Codex P2, PR 1230).
+  if(!company)return [];
+  const candidates=[
+    company?{kind:'fact',value:`From saved profile: the seller is ${company}${offers?`, offering ${offers}`:''}.`}:null,
+    markets?{kind:'fact',value:`From saved profile: target markets are ${markets}.`}:null,
+    roles?{kind:'fact',value:`From saved profile: buyer roles targeted are ${roles}.`}:null
+  ].filter(Boolean).slice(0,3);
+  const seeded=[];
+  for(const candidate of candidates){try{seeded.push(await saveCopilotMemory(env,{workspaceId,candidate}));}catch{}}
+  return seeded;
+}
+
 export async function archiveCopilotMemory(env,{workspaceId,memoryId}){
   const result=await env.DB.prepare(`UPDATE copilot_memories SET archived_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND workspace_id=? AND archived_at IS NULL`).bind(memoryId,workspaceId).run();
   return {archived:Number(result?.meta?.changes||0)>0,id:memoryId};

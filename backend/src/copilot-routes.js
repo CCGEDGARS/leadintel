@@ -6,7 +6,7 @@ import {cookieValue,sha256} from './security.js';
 import {sanitizeClientScreenContext,redactProtectedData} from './copilot-security.js';
 import {buildCopilotWorkspaceContext} from './copilot-context.js';
 import {runDeterministicDiagnostics,persistDiagnosticSnapshot} from './copilot-diagnostics.js';
-import {listCopilotMemories,saveCopilotMemory,archiveCopilotMemory,dueReminders} from './copilot-memory.js';
+import {listCopilotMemories,saveCopilotMemory,archiveCopilotMemory,dueReminders,seedCopilotMemoriesFromProfile} from './copilot-memory.js';
 import {runCopilotTurn} from './copilot-service.js';
 import {referenceResearchRequested} from './copilot-research-scope.js';
 
@@ -51,6 +51,7 @@ export async function handleCopilotRoute(request,env,cors={},ctx){
     return json({important:counts.important,reminders_due:counts.reminders_due,total:counts.important+counts.reminders_due,last_conversation_at:clean(latest?.updated_at,40),workspace_updated_at:updatedAt},200,cors);
   }
   if(path==='/api/copilot/bootstrap'&&request.method==='GET'){
+    await seedCopilotMemoriesFromProfile(env,workspaceId).catch(()=>{});
     const [latest,memories,remindersDue,updatedAt,ai,context]=await Promise.all([
       latestConversation(env,workspaceId),listCopilotMemories(env,workspaceId).catch(()=>[]),dueReminders(env,workspaceId).catch(()=>[]),workspaceUpdatedAt(env,workspaceId),env.DB.prepare(`SELECT provider,model,active FROM workspace_ai_integrations WHERE workspace_id=? AND active=1 LIMIT 1`).bind(workspaceId).first(),buildCopilotWorkspaceContext(env,{workspaceId,currentScreen:{step:1,label:'Company & Market'},role:access.member.role,user:{name:access.user.display_name}})
     ]);
