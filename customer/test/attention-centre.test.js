@@ -275,3 +275,24 @@ test('the market preview names the selected service researcher even with multipl
  status.services.providers[0].configured=false;
  assert.match(Attention.researchProviderNotice(status,'deep'),/Perplexity is disconnected/);
 });
+
+test('a sync conflict item carries ordered solution steps naming what each choice keeps',async()=>{
+  const source=fs.readFileSync(path.join(root,'attention-centre.js'),'utf8');
+  const {JSDOM}=require('jsdom');
+  const dom=new JSDOM('<button id="workspace-attention"><b data-attention-count></b><em data-attention-summary></em></button>');
+  const document=dom.window.document;
+  const window={document,CustomEvent:dom.window.CustomEvent,LeadIntelAttentionModel:Attention,LeadIntelServerBridge:{workspace:{id:'workspace-1'},session:{authenticated:true},conflict:true,status:'error'},localStorage:{getItem(){return null;}},LeadIntelJourney:{getModel(){return [];}},LeadIntelTaskCentre:{list(){return [];}},addEventListener(){},setInterval(){},fetch:async()=>({ok:true,json:async()=>({providers:[]})})};
+  vm.runInNewContext(source,{window,setTimeout,clearTimeout,Date,Promise});
+  await new Promise(resolve=>setImmediate(resolve));
+  document.getElementById('workspace-attention').click();
+  const drawer=document.getElementById('workspace-attention-drawer');
+  assert.ok(drawer&&!drawer.hidden,'the Workspace status drawer opens');
+  const steps=drawer.querySelector('.attention-item .attention-steps');
+  assert.ok(steps,'the sync item renders an ordered list of solution steps');
+  const text=steps.textContent;
+  assert.match(text,/Keep my local changes/);
+  assert.match(text,/Use server version/);
+  assert.match(text,/recovery copy/i);
+  assert.ok(steps.querySelectorAll('li').length>=3);
+  dom.window.close();
+});

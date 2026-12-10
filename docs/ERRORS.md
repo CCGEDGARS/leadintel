@@ -2,6 +2,11 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-10 — Sync conflicts could be manufactured by a stale returning tab, and the error carried no solution steps
+- **Symptom:** a workspace that another session had saved to (second tab or device) stayed stale until its next edit or save, which then hit a version mismatch and opened a sync conflict; the "Workspace sync needs attention" item said what was wrong but not what to do.
+- **Cause:** nothing refreshed a tab's in-memory workspace version when the user returned to it, so the stale tab edited on an old baseline; attention items had no step-by-step resolution format.
+- **Fix:** `refreshWorkspaceOnReturn` in `customer/server-bridge.js` runs on `visibilitychange` (throttled to 30 s): a clean tab behind the server rehydrates after a long absence (≥10 min hidden, no running tasks — a quick tab switch may hold typed drafts or an in-flight scan that a reload would lose), and a tab with unsaved changes reconciles its save right away through the existing merge path. Attention items can now carry ordered `steps`; the workspace-sync item lists them for the conflict, over-limit and save-failure cases, naming what "Keep my local changes" and "Use server version" each keep. Regression: "returning to a tab refreshes a stale clean workspace…" in `customer/test/server-bridge.test.js` and "a sync conflict item carries ordered solution steps…" in `customer/test/attention-centre.test.js`.
+
 ## 2026-12-10 — Find buyers looked dead during a workspace sync conflict
 - **Symptom:** after a successful website scan, clicking *Find buyers* appeared to do nothing. The click actually ran website verification and saved companies to CRM, then stopped at the final step with "Resolve workspace synchronization before finding buyers" written only to the small status line at the top of the scan panel.
 - **Cause:** `act('buyers')` in `customer/website-scanning-ui.js` only hit the sync-conflict gate inside `openWebsiteBuyers` (discovery-ui.js) after verification and CRM saves had already run, and the failure feedback was far from the button with no path to the resolution controls.
