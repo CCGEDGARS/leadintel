@@ -49,6 +49,19 @@ test('one exported row never counts for two comparator entries', () => {
   assert.equal(r.hits[0].id, 9);
 });
 
+test('a parenthesized comparator alias matches an export that uses it (Codex P2, 10 Dec)', () => {
+  const r = score(denmark, parseCsv(exportCsv([[1, 'TOTALHAL', '', 84]])));
+  assert.deepEqual(r.hits.map(h => h.id), [11]);
+  assert.equal(r.extras.length, 0);
+});
+
+test('a short normalized fragment never credits a different company (Codex P2, 10 Dec)', () => {
+  // "DS Gruppen" normalizes to "ds"; the comparator distinguishes it from DS Flexhal.
+  const r = score(denmark, parseCsv(exportCsv([[1, 'DS Gruppen', 'https://ds-gruppen.dk', 83]])));
+  assert.equal(r.hits.length, 0);
+  assert.deepEqual(r.extras.map(e => e.company), ['DS Gruppen']);
+});
+
 test('a CSV without a Company column is refused with a clear message', () => {
   assert.throws(() => parseCsv('"Name","URL"\r\n"x","y"'), /Download CSV/);
 });

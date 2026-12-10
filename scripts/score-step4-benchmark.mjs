@@ -54,9 +54,13 @@ export function parseComparator(markdown) {
     const [, num, name, evidence] = row;
     const domains = [...evidence.matchAll(/\b([a-z0-9-]+\.(?:dk|no|se|fi|com|as|net|eu))\b/gi)]
       .map(m => domainOf(m[1])).filter(d => d && !PRESS.has(d));
+    // A parenthesized alias ("KONCEPTHAL (TOTALHAL)") is a second matching key,
+    // not noise: an export may carry the alternate name without the domain.
+    const keys = [...new Set([normName(name),
+      ...[...name.matchAll(/\(([^)]+)\)/g)].map(m => normName(m[1]))].filter(Boolean))];
     entries.push({
       id: Number(num), tier, name: name.trim(),
-      key: normName(name), domains: [...new Set(domains)],
+      key: normName(name), keys, domains: [...new Set(domains)],
       exclusion: /proposed\s+\*?\*?exclusion/i.test(evidence),
     });
   }
@@ -92,11 +96,19 @@ function matches(entry, kept) {
   const d = domainOf(kept.website);
   if (d && entry.domains.includes(d)) return true;
   const k = normName(kept.company);
-  if (!k || !entry.key) return false;
-  if (k === entry.key) return true;
-  // Whole-word containment either way ("mt hojgaard" in "mt hojgaard holding").
+  if (!k) return false;
   const wrap = s => ' ' + s + ' ';
-  return entry.key.length >= 3 && (wrap(k).includes(wrap(entry.key)) || wrap(entry.key).includes(wrap(k)));
+  for (const key of entry.keys || [entry.key]) {
+    if (!key) continue;
+    if (k === key) return true;
+    // Whole-word containment either way ("mt hojgaard" in "mt hojgaard holding").
+    // The CONTAINED string carries the identity, so it must be long enough on
+    // its own: "DS Gruppen" normalizes to "ds", which must not credit
+    // "DS Flexhal" (a different company the comparator distinguishes).
+    if (key.length >= 3 && wrap(k).includes(wrap(key))) return true;
+    if (k.length >= 3 && wrap(key).includes(wrap(k))) return true;
+  }
+  return false;
 }
 
 export function score(comparator, kept) {
