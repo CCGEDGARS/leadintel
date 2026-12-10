@@ -59,3 +59,43 @@ test('the durable worker uses the actual Copilot answer pipeline with saved evid
 test('source attribution accepts the same site’s www redirect and rejects a different site',async t=>{
  for(const different of [false,true]){const f=await setup(t),j=await start(f),services=controlled({read:async url=>({...await controlled().read(url),url: url.replace('north.example',different?'unrelated.example':'www.north.example')})});for(let i=0;i<5;i++)await runCopilotResearchJobs(f.env,{jobId:j.id,services});const result=await readCopilotResearchJob(f.env,workspaceId,j.id);assert.equal(result.status,different?'incomplete':'complete');assert.equal(result.sources.some(s=>s.evidenceKind==='page_extract'),!different);}
 });
+
+test('spend over the budget checkpoints the job as incomplete, and a resume approves another increment',async t=>{
+ const f=await setup(t),j=await start(f);
+ const state=JSON.parse(f.DB.raw.prepare('SELECT state_json FROM copilot_research_jobs WHERE id=?').get(j.id).state_json);
+ state.spend={estimated_usd:5.21,model_calls:9,budget_usd:5};
+ f.DB.raw.prepare('UPDATE copilot_research_jobs SET state_json=? WHERE id=?').run(JSON.stringify(state),j.id);
+ await runCopilotResearchJobs(f.env,{jobId:j.id,services:controlled({plan:async()=>assert.fail('no model call past the budget checkpoint')})});
+ const paused=await readCopilotResearchJob(f.env,workspaceId,j.id);
+ assert.equal(paused.status,'incomplete');
+ assert.match(paused.answer,/budget checkpoint/);
+ assert.equal(paused.spend.estimated_usd,5.21);
+ const {commandCopilotResearchJob}=await import('../src/copilot-research-jobs.js');
+ const resumed=await commandCopilotResearchJob(f.env,{workspaceId,id:j.id,userId:f.users.owner.id,sessionHash:f.users.owner.sessionTokenHash,action:'resume',revision:paused.revision});
+ assert.equal(resumed.spend.budget_usd,10,'a resume approves one more $5 increment');
+ for(let i=0;i<6;i++)await runCopilotResearchJobs(f.env,{jobId:j.id,services:controlled()});
+ const done=await readCopilotResearchJob(f.env,workspaceId,j.id);
+ assert.equal(done.status,'complete');
+});
+
+test('the final answer cost is added to the job spend and reported on the job',async t=>{
+ const f=await setup(t),j=await start(f);
+ const services=controlled({answer:async evidence=>({...await controlled().answer(evidence),cost:{estimated_usd:0.12}})});
+ for(let i=0;i<6;i++)await runCopilotResearchJobs(f.env,{jobId:j.id,services});
+ const done=await readCopilotResearchJob(f.env,workspaceId,j.id);
+ assert.equal(done.status,'complete');
+ assert.equal(done.spend.estimated_usd,0.12);
+ assert.equal(done.spend.budget_usd,5);
+});
+
+test('grounded search attempts join the job spend ledger: measured usage when present, worst case otherwise',async()=>{
+ const {groundedSpendHook}=await import('../src/copilot-research-jobs.js');
+ const state={};
+ await groundedSpendHook(state)([
+  {provider:'anthropic',model:'claude-sonnet-5-5',usage:{input_tokens:1000000,output_tokens:0}},
+  {provider:'openai',model:'unpriced-model'}
+ ]);
+ assert.equal(state.spend.estimated_usd>2.03,true,'the measured attempt alone is about $2.035');
+ assert.equal(state.spend.estimated_usd>3,true,'the unmeasured attempt reserves its worst case');
+ assert.equal(state.spend.budget_usd,5);
+});

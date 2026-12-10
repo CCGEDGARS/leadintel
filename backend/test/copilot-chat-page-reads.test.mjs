@@ -69,3 +69,18 @@ test('simple no-reasoning turns never spend page reads',async()=>{
   assert.equal(result.research_tools.filter(tool=>tool.operation==='read_public_page').length,0);
   assert.equal(result.sources[0]?.evidenceKind,'search_summary');
 });
+
+// Codex P2 on PR 1227: failed page reads left research_status 'complete' while every source stayed a summary.
+test('failed page reads mark the research incomplete and warn about unverified facts',async()=>{
+  const env={COPILOT_TEST_CONTEXT:context,COPILOT_TEST_MEMORIES:[],
+    COPILOT_TEST_PAGE_READER:async()=>{throw new Error('extraction unavailable');},
+    COPILOT_TEST_PROVIDER:{
+      key:'anthropic:claude-sonnet-5-5',
+      async search(){return {provider:'anthropic',model:'claude-sonnet-5-5',web_search:true,results:[{title:'Market report',url:'https://stats.example/steel-2026',description:'Summary only'}],usage:{input_tokens:2,output_tokens:2}};},
+      async generate(options){if(/research_query/.test(options.system||''))return {provider:'anthropic',model:'claude-sonnet-5-5',text:JSON.stringify({research_query:'',answer:'',memory_candidates:[]}),usage:{input_tokens:1,output_tokens:1}};return {provider:'anthropic',model:'claude-sonnet-5-5',text:answer('Growth continued in 2026 [1].'),usage:{input_tokens:10,output_tokens:10}};}
+    }};
+  const result=await runCopilotTurn(env,{workspaceId:'w1',userId:'u1',role:'owner',question:'What are the current market growth statistics for structural steel in Denmark?',currentScreen:{step:4,label:'Market Strategy'}});
+  assert.equal(result.research_status,'incomplete');
+  assert.match(result.answer,/external verification is incomplete/i);
+  assert.ok(result.sources.every(source=>source.evidenceKind!=='page_extract'));
+});

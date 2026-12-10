@@ -205,6 +205,7 @@ export async function runCopilotTurn(env,{workspaceId,userId,role,user,conversat
           researchTools.push({operation:'read_public_page',status:'succeeded',url,provider:'assistant_page_read'});
         }catch{researchTools.push({operation:'read_public_page',status:'failed',url:target.url,provider:'assistant_page_read'});}
       }));
+      if(researchTools.some(tool=>tool.operation==='read_public_page'&&tool.status==='failed'))researchUnavailable=true;
       if(research)research={...research,results:sources.map((source,index)=>({...source,id:index+1})),page_reads:researchTools.filter(tool=>tool.operation==='read_public_page')};
     }
   }
