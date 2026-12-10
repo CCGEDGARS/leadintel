@@ -940,6 +940,8 @@
 .shortlist-progress progress { display: block; width: 100%; height: 8px; margin: 10px 0 6px; accent-color: #126652; }
 .shortlist-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .shortlist-progress small { display: block; margin-top: 4px; color: #3f5f55; }
+.shortlist-progress .shortlist-rerun { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.shortlist-progress .shortlist-rerun small { margin-top: 0; }
 
 /* Step 2 list card: contact details found for each manager (2 Dec 2026). */
 .website-shortlist-contacts { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; font-size: 13px; }

@@ -5197,12 +5197,17 @@ function websiteShortlistProgress(view,job,message){
   const step=active?Math.min(shortlistStep(job),SHORTLIST_STEPS.length-1):SHORTLIST_STEPS.length;
   const current=active?SHORTLIST_STEPS[step]:null,next=active?SHORTLIST_STEPS[step+1]:null;
   const firstNames=step===2?(job?.candidate?.people||[]).filter(p=>!LeadIntelDiscovery.hasFullBuyerName(p.publicName||p.name)).map(p=>p.publicName||p.name).slice(0,4):[];
-  const label=message||(missingRoster?'Shortlist saved · staff directory unconfirmed':outcomes[status])||(status==='queued'&&!job?.phase?'Starting the search':current.label+(firstNames.length?' ('+firstNames.join(', ')+')':''));
+  // Saved-result label (owner ask, 10 Dec 2026): a finished run that started before this panel opened is a
+  // reopened saved result, not a run the click just made. Say so, and offer a free fresh run.
+  const savedRun=!active&&Number.isFinite(started)&&started<view.openedAt-15000;
+  const savedLabel=savedRun?'Saved result from '+new Date(Number.isFinite(ended)?ended:started).toLocaleString()+(missingRoster?' · staff directory unconfirmed':status==='complete'?'':' · '+(outcomes[status]||'').toLowerCase()):'';
+  const label=message||savedLabel||(missingRoster?'Shortlist saved · staff directory unconfirmed':outcomes[status])||(status==='queued'&&!job?.phase?'Starting the search':current.label+(firstNames.length?' ('+firstNames.join(', ')+')':''));
   const elapsed=started&&(ticking||Number.isFinite(ended))?`<span class="shortlist-time">Elapsed <time ${ticking?'data-shortlist-clock="'+started+'"':''}>${shortlistDuration((ticking?Date.now():ended)-started)}</time></span>`:'';
   const left=ticking?shortlistRemainingMs(job,step):0;
   const eta=ticking?(left<60000?'Less than a minute left':'About '+Math.ceil(left/60000)+' min left'):'';
   const lines=ticking?[`Step ${step+1} of ${SHORTLIST_STEPS.length} · ${eta}`,current.why,next?'Next: '+next.label.charAt(0).toLowerCase()+next.label.slice(1):'Next: your list of managers with their contact details']:[];
-  return `<section class="shortlist-progress" aria-label="Buyer search progress"><div><strong role="status">${esc(label)}</strong>${elapsed}</div><progress aria-label="Buyer search steps completed" max="${SHORTLIST_STEPS.length}" value="${active?step:SHORTLIST_STEPS.length}"></progress>${lines.map(line=>'<small>'+esc(line)+'</small>').join('')}</section>`;
+  const rerun=savedRun&&!message?'<div class="shortlist-rerun"><button type="button" class="secondary-btn small" data-scan-action="rerun-buyers">Run again</button><small>Run again starts a fresh free search and replaces this saved result.</small></div>':'';
+  return `<section class="shortlist-progress" aria-label="Buyer search progress"><div><strong role="status">${esc(label)}</strong>${elapsed}</div><progress aria-label="Buyer search steps completed" max="${SHORTLIST_STEPS.length}" value="${active?step:SHORTLIST_STEPS.length}"></progress>${lines.map(line=>'<small>'+esc(line)+'</small>').join('')}${rerun}</section>`;
 }
 function updateShortlistClock(view){
   clearInterval(view.clock);
@@ -5294,6 +5299,7 @@ function websiteBuyerClick(event){
   const view=websiteBuyerPanel,button=event.target.closest('button');
   if(!view||!button||button.disabled||view.host.hidden||!view.host.contains(button)||!view.isCurrent()||view.context!==discoveryOperationContext())return;
   if(button.hasAttribute('data-close-website-buyers')){void confirmWebsiteBuyerClose().then(close=>{if(close&&websiteBuyerPanel===view){view.host.hidden=true;view.host.replaceChildren();websiteBuyerPanel=null;}});return;}
+  if(button.dataset.scanAction)return;// Run again and other scanner actions bubble to the website scanning card.
   const row=button.closest('[data-buyer-company]'),domain=row?.dataset.buyerCompany;
   const candidate=discovery.selectedProspects.find(item=>canonicalDomain(item.domain)===domain&&view.rows.some(scan=>scan.crmId===item.crmId));
   if(candidate){
@@ -5341,7 +5347,7 @@ function openWebsiteBuyers(rows,host,isCurrent,{restoreOnly=false,clickedAt,scan
   }
   saveDiscovery();
   const startedAt=restoreOnly?null:Date.now()-(Number.isFinite(clickedAt)?Math.max(0,performance.now()-clickedAt):0);
-  const view={rows,host,isCurrent,scanId,startedAt,results:new Map(),messages:new Map(),profiles:new Map(),context:discoveryOperationContext()};websiteBuyerPanel=view;
+  const view={rows,host,isCurrent,scanId,startedAt,openedAt:Date.now(),results:new Map(),messages:new Map(),profiles:new Map(),context:discoveryOperationContext()};websiteBuyerPanel=view;
   host.hidden=false;host.onclick=websiteBuyerClick;renderWebsiteBuyerPanel();
   for(const row of rows){
     const candidate=discovery.selectedProspects.find(item=>item.crmId===row.crmId&&canonicalDomain(item.domain)===canonicalDomain(row.website));

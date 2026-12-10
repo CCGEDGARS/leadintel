@@ -11,8 +11,11 @@ let mode='find',snapshot=null,busy=false,controller=null,status='',urlDraft='',n
 const bridge=()=>root.LeadIntelServerBridge;
 const scope=()=>bridge()?.session?.authenticated&&bridge()?.workspace?.id?JSON.stringify([bridge().workspace.id,bridge().session.user?.id,root.localStorage.getItem('leadintel_account_context_v1')]):'';
 const read=()=>{try{return JSON.parse(root.localStorage.getItem(KEY)||'{}');}catch{return {};}};
-function collection(){const v=read().websiteScans||{};return {version:1,activeId:String(v.activeId||''),items:(Array.isArray(v.items)?v.items:[]).slice(0,3).map(S.normalizeSnapshot)};}
-function persist(){if(!snapshot||context!==scope())return;const state=read(),saved=collection();snapshot=S.normalizeSnapshot(snapshot);saved.items=[snapshot,...saved.items.filter(v=>v.id!==snapshot.id)].slice(0,3);saved.activeId=snapshot.id;state.websiteScans=saved;root.localStorage.setItem(KEY,JSON.stringify(state));root.dispatchEvent(new root.CustomEvent('leadintel:workspace-dirty',{detail:{source:'website-scanning'}}));}
+// Owner, 10 Dec 2026: a saved scan is never evicted silently. The cap is 5; a new
+// scan at the cap asks before the oldest scan (and its link to saved buyer research) goes.
+const SCAN_LIMIT=5;
+function collection(){const v=read().websiteScans||{};return {version:1,activeId:String(v.activeId||''),items:(Array.isArray(v.items)?v.items:[]).slice(0,SCAN_LIMIT).map(S.normalizeSnapshot)};}
+function persist(){if(!snapshot||context!==scope())return;const state=read(),saved=collection();snapshot=S.normalizeSnapshot(snapshot);saved.items=[snapshot,...saved.items.filter(v=>v.id!==snapshot.id)].slice(0,SCAN_LIMIT);saved.activeId=snapshot.id;state.websiteScans=saved;root.localStorage.setItem(KEY,JSON.stringify(state));root.dispatchEvent(new root.CustomEvent('leadintel:workspace-dirty',{detail:{source:'website-scanning'}}));}
 function load(){if(busy&&context===scope())return;controller?.abort();busy=false;context=scope();const c=collection();snapshot=c.items.find(v=>v.id===c.activeId)||c.items[0]||null;urlDraft=snapshot?.url||'';nameDraft=snapshot?.name||'';status=snapshot?.status==='interrupted'?'The previous scan stopped before completion. Saved results remain available.':snapshot?.notice||'';loaded=true;render();}
 function mount(){const step=$('step-2');if(!step)return;if(!$('website-scanning-card')){
  const card=d.createElement('section');card.id='website-scanning-card';card.className='panel brand-identity-panel planning-card website-scanning-card';card.setAttribute('aria-labelledby','website-scanning-title');
@@ -98,8 +101,14 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
  });
 }
 function linkDescription(row){return row.description&&S.safeUrl(row.descriptionSourceUrl)?'<a href="'+esc(row.descriptionSourceUrl)+'" target="_blank" rel="noopener noreferrer">Description source ↗</a>':'';}
+// Run again (owner ask, 10 Dec 2026): the backend reuses a buyer job for the same scan key, so a fresh
+// run needs a fresh key. Each Run again raises buyersRun; restore always uses the latest key.
+function buyersScanKey(snap){return snap.buyersRun>1?snap.id+'-r'+snap.buyersRun:snap.id;}
+function savedBuyerRows(){return (snapshot?.rows||[]).filter(row=>row.rankedBuyers&&row.crmId&&row.identityStatus==='verified');}
 function restoreRankedBuyers(){
- const rows=(snapshot?.rows||[]).filter(row=>row.selected&&row.rankedBuyers&&row.crmId&&row.identityStatus==='verified');
+ // Reopening a scan restores every company whose buyer research was saved, whether
+ // or not its checkbox is still ticked (owner, 10 Dec 2026).
+ const rows=savedBuyerRows();
  if(!rows.length||!root.LeadIntelDiscoveryUI?.openWebsiteBuyers)return false;
  openRankedBuyers(rows,{restoreOnly:true});return true;
 }
@@ -114,7 +123,7 @@ function openRankedBuyers(rows,{restoreOnly=false,clickedAt}={}){
  let panel=$('website-buyer-results');
  if(!panel){panel=d.createElement('section');panel.id='website-buyer-results';panel.className='website-contact-results';$('website-scanning-workspace').append(panel);}
  const current=()=>scope()===ticket&&snapshot?.id===scanId&&mode==='find';
- root.LeadIntelDiscoveryUI.openWebsiteBuyers(rows,panel,current,{restoreOnly,clickedAt,scanId:snapshot.scopedBuyers?scanId:null,legacyScan:!snapshot.scopedBuyers});
+ root.LeadIntelDiscoveryUI.openWebsiteBuyers(rows,panel,current,{restoreOnly,clickedAt,scanId:snapshot.scopedBuyers?buyersScanKey(snapshot):null,legacyScan:!snapshot.scopedBuyers});
  panel.scrollIntoView?.({behavior:'smooth',block:'start'});
 }
 function close(){closeContacts();$('website-scanning-workspace').hidden=true;$('website-scanning-open').hidden=false;$('website-scanning-open').setAttribute('aria-expanded','false');$('website-scanning-open').focus();}
@@ -122,7 +131,7 @@ function render(){const area=$('website-scanning-results');if(!area)return;area.
  const rows=snapshot?.rows||[],selected=S.selectedRows(rows,{fitOnly:snapshot?.fitOnly}),checked=rows.filter(r=>r.identityStatus==='verified').length,saved=rows.filter(r=>r.crmId).length,history=collection().items;
  const profile=scanProfile(),projectKey=profile?root.LeadIntelDiscovery.fitProjectKey(profile):'';renderedProjectKey=projectKey;
  const button=(action,label,disabled=false,extra='')=>'<button class="'+(['scan','buyers'].includes(action)?'primary-btn':'secondary-btn')+'" type="button" data-scan-action="'+action+'" '+(disabled?'disabled':'')+' '+extra+'>'+label+'</button>';
- area.innerHTML='<h4>Step 2 · Fast research</h4><p>Scan a company website or directory, then choose Find buyers to research decision-makers.</p><div class="website-scan-form"><label>Website URL<input id="website-scanning-url" type="url" placeholder="https://example.com" value="'+esc(urlDraft)+'" '+(busy?'disabled':'')+'></label><label>List name (optional)<input id="website-scanning-name" maxlength="100" value="'+esc(nameDraft)+'" '+(busy?'disabled':'')+'></label></div><p>Scan to see the company summary and project fit. Find buyers uses your connected AI, public research providers and Apollo Free to identify managers. Research providers may charge for usage.</p><div class="website-scan-actions">'+button('scan',busy==='scan'?'Scanning website…':'Scan website',busy)+(busy?button('cancel','Cancel'): '')+'</div><p class="website-scan-status" id="website-scanning-status" role="status" aria-live="polite">'+esc(status)+'</p>'+(history.length?'<label>Saved scans (up to 3)<select id="website-scanning-history" '+(busy?'disabled':'')+'> '+(snapshot?'':'<option value="" selected>Choose a saved scan</option>')+history.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===snapshot?.id?'selected':'')+'>'+esc(v.name||v.url)+(v.createdAt?' · '+esc(new Date(v.createdAt).toLocaleString()):'')+' · '+v.rows.length+(v.rows.length===1?' company':' companies')+'</option>').join('')+'</select></label>':'')+
+ area.innerHTML='<h4>Step 2 · Fast research</h4><p>Scan a company website or directory, then choose Find buyers to research decision-makers.</p><div class="website-scan-form"><label>Website URL<input id="website-scanning-url" type="url" placeholder="https://example.com" value="'+esc(urlDraft)+'" '+(busy?'disabled':'')+'></label><label>List name (optional)<input id="website-scanning-name" maxlength="100" value="'+esc(nameDraft)+'" '+(busy?'disabled':'')+'></label></div><p>Scan to see the company summary and project fit. Find buyers uses your connected AI, public research providers and Apollo Free to identify managers. Research providers may charge for usage.</p><div class="website-scan-actions">'+button('scan',busy==='scan'?'Scanning website…':'Scan website',busy)+(busy?button('cancel','Cancel'): '')+'</div><p class="website-scan-status" id="website-scanning-status" role="status" aria-live="polite">'+esc(status)+'</p>'+(history.length?'<label>Saved scans (up to '+SCAN_LIMIT+')<select id="website-scanning-history" '+(busy?'disabled':'')+'> '+(snapshot?'':'<option value="" selected>Choose a saved scan</option>')+history.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===snapshot?.id?'selected':'')+'>'+esc(v.name||v.url)+(v.createdAt?' · '+esc(new Date(v.createdAt).toLocaleString()):'')+' · '+v.rows.length+(v.rows.length===1?' company':' companies')+'</option>').join('')+'</select></label>':'')+
  (snapshot?'<div class="website-scan-counts"><span><strong>'+rows.length+'</strong> '+(rows.length===1?'company':'companies')+' extracted</span><span><strong>'+checked+'</strong> websites checked</span><span><strong>'+saved+'</strong> saved in CRM</span></div><p>Choose which companies to research for decision-makers.</p><small>Edit company names or websites when needed, then check the website again. Contact research uses public sources first; paid email and phone tools need separate approval.</small><div class="website-scan-actions">'+button('select-all','Select all',busy)+button('select-none','Clear selection',busy)+button('verify','Check selected websites',busy||!selected.length)+(projectKey?button('assess','Check company fit',busy||!selected.length):'')+'</div><div class="website-scan-table-wrap"><table class="website-scan-table"><caption>Website scan results</caption><thead><tr><th>Select</th><th>Company &amp; website</th><th>Company fit</th><th>Source evidence</th><th>Review</th></tr></thead><tbody>'+rows.map(r=>{const fit=fitHtml(r,projectKey,profile);return '<tr class="website-scan-company-row"><td><input type="checkbox" aria-label="Select '+esc(r.name)+'" data-scan-selected="'+esc(r.id)+'" '+(r.selected?'checked':'')+' '+(busy?'disabled':'')+'></td><td><input aria-label="Company name '+esc(r.name)+'" data-scan-name="'+esc(r.id)+'" value="'+esc(r.name)+'" '+(busy?'disabled':'')+'><input aria-label="Website for '+esc(r.name)+'" data-scan-website="'+esc(r.id)+'" value="'+esc(r.website)+'" placeholder="Official website, or leave blank to search" '+(busy?'disabled':'')+'>'+(r.website?'<a href="'+esc(r.website)+'" target="_blank" rel="noopener noreferrer">Open website ↗</a>':'')+'<p class="website-scan-description"><research-reading>'+esc(r.description||'')+'</research-reading></p>'+linkDescription(r)+'</td><td class="website-scan-score-cell">'+fit.score+'</td><td><blockquote><research-reading>'+esc(r.quote)+'</research-reading></blockquote><a href="'+esc(r.sourceUrl)+'" target="_blank" rel="noopener noreferrer">Listing source ↗</a>'+(r.person?'<small>Listed person: '+esc(r.person)+' · role still needs verification</small>':'')+'</td><td><strong>'+({verified:'Website checked',unchecked:'Website not checked',unresolved:'Website unresolved'}[r.identityStatus]||'Website not checked')+'</strong><small>'+esc(r.identityEvidence)+'</small>'+fit.details+button('remove','Remove',busy,'data-row-id="'+esc(r.id)+'"')+'</td></tr>'+briefRow(r);}).join('')+'</tbody></table></div><div class="website-scan-actions">'+button('save','Save selected to CRM',busy||!selected.length)+button('buyers','Find buyers',busy||!selected.length)+button('campaign','Prepare campaign',busy||!selected.length)+button('delete','Delete this scan',busy)+'</div><p>'+selected.length+' selected. Find buyers lists up to 10 managers with the contact details found by web search, Firecrawl and Apollo Free. Firecrawl e-mail checks use up to 30 credits per company; paid Apollo and TREG lookups run only when you click them. Check websites before saving or preparing a campaign separately. Company and message approval remain separate.</p>':'');
 }
 async function request(path,body,options={}){const workspace=bridge()?.workspace?.id;if(!workspace||!bridge()?.session?.authenticated)throw Error('Sign in before scanning websites.');const response=await root.fetch('https://leadintel-api.edgars-7e7.workers.dev'+path+(path.includes('?')?'&':'?')+'workspace_id='+encodeURIComponent(workspace),{method:'POST',credentials:'include',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body),signal:options.signal});const payload=await response.json();if(!response.ok)throw Error(payload.error||'Research service returned '+response.status);return payload;}
@@ -134,13 +143,33 @@ async function act(action,id){
  if(action==='select-all'||action==='select-none'){closeContacts();snapshot?.rows.forEach(r=>r.selected=action==='select-all');persist();render();return;}
  if(action==='remove'){closeContacts();snapshot.rows=snapshot.rows.filter(r=>r.id!==id);persist();render();return;}
  if(action==='delete'){closeContacts();const deleteScope=scope(),deleteId=snapshot?.id;if(!(await (root.LeadIntelDialogs?.confirm('Delete this saved scan? Its CRM companies and saved buyer research are kept.')??false)))return;if(deleteScope!==scope()||snapshot?.id!==deleteId){status='Delete canceled because the active workspace or scan changed.';render();return;}const state=read(),c=collection();c.items=c.items.filter(v=>v.id!==deleteId);c.activeId=c.items[0]?.id||'';state.websiteScans=c;root.localStorage.setItem(KEY,JSON.stringify(state));root.dispatchEvent(new root.CustomEvent('leadintel:workspace-dirty'));snapshot=c.items[0]||null;urlDraft=snapshot?.url||'';nameDraft=snapshot?.name||'';status='Scan deleted. CRM records were preserved.';render();return;}
- if(action==='buyers'&&(bridge()?.conflict||bridge()?.resolvingSync)){
+ if(['buyers','rerun-buyers'].includes(action)&&(bridge()?.conflict||bridge()?.resolvingSync)){
   // Fail before any website verification or CRM save: a sync conflict blocks openWebsiteBuyers at the end anyway.
   status='Find buyers is paused by a workspace sync conflict. Open Workspace status and choose which version to keep: "Keep my local changes" keeps this scan; "Use server version" can replace local-only work with the server copy (a recovery copy of both versions stays downloadable).';
   if(snapshot){snapshot.notice=status;persist();}
   render();
   if(d.getElementById('workspace-attention-drawer')?.hidden!==false)$('workspace-attention')?.click();
   return;
+ }
+ if(action==='rerun-buyers'){
+  // A saved result stays until the fresh run exists under its own key; a failed start rolls the key back.
+  if(!snapshot?.scopedBuyers)return;
+  const rows=savedBuyerRows();
+  if(!rows.length){status='No saved buyer research to run again. Choose Find buyers instead.';render();return;}
+  snapshot.buyersRun=(Number(snapshot.buyersRun)||1)+1;persist();
+  try{openRankedBuyers(rows,{clickedAt});status='A fresh buyer search started. The earlier saved result was replaced.';}
+  catch(error){snapshot.buyersRun=snapshot.buyersRun>2?snapshot.buyersRun-1:0;persist();status=error.message||'The fresh buyer search could not start.';}
+  render();return;
+ }
+ if(action==='scan'){
+  // No silent eviction: at the cap, the user confirms which scan is given up before anything starts.
+  const confirmScope=scope(),items=collection().items;
+  if(items.length>=SCAN_LIMIT){
+   const oldest=items[items.length-1];
+   const go=await (root.LeadIntelDialogs?.confirm('Saved scans are full ('+SCAN_LIMIT+'). Start this scan and remove the oldest saved scan, "'+(oldest.name||oldest.url||'untitled scan')+'"? Its CRM companies and saved buyer research are kept.')??false);
+   if(confirmScope!==scope()){status='Scan canceled because the active workspace changed.';render();return;}
+   if(!go){status='Scan not started. Delete a saved scan you no longer need, then scan again.';render();return;}
+  }
  }
  const ticket=scope();if(!ticket){status='Sign in before scanning websites.';render();return;}context=ticket;const flow=read().myFlow?.id;const current=()=>ticket===scope()&&read().myFlow?.id===flow;const operation=new AbortController();controller=operation;const timer=setTimeout(()=>operation.abort(),180000);busy=action;status='Preparing…';render();const progress=(message,row)=>{if(!current()||operation.signal.aborted)return;status=message;if(row&&snapshot){const i=snapshot.rows.findIndex(v=>v.id===row.id);if(i>=0)snapshot.rows[i]={...row};persist();}render();};
  try{

@@ -177,3 +177,73 @@ test('a workspace sync conflict blocks Find buyers up front with visible guidanc
  assert.equal(w.document.querySelector('[data-scan-action="buyers"]').disabled,false);
  w.LeadIntelServerBridge.conflict=false;w.close();
 });
+
+// Owner, 10 Dec 2026: no silent eviction of saved scans, and reopening a scan
+// restores every company with saved buyer research, ticked or not.
+test('a new scan at the saved-scan cap asks first and starts nothing when declined',async()=>{
+ const w=runtime();await wait();
+ const items=Array.from({length:5},(_,i)=>({id:'s'+i,name:'Scan '+i,url:'https://s'+i+'.example',rows:[]}));
+ w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify({websiteScans:{activeId:'s0',items}}));
+ w.dispatchEvent(new w.CustomEvent('leadintel:workspace-changed'));await wait();
+ let asked=0,requests=0;w.LeadIntelDialogs.confirm=async message=>{asked++;assert.match(message,/Scan 4/);assert.match(message,/buyer research are kept/);return false;};
+ const original=w.fetch;w.fetch=async(...a)=>{requests++;return original(...a);};
+ const d=w.document;d.querySelector('#website-scanning-open').click();
+ const input=d.querySelector('#website-scanning-url');input.value='https://list.example/top';input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ d.querySelector('[data-scan-action="scan"]').click();await wait();await wait();
+ assert.equal(asked,1);assert.equal(requests,0,'no research request after declining');
+ assert.equal(JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items.length,5,'all saved scans kept');
+ assert.match(d.querySelector('#website-scanning-status').textContent,/Scan not started/);
+ assert.match(d.querySelector('#website-scanning-results').textContent,/Saved scans \(up to 5\)/);
+ w.close();
+});
+test('confirming at the cap runs the scan and keeps the five newest scans',async()=>{
+ const w=runtime();await wait();
+ const items=Array.from({length:5},(_,i)=>({id:'s'+i,name:'Scan '+i,url:'https://s'+i+'.example',rows:[]}));
+ w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify({websiteScans:{activeId:'s0',items}}));
+ w.dispatchEvent(new w.CustomEvent('leadintel:workspace-changed'));await wait();
+ w.LeadIntelDialogs.confirm=async()=>true;
+ const d=w.document;d.querySelector('#website-scanning-open').click();
+ const input=d.querySelector('#website-scanning-url');input.value='https://list.example/top';input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ d.querySelector('[data-scan-action="scan"]').click();await wait();await wait();await wait();
+ const saved=JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans;
+ assert.equal(saved.items.length,5,'cap still holds');
+ assert.match(d.querySelector('#website-scanning-status').textContent,/1 company found/);
+ assert.equal(saved.items.some(v=>v.id==='s4'),false,'only the oldest scan was given up');
+ assert.equal(saved.items.some(v=>v.id==='s0'),true);
+ w.close();
+});
+test('reopening a scan restores buyer research for unticked companies too',async()=>{
+ const w=runtime();await wait();
+ const row=(id,selected)=>({id,name:id,website:'https://'+id+'.example/',sourceUrl:'https://list.example',quote:'q',selected,rankedBuyers:true,crmId:'crm-'+id,identityStatus:'verified',identityUrl:'https://'+id+'.example/'});
+ w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify({websiteScans:{activeId:'scan',items:[{id:'scan',url:'https://list.example',scopedBuyers:true,rows:[row('alpha',true),row('beta',false)]}]}}));
+ let captured=null;w.LeadIntelDiscoveryUI={openWebsiteBuyers:rows=>{captured=rows;}};
+ w.dispatchEvent(new w.CustomEvent('leadintel:workspace-changed'));await wait();
+ w.document.querySelector('#website-scanning-open').click();await wait();
+ assert.ok(captured,'saved buyer research reopened');
+ assert.equal([...captured].map(r=>r.id).sort().join(','),'alpha,beta','unticked beta is restored too');
+ w.close();
+});
+test('Run again starts a fresh free run under a new scan key and restore follows it',async()=>{
+ const w=runtime();await wait();
+ const row={id:'alpha',name:'Alpha',website:'https://alpha.example/',sourceUrl:'https://list.example',quote:'q',selected:true,rankedBuyers:true,crmId:'crm-alpha',identityStatus:'verified',identityUrl:'https://alpha.example/'};
+ w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify({websiteScans:{activeId:'scan',items:[{id:'scan',url:'https://list.example',scopedBuyers:true,rows:[row]}]}}));
+ const calls=[];w.LeadIntelDiscoveryUI={openWebsiteBuyers:(rows,host,current,options)=>{calls.push({rows:rows.map(r=>r.id),options});}};
+ w.dispatchEvent(new w.CustomEvent('leadintel:workspace-changed'));await wait();
+ const d=w.document;d.querySelector('#website-scanning-open').click();await wait();
+ assert.equal(calls[0].options.scanId,'scan','first restore uses the base key');
+ assert.equal(calls[0].options.restoreOnly,true);
+ // The Run again button lives in the buyers panel rendered by discovery-ui; drive the same action.
+ const panel=d.getElementById('website-buyer-results');
+ panel.innerHTML='<button type="button" data-scan-action="rerun-buyers">Run again</button>';
+ panel.querySelector('[data-scan-action="rerun-buyers"]').click();await wait();
+ assert.equal(calls.length,2,'Run again opened a fresh run');
+ assert.equal(calls[1].options.scanId,'scan-r2','fresh run gets its own scan key');
+ assert.equal(calls[1].options.restoreOnly,false,'the fresh run is real research, not a restore');
+ assert.equal(JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items[0].buyersRun,2,'the run key survives reload');
+ // Reopening the scan later restores the rerun, not the replaced saved job.
+ w.LeadIntelWebsiteScanUI.refresh();await wait();
+ d.querySelector('#website-scanning-open').click();await wait();
+ assert.equal(calls[2].options.scanId,'scan-r2','restore follows the latest run key');
+ assert.equal(calls[2].options.restoreOnly,true);
+ w.close();
+});
