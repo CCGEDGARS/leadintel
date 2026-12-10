@@ -6,7 +6,7 @@ import {MENTOR_INSTRUCTIONS,needsMentorContext,operationalChangeRequest,copilotR
 import {importAesKey,decryptSecret} from './oauth.js';
 import {searchWorkspaceResearch} from './ai-task-routing.js';
 import {generateText,generateTextStream,searchWeb} from './ai-provider.js';
-import {routeStageModel} from './company-list-spend.js';
+import {routeStageModel,usageCostUsd} from './company-list-spend.js';
 import {createAnswerStream,createRedactedEmitter} from './copilot-stream.js';
 import {creditFailure,recordProviderCredit} from './provider-credit-health.js';
 import {buildCopilotWorkspaceContext} from './copilot-context.js';
@@ -22,8 +22,17 @@ const TURN_TIMEOUT_MS=110000;
 // Speed burst step 1 (2026-10-26): answers ask for no reasoning first. A provider that rejects that with HTTP 400 answers once more at low effort,
 // and the provider+model is remembered for the isolate's lifetime. Seeded from OpenAI's own documentation (read 26.10.2026): GPT-6 Astra and GPT-6.1 Sol do not support `none`.
 const NO_REASONING_REJECTED=new Set(['openai:gpt-6.1-sol','openai:gpt-6-astra']);
-async function generateFast(provider,options,calls){
-  const key=String(provider?.key||'');const start=NO_REASONING_REJECTED.has(key)?'low':'none';
+// Owner decision, 10 Dec 2026 (supersedes the blanket no-reasoning rule for the final answer only): analysis-grade
+// questions get real reasoning. Simple product help, greetings and workspace facts keep the fast no-reasoning path.
+const DEEP_SKILLS=new Set(['troubleshooting','lead_qualification','statistics_comparison','business_scenarios','market_intelligence','cost_planning']);
+export function answerReasoningEffort(skillIds=[],question=''){
+  const q=String(question||'');
+  if((Array.isArray(skillIds)?skillIds:[]).some(id=>DEEP_SKILLS.has(id)))return 'medium';
+  if(q.length>240||(q.match(/\?/g)||[]).length>=2)return 'medium';
+  return 'none';
+}
+async function generateFast(provider,options,calls,effort='none'){
+  const key=String(provider?.key||'');const start=effort!=='none'?effort:NO_REASONING_REJECTED.has(key)?'low':'none';
   calls.model++;try{const result=await provider.generate({...options,reasoningEffort:start});return {...result,reasoning_effort:start};}
   catch(cause){if(start!=='none'||!/request failed \(400\)/.test(String(cause?.message||'')))throw cause;if(key)NO_REASONING_REJECTED.add(key);calls.model++;const result=await provider.generate({...options,reasoningEffort:'low'});return {...result,reasoning_effort:'low'};}
 }
@@ -175,7 +184,8 @@ export async function runCopilotTurn(env,{workspaceId,userId,role,user,conversat
     try{await search(query,1);const planned=await plan(sources,true);const next=sanitizeExternalResearchQuery(planned.parsed.research_query||'');if(next&&next.toLocaleLowerCase()!==query.toLocaleLowerCase())await search(next,2);}catch{researchUnavailable=true;research={...(research||{purpose:researchPurpose,results:[]}),status:'fresh research incomplete or unavailable'};}
   }
   onProgress({phase:'answering'});
-  if(!generated){const pipe=researchNeeded?null:streamPipe();try{generated=await timed('generate',()=>generateFast(provider,{...(pipe?{onDelta:pipe.onDelta}:{}),system:systemInstruction(),prompt:promptPayload({question:safeQuestion,knowledge,skillIds,context,memories,diagnostics,conversation,research,workspaceSkills}),maxOutputTokens:2200},calls));pipe?.end();countUsage(generated);}catch(cause){const fallback=fallbackSupport(safeQuestion,knowledge,diagnostics,creditFailure(0,cause?.message));return finish({...fallback,diagnostics_evaluated:true,research_tools:researchTools,...(sources.length?{answer:'AI reasoning is temporarily unavailable. Public sources found during this request are listed below; review them before relying on current facts.',sources}:{}),usage:totalUsage,research_used:researchUsed,research_status:researchNeeded?'incomplete':'not_needed'});}}
+  const answerEffort=answerReasoningEffort(skillIds,safeQuestion);
+  if(!generated){const pipe=researchNeeded?null:streamPipe();try{generated=await timed('generate',()=>generateFast(provider,{...(pipe?{onDelta:pipe.onDelta}:{}),system:systemInstruction(),prompt:promptPayload({question:safeQuestion,knowledge,skillIds,context,memories,diagnostics,conversation,research,workspaceSkills}),maxOutputTokens:answerEffort==='none'?2200:3200},calls,answerEffort));pipe?.end();countUsage(generated);}catch(cause){const fallback=fallbackSupport(safeQuestion,knowledge,diagnostics,creditFailure(0,cause?.message));return finish({...fallback,diagnostics_evaluated:true,research_tools:researchTools,...(sources.length?{answer:'AI reasoning is temporarily unavailable. Public sources found during this request are listed below; review them before relying on current facts.',sources}:{}),usage:totalUsage,research_used:researchUsed,research_status:researchNeeded?'incomplete':'not_needed'});}}
   try{await assertWorkspaceSkillsCurrent(env,{workspaceId},workspaceSkills.refs);}catch{return finish({...fallbackSupport(safeQuestion,knowledge,diagnostics),answer:'A selected skill changed or was disabled while preparing this answer. Please ask again.',skills_used:[],diagnostics_evaluated:true});}
   const parsed=parseModelResult(generated.text);let answer=answerText(parsed.answer||generated.text)||'Ask LeadIntel returned no usable answer.';
   if(researchNeeded&&(researchUnavailable||!researchUsed))answer+=`\n\nFresh external verification is ${researchUsed?'incomplete':'unavailable'} right now. Treat unresolved current facts as unverified.`;
@@ -185,6 +195,6 @@ export async function runCopilotTurn(env,{workspaceId,userId,role,user,conversat
   const referenceCheck=checkAnswerReferences(answer,sources,[...supportKnowledge().links,{url:context.company?.website},...(context.crmSummary?.topCompanies||[]).map(row=>({url:row.website})),...(context.discoverySummary?.companyScores||[]).flatMap(row=>row.evidence||[])]);answer=referenceCheck.answer;
   if(referenceCheck.rejected){answer+='\n\nSome references could not be matched to the supplied evidence and were marked unverified.';}
   if(grounding)grounding={...grounding,external:{source_count:sources.length,reference_check:referenceCheck.rejected?'unmatched_references':'matched_supplied_references',claim_verification:'Citations identify sources; they do not establish every claim as verified.'}};
-  const result={answer,synthesis_completed:true,skills_used:reportedSkillUse(parsed.used_skill_ids,workspaceSkills),skill_warnings:workspaceSkills.warnings,diagnostics_evaluated:true,research_tools:researchTools,skill_ids:skillIds,diagnostics,sources,action_proposals:[],memory_candidates:memoryCandidates(parsed.memory_candidates,memories),memory_candidates_returned:array(parsed.memory_candidates,50).length,research_used:researchUsed,provider:{name:clean(generated.provider,80),model:clean(generated.model,160),effort:clean(generated.reasoning_effort,16)},usage:totalUsage,research_status:researchNeeded?(researchUnavailable||!researchUsed?'incomplete':'complete'):'not_needed',research_passes:researchNeeded?Math.max(1,Number(research?.passes)||1):0};
+  const result={answer,synthesis_completed:true,skills_used:reportedSkillUse(parsed.used_skill_ids,workspaceSkills),skill_warnings:workspaceSkills.warnings,diagnostics_evaluated:true,research_tools:researchTools,skill_ids:skillIds,diagnostics,sources,action_proposals:[],memory_candidates:memoryCandidates(parsed.memory_candidates,memories),memory_candidates_returned:array(parsed.memory_candidates,50).length,research_used:researchUsed,provider:{name:clean(generated.provider,80),model:clean(generated.model,160),effort:clean(generated.reasoning_effort,16)},usage:totalUsage,cost:{estimated_usd:usageCostUsd(generated.model,totalUsage),basis:'All recorded turn tokens at the selected model rate; bulk-tier sub-steps may cost less. null = no configured price.'},research_status:researchNeeded?(researchUnavailable||!researchUsed?'incomplete':'complete'):'not_needed',research_passes:researchNeeded?Math.max(1,Number(research?.passes)||1):0};
   return redactProtectedData(finish(result));
 }

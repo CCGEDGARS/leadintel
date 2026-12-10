@@ -200,7 +200,7 @@ async function verifyOpenAiCredential(options,fetchImpl){
 }
 
 async function anthropicRequest(options,fetchImpl){
-  const body={model:options.model,max_tokens:options.maxOutputTokens,messages:[{role:'user',content:options.prompt}]};if(options.system)body.system=options.system;if(/^claude-(sonnet|opus|fable)-5/.test(options.model)){body.thinking={type:'adaptive'};body.output_config={effort:'low'};}
+  const body={model:options.model,max_tokens:options.maxOutputTokens,messages:[{role:'user',content:options.prompt}]};if(options.system)body.system=options.system;if(/^claude-(sonnet|opus|fable)-5/.test(options.model)){body.thinking={type:'adaptive'};body.output_config={effort:anthropicEffortLevel(options.reasoningEffort)};}
   const response=await fetchImpl('https://api.anthropic.com/v1/messages',{
     method:'POST',
     signal:options.signal,
@@ -260,7 +260,11 @@ async function verifyGeminiCredential(options,fetchImpl){
 // ---- Token streaming (speed burst step 2, 2026-10-26) ------------------------------------------------------------------------
 // generateTextStream returns the same shape as generateText and calls onDelta(text) as output text arrives. A reply that is not an
 // event stream (tests, proxies) is delivered as one delta. Errors are sanitized exactly like generateText.
-function applyEffort(options,reasoningEffort){if(['none','minimal','low'].includes(reasoningEffort)){if(/^gpt-[56]/.test(options.model))options.reasoningEffort=reasoningEffort;else if(options.provider==='gemini')options.reasoningEffort='low';}return options;}
+// OpenAI gpt-5/6 take every level verbatim (unsupported values answer 400 and the caller falls back). Gemini takes `low`
+// for the cheap levels and keeps its default dynamic thinking for medium/high (Gemini 3.8 Flash rejects `minimal`).
+// Anthropic claude-5 models read options.reasoningEffort in their request builders: low for the cheap levels, else as given.
+function applyEffort(options,reasoningEffort){if(['none','minimal','low','medium','high'].includes(reasoningEffort)){if(/^gpt-[56]/.test(options.model))options.reasoningEffort=reasoningEffort;else if(options.provider==='gemini')options.reasoningEffort=['none','minimal','low'].includes(reasoningEffort)?'low':undefined;else if(options.provider==='anthropic')options.reasoningEffort=reasoningEffort;}return options;}
+export function anthropicEffortLevel(reasoningEffort){return ['medium','high'].includes(reasoningEffort)?reasoningEffort:'low';}
 function isEventStream(response){return /text\/event-stream/i.test(response?.headers?.get?.('Content-Type')||'');}
 async function readSse(response,onEvent){
   const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
@@ -291,7 +295,7 @@ async function openAiStream(options,fetchImpl,onDelta){
   return {provider:'openai',model:options.model,text:text.trim(),usage:used};
 }
 async function anthropicStream(options,fetchImpl,onDelta){
-  const body={model:options.model,max_tokens:options.maxOutputTokens,messages:[{role:'user',content:options.prompt}],stream:true};if(options.system)body.system=options.system;if(/^claude-(sonnet|opus|fable)-5/.test(options.model)){body.thinking={type:'adaptive'};body.output_config={effort:'low'};}
+  const body={model:options.model,max_tokens:options.maxOutputTokens,messages:[{role:'user',content:options.prompt}],stream:true};if(options.system)body.system=options.system;if(/^claude-(sonnet|opus|fable)-5/.test(options.model)){body.thinking={type:'adaptive'};body.output_config={effort:anthropicEffortLevel(options.reasoningEffort)};}
   const response=await fetchImpl('https://api.anthropic.com/v1/messages',{method:'POST',signal:options.signal,headers:{'Content-Type':'application/json','Accept':'text/event-stream','x-api-key':options.apiKey,'anthropic-version':'2023-06-01'},body:JSON.stringify(body)});
   if(!response.ok){const payload=await parseJson(response);throw sanitizedUpstreamError('anthropic',response.status,payload);}
   if(!isEventStream(response)||!response.body){const payload=await parseJson(response);const text=textFromAnthropic(payload);if(!text)throw new Error('Anthropic returned no text');onDelta(text);return {provider:'anthropic',model:options.model,text,usage:usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens)};}
@@ -324,9 +328,7 @@ export async function generateTextStream({provider,apiKey,model,system='',prompt
 
 export async function generateText({provider,apiKey,model,system='',prompt,maxOutputTokens=1200,signal,reasoningEffort,responseFormat,fetchImpl=fetch}){
   const options=validatedOptions({provider,apiKey,model,system,prompt,maxOutputTokens,signal});
-  // `none`/`minimal`/`low` reach OpenAI gpt-5/6 verbatim (a model that does not support the value answers 400 and the caller falls back);
-  // Gemini takes `low` (Gemini 3.8 Flash rejects `minimal`); Anthropic's lowest level is `low` and is set per model in anthropicRequest.
-  if(['none','minimal','low'].includes(reasoningEffort)){if(/^gpt-[56]/.test(options.model))options.reasoningEffort=reasoningEffort;else if(options.provider==='gemini')options.reasoningEffort='low';}
+  applyEffort(options,reasoningEffort);
   if(options.provider==='gemini'&&responseFormat==='json')options.responseFormat='json';
   try{
     if(options.provider==='openai')return await openAiRequest(options,fetchImpl);

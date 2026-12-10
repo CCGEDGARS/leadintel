@@ -110,3 +110,5 @@ html.leadintel-copilot-ready body{transition:padding-right .28s cubic-bezier(.2,
 .copilot-grounding p {margin:6px 0;line-height:1.5;}
 .copilot-evidence-row {padding:8px 0;border-top:1px solid #526077;}
 .copilot-grounding .copilot-evidence-warning {color:#ffd58a;}
+/* Per-answer cost line (10 Dec 2026): model, reasoning effort and estimated spend on the customer's own key. */
+.copilot-cost {display:block;margin-top:6px;color:#9aa8b5;font-size:11px;letter-spacing:.2px;}
