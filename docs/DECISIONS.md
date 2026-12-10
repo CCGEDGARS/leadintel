@@ -2,6 +2,11 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-10 — Buyer profile: five status chips; grey email/phone chips start the paid lookup
+- **Decided by:** Edgars (10 Dec 2026, Rebuild buyer shortlist thread).
+- **Decision:** an opened buyer profile from the website scan leads with five chips — first name, surname, work email, work phone, LinkedIn. Green = found by free research, with its source; amber = free checks still running; grey = not found, and for email and phone the chip itself is the explicit paid click (Apollo first, then Treg), routed through the same handlers as the Paid email / Paid phone buttons. Name chips never start a paid lookup; the LinkedIn chip's action is the free Refresh. While the full name is unresolved, the paid chips stay locked and the reason is shown under the strip.
+- **Why:** the five facts the user needs were spread across text rows; "none published" text looked like a dead end instead of an actionable state. The chip click is still one explicit paid approval per person per channel, so the 3 Dec buyer contact rule is unchanged.
+
 ## 2026-12-10 — Scan-page Find buyers: four top-ranked manager cards, rest collapsed
 - **Decided by:** Edgars (10 Dec 2026, Rebuild buyer shortlist thread), amending his 2 Dec "one list of ten" spec.
 - **Decision:** the website-scan Find buyers panel still ranks up to ten managers, but renders only the four best-ranked as cards ("4 top managers · N found") and keeps the rest inside one collapsed "Show remaining managers (n)" disclosure. Every manager keeps their Open button; parent-company people and former officers stay in their separate groups.

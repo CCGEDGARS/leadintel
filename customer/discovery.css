@@ -743,6 +743,21 @@
 .buyer-contact-fields .buyer-contact-value:hover{text-decoration:underline}
 .buyer-contact-fields .buyer-field-state{color:#63766b;font-size:12px}
 .buyer-contact-fields [data-contact-status="incomplete"] .buyer-field-state{color:#88651d}
+.buyer-field-chips{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:12px 0 4px;padding:0}
+.buyer-field-chips li{min-width:128px;flex:1 1 128px;max-width:220px}
+.buyer-field-chips .buyer-chip{display:block;width:100%;box-sizing:border-box;text-align:left;padding:9px 11px;border:1px solid #dce8e1;border-left:4px solid #b8c7bd;border-radius:9px;background:#f8fbf9;font:inherit;color:inherit;text-decoration:none}
+.buyer-field-chips .buyer-chip>strong{display:block;font-size:10px;letter-spacing:.5px;text-transform:uppercase;color:#62796b}
+.buyer-field-chips .buyer-chip>span{display:block;font-size:12px;font-weight:650;color:#4a5c51;overflow-wrap:anywhere}
+.buyer-field-chips .buyer-chip>small{display:block;font-size:10px;color:#6c7e73;line-height:1.4}
+.buyer-field-chips [data-chip-status="found"] .buyer-chip{border-left-color:#0d6453;background:#f1faf5}
+.buyer-field-chips [data-chip-status="found"] .buyer-chip>span{color:#0d6453}
+.buyer-field-chips [data-chip-status="pending"] .buyer-chip{border-left-color:#c79a2a;background:#fcf8ef}
+.buyer-field-chips [data-chip-status="pending"] .buyer-chip>span{color:#88651d}
+.buyer-field-chips button.buyer-chip{cursor:pointer}
+.buyer-field-chips button.buyer-chip:hover:not(:disabled){border-color:#0d6453;background:#eef6f1}
+.buyer-field-chips [data-chip-status="locked"] .buyer-chip{border-left-style:dashed;opacity:.72;cursor:not-allowed}
+.buyer-field-chips a.buyer-chip:hover>span{text-decoration:underline}
+.buyer-chip-lock{color:#88651d}
 .buyer-field-evidence,.buyer-email-patterns{margin-top:6px;font-size:11px}
 .buyer-field-evidence>summary,.buyer-email-patterns>summary{cursor:pointer;color:#63796c;line-height:1.5}
 .buyer-field-evidence[open]>summary,.buyer-email-patterns[open]>summary{margin-bottom:5px}
