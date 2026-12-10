@@ -12,13 +12,13 @@ test('returning to monitoring announces visibility even when its settings were a
 });
 function runtime(){const w=new JSDOM('<section id="step-2"><section data-reference-intelligence-card></section><section id="campaign-planning-host"><details id="event-campaign-panel"></details><details id="email-campaign-panel"></details></section><div class="stage-next-action"></div></section><section id="step-4"><section id="monitoring-panel"><div class="monitoring-card-head"><button id="toggle-monitoring-settings"></button><span id="monitoring-summary-status">Off</span></div><div id="monitoring-settings" hidden><button id="close-monitoring-settings"></button></div></section></section>',{url:'https://app.example',runScripts:'outside-only'}).window;w.LeadIntelWebsiteScanning=require('../website-scanning.js');w.LeadIntelWebsiteScanHandoff=require('../website-scanning-handoff.js');w.LeadIntelServerBridge={session:{authenticated:true,user:{id:'u'}},workspace:{id:'w'}};w.LeadIntelDialogs={confirm:async()=>true};w.document.querySelector('#toggle-monitoring-settings').onclick=()=>{w.document.querySelector('#monitoring-settings').hidden=false;};w.document.querySelector('#close-monitoring-settings').onclick=()=>{w.document.querySelector('#monitoring-settings').hidden=true;};w.fetch=async url=>({ok:true,json:async()=>url.includes('/websites/contacts')?{url:'https://list.example/top',rows:[{id:'alpha',name:'Alpha Tools',website:'https://alpha.example/',selected:true,sourceUrl:'https://list.example/top',quote:'Alpha Tools makes equipment for exporters.'}],notice:'Scanned the supplied page only.'}:{data:{markdown:'Alpha Tools makes equipment for exporters.',metadata:{title:'Alpha Tools'}}}});w.eval(fs.readFileSync(require.resolve('../website-scanning-ui.js'),'utf8').replace(/^import .*?;\s*/gm,''));w.document.dispatchEvent(new w.Event('DOMContentLoaded'));return w;}
 test('card mounts below company intelligence, uses two modes and preserves monitoring controls',async()=>{const w=runtime();await wait();const d=w.document,card=d.querySelector('#website-scanning-card');assert.equal(d.querySelector('[data-reference-intelligence-card]').nextElementSibling,card);assert.equal(card.nextElementSibling.id,'campaign-planning-host');d.querySelector('#website-scanning-open').click();assert.equal(d.querySelector('#website-scanning-workspace').hidden,false);d.querySelector('[data-scan-mode="monitor"]').click();assert.equal(d.querySelector('#monitoring-panel').closest('#website-scanning-card'),card);assert.equal(d.querySelector('#monitoring-settings').hidden,false);d.querySelector('[data-scan-mode="find"]').click();assert.equal(d.querySelector('#website-scanning-results').hidden,false);w.close();});
-test('scan persists grounded rows across remount; changing a checked website invalidates identity',async()=>{const w=runtime();await wait();const d=w.document;d.querySelector('#website-scanning-open').click();const input=d.querySelector('#website-scanning-url');input.value='https://list.example/top';input.dispatchEvent(new w.Event('input',{bubbles:true}));d.querySelector('[data-scan-action="scan"]').click();assert.equal(d.querySelector('[data-scan-action="scan"]').textContent,'Scanning website…');await wait();await wait();assert.match(d.querySelector('#website-scanning-status').textContent,/^Page scan complete\. 1 company found\./);assert.match(d.querySelector('#website-scanning-results').textContent,/Alpha Tools/);const state=JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state'));assert.equal(state.websiteScans.items[0].rows.length,1);state.websiteScans.items[0].rows[0].identityStatus='verified';state.websiteScans.items[0].rows[0].identityUrl='https://alpha.example/';w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify(state));w.dispatchEvent(new w.CustomEvent('leadintel:workspace-changed'));await wait();d.querySelector('#website-scanning-open').click();const site=d.querySelector('[data-scan-website]');site.value='https://other.example';site.dispatchEvent(new w.Event('change',{bubbles:true}));assert.equal(JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items[0].rows[0].identityStatus,'unchecked');w.close();});
+test('scan persists grounded rows across remount; changing a checked website invalidates identity',async()=>{const w=runtime();await wait();const d=w.document;d.querySelector('#website-scanning-open').click();const input=d.querySelector('#website-scanning-url');input.value='https://list.example/top';input.dispatchEvent(new w.Event('input',{bubbles:true}));d.querySelector('[data-scan-action="scan"]').click();assert.equal(d.querySelector('[data-scan-action="scan"]').textContent,'Scanning website…');await wait();await wait();assert.match(d.querySelector('#website-scanning-status').textContent,/^Page scan complete\. 1 company found\./);assert.match(d.querySelector('#website-scanning-results').textContent,/Alpha Tools/);d.querySelector('[data-scan-action="save-scan"]').click();await wait();const state=JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state'));assert.equal(state.websiteScans.items[0].rows.length,1);state.websiteScans.items[0].rows[0].identityStatus='verified';state.websiteScans.items[0].rows[0].identityUrl='https://alpha.example/';w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify(state));w.dispatchEvent(new w.CustomEvent('leadintel:workspace-changed'));await wait();d.querySelector('#website-scanning-open').click();const site=d.querySelector('[data-scan-website]');site.value='https://other.example';site.dispatchEvent(new w.Event('change',{bubbles:true}));assert.equal(JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items[0].rows[0].identityStatus,'unchecked');w.close();});
 test('background app normalization preserves saved scan results',()=>{const P=require('../profile-engine.js');const input={website:'https://seller.example',websiteScans:{version:1,activeId:'x',items:[{id:'x',rows:[]}]}};assert.deepEqual(P.normalizeSavedState(input).websiteScans,input.websiteScans);});
 test('reference-card refresh preserves the approved scanner placement',async()=>{const w=runtime();await wait();const source=fs.readFileSync(require.resolve('../process-map.js'),'utf8');const start=source.indexOf('function ensureReferenceCustomerTool(){'),end=source.indexOf('function patchMarketLookalikeIsolation',start);w.eval(source.slice(start,end)+'\nensureReferenceCustomerTool();');const d=w.document;assert.equal(d.querySelector('[data-reference-intelligence-card]').nextElementSibling.id,'website-scanning-card');w.close();});
 test('scan, website verification, CRM provenance and scan deletion work together without deleting companies',async()=>{
  const w=runtime(),saved=[],activities=[];w.LeadIntelServerBridge.saveCrmCompany=async body=>{saved.push(body);return {company:{id:'crm-alpha',lifecycle_status:'prospect'}};};w.LeadIntelServerBridge.recordCrmActivity=async(id,body)=>activities.push(body);
  const original=w.fetch;w.fetch=async(url,opts)=>url.includes('/scrape')&&JSON.parse(opts.body).url.includes('alpha.example')?{ok:true,json:async()=>({data:{metadata:{title:'Alpha Tools'},markdown:'Alpha Tools manufactures equipment for export companies.'}})}:original(url,opts);
- await wait();const d=w.document;d.querySelector('#website-scanning-open').click();const input=d.querySelector('#website-scanning-url');input.value='https://list.example/top';input.dispatchEvent(new w.Event('input',{bubbles:true}));d.querySelector('[data-scan-action="scan"]').click();await wait();await wait();d.querySelector('[data-scan-action="verify"]').click();await wait();await wait();assert.match(d.querySelector('#website-scanning-results').textContent,/Website checked/);d.querySelector('[data-scan-action="save"]').click();await wait();await wait();assert.equal(saved.length,1);assert.equal(activities[0].metadata.sourceUrl,'https://list.example/top');assert.match(d.querySelector('#website-scanning-status').textContent,/1 companies saved/);d.querySelector('[data-scan-action="delete"]').click();await wait();assert.equal(JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items.length,0);assert.equal(saved.length,1);w.close();
+ await wait();const d=w.document;d.querySelector('#website-scanning-open').click();const input=d.querySelector('#website-scanning-url');input.value='https://list.example/top';input.dispatchEvent(new w.Event('input',{bubbles:true}));d.querySelector('[data-scan-action="scan"]').click();await wait();await wait();d.querySelector('[data-scan-action="save-scan"]').click();await wait();d.querySelector('[data-scan-action="verify"]').click();await wait();await wait();assert.match(d.querySelector('#website-scanning-results').textContent,/Website checked/);d.querySelector('[data-scan-action="save"]').click();await wait();await wait();assert.equal(saved.length,1);assert.equal(activities[0].metadata.sourceUrl,'https://list.example/top');assert.match(d.querySelector('#website-scanning-status').textContent,/1 companies saved/);d.querySelector('[data-scan-action="delete"]').click();await wait();assert.equal(JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items.length,0);assert.equal(saved.length,1);w.close();
 });
 test('canceling a stalled scan releases controls and does not accept late results',async()=>{const w=runtime();await wait();let resolve;w.fetch=()=>new Promise(r=>{resolve=r;});const d=w.document;d.querySelector('#website-scanning-open').click();const input=d.querySelector('#website-scanning-url');input.value='https://list.example/top';input.dispatchEvent(new w.Event('input',{bubbles:true}));d.querySelector('[data-scan-action="scan"]').click();await wait();d.querySelector('[data-scan-action="cancel"]').click();await wait();assert.equal(d.querySelector('[data-scan-action="scan"]').disabled,false);assert.match(d.querySelector('#website-scanning-status').textContent,/canceled/);resolve({ok:true,json:async()=>({data:{markdown:'Late evidence'}})});await wait();assert.equal(w.LeadIntelWebsiteScanUI.active(),null);w.close();});
 test('delete confirmation cannot remove a scan after switching workspaces',async()=>{const w=runtime();await wait();let confirm;w.LeadIntelDialogs.confirm=()=>new Promise(r=>confirm=r);w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify({websiteScans:{activeId:'a',items:[{id:'a',name:'Workspace A',url:'https://a.example',rows:[]}]}}));w.dispatchEvent(new w.CustomEvent('leadintel:workspace-changed'));w.document.querySelector('#website-scanning-open').click();w.document.querySelector('[data-scan-action="delete"]').click();w.LeadIntelServerBridge.workspace.id='w2';w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify({websiteScans:{activeId:'b',items:[{id:'b',name:'Workspace B',url:'https://b.example',rows:[]}]}}));w.dispatchEvent(new w.CustomEvent('leadintel:workspace-changed'));confirm(true);await wait();assert.equal(JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items[0].id,'b');w.close();});
@@ -135,6 +135,7 @@ test('website scan uses the saved brief and 12 answers, validates the quote, and
  await wait();d.querySelector('#website-scanning-open').click();
  const input=d.querySelector('#website-scanning-url');input.value='https://alpha.example';input.dispatchEvent(new w.Event('input',{bubbles:true}));
  d.querySelector('[data-scan-action="scan"]').click();await wait();await wait();
+ d.querySelector('[data-scan-action="save-scan"]').click();await wait();
  const results=()=>d.querySelector('#website-scanning-results').textContent;
  assert.match(results(),/84\/100/);assert.match(results(),/private-label units/);assert.equal(prompts.length,1);
  assert.equal(d.querySelectorAll('.website-scan-table th')[2].textContent,'Company fit');
@@ -176,4 +177,120 @@ test('a workspace sync conflict blocks Find buyers up front with visible guidanc
  assert.match(w.document.querySelector('#website-scanning-status').textContent,/sync conflict/i);
  assert.equal(w.document.querySelector('[data-scan-action="buyers"]').disabled,false);
  w.LeadIntelServerBridge.conflict=false;w.close();
+});
+
+// Owner, 10 Dec 2026: no silent eviction of saved scans, and reopening a scan
+// restores every company with saved buyer research, ticked or not.
+test('a new scan is a draft: nothing persists until Save scan',async()=>{
+ const w=runtime();await wait();
+ const d=w.document;d.querySelector('#website-scanning-open').click();
+ const input=d.querySelector('#website-scanning-url');input.value='https://list.example/top';input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ d.querySelector('[data-scan-action="scan"]').click();await wait();await wait();await wait();
+ assert.match(d.querySelector('#website-scanning-results').textContent,/Not saved\./);
+ assert.equal(JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')||'{}').websiteScans,undefined,'a draft never touches saved state');
+ d.querySelector('[data-scan-action="save-scan"]').click();await wait();
+ const saved=JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans;
+ assert.equal(saved.items.length,1,'Save scan persists it');
+ assert.match(d.querySelector('#website-scanning-results').textContent,/Saved scan ✓/);
+ w.close();
+});
+test('declining the cap confirm at Save scan keeps the draft and all five saved scans',async()=>{
+ const w=runtime();await wait();
+ const items=Array.from({length:5},(_,i)=>({id:'s'+i,name:'Scan '+i,url:'https://s'+i+'.example',rows:[]}));
+ w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify({websiteScans:{activeId:'s0',items}}));
+ w.dispatchEvent(new w.CustomEvent('leadintel:workspace-changed'));await wait();
+ let asked=0;w.LeadIntelDialogs.confirm=async message=>{asked++;assert.match(message,/Scan 4/);assert.match(message,/buyer research are kept/);return false;};
+ const d=w.document;d.querySelector('#website-scanning-open').click();
+ const input=d.querySelector('#website-scanning-url');input.value='https://list.example/top';input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ d.querySelector('[data-scan-action="scan"]').click();await wait();await wait();await wait();
+ assert.equal(asked,0,'scanning itself never asks');
+ d.querySelector('[data-scan-action="save-scan"]').click();await wait();
+ assert.equal(asked,1);
+ assert.equal(JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items.length,5,'all saved scans kept');
+ assert.match(d.querySelector('#website-scanning-status').textContent,/Scan not saved/);
+ assert.match(d.querySelector('#website-scanning-results').textContent,/Not saved\./);
+ w.close();
+});
+test('confirming the cap at Save scan keeps the five newest scans',async()=>{
+ const w=runtime();await wait();
+ const items=Array.from({length:5},(_,i)=>({id:'s'+i,name:'Scan '+i,url:'https://s'+i+'.example',rows:[]}));
+ w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify({websiteScans:{activeId:'s0',items}}));
+ w.dispatchEvent(new w.CustomEvent('leadintel:workspace-changed'));await wait();
+ w.LeadIntelDialogs.confirm=async()=>true;
+ const d=w.document;d.querySelector('#website-scanning-open').click();
+ const input=d.querySelector('#website-scanning-url');input.value='https://list.example/top';input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ d.querySelector('[data-scan-action="scan"]').click();await wait();await wait();await wait();
+ d.querySelector('[data-scan-action="save-scan"]').click();await wait();
+ const saved=JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans;
+ assert.equal(saved.items.length,5,'cap still holds');
+ assert.equal(saved.items.some(v=>v.id==='s4'),false,'only the oldest scan was given up');
+ assert.equal(saved.items.some(v=>v.id==='s0'),true);
+ w.close();
+});
+test('reopening a scan restores buyer research for unticked companies too',async()=>{
+ const w=runtime();await wait();
+ const row=(id,selected)=>({id,name:id,website:'https://'+id+'.example/',sourceUrl:'https://list.example',quote:'q',selected,rankedBuyers:true,crmId:'crm-'+id,identityStatus:'verified',identityUrl:'https://'+id+'.example/'});
+ w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify({websiteScans:{activeId:'scan',items:[{id:'scan',url:'https://list.example',scopedBuyers:true,rows:[row('alpha',true),row('beta',false)]}]}}));
+ let captured=null;w.LeadIntelDiscoveryUI={openWebsiteBuyers:rows=>{captured=rows;}};
+ w.dispatchEvent(new w.CustomEvent('leadintel:workspace-changed'));await wait();
+ w.document.querySelector('#website-scanning-open').click();await wait();
+ assert.ok(captured,'saved buyer research reopened');
+ assert.equal([...captured].map(r=>r.id).sort().join(','),'alpha,beta','unticked beta is restored too');
+ w.close();
+});
+function savedScanWorkspace(w,rows){
+ w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify({websiteScans:{activeId:'scan',items:[{id:'scan',url:'https://list.example',scopedBuyers:true,rows}]}}));
+ w.LeadIntelServerBridge.saveCrmCompany=async()=>({company:{id:'crm-alpha',lifecycle_status:'prospect'}});
+ w.LeadIntelServerBridge.recordCrmActivity=async()=>({ok:true});
+ const calls=[];
+ w.LeadIntelDiscoveryUI={openWebsiteBuyers:(rows,host,current,options)=>{calls.push({rows:rows.map(r=>r.id).sort().join(','),options});},markWebsiteRunSaved:()=>{}};
+ w.dispatchEvent(new w.CustomEvent('leadintel:workspace-changed'));
+ return calls;
+}
+const alphaRow=extra=>({id:'alpha',name:'Alpha',website:'https://alpha.example/',sourceUrl:'https://list.example',quote:'q',selected:true,crmId:'crm-alpha',identityStatus:'verified',identityUrl:'https://alpha.example/',...extra});
+test('Find buyers always starts a fresh search under a key no earlier run used',async()=>{
+ const w=runtime();await wait();
+ const calls=savedScanWorkspace(w,[alphaRow()]);await wait();
+ const d=w.document;d.querySelector('#website-scanning-open').click();await wait();
+ assert.equal(calls.length,0,'nothing restores: no run was ever saved');
+ d.querySelector('[data-scan-action="buyers"]').click();await wait();await wait();
+ assert.equal(calls.length,1);
+ const first=calls[0].options.rowKeys.alpha;
+ assert.notEqual(first,'scan','a fresh run never reuses the base key');
+ assert.equal(calls[0].options.restoreOnly,false);
+ assert.deepEqual(calls[0].options.unsavedRowIds,['alpha'],'the fresh run starts as an unsaved draft');
+ d.querySelector('[data-scan-action="buyers"]').click();await wait();await wait();
+ assert.equal(calls.length,2);
+ assert.notEqual(calls[1].options.rowKeys.alpha,first,'every run gets its own key: no silent reuse');
+ w.close();
+});
+test('Save buyer research persists that run; restore follows it and skips unsaved runs',async()=>{
+ const w=runtime();await wait();
+ const calls=savedScanWorkspace(w,[alphaRow()]);await wait();
+ const d=w.document;d.querySelector('#website-scanning-open').click();await wait();
+ d.querySelector('[data-scan-action="buyers"]').click();await wait();await wait();
+ const key=calls[0].options.rowKeys.alpha;
+ // Unsaved: reopening restores nothing.
+ w.LeadIntelWebsiteScanUI.refresh();await wait();
+ d.querySelector('#website-scanning-open').click();await wait();
+ assert.equal(calls.length,1,'an unsaved run is not restored');
+ // Run again and save this one; the Save button is rendered by discovery-ui inside the company article.
+ d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="buyers"]').click();await wait();await wait();
+ const key2=calls[calls.length-1].options.rowKeys.alpha;
+ assert.notEqual(key2,key);
+ const panel=d.getElementById('website-buyer-results');
+ panel.innerHTML='<article data-buyer-company="alpha.example"><button type="button" data-scan-action="save-buyer-run">Save buyer research</button></article>';
+ panel.querySelector('[data-scan-action="save-buyer-run"]').click();await wait();
+ const savedRow=JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items[0].rows[0];
+ assert.equal(savedRow.rankedBuyers,true);
+ assert.equal(savedRow.buyersRunKey,key2,'the saved pointer is the run that was on screen');
+ // Reopening now restores exactly the saved run.
+ const before=calls.length;
+ w.LeadIntelWebsiteScanUI.refresh();await wait();
+ d.querySelector('#website-scanning-open').click();await wait();
+ assert.equal(calls.length,before+1,'the saved run restores');
+ assert.deepEqual({...calls[calls.length-1].options.rowKeys},{alpha:key2});
+ assert.equal(calls[calls.length-1].options.restoreOnly,true);
+ w.close();
 });

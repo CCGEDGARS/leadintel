@@ -200,6 +200,9 @@ test('Step 2 shows company evidence on scan and preserves it across reopening wi
  assert.match(await page.locator('.website-scan-description').innerText(),/North Metal manufactures equipment/);
  assert.equal(await page.getByRole('link',{name:'Listing source'}).getAttribute('href'),homepage);
  assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM website_contact_jobs').get().n,0);
+ // Owner decision, 10 Dec 2026: a scan is a draft until Save scan; only a saved scan reopens.
+ await page.locator('[data-scan-action="save-scan"]').click();
+ await page.getByText('Saved scan ✓').waitFor();
  await page.evaluate(()=>LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true}));await page.context().close();
  observing=false;const reopened=await open();
  assert.equal(await reopened.locator('#website-scanning-url').inputValue(),homepage);

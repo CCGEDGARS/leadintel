@@ -2290,7 +2290,7 @@ async function runDurableBuyerResearch(candidate,options={}){
       if(selection&&selection.id===options.personIds?.[0])selection.job=detail.job;
     }
     const view=options.scanId?websiteBuyerPanel:null;
-    if(view?.scanId&&view.isCurrent()&&detail.job.input?.websiteScanId===view.scanId){
+    if(view?.scanId&&view.isCurrent()&&detail.job.input?.websiteScanId===(view.keys?.get(candidate.crmId)||view.scanId)){
       const prior=view.results.get(candidate.crmId)?.job;
       view.results.set(candidate.crmId,{editedPeople:view.results.get(candidate.crmId)?.editedPeople||new Set(),job:detail.job,progress:candidate.buyerResearchProgress,reference:candidate.buyerResearchJob});
       if(detail.job.input.shortlistOnly&&prior?.revision===detail.job.revision&&
@@ -3556,14 +3556,17 @@ function buyerFieldChips(candidate,person,contact={}){
   const syncConflict=bridge()?.conflict===true;
   const disabled=!crmAuthenticated()||researching||syncConflict;
   const email=verifiedBuyerEmail(candidate,person,contact);
-  const phoneValue=contact.phone_number||(LeadIntelDiscovery.confirmedBuyerPhone(candidate,person,contact)?person.publicPhone:'')||'';
+  // Codex review, PR 1219: green is reserved for a confirmed phone. A provider listing stays amber,
+  // labelled unconfirmed, and keeps the paid lookup as the way to confirm it.
+  const phoneValue=LeadIntelDiscovery.confirmedBuyerPhone(candidate,person,contact,{workspaceId:bridge()?.workspace?.id,companyId:candidate.crmId})||'';
+  const phoneListed=!phoneValue&&contact.phone_number?String(contact.phone_number):'';
   const profile=LeadIntelDiscovery.normalizeLinkedInUrl(person.publicLinkedinUrl||person.linkedin_url);
   const ids=`data-person-index="${index}" data-person-id="${esc(person.id)}" data-person-identity="${esc(buyerActionIdentity(candidate,person,true))}"`;
   const chip=(id,label,{value='',state,note='',href='',action='',title='',lockable=true}={})=>{
     const body=`<strong>${label}</strong><span>${value?esc(value):state==='pending'?'Searching…':'Not found'}</span>${note?`<small>${note}</small>`:''}`;
-    if(action&&state==='missing'){
+    if(action&&(state==='missing'||state==='listed')){
       const locked=disabled||Boolean(hold)&&lockable;
-      return `<li data-chip="${id}" data-chip-status="${locked?'locked':'missing'}"><button type="button" class="buyer-chip" ${action} ${ids} title="${esc(locked?hold||'Sign in and finish running checks first.':title)}" ${locked?'disabled':''}>${body}</button></li>`;
+      return `<li data-chip="${id}" data-chip-status="${locked?'locked':state}"><button type="button" class="buyer-chip" ${action} ${ids} title="${esc(locked?hold||'Sign in and finish running checks first.':title)}" ${locked?'disabled':''}>${body}</button></li>`;
     }
     return `<li data-chip="${id}" data-chip-status="${state}">${href?`<a class="buyer-chip" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${body}</a>`:`<span class="buyer-chip">${body}</span>`}</li>`;
   };
@@ -3571,7 +3574,7 @@ function buyerFieldChips(candidate,person,contact={}){
     chip('first-name','First name',{value:first,state:first?'found':'missing',note:first?'':'Never a paid lookup',href:first?nameSource:''}),
     chip('surname','Surname',{value:surname,state:surname?'found':researching?'pending':'missing',note:surname?(probable?'Probable · from contact-data sites':''):'Never a paid lookup · use Refresh',href:surname?nameSource:''}),
     chip('work-email','Work email',{value:email,state:email?'found':researching?'pending':'missing',action:`data-prospect-enrich-email="${esc(candidate.domain)}"`,title:'Start the paid email lookup for this person · Apollo first, then Treg only if Apollo finds nothing.',note:email?'':'Click for paid search'}),
-    chip('work-phone','Work phone',{value:phoneValue,state:phoneValue?'found':researching?'pending':'missing',action:`data-prospect-enrich-phone="${esc(candidate.domain)}"`,title:'Start the paid phone lookup for this person · Apollo first, then Treg only if Apollo finds nothing.',note:phoneValue?'':'Click for paid search'}),
+    chip('work-phone','Work phone',{value:phoneValue||phoneListed,state:phoneValue?'found':phoneListed?'listed':researching?'pending':'missing',action:`data-prospect-enrich-phone="${esc(candidate.domain)}"`,title:phoneListed?'A provider listed this number; reachability and ownership are unconfirmed. Start the paid phone lookup to confirm it · Apollo first, then Treg.':'Start the paid phone lookup for this person · Apollo first, then Treg only if Apollo finds nothing.',note:phoneValue?'':phoneListed?'Provider listing · ownership unconfirmed · click for paid check':'Click for paid search'}),
     chip('linkedin','LinkedIn',{value:profile?'Profile found':'',state:profile?'found':researching?'pending':'missing',href:profile,action:`data-recheck-buyer="${esc(candidate.domain)}"`,title:'Run the free search again. LinkedIn has no paid lookup.',note:profile?'':'Free search only',lockable:false})
   ];
   return `<ul class="buyer-field-chips" aria-label="Buyer field status">${chips.join('')}</ul>${hold?`<p class="people-note buyer-chip-lock" role="status">${esc(hold)}</p>`:''}`;
@@ -4546,7 +4549,7 @@ async function controlSavedBuyerResearch(domain,action,button){
  if(!candidate||!crmAuthenticated())return false;
  const view=button?.closest('#website-buyer-results')&&websiteBuyerPanel;
  const scanResult=view?.scanId&&view.results.get(candidate.crmId);
- const scanScope=scanResult?{scanId:view.scanId,jobId:scanResult.job.id,isCurrent:()=>websiteBuyerPanel===view&&view.isCurrent()}:{};
+ const scanScope=scanResult?{scanId:view.keys?.get(candidate.crmId)||view.scanId,jobId:scanResult.job.id,isCurrent:()=>websiteBuyerPanel===view&&view.isCurrent()}:{};
  if(action==='check')return runDurableBuyerResearch(candidate,{...scanScope,restore:true});
  if(action==='expand')return runDurableBuyerResearch(candidate,{resumeExisting:true,allowMeteredPublicResearch:true});
  if(action==='resume'){
@@ -4693,7 +4696,11 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
       // and name where the listed people came from instead, so the empty roster does not read as a broken scan.
       const staffCheck=(candidate.buyerResearchProgress?.diagnostics||job?.diagnostics||[]).findLast(d=>d.code==='staff_directory_checked');
       const noneNamed=/^No readable staff cards/.test(staffCheck?.reason||'');
-      const rosterHtml=roster.length?websiteRosterHtml(roster,[...recommendedPeople,...people,...(candidate.buyerDiscovery?.pool||[])],recommendedPeople,Boolean(job?.id&&['complete','needs_review'].includes(job.status))):job?.id&&['complete','needs_review'].includes(job.status)?`<p>${noneNamed?'This company’s website was checked and publishes no staff names. The people listed come from Apollo Free, the business register and public web search, each with its own source.':esc(staffCheck?.reason||'The staff directory was not read in this scan.')} <button class="secondary-btn small" type="button" data-read-staff="${esc(job.id)}">${noneNamed?'Check the website again':'Read company staff directory'}</button></p>`:'';
+      const rosterHtml=roster.length?websiteRosterHtml(roster,[...recommendedPeople,...people,...(candidate.buyerDiscovery?.pool||[])],recommendedPeople,Boolean(job?.id&&['complete','needs_review'].includes(job.status))):job?.id&&['complete','needs_review'].includes(job.status)?`<p>${noneNamed?'No staff names were found on the website pages that could be read. The people listed were found in other public sources; each card shows its own source.':esc(staffCheck?.reason||'The staff directory was not read in this scan.')} <button class="secondary-btn small" type="button" data-read-staff="${esc(job.id)}">${noneNamed?'Check the website again':'Read company staff directory'}</button></p>`:'';
+      // Owner decision, 10 Dec 2026: a fresh run is a draft. It is kept only when the user saves it;
+      // paid contact data saves on its own either way.
+      const scanRow=(websiteBuyerPanel.rows||[]).find(r=>r.crmId===candidate.crmId);
+      const unsavedStrip=done=>done&&scanRow&&websiteBuyerPanel.unsaved?.has(scanRow.id)?'<div class="shortlist-save" role="status"><strong>Not saved.</strong> This result is discarded when you close the tab or run a new search. Paid e-mail and phone data is kept either way. <button type="button" class="secondary-btn small" data-scan-action="save-buyer-run">Save buyer research</button></div>':'';
       if(candidate.websiteShortlist){
         const byId=new Map();
         for(const person of [...recommendedPeople,...people,...(candidate.buyerDiscovery?.pool||[])]){
@@ -4741,9 +4748,10 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
         const result=websiteBuyerPanel.results.get(candidate.crmId);
         const progressPanel=websiteShortlistProgress(websiteBuyerPanel,result.job,websiteBuyerPanel.messages.get(candidate.crmId)||startError);
         const other=list.slice(primary.length),parentHtml=parents.length?group(parents,'at the owner or parent company'):'',formerHtml=formerPeople.length?group(formerPeople.slice(0,4),formerPeople.length===1?'former officer · background contact':'former officers · background contacts'):'';
-        return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4>${progressPanel}${primary.length?group(primary,primary.length===1?'manager found':other.length?'top managers · '+list.length+' found':'managers found'):ready&&!list.length?'<p>No management contacts found in the checked sources.</p>':''}${other.length?'<details class="buyer-other-contacts"><summary>Show remaining managers ('+other.length+')</summary>'+group(other,'more managers')+'</details>':''}${parentHtml}${formerHtml}${staffHtml}${shortlistControl}${job?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
+        const saveStrip=unsavedStrip(ready);
+        return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4>${progressPanel}${saveStrip}${primary.length?group(primary,primary.length===1?'manager found':other.length?'top managers · '+list.length+' found':'managers found'):ready&&!list.length?'<p>No management contacts found in the checked sources.</p>':''}${other.length?'<details class="buyer-other-contacts"><summary>Show remaining managers ('+other.length+')</summary>'+group(other,'more managers')+'</details>':''}${parentHtml}${formerHtml}${staffHtml}${shortlistControl}${job?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
       }
-      return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4>${window.LeadIntelAdditionalContacts?.evidenceImportControl?.(candidate)||''}${progress}${rosterHtml}${startError?`<p role="status">${esc(startError)}</p>`:''}${recommendedPeople.length?researchSummary+buyerGroupHtml(recommendedPeople,'priority buyers','Ranked for the selected company and buyer roles')+compactBuyersHtml:people.length?'<p>No recommended buyers yet.</p>'+compactBuyersHtml:peopleHtml}${pendingBuyerIdentitiesHtml(candidate,Math.max(0,10-people.length))}${shortlistControl}${candidate.buyerResearchJob?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
+      return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4>${window.LeadIntelAdditionalContacts?.evidenceImportControl?.(candidate)||''}${progress}${unsavedStrip(Boolean(job?.id&&['complete','needs_review'].includes(job.status)))}${rosterHtml}${startError?`<p role="status">${esc(startError)}</p>`:''}${recommendedPeople.length?researchSummary+buyerGroupHtml(recommendedPeople,'priority buyers','Ranked for the selected company and buyer roles')+compactBuyersHtml:people.length?'<p>No recommended buyers yet.</p>'+compactBuyersHtml:peopleHtml}${pendingBuyerIdentitiesHtml(candidate,Math.max(0,10-people.length))}${shortlistControl}${candidate.buyerResearchJob?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
     }
     const publicContacts=(candidate.publicContacts||[]).filter(row=>row.personId||row.personName).map(row=>`<li><strong>${esc(row.value)}</strong> · Public listing near ${esc(row.personName||'identified buyer')} · <a href="${esc(row.url)}" target="_blank" rel="noopener noreferrer">Source ↗</a></li>`).join("");
     const research=candidate.publicResearch||{};
@@ -5197,7 +5205,11 @@ function websiteShortlistProgress(view,job,message){
   const step=active?Math.min(shortlistStep(job),SHORTLIST_STEPS.length-1):SHORTLIST_STEPS.length;
   const current=active?SHORTLIST_STEPS[step]:null,next=active?SHORTLIST_STEPS[step+1]:null;
   const firstNames=step===2?(job?.candidate?.people||[]).filter(p=>!LeadIntelDiscovery.hasFullBuyerName(p.publicName||p.name)).map(p=>p.publicName||p.name).slice(0,4):[];
-  const label=message||(missingRoster?'Shortlist saved · staff directory unconfirmed':outcomes[status])||(status==='queued'&&!job?.phase?'Starting the search':current.label+(firstNames.length?' ('+firstNames.join(', ')+')':''));
+  // Saved-result label (owner ask, 10 Dec 2026): a finished run that started before this panel opened is a
+  // reopened saved result, not a run the click just made. Say so; Find buyers always searches fresh.
+  const savedRun=!active&&Number.isFinite(started)&&started<view.openedAt-15000;
+  const savedLabel=savedRun?'Saved result from '+new Date(Number.isFinite(ended)?ended:started).toLocaleString()+(missingRoster?' · staff directory unconfirmed':status==='complete'?'':' · '+(outcomes[status]||'').toLowerCase()):'';
+  const label=message||savedLabel||(missingRoster?'Shortlist saved · staff directory unconfirmed':outcomes[status])||(status==='queued'&&!job?.phase?'Starting the search':current.label+(firstNames.length?' ('+firstNames.join(', ')+')':''));
   const elapsed=started&&(ticking||Number.isFinite(ended))?`<span class="shortlist-time">Elapsed <time ${ticking?'data-shortlist-clock="'+started+'"':''}>${shortlistDuration((ticking?Date.now():ended)-started)}</time></span>`:'';
   const left=ticking?shortlistRemainingMs(job,step):0;
   const eta=ticking?(left<60000?'Less than a minute left':'About '+Math.ceil(left/60000)+' min left'):'';
@@ -5294,6 +5306,7 @@ function websiteBuyerClick(event){
   const view=websiteBuyerPanel,button=event.target.closest('button');
   if(!view||!button||button.disabled||view.host.hidden||!view.host.contains(button)||!view.isCurrent()||view.context!==discoveryOperationContext())return;
   if(button.hasAttribute('data-close-website-buyers')){void confirmWebsiteBuyerClose().then(close=>{if(close&&websiteBuyerPanel===view){view.host.hidden=true;view.host.replaceChildren();websiteBuyerPanel=null;}});return;}
+  if(button.dataset.scanAction)return;// Run again and other scanner actions bubble to the website scanning card.
   const row=button.closest('[data-buyer-company]'),domain=row?.dataset.buyerCompany;
   const candidate=discovery.selectedProspects.find(item=>canonicalDomain(item.domain)===domain&&view.rows.some(scan=>scan.crmId===item.crmId));
   if(candidate){
@@ -5308,19 +5321,19 @@ function websiteBuyerClick(event){
       if(!(candidate.people||[]).some(p=>String(p.id)===id))candidate.people.push({...person});
       const selection={id};view.profiles.set(candidate.crmId,selection);result.editedPeople.add(id);renderWebsiteBuyerPanel();
       const current=()=>websiteBuyerPanel===view&&view.isCurrent()&&view.profiles.get(candidate.crmId)===selection;
-      void runDurableBuyerResearch(candidate,{personIds:[id],shortlistId:result.job.id,retryIdentityJobId:retry?selectedProfile.job.id:undefined,parentScanId:view.scanId,isCurrent:current,onError:message=>{selection.error=message;if(current())renderWebsiteBuyerPanel();}});
+      void runDurableBuyerResearch(candidate,{personIds:[id],shortlistId:result.job.id,retryIdentityJobId:retry?selectedProfile.job.id:undefined,parentScanId:view.keys.get(candidate.crmId)||view.scanId,isCurrent:current,onError:message=>{selection.error=message;if(current())renderWebsiteBuyerPanel();}});
       return;
     }
     if(button.dataset.readStaff){
       button.disabled=true;button.textContent='Reading staff directory…';
-      void runDurableBuyerResearch(candidate,{readStaff:true,jobId:button.dataset.readStaff,scanId:view.scanId,isCurrent:()=>websiteBuyerPanel===view&&view.isCurrent(),onError:message=>showToast(message)}).finally(()=>{if(websiteBuyerPanel===view)renderWebsiteBuyerPanel();});
+      void runDurableBuyerResearch(candidate,{readStaff:true,jobId:button.dataset.readStaff,scanId:view.keys.get(candidate.crmId)||view.scanId,isCurrent:()=>websiteBuyerPanel===view&&view.isCurrent(),onError:message=>showToast(message)}).finally(()=>{if(websiteBuyerPanel===view)renderWebsiteBuyerPanel();});
       return;
     }
     if(button.dataset.personId)view.results.get(candidate.crmId)?.editedPeople.add(button.dataset.personId);
     pipelineClickHandler?.(event);
   }
 }
-function openWebsiteBuyers(rows,host,isCurrent,{restoreOnly=false,clickedAt,scanId=null,legacyScan=false}={}){
+function openWebsiteBuyers(rows,host,isCurrent,{restoreOnly=false,clickedAt,scanId=null,rowKeys=null,legacyScan=false,unsavedRowIds=[]}={}){
   ensureDiscoveryMounted({refreshCrm:false,preloadMessages:false});
   if(!crmAuthenticated()||!isCurrent())throw Error('Sign in to the selected workspace before finding buyers.');
   if(bridge()?.conflict)throw Error('Resolve workspace synchronization before finding buyers.');
@@ -5341,14 +5354,16 @@ function openWebsiteBuyers(rows,host,isCurrent,{restoreOnly=false,clickedAt,scan
   }
   saveDiscovery();
   const startedAt=restoreOnly?null:Date.now()-(Number.isFinite(clickedAt)?Math.max(0,performance.now()-clickedAt):0);
-  const view={rows,host,isCurrent,scanId,startedAt,results:new Map(),messages:new Map(),profiles:new Map(),context:discoveryOperationContext()};websiteBuyerPanel=view;
+  const view={rows,host,isCurrent,scanId,startedAt,openedAt:Date.now(),keys:new Map(),unsaved:new Set(unsavedRowIds),results:new Map(),messages:new Map(),profiles:new Map(),context:discoveryOperationContext()};websiteBuyerPanel=view;
   host.hidden=false;host.onclick=websiteBuyerClick;renderWebsiteBuyerPanel();
   for(const row of rows){
     const candidate=discovery.selectedProspects.find(item=>item.crmId===row.crmId&&canonicalDomain(item.domain)===canonicalDomain(row.website));
     if(scanId){
+      const rowKey=rowKeys?.[row.id]||scanId;
+      view.keys.set(row.crmId,rowKey);
       const current=()=>websiteBuyerPanel===view&&isCurrent()&&!host.hidden;
       const onError=message=>{if(current()){view.messages.set(row.crmId,message);renderWebsiteBuyerPanel();}};
-      void runDurableBuyerResearch(candidate,{scanId,clickedAt,restore:restoreOnly,fullResearch:!restoreOnly,decisionMakers:!restoreOnly,isCurrent:current,onError}).then(found=>{
+      void runDurableBuyerResearch(candidate,{scanId:rowKey,clickedAt,restore:restoreOnly,fullResearch:!restoreOnly,decisionMakers:!restoreOnly,isCurrent:current,onError}).then(found=>{
         if(!found&&current()&&!view.messages.has(row.crmId))onError('No buyer run was saved for this scan. Choose Find buyers to start it.');
       });
     }else if(restoreOnly||candidate.buyerResearchJob?.id&&['running','queued'].includes(candidate.buyerResearchJob.status))void runDurableBuyerResearch(candidate,{restore:true,legacyScan});
@@ -5436,7 +5451,7 @@ async function discoverCampaign(plan={}){
  }
  return found.slice(0,targetCount);
 }
-function initDiscovery(){if(window.LeadIntelDiscoveryUI?.open)return;for(const page of ['companies','buyers'])window.LeadIntelPageQuality?.register(page,{read:()=>discoveryQualityContext(page)});injectDiscoveryUI();bindDiscovery();registerCrmRecoveryRetry();window.LeadIntelEventCampaignUI?.mount();window.LeadIntelDiscoveryUI={open:openDiscoveryFromHandoff};window.LeadIntelDiscoveryUI.getPipeline=pipelineRows;window.LeadIntelDiscoveryUI.companyFitScoreHtml=(score,label)=>companyFitScoreHtml(score,label);window.LeadIntelDiscoveryUI.companyQualificationProfile=main=>companyQualificationProfile(main);window.LeadIntelDiscoveryUI.confirmWebsiteBuyerClose=()=>confirmWebsiteBuyerClose();window.LeadIntelDiscoveryUI.openWebsiteBuyers=(...args)=>openWebsiteBuyers(...args);window.LeadIntelDiscoveryUI.openListCompany=(...args)=>openListCompany(...args);window.LeadIntelDiscoveryUI.resumeSavedMessageHandoff=resumeSavedMessageHandoff;window.LeadIntelDiscoveryUI.companySearchPlan=companySearchPlan;window.LeadIntelDiscoveryUI.getCompanyOutcome=companySearchOutcome;window.LeadIntelDiscoveryUI.getCompanyListSnapshot=()=>{if(!discovery)return {busy:false,snapshot:null};const view=rankedCompanyResults(),main=mainState();return {busy:discovery.status==='running',snapshot:view.total?window.LeadIntelCompanyLists.searchSnapshot(view,{usStates:main.usStates,markets:main.targetMarkets||[],signals:(main.market?.signals||[]).filter(s=>s.active).map(s=>s.name||s.id),sellerWebsite:main.website||main.profile?.website}):null};};window.LeadIntelDiscoveryUI.assessCompany=(...args)=>withQualificationPresentation(()=>qualificationAssessment(...args));window.LeadIntelDiscoveryUI.assessBuyerQuality=candidate=>LeadIntelDiscovery.buyerQualityAssessment(candidate,{contactForPerson:person=>enrichmentResults.get(personKey(candidate,person))?.contact||{},workspaceId:typeof bridge==='function'?bridge()?.workspace?.id:undefined,companyId:candidate.crmId||(typeof crmCompanyByDomain==='function'?crmCompanyByDomain(candidate.domain)?.id:undefined),confirmedEmail:person=>verifiedBuyerEmail(candidate,person,enrichmentResults.get(personKey(candidate,person))?.contact||{},{channelOnly:true})});window.LeadIntelDiscoveryUI.openCampaignResearch=openCampaignResearch;window.LeadIntelDiscoveryUI.discoverCampaign=(...args)=>discoverCampaign(...args);window.LeadIntelDiscoveryUI.researchCampaign=researchCampaign;window.LeadIntelDiscoveryUI.continueToMessages=continueBuyerMessages;window.LeadIntelDiscoveryUI.campaignBuyers=(...args)=>campaignBuyers(...args);window.LeadIntelDiscoveryUI.openMessageChannel=async channel=>{await loadOutreachModules();return window.LeadIntelOutreachUI.openMessageChannel(channel);};window.LeadIntelDiscoveryUI.readyBuyerCount=readyBuyerCount;window.LeadIntelDiscoveryUI.renderSelectedRecipient=renderSelectedEmailBuyer;window.LeadIntelDiscoveryUI.getSelectedCompanies=()=>[...pipelineRows(),...selectedProspects()];window.LeadIntelDiscoveryUI.firecrawlHealth=()=>{const state=discovery||loadDiscovery();return {lastRunAt:state.lastRunAt||"",blocked:[...(state.searchFailures||[]),...(state.providerFallbacks||[])].some(item=>Number(item.status)===402),usedFallback:Number(state.funnel?.openAiFallbackSearches)||0};};restoreDiscoveryNavigation();void window.LeadIntelCompanyListUI?.refreshSearch?.();}
+function initDiscovery(){if(window.LeadIntelDiscoveryUI?.open)return;for(const page of ['companies','buyers'])window.LeadIntelPageQuality?.register(page,{read:()=>discoveryQualityContext(page)});injectDiscoveryUI();bindDiscovery();registerCrmRecoveryRetry();window.LeadIntelEventCampaignUI?.mount();window.LeadIntelDiscoveryUI={open:openDiscoveryFromHandoff};window.LeadIntelDiscoveryUI.getPipeline=pipelineRows;window.LeadIntelDiscoveryUI.companyFitScoreHtml=(score,label)=>companyFitScoreHtml(score,label);window.LeadIntelDiscoveryUI.companyQualificationProfile=main=>companyQualificationProfile(main);window.LeadIntelDiscoveryUI.confirmWebsiteBuyerClose=()=>confirmWebsiteBuyerClose();window.LeadIntelDiscoveryUI.openWebsiteBuyers=(...args)=>openWebsiteBuyers(...args);window.LeadIntelDiscoveryUI.markWebsiteRunSaved=rowId=>{if(websiteBuyerPanel?.unsaved?.delete(rowId))renderWebsiteBuyerPanel();};window.LeadIntelDiscoveryUI.openListCompany=(...args)=>openListCompany(...args);window.LeadIntelDiscoveryUI.resumeSavedMessageHandoff=resumeSavedMessageHandoff;window.LeadIntelDiscoveryUI.companySearchPlan=companySearchPlan;window.LeadIntelDiscoveryUI.getCompanyOutcome=companySearchOutcome;window.LeadIntelDiscoveryUI.getCompanyListSnapshot=()=>{if(!discovery)return {busy:false,snapshot:null};const view=rankedCompanyResults(),main=mainState();return {busy:discovery.status==='running',snapshot:view.total?window.LeadIntelCompanyLists.searchSnapshot(view,{usStates:main.usStates,markets:main.targetMarkets||[],signals:(main.market?.signals||[]).filter(s=>s.active).map(s=>s.name||s.id),sellerWebsite:main.website||main.profile?.website}):null};};window.LeadIntelDiscoveryUI.assessCompany=(...args)=>withQualificationPresentation(()=>qualificationAssessment(...args));window.LeadIntelDiscoveryUI.assessBuyerQuality=candidate=>LeadIntelDiscovery.buyerQualityAssessment(candidate,{contactForPerson:person=>enrichmentResults.get(personKey(candidate,person))?.contact||{},workspaceId:typeof bridge==='function'?bridge()?.workspace?.id:undefined,companyId:candidate.crmId||(typeof crmCompanyByDomain==='function'?crmCompanyByDomain(candidate.domain)?.id:undefined),confirmedEmail:person=>verifiedBuyerEmail(candidate,person,enrichmentResults.get(personKey(candidate,person))?.contact||{},{channelOnly:true})});window.LeadIntelDiscoveryUI.openCampaignResearch=openCampaignResearch;window.LeadIntelDiscoveryUI.discoverCampaign=(...args)=>discoverCampaign(...args);window.LeadIntelDiscoveryUI.researchCampaign=researchCampaign;window.LeadIntelDiscoveryUI.continueToMessages=continueBuyerMessages;window.LeadIntelDiscoveryUI.campaignBuyers=(...args)=>campaignBuyers(...args);window.LeadIntelDiscoveryUI.openMessageChannel=async channel=>{await loadOutreachModules();return window.LeadIntelOutreachUI.openMessageChannel(channel);};window.LeadIntelDiscoveryUI.readyBuyerCount=readyBuyerCount;window.LeadIntelDiscoveryUI.renderSelectedRecipient=renderSelectedEmailBuyer;window.LeadIntelDiscoveryUI.getSelectedCompanies=()=>[...pipelineRows(),...selectedProspects()];window.LeadIntelDiscoveryUI.firecrawlHealth=()=>{const state=discovery||loadDiscovery();return {lastRunAt:state.lastRunAt||"",blocked:[...(state.searchFailures||[]),...(state.providerFallbacks||[])].some(item=>Number(item.status)===402),usedFallback:Number(state.funnel?.openAiFallbackSearches)||0};};restoreDiscoveryNavigation();void window.LeadIntelCompanyListUI?.refreshSearch?.();}
 function restoreDiscoveryNavigation(){
   const current=Number(window.LeadIntelCustomerNavigation?.currentStep?.())||0;
   if(window.__leadIntelPendingDiscoveryOpen&&openDiscoveryFromHandoff())window.__leadIntelPendingDiscoveryOpen=false;

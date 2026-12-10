@@ -3,7 +3,7 @@ const D=require('../discovery-engine.js');
 const source=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
 // Owner spec 10 Dec 2026: the website scan's Find buyers ranks up to ten managers,
 // shows the four best as cards and keeps the rest in one collapsed list.
-function render(count,{diagnostics}={}){
+function render(count,{diagnostics,unsavedRun=false}={}){
  const people=Array.from({length:count},(_,i)=>({id:String(i),name:`Anna Buyer${i}`,publicName:`Anna Buyer${i}`,publicNameUrl:'https://example.com/kontakt',title:i%2?'Project Manager':'Procurement Director',organization:'Example'}));
  const candidate={domain:'example.com',company:'Example',crmId:'c1',websiteShortlist:true,people,peopleStatus:'complete',buyerRoles:['Procurement Director'],buyerDiscovery:{},buyerResearchJob:{id:'job1',status:'complete',revision:1},...(diagnostics?{buyerResearchProgress:{diagnostics}}:{})};
  const ctx={
@@ -19,7 +19,7 @@ function render(count,{diagnostics}={}){
   shortlistContactLines:()=>'<small>Contact details</small>',
   companyContactDossierHtml:()=>'',briefPerson:()=>null,
   discovery:{selectedProspects:[]},
-  websiteBuyerPanel:{profiles:new Map(),messages:new Map(),results:new Map([['c1',{job:{id:'job1',status:'complete'}}]])},
+  websiteBuyerPanel:{profiles:new Map(),messages:new Map(),results:new Map([['c1',{job:{id:'job1',status:'complete'}}]]),rows:[{id:'row1',crmId:'c1'}],unsaved:unsavedRun?new Set(['row1']):new Set()},
   window:{LeadIntelWebsiteScanning:{safeUrl:v=>v},LeadIntelCompanyDossierUi:null,LeadIntelAdditionalContacts:null},
  };
  vm.createContext(ctx);
@@ -44,12 +44,14 @@ test('nine managers render as four top cards and a collapsed list of five',()=>{
  dom.window.close();
 });
 // Owner, 10 Dec 2026 (nordisk-staal.dk): a checked website that names nobody is a
-// finding, not a failure — say so and name where the listed people came from.
+// finding, not a failure — but the claim stays scoped to the pages actually read, and no
+// provider is named as a source without evidence (Codex review on PR 1220, AGENTS.md L15).
 test('a checked website with no staff names says so instead of reading as a failure',()=>{
  const {dom,doc}=render(2,{diagnostics:[{code:'staff_directory_checked',reason:'No readable staff cards were found on the official website.'}]});
- const note=[...doc.querySelectorAll('p')].find(p=>/publishes no staff names/.test(p.textContent));
+ const note=[...doc.querySelectorAll('p')].find(p=>/No staff names were found on the website pages that could be read/.test(p.textContent));
  assert.ok(note,'the no-staff finding is stated plainly');
- assert.match(note.textContent,/Apollo Free, the business register and public web search/);
+ assert.match(note.textContent,/other public sources; each card shows its own source/);
+ assert.doesNotMatch(note.textContent,/Apollo|business register/,'no provider is claimed without evidence');
  assert.match(note.querySelector('button[data-read-staff]').textContent,/Check the website again/);
  dom.window.close();
 });
@@ -57,7 +59,7 @@ test('an unread staff directory keeps the original wording and retry button',()=
  const {dom,doc}=render(2,{diagnostics:[{code:'staff_directory_checked',reason:'The official staff directory could not be read.'}]});
  const note=[...doc.querySelectorAll('p')].find(p=>/could not be read/.test(p.textContent));
  assert.ok(note);assert.match(note.querySelector('button[data-read-staff]').textContent,/Read company staff directory/);
- assert.equal(doc.querySelector('p')?.textContent.includes('publishes no staff names'),false);
+ assert.equal(doc.querySelector('p')?.textContent.includes('No staff names were found'),false);
  dom.window.close();
 });
 test('four or fewer managers render without a collapsed list',()=>{
@@ -67,4 +69,20 @@ test('four or fewer managers render without a collapsed list',()=>{
   assert.equal(doc.querySelector('details.buyer-other-contacts'),null,'no empty disclosure renders');
   dom.window.close();
  }
+});
+// Owner decision, 10 Dec 2026: a fresh buyer run is a draft until saved; the result says so
+// and carries the Save action. A restored saved run shows no such strip.
+test('a fresh finished run is labelled Not saved with a Save buyer research button',()=>{
+ const {dom,doc}=render(3,{unsavedRun:true});
+ const strip=doc.querySelector('.shortlist-save');
+ assert.ok(strip,'the Not saved strip renders');
+ assert.match(strip.textContent,/Not saved\./);
+ assert.match(strip.textContent,/Paid e-mail and phone data is kept either way/);
+ assert.ok(strip.querySelector('button[data-scan-action="save-buyer-run"]'),'the Save action is on the strip');
+ dom.window.close();
+});
+test('a saved or restored run shows no Not saved strip',()=>{
+ const {dom,doc}=render(3);
+ assert.equal(doc.querySelector('.shortlist-save'),null);
+ dom.window.close();
 });
