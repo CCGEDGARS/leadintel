@@ -100,9 +100,12 @@ export function publishedDirectoryLinks(page,domain){
   let url;
   try{url=new URL(href,page.url);}catch{continue;}
   url.hash='';
-  if(D.canonicalDomain(url.href)===domain&&url.href!==page.url&&staffPath.test(url.pathname)&&!/\.(?:pdf|jpg|jpeg|png|svg|webp|gif)$/i.test(url.pathname))links.add(url.href);
+  if(D.canonicalDomain(url.href)===domain&&url.href!==page.url&&(staffPath.test(url.pathname)||contactPath.test(url.pathname))&&!/\.(?:pdf|jpg|jpeg|png|svg|webp|gif)$/i.test(url.pathname))links.add(url.href);
  }
- return [...links];
+ // Many companies (Danish contractors among them) publish their staff cards on the contact
+ // page and have no separate team page. A contact link counts as a directory candidate, but
+ // a true staff link keeps priority so the follow-up cap is not spent on a bare address page.
+ return [...links].sort((a,b)=>Number(staffPath.test(new URL(b).pathname))-Number(staffPath.test(new URL(a).pathname)));
 }
 // A saved scan can lack a staff receipt altogether. Follow only directory links
 // published on its official homepage, using the direct reader and a single deadline.

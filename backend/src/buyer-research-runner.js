@@ -371,7 +371,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       // Some official sites block the direct reader. Use the already-authorized
       // search and page reader, restricted to published company directory URLs.
       try{
-       const hits=await search('site:'+candidate.domain+' staff team leadership directory');
+       const hits=await search('site:'+candidate.domain+' staff team leadership kontakt contact directory');
        const urls=publishedDirectoryLinks({url:'https://'+candidate.domain+'/',links:hits.map(hit=>hit.url)},candidate.domain);
        for(const url of urls.slice(0,2)){
         try{acquiredRows=[await read(url)];acquirePeople();}

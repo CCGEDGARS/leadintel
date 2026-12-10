@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {websiteOfficialStaff,officialStaffRoster} from '../src/website-contact-staff.js';
+import {websiteOfficialStaff,officialStaffRoster,publishedDirectoryLinks} from '../src/website-contact-staff.js';
 import {managementShortlist} from '../src/website-management.js';
 
 // Three Danish contractor staff pages from Ercon's Denmark target list, read with
@@ -71,6 +71,15 @@ test('CPH Steel: initials addresses behind "Send en mail" links are attached to 
  assert.equal(r.people.length,14);
  assert.equal(r.roster.length,14);
  assert.ok(!r.roster.some(p=>/Kontaktdata|CPH Steel/.test(p.name+' '+p.title)),'address heading read as a person');
+});
+
+// Found live on kajbech.dk, 10 Dec 2026: the homepage links /kontakt/ and nothing that looks
+// like a staff page, so the reader never reached the staff cards the site does publish.
+test('a homepage that links only its kontakt page still yields a directory candidate, staff links first',()=>{
+ const home={url:'https://kajbech.dk/',markdown:'',links:['https://kajbech.dk/ydelser/','https://kajbech.dk/kontakt/','tel:+45 96 10 44 00','https://kajbech.dk/om-kaj-bech/']};
+ assert.deepEqual(publishedDirectoryLinks(home,'kajbech.dk'),['https://kajbech.dk/kontakt/']);
+ const both={url:'https://firma.example/',markdown:'',links:['https://firma.example/kontakt/','https://firma.example/medarbejdere/']};
+ assert.deepEqual(publishedDirectoryLinks(both,'firma.example'),['https://firma.example/medarbejdere/','https://firma.example/kontakt/']);
 });
 
 test('a contact page without staff cards gives no roster',()=>{

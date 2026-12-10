@@ -173,6 +173,20 @@ async function act(action,id,node){
   if(!(await confirmScanSlot())){status='Scan not saved. Delete a saved scan you no longer need, then save again.';render();return;}
   delete snapshot.draft;persist();status='Scan saved. It stays under Saved scans (up to '+SCAN_LIMIT+').';snapshot.notice=status;persist();render();return;
  }
+ if(action==='save-buyer-runs'){
+  // Header "Save buyers" (owner ask, 10 Dec 2026): saves every buyer result from the current run in one
+  // click, and the draft scan with it, with the same persistence as the per-card Save buyer research.
+  if(!snapshot?.scopedBuyers)return;
+  const rows=(snapshot.rows||[]).filter(r=>activeRunKeys[r.id]&&r.buyersRunKey!==activeRunKeys[r.id]);
+  if(!rows.length)return;
+  if(snapshot.draft){
+   if(!(await confirmScanSlot())){status='Not saved. Delete a saved scan you no longer need, then save again.';render();return;}
+   delete snapshot.draft;
+  }
+  for(const row of rows){row.rankedBuyers=true;row.buyersRunKey=activeRunKeys[row.id];root.LeadIntelDiscoveryUI?.markWebsiteRunSaved?.(row.id);}
+  persist();
+  status='Buyer research for '+(rows.length===1?(rows[0].name||'1 company'):rows.length+' companies')+' saved. Reopen it any time from Saved scans.';render();return;
+ }
  if(action==='save-buyer-run'){
   // Saves the one company's buyer result it sits under; on an unsaved scan this saves the scan too.
   if(!snapshot?.scopedBuyers)return;
