@@ -3536,6 +3536,46 @@ function prospectContactControls(candidate,person){
   const ready=verified&&crmAuthenticated()&&!pending&&!buyerSelectionPending.size&&!hold&&!syncConflict,disabled=!crmAuthenticated()||pending||syncConflict;
   return `<div class="selected-prospect-contact-actions">${window.LeadIntelAdditionalContacts?.card?.(candidate,person)||''}${person.publicEmailSourceCheck?.status==='failed'?`<p class="people-note">Official email source needs rechecking: ${esc(person.publicEmailSourceCheck.reason)} · Use Recheck.</p>`:''}<p class="people-note" style="${!syncConflict&&(researching||paidProgress||(outcome?outcome.ok&&!hold:ready||phoneConfirmed&&!hold))?'color:#0b6b57;font-weight:600':''}" role="status" aria-live="polite" ${paidProgress?`data-paid-contact-progress="${esc(window.LeadIntelAdditionalContacts.progressKey(candidate,person))}"`:researching?`data-buyer-contact-progress="${esc(person.id)}"`: ''}>${syncConflict?'Resolve the workspace synchronization conflict.':selecting?'Saving selected recipient…':researching?esc(starting&&(!companyResearching||researchIds?.length&&!researchIds.includes(String(person.id)))?(companyResearching?'Queued · this buyer’s free recheck will start next.':'Starting this buyer’s free recheck, including Gmail searches…'):buyerContactProgressText(candidate)):pending?esc(paidProgress||'Checking contact details…'):outcome?esc(outcome.message)+(hold?' '+esc(hold):''):hold?esc(hold):verified?(listedEmail?'Listed company email accepted · Proceed to content creation. Mailbox unverified.':'Confirmed contact email ready · Proceed to content creation.'):linkedinConfirmed?'LinkedIn profile confirmed. Confirm an email for this person to enable Proceed.':phoneConfirmed?'Phone confirmed · Use Phone. Confirm an email for this person to enable Proceed.':'Confirm an email for this person to enable Proceed.'}</p>${syncConflict?'<button class="secondary-btn small" type="button" data-review-buyer-sync>Review workspace sync</button>':''}<div class="buyer-four-actions"><button class="secondary-btn small${emailConfirmed?' buyer-email-confirmed':!pending&&!hold?' buyer-confirm-needed':''}" type="button" data-prospect-enrich-email="${esc(candidate.domain)}" data-person-index="${index}" data-person-id="${esc(person.id)}" data-person-identity="${esc(buyerActionIdentity(candidate,person,true))}" aria-pressed="${emailConfirmed}" title="${emailConfirmed?(listedEmail?'Listed company email accepted; no paid lookup needed':'Email confirmed; no paid lookup needed'):'Start paid email search for this buyer. Refresh checks public sources.'}" ${disabled||hold?'disabled':''}>Paid email</button><button class="secondary-btn small${phoneConfirmed?' buyer-phone-confirmed':' buyer-confirm-needed'}" type="button" data-prospect-enrich-phone="${esc(candidate.domain)}" data-person-index="${index}" data-person-id="${esc(person.id)}" data-person-identity="${esc(buyerActionIdentity(candidate,person,true))}" aria-pressed="${phoneConfirmed}" title="${phoneConfirmed?'Phone confirmed from exact-person evidence; no paid lookup needed':'Paid work phone lookup with Apollo and, after a completed miss, Treg.'}" ${disabled||hold?'disabled':''}>Paid phone</button><button class="secondary-btn small" type="button" data-recheck-buyer="${esc(candidate.domain)}" data-person-index="${index}" data-person-id="${esc(person.id)}" data-person-identity="${esc(buyerActionIdentity(candidate,person,true))}" title="Retry missing or stale public contact checks for this buyer." ${disabled?'disabled':''}>${researching?'Refreshing…':'Refresh'}</button><button class="${ready?'primary-btn small buyer-proceed-ready':'secondary-btn small'}" type="button" data-keep-buyer="${esc(candidate.domain)}" data-person-index="${index}" data-person-id="${esc(person.id)}" data-person-identity="${esc(buyerActionIdentity(candidate,person,true))}" aria-pressed="${selected}" title="${hold?esc(hold):verified?'Proceed to content creation':'Confirm this person’s email to continue'}" ${!ready?'disabled':''}>Proceed${selected?' <span data-buyer-selection-check aria-hidden="true" style="display:inline;color:inherit;font:inherit;margin:0">✓</span>':''}</button></div></div>`;
 }
+// Owner spec 10 Dec 2026: an opened buyer profile leads with five status chips —
+// first name, surname, work email, work phone, LinkedIn. Green = found free with
+// its source; amber = free checks still running; grey = not found, and the email
+// and phone chips then start the explicit paid lookup (Apollo first, then Treg).
+// Name chips are never paid, and a locked chip names its reason visibly.
+function buyerFieldChips(candidate,person,contact={}){
+  const key=selectedBuyerKey(candidate,person);
+  const researching=candidate.peopleStatus==='loading'||candidate.publicContactStatus==='loading'||enrichmentPending.has(key);
+  const name=String(person.publicName||person.name||'').trim();
+  const fullName=LeadIntelDiscovery.hasFullBuyerName(name);
+  const first=String(person.firstName||name.split(/\s+/)[0]||'').trim();
+  const surname=fullName?name.split(/\s+/).slice(1).join(' '):'';
+  const probable=person.nameVerification==='probable'||person.nameConfidence==='probable';
+  const nameSource=window.LeadIntelWebsiteScanning?.safeUrl?.(person.publicNameUrl)||'';
+  const qualification=LeadIntelDiscovery.qualifyBuyer(person,{decisionMakers:person.matchedBuyerRole||person.title},candidate);
+  const hold=!fullName?'Full name not confirmed in public sources. Paid e-mail and phone need a full name; name chips are never paid. Use Refresh to search again.':!qualification.eligible?'Review buyer qualification before continuing: '+qualification.gaps[0]:'';
+  const index=(candidate.people||[]).findIndex(item=>LeadIntelDiscovery.buyerIdentity(item)===LeadIntelDiscovery.buyerIdentity(person));
+  const syncConflict=bridge()?.conflict===true;
+  const disabled=!crmAuthenticated()||researching||syncConflict;
+  const email=verifiedBuyerEmail(candidate,person,contact);
+  const phoneValue=contact.phone_number||(LeadIntelDiscovery.confirmedBuyerPhone(candidate,person,contact)?person.publicPhone:'')||'';
+  const profile=LeadIntelDiscovery.normalizeLinkedInUrl(person.publicLinkedinUrl||person.linkedin_url);
+  const ids=`data-person-index="${index}" data-person-id="${esc(person.id)}" data-person-identity="${esc(buyerActionIdentity(candidate,person,true))}"`;
+  const chip=(id,label,{value='',state,note='',href='',action='',title='',lockable=true}={})=>{
+    const body=`<strong>${label}</strong><span>${value?esc(value):state==='pending'?'Searching…':'Not found'}</span>${note?`<small>${note}</small>`:''}`;
+    if(action&&state==='missing'){
+      const locked=disabled||Boolean(hold)&&lockable;
+      return `<li data-chip="${id}" data-chip-status="${locked?'locked':'missing'}"><button type="button" class="buyer-chip" ${action} ${ids} title="${esc(locked?hold||'Sign in and finish running checks first.':title)}" ${locked?'disabled':''}>${body}</button></li>`;
+    }
+    return `<li data-chip="${id}" data-chip-status="${state}">${href?`<a class="buyer-chip" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${body}</a>`:`<span class="buyer-chip">${body}</span>`}</li>`;
+  };
+  const chips=[
+    chip('first-name','First name',{value:first,state:first?'found':'missing',note:first?'':'Never a paid lookup',href:first?nameSource:''}),
+    chip('surname','Surname',{value:surname,state:surname?'found':researching?'pending':'missing',note:surname?(probable?'Probable · from contact-data sites':''):'Never a paid lookup · use Refresh',href:surname?nameSource:''}),
+    chip('work-email','Work email',{value:email,state:email?'found':researching?'pending':'missing',action:`data-prospect-enrich-email="${esc(candidate.domain)}"`,title:'Start the paid email lookup for this person · Apollo first, then Treg only if Apollo finds nothing.',note:email?'':'Click for paid search'}),
+    chip('work-phone','Work phone',{value:phoneValue,state:phoneValue?'found':researching?'pending':'missing',action:`data-prospect-enrich-phone="${esc(candidate.domain)}"`,title:'Start the paid phone lookup for this person · Apollo first, then Treg only if Apollo finds nothing.',note:phoneValue?'':'Click for paid search'}),
+    chip('linkedin','LinkedIn',{value:profile?'Profile found':'',state:profile?'found':researching?'pending':'missing',href:profile,action:`data-recheck-buyer="${esc(candidate.domain)}"`,title:'Run the free search again. LinkedIn has no paid lookup.',note:profile?'':'Free search only',lockable:false})
+  ];
+  return `<ul class="buyer-field-chips" aria-label="Buyer field status">${chips.join('')}</ul>${hold?`<p class="people-note buyer-chip-lock" role="status">${esc(hold)}</p>`:''}`;
+}
 async function recheckBuyerContact(domain,index,{personId}={}){
   const candidate=(discovery.selectedProspects||[]).find(row=>canonicalDomain(row.domain)===canonicalDomain(domain)),person=personId===undefined?candidate?.people?.[index]:candidate?.people?.find(p=>String(p.id)===String(personId));
   if(bridge()?.conflict){showToast('Recheck is blocked by a workspace sync conflict. Open Review sync to resolve it; both versions are preserved.');return false;}
@@ -4692,7 +4732,7 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
           const outcome=child?.diagnostics?.findLast(d=>d.code==='selected_identity_unresolved');
           const who=(details.publicName||details.name)+(details.title?' ('+details.title+')':'');
           const message=outcome&&partial?'Full name not confirmed for '+who+' in public sources. Paid e-mail and phone need a full name. Use Refresh to search again.':partial&&(!child||['running','queued'].includes(child.status))?'Checking the full name against the company and role…':'';
-          return `<article data-buyer-company="${esc(domain)}"><button type="button" class="secondary-btn small" data-back-to-shortlist>Back to shortlist</button><h4>${esc(candidate.company)}</h4>${message?'<p role="status">'+esc(message)+'</p>':''}<ol class="selected-prospect-people">${buyerCardsHtml([details],owner)}</ol>${selection.error?'<p role="status">'+esc(selection.error)+'</p>':''}</article>`;
+          return `<article data-buyer-company="${esc(domain)}"><button type="button" class="secondary-btn small" data-back-to-shortlist>Back to shortlist</button><h4>${esc(candidate.company)}</h4>${message?'<p role="status">'+esc(message)+'</p>':''}${buyerFieldChips(owner,details,enrichmentResults.get(personKey(candidate,details))?.contact||{})}<ol class="selected-prospect-people">${buyerCardsHtml([details],owner)}</ol>${selection.error?'<p role="status">'+esc(selection.error)+'</p>':''}</article>`;
         }
         const result=websiteBuyerPanel.results.get(candidate.crmId);
         const progressPanel=websiteShortlistProgress(websiteBuyerPanel,result.job,websiteBuyerPanel.messages.get(candidate.crmId)||startError);
