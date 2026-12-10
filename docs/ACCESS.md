@@ -12,7 +12,7 @@ Written 8 December 2026 (operating manual §10, step 3). Update it when access c
 | Production database (D1 `leadintel`) | CI only, with the deploy token | `wrangler d1 execute --remote` in workflows | no interactive agent access, by design |
 | AI provider keys (OpenAI, Anthropic, Gemini) | Each workspace's own keys | in-app Settings | **no capped test key for agents**: blocks the Denmark benchmark, CVR live check and per-buyer AI field prep |
 | Firecrawl, Perplexity, Apollo, Treg | Each workspace's own keys | in-app Settings | no capped test keys for agents |
-| Test inboxes for Delivery | none yet | — | **missing**: real-mail Delivery has never been verified end to end |
+| Test inboxes for Delivery | Edgars | sender Gmail `edgars@ccgroup.lv`, test inbox `euntals@gmail.com` (9 Dec 2026), via *Send test email* → *Also send one test follow-up* | test inbox must differ from the sending Gmail and must not be in CRM; real-mail run still to be done after merge |
 
 ## Production watch
 

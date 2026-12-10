@@ -82,7 +82,7 @@ export async function searchWorkspaceResearch(env,workspaceId,{query,maxResults=
  const search=async(provider,task)=>{
   await guard();cancelled(signal);const connection=provider==='perplexity'?perplexity:await workspaceCredential(env,workspaceId,provider);
   if(!connection)throw Object.assign(Error('Research provider was disconnected. Review Settings.'),{status:409});
-  const receipt={provider,startedAt:Date.now(),status:'running',resultCount:0};attempts.push(receipt);
+  const receipt={provider,...(connection.model?{model:connection.model}:{}),startedAt:Date.now(),status:'running',resultCount:0};attempts.push(receipt);
   try{
    const adapter={openai:searchWeb,anthropic:searchAnthropicWeb,gemini:searchGeminiWeb}[provider];
    const result=provider==='perplexity'
@@ -90,6 +90,8 @@ export async function searchWorkspaceResearch(env,workspaceId,{query,maxResults=
     :await observeSpecialist(env,workspaceId,connection,task,()=>adapter({...connection,query,maxResults,purpose,signal,fetchImpl}),{guard,signal});
    await guard();cancelled(signal);
    if(result.web_search!==true)throw Error(provider+' did not complete grounded web search');
+   // Model and token usage go on the receipt so a caller with a spend ledger can settle the real cost.
+   receipt.model=connection.model;if(result.usage)receipt.usage={input_tokens:Number(result.usage.input_tokens)||0,output_tokens:Number(result.usage.output_tokens)||0};
    receipt.resultCount=result.results?.length||0;receipt.status=result.status==='partial'?'partial':receipt.resultCount?'complete':'zero_results';
    return result;
   }catch(error){receipt.status='failed';receipt.reason=/request failed \(\d{3}\)/.test(error.message)?String(error.message).slice(0,300):provider+' search unavailable';throw error;}

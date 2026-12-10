@@ -8,3 +8,7 @@
 #test-email-preview{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.55;background:#f5f8f6;padding:16px;border-radius:8px;max-height:260px;overflow:auto}
 #test-email-status{line-height:1.5}#test-email-dialog footer{justify-content:flex-end;flex-wrap:wrap}
 @media(max-width:600px){#test-email-dialog{padding:18px}#test-email-dialog footer button{flex:1;min-height:44px}}
+#test-email-followup-box{margin:18px 0 0;padding:12px 16px;border:1px solid #d7e3de;border-radius:12px}#test-email-followup-box legend{font-weight:600;padding:0 6px}
+#test-email-dialog .test-email-check{display:flex;align-items:center;gap:8px;font-weight:600;margin:6px 0}#test-email-dialog .test-email-check input{width:auto}
+.test-email-hint{margin:4px 0 0;font-size:14px;line-height:1.5;color:#4b6159}
+#test-email-dialog textarea{box-sizing:border-box;width:100%;padding:12px;border:1px solid #cbd8d2;border-radius:8px;font:inherit;resize:vertical}
