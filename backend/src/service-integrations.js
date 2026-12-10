@@ -169,7 +169,23 @@ function decodeHtmlEntities(value){
 }
 function htmlText(html,baseUrl){
   const withoutNoise=exposePublishedEmailHtml(String(html||'').replace(/<!--[\s\S]*?-->/g,' ').replace(/<(script|style|noscript|svg|template)\b[^>]*>[\s\S]*?<\/\1>/gi,' '));
-  const semantic=withoutNoise.replace(/<h([1-6])\b[^>]*>\s*/gi,(_,level)=>'\n'+'#'.repeat(Number(level))+' ').replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi,(_,tag,text)=>'**'+clean(text.replace(/<[^>]*>/g,' '))+'** ').replace(/<\/t[dh]>/gi,' | ').replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi,(_,href,label)=>{let target;try{target=new URL(decodeHtmlEntities(href),baseUrl);}catch{return label;}return ['http:','https:','mailto:','tel:'].includes(target.protocol)?'['+label+']('+target.href+')':label;});
+  const semantic=withoutNoise.replace(/<h([1-6])\b[^>]*>\s*/gi,(_,level)=>'\n'+'#'.repeat(Number(level))+' ').replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi,(_,tag,text)=>'**'+clean(text.replace(/<[^>]*>/g,' '))+'** ').replace(/<\/t[dh]>/gi,' | ').replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi,(_,href,label)=>{let target;try{target=new URL(decodeHtmlEntities(href),baseUrl);}catch{return label;}
+    // A markdown link label must stay on one line, or every downstream reader sees a broken link. Staff cards
+    // often wrap the person's name in a heading inside the anchor (WordPress contact grids, read live on
+    // vesti-olsen.dk 10 Dec 2026), and the later block passes would turn the label's </h3> and </div> into
+    // newlines inside the finished link. So the label is flattened here: its own block tags first, a heading
+    // becomes the bold name the staff reader knows, and everything sits on one line.
+    const inline=label.replace(/<(?:br|hr)\b[^>]*>/gi,'\n').replace(/<\/(?:p|div|section|article|main|header|footer|nav|li|h[1-6]|tr)>/gi,'\n').replace(/<[^>]+>/g,' ')
+      .replace(/#{1,6} +([^\n]+)/g,(_,text)=>{const name=clean(text.replace(/\*+/g,''));return name?'**'+name+'** ':' ';})
+      .replace(/\s+/g,' ').trim();
+    // A link whose label held block structure stands on a line of its own, the card shape the readers know
+    // from Firecrawl's markdown. A plain inline link stays beside its label ("Telefon: [40 13 00 01](tel:…)").
+    const block=/<\/?(?:h[1-6]|p|div|section|article|li|tr|br)\b/i.test(label);
+    // An image-only page link has no text once its tags are gone; writing "[](url)" would glue to the next
+    // link ("[](url)[24 89 87 52](tel:…)") and hide the card from the line readers.
+    if(!inline&&!['mailto:','tel:'].includes(target.protocol))return block?'\n':' ';
+    const link=['http:','https:','mailto:','tel:'].includes(target.protocol)?'['+inline+']('+target.href+')':inline;
+    return block?'\n'+link+'\n':link;});
   return decodeHtmlEntities(semantic.replace(/<(br|hr)\b[^>]*>/gi,'\n').replace(/<\/(p|div|section|article|main|header|footer|nav|li|h[1-6]|tr)>/gi,'\n').replace(/<[^>]+>/g,' ')).replace(/[ \t]+/g,' ').replace(/\s*\n\s*/g,'\n').replace(/\n{3,}/g,'\n\n').trim().slice(0,MAX_DIRECT_PAGE_CHARS);
 }
 function htmlMeta(html,name){
