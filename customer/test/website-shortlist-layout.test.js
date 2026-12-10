@@ -3,7 +3,7 @@ const D=require('../discovery-engine.js');
 const source=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
 // Owner spec 10 Dec 2026: the website scan's Find buyers ranks up to ten managers,
 // shows the four best as cards and keeps the rest in one collapsed list.
-function render(count,{diagnostics}={}){
+function render(count,{diagnostics,unsavedRun=false}={}){
  const people=Array.from({length:count},(_,i)=>({id:String(i),name:`Anna Buyer${i}`,publicName:`Anna Buyer${i}`,publicNameUrl:'https://example.com/kontakt',title:i%2?'Project Manager':'Procurement Director',organization:'Example'}));
  const candidate={domain:'example.com',company:'Example',crmId:'c1',websiteShortlist:true,people,peopleStatus:'complete',buyerRoles:['Procurement Director'],buyerDiscovery:{},buyerResearchJob:{id:'job1',status:'complete',revision:1},...(diagnostics?{buyerResearchProgress:{diagnostics}}:{})};
  const ctx={
@@ -19,7 +19,7 @@ function render(count,{diagnostics}={}){
   shortlistContactLines:()=>'<small>Contact details</small>',
   companyContactDossierHtml:()=>'',briefPerson:()=>null,
   discovery:{selectedProspects:[]},
-  websiteBuyerPanel:{profiles:new Map(),messages:new Map(),results:new Map([['c1',{job:{id:'job1',status:'complete'}}]])},
+  websiteBuyerPanel:{profiles:new Map(),messages:new Map(),results:new Map([['c1',{job:{id:'job1',status:'complete'}}]]),rows:[{id:'row1',crmId:'c1'}],unsaved:unsavedRun?new Set(['row1']):new Set()},
   window:{LeadIntelWebsiteScanning:{safeUrl:v=>v},LeadIntelCompanyDossierUi:null,LeadIntelAdditionalContacts:null},
  };
  vm.createContext(ctx);
@@ -69,4 +69,20 @@ test('four or fewer managers render without a collapsed list',()=>{
   assert.equal(doc.querySelector('details.buyer-other-contacts'),null,'no empty disclosure renders');
   dom.window.close();
  }
+});
+// Owner decision, 10 Dec 2026: a fresh buyer run is a draft until saved; the result says so
+// and carries the Save action. A restored saved run shows no such strip.
+test('a fresh finished run is labelled Not saved with a Save buyer research button',()=>{
+ const {dom,doc}=render(3,{unsavedRun:true});
+ const strip=doc.querySelector('.shortlist-save');
+ assert.ok(strip,'the Not saved strip renders');
+ assert.match(strip.textContent,/Not saved\./);
+ assert.match(strip.textContent,/Paid e-mail and phone data is kept either way/);
+ assert.ok(strip.querySelector('button[data-scan-action="save-buyer-run"]'),'the Save action is on the strip');
+ dom.window.close();
+});
+test('a saved or restored run shows no Not saved strip',()=>{
+ const {dom,doc}=render(3);
+ assert.equal(doc.querySelector('.shortlist-save'),null);
+ dom.window.close();
 });
