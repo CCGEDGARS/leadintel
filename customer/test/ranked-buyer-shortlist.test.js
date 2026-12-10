@@ -80,3 +80,26 @@ test('local titles preserve manager/director distinctions and prefer specific te
  assert.equal(people.find(p=>p.id==='technical').matchedBuyerRole,'Engineering Manager');
  assert.equal(people.find(p=>p.id==='sourcing').matchedBuyerRole,'Strategic Sourcing Manager');
 });
+test('Nordic purchasing and estimating titles fill the procurement role without per-customer aliases',()=>{
+ // Benchmark 10 Dec 2026 (kajbech.dk): Indkøbsleder, Kalkulationschef and Beregner are the buyers of
+ // subcontract steel work, and Afdelingschef Byg runs the buying department. None names an English role.
+ const pool=[
+  buyer('pm','Projektleder Anlæg'),
+  buyer('indkob','Indkøbsleder'),
+  buyer('kalk','Kalkulationschef'),
+  buyer('beregner','Beregner Byg/Anlæg'),
+  buyer('tilbud','Tilbudsansvarlig'),
+  buyer('dept','Afdelingschef Byg'),
+  buyer('hr','Afdelingschef HR')
+ ];
+ const result=D.rankedBuyerShortlist(pool,profile,{company:'Example'});
+ const ids=result.people.map(p=>p.id);
+ for(const id of ['indkob','kalk','beregner','tilbud','dept'])assert.ok(ids.includes(id),id+' in '+ids.join(','));
+ assert.ok(!ids.includes('hr'),'a back-office department head does not fill a project role');
+ // Codex P2 on PR 1224: unbounded /tender/ matched Bartender; the alternatives are word-bounded now.
+ const withBartender=D.rankedBuyerShortlist([buyer('bar','Head Bartender')],profile,{company:'Example'});
+ assert.ok(!withBartender.people.some(p=>p.id==='bar'),'Bartender never fills the procurement role');
+ // The purchasing lead reserves the procurement seat in the top four.
+ const topFour=result.priorityIds;
+ assert.ok(['indkob','kalk','beregner','tilbud'].some(id=>topFour.includes(id)),'a buying-function person holds a top-four place: '+topFour.join(','));
+});

@@ -2060,7 +2060,20 @@
     let best=null;
     roles.forEach((role,index)=>{
       if(role==='Executive leadership'&&!isExecutiveBuyer(person))return;
-      const normalizedRole=clean(role).toLowerCase();const aliases=[...new Set(LOCAL_ROLE_MARKETS.flatMap(market=>localBuyerRoleAliases(role,market)))].map(value=>value.toLowerCase());const exact=role==='Executive leadership'&&isExecutiveBuyer(person)||aliases.some(alias=>title===alias||title.includes(alias))||roleAliasMatch(title,role);
+      const normalizedRole=clean(role).toLowerCase();const aliases=[...new Set(LOCAL_ROLE_MARKETS.flatMap(market=>localBuyerRoleAliases(role,market)))].map(value=>value.toLowerCase());
+      // Nordic buying-function titles (owner decision 9 Dec 2026, benchmark 10 Dec): on contractor sites the
+      // estimators and tender managers (Beregner, Kalkulationschef, Tilbudsansvarlig, Kalkylator, Anbudsansvarlig)
+      // request and compare subcontract quotes, so they fill the procurement role; Indkøbsleder-style purchasing
+      // leads do too. A department head (Afdelingschef Byg) fills a project/operations role unless the department
+      // is a back-office function. Generic language rule, never a per-customer case.
+      // Each alternative starts at a word boundary (Bartender must not match tender) but may carry a
+      // Nordic compound suffix (Kalkulationschef, Indkøbsleder).
+      const nordicBuying=/(?<!\p{L})(?:beregner|kalkulat\p{L}*|kalkyl\p{L}*|tilbud\p{L}*|udbud\p{L}*|anbud\p{L}*|estimat\p{L}*|tender(?!\p{L})|bid manager|quantity surveyor|indkøb\p{L}*|innkjøp\p{L}*|inköp\p{L}*)/iu;
+      const nordicDepartmentHead=/(?:afdelingschef|afdelingsleder|avdelingsleder|avdelingssjef|avdelningschef)/i;
+      const backOffice=/(?:\bhr\b|human resources|personale|økonomi|ekonomi|finance|regnskab|bogholderi|løn|marketing|kommunikation|communication|kvalitet|quality|\bit\b|\bbim\b|\bkma\b|miljø|sikkerhed)/i;
+      const functionalExact=(/procure|purchas|sourcing/.test(normalizedRole)&&nordicBuying.test(title))
+        ||(/project|operations|plant|production|site manager/.test(normalizedRole)&&nordicDepartmentHead.test(title)&&!backOffice.test(title));
+      const exact=role==='Executive leadership'&&isExecutiveBuyer(person)||aliases.some(alias=>title===alias||title.includes(alias))||roleAliasMatch(title,role)||functionalExact;
       const wanted=new Set(roleSpecificTokens(role));const actual=new Set(roleSpecificTokens(title));
       const overlap=[...wanted].filter(token=>actual.has(token)).length;
       if(!exact&&!overlap)return;
