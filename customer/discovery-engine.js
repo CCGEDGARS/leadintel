@@ -662,6 +662,34 @@
     if(!acceptedOfficialBuyerEmail(context,previous)||acceptedOfficialBuyerEmail(context,next)||check?.status==='failed'&&clean(check.email).toLowerCase()===email&&normalizeUrl(check.url)===normalizeUrl(previous.publicEmailUrl))return next;
     return {...next,publicEmail:previous.publicEmail,publicEmailUrl:previous.publicEmailUrl,publicEmailEvidence:{...previous.publicEmailEvidence},publicEmailSourceCheck:previous.publicEmailSourceCheck?{...previous.publicEmailSourceCheck}:null};
   }
+  // A number read from a person's own card on a page stays theirs when that page is read again and the card still prints
+  // it. The matcher below reads fewer card layouts than the inventory that found the number ("[+45 22708835](tel:..)
+  // [ab@kajbech.dk](mailto:..)" on one line, or a linked name), and a failed match there erased every phone on three
+  // Danish staff pages read on 9 Dec 2026. The card runs from the name to the next portrait or heading.
+  function phoneOnOwnCard(person={},row={}){
+    const name=clean(person.publicName||person.name),digits=clean(person.publicPhone).replace(/\D/g,'');
+    if(!name||digits.length<8||normalizeUrl(row.url||row.metadata?.sourceURL)!==normalizeUrl(person.publicPhoneUrl))return false;
+    const body=withoutInlineData(String(row.markdown||row.content||'')),at=body.indexOf(name);if(at<0)return false;
+    const card=body.slice(at+name.length,at+name.length+700).split(/\n\s*(?:#{1,6}\s|\[?!\[)/)[0];
+    // A card is the name, its title and contact lines. The number must stand on a line of its own (optionally with the
+    // card's address) within the first four lines; prose ("For interviews, contact the press office on …") never counts.
+    const lines=card.replace(/^\*{0,2}\]\([^)\s]*\)/,'').split(/\r?\n/).map(line=>clean(line.replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_]/g,''))).filter(Boolean).slice(0,4);
+    const contactLine=/^(?:(?:tel(?:efon)?|tlf|phone|mobil|mob|direkte|direct|[tm])\.?\s*:?\s*)?\+?\d[\d ().\u00a0-]{6,24}\d(?:\s+[\w.%+-]+@[\w.-]+\.[a-z]{2,})?$/i;
+    const printed=lines.some(line=>contactLine.test(line)&&(()=>{const found=line.replace(/[\w.%+-]+@[\w.-]+\.[a-z]{2,}/gi,'').replace(/\D/g,'');return found===digits||found.endsWith(digits)||digits.endsWith(found)&&found.length>=8;})());
+    if(!printed)return null;
+    const quote=clean(name+' '+card.replace(/^\*{0,2}\]\([^)\s]*\)/,'').replace(/\[([^\]]*)\]\((?:tel|mailto):[^)]*\)/gi,'$1').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_]/g,'')).slice(0,700);
+    // The proof must print the number as saved, which is how confirmedBuyerPhone reads it back.
+    return quote.includes(clean(person.publicPhone))?{version:2,url:normalizeUrl(person.publicPhoneUrl),quote,sourceKind:EvidencePolicy.firstParty(person.publicPhoneUrl,canonicalDomain(row.url||row.metadata?.sourceURL))?'official':'public_listing',sourceRead:row.sourceRead===true,checkedAt:Number.isFinite(Date.parse(row.extractedAt))?row.extractedAt:new Date().toISOString()}:null;
+  }
+  // Attach a card's own number with its proof, or keep the person as they were.
+  function withOwnCardPhone(person,results){
+    for(const row of results){
+      if(row.sourceRead!==true||!(row.markdown||row.content))continue;
+      const proof=phoneOnOwnCard(person,row);
+      if(proof)return {...person,publicPhoneEvidence:proof,publicPhoneSourceCheck:{version:2,status:'attributed',url:proof.url,checkedAt:proof.checkedAt}};
+    }
+    return null;
+  }
   function matchPublicBuyerDetails(people=[],results=[],companyDomain="",companyName=""){
     const domain=companyIdentityDomain(companyDomain);
     const generic=new Set(["contact","contacts","team","group","company","leadership","management","director","manager","president","chief","owner","email","phone","about","welcome","privacy","policy","sales"]);
@@ -718,17 +746,19 @@
       }
       const names=[...new Set(matches.map(match=>match.name.toLowerCase()))];
       if(names.length!==1){
+        const own=withOwnCardPhone(person,results);if(own)return own;
         const rechecked=results.some(row=>normalizeUrl(row.url||row.metadata?.sourceURL)===person.publicPhoneUrl&&Boolean(row.markdown||row.content)&&row.sourceRead===true);
         return rechecked?{...person,publicPhone:'',publicPhoneUrl:'',publicPhoneEvidence:null,publicPhoneSourceCheck:{version:2,status:'not_attributed',url:person.publicPhoneUrl,checkedAt:new Date().toISOString()}}:person;
       }
       const match=matches.find(item=>item.email||item.phone)||matches[0];
       const identityMatch=matches.find(item=>item.roleSupported)||(!person.publicNameUrl?match:null);
-      const phoneMatch=matches.find(item=>item.phone),previousPhoneRechecked=results.some(row=>normalizeUrl(row.url||row.metadata?.sourceURL)===person.publicPhoneUrl&&Boolean(row.markdown||row.content)&&row.sourceRead===true);
+      const phoneMatch=matches.find(item=>item.phone),ownCard=phoneMatch?null:withOwnCardPhone(person,results),previousPhoneRechecked=!ownCard&&results.some(row=>normalizeUrl(row.url||row.metadata?.sourceURL)===person.publicPhoneUrl&&Boolean(row.markdown||row.content)&&row.sourceRead===true);
       const previous=clean(person.publicName);
       if(previous&&previous.toLowerCase()!==match.name.toLowerCase()&&!match.name.toLowerCase().startsWith(previous.toLowerCase()))return person;
       const attribution=(item,kind)=>item?{version:2,url:item.url,quote:kind==='email'?item.emailQuote:item.quote,sourceKind:item.sourceKind,checkedAt:item.checkedAt,...(typeof item.sourceRead==='boolean'?{sourceRead:item.sourceRead}:{})}:null;
       const updated={...person,organization:person.organization||clean(companyName),identityStatus:'confirmed',nameVerification:'confirmed',publicName:match.name,publicNameUrl:identityMatch?.url||person.publicNameUrl||match.url,identityEvidenceDate:identityMatch?(identityMatch.date||(identityMatch.url===person.publicNameUrl?person.identityEvidenceDate||'':'')):person.identityEvidenceDate||'',publicEmail:match.email||person.publicEmail||"",publicEmailUrl:match.email?match.url:person.publicEmailUrl||"",publicEmailEvidence:match.email?attribution(match,'email'):person.publicEmailEvidence||null,publicPhone:phoneMatch?.phone||(previousPhoneRechecked?'':person.publicPhone||''),publicPhoneUrl:phoneMatch?.url||(previousPhoneRechecked?'':person.publicPhoneUrl||''),publicPhoneEvidence:phoneMatch?attribution(phoneMatch):previousPhoneRechecked?null:person.publicPhoneEvidence||null};
-      if(phoneMatch||previousPhoneRechecked)updated.publicPhoneSourceCheck={version:2,status:phoneMatch?'attributed':'not_attributed',url:phoneMatch?.url||person.publicPhoneUrl,checkedAt:phoneMatch?.checkedAt||new Date().toISOString()};
+      if(ownCard){updated.publicPhone=ownCard.publicPhone;updated.publicPhoneUrl=ownCard.publicPhoneUrl;updated.publicPhoneEvidence=ownCard.publicPhoneEvidence;updated.publicPhoneSourceCheck=ownCard.publicPhoneSourceCheck;}
+      else if(phoneMatch||previousPhoneRechecked)updated.publicPhoneSourceCheck={version:2,status:phoneMatch?'attributed':'not_attributed',url:phoneMatch?.url||person.publicPhoneUrl,checkedAt:phoneMatch?.checkedAt||new Date().toISOString()};
       return matchBuyerRoleEvidence(preserveConfirmedPublicEmail(person,updated,{domain,company:companyName}),results,{domain,company:companyName});
     });
   }
@@ -3431,6 +3461,10 @@
 
   function isOfficeContactRole(value){return /^(?:head office|headquarters|corporate office)$/i.test(clean(value));}
   // Section headings on team pages ("Our Staff", "About Exaco", "Meet the Founders") are not people.
+  // Danish, Norwegian and Swedish card titles that name no English role word: purchasing (Indkøbsleder), estimating
+  // (Beregner, Kalkulationschef, Tilbudsansvarlig), site and design staff (Byggeleder, Konstruktør) and foremen (Formand,
+  // Sjakbajs). Read on kajbech.dk, cphsteel.dk and vesti-olsen.dk on 9 Dec 2026, where the purchasing manager was dropped.
+  const NORDIC_STAFF_ROLE=/(?:leder|ledare|sjef|ansvarlig|ansvarig|beregner|kalkulat\p{L}*|tilbud\p{L}*|indkøb\p{L}*|innkjøp\p{L}*|inköp\p{L}*|konstruktør|konstruktör|ingeniør|ingenjör|tekniker|koordinator|assistent|formand|formann|förman|sjakbajs|controller|projektering|projekterende|sælger|selger|säljare|salg)(?![\p{L}])/iu;
   const SECTION_HEADING_WORD=/(?:^|[\s'’-])(?:about|our|meet|staff|founders|history|welcome|story|mission|values|careers|news|customers|services|products|people|leadership|executives|marketing|support|inventory|accounting)(?=$|[\s'’-])/i;
   // A staff-card role is a short label: not a heading such as "Meet the Founders" and not a sentence such as
   // "As the founder of Exaco, Andrew Cook has made it his mission ...".
@@ -3513,7 +3547,19 @@
   }
   // Inline "data:" pictures (icons, maps) can be most of a page's text: 59,000 of 94,000 characters on a contact page read
   // on 1 Dec 2026, with the staff section behind them. They carry nothing to read and are emptied before a page is cut.
-  function withoutInlineData(text){return String(text||'').replace(/\(data:[^)\s]*\)/g,'()');}
+  function withoutInlineData(text){return joinedLinkBreaks(String(text||'').replace(/\(data:[^)\s]*\)/g,'()'));}
+  // Firecrawl writes a <br> inside a link as a backslash line break, so a staff card's link can span lines:
+  // "[**Jan Knudsen**\<br>\<br>Beregner](page)" or "[Projektleder \<br>\<br>Byggeri](page)" (vesti-olsen.dk, read 9 Dec
+  // 2026). Readers then saw "[Projektleder \" as a title and lost the name. A bold name in the first part keeps a link
+  // of its own; the other parts are one title line, joined with " · ".
+  function joinedLinkBreaks(text){
+    return String(text||'').replace(/\[((?:[^\[\]]|!\[[^\]]*\]\([^)]*\))*?\\\r?\n(?:[^\[\]]|!\[[^\]]*\]\([^)]*\))*?)\]\(([^)\s]+)\)/g,(whole,label,href)=>{
+      const parts=label.split(/[ \t]*\\\r?\n[ \t]*/).map(part=>part.trim()).filter(Boolean);
+      if(parts.length<2)return whole;
+      if(/\*\*[^*]+\*\*\s*$/.test(parts[0]))return '['+parts[0]+']('+href+')\n\n['+parts.slice(1).join(' · ')+']('+href+')';
+      return '['+parts.join(' · ')+']('+href+')';
+    });
+  }
   function companyContactLinks(row){
     const base=row.url||row.metadata?.sourceURL,body=String(row.markdown||row.content||'');
     return [...[...body.matchAll(/\[([^\]]*)\]\(([^\s)]+)\)/g)].map(match=>({href:match[2],label:match[1]})),...(row.links||[]).map(link=>typeof link==='string'?{href:link,label:''}:{href:link.url||link.href,label:link.text||''})].flatMap(link=>{try{const url=contactResearchUrl(new URL(link.href,base).href);return url?[{url,label:clean(link.label).slice(0,160)}]:[];}catch{return [];}});
@@ -3564,7 +3610,7 @@
     const emailValid=value=>/^[a-z0-9]+(?:[._+-][a-z0-9]+)*@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value)&&value.length<=254&&!/@(?:gmail|googlemail|outlook|hotmail|yahoo)\./i.test(value);
     // A middle name may be one capital letter without a full stop ("Henrik R Jensen", read on 1 Dec 2026).
     const nameValid=name=>hasFullBuyerName(name)&&/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}(?![ \t]*$)[\p{L}’'.-]*){0,3}[ \t]+\p{Lu}[\p{L}’'.-]+$/u.test(name)&&!/(?:contact|relations|president|manager|officer|director|group|board|organization|management|team|privacy|sustainability|media|governance|business)/i.test(name)&&!SECTION_HEADING_WORD.test(name);
-    const roleValid=role=>staffRoleShape(role)&&namedStaffRole(role)&&/\b(?:CEO|CFO|COO|CTO|CIO|CMO|CHRO)\b|president|officer|manager|director|chief|head|engineer|owner|founder|partner|consultant|specialist|chef|direktör|direktør|værkfører|projektled(?:er|else)|vadītāj/i.test(role);
+    const roleValid=role=>staffRoleShape(role)&&namedStaffRole(role)&&/\b(?:CEO|CFO|COO|CTO|CIO|CMO|CHRO)\b|president|officer|manager|director|chief|head|engineer|owner|founder|partner|consultant|specialist|chef|direktör|direktør|værkfører|projektled(?:er|else)|vadītāj/i.test(role)||NORDIC_STAFF_ROLE.test(role);
     for(const row of rows){
       const url=normalizeUrl(row.url||row.metadata?.sourceURL);
       const provenance=companyContactSource(row,candidate);if(!provenance)continue;
@@ -3576,7 +3622,7 @@
           if(!contacts.has(key))contacts.set(key,leader);
         }
       }
-      const lines=body.replace(/^([ \t]*#{1,6})[ \t]*\n+[ \t]*([^\n]+)/gm,'$1 $2').split(/\r?\n/),plain=line=>line.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|\*\*/g,'').trim();
+      const lines=body.replace(/^([ \t]*#{1,6})[ \t]*\n+[ \t]*([^\n]+)/gm,'$1 $2').split(/\r?\n/),plain=line=>line.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|\*\*/g,'').trim().replace(/^_+(.*?)_+$/,'$1');
       const roleStart=/\b(?:Senior(?: Executive)? (?:Vice )?President|Vice President|President|Chief|CEO|CFO|COO|CTO|CIO|CMO|CHRO|General Counsel|Head of|Managing Director|Director|Manager)\b/i;
       const headings=[];
       for(let index=0;index<lines.length;index++){
@@ -3600,7 +3646,9 @@
         let name=label,endIndex=index;
         if(!nameValid(name)&&/^\p{Lu}[\p{L}’'.-]+$/u.test(name)){
           let next=index+1;while(next<lines.length&&!plain(lines[next]))next++;
-          if(next<lines.length&&!/^\s*#/.test(lines[next])&&nameValid(name+' '+plain(lines[next]))){name+=' '+plain(lines[next]);endIndex=next;}
+          // Only a surname on its own line completes the name. A department heading ("## Direktion", "## Anlæg") above a
+          // full name made "Direktion Anders Bech" (kajbech.dk, vesti-olsen.dk, read 9 Dec 2026).
+          if(next<lines.length&&!/^\s*#/.test(lines[next])&&/^\p{Lu}[\p{L}’'.-]+$/u.test(plain(lines[next]))&&nameValid(name+' '+plain(lines[next]))){name+=' '+plain(lines[next]);endIndex=next;}
         }
         if(nameValid(name))headings.push({index,endIndex,name});
       }
@@ -3680,7 +3728,10 @@
       }
     }
     const unique=new Map();for(const channel of channels.values())if(!unique.has(channel.value))unique.set(channel.value,channel);
-    return {version:1,domain,companyName:clean(candidate.company).slice(0,120),checkedAt:new Date().toISOString(),sourcePages:[...new Set(sourcePages)].slice(0,24),sourceEvidence,contacts:[...contacts.values()].slice(0,60),channels:[...unique.values()].slice(0,80),routes:[...routes.values()].slice(0,60)};
+    // People are listed in the order the pages print them, whichever reading found them.
+    const printedAt=person=>{const at=rows.findIndex(row=>normalizeUrl(row.url||row.metadata?.sourceURL)===person.publicNameUrl);const body=at<0?'':String(rows[at].markdown||rows[at].content||rows[at].text||'');const index=body.indexOf(person.name);return (at<0?rows.length:at)*1e7+(index<0?9e6:index);};
+    const ordered=[...contacts.values()].map((person,order)=>({person,order,at:printedAt(person)})).sort((a,b)=>a.at-b.at||a.order-b.order).map(row=>row.person);
+    return {version:1,domain,companyName:clean(candidate.company).slice(0,120),checkedAt:new Date().toISOString(),sourcePages:[...new Set(sourcePages)].slice(0,24),sourceEvidence,contacts:ordered.slice(0,60),channels:[...unique.values()].slice(0,80),routes:[...routes.values()].slice(0,60)};
   }
   function safeOfficialContactInventory(value,domain){
     if(value?.version!==1||value.domain!==companyIdentityDomain(domain))return null;
@@ -3843,18 +3894,23 @@
     // Attribute first-name work addresses only inside an exact named staff card.
     // A page-level name/email co-occurrence is insufficient in a shared directory.
     for(const person of matched)for(const row of official){
-      const body=String(row.markdown||row.content||''),at=body.indexOf(person.name);if(at<0)continue;
-      const next=staff.filter(other=>other.name!==person.name).map(other=>body.indexOf(other.name,at+person.name.length)).filter(index=>index>=0).sort((a,b)=>a-b)[0]??body.length;
-      const block=body.slice(at,Math.min(next,at+700)).split(/\n\s*#{1,6}\s|!\[/)[0];
+      // Portraits are dropped first: their alt text often repeats the name ("![Direktør Christian Vesti Olsen](..)"), and a
+      // card read from there started inside the picture's address (vesti-olsen.dk, 9 Dec 2026).
+      const body=withoutInlineData(String(row.markdown||row.content||'')).replace(/!\[[^\]]*\]\([^)]*\)/g,''),at=body.indexOf(person.name);if(at<0)continue;
+      const next=[...staff,...matched].filter(other=>other.name!==person.name).map(other=>body.indexOf(other.name,at+person.name.length)).filter(index=>index>=0).sort((a,b)=>a-b)[0]??body.length;
+      const block=body.slice(at,Math.min(next,at+700)).split(/\n\s*#{1,6}\s|!\[/)[0].replace(/^([^\n\]]*?)\*{0,2}\]\([^)\s]*\)/,'$1');// a linked name: the link's close is not part of the card
       const emails=[...new Set((block.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(email=>email.toLowerCase()))].filter(email=>validResearchEmail(email,candidate.domain));
       if(emails.length!==1||!block.includes(person.title))continue;
       const email=emails[0],local=email.split('@')[0],first=emailNameParts(person)?.first;
-      if(local!==first&&!emailLocalPatterns(person).some(pattern=>pattern.local===local))continue;
+      // Initials ("rp" for Ronni Desauv Pedersen, "clb" for Claus Bruun) count inside this one-address named card, as in the
+      // strict card reading; their proof is kept in that reading's form: name, title, address.
+      const initials=local!==first&&!emailLocalPatterns(person).some(pattern=>pattern.local===local);
+      if(initials&&!staffCardLocals(person).includes(local)&&!staffCardHiddenInitial(person,local))continue;
       // An address already attached with proof that reads back is kept as it is. Seen live on 1 Dec 2026: the raw text
       // of a bold-name card ("Name** CFO Mobile: [..](tel:..) E-mail: [..](mailto:..)") replaced such proof and the address
       // was no longer accepted. Where proof is written here, it is the card's text without markup.
       if(person.publicEmail===email&&acceptedOfficialBuyerEmail(candidate,person)===email)continue;
-      person.publicEmail=email;person.publicEmailUrl=normalizeUrl(row.url);person.publicEmailEvidence={version:2,url:person.publicEmailUrl,quote:clean(block.replace(/!\[[^\]]*\]\([^)]*\)/g,' ').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/\*\*|[\u200b-\u200d\ufeff\u2060]/g,'')).slice(0,700),sourceKind:'official',sourceRead:true,checkedAt:new Date().toISOString()};
+      person.publicEmail=email;person.publicEmailUrl=normalizeUrl(row.url);person.publicEmailEvidence={version:2,url:person.publicEmailUrl,quote:initials?clean(person.name+' '+person.title+' '+email):clean(block.replace(/!\[[^\]]*\]\([^)]*\)/g,' ').replace(/\[[^\]]*\]\(mailto:([^?)\s]+)[^)]*\)/gi,'$1').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/\*\*|[\u200b-\u200d\ufeff\u2060]/g,'')).slice(0,700),sourceKind:'official',sourceRead:true,checkedAt:new Date().toISOString()};
     }
     return mergeCompanyContacts(previous,[...matched,...registeredCompanyContacts(rows,candidate)],candidate).map(person=>matchBuyerScopeEvidence(person,official,candidate));
   }
