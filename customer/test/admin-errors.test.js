@@ -44,7 +44,12 @@ async function mount(){
   const win=dom.window;const calls=[];
   win.fetch=async(url,options={})=>{
     calls.push({url:String(url),credentials:options.credentials});
-    if(String(url).startsWith('/api/access/errors'))return {status:200,ok:true,async json(){return SNAPSHOT;}};
+    if(String(url).startsWith('/api/access/errors')){
+      // A scoped request answers with only that workspace, as the server does.
+      const scoped=String(url).includes('workspace=');
+      const payload=scoped?{...SNAPSHOT,totals:{...SNAPSHOT.totals,byWorkspace:{'ercon-dk':2}},groups:[SNAPSHOT.groups[0]]}:SNAPSHOT;
+      return {status:200,ok:true,async json(){return payload;}};
+    }
     return {status:404,ok:false,async json(){return {error:'unknown '+url};}};
   };
   // Load the module without LeadIntelAdmin so its auto-init stays off, then open the card
@@ -76,4 +81,7 @@ test('an administrator sees grouped errors with workspace, count and the suggest
   const scoped=calls.filter(call=>call.url.includes('workspace=ercon-dk'));
   assert.ok(scoped.length>0,'filter change must request the scoped snapshot');
   assert.ok(calls.filter(call=>call.url.startsWith('/api/access/errors')).every(call=>call.credentials==='include'));
+  // The scoped response names one workspace; the selector must keep every choice and the selection.
+  assert.deepEqual([...select.options].map(option=>option.value),['','ercon-dk','other-ws']);
+  assert.equal(select.value,'ercon-dk');
 });

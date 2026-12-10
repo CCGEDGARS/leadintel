@@ -25,13 +25,23 @@ export function sanitizeErrorText(value){
 
 const bounded=(value,limit)=>String(value==null?'':value).trim().slice(0,limit);
 
+// Routes can carry credentials in the path itself: Calendly callbacks are
+// /api/webhooks/calendly/<workspaceId>/<secret>. Keep only the webhook family, and mask any
+// other path segment that looks like a token, before a route is stored or shown.
+export function sanitizeRoutePath(value){
+  const path=bounded(value,160).split('?')[0];
+  const segments=path.split('/');
+  if(segments[1]==='api'&&segments[2]==='webhooks')return segments.slice(0,4).join('/')+(segments.length>4?'/…':'');
+  return segments.map(segment=>/^[A-Za-z0-9_-]{24,}$/.test(segment)?'…':segment).join('/');
+}
+
 // A telemetry write must never break or slow the request it describes. Never throws.
 export async function recordPlatformError(env,{workspaceId=null,source='other',category,errorCode='',message='',route='',method='',httpStatus=null}={}){
   try{
     if(!env?.DB||!category)return false;
     const write=async workspace=>env.DB.batch([
       env.DB.prepare('INSERT INTO platform_errors(id,workspace_id,source,category,error_code,message,route,method,http_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
-        .bind(crypto.randomUUID(),workspace,SOURCES.has(source)?source:'other',bounded(category,64),bounded(errorCode,64),sanitizeErrorText(message),bounded(route,160).split('?')[0],bounded(method,10).toUpperCase(),Number.isSafeInteger(httpStatus)?httpStatus:null,new Date().toISOString()),
+        .bind(crypto.randomUUID(),workspace,SOURCES.has(source)?source:'other',bounded(category,64),bounded(errorCode,64),sanitizeErrorText(message),sanitizeRoutePath(route),bounded(method,10).toUpperCase(),Number.isSafeInteger(httpStatus)?httpStatus:null,new Date().toISOString()),
       env.DB.prepare(`DELETE FROM platform_errors WHERE datetime(created_at)<datetime('now','-${RETENTION_DAYS} days') OR id IN (SELECT id FROM platform_errors ORDER BY created_at DESC,rowid DESC LIMIT -1 OFFSET ${RETENTION_ROWS})`)
     ]);
     const workspace=workspaceId?bounded(workspaceId,160):null;
@@ -86,11 +96,13 @@ export async function ownerErrorsSnapshot(db,{days=7,workspaceId=null,now=new Da
   const scopeArgs=workspaceId?[workspaceId]:[];
   const entry=(category,row)=>({category,workspaceId:row.workspace_id||null,step:CATEGORY_STEP[category]||'Platform',code:bounded(row.code,64),message:sanitizeErrorText(row.message),at:timestamp(row.at)});
   const [platform,research,buyers,lists,queue,monitoring,enrichment,crmEnrichment,copilot,providerEvents,scheduler]=await Promise.all([
-    sample(db,`SELECT workspace_id,source,category,error_code AS code,message,route,http_status,created_at AS at FROM platform_errors WHERE datetime(created_at)>=datetime(?)${scope} ORDER BY created_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>({...entry(bounded(row.category,64),row),source:row.source,route:bounded(row.route,160),httpStatus:Number.isSafeInteger(row.http_status)?row.http_status:null})),
+    sample(db,`SELECT workspace_id,source,category,error_code AS code,message,route,http_status,created_at AS at FROM platform_errors WHERE datetime(created_at)>=datetime(?)${scope} ORDER BY created_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>({...entry(bounded(row.category,64),row),source:row.source,route:sanitizeRoutePath(row.route),httpStatus:Number.isSafeInteger(row.http_status)?row.http_status:null})),
     sample(db,`SELECT workspace_id,error_code AS code,error_message AS message,created_at AS at FROM research_runs WHERE status IN ('failed','timed_out') AND datetime(created_at)>=datetime(?)${scope} ORDER BY created_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>entry('run_failed',row)),
     sample(db,`SELECT workspace_id,status AS code,last_error AS message,updated_at AS at FROM buyer_research_jobs WHERE status IN ('failed','needs_review') AND datetime(updated_at)>=datetime(?)${scope} ORDER BY updated_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>({...entry('buyer_run_failed',row),step:'Buyers'})),
     sample(db,`SELECT workspace_id,status AS code,last_error AS message,updated_at AS at FROM company_lists WHERE status='incomplete' AND COALESCE(last_error,'')!='' AND datetime(updated_at)>=datetime(?)${scope} ORDER BY updated_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>entry('run_incomplete',row)),
-    sample(db,`SELECT workspace_id,last_error_code AS code,status AS message,updated_at AS at FROM outreach_automation_queue WHERE (status='failed' OR COALESCE(last_error_code,'')!='') AND datetime(updated_at)>=datetime(?)${scope} ORDER BY updated_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>entry('outreach_failed',row)),
+    // Intentional stops (status 'skipped' with codes like meeting_booked or followup_limit_reduced)
+    // are not failures; count failed rows and the unresolved-delivery codes only.
+    sample(db,`SELECT workspace_id,last_error_code AS code,status AS message,updated_at AS at FROM outreach_automation_queue WHERE (status='failed' OR last_error_code IN ('ambiguous_send_state','delivery_unconfirmed','confirmation_persist_failed')) AND datetime(updated_at)>=datetime(?)${scope} ORDER BY updated_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>entry('outreach_failed',row)),
     sample(db,`SELECT workspace_id,'failed' AS code,error_message AS message,started_at AS at FROM market_monitoring_runs WHERE status='failed' AND datetime(started_at)>=datetime(?)${scope} ORDER BY started_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>({...entry('monitoring_failed',row),step:'Monitoring'})),
     sample(db,`SELECT workspace_id,error_code AS code,error_message AS message,created_at AS at FROM enrichment_requests WHERE status='failed' AND datetime(created_at)>=datetime(?)${scope} ORDER BY created_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>({...entry('run_failed',row),step:'Buyers'})),
     sample(db,`SELECT workspace_id,error_code AS code,error_message AS message,created_at AS at FROM crm_enrichment_requests WHERE status='failed' AND datetime(created_at)>=datetime(?)${scope} ORDER BY created_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>({...entry('run_failed',row),step:'Buyers'})),

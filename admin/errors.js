@@ -20,7 +20,7 @@
   const status=element('totals');
   let requestNumber=0;
   function cell(content,className){const td=document.createElement('td');if(className)td.className=className;td.textContent=content==null?'':String(content);return td;}
-  function render(data){
+  function render(data,scopedWorkspace){
     const body=host.querySelector('#errors-table tbody');body.replaceChildren();
     const groups=Array.isArray(data.groups)?data.groups:[];
     for(const group of groups){
@@ -41,11 +41,15 @@
     status.textContent=totals.errors?`${totals.errors} errors in ${totals.groups} groups — ${byCategory}`:'';
     const unavailable=Array.isArray(data.unavailableSources)?data.unavailableSources:[];
     element('coverage').textContent=(data.window?`Bounded sample since ${String(data.window.since||'').slice(0,10)}; counts are minimums within the window.`:'')+(unavailable.length?` Unavailable sources (not proven error-free): ${unavailable.join(', ')}.`:'');
-    const select=element('workspace');const chosen=select.value;
-    const names=Object.keys(totals.byWorkspace||{}).filter(name=>name!=='(platform)').sort();
-    const option=(label,value)=>{const out=document.createElement('option');out.textContent=label;out.value=value;return out;};
-    select.replaceChildren(option('All workspaces',''),...names.map(name=>option(name,name)));
-    if([...select.options].some(item=>item.value===chosen))select.value=chosen;
+    // Rebuild the workspace choices only from an unfiltered snapshot; a scoped response names
+    // one workspace and must not erase the other choices or the active selection.
+    if(!scopedWorkspace){
+      const select=element('workspace');const chosen=select.value;
+      const names=Object.keys(totals.byWorkspace||{}).filter(name=>name!=='(platform)').sort();
+      const option=(label,value)=>{const out=document.createElement('option');out.textContent=label;out.value=value;return out;};
+      select.replaceChildren(option('All workspaces',''),...names.map(name=>option(name,name)));
+      if([...select.options].some(item=>item.value===chosen))select.value=chosen;
+    }
   }
   async function load(){
     const serial=++requestNumber;
@@ -57,7 +61,7 @@
       const data=await response.json();
       if(serial!==requestNumber)return;
       if(!response.ok)throw Error(data.error||'Could not load the error log.');
-      render(data);
+      render(data,workspace);
     }catch(error){if(serial===requestNumber)status.textContent=error.message;}
   }
   element('days').addEventListener('change',load);

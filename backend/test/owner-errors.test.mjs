@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {handleAccessRoute} from '../src/access-invitations.js';
-import {recordPlatformError,sanitizeErrorText,ownerErrorsSnapshot} from '../src/owner-errors.js';
+import {recordPlatformError,sanitizeErrorText,sanitizeRoutePath,ownerErrorsSnapshot} from '../src/owner-errors.js';
 import {sha256} from '../src/security.js';
 import {storageDb} from './workspace-storage-fixture.mjs';
 
@@ -89,6 +89,38 @@ test('sanitizer strips keys, tokens, hashes and e-mail addresses and bounds leng
  assert.ok(!clean.includes('f'.repeat(40)));
  assert.ok(clean.length<=300);
  assert.equal(sanitizeErrorText(null),'');
+});
+
+test('webhook routes never keep their path credentials, stored or shown',async()=>{
+ // Calendly callbacks are /api/webhooks/calendly/<workspaceId>/<secret>; the secret authenticates
+ // incoming events and must never reach the error log.
+ const secret='wBmQ3cT9zX1kP5nR7vJ2hL4dF6gS8aY0';
+ assert.equal(sanitizeRoutePath(`/api/webhooks/calendly/storage-w1/${secret}`),'/api/webhooks/calendly/…');
+ assert.equal(sanitizeRoutePath('/api/customer/state'),'/api/customer/state');
+ assert.equal(sanitizeRoutePath(`/api/things/${secret}/detail`),'/api/things/…/detail');
+ const DB=storageDb(),env={DB};
+ await recordPlatformError(env,{source:'webhook',category:'uncaught_exception',route:`/api/webhooks/calendly/storage-w1/${secret}`,method:'POST',httpStatus:500,message:'boom'});
+ assert.equal(DB.raw.prepare('SELECT route FROM platform_errors').get().route,'/api/webhooks/calendly/…');
+ // Defence in depth: a legacy row written before this rule is still masked on read.
+ DB.raw.prepare('UPDATE platform_errors SET route=?').run(`/api/webhooks/calendly/storage-w1/${secret}`);
+ const snapshot=await ownerErrorsSnapshot(DB,{days:7});
+ assert.ok(!JSON.stringify(snapshot).includes(secret));
+});
+
+test('intentional outreach stops are not counted as failures',async()=>{
+ const DB=seededDb();
+ DB.raw.exec('PRAGMA foreign_keys=OFF');
+ DB.raw.exec(`
+  INSERT INTO outreach_automation_queue(id,workspace_id,sequence_id,gmail_connection_workspace_id,step_index,recipient,subject,body,status,earliest_send_at,scheduled_send_at,idempotency_key,last_error_code)
+   VALUES('q-skip','storage-w1','seq-1','storage-w1',0,'r@x.test','s','b','skipped',datetime('now'),datetime('now'),'k1','meeting_booked'),
+         ('q-skip2','storage-w1','seq-1','storage-w1',1,'r@x.test','s','b','skipped',datetime('now'),datetime('now'),'k2','followup_limit_reduced'),
+         ('q-fail','storage-w1','seq-1','storage-w1',2,'r@x.test','s','b','failed',datetime('now'),datetime('now'),'k3','pre_delivery_transient'),
+         ('q-unconfirmed','storage-w1','seq-1','storage-w1',3,'r@x.test','s','b','sent',datetime('now'),datetime('now'),'k4','delivery_unconfirmed');
+ `);
+ const snapshot=await ownerErrorsSnapshot(DB,{days:7});
+ const outreach=snapshot.errors.filter(row=>row.category==='outreach_failed');
+ assert.equal(outreach.length,2,'only the failed and unconfirmed rows count');
+ assert.ok(!outreach.some(row=>['meeting_booked','followup_limit_reduced'].includes(row.code)));
 });
 
 test('snapshot bounds the window and reports unavailable sources honestly',async()=>{
