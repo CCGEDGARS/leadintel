@@ -40,14 +40,11 @@ test('a failed Claude search uses one connected fallback and retains both execut
  }finally{await f.close();}
 });
 
-test('a stale saved researcher falls back to the connected provider and an ungrounded Claude response cannot manufacture evidence',async()=>{
+test('missing selected provider starts no search and an ungrounded Claude response cannot manufacture evidence',async()=>{
  const f=await step1Fixture({externalFetch:async url=>url.hostname==='api.anthropic.com'?Response.json({content:[{type:'text',text:'Made-up https://fake.example/news'}]}):null});try{
   await f.connectControlledAi('anthropic');let response=await search(f);assert.equal(response.status,502);let result=await response.json();assert.equal(result.attempts[0].status,'failed');assert.equal(result.results,undefined);
-  // A row that still names a disconnected provider (pre-0094 data) must not block research:
-  // the role is treated as Automatic and the connected provider runs instead.
   f.DB.raw.prepare('INSERT INTO workspace_research_settings(workspace_id,primary_provider) VALUES(?,?)').run(workspaceId,'openai');
-  response=await search(f);result=await response.json();
-  assert.equal(result.attempts[0].provider,'anthropic');assert.notEqual(result.code,'AI_SEARCH_PROVIDER_NOT_CONNECTED');assert.equal(f.externalCalls.length,2);
+  response=await search(f);assert.equal(response.status,409);result=await response.json();assert.equal(result.code,'AI_SEARCH_PROVIDER_NOT_CONNECTED');assert.equal(f.externalCalls.length,1);
  }finally{await f.close();}
 });
 

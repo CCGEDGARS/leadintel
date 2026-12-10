@@ -9,7 +9,10 @@ const D=globalThis.LeadIntelCompanyDossier;
 const names=['openai','anthropic','gemini'];
 export function chooseResearchers(connections,settings={}){
  const map=new Map(connections.filter(c=>D.PROVIDERS.includes(c.provider)).map(c=>[c.provider,c]));
- const {main:primary,second}=researchProviderPair([...map.keys()],settings.primary,settings.secondary,settings.active||connections.find(c=>c.active)?.provider);
+ // A saved role whose provider is not connected counts as an open role (Automatic), so a
+ // stale selection cannot block dossier research that two connected providers could run.
+ // Receipts still record which providers actually ran.
+ const {main:primary,second}=researchProviderPair([...map.keys()],map.has(settings.primary)?settings.primary:undefined,map.has(settings.secondary)?settings.secondary:undefined,settings.active||connections.find(c=>c.active)?.provider);
  if(!map.has(primary))throw Object.assign(Error('Selected main researcher is not connected. No research started.'),{status:409});
  if(settings.secondary&&settings.secondary===primary)throw Object.assign(Error('Choose a different second researcher.'),{status:400});
  if(!map.has(second))throw Object.assign(Error('Connect two different research providers in Settings before dossier research. No research started.'),{status:409});
