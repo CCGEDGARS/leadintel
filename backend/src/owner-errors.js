@@ -1,0 +1,141 @@
+// Owner-only cross-workspace error view (platform administrators, PLATFORM_ADMIN_EMAILS).
+// Two jobs: (1) record failures that previously vanished (uncaught route/webhook exceptions,
+// customer-state sync conflicts) into platform_errors; (2) aggregate every stored failure —
+// platform_errors plus the existing run tables and provider audit events — across ALL
+// workspaces, grouped by error type with a suggested fix per type.
+// Privacy rules (hard): never store or return API keys, provider response bodies or customer
+// content. Messages are sanitised and bounded on write AND on read, because legacy error
+// columns were written before this module existed.
+const MESSAGE_LIMIT=300;
+const RETENTION_DAYS=30,RETENTION_ROWS=5000;
+const SOURCES=new Set(['http','webhook','scheduler','sync','client','other']);
+
+// Strip anything that could be a credential or personal mailbox before a message is stored or shown.
+export function sanitizeErrorText(value){
+  let text=String(value==null?'':value).replace(/\s+/g,' ').trim();
+  text=text
+    .replace(/\b(?:sk|rk|pk|key|token|secret)[-_][A-Za-z0-9_-]{8,}\b/gi,'[redacted]')
+    .replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9+/=_.-]{8,}/gi,'[redacted]')
+    .replace(/\b(api[-_]?key|authorization|token|secret|password)\b\s*[:=]\s*\S+/gi,'$1=[redacted]')
+    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,'[email]')
+    .replace(/\b[A-Fa-f0-9]{32,}\b/g,'[redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]{10,}/g,'[redacted]');
+  return text.slice(0,MESSAGE_LIMIT);
+}
+
+const bounded=(value,limit)=>String(value==null?'':value).trim().slice(0,limit);
+
+// A telemetry write must never break or slow the request it describes. Never throws.
+export async function recordPlatformError(env,{workspaceId=null,source='other',category,errorCode='',message='',route='',method='',httpStatus=null}={}){
+  try{
+    if(!env?.DB||!category)return false;
+    const write=async workspace=>env.DB.batch([
+      env.DB.prepare('INSERT INTO platform_errors(id,workspace_id,source,category,error_code,message,route,method,http_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+        .bind(crypto.randomUUID(),workspace,SOURCES.has(source)?source:'other',bounded(category,64),bounded(errorCode,64),sanitizeErrorText(message),bounded(route,160).split('?')[0],bounded(method,10).toUpperCase(),Number.isSafeInteger(httpStatus)?httpStatus:null,new Date().toISOString()),
+      env.DB.prepare(`DELETE FROM platform_errors WHERE datetime(created_at)<datetime('now','-${RETENTION_DAYS} days') OR id IN (SELECT id FROM platform_errors ORDER BY created_at DESC,rowid DESC LIMIT -1 OFFSET ${RETENTION_ROWS})`)
+    ]);
+    const workspace=workspaceId?bounded(workspaceId,160):null;
+    // A caller-supplied workspace id may not exist (the FK would reject it); the error still gets logged.
+    try{await write(workspace);}catch(cause){if(workspace===null)throw cause;await write(null);}
+    return true;
+  }catch{return false;}
+}
+
+// Suggested first fix steps per error category. Shown to the platform owner only.
+export const FIX_HINTS=Object.freeze({
+  uncaught_exception:'Open Cloudflare Workers Logs for the stack trace at this time, reproduce the route locally, add a regression test, deploy the fix.',
+  sync_conflict:'Two browser sessions edited the same workspace. Usually self-heals on reload; if one customer repeats it, check for two open tabs or a stale cached app version.',
+  provider_auth:'The customer\u2019s provider key is invalid or revoked. Ask them to re-save the key in Settings \u2192 AI providers / Services, then Test & save.',
+  provider_quota:'The customer\u2019s provider credits are exhausted. They need to top up with the provider; LeadIntel pauses paid calls until the key recovers.',
+  provider_error:'Provider check or save failed (timeout, 5xx or rejected request). Retry once; if it repeats, check the provider\u2019s status page and the stored key.',
+  delivery_unconfirmed:'A send left in an unknown state. Follow the reconciliation steps in the reliability runbook before any retry, so nothing is sent twice.',
+  run_failed:'A research run failed. Open the run\u2019s error below, check whether the cause is a provider problem (key, quota) or a site that blocks scraping, and re-run after fixing it.',
+  run_incomplete:'A company list stopped before its target (often storage full or budget checkpoint). Check the last_error and the workspace\u2019s storage plan.',
+  scheduler_failed:'A background task crashed. Check Workers Logs around this time; the production watch issue may already name it.',
+  outreach_failed:'A queued outreach message failed. Check the mailbox connection for this workspace and the error code before releasing the queue.'
+});
+
+const CATEGORY_STEP=Object.freeze({
+  run_failed:'Research',run_incomplete:'Companies',buyer_run_failed:'Buyers',provider_auth:'Providers',provider_quota:'Providers',provider_error:'Providers',
+  delivery_unconfirmed:'Delivery',outreach_failed:'Delivery',sync_conflict:'Workspace sync',uncaught_exception:'Platform',scheduler_failed:'Platform',monitoring_failed:'Monitoring'
+});
+
+const PROVIDER_EVENT_CATEGORY=Object.freeze({
+  'ai.provider_check_failed':'provider_error','service.provider_check_failed':'provider_error','service.provider_save_failed':'provider_error',
+  'ai.provider_authorization_revoked':'provider_auth','service.provider_authorization_revoked':'provider_auth',
+  'provider.credit_exhausted':'provider_quota',
+  'gmail.delivery_unconfirmed':'delivery_unconfirmed','microsoft_mail.delivery_unconfirmed':'delivery_unconfirmed',
+  'gmail.post_send_sync_failed':'delivery_unconfirmed','microsoft_mail.post_send_sync_failed':'delivery_unconfirmed',
+  'outreach_automation.confirmation_persist_failed':'delivery_unconfirmed','outreach_automation.delivery_unconfirmed':'delivery_unconfirmed'
+});
+
+const timestamp=value=>{const ms=Date.parse(typeof value==='string'&&/^\d{4}-\d\d-\d\d[ T]/.test(value)?value.replace(' ','T')+(/Z$|[+-]\d\d:\d\d$/.test(value)?'':'Z'):'');return Number.isFinite(ms)?new Date(ms).toISOString():null;};
+
+async function sample(db,sql,args,project){
+  try{const {results=[]}=await db.prepare(sql).bind(...args).all();return {status:'recorded',rows:results.map(project).filter(Boolean)};}
+  catch{return {status:'unavailable',rows:[]};}
+}
+
+// Cross-workspace aggregation. Every query is bounded by time and row count; an unavailable
+// source is reported as unavailable, never as "no errors".
+export async function ownerErrorsSnapshot(db,{days=7,workspaceId=null,now=new Date()}={}){
+  const window=Math.min(Math.max(Number(days)||7,1),30);
+  const since=new Date(now.getTime()-window*86400000).toISOString();
+  const LIMIT=500;
+  const scope=workspaceId?' AND workspace_id=?':'';
+  const scopeArgs=workspaceId?[workspaceId]:[];
+  const entry=(category,row)=>({category,workspaceId:row.workspace_id||null,step:CATEGORY_STEP[category]||'Platform',code:bounded(row.code,64),message:sanitizeErrorText(row.message),at:timestamp(row.at)});
+  const [platform,research,buyers,lists,queue,monitoring,enrichment,crmEnrichment,copilot,providerEvents,scheduler]=await Promise.all([
+    sample(db,`SELECT workspace_id,source,category,error_code AS code,message,route,http_status,created_at AS at FROM platform_errors WHERE datetime(created_at)>=datetime(?)${scope} ORDER BY created_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>({...entry(bounded(row.category,64),row),source:row.source,route:bounded(row.route,160),httpStatus:Number.isSafeInteger(row.http_status)?row.http_status:null})),
+    sample(db,`SELECT workspace_id,error_code AS code,error_message AS message,created_at AS at FROM research_runs WHERE status IN ('failed','timed_out') AND datetime(created_at)>=datetime(?)${scope} ORDER BY created_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>entry('run_failed',row)),
+    sample(db,`SELECT workspace_id,status AS code,last_error AS message,updated_at AS at FROM buyer_research_jobs WHERE status IN ('failed','needs_review') AND datetime(updated_at)>=datetime(?)${scope} ORDER BY updated_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>({...entry('buyer_run_failed',row),step:'Buyers'})),
+    sample(db,`SELECT workspace_id,status AS code,last_error AS message,updated_at AS at FROM company_lists WHERE status='incomplete' AND COALESCE(last_error,'')!='' AND datetime(updated_at)>=datetime(?)${scope} ORDER BY updated_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>entry('run_incomplete',row)),
+    sample(db,`SELECT workspace_id,last_error_code AS code,status AS message,updated_at AS at FROM outreach_automation_queue WHERE (status='failed' OR COALESCE(last_error_code,'')!='') AND datetime(updated_at)>=datetime(?)${scope} ORDER BY updated_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>entry('outreach_failed',row)),
+    sample(db,`SELECT workspace_id,'failed' AS code,error_message AS message,started_at AS at FROM market_monitoring_runs WHERE status='failed' AND datetime(started_at)>=datetime(?)${scope} ORDER BY started_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>({...entry('monitoring_failed',row),step:'Monitoring'})),
+    sample(db,`SELECT workspace_id,error_code AS code,error_message AS message,created_at AS at FROM enrichment_requests WHERE status='failed' AND datetime(created_at)>=datetime(?)${scope} ORDER BY created_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>({...entry('run_failed',row),step:'Buyers'})),
+    sample(db,`SELECT workspace_id,error_code AS code,error_message AS message,created_at AS at FROM crm_enrichment_requests WHERE status='failed' AND datetime(created_at)>=datetime(?)${scope} ORDER BY created_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>({...entry('run_failed',row),step:'Buyers'})),
+    sample(db,`SELECT workspace_id,'blocked' AS code,last_error AS message,updated_at AS at FROM copilot_research_tasks WHERE status='blocked' AND datetime(updated_at)>=datetime(?)${scope} ORDER BY updated_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>entry('run_failed',row)),
+    sample(db,`SELECT workspace_id,event_type,entity_id,created_at AS at FROM audit_events WHERE event_type IN (${Object.keys(PROVIDER_EVENT_CATEGORY).map(()=>'?').join(',')}) AND datetime(created_at)>=datetime(?)${scope} ORDER BY created_at DESC LIMIT ${LIMIT}`,[...Object.keys(PROVIDER_EVENT_CATEGORY),since,...scopeArgs],row=>{const category=PROVIDER_EVENT_CATEGORY[row.event_type];return category?entry(category,{workspace_id:row.workspace_id,code:row.event_type,message:row.entity_id,at:row.at}):null;}),
+    workspaceId?Promise.resolve({status:'recorded',rows:[]}):sample(db,`SELECT entity_type,metadata_json,created_at AS at FROM audit_events WHERE workspace_id IS NULL AND event_type='operations.scheduler' AND datetime(created_at)>=datetime(?) AND json_extract(metadata_json,'$.outcome')='failed' ORDER BY created_at DESC LIMIT ${LIMIT}`,[since],row=>entry('scheduler_failed',{workspace_id:null,code:row.entity_type,message:'Scheduled task failed; error text is in Workers Logs',at:row.at}))
+  ]);
+  const sources={platform,research,buyers,lists,queue,monitoring,enrichment,crmEnrichment,copilot,providerEvents,scheduler};
+  const errors=Object.values(sources).flatMap(source=>source.rows).sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
+  const groups=new Map();
+  for(const row of errors){
+    const key=`${row.category}|${row.code}|${row.workspaceId||''}`;
+    const group=groups.get(key)||{category:row.category,code:row.code,workspaceId:row.workspaceId,step:row.step,count:0,lastAt:row.at,latestMessage:row.message,fixSteps:FIX_HINTS[row.category]||FIX_HINTS.run_failed};
+    group.count+=1;if(!group.lastAt||(row.at&&row.at>group.lastAt)){group.lastAt=row.at;group.latestMessage=row.message;}
+    groups.set(key,group);
+  }
+  const byCategory={},byWorkspace={};
+  for(const row of errors){byCategory[row.category]=(byCategory[row.category]||0)+1;const ws=row.workspaceId||'(platform)';byWorkspace[ws]=(byWorkspace[ws]||0)+1;}
+  const unavailable=Object.entries(sources).filter(([,source])=>source.status==='unavailable').map(([name])=>name);
+  return {
+    version:'20261210-owner-errors-v1',
+    generatedAt:now.toISOString(),
+    window:{since,days:window,maxRowsPerSource:LIMIT,coverage:'Bounded sample per source; counts are within-window minimums, not lifetime totals.'},
+    totals:{errors:errors.length,groups:groups.size,byCategory,byWorkspace},
+    groups:[...groups.values()].sort((a,b)=>String(b.lastAt||'').localeCompare(String(a.lastAt||''))),
+    errors:errors.slice(0,LIMIT),
+    unavailableSources:unavailable
+  };
+}
+
+const json=(value,status=200,cors={})=>new Response(JSON.stringify(value),{status,headers:{...cors,'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
+
+// GET /api/access/errors?days=7&workspace=<id>&format=summary — platform administrators only.
+// The caller (handleAccessRoute) authenticates the session AND enforces the platform-admin gate
+// before delegating here, exactly as it does for /api/access/storage-plans.
+export async function ownerErrorsAdmin(request,env,cors){
+  if(request.method!=='GET')return json({error:'Method not allowed'},405,{...cors,Allow:'GET'});
+  const url=new URL(request.url);
+  const workspace=bounded(url.searchParams.get('workspace'),160)||null;
+  try{
+    const snapshot=await ownerErrorsSnapshot(env.DB,{days:url.searchParams.get('days'),workspaceId:workspace});
+    if(url.searchParams.get('format')==='summary'){
+      const {errors,...summary}=snapshot;
+      return json({...summary,groups:summary.groups.slice(0,25)},200,cors);
+    }
+    return json(snapshot,200,cors);
+  }catch{return json({error:'Error records are unavailable'},503,cors);}
+}

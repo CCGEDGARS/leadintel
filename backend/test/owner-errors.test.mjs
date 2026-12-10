@@ -1,0 +1,105 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {handleAccessRoute} from '../src/access-invitations.js';
+import {recordPlatformError,sanitizeErrorText,ownerErrorsSnapshot} from '../src/owner-errors.js';
+import {sha256} from '../src/security.js';
+import {storageDb} from './workspace-storage-fixture.mjs';
+
+function seededDb(){
+ const DB=storageDb();
+ DB.raw.exec(`
+  INSERT INTO research_runs(id,workspace_id,idempotency_key,status,error_code,error_message,deadline_at)
+   VALUES('run-1','storage-w1','key-1','failed','PROVIDER_TIMEOUT','Make scenario timed out',datetime('now'));
+  INSERT INTO buyer_research_jobs(id,workspace_id,requested_by,session_hash,domain,context_key,input_json,status,last_error)
+   VALUES('job-1','storage-w2','storage-owner','hash','example.dk','ctx','{}','failed','Apollo rejected the key sk-abc12345678901234 for owner@example.dk');
+  INSERT INTO audit_events(id,workspace_id,event_type,entity_type,entity_id)
+   VALUES('evt-1','storage-w1','ai.provider_check_failed','ai_integration','openai'),
+         ('evt-2','storage-w2','provider.credit_exhausted','provider_credit','firecrawl');
+ `);
+ return DB;
+}
+
+async function adminRequest(env,query='',token='errors-admin'){
+ return handleAccessRoute(new Request('https://app.test/api/access/errors'+query,{headers:{Cookie:'leadintel_session='+token,Origin:'https://app.test'}}),env,{});
+}
+
+test('owner errors route is platform-admin only and aggregates every workspace',async()=>{
+ const DB=seededDb(),env={DB,APP_ORIGIN:'https://app.test',PLATFORM_ADMIN_EMAILS:'owner@example.test'};
+ DB.raw.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,'storage-owner',datetime('now','+1 day'))").run(await sha256('errors-admin'));
+
+ // No session and non-admin sessions are rejected before any data is read.
+ const anonymous=await handleAccessRoute(new Request('https://app.test/api/access/errors'),env,{});
+ assert.equal(anonymous.status,401);
+ assert.equal((await adminRequest({...env,PLATFORM_ADMIN_EMAILS:'another@example.test'})).status,403);
+
+ // A recorded platform error (sync conflict) joins the run and provider errors.
+ assert.equal(await recordPlatformError(env,{workspaceId:'storage-w1',source:'sync',category:'sync_conflict',errorCode:'version_conflict',route:'/api/customer/state?workspace_id=storage-w1',method:'put',httpStatus:409,message:'Customer workspace state version conflict'}),true);
+
+ const response=await adminRequest(env);
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('Cache-Control'),'no-store');
+ const data=await response.json();
+ const categories=data.groups.map(group=>group.category);
+ for(const expected of ['sync_conflict','run_failed','buyer_run_failed','provider_error','provider_quota'])assert.ok(categories.includes(expected),expected+' missing');
+ assert.deepEqual(new Set(data.errors.map(row=>row.workspaceId)),new Set(['storage-w1','storage-w2']));
+ for(const group of data.groups)assert.ok(group.fixSteps.length>0,'fix steps missing for '+group.category);
+
+ // Legacy error text is sanitised on read: no key material, no mailbox addresses.
+ const buyer=data.errors.find(row=>row.category==='buyer_run_failed');
+ assert.ok(!buyer.message.includes('sk-abc'));
+ assert.ok(!buyer.message.includes('owner@example.dk'));
+ const serialized=JSON.stringify(data);
+ assert.ok(!serialized.includes('sk-abc'));
+
+ // Workspace filter narrows to that workspace only.
+ const filtered=await (await adminRequest(env,'?workspace=storage-w2')).json();
+ assert.ok(filtered.errors.length>0);
+ assert.ok(filtered.errors.every(row=>row.workspaceId==='storage-w2'));
+
+ // Summary mode keeps the grouped view and totals for the daily supervisor report.
+ const summary=await (await adminRequest(env,'?format=summary')).json();
+ assert.ok(summary.totals.errors>0);
+ assert.ok(Array.isArray(summary.groups)&&summary.groups.length>0);
+ assert.equal(summary.errors,undefined);
+
+ // GET only.
+ const post=await handleAccessRoute(new Request('https://app.test/api/access/errors',{method:'POST',headers:{Cookie:'leadintel_session=errors-admin',Origin:'https://app.test'}}),env,{});
+ assert.equal(post.status,405);
+});
+
+test('recordPlatformError never throws and survives an unknown workspace id',async()=>{
+ const DB=storageDb(),env={DB};
+ // A workspace id the FK does not know still produces a platform-level row.
+ assert.equal(await recordPlatformError(env,{workspaceId:'no-such-workspace',source:'http',category:'uncaught_exception',route:'/api/boom',method:'GET',httpStatus:500,message:'TypeError: x is not a function'}),true);
+ const row=DB.raw.prepare('SELECT workspace_id,category,route FROM platform_errors').get();
+ assert.equal(row.workspace_id,null);
+ assert.equal(row.category,'uncaught_exception');
+ assert.equal(row.route,'/api/boom');
+ // A broken environment reports false instead of throwing into the request path.
+ assert.equal(await recordPlatformError({},{category:'uncaught_exception'}),false);
+ assert.equal(await recordPlatformError({DB:{batch(){throw Error('down');},prepare(){throw Error('down');}}},{category:'uncaught_exception',message:'x'}),false);
+});
+
+test('sanitizer strips keys, tokens, hashes and e-mail addresses and bounds length',()=>{
+ const dirty='Bearer abcdefghijklmnop api_key=sk-live-123456789012 wrote to edgars@ccgroup.lv with '+'a'.repeat(400)+' and hash '+'f'.repeat(40);
+ const clean=sanitizeErrorText(dirty);
+ assert.ok(!clean.includes('abcdefghijklmnop'));
+ assert.ok(!clean.includes('sk-live'));
+ assert.ok(!clean.includes('@ccgroup.lv'));
+ assert.ok(!clean.includes('f'.repeat(40)));
+ assert.ok(clean.length<=300);
+ assert.equal(sanitizeErrorText(null),'');
+});
+
+test('snapshot bounds the window and reports unavailable sources honestly',async()=>{
+ const DB=seededDb();
+ DB.raw.exec("UPDATE research_runs SET created_at=datetime('now','-40 days') WHERE id='run-1'");
+ const snapshot=await ownerErrorsSnapshot(DB,{days:7});
+ assert.ok(!snapshot.errors.some(row=>row.category==='run_failed'&&row.code==='PROVIDER_TIMEOUT'),'out-of-window run leaked in');
+ assert.equal(snapshot.window.days,7);
+ assert.equal((await ownerErrorsSnapshot(DB,{days:999})).window.days,30);
+ // A source that cannot be read is named, never silently treated as error-free.
+ DB.raw.exec('DROP TABLE research_runs');
+ const degraded=await ownerErrorsSnapshot(DB,{days:7});
+ assert.ok(degraded.unavailableSources.includes('research'));
+});

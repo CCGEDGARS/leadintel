@@ -31,3 +31,17 @@ What each finding means:
 - **task_not_finishing:** the task starts but never records an end. It hangs or is cut off (CPU/time limit); Workers Logs shows the invocation outcome.
 - **task_failing / task_degraded:** the task runs but fails (all runs, or half of them). Workers Logs has the exception.
 - **send_stuck:** an email is still marked `sending`. Do **not** retry it blindly: the provider may have accepted it. Check the mailbox's Sent folder, then Delivery.
+
+## Owner error dashboard (10 December 2026)
+
+Platform administrators (PLATFORM_ADMIN_EMAILS) see every recorded failure from every customer
+workspace on `/admin/` → "Errors across all workspaces", served by `GET /api/access/errors`
+(`?days=1|7|30`, `?workspace=<id>`, `?format=summary` for the daily supervisor report).
+It aggregates the `platform_errors` table (uncaught route/webhook exceptions, customer-state
+sync conflicts; written by `backend/src/owner-errors.js` `recordPlatformError`, 30-day/5000-row
+retention, no storage metering) with the existing run tables (research_runs, buyer_research_jobs,
+company_lists, outreach_automation_queue, market_monitoring_runs, enrichment, copilot) and the
+provider audit events (key check failures, credit exhaustion, delivery unconfirmed) plus failed
+scheduler receipts. Messages are sanitised on write and on read: no API keys, no provider bodies,
+no mailbox addresses, no customer content. An unavailable source is named in the response,
+never reported as error-free.

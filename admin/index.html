@@ -21,6 +21,10 @@
     .admin-gate{margin:0;padding:14px 16px;border-radius:12px;border:1px solid #f0c987;background:#fff6e5;color:#6b4a00;font-size:14px}
     .admin-gate[hidden]{display:none}
     .admin-invite{display:grid;grid-template-columns:minmax(220px,1.2fr) minmax(200px,1fr) auto;gap:12px;align-items:end}
+    .admin-errors-controls{display:grid;grid-template-columns:minmax(160px,auto) minmax(200px,1fr) auto;gap:12px;align-items:end;margin:0 0 6px}
+    .admin-errors-controls select{font:inherit;font-size:15px;padding:10px 12px;border:1px solid var(--line,#dde2dd);border-radius:10px;background:var(--paper,#fff);color:var(--ink,#13201c);min-width:0}
+    #errors-table td:nth-child(6),#errors-table td:nth-child(7){max-width:320px}
+    @media (max-width:720px){.admin-errors-controls{grid-template-columns:1fr}}
     .admin label{display:grid;gap:6px;font-size:13px;font-weight:600;color:var(--ink,#13201c)}
     .admin input{font:inherit;font-size:15px;padding:11px 12px;border:1px solid var(--line,#dde2dd);border-radius:10px;background:var(--paper,#fff);color:var(--ink,#13201c);min-width:0}
     .admin input:focus-visible{outline:2px solid var(--accent2,#0d5d4f);outline-offset:1px}
@@ -55,6 +59,7 @@
   <script defer src="../customer/confirmation-dialog.js"></script>
   <script defer src="admin.js?v=20261129-v1"></script>
   <script defer src="storage-plans.js?v=20261128-inline"></script>
+  <script defer src="errors.js?v=20261210-v1"></script>
 </head>
 <body>
   <div class="page-shell">
@@ -78,6 +83,11 @@
     <main class="content admin">
       <p id="admin-gate" class="admin-gate" role="status" aria-live="polite">Checking your access…</p>
       <div id="admin-app" class="admin" hidden>
+        <section class="admin-card" id="errors">
+          <h2>Errors across all workspaces</h2>
+          <p>Every recorded failure from every customer workspace: failed research runs, provider key and credit problems, delivery issues, sync conflicts and crashed requests. Messages are sanitised; keys and customer content are never stored.</p>
+          <div id="owner-errors"></div>
+        </section>
         <section class="admin-card" id="storage">
           <h2>Storage plans and workspace limits</h2>
           <div id="storage-plan-settings"></div>
