@@ -134,3 +134,12 @@ test('a fresh workspace with a saved profile is seeded 2-3 profile facts once, a
  assert.equal((await seedCopilotMemoriesFromProfile(f.env,workspaceId)).length,0,'seeding never repeats');
  assert.equal((await listCopilotMemories(f.env,workspaceId)).length,memories.length-1);
 });
+
+test('a workspace without a saved profile does not consume the one-time seed',async t=>{
+ const {buyerJobsFixture,foreignWorkspaceId}=await import('./buyer-research-jobs-fixture.mjs');
+ const f=await buyerJobsFixture(t);
+ const {seedCopilotMemoriesFromProfile,listCopilotMemories}=await import('../src/copilot-memory.js');
+ assert.deepEqual(await seedCopilotMemoriesFromProfile(f.env,foreignWorkspaceId),[],'no profile, nothing seeded');
+ assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM copilot_memories WHERE workspace_id=?').get(foreignWorkspaceId).n,0,'no row is written, so a later profile save can still seed');
+ assert.equal((await listCopilotMemories(f.env,foreignWorkspaceId)).length,0);
+});

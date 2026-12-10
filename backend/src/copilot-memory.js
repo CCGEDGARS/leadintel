@@ -50,6 +50,9 @@ export async function seedCopilotMemoriesFromProfile(env,workspaceId){
   const offers=clean(profile.priorityOffers||main.answers?.priority_offers,300);
   const markets=(Array.isArray(main.targetMarkets)?main.targetMarkets:[]).map(item=>clean(item,80)).filter(Boolean).slice(0,6).join(', ')||clean(profile.targetMarkets,200);
   const roles=clean(profile.decisionMakers||main.answers?.buyer_roles,300);
+  // No saved profile yet means the seed is not consumed: an early drawer open before the Profile
+  // is built must not permanently block the seller/offers/roles facts (Codex P2, PR 1230).
+  if(!company)return [];
   const candidates=[
     company?{kind:'fact',value:`From saved profile: the seller is ${company}${offers?`, offering ${offers}`:''}.`}:null,
     markets?{kind:'fact',value:`From saved profile: target markets are ${markets}.`}:null,
