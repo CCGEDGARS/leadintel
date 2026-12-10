@@ -67,6 +67,28 @@ test('owner errors route is platform-admin only and aggregates every workspace',
  assert.equal(post.status,405);
 });
 
+test('the supervisor report token reads the summary only; anything else still needs the admin session',async()=>{
+ const DB=seededDb();
+ const secret='sUp3rv1sor-'+'r'.repeat(32);
+ const env={DB,APP_ORIGIN:'https://app.test',PLATFORM_ADMIN_EMAILS:'owner@example.test',SUPERVISOR_REPORT_TOKEN:secret};
+ const call=(headers={},method='GET')=>handleAccessRoute(new Request('https://app.test/api/access/errors?format=full&days=7',{method,headers:{Origin:'https://app.test',...headers}}),env,{});
+ // The right token answers with the aggregated summary and never the error list.
+ const ok=await call({'X-Report-Token':secret});
+ assert.equal(ok.status,200);
+ const summary=await ok.json();
+ assert.ok(summary.totals.errors>0);
+ assert.equal(summary.errors,undefined,'token access must not expose the raw error list');
+ // Wrong, missing or short-secret tokens fall through to the session gate.
+ assert.equal((await call({'X-Report-Token':'wrong-'+secret})).status,401);
+ assert.equal((await call()).status,401);
+ assert.equal((await handleAccessRoute(new Request('https://app.test/api/access/errors',{headers:{Origin:'https://app.test','X-Report-Token':'short'}}),{...env,SUPERVISOR_REPORT_TOKEN:'short'},{})).status,401,'a secret under 32 chars disables token access');
+ assert.equal((await handleAccessRoute(new Request('https://app.test/api/access/errors',{headers:{Origin:'https://app.test','X-Report-Token':secret}}),{...env,SUPERVISOR_REPORT_TOKEN:undefined},{})).status,401,'no configured secret means no token access');
+ // The token is read-only: non-GET is refused even with a valid token.
+ assert.equal((await call({'X-Report-Token':secret},'POST')).status,405);
+ // Other /api/access routes ignore the token entirely.
+ assert.equal((await handleAccessRoute(new Request('https://app.test/api/access/users',{headers:{Origin:'https://app.test','X-Report-Token':secret}}),env,{})).status,401);
+});
+
 test('recordPlatformError never throws and survives an unknown workspace id',async()=>{
  const DB=storageDb(),env={DB};
  // A workspace id the FK does not know still produces a platform-level row.

@@ -45,3 +45,12 @@ provider audit events (key check failures, credit exhaustion, delivery unconfirm
 scheduler receipts. Messages are sanitised on write and on read: no API keys, no provider bodies,
 no mailbox addresses, no customer content. An unavailable source is named in the response,
 never reported as error-free.
+
+### Supervisor report token (10 December 2026)
+
+`GET /api/access/errors` also accepts the header `X-Report-Token` when the Worker secret
+`SUPERVISOR_REPORT_TOKEN` is set (minimum 32 characters; set it with
+`cd backend && npx wrangler secret put SUPERVISOR_REPORT_TOKEN`). A valid token returns the
+aggregated summary only — grouped counts, never the raw error list — read-only, for the daily
+AI supervisor report. A wrong or missing token falls through to the normal platform-admin
+session gate. Rotate by setting a new secret value.

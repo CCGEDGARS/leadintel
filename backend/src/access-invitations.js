@@ -5,7 +5,7 @@
 import {buildMimeMessage,refreshGoogleAccessToken,sendGmailMessage} from './gmail.js';
 import {decryptSecret,importAesKey} from './oauth.js';
 import {storagePlanAdmin} from './storage-plan-admin.js';
-import {ownerErrorsAdmin} from './owner-errors.js';
+import {ownerErrorsAdmin,reportTokenValid} from './owner-errors.js';
 import {sha256,cookieValue} from './security.js';
 
 export function normalizeInviteEmail(value){return String(value||'').trim().toLowerCase().slice(0,254);}
@@ -79,6 +79,9 @@ async function audit(env,{userId=null,type,entityId=null,metadata={}}){
 // GET    /api/access/users                → every account with sign-in providers, workspace count and the admin flag
 export async function handleAccessRoute(request,env,cors){
   const url=new URL(request.url);if(url.pathname!=='/api/access/invitations'&&url.pathname!=='/api/access/users'&&url.pathname!=='/api/access/storage-plans'&&url.pathname!=='/api/access/errors')return null;
+  // The supervisor report token reads the errors SUMMARY only (owner decision, 10 Dec 2026);
+  // an absent or wrong token falls through to the normal session + platform-admin gate.
+  if(url.pathname==='/api/access/errors'&&await reportTokenValid(env,request.headers.get('X-Report-Token')))return ownerErrorsAdmin(request,env,cors,{summaryOnly:true});
   const user=await sessionUser(request,env);if(!user)return error('Authentication required',401,cors);
   if(url.pathname==='/api/access/storage-plans')return isPlatformAdmin(env,user)?storagePlanAdmin(request,env,cors):error('Platform administrator access required',403,cors);
   if(url.pathname==='/api/access/errors')return isPlatformAdmin(env,user)?ownerErrorsAdmin(request,env,cors):error('Platform administrator access required',403,cors);
