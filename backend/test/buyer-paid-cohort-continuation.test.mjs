@@ -31,7 +31,11 @@ async function cohortFixture(t,{limit=4,phone=true,callIds=true,paidEmailLimit,s
   // Existing approved jobs can still finish their previously captured email allowance.
   job=await startBuyerJob(f.env,workspaceId,f.users.owner,{candidate:c,paidResearch:true,paidEmailLimit});
  }else{
-  const response=await handleBuyerResearchRoute(new Request('https://app.fixture.test/api/buyers/research?workspace_id='+workspaceId,{method:'POST',headers:{Cookie:'leadintel_session='+f.users.owner.token,'Content-Type':'application/json'},body:JSON.stringify({action:'start',candidate:c,paidResearch:true,paidEmailLimit})}),f.env);assert.equal(response.status,200);job=(await response.json()).job;
+  // Owner decision 3 Dec 2026: the browser route refuses company-wide paid intent;
+  // saved approved jobs (created server-side) still finish their captured scope.
+  const response=await handleBuyerResearchRoute(new Request('https://app.fixture.test/api/buyers/research?workspace_id='+workspaceId,{method:'POST',headers:{Cookie:'leadintel_session='+f.users.owner.token,'Content-Type':'application/json'},body:JSON.stringify({action:'start',candidate:c,paidResearch:true})}),f.env);
+  assert.equal(response.status,400);assert.equal(f.DB.raw.prepare('SELECT count(*) AS total FROM buyer_research_jobs').get().total,0);
+  job=await startBuyerJob(f.env,workspaceId,f.users.owner,{candidate:c,paidResearch:true});
  }
  f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='paid',result_json=? WHERE id=?").run(JSON.stringify(c),job.id);
  const calls=[],lookup=await controlledLookup(f,calls,{callIds}),queries=[],body=c.people.map(p=>'### '+p.name+'\n'+p.title+'\nForge Industries').join('\n\n');
