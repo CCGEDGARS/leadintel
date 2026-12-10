@@ -68,11 +68,18 @@ export async function verifyProfileStrategyJourney({artifactDir='/tmp/leadintel-
    await p.waitForFunction(()=>document.getElementById('workspace-save-state')?.textContent==='Saved automatically to LeadIntel');
    let saved=(await f.getState()).payload.main;
    if(customerSizing){
-     // Root cause of the recurring "undefined !== 440" (4 sightings, 4-5 Dec
-     // 2026): the save label flips on the first cloud save, while the customer
-     // estimate lands in a follow-up save; reading between the two found a
-     // payload without it. Wait for the estimate, then assert.
-     for(let i=0;i<24&&saved.market.researchCustomerEstimate?.value===undefined;i++){await new Promise(r=>setTimeout(r,500));saved=(await f.getState()).payload.main;}
+     // Root cause of the recurring "undefined !== 440" (4 sightings 4-5 Dec
+     // 2026, 5th on 10 Dec with the 12s poll in place): the client computes the
+     // estimate synchronously at research completion, but its upload rides the
+     // autosave timer, so polling the server on a fixed clock races that timer
+     // on loaded runners. Assert the client value first (a missing local value
+     // is a product bug, not save lag), then force the save instead of racing.
+     const localEstimate=await p.evaluate(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_state')).market.researchCustomerEstimate?.value);
+     assert.equal(localEstimate,440,'client computed the customer estimate at research completion');
+     for(let i=0;i<120&&saved.market.researchCustomerEstimate?.value===undefined;i++){
+       if(i%2===0)await p.evaluate(()=>{const b=document.getElementById('save-workspace');if(b&&!b.disabled)b.click();});
+       await new Promise(r=>setTimeout(r,500));saved=(await f.getState()).payload.main;
+     }
      assert.equal(saved.market.researchCustomerEstimate?.value,440);
      assert.equal(saved.market.researchReports[0].customerEstimate.value,440);
      assert.equal(saved.market.researchReports[0].customerEstimate.sources.length,3);
