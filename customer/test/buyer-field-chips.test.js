@@ -4,7 +4,7 @@ const source=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
 // Owner spec 10 Dec 2026: five status chips on the opened buyer profile.
 // Green = found free, amber = searching, grey = not found (email/phone chips
 // start the explicit paid lookup), name chips never paid, lock reason visible.
-function chips({person,email='',loading=false,conflict=false}={}){
+function chips({person,email='',contact={},loading=false,conflict=false}={}){
  const candidate={domain:'example.com',company:'Example',crmId:'c1',people:[person],peopleStatus:loading?'loading':'complete',publicContactStatus:loading?'loading':'complete'};
  const ctx={
   LeadIntelDiscovery:D,esc:v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'),
@@ -14,7 +14,7 @@ function chips({person,email='',loading=false,conflict=false}={}){
  };
  vm.createContext(ctx);
  vm.runInContext(source.slice(source.indexOf('function buyerFieldChips('),source.indexOf('async function recheckBuyerContact(')),ctx);
- const html=ctx.buyerFieldChips(candidate,person,{});
+ const html=ctx.buyerFieldChips(candidate,person,contact);
  const dom=new JSDOM(`<div id="host">${html}</div>`);
  return {dom,doc:dom.window.document};
 }
@@ -63,5 +63,16 @@ test('a probable surname from contact-data sites says so on the chip',()=>{
  const {dom,doc}=chips({person:fullPerson({nameVerification:'probable'})});
  assert.equal(doc.querySelector('[data-chip="surname"]').dataset.chipStatus,'found');
  assert.match(doc.querySelector('[data-chip="surname"]').textContent,/Probable · from contact-data sites/);
+ dom.window.close();
+});
+test('a provider-listed phone stays amber and unconfirmed, with the paid lookup as the action (Codex P2, PR 1219)',()=>{
+ const {dom,doc}=chips({person:fullPerson(),contact:{phone_number:'+45 11 22 33 44',phone_status:'provider_listed',source:'apollo'}});
+ const cell=doc.querySelector('[data-chip="work-phone"]');
+ assert.equal(cell.dataset.chipStatus,'listed','a listing is never green');
+ assert.match(cell.textContent,/\+45 11 22 33 44/);
+ assert.match(cell.textContent,/ownership unconfirmed/);
+ const button=cell.querySelector('button.buyer-chip');
+ assert.ok(button,'the paid confirmation stays one click away');
+ assert.equal(button.getAttribute('data-prospect-enrich-phone'),'example.com');
  dom.window.close();
 });

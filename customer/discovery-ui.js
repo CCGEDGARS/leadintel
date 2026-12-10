@@ -3556,14 +3556,17 @@ function buyerFieldChips(candidate,person,contact={}){
   const syncConflict=bridge()?.conflict===true;
   const disabled=!crmAuthenticated()||researching||syncConflict;
   const email=verifiedBuyerEmail(candidate,person,contact);
-  const phoneValue=contact.phone_number||(LeadIntelDiscovery.confirmedBuyerPhone(candidate,person,contact)?person.publicPhone:'')||'';
+  // Codex review, PR 1219: green is reserved for a confirmed phone. A provider listing stays amber,
+  // labelled unconfirmed, and keeps the paid lookup as the way to confirm it.
+  const phoneValue=LeadIntelDiscovery.confirmedBuyerPhone(candidate,person,contact,{workspaceId:bridge()?.workspace?.id,companyId:candidate.crmId})||'';
+  const phoneListed=!phoneValue&&contact.phone_number?String(contact.phone_number):'';
   const profile=LeadIntelDiscovery.normalizeLinkedInUrl(person.publicLinkedinUrl||person.linkedin_url);
   const ids=`data-person-index="${index}" data-person-id="${esc(person.id)}" data-person-identity="${esc(buyerActionIdentity(candidate,person,true))}"`;
   const chip=(id,label,{value='',state,note='',href='',action='',title='',lockable=true}={})=>{
     const body=`<strong>${label}</strong><span>${value?esc(value):state==='pending'?'Searching…':'Not found'}</span>${note?`<small>${note}</small>`:''}`;
-    if(action&&state==='missing'){
+    if(action&&(state==='missing'||state==='listed')){
       const locked=disabled||Boolean(hold)&&lockable;
-      return `<li data-chip="${id}" data-chip-status="${locked?'locked':'missing'}"><button type="button" class="buyer-chip" ${action} ${ids} title="${esc(locked?hold||'Sign in and finish running checks first.':title)}" ${locked?'disabled':''}>${body}</button></li>`;
+      return `<li data-chip="${id}" data-chip-status="${locked?'locked':state}"><button type="button" class="buyer-chip" ${action} ${ids} title="${esc(locked?hold||'Sign in and finish running checks first.':title)}" ${locked?'disabled':''}>${body}</button></li>`;
     }
     return `<li data-chip="${id}" data-chip-status="${state}">${href?`<a class="buyer-chip" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${body}</a>`:`<span class="buyer-chip">${body}</span>`}</li>`;
   };
@@ -3571,7 +3574,7 @@ function buyerFieldChips(candidate,person,contact={}){
     chip('first-name','First name',{value:first,state:first?'found':'missing',note:first?'':'Never a paid lookup',href:first?nameSource:''}),
     chip('surname','Surname',{value:surname,state:surname?'found':researching?'pending':'missing',note:surname?(probable?'Probable · from contact-data sites':''):'Never a paid lookup · use Refresh',href:surname?nameSource:''}),
     chip('work-email','Work email',{value:email,state:email?'found':researching?'pending':'missing',action:`data-prospect-enrich-email="${esc(candidate.domain)}"`,title:'Start the paid email lookup for this person · Apollo first, then Treg only if Apollo finds nothing.',note:email?'':'Click for paid search'}),
-    chip('work-phone','Work phone',{value:phoneValue,state:phoneValue?'found':researching?'pending':'missing',action:`data-prospect-enrich-phone="${esc(candidate.domain)}"`,title:'Start the paid phone lookup for this person · Apollo first, then Treg only if Apollo finds nothing.',note:phoneValue?'':'Click for paid search'}),
+    chip('work-phone','Work phone',{value:phoneValue||phoneListed,state:phoneValue?'found':phoneListed?'listed':researching?'pending':'missing',action:`data-prospect-enrich-phone="${esc(candidate.domain)}"`,title:phoneListed?'A provider listed this number; reachability and ownership are unconfirmed. Start the paid phone lookup to confirm it · Apollo first, then Treg.':'Start the paid phone lookup for this person · Apollo first, then Treg only if Apollo finds nothing.',note:phoneValue?'':phoneListed?'Provider listing · ownership unconfirmed · click for paid check':'Click for paid search'}),
     chip('linkedin','LinkedIn',{value:profile?'Profile found':'',state:profile?'found':researching?'pending':'missing',href:profile,action:`data-recheck-buyer="${esc(candidate.domain)}"`,title:'Run the free search again. LinkedIn has no paid lookup.',note:profile?'':'Free search only',lockable:false})
   ];
   return `<ul class="buyer-field-chips" aria-label="Buyer field status">${chips.join('')}</ul>${hold?`<p class="people-note buyer-chip-lock" role="status">${esc(hold)}</p>`:''}`;
@@ -4693,7 +4696,7 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
       // and name where the listed people came from instead, so the empty roster does not read as a broken scan.
       const staffCheck=(candidate.buyerResearchProgress?.diagnostics||job?.diagnostics||[]).findLast(d=>d.code==='staff_directory_checked');
       const noneNamed=/^No readable staff cards/.test(staffCheck?.reason||'');
-      const rosterHtml=roster.length?websiteRosterHtml(roster,[...recommendedPeople,...people,...(candidate.buyerDiscovery?.pool||[])],recommendedPeople,Boolean(job?.id&&['complete','needs_review'].includes(job.status))):job?.id&&['complete','needs_review'].includes(job.status)?`<p>${noneNamed?'This company’s website was checked and publishes no staff names. The people listed come from Apollo Free, the business register and public web search, each with its own source.':esc(staffCheck?.reason||'The staff directory was not read in this scan.')} <button class="secondary-btn small" type="button" data-read-staff="${esc(job.id)}">${noneNamed?'Check the website again':'Read company staff directory'}</button></p>`:'';
+      const rosterHtml=roster.length?websiteRosterHtml(roster,[...recommendedPeople,...people,...(candidate.buyerDiscovery?.pool||[])],recommendedPeople,Boolean(job?.id&&['complete','needs_review'].includes(job.status))):job?.id&&['complete','needs_review'].includes(job.status)?`<p>${noneNamed?'No staff names were found on the website pages that could be read. The people listed were found in other public sources; each card shows its own source.':esc(staffCheck?.reason||'The staff directory was not read in this scan.')} <button class="secondary-btn small" type="button" data-read-staff="${esc(job.id)}">${noneNamed?'Check the website again':'Read company staff directory'}</button></p>`:'';
       if(candidate.websiteShortlist){
         const byId=new Map();
         for(const person of [...recommendedPeople,...people,...(candidate.buyerDiscovery?.pool||[])]){

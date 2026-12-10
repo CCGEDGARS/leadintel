@@ -44,12 +44,14 @@ test('nine managers render as four top cards and a collapsed list of five',()=>{
  dom.window.close();
 });
 // Owner, 10 Dec 2026 (nordisk-staal.dk): a checked website that names nobody is a
-// finding, not a failure — say so and name where the listed people came from.
+// finding, not a failure — but the claim stays scoped to the pages actually read, and no
+// provider is named as a source without evidence (Codex review on PR 1220, AGENTS.md L15).
 test('a checked website with no staff names says so instead of reading as a failure',()=>{
  const {dom,doc}=render(2,{diagnostics:[{code:'staff_directory_checked',reason:'No readable staff cards were found on the official website.'}]});
- const note=[...doc.querySelectorAll('p')].find(p=>/publishes no staff names/.test(p.textContent));
+ const note=[...doc.querySelectorAll('p')].find(p=>/No staff names were found on the website pages that could be read/.test(p.textContent));
  assert.ok(note,'the no-staff finding is stated plainly');
- assert.match(note.textContent,/Apollo Free, the business register and public web search/);
+ assert.match(note.textContent,/other public sources; each card shows its own source/);
+ assert.doesNotMatch(note.textContent,/Apollo|business register/,'no provider is claimed without evidence');
  assert.match(note.querySelector('button[data-read-staff]').textContent,/Check the website again/);
  dom.window.close();
 });
@@ -57,7 +59,7 @@ test('an unread staff directory keeps the original wording and retry button',()=
  const {dom,doc}=render(2,{diagnostics:[{code:'staff_directory_checked',reason:'The official staff directory could not be read.'}]});
  const note=[...doc.querySelectorAll('p')].find(p=>/could not be read/.test(p.textContent));
  assert.ok(note);assert.match(note.querySelector('button[data-read-staff]').textContent,/Read company staff directory/);
- assert.equal(doc.querySelector('p')?.textContent.includes('publishes no staff names'),false);
+ assert.equal(doc.querySelector('p')?.textContent.includes('No staff names were found'),false);
  dom.window.close();
 });
 test('four or fewer managers render without a collapsed list',()=>{

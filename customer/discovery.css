@@ -753,6 +753,8 @@
 .buyer-field-chips [data-chip-status="found"] .buyer-chip>span{color:#0d6453}
 .buyer-field-chips [data-chip-status="pending"] .buyer-chip{border-left-color:#c79a2a;background:#fcf8ef}
 .buyer-field-chips [data-chip-status="pending"] .buyer-chip>span{color:#88651d}
+.buyer-field-chips [data-chip-status="listed"] .buyer-chip{border-left-color:#c79a2a;background:#fcf8ef}
+.buyer-field-chips [data-chip-status="listed"] .buyer-chip>span{color:#88651d}
 .buyer-field-chips button.buyer-chip{cursor:pointer}
 .buyer-field-chips button.buyer-chip:hover:not(:disabled){border-color:#0d6453;background:#eef6f1}
 .buyer-field-chips [data-chip-status="locked"] .buyer-chip{border-left-style:dashed;opacity:.72;cursor:not-allowed}
