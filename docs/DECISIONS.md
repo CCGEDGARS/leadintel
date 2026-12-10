@@ -2,6 +2,11 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-10 — Scan-page Find buyers: four top-ranked manager cards, rest collapsed
+- **Decided by:** Edgars (10 Dec 2026, Rebuild buyer shortlist thread), amending his 2 Dec "one list of ten" spec.
+- **Decision:** the website-scan Find buyers panel still ranks up to ten managers, but renders only the four best-ranked as cards ("4 top managers · N found") and keeps the rest inside one collapsed "Show remaining managers (n)" disclosure. Every manager keeps their Open button; parent-company people and former officers stay in their separate groups.
+- **Why:** ten open cards hide the four that matter; a correct buyer ranked fifth must stay one click away instead of invisible or drowned.
+
 ## 2026-12-09 — Shortlist: estimators rank with purchasing; back-office heads after project people
 - **Decided by:** Claude (lead engineer), Ercon Step 2 / Step 5 benchmark work for Edgars.
 - **Decision:** in `managementShortlist`, estimating and tender roles (Beregner, Kalkulationschef, Tilbudsansvarlig, estimator, tender/bid manager) score with procurement and production; finance, marketing, HR, IT/BIM and quality heads score below project roles (they stay listed). A workspace's own buyer roles still add their +60 on top.

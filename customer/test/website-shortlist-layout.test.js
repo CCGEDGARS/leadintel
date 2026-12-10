@@ -1,0 +1,53 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),{JSDOM}=require('jsdom');
+const D=require('../discovery-engine.js');
+const source=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
+// Owner spec 10 Dec 2026: the website scan's Find buyers ranks up to ten managers,
+// shows the four best as cards and keeps the rest in one collapsed list.
+function render(count){
+ const people=Array.from({length:count},(_,i)=>({id:String(i),name:`Anna Buyer${i}`,publicName:`Anna Buyer${i}`,publicNameUrl:'https://example.com/kontakt',title:i%2?'Project Manager':'Procurement Director',organization:'Example'}));
+ const candidate={domain:'example.com',company:'Example',crmId:'c1',websiteShortlist:true,people,peopleStatus:'complete',buyerRoles:['Procurement Director'],buyerDiscovery:{},buyerResearchJob:{id:'job1',status:'complete',revision:1}};
+ const ctx={
+  buyerCardLayouts:new WeakMap(),buyerRecheckLayouts:new WeakSet(),bridge:()=>null,
+  verifiedBuyerEmail:()=>'',LeadIntelDiscovery:D,canonicalDomain:D.canonicalDomain,
+  esc:v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'),
+  mainState:()=>({}),loadMeta:()=>({}),saveMeta:()=>{},enrichmentResults:new Map(),
+  buyerCompanyRemovalPending:new Set(),buyerCompanySavePending:new Set(),buyerCompanySaved:()=>false,
+  crmAuthenticated:()=>true,candidateBuyerRoles:()=>candidate.buyerRoles,personKey:(c,p)=>p.id,
+  linkedInSearchUrl:()=>'',buyerQualificationHtml:()=>'',buyerContactRows:()=>'',enrichmentResultHtml:()=>'',
+  prospectContactControls:()=>'',buyerResearchProgressHtml:()=>'',websiteShortlistProgress:()=>'',
+  websiteRosterHtml:()=>'',pendingBuyerIdentitiesHtml:()=>'',probableNameHtml:()=>'',
+  shortlistContactLines:()=>'<small>Contact details</small>',
+  companyContactDossierHtml:()=>'',briefPerson:()=>null,
+  discovery:{selectedProspects:[]},
+  websiteBuyerPanel:{profiles:new Map(),messages:new Map(),results:new Map([['c1',{job:{id:'job1',status:'complete'}}]])},
+  window:{LeadIntelWebsiteScanning:{safeUrl:v=>v},LeadIntelCompanyDossierUi:null,LeadIntelAdditionalContacts:null},
+ };
+ vm.createContext(ctx);
+ vm.runInContext(source.slice(source.indexOf('function buyerActionIdentity('),source.indexOf('function captureBuyerAction(')),ctx);
+ vm.runInContext(source.slice(source.indexOf('function renderSelectedProspects('),source.indexOf('function renderPipeline(')),ctx);
+ const html=ctx.renderSelectedProspects([candidate],{websitePanel:true});
+ const dom=new JSDOM(`<div id="host">${html}</div>`),doc=dom.window.document;
+ return {dom,doc};
+}
+test('nine managers render as four top cards and a collapsed list of five',()=>{
+ const {dom,doc}=render(9);
+ const groups=doc.querySelectorAll('.buyer-shortlist-group');
+ assert.ok(groups.length>=1,'a primary group renders');
+ assert.equal(groups[0].querySelectorAll('.website-shortlist-person').length,4,'four best-ranked managers show as cards');
+ assert.match(groups[0].querySelector('.selected-prospect-buyers-heading strong').textContent,/4 top managers · 9 found/);
+ const details=doc.querySelector('details.buyer-other-contacts');
+ assert.ok(details,'remaining managers live in one disclosure');
+ assert.equal(details.open,false,'the disclosure starts collapsed');
+ assert.match(details.querySelector('summary').textContent,/Show remaining managers \(5\)/);
+ assert.equal(details.querySelectorAll('.website-shortlist-person').length,5,'all remaining managers stay reachable');
+ assert.equal(doc.querySelectorAll('[data-open-scan-person]').length,9,'every manager keeps an Open button');
+ dom.window.close();
+});
+test('four or fewer managers render without a collapsed list',()=>{
+ for(const count of [1,4]){
+  const {dom,doc}=render(count);
+  assert.equal(doc.querySelectorAll('.website-shortlist-person').length,count);
+  assert.equal(doc.querySelector('details.buyer-other-contacts'),null,'no empty disclosure renders');
+  dom.window.close();
+ }
+});
