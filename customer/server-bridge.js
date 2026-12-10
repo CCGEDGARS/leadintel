@@ -13,7 +13,7 @@
   const CONFLICT_KEY='leadintel_customer_v2_server_conflict';
   const RECOVERY_KEY='leadintel_customer_v2_sync_recovery_v1';
   const INDEXED_RECOVERY_FORMAT='leadintel-indexed-sync-recovery-v1';
-  let conflictResolution=null;
+  let conflictResolution=null,conflictResolutionEpoch=0;
   const DIRTY_KEY='leadintel_customer_v2_server_dirty';
   const VERSION_KEY='leadintel_customer_v2_server_versions';
   const CRM_MIGRATION_KEY='leadintel_customer_v2_crm_migrations';
@@ -404,10 +404,14 @@
       const link=document.createElement('a');link.href=url;link.download='leadintel-sync-recovery.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return true;
     }catch{showToast('Recovery copy could not be read. Your stored versions are preserved.');return false;}
   }
-  async function resolveSyncConflict(source){
+  async function resolveSyncConflict(source,epoch=conflictResolutionEpoch){
     // A rehydrated conflict may have no in-memory snapshot. Explicit recovery
     // must fetch the current server version below, never silently become a no-op.
     if(!bridge.workspace)return {resolved:false};
+    // The deadline in startConflictResolution cannot cancel this attempt; it
+    // bumps the epoch instead. After every await, an expired attempt must stop
+    // without applying state, saving, or touching the newer attempt's locks.
+    const expired=()=>epoch!==conflictResolutionEpoch;
     const workspaceId=bridge.workspace.id;let latestState=bridge.conflictState;
     clearTimeout(saveTimer);setConflictBusy(true);setStatus('Resolving sync conflict…','saving');
     try{
@@ -415,9 +419,9 @@
         const base=root.LeadIntelWorkspacePersistence?.syncedBase?.(workspaceId);
         const baseVersion=Number(readDirtyLocalState()?.base_version??bridge.stateVersion);
         const state=await fetchWorkspaceState();
-        if(bridge.workspace?.id!==workspaceId)return {resolved:false};
+        if(expired()||bridge.workspace?.id!==workspaceId)return {resolved:false};
         const local=bundle();
-        latestState=state;await preserveSyncRecovery(state,source);if(bridge.workspace?.id!==workspaceId)return {resolved:false,source,saved:false,reason:'workspace_changed'};if(!sameWorkspacePayload(local,bundle()))continue;
+        latestState=state;await preserveSyncRecovery(state,source);if(expired()||bridge.workspace?.id!==workspaceId)return {resolved:false,source,saved:false,reason:'workspace_changed'};if(!sameWorkspacePayload(local,bundle()))continue;
         // A conflict choice applies only to overlapping edits. Keep unrelated
         // Profile answers, settings, drafts and templates from both sessions.
         if(base?.workspaceId===workspaceId&&base.version===baseVersion&&root.LeadIntelWorkspaceSync&&state.payload){
@@ -425,9 +429,11 @@
           const combined=root.LeadIntelWorkspaceSync.merge(base.payload,local,server,{localBase:base.localPayload||base.payload,conflictPreference:source});
           try{applyPayload(combined.payload);}catch(cause){try{applyPayload(local);}catch{}throw cause;}
           await root.LeadIntelWorkspacePersistence?.snapshotFromServerPayload?.(state.payload,{workspaceId,version:Number(state.version),dirty:true});
+          if(expired())return {resolved:false,source,saved:false,reason:'superseded'};
           bridge.conflict=false;bridge.conflictState=null;bridge.conflictDetails=null;sessionStorage.removeItem(CONFLICT_KEY);
           rebaseDirtyLocalState();renderConflictActions();setStatus('Saving combined changes…','saving');
           const result=await saveNow({saveIntent:true,explicitSave:true});
+          if(expired())return {resolved:false,source,saved:false,reason:'superseded'};
           if(result.saved){location.reload();return {resolved:true,source,combined:true,...result};}
           if(!result.conflict)throw new Error('Combined changes could not be saved; retry recovery');
           continue;
@@ -438,22 +444,26 @@
           bridge.conflict=false;bridge.conflictState=null;bridge.conflictDetails=null;sessionStorage.removeItem(CONFLICT_KEY);
           sessionStorage.setItem(HYDRATION_KEY,`${workspaceId}:${bridge.stateVersion}`);
           await root.LeadIntelWorkspacePersistence?.snapshotFromServerPayload?.(state.payload,{workspaceId,version:bridge.stateVersion,localData:root.LeadIntelWorkspacePersistence.currentWorkspaceData(),dirty:false});
+          if(expired())return {resolved:false,source,saved:false,reason:'superseded'};
           renderConflictActions();setStatus('Synced to LeadIntel','synced');root.dispatchEvent(new CustomEvent('leadintel:server-synced'));location.reload();return {resolved:true,source};
         }
         bridge.conflict=false;bridge.conflictState=null;bridge.conflictDetails=null;sessionStorage.removeItem(CONFLICT_KEY);
         rebaseDirtyLocalState();renderConflictActions();setStatus('Saving local changes…','saving');
         const result=await saveNow({saveIntent:true,explicitSave:true});
+        if(expired())return {resolved:false,source,saved:false,reason:'superseded'};
         if(result.saved){showToast('Your local changes are now saved. A recovery copy of both versions is available.');return {resolved:true,source,...result};}
         if(!result.conflict)throw new Error('Workspace save was not completed; retry recovery');
       }
       // Three attempts failed without an exception. Without a message this
       // reads as a dead button; say what happened and what to do next.
+      if(expired())return {resolved:false,source,saved:false,reason:'superseded'};
       renderConflictActions();setStatus('Sync conflict · retry needed','error');showToast('The workspace changed again while saving your choice. Close other LeadIntel tabs and devices, then click your choice once more. Both versions remain preserved.');
       return {resolved:false,source,saved:false,conflict:true};
     }catch(cause){
+      if(expired())return {resolved:false,source,saved:false,reason:'superseded'};
       if(bridge.workspace?.id!==workspaceId)return {resolved:false,source,saved:false,reason:'workspace_changed'};
       bridge.conflict=true;bridge.conflictState=bridge.conflictState||latestState;renderConflictActions();setStatus('Recovery failed · local changes preserved','error');showToast(`Could not resolve sync: ${String(cause?.message||'Request failed').slice(0,180)}. Both versions are preserved.`);return {resolved:false,source,saved:false,error:String(cause?.message||cause)};
-    }finally{setConflictBusy(false);}
+    }finally{if(!expired())setConflictBusy(false);}
   }
   function setConflictBusy(busy){bridge.resolvingSync=busy;for(const element of document.querySelectorAll?.('.step-view, .sidebar, [role=dialog]')||[]){if(busy){element.dataset.syncWasInert=String(element.inert);element.inert=true;}else if(element.dataset.syncWasInert!==undefined){element.inert=element.dataset.syncWasInert==='true';delete element.dataset.syncWasInert;}}if(busy)root.dispatchEvent(new CustomEvent('leadintel:sync-resolving'));for(const id of ['server-use-server','server-keep-local']){const button=document.getElementById(id);if(button)button.disabled=busy;}document.getElementById('server-conflict-actions')?.setAttribute('aria-busy',String(busy));if(!busy)root.dispatchEvent(new CustomEvent('leadintel:sync-settled'));}
   // One resolution at a time, but never a permanent latch: if an attempt
@@ -464,9 +474,14 @@
   function startConflictResolution(source){
     if(conflictResolution)return conflictResolution;
     let settled=false;
-    const attempt=resolveSyncConflict(source).finally(()=>{settled=true;if(conflictResolution===wrapped)conflictResolution=null;});
+    const epoch=++conflictResolutionEpoch;
+    const attempt=resolveSyncConflict(source,epoch).finally(()=>{settled=true;if(conflictResolution===wrapped)conflictResolution=null;});
     const wrapped=Promise.race([attempt,new Promise(resolve=>{setTimeout(()=>{
       if(settled)return;
+      // Expire the overdue attempt before unlocking: Promise.race cannot
+      // cancel it, so the epoch check inside resolveSyncConflict keeps it from
+      // applying state or touching the locks of a later choice.
+      conflictResolutionEpoch++;
       if(conflictResolution===wrapped)conflictResolution=null;
       setConflictBusy(false);renderConflictActions();
       setStatus('Sync resolution timed out · local changes preserved','error');
