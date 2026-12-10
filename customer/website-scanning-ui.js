@@ -23,7 +23,7 @@ function mount(){const step=$('step-2');if(!step)return;if(!$('website-scanning-
  const home=$('campaign-planning-host'),ref=step.querySelector('[data-reference-intelligence-card]'),actions=step.querySelector('.stage-next-action');if(ref)ref.after(card);else if(home)home.before(card);else if(actions)actions.before(card);else step.append(card);
  $('website-scanning-open').onclick=()=>{if(!loaded)load();$('website-scanning-workspace').hidden=false;$('website-scanning-open').hidden=true;$('website-scanning-open').setAttribute('aria-expanded','true');$('website-scanning-url')?.focus({preventScroll:true});restoreRankedBuyers();};
  $('website-scanning-close').onclick=async()=>{if(root.LeadIntelDiscoveryUI?.confirmWebsiteBuyerClose&&!await root.LeadIntelDiscoveryUI.confirmWebsiteBuyerClose())return;if(mode==='monitor'&&!$('monitoring-settings')?.hidden){$('close-monitoring-settings')?.click();if(!$('monitoring-settings')?.hidden)return;}close();};
- card.addEventListener('click',event=>{const toggle=event.target.closest('[data-scan-mode]');if(toggle){closeContacts();mode=toggle.dataset.scanMode;render();if(mode==='monitor'){if($('monitoring-settings')?.hidden)$('toggle-monitoring-settings')?.click();root.dispatchEvent(new root.CustomEvent('leadintel:monitoring-opened'));}return;}const action=event.target.closest('[data-scan-action]');if(action)void act(action.dataset.scanAction,action.dataset.rowId);});
+ card.addEventListener('click',event=>{const toggle=event.target.closest('[data-scan-mode]');if(toggle){closeContacts();mode=toggle.dataset.scanMode;render();if(mode==='monitor'){if($('monitoring-settings')?.hidden)$('toggle-monitoring-settings')?.click();root.dispatchEvent(new root.CustomEvent('leadintel:monitoring-opened'));}return;}const action=event.target.closest('[data-scan-action]');if(action)void act(action.dataset.scanAction,action.dataset.rowId,action);});
  card.addEventListener('input',event=>{if(event.target.id==='website-scanning-url'){urlDraft=event.target.value;}if(event.target.id==='website-scanning-name')nameDraft=event.target.value;});
  card.addEventListener('change',event=>{const node=event.target;if(node.id==='website-scanning-history'){if(busy)return;closeContacts();snapshot=collection().items.find(v=>v.id===node.value)||null;urlDraft=snapshot?.url||'';nameDraft=snapshot?.name||'';status=snapshot?.notice||'';persist();render();restoreRankedBuyers();return;}if(node.id==='website-scanning-fit'&&snapshot){snapshot.fitOnly=node.value==='matching';persist();render();return;}const id=node.dataset.scanSelected||node.dataset.scanWebsite||node.dataset.scanName;if(!id||!snapshot||busy)return;const row=snapshot.rows.find(r=>r.id===id);if(!row)return;if(node.dataset.scanSelected){closeContacts();row.selected=node.checked;}else{if(node.dataset.scanWebsite)row.website=S.safeUrl(node.value);if(node.dataset.scanName)row.name=node.value.trim().slice(0,180);row.identityStatus='unchecked';row.identityUrl='';row.identityEvidence='Company identity edited. Check the website again before importing.';row.crmId='';row.assessment=null;row.officialText='';row.brief=null;row.description='';row.descriptionQuote='';row.descriptionSourceUrl='';row.contactsJobId='';row.rankedBuyers=false;closeContacts();}persist();render();});
  }
@@ -101,9 +101,10 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
  });
 }
 function linkDescription(row){return row.description&&S.safeUrl(row.descriptionSourceUrl)?'<a href="'+esc(row.descriptionSourceUrl)+'" target="_blank" rel="noopener noreferrer">Description source ↗</a>':'';}
-// Run again (owner ask, 10 Dec 2026): the backend reuses a buyer job for the same scan key, so a fresh
-// run needs a fresh key. Each Run again raises buyersRun; restore always uses the latest key.
-function buyersScanKey(snap){return snap.buyersRun>1?snap.id+'-r'+snap.buyersRun:snap.id;}
+// Run again (owner ask, 10 Dec 2026): the backend reuses a buyer job for the same {domain, scan key},
+// so a fresh run needs a fresh key. The run counter is per company row: domains differ between rows,
+// so a suffixed key only ever replaces that company's own run. Restore always uses each row's latest key.
+function rowScanKey(row){return row?.buyersRun>1?snapshot.id+'-r'+row.buyersRun:snapshot.id;}
 function savedBuyerRows(){return (snapshot?.rows||[]).filter(row=>row.rankedBuyers&&row.crmId&&row.identityStatus==='verified');}
 function restoreRankedBuyers(){
  // Reopening a scan restores every company whose buyer research was saved, whether
@@ -117,13 +118,14 @@ function closeContacts(){
  const panel=$('website-buyer-results');
  if(panel){panel.hidden=true;panel.replaceChildren();}
 }
-function openRankedBuyers(rows,{restoreOnly=false,clickedAt}={}){
+function openRankedBuyers(rows,{restoreOnly=false,clickedAt,onRowFailed}={}){
  const ticket=scope(),scanId=snapshot.id;
  if(!root.LeadIntelDiscoveryUI?.openWebsiteBuyers)throw Error('Buyer research did not load. Reopen the website scanner to retry.');
  let panel=$('website-buyer-results');
  if(!panel){panel=d.createElement('section');panel.id='website-buyer-results';panel.className='website-contact-results';$('website-scanning-workspace').append(panel);}
  const current=()=>scope()===ticket&&snapshot?.id===scanId&&mode==='find';
- root.LeadIntelDiscoveryUI.openWebsiteBuyers(rows,panel,current,{restoreOnly,clickedAt,scanId:snapshot.scopedBuyers?buyersScanKey(snapshot):null,legacyScan:!snapshot.scopedBuyers});
+ const keys={};for(const row of rows)keys[row.id]=rowScanKey(snapshot.rows.find(r=>r.id===row.id)||row);
+ root.LeadIntelDiscoveryUI.openWebsiteBuyers(rows,panel,current,{restoreOnly,clickedAt,scanId:snapshot.scopedBuyers?scanId:null,rowKeys:snapshot.scopedBuyers?keys:null,legacyScan:!snapshot.scopedBuyers,onRowFailed});
  panel.scrollIntoView?.({behavior:'smooth',block:'start'});
 }
 function close(){closeContacts();$('website-scanning-workspace').hidden=true;$('website-scanning-open').hidden=false;$('website-scanning-open').setAttribute('aria-expanded','false');$('website-scanning-open').focus();}
@@ -137,7 +139,7 @@ function render(){const area=$('website-scanning-results');if(!area)return;area.
 async function request(path,body,options={}){const workspace=bridge()?.workspace?.id;if(!workspace||!bridge()?.session?.authenticated)throw Error('Sign in before scanning websites.');const response=await root.fetch('https://leadintel-api.edgars-7e7.workers.dev'+path+(path.includes('?')?'&':'?')+'workspace_id='+encodeURIComponent(workspace),{method:'POST',credentials:'include',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body),signal:options.signal});const payload=await response.json();if(!response.ok)throw Error(payload.error||'Research service returned '+response.status);return payload;}
 const runner=S.createRunner({scrape:async(url,options)=>{const p=await request('/api/integrations/services/firecrawl/scrape',{url,publicFirst:true,websiteScan:true,formats:['markdown','links'],onlyMainContent:true,timeout:20000},options),v=p.data||p;return {url:v.metadata?.sourceURL||v.url||url,title:v.metadata?.title||v.title||'',text:v.markdown||v.content||'',links:v.links||[]};},search:async(query,options)=>{const p=await request('/api/integrations/services/firecrawl/search',{query,limit:3,websiteScan:true},options);return Array.isArray(p.data)?p.data:Array.isArray(p.results)?p.results:[];}});
 const handoff=H.createHandoff({bridge,scope});
-async function act(action,id){
+async function act(action,id,node){
  const clickedAt=performance.now();
  if(action==='cancel'){controller?.abort();return;}if(busy)return;
  if(action==='select-all'||action==='select-none'){closeContacts();snapshot?.rows.forEach(r=>r.selected=action==='select-all');persist();render();return;}
@@ -152,13 +154,19 @@ async function act(action,id){
   return;
  }
  if(action==='rerun-buyers'){
-  // A saved result stays until the fresh run exists under its own key; a failed start rolls the key back.
+  // Run again is scoped to the one company it sits under, and its key only replaces the saved
+  // result once the fresh run is accepted: a failed start rolls the counter back (Codex review).
   if(!snapshot?.scopedBuyers)return;
-  const rows=savedBuyerRows();
-  if(!rows.length){status='No saved buyer research to run again. Choose Find buyers instead.';render();return;}
-  snapshot.buyersRun=(Number(snapshot.buyersRun)||1)+1;persist();
-  try{openRankedBuyers(rows,{clickedAt});status='A fresh buyer search started. The earlier saved result was replaced.';}
-  catch(error){snapshot.buyersRun=snapshot.buyersRun>2?snapshot.buyersRun-1:0;persist();status=error.message||'The fresh buyer search could not start.';}
+  const domain=node?.closest?.('[data-buyer-company]')?.dataset.buyerCompany||'';
+  const match=savedBuyerRows().find(r=>{try{return new URL(r.website).hostname.replace(/^www\./,'')===domain;}catch{return false;}});
+  if(!match){status='No saved buyer research to run again for this company. Choose Find buyers instead.';render();return;}
+  const rowId=match.id,before=Number(match.buyersRun)||0,next=(before>1?before:1)+1;
+  const live=()=>snapshot?.rows?.find(r=>r.id===rowId);
+  match.buyersRun=next;persist();
+  let rolled=false;
+  const rollback=()=>{if(rolled)return;rolled=true;const r=live();if(r&&r.buyersRun===next){r.buyersRun=before;persist();}};
+  try{openRankedBuyers([live()||match],{clickedAt,onRowFailed:rollback});status='A fresh buyer search started for '+(match.name||domain)+'. Its earlier saved result was replaced.';}
+  catch(error){rollback();status=error.message||'The fresh buyer search could not start.';}
   render();return;
  }
  if(action==='scan'){

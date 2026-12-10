@@ -223,27 +223,43 @@ test('reopening a scan restores buyer research for unticked companies too',async
  assert.equal([...captured].map(r=>r.id).sort().join(','),'alpha,beta','unticked beta is restored too');
  w.close();
 });
-test('Run again starts a fresh free run under a new scan key and restore follows it',async()=>{
+test('Run again is scoped to its company, uses a fresh key, and restore follows it',async()=>{
+ const w=runtime();await wait();
+ const row=id=>({id,name:id,website:'https://'+id+'.example/',sourceUrl:'https://list.example',quote:'q',selected:true,rankedBuyers:true,crmId:'crm-'+id,identityStatus:'verified',identityUrl:'https://'+id+'.example/'});
+ w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify({websiteScans:{activeId:'scan',items:[{id:'scan',url:'https://list.example',scopedBuyers:true,rows:[row('alpha'),row('beta')]}]}}));
+ const calls=[];w.LeadIntelDiscoveryUI={openWebsiteBuyers:(rows,host,current,options)=>{calls.push({rows:rows.map(r=>r.id).sort().join(','),options});}};
+ w.dispatchEvent(new w.CustomEvent('leadintel:workspace-changed'));await wait();
+ const d=w.document;d.querySelector('#website-scanning-open').click();await wait();
+ assert.equal(calls[0].rows,'alpha,beta');
+ assert.deepEqual({...calls[0].options.rowKeys},{alpha:'scan',beta:'scan'},'first restore uses the base key');
+ // The Run again button is rendered by discovery-ui inside that company's article; drive the same action.
+ const panel=d.getElementById('website-buyer-results');
+ panel.innerHTML='<article data-buyer-company="alpha.example"><button type="button" data-scan-action="rerun-buyers">Run again</button></article>';
+ panel.querySelector('[data-scan-action="rerun-buyers"]').click();await wait();
+ assert.equal(calls.length,2,'Run again opened a fresh run');
+ assert.equal(calls[1].rows,'alpha','only the clicked company restarts');
+ assert.deepEqual({...calls[1].options.rowKeys},{alpha:'scan-r2'},'the fresh run gets its own key');
+ assert.equal(calls[1].options.restoreOnly,false,'the fresh run is real research, not a restore');
+ const saved=JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items[0].rows;
+ assert.equal(saved.find(r=>r.id==='alpha').buyersRun,2,'the run key survives reload');
+ assert.equal(saved.find(r=>r.id==='beta').buyersRun,0,'the other company keeps its saved run');
+ // Reopening the scan later restores alpha's rerun and beta's original run.
+ w.LeadIntelWebsiteScanUI.refresh();await wait();
+ d.querySelector('#website-scanning-open').click();await wait();
+ assert.deepEqual({...calls[2].options.rowKeys},{alpha:'scan-r2',beta:'scan'},'restore follows each row\'s latest key');
+ assert.equal(calls[2].options.restoreOnly,true);
+ w.close();
+});
+test('a failed fresh start rolls the run key back so the saved result stays reachable',async()=>{
  const w=runtime();await wait();
  const row={id:'alpha',name:'Alpha',website:'https://alpha.example/',sourceUrl:'https://list.example',quote:'q',selected:true,rankedBuyers:true,crmId:'crm-alpha',identityStatus:'verified',identityUrl:'https://alpha.example/'};
  w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify({websiteScans:{activeId:'scan',items:[{id:'scan',url:'https://list.example',scopedBuyers:true,rows:[row]}]}}));
- const calls=[];w.LeadIntelDiscoveryUI={openWebsiteBuyers:(rows,host,current,options)=>{calls.push({rows:rows.map(r=>r.id),options});}};
+ w.LeadIntelDiscoveryUI={openWebsiteBuyers:(rows,host,current,options)=>{if(!options.restoreOnly)setTimeout(()=>options.onRowFailed?.(rows[0]),0);}};
  w.dispatchEvent(new w.CustomEvent('leadintel:workspace-changed'));await wait();
  const d=w.document;d.querySelector('#website-scanning-open').click();await wait();
- assert.equal(calls[0].options.scanId,'scan','first restore uses the base key');
- assert.equal(calls[0].options.restoreOnly,true);
- // The Run again button lives in the buyers panel rendered by discovery-ui; drive the same action.
  const panel=d.getElementById('website-buyer-results');
- panel.innerHTML='<button type="button" data-scan-action="rerun-buyers">Run again</button>';
+ panel.innerHTML='<article data-buyer-company="alpha.example"><button type="button" data-scan-action="rerun-buyers">Run again</button></article>';
  panel.querySelector('[data-scan-action="rerun-buyers"]').click();await wait();
- assert.equal(calls.length,2,'Run again opened a fresh run');
- assert.equal(calls[1].options.scanId,'scan-r2','fresh run gets its own scan key');
- assert.equal(calls[1].options.restoreOnly,false,'the fresh run is real research, not a restore');
- assert.equal(JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items[0].buyersRun,2,'the run key survives reload');
- // Reopening the scan later restores the rerun, not the replaced saved job.
- w.LeadIntelWebsiteScanUI.refresh();await wait();
- d.querySelector('#website-scanning-open').click();await wait();
- assert.equal(calls[2].options.scanId,'scan-r2','restore follows the latest run key');
- assert.equal(calls[2].options.restoreOnly,true);
+ assert.equal(JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items[0].rows[0].buyersRun,0,'the counter rolled back after the failed start');
  w.close();
 });

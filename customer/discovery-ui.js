@@ -5209,7 +5209,7 @@ function websiteShortlistProgress(view,job,message){
   const left=ticking?shortlistRemainingMs(job,step):0;
   const eta=ticking?(left<60000?'Less than a minute left':'About '+Math.ceil(left/60000)+' min left'):'';
   const lines=ticking?[`Step ${step+1} of ${SHORTLIST_STEPS.length} · ${eta}`,current.why,next?'Next: '+next.label.charAt(0).toLowerCase()+next.label.slice(1):'Next: your list of managers with their contact details']:[];
-  const rerun=savedRun&&!message?'<div class="shortlist-rerun"><button type="button" class="secondary-btn small" data-scan-action="rerun-buyers">Run again</button><small>Run again starts a fresh free search and replaces this saved result.</small></div>':'';
+  const rerun=savedRun&&!message?'<div class="shortlist-rerun"><button type="button" class="secondary-btn small" data-scan-action="rerun-buyers">Run again</button><small>Run again starts a fresh free search for this company and replaces its saved result.</small></div>':'';
   return `<section class="shortlist-progress" aria-label="Buyer search progress"><div><strong role="status">${esc(label)}</strong>${elapsed}</div><progress aria-label="Buyer search steps completed" max="${SHORTLIST_STEPS.length}" value="${active?step:SHORTLIST_STEPS.length}"></progress>${lines.map(line=>'<small>'+esc(line)+'</small>').join('')}${rerun}</section>`;
 }
 function updateShortlistClock(view){
@@ -5317,19 +5317,19 @@ function websiteBuyerClick(event){
       if(!(candidate.people||[]).some(p=>String(p.id)===id))candidate.people.push({...person});
       const selection={id};view.profiles.set(candidate.crmId,selection);result.editedPeople.add(id);renderWebsiteBuyerPanel();
       const current=()=>websiteBuyerPanel===view&&view.isCurrent()&&view.profiles.get(candidate.crmId)===selection;
-      void runDurableBuyerResearch(candidate,{personIds:[id],shortlistId:result.job.id,retryIdentityJobId:retry?selectedProfile.job.id:undefined,parentScanId:view.scanId,isCurrent:current,onError:message=>{selection.error=message;if(current())renderWebsiteBuyerPanel();}});
+      void runDurableBuyerResearch(candidate,{personIds:[id],shortlistId:result.job.id,retryIdentityJobId:retry?selectedProfile.job.id:undefined,parentScanId:view.keys.get(candidate.crmId)||view.scanId,isCurrent:current,onError:message=>{selection.error=message;if(current())renderWebsiteBuyerPanel();}});
       return;
     }
     if(button.dataset.readStaff){
       button.disabled=true;button.textContent='Reading staff directory…';
-      void runDurableBuyerResearch(candidate,{readStaff:true,jobId:button.dataset.readStaff,scanId:view.scanId,isCurrent:()=>websiteBuyerPanel===view&&view.isCurrent(),onError:message=>showToast(message)}).finally(()=>{if(websiteBuyerPanel===view)renderWebsiteBuyerPanel();});
+      void runDurableBuyerResearch(candidate,{readStaff:true,jobId:button.dataset.readStaff,scanId:view.keys.get(candidate.crmId)||view.scanId,isCurrent:()=>websiteBuyerPanel===view&&view.isCurrent(),onError:message=>showToast(message)}).finally(()=>{if(websiteBuyerPanel===view)renderWebsiteBuyerPanel();});
       return;
     }
     if(button.dataset.personId)view.results.get(candidate.crmId)?.editedPeople.add(button.dataset.personId);
     pipelineClickHandler?.(event);
   }
 }
-function openWebsiteBuyers(rows,host,isCurrent,{restoreOnly=false,clickedAt,scanId=null,legacyScan=false}={}){
+function openWebsiteBuyers(rows,host,isCurrent,{restoreOnly=false,clickedAt,scanId=null,rowKeys=null,legacyScan=false,onRowFailed}={}){
   ensureDiscoveryMounted({refreshCrm:false,preloadMessages:false});
   if(!crmAuthenticated()||!isCurrent())throw Error('Sign in to the selected workspace before finding buyers.');
   if(bridge()?.conflict)throw Error('Resolve workspace synchronization before finding buyers.');
@@ -5350,15 +5350,20 @@ function openWebsiteBuyers(rows,host,isCurrent,{restoreOnly=false,clickedAt,scan
   }
   saveDiscovery();
   const startedAt=restoreOnly?null:Date.now()-(Number.isFinite(clickedAt)?Math.max(0,performance.now()-clickedAt):0);
-  const view={rows,host,isCurrent,scanId,startedAt,openedAt:Date.now(),results:new Map(),messages:new Map(),profiles:new Map(),context:discoveryOperationContext()};websiteBuyerPanel=view;
+  const view={rows,host,isCurrent,scanId,startedAt,openedAt:Date.now(),keys:new Map(),results:new Map(),messages:new Map(),profiles:new Map(),context:discoveryOperationContext()};websiteBuyerPanel=view;
   host.hidden=false;host.onclick=websiteBuyerClick;renderWebsiteBuyerPanel();
   for(const row of rows){
     const candidate=discovery.selectedProspects.find(item=>item.crmId===row.crmId&&canonicalDomain(item.domain)===canonicalDomain(row.website));
     if(scanId){
+      const rowKey=rowKeys?.[row.id]||scanId;
+      view.keys.set(row.crmId,rowKey);
       const current=()=>websiteBuyerPanel===view&&isCurrent()&&!host.hidden;
-      const onError=message=>{if(current()){view.messages.set(row.crmId,message);renderWebsiteBuyerPanel();}};
-      void runDurableBuyerResearch(candidate,{scanId,clickedAt,restore:restoreOnly,fullResearch:!restoreOnly,decisionMakers:!restoreOnly,isCurrent:current,onError}).then(found=>{
-        if(!found&&current()&&!view.messages.has(row.crmId))onError('No buyer run was saved for this scan. Choose Find buyers to start it.');
+      // A fresh run's new key is only kept once the server accepts the start; onRowFailed rolls it back.
+      const onError=message=>{if(!restoreOnly)onRowFailed?.(row);if(current()){view.messages.set(row.crmId,message);renderWebsiteBuyerPanel();}};
+      void runDurableBuyerResearch(candidate,{scanId:rowKey,clickedAt,restore:restoreOnly,fullResearch:!restoreOnly,decisionMakers:!restoreOnly,isCurrent:current,onError}).then(found=>{
+        if(found)return;
+        if(!restoreOnly)onRowFailed?.(row);
+        if(current()&&!view.messages.has(row.crmId)){view.messages.set(row.crmId,'No buyer run was saved for this scan. Choose Find buyers to start it.');renderWebsiteBuyerPanel();}
       });
     }else if(restoreOnly||candidate.buyerResearchJob?.id&&['running','queued'].includes(candidate.buyerResearchJob.status))void runDurableBuyerResearch(candidate,{restore:true,legacyScan});
     else void findPotentialDecisionMakers(candidate.domain,{explicitSelection:true,decisionMakers:true});
