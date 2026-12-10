@@ -119,3 +119,18 @@ test('a cued turn skips the planning shortcut: one main-prompt call with full co
   assert.deepEqual(result.memory_candidates,[{kind:'decision',value:'Sākam ar piena pārstrādes uzņēmumiem Latvijā.',due:''},{kind:'reminder',value:'Pajautāt Edgaram par pilota lēmumu.',due:'2026-11-03'}]);
   assert.equal(result.memory_candidates_returned,2,'the turn reports how many candidates the model returned before normalization');
 });
+
+test('a fresh workspace with a saved profile is seeded 2-3 profile facts once, and archived seeds stay archived',async t=>{
+ const {buyerJobsFixture,workspaceId}=await import('./buyer-research-jobs-fixture.mjs');
+ const f=await buyerJobsFixture(t);
+ const {seedCopilotMemoriesFromProfile,listCopilotMemories,archiveCopilotMemory}=await import('../src/copilot-memory.js');
+ const seeded=await seedCopilotMemoriesFromProfile(f.env,workspaceId);
+ assert.ok(seeded.length>=2&&seeded.length<=3,'2-3 facts are seeded');
+ const memories=await listCopilotMemories(f.env,workspaceId);
+ assert.ok(memories.some(m=>m.kind==='fact'&&/Fixture seller/.test(m.value)));
+ assert.ok(memories.some(m=>/Sweden/.test(m.value)));
+ assert.ok(memories.every(m=>m.value.startsWith('From saved profile:')));
+ await archiveCopilotMemory(f.env,{workspaceId,memoryId:memories[0].id});
+ assert.equal((await seedCopilotMemoriesFromProfile(f.env,workspaceId)).length,0,'seeding never repeats');
+ assert.equal((await listCopilotMemories(f.env,workspaceId)).length,memories.length-1);
+});
