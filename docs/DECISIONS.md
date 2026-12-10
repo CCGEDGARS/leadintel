@@ -2,6 +2,12 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-09 — Test inbox mode: a test follow-up in the same Gmail thread
+- **Decided by:** Edgars ("Build test inbox mode", 9 Dec 2026), to close the last "finished" gate for Ercon: one approved email in a test inbox with follow-up working.
+- **Decision:** *Send test email* (Messages and Delivery) can also schedule **one** test follow-up. It is sent by the per-minute scheduler as a reply in the same Gmail thread (In-Reply-To/References, same threadId) after 2–4320 minutes, and is stopped by any reply in that thread. Owner only; never to an address that is a CRM contact, on a CRM company domain or suppressed (checked when scheduling and again before sending); never to the sending Gmail itself (a self-reply cannot be told apart from our own message). Uncertain outcomes are held, never retried. State lives on `gmail_test_messages` (migration 0093), so test traffic never enters campaign, CRM, conversation or suppression tables.
+- **Why:** real sends and supervised follow-ups require a CRM contact whose address is on the company's domain and provider- or source-confirmed (`customer/contact-confirmation-policy.js`). A test inbox can never pass that, and loosening it would weaken the guard that protects real prospects. The test path reuses the same Gmail primitives (`buildMimeMessage`, `sendGmailMessage`, `fetchGmailThread`, `normalizeInboundReplies`) as the real follow-up and reply-detection path.
+- **Not proven by this:** the CRM-bound guards of the real campaign send and conversation plan. Those stay covered by the existing controlled-Gmail tests.
+
 ## 2026-12-08 — Production watch: runtime logs on, scheduled-task and stuck-send alerts
 - **Decided by:** Claude (lead engineer), from the 8 Dec roadmap; Edgars approved the no-key improvement batch ("deploy").
 - **Decision:** Workers Logs is enabled for `leadintel-api`. A GitHub workflow reads aggregate scheduler receipts and stuck-send counts from production D1 every 30 minutes and opens one issue when something needs a person, closing it when healthy. See `docs/ACCESS.md`.
