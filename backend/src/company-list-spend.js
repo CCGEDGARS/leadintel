@@ -64,6 +64,39 @@ export function reserveReasoning(state, model, text, maxOutput, {enforceLimit=tr
     }
   };
 }
+// AI web searches (OpenAI/Anthropic/Gemini grounded search) run on the workspace's selected research
+// model, not the bulk tier. Owner rule, 9 Dec 2026: a list run stops only at the target or the $5 reasoning
+// checkpoint, so each AI web search is charged to the same ledger instead of pausing at a three-search cap.
+// Before the call: reserve a model-aware worst case for every provider that may answer (main researcher and
+// its one fallback): 30k input tokens (query plus returned search content), 15k output tokens (Anthropic's
+// three 5k turns; OpenAI caps at 4k) and a $0.035 search fee (the highest published per-search fee among the
+// three). After the call: replace the reservation with measured usage per attempt; an attempt that ran
+// without usage (failed or cut off) keeps its worst case. A model without a price reserves $1 per attempt.
+export const groundedSearchFee = 35000;            // $0.035 in millionths
+const groundedInput = 30000, groundedOutput = 15000;
+function groundedWorstCase(model) {
+  return (rates.has(model) ? price(model, groundedInput, groundedOutput) : spendIncrement) + groundedSearchFee;
+}
+function groundedActual(attempt) {
+  const input = Number(attempt?.usage?.input_tokens) || 0, output = Number(attempt?.usage?.output_tokens) || 0;
+  if (!rates.has(attempt?.model) || input + output <= 0) return groundedWorstCase(attempt?.model);
+  return price(attempt.model, input, output) + groundedSearchFee;
+}
+export function reserveGroundedSearch(state, models = []) {
+  const ledger = spendLedger(state);
+  const list = models.length ? models : [undefined];
+  const reserved = list.reduce((sum, model) => sum + groundedWorstCase(model), 0);
+  if (ledger.used + reserved > ledger.limit) throw pause('Research paused before the next AI web search would exceed the estimated reasoning budget.');
+  ledger.used += reserved;
+  return {reserved};
+}
+export function settleGroundedSearch(state, ticket, attempts = []) {
+  if (!ticket || ticket.settled) return;
+  ticket.settled = true;
+  const ledger = spendLedger(state);
+  const actual = (attempts || []).reduce((sum, attempt) => sum + groundedActual(attempt), 0);
+  ledger.used += actual - ticket.reserved;
+}
 export function researchPrompt(prompt) {
   if (!prompt.pages) return prompt;
   const pages = prompt.pages.map(({url, text, links = []}) => ({
