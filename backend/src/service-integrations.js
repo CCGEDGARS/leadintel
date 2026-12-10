@@ -566,6 +566,8 @@ export async function handleServiceIntegrationRoute(request,env,cors={}){
     const access=await requireMember(request,env,workspaceId,['owner']);if(access.error)return error(access.error,access.status,cors);
     const body=await request.json().catch(()=>null);const provider=normalizeProvider(body?.provider);if(!provider)return error('Unsupported service provider',400,cors);
     const result=await env.DB.prepare(`DELETE FROM workspace_service_integrations WHERE workspace_id=? AND provider=?`).bind(workspaceId,provider).run();
+    // Disconnecting Perplexity frees any researcher role assigned to it (back to Automatic).
+    if(provider==='perplexity')await env.DB.prepare(`UPDATE workspace_research_settings SET primary_provider=CASE WHEN primary_provider='perplexity' THEN NULL ELSE primary_provider END,secondary_provider=CASE WHEN secondary_provider='perplexity' THEN NULL ELSE secondary_provider END,updated_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND (primary_provider='perplexity' OR secondary_provider='perplexity')`).bind(workspaceId).run().catch(()=>{});
     await audit(env,{workspaceId,userId:access.user.id,type:'service.provider_disconnected',provider,metadata:{operation_id:operationId}});
     return json({disconnected:Number(result?.meta?.changes||0)>0,provider,fallback:false},200,cors);
   }

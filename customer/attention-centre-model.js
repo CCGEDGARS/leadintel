@@ -86,20 +86,26 @@
     const saved=status.ai?.research_settings||{};
     if(saved.unavailable)return {main:null,second:null,connected,unavailable:true};
     const active=status.ai?.providers?.find(row=>row.active)?.provider;
-    if(!saved.primary_provider&&connected.length===1&&connected[0]===saved.secondary_provider)return {main:connected[0],second:null,connected};
-    const main=saved.primary_provider||[active,...connected].find(p=>p!==saved.secondary_provider&&connected.includes(p));
-    const second=saved.secondary_provider||connected.find(p=>p!==main);
-    return {main,second,connected};
+    // Mirror the backend: a saved role whose provider is disconnected is an open role (Automatic).
+    // The stale selection is kept so the pre-flight notice can name the substitution.
+    const staleMain=saved.primary_provider&&!connected.includes(saved.primary_provider)?saved.primary_provider:null;
+    const staleSecond=saved.secondary_provider&&!connected.includes(saved.secondary_provider)?saved.secondary_provider:null;
+    const primary=staleMain?null:saved.primary_provider;
+    const secondary=staleSecond?null:saved.secondary_provider;
+    if(!primary&&connected.length===1&&connected[0]===secondary)return {main:connected[0],second:null,connected,staleMain,staleSecond};
+    const main=primary||[active,...connected].find(p=>p!==secondary&&connected.includes(p));
+    const second=secondary||connected.find(p=>p!==main);
+    return {main,second,connected,staleMain,staleSecond};
   }
   function researchProviderNotice(status={},mode='deep'){
     if(!status||(!status.ai&&!status.services))return '';
-    const {main,second,connected,unavailable}=researchRoles(status);
+    const {main,second,connected,unavailable,staleMain,staleSecond}=researchRoles(status);
     if(unavailable)return 'Researcher settings could not be loaded.';
     const parts=[],name=id=>({openai:'OpenAI',anthropic:'Claude',gemini:'Gemini',perplexity:'Perplexity'})[id]||id;
     if(!providerConnected(status,'firecrawl'))parts.push('Firecrawl is not connected: no evidence can be extracted. Connect it in Settings before starting.');
-    if(!main)parts.push('No AI research provider is connected: page discovery will run on Firecrawl search only.');
-    else parts.push(connected.includes(main)?`Page discovery: ${name(main)}.`:`Selected main researcher ${name(main)} is disconnected.`);
-    if(mode!=='quick')parts.push(!main||!second?'Independent review skipped — no separate second researcher.':connected.includes(second)?`Evidence review: ${name(second)} will check the collected passages.`:`Selected reviewer ${name(second)} is disconnected. Review research settings.`);
+    if(!main)parts.push(staleMain?`Selected main researcher ${name(staleMain)} is disconnected and no other provider is connected: page discovery will run on Firecrawl search only.`:'No AI research provider is connected: page discovery will run on Firecrawl search only.');
+    else parts.push(staleMain?`Selected main researcher ${name(staleMain)} is disconnected — page discovery falls back to ${name(main)}.`:`Page discovery: ${name(main)}.`);
+    if(mode!=='quick')parts.push(!main||!second?'Independent review skipped — no separate second researcher.':staleSecond?`Selected reviewer ${name(staleSecond)} is disconnected — ${name(second)} will check the collected passages.`:`Evidence review: ${name(second)} will check the collected passages.`);
     return parts.join(' ');
   }
   return {aiProviderIssueFromResearch,providerCreditIssues,providerConnectionIssues,healthSummary,buildAttentionItems,providerConnected,researchRoles,researchProviderNotice,syncBudgetNotice};
