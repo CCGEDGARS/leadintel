@@ -6,6 +6,8 @@
 // Privacy rules (hard): never store or return API keys, provider response bodies or customer
 // content. Messages are sanitised and bounded on write AND on read, because legacy error
 // columns were written before this module existed.
+import {sha256} from './security.js';
+
 const MESSAGE_LIMIT=300;
 const RETENTION_DAYS=30,RETENTION_ROWS=5000;
 const SOURCES=new Set(['http','webhook','scheduler','sync','client','other']);
@@ -135,16 +137,27 @@ export async function ownerErrorsSnapshot(db,{days=7,workspaceId=null,now=new Da
 
 const json=(value,status=200,cors={})=>new Response(JSON.stringify(value),{status,headers:{...cors,'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 
+// Read-only report token for the daily AI supervisor (owner decision, 10 Dec 2026).
+// The secret lives in the Worker secret SUPERVISOR_REPORT_TOKEN and is never stored or
+// echoed. A valid token grants ONLY the aggregated summary (no error list), GET only.
+// Comparison is over SHA-256 digests so string timing reveals nothing about the secret.
+export async function reportTokenValid(env,presented){
+  const secret=typeof env?.SUPERVISOR_REPORT_TOKEN==='string'?env.SUPERVISOR_REPORT_TOKEN.trim():'';
+  const token=typeof presented==='string'?presented.trim():'';
+  if(secret.length<32||!token)return false;
+  return (await sha256(token))===(await sha256(secret));
+}
+
 // GET /api/access/errors?days=7&workspace=<id>&format=summary — platform administrators only.
 // The caller (handleAccessRoute) authenticates the session AND enforces the platform-admin gate
 // before delegating here, exactly as it does for /api/access/storage-plans.
-export async function ownerErrorsAdmin(request,env,cors){
+export async function ownerErrorsAdmin(request,env,cors,{summaryOnly=false}={}){
   if(request.method!=='GET')return json({error:'Method not allowed'},405,{...cors,Allow:'GET'});
   const url=new URL(request.url);
   const workspace=bounded(url.searchParams.get('workspace'),160)||null;
   try{
     const snapshot=await ownerErrorsSnapshot(env.DB,{days:url.searchParams.get('days'),workspaceId:workspace});
-    if(url.searchParams.get('format')==='summary'){
+    if(summaryOnly||url.searchParams.get('format')==='summary'){
       const {errors,...summary}=snapshot;
       return json({...summary,groups:summary.groups.slice(0,25)},200,cors);
     }
