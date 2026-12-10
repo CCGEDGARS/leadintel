@@ -10318,6 +10318,20 @@
       "contains": []
     },
     {
+      "id": "owner-errors-private",
+      "type": "text",
+      "url": "/api/access/errors",
+      "status": 401,
+      "contains": []
+    },
+    {
+      "id": "owner-errors-script",
+      "type": "text",
+      "url": "/admin/errors.js",
+      "status": 200,
+      "contains": ["Errors across all workspaces", "/api/access/errors", "platform administrators"]
+    },
+    {
       "id": "storage-admin-editor",
       "type": "text",
       "url": "/admin/storage-plans.js",

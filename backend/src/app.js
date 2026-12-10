@@ -24,6 +24,7 @@ import {runSavedFlows} from './saved-flow-runner.js';
 import {handleApprovedWorkflowRoute} from './approved-workflow-routes.js';
 import {runApprovedWorkflows} from './approved-workflow-runner.js';
 import core from './index.js';
+import {recordPlatformError} from './owner-errors.js';
 import {allowedOrigin,corsHeaders} from './security.js';
 import {handleAiRoute} from './ai-routes.js';
 import {handleServiceIntegrationRoute,withWorkspaceServiceCredentials} from './service-integrations.js';
@@ -69,10 +70,10 @@ export default {
     if(['/api/buyers/research','/api/buyers/research/free'].includes(url.pathname)&&request.method==='POST')env=withBookInvocationBudget(env);
     env=withWorkspaceStorage(env);
     if(url.pathname.startsWith('/api/webhooks/calendly/')){
-      try{return await handleCalendlyWebhook(request,env);}catch(cause){console.error(cause);return new Response(JSON.stringify({error:'Internal server error'}),{status:500,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});}
+      try{return await handleCalendlyWebhook(request,env);}catch(cause){console.error(cause);await recordPlatformError(env,{source:'webhook',category:'uncaught_exception',route:url.pathname,method:request.method,httpStatus:500,message:cause?.message});return new Response(JSON.stringify({error:'Internal server error'}),{status:500,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});}
     }
     if(url.pathname==='/api/webhooks/apollo/crm-contact'){
-      try{return await handleApolloCrmWebhook(request,env,{});}catch(cause){console.error(cause);return new Response(JSON.stringify({error:'Internal server error'}),{status:500,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});}
+      try{return await handleApolloCrmWebhook(request,env,{});}catch(cause){console.error(cause);await recordPlatformError(env,{source:'webhook',category:'uncaught_exception',route:url.pathname,method:request.method,httpStatus:500,message:cause?.message});return new Response(JSON.stringify({error:'Internal server error'}),{status:500,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});}
     }
     const origin=allowedOrigin(request,env.APP_ORIGIN);
     const cors=corsHeaders(origin);
@@ -137,7 +138,10 @@ export default {
       const saas=await handleSaasRoute(request,runtimeEnv,cors);if(saas)return saas;
       return core.fetch(request,runtimeEnv);
     }catch(cause){
-      const storageError=storageErrorResponse(cause,cors);if(storageError)return storageError;console.error(cause);return new Response(JSON.stringify({error:'Internal server error'}),{status:500,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...cors}});
+      const storageError=storageErrorResponse(cause,cors);if(storageError)return storageError;console.error(cause);
+      // The owner error log must see every crashed request; recordPlatformError never throws.
+      await recordPlatformError(env,{workspaceId:url.searchParams.get('workspace_id'),source:'http',category:'uncaught_exception',route:url.pathname,method:request.method,httpStatus:500,message:cause?.message});
+      return new Response(JSON.stringify({error:'Internal server error'}),{status:500,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...cors}});
     }
   },
   async scheduled(controller,env,ctx,jobs=scheduledJobs){
