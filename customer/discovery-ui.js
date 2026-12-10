@@ -4663,12 +4663,13 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
           // A former officer (e.g. "Past President") is background, not a buyer: shown apart, not one of the ten.
           (former?formerPeople:person.opportunityScope?.status==='review_required'?review:current).push(person);
         }
-        // Owner spec 2 Dec 2026: show up to ten managers in one list, each with the contact details found. People whose
-        // employer on record is another company (owner, parent or investor) are shown apart and do not use a place.
+        // Owner spec 10 Dec 2026 (amends 2 Dec): rank up to ten managers; the four best-ranked show as cards and the
+        // rest stay in one collapsed list. People whose employer on record is another company (owner, parent or
+        // investor) are shown apart and do not use a place.
         const base=String(candidate.company||'').replace(/[®™]/g,'').trim().toLowerCase().split(/\s+/)[0];
         const elsewhere=person=>{const org=String(person.organization||'').toLowerCase();return Boolean(base&&org&&!org.includes(base));};
         const parents=[...current,...review].filter(elsewhere).slice(0,4);
-        const list=[...current,...review].filter(person=>!elsewhere(person)).slice(0,10),primary=list,ready=job&&['complete','needs_review'].includes(job.status);
+        const list=[...current,...review].filter(person=>!elsewhere(person)).slice(0,10),primary=list.slice(0,4),ready=job&&['complete','needs_review'].includes(job.status);
         const row=person=>{
           const profile=LeadIntelDiscovery.normalizeLinkedInUrl(person.publicLinkedinUrl||person.linkedin_url);
           const source=window.LeadIntelWebsiteScanning.safeUrl(person.publicNameUrl);
@@ -4696,7 +4697,7 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
         const result=websiteBuyerPanel.results.get(candidate.crmId);
         const progressPanel=websiteShortlistProgress(websiteBuyerPanel,result.job,websiteBuyerPanel.messages.get(candidate.crmId)||startError);
         const other=list.slice(primary.length),parentHtml=parents.length?group(parents,'at the owner or parent company'):'',formerHtml=formerPeople.length?group(formerPeople.slice(0,4),formerPeople.length===1?'former officer · background contact':'former officers · background contacts'):'';
-        return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4>${progressPanel}${primary.length?group(primary,primary.length===1?'manager found':'managers found'):ready&&!list.length?'<p>No management contacts found in the checked sources.</p>':''}${other.length?'<details class="buyer-other-contacts"><summary>Show other contacts ('+other.length+')</summary>'+group(other,'other contacts')+'</details>':''}${parentHtml}${formerHtml}${staffHtml}${shortlistControl}${job?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
+        return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4>${progressPanel}${primary.length?group(primary,primary.length===1?'manager found':other.length?'top managers · '+list.length+' found':'managers found'):ready&&!list.length?'<p>No management contacts found in the checked sources.</p>':''}${other.length?'<details class="buyer-other-contacts"><summary>Show remaining managers ('+other.length+')</summary>'+group(other,'more managers')+'</details>':''}${parentHtml}${formerHtml}${staffHtml}${shortlistControl}${job?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
       }
       return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4>${window.LeadIntelAdditionalContacts?.evidenceImportControl?.(candidate)||''}${progress}${rosterHtml}${startError?`<p role="status">${esc(startError)}</p>`:''}${recommendedPeople.length?researchSummary+buyerGroupHtml(recommendedPeople,'priority buyers','Ranked for the selected company and buyer roles')+compactBuyersHtml:people.length?'<p>No recommended buyers yet.</p>'+compactBuyersHtml:peopleHtml}${pendingBuyerIdentitiesHtml(candidate,Math.max(0,10-people.length))}${shortlistControl}${candidate.buyerResearchJob?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
     }
