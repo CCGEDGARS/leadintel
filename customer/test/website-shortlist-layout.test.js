@@ -3,9 +3,9 @@ const D=require('../discovery-engine.js');
 const source=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
 // Owner spec 10 Dec 2026: the website scan's Find buyers ranks up to ten managers,
 // shows the four best as cards and keeps the rest in one collapsed list.
-function render(count){
+function render(count,{diagnostics}={}){
  const people=Array.from({length:count},(_,i)=>({id:String(i),name:`Anna Buyer${i}`,publicName:`Anna Buyer${i}`,publicNameUrl:'https://example.com/kontakt',title:i%2?'Project Manager':'Procurement Director',organization:'Example'}));
- const candidate={domain:'example.com',company:'Example',crmId:'c1',websiteShortlist:true,people,peopleStatus:'complete',buyerRoles:['Procurement Director'],buyerDiscovery:{},buyerResearchJob:{id:'job1',status:'complete',revision:1}};
+ const candidate={domain:'example.com',company:'Example',crmId:'c1',websiteShortlist:true,people,peopleStatus:'complete',buyerRoles:['Procurement Director'],buyerDiscovery:{},buyerResearchJob:{id:'job1',status:'complete',revision:1},...(diagnostics?{buyerResearchProgress:{diagnostics}}:{})};
  const ctx={
   buyerCardLayouts:new WeakMap(),buyerRecheckLayouts:new WeakSet(),bridge:()=>null,
   verifiedBuyerEmail:()=>'',LeadIntelDiscovery:D,canonicalDomain:D.canonicalDomain,
@@ -41,6 +41,23 @@ test('nine managers render as four top cards and a collapsed list of five',()=>{
  assert.match(details.querySelector('summary').textContent,/Show remaining managers \(5\)/);
  assert.equal(details.querySelectorAll('.website-shortlist-person').length,5,'all remaining managers stay reachable');
  assert.equal(doc.querySelectorAll('[data-open-scan-person]').length,9,'every manager keeps an Open button');
+ dom.window.close();
+});
+// Owner, 10 Dec 2026 (nordisk-staal.dk): a checked website that names nobody is a
+// finding, not a failure — say so and name where the listed people came from.
+test('a checked website with no staff names says so instead of reading as a failure',()=>{
+ const {dom,doc}=render(2,{diagnostics:[{code:'staff_directory_checked',reason:'No readable staff cards were found on the official website.'}]});
+ const note=[...doc.querySelectorAll('p')].find(p=>/publishes no staff names/.test(p.textContent));
+ assert.ok(note,'the no-staff finding is stated plainly');
+ assert.match(note.textContent,/Apollo Free, the business register and public web search/);
+ assert.match(note.querySelector('button[data-read-staff]').textContent,/Check the website again/);
+ dom.window.close();
+});
+test('an unread staff directory keeps the original wording and retry button',()=>{
+ const {dom,doc}=render(2,{diagnostics:[{code:'staff_directory_checked',reason:'The official staff directory could not be read.'}]});
+ const note=[...doc.querySelectorAll('p')].find(p=>/could not be read/.test(p.textContent));
+ assert.ok(note);assert.match(note.querySelector('button[data-read-staff]').textContent,/Read company staff directory/);
+ assert.equal(doc.querySelector('p')?.textContent.includes('publishes no staff names'),false);
  dom.window.close();
 });
 test('four or fewer managers render without a collapsed list',()=>{

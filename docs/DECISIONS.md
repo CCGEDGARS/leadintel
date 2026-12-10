@@ -2,6 +2,11 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-10 — Scan buyers: a website that names nobody is a finding, not a failure
+- **Decided by:** Edgars' audit ask (10 Dec 2026); live check of nordisk-staal.dk showed the site publishes no named people anywhere, so "No readable staff cards" was correct but read as a broken scan.
+- **Decision:** when the staff-directory check completed and found no cards, the scan panel says the website was checked and publishes no staff names, and that listed people come from Apollo Free, the business register and public web search with their sources. The retry button stays, relabelled "Check the website again". A directory that could not be read keeps the original wording.
+- **Why:** the user must be able to tell "this company hides its people" from "LeadIntel failed", or every no-staff site looks like a bug.
+
 ## 2026-12-10 — Buyer profile: five status chips; grey email/phone chips start the paid lookup
 - **Decided by:** Edgars (10 Dec 2026, Rebuild buyer shortlist thread).
 - **Decision:** an opened buyer profile from the website scan leads with five chips — first name, surname, work email, work phone, LinkedIn. Green = found by free research, with its source; amber = free checks still running; grey = not found, and for email and phone the chip itself is the explicit paid click (Apollo first, then Treg), routed through the same handlers as the Paid email / Paid phone buttons. Name chips never start a paid lookup; the LinkedIn chip's action is the free Refresh. While the full name is unresolved, the paid chips stay locked and the reason is shown under the strip.
