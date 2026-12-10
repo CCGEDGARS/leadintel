@@ -47,3 +47,24 @@ test('a heading-in-anchor staff card read directly keeps the name, title, phone 
  assert.equal(contact('Jan Eksempel').phone,'23 41 86 58');
  assert.equal(people.find(p=>(p.publicName||p.name)==='Jan Eksempel').title,'Beregner');
 });
+
+// Codex P1 on PR 1226: isolating every anchor would tear "Telefon: [40 13 00 01](tel:…)" off its
+// label line, which nestedStaffCards needs whole. An inline link stays beside its label.
+test('an inline Telefon label keeps its tel link on the same line and the published phone survives',async()=>{
+ const inlinePage='<!doctype html><html><head><title>Kontakt</title></head><body><div class="card">'
+  +'<h3>Bente Eksempel</h3><p>Indkøbschef</p>'
+  +'<p>Telefon: <a href="tel:40130001">40 13 00 01</a></p>'
+  +'<p>E-mail: <a href="mailto:be@example-byg.dk">be@example-byg.dk</a></p>'
+  +'</div></body></html>';
+ const original=globalThis.fetch;
+ globalThis.fetch=async()=>new Response(inlinePage,{status:200,headers:{'content-type':'text/html; charset=UTF-8'}});
+ let data;try{data=(await fetchDirectPublicPage('https://example-byg.dk/kontakt/')).data;}finally{globalThis.fetch=original;}
+ assert.match(data.markdown,/Telefon: \[40 13 00 01\]\(tel:40130001\)/);
+ const read={url:data.metadata.url,markdown:data.markdown,sourceRead:true,extractedAt:new Date().toISOString(),metadata:data.metadata};
+ const input={company:'Example Byg A/S',domain:'example-byg.dk'};
+ const people=D.mergeBuyerPool([],websiteOfficialStaff(read,input),{});
+ const candidate={...input,people,buyerDiscovery:{pool:people}};
+ const bente=D.confirmedBuyerContactData(candidate,people.find(p=>(p.publicName||p.name)==='Bente Eksempel'));
+ assert.equal(bente.phone,'40 13 00 01');
+ assert.equal(bente.email,'be@example-byg.dk');
+});

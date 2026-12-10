@@ -178,8 +178,14 @@ function htmlText(html,baseUrl){
     const inline=label.replace(/<(?:br|hr)\b[^>]*>/gi,'\n').replace(/<\/(?:p|div|section|article|main|header|footer|nav|li|h[1-6]|tr)>/gi,'\n').replace(/<[^>]+>/g,' ')
       .replace(/#{1,6} +([^\n]+)/g,(_,text)=>{const name=clean(text.replace(/\*+/g,''));return name?'**'+name+'** ':' ';})
       .replace(/\s+/g,' ').trim();
-    // Each link stands on a line of its own, the shape the card readers know from Firecrawl's markdown.
-    return ['http:','https:','mailto:','tel:'].includes(target.protocol)?'\n['+inline+']('+target.href+')\n':inline;});
+    // A link whose label held block structure stands on a line of its own, the card shape the readers know
+    // from Firecrawl's markdown. A plain inline link stays beside its label ("Telefon: [40 13 00 01](tel:…)").
+    const block=/<\/?(?:h[1-6]|p|div|section|article|li|tr|br)\b/i.test(label);
+    // An image-only page link has no text once its tags are gone; writing "[](url)" would glue to the next
+    // link ("[](url)[24 89 87 52](tel:…)") and hide the card from the line readers.
+    if(!inline&&!['mailto:','tel:'].includes(target.protocol))return block?'\n':' ';
+    const link=['http:','https:','mailto:','tel:'].includes(target.protocol)?'['+inline+']('+target.href+')':inline;
+    return block?'\n'+link+'\n':link;});
   return decodeHtmlEntities(semantic.replace(/<(br|hr)\b[^>]*>/gi,'\n').replace(/<\/(p|div|section|article|main|header|footer|nav|li|h[1-6]|tr)>/gi,'\n').replace(/<[^>]+>/g,' ')).replace(/[ \t]+/g,' ').replace(/\s*\n\s*/g,'\n').replace(/\n{3,}/g,'\n\n').trim().slice(0,MAX_DIRECT_PAGE_CHARS);
 }
 function htmlMeta(html,name){
