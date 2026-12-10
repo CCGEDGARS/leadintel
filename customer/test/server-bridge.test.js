@@ -126,3 +126,38 @@ test('a failed startup read names what failed: HTTP status and path, or the erro
   const ok=await make(async()=>({response:{ok:true,status:200},payload:{workspaces:[]}}))('/api/workspaces',()=>true);
   assert.equal(ok.response.status,200);
 });
+
+test('returning to a tab refreshes a stale clean workspace and reconciles dirty changes at once (2026-12-10)',async()=>{
+  assert.match(bridge,/document\.addEventListener\('visibilitychange',\(\)=>\{void refreshWorkspaceOnReturn\(\)\.catch\(\(\)=>\{\}\);\}\);/);
+  const start=bridge.indexOf('let lastReturnFreshnessCheck=0;');
+  const end=bridge.indexOf("document.addEventListener('visibilitychange'");
+  assert.ok(start>=0&&end>start);
+  const src=bridge.slice(start,end);
+  const make=({visibility='visible',ready=true,conflict=false,resolving=false,dirty=false,fresh}={})=>{
+    const calls={saves:0,reloads:0,checks:0};
+    const run=new Function('document','bridge','hasDirtyLocalState','scheduleSave','workspaceFreshness','location',src+'\nreturn refreshWorkspaceOnReturn;')(
+      {visibilityState:visibility},
+      {ready,session:{authenticated:true},workspace:{id:'w'},conflict,resolvingSync:resolving},
+      ()=>dirty,
+      ()=>{calls.saves++;},
+      async()=>{calls.checks++;return fresh;},
+      {reload(){calls.reloads++;}}
+    );
+    return {run,calls};
+  };
+  // A clean tab behind the server rehydrates.
+  const stale=make({fresh:{checked:true,stale:true}});
+  await stale.run();assert.deepEqual(stale.calls,{saves:0,reloads:1,checks:1});
+  // The check is throttled: an immediate second return does nothing.
+  await stale.run();assert.deepEqual(stale.calls,{saves:0,reloads:1,checks:1});
+  // A current workspace is left alone.
+  const current=make({fresh:{checked:true,stale:false}});
+  await current.run();assert.deepEqual(current.calls,{saves:0,reloads:0,checks:1});
+  // Unsaved local changes reconcile through the normal save path instead of reloading.
+  const dirty=make({dirty:true});
+  await dirty.run();assert.deepEqual(dirty.calls,{saves:1,reloads:0,checks:0});
+  // Hidden tabs, open conflicts and unverified sessions never act.
+  for(const quiet of [make({visibility:'hidden'}),make({conflict:true}),make({resolving:true}),make({ready:false})]){
+    await quiet.run();assert.deepEqual(quiet.calls,{saves:0,reloads:0,checks:0});
+  }
+});
