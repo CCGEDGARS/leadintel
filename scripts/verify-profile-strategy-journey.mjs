@@ -74,8 +74,8 @@ export async function verifyProfileStrategyJourney({artifactDir='/tmp/leadintel-
      // autosave timer, so polling the server on a fixed clock races that timer
      // on loaded runners. Assert the client value first (a missing local value
      // is a product bug, not save lag), then force the save instead of racing.
-     const localEstimate=await p.evaluate(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_state')).market.researchCustomerEstimate?.value);
-     assert.equal(localEstimate,440,'client computed the customer estimate at research completion');
+     const localEstimate=await p.evaluate(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_state')).market.researchCustomerEstimate);
+     assert.equal(localEstimate?.value,440,'client computed the customer estimate at research completion: '+JSON.stringify(localEstimate));
      for(let i=0;i<120&&saved.market.researchCustomerEstimate?.value===undefined;i++){
        if(i%2===0)await p.evaluate(()=>{const b=document.getElementById('save-workspace');if(b&&!b.disabled)b.click();});
        await new Promise(r=>setTimeout(r,500));saved=(await f.getState()).payload.main;
