@@ -96,6 +96,9 @@ test('Nordic purchasing and estimating titles fill the procurement role without 
  const ids=result.people.map(p=>p.id);
  for(const id of ['indkob','kalk','beregner','tilbud','dept'])assert.ok(ids.includes(id),id+' in '+ids.join(','));
  assert.ok(!ids.includes('hr'),'a back-office department head does not fill a project role');
+ // Codex P2 on PR 1224: unbounded /tender/ matched Bartender; the alternatives are word-bounded now.
+ const withBartender=D.rankedBuyerShortlist([buyer('bar','Head Bartender')],profile,{company:'Example'});
+ assert.ok(!withBartender.people.some(p=>p.id==='bar'),'Bartender never fills the procurement role');
  // The purchasing lead reserves the procurement seat in the top four.
  const topFour=result.priorityIds;
  assert.ok(['indkob','kalk','beregner','tilbud'].some(id=>topFour.includes(id)),'a buying-function person holds a top-four place: '+topFour.join(','));
