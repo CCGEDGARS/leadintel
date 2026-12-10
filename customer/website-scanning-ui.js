@@ -134,6 +134,14 @@ async function act(action,id){
  if(action==='select-all'||action==='select-none'){closeContacts();snapshot?.rows.forEach(r=>r.selected=action==='select-all');persist();render();return;}
  if(action==='remove'){closeContacts();snapshot.rows=snapshot.rows.filter(r=>r.id!==id);persist();render();return;}
  if(action==='delete'){closeContacts();const deleteScope=scope(),deleteId=snapshot?.id;if(!(await (root.LeadIntelDialogs?.confirm('Delete this saved scan? Its CRM companies and saved buyer research are kept.')??false)))return;if(deleteScope!==scope()||snapshot?.id!==deleteId){status='Delete canceled because the active workspace or scan changed.';render();return;}const state=read(),c=collection();c.items=c.items.filter(v=>v.id!==deleteId);c.activeId=c.items[0]?.id||'';state.websiteScans=c;root.localStorage.setItem(KEY,JSON.stringify(state));root.dispatchEvent(new root.CustomEvent('leadintel:workspace-dirty'));snapshot=c.items[0]||null;urlDraft=snapshot?.url||'';nameDraft=snapshot?.name||'';status='Scan deleted. CRM records were preserved.';render();return;}
+ if(action==='buyers'&&(bridge()?.conflict||bridge()?.resolvingSync)){
+  // Fail before any website verification or CRM save: a sync conflict blocks openWebsiteBuyers at the end anyway.
+  status='Find buyers is paused by a workspace sync conflict. Open Workspace status and choose which version to keep: "Keep my local changes" keeps this scan; "Use server version" can replace local-only work with the server copy (a recovery copy of both versions stays downloadable).';
+  if(snapshot){snapshot.notice=status;persist();}
+  render();
+  if(d.getElementById('workspace-attention-drawer')?.hidden!==false)$('workspace-attention')?.click();
+  return;
+ }
  const ticket=scope();if(!ticket){status='Sign in before scanning websites.';render();return;}context=ticket;const flow=read().myFlow?.id;const current=()=>ticket===scope()&&read().myFlow?.id===flow;const operation=new AbortController();controller=operation;const timer=setTimeout(()=>operation.abort(),180000);busy=action;status='Preparing…';render();const progress=(message,row)=>{if(!current()||operation.signal.aborted)return;status=message;if(row&&snapshot){const i=snapshot.rows.findIndex(v=>v.id===row.id);if(i>=0)snapshot.rows[i]={...row};persist();}render();};
  try{
  if(action==='scan'){

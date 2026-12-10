@@ -161,3 +161,19 @@ test('website scan uses the saved brief and 12 answers, validates the quote, and
  d.querySelector('[data-scan-action="assess"]').click();await wait();assert.equal(d.querySelector('.website-scan-score-cell strong').textContent,'0/100');assert.equal(d.querySelector('.website-scan-score-cell .company-row-score').dataset.fitTone,'low');assert.equal(prompts.length,2);
  w.close();
 });
+
+test('a workspace sync conflict blocks Find buyers up front with visible guidance and no spend',async()=>{
+ const w=runtime();await wait();let requests=0,saved=0,openedStatus=0;
+ w.fetch=async()=>{requests++;throw Error('No verification requests are expected during a sync conflict');};
+ w.LeadIntelServerBridge.saveCrmCompany=async()=>{saved++;return {company:{id:'crm-x'}};};
+ w.LeadIntelServerBridge.conflict=true;
+ const trigger=w.document.createElement('button');trigger.id='workspace-attention';trigger.onclick=()=>openedStatus++;w.document.body.append(trigger);
+ w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify({websiteScans:{activeId:'scan',items:[{id:'scan',url:'https://www.liljassvets.se/',rows:[{id:'r1',name:'Liljas Svets',website:'https://www.liljassvets.se/',sourceUrl:'https://www.liljassvets.se/',quote:'Svets.',selected:true,identityStatus:'verified',identityUrl:'https://www.liljassvets.se/'}]}]}}));
+ w.LeadIntelWebsiteScanUI.refresh();
+ w.document.querySelector('#website-scanning-open').click();
+ w.document.querySelector('[data-scan-action="buyers"]').click();await wait();
+ assert.equal(requests,0);assert.equal(saved,0);assert.equal(openedStatus,1);
+ assert.match(w.document.querySelector('#website-scanning-status').textContent,/sync conflict/i);
+ assert.equal(w.document.querySelector('[data-scan-action="buyers"]').disabled,false);
+ w.LeadIntelServerBridge.conflict=false;w.close();
+});
