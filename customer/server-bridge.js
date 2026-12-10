@@ -446,6 +446,9 @@
         if(result.saved){showToast('Your local changes are now saved. A recovery copy of both versions is available.');return {resolved:true,source,...result};}
         if(!result.conflict)throw new Error('Workspace save was not completed; retry recovery');
       }
+      // Three attempts failed without an exception. Without a message this
+      // reads as a dead button; say what happened and what to do next.
+      renderConflictActions();setStatus('Sync conflict · retry needed','error');showToast('The workspace changed again while saving your choice. Close other LeadIntel tabs and devices, then click your choice once more. Both versions remain preserved.');
       return {resolved:false,source,saved:false,conflict:true};
     }catch(cause){
       if(bridge.workspace?.id!==workspaceId)return {resolved:false,source,saved:false,reason:'workspace_changed'};
@@ -453,8 +456,27 @@
     }finally{setConflictBusy(false);}
   }
   function setConflictBusy(busy){bridge.resolvingSync=busy;for(const element of document.querySelectorAll?.('.step-view, .sidebar, [role=dialog]')||[]){if(busy){element.dataset.syncWasInert=String(element.inert);element.inert=true;}else if(element.dataset.syncWasInert!==undefined){element.inert=element.dataset.syncWasInert==='true';delete element.dataset.syncWasInert;}}if(busy)root.dispatchEvent(new CustomEvent('leadintel:sync-resolving'));for(const id of ['server-use-server','server-keep-local']){const button=document.getElementById(id);if(button)button.disabled=busy;}document.getElementById('server-conflict-actions')?.setAttribute('aria-busy',String(busy));if(!busy)root.dispatchEvent(new CustomEvent('leadintel:sync-settled'));}
-  function resolveConflictUseServer(){if(!conflictResolution)conflictResolution=resolveSyncConflict('server').finally(()=>{conflictResolution=null;});return conflictResolution;}
-  function resolveConflictKeepLocal(){if(!conflictResolution)conflictResolution=resolveSyncConflict('local').finally(()=>{conflictResolution=null;});return conflictResolution;}
+  // One resolution at a time, but never a permanent latch: if an attempt
+  // outlives the deadline, release the latch and the busy lock so the buttons
+  // work again without a page reload. The late attempt, if it ever finishes,
+  // only re-renders an already settled state.
+  const CONFLICT_RESOLUTION_DEADLINE_MS=90000;
+  function startConflictResolution(source){
+    if(conflictResolution)return conflictResolution;
+    let settled=false;
+    const attempt=resolveSyncConflict(source).finally(()=>{settled=true;if(conflictResolution===wrapped)conflictResolution=null;});
+    const wrapped=Promise.race([attempt,new Promise(resolve=>{setTimeout(()=>{
+      if(settled)return;
+      if(conflictResolution===wrapped)conflictResolution=null;
+      setConflictBusy(false);renderConflictActions();
+      setStatus('Sync resolution timed out · local changes preserved','error');
+      showToast('Resolving sync is taking too long. Your work is preserved. Reload the page, then click your choice again.');
+      resolve({resolved:false,source,saved:false,timedOut:true});
+    },CONFLICT_RESOLUTION_DEADLINE_MS);})]);
+    conflictResolution=wrapped;return wrapped;
+  }
+  function resolveConflictUseServer(){return startConflictResolution('server');}
+  function resolveConflictKeepLocal(){return startConflictResolution('local');}
 
   function signIn(provider='google'){const routes={google:'/api/auth/google/start',microsoft:'/api/auth/microsoft/start'},selected=provider==='microsoft'?'microsoft':'google';location.href=endpoint(`${routes[selected]}?return_to=${encodeURIComponent(returnTo())}`);}
   async function signOut(){

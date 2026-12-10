@@ -64,3 +64,31 @@ test('sync review distinguishes an overlapping company assessment from a missing
   assert.deepEqual(choices,[]);
  }finally{w.close();}
 });
+
+test('a refused resolve click explains itself instead of doing nothing',()=>{
+ const {w,d,choices}=setup();try{
+  d.getElementById('topbar-save').click();
+  const note=d.querySelector('[data-sync-review-note]');
+  // Busy: a previous choice is still being saved.
+  w.LeadIntelServerBridge.resolvingSync=true;
+  const count=choices.length;d.querySelector('[data-sync-choice="server-keep-local"]').click();
+  assert.equal(choices.length,count);
+  assert.match(note.textContent,/previous choice|reload the page/i);
+  // No registered conflict (fresh tab): the click says to reload, not silence.
+  w.LeadIntelServerBridge.resolvingSync=false;w.LeadIntelServerBridge.conflict=false;
+  d.querySelector('[data-sync-choice="server-keep-local"]').click();
+  assert.equal(choices.length,count);
+  assert.match(note.textContent,/reload the page/i);
+ }finally{w.close();}
+});
+
+test('Review sync stays clickable while a resolution is running',()=>{
+ const {w,d}=setup();try{
+  w.LeadIntelServerBridge.resolvingSync=true;d.getElementById('save-workspace').disabled=true;
+  w.dispatchEvent(new w.Event('leadintel:sync-resolving'));w.LeadIntelTopbar.update();
+  const review=d.getElementById('topbar-save');
+  assert.equal(review.textContent,'Review sync');
+  assert.equal(review.disabled,false);
+  review.click();assert.equal(d.getElementById('workspace-attention-drawer').hidden,false);
+ }finally{w.close();}
+});
