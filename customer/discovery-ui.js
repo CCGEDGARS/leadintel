@@ -2290,7 +2290,7 @@ async function runDurableBuyerResearch(candidate,options={}){
       if(selection&&selection.id===options.personIds?.[0])selection.job=detail.job;
     }
     const view=options.scanId?websiteBuyerPanel:null;
-    if(view?.scanId&&view.isCurrent()&&detail.job.input?.websiteScanId===view.scanId){
+    if(view?.scanId&&view.isCurrent()&&detail.job.input?.websiteScanId===(view.keys?.get(candidate.crmId)||view.scanId)){
       const prior=view.results.get(candidate.crmId)?.job;
       view.results.set(candidate.crmId,{editedPeople:view.results.get(candidate.crmId)?.editedPeople||new Set(),job:detail.job,progress:candidate.buyerResearchProgress,reference:candidate.buyerResearchJob});
       if(detail.job.input.shortlistOnly&&prior?.revision===detail.job.revision&&
@@ -4549,7 +4549,7 @@ async function controlSavedBuyerResearch(domain,action,button){
  if(!candidate||!crmAuthenticated())return false;
  const view=button?.closest('#website-buyer-results')&&websiteBuyerPanel;
  const scanResult=view?.scanId&&view.results.get(candidate.crmId);
- const scanScope=scanResult?{scanId:view.scanId,jobId:scanResult.job.id,isCurrent:()=>websiteBuyerPanel===view&&view.isCurrent()}:{};
+ const scanScope=scanResult?{scanId:view.keys?.get(candidate.crmId)||view.scanId,jobId:scanResult.job.id,isCurrent:()=>websiteBuyerPanel===view&&view.isCurrent()}:{};
  if(action==='check')return runDurableBuyerResearch(candidate,{...scanScope,restore:true});
  if(action==='expand')return runDurableBuyerResearch(candidate,{resumeExisting:true,allowMeteredPublicResearch:true});
  if(action==='resume'){
@@ -4697,6 +4697,10 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
       const staffCheck=(candidate.buyerResearchProgress?.diagnostics||job?.diagnostics||[]).findLast(d=>d.code==='staff_directory_checked');
       const noneNamed=/^No readable staff cards/.test(staffCheck?.reason||'');
       const rosterHtml=roster.length?websiteRosterHtml(roster,[...recommendedPeople,...people,...(candidate.buyerDiscovery?.pool||[])],recommendedPeople,Boolean(job?.id&&['complete','needs_review'].includes(job.status))):job?.id&&['complete','needs_review'].includes(job.status)?`<p>${noneNamed?'No staff names were found on the website pages that could be read. The people listed were found in other public sources; each card shows its own source.':esc(staffCheck?.reason||'The staff directory was not read in this scan.')} <button class="secondary-btn small" type="button" data-read-staff="${esc(job.id)}">${noneNamed?'Check the website again':'Read company staff directory'}</button></p>`:'';
+      // Owner decision, 10 Dec 2026: a fresh run is a draft. It is kept only when the user saves it;
+      // paid contact data saves on its own either way.
+      const scanRow=(websiteBuyerPanel.rows||[]).find(r=>r.crmId===candidate.crmId);
+      const unsavedStrip=done=>done&&scanRow&&websiteBuyerPanel.unsaved?.has(scanRow.id)?'<div class="shortlist-save" role="status"><strong>Not saved.</strong> This result is discarded when you close the tab or run a new search. Paid e-mail and phone data is kept either way. <button type="button" class="secondary-btn small" data-scan-action="save-buyer-run">Save buyer research</button></div>':'';
       if(candidate.websiteShortlist){
         const byId=new Map();
         for(const person of [...recommendedPeople,...people,...(candidate.buyerDiscovery?.pool||[])]){
@@ -4744,13 +4748,10 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
         const result=websiteBuyerPanel.results.get(candidate.crmId);
         const progressPanel=websiteShortlistProgress(websiteBuyerPanel,result.job,websiteBuyerPanel.messages.get(candidate.crmId)||startError);
         const other=list.slice(primary.length),parentHtml=parents.length?group(parents,'at the owner or parent company'):'',formerHtml=formerPeople.length?group(formerPeople.slice(0,4),formerPeople.length===1?'former officer · background contact':'former officers · background contacts'):'';
-        // Owner decision, 10 Dec 2026: a fresh run is a draft. It is kept only when the user saves it;
-        // paid contact data saves on its own either way.
-        const scanRow=(websiteBuyerPanel.rows||[]).find(r=>r.crmId===candidate.crmId);
-        const saveStrip=ready&&scanRow&&websiteBuyerPanel.unsaved?.has(scanRow.id)?'<div class="shortlist-save" role="status"><strong>Not saved.</strong> This result is discarded when you close the tab or run a new search. Paid e-mail and phone data is kept either way. <button type="button" class="secondary-btn small" data-scan-action="save-buyer-run">Save buyer research</button></div>':'';
+        const saveStrip=unsavedStrip(ready);
         return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4>${progressPanel}${saveStrip}${primary.length?group(primary,primary.length===1?'manager found':other.length?'top managers · '+list.length+' found':'managers found'):ready&&!list.length?'<p>No management contacts found in the checked sources.</p>':''}${other.length?'<details class="buyer-other-contacts"><summary>Show remaining managers ('+other.length+')</summary>'+group(other,'more managers')+'</details>':''}${parentHtml}${formerHtml}${staffHtml}${shortlistControl}${job?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
       }
-      return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4>${window.LeadIntelAdditionalContacts?.evidenceImportControl?.(candidate)||''}${progress}${rosterHtml}${startError?`<p role="status">${esc(startError)}</p>`:''}${recommendedPeople.length?researchSummary+buyerGroupHtml(recommendedPeople,'priority buyers','Ranked for the selected company and buyer roles')+compactBuyersHtml:people.length?'<p>No recommended buyers yet.</p>'+compactBuyersHtml:peopleHtml}${pendingBuyerIdentitiesHtml(candidate,Math.max(0,10-people.length))}${shortlistControl}${candidate.buyerResearchJob?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
+      return `<article class="selected-prospect-row" data-buyer-company="${esc(domain)}"><h4>${esc(candidate.company)}</h4>${window.LeadIntelAdditionalContacts?.evidenceImportControl?.(candidate)||''}${progress}${unsavedStrip(Boolean(job?.id&&['complete','needs_review'].includes(job.status)))}${rosterHtml}${startError?`<p role="status">${esc(startError)}</p>`:''}${recommendedPeople.length?researchSummary+buyerGroupHtml(recommendedPeople,'priority buyers','Ranked for the selected company and buyer roles')+compactBuyersHtml:people.length?'<p>No recommended buyers yet.</p>'+compactBuyersHtml:peopleHtml}${pendingBuyerIdentitiesHtml(candidate,Math.max(0,10-people.length))}${shortlistControl}${candidate.buyerResearchJob?.id?'<button class="secondary-btn small" type="button" data-website-buyer-report data-download-buyer-report="'+esc(domain)+'">Download research report</button>':''}</article>`;
     }
     const publicContacts=(candidate.publicContacts||[]).filter(row=>row.personId||row.personName).map(row=>`<li><strong>${esc(row.value)}</strong> · Public listing near ${esc(row.personName||'identified buyer')} · <a href="${esc(row.url)}" target="_blank" rel="noopener noreferrer">Source ↗</a></li>`).join("");
     const research=candidate.publicResearch||{};

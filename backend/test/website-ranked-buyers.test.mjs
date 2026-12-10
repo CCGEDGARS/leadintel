@@ -91,6 +91,9 @@ test('a saved website scan starts the ranked public job and opens Messages for i
  const report=JSON.parse(await readFile(await (await download).path(),'utf8'));
  assert.equal(report.execution.jobId,job.id);assert.equal(report.domain,c.domain);
  assert.ok(report.execution.completedChecks>0);
+ // Owner decision, 10 Dec 2026: the run is a draft until its explicit Save; only a saved run reopens.
+ await panel.getByRole('button',{name:'Save buyer research',exact:true}).click();
+ await panel.getByText('Not saved.').waitFor({state:'hidden'});
  const commands=f.calls.filter(call=>call.path.startsWith('/api/buyers/research')&&call.action==='start').length;
  const save=await page.evaluate(()=>LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true}));assert.equal(save.saved,true);
  await page.reload();
@@ -228,6 +231,10 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  assert.ok(!sequence.includes('company research'),'the company dossier must not run for website Find buyers');
  assert.ok(first('public people search')<first('priority email lookup'));
  const callsBeforeReload=[...sequence];
+ // Owner decision, 10 Dec 2026: the fresh scan and its run are drafts until the explicit Save.
+ // Save buyer research keeps the run and saves the draft scan with it.
+ await panel.getByRole('button',{name:'Save buyer research',exact:true}).click();
+ await panel.getByText('Not saved.').waitFor({state:'hidden'});
  assert.equal((await page.evaluate(()=>LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true}))).saved,true);
  await page.reload();await openScanner();await assertResults();
  assert.deepEqual(sequence,callsBeforeReload);
@@ -246,24 +253,22 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  const previousScan=await page.locator('#website-scanning-history').inputValue();
  f.DB.raw.prepare("UPDATE buyer_research_jobs SET status='needs_review',last_error='workspace_records_full:5678',revision=revision+1 WHERE id=?").run(job.id);
  await page.getByRole('button',{name:'Scan website',exact:true}).click();
- await page.waitForFunction(old=>document.querySelector('#website-scanning-history')?.value!==old&&document.querySelector('#website-scanning-history')?.options.length===2,previousScan);
+ // The new scan is an unsaved draft: the history select shows it as the unsaved current entry.
+ await page.waitForFunction(old=>{const select=document.querySelector('#website-scanning-history');return select&&select.value!==old&&select.options.length===2;},previousScan);
  assert.equal(await panel.isVisible(),false);
- const newScan=await page.locator('#website-scanning-history').inputValue();
  const started=page.waitForResponse(response=>{
   const request=response.request();
-  return request.method()==='POST'&&new URL(response.url()).pathname==='/api/buyers/research'&&request.postDataJSON()?.websiteScanId===newScan;
+  return request.method()==='POST'&&new URL(response.url()).pathname==='/api/buyers/research'&&request.postDataJSON()?.action!=='open_profile'&&Boolean(request.postDataJSON()?.websiteScanId);
  });
  await page.getByRole('button',{name:'Find buyers',exact:true}).filter({visible:true}).click();
  const response=await started;
  assert.ok(response.ok(),await response.text());
- const fresh=f.DB.raw.prepare("SELECT * FROM buyer_research_jobs WHERE json_extract(input_json,'$.websiteScanId')=?").get(newScan);
- assert.ok(fresh,'the start response must correspond to a persisted job for this scan');
+ // Find buyers always searches under a key no earlier run used (owner decision, 10 Dec 2026).
+ const freshKey=response.request().postDataJSON().websiteScanId;
+ assert.ok(freshKey&&freshKey!==previousScan,'a fresh run must not reuse the saved scan key');
+ const fresh=f.DB.raw.prepare("SELECT * FROM buyer_research_jobs WHERE json_extract(input_json,'$.websiteScanId')=?").get(freshKey);
+ assert.ok(fresh,'the start response must correspond to a persisted job for this run');
  assert.notEqual(fresh.id,job.id);
- assert.equal(await panel.getByText(/Buyer research paused · CRM/).count(),0);
- await page.locator('#website-scanning-history').selectOption(previousScan);
- await panel.getByText(/Buyer research paused · CRM/).first().waitFor();
- await page.locator('#website-scanning-history').selectOption(newScan);
- await page.waitForFunction(id=>discovery.selectedProspects.some(c=>c.buyerResearchJob?.id===id),fresh.id);
  assert.equal(await panel.getByText(/Buyer research paused · CRM/).count(),0);
  assert.equal(f.DB.raw.prepare('SELECT COUNT(*) n FROM buyer_research_jobs WHERE domain=?').get(domain).n,2);
 
@@ -273,6 +278,16 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
   await f.runJobs(fresh.id);
  }
  await page.waitForFunction(id=>discovery.selectedProspects.some(c=>c.buyerResearchJob?.id===id&&!['running','queued'].includes(c.buyerResearchJob.status)),fresh.id);
+ // Save the new run; this also saves the draft scan, so both scans can be switched between.
+ await panel.getByRole('button',{name:'Save buyer research',exact:true}).click();
+ await panel.getByText('Not saved.').waitFor({state:'hidden'});
+ const newScan=await page.locator('#website-scanning-history').inputValue();
+ assert.ok(newScan&&newScan!==previousScan);
+ await page.locator('#website-scanning-history').selectOption(previousScan);
+ await panel.getByText(/Buyer research paused · CRM/).first().waitFor();
+ await page.locator('#website-scanning-history').selectOption(newScan);
+ await page.waitForFunction(id=>discovery.selectedProspects.some(c=>c.buyerResearchJob?.id===id),fresh.id);
+ assert.equal(await panel.getByText(/Buyer research paused · CRM/).count(),0);
  assert.ok(f.DB.raw.prepare("SELECT COUNT(*) AS n FROM buyer_research_tasks WHERE job_id=? AND kind='read' AND json_extract(result_json,'$.reused')=1").get(fresh.id).n>0);
  for(const email of ['lj@'+domain,'em@'+domain])await panel.getByText(email,{exact:true}).first().waitFor();
  assert.equal(batch.flat().filter(name=>name==='Lars Jensen'||name==='Erik Madsen').length,2,'Previously found addresses require no second lookup');
@@ -284,10 +299,11 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  await page.getByRole('dialog').getByRole('button').last().click();
  await page.waitForFunction(()=>document.querySelector('#website-scanning-history')?.options.length===1);
  await page.getByRole('button',{name:'Scan website',exact:true}).click();
- await page.waitForFunction(([deleted,other])=>{
+ // The rescan is an unsaved draft: the select shows it as the unsaved current entry, not a saved scan.
+ await page.waitForFunction(deleted=>{
   const select=document.querySelector('#website-scanning-history');
-  return select?.options.length===2&&select.value&&![deleted,other].includes(select.value)&&![...select.options].some(o=>o.value===deleted);
- },[previousScan,newScan]);
+  return select?.options.length===2&&select.value===''&&![...select.options].some(o=>o.value===deleted);
+ },previousScan);
  assert.equal(await panel.isVisible(),false);
  assert.equal(f.DB.raw.prepare('SELECT COUNT(*) n FROM buyer_research_jobs WHERE domain=?').get(domain).n,2,'Scanning alone starts no buyer lookup');
 
@@ -327,6 +343,9 @@ test('a saved scan recovers its directory after reopening, including when a page
  const roster=panel.getByText('2 people listed on the company website',{exact:true});
  const assertRoster=async()=>{await roster.click();assert.deepEqual(await roster.locator('..').locator('li strong').allTextContents(),['Robert Lund','Alice Berg']);await roster.click();};
  await assertRoster();
+ // Owner decision, 10 Dec 2026: the run is a draft until its explicit Save; only a saved run reopens.
+ await panel.getByRole('button',{name:'Save buyer research',exact:true}).click();
+ await panel.getByText('Not saved.').waitFor({state:'hidden'});
  const commands=f.calls.filter(call=>call.action==='start').length;
  await page.evaluate(()=>LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true}));
  // A terminal scan with existing buyers used to skip recovery entirely. Replay
@@ -349,8 +368,9 @@ test('a saved scan recovers its directory after reopening, including when a page
  checkpoint.people=[];checkpoint.buyerDiscovery.pool=[];
  db.prepare('UPDATE buyer_research_jobs SET result_json=? WHERE id=?').run(JSON.stringify(checkpoint),job.id);
  await openScan();
- await panel.getByText('Shortlist saved · staff directory unconfirmed').waitFor();
- await page.getByRole('button',{name:'Find buyers',exact:true}).filter({visible:true}).click();
+ await panel.getByText(/staff directory unconfirmed/).first().waitFor();
+ // Find buyers never rewrites a saved run any more; the staff directory is repaired through its own control.
+ await panel.locator('[data-read-staff]').click();
  await assertRoster();
  assert.equal(f.calls.filter(call=>call.action==='read_staff').length,1);
  assert.equal(f.calls.filter(call=>call.action==='start').length,commands);
@@ -358,25 +378,33 @@ test('a saved scan recovers its directory after reopening, including when a page
  assert.ok(repaired.buyerDiscovery.pool.some(p=>p.name==='Alice Berg'));
  await openScan();await assertRoster();
  assert.deepEqual(repaired.buyerDiscovery.officialStaffRoster.map(p=>p.name),['Robert Lund','Alice Berg']);
- // Replay a previously completed scan whose buyer list predates document review.
- const dana={id:'staff:forge.example:dana:sales manager',name:'Dana',title:'Sales Manager',organization:c.company,companyContactSource:'official_staff',publicNameUrl:url+'team',identityStatus:'pending',nameVerification:'pending',identitySource:'public'};
- repaired.buyerDiscovery.pool.push(dana);
- db.prepare("UPDATE buyer_research_jobs SET result_json=?,diagnostic_json='[]' WHERE id=?").run(JSON.stringify(repaired),job.id);
+ // Owner decision, 10 Dec 2026: Find buyers never rewrites a saved run. A fresh search starts under
+ // its own key, discovers the first-name-only manager on the website, and its own document review
+ // confirms her full name and published e-mail; the saved run stays untouched.
  services.search=async()=>[{url:documentUrl,title:'Dealer contacts'}];
- services.read=async address=>({url:address,markdown:'<td>Sales Manager: Dana Smith - dana@forge.example (ext 15)<br></td>',metadata:{sourceURL:address}});
+ services.read=async address=>({url:address,markdown:address===documentUrl?'<td>Sales Manager: Dana Smith - dana@forge.example (ext 15)<br></td>':'# Forge Industries\n\nForge Industries builds equipment.\n\n### Robert Lund\n\nHead of Procurement\n\n### Alice Berg\n\nChief Operating Officer\n\n### Dana\n\nSales Manager',metadata:{sourceURL:address}});
  await openScan();await assertRoster();
- assert.equal(f.calls.filter(call=>call.action==='review_documents').length,0);
- const review=page.waitForResponse(r=>r.request().method()==='POST'&&r.request().postDataJSON()?.action==='review_documents');
+ const savedRevision=db.prepare('SELECT revision FROM buyer_research_jobs WHERE id=?').get(job.id).revision;
+ const startedFresh=page.waitForResponse(r=>r.request().method()==='POST'&&r.request().postDataJSON()?.action==='start');
  await page.getByRole('button',{name:'Find buyers',exact:true}).filter({visible:true}).click();
- assert.equal((await review).status(),200);
- await f.runJobs(job.id);
+ assert.ok((await startedFresh).ok());
+ const freshJob=()=>db.prepare('SELECT * FROM buyer_research_jobs WHERE id<>? ORDER BY rowid DESC LIMIT 1').get(job.id);
+ assert.ok(freshJob(),'Find buyers starts its own job instead of rewriting the saved run');
+ assert.notEqual(JSON.parse(freshJob().input_json).websiteScanId,JSON.parse(job.input_json).websiteScanId);
+ for(let i=0;i<25;i++){
+  if(!['queued','running'].includes(freshJob().status))break;
+  await f.runJobs(freshJob().id);
+ }
+ assert.equal(f.calls.filter(call=>call.action==='review_documents').length,0,'documents are reviewed inside the fresh run, not by a client repair call');
+ assert.equal(db.prepare('SELECT revision FROM buyer_research_jobs WHERE id=?').get(job.id).revision,savedRevision,'the saved run is untouched by the fresh search');
  const matched=panel.locator('.website-shortlist-person').filter({hasText:'Dana Smith'});
  const published=matched.getByRole('link',{name:/dana@forge.example/});
- await published.waitFor();assert.equal(await published.getAttribute('href'),documentUrl);
+ try{await published.waitFor();}catch(e){throw Error('Dana missing. PANEL: '+await panel.innerText()+' JOB people: '+JSON.stringify(readBuyerCheckpoint(freshJob().result_json).people?.map(p=>({name:p.name,publicName:p.publicName,title:p.title,id:p.id})))+' DIAG: '+freshJob().diagnostic_json?.slice(0,1500),{cause:e});}
+ assert.equal(await published.getAttribute('href'),documentUrl);
  await matched.getByRole('button',{name:'Open',exact:true}).click();
  await panel.locator('.buyer-four-actions').waitFor();
  await panel.getByText('dana@forge.example',{exact:true}).first().waitFor();
- assert.equal(db.prepare('SELECT count(*) n FROM buyer_research_jobs WHERE id<>?').get(job.id).n,1);
+ assert.equal(db.prepare('SELECT count(*) n FROM buyer_research_jobs WHERE id<>?').get(job.id).n,2,'the fresh search and the opened profile are their own jobs');
 
 });
 
@@ -465,6 +493,10 @@ for(const partial of [false,true])test(partial?'An unresolved profile explains t
  const updated=jobs()[1];
  assert.deepEqual(readBuyerCheckpoint(updated.result_json).people.map(p=>p.name),['Alice Berg']);
  assert.equal(jobs()[0].revision,parentFinal.revision);
+ // Owner decision, 10 Dec 2026: the run is a draft until its explicit Save; only a saved run reopens.
+ await panel.getByRole('button',{name:'Back to shortlist'}).click();
+ await panel.getByRole('button',{name:'Save buyer research',exact:true}).click();
+ await panel.getByText('Not saved.').waitFor({state:'hidden'});
  await page.evaluate(()=>LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true}));
  await openScan();await select();assert.equal(jobs().length,2);
  assert.deepEqual(errors,[]);
