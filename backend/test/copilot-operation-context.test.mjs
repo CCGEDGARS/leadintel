@@ -26,3 +26,26 @@ test('client controls and traces are bounded, redacted and never accept raw erro
  const screen=sanitizeClientScreenContext({step:5,controls:{items:Array.from({length:50},()=>({label:'Send user@example.com password=hunter2',id:'send',disabled:true,body:'PRIVATE_BODY'})),omitted:4},operations:[{action:'buyer_research',phase:'provider',outcome:'timeout',operationId:'buyers-123',error:'PRIVATE_ERROR',token:'SECRET'},{action:'invented_action',phase:'provider'}]});
  assert.equal(screen.controls.items.length,40);assert.equal(screen.controls.omitted,4);assert.equal(screen.operations.length,1);assert.doesNotMatch(JSON.stringify(screen),/user@example|hunter2|PRIVATE_|SECRET/);assert.match(screen.controls.coverage,/Untrusted/);
 });
+test('recent failed runs reach the adviser workspace-scoped, grouped and redacted',async t=>{
+ const f=await buyerJobsFixture(t);
+ const run=(workspace,message)=>f.DB.raw.prepare("INSERT INTO research_runs(id,workspace_id,idempotency_key,status,error_code,error_message,deadline_at) VALUES(?,?,?,?,?,?,datetime('now','+1 hour'))").run(crypto.randomUUID(),workspace,crypto.randomUUID(),'failed','provider_timeout',message);
+ run(workspaceId,'Scan failed for owner@customer.example with api_key=sk-live_abcdefghijklmnop');
+ run(workspaceId,'Scan failed again');
+ run(foreignWorkspaceId,'FOREIGN_FAILURE');
+ const context=await copilotOperationContext(f.env,workspaceId);
+ assert.equal(context.failures.available,true);
+ const group=context.failures.groups.find(g=>g.category==='run_failed'&&g.code==='provider_timeout');
+ assert.ok(group,'the failed research runs are grouped');
+ assert.equal(group.count,2);
+ assert.equal(group.step,'Research');
+ const text=JSON.stringify(context.failures);
+ assert.doesNotMatch(text,/FOREIGN_FAILURE|owner@customer\.example|sk-live_abcdefghijklmnop/);
+ assert.match(text,/\[email\]/);
+});
+test('failures degrade to unavailable without leaking the error',async()=>{
+ const context=await copilotOperationContext({DB:{prepare(){throw Error('No table with private details');}}},workspaceId);
+ assert.equal(context.failures.available,true);
+ assert.equal(context.failures.totals.errors,0);
+ assert.ok(context.failures.unavailableSources.length>0,'sources report unavailable instead of healthy');
+ assert.doesNotMatch(JSON.stringify(context),/private details/);
+});
