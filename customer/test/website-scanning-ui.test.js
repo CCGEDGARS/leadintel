@@ -294,24 +294,28 @@ test('Save buyer research persists that run; restore follows it and skips unsave
  assert.equal(calls[calls.length-1].options.restoreOnly,true);
  w.close();
 });
-test('the header Save buyers button saves every unsaved run in one click',async()=>{
+test('the header Save buyers button saves the finished runs and never a failed start',async()=>{
  const w=runtime();await wait();
- const rows=[alphaRow(),alphaRow({id:'beta',name:'Beta',website:'https://beta.example/',crmId:'crm-beta',identityUrl:'https://beta.example/'})];
+ // beta carries earlier saved research: a bulk save while its new run has no job must not overwrite it.
+ const rows=[alphaRow(),alphaRow({id:'beta',name:'Beta',website:'https://beta.example/',crmId:'crm-beta',identityUrl:'https://beta.example/',rankedBuyers:true,buyersRunKey:'beta-old'})];
  const calls=savedScanWorkspace(w,rows);await wait();
  const savedIds=[];w.LeadIntelDiscoveryUI.markWebsiteRunSaved=id=>savedIds.push(id);
  w.LeadIntelServerBridge.saveCrmCompany=async company=>({company:{id:'crm-'+company.company_name.toLowerCase(),lifecycle_status:'prospect'}});
  const d=w.document;d.querySelector('#website-scanning-open').click();await wait();
  d.querySelector('[data-scan-action="buyers"]').click();await wait();await wait();
- assert.equal(calls.length,1);
- const keys=calls[0].options.rowKeys;
+ const keys=calls[calls.length-1].options.rowKeys;
  const panel=d.getElementById('website-buyer-results');
- panel.innerHTML='<div class="planning-setup-head"><button type="button" data-scan-action="save-buyer-runs">Save buyers</button></div>';
+ // Only alpha's job finished: discovery-ui lists it alone in data-run-rows.
+ panel.innerHTML='<div class="planning-setup-head"><button type="button" data-scan-action="save-buyer-runs" data-run-rows="alpha">Save buyers</button></div>';
  panel.querySelector('[data-scan-action="save-buyer-runs"]').click();await wait();
- const saved=JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items[0].rows;
- assert.deepEqual(saved.map(r=>({id:r.id,rankedBuyers:r.rankedBuyers,key:r.buyersRunKey})),[{id:'alpha',rankedBuyers:true,key:keys.alpha},{id:'beta',rankedBuyers:true,key:keys.beta}],'both runs saved under their own keys');
- assert.deepEqual(savedIds.sort(),['alpha','beta'],'the panel is told each run is saved');
- // A second click with nothing unsaved changes nothing.
+ let saved=JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items[0].rows;
+ assert.deepEqual(saved.map(r=>({id:r.id,key:r.buyersRunKey})),[{id:'alpha',key:keys.alpha},{id:'beta',key:'beta-old'}],'alpha saved; beta keeps its earlier saved run');
+ assert.deepEqual(savedIds,['alpha']);
+ // Once beta's run finishes it joins the list and saves too.
+ panel.innerHTML='<div class="planning-setup-head"><button type="button" data-scan-action="save-buyer-runs" data-run-rows="alpha,beta">Save buyers</button></div>';
  panel.querySelector('[data-scan-action="save-buyer-runs"]').click();await wait();
- assert.deepEqual(savedIds.sort(),['alpha','beta']);
+ saved=JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items[0].rows;
+ assert.deepEqual(saved.map(r=>({id:r.id,rankedBuyers:r.rankedBuyers,key:r.buyersRunKey})),[{id:'alpha',rankedBuyers:true,key:keys.alpha},{id:'beta',rankedBuyers:true,key:keys.beta}]);
+ assert.deepEqual(savedIds,['alpha','beta']);
  w.close();
 });

@@ -177,7 +177,9 @@ async function act(action,id,node){
   // Header "Save buyers" (owner ask, 10 Dec 2026): saves every buyer result from the current run in one
   // click, and the draft scan with it, with the same persistence as the per-card Save buyer research.
   if(!snapshot?.scopedBuyers)return;
-  const rows=(snapshot.rows||[]).filter(r=>activeRunKeys[r.id]&&r.buyersRunKey!==activeRunKeys[r.id]);
+  // data-run-rows lists only rows whose run has a finished job: a failed start keeps its old saved key.
+  const allowed=new Set(String(node?.dataset?.runRows||'').split(',').filter(Boolean));
+  const rows=(snapshot.rows||[]).filter(r=>allowed.has(r.id)&&activeRunKeys[r.id]&&r.buyersRunKey!==activeRunKeys[r.id]);
   if(!rows.length)return;
   if(snapshot.draft){
    if(!(await confirmScanSlot())){status='Not saved. Delete a saved scan you no longer need, then save again.';render();return;}

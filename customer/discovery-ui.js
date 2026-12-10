@@ -5248,7 +5248,10 @@ function renderWebsiteBuyerPanel(){
   });
   // Header Save buyers (owner ask, 10 Dec 2026): one click saves every unsaved buyer result in the panel.
   // It bubbles to the website scanning card like the per-card Save buyer research button.
-  const saveAll=view.unsaved?.size?'<button class="primary-btn" type="button" data-scan-action="save-buyer-runs">Save buyers</button>':view.hadUnsaved?'<button class="primary-btn" type="button" disabled>Buyers saved ✓</button>':'';
+  // Only runs with a persistable job may be bulk-saved (Codex review, PR 1223): a failed or still
+  // starting run stays unsaved so its earlier saved research is never overwritten by a dead key.
+  const savable=(view.rows||[]).filter(r=>view.unsaved?.has(r.id)&&['complete','needs_review'].includes(view.results?.get(r.crmId)?.job?.status));
+  const saveAll=view.unsaved?.size?'<button class="primary-btn" type="button" data-scan-action="save-buyer-runs" data-run-rows="'+esc(savable.map(r=>r.id).join(','))+'" '+(savable.length?'':'disabled')+'>Save buyers</button>':view.hadUnsaved?'<button class="primary-btn" type="button" disabled>Buyers saved ✓</button>':'';
   view.host.innerHTML='<div class="planning-setup-head"><h3>Buyers</h3><div class="planning-setup-head-actions">'+saveAll+'<button class="secondary-btn" type="button" data-close-website-buyers>Close buyers</button></div></div>'+cards.join('');
   updateShortlistClock(view);
 }
