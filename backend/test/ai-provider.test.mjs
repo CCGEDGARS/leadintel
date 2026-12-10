@@ -299,3 +299,20 @@ test('a non-stream JSON reply and an upstream error behave like generateText',as
   assert.equal(result.text,'plain');assert.deepEqual(deltas,['plain'],'the whole text is delivered once as a single delta');
   await assert.rejects(generateTextStream({provider:'openai',apiKey:'fixture',model:'gpt-6.1-sol',prompt:'p',fetchImpl:async()=>Response.json({error:{message:'Unsupported value: none'}},{status:400}),onDelta(){}}),/OpenAI request failed \(400\)/);
 });
+
+test('reasoningEffort medium is forwarded, not clamped: OpenAI verbatim, Anthropic output_config medium, Gemini dynamic thinking',async()=>{
+  let body;const openai=async(_url,options)=>{body=JSON.parse(options.body);return Response.json({output_text:'ok'});};
+  await generateText({provider:'openai',apiKey:'fixture',model:'gpt-6.1-sol',prompt:'Deep',reasoningEffort:'medium',fetchImpl:openai});
+  assert.deepEqual(body.reasoning,{effort:'medium'});
+  let anthropic;const claude=async(_url,options)=>{anthropic=JSON.parse(options.body);return Response.json({content:[{type:'text',text:'ok'}]});};
+  await generateText({provider:'anthropic',apiKey:'fixture',model:'claude-sonnet-5-5',prompt:'Deep',reasoningEffort:'medium',fetchImpl:claude});
+  assert.deepEqual(anthropic.output_config,{effort:'medium'});
+  let gemini;const geminiImpl=async(_url,options)=>{gemini=JSON.parse(options.body);return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'ok'}]}}]});};
+  await generateText({provider:'gemini',apiKey:'fixture',model:'gemini-3.8-flash',prompt:'Deep',reasoningEffort:'medium',fetchImpl:geminiImpl});
+  assert.equal(gemini.generationConfig.thinkingConfig,undefined,'medium leaves Gemini thinking dynamic');
+});
+test('Anthropic streaming forwards medium effort in output_config',async()=>{
+  let body;const fetchImpl=async(_url,options)=>{body=JSON.parse(options.body);return sse(['event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":3,"output_tokens":1}}}\n\n','event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}\n\n','event: message_stop\ndata: {"type":"message_stop"}\n\n']);};
+  await generateTextStream({provider:'anthropic',apiKey:'fixture',model:'claude-sonnet-5-5',prompt:'Deep',reasoningEffort:'medium',fetchImpl,onDelta(){}});
+  assert.deepEqual(body.output_config,{effort:'medium'});
+});
