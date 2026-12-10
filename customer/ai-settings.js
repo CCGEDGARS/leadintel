@@ -605,7 +605,7 @@ injectUi();
 window.addEventListener('leadintel:service-status',()=>{renderIntegrationMonitoring();renderActiveToolsSummary();});
 window.addEventListener('leadintel:service-status',()=>{
   const ready=perplexityResearchReady();
-  document.querySelectorAll('.company-dossier-settings option[value="perplexity"]').forEach(option=>{option.disabled=!ready;});
+  document.querySelectorAll('.company-dossier-settings option[value="perplexity"]').forEach(option=>{option.disabled=!ready;option.textContent=`Perplexity${ready?'':' — not connected'}`;});
 });
 window.addEventListener('leadintel:calendly-status',()=>renderActiveToolsSummary());
 window.addEventListener('leadintel:server-ready',()=>refreshAllStatus());

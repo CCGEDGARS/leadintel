@@ -187,6 +187,12 @@ export async function handleAiRoute(request,env,cors={}){
         try{await requireWorkspaceServiceCredential(env,workspaceId,'perplexity');}
         catch(cause){if(cause.code==='CUSTOMER_SERVICE_KEY_REQUIRED')return error(cause.message,409,cors);throw cause;}
       }
+      // Same gate for the key-based engines: a researcher role may only be assigned to a connected provider.
+      for(const selection of [primary,secondary]){
+        if(!selection||selection==='perplexity')continue;
+        const connected=await env.DB.prepare('SELECT provider FROM workspace_ai_integrations WHERE workspace_id=? AND provider=?').bind(workspaceId,selection).first();
+        if(!connected)return error(`${PROVIDER_NAMES[selection]||selection} is not connected. Test & save its API key in Settings before assigning it as a researcher.`,409,cors);
+      }
       const policy=body.fullResearchPolicy??null;
       if(policy!==null&&!['ask','free_only'].includes(policy))return error('Choose a supported full research spending preference.',400,cors);
       await env.DB.prepare(`INSERT INTO workspace_research_settings(workspace_id,primary_provider,secondary_provider,full_research_policy)
@@ -280,6 +286,9 @@ export async function handleAiRoute(request,env,cors={}){
     const access=await requireMember(request,env,workspaceId,['owner']);if(access.error)return error(access.error,access.status,cors);
     const body=await request.json().catch(()=>null);const provider=normalizeAiProvider(body?.provider);if(!provider)return error('Unsupported AI provider',400,cors);
     const result=await env.DB.prepare(`DELETE FROM workspace_ai_integrations WHERE workspace_id=? AND provider=?`).bind(workspaceId,provider).run();
+    // A researcher role must never keep pointing at a disconnected provider: that stale
+    // selection used to block dossier research with "Connect two different research providers".
+    await env.DB.prepare(`UPDATE workspace_research_settings SET primary_provider=CASE WHEN primary_provider=? THEN NULL ELSE primary_provider END,secondary_provider=CASE WHEN secondary_provider=? THEN NULL ELSE secondary_provider END,updated_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND (primary_provider=? OR secondary_provider=?)`).bind(provider,provider,workspaceId,provider,provider).run().catch(()=>{});
     await audit(env,{workspaceId,userId:access.user.id,type:'ai.provider_disconnected',provider,metadata:{operation_id:operationId}});return json({disconnected:Number(result?.meta?.changes||0)>0,provider},200,cors);
   }
 

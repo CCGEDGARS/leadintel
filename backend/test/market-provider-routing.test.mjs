@@ -22,7 +22,8 @@ test('Claude-only customer research enters authenticated HTTP and invokes its gr
 test('saved researcher overrides main engine; Automatic follows the active engine even with OpenAI connected',async()=>{
  const f=await step1Fixture();try{
   await f.connectControlledAi('anthropic');await f.connectControlledAi('openai');
-  const saved=await fetch(f.origin+'/api/integrations/ai/research-settings?workspace_id='+workspaceId,{method:'PUT',headers,body:JSON.stringify({primary:'anthropic',secondary:'gemini'})});assert.equal(saved.status,200);
+  const stale=await fetch(f.origin+'/api/integrations/ai/research-settings?workspace_id='+workspaceId,{method:'PUT',headers,body:JSON.stringify({primary:'anthropic',secondary:'gemini'})});assert.equal(stale.status,409);
+  const saved=await fetch(f.origin+'/api/integrations/ai/research-settings?workspace_id='+workspaceId,{method:'PUT',headers,body:JSON.stringify({primary:'anthropic',secondary:'openai'})});assert.equal(saved.status,200);
   assert.equal((await (await search(f)).json()).provider,'anthropic');
   await fetch(f.origin+'/api/integrations/ai/research-settings?workspace_id='+workspaceId,{method:'PUT',headers,body:JSON.stringify({primary:null,secondary:null})});
   f.DB.raw.prepare('UPDATE workspace_ai_integrations SET active=0 WHERE workspace_id=?').run(workspaceId);

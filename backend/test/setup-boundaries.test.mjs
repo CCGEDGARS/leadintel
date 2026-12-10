@@ -36,6 +36,8 @@ test('Setup state uses workspace membership roles and persists preferences with 
 test('Setup connection and paid-contact settings remain owner-only and cannot execute research or sending',async()=>{
  const {env,DB}=await fixture(),old=globalThis.fetch;let calls=0;globalThis.fetch=async()=>{calls++;throw Error('Settings writes must not contact a provider');};
  DB.raw.prepare("INSERT INTO workspace_service_integrations(workspace_id,provider,encrypted_api_key,key_hint,metadata_json) VALUES('storage-w1','apollo','encrypted-fixture','hint','{}'),('storage-w1','hunter','encrypted-fixture','hint','{}')").run();
+ // Researcher roles may only name connected providers, so the settings write below needs saved keys.
+ DB.raw.prepare("INSERT INTO workspace_ai_integrations(workspace_id,provider,encrypted_api_key,key_hint,model,active) VALUES('storage-w1','anthropic','encrypted-fixture','hint','fixture-model',1),('storage-w1','gemini','encrypted-fixture','hint','fixture-model',0)").run();
  try{
   const apolloBody={discovery:true,email:true,phone:false,daily_limit:3,monthly_limit:30};
   for(const [path,body] of [['/api/integrations/services/apollo/settings',apolloBody],['/api/integrations/services/hunter/settings',{enabled:true}]]){

@@ -9,6 +9,14 @@ test('all twelve distinct main and second combinations keep their assigned roles
   assert.deepEqual(chooseResearchers(pair,{active:second.provider,secondary:second.provider}),pair);
  }
 });
+test('a saved researcher that is disconnected falls back to Automatic instead of blocking research',()=>{
+ const connected=[{provider:'anthropic',model:'test',apiKey:'not-a-secret'},{provider:'perplexity'}];
+ const order=chooseResearchers(connected,{primary:'perplexity',secondary:'openai'});
+ assert.deepEqual(order.map(c=>c.provider),['perplexity','anthropic']);
+ const both=chooseResearchers(connected,{primary:'openai',secondary:'gemini',active:'anthropic'});
+ assert.deepEqual(both.map(c=>c.provider).sort(),['anthropic','perplexity']);
+ assert.throws(()=>chooseResearchers([connected[0]],{primary:'perplexity',secondary:'openai'}),/Connect two different research providers/);
+});
 test('one connected provider fails before any calls',async()=>{let calls=0;await assert.rejects(runDossierResearch({connections:connections.slice(0,1),company:{company:'Example',domain:'example.com'},search:async()=>{calls++}}));assert.equal(calls,0);});
 test('independent second research does not see primary output and third replaces failure',async()=>{const seen=[];const result=await runDossierResearch({connections,settings:{primary:'openai',secondary:'anthropic'},company:{company:'Example',domain:'example.com',seller:{offer:'Training'}},search:async(c,q)=>{seen.push([c.provider,q]);if(c.provider==='anthropic')throw Error('Unavailable');return {web_search:true,results:[{url:'https://example.com/team'}]};},read:async()=>({text:'Alex Smith is Head of Learning at Example.'}),extract:async()=>({people:[{name:'Alex Smith',title:'Head of Learning',sourceUrl:'https://example.com/team',quote:'Alex Smith is Head of Learning at Example.'}],facts:[],channels:[],gaps:[]})});assert.equal(result.status,'complete');assert.deepEqual(result.passes.filter(p=>p.status==='complete').map(p=>p.provider),['openai','gemini']);assert.equal(seen.length,6);assert.ok(seen.every(([,q])=>!q.includes('Alex Smith')));assert.equal(result.receipts.filter(p=>p.status==='failed').length,1);});
 test('empty search or ungrounded answer cannot complete second research',async()=>{const result=await runDossierResearch({connections:connections.slice(0,2),company:{company:'Example',domain:'example.com'},search:async c=>({web_search:c.provider==='openai',results:c.provider==='openai'?[{url:'https://example.com'}]:[]}),read:async()=>({text:'Example makes equipment.'}),extract:async()=>({facts:[],people:[],channels:[],gaps:[]})});assert.equal(result.status,'partial');});
