@@ -231,6 +231,7 @@
 .planning-card h3{font-size:20px;line-height:1.35;margin:7px 0 8px;color:#164e40}.planning-card .reference-value-lead{font-size:15px;line-height:1.5;max-width:760px;margin:0;color:#50625a}
 .planning-card .planning-card-action{width:100%;min-width:0;display:flex;justify-content:space-between;align-items:center;gap:16px;margin:0;min-height:60px;box-sizing:border-box;cursor:pointer;white-space:normal;text-align:left;line-height:1.4}.planning-card-action span{font-size:14px!important;font-weight:700!important;color:#17382f!important;margin:0!important}
 .planning-setup-head{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-top:20px;margin-top:20px;border-top:1px solid #d5e4dc}
+.planning-setup-head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 
 .planning-card-action>span:last-child{flex-shrink:0}
 @media(max-width:900px){.planning-card>.brand-identity-summary{grid-template-columns:1fr;align-items:stretch;min-height:0}.planning-card .planning-card-action{flex-basis:auto;width:100%}.planning-setup-head{flex-wrap:wrap}.planning-card,#step-2 .planning-card,#monitoring-panel.planning-card{padding:20px}}

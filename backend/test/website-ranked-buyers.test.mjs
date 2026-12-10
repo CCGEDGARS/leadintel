@@ -92,8 +92,10 @@ test('a saved website scan starts the ranked public job and opens Messages for i
  assert.equal(report.execution.jobId,job.id);assert.equal(report.domain,c.domain);
  assert.ok(report.execution.completedChecks>0);
  // Owner decision, 10 Dec 2026: the run is a draft until its explicit Save; only a saved run reopens.
- await panel.getByRole('button',{name:'Save buyer research',exact:true}).click();
+ // The header Save buyers button (next to Close buyers) saves the whole run in one click.
+ await panel.getByRole('button',{name:'Save buyers',exact:true}).click();
  await panel.getByText('Not saved.').waitFor({state:'hidden'});
+ await panel.getByRole('button',{name:'Buyers saved ✓'}).waitFor();
  const commands=f.calls.filter(call=>call.path.startsWith('/api/buyers/research')&&call.action==='start').length;
  const save=await page.evaluate(()=>LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true}));assert.equal(save.saved,true);
  await page.reload();
@@ -368,7 +370,7 @@ test('a saved scan recovers its directory after reopening, including when a page
  checkpoint.people=[];checkpoint.buyerDiscovery.pool=[];
  db.prepare('UPDATE buyer_research_jobs SET result_json=? WHERE id=?').run(JSON.stringify(checkpoint),job.id);
  await openScan();
- await panel.getByText(/staff directory unconfirmed/).first().waitFor();
+ await panel.getByText(/staff directory not read|no staff names found/).first().waitFor();
  // Find buyers never rewrites a saved run any more; the staff directory is repaired through its own control.
  await panel.locator('[data-read-staff]').click();
  await assertRoster();

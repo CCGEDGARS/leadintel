@@ -38,3 +38,26 @@ test('a saved run that needs review keeps its outcome beside the date',()=>{
  assert.match(doc.querySelector('.shortlist-progress strong').textContent,/^Saved result from .*checks open/);
  dom.window.close();
 });
+// Owner screenshots 10 Dec 2026 (Nordisk Staal): the finished header must never claim "Shortlist saved"
+// (saving is an explicit click now) and must tell apart a site that names nobody from an unread directory.
+test('a finished run with no roster on a site that names nobody says so, not "unconfirmed"',()=>{
+ const now=Date.now();
+ const job={status:'complete',createdAt:new Date(now-360000).toISOString(),updatedAt:new Date(now).toISOString(),candidate:{buyerDiscovery:{officialStaffRoster:[]}},diagnostics:[{code:'staff_directory_checked',reason:'No readable staff cards were found on the official website.'}]};
+ const {dom,doc}=progress({job,openedAt:now-367000,startedAt:now-367000});
+ const text=doc.querySelector('.shortlist-progress strong').textContent;
+ assert.equal(text,'Search finished · no staff names found on the readable website pages');
+ assert.doesNotMatch(text,/Shortlist saved|unconfirmed/);
+ dom.window.close();
+});
+test('a finished run whose staff directory was never read says "staff directory not read"',()=>{
+ const now=Date.now();
+ const job={status:'complete',createdAt:new Date(now-360000).toISOString(),updatedAt:new Date(now).toISOString(),candidate:{buyerDiscovery:{}}};
+ const {dom,doc}=progress({job,openedAt:now-367000,startedAt:now-367000});
+ assert.equal(doc.querySelector('.shortlist-progress strong').textContent,'Search finished · staff directory not read');
+ dom.window.close();
+});
+test('a reopened saved run with no roster carries the honest suffix too',()=>{
+ const {dom,doc}=progress({job:finishedJob(2*3600000,{candidate:{buyerDiscovery:{officialStaffRoster:[]}},diagnostics:[{code:'staff_directory_checked',reason:'No readable staff cards were found on the official website.'}]})});
+ assert.match(doc.querySelector('.shortlist-progress strong').textContent,/^Saved result from .*· no staff names found on the readable website pages$/);
+ dom.window.close();
+});

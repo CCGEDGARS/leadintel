@@ -41,7 +41,7 @@ for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{we
    if(scan.shortlistOnly&&url===staff&&scan.websiteScanId!=='scan-blocked-direct')throw Error('Provider did not return directory content');
    if(scan.websiteScanId&&url===staff)return fetchDirectPublicPage(url);const markdown=pages.get(url);if(!markdown)throw Error('Page unavailable in fixture');return {url,markdown,links:url===home?[staff]:[],metadata:{sourceURL:url,source:'direct-fallback'},researchTrace:[{provider:'direct',status:'succeeded',operation:'extract',results:1}]};},
   search:async query=>{calls.metered.push(query);if(/@gmail\.com/.test(query)&&!calls.order.includes('person research'))calls.order.push('person research');
-   const hits=withDocument&&query.includes('filetype:pdf')?[{url:priceList,title:'Dealer price list'}]:scan.websiteScanId==='scan-blocked-direct'&&query==='site:exaco.com staff team leadership directory'?[{url:staff,title:'Meet our staff'}]:[];
+   const hits=withDocument&&query.includes('filetype:pdf')?[{url:priceList,title:'Dealer price list'}]:scan.websiteScanId==='scan-blocked-direct'&&query==='site:exaco.com staff team leadership kontakt contact directory'?[{url:staff,title:'Meet our staff'}]:[];
    return Object.assign(hits,{searchProviders:['controlled']});},
   publicIndex:async query=>{calls.publicIndex.push(query);return [];},
   emailWaterfall:async(_env,_ws,_domain,names)=>{calls.order.push('email lookup');return names.map(name=>({status:'not_found',reason:'fixture'}));},

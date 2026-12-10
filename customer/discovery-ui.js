@@ -5202,14 +5202,18 @@ function websiteShortlistProgress(view,job,message){
   const ticking=active&&!message;
   const outcomes={complete:'Search finished',needs_review:'Search finished with some checks open',failed:'Search failed',canceled:'Search stopped'};
   const missingRoster=['complete','needs_review'].includes(status)&&!job?.candidate?.buyerDiscovery?.officialStaffRoster?.length;
+  // Honest roster suffix (owner screenshots, 10 Dec 2026): never claim "Shortlist saved" here — saving is a
+  // separate explicit click — and a website that genuinely names nobody is a finding, not an unconfirmed read.
+  const staffCheck=missingRoster?(job?.diagnostics||[]).findLast(d=>d.code==='staff_directory_checked'):null;
+  const rosterNote=missingRoster?(/^No readable staff cards/.test(staffCheck?.reason||'')?' · no staff names found on the readable website pages':' · staff directory not read'):'';
   const step=active?Math.min(shortlistStep(job),SHORTLIST_STEPS.length-1):SHORTLIST_STEPS.length;
   const current=active?SHORTLIST_STEPS[step]:null,next=active?SHORTLIST_STEPS[step+1]:null;
   const firstNames=step===2?(job?.candidate?.people||[]).filter(p=>!LeadIntelDiscovery.hasFullBuyerName(p.publicName||p.name)).map(p=>p.publicName||p.name).slice(0,4):[];
   // Saved-result label (owner ask, 10 Dec 2026): a finished run that started before this panel opened is a
   // reopened saved result, not a run the click just made. Say so; Find buyers always searches fresh.
   const savedRun=!active&&Number.isFinite(started)&&started<view.openedAt-15000;
-  const savedLabel=savedRun?'Saved result from '+new Date(Number.isFinite(ended)?ended:started).toLocaleString()+(missingRoster?' · staff directory unconfirmed':status==='complete'?'':' · '+(outcomes[status]||'').toLowerCase()):'';
-  const label=message||savedLabel||(missingRoster?'Shortlist saved · staff directory unconfirmed':outcomes[status])||(status==='queued'&&!job?.phase?'Starting the search':current.label+(firstNames.length?' ('+firstNames.join(', ')+')':''));
+  const savedLabel=savedRun?'Saved result from '+new Date(Number.isFinite(ended)?ended:started).toLocaleString()+(status==='complete'?'':' · '+(outcomes[status]||'').toLowerCase())+rosterNote:'';
+  const label=message||savedLabel||(outcomes[status]&&outcomes[status]+rosterNote)||(status==='queued'&&!job?.phase?'Starting the search':current.label+(firstNames.length?' ('+firstNames.join(', ')+')':''));
   const elapsed=started&&(ticking||Number.isFinite(ended))?`<span class="shortlist-time">Elapsed <time ${ticking?'data-shortlist-clock="'+started+'"':''}>${shortlistDuration((ticking?Date.now():ended)-started)}</time></span>`:'';
   const left=ticking?shortlistRemainingMs(job,step):0;
   const eta=ticking?(left<60000?'Less than a minute left':'About '+Math.ceil(left/60000)+' min left'):'';
@@ -5242,7 +5246,13 @@ function renderWebsiteBuyerPanel(){
     }
     return renderSelectedProspects([websiteBuyerResult(candidate,result)],{websitePanel:true});
   });
-  view.host.innerHTML='<div class="planning-setup-head"><h3>Buyers</h3><button class="secondary-btn" type="button" data-close-website-buyers>Close buyers</button></div>'+cards.join('');
+  // Header Save buyers (owner ask, 10 Dec 2026): one click saves every unsaved buyer result in the panel.
+  // It bubbles to the website scanning card like the per-card Save buyer research button.
+  // Only runs with a persistable job may be bulk-saved (Codex review, PR 1223): a failed or still
+  // starting run stays unsaved so its earlier saved research is never overwritten by a dead key.
+  const savable=(view.rows||[]).filter(r=>view.unsaved?.has(r.id)&&['complete','needs_review'].includes(view.results?.get(r.crmId)?.job?.status));
+  const saveAll=view.unsaved?.size?'<button class="primary-btn" type="button" data-scan-action="save-buyer-runs" data-run-rows="'+esc(savable.map(r=>r.id).join(','))+'" '+(savable.length?'':'disabled')+'>Save buyers</button>':view.hadUnsaved?'<button class="primary-btn" type="button" disabled>Buyers saved ✓</button>':'';
+  view.host.innerHTML='<div class="planning-setup-head"><h3>Buyers</h3><div class="planning-setup-head-actions">'+saveAll+'<button class="secondary-btn" type="button" data-close-website-buyers>Close buyers</button></div></div>'+cards.join('');
   updateShortlistClock(view);
 }
 function websiteBuyerResult(owner,{job,progress,reference,editedPeople}){
@@ -5354,7 +5364,7 @@ function openWebsiteBuyers(rows,host,isCurrent,{restoreOnly=false,clickedAt,scan
   }
   saveDiscovery();
   const startedAt=restoreOnly?null:Date.now()-(Number.isFinite(clickedAt)?Math.max(0,performance.now()-clickedAt):0);
-  const view={rows,host,isCurrent,scanId,startedAt,openedAt:Date.now(),keys:new Map(),unsaved:new Set(unsavedRowIds),results:new Map(),messages:new Map(),profiles:new Map(),context:discoveryOperationContext()};websiteBuyerPanel=view;
+  const view={rows,host,isCurrent,scanId,startedAt,openedAt:Date.now(),keys:new Map(),unsaved:new Set(unsavedRowIds),hadUnsaved:unsavedRowIds.length>0,results:new Map(),messages:new Map(),profiles:new Map(),context:discoveryOperationContext()};websiteBuyerPanel=view;
   host.hidden=false;host.onclick=websiteBuyerClick;renderWebsiteBuyerPanel();
   for(const row of rows){
     const candidate=discovery.selectedProspects.find(item=>item.crmId===row.crmId&&canonicalDomain(item.domain)===canonicalDomain(row.website));
