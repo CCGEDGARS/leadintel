@@ -8,6 +8,15 @@ const rates = new Map([
   ['gemini-2.5-flash-lite', [.1, .4]]
 ]);
 export const spendIncrement = 1000000;
+// Estimated USD for recorded token usage at one model's configured rate, or
+// null when the model has no price. Used for the per-answer cost line in
+// Ask LeadIntel (owner decision, 10 Dec 2026); exact tokens stay in metadata.
+export function usageCostUsd(model, usage = {}) {
+  const rate = rates.get(String(model || '').trim());
+  if (!rate) return null;
+  const usd = ((Number(usage.input_tokens) || 0) * rate[0] + (Number(usage.output_tokens) || 0) * rate[1]) / 1e6;
+  return Math.round(usd * 10000) / 10000;
+}
 // Bulk research stages (query planning, page extraction) are copy-work: route
 // them to the provider's small tier and keep the selected model for the final
 // review. Owner cost decision, 4 Dec 2026. The route applies only when the
