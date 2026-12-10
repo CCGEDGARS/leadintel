@@ -5,7 +5,7 @@ import {copilotResearchUrls} from './copilot-mentor.js';
 import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {readPublicBuyerPage,searchWorkspaceApolloPeople} from './service-integrations.js';
 import {productionProvider,runCopilotTurn} from './copilot-service.js';
-import {usageCostUsd} from './company-list-spend.js';
+import {usageCostUsd,groundedAttemptUsd} from './company-list-spend.js';
 import {referenceResearchRequested,resolveReferenceResearchScope,researchDeclined} from './copilot-research-scope.js';
 import '../../customer/discovery-engine.js';
 const D=globalThis.LeadIntelDiscovery;
@@ -20,6 +20,8 @@ export function addJobSpend(state,usd,calls=1){
  spend.model_calls+=calls;return spend;
 }
 const overBudget=state=>(state.spend?.estimated_usd||0)>=(state.spend?.budget_usd||LIMITS.budgetUsd);
+// Grounded AI web searches are paid model calls too: every attempt that ran joins the job spend.
+export function groundedSpendHook(state){return async attempts=>{for(const attempt of attempts||[])addJobSpend(state,groundedAttemptUsd(attempt),0);};}
 const clean=(v,n=1000)=>String(redactProtectedData(String(v??''))).replace(/\s+/g,' ').trim().slice(0,n);
 const sourceText=v=>String(redactProtectedData(String(v??''))).slice(0,7000);
 const parse=(v,f={})=>{try{return JSON.parse(v)}catch{return f}};
@@ -123,7 +125,7 @@ export async function runCopilotResearchJobs(env,{jobId,now=Date.now(),windowMs=
   const metered=async options=>{const p=await provider();if(!p)return null;const result=await p.generate(options);addJobSpend(state,usageCostUsd(result?.model,result?.usage));return result;};
   const budgetStop=async()=>{const spend=state.spend||{budget_usd:LIMITS.budgetUsd,estimated_usd:0};state.label='Budget checkpoint reached; completed checks are saved';state.answer=`Public research reached its $${spend.budget_usd} AI budget checkpoint (about $${spend.estimated_usd.toFixed(2)} spent). Saved sources are retained; continue to approve another $${LIMITS.budgetUsd}.`;await checkpoint('incomplete');};
   const record=tool=>{state.tools.push({...tool,at:new Date().toISOString()});state.tools=state.tools.slice(-90);};
-  const search=services.search||createBuyerSourceSearch(env,row.workspace_id,{purpose:'assistant_research',guard,observe:record,signal:controller.signal});
+  const search=services.search||createBuyerSourceSearch(env,row.workspace_id,{purpose:'assistant_research',guard,observe:record,signal:controller.signal,afterGrounded:groundedSpendHook(state)});
   try{
    await guard();
    if(clock()>=row.deadline_at){state.label='Research time limit reached; completed checks are saved';state.answer='Public research reached its time limit. Saved sources are retained; continue unfinished checks when ready.';await checkpoint('incomplete');return [await readCopilotResearchJob(env,row.workspace_id,row.id)];}

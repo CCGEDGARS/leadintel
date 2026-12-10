@@ -87,3 +87,15 @@ test('the final answer cost is added to the job spend and reported on the job',a
  assert.equal(done.spend.estimated_usd,0.12);
  assert.equal(done.spend.budget_usd,5);
 });
+
+test('grounded search attempts join the job spend ledger: measured usage when present, worst case otherwise',async()=>{
+ const {groundedSpendHook}=await import('../src/copilot-research-jobs.js');
+ const state={};
+ await groundedSpendHook(state)([
+  {provider:'anthropic',model:'claude-sonnet-5-5',usage:{input_tokens:1000000,output_tokens:0}},
+  {provider:'openai',model:'unpriced-model'}
+ ]);
+ assert.equal(state.spend.estimated_usd>2.03,true,'the measured attempt alone is about $2.035');
+ assert.equal(state.spend.estimated_usd>3,true,'the unmeasured attempt reserves its worst case');
+ assert.equal(state.spend.budget_usd,5);
+});

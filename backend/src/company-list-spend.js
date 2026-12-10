@@ -106,6 +106,12 @@ export function settleGroundedSearch(state, ticket, attempts = []) {
   const actual = (attempts || []).reduce((sum, attempt) => sum + groundedActual(attempt), 0);
   ledger.used += actual - ticket.reserved;
 }
+// Dollar cost of one grounded-search attempt, for ledgers kept in USD (the copilot deep-research
+// job). Measured usage when the attempt has it, the worst case otherwise, search fee included.
+export function groundedAttemptUsd(attempt) {
+  return Math.round(groundedActual(attempt)) / 1e6;
+}
+
 export function researchPrompt(prompt) {
   if (!prompt.pages) return prompt;
   const pages = prompt.pages.map(({url, text, links = []}) => ({
