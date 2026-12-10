@@ -6,6 +6,7 @@ import {journeyFixture,loadPlaywright,workspaceId,sessionToken} from '../backend
 import {paidCandidate} from '../backend/test/paid-candidate-fixture.mjs';
 import {controlledLookup} from '../backend/test/paid-lookup-fixture.mjs';
 import {upsertCrmIntelligence,getCrmCompany} from '../backend/src/crm.js';
+import {startBuyerJob} from '../backend/src/buyer-research-store.js';
 import {ready,settleInitialSave} from './verify-step5-journey.mjs';
 import '../customer/crm-engine.js';
 const files=['customer/index.html','customer/discovery-ui.js','customer/discovery-engine.js','customer/buyer-research-jobs.js','customer/additional-contact-services.js','customer/additional-contact-policy.js','backend/src/buyer-paid-research.js','backend/src/buyer-research-store.js','backend/src/buyer-research-runner.js','backend/src/additional-contact-services.js','backend/src/treg-contact-research.js','scripts/verify-step5-paid-journey.mjs'];
@@ -35,11 +36,15 @@ export async function verifyPaidBuyerJourney({artifactDir='/tmp/leadintel-paid-b
   // Replay a qualified, fully researched checkpoint before an independently
   // approved command. This tests the paid worker without billing the free click.
   f.DB.raw.prepare("UPDATE buyer_research_jobs SET result_json=? WHERE id=?").run(JSON.stringify(c),free.id);
-  const approval=await fetch(f.origin+'/api/buyers/research?workspace_id='+workspaceId,{
+  // Owner decision 3 Dec 2026: no browser command may carry company-wide paid intent.
+  const refused=await fetch(f.origin+'/api/buyers/research?workspace_id='+workspaceId,{
    method:'POST',headers:{Cookie:'leadintel_session='+sessionToken,'Content-Type':'application/json'},
    body:JSON.stringify({action:'start',candidate:c,paidResearch:true,force:true,jobId:free.id,expectedRevision:current().revision})
   });
-  assert.equal(approval.status,200,await approval.clone().text());
+  assert.equal(refused.status,400,await refused.clone().text());
+  assert.equal(current().id,free.id,'a refused paid command must not queue a job');
+  // The owner-approved automatic allowance is created server-side (approved workflow / task scope).
+  await startBuyerJob(f.env,workspaceId,{id:'storage-owner',sessionTokenHash:createHash('sha256').update(sessionToken).digest('hex')},{action:'start',candidate:c,paidResearch:true,force:true,jobId:free.id,expectedRevision:current().revision});
   const job=current();
   assert.notEqual(job.id,free.id);
   assert.equal(job.phase,'paid');

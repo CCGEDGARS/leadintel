@@ -218,3 +218,21 @@ them. An exhausted list no longer shows a Resume button that would stop again at
 Review fixes (Codex on #1203): assessment-stage gaps now save the assessed company and `stage: assessment`, so they count
 as checked non-matches (not directory pages, not close calls); a list stopped at its target with nothing queued and no
 register total stays open-ended even with near misses. Lists saved before this change lack the stage field.
+
+## Amendment, 9 Dec 2026: no search-count or time pause; same-trade capacity buyers count
+Prior cases: 3 Dec whole-run caps (grounded-search cap and 45-minute window applied to every path), 4 Dec
+amendments (2) and (3) that removed the yield and allowance pauses. Audit against the standing rule
+"never interrupt until the target or the $5 checkpoint" found two pauses left: `search_budget` after three
+AI web searches and `time_budget` after 45 minutes. How the earlier tests passed while the rule was still
+broken: every list test injects `services.search`, so the grounded path and its cap never ran in a list
+test, and the window test asserted the pause as wanted behavior. Change: standard lists charge each AI web
+search to the $5 ledger — the only spend stop. Before the call it reserves a worst case per answering
+model (main + fallback: 30k in, 15k out, $0.035 fee); after it, each attempt settles to measured usage, and an
+attempt with no usage keeps its worst case (Codex review on #1211: a flat $0.05 undercounted expensive models); the cap and window remain for Ask-LeadIntel tasks; a legacy
+`search_budget` pause resumes without an approval and the UI shows "Resume research". The assessment and
+review prompts (profile and legacy paths) now state that a same-trade company that subcontracts, buys
+overflow capacity or hires in workforce is a commercially relevant buyer, rejected only by an explicit
+supplied exclusion confirmed by its own sources. Regression: company-list-stop-rules (3 tests, failing
+before), company-list-caps amended. OPEN: whether the Ercon workspace's saved profile exclusions name
+fabricators as competitors (workspace data, not code); and a live Denmark run showing Tier C companies
+(CPH Steel, Rala Steel, JT Stål, JKL Stålteknik) kept.

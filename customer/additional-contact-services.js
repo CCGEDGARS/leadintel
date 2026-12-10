@@ -250,9 +250,8 @@
         if(busyPolicy)throw Error('Paid service preferences are changing. Retry after saving finishes.');
         const authority=authoritySignature(),checkAuthority=()=>{check();if(authority!==authoritySignature())throw Error('Paid service approval, connection or limits changed. Review current settings and retry.');};
         const phoneSequence=phoneOnly&&!automatic;
-        // Owner spec 2 Dec 2026: a clicked Paid e-mail can use both Apollo and Treg, one after the other; the first that
-        // finds a contact ends the sequence, so nothing is charged twice. The saved default runs first without another
-        // question (button contract); the other provider is the fallback and asks for approval before it runs.
+        // Owner spec 2-3 Dec 2026: a clicked Paid e-mail can use both Apollo and Treg, Apollo first; the first that
+        // finds a contact ends the sequence, so nothing is charged twice. The click is the approval for both steps.
         const manualEmail=paidOnly&&emailOnly&&!automatic&&policy.enabled===true;
         const tregReady=(dataLookup||policy.provider==='treg'||manualEmail)&&treg?.configured&&treg.source==='customer';
         const apolloReady=!dataLookup&&(policy.provider!=='treg'||manualEmail)&&provider?.configured&&provider.source==='customer'&&provider.metadata?.email_enrichment_enabled===true;
@@ -260,12 +259,15 @@
         let useFirecrawl=false;
         if(paidOnly&&emailOnly&&!automatic&&policy.enabled&&firecrawl?.configured&&firecrawl.source==='customer'){
           const hasDefault=policy.provider!=='firecrawl'&&(tregReady||apolloReady);
-          const choice=await root.LeadIntelDialogs?.confirm('Find the work email for '+(person.publicName||person.name)+' at '+candidate.company+' with Firecrawl? This lookup can use up to 10 Firecrawl credits.',{title:'Paid email',action:'Use Firecrawl · up to 10 credits',alternativeAction:hasDefault?'Use '+(tregReady?'Treg':'Apollo'):undefined,isCurrent:current});
+          const choice=await root.LeadIntelDialogs?.confirm('Find the work email for '+(person.publicName||person.name)+' at '+candidate.company+' with Firecrawl? This lookup can use up to 10 Firecrawl credits.',{title:'Paid email',action:'Use Firecrawl · up to 10 credits',alternativeAction:hasDefault?'Use '+(apolloReady?'Apollo'+(tregReady?', then Treg':''):'Treg'):undefined,isCurrent:current});
           if(!choice||!current())return false;
           useFirecrawl=choice===true;
         }
         if(!useFirecrawl&&!phoneSequence&&!tregReady&&!apolloReady&&!hunterReady)throw Error('Connect Treg in Settings before paid email research.');
-        for(const service of useFirecrawl?['firecrawl']:phoneSequence?['treg']:[...[...(tregReady?['treg']:[]),...(apolloReady?['apollo']:[])].sort((a,b)=>(b===policy.provider)-(a===policy.provider)),...(hunterReady?['hunter']:[])]){
+        // Owner decision 3 Dec 2026: a clicked Find email runs Apollo first, then Treg only when Apollo
+        // finds nothing, whatever the saved default provider is. Automatic runs keep the saved order.
+        const emailOrder=(a,b)=>manualEmail?(a==='treg')-(b==='treg'):(b===policy.provider)-(a===policy.provider);
+        for(const service of useFirecrawl?['firecrawl']:phoneSequence?['treg']:[...[...(tregReady?['treg']:[]),...(apolloReady?['apollo']:[])].sort(emailOrder),...(hunterReady?['hunter']:[])]){
           check();const name=service==='firecrawl'?'Firecrawl':service==='treg'?'Treg':service==='apollo'?'Apollo':'Hunter';
           if(phoneOnly&&policy.provider==='treg'&&!policy.phoneEnabled)throw Error('Paid phone search is off. Activate it in Setup.');
           if(emailOnly&&!policy.enabled)throw Error('Paid email search is off. Activate it in Step 1 or Settings.');
@@ -280,7 +282,8 @@
             const choice=await (root.LeadIntelDialogs?.confirm(`${person.publicName||person.name} at ${candidate.company}: ${check().manualFitPending?'Purchasing-fit review is still pending. This is a manual contact lookup only. ':''}${includeEmail?'research work email and professional profile':'phone only; no paid email or profile lookup'}${includePhone?'; find a phone number':''}. Estimated ${includeEmail&&includePhone?'€0.50/contact':includeEmail?'€0.30/contact':'€0.20 per number found'}. Actual research costs vary. Treg request ceilings: ${includeEmail?'$0.125 for email + profile':''}${includeEmail&&includePhone?' plus ':''}${includePhone?'$0.25 for phone':''}. Saved phases are reused. Phone results remain provider-listed unless separately confirmed. This action does not send messages.`,{title:phoneOnly?'Confirm phone':'Confirm data',action:includeEmail&&includePhone?'Confirm email + phone':includePhone?'Confirm phone':'Confirm email'})??false);
             if(!choice||!current())return false;
           }
-          if(!useFirecrawl&&!phoneSequence&&!dataLookup&&!automatic&&(!paidOnly||service!==policy.provider)){
+          // The Find email click already approved the Apollo -> Treg sequence for this person and channel.
+          if(!useFirecrawl&&!phoneSequence&&!dataLookup&&!automatic&&!(manualEmail&&['apollo','treg'].includes(service))&&(!paidOnly||service!==policy.provider)){
             const description=service==='treg'?'Treg work-email finding and delivery verification':service==='apollo'?'Apollo email enrichment':'Hunter email finding and, if needed, one delivery verification';
             const approved=await (root.LeadIntelDialogs?.confirm(`${person.publicName||person.name} at ${candidate.company}: ${check().manualFitPending?'Purchasing-fit review is still pending. This is a manual contact lookup only. ':''}use ${description} with your provider credits. ${service==='treg'?'Estimated €0.30/contact for research and AI; Treg finding and verification are capped at $0.075 combined. Costs vary, and this action does not send messages. ':''}${receipts.length?'Apollo has not confirmed an email. ':''}Limits: ${policy.dailyLimit} provider lookups per day, ${policy.monthlyLimit} per month. A lookup can return no confirmed email.`,{title:'Find email with additional services',action:service==='hunter'?'Find with Hunter':'Find work email'})??false);
             if(!current())return false;

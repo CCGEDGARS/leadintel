@@ -28,7 +28,10 @@ export async function handleBuyerResearchRoute(request,env,cors={},ctx){
   const body=await request.json().catch(()=>null);
   if(!body||typeof body!=='object'||Array.isArray(body)||new TextEncoder().encode(JSON.stringify(body)).byteLength>262144)return json({error:'A bounded buyer context is required'},400,cors);
   if(!['start','resume','cancel','read_staff','review_documents','open_profile'].includes(body.action||'start'))return json({error:'Unknown buyer research command'},400,cors);
-  if(body.paidEmailLimit!==undefined||body.peopleFirst===true&&body.paidResearch===true){
+  // Owner decision 3 Dec 2026: Find buyers, Refresh and Resume are free. A browser
+  // command can never carry company-wide paid intent; paid email/phone is one
+  // explicit click per person and channel through the contact-service routes.
+  if(body.paidEmailLimit!==undefined||body.paidResearch!==undefined&&body.paidResearch!==false){
    return json({error:'Approve paid contact research on the individual buyer and field.'},400,cors);
   }
   if(free){

@@ -31,7 +31,7 @@
   "copilot-tasks.js::company_lists": 1,
   "crm-routes.js::crm_enrichment_requests": 10,
   "firecrawl-buyer-email.js::crm_contacts": 1,
-  "gmail-test-send.js::gmail_test_messages": 2,
+  "gmail-test-send.js::gmail_test_messages": 6,
   "google-calendar.js::google_calendar_oauth_states": 1,
   "index.js::research_runs": 4,
   "index.js::enrichment_requests": 5,

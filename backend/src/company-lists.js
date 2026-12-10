@@ -265,7 +265,9 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
      if(body.additionalReasoningUsd!==5)throw fail('Approve the additional $5 reasoning allowance before resuming.',400);
      const ledger=spendLedger(s);ledger.limit=Math.max(ledger.limit,ledger.used)+resumeReasoningStep;
     }
-    if(body.action==='resume'&&s.failureCode==='search_budget'){
+    // Standard lists: AI web searches are charged to the $5 ledger (owner rule, 9 Dec 2026), so a list paused
+    // under the old three-search cap resumes without a search approval. Ask-LeadIntel tasks keep the cap.
+    if(body.action==='resume'&&s.failureCode==='search_budget'&&criteria.taskId){
      if(body.additionalGroundedQueries!==3)throw fail('Approve three additional AI web searches before resuming.',400);
      s.groundedLimit=(s.groundedLimit??3)+3;
     }

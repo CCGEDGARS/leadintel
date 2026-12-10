@@ -3,7 +3,7 @@ import {messageBatch,messageRowAssertion} from './message-operation-authority.js
 import {deliveryRequestHash,deliveryReservationReceipt,deliveryReplayMatches,recordDeliveryAcceptance,recoverDeliveryAcceptance,deliveryCrmActivityId,matchedDeliveryReplay,deliveryContentHash} from './delivery-idempotency.js';
 import {manualDeliveryAuthority,mailboxOperationAuthority} from './message-delivery-authority.js';
 import {readWorkspaceWrite} from './workspace-record-store.js';
-import {handleGmailTestSend} from './gmail-test-send.js';
+import {handleGmailTestSend,handleGmailTestFollowups} from './gmail-test-send.js';
 import {storageErrorResponse} from './workspace-storage.js';
 import {putCustomerProjectState} from './customer-project-state.js';
 import {isContactSuppressed,markContactBounced,isContactBounced} from './contact-suppression.js';
@@ -167,6 +167,7 @@ export async function handleSaasRoute(request,env,corsOverride){
     }catch(cause){return redirect(withResult(state.return_to,{gmail:'error',reason:String(cause?.message||'Gmail connection failed').slice(0,160)}),cors);}
   }
   if(path==='/api/integrations/gmail/test-send')return handleGmailTestSend(request,env,cors,{requireMember,connectedGmail,gmailAccess});
+  if(path==='/api/integrations/gmail/test-followups')return handleGmailTestFollowups(request,env,cors,{requireMember});
   if(path==='/api/integrations/gmail/send'&&request.method==='POST'){
     const workspaceId=url.searchParams.get('workspace_id')||'';const access=await requireMember(request,env,workspaceId,['owner','sales']);if(access.error)return error(access.error,access.status,cors);const body=await request.json().catch(()=>null);if(!body)return error('Send payload is required',400,cors);try{validateEmailSubject(body.subject);}catch(cause){return error(cause.message,400,cors,{submission_not_attempted:true});}const key=String(request.headers.get('Idempotency-Key')||body.idempotency_key||'').trim();if(!validIdempotency(key))return error('A valid idempotency key is required',400,cors);
     let existing=await env.DB.prepare(`SELECT id,status,domain,recipient,subject,gmail_message_id,gmail_thread_id,sent_at FROM gmail_messages WHERE workspace_id=? AND idempotency_key=?`).bind(workspaceId,key).first();

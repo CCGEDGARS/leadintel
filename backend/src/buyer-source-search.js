@@ -13,7 +13,7 @@ const rowsWithSource=(rows,provider)=>{const values=rows.map(row=>({...row,buyer
 // The short description keeps the length of an ordinary search snippet (readers check it for former/supplier
 // wording near the company); the whole extract is the row's page text.
 const perplexityRows=results=>results.filter(row=>/^https?:\/\//i.test(String(row?.url||''))).map(row=>{const text=String(row.snippet||'');return {url:row.url,title:String(row.title||''),description:text.slice(0,300),markdown:text,...(row.date?{publishedDate:row.date}:{}),...(row.last_updated?{lastUpdated:row.last_updated}:{}),evidenceKind:'search_excerpt'};});
-export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},observe=()=>{},credential=requireWorkspaceServiceCredential,perplexityCredential=requireWorkspaceServiceCredential,grounded=searchWorkspaceWeb,fetchImpl=fetch,signal,scrapeResults=true,primaryTimeoutMs=25000,purpose='buyer_research',meter,beforeGrounded,preferGrounded=false}={}){
+export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},observe=()=>{},credential=requireWorkspaceServiceCredential,perplexityCredential=requireWorkspaceServiceCredential,grounded=searchWorkspaceWeb,fetchImpl=fetch,signal,scrapeResults=true,primaryTimeoutMs=25000,purpose='buyer_research',meter,beforeGrounded,afterGrounded,preferGrounded=false}={}){
  let unavailable=false,connection,perplexityUnavailable=false,perplexity;
  return async function search(query,{limit=8,diversify=false,signal:requestSignal}={}){
   const querySignal=requestSignal&&signal?AbortSignal.any([signal,requestSignal]):requestSignal||signal,check=async()=>{if(querySignal?.aborted)throw querySignal.reason||Error('Public source search canceled');await guard();};
@@ -45,21 +45,24 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
    if(purpose!=='company_list')return;
    for(const a of attempts||[])observe({provider:a.provider,operation:'search',status:a.status==='failed'?'failed':'succeeded',results:a.resultCount,reason:a.reason});
   };
-  const askGrounded=async()=>{
+  // beforeGrounded may return a spend ticket; afterGrounded settles it with the attempts that actually ran.
+  const askGrounded=async ticket=>{
+   // Settled exactly once with the attempts that ran, whatever happens after the call.
+   let ran,settled=false;const settle=async()=>{if(settled)return;settled=true;if(afterGrounded)await afterGrounded(ran||[],ticket);};
    try{
-    const result=await grounded(env,workspaceId,query,{signal:querySignal,skipPerplexity:true,guard:check});await check();
+    const result=await grounded(env,workspaceId,query,{signal:querySignal,skipPerplexity:true,guard:check});ran=result?.attempts;await settle();await check();
     if(result.status!=='complete'||result.web_search===false||!Array.isArray(result.results))throw Error('Grounded public research unavailable');
     observeGrounded(result.attempts);
     if(purpose!=='company_list'||!result.attempts?.length)observe({provider:purpose==='company_list'&&result.provider?result.provider:'grounded',operation:'search',status:'succeeded',results:result.results.length});
     return rowsWithSource(result.results,purpose==='company_list'&&result.provider?result.provider:'grounded');
    }catch(error){
-    await check();observeGrounded(error.researchAttempts);
+    if(!ran)ran=error.researchAttempts;await settle();await check();observeGrounded(error.researchAttempts);
     if(purpose!=='company_list'||!error.researchAttempts?.length)observe({provider:'grounded',operation:'search',status:'failed',reason:'Grounded public research unavailable'});
    }
   };
   if(preferGrounded){
-   if(beforeGrounded)await beforeGrounded();
-   const answer=await askGrounded();
+   const ticket=beforeGrounded?await beforeGrounded():undefined;
+   const answer=await askGrounded(ticket);
    if(answer?.length)return answer;
    if(answer)groundedEmpty=answer;
   }
@@ -84,12 +87,13 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
   }
   if(linkedInProfiles&&!primaryRows.length){const answer=await askPerplexity();if(answer)return answer;}
   await check();
+  let secondaryTicket;
   if(!preferGrounded){
    if(beforeGrounded){
-    try{await beforeGrounded();}catch(error){if(primaryRows.length)return primaryRows;throw error;}
+    try{secondaryTicket=await beforeGrounded();}catch(error){if(primaryRows.length)return primaryRows;throw error;}
     await check();
    }
-   const secondary=await askGrounded();
+   const secondary=await askGrounded(secondaryTicket);
    if(secondary){
     if(!primaryRows.length)return secondary;
     const combined=[...new Map([...secondary,...primaryRows].map(row=>[row.url,row])).values()].slice(0,limit);Object.defineProperty(combined,'searchProviders',{value:[primaryProvider,...secondary.searchProviders]});return combined;

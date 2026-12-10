@@ -8,6 +8,11 @@ What broke, why, and how it was fixed. Newest first. Started 6 December 2026; ol
 - **Fix:** each cause above in `customer/discovery-engine.js`, `backend/src/website-contact-staff.js` and `backend/src/website-management.js`. Regression: `backend/test/danish-staff-pages.test.mjs` on the three saved pages (fails 4/5 on the old code).
 - **Replay result (before → after):** people 25/43 → 43/43, junk names 4 → 0, emails attached and confirmed 8/40 → 40/40, phones kept 0/28 → 28/28, roster 0/0/0 → 16/12/14, key buyers in the top 10: 13/18 → 18/18. Controlled replay only; a live Step 2 / Step 5 run is still needed.
 
+## 2026-12-09 — An approved email and its follow-up could not be tested on a test inbox
+- **Symptom:** the "finished" gate for Ercon (one approved email delivered to a test inbox, with follow-up working) could not be run. *Send test email* delivered a [TEST] copy, but no follow-up or reply-stop could follow it, and the real send path refused any test address.
+- **Cause:** by design, real sends and supervised follow-ups need a CRM contact on the company's own domain with a confirmed address (`customer/contact-confirmation-policy.js` `accepted()`). The test send wrote only `gmail_test_messages`, which no follow-up logic reads.
+- **Fix:** test inbox mode (see DECISIONS 2026-12-09). Regression: `backend/test/gmail-test-followup.test.mjs` (in-thread follow-up, reply stops it, held never retried, cancel, real `app.scheduled` per-minute wiring) and `customer/test/test-email-ui.test.js`.
+
 ## 2026-12-06 — Campaign delivery locked every Send after each send
 - **Symptom:** in Delivery, after *Send this approved email now* (or *Queue*), the page said "Campaign delivery is in progress" and every other Send button was disabled until *Refresh delivery status*. Sending to several buyers one by one meant a refresh between each.
 - **Cause:** `deliverCampaign` in `backend/src/email-campaigns.js` read the campaign for its answer *inside* the delivery lease, before the `finally` that releases it, so the answer always carried a live `deliveryRecovery`.
@@ -26,3 +31,8 @@ What broke, why, and how it was fixed. Newest first. Started 6 December 2026; ol
 - **Symptom:** after saving an event with only name and dates and walking Companies → Buyers → Messages, *Prepare missing messages* failed with "Complete or correct: visitValue, meetingPoint". Nothing told the user earlier, the message used internal field keys, and the writer's primary button pointed to Buyers.
 - **Cause:** Profile deliberately lets an event be saved and used for company choice before meeting details exist ("complete in Messages"), but the writer had no readiness check — the shared validator in `customer/event-campaigns.js` threw on the server during preparation, with raw keys.
 - **Fix:** `invitationGaps()` + `fieldLabel()` in the event model; the writer (`customer/email-campaign-ui.js`) names the gaps, blocks Prepare and offers *Complete event details →*; Profile shows the same gaps beside the primary action. See `docs/event-campaign-workflow.md`, "End-to-end flow audit (6 December 2026)".
+
+## 2026-12-09 — Step 4 runs paused long before the target or $5
+- **Symptom:** a Companies list could stop with "Approve 3 more AI searches" or "used its 45-minute research window" while below target and far under $5.
+- **Cause:** the 3 Dec whole-run caps applied the Ask-task three-search cap and 45-minute window to every list; the 4 Dec amendments removed the allowance and yield pauses but not these two. With a non-Perplexity main researcher `preferGrounded` makes every search an AI web search, so the cap hit after ~3 queries.
+- **Fix:** `reserveGroundedSearch`/`settleGroundedSearch` charge AI web searches to the $5 ledger (model-aware worst case, settled to measured usage); the cap and window apply only to Ask tasks; legacy `search_budget` pauses resume plainly. Regression: `backend/test/company-list-stop-rules.test.mjs` (fails before the change), `company-list-caps.test.mjs` amended.
