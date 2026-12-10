@@ -93,3 +93,20 @@ test('a fresh scan does not reuse expired successful read receipts when its next
 test('company route counts deduplicate phone formatting and LinkedIn trailing slashes across sources',()=>{
  const candidate={company:'Acme',domain:'acme.example'},rows=[{url:'https://acme.example/contact',sourceRead:true,markdown:'# Contact\npress@acme.example +46 76 842 81 04\n[LinkedIn](https://www.linkedin.com/company/acme/)'},{url:'https://acme.example/news',sourceRead:true,markdown:'# News\npress@acme.example +4676842 81 04\n[LinkedIn](https://www.linkedin.com/company/acme)'}];const inventory=D.officialCompanyContactInventory(rows,candidate);assert.equal(inventory.routes.filter(x=>x.kind==='phone').length,1);assert.equal(inventory.routes.filter(x=>x.kind==='linkedin').length,1);
 });
+
+test('a saved inventory from an older page reader is re-read, a current one is reused (readerVersion)',async()=>{
+ const drive=async candidate=>{const reads=[];const out=await D.runOfficialContactResearch(candidate,{search:async q=>q.includes('news.cision.com')?[{url:scenario().release,title:'Stegra company update'}]:[],readPage:async url=>{reads.push(url);const f=scenario();return {...(f.pages.get(url)||{markdown:''}),url};}});return {reads,out};};
+ const first=scenario();const {out}=await drive(first.candidate);
+ assert.equal(out.inventory.research.readerVersion,D.OFFICIAL_CONTACT_RESEARCH_POLICY.readerVersion,'fresh research carries the reader version');
+ // Same inventory, current reader: the saved reads are reused, nothing is fetched again.
+ const reusedCandidate={...scenario().candidate,buyerDiscovery:{officialContactInventory:structuredClone(out.inventory)}};
+ const reused=await drive(reusedCandidate);
+ assert.equal(reused.reads.length,0,'a current-reader inventory is reused: '+reused.reads.join(','));
+ // Same inventory captured by an older reader (no readerVersion): the pages are read again,
+ // so a parser fix reaches saved companies instead of replaying stale conclusions for 30 days.
+ const staleInventory=structuredClone(out.inventory);delete staleInventory.research.readerVersion;
+ const staleCandidate={...scenario().candidate,buyerDiscovery:{officialContactInventory:staleInventory}};
+ const stale=await drive(staleCandidate);
+ assert.ok(stale.reads.length>0,'an older-reader inventory must be re-read');
+ assert.equal(stale.out.inventory.research.readerVersion,D.OFFICIAL_CONTACT_RESEARCH_POLICY.readerVersion);
+});
