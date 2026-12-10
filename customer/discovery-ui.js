@@ -4689,7 +4689,11 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
       const startError=candidate.__leadIntelBuyerStartMessage||candidate.buyerDiscovery?.lastError?.message;
       const progress=candidate.buyerResearchProgress||researchBusy?buyerResearchProgressHtml(candidate):'';
       const roster=LeadIntelDiscovery.normalizeOfficialStaffRoster(candidate.buyerDiscovery?.officialStaffRoster,domain);
-      const rosterHtml=roster.length?websiteRosterHtml(roster,[...recommendedPeople,...people,...(candidate.buyerDiscovery?.pool||[])],recommendedPeople,Boolean(job?.id&&['complete','needs_review'].includes(job.status))):job?.id&&['complete','needs_review'].includes(job.status)?`<p>${esc((candidate.buyerResearchProgress?.diagnostics||job.diagnostics||[]).findLast(d=>d.code==='staff_directory_checked')?.reason||'The staff directory was not read in this scan.')} <button class="secondary-btn small" type="button" data-read-staff="${esc(job.id)}">Read company staff directory</button></p>`:'';
+      // A checked website that names nobody (nordisk-staal.dk, 10 Dec 2026) is a finding, not a failure: say so
+      // and name where the listed people came from instead, so the empty roster does not read as a broken scan.
+      const staffCheck=(candidate.buyerResearchProgress?.diagnostics||job?.diagnostics||[]).findLast(d=>d.code==='staff_directory_checked');
+      const noneNamed=/^No readable staff cards/.test(staffCheck?.reason||'');
+      const rosterHtml=roster.length?websiteRosterHtml(roster,[...recommendedPeople,...people,...(candidate.buyerDiscovery?.pool||[])],recommendedPeople,Boolean(job?.id&&['complete','needs_review'].includes(job.status))):job?.id&&['complete','needs_review'].includes(job.status)?`<p>${noneNamed?'This company’s website was checked and publishes no staff names. The people listed come from Apollo Free, the business register and public web search, each with its own source.':esc(staffCheck?.reason||'The staff directory was not read in this scan.')} <button class="secondary-btn small" type="button" data-read-staff="${esc(job.id)}">${noneNamed?'Check the website again':'Read company staff directory'}</button></p>`:'';
       if(candidate.websiteShortlist){
         const byId=new Map();
         for(const person of [...recommendedPeople,...people,...(candidate.buyerDiscovery?.pool||[])]){
