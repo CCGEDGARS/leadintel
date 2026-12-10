@@ -128,24 +128,28 @@ test('a failed startup read names what failed: HTTP status and path, or the erro
 });
 
 test('returning to a tab refreshes a stale clean workspace and reconciles dirty changes at once (2026-12-10)',async()=>{
-  assert.match(bridge,/document\.addEventListener\('visibilitychange',\(\)=>\{void refreshWorkspaceOnReturn\(\)\.catch\(\(\)=>\{\}\);\}\);/);
-  const start=bridge.indexOf('let lastReturnFreshnessCheck=0;');
+  assert.match(bridge,/document\.addEventListener\('visibilitychange',\(\)=>\{if\(document\.visibilityState==='hidden'\)\{workspaceHiddenAt=Date\.now\(\);return;\}void refreshWorkspaceOnReturn\(\)\.catch\(\(\)=>\{\}\);\}\);/);
+  const start=bridge.indexOf('let lastReturnFreshnessCheck=0');
   const end=bridge.indexOf("document.addEventListener('visibilitychange'");
   assert.ok(start>=0&&end>start);
   const src=bridge.slice(start,end);
-  const make=({visibility='visible',ready=true,conflict=false,resolving=false,dirty=false,fresh}={})=>{
+  const make=({ready=true,conflict=false,resolving=false,dirty=false,hiddenMinutes=30,tasks=[],fresh}={})=>{
     const calls={saves:0,reloads:0,checks:0};
-    const run=new Function('document','bridge','hasDirtyLocalState','scheduleSave','workspaceFreshness','location',src+'\nreturn refreshWorkspaceOnReturn;')(
-      {visibilityState:visibility},
+    let clock=hiddenMinutes*60000;
+    const doc={visibilityState:'visible'};
+    const run=new Function('document','bridge','hasDirtyLocalState','scheduleSave','workspaceFreshness','location','root','Date',src+'\nworkspaceHiddenAt='+(hiddenMinutes?0:'Date.now()')+';if('+hiddenMinutes+')workspaceHiddenAt=0.000001;return refreshWorkspaceOnReturn;')(
+      doc,
       {ready,session:{authenticated:true},workspace:{id:'w'},conflict,resolvingSync:resolving},
       ()=>dirty,
       ()=>{calls.saves++;},
       async()=>{calls.checks++;return fresh;},
-      {reload(){calls.reloads++;}}
+      {reload(){calls.reloads++;}},
+      {LeadIntelTaskCentre:{list:()=>tasks}},
+      {now:()=>clock}
     );
-    return {run,calls};
+    return {run,calls,doc,advance:ms=>{clock+=ms;}};
   };
-  // A clean tab behind the server rehydrates.
+  // A clean tab stale after a long absence rehydrates.
   const stale=make({fresh:{checked:true,stale:true}});
   await stale.run();assert.deepEqual(stale.calls,{saves:0,reloads:1,checks:1});
   // The check is throttled: an immediate second return does nothing.
@@ -156,8 +160,14 @@ test('returning to a tab refreshes a stale clean workspace and reconciles dirty 
   // Unsaved local changes reconcile through the normal save path instead of reloading.
   const dirty=make({dirty:true});
   await dirty.run();assert.deepEqual(dirty.calls,{saves:1,reloads:0,checks:0});
-  // Hidden tabs, open conflicts and unverified sessions never act.
-  for(const quiet of [make({visibility:'hidden'}),make({conflict:true}),make({resolving:true}),make({ready:false})]){
+  // A short tab switch never reloads: typed drafts and in-flight scans live only in the page.
+  const quick=make({hiddenMinutes:0,fresh:{checked:true,stale:true}});
+  await quick.run();assert.deepEqual(quick.calls,{saves:0,reloads:0,checks:0});
+  // Running or queued background tasks defer the refresh.
+  const busy=make({tasks:[{status:'running'}],fresh:{checked:true,stale:true}});
+  await busy.run();assert.deepEqual(busy.calls,{saves:0,reloads:0,checks:0});
+  // Open conflicts and unready sessions never act.
+  for(const quiet of [make({conflict:true}),make({resolving:true}),make({ready:false})]){
     await quiet.run();assert.deepEqual(quiet.calls,{saves:0,reloads:0,checks:0});
   }
 });
