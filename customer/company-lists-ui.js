@@ -456,7 +456,7 @@
   if($('cl-more-summary'))$('cl-more-summary').textContent=moreOptionsSummary(f,references.disabled,count,budget);
   note.hidden=!Number.isInteger(count)||count<1||count>200||!Number.isInteger(budget)||budget<10||budget>=minimum;
   note.textContent=note.hidden?'':`Verifying ${count} companies takes at least ${minimum} operations for planning, discovery, page reads, assessments${perCompany===4?', register checks':''} and evidence reviews. With a limit of ${budget}, this run can only return a partial list.`;
-  scheduleMarketSize();
+  //TEMP-BISECT scheduleMarketSize();
  }
  // One line that says what the folded options will do, so nothing has to be opened to know it.
  function moreOptionsSummary(f,noLookalike,count,budget){
