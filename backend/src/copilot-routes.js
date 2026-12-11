@@ -9,6 +9,7 @@ import {runDeterministicDiagnostics,persistDiagnosticSnapshot} from './copilot-d
 import {listCopilotMemories,saveCopilotMemory,archiveCopilotMemory,dueReminders,seedCopilotMemoriesFromProfile} from './copilot-memory.js';
 import {runCopilotTurn} from './copilot-service.js';
 import {referenceResearchRequested} from './copilot-research-scope.js';
+import {workspaceHealthReport,applyWorkspaceHealthFix} from './workspace-health.js';
 
 const OPERATING_ROLES=new Set(['owner','researcher','sales']);
 const uuid=()=>crypto.randomUUID();
@@ -46,6 +47,19 @@ export async function handleCopilotRoute(request,env,cors={},ctx){
   if(researchMatch&&request.method==='GET'){const job=await readCopilotResearchJob(env,workspaceId,decodeURIComponent(researchMatch[1]));return job?json({job},200,cors):error('Research not found',404,cors);}
   if(researchMatch&&request.method==='POST'){const body=await request.json().catch(()=>({}));if(Object.keys(body).some(k=>!['action','revision'].includes(k)))return error('Unsupported research command',400,cors);try{const job=await commandCopilotResearchJob(env,{workspaceId,id:decodeURIComponent(researchMatch[1]),userId:access.user.id,sessionHash:await sha256(cookieValue(request,'leadintel_session')),action:body.action,revision:body.revision});return job?json({job},200,cors):error('Research not found',404,cors);}catch(e){return error(e.status?e.message:e.code==='RESEARCH_AUTHORITY_CHANGED'?'Research authorization changed':'Research progress could not be saved. Check workspace storage and retry.',e.status||(e.code==='RESEARCH_AUTHORITY_CHANGED'?403:503),cors);}}
 
+  // 11 Dec 2026: "Check my workspace" — read-only report, one confirmed fix at a time, 30-day restore.
+  if(path==='/api/copilot/workspace-health'){
+    const role=String(access.member.role).toLowerCase();
+    if(request.method==='GET')return json({health:await workspaceHealthReport(env,workspaceId),canFix:role==='owner'||role==='researcher'},200,cors);
+    if(request.method==='POST'){
+      if(role!=='owner'&&role!=='researcher')return error('Only the workspace owner or a researcher can clean up this workspace',403,cors);
+      const raw=await request.text();if(raw.length>2000)return error('Request is too large',413,cors);
+      let body;try{body=JSON.parse(raw||'{}');}catch{return error('Invalid request',400,cors);}
+      try{const result=await applyWorkspaceHealthFix(env,workspaceId,access.user.id,body);return json({...result,health:await workspaceHealthReport(env,workspaceId)},200,cors);}
+      catch(cause){return error(cause?.message||'Clean-up failed',Number(cause?.status)||500,cors);}
+    }
+    return error('Method not allowed',405,cors);
+  }
   if(path==='/api/copilot/attention'&&request.method==='GET'){
     const [counts,latest,updatedAt]=await Promise.all([attentionCounts(env,workspaceId),latestConversation(env,workspaceId),workspaceUpdatedAt(env,workspaceId)]);
     return json({important:counts.important,reminders_due:counts.reminders_due,total:counts.important+counts.reminders_due,last_conversation_at:clean(latest?.updated_at,40),workspace_updated_at:updatedAt},200,cors);

@@ -6,6 +6,7 @@ import {runCopilotResearchJobs} from './copilot-research-jobs.js';
 import {handleBuyerResearchRoute} from './buyer-research-routes.js';
 import {runBuyerResearchJobs} from './buyer-research-runner.js';
 import {pruneSupersededBuyerTasks} from './buyer-task-retention.js';
+import {purgeCleanupArchive} from './workspace-health.js';
 import {runWebsiteContactJobs} from './website-contact-runner.js';
 import {handleWebsiteContactRoute} from './website-contact-routes.js';
 import {enrollConversationWorkflows} from './conversation-workflows.js';
@@ -63,7 +64,7 @@ import {observeScheduledTask} from './operational-observability.js';
 // after its window (scheduler receipts). A slice that is still at work when the next trigger comes keeps the list, and
 // that trigger does nothing for it.
 const COMPANY_LIST_MINUTE_WINDOW_MS=54000;
-const scheduledJobs={pruneSupersededBuyerTasks,runBuyerPhoneFallbacks,runResearchTasks,runCompanyListJobs,runMonitoringDeliveries,pollMonitoringReplies,runCopilotResearchJobs,runBuyerResearchJobs,runWebsiteContactJobs,reconcileStorageObjects,runWritingReferenceJobs,runWorkspaceSkillJobs,runCompanyMaterialJobs,runLanguagePackJobs,runSavedFlows,runApprovedWorkflows,pollConversations,enrollConversationWorkflows,runConversationPlans,pollOutreachReplies,runOutreachAutomation,runDueMarketMonitoring,runDueSourceHealthChecks,runTestFollowups,runProductionWatch};
+const scheduledJobs={pruneSupersededBuyerTasks,purgeCleanupArchive,runBuyerPhoneFallbacks,runResearchTasks,runCompanyListJobs,runMonitoringDeliveries,pollMonitoringReplies,runCopilotResearchJobs,runBuyerResearchJobs,runWebsiteContactJobs,reconcileStorageObjects,runWritingReferenceJobs,runWorkspaceSkillJobs,runCompanyMaterialJobs,runLanguagePackJobs,runSavedFlows,runApprovedWorkflows,pollConversations,enrollConversationWorkflows,runConversationPlans,pollOutreachReplies,runOutreachAutomation,runDueMarketMonitoring,runDueSourceHealthChecks,runTestFollowups,runProductionWatch};
 
 export default {
   async fetch(request,env,ctx){
@@ -159,6 +160,7 @@ export default {
       monitoringCycle,
       observed('source_health',()=>jobs.runDueSourceHealthChecks(env,now)),
       ...(jobs.pruneSupersededBuyerTasks?[observed('buyer_task_retention',()=>jobs.pruneSupersededBuyerTasks(env))]:[]),
+      ...(jobs.purgeCleanupArchive?[observed('workspace_cleanup_archive',()=>jobs.purgeCleanupArchive(env))]:[]),
       ...(jobs.runProductionWatch?[observed('production_watch',()=>jobs.runProductionWatch(env,{now:now.getTime()}))]:[]),
       Promise.allSettled([monitoringCycle,outreachCycle]).then(()=>jobs.pollMonitoringReplies?observed('monitoring_replies',()=>jobs.pollMonitoringReplies(env,{now})):null).then(()=>jobs.runMonitoringDeliveries?observed('monitoring_delivery',()=>jobs.runMonitoringDeliveries(env,{now})):null)
     ]));
