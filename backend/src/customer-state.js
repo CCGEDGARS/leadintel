@@ -30,15 +30,40 @@ export async function getCustomerState(env,workspaceId){
   await removeUnavailableMaterials(env,workspaceId,payload);
   return {workspace_id:row.workspace_id,schema_version:Number(row.schema_version)||1,version:Number(row.version)||1,payload,record_backed:JSON.parse(row.payload_json||'{}')?.format==='leadintel-workspace-records-v1',updated_at:row.updated_at||null,state_codec:'workspace-sections-v1',bundle_codec:'workspace-bundle-v1',compression_codec:'workspace-lzw-v2',record_codec:WORKSPACE_RECORD_CODEC,max_sync_bytes:MAX_WORKSPACE_TRANSFER_BYTES};
 }
-export async function putCustomerState(env,{workspaceId,userId,expectedVersion,schemaVersion,payload,role,allowFlowSwitch=false,trustedSnapshotOriginals=false,operationContext=null,operationAssertions=[]},retryMaterialRace=true){
-  const current=await getCustomerState(env,workspaceId);const decision=validateCustomerStateWrite(current,{expectedVersion,schemaVersion,payload,maxBytes:MAX_WORKSPACE_TRANSFER_BYTES});if(decision.conflict)return decision;
-  const restored=stateBudget.restoreFromSync(decision.next.payload);
-  if(await removeUnavailableMaterials(env,workspaceId,restored))decision.next.payload=packMaterialPayload(restored);
+// Save telemetry: wall-clock milliseconds per phase plus payload sizes. Holds
+// only numbers and code-defined section names, never workspace content, so it
+// can travel in a Server-Timing header and the owner error log.
+export function sectionSizes(payload,top=6){
+  const sizes={};for(const [key,value] of Object.entries(object(payload)))sizes[key]=customerStateSize(value);
+  const main=Object.entries(object(payload?.main)).map(([key,value])=>[`main.${key}`,customerStateSize(value)]).sort((a,b)=>b[1]-a[1]).slice(0,top);
+  return {...sizes,...Object.fromEntries(main)};
+}
+// Kept under the owner log's 300-character message cap: biggest sections first,
+// so truncation only ever drops the smallest ones.
+export function saveTimingSummary(timing){
+  if(!timing)return '';
+  const kb=value=>Math.round((Number(value)||0)/1024);
+  const phases=Object.entries(timing.phases||{}).map(([key,ms])=>`${key} ${ms}`).join(', ');
+  const sections=Object.entries(timing.sections||{}).filter(([,size])=>size>=1024).sort((a,b)=>b[1]-a[1]).map(([key,size])=>`${key} ${kb(size)}`).join(', ');
+  return `save ${Number(timing.totalMs)||0}ms, wire ${kb(timing.wireBytes)}KB, raw ${kb(timing.restoredBytes)}KB, ${timing.parts||0} parts. ms: ${phases}. KB: ${sections}`;
+}
+export function serverTimingHeader(timing){
+  if(!timing)return '';
+  return Object.entries(timing.phases||{}).map(([key,ms])=>`${key.replace(/[^a-z_]/gi,'')};dur=${Number(ms)||0}`).concat(`total;dur=${Number(timing.totalMs)||0}`).join(', ');
+}
+export async function putCustomerState(env,{workspaceId,userId,expectedVersion,schemaVersion,payload,role,allowFlowSwitch=false,trustedSnapshotOriginals=false,operationContext=null,operationAssertions=[],timing=null},retryMaterialRace=true){
+  const started=Date.now();let mark=started;const phase=name=>{if(!timing)return;const now=Date.now();timing.phases=timing.phases||{};timing.phases[name]=(timing.phases[name]||0)+(now-mark);mark=now;};
+  if(timing)timing.wireBytes=customerStateSize(object(payload));
+  const current=await getCustomerState(env,workspaceId);phase('read_current');const decision=validateCustomerStateWrite(current,{expectedVersion,schemaVersion,payload,maxBytes:MAX_WORKSPACE_TRANSFER_BYTES});if(decision.conflict){phase('validate');if(timing)timing.totalMs=Date.now()-started;return decision;}
+  const restored=stateBudget.restoreFromSync(decision.next.payload);phase('decode');
+  if(timing){timing.restoredBytes=customerStateSize(restored);timing.sections=sectionSizes(restored);}
+  if(await removeUnavailableMaterials(env,workspaceId,restored))decision.next.payload=packMaterialPayload(restored);phase('materials');
   if(!allowFlowSwitch&&current.payload?.main?.myFlow?.id!==restored.main?.myFlow?.id&&(current.payload?.main?.myFlow?.id||restored.main?.myFlow?.id))throw new Error('Open a flow through My Flows before changing the active flow');
   // Only the authenticated saved-flow route can restore a trusted, CAS-guarded
   // database snapshot. Browser payloads never receive this internal authority.
   if(!(allowFlowSwitch&&trustedSnapshotOriginals&&operationContext&&operationAssertions.length))await validatePlatformOriginalScriptsWrite(env,current.payload,restored,userId);
-  const next=decision.next,record=await preparePayloadRecord(next.payload,{forceRecords:current.record_backed===true}),encoded=record.encoded;
+  phase('scripts');
+  const next=decision.next,record=await preparePayloadRecord(next.payload,{forceRecords:current.record_backed===true}),encoded=record.encoded;if(timing)timing.parts=record.chunks.length;phase('encode');
   const projection=await flowProjectionStatements(env,workspaceId,current.payload,restored,encoded,next.version);
   let guardSql=projection.guard?' AND EXISTS(SELECT 1 FROM saved_flows WHERE workspace_id=? AND id=? AND revision=?)':'';
   const guardArgs=projection.guard?[workspaceId,projection.guard.id,projection.guard.revision]:[];
@@ -54,10 +79,12 @@ export async function putCustomerState(env,{workspaceId,userId,expectedVersion,s
   const writes=[statement,...projection.writes];
   if(record.chunks.length||current.record_codec&&customerStateSize(current.payload)>384*1024)writes.push(payloadRecordCleanup(env,workspaceId));
   writes.push(...chunks);
+  phase('prepare_writes');
   const result=operationContext?(await messageBatch(env,operationContext,writes,operationAssertions)).slice(-writes.length)[0]:writes.length>1?(await env.DB.batch(writes))[0]:await statement.run();
+  phase('write');if(timing)timing.totalMs=Date.now()-started;
   if(Number(result?.meta?.changes||0)<1){
     const latest=await getCustomerState(env,workspaceId);
-    if(libraryGuard&&retryMaterialRace&&latest.version===current.version)return putCustomerState(env,{workspaceId,userId,expectedVersion,schemaVersion,payload,role,allowFlowSwitch,trustedSnapshotOriginals,operationContext,operationAssertions},false);
+    if(libraryGuard&&retryMaterialRace&&latest.version===current.version){const retried=await putCustomerState(env,{workspaceId,userId,expectedVersion,schemaVersion,payload,role,allowFlowSwitch,trustedSnapshotOriginals,operationContext,operationAssertions,timing},false);if(timing)timing.totalMs=Date.now()-started;return retried;}
     return {conflict:true,current:latest};
   }
   // Return the revision this CAS committed, never a later writer's payload.

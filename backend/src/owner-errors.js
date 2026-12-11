@@ -69,7 +69,7 @@ export const FIX_HINTS=Object.freeze({
 
 const CATEGORY_STEP=Object.freeze({
   run_failed:'Research',run_incomplete:'Companies',buyer_run_failed:'Buyers',provider_auth:'Providers',provider_quota:'Providers',provider_error:'Providers',
-  delivery_unconfirmed:'Delivery',outreach_failed:'Delivery',sync_conflict:'Workspace sync',uncaught_exception:'Platform',scheduler_failed:'Platform',monitoring_failed:'Monitoring'
+  delivery_unconfirmed:'Delivery',outreach_failed:'Delivery',sync_conflict:'Workspace sync',slow_save:'Workspace sync',save_size:'Workspace sync',uncaught_exception:'Platform',scheduler_failed:'Platform',monitoring_failed:'Monitoring'
 });
 
 const PROVIDER_EVENT_CATEGORY=Object.freeze({
