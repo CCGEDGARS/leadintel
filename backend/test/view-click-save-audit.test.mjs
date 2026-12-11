@@ -24,11 +24,12 @@ test('view-only clicks on every page never mark the workspace dirty',{timeout:24
    const el=p.locator(VIEW_ONLY).nth(i);
    if(!await el.isVisible().catch(()=>false)||await el.isDisabled().catch(()=>true))continue;
    const label=await el.evaluate(n=>(n.id?'#'+n.id+' ':'')+(n.getAttribute('aria-label')||n.textContent||'').trim().replace(/\s+/g,' ').slice(0,60));
-   await p.evaluate(()=>{window.__writeTrail.length=0;});
+   await p.evaluate(()=>{window.__writeTrail.length=0;});const putsBefore=puts();
    await el.click({timeout:3000}).catch(()=>null);clicked++;await p.waitForTimeout(120);
    // A view click that opened a dialog is closed again so the walk can continue.
    await p.keyboard.press('Escape').catch(()=>null);
-   if(await p.evaluate(()=>LeadIntelWorkspacePersistence.hasUnsavedChanges())){
+   // A save that already finished clears the dirty flag, so count uploads too.
+   if(puts()!==putsBefore||await p.evaluate(()=>LeadIntelWorkspacePersistence.hasUnsavedChanges())){
     offenders.push({stage,label,writers:await p.evaluate(()=>window.__writeTrail.slice(0,4))});
     await p.evaluate(()=>LeadIntelWorkspacePersistence.saveWorkspace());await p.waitForTimeout(150);
    }
@@ -37,7 +38,9 @@ test('view-only clicks on every page never mark the workspace dirty',{timeout:24
  await p.waitForTimeout(2600);
  console.log('view-click-save-audit: clicked',clicked,'controls; dirty after',offenders.length,'; uploads',puts()-startPuts);
  if(offenders.length)console.log('view-click-save-audit offenders:',JSON.stringify(offenders,null,1));
+ assert.equal(await p.evaluate(()=>LeadIntelWorkspacePersistence.hasUnsavedChanges()),false,'workspace still clean after the settling wait');
  assert.ok(clicked>=10,'the audit reached view controls on the pages ('+clicked+')');
  assert.deepEqual(offenders,[],'view-only clicks must not mark the workspace dirty');
+ assert.equal(puts()-startPuts,0,'view-only clicks uploaded the workspace, including after the settling wait');
  assert.deepEqual(errors,[]);
 });
