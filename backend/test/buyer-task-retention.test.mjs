@@ -47,5 +47,24 @@ test('storage summary groups usage by area and reports growth per run and cleane
  const find=summary.areas.find(a=>a.key==='find_buyers');
  assert.ok(find&&find.bytes>0);assert.equal(summary.areas.reduce((s,a)=>s+a.bytes,0),used,'areas add up to the meter');
  assert.ok(summary.find_buyers_runs_sampled>=3);assert.ok(summary.find_buyers_per_run_bytes>0);
- assert.ok(summary.cleaned_last_30_days_bytes>=15000);assert.match(summary.retention,/latest run per company/);
+ assert.ok(summary.cleaned_last_30_days_bytes>=15000);assert.match(summary.retention,/latest run per company/);assert.match(summary.retention,/canceled/);
+});
+
+test('canceled runs after 1 day and stopped runs after 7 days are archived; active and fresh runs are not',async()=>{
+ const DB=storageDb();
+ const job=(id,domain,status,phase,age)=>{DB.raw.prepare("INSERT INTO buyer_research_jobs(id,workspace_id,requested_by,session_hash,domain,context_key,input_json,result_json,status,phase) VALUES(?,?,?,?,?,?,?,?,?,?)").run(id,'storage-w1','storage-owner','h',domain,'ctx','{}',JSON.stringify({people:[{name:'Kept '+id,source:'https://'+domain}]}),status,phase);DB.raw.prepare(`UPDATE buyer_research_jobs SET updated_at=datetime('now','-${age}') WHERE id=?`).run(id);DB.raw.prepare("INSERT INTO buyer_research_tasks(job_id,task_key,kind,status,result_json) VALUES(?,?,?,?,?)").run(id,'r','read','complete',JSON.stringify({text:'y'.repeat(4000)}));};
+ job('canceled-old','a.dk','canceled','dossier','2 days');
+ job('canceled-fresh','b.dk','canceled','dossier','2 hours');
+ job('stopped-old','c.dk','needs_review','contacts','8 days');
+ job('stopped-recent','d.dk','needs_review','contacts','3 days');
+ job('finished-latest','e.dk','needs_review','done','8 days');
+ job('queued-old','f.dk','queued','contacts','20 days');
+ job('running-old','g.dk','running','dossier','20 days');
+ await pruneSupersededBuyerTasks({DB});
+ assert.equal(body(DB,'canceled-old','r'),PRUNED_TASK_BODY);
+ assert.equal(body(DB,'stopped-old','r'),PRUNED_TASK_BODY);
+ for(const kept of ['canceled-fresh','stopped-recent','finished-latest','queued-old','running-old'])assert.notEqual(body(DB,kept,'r'),PRUNED_TASK_BODY,kept+' kept');
+ assert.match(DB.raw.prepare("SELECT result_json FROM buyer_research_jobs WHERE id='stopped-old'").get().result_json,/Kept stopped-old/,'people and sources stay');
+ const archived=DB.raw.prepare("SELECT result_json FROM buyer_research_task_archive WHERE job_id='stopped-old'").get();assert.match(archived.result_json,/yyyy/,'backup holds the full body');
+ assert.equal((await restoreArchivedBuyerTasks({DB},'storage-w1')).restored,2);assert.match(body(DB,'stopped-old','r'),/yyyy/);
 });
