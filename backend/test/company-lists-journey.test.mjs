@@ -192,9 +192,10 @@ test('industry suggestions stay editable and fit desktop and mobile company list
  await page.route('**/api/ai/generate?*',route=>route.fulfill({json:{text:JSON.stringify({suggestions:[{code:'25',reason:'Structural fabrication can require subcontracted welding.'},{code:'33',reason:'Maintenance contractors repair and install industrial equipment.'}]})}}));
  await page.locator('[data-cl="new"]').click();
  await openMoreOptions(page);
- await page.getByRole('button',{name:'Suggest industries with AI'}).click();
+ // 11 Dec 2026: opening the form suggests industries automatically; no button click is needed.
  const picker=page.locator('.cl-industry-picker');
  await picker.locator('[data-industry-choice="25"]').waitFor();
+ assert.equal(await page.getByRole('button',{name:'Suggest industries with AI'}).isHidden(),true);
  for(const width of [1440,390,320]){
   await page.setViewportSize({width,height:900});
   const box=await picker.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width+1);
