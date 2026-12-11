@@ -38,3 +38,14 @@ test('a replaced run touched in the last day is left alone',async()=>{
  await pruneSupersededBuyerTasks({DB});
  assert.notEqual(body(DB,'old','r1'),PRUNED_TASK_BODY);
 });
+
+test('storage summary groups usage by area and reports growth per run and cleaned bytes',async()=>{
+ const {storageSummary}=await import('../src/storage-breakdown.js');
+ const DB=storageDb();seed(DB);await pruneSupersededBuyerTasks({DB});
+ const used=DB.raw.prepare("SELECT records_bytes FROM workspace_storage_accounts WHERE workspace_id='storage-w1'").get().records_bytes;
+ const summary=await storageSummary({DB},'storage-w1',used);
+ const find=summary.areas.find(a=>a.key==='find_buyers');
+ assert.ok(find&&find.bytes>0);assert.equal(summary.areas.reduce((s,a)=>s+a.bytes,0),used,'areas add up to the meter');
+ assert.ok(summary.find_buyers_runs_sampled>=3);assert.ok(summary.find_buyers_per_run_bytes>0);
+ assert.ok(summary.cleaned_last_30_days_bytes>=15000);assert.match(summary.retention,/latest run per company/);
+});

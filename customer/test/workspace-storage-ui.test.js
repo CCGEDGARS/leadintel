@@ -9,7 +9,7 @@ function mount({authenticated=true,fetcher}={}){
  w.eval(fs.readFileSync(file,'utf8'));return {w,calls};
 }
 test('authenticated settings show real usage and included/upgrade amounts without pretending checkout is active',async()=>{
- const {w}=mount();try{await w.LeadIntelStorage.refresh();const card=w.document.getElementById('workspace-storage-card');assert.match(card.textContent,/4 MB/);assert.match(card.textContent,/100 MB/);assert.match(card.textContent,/1 GB/);assert.match(card.textContent,/500 MB/);assert.match(card.textContent,/10 GB/);assert.equal(card.querySelector('[data-storage-action="checkout"]'),null);assert.equal(card.querySelector('[data-storage-action="portal"]'),null);assert.match(card.textContent,/awaiting billing setup/);}finally{w.close();}
+ const {w}=mount();try{await w.LeadIntelStorage.refresh();const card=w.document.getElementById('workspace-storage-card');assert.match(card.textContent,/4 MB/);assert.match(card.textContent,/100 MB/);assert.match(card.textContent,/1 GB/);assert.doesNotMatch(card.textContent,/Storage Plus|500 MB/,'no upsell at 4% use');assert.equal(card.querySelector('[data-storage-action="checkout"]'),null);assert.equal(card.querySelector('[data-storage-action="portal"]'),null);assert.match(card.textContent,/awaiting billing setup/);}finally{w.close();}
 });
 test('a public shared link requests no storage data and never shows another account usage',async()=>{
  const {w,calls}=mount({authenticated:false});try{await w.LeadIntelStorage.refresh();assert.equal(calls.length,0);assert.match(w.document.getElementById('workspace-storage-card').textContent,/Sign in/);assert.equal(w.document.querySelector('progress'),null);}finally{w.close();}
@@ -27,7 +27,7 @@ test('temporary Stripe outage keeps usage visible and explains disabled billing 
 });
 test('owners see the billing action for their current plan beside Manage storage, including for platform admins',async()=>{
  let plus=false;
- const {w}=mount({fetcher:async()=>({ok:true,json:async()=>payload('w1',{plan:{key:plus?'plus':'included',name:plus?'Storage Plus':'Included'},billing:{can_upgrade:!plus,can_manage:plus,checkout_ready:true}})})});
+ const {w}=mount({fetcher:async()=>({ok:true,json:async()=>payload('w1',{plan:{key:plus?'plus':'included',name:plus?'Storage Plus':'Included'},records:{used_bytes:85000000,limit_bytes:100000000,state:'warning',measured:true,percent:85},billing:{can_upgrade:!plus,can_manage:plus,checkout_ready:true}})})});
  try{
   w.LeadIntelServerBridge.session.user.platform_admin=true;
   const actions=()=>Array.from(w.document.querySelectorAll('#workspace-storage-card button'),b=>b.dataset.storageAction);
@@ -43,7 +43,7 @@ test('owners see the billing action for their current plan beside Manage storage
 
 test('Buy storage submits one authenticated checkout for the current workspace',async()=>{
  let finish;
- const {w,calls}=mount({fetcher:async(url,options)=>options.method==='POST'?new Promise(resolve=>{finish=resolve;}):{ok:true,json:async()=>payload('w1',{billing:{can_upgrade:true,checkout_ready:true}})}});
+ const {w,calls}=mount({fetcher:async(url,options)=>options.method==='POST'?new Promise(resolve=>{finish=resolve;}):{ok:true,json:async()=>payload('w1',{records:{used_bytes:85000000,limit_bytes:100000000,state:'warning',measured:true,percent:85},billing:{can_upgrade:true,checkout_ready:true}})}});
  try{
   await w.LeadIntelStorage.refresh();
   const buy=()=>w.document.querySelector('[data-storage-action="checkout"]');
@@ -59,4 +59,14 @@ test('Buy storage submits one authenticated checkout for the current workspace',
   await new Promise(resolve=>setTimeout(resolve,0));
   assert.equal(buy().disabled,false);
  }finally{w.close();}
+});
+
+test('Storage Plus appears only from 80% use, with its amounts',async()=>{
+ const {w}=mount({fetcher:async()=>({ok:true,json:async()=>payload('w1',{records:{used_bytes:82000000,limit_bytes:100000000,state:'warning',measured:true,percent:82}})})});
+ try{await w.LeadIntelStorage.refresh();const card=w.document.getElementById('workspace-storage-card');assert.match(card.textContent,/Storage Plus/);assert.match(card.textContent,/500 MB/);assert.match(card.textContent,/10 GB/);}finally{w.close();}
+});
+test('the card shows what fills storage, growth per Find buyers run and what was cleaned automatically',async()=>{
+ const summary={areas:[{key:'find_buyers',label:'Find buyers runs',bytes:30000000},{key:'workspace',label:'Saved workspace',bytes:3500000}],find_buyers_per_run_bytes:400000,find_buyers_runs_sampled:10,cleaned_last_30_days_bytes:16000000,retention:'Find buyers keeps the latest run per company in full.'};
+ const {w}=mount({fetcher:async()=>({ok:true,json:async()=>payload('w1',{summary})})});
+ try{await w.LeadIntelStorage.refresh();const box=w.document.querySelector('[data-storage-summary]');assert.ok(box);assert.match(box.textContent,/Find buyers runs\s*30 MB/);assert.match(box.textContent,/Saved workspace/);assert.match(w.document.querySelector('[data-storage-growth]').textContent,/400 KB.*last 10 runs/);assert.match(w.document.querySelector('[data-storage-cleaned]').textContent,/16 MB/);assert.match(box.textContent,/latest run per company/);}finally{w.close();}
 });

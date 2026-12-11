@@ -2,6 +2,7 @@ import {cleanupPreview,clearTemporaryResearch} from './storage-research-cleanup.
 import Stripe from 'stripe';
 import {cookieValue,sha256,allowedOrigin} from './security.js';
 import {getStorageStatus,storageAccount,storageErrorResponse} from './workspace-storage.js';
+import {storageSummary} from './storage-breakdown.js';
 import {storagePreferences,listStorageFiles,storageBreakdown,storageGroup,removeBackup,removeFlowVersion,removeArchivedDraft} from './workspace-storage-management.js';
 export const STRIPE_STORAGE_API_VERSION='2026-09-30.endive';
 const json=(data,status=200,cors={})=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store',...cors}});
@@ -132,6 +133,7 @@ export async function handleStorageRoute(request,env,cors={},options={}){
   }
   const status=await getStorageStatus(env,workspace,{role:member.role});
   if(action==='status'){
+   if(url.searchParams.get('detail')==='1'){try{status.summary=await storageSummary(env,workspace,status.records.used_bytes);}catch{status.summary=null;}}
    if(status.billing.checkout_ready){
     try{status.upgrade.price=(await catalogue(env,options.stripe||client(env))).quote;status.billing.available=true;}
     catch(cause){status.billing.available=false;status.billing.checkout_ready=false;status.billing.can_upgrade=false;status.billing.can_manage=false;status.billing.message=billingMessage(cause);}
