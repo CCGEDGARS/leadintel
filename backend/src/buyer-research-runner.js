@@ -1,5 +1,5 @@
 import {documentReceiptText,reviewShortlistDocuments} from './shortlist-documents.js';
-import {PRUNED_TASK_BODY} from './buyer-task-retention.js';
+import {PRUNED_TASK_BODY,TASK_BODY_SQL} from './buyer-task-retention.js';
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimitMessage} from './buyer-checkpoint.js';
 import {checkFreeEmails,SHORTLIST_EMAIL_CREDIT_CAP} from './firecrawl-buyer-email.js';
 import {checkPatternEmails} from './buyer-email-pattern.js';
@@ -214,11 +214,12 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   };
   const read=async url=>task('read',C.url(url),async()=>{
    if(input.websiteScanId){
-    const receipt=await stmt(env,`SELECT t.result_json FROM buyer_research_jobs j JOIN buyer_research_tasks t ON t.job_id=j.id
+    // Archive-aware (11 Dec 2026): retention may have moved a still-fresh page into buyer_research_task_archive.
+    const receipt=await stmt(env,`SELECT r.result_json FROM (SELECT t.updated_at,${TASK_BODY_SQL} result_json FROM buyer_research_jobs j JOIN buyer_research_tasks t ON t.job_id=j.id
      WHERE j.workspace_id=? AND j.domain=? AND j.id<>? AND json_extract(j.input_json,'$.candidate.crmId')=?
      AND json_extract(j.input_json,'$.candidate.company')=? AND t.task_key=? AND t.kind='read' AND t.status='complete'
-     AND t.updated_at>=datetime('now','-30 days') AND datetime(json_extract(t.result_json,'$.extractedAt')) BETWEEN datetime('now','-30 days') AND datetime('now')
-     ORDER BY t.updated_at DESC LIMIT 1`,row.workspace_id,row.domain,row.id,candidate.crmId||'',candidate.company,await sha256('read|'+C.url(url))).first();
+     AND t.updated_at>=datetime('now','-30 days')) r WHERE datetime(json_extract(r.result_json,'$.extractedAt')) BETWEEN datetime('now','-30 days') AND datetime('now')
+     ORDER BY r.updated_at DESC LIMIT 1`,row.workspace_id,row.domain,row.id,candidate.crmId||'',candidate.company,await sha256('read|'+C.url(url))).first();
     const page=receipt&&parse(receipt.result_json);
     if(page?.sourceRead&&page.markdown&&D.buyerSourceReadLocation(candidate,url,page)){
      observe({provider:'saved',operation:'extract',status:'reused',results:1});

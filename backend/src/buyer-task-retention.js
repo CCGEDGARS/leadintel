@@ -7,6 +7,9 @@
 // for 30 days, not counted in the quota) and leaves a small marker.
 export const PRUNED_TASK_BODY='{"pruned":"superseded_run"}';
 export const ARCHIVE_DAYS=30;
+// Cross-job reuse readers select this instead of t.result_json, so a page trimmed
+// into the archive is still reused inside its 30-day window (Codex P2, PR 1258).
+export const TASK_BODY_SQL=`(CASE WHEN t.result_json='${PRUNED_TASK_BODY}' THEN (SELECT a.result_json FROM buyer_research_task_archive a WHERE a.job_id=t.job_id AND a.task_key=t.task_key) ELSE t.result_json END)`;
 export const ABANDONED_DAYS=7;
 // Trimmed when the run is not active (never queued or running) and either
 // (a) it reached phase done, a newer finished run on the same company replaced

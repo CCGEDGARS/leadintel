@@ -12,10 +12,13 @@ function seed(DB){
  list('empty-task','incomplete',0,'5 days',{taskId:true});
  list('running-empty','running',0,'5 days');
  list('other-ws','incomplete',0,'5 days',{ws:'storage-w2'});
- const scan=(id,company,status,age)=>{DB.raw.prepare("INSERT INTO website_contact_jobs(id,workspace_id,company_id,requested_by,requested_role,session_hash,input_json,state_json,status,deadline_at) VALUES(?,?,?,?,?,?,?,?,?,0)").run(id,'storage-w1',company,'storage-owner','owner','h',JSON.stringify({company:'Nordisk Staal',domain:'nordisk-staal.dk'}),JSON.stringify({people:[{name:'Kept'}]}),status);DB.raw.prepare(`UPDATE website_contact_jobs SET updated_at=datetime('now','-${age}') WHERE id=?`).run(id);};
- for(const c of ['c1','c2'])DB.raw.prepare("INSERT INTO crm_companies(id,workspace_id,normalized_domain,company_name,first_seen_at,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").run(c,'storage-w1',c+'.dk','Co '+c);
+ const scan=(id,company,status,age,people=[{name:'Kept'}])=>{DB.raw.prepare("INSERT INTO website_contact_jobs(id,workspace_id,company_id,requested_by,requested_role,session_hash,input_json,state_json,status,deadline_at) VALUES(?,?,?,?,?,?,?,?,?,0)").run(id,'storage-w1',company,'storage-owner','owner','h',JSON.stringify({company:'Nordisk Staal',domain:'nordisk-staal.dk'}),JSON.stringify({people}),status);DB.raw.prepare(`UPDATE website_contact_jobs SET updated_at=datetime('now','-${age}') WHERE id=?`).run(id);};
+ for(const c of ['c1','c2','c3','c4'])DB.raw.prepare("INSERT INTO crm_companies(id,workspace_id,normalized_domain,company_name,first_seen_at,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").run(c,'storage-w1',c+'.dk','Co '+c);
  scan('scan-canceled-old','c1','canceled','10 days');scan('scan-newer','c1','incomplete','9 days');
  scan('scan-canceled-only','c2','canceled','10 days');
+ scan('scan-paid','c3','canceled','10 days',[{name:'Kept',contactData:{email:{address:'x@c3.dk'}}}]);scan('scan-paid-newer','c3','incomplete','9 days');
+ scan('scan-unique-person','c4','canceled','10 days',[{name:'Only Here'}]);scan('scan-unique-newer','c4','incomplete','9 days');
+ DB.raw.prepare("UPDATE website_contact_jobs SET created_at=updated_at").run();
 }
 const exists=(DB,table,id)=>Boolean(DB.raw.prepare(`SELECT 1 FROM ${table} WHERE id=?`).get(id));
 const used=DB=>DB.raw.prepare("SELECT records_bytes FROM workspace_storage_accounts WHERE workspace_id='storage-w1'").get().records_bytes;
@@ -55,4 +58,22 @@ test('archive older than 30 days is purged',async()=>{
  assert.equal((await purgeCleanupArchive({DB})).purged,0);
  DB.raw.prepare("UPDATE workspace_cleanup_archive SET archived_at=datetime('now','-31 days')").run();
  assert.equal((await purgeCleanupArchive({DB})).purged,1);
+});
+
+test('scans holding paid data or people missing from the newer scan are never offered; restore keeps chronology',async()=>{
+ const DB=storageDb();seed(DB);
+ for(const id of ['scan-paid','scan-unique-person'])await assert.rejects(applyWorkspaceHealthFix({DB},'storage-w1','storage-owner',{action:'archive',kind:'website_scan',id}),/no longer safe/,id);
+ const done=await applyWorkspaceHealthFix({DB},'storage-w1','storage-owner',{action:'archive',kind:'website_scan',id:'scan-canceled-old'});
+ await applyWorkspaceHealthFix({DB},'storage-w1','storage-owner',{action:'restore',id:done.archived.id});
+ // The restored older scan gets a new rowid; the newer scan must still not become removable.
+ DB.raw.prepare("UPDATE website_contact_jobs SET status='canceled' WHERE id='scan-newer'").run();
+ await assert.rejects(applyWorkspaceHealthFix({DB},'storage-w1','storage-owner',{action:'archive',kind:'website_scan',id:'scan-newer'}),/no longer safe/);
+ const health=await workspaceHealthReport({DB},'storage-w1');assert.ok(health.items.some(i=>i.key==='website_scan:scan-canceled-old'));
+});
+
+test('expired Storage Plus is reported against the included limit, like quota enforcement',async()=>{
+ const DB=storageDb();seed(DB);
+ DB.raw.prepare("UPDATE workspace_storage_accounts SET plan_key='plus',paid_until=1,included_records_limit=1000,plus_records_limit=100000000 WHERE workspace_id='storage-w1'").run();
+ const storage=(await workspaceHealthReport({DB},'storage-w1')).items.find(i=>i.key==='storage');
+ assert.equal(storage.severity,'fix');assert.match(storage.title,/0\.00 MB \(\d{3,}%\)/);
 });

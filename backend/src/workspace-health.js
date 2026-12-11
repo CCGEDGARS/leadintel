@@ -7,6 +7,7 @@
 // - only leftovers with no results of their own are offered for removal
 //   (a list that found nothing, a canceled scan replaced by a newer scan).
 import {ARCHIVE_DAYS} from './buyer-task-retention.js';
+import {getStorageStatus} from './workspace-storage.js';
 
 const STALE_DAYS=2;
 const TABLES={
@@ -18,8 +19,14 @@ const TABLES={
 const REMOVABLE={
  company_list:`t.status NOT IN ('queued','running') AND t.saved=0 AND datetime(t.updated_at)<datetime('now','-${STALE_DAYS} days')
   AND COALESCE(json_array_length(t.state_json,'$.results'),0)=0 AND json_extract(t.input_json,'$.taskId') IS NULL`,
+ // A canceled scan is removable only when a later scan of the same company exists
+ // (by created_at, which Restore keeps; rowid changes on restore) and the old
+ // scan holds nothing that later scan lacks: no person with an email, phone or
+ // paid contact data, and every named person also appears in the later scan.
  website_scan:`t.status='canceled' AND datetime(t.updated_at)<datetime('now','-${STALE_DAYS} days')
-  AND EXISTS(SELECT 1 FROM website_contact_jobs n WHERE n.workspace_id=t.workspace_id AND n.company_id=t.company_id AND n.rowid>t.rowid)`
+  AND EXISTS(SELECT 1 FROM website_contact_jobs n WHERE n.workspace_id=t.workspace_id AND n.company_id=t.company_id AND n.id<>t.id AND (n.created_at>t.created_at OR (n.created_at=t.created_at AND n.id>t.id)))
+  AND NOT EXISTS(SELECT 1 FROM json_each(t.state_json,'$.people') p WHERE json_extract(p.value,'$.contactData') IS NOT NULL OR COALESCE(json_extract(p.value,'$.email'),'')<>'' OR COALESCE(json_extract(p.value,'$.phone'),'')<>''
+   OR NOT EXISTS(SELECT 1 FROM website_contact_jobs n2,json_each(n2.state_json,'$.people') q WHERE n2.workspace_id=t.workspace_id AND n2.company_id=t.company_id AND n2.id<>t.id AND n2.created_at>=t.created_at AND lower(trim(json_extract(q.value,'$.name')))=lower(trim(json_extract(p.value,'$.name')))))`
 };
 const n=value=>Number(value)||0;
 const text=(value,max=160)=>String(value??'').replace(/\s+/g,' ').trim().slice(0,max);
@@ -35,9 +42,9 @@ function scanLabel(row){const input=parse(row.input_json);return text(`Website s
 
 export async function workspaceHealthReport(env,workspaceId){
  const db=env.DB,items=[];
- const storage=await db.prepare('SELECT records_bytes,included_records_limit,plus_records_limit,plan_key FROM workspace_storage_accounts WHERE workspace_id=?').bind(workspaceId).first();
- const limit=storage?.plan_key==='plus'?n(storage.plus_records_limit):n(storage?.included_records_limit);
- const used=n(storage?.records_bytes),percent=limit?Math.round(used*100/limit):0;
+ // Same calculation the quota enforcement uses (Storage Plus only while paid_until is in the future).
+ const status=await getStorageStatus(env,workspaceId).catch(()=>null);
+ const used=n(status?.records?.used_bytes??status?.records?.used),limit=n(status?.records?.limit_bytes??status?.records?.limit),percent=limit?Math.round(used*100/limit):0;
  items.push({key:'storage',severity:percent>=80?'fix':'ok',title:`Storage ${mb(used)} of ${mb(limit)} (${percent}%)`,detail:percent>=80?'Close to full. Remove the leftovers below; Find buyers raw pages are archived automatically.':'Plenty of room.',actions:[]});
  const lists=await removable(env,workspaceId,'company_list');
  for(const row of lists)items.push({key:`company_list:${row.id}`,severity:'fix',title:'Company list that found no companies',detail:listLabel(row),bytes:n(row.state_json?.length)+n(row.input_json?.length),actions:[{action:'archive',kind:'company_list',id:row.id,label:'Remove (restorable 30 days)'}]});
