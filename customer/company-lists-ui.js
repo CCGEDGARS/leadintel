@@ -397,7 +397,29 @@
  // Only a found count or a plain "unavailable" is shown — never an invented figure.
  let marketSizeTimer=null,marketSizeEpoch=0;
  const marketSizeCache=new Map();
- function scheduleMarketSize(){clearTimeout(marketSizeTimer);marketSizeTimer=setTimeout(()=>{refreshMarketSize().catch(()=>{});},400);}
+ // Asked only while the form is on screen: a hidden form (boot, other steps) makes no request.
+ let marketSizeObserver=null;
+ function scheduleMarketSize(){
+  clearTimeout(marketSizeTimer);
+  const form=$('company-list-form');if(!form)return;
+  if(!form.getClientRects().length){
+   if(!marketSizeObserver&&typeof IntersectionObserver==='function'){marketSizeObserver=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting)){marketSizeObserver.disconnect();marketSizeObserver=null;scheduleMarketSize();}});marketSizeObserver.observe(form);}
+   return;
+  }
+  marketSizeTimer=setTimeout(()=>{refreshMarketSize().catch(()=>{});},400);
+ }
+ // A read-only side request: it must not go through api(), whose synchronize() takes over the
+ // panel's workspace-scope transition (CI, 11 Dec 2026: an early market-size call at boot left
+ // saved company selections unrestored on reopen).
+ async function marketSizeRequest(market,codes){
+  const bridge=root.LeadIntelServerBridge,key=identity();
+  if(!bridge?.session?.authenticated||!bridge.workspace?.id)return {status:'unavailable'};
+  const query=new URLSearchParams({workspace_id:bridge.workspace.id,market_size:'1',market,industries:codes.join(',')});
+  const response=await fetch('https://leadintel-api.edgars-7e7.workers.dev/api/company-lists?'+query,{signal:AbortSignal.timeout(15000),credentials:'include'});
+  const data=await response.json().catch(()=>null);
+  if(key!==identity()||!response.ok||!data?.marketSize)return {status:'unavailable'};
+  return data.marketSize;
+ }
  async function refreshMarketSize(){
   const form=$('company-list-form'),line=$('cl-market-size');
   if(!form||!line)return;
@@ -411,7 +433,7 @@
   let waiting=marketSizeCache.get(key);
   if(!waiting){
    line.hidden=false;line.textContent='Checking the official register picture for '+market+'…';
-   waiting=api({market_size:'1',market,industries:codes.join(',')}).then(answer=>answer.marketSize).catch(()=>({status:'unavailable'}));
+   waiting=marketSizeRequest(market,codes).catch(()=>({status:'unavailable'}));
    marketSizeCache.set(key,waiting);
   }
   const result=await waiting;
@@ -456,7 +478,7 @@
   if($('cl-more-summary'))$('cl-more-summary').textContent=moreOptionsSummary(f,references.disabled,count,budget);
   note.hidden=!Number.isInteger(count)||count<1||count>200||!Number.isInteger(budget)||budget<10||budget>=minimum;
   note.textContent=note.hidden?'':`Verifying ${count} companies takes at least ${minimum} operations for planning, discovery, page reads, assessments${perCompany===4?', register checks':''} and evidence reviews. With a limit of ${budget}, this run can only return a partial list.`;
-  //TEMP-BISECT scheduleMarketSize();
+  scheduleMarketSize();
  }
  // One line that says what the folded options will do, so nothing has to be opened to know it.
  function moreOptionsSummary(f,noLookalike,count,budget){

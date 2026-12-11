@@ -208,7 +208,7 @@ export async function buildCopilotWorkspaceContext(env,{workspaceId,currentScree
   env={...env,copilotReadGaps:new Set()};
   // Speed burst step 3 (2026-10-26): the workspace state and the six summaries do not depend on each other; they load together.
   const selection=sanitizeClientScreenContext(currentScreen).marketSelection;
-  const [state,crm,integrations,usage,dossiers,activities,delivery,operations,listSize]=await Promise.all([getCustomerState(env,id),crmSummary(env,id,question),integrationStatus(env,id),supportUsage(env,id),dossierSummary(env,id),crmActivities(env,id),deliveryActivity(env,id),copilotOperationContext(env,id),copilotMarketSize(env,id,{selection,fetch:marketSizeFetch})]);
+  const [state,crm,integrations,usage,dossiers,activities,delivery,operations,listSize]=await Promise.all([getCustomerState(env,id),crmSummary(env,id,question),integrationStatus(env,id),supportUsage(env,id),dossierSummary(env,id),crmActivities(env,id),deliveryActivity(env,id),copilotOperationContext(env,id),question?copilotMarketSize(env,id,{selection,fetch:marketSizeFetch}):{status:'not_checked',note:'The official count is read during chat turns only.'}]);
   const payload=object(state.payload);const main=object(payload.main);const market=object(main.market);const profile=safeProfile(main.profile);
   const markets=array(main.targetMarkets||main.profile?.targetMarkets,20).map(item=>clean(item,300)).filter(Boolean);
   const scopedMarket={...market,icps:market.icps||main.icps,opportunities:market.opportunities||market.research?.items||main.research?.items};

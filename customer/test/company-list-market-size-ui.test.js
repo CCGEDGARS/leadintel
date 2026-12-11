@@ -19,6 +19,8 @@ function setup(t,respond){
  w.LeadIntelCompanyLists=M;w.LeadIntelTargetCriteria=T;w.AbortSignal=AbortSignal;
  w.LeadIntelServerBridge={session:{authenticated:true,user:{id:'user'}},workspace:{id:'workspace',role:'owner'}};
  w.MutationObserver=class{observe(){}};
+ // JSDOM lays nothing out; the form counts as on screen unless a test hides it.
+ w.Element.prototype.getClientRects=function(){return this.closest('[data-offscreen]')?[]:[{}];};
  // Only the market-size debounce (400 ms) is captured and flushed by hand; every other timer stays off.
  const debounced=[];
  w.setTimeout=(fn,ms)=>{if(ms===400)debounced.push(fn);return 1;};w.clearTimeout=()=>{};
@@ -92,4 +94,14 @@ test('markets without an official source stay quiet',async t=>{
  h.tickBox('[name="industry"][value="25"]');
  await h.flush();
  assert.equal(h.find('#cl-market-size').hidden,true);
+});
+
+test('a form that is not on screen makes no market-size request',async t=>{
+ const asked=[];
+ const h=setup(t,params=>{if(params.has('market_size'))asked.push(params.get('industries'));return {};});
+ h.find('#step-5').setAttribute('data-offscreen','');
+ await h.click('new');
+ h.tickBox('[name="industry"][value="25"]');
+ await h.flush();
+ assert.deepEqual(asked,[],'hidden at boot or on another step: nothing is asked');
 });

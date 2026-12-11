@@ -34,7 +34,10 @@ async function denmark(divisions,{fetch,signal,baseUrl=DK_STATBANK}){
  let response;
  try{
   const timeout=AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  response=await fetch(url,{headers:{Accept:'application/json','User-Agent':'LeadIntel market size'},signal:signal?AbortSignal.any([signal,timeout]):timeout});
+  const combined=signal?AbortSignal.any([signal,timeout]):timeout;
+  // A fetch that ignores its abort signal still cannot hold the caller past the deadline.
+  response=await Promise.race([fetch(url,{headers:{Accept:'application/json','User-Agent':'LeadIntel market size'},signal:combined}),
+   new Promise((_,reject)=>{if(combined.aborted)reject(combined.reason);combined.addEventListener('abort',()=>reject(combined.reason),{once:true});})]);
  }catch(cause){if(signal?.aborted)throw signal.reason;return outcome('unavailable');}
  if(!response.ok)return outcome('unavailable');
  let payload;try{payload=await response.json();}catch{return outcome('unavailable');}

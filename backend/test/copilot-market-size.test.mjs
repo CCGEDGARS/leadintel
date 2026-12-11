@@ -53,7 +53,7 @@ test('without a form selection the latest company list supplies market, industri
 test('no industries anywhere: not selected, names the workspace market, makes no request',async()=>{
  resetCopilotMarketSizeCache();
  const calls=[];
- const context=await buildCopilotWorkspaceContext({DB:db()},{workspaceId:'w1',currentScreen:{step:4},marketSizeFetch:statbank(calls)});
+ const context=await buildCopilotWorkspaceContext({DB:db()},{workspaceId:'w1',question:'How big is my market?',currentScreen:{step:4},marketSizeFetch:statbank(calls)});
  assert.equal(calls.length,0);
  assert.equal(context.marketSize.status,'not_selected');
  assert.equal(context.marketSize.market,'Denmark');
@@ -90,4 +90,22 @@ test('screen sanitizer keeps only a country and two-digit industry codes',()=>{
 test('a question about my market size is answered from workspace data, not a web search',()=>{
  assert.equal(shouldUseExternalResearch({question:'What is my market size?'}),false);
  assert.equal(shouldUseExternalResearch({question:'How many companies are in our selected market?'}),false);
+});
+
+test('bootstrap and diagnostics (no question) make no statistics request',async()=>{
+ resetCopilotMarketSizeCache();
+ const calls=[];
+ const context=await buildCopilotWorkspaceContext({DB:db()},{workspaceId:'w1',currentScreen:{step:5,marketSelection:{market:'Denmark',industries:['25']}},marketSizeFetch:statbank(calls)});
+ assert.equal(calls.length,0);
+ assert.equal(context.marketSize.status,'not_checked');
+});
+
+test('a fetch that ignores its abort signal cannot hold the turn',async t=>{
+ resetCopilotMarketSizeCache();
+ const started=Date.now(),keepAlive=setInterval(()=>{},1000); // AbortSignal.timeout timers do not hold Node's loop
+ t.after?.(()=>clearInterval(keepAlive));
+ const result=await copilotMarketSize({DB:db()},'w1',{selection:{market:'Denmark',industries:['25']},fetch:()=>new Promise(()=>{})});
+ assert.equal(result.status,'unavailable');
+ assert.ok(Date.now()-started<6000);
+ clearInterval(keepAlive);
 });
