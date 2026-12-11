@@ -62,11 +62,14 @@
 
  }
  function changed(){render();root.dispatchEvent(new root.CustomEvent('leadintel:storage-status-changed'));}
- async function refresh(){
+ // Details (breakdown, growth, cleaned) are read only while the card is shown:
+ // background sync refreshes stay cheap.
+ function wantsDetail(force){const card=document.getElementById('workspace-storage-card');return Boolean(card&&!card.hasAttribute('data-settings-hidden')&&(force||card.offsetParent));}
+ async function refresh(options={}){
   const requested=context(),requestEpoch=++epoch;
   if(!requested){data=null;dataContext='';error='';changed();return;}
   try{
-   const response=await root.fetch(`${apiBase}/api/storage/status?workspace_id=${encodeURIComponent(bridge().workspace.id)}${document.getElementById('workspace-storage-card')?.offsetParent?'&detail=1':''}`,{credentials:'include',headers:{Accept:'application/json'}});
+   const response=await root.fetch(`${apiBase}/api/storage/status?workspace_id=${encodeURIComponent(bridge().workspace.id)}${wantsDetail(options?.detail===true)?'&detail=1':''}`,{credentials:'include',headers:{Accept:'application/json'}});
    const next=await response.json();if(requestEpoch!==epoch||context()!==requested)return;
    if(!response.ok||next.workspace_id!==bridge().workspace.id)throw Error('Storage status unavailable');
    if(data&&blockedContext===requested&&(next.plan.key!==data.plan.key||next.records.limit_bytes>data.records.limit_bytes||next.files.limit_bytes>data.files.limit_bytes||next.records.used_bytes<data.records.used_bytes||next.files.used_bytes<data.files.used_bytes))blockedContext='';
@@ -99,7 +102,8 @@
  }
  function scheduleRefresh(){clearTimeout(refreshTimer);refreshTimer=root.setTimeout(()=>void refresh(),500);}
  root.LeadIntelStorage={refresh,attentionItems};
- root.addEventListener('leadintel:settings-opened',()=>{mount();void refresh();});
+ root.addEventListener('leadintel:settings-opened',()=>{mount();void refresh({detail:true});});
+ root.addEventListener('leadintel:settings-tab-selected',event=>{if(event.detail?.tab==='storage'){mount();void refresh({detail:true});}});
  root.addEventListener('leadintel:server-ready',()=>{mount();void refresh();});
  root.addEventListener('leadintel:workspace-changed',()=>{++epoch;data=null;dataContext='';error='';blockedContext='';busy=false;changed();});
  root.addEventListener('leadintel:server-synced',scheduleRefresh);

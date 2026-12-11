@@ -70,3 +70,16 @@ test('the card shows what fills storage, growth per Find buyers run and what was
  const {w}=mount({fetcher:async()=>({ok:true,json:async()=>payload('w1',{summary})})});
  try{await w.LeadIntelStorage.refresh();const box=w.document.querySelector('[data-storage-summary]');assert.ok(box);assert.match(box.textContent,/Find buyers runs\s*30 MB/);assert.match(box.textContent,/Saved workspace/);assert.match(w.document.querySelector('[data-storage-growth]').textContent,/400 KB.*last 10 runs/);assert.match(w.document.querySelector('[data-storage-cleaned]').textContent,/16 MB/);assert.match(box.textContent,/latest run per company/);}finally{w.close();}
 });
+test('selecting the Storage tab loads the storage details; a hidden card does not ask for them',async()=>{
+ const {w,calls}=mount();
+ try{
+  await w.LeadIntelStorage.refresh();
+  const card=w.document.getElementById('workspace-storage-card');card.setAttribute('data-settings-hidden','1');
+  await w.LeadIntelStorage.refresh({detail:true});
+  assert.equal(new URL(calls.at(-1).url).searchParams.get('detail'),null,'hidden tab: no detail');
+  card.removeAttribute('data-settings-hidden');
+  w.dispatchEvent(new w.CustomEvent('leadintel:settings-tab-selected',{detail:{tab:'storage'}}));
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(new URL(calls.at(-1).url).searchParams.get('detail'),'1','Storage tab selected: detail requested');
+ }finally{w.close();}
+});
