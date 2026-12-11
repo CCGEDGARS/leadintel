@@ -124,10 +124,38 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  # Measured 11 Dec 2026: one job ran ~2,800 tests in 7.0-9.7 minutes against a 10-minute limit, and a main run was
+  # killed at the limit. The suite is CPU-bound (24.7 file-minutes on a 4-core runner), so it is split into three
+  # shards, each with its own 10 minutes. AGENTS.md (working speed rule 5) says test suites run sequentially, never
+  # in parallel, so the shards run one after another (max-parallel: 1) until the owner allows parallel CI shards.
+  # `verify` keeps its name for anything that requires that check, and only passes when every shard passed.
+  tests:
     runs-on: ubuntu-latest
-    # The 2,000+ tests can take nearly five minutes before final syntax checks.
-    # Keep test deadlines unchanged; allow setup, audits and checks to finish.
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        shard: [1, 2, 3]
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install backend dependencies
+        run: npm ci
+      - name: Run backend tests (shard ${{ matrix.shard }} of 3)
+        run: npm test
+        env:
+          TEST_SHARD: ${{ matrix.shard }}/3
+  verify:
+    needs: tests
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
       run:
@@ -147,8 +175,6 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
       - name: Audit all dependencies at critical severity
         run: npm audit --audit-level=critical
-      - name: Run backend tests
-        run: npm test
       - name: Check Scrapling Python syntax
         run: python -m py_compile ../api/scrapling.py
       - name: Check backend JavaScript syntax
