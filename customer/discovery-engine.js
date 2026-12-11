@@ -3623,7 +3623,7 @@
   // readerVersion stamps every research inventory with the page-reader generation that produced its reads.
   // A saved inventory from an older reader is re-read on the next free run, so a parser fix reaches saved
   // companies instead of replaying stale "nothing found" conclusions for up to 30 days (Vesti phones, 10 Dec 2026).
-  const OFFICIAL_CONTACT_RESEARCH_POLICY=Object.freeze({version:'20261030-adaptive-company-sources-v6',scopeVersion:'20261104-contact-plan-v5',readerVersion:'20261210-anchor-lines-v2',maxPages:24,maxDurationMs:180000,concurrency:3,queries:6});
+  const OFFICIAL_CONTACT_RESEARCH_POLICY=Object.freeze({version:'20261030-adaptive-company-sources-v6',scopeVersion:'20261104-contact-plan-v5',readerVersion:'20261211-linked-cards-v3',maxPages:24,maxDurationMs:180000,concurrency:3,queries:6});
   // On official About pages, leadership may be named in the current ownership
   // statement instead of individual cards. Match the named employer and an
   // explicit role beside each name. Keep the published source for identity checks.
@@ -3666,6 +3666,18 @@
       const roleStart=/\b(?:Senior(?: Executive)? (?:Vice )?President|Vice President|President|Chief|CEO|CFO|COO|CTO|CIO|CMO|CHRO|General Counsel|Head of|Managing Director|Director|Manager)\b/i;
       const headings=[];
       for(let index=0;index<lines.length;index++){
+        // A staff card can be one link whose label holds the bold name, the role and a phone:
+        // "[**Mike Madsen** Projektleder 20 45 85 67](…/medarbejdere/mike-madsen/)" (the direct reader's output for
+        // vesti-olsen.dk, 10 Dec 2026). The card is complete on its own line, so the next line is never its role. A card
+        // without a full name or a role ("[**Olga** Humøransvarlig]", the office dog) is skipped, not paired with the next
+        // card: that made "Jan Knudsen Beregner" a person with "Mike Madsen Projektleder 20 45 85 67" as the role.
+        // A link holding only the bold name ("[**Name**](…)", role on the next line) keeps the layouts below.
+        const linkedCard=lines[index].match(/^\s*\[\*\*([^*\]]+)\*\*\s*([^\]\s][^\]]*)\]\(https?:[^)\s]+\)\s*$/u);
+        if(linkedCard){
+          const name=clean(linkedCard[1]),rest=clean(linkedCard[2]),phone=rest.match(/(?:^|\s)(\+?\d[\d ]{6,18}\d)$/)?.[1]||'',role=clean(phone?rest.slice(0,rest.length-phone.length):rest);
+          if(provenance.kind==='official'&&nameValid(name)&&roleValid(role))headings.push({index,endIndex:index,name,inlineTitle:role,inlinePhone:phone.replace(/\D/g,'').length>=8?phone:''});
+          continue;
+        }
         if(!/^\s*(?:#{2,5}\s+|\*\*)/.test(lines[index])){
           const pathname=new URL(url).pathname,staffPage=/medarbejdere|ledelse|team|staff/i.test(pathname),contactPage=!staffPage&&/kontakt|contact|yhteys/i.test(pathname);
           if(provenance.kind==='official'&&(staffPage||contactPage)&&nameValid(plain(lines[index]))){
@@ -3734,7 +3746,8 @@
         const phoneLink=phoneText.match(/\[([^\]]*)\]\(tel:([+\d][\d(). -]*)\)/i),phone=(phoneLink?.[1]?.replace(/\(0\)/g,'').trim()||phoneLink?.[2]?.replace(/\(0\)/g,'')||phoneText.match(/\+\d[\d ().-]{7,25}/)?.[0]||phoneText.match(/(?:^|\n)\s*Tlf\.?\s*:?\s*(\d{4} \d{4})\s*(?:\n|$)/i)?.[1]||'').trim();
         const identity=text=>text.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z]/gi,'').toLowerCase(),nameParts=card.name.split(/\s+/).map(identity);
         const profile=[...block.matchAll(/\[([^\]]*)\]\((https?:\/\/(?:www\.)?linkedin\.com\/in\/[^\s)]+)\)/gi)].filter(match=>{let path;try{path=identity(decodeURIComponent(new URL(match[2]).pathname));}catch{return false;}return identity(match[1]).includes(nameParts[0])||nameParts.every(part=>path.includes(part));}).map(match=>normalizeLinkedInUrl(match[2])).find(Boolean)||'';
-        const person={id:'public-'+slug(url+'|'+card.name.toLowerCase()),name:card.name,publicName:card.name,title:card.title,organization:candidate.company,companyContactSource:'official_staff',publicNameUrl:url,publicPhone:phone,publicPhoneUrl:phone?url:'',publicLinkedinUrl:profile,companyChannels};
+        const cardPhone=phone||card.inlinePhone||'';
+        const person={id:'public-'+slug(url+'|'+card.name.toLowerCase()),name:card.name,publicName:card.name,title:card.title,organization:candidate.company,companyContactSource:'official_staff',publicNameUrl:url,publicPhone:cardPhone,publicPhoneUrl:cardPhone?url:'',publicLinkedinUrl:profile,companyChannels};
         const key=card.name.toLowerCase(),prior=contacts.get(key),merged={...(prior||{}),...person};
         for(const field of ['publicPhone','publicPhoneUrl','publicLinkedinUrl'])if(!merged[field]&&prior?.[field])merged[field]=prior[field];
         merged.companyChannels=[...new Map([...(prior?.companyChannels||[]),...companyChannels].map(channel=>[channel.value+'|'+channel.url,channel])).values()];
