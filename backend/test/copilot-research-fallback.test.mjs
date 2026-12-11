@@ -64,3 +64,17 @@ test('a provider without a fallback keeps the old behaviour',async()=>{
   assert.equal(result.research_status,'incomplete');
   assert.equal(result.research_tools.filter(tool=>tool.operation==='web_search').length,1);
 });
+
+test('an AI search with no results and a failed Firecrawl fallback records the Firecrawl failure once, not a second AI success',async()=>{
+  const env={COPILOT_TEST_CONTEXT:context,COPILOT_TEST_MEMORIES:[],COPILOT_TEST_PROVIDER:{key:'anthropic:claude-sonnet-5-5',
+    async search(){return {provider:'anthropic',web_search:true,results:[]};},
+    async searchFallback(){throw new Error('Firecrawl search HTTP 402');},generate}};
+  const result=await runCopilotTurn(env,{workspaceId:'w1',userId:'u1',role:'owner',question,currentScreen:context.screen});
+  const searches=result.research_tools.filter(tool=>tool.operation==='web_search');
+  const firecrawl=searches.filter(tool=>tool.provider==='firecrawl');
+  assert.equal(firecrawl.length,1);assert.equal(firecrawl[0].status,'failed');assert.equal(firecrawl[0].warning,'Firecrawl search HTTP 402');
+  assert.equal(searches.filter(tool=>tool.provider==='anthropic').length,1,'the AI attempt is recorded once');
+  assert.ok(searches.find(tool=>tool.provider==='anthropic').warning,'the AI receipt says the fallback added nothing');
+  assert.equal(result.research_status,'incomplete');
+  assert.deepEqual(result.research_offer,{kind:'deep_research',budget_usd:5});
+});

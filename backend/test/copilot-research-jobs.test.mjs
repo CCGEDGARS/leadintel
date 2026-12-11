@@ -108,3 +108,15 @@ test('Research deeper starts a durable job for a question the keyword gate does 
  assert.equal(response.status,202);const result=await response.json();assert.ok(result.research_job?.id);assert.equal(result.research_status,'running');
  const rejected=await app.fetch(request({message:question,conversation_id:f.conversationId,deep_research:'yes',extra:1}),f.env,{});assert.equal(rejected.status,400,'unknown keys stay rejected');
 });
+
+test('a saved chat answer keeps its Research deeper offer with the original question after reopening',async t=>{
+ const f=await setup(t),req=(path,method='GET',body)=>new Request('https://app.fixture.test'+path,{method,headers:{Cookie:'leadintel_session='+f.users.owner.token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+ const generate=async options=>/research_query/.test(options.system||'')?{provider:'anthropic',model:'claude-sonnet-5-5',text:JSON.stringify({research_query:'',answer:'',memory_candidates:[]}),usage:{input_tokens:1,output_tokens:1}}:{provider:'anthropic',model:'claude-sonnet-5-5',text:JSON.stringify({answer:'Unverified.',memory_candidates:[]}),usage:{input_tokens:1,output_tokens:1}};
+ const env=Object.assign(Object.create(f.env),{COPILOT_TEST_CONTEXT:{company:{name:'Acme'},screen:{step:4}},COPILOT_TEST_MEMORIES:[],COPILOT_TEST_PROVIDER:{key:'anthropic:claude-sonnet-5-5',async search(){throw Error('ai unavailable');},async searchFallback(){throw Error('Firecrawl search HTTP 402');},generate}});
+ const question='What are the current market growth statistics for structural steel in Denmark?';
+ const response=await app.fetch(req('/api/copilot/chat?workspace_id='+workspaceId,'POST',{message:question,conversation_id:f.conversationId}),env,{});
+ assert.equal(response.status,200);const turn=await response.json();assert.equal(turn.research_offer?.kind,'deep_research');
+ const reopened=await (await app.fetch(req('/api/copilot/conversations/'+f.conversationId+'?workspace_id='+workspaceId),env,{})).json();
+ const saved=reopened.messages.filter(m=>m.role==='assistant').at(-1).metadata.research_offer;
+ assert.deepEqual(saved,{kind:'deep_research',budget_usd:5,question});
+});

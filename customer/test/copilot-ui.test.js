@@ -155,3 +155,15 @@ test('Research deeper appears only on an offer and resends the question with dee
   assert.equal(payloads[0].deep_research,undefined);
  }finally{globalThis.window=prior.window;globalThis.document=prior.document;dom.window.close();}
 });
+
+test('a reopened conversation restores Research deeper with the saved question',async()=>{
+ const {JSDOM}=await import('jsdom');const dom=new JSDOM('<button id="leadintel-copilot-entry"></button>');const prior={window:globalThis.window,document:globalThis.document};globalThis.window=dom.window;globalThis.document=dom.window.document;
+ try{
+  dom.window.LeadIntelServerBridge={workspace:{id:'w1'}};dom.window.LeadIntelWorkspacePersistence={isExplicitlySaved:()=>true,hasUnsavedChanges:()=>false};
+  const ui=await import(`data:text/javascript;base64,${Buffer.from(source+'\n//deep-offer-history-test').toString('base64')}`);const payloads=[];
+  const panel=await ui.openCopilot({context:{currentCopilotScreenContext:()=>({step:4})},api:{bootstrapCopilot:async()=>({ai:{configured:true},latestConversation:{id:'c9',title:'Steel'}}),getCopilotConversation:async()=>({conversation:{id:'c9'},messages:[{role:'user',content:'Danish steel market 2026'},{role:'assistant',content:'Unverified.',metadata:{research_offer:{kind:'deep_research',budget_usd:5,question:'Danish steel market 2026'}}},{role:'assistant',content:'Plain answer.',metadata:{}}]}),sendCopilotMessage:async payload=>{payloads.push(payload);return {conversation_id:'c9',answer:'Queued.'};}}});
+  const buttons=panel.querySelectorAll('.copilot-research-deeper');assert.equal(buttons.length,1);
+  buttons[0].click();await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual([payloads[0].message,payloads[0].deep_research,payloads[0].conversation_id],['Danish steel market 2026',true,'c9']);
+ }finally{globalThis.window=prior.window;globalThis.document=prior.document;dom.window.close();}
+});
