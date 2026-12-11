@@ -316,3 +316,41 @@ test('Anthropic streaming forwards medium effort in output_config',async()=>{
   await generateTextStream({provider:'anthropic',apiKey:'fixture',model:'claude-sonnet-5-5',prompt:'Deep',reasoningEffort:'medium',fetchImpl,onDelta(){}});
   assert.deepEqual(body.output_config,{effort:'medium'});
 });
+test('Claude Haiku 5.5 gets the same thinking and effort settings as the other Claude 5 models (live run 11 Dec 2026)',async()=>{
+  let body;const claude=async(_url,options)=>{body=JSON.parse(options.body);return Response.json({content:[{type:'text',text:'ok'}]});};
+  await generateText({provider:'anthropic',apiKey:'fixture',model:'claude-haiku-5-5',prompt:'Bulk',reasoningEffort:'low',fetchImpl:claude});
+  assert.deepEqual(body.thinking,{type:'adaptive'});assert.deepEqual(body.output_config,{effort:'low'});
+  await generateTextStream({provider:'anthropic',apiKey:'fixture',model:'claude-haiku-5-5',prompt:'Bulk',reasoningEffort:'low',fetchImpl:claude,onDelta(){}});
+  assert.deepEqual(body.thinking,{type:'adaptive'});assert.deepEqual(body.output_config,{effort:'low'});
+  await generateText({provider:'anthropic',apiKey:'fixture',model:'claude-sonnet-4-6',prompt:'Older',reasoningEffort:'low',fetchImpl:claude});
+  assert.equal(body.thinking,undefined,'pre-5 models keep their request shape');
+});
+test('an Anthropic answer that reached max_tokens with no text says so and keeps its usage; any other empty answer keeps the old message',async()=>{
+  const thinkingOnly=sse(['event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":900,"output_tokens":1}}}\n\n','event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":""}}\n\n','event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":3500}}\n\n']);
+  const streamed=await generateTextStream({provider:'anthropic',apiKey:'fixture',model:'claude-haiku-5-5',prompt:'p',fetchImpl:async()=>thinkingOnly,onDelta(){}}).catch(e=>e);
+  assert.equal(streamed.code,'output_limit');assert.match(streamed.message,/output limit/);assert.deepEqual(streamed.usage,{input_tokens:900,output_tokens:3500});
+  const json=await generateText({provider:'anthropic',apiKey:'fixture',model:'claude-haiku-5-5',prompt:'p',fetchImpl:async()=>Response.json({content:[],stop_reason:'max_tokens',usage:{input_tokens:5,output_tokens:64}})}).catch(e=>e);
+  assert.equal(json.code,'output_limit');
+  await assert.rejects(generateText({provider:'anthropic',apiKey:'fixture',model:'claude-haiku-5-5',prompt:'p',fetchImpl:async()=>Response.json({content:[],stop_reason:'end_turn'})}),/Anthropic returned no text$/);
+});
+test('OpenAI and Gemini answers that ran out of tokens before any text get the same typed output_limit error, streamed or not',async()=>{
+  const openAiJson=await generateText({provider:'openai',apiKey:'fixture',model:'gpt-6-luna',prompt:'p',reasoningEffort:'low',fetchImpl:async()=>Response.json({status:'incomplete',incomplete_details:{reason:'max_output_tokens'},output:[],usage:{input_tokens:7,output_tokens:3500}})}).catch(e=>e);
+  assert.equal(openAiJson.code,'output_limit');assert.match(openAiJson.message,/^OpenAI answer reached its output limit/);assert.deepEqual(openAiJson.usage,{input_tokens:7,output_tokens:3500});
+  const openAiStreamed=await generateTextStream({provider:'openai',apiKey:'fixture',model:'gpt-6-luna',prompt:'p',reasoningEffort:'low',onDelta(){},fetchImpl:async()=>sse(['event: response.incomplete\ndata: {"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"},"usage":{"input_tokens":7,"output_tokens":3500}}}\n\n'])}).catch(e=>e);
+  assert.equal(openAiStreamed.code,'output_limit');
+  const geminiJson=await generateText({provider:'gemini',apiKey:'fixture',model:'gemini-3.8-flash',prompt:'p',reasoningEffort:'low',fetchImpl:async()=>Response.json({candidates:[{content:{parts:[]},finishReason:'MAX_TOKENS'}]})}).catch(e=>e);
+  assert.equal(geminiJson.code,'output_limit');assert.match(geminiJson.message,/^Gemini answer reached its output limit/);
+  const geminiStreamed=await generateTextStream({provider:'gemini',apiKey:'fixture',model:'gemini-3.8-flash',prompt:'p',reasoningEffort:'low',onDelta(){},fetchImpl:async()=>sse(['data: {"candidates":[{"content":{"parts":[]},"finishReason":"MAX_TOKENS"}]}\n\n'])}).catch(e=>e);
+  assert.equal(geminiStreamed.code,'output_limit');
+  await assert.rejects(generateText({provider:'openai',apiKey:'fixture',model:'gpt-6-luna',prompt:'p',fetchImpl:async()=>Response.json({output:[]})}),/^Error: OpenAI returned no text$/);
+  await assert.rejects(generateText({provider:'gemini',apiKey:'fixture',model:'gemini-3.8-flash',prompt:'p',fetchImpl:async()=>Response.json({candidates:[{content:{parts:[]},finishReason:'STOP'}]})}),/Gemini returned no text$/);
+});
+test('bulk-tier request bodies carry the low reasoning setting for all three engines',async()=>{
+  let body;const capture=reply=>async(_url,options)=>{body=JSON.parse(options.body);return reply;};
+  await generateText({provider:'openai',apiKey:'fixture',model:'gpt-6-luna',prompt:'p',maxOutputTokens:3500,reasoningEffort:'low',fetchImpl:capture(Response.json({output_text:'ok'}))});
+  assert.deepEqual(body.reasoning,{effort:'low'});assert.equal(body.max_output_tokens,3500);
+  await generateText({provider:'gemini',apiKey:'fixture',model:'gemini-3.8-flash',prompt:'p',maxOutputTokens:3500,reasoningEffort:'low',fetchImpl:capture(Response.json({candidates:[{content:{parts:[{text:'ok'}]}}]}))});
+  assert.deepEqual(body.generationConfig.thinkingConfig,{thinkingLevel:'low'});assert.equal(body.generationConfig.maxOutputTokens,3500);
+  await generateText({provider:'anthropic',apiKey:'fixture',model:'claude-haiku-5-5',prompt:'p',maxOutputTokens:3500,reasoningEffort:'low',fetchImpl:capture(Response.json({content:[{type:'text',text:'ok'}]}))});
+  assert.deepEqual(body.output_config,{effort:'low'});assert.equal(body.max_tokens,3500);
+});

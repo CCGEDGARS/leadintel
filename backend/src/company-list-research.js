@@ -136,6 +136,8 @@ function refusal(cause={},traces=[]){
  const status=Number(text.match(/request failed \((\d{3})\)/i)?.[1]||(named?0:trace?.httpStatus)||0)||0;
  return {id,status,code:clean(text.match(/code: ([a-z0-9_]+)/i)?.[1]||'',60),text};
 }
+// A provider that answered with no text at all: a length or content problem of that answer, never an outage.
+const emptyAnswer=cause=>cause?.code==='output_limit'||/returned no text$/.test(String(cause?.message||''));
 function failure(cause,events=[],operation=''){
  const issue=classify(cause,events,operation),seen=refusal(cause,[...(cause.researchTrace||[]),...events]);
  const kind=!PROVIDER_NAMES[seen.id]?'':issue.code==='funds'?(/billing_hard_limit_reached/.test(seen.text)?'spending_limit':'credits'):issue.code==='connection'?'key':issue.code==='provider_refused'?'refused'
@@ -162,6 +164,7 @@ function classify(cause,events=[],operation=''){
  if(reasoning&&/code: (?:rate_limit_exceeded|rate_limit_error)\b/i.test(message))return {code:'rate_limit',retry:true,reason:'The reasoning provider rate limit was reached.'};
  if(cause.code==='source_unreadable'||traces.some(t=>t.provider==='direct'&&[404,410].includes(t.httpStatus)))return {code:'source_unreadable',retry:false,skip:true,reason:'Source is unavailable or does not provide readable evidence.'};
  // The service answered, but the answer cannot be used: not an outage and not a connection problem.
+ if(emptyAnswer(cause))return {code:'empty_answer',retry:true,unusable:true,reason:'The reasoning service returned no answer text (it reached its length limit). Completed work is retained.'};
  if(cause.code==='invalid_response')return {code:'invalid_response',retry:true,unusable:true,reason:(operation==='search'?'The search service':'The reasoning service')+' returned an answer that could not be used. Completed work is retained.'};
  return {code:providerStatuses.includes(429)?'rate_limit':'provider_temporary',retry:true,reason:'A research service is temporarily unavailable. Completed work is retained.'};
 }
@@ -409,8 +412,13 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     try{
      result=await provider.generate({system,prompt:payload,maxOutputTokens:3500,reasoningEffort:'low',signal,model,...(stream?{onDelta(){}}:{})});
     }catch(cause){
-     if(stream&&name==='openai'&&failure(cause,[],receipt.operation).code==='provider_temporary')s.openAiJsonModel=model;
-     throw cause;
+     // A bulk-tier answer with no text (live run 11 Dec 2026: Haiku spent its whole allowance thinking) is handled
+     // like an answer that does not parse: retried once on the selected model below, not reported as an outage.
+     if(route.tier==='bulk'&&emptyAnswer(cause)&&!signal.aborted)result={provider:name,model,text:'',usage:cause.usage||{}};
+     else{
+      if(stream&&name==='openai'&&failure(cause,[],receipt.operation).code==='provider_temporary')s.openAiJsonModel=model;
+      throw cause;
+     }
     }
     settleSpend(result.usage);
     // A bulk-tier answer that does not parse is retried once on the selected
