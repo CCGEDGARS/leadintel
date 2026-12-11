@@ -153,7 +153,7 @@
     $('cl-industry-empty').hidden=Array.from(labels).some(label=>!label.hidden);
     return;
    }
-   if(e.target.closest('#company-list-form')){invalidateReview();if(['budget','count','industry'].includes(e.target.name))syncCriteriaFields();}});
+   if(e.target.closest('#company-list-form')){invalidateReview();if(['budget','count','industry','markets'].includes(e.target.name))syncCriteriaFields();}});
   let history=$('prior-company-search');
   if(!history){
    history=document.createElement('details');history.id='prior-company-search';
@@ -257,6 +257,7 @@
    <div id="cl-edit-fields"><div class="cl-grid"><input type="hidden" name="name" value="My company list">
     <label>Companies to find<select name="preset"><option>5</option><option selected>10</option><option>20</option><option>50</option><option>100</option><option>200</option><option value="custom">Custom</option></select><input name="count" type="number" min="1" max="200" value="10" aria-label="Custom company count" hidden></label>
     <label>Target countries or markets<textarea name="markets" class="cl-markets" rows="1" required>${esc(options.markets.join('\n'))}</textarea><small>One per line. These countries apply to this list; references may be elsewhere.</small></label></div>
+   <p id="cl-market-size" class="cl-market-size" role="status" hidden></p>
    <details class="cl-strategy-summary" id="company-list-strategy-details"><summary><strong>Targeting</strong> · Using your approved Strategy: ${esc(profiles.filter(p=>p.active&&p.ready).map(p=>p.name).join(' · ')||'no active profiles')} · Signals: ${trigger?'prioritized':'profiles only'} <span class="cl-strategy-adjust">Adjust</span></summary>
    <fieldset><legend>Targeting profiles</legend><p>Choose one or combine active profiles. Manage their definitions and switches in Strategy. Off profiles have no influence on this list.</p>
     <div class="cl-choices cl-profiles">${profiles.map(p=>`<label><input type="checkbox" name="profile" value="${esc(p.id)}" ${p.active&&p.ready?'checked':'disabled'}><strong>${esc(p.name)}</strong><small>${esc(p.status)}</small><span>${esc(p.description)}</span></label>`).join('')}</div>
@@ -304,7 +305,7 @@
    <p>The same evidence checks apply at every list size. You can close the app while research continues. A target is not a guarantee. Saved lists keep their original criteria; changed profiles or signals apply when you build a new list.</p>
    </details>
    <p class="cl-run-note">Research keeps running if you close the app. Every company still needs a reviewed fit of 80 or more.</p>
-   <button type="button" class="primary-btn" data-cl="review">Review criteria</button></div><div id="company-list-preview"></div>
+   <button type="button" class="primary-btn" data-cl="find">Find companies</button> <button type="button" class="secondary-btn" data-cl="review">Review criteria</button></div><div id="company-list-preview"></div>
    <p id="company-list-form-error" class="cl-blocker" role="alert" tabindex="-1" hidden></p></form>`;fitMarkets($('company-list-form').elements.markets);
   syncCriteriaFields();
   void primeIndustries($('company-list-form'));
@@ -391,6 +392,66 @@
   }catch(error){if(stillCurrent())status.textContent='Suggestions unavailable. '+(error.name==='TimeoutError'?'The request timed out.':error.message)+' You can still choose industries below.';}
   finally{button.disabled=false;if(form.isConnected&&owner===identity()&&!prepared&&!stillCurrent())status.textContent='Targeting changed. Request suggestions for the updated criteria.';}
  }
+ // Official market size (owner ask, 11 Dec 2026): the statistics-office count of active
+ // companies in the selected industries, shown before any list is built so the target and
+ // coverage have a denominator. Free, read-only, and shown whatever research depth ran.
+ // Only a found count or a plain "unavailable" is shown — never an invented figure.
+ let marketSizeTimer=null,marketSizeEpoch=0;
+ const marketSizeCache=new Map();
+ // Asked only while the form is on screen: a hidden form (boot, other steps) makes no request.
+ let marketSizeObserver=null;
+ function scheduleMarketSize(){
+  clearTimeout(marketSizeTimer);
+  const form=$('company-list-form');if(!form)return;
+  if(!form.getClientRects().length){
+   if(!marketSizeObserver&&typeof IntersectionObserver==='function'){marketSizeObserver=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting)){marketSizeObserver.disconnect();marketSizeObserver=null;scheduleMarketSize();}});marketSizeObserver.observe(form);}
+   return;
+  }
+  marketSizeTimer=setTimeout(()=>{refreshMarketSize().catch(()=>{});},400);
+ }
+ // A read-only side request: it must not go through api(), whose synchronize() takes over the
+ // panel's workspace-scope transition (CI, 11 Dec 2026: an early market-size call at boot left
+ // saved company selections unrestored on reopen).
+ async function marketSizeRequest(market,codes){
+  const bridge=root.LeadIntelServerBridge,key=identity();
+  if(!bridge?.session?.authenticated||!bridge.workspace?.id)return {status:'unavailable'};
+  const query=new URLSearchParams({workspace_id:bridge.workspace.id,market_size:'1',market,industries:codes.join(',')});
+  const response=await fetch('https://leadintel-api.edgars-7e7.workers.dev/api/company-lists?'+query,{signal:AbortSignal.timeout(15000),credentials:'include'});
+  const data=await response.json().catch(()=>null);
+  if(key!==identity()||!response.ok||!data?.marketSize)return {status:'unavailable'};
+  return data.marketSize;
+ }
+ async function refreshMarketSize(){
+  const form=$('company-list-form'),line=$('cl-market-size');
+  if(!form||!line)return;
+  const market=String(new FormData(form).get('markets')||'').split('\n').map(value=>value.trim()).filter(Boolean)[0]||'';
+  const codes=[...form.querySelectorAll('[name="industry"]:checked')].map(box=>box.value).sort();
+  const epoch=++marketSizeEpoch,owner=identity();
+  // The selection behind this line is published for Ask LeadIntel's screen context (criteria only).
+  if(market&&codes.length){line.dataset.market=market.slice(0,90);line.dataset.industries=codes.join(',');}else{delete line.dataset.market;delete line.dataset.industries;}
+  if(!market||!codes.length){line.hidden=true;line.textContent='';return;}
+  const key=market.toLowerCase()+'|'+codes.join(',');
+  let waiting=marketSizeCache.get(key);
+  if(!waiting){
+   line.hidden=false;line.textContent='Checking the official register picture for '+market+'…';
+   waiting=marketSizeRequest(market,codes).catch(()=>({status:'unavailable'}));
+   marketSizeCache.set(key,waiting);
+  }
+  const result=await waiting;
+  // Only settled answers stay cached; an unreachable source is asked again on the next change.
+  if(!result||!['found','unsupported','no_industries'].includes(result.status))marketSizeCache.delete(key);
+  if(epoch!==marketSizeEpoch||owner!==identity()||!form.isConnected)return;
+  if(result?.status==='found'){
+   const figure=new Intl.NumberFormat(undefined,{maximumFractionDigits:0}).format(result.total);
+   const covered=Array.isArray(result.industries)?result.industries.length:codes.length;
+   // A partial answer names its coverage: the sum of the covered divisions is a floor, never the market.
+   const scope=result.partial?covered+' of your '+codes.length+' selected industries (no official count for division'+(result.missing.length===1?'':'s')+' '+result.missing.join(', ')+')':'your '+codes.length+' selected industr'+(codes.length===1?'y':'ies');
+   line.hidden=false;
+   line.textContent='Market size: '+(result.partial?'at least ':'')+'~'+figure+' active companies in '+scope+' · '+market+' ('+(result.source?.name||'official statistics')+', '+result.year+'). Approximate; all company sizes.';
+  }else if(result?.status==='unavailable'){
+   line.hidden=false;line.textContent='The official company count for '+market+' could not be reached right now. Research continues without it.';
+  }else{line.hidden=true;line.textContent='';}
+ }
  function resetIndustrySuggestions(form){
   const picks=form.querySelector('#cl-industry-picks');if(!picks)return;
   for(const choice of picks.querySelectorAll('[data-industry-choice]')){
@@ -418,6 +479,7 @@
   if($('cl-more-summary'))$('cl-more-summary').textContent=moreOptionsSummary(f,references.disabled,count,budget);
   note.hidden=!Number.isInteger(count)||count<1||count>200||!Number.isInteger(budget)||budget<10||budget>=minimum;
   note.textContent=note.hidden?'':`Verifying ${count} companies takes at least ${minimum} operations for planning, discovery, page reads, assessments${perCompany===4?', register checks':''} and evidence reviews. With a limit of ${budget}, this run can only return a partial list.`;
+  scheduleMarketSize();
  }
  // One line that says what the folded options will do, so nothing has to be opened to know it.
  function moreOptionsSummary(f,noLookalike,count,budget){
@@ -690,6 +752,11 @@
   if(current?.id===list.id){current=null;$('company-list-content').replaceChildren();}
   if(fromLibrary)await loadHistory($('cl-history-lists'));else showLists();
  }
+ async function startResearch(criteria){
+  current=(await api({}, {action:'start',...criteria})).list;if(current)startedHere.set(current.id,Date.now());render();
+  const title=$('company-list-content').querySelector('h4');
+  if(title){title.tabIndex=-1;title.focus();}
+ }
  function click(event){
   let b=event.target.closest('[data-cl]');if(!b||b.disabled||b.dataset.cl==='lists')return;
   let command=b.dataset.cl;
@@ -731,12 +798,17 @@
    }
    if(command==='review')return review();
    if(command==='edit'){invalidateReview();$('company-list-form').elements.preset.focus();return;}
+   // 11 Dec 2026, the owner: the review page is optional. Find companies starts with the form as it stands;
+   // the same criteria blockers run first and stop with their message beside the button.
+   if(command==='find'){
+    invalidateReview();
+    const raw=formValue();
+    M.configuration(raw,options);
+    return startResearch(raw);
+   }
    if(command==='start'){
     if(!prepared||JSON.stringify(prepared)!==JSON.stringify(formValue()))throw Error('Review the current criteria first.');
-    current=(await api({}, {action:'start',...prepared})).list;if(current)startedHere.set(current.id,Date.now());render();
-    const title=$('company-list-content').querySelector('h4');
-    if(title){title.tabIndex=-1;title.focus();}
-    return;
+    return startResearch(prepared);
    }
    if(!current)return;
    if(command==='refresh')return open(current.id);
@@ -794,7 +866,7 @@
    if(command==='buyer'){if(owner!==identity()||current!==list)return;await root.LeadIntelDiscoveryUI?.openListCompany?.(result.candidate,{fullResearch:true});return;}
    if(command==='resume'&&result.list)startedHere.set(result.list.id,Date.now());
    current=result.list;render();
-  },command==='review'||command==='start',({new:'Loading the list criteria…',lists:'Loading your company lists…',open:'Opening the list…'})[command]||'');
+  },['review','start','find'].includes(command),({new:'Loading the list criteria…',lists:'Loading your company lists…',open:'Opening the list…',find:'Starting the search…'})[command]||'');
  }
  // Inside the search card the panel is hidden with the card on the Buyers stage. Hiding the panel itself left it hidden
   // after a return to Companies by the sidebar, which announces no focus change (found live on 23 Nov 2026).

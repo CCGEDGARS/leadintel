@@ -5,6 +5,12 @@
   const API_BASE='https://leadintel-api.edgars-7e7.workers.dev';
   const ASSET_VERSION='20260925-apollo-buyer-search-v1';
   const API_REQUEST_TIMEOUT_MS=15000;
+  // Large workspaces (record-backed states up to several MB) can need more than
+  // the 15s default: the save PUT and full-state GET get deadlines aligned with
+  // workspace-persistence's 45s pipeline budget, so one slow-but-successful
+  // round trip is not cut off and reported as a failure.
+  const SAVE_PUT_TIMEOUT_MS=40000;
+  const STATE_READ_TIMEOUT_MS=30000;
   const asset=path=>`${path}?v=${ASSET_VERSION}`;
   const KEYS={main:'leadintel_customer_v2_state',discovery:'leadintel_customer_v2_discovery',outreach:'leadintel_customer_v2_outreach',delivery:'leadintel_customer_v2_delivery',meta:'leadintel_customer_v2_discovery_meta'};
   const WORKSPACE_KEY='leadintel_customer_v2_workspace';
@@ -185,11 +191,11 @@
     });
   }
   // Only idempotent startup reads retry. Writes and account changes never do.
-  async function bootstrapRead(path,valid,{allowUnauthorized=false}={}){
+  async function bootstrapRead(path,valid,{allowUnauthorized=false,timeoutMs}={}){
     const requestPath=String(path).split('?')[0];
     for(let attempt=0;attempt<3;attempt++){
       let result;
-      try{result=await api(path);}
+      try{result=await api(path,timeoutMs?{timeoutMs}:{});}
       catch(cause){
         const transient=cause?.transient===true||['TypeError','AbortError','TimeoutError'].includes(cause?.name)||/timed out|network|failed to fetch/i.test(String(cause?.message||''));
         if(!transient||attempt===2||root.LeadIntelAccountCache?.current?.()===false)throw startupFailure(cause,requestPath);
@@ -228,7 +234,7 @@
   // earlier. The answer is applied only once the session is known to be authenticated; a failure is kept for that
   // moment and simply dropped when the visitor turns out to be signed out.
   function prefetchWorkspaces(){return bootstrapRead('/api/workspaces',validWorkspaces).then(({payload})=>({workspaces:payload.workspaces}),error=>({error}));}
-  async function fetchWorkspaceState(){if(!bridge.workspace)return null;const {payload}=await bootstrapRead(`/api/customer/state?workspace_id=${encodeURIComponent(bridge.workspace.id)}`,value=>Number.isSafeInteger(value?.version)&&value.version>=0&&value.payload&&typeof value.payload==='object'&&!Array.isArray(value.payload));bridge.stateVersion=payload.version;bridge.workspaceStateCodec=payload.state_codec||'';bridge.workspaceBundleCodec=payload.bundle_codec||'';bridge.workspaceCompressionCodec=payload.compression_codec||'';bridge.workspaceRecordCodec=payload.record_codec||'';bridge.workspaceMaxSyncBytes=bridge.workspaceRecordCodec==='workspace-records-v1'?Math.min(8*1024*1024,Number(payload.max_sync_bytes)||500*1024):500*1024;return payload;}
+  async function fetchWorkspaceState(){if(!bridge.workspace)return null;const {payload}=await bootstrapRead(`/api/customer/state?workspace_id=${encodeURIComponent(bridge.workspace.id)}`,value=>Number.isSafeInteger(value?.version)&&value.version>=0&&value.payload&&typeof value.payload==='object'&&!Array.isArray(value.payload),{timeoutMs:STATE_READ_TIMEOUT_MS});bridge.stateVersion=payload.version;bridge.workspaceStateCodec=payload.state_codec||'';bridge.workspaceBundleCodec=payload.bundle_codec||'';bridge.workspaceCompressionCodec=payload.compression_codec||'';bridge.workspaceRecordCodec=payload.record_codec||'';bridge.workspaceMaxSyncBytes=bridge.workspaceRecordCodec==='workspace-records-v1'?Math.min(8*1024*1024,Number(payload.max_sync_bytes)||500*1024):500*1024;return payload;}
   function pickWorkspace(){const preferred=localStorage.getItem(WORKSPACE_KEY);const dirty=readDirtyLocalState();const dirtyWorkspace=dirty?.workspace_id?bridge.workspaces.find(item=>item.id===dirty.workspace_id):null;bridge.workspace=dirtyWorkspace||bridge.workspaces.find(item=>item.id===preferred)||bridge.workspaces[0]||null;if(bridge.workspace&&!root.LeadIntelAccountCache)localStorage.setItem(WORKSPACE_KEY,bridge.workspace.id);}
   // A tab or device returning to the foreground may hold a stale in-memory
   // version; editing and saving from it later is the main way sync conflicts
@@ -324,7 +330,7 @@
       const syncPayload=prepare?await prepare(localPayload,{explicitSaved:context.explicitSave||root.LeadIntelWorkspacePersistence.isExplicitlySaved()}):root.LeadIntelStateBudget?.prepareForSync?.(localPayload,{maxSyncBytes:bridge.workspaceMaxSyncBytes,allowSectionPacking:bridge.workspaceStateCodec==='workspace-sections-v1',allowBundlePacking:bridge.workspaceBundleCodec==='workspace-bundle-v1',allowCompressionPacking:bridge.workspaceCompressionCodec==='workspace-lzw-v2'})?.payload||localPayload;
       if(bridge.workspace?.id!==context.workspaceId||!bridge.session?.authenticated)return {saved:false};
       const payload={schema_version:1,version:bridge.stateVersion,payload:syncPayload};
-      const request=await api(`/api/customer/state?workspace_id=${encodeURIComponent(context.workspaceId)}`,{method:'PUT',body:JSON.stringify(payload),leadintelSaveIntent:context.saveIntent,leadintelExplicitSave:context.explicitSave,leadintelPreparedSync:Boolean(prepare),leadintelLocalDataAtSaveStart:localDataAtSaveStart});response=request.response;result=request.payload;
+      const request=await api(`/api/customer/state?workspace_id=${encodeURIComponent(context.workspaceId)}`,{method:'PUT',timeoutMs:SAVE_PUT_TIMEOUT_MS,body:JSON.stringify(payload),leadintelSaveIntent:context.saveIntent,leadintelExplicitSave:context.explicitSave,leadintelPreparedSync:Boolean(prepare),leadintelLocalDataAtSaveStart:localDataAtSaveStart});response=request.response;result=request.payload;
     }
     catch(error){setStatus(/500 KB|sync limit|transfer limit/i.test(String(error?.message))?'Workspace exceeds sync limit · local changes preserved':'Sync failed · local changes preserved','error');throw error;}
     if(response.status===409){

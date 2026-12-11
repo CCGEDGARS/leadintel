@@ -110,7 +110,7 @@ test('server bridge applies a hard deadline to every backend request',()=>{
 
 test('a failed startup read names what failed: HTTP status and path, or the error name and path when no answer came (2026-10-26)',async()=>{
   // Source contract (release smoke keeps the retry loop) …
-  assert.match(bridge,/async function bootstrapRead\(path,valid,\{allowUnauthorized=false\}=\{\}\)\{\n\s*const requestPath=String\(path\)\.split\('\?'\)\[0\];/);
+  assert.match(bridge,/async function bootstrapRead\(path,valid,\{allowUnauthorized=false,timeoutMs\}=\{\}\)\{\n\s*const requestPath=String\(path\)\.split\('\?'\)\[0\];/);
   assert.match(bridge,/code:'startup_http_'\+response\.status,requestPath,phase:'request',status:response\.status/);
   assert.match(bridge,/throw startupFailure\(cause,requestPath\)/);
   assert.match(bridge,/function startupFailure\(cause,requestPath\)/);
@@ -199,4 +199,21 @@ test('the save diagnostic carries the server reason with secrets redacted',()=>{
  assert.match(detail,/HTTP 400/);
  assert.match(detail,/Invalid customer state: approved template originals changed/);
  assert.doesNotMatch(diagnostic(new Error('failed api_key=sk-12345 token: abc')),/sk-12345|abc/);
+});
+
+test('large-workspace deadlines: the state save PUT and full-state GET get budgets under the 45s save pipeline',()=>{
+ assert.match(bridge,/const SAVE_PUT_TIMEOUT_MS=40000;/,'save PUT deadline is 40s');
+ assert.match(bridge,/const STATE_READ_TIMEOUT_MS=30000;/,'state read deadline is 30s');
+ // Both stay under workspace-persistence's SAVE_REQUEST_TIMEOUT_MS (45s), so the
+ // request's own timeout fires first with the path-specific message.
+ const persistence=fs.readFileSync(path.join(__dirname,'..','workspace-persistence.js'),'utf8');
+ assert.match(persistence,/const SAVE_REQUEST_TIMEOUT_MS=45000;/);
+ // The PUT that uploads the workspace carries the longer deadline.
+ assert.match(bridge,/method:'PUT',timeoutMs:SAVE_PUT_TIMEOUT_MS,body:JSON\.stringify\(payload\),leadintelSaveIntent/);
+ // The hydrate/full-state read passes its deadline through bootstrapRead to api().
+ assert.match(bridge,/\{timeoutMs:STATE_READ_TIMEOUT_MS\}/);
+ assert.match(bridge,/async function bootstrapRead\(path,valid,\{allowUnauthorized=false,timeoutMs\}=\{\}\)/);
+ assert.match(bridge,/await api\(path,timeoutMs\?\{timeoutMs\}:\{\}\);/);
+ // api() itself honors deadlines up to 60s, so 40s is not clamped away.
+ assert.match(bridge,/Math\.max\(1000,Math\.min\(60000,Number\(timeoutMs\)\|\|API_REQUEST_TIMEOUT_MS\)\)/);
 });

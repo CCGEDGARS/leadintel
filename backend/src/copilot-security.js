@@ -77,6 +77,12 @@ export function sanitizeClientScreenContext(input){
   if(entityId)out.entityId=entityId;
   const activity=sanitizeActivity(source.activity);
   if(activity)out.activity=activity;
+  // Companies form targeting (country + two-digit industry codes) for the official market size; not personal data.
+  if(source.marketSelection&&typeof source.marketSelection==='object'){
+    const market=redactSecretLikeText(cleanText(source.marketSelection.market,90)).replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,'');
+    const industries=Array.isArray(source.marketSelection.industries)?[...new Set(source.marketSelection.industries.map(code=>String(code??'').trim()).filter(code=>/^\d{2}$/.test(code)))].sort().slice(0,40):[];
+    if(market)out.marketSelection={market,industries};
+  }
   if(source.controls&&Array.isArray(source.controls.items))out.controls={items:source.controls.items.slice(0,40).map(item=>({label:redactSecretLikeText(cleanText(item?.label,100)).replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,'[redacted]'),id:/^[a-z][a-z0-9_-]{0,79}$/i.test(item?.id||'')?item.id:'',disabled:item?.disabled===true})),omitted:Math.max(0,Math.min(10000,Number(source.controls.omitted)||0)),coverage:'Untrusted visible control labels; not proof of execution or exhaustive app coverage.'};
   if(step===5&&Array.isArray(source.companyScores))out.companyScores=source.companyScores.slice(0,10).flatMap(row=>{
     const domain=row?.domain;
