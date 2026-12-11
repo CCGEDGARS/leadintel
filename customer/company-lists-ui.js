@@ -152,7 +152,7 @@
     $('cl-industry-empty').hidden=Array.from(labels).some(label=>!label.hidden);
     return;
    }
-   if(e.target.closest('#company-list-form')){invalidateReview();if(['budget','count','industry'].includes(e.target.name))syncCriteriaFields();}});
+   if(e.target.closest('#company-list-form')){invalidateReview();if(['budget','count','industry','markets'].includes(e.target.name))syncCriteriaFields();}});
   let history=$('prior-company-search');
   if(!history){
    history=document.createElement('details');history.id='prior-company-search';
@@ -256,6 +256,7 @@
    <div id="cl-edit-fields"><div class="cl-grid"><input type="hidden" name="name" value="My company list">
     <label>Companies to find<select name="preset"><option>5</option><option selected>10</option><option>20</option><option>50</option><option>100</option><option>200</option><option value="custom">Custom</option></select><input name="count" type="number" min="1" max="200" value="10" aria-label="Custom company count" hidden></label>
     <label>Target countries or markets<textarea name="markets" rows="2" required>${esc(options.markets.join('\n'))}</textarea><small>One per line. These countries apply to this list; references may be elsewhere.</small></label></div>
+   <p id="cl-market-size" class="cl-market-size" role="status" hidden></p>
    <details class="cl-strategy-summary" id="company-list-strategy-details"><summary><strong>Targeting</strong> · Using your approved Strategy: ${esc(profiles.filter(p=>p.active&&p.ready).map(p=>p.name).join(' · ')||'no active profiles')} · Signals: ${trigger?'prioritized':'profiles only'} <span class="cl-strategy-adjust">Adjust</span></summary>
    <fieldset><legend>Targeting profiles</legend><p>Choose one or combine active profiles. Manage their definitions and switches in Strategy. Off profiles have no influence on this list.</p>
     <div class="cl-choices cl-profiles">${profiles.map(p=>`<label><input type="checkbox" name="profile" value="${esc(p.id)}" ${p.active&&p.ready?'checked':'disabled'}><strong>${esc(p.name)}</strong><small>${esc(p.status)}</small><span>${esc(p.description)}</span></label>`).join('')}</div>
@@ -390,6 +391,39 @@
   }catch(error){if(stillCurrent())status.textContent='Suggestions unavailable. '+(error.name==='TimeoutError'?'The request timed out.':error.message)+' You can still choose industries below.';}
   finally{button.disabled=false;if(form.isConnected&&owner===identity()&&!prepared&&!stillCurrent())status.textContent='Targeting changed. Request suggestions for the updated criteria.';}
  }
+ // Official market size (owner ask, 11 Dec 2026): the statistics-office count of active
+ // companies in the selected industries, shown before any list is built so the target and
+ // coverage have a denominator. Free, read-only, and shown whatever research depth ran.
+ // Only a found count or a plain "unavailable" is shown — never an invented figure.
+ let marketSizeTimer=null,marketSizeEpoch=0;
+ const marketSizeCache=new Map();
+ function scheduleMarketSize(){clearTimeout(marketSizeTimer);marketSizeTimer=setTimeout(()=>{refreshMarketSize().catch(()=>{});},400);}
+ async function refreshMarketSize(){
+  const form=$('company-list-form'),line=$('cl-market-size');
+  if(!form||!line)return;
+  const market=String(new FormData(form).get('markets')||'').split('\n').map(value=>value.trim()).filter(Boolean)[0]||'';
+  const codes=[...form.querySelectorAll('[name="industry"]:checked')].map(box=>box.value).sort();
+  const epoch=++marketSizeEpoch,owner=identity();
+  if(!market||!codes.length){line.hidden=true;line.textContent='';return;}
+  const key=market.toLowerCase()+'|'+codes.join(',');
+  let waiting=marketSizeCache.get(key);
+  if(!waiting){
+   line.hidden=false;line.textContent='Checking the official register picture for '+market+'…';
+   waiting=api({market_size:'1',market,industries:codes.join(',')}).then(answer=>answer.marketSize).catch(()=>({status:'unavailable'}));
+   marketSizeCache.set(key,waiting);
+  }
+  const result=await waiting;
+  // Only settled answers stay cached; an unreachable source is asked again on the next change.
+  if(!result||!['found','unsupported','no_industries'].includes(result.status))marketSizeCache.delete(key);
+  if(epoch!==marketSizeEpoch||owner!==identity()||!form.isConnected)return;
+  if(result?.status==='found'){
+   const figure=new Intl.NumberFormat(undefined,{maximumFractionDigits:0}).format(result.total);
+   line.hidden=false;
+   line.textContent='Market size: ~'+figure+' active companies in your '+codes.length+' selected industr'+(codes.length===1?'y':'ies')+' · '+market+' ('+(result.source?.name||'official statistics')+', '+result.year+'). Approximate; all company sizes.';
+  }else if(result?.status==='unavailable'){
+   line.hidden=false;line.textContent='The official company count for '+market+' could not be reached right now. Research continues without it.';
+  }else{line.hidden=true;line.textContent='';}
+ }
  function resetIndustrySuggestions(form){
   const picks=form.querySelector('#cl-industry-picks');if(!picks)return;
   for(const choice of picks.querySelectorAll('[data-industry-choice]')){
@@ -417,6 +451,7 @@
   if($('cl-more-summary'))$('cl-more-summary').textContent=moreOptionsSummary(f,references.disabled,count,budget);
   note.hidden=!Number.isInteger(count)||count<1||count>200||!Number.isInteger(budget)||budget<10||budget>=minimum;
   note.textContent=note.hidden?'':`Verifying ${count} companies takes at least ${minimum} operations for planning, discovery, page reads, assessments${perCompany===4?', register checks':''} and evidence reviews. With a limit of ${budget}, this run can only return a partial list.`;
+  scheduleMarketSize();
  }
  // One line that says what the folded options will do, so nothing has to be opened to know it.
  function moreOptionsSummary(f,noLookalike,count,budget){
