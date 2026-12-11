@@ -114,7 +114,7 @@ export async function handleSaasRoute(request,env,corsOverride){
   }
 
   if(path==='/api/workspaces'&&request.method==='GET'){
-    const user=await sessionUser(request,env);if(!user)return error('Authentication required',401,cors);const {results=[]}=await env.DB.prepare(`SELECT w.id,w.name,w.market,wm.role,w.updated_at FROM workspace_members wm JOIN workspaces w ON w.id=wm.workspace_id WHERE wm.user_id=? ORDER BY w.created_at ASC`).bind(user.id).all();return json({workspaces:results},200,cors);
+    const user=await sessionUser(request,env);if(!user)return error('Authentication required',401,cors);const {results=[]}=await env.DB.prepare(`SELECT w.id,w.name,w.market,wm.role,w.updated_at,(SELECT COUNT(*) FROM workspace_members m2 WHERE m2.workspace_id=w.id) AS member_count FROM workspace_members wm JOIN workspaces w ON w.id=wm.workspace_id WHERE wm.user_id=? ORDER BY w.created_at ASC`).bind(user.id).all();return json({workspaces:results},200,cors);
   }
 
   if(path==='/api/customer/projects'){
