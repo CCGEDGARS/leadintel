@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {storageDb} from './workspace-storage-fixture.mjs';
-import {pruneSupersededBuyerTasks,restoreArchivedBuyerTasks,PRUNED_TASK_BODY} from '../src/buyer-task-retention.js';
+import {pruneSupersededBuyerTasks,restoreArchivedBuyerTasks,PRUNED_TASK_BODY,TASK_BODY_SQL} from '../src/buyer-task-retention.js';
 
 function seed(DB){
  const job=(id,domain,status,phase)=>DB.raw.prepare("INSERT INTO buyer_research_jobs(id,workspace_id,requested_by,session_hash,domain,context_key,input_json,result_json,status,phase) VALUES(?,?,?,?,?,?,?,?,?,?)").run(id,'storage-w1','storage-owner','h',domain,'ctx','{}',JSON.stringify({people:[{name:'Kept Person'}]}),status,phase);
@@ -67,4 +67,13 @@ test('canceled runs after 1 day and stopped runs after 7 days are archived; acti
  assert.match(DB.raw.prepare("SELECT result_json FROM buyer_research_jobs WHERE id='stopped-old'").get().result_json,/Kept stopped-old/,'people and sources stay');
  const archived=DB.raw.prepare("SELECT result_json FROM buyer_research_task_archive WHERE job_id='stopped-old'").get();assert.match(archived.result_json,/yyyy/,'backup holds the full body');
  assert.equal((await restoreArchivedBuyerTasks({DB},'storage-w1')).restored,2);assert.match(body(DB,'stopped-old','r'),/yyyy/);
+});
+
+test('cross-job reuse readers still see an archived page body',async()=>{
+ const DB=storageDb();seed(DB);await pruneSupersededBuyerTasks({DB});
+ assert.equal(body(DB,'old','r1'),PRUNED_TASK_BODY);
+ const row=DB.raw.prepare(`SELECT ${TASK_BODY_SQL} result_json FROM buyer_research_tasks t WHERE t.job_id='old' AND t.task_key='r1'`).get();
+ assert.match(row.result_json,/extractedAt/);
+ const kept=DB.raw.prepare(`SELECT ${TASK_BODY_SQL} result_json FROM buyer_research_tasks t WHERE t.job_id='new' AND t.task_key='r1'`).get();
+ assert.match(kept.result_json,/extractedAt/);
 });

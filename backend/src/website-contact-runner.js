@@ -1,3 +1,4 @@
+import {TASK_BODY_SQL} from './buyer-task-retention.js';
 import {sha256} from './security.js';
 import {managementShortlist,searchManagementIndex,managementDirectoryPeople,managementChannels,MANAGEMENT_RESEARCH_VERSION} from './website-management.js';
 import {websiteSourceChunks as sourceChunks,websiteStaffCards as localStaffCards} from './website-contact-staff.js';
@@ -141,8 +142,9 @@ export async function runWebsiteContactJobs(env,{jobId,now=Date.now(),windowMs=4
    AND json_extract(input_json,'$.candidate.company')=? AND updated_at>=datetime('now','-30 days') ORDER BY rowid DESC LIMIT 1`,row.workspace_id,input.domain,input.company).first();
   const job=await fullJob;
   if(!job)return null;
-  const receipt=await sql(env,`SELECT result_json FROM buyer_research_tasks WHERE job_id=? AND task_key=? AND status='complete'
-   AND updated_at BETWEEN datetime('now','-30 days') AND datetime('now')`,job.id,await sha256(kind+'|'+value)).first();
+  // Archive-aware (11 Dec 2026): retention may have moved this body into buyer_research_task_archive.
+  const receipt=await sql(env,`SELECT ${TASK_BODY_SQL} result_json FROM buyer_research_tasks t WHERE t.job_id=? AND t.task_key=? AND t.status='complete'
+   AND t.updated_at BETWEEN datetime('now','-30 days') AND datetime('now')`,job.id,await sha256(kind+'|'+value)).first();
   return receipt?parse(receipt.result_json):null;
  }
  const establishes=(page,officialContactPage=false)=>page&&sameHost(page.url,input.domain)&&S.assessIdentity({name:input.company,website:input.website},{url:page.url,text:page.markdown,title:page.title},{officialContactPage}).verified;
