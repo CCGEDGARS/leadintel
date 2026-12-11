@@ -16,7 +16,7 @@ export function skillFailure(error,phase){
  if(status===401||status===403)return result('AI_ACCESS_DENIED','The AI provider rejected access. Check your saved connection and model permissions in Settings.');
  if([400,404,422].includes(status))return result('AI_REQUEST_REJECTED','The AI provider rejected the model or request settings. Check model access or contact support with the diagnostic code.');
  if(status>=500)return result('AI_PROVIDER_UNAVAILABLE','The AI provider is temporarily unavailable.',true);
- if(/returned no text$|response exceeded output token limit/.test(message))return result('AI_EMPTY_RESPONSE','The AI provider returned no usable section content.',true);
+ if(error?.code==='output_limit'||/returned no text$|response exceeded output token limit/.test(message))return result('AI_EMPTY_RESPONSE','The AI provider returned no usable section content.',true);
  if(/Invalid skill module/.test(message))return result('INVALID_SKILL_OUTPUT','The AI returned incomplete or invalid section content.',true);
  if(phase==='connect_ai')return result('AI_CONFIGURATION_ERROR','The saved AI configuration could not be loaded. Contact support with the diagnostic code.');
  return result('SKILL_GENERATION_ERROR','Skill generation stopped for an unclassified reason. Completed sections are preserved. Retry or contact support with the diagnostic code.');

@@ -354,3 +354,11 @@ test('bulk-tier request bodies carry the low reasoning setting for all three eng
   await generateText({provider:'anthropic',apiKey:'fixture',model:'claude-haiku-5-5',prompt:'p',maxOutputTokens:3500,reasoningEffort:'low',fetchImpl:capture(Response.json({content:[{type:'text',text:'ok'}]}))});
   assert.deepEqual(body.output_config,{effort:'low'});assert.equal(body.max_tokens,3500);
 });
+test('book analysis and skill generation still retry an answer that ran out of tokens before any text (Codex P2 on PR 1251)',async()=>{
+  const {skillFailure}=await import('../src/workspace-skill-errors.js');
+  for(const provider of ['openai','anthropic','gemini']){
+    const fetchImpl=async()=>provider==='openai'?Response.json({status:'incomplete',incomplete_details:{reason:'max_output_tokens'},output:[]}):provider==='anthropic'?Response.json({content:[],stop_reason:'max_tokens'}):Response.json({candidates:[{content:{parts:[]},finishReason:'MAX_TOKENS'}]});
+    const error=await generateText({provider,apiKey:'fixture',model:provider==='openai'?'gpt-6-luna':provider==='anthropic'?'claude-haiku-5-5':'gemini-3.8-flash',prompt:'p',fetchImpl}).catch(e=>e);
+    assert.deepEqual(skillFailure(error,'generate_section'),{code:'AI_EMPTY_RESPONSE',message:'The AI provider returned no usable section content.',retryable:true},provider);
+  }
+});
