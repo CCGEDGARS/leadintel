@@ -78,3 +78,12 @@ test('an AI search with no results and a failed Firecrawl fallback records the F
   assert.equal(result.research_status,'incomplete');
   assert.deepEqual(result.research_offer,{kind:'deep_research',budget_usd:5});
 });
+
+test('the paid AI search tokens still count when Firecrawl replaces its empty result',async()=>{
+  const env={COPILOT_TEST_CONTEXT:context,COPILOT_TEST_MEMORIES:[],COPILOT_TEST_PAGE_READER:async url=>({url,markdown:'Official page text about Danish steel output in 2026. '.repeat(2)}),COPILOT_TEST_PROVIDER:{key:'anthropic:claude-sonnet-5-5',
+    async search(){return {provider:'anthropic',web_search:true,results:[],usage:{input_tokens:1000,output_tokens:100}};},
+    async searchFallback(){return firecrawlRows;},generate}};
+  const result=await runCopilotTurn(env,{workspaceId:'w1',userId:'u1',role:'owner',question,currentScreen:context.screen});
+  assert.ok(result.usage.input_tokens>=1000,'AI search input tokens are counted');
+  assert.ok(result.usage.output_tokens>=100,'AI search output tokens are counted');
+});
