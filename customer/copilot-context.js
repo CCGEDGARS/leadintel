@@ -39,10 +39,6 @@ export function currentCopilotScreenContext(){
       .map(data=>({domain:data.companyKey,score:Number(data.companyScore),state:data.scoreState}))
       .sort((a,b)=>b.score-a.score).slice(0,10);
   }
-  // Targeting behind the Companies form's market-size line (country + two-digit industry codes),
-  // published by that form as data attributes, so Ask LeadIntel reads the same official count.
-  const sizeLine=document.getElementById('cl-market-size');
-  if(sizeLine?.isConnected&&sizeLine.dataset.market)context.marketSelection={market:String(sizeLine.dataset.market).slice(0,90),industries:String(sizeLine.dataset.industries||'').split(',').filter(code=>/^\d{2}$/.test(code)).slice(0,40)};
   const bridge=window.LeadIntelServerBridge,persistence=window.LeadIntelWorkspacePersistence;
   context.saveState={status:bridge?.conflict?'conflict':persistence?.hasUnsavedChanges?.()?'unsaved':persistence?.isExplicitlySaved?.()?'saved':'unknown',...(Number.isInteger(bridge?.stateVersion)?{version:bridge.stateVersion}:{})};
   context.controls=currentCopilotControls();
