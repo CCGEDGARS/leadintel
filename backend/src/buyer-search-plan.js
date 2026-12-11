@@ -6,7 +6,7 @@ function failureCause(error){
  const message=String(error?.message||''),http=message.match(/\((\d{3})\)/);
  if(error?.name==='TimeoutError'||/timed out/i.test(message))return 'no answer in time';
  if(http)return 'HTTP '+http[1];
- return /returned no text$/.test(message)?'no text returned':'call failed';
+ return /returned no text$|output limit before any text$/.test(message)?'no text returned':'call failed';
 }
 
 // The reasoning engine selects from the job's own company-scoped questions. It

@@ -136,7 +136,7 @@ async function openAiRequest(options,fetchImpl){
     body:JSON.stringify({model:options.model,instructions:options.system||undefined,input:options.prompt,max_output_tokens:options.maxOutputTokens,...(options.reasoningEffort?{reasoning:{effort:options.reasoningEffort}}:{}),store:false})
   });
   const payload=await parseJson(response);if(!response.ok)throw sanitizedUpstreamError('openai',response.status,payload);
-  const text=textFromOpenAi(payload);if(!text)throw new Error('OpenAI returned no text');
+  const text=textFromOpenAi(payload);if(!text)throw noTextError('openai',openAiLimit(payload),usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens));
   return {provider:'openai',model:options.model,text,usage:usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens)};
 }
 
@@ -200,7 +200,7 @@ async function verifyOpenAiCredential(options,fetchImpl){
 }
 
 async function anthropicRequest(options,fetchImpl){
-  const body={model:options.model,max_tokens:options.maxOutputTokens,messages:[{role:'user',content:options.prompt}]};if(options.system)body.system=options.system;if(/^claude-(sonnet|opus|fable)-5/.test(options.model)){body.thinking={type:'adaptive'};body.output_config={effort:anthropicEffortLevel(options.reasoningEffort)};}
+  const body={model:options.model,max_tokens:options.maxOutputTokens,messages:[{role:'user',content:options.prompt}]};if(options.system)body.system=options.system;anthropicThinking(body,options);
   const response=await fetchImpl('https://api.anthropic.com/v1/messages',{
     method:'POST',
     signal:options.signal,
@@ -208,7 +208,7 @@ async function anthropicRequest(options,fetchImpl){
     body:JSON.stringify(body)
   });
   const payload=await parseJson(response);if(!response.ok)throw sanitizedUpstreamError('anthropic',response.status,payload);
-  const text=textFromAnthropic(payload);if(!text)throw new Error('Anthropic returned no text');
+  const text=textFromAnthropic(payload);if(!text)throw anthropicNoText(payload?.stop_reason,usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens));
   return {provider:'anthropic',model:options.model,text,usage:usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens)};
 }
 
@@ -219,7 +219,7 @@ async function verifyAnthropicCredential(options,fetchImpl){
     body:JSON.stringify({model:options.model,max_tokens:/^claude-(sonnet|opus|fable)-5/.test(options.model)?512:64,messages:[{role:'user',content:'Reply with exactly OK.'}],...(/^claude-(sonnet|opus|fable)-5/.test(options.model)?{thinking:{type:'adaptive'},output_config:{effort:'low'}}:{})})
   });
   const payload=await parseJson(response);if(!response.ok)throw sanitizedUpstreamError('anthropic',response.status,payload);
-  const text=textFromAnthropic(payload);if(!text)throw new Error('Anthropic returned no text');
+  const text=textFromAnthropic(payload);if(!text)throw anthropicNoText(payload?.stop_reason,usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens));
   return {provider:'anthropic',model:options.model,text};
 }
 
@@ -239,7 +239,7 @@ async function geminiRequest(options,fetchImpl){
   });
   const payload=await parseJson(response);if(!response.ok)throw sanitizedUpstreamError('gemini',response.status,payload);
   if(options.responseFormat==='json'&&payload?.candidates?.[0]?.finishReason==='MAX_TOKENS')throw new Error('Gemini response exceeded output token limit');
-  const text=textFromGemini(payload);if(!text)throw new Error('Gemini returned no text');
+  const text=textFromGemini(payload);if(!text)throw noTextError('gemini',geminiLimit(payload),usage(payload?.usageMetadata?.promptTokenCount,payload?.usageMetadata?.candidatesTokenCount));
   const used=usage(payload?.usageMetadata?.promptTokenCount,payload?.usageMetadata?.candidatesTokenCount);
   if(Number(payload?.usageMetadata?.thoughtsTokenCount)>0)used.reasoning_tokens=Number(payload.usageMetadata.thoughtsTokenCount);
   return {provider:'gemini',model:options.model,text,usage:used};
@@ -265,6 +265,17 @@ async function verifyGeminiCredential(options,fetchImpl){
 // Anthropic claude-5 models read options.reasoningEffort in their request builders: low for the cheap levels, else as given.
 function applyEffort(options,reasoningEffort){if(['none','minimal','low','medium','high'].includes(reasoningEffort)){if(/^gpt-[56]/.test(options.model))options.reasoningEffort=reasoningEffort;else if(options.provider==='gemini')options.reasoningEffort=['none','minimal','low'].includes(reasoningEffort)?'low':undefined;else if(options.provider==='anthropic')options.reasoningEffort=reasoningEffort;}return options;}
 export function anthropicEffortLevel(reasoningEffort){return ['medium','high'].includes(reasoningEffort)?reasoningEffort:'low';}
+// Every Claude 5 family thinks by default when the request omits thinking, Haiku 5.5 included (at effort medium).
+// Live Step 4 run of 11 Dec 2026: Haiku was left out of this list, its default thinking used up the whole answer
+// budget, and 41 of 47 bulk calls ended with no text. So the effort the caller chose is sent to every family.
+function anthropicThinking(body,options){if(/^claude-(sonnet|opus|fable|haiku|mythos)-5/.test(options.model)){body.thinking={type:'adaptive'};body.output_config={effort:anthropicEffortLevel(options.reasoningEffort)};}return body;}
+// An answer that spent its whole token allowance before writing any text is a length problem, not an outage.
+// The same holds for every provider: OpenAI ends such an answer as incomplete (max_output_tokens), Gemini with
+// finishReason MAX_TOKENS. All three get one typed error, so a caller can retry it instead of calling it an outage.
+function noTextError(provider,hitLimit,used){const label=PROVIDER_LABELS[provider];const error=hitLimit?Object.assign(new Error(label+' answer reached its output limit before any text'),{code:'output_limit'}):new Error(label+' returned no text');if(used)error.usage=used;return error;}
+function anthropicNoText(stopReason,used){return noTextError('anthropic',stopReason==='max_tokens',used);}
+function openAiLimit(payload){return payload?.incomplete_details?.reason==='max_output_tokens'||payload?.response?.incomplete_details?.reason==='max_output_tokens';}
+function geminiLimit(payload){return (Array.isArray(payload?.candidates)?payload.candidates[0]:null)?.finishReason==='MAX_TOKENS';}
 function isEventStream(response){return /text\/event-stream/i.test(response?.headers?.get?.('Content-Type')||'');}
 async function readSse(response,onEvent){
   const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
@@ -274,7 +285,7 @@ async function readSse(response,onEvent){
 function providerFailure(error,options,signal){
   if(error?.name==='AbortError'||error?.name==='TimeoutError'||signal?.aborted)return new Error(`${PROVIDER_LABELS[options.provider]} request timed out`);
   const message=String(error?.message||'');
-  if(/request failed \(\d+\)/.test(message)||/returned no text$/.test(message)||/^(Gemini response exceeded output token limit|Unsupported AI provider|AI provider API key is required|AI provider model is invalid|AI prompt is required)$/.test(message))return error;
+  if(/request failed \(\d+\)/.test(message)||/returned no text$/.test(message)||error?.code==='output_limit'||/^(Gemini response exceeded output token limit|Unsupported AI provider|AI provider API key is required|AI provider model is invalid|AI prompt is required)$/.test(message))return error;
   if(options.provider==='openai'){
     if(error?.code==='openai_stream_error')return error;
     return new Error('OpenAI connection interrupted before the response completed');
@@ -284,24 +295,24 @@ function providerFailure(error,options,signal){
 async function openAiStream(options,fetchImpl,onDelta){
   const response=await fetchImpl('https://api.openai.com/v1/responses',{method:'POST',signal:options.signal,headers:{'Content-Type':'application/json','Accept':'text/event-stream',Authorization:`Bearer ${options.apiKey}`},body:JSON.stringify({model:options.model,instructions:options.system||undefined,input:options.prompt,max_output_tokens:options.maxOutputTokens,...(options.reasoningEffort?{reasoning:{effort:options.reasoningEffort}}:{}),store:false,stream:true})});
   if(!response.ok){const payload=await parseJson(response);throw sanitizedUpstreamError('openai',response.status,payload);}
-  if(!isEventStream(response)||!response.body){const payload=await parseJson(response);const text=textFromOpenAi(payload);if(!text)throw new Error('OpenAI returned no text');onDelta(text);return {provider:'openai',model:options.model,text,usage:usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens)};}
-  let text='',used=usage(),failure=null;
-  await readSse(response,(event,payload)=>{const type=String(payload?.type||event);if(type==='response.output_text.delta'){const delta=String(payload?.delta||'');if(delta){text+=delta;onDelta(delta);}}else if(type==='response.completed'||type==='response.incomplete'){used=usage(payload?.response?.usage?.input_tokens,payload?.response?.usage?.output_tokens);}else if(type==='response.failed'||type==='error'){
+  if(!isEventStream(response)||!response.body){const payload=await parseJson(response);const text=textFromOpenAi(payload);if(!text)throw noTextError('openai',openAiLimit(payload),usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens));onDelta(text);return {provider:'openai',model:options.model,text,usage:usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens)};}
+  let text='',used=usage(),failure=null,hitLimit=false;
+  await readSse(response,(event,payload)=>{const type=String(payload?.type||event);if(type==='response.output_text.delta'){const delta=String(payload?.delta||'');if(delta){text+=delta;onDelta(delta);}}else if(type==='response.completed'||type==='response.incomplete'){used=usage(payload?.response?.usage?.input_tokens,payload?.response?.usage?.output_tokens);if(openAiLimit(payload))hitLimit=true;}else if(type==='response.failed'||type==='error'){
     const detail=payload?.response?.error||payload?.error||payload;
     const code=safeDiagnosticToken(detail?.code)||'stream_failed';
     failure=Object.assign(new Error('OpenAI response stream failed · code: '+code),{code:'openai_stream_error'});
   }});
-  if(failure)throw failure;if(!text.trim())throw new Error('OpenAI returned no text');
+  if(failure)throw failure;if(!text.trim())throw noTextError('openai',hitLimit,used);
   return {provider:'openai',model:options.model,text:text.trim(),usage:used};
 }
 async function anthropicStream(options,fetchImpl,onDelta){
-  const body={model:options.model,max_tokens:options.maxOutputTokens,messages:[{role:'user',content:options.prompt}],stream:true};if(options.system)body.system=options.system;if(/^claude-(sonnet|opus|fable)-5/.test(options.model)){body.thinking={type:'adaptive'};body.output_config={effort:anthropicEffortLevel(options.reasoningEffort)};}
+  const body={model:options.model,max_tokens:options.maxOutputTokens,messages:[{role:'user',content:options.prompt}],stream:true};if(options.system)body.system=options.system;anthropicThinking(body,options);
   const response=await fetchImpl('https://api.anthropic.com/v1/messages',{method:'POST',signal:options.signal,headers:{'Content-Type':'application/json','Accept':'text/event-stream','x-api-key':options.apiKey,'anthropic-version':'2023-06-01'},body:JSON.stringify(body)});
   if(!response.ok){const payload=await parseJson(response);throw sanitizedUpstreamError('anthropic',response.status,payload);}
-  if(!isEventStream(response)||!response.body){const payload=await parseJson(response);const text=textFromAnthropic(payload);if(!text)throw new Error('Anthropic returned no text');onDelta(text);return {provider:'anthropic',model:options.model,text,usage:usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens)};}
-  let text='',input=0,output=0,failed=false;
-  await readSse(response,(event,payload)=>{const type=String(payload?.type||event);if(type==='message_start'){input=Number(payload?.message?.usage?.input_tokens)||0;output=Number(payload?.message?.usage?.output_tokens)||0;}else if(type==='content_block_delta'&&payload?.delta?.type==='text_delta'){const delta=String(payload.delta.text||'');if(delta){text+=delta;onDelta(delta);}}else if(type==='message_delta'){output=Number(payload?.usage?.output_tokens)||output;}else if(type==='error')failed=true;});
-  if(failed)throw new Error('Anthropic request failed (502)');if(!text.trim())throw new Error('Anthropic returned no text');
+  if(!isEventStream(response)||!response.body){const payload=await parseJson(response);const text=textFromAnthropic(payload);if(!text)throw anthropicNoText(payload?.stop_reason,usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens));onDelta(text);return {provider:'anthropic',model:options.model,text,usage:usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens)};}
+  let text='',input=0,output=0,failed=false,stopReason='';
+  await readSse(response,(event,payload)=>{const type=String(payload?.type||event);if(type==='message_start'){input=Number(payload?.message?.usage?.input_tokens)||0;output=Number(payload?.message?.usage?.output_tokens)||0;}else if(type==='content_block_delta'&&payload?.delta?.type==='text_delta'){const delta=String(payload.delta.text||'');if(delta){text+=delta;onDelta(delta);}}else if(type==='message_delta'){output=Number(payload?.usage?.output_tokens)||output;if(payload?.delta?.stop_reason)stopReason=String(payload.delta.stop_reason);}else if(type==='error')failed=true;});
+  if(failed)throw new Error('Anthropic request failed (502)');if(!text.trim())throw anthropicNoText(stopReason,usage(input,output));
   return {provider:'anthropic',model:options.model,text:text.trim(),usage:usage(input,output)};
 }
 async function geminiStream(options,fetchImpl,onDelta){
@@ -310,10 +321,10 @@ async function geminiStream(options,fetchImpl,onDelta){
   if(options.system)body.systemInstruction={parts:[{text:options.system}]};
   const response=await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(options.model)}:streamGenerateContent?alt=sse`,{method:'POST',signal:options.signal,headers:{'Content-Type':'application/json','Accept':'text/event-stream','x-goog-api-key':options.apiKey},body:JSON.stringify(body)});
   if(!response.ok){const payload=await parseJson(response);throw sanitizedUpstreamError('gemini',response.status,payload);}
-  if(!isEventStream(response)||!response.body){const payload=await parseJson(response);const text=textFromGemini(payload);if(!text)throw new Error('Gemini returned no text');onDelta(text);return {provider:'gemini',model:options.model,text,usage:usage(payload?.usageMetadata?.promptTokenCount,payload?.usageMetadata?.candidatesTokenCount)};}
-  let text='',used=usage(),failed=false;
-  await readSse(response,(_event,payload)=>{if(payload?.promptFeedback?.blockReason)failed=true;const candidate=Array.isArray(payload?.candidates)?payload.candidates[0]:null;for(const part of Array.isArray(candidate?.content?.parts)?candidate.content.parts:[]){const delta=String(part?.text||'');if(delta){text+=delta;onDelta(delta);}}if(payload?.usageMetadata)used=usage(payload.usageMetadata.promptTokenCount,payload.usageMetadata.candidatesTokenCount);});
-  if(failed)throw new Error('Gemini request failed (502)');if(!text.trim())throw new Error('Gemini returned no text');
+  if(!isEventStream(response)||!response.body){const payload=await parseJson(response);const text=textFromGemini(payload);if(!text)throw noTextError('gemini',geminiLimit(payload),usage(payload?.usageMetadata?.promptTokenCount,payload?.usageMetadata?.candidatesTokenCount));onDelta(text);return {provider:'gemini',model:options.model,text,usage:usage(payload?.usageMetadata?.promptTokenCount,payload?.usageMetadata?.candidatesTokenCount)};}
+  let text='',used=usage(),failed=false,hitLimit=false;
+  await readSse(response,(_event,payload)=>{if(payload?.promptFeedback?.blockReason)failed=true;if(geminiLimit(payload))hitLimit=true;const candidate=Array.isArray(payload?.candidates)?payload.candidates[0]:null;for(const part of Array.isArray(candidate?.content?.parts)?candidate.content.parts:[]){const delta=String(part?.text||'');if(delta){text+=delta;onDelta(delta);}}if(payload?.usageMetadata)used=usage(payload.usageMetadata.promptTokenCount,payload.usageMetadata.candidatesTokenCount);});
+  if(failed)throw new Error('Gemini request failed (502)');if(!text.trim())throw noTextError('gemini',hitLimit,used);
   return {provider:'gemini',model:options.model,text:text.trim(),usage:used};
 }
 export async function generateTextStream({provider,apiKey,model,system='',prompt,maxOutputTokens=1200,signal,reasoningEffort,fetchImpl=fetch,onDelta=()=>{}}){

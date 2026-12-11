@@ -271,7 +271,7 @@ export async function handleAiRoute(request,env,cors={}){
       return json({saved:true,provider,model,active:Boolean(existing.active),verified_at:new Date().toISOString()},200,cors);
     }catch(cause){
       await connectionTrace(env,{workspaceId,userId:access.user.id,type:'ai.provider_check_failed',provider,metadata:{operation_id:operationId,...refusalFacts(cause)}});
-      if(/request failed|returned no text|model is invalid/i.test(String(cause?.message||'')))return error(verificationMessage(provider,cause),422,cors);
+      if(/request failed|returned no text|output limit before any text|model is invalid/i.test(String(cause?.message||'')))return error(verificationMessage(provider,cause),422,cors);
       return error('Unable to update AI provider model',500,cors);
     }
   }
