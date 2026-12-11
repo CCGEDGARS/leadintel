@@ -99,3 +99,12 @@ test('grounded search attempts join the job spend ledger: measured usage when pr
  assert.equal(state.spend.estimated_usd>3,true,'the unmeasured attempt reserves its worst case');
  assert.equal(state.spend.budget_usd,5);
 });
+
+// 11 Dec 2026: the chat's Research deeper button sends deep_research for a market question the keyword gate would skip.
+test('Research deeper starts a durable job for a question the keyword gate does not match; workspace questions stay in chat',async t=>{
+ const f=await setup(t),request=body=>new Request('https://app.fixture.test/api/copilot/chat?workspace_id='+workspaceId,{method:'POST',headers:{Cookie:'leadintel_session='+f.users.owner.token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const question='Danish structural steel market growth 2026';assert.equal(needsDeepCopilotResearch(question,[]),false,'the keyword gate alone would not start deep research');
+ const response=await app.fetch(request({message:question,conversation_id:f.conversationId,research_mode:'thorough',deep_research:true}),f.env,{});
+ assert.equal(response.status,202);const result=await response.json();assert.ok(result.research_job?.id);assert.equal(result.research_status,'running');
+ const rejected=await app.fetch(request({message:question,conversation_id:f.conversationId,deep_research:'yes',extra:1}),f.env,{});assert.equal(rejected.status,400,'unknown keys stay rejected');
+});

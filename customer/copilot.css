@@ -112,3 +112,4 @@ html.leadintel-copilot-ready body{transition:padding-right .28s cubic-bezier(.2,
 .copilot-grounding .copilot-evidence-warning {color:#ffd58a;}
 /* Per-answer cost line (10 Dec 2026): model, reasoning effort and estimated spend on the customer's own key. */
 .copilot-cost {display:block;margin-top:6px;color:#9aa8b5;font-size:11px;letter-spacing:.2px;}
+.copilot-research-deeper{display:inline-block;margin-top:8px;border:1px solid #cda02e;background:transparent;color:#f4d57b;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:12px}.copilot-research-deeper:disabled{opacity:.5;cursor:default}.copilot-research-deeper:focus-visible{outline:2px solid #f4d57b;outline-offset:3px}

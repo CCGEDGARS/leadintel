@@ -138,3 +138,20 @@ test('durable research replaces the same card, copies the final answer and ignor
   panel.querySelector('textarea').value='Find another public source';panel.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));await new Promise(setImmediate);const finishing=timers.shift()();await new Promise(setImmediate);poll({...base,status:'complete',revision:9,answer:'Final source-backed answer.',sources:[{url:'https://public.example/',title:'Public source'}]});await finishing;const cards=panel.querySelectorAll('.copilot-message.is-assistant');assert.equal(cards.length,2);assert.equal(cards[1].dataset.copilotText,'Final source-backed answer.');cards[1].querySelector('.copilot-copy').click();await new Promise(setImmediate);assert.match(copy,/Final source-backed answer/);assert.doesNotMatch(copy,/Queued/);
  }finally{globalThis.window=prior.window;globalThis.document=prior.document;globalThis.setTimeout=prior.setTimeout;dom.window.close();}
 });
+
+// 11 Dec 2026: AI and Firecrawl searches found too little; Research deeper resends the same question as a deep job.
+test('Research deeper appears only on an offer and resends the question with deep_research',async()=>{
+ const {JSDOM}=await import('jsdom');const dom=new JSDOM('<button id="leadintel-copilot-entry"></button>');const prior={window:globalThis.window,document:globalThis.document};globalThis.window=dom.window;globalThis.document=dom.window.document;
+ try{
+  dom.window.LeadIntelServerBridge={workspace:{id:'w1'}};dom.window.LeadIntelWorkspacePersistence={isExplicitlySaved:()=>true,hasUnsavedChanges:()=>false};
+  const ui=await import(`data:text/javascript;base64,${Buffer.from(source+'\n//deep-offer-test').toString('base64')}`);const payloads=[];
+  const panel=await ui.openCopilot({context:{currentCopilotScreenContext:()=>({step:4})},api:{bootstrapCopilot:async()=>({ai:{configured:true}}),sendCopilotMessage:async payload=>{payloads.push(payload);return payloads.length===1?{conversation_id:'c1',answer:'Unverified.',research_status:'incomplete',research_offer:{kind:'deep_research',budget_usd:5}}:{conversation_id:'c1',answer:'Queued.',research_status:'running'};}}});
+  panel.querySelector('textarea').value='Danish steel market 2026';panel.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));
+  await new Promise(resolve=>setImmediate(resolve));
+  const buttons=panel.querySelectorAll('.copilot-research-deeper');assert.equal(buttons.length,1);assert.match(buttons[0].title,/\$5/);
+  buttons[0].click();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(payloads.length,2);assert.equal(payloads[1].deep_research,true);assert.equal(payloads[1].message,'Danish steel market 2026');assert.equal(payloads[1].conversation_id,'c1');
+  assert.equal(panel.querySelectorAll('.copilot-research-deeper').length,1,'the second answer carries no new offer');
+  assert.equal(payloads[0].deep_research,undefined);
+ }finally{globalThis.window=prior.window;globalThis.document=prior.document;dom.window.close();}
+});
