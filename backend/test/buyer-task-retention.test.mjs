@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {storageDb} from './workspace-storage-fixture.mjs';
+import {pruneSupersededBuyerTasks,restoreArchivedBuyerTasks,PRUNED_TASK_BODY} from '../src/buyer-task-retention.js';
+
+function seed(DB){
+ const job=(id,domain,status,phase)=>DB.raw.prepare("INSERT INTO buyer_research_jobs(id,workspace_id,requested_by,session_hash,domain,context_key,input_json,result_json,status,phase) VALUES(?,?,?,?,?,?,?,?,?,?)").run(id,'storage-w1','storage-owner','h',domain,'ctx','{}',JSON.stringify({people:[{name:'Kept Person'}]}),status,phase);
+ const task=(jobId,key,kind,status='complete')=>DB.raw.prepare("INSERT INTO buyer_research_tasks(job_id,task_key,kind,status,result_json) VALUES(?,?,?,?,?)").run(jobId,key,kind,status,JSON.stringify({text:'x'.repeat(5000),extractedAt:new Date().toISOString()}));
+ job('old','a.dk','complete','done');job('new','a.dk','complete','done');job('solo','b.dk','complete','done');job('older-b','b.dk','complete','done');
+ // b.dk's newest is running, so older-b is not yet replaced by a finished run.
+ DB.raw.prepare("UPDATE buyer_research_jobs SET status='running',phase='contacts' WHERE id='solo'").run();
+ DB.raw.prepare("UPDATE buyer_research_jobs SET updated_at=datetime('now','-2 days')").run();
+ job('stale','c.dk','complete','done');DB.raw.prepare("UPDATE buyer_research_jobs SET updated_at=datetime('now','-40 days') WHERE id='stale'").run();task('stale','r3','read');
+ task('old','r1','read');task('old','s1','search');task('old','i1','independent');task('old','f1','read','failed');
+ task('new','r1','read');task('older-b','r2','read');
+}
+const body=(DB,job,key)=>DB.raw.prepare('SELECT result_json FROM buyer_research_tasks WHERE job_id=? AND task_key=?').get(job,key).result_json;
+const used=DB=>DB.raw.prepare("SELECT records_bytes FROM workspace_storage_accounts WHERE workspace_id='storage-w1'").get().records_bytes;
+
+test('only page/search bodies of runs replaced by a newer finished run are trimmed, with a recoverable archive',async()=>{
+ const DB=storageDb();seed(DB);const before=used(DB);
+ const result=await pruneSupersededBuyerTasks({DB});
+ assert.equal(result.pruned,3);assert.equal(body(DB,'stale','r3'),PRUNED_TASK_BODY,'idle beyond 30 days');
+ assert.equal(body(DB,'old','r1'),PRUNED_TASK_BODY);assert.equal(body(DB,'old','s1'),PRUNED_TASK_BODY);
+ assert.notEqual(body(DB,'old','i1'),PRUNED_TASK_BODY,'independent tasks kept');
+ assert.notEqual(body(DB,'new','r1'),PRUNED_TASK_BODY,'latest run kept');
+ assert.notEqual(body(DB,'older-b','r2'),PRUNED_TASK_BODY,'not replaced by a finished run');
+ assert.match(DB.raw.prepare("SELECT result_json FROM buyer_research_jobs WHERE id='old'").get().result_json,/Kept Person/,'people stay');
+ assert.ok(used(DB)<before-9000,'quota usage drops');
+ assert.equal(DB.raw.prepare('SELECT count(*) n FROM buyer_research_task_archive').get().n,3);
+ assert.equal((await pruneSupersededBuyerTasks({DB})).pruned,0,'idempotent');
+ const restored=await restoreArchivedBuyerTasks({DB},'storage-w1');
+ assert.equal(restored.restored,3);assert.match(body(DB,'old','r1'),/extractedAt/);
+});
+
+test('a replaced run touched in the last day is left alone',async()=>{
+ const DB=storageDb();seed(DB);DB.raw.prepare("UPDATE buyer_research_jobs SET updated_at=CURRENT_TIMESTAMP WHERE id='old'").run();
+ await pruneSupersededBuyerTasks({DB});
+ assert.notEqual(body(DB,'old','r1'),PRUNED_TASK_BODY);
+});

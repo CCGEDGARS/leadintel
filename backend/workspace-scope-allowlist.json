@@ -1,5 +1,5 @@
 {
- "reviewedAt": "2026-12-10T09:22:28.391Z",
+ "reviewedAt": "2026-12-11T16:40:46.265Z",
  "note": "Audited unscoped-statement counts per file::table. Every entry is a reviewed safe idiom; a NEW statement must be reviewed, then --update.",
  "counts": {
   "apollo-crm-webhook.js::crm_enrichment_requests": 3,
@@ -7,6 +7,7 @@
   "buyer-phone-lookup.js::buyer_phone_lookups": 4,
   "buyer-research-runner.js::buyer_research_jobs": 5,
   "buyer-research-store.js::buyer_research_jobs": 8,
+  "buyer-task-retention.js::buyer_research_task_archive": 2,
   "canonical.js::contacts": 1,
   "canonical.js::signals": 1,
   "canonical.js::enrichment_requests": 1,
