@@ -71,7 +71,12 @@ async function denmark(divisions,{fetch,signal,baseUrl=DK_STATBANK}){
   if(counted)perDivision.push({code:division,count:sum});
  }
  if(!perDivision.length)return outcome('unavailable');
+ // A selected division the table cannot answer makes the total a floor, not the
+ // market: the answer says which divisions are missing so no caller can present
+ // a partial sum as full coverage (Codex P2, PR #1243).
+ const missing=divisions.filter(code=>!perDivision.some(row=>row.code===code));
  return {status:'found',registry:'DST-GF12',country:'DK',year:latest.year,total:perDivision.reduce((sum,row)=>sum+row.count,0),industries:perDivision,
+  ...(missing.length?{partial:true,missing}:{}),
   source:{name:'Statistics Denmark, general enterprise statistics (GF12)',url:'https://www.statbank.dk/GF12'}};
 }
 

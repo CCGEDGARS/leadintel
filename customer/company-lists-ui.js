@@ -418,8 +418,11 @@
   if(epoch!==marketSizeEpoch||owner!==identity()||!form.isConnected)return;
   if(result?.status==='found'){
    const figure=new Intl.NumberFormat(undefined,{maximumFractionDigits:0}).format(result.total);
+   const covered=Array.isArray(result.industries)?result.industries.length:codes.length;
+   // A partial answer names its coverage: the sum of the covered divisions is a floor, never the market.
+   const scope=result.partial?covered+' of your '+codes.length+' selected industries (no official count for division'+(result.missing.length===1?'':'s')+' '+result.missing.join(', ')+')':'your '+codes.length+' selected industr'+(codes.length===1?'y':'ies');
    line.hidden=false;
-   line.textContent='Market size: ~'+figure+' active companies in your '+codes.length+' selected industr'+(codes.length===1?'y':'ies')+' · '+market+' ('+(result.source?.name||'official statistics')+', '+result.year+'). Approximate; all company sizes.';
+   line.textContent='Market size: '+(result.partial?'at least ':'')+'~'+figure+' active companies in '+scope+' · '+market+' ('+(result.source?.name||'official statistics')+', '+result.year+'). Approximate; all company sizes.';
   }else if(result?.status==='unavailable'){
    line.hidden=false;line.textContent='The official company count for '+market+' could not be reached right now. Research continues without it.';
   }else{line.hidden=true;line.textContent='';}

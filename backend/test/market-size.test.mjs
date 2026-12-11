@@ -34,11 +34,20 @@ test('divisions are summed from detailed activities for the latest year, without
  assert.ok(result.source.url.includes('statbank'),'the figure names its official source');
 });
 
-test('a missing value cell drops that row, and a division with no usable cells is left out',async()=>{
+test('a division with no usable cells makes the answer explicitly partial, never a silent understatement',async()=>{
  const body=jsonstat({codes:['781000','782000','25000'],years:['2024'],values:[368,726,null]});
  const result=await estimate(body,{industries:['78','25']});
  assert.equal(result.status,'found');
  assert.deepEqual(result.industries,[{code:'78',count:1094}],'division 25 has no usable count and is not invented');
+ assert.equal(result.partial,true,'the caller is told the total is a floor (Codex P2, PR #1243)');
+ assert.deepEqual(result.missing,['25'],'the uncovered division is named');
+});
+
+test('full coverage carries no partial marker',async()=>{
+ const body=jsonstat({codes:['781000','782000'],years:['2024'],values:[368,726]});
+ const result=await estimate(body,{industries:['78']});
+ assert.equal(result.partial,undefined);
+ assert.equal(result.missing,undefined);
 });
 
 test('unexpected answers degrade to unavailable, never to a number',async()=>{

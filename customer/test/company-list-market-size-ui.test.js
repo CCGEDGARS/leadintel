@@ -64,6 +64,17 @@ test('selecting industries shows the official count with source and year, once p
  assert.match(line.textContent,/~4,050 active companies/);
 });
 
+test('a partial answer is labelled a floor and names the uncovered divisions',async t=>{
+ const h=setup(t,params=>params.has('market_size')?{marketSize:{status:'found',registry:'DST-GF12',country:'DK',year:2024,total:1281,partial:true,missing:['25'],industries:[{code:'78',count:1281}],source:{name:'Statistics Denmark, general enterprise statistics (GF12)',url:'https://www.statbank.dk/GF12'}}}:{});
+ await h.click('new');
+ h.tickBox('[name="industry"][value="25"]');h.tickBox('[name="industry"][value="78"]');
+ await h.flush();
+ const line=h.find('#cl-market-size');
+ assert.equal(line.hidden,false);
+ assert.match(line.textContent,/at least ~1,281 active companies in 1 of your 2 selected industries/);
+ assert.match(line.textContent,/no official count for division 25/);
+});
+
 test('an unreachable register says so plainly and never shows a number',async t=>{
  const h=setup(t,params=>params.has('market_size')?{marketSize:{status:'unavailable'}}:{});
  await h.click('new');
