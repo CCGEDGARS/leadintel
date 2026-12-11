@@ -268,7 +268,12 @@ export function anthropicEffortLevel(reasoningEffort){return ['medium','high'].i
 // Every Claude 5 family thinks by default when the request omits thinking, Haiku 5.5 included (at effort medium).
 // Live Step 4 run of 11 Dec 2026: Haiku was left out of this list, its default thinking used up the whole answer
 // budget, and 41 of 47 bulk calls ended with no text. So the effort the caller chose is sent to every family.
-function anthropicThinking(body,options){if(/^claude-(sonnet|opus|fable|haiku|mythos)-5/.test(options.model)){body.thinking={type:'adaptive'};body.output_config={effort:anthropicEffortLevel(options.reasoningEffort)};}return body;}
+// thinking:'off' is for short JSON copy-work (company-list bulk stages). Live Step 4 run of 11 Dec 2026, 20:41 UTC:
+// Haiku 5.5 at adaptive/low still averaged 2,400 of its 3,500 output tokens and hit the cap on 43 of 108 calls, each
+// then retried on Sonnet with a 20k-token prompt (most of the run's cost, 14 timeouts). Haiku accepts disabled at
+// effort high or below; models that reject disabled (Sonnet 5.5, Opus 5.5, Fable, Mythos) keep adaptive thinking.
+const ANTHROPIC_THINKING_OFF=/^claude-(?:haiku-5(?:-5)?|sonnet-5|opus-5)$/;
+function anthropicThinking(body,options){if(/^claude-(sonnet|opus|fable|haiku|mythos)-5/.test(options.model)){body.thinking=options.thinking==='off'&&ANTHROPIC_THINKING_OFF.test(options.model)?{type:'disabled'}:{type:'adaptive'};body.output_config={effort:anthropicEffortLevel(options.reasoningEffort)};}return body;}
 // An answer that spent its whole token allowance before writing any text is a length problem, not an outage.
 // The same holds for every provider: OpenAI ends such an answer as incomplete (max_output_tokens), Gemini with
 // finishReason MAX_TOKENS. All three get one typed error, so a caller can retry it instead of calling it an outage.
@@ -327,8 +332,8 @@ async function geminiStream(options,fetchImpl,onDelta){
   if(failed)throw new Error('Gemini request failed (502)');if(!text.trim())throw noTextError('gemini',hitLimit,used);
   return {provider:'gemini',model:options.model,text:text.trim(),usage:used};
 }
-export async function generateTextStream({provider,apiKey,model,system='',prompt,maxOutputTokens=1200,signal,reasoningEffort,fetchImpl=fetch,onDelta=()=>{}}){
-  const options=applyEffort(validatedOptions({provider,apiKey,model,system,prompt,maxOutputTokens,signal}),reasoningEffort);
+export async function generateTextStream({provider,apiKey,model,system='',prompt,maxOutputTokens=1200,signal,reasoningEffort,thinking,fetchImpl=fetch,onDelta=()=>{}}){
+  const options=applyEffort(validatedOptions({provider,apiKey,model,system,prompt,maxOutputTokens,signal}),reasoningEffort);if(thinking==='off')options.thinking='off';
   const deliver=typeof onDelta==='function'?onDelta:()=>{};
   try{
     if(options.provider==='openai')return await openAiStream(options,fetchImpl,deliver);
@@ -337,9 +342,9 @@ export async function generateTextStream({provider,apiKey,model,system='',prompt
   }catch(error){throw providerFailure(error,options,signal);}
 }
 
-export async function generateText({provider,apiKey,model,system='',prompt,maxOutputTokens=1200,signal,reasoningEffort,responseFormat,fetchImpl=fetch}){
+export async function generateText({provider,apiKey,model,system='',prompt,maxOutputTokens=1200,signal,reasoningEffort,thinking,responseFormat,fetchImpl=fetch}){
   const options=validatedOptions({provider,apiKey,model,system,prompt,maxOutputTokens,signal});
-  applyEffort(options,reasoningEffort);
+  applyEffort(options,reasoningEffort);if(thinking==='off')options.thinking='off';
   if(options.provider==='gemini'&&responseFormat==='json')options.responseFormat='json';
   try{
     if(options.provider==='openai')return await openAiRequest(options,fetchImpl);

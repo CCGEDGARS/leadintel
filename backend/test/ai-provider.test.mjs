@@ -325,6 +325,19 @@ test('Claude Haiku 5.5 gets the same thinking and effort settings as the other C
   await generateText({provider:'anthropic',apiKey:'fixture',model:'claude-sonnet-4-6',prompt:'Older',reasoningEffort:'low',fetchImpl:claude});
   assert.equal(body.thinking,undefined,'pre-5 models keep their request shape');
 });
+test('thinking off disables thinking only where the model accepts it (bulk JSON copy-work, live Step 4 run 11 Dec 2026)',async()=>{
+  let body;const claude=async(_url,options)=>{body=JSON.parse(options.body);return Response.json({content:[{type:'text',text:'ok'}]});};
+  await generateText({provider:'anthropic',apiKey:'fixture',model:'claude-haiku-5-5',prompt:'Bulk',reasoningEffort:'low',thinking:'off',fetchImpl:claude});
+  assert.deepEqual(body.thinking,{type:'disabled'});assert.deepEqual(body.output_config,{effort:'low'});
+  await generateTextStream({provider:'anthropic',apiKey:'fixture',model:'claude-haiku-5-5',prompt:'Bulk',reasoningEffort:'low',thinking:'off',fetchImpl:claude,onDelta(){}});
+  assert.deepEqual(body.thinking,{type:'disabled'});
+  for(const model of ['claude-sonnet-5-5','claude-opus-5-5','claude-fable-5-1']){
+    await generateText({provider:'anthropic',apiKey:'fixture',model,prompt:'Bulk',reasoningEffort:'low',thinking:'off',fetchImpl:claude});
+    assert.deepEqual(body.thinking,{type:'adaptive'},model+' rejects disabled thinking, so it keeps adaptive');
+  }
+  await generateText({provider:'anthropic',apiKey:'fixture',model:'claude-haiku-5-5',prompt:'Review',reasoningEffort:'low',fetchImpl:claude});
+  assert.deepEqual(body.thinking,{type:'adaptive'},'without thinking off nothing changes');
+});
 test('an Anthropic answer that reached max_tokens with no text says so and keeps its usage; any other empty answer keeps the old message',async()=>{
   const thinkingOnly=sse(['event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":900,"output_tokens":1}}}\n\n','event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":""}}\n\n','event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":3500}}\n\n']);
   const streamed=await generateTextStream({provider:'anthropic',apiKey:'fixture',model:'claude-haiku-5-5',prompt:'p',fetchImpl:async()=>thinkingOnly,onDelta(){}}).catch(e=>e);

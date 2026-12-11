@@ -19,7 +19,10 @@ const engines={
   prompt:body=>JSON.parse(body.messages[0].content),model:(_url,body)=>body.model,
   empty:()=>Response.json({content:[{type:'thinking',thinking:''}],stop_reason:'max_tokens',usage:{input_tokens:9000,output_tokens:3500}}),
   text:t=>Response.json({content:[{type:'text',text:t}],stop_reason:'end_turn',usage:{input_tokens:1000,output_tokens:100}}),
-  bulkSettings:body=>{assert.deepEqual(body.thinking,{type:'adaptive'});assert.deepEqual(body.output_config,{effort:'low'});}},
+  // Live run 11 Dec 2026, 20:41 UTC: adaptive/low Haiku still hit the 3,500 cap on 43 of 108 calls, so bulk JSON work
+  // runs without thinking; the selected model (review, escalated retry) keeps adaptive thinking.
+  bulkSettings:body=>{assert.deepEqual(body.thinking,{type:'disabled'});assert.deepEqual(body.output_config,{effort:'low'});assert.equal(body.max_tokens,3500);},
+  selectedSettings:body=>{assert.deepEqual(body.thinking,{type:'adaptive'});assert.deepEqual(body.output_config,{effort:'low'});}},
  openai:{selected:'gpt-6.1-sol',bulk:'gpt-6-luna',url:/^https:\/\/api\.openai\.com\/v1\/responses$/,
   prompt:body=>JSON.parse(body.input),model:(_url,body)=>body.model,
   empty:()=>Response.json({status:'incomplete',incomplete_details:{reason:'max_output_tokens'},output:[{type:'reasoning',summary:[]}],usage:{input_tokens:9000,output_tokens:3500}}),
@@ -63,6 +66,8 @@ test(provider+': bulk calls are sent the low reasoning effort and the 3,500-toke
  const bulk=served.filter(c=>c.model===engine.bulk);
  assert.ok(bulk.length,'setup: bulk stages route to '+engine.bulk);
  for(const call of bulk)engine.bulkSettings(call.body);
+ const selected=served.filter(c=>c.model===engine.selected);
+ if(engine.selectedSettings){assert.ok(selected.length,'setup: the review runs on '+engine.selected);for(const call of selected)engine.selectedSettings(call.body);}
 });
 
 test(provider+': a bulk answer that reached its output limit with no text is retried once on the selected model and the list completes',async t=>{

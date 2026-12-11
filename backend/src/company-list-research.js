@@ -410,7 +410,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     signal.throwIfAborted();
     let result;
     try{
-     result=await provider.generate({system,prompt:payload,maxOutputTokens:3500,reasoningEffort:'low',signal,model,...(stream?{onDelta(){}}:{})});
+     result=await provider.generate({system,prompt:payload,maxOutputTokens:3500,reasoningEffort:'low',...(route.tier==='bulk'?{thinking:'off'}:{}),signal,model,...(stream?{onDelta(){}}:{})});
     }catch(cause){
      // A bulk-tier answer with no text (live run 11 Dec 2026: Haiku spent its whole allowance thinking) is handled
      // like an answer that does not parse: retried once on the selected model below, not reported as an outage.
