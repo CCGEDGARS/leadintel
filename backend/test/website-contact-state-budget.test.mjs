@@ -25,8 +25,18 @@ test('an oversized state archives the oldest bodies first, keeps their receipts,
  assert.ok(bytes(json)<=WEBSITE_CONTACT_STATE_BUDGET,String(bytes(json)));
  assert.equal(state.tasks[0].archived,true);assert.equal(state.tasks[0].result.markdown,undefined);
  assert.deepEqual({url:state.tasks[0].result.url,title:state.tasks[0].result.title},{url:'https://big.example/p0',title:'Page 0'},'the receipt stays');
+ assert.deepEqual(state.tasks[0].result.links,['https://big.example/a'],'discovered links stay so unvisited pages remain planned');
+ assert.equal(state.tasks[40].archived,undefined,'search results are kept while page bodies can still be archived');
  assert.equal(state.tasks[39].archived,undefined,'the newest bodies stay readable');assert.equal(state.tasks[39].result.markdown.length,60000);
  assert.equal(state.coverage.rotatedBodies,true);assert.deepEqual(JSON.parse(json).people,[{id:'p1',name:'Kept Person'}]);
+});
+
+test('archive markers are counted, so the loop never stops one task early',()=>{
+ const make=()=>({tasks:[read(1,5000),read(2,5000)],people:[],coverage:{}});
+ const probe=make();probe.coverage.rotatedBodies=true;probe.tasks[0].result={url:probe.tasks[0].result.url,title:'Page 1',links:['https://big.example/a'],archived:true};probe.tasks[0].archived=true;probe.tasks[0].attempts=0;
+ const budget=bytes(JSON.stringify(probe))-5,state=make();
+ const json=fitWebsiteContactState(state,budget);
+ assert.ok(bytes(json)<=budget);assert.equal(state.tasks[1].archived,true,'the second body was archived to fit');
 });
 
 test('a state that cannot fit even without bodies fails with a named code instead of a database error',()=>{

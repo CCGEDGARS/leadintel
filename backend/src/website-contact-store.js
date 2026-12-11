@@ -181,17 +181,23 @@ export async function commandWebsiteContacts(env,context,body){
 // archived first (URL, title and counts stay as receipts; an archived body is read again if it is ever needed).
 export const WEBSITE_CONTACT_STATE_BUDGET=1500000;
 const utf8=new TextEncoder(),byteLength=text=>utf8.encode(text).length;
-export function archiveWebsiteContactBody(task,state){
- if(task.kind==='read'){const {markdown,links,...receipt}=task.result||{};task.result={...receipt,archived:true};}
+export function archiveWebsiteContactBody(task,state,{keepLinks=false}={}){
+ if(task.kind==='read'){const {markdown,links,...receipt}=task.result||{};task.result={...receipt,...(keepLinks&&links?{links}:{}),archived:true};}
  else{const rows=Array.isArray(task.result)?task.result:[];task.resultCount=rows.length;task.result=rows.map(({url,title})=>({url,title}));}
  task.archived=true;task.attempts=0;(state.coverage||={}).rotatedBodies=true;
 }
+// Page bodies go first (they are the bulk); a read keeps its discovered links, so pages not yet visited stay planned.
+// Search results are archived only when every page body is already archived. The running size counts the whole task
+// (archive markers included), so the loop never stops early on an undercount.
 export function fitWebsiteContactState(state,budget=WEBSITE_CONTACT_STATE_BUDGET){
- let json=JSON.stringify(state),size=byteLength(json);
- if(size<=budget)return json;
- for(const task of (state.tasks||[]).filter(t=>t.status==='complete'&&!t.archived&&['read','search'].includes(t.kind))){
-  const before=byteLength(JSON.stringify(task.result??null));archiveWebsiteContactBody(task,state);size-=before-byteLength(JSON.stringify(task.result));
+ let json=JSON.stringify(state);
+ if(byteLength(json)<=budget)return json;
+ (state.coverage||={}).rotatedBodies=true;
+ let size=byteLength(JSON.stringify(state));
+ const eligible=kind=>(state.tasks||[]).filter(t=>t.status==='complete'&&!t.archived&&t.kind===kind);
+ for(const task of [...eligible('read'),...eligible('search')]){
   if(size<=budget)break;
+  const before=byteLength(JSON.stringify(task));archiveWebsiteContactBody(task,state,{keepLinks:true});size-=before-byteLength(JSON.stringify(task));
  }
  json=JSON.stringify(state);
  if(byteLength(json)>budget)throw Object.assign(Error('Saved research for this company is too large to store. Completed contacts are kept.'),{code:'STATE_TOO_LARGE'});
