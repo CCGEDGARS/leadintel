@@ -60,7 +60,10 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
     if(purpose!=='company_list'||!error.researchAttempts?.length)observe({provider:'grounded',operation:'search',status:'failed',reason:'Grounded public research unavailable'});
    }
   };
-  if(preferGrounded){
+  const linkedInProfiles=LINKEDIN_PROFILE_SEARCH.test(String(query||''));
+  // An AI-first owner still sends LinkedIn profile searches to Firecrawl first: its titles carry the role and company.
+  const groundedFirst=preferGrounded&&!linkedInProfiles;
+  if(groundedFirst){
    const ticket=beforeGrounded?await beforeGrounded():undefined;
    const answer=await askGrounded(ticket);
    if(answer?.length)return answer;
@@ -69,7 +72,6 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
   // LinkedIn profile searches keep Firecrawl first. Perplexity titles a profile "<name> | LinkedIn" without the role
   // and company that the headline reader needs (live run 26 Nov 2026: 40 such rows, none with a role or company;
   // Firecrawl titles carry "Name - Role - Company"). Perplexity answers them only when Firecrawl cannot.
-  const linkedInProfiles=LINKEDIN_PROFILE_SEARCH.test(String(query||''));
   if(!linkedInProfiles){const answer=await askPerplexity();if(answer)return answer;}
   if(!unavailable&&!primaryRows.length){
    if(!connection)try{connection=await credential(env,workspaceId,'firecrawl');}catch{unavailable=true;observe({provider:'firecrawl',operation:'search',status:'skipped',reason:'Workspace Firecrawl credential unavailable'});}
@@ -88,7 +90,7 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
   if(linkedInProfiles&&!primaryRows.length){const answer=await askPerplexity();if(answer)return answer;}
   await check();
   let secondaryTicket;
-  if(!preferGrounded){
+  if(!groundedFirst){
    if(beforeGrounded){
     try{secondaryTicket=await beforeGrounded();}catch(error){if(primaryRows.length)return primaryRows;throw error;}
     await check();
