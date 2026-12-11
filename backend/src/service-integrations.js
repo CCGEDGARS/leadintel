@@ -167,6 +167,9 @@ function decodeHtmlEntities(value){
     return /^(?:nbsp|amp|quot|apos|lt|gt)$/i.test(name)?NAMED_HTML_ENTITIES[name.toLowerCase()]:whole;
   });
 }
+// Bump whenever htmlText or the page-read output format changes: saved reads from an older reader are
+// never reused across jobs, so a reader fix is not hidden for 30 days by pages read before it (11 Dec 2026).
+export const PAGE_READER_VERSION='20261211-page-reader-v1';
 function htmlText(html,baseUrl){
   const withoutNoise=exposePublishedEmailHtml(String(html||'').replace(/<!--[\s\S]*?-->/g,' ').replace(/<(script|style|noscript|svg|template)\b[^>]*>[\s\S]*?<\/\1>/gi,' '));
   const semantic=withoutNoise.replace(/<h([1-6])\b[^>]*>\s*/gi,(_,level)=>'\n'+'#'.repeat(Number(level))+' ').replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi,(_,tag,text)=>'**'+clean(text.replace(/<[^>]*>/g,' '))+'** ').replace(/<\/t[dh]>/gi,' | ').replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi,(_,href,label)=>{let target;try{target=new URL(decodeHtmlEntities(href),baseUrl);}catch{return label;}
