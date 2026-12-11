@@ -27,7 +27,11 @@ test('empty Delivery opens from Setup, saves a non-activated plan through real H
   await page.waitForSelector('#step-7.active #oa-timezone');await page.waitForFunction(()=>document.getElementById('oa-timezone')?.value==='Europe/Stockholm');assert.equal(await page.locator('#oa-mode').inputValue(),'automatic');assert.equal(await page.locator('#oa-followups').inputValue(),'0');
   assert.equal(f.providerRequests.length,0);assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM outreach_automation_queue').get().n,0);assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM gmail_messages').get().n,0);assert.deepEqual(errors,[]);
   // A prepared workspace with a company but no message still reaches the normal Messages editor.
-  const latest=await f.getState();await f.replace({...saved.payload,outreach:payload.outreach,delivery:{},main:{...saved.payload.main,step:7}},latest.version);
+  // Close the first tab before replacing server state. While it stays open its
+  // background sync can save its stale (website-less) discovery metadata over
+  // the replacement, and the reopened tab then clears its local company list.
+  await context.close();let latest=await f.getState();for(let stable=0;stable<3;){await new Promise(resolve=>setTimeout(resolve,250));const next=await f.getState();stable=next.version===latest.version?stable+1:0;latest=next;}
+  await f.replace({...saved.payload,outreach:payload.outreach,delivery:{},main:{...saved.payload.main,step:7}},latest.version);
   const reopened=await browser.newContext({viewport:{width:1440,height:1100}});await reopened.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);await reopened.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.continue():route.abort());
   const prepared=await reopened.newPage();prepared.on('pageerror',e=>errors.push(e.message));await prepared.goto(f.origin+'/customer/',{waitUntil:'domcontentloaded'});await prepared.waitForSelector('#step-7.active #delivery-go-messages');await prepared.locator('#delivery-go-messages').click();await prepared.waitForSelector('#step-6.active');assert.equal(f.providerRequests.length,0);assert.deepEqual(errors,[]);
   t.diagnostic('Controlled browser and real HTTP/SQLite: empty Delivery, desktop/mobile, preferences saved/reloaded; zero sends or queued messages.');
