@@ -356,7 +356,7 @@
     const next=withPersistenceMetadata({payload},explicitSaved).payload;
     if(!root.LeadIntelStateBudget?.prepareForSync)return next;
     const bridge=root.LeadIntelServerBridge,limit=bridge?.workspaceRecordCodec==='workspace-records-v1'?Number(bridge.workspaceMaxSyncBytes)||8*1024*1024:Number(root.LeadIntelStateBudget.MAX_SYNC_BYTES)||500*1024;
-    const options={maxSyncBytes:limit,allowSectionPacking:bridge?.workspaceStateCodec==='workspace-sections-v1',allowBundlePacking:bridge?.workspaceBundleCodec==='workspace-bundle-v1',allowCompressionPacking:bridge?.workspaceCompressionCodec==='workspace-lzw-v2'};
+    const options={maxSyncBytes:limit,allowSectionPacking:bridge?.workspaceStateCodec==='workspace-sections-v1',allowBundlePacking:bridge?.workspaceBundleCodec==='workspace-bundle-v1',allowCompressionPacking:bridge?.workspaceCompressionCodec==='workspace-lzw-v2',changesOnlyAvailable:Boolean(root.LeadIntelWorkspacePatch&&patchCodec==='workspace-patch-v1'&&patchBase&&patchBase.workspaceId===String(bridge?.workspace?.id||''))};
     const finish=prepared=>{lastSyncBudget={bytes:Number(prepared.bytes)||0,limit,exceeded:false,checkedAt:Date.now()};return prepared.payload;};
     const failed=error=>{lastSyncBudget={bytes:null,limit,exceeded:/500 KB|sync limit|transfer limit/i.test(String(error?.message||'')),checkedAt:Date.now()};throw error;};
     try{const prepared=runCodec('prepareForSync',next,options);return prepared&&typeof prepared.then==='function'?prepared.then(finish,failed):finish(prepared);}catch(error){return failed(error);}
@@ -429,11 +429,14 @@
         if(!leadintelPreparedSync)next.payload=await prepareSyncPayload(next.payload,{explicitSaved:!forceReset&&(explicitSave||isExplicitlySaved())});
         rememberAttemptedWrite(writeWorkspaceId,Number(next.version),next.payload,writeAccount);
         const fullBody=JSON.stringify(next),patched=await patchBodyFor(writeWorkspaceId,next,fullBody);
+        const wireLimit=Number(root.LeadIntelStateBudget?.MAX_RECORD_WIRE_BYTES)||4*1024*1024,overLimit=()=>new Error(`Workspace exceeds the ${Math.floor(wireLimit/1024/1024)} MB transfer limit after lossless packing; research and edits remain preserved locally.`);
+        const fullBytes=root.TextEncoder?new root.TextEncoder().encode(fullBody).byteLength:fullBody.length;
+        if(!patched?.body&&fullBytes>wireLimit)throw overLimit();
         let response=await nativeFetch(input,{...requestInit,body:patched?.body||fullBody});let result=await response.clone().json().catch(error=>{if(response.ok)throw error;return {};});
-        if(patched?.body&&response.status===422&&result?.code==='patch_rejected'){patchBase=null;response=await nativeFetch(input,{...requestInit,body:fullBody});result=await response.clone().json().catch(error=>{if(response.ok)throw error;return {};});}
+        if(patched?.body&&response.status===422&&result?.code==='patch_rejected'){patchBase=null;if(fullBytes>wireLimit)throw overLimit();response=await nativeFetch(input,{...requestInit,body:fullBody});result=await response.clone().json().catch(error=>{if(response.ok)throw error;return {};});}
         root.LeadIntelWorkspacePatchState.last={bytes:patched?.body&&response.ok?patched.bytes:fullBody.length,full:fullBody.length,patched:Boolean(patched?.body&&response.ok),status:response.status};
         if(requestInit.signal?.aborted)throw requestInit.signal.reason||new DOMException('Workspace save canceled','AbortError');
-        if(response.ok&&result?.saved!==false&&Number(result?.version)===Number(next.version)+1)rememberPatchBase(writeWorkspaceId,Number(result.version),next.payload,patchCodec,patched?.target||null);else if(response.status===409)patchBase=null;
+        if(response.ok&&result?.saved!==false&&Number(result?.version)===Number(next.version)+1)rememberPatchBase(writeWorkspaceId,Number(result.version),next.payload,patchCodec,patched?.target||null);else if(response.status===409){patchBase=null;if(isObject(result?.current?.payload))rememberPatchBase(writeWorkspaceId,Number(result.current.version),result.current.payload,patchCodec);}
         // The network response and body are complete. Durable browser storage
         // remains awaited, but must not be rejected by the network deadline.
         leadintelNetworkReadComplete?.();const persisted=response.ok&&result?.saved!==false;

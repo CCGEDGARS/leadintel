@@ -8237,7 +8237,7 @@
       "status": 200,
       "contains": [
         "MAX_RECORD_WIRE_BYTES=4*1024*1024",
-        "const wireLimit=Math.min(syncLimit(options),MAX_RECORD_WIRE_BYTES)",
+        "const wireLimit=options.changesOnlyAvailable===true?syncLimit(options):Math.min(syncLimit(options),MAX_RECORD_WIRE_BYTES)",
         "after lossless packing; research and edits remain preserved locally."
       ]
     },
