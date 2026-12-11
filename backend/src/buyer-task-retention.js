@@ -1,0 +1,39 @@
+// Find buyers keeps every page read and search result of a run in
+// buyer_research_tasks. Once a newer finished run exists for the same company,
+// the older run's raw bodies are dead weight: the people, sources and paid
+// contact data live in buyer_research_jobs.result_json (kept), and the 30-day
+// page-read reuse prefers the newest copy. Those bodies filled ~46 MB of a
+// 63 MB workspace quota. This job copies each body to an archive (recoverable
+// for 30 days, not counted in the quota) and leaves a small marker.
+export const PRUNED_TASK_BODY='{"pruned":"superseded_run"}';
+export const ARCHIVE_DAYS=30;
+// Trimmed when the run is not active and either (a) it reached phase done, a
+// newer finished run on the same company replaced it and it has been idle a
+// day, or (b) it has been idle longer than the 30-day page-reuse and recovery
+// windows. If a trimmed run is ever resumed, the runner restores the body from
+// the archive or redoes the task (buyer-research-runner executeTaskBody).
+const SUPERSEDED=`t.kind IN ('read','search') AND t.status='complete' AND length(t.result_json)>${PRUNED_TASK_BODY.length}
+ AND EXISTS(SELECT 1 FROM buyer_research_jobs j WHERE j.id=t.job_id AND j.status NOT IN ('queued','running') AND (
+  (j.phase='done' AND datetime(j.updated_at)<datetime('now','-1 day') AND EXISTS(SELECT 1 FROM buyer_research_jobs n WHERE n.workspace_id=j.workspace_id AND n.domain=j.domain AND n.rowid>j.rowid AND n.phase='done' AND n.status IN ('complete','needs_review')))
+  OR datetime(j.updated_at)<datetime('now','-${ARCHIVE_DAYS} days')))`;
+export async function pruneSupersededBuyerTasks(env,{limit=300}={}){
+  const batch=Math.max(1,Math.min(1000,Number(limit)||300));
+  const {results=[]}=await env.DB.prepare(`SELECT t.job_id,t.task_key FROM buyer_research_tasks t WHERE ${SUPERSEDED} LIMIT ${batch}`).all();
+  let pruned=0;
+  for(const row of results){
+    // Archive and trim in one batch: the trim is guarded by the archive row, so a
+    // body is never dropped without its copy.
+    await env.DB.batch([
+      env.DB.prepare(`INSERT OR REPLACE INTO buyer_research_task_archive(job_id,task_key,workspace_id,result_json) SELECT t.job_id,t.task_key,j.workspace_id,t.result_json FROM buyer_research_tasks t JOIN buyer_research_jobs j ON j.id=t.job_id WHERE t.job_id=? AND t.task_key=? AND ${SUPERSEDED}`).bind(row.job_id,row.task_key),
+      env.DB.prepare(`UPDATE buyer_research_tasks SET result_json=? WHERE job_id=? AND task_key=? AND EXISTS(SELECT 1 FROM buyer_research_task_archive a WHERE a.job_id=buyer_research_tasks.job_id AND a.task_key=buyer_research_tasks.task_key AND a.result_json=buyer_research_tasks.result_json)`).bind(PRUNED_TASK_BODY,row.job_id,row.task_key)
+    ]);
+    pruned++;
+  }
+  await env.DB.prepare(`DELETE FROM buyer_research_task_archive WHERE datetime(archived_at)<datetime('now','-${ARCHIVE_DAYS} days')`).run();
+  return {pruned};
+}
+// Undo for one workspace (owner request or a bug): restores archived bodies.
+export async function restoreArchivedBuyerTasks(env,workspaceId){
+  const result=await env.DB.prepare(`UPDATE buyer_research_tasks SET result_json=(SELECT a.result_json FROM buyer_research_task_archive a WHERE a.job_id=buyer_research_tasks.job_id AND a.task_key=buyer_research_tasks.task_key) WHERE result_json=? AND EXISTS(SELECT 1 FROM buyer_research_task_archive a WHERE a.job_id=buyer_research_tasks.job_id AND a.task_key=buyer_research_tasks.task_key AND a.workspace_id=?)`).bind(PRUNED_TASK_BODY,workspaceId).run();
+  return {restored:Number(result?.meta?.changes||0)};
+}

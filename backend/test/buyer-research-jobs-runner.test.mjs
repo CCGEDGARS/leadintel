@@ -221,3 +221,24 @@ test('a register receipt that cannot be saved leaves the job running and the ans
  assert.equal(lookups,2);
 });
 
+
+for(const archived of [true,false])test('a resumed run whose page body was trimmed by retention '+(archived?'restores it from the archive':'reads the page again'),async t=>{
+ const {PRUNED_TASK_BODY}=await import('../src/buyer-task-retention.js');
+ const f=await buyerJobsFixture(t),job=await startBuyerJob(f.env,workspaceId,f.users.owner,f.body),started=deferred(),held=deferred(),reads=[];let interrupted=false;
+ f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='contacts' WHERE id=?").run(job.id);
+ const controlled=services({search:async query=>{if(!interrupted&&query.includes('"robert.lund@gmail.com"')){interrupted=true;started.resolve();await held.promise;}return emptySearch();},read:async url=>{reads.push(url);return page(url);}});
+ const first=run(f.env,{jobId:job.id,windowMs:2000,services:controlled});
+ try{
+  await Promise.race([started.promise,first.then(()=>{throw Error('Contact runner ended before the controlled Gmail query');})]);await first;
+  const tasks=f.DB.raw.prepare("SELECT task_key,request_value,result_json FROM buyer_research_tasks WHERE job_id=? AND kind='read' AND status='complete'").all(job.id);
+  assert.ok(tasks.length>0,'first slice stored page reads');
+  for(const task of tasks){
+   if(archived)f.DB.raw.prepare('INSERT INTO buyer_research_task_archive(job_id,task_key,workspace_id,result_json) VALUES(?,?,?,?)').run(job.id,task.task_key,workspaceId,task.result_json);
+   f.DB.raw.prepare('UPDATE buyer_research_tasks SET result_json=? WHERE job_id=? AND task_key=?').run(PRUNED_TASK_BODY,job.id,task.task_key);
+  }
+  const before=reads.length;const next=await run(f.env,{jobId:job.id,services:controlled});assert.equal(next[0].phase,'review');
+  const again=reads.slice(before);
+  if(archived){assert.deepEqual(again,[],'archived bodies are reused, not fetched again');for(const task of tasks)assert.equal(f.DB.raw.prepare('SELECT result_json FROM buyer_research_tasks WHERE job_id=? AND task_key=?').get(job.id,task.task_key).result_json,task.result_json,'body restored from the archive');}
+  else{assert.ok(again.length>0,'without an archive the page is read again');assert.ok(f.DB.raw.prepare("SELECT count(*) n FROM buyer_research_tasks WHERE job_id=? AND result_json=?").get(job.id,PRUNED_TASK_BODY).n<tasks.length,'re-read replaces the marker');}
+ }finally{held.resolve();await first;}
+});
