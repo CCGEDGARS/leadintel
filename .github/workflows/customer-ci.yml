@@ -152,6 +152,7 @@ jobs:
           node --check customer/company-research-ui.js
           node --check customer/company-profile-handoff.js
           node --check customer/state-budget.js
+          node --check customer/workspace-patch.js
           node --check customer/workspace-persistence.js
           node --check customer/workspace-codec-worker.js
           node --check customer/website-input-sync.js
@@ -405,7 +406,7 @@ jobs:
 
   save-discipline-journey:
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
@@ -425,6 +426,10 @@ jobs:
         env:
           LEADINTEL_REQUIRE_BROWSER: 'true'
         run: node --import ./backend/test/register-wasm-loader.mjs --test backend/test/view-click-save-audit.test.mjs
+      - name: Verify one edit uploads only what changed (under 100 KB)
+        env:
+          LEADINTEL_REQUIRE_BROWSER: 'true'
+        run: node --import ./backend/test/register-wasm-loader.mjs --test backend/test/changed-parts-save-budget.test.mjs
 
   universal-monitoring-journey:
     runs-on: ubuntu-24.04
