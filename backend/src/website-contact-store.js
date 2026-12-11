@@ -123,7 +123,7 @@ export async function commandWebsiteContacts(env,context,body){
  const state=contactParse(row.state_json);
  if(body.action==='review-identities'){
   reconcileWebsiteContactIdentities(state,contactParse(row.input_json));state.freeRevision=(state.freeRevision||1)+1;
-  const saved=await contactSql(env,`UPDATE website_contact_jobs SET state_json=?,status=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND workspace_id=? AND revision=? AND status NOT IN ('queued','running') AND ${contactCompanyAuthority} AND EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.workspace_id=? AND m.user_id=? AND m.role=?)`,JSON.stringify(state),row.status==='complete'&&state.people.some(p=>!p.freeResearchStatus)?'incomplete':row.status,row.id,context.workspaceId,row.revision,context.sessionHash,context.workspaceId,context.userId,context.role).run();
+  const saved=await contactSql(env,`UPDATE website_contact_jobs SET state_json=?,status=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND workspace_id=? AND revision=? AND status NOT IN ('queued','running') AND ${contactCompanyAuthority} AND EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.workspace_id=? AND m.user_id=? AND m.role=?)`,fitWebsiteContactState(state),row.status==='complete'&&state.people.some(p=>!p.freeResearchStatus)?'incomplete':row.status,row.id,context.workspaceId,row.revision,context.sessionHash,context.workspaceId,context.userId,context.role).run();
   if(!saved.meta.changes){const latest=await readWebsiteContacts(env,context.workspaceId,{id:row.id});if(contactParse(latest?.state_json).identityReviewVersion===WEBSITE_IDENTITY_REVIEW_VERSION)return latest;throw contactError('Saved identity evidence or workspace authority changed.');}
   return readWebsiteContacts(env,context.workspaceId,{id:row.id});
  }
@@ -170,7 +170,30 @@ export async function commandWebsiteContacts(env,context,body){
  }
  state.label='Continuing unfinished public contact checks';
  }
- const result=await contactSql(env,`UPDATE website_contact_jobs SET status=?,state_json=?,requested_by=?,requested_role=?,session_hash=?,deadline_at=?,revision=revision+1,lease_token=NULL,lease_until=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND workspace_id=? AND revision=? AND EXISTS(SELECT 1 FROM workspace_members m JOIN sessions s ON s.user_id=m.user_id WHERE m.workspace_id=? AND m.user_id=? AND m.role=? AND s.token_hash=? AND s.expires_at>datetime('now')) AND EXISTS(SELECT 1 FROM crm_companies c WHERE c.id=website_contact_jobs.company_id AND c.workspace_id=website_contact_jobs.workspace_id AND c.company_name=json_extract(input_json,'$.company') AND c.normalized_domain=json_extract(input_json,'$.domain') AND c.deleted_at IS NULL AND c.lifecycle_status NOT IN ('suppressed','archived'))`,'queued',JSON.stringify(state),context.userId,context.role,context.sessionHash,Date.now()+state.passBudgetMs,row.id,context.workspaceId,row.revision,context.workspaceId,context.userId,context.role,context.sessionHash).run();
+ const result=await contactSql(env,`UPDATE website_contact_jobs SET status=?,state_json=?,requested_by=?,requested_role=?,session_hash=?,deadline_at=?,revision=revision+1,lease_token=NULL,lease_until=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND workspace_id=? AND revision=? AND EXISTS(SELECT 1 FROM workspace_members m JOIN sessions s ON s.user_id=m.user_id WHERE m.workspace_id=? AND m.user_id=? AND m.role=? AND s.token_hash=? AND s.expires_at>datetime('now')) AND EXISTS(SELECT 1 FROM crm_companies c WHERE c.id=website_contact_jobs.company_id AND c.workspace_id=website_contact_jobs.workspace_id AND c.company_name=json_extract(input_json,'$.company') AND c.normalized_domain=json_extract(input_json,'$.domain') AND c.deleted_at IS NULL AND c.lifecycle_status NOT IN ('suppressed','archived'))`,'queued',fitWebsiteContactState(state),context.userId,context.role,context.sessionHash,Date.now()+state.passBudgetMs,row.id,context.workspaceId,row.revision,context.workspaceId,context.userId,context.role,context.sessionHash).run();
  if(!result.meta.changes)throw contactError('The company or research authority changed.');
  return readWebsiteContacts(env,context.workspaceId,{id:row.id});
+}
+
+// D1 stores at most 2 MB in one value. Measured 11 Dec 2026: one Ercon row reached 1.59 MB (242 tasks, 1.29 MB of
+// it response bodies), and the rotation below keeps up to 60 read bodies of up to 60,000 characters each, so a long
+// run could outgrow the limit and fail its save. Every write goes through this budget: the oldest response bodies are
+// archived first (URL, title and counts stay as receipts; an archived body is read again if it is ever needed).
+export const WEBSITE_CONTACT_STATE_BUDGET=1500000;
+const utf8=new TextEncoder(),byteLength=text=>utf8.encode(text).length;
+export function archiveWebsiteContactBody(task,state){
+ if(task.kind==='read'){const {markdown,links,...receipt}=task.result||{};task.result={...receipt,archived:true};}
+ else{const rows=Array.isArray(task.result)?task.result:[];task.resultCount=rows.length;task.result=rows.map(({url,title})=>({url,title}));}
+ task.archived=true;task.attempts=0;(state.coverage||={}).rotatedBodies=true;
+}
+export function fitWebsiteContactState(state,budget=WEBSITE_CONTACT_STATE_BUDGET){
+ let json=JSON.stringify(state),size=byteLength(json);
+ if(size<=budget)return json;
+ for(const task of (state.tasks||[]).filter(t=>t.status==='complete'&&!t.archived&&['read','search'].includes(t.kind))){
+  const before=byteLength(JSON.stringify(task.result??null));archiveWebsiteContactBody(task,state);size-=before-byteLength(JSON.stringify(task.result));
+  if(size<=budget)break;
+ }
+ json=JSON.stringify(state);
+ if(byteLength(json)>budget)throw Object.assign(Error('Saved research for this company is too large to store. Completed contacts are kept.'),{code:'STATE_TOO_LARGE'});
+ return json;
 }
