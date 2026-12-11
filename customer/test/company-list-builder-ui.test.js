@@ -105,6 +105,25 @@ test('sorting preserves the open evidence for the same company and labels the di
  await sort('score');assert.equal(top(),'Zinc');
 });
 
+test('Find companies starts research in one click; blockers stop inline with no request; Review criteria stays available',async t=>{
+ let request;
+ const h=setup(t,(_params,body)=>{request=body;return {list:list()};});
+ await h.click('new');
+ assert.equal(h.find('[data-cl="find"]').className,'primary-btn');
+ assert.equal(h.find('[data-cl="review"]').className,'secondary-btn');
+ h.find('[name="signal"]').click();h.change('signalMode','require');
+ await h.click('find');
+ const error=h.find('#company-list-form-error');
+ assert.equal(error.hidden,false);assert.equal(h.w.document.activeElement,error);
+ assert.equal(request,undefined,'a blocked start sends nothing');
+ h.find('[name="signal"]').click();
+ assert.equal(error.hidden,true,'editing the form clears the blocker');
+ await h.click('find');
+ assert.equal(request.action,'start');assert.equal(request.count,10);
+ assert.ok(Array.isArray(request.profileIds)&&request.profileIds.includes('core'));
+ assert.match(h.find('#company-list-content').textContent,/Manufacturers/);
+});
+
 test('optional settings start folded under one line that states what they will do',async t=>{
  const h=setup(t,()=>({error:'unused'}));
  await h.click('new');
