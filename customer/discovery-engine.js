@@ -3623,7 +3623,7 @@
   // readerVersion stamps every research inventory with the page-reader generation that produced its reads.
   // A saved inventory from an older reader is re-read on the next free run, so a parser fix reaches saved
   // companies instead of replaying stale "nothing found" conclusions for up to 30 days (Vesti phones, 10 Dec 2026).
-  const OFFICIAL_CONTACT_RESEARCH_POLICY=Object.freeze({version:'20261030-adaptive-company-sources-v6',scopeVersion:'20261104-contact-plan-v5',readerVersion:'20261210-anchor-lines-v2',maxPages:24,maxDurationMs:180000,concurrency:3,queries:6});
+  const OFFICIAL_CONTACT_RESEARCH_POLICY=Object.freeze({version:'20261030-adaptive-company-sources-v6',scopeVersion:'20261104-contact-plan-v5',readerVersion:'20261211-linked-cards-v3',maxPages:24,maxDurationMs:180000,concurrency:3,queries:6});
   // On official About pages, leadership may be named in the current ownership
   // statement instead of individual cards. Match the named employer and an
   // explicit role beside each name. Keep the published source for identity checks.

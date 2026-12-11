@@ -185,4 +185,6 @@ test('one-link staff cards keep their own role and phone and never take the next
  assert.equal(byName['Mike Madsen'].title,'Projektleder');assert.equal(byName['Mike Madsen'].publicPhone,'20 45 85 67');assert.deepEqual(byName['Mike Madsen'].companyChannels.map(c=>c.value),['mm@vesti-olsen.dk']);
  assert.equal(byName['Stine Greve'].title,'Marketingsansvarlig');assert.deepEqual(byName['Stine Greve'].companyChannels.map(c=>c.value),['sg@vesti-olsen.dk']);
  assert.equal(byName['Lars Vesti Olsen'].title,'Salgschef Tilbudsberegner');
+ // Saved inventories parsed before this fix (with the garbled cards) must be re-read, not reused for 30 days.
+ assert.notEqual(D.OFFICIAL_CONTACT_RESEARCH_POLICY.readerVersion,'20261210-anchor-lines-v2');
 });
