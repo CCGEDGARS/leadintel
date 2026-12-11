@@ -333,7 +333,12 @@
   const signalMatches=candidate.signalMatches.filter(m=>signals.has(m.signalId)&&matchStrength(m.score));
   const eventsSupported=signalRule(signalMatches,c);
   if(c.signalMode==='require'&&!eventsSupported)return null;
-  const profileMatches=candidate.profileMatches.filter(m=>profiles.has(m.profileId)&&matchStrength(m.score)&&(m.type!=='trigger-led'||eventsSupported));
+  // The selected model's independent grade decides the fit score when it gives one. Since the 4 Dec cost routing the
+  // assessment (and its strength) comes from the bulk tier; live Ercon Denmark run, 11 Dec 2026: Sonnet passed 12
+  // Danish metalworking companies and every one was then dropped on Haiku's strength (55–78) against the 80 minimum.
+  const graded=new Map((Array.isArray(review.profileStrengths)?review.profileStrengths:[]).map(g=>[g?.profileId,matchStrength(g?.strength)]).filter(([id,v])=>profiles.has(id)&&v));
+  const profileMatches=candidate.profileMatches.filter(m=>profiles.has(m.profileId)&&matchStrength(m.score)&&(m.type!=='trigger-led'||eventsSupported))
+   .map(m=>graded.has(m.profileId)?{...m,assessedScore:m.score,score:Math.min(90,graded.get(m.profileId))}:m);
   if(!profileMatches.length||c.profileMode==='all'&&profileMatches.length!==c.profiles.length)return null;
   const result=profileScores({...candidate,profileMatches,signalMatches},c);
   return {...result,quality:{version:PROFILE_VERSION,status:'reviewed',reason:clean(review.reason,1000),checkedAt:new Date(now).toISOString(),checks:['identity','market','selected_profiles','commercial_fit','exclusions',...(c.signalMode==='off'?[]:['selected_buying_signals'])],sourceCount:new Set([result.identity.url,result.locationEvidence.url,result.commercialFit.url,...result.matches.map(m=>m.url)]).size}};
