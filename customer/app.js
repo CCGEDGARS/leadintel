@@ -1225,7 +1225,7 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
   const runtime=LeadIntelMarket.researchRuntimePolicy(mode),limits=LeadIntelMarket.RESEARCH_MODES[mode],run=beginMarketResearchRun(mode,runtime);if(!run)return;
   let started=false,totalJobs=0,completedJobs=0,taskId,elapsedTimer;
   const taskCentre=window.LeadIntelTaskCentre,requestsReview=["deep","intelligence"].includes(mode),researchButtons=[$("run-market-research"),$("run-detailed-research"),$("run-market-intelligence")].filter(Boolean);
-  const previous={results:[...state.market.researchResults],opportunities:[...state.market.opportunities],conditions:state.market.marketConditions,quality:state.market.researchQuality,lastResearchAt:state.market.lastResearchAt,fingerprint:state.market.researchContextFingerprint,verification:state.market.researchVerification};
+  const previous={results:[...state.market.researchResults],opportunities:[...state.market.opportunities],conditions:state.market.marketConditions,quality:state.market.researchQuality,lastResearchAt:state.market.lastResearchAt,fingerprint:state.market.researchContextFingerprint,signalGaps:[...(state.market.researchSignalGaps||[])],verification:state.market.researchVerification};
   let profile,signals,outcomeBuilt=false;
   const sizing=globalThis.LeadIntelMarketCustomerEstimate;
   let sizingScope=null,sizingResult=null,sizingReads=[];
@@ -1344,7 +1344,9 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
       if(results.length&&!outcomeBuilt&&profile&&signals){
         try{buildOutcome();}catch(error){run.execution.status="failed";state.market.researchErrors.push({provider:"LeadIntel",query:"Evidence handoff",message:String(error?.message||error).slice(0,240)});}
       }
-      if(!results.length&&previous.results.length){state.market.researchQuality=previous.quality;state.market.researchContextFingerprint=previous.fingerprint||"stale:rerun-failed";state.market.researchContextStale=true;}
+      // A run that produced no new evidence established no new signal coverage:
+      // restore the uncovered-signal record along with the prior fingerprint.
+      if(!results.length&&previous.results.length){state.market.researchQuality=previous.quality;state.market.researchContextFingerprint=previous.fingerprint||"stale:rerun-failed";state.market.researchContextStale=true;state.market.researchSignalGaps=previous.signalGaps;}
       state.market.researchResults=mergeRetainedResearchEvidence(previous.results,state.market.researchResults);
       if(retryOnly)delete state.market.openAiRetryProgress;
       if(mode==='deep'&&!retryOnly&&sizing){
