@@ -5,7 +5,7 @@ import {reviewWebsiteLinkedIn,websiteLinkedInMatchRows,websiteLinkedInQueries,we
 import {websiteFreeResearchComplete,websiteContactRole,websiteContactIdentity,websiteNameKey,websiteProfileKey,websiteIdentitySupport,websiteIdentityCheckKey} from './website-contact-evidence.js';
 import {reconcileWebsiteContactIdentities} from './website-contact-identity.js';
 import {storageFailure} from './workspace-storage.js';
-import {contactSql as sql,contactParse as parse,contactAuthority as authority,contactError,contactActive} from './website-contact-store.js';
+import {contactSql as sql,contactParse as parse,contactAuthority as authority,contactError,contactActive,archiveWebsiteContactBody as archiveBody,fitWebsiteContactState} from './website-contact-store.js';
 import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {apolloCapabilities,resolveWorkspaceServiceCredential,fetchDirectPublicPage,readPublicBuyerPage,searchWorkspaceApolloPeople} from './service-integrations.js';
 import {searchWorkspaceBuyerContact} from './ai-routes.js';
@@ -65,7 +65,7 @@ function compact(state){
  // old response bodies, retaining URL/read/time/count receipts; a future need
  // for an archived body triggers a fresh read, never a fabricated cache hit.
  const completed=state.tasks.filter(t=>t.status==='complete'),keepReads=new Set(completed.filter(t=>t.kind==='read').slice(-60)),keepSearches=new Set(completed.filter(t=>t.kind==='search').slice(-60));
- for(const task of completed){if(task.kind==='read'&&state.phase==='contacts'&&state.coverage.peopleLimit===300)delete task.result.links;if(task.kind==='read'&&!keepReads.has(task)&&!task.archived){const {markdown,links,...receipt}=task.result;task.result={...receipt,archived:true};task.archived=true;task.attempts=0;state.coverage.rotatedBodies=true;}if(task.kind==='search'&&!keepSearches.has(task)&&!task.archived){task.resultCount=task.result.length;task.result=task.result.map(({url,title})=>({url,title}));task.archived=true;task.attempts=0;state.coverage.rotatedBodies=true;}}
+ for(const task of completed){if(task.kind==='read'&&state.phase==='contacts'&&state.coverage.peopleLimit===300)delete task.result.links;if(task.kind==='read'&&!keepReads.has(task)&&!task.archived)archiveBody(task,state);if(task.kind==='search'&&!keepSearches.has(task)&&!task.archived)archiveBody(task,state);}
 }
 function queries(input){const domain=input.domain,name=input.company.replaceAll('"','');
  const localLeadership=domain.endsWith('.dk')?' OR direktør OR produktionsdirektør OR bestyrelse':'';
@@ -104,7 +104,7 @@ export async function runWebsiteContactJobs(env,{jobId,now=Date.now(),windowMs=4
  const inFlight=new Map();let checkpointTail=Promise.resolve();
  state.performance={sourceRequests:0,sourceReuses:0,...state.performance,concurrency:3};
  const checkpoint=()=>{checkpointTail=checkpointTail.then(async()=>{
-  const saved=await sql(env,`UPDATE website_contact_jobs SET state_json=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token=? AND status='running' AND ${authority}`,JSON.stringify(state),row.id,lease).run();
+  const saved=await sql(env,`UPDATE website_contact_jobs SET state_json=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token=? AND status='running' AND ${authority}`,fitWebsiteContactState(state),row.id,lease).run();
   if(!saved.meta.changes){valid=false;throw contactError('Research authority changed before saving its source receipt.');}
  });return checkpointTail;};
  function task(kind,value,operation){
@@ -375,7 +375,7 @@ export async function runWebsiteContactJobs(env,{jobId,now=Date.now(),windowMs=4
  }catch(error){if(!valid){status='canceled';}else if(error.code==='PASS_LIMIT'){status='incomplete';state.stopReason='time_limit';state.label=error.message;}else if(controller.signal.aborted||error.code==='TIME_BUDGET'){status='queued';}else{status='incomplete';state.stopReason=error.code==='BATCH_LIMIT'?'operation_limit':'source_unavailable';state.label=clean(error.message).slice(0,220);}}
  finally{
   clearTimeout(timer);controller.abort();await Promise.allSettled([...inFlight.values()]);await checkpointTail.catch(()=>{});compact(state);state.sources=reads(state).map(({markdown,links,...source})=>source);
-  let updated;try{updated=valid?await sql(env,`UPDATE website_contact_jobs SET status=?,state_json=?,revision=revision+1,lease_token=NULL,lease_until=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token=? AND status='running' AND ${authority}`,status,JSON.stringify(state),row.id,lease).run():{meta:{changes:0}};}catch(error){if(!storageFailure(error))throw error;status='incomplete';updated=await sql(env,"UPDATE website_contact_jobs SET status='incomplete',lease_token=NULL,lease_until=0,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token=? AND status='running'",row.id,lease).run();}
+  let updated;try{updated=valid?await sql(env,`UPDATE website_contact_jobs SET status=?,state_json=?,revision=revision+1,lease_token=NULL,lease_until=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token=? AND status='running' AND ${authority}`,status,fitWebsiteContactState(state),row.id,lease).run():{meta:{changes:0}};}catch(error){if(!storageFailure(error)&&error.code!=='STATE_TOO_LARGE')throw error;status='incomplete';updated=await sql(env,"UPDATE website_contact_jobs SET status='incomplete',lease_token=NULL,lease_until=0,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token=? AND status='running'",row.id,lease).run();}
   if(!updated.meta.changes)await sql(env,"UPDATE website_contact_jobs SET status='canceled',lease_token=NULL,lease_until=0,revision=revision+1 WHERE id=? AND lease_token=? AND status='running'",row.id,lease).run();
  }
  return [{id:row.id,status}];

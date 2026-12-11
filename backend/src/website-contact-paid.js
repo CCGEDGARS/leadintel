@@ -4,7 +4,7 @@ import {enrichCrmContact} from './crm-routes.js';
 import {lookupAdditionalEmail} from './additional-contact-services.js';
 import {mergeTregContactData,tregLookupAccounting} from './treg-contact-research.js';
 import {withWorkspaceServiceCredentials,searchWorkspaceApolloPeople} from './service-integrations.js';
-import {contactSql as sql,contactParse as parse,contactCompanyAuthority,contactError,readWebsiteContacts,websiteContactView} from './website-contact-store.js';
+import {contactSql as sql,contactParse as parse,contactCompanyAuthority,contactError,readWebsiteContacts,websiteContactView,fitWebsiteContactState} from './website-contact-store.js';
 import '../../customer/discovery-engine.js';
 const D=globalThis.LeadIntelDiscovery;
 const identity=p=>JSON.stringify([String(p.id),p.publicName||p.name,p.title,p.organization,p.publicLinkedinUrl||p.linkedin_url||'']);
@@ -45,7 +45,7 @@ export async function websitePaidScope(env,context,body){
   for(let attempt=0;attempt<4;attempt++){
    await providerGuard();const {fresh,saved,selected}=await current(),merged=mergeTregContactData(selected.contactData,data,{includeEmail,includePhone});
    Object.assign(merged,await tregLookupAccounting(env,context,{company:input.company,domain:input.domain},selected,row.company_id,attemptKey,merged));selected.contactData=merged;
-   const a=writeAuthority?.()||scopeAuthority(),written=await sql(env,`UPDATE website_contact_jobs SET state_json=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND workspace_id=? AND state_json=? AND ${a.sql}`,JSON.stringify(saved),row.id,context.workspaceId,fresh.state_json,...a.args).run();if(written.meta.changes)return merged;
+   const a=writeAuthority?.()||scopeAuthority(),written=await sql(env,`UPDATE website_contact_jobs SET state_json=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND workspace_id=? AND state_json=? AND ${a.sql}`,fitWebsiteContactState(saved),row.id,context.workspaceId,fresh.state_json,...a.args).run();if(written.meta.changes)return merged;
   }throw contactError('Another contact result is being saved. Retry this same lookup.');
  };
  const phoneSelection=()=>({sql:"SELECT json_extract(p.value,'$.contactData.phone.number') FROM website_contact_jobs j,json_each(j.state_json,'$.people') p WHERE j.id=? AND j.workspace_id=? AND CAST(json_extract(p.value,'$.id') AS TEXT)=? LIMIT 1",args:[row.id,context.workspaceId,String(person.id)]});
@@ -71,7 +71,7 @@ export async function lookupWebsiteContact(request,env,context,body,deps={}){
   if(!(person.identitySourceIds||[]).includes(resolved.id)){
    const state=parse(row.state_json),selected=state.people.find(p=>p.id===person.id);
    selected.identitySourceIds=[...new Set([...(selected.identitySourceIds||[]),resolved.id])];
-   const authority=guard.writeAuthority(),saved=await sql(env,`UPDATE website_contact_jobs SET state_json=?,revision=revision+1 WHERE id=? AND workspace_id=? AND state_json=? AND ${authority.sql}`,JSON.stringify(state),row.id,context.workspaceId,row.state_json,...authority.args).run();
+   const authority=guard.writeAuthority(),saved=await sql(env,`UPDATE website_contact_jobs SET state_json=?,revision=revision+1 WHERE id=? AND workspace_id=? AND state_json=? AND ${authority.sql}`,fitWebsiteContactState(state),row.id,context.workspaceId,row.state_json,...authority.args).run();
    if(!saved.meta.changes)throw contactError('Contact research changed. Reopen the saved contact.');
   }
   if(body.phone_sequence===true)return startBuyerPhone(runtime,context,row.company_id,person,resolved.id,{guard,signal:request.signal,websiteJob:row.id,enrich:deps.enrich});
