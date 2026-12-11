@@ -2055,12 +2055,19 @@
   function buyerSelectionRoles(profile={}){
     return [...new Set(['Executive leadership','Procurement Director',...buyerRoleTitles(profile.decisionMakers)])].slice(0,16);
   }
+  const NORDIC_ROLE_ALIAS_CACHE=new Map();
+  function nordicRoleAliasesLower(role){
+    const compute=()=>[...new Set(LOCAL_ROLE_MARKETS.flatMap(market=>localBuyerRoleAliases(role,market)))].map(value=>value.toLowerCase());
+    if(typeof role!=='string')return compute();
+    if(!NORDIC_ROLE_ALIAS_CACHE.has(role)){if(NORDIC_ROLE_ALIAS_CACHE.size>=2000)NORDIC_ROLE_ALIAS_CACHE.clear();NORDIC_ROLE_ALIAS_CACHE.set(role,compute());}
+    return NORDIC_ROLE_ALIAS_CACHE.get(role);
+  }
   function roleRelevance(person,roles){
     const title=clean(person?.title).toLowerCase();if(!title)return null;
     let best=null;
     roles.forEach((role,index)=>{
       if(role==='Executive leadership'&&!isExecutiveBuyer(person))return;
-      const normalizedRole=clean(role).toLowerCase();const aliases=[...new Set(LOCAL_ROLE_MARKETS.flatMap(market=>localBuyerRoleAliases(role,market)))].map(value=>value.toLowerCase());
+      const normalizedRole=clean(role).toLowerCase();const aliases=nordicRoleAliasesLower(role);
       // Nordic buying-function titles (owner decision 9 Dec 2026, benchmark 10 Dec): on contractor sites the
       // estimators and tender managers (Beregner, Kalkulationschef, Tilbudsansvarlig, Kalkylator, Anbudsansvarlig)
       // request and compare subcontract quotes, so they fill the procurement role; Indkøbsleder-style purchasing
@@ -2113,7 +2120,17 @@
   const LOCAL_ROLE_MARKETS=['Sweden','Denmark','Norway'];
   function norwegianMarket(market=''){return marketRule(market)?.code==='no'||/norway|norge|norsk|oslo|bergen|trondheim|stavanger/i.test(String(market));}
   function danishMarket(market=''){return marketRule(market)?.code==='dk';}
+  // Pure in (role, market) and called for every person x role x market during buyer scoring: profiled 11 Dec 2026 as
+  // the largest CPU cost of a buyer run (localBuyerRoleAliases + clean ~25% of a paid-cohort run). Results are cached
+  // per string pair and handed out as copies, so callers can still change what they receive.
+  const ROLE_ALIAS_CACHE=new Map(),ROLE_ALIAS_CACHE_LIMIT=2000;
   function localBuyerRoleAliases(role='',market=''){
+    if(typeof role!=='string'||typeof market!=='string')return computeLocalBuyerRoleAliases(role,market);
+    const key=role+'\u0000'+market;let cached=ROLE_ALIAS_CACHE.get(key);
+    if(!cached){cached=computeLocalBuyerRoleAliases(role,market);if(ROLE_ALIAS_CACHE.size>=ROLE_ALIAS_CACHE_LIMIT)ROLE_ALIAS_CACHE.clear();ROLE_ALIAS_CACHE.set(key,cached);}
+    return [...cached];
+  }
+  function computeLocalBuyerRoleAliases(role='',market=''){
     if(role==='Executive leadership')return ['CEO','Chief Executive Officer','COO','Chief Operating Officer','Managing Director','Division Head','Head of Business Area','Business Area Director','Senior Vice President, Business Area','Direktör, Affärsområde','President','Owner','Managing Partner',...(/sweden|svensk/i.test(clean(market))?['Verkställande direktör','Koncernchef','Affärsområdeschef']:norwegianMarket(market)?['Daglig leder','Administrerende direktør','Adm. dir.','Styreleder']:[]),...(danishMarket(market)?['Administrerende direktør','Adm. direktør','Direktør','Ejer','Indehaver','Medejer']:[])];
     const value=clean(role),aliases=[value],swedish=/sweden|svensk|gällivare|malmberget|kiruna|stockholm/i.test(clean(market));
     // Equivalent functional leadership titles share role fit in every market.
