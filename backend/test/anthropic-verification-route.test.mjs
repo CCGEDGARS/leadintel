@@ -18,6 +18,15 @@ async function fixture(){
  await env.DB.prepare("INSERT INTO workspace_ai_integrations VALUES('w1','anthropic',?,'existing-model',1,NULL,NULL)").bind(encrypted).run();
  return env;
 }
+test('a pasted key with spaces, line breaks and invisible characters reaches the provider cleaned',async()=>{
+ const env=await fixture();const previous=globalThis.fetch;let sentKey='';
+ globalThis.fetch=async(url,options)=>{sentKey=options.headers['x-api-key'];return Response.json({error:{type:'invalid_request_error',message:'Your credit balance is too low.'}},{status:400});};
+ try{
+  const request=new Request('https://api.test/api/integrations/ai/provider?workspace_id=w1',{method:'PUT',headers:{Cookie:'leadintel_session=session','Content-Type':'application/json'},body:JSON.stringify({provider:'anthropic',model:'claude-sonnet-5-5',api_key:' sk-ant- sec​ret\n⁠key ﻿'})});
+  await handleAiRoute(request,env);
+  assert.equal(sentKey,'sk-ant-secretkey');
+ }finally{globalThis.fetch=previous;env.DB.raw.close();}
+});
 test('PUT and PATCH preserve the existing credential/model when Anthropic rejects verification',async()=>{
  const env=await fixture();const before=env.DB.raw.prepare('SELECT * FROM workspace_ai_integrations').get();const previous=globalThis.fetch;
  globalThis.fetch=async()=>Response.json({error:{type:'invalid_request_error',message:'Your credit balance is too low to access the Anthropic API. sk-ant-secret'}},{status:400});

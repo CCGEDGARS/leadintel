@@ -82,7 +82,11 @@ function validateModel(provider,value){
   if(!model||model.length>160||/[\r\n]/.test(model))throw new Error('AI provider model is invalid');return model;
 }
 function validateApiKey(value){
-  const apiKey=String(value||'').trim();if(apiKey.length<8||apiKey.length>8192||/[\r\n]/.test(apiKey))throw new Error('A valid AI provider API key is required');return apiKey;
+  // Provider API keys never contain whitespace: strip every space, line break and
+  // invisible character a copy-paste can pick up, instead of sending a mangled key
+  // to the provider and surfacing a 401 the user cannot explain.
+  const apiKey=String(value||'').replace(/[\s​-‍⁠﻿]+/g,'');
+  if(apiKey.length<8||apiKey.length>8192)throw new Error('A valid AI provider API key is required');return apiKey;
 }
 function keyHint(apiKey){return `••••${String(apiKey).slice(-4)}`;}
 function providerStatus(rows,role){
