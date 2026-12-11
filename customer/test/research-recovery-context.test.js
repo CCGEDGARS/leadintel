@@ -110,6 +110,13 @@ test('retained previous research keeps the fingerprint of the run it came from a
  assert.match(fn('strategyHandoffModel','function renderStrategyHandoff'),/^function strategyHandoffModel\(\)\{\s*syncResearchContextStale\(\);/);
 });
 
+test('a run with no new evidence restores the uncovered-signal record with the prior fingerprint',()=>{
+ // The fingerprint was already advanced when the added signal was accepted, so a
+ // cancelled or failed rerun must not permanently clear researchSignalGaps.
+ assert.match(app,/signalGaps:\[\.\.\.\(state\.market\.researchSignalGaps\|\|\[\]\)\]/);
+ assert.match(app,/researchContextStale=true;state\.market\.researchSignalGaps=previous\.signalGaps;/);
+});
+
 test('preexisting digests from the two reviewed-answer spellings survive reference migration only for the original targeting',()=>{
  const {state,ctx}=opportunityRecovery();
  state.approved=true;state.market.strategyApproved=true;

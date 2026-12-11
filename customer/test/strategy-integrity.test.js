@@ -16,4 +16,40 @@ test('bounded digest uses SHA-256 for Unicode and long evidence',()=>{assert.equ
 module.exports={state,approved};
 test('legacy active reference revisions remain material until portfolio migration',()=>{const s=approved();s.referenceCustomers={activated:true,activeIds:['r1'],fingerprint:'legacy-v1',rows:[{id:'r1',website:'https://customer.example'}],dna:{industry:'Clinical'}};s.market.strategyApproval=I.approval(s);s.referenceCustomers.fingerprint='legacy-v2';assert.equal(I.status(s).current,false);});
 test('editing an unpublished working draft does not replace the reviewed active reference contract',()=>{const s=approved();s.referenceCustomers={activated:true,publishedModel:{active:true,fingerprint:'published-v1',dna:{industry:'Clinical'}},rows:[{id:'draft'}]};s.market.strategyApproval=I.approval(s);s.referenceCustomers.rows[0].name='New draft';s.referenceCustomers.draftDirty=true;assert.equal(I.status(s).current,true);});
+function researched(){const s=state();s.market.researchContextFingerprint=I.researchFingerprint(s);return s;}
+test('a matching research fingerprint keeps saved research current',()=>{const s=researched();assert.equal(I.researchContext(s,null).stale,false);});
+test('adding one buying signal keeps saved research and names the uncovered signal',()=>{
+ const s=researched();
+ s.market.signals.push({id:'custom-halls',name:'New hall, warehouse or industrial building projects',active:true,weight:5,keywords:'new hall; warehouse; industrial building'});
+ const context=I.researchContext(s,null);
+ assert.equal(context.stale,false);
+ assert.equal(context.addedSignal.id,'custom-halls');
+ assert.equal(context.fingerprint,I.researchFingerprint(s));
+});
+test('activating a signal that was inactive at research time keeps saved research',()=>{
+ const s=state();
+ s.market.signals.push({id:'tenders',name:'Tender activity',active:false,weight:5,keywords:'tender'});
+ s.market.researchContextFingerprint=I.researchFingerprint(s);
+ s.market.signals[1].active=true;
+ const context=I.researchContext(s,null);
+ assert.equal(context.stale,false);
+ assert.equal(context.addedSignal.id,'tenders');
+});
+test('editing an existing signal or adding two signals still invalidates research',()=>{
+ const edited=researched();edited.market.signals[0].keywords='funding';
+ assert.equal(I.researchContext(edited,null).stale,true);
+ const twoAdded=researched();
+ twoAdded.market.signals.push({id:'a1',name:'A',active:true,weight:5,keywords:'a'},{id:'a2',name:'B',active:true,weight:5,keywords:'b'});
+ assert.equal(I.researchContext(twoAdded,null).stale,true);
+ const addedAndEdited=researched();
+ addedAndEdited.market.signals.push({id:'a1',name:'A',active:true,weight:5,keywords:'a'});
+ addedAndEdited.market.signals[0].weight=1;
+ assert.equal(I.researchContext(addedAndEdited,null).stale,true);
+});
+test('an added signal does not revive research invalidated by a profile change',()=>{
+ const s=researched();
+ s.market.signals.push({id:'a1',name:'A',active:true,weight:5,keywords:'a'});
+ s.profile.priorityOffers='Steel fabrication and installation';
+ assert.equal(I.researchContext(s,null).stale,true);
+});
 test('a changed material revision explains staleness even after an edit cleared the approval flag',()=>{const s=approved();s.market.signals[0].weight=1;s.market.strategyApproved=false;assert.equal(I.status(s).code,'strategy_stale');assert.match(I.status(s).reason,/review|activate/i);});
