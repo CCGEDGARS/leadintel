@@ -434,7 +434,15 @@
     const status=typeof error?.status==='number'&&Number.isInteger(error.status)&&error.status>=100&&error.status<=599?`HTTP ${error.status}`:'';
     const code=typeof error?.code==='string'&&/^[a-z][a-z0-9_]{0,63}$/.test(error.code)?error.code:'';
     const name=typeof error?.name==='string'&&/^(?:Error|TypeError|RangeError|SyntaxError|ReferenceError|URIError|EvalError|AggregateError|AbortError|TimeoutError|QuotaExceededError|InvalidStateError|DataError|SecurityError|NetworkError|UnknownError)$/.test(error.name)?error.name:'Error';
-    return [status,code,name].filter(Boolean).join(' · ');
+    // The server's own reason ("Invalid customer state", a guard message) is
+    // the one detail that lets anyone fix a failing save; dropping it left
+    // only "Sync failed · retry save" on screen. Raw messages can carry
+    // emails, tokens, URLs or markup (workspace-save-diagnostics tests), so
+    // only a message made of plain words and basic punctuation is shown; one
+    // with @, =, /, quotes or angle brackets is withheld as before.
+    const text=String(error?.message||'').replace(/\s+/g,' ').trim().slice(0,160);
+    const reason=/^[A-Za-z0-9 .,:;'()…%-]{1,160}$/.test(text)&&!/\d{5,}/.test(text)?text:'';
+    return [status,code,name,reason].filter(Boolean).join(' · ');
   }
   function persistenceLabel(){if(root.LeadIntelServerBridge?.conflict)return "Sync conflict · local and server versions preserved";if(saveInFlight())return "Saving workspace…";if(saveError)return `${saveError} · changes kept in this browser${saveDiagnostic?` · Details: ${saveDiagnostic}`:""}`;if(!hasMeaningfulWorkspaceData()&&!hasUnsavedChanges())return "New workspace · ready";if(!isExplicitlySaved())return "Unsaved draft · saving shortly";if(hasUnsavedChanges())return "Unsaved changes · saving shortly";return isBrowserOnlySnapshot()?"Saved in this browser · cloud sync pending":"Saved automatically to LeadIntel";}
   function renderPersistenceStatus(){if(!saveError)saveDiagnostic="";const label=persistenceLabel();const status=root.document?.querySelector?.(".autosave");if(status)status.innerHTML=`<i></i>${label}`;const visibleStatus=root.document?.getElementById?.("workspace-save-state");if(visibleStatus){visibleStatus.textContent=label;visibleStatus.title=saveError?saveDiagnostic:"";}const bar=root.document?.querySelector?.(".workspace-save-bar");if(bar)bar.dataset.state=saveError?"error":saveInFlight()?"saving":hasUnsavedChanges()?"unsaved":isExplicitlySaved()?"saved":"new";const button=root.document?.getElementById?.("save-workspace");if(button){button.textContent=saveInFlight()?"Saving…":root.LeadIntelServerBridge?.conflict?"Keep my local changes":saveError?"Retry save":"Save now";button.disabled=saveInFlight()||(!saveError&&!root.LeadIntelServerBridge?.conflict&&!hasUnsavedChanges()&&!isBrowserOnlySnapshot()&&!root.localStorage?.getItem(DIRTY_KEY)&&!root.localStorage?.getItem(RESET_PENDING_KEY)&&!root.localStorage?.getItem(WRITE_ACK_KEY)&&!root.sessionStorage?.getItem(WRITE_ACK_KEY));}}

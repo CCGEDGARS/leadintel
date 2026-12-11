@@ -45,7 +45,16 @@ async function update(){
     if(!persistence?.hasUnsavedChanges)throw Error('Workspace is still loading. Try Update now again in a moment.');
     if(persistence.hasUnsavedChanges()){
       notice('Saving your changes before updating…');
-      if(!await persistence.saveWorkspace({automatic:true})||persistence.hasUnsavedChanges())throw Error('Save your changes before updating. They are still kept in this browser.');
+      const saved=await persistence.saveWorkspace({automatic:true});
+      if(!saved||persistence.hasUnsavedChanges()){
+        // A sync conflict blocks every cloud save, and the fix for the
+        // conflict may be in the update itself: requiring the save first
+        // deadlocks the page. Local changes live in browser storage and
+        // survive the navigation, so update anyway and let the new version
+        // resolve the conflict.
+        if(!root.LeadIntelServerBridge?.conflict)throw Error('Save your changes before updating. They are still kept in this browser.');
+        notice('Cloud sync is blocked by a sync conflict. Updating anyway — your changes stay in this browser; resolve the conflict after the update.');
+      }
     }
     const url=new URL(root.location.href);url.searchParams.set('release',available);root.location.assign(url.href);return true;
   }catch(error){notice(error.message||'Unable to update. Your changes are preserved.');return false;}finally{updating=false;button.disabled=false;}

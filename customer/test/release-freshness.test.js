@@ -67,3 +67,19 @@ test('a release that names its backend commit is offered only once the Worker re
  h.context.fetch=async url=>{if(String(url).includes('/api/health')){healthCalls++;return {ok:true,json:async()=>({status:'ok',release_sha:worker})};}return {ok:true,json:async()=>({service:'leadintel-customer',commit:NEW,backend_commit:BACKEND})};};
  worker=BACKEND;assert.equal(await h.api.check(),true);assert.match(h.dom.window.document.querySelector('#leadintel-release-notice').textContent,/Update available/);assert.ok(healthCalls>=2);
 });
+
+test('a sync conflict no longer deadlocks the update: navigation proceeds with local changes kept in the browser',async t=>{
+ const h=harness();t.after(()=>h.dom.window.close());await h.api.check();
+ // Conflict: automatic save is refused, yet the update must not be blocked,
+ // because the conflict fix may be in the update itself and local work
+ // survives the navigation in browser storage.
+ h.context.LeadIntelServerBridge={conflict:true};
+ h.context.LeadIntelWorkspacePersistence={hasUnsavedChanges:()=>true,saveWorkspace:async()=>false};
+ assert.equal(await h.api.update(),true);
+ assert.equal(new URL(h.navigation[0]).searchParams.get('release'),NEW);
+ // Without a conflict, a failed save still blocks the update as before.
+ const h2=harness();t.after(()=>h2.dom.window.close());await h2.api.check();
+ h2.context.LeadIntelServerBridge={conflict:false};
+ h2.context.LeadIntelWorkspacePersistence={hasUnsavedChanges:()=>true,saveWorkspace:async()=>false};
+ assert.equal(await h2.api.update(),false);assert.equal(h2.navigation.length,0);
+});

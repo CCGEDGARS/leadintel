@@ -171,3 +171,32 @@ test('returning to a tab refreshes a stale clean workspace and reconciles dirty 
     await quiet.run();assert.deepEqual(quiet.calls,{saves:0,reloads:0,checks:0});
   }
 });
+
+test('a single-member workspace auto-resolves a conflict once per server version; shared workspaces never do',()=>{
+ const start=bridge.indexOf('const autoResolveAttempts');assert.ok(start>=0);
+ const rest=bridge.slice(start),end=rest.indexOf('\n  async function enterConflict(');assert.ok(end>0);
+ const scope={workspaces:[{id:'w',member_count:1},{id:'shared',member_count:3}],workspace:{id:'w'}};
+ const eligible=new Function('bridge',rest.slice(0,end)+'\nreturn autoResolveEligible;')(scope);
+ assert.equal(eligible({version:7}),true,'first conflict on a single-member workspace auto-resolves');
+ assert.equal(eligible({version:7}),false,'the same server version is attempted only once');
+ assert.equal(eligible({version:8}),true,'a new server version gets one fresh attempt');
+ scope.workspace={id:'shared'};
+ assert.equal(eligible({version:7}),false,'a workspace with other members never auto-resolves');
+ scope.workspace={id:'unknown'};
+ assert.equal(eligible({version:7}),false,'an unknown member count never auto-resolves');
+ // The conflict path starts the automatic keep-local resolution and keeps the manual card as fallback.
+ const conflictBlock=bridge.slice(bridge.indexOf('async function enterConflict('),bridge.indexOf('async function init('));
+ assert.match(conflictBlock,/autoResolveEligible\(bridge\.conflictState\)/);
+ assert.match(conflictBlock,/resolveConflictKeepLocal\(\)/);
+});
+
+test('the save diagnostic carries the server reason with secrets redacted',()=>{
+ const persistence=fs.readFileSync(path.join(__dirname,'..','workspace-persistence.js'),'utf8');
+ const start=persistence.indexOf('function persistenceDiagnostic(');assert.ok(start>=0);
+ const rest=persistence.slice(start),end=rest.indexOf('\n  function persistenceLabel(');assert.ok(end>0);
+ const diagnostic=new Function(rest.slice(0,end)+'\nreturn persistenceDiagnostic;')();
+ const detail=diagnostic(Object.assign(new Error('Invalid customer state: approved template originals changed'),{status:400,code:'workspace_http_400'}));
+ assert.match(detail,/HTTP 400/);
+ assert.match(detail,/Invalid customer state: approved template originals changed/);
+ assert.doesNotMatch(diagnostic(new Error('failed api_key=sk-12345 token: abc')),/sk-12345|abc/);
+});
