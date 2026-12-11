@@ -177,3 +177,15 @@ test('company discovery honors an explicitly selected grounded researcher before
  assert.equal((await search('manufacturers'))[0].searchProvider,'perplexity');
  assert.deepEqual(trace.map(r=>[r.provider,r.status]),[['gemini','succeeded'],['gemini','failed'],['perplexity','succeeded']]);
 });
+
+// 11 Dec 2026 (Edgars: deep research jobs AI first): an AI-first owner still sends LinkedIn profile searches to Firecrawl first.
+test('AI-first search keeps LinkedIn profile queries on Firecrawl first and other queries on the AI researcher',async()=>{
+ const sent=[];let groundedCalls=0;
+ const search=createBuyerSourceSearch({},'w',{purpose:'assistant_research',preferGrounded:true,credential:async()=>({apiKey:'fixture'}),perplexityCredential:async()=>KEY,
+  grounded:async()=>{groundedCalls++;return {status:'complete',provider:'anthropic',attempts:[{provider:'anthropic',status:'complete',resultCount:1}],results:[{url:'https://example.org/market',title:'Market'}]};},
+  fetchImpl:route({sent,perplexity:()=>Response.json({results:results(1)}),firecrawl:()=>Response.json({success:true,data:{web:firecrawlRows}})})});
+ const market=await search('Danish structural steel market 2026');
+ assert.equal(market[0].url,'https://example.org/market');assert.equal(groundedCalls,1);assert.deepEqual(sent,[]);
+ const people=await search('site:linkedin.com/in "Head of Procurement" North Works');
+ assert.equal(people[0].url,'https://example.com/team');assert.deepEqual(sent,['firecrawl']);assert.equal(groundedCalls,1,'LinkedIn query never went to the AI first');
+});

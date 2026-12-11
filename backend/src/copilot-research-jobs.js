@@ -4,6 +4,7 @@ import {redactProtectedData,sanitizeExternalResearchQuery} from './copilot-secur
 import {copilotResearchUrls} from './copilot-mentor.js';
 import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {readPublicBuyerPage,searchWorkspaceApolloPeople} from './service-integrations.js';
+import {workspaceResearchRoles} from './ai-task-routing.js';
 import {productionProvider,runCopilotTurn} from './copilot-service.js';
 import {usageCostUsd,groundedAttemptUsd} from './company-list-spend.js';
 import {referenceResearchRequested,resolveReferenceResearchScope,researchDeclined} from './copilot-research-scope.js';
@@ -125,7 +126,11 @@ export async function runCopilotResearchJobs(env,{jobId,now=Date.now(),windowMs=
   const metered=async options=>{const p=await provider();if(!p)return null;const result=await p.generate(options);addJobSpend(state,usageCostUsd(result?.model,result?.usage));return result;};
   const budgetStop=async()=>{const spend=state.spend||{budget_usd:LIMITS.budgetUsd,estimated_usd:0};state.label='Budget checkpoint reached; completed checks are saved';state.answer=`Public research reached its $${spend.budget_usd} AI budget checkpoint (about $${spend.estimated_usd.toFixed(2)} spent). Saved sources are retained; continue to approve another $${LIMITS.budgetUsd}.`;await checkpoint('incomplete');};
   const record=tool=>{state.tools.push({...tool,at:new Date().toISOString()});state.tools=state.tools.slice(-90);};
-  const search=services.search||createBuyerSourceSearch(env,row.workspace_id,{purpose:'assistant_research',guard,observe:record,signal:controller.signal,afterGrounded:groundedSpendHook(state)});
+  // 11 Dec 2026 (Edgars chose "deep jobs AI-first"): like Step 4, the workspace's AI researcher searches first when the
+  // main researcher is an AI; Perplexity and Firecrawl follow only when it finds nothing. LinkedIn profile searches keep
+  // Firecrawl first (buyer-source-search.js). AI searches join the job spend, so the $5 checkpoint still holds.
+  const aiFirst=!services.search&&await workspaceResearchRoles(env,row.workspace_id).then(roles=>Boolean(roles.main&&roles.main!=='perplexity'&&roles.connected.includes(roles.main))).catch(()=>false);
+  const search=services.search||createBuyerSourceSearch(env,row.workspace_id,{purpose:'assistant_research',guard,observe:record,signal:controller.signal,afterGrounded:groundedSpendHook(state),preferGrounded:aiFirst});
   try{
    await guard();
    if(clock()>=row.deadline_at){state.label='Research time limit reached; completed checks are saved';state.answer='Public research reached its time limit. Saved sources are retained; continue unfinished checks when ready.';await checkpoint('incomplete');return [await readCopilotResearchJob(env,row.workspace_id,row.id)];}
