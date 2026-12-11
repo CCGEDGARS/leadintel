@@ -126,13 +126,15 @@ permissions:
 jobs:
   # Measured 11 Dec 2026: one job ran ~2,800 tests in 7.0-9.7 minutes against a 10-minute limit, and a main run was
   # killed at the limit. The suite is CPU-bound (24.7 file-minutes on a 4-core runner), so it is split into three
-  # shards that run in parallel; each shard has the full 10 minutes. `verify` keeps its name for anything that
-  # requires that check, and only passes when every shard passed.
+  # shards, each with its own 10 minutes. AGENTS.md (working speed rule 5) says test suites run sequentially, never
+  # in parallel, so the shards run one after another (max-parallel: 1) until the owner allows parallel CI shards.
+  # `verify` keeps its name for anything that requires that check, and only passes when every shard passed.
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         shard: [1, 2, 3]
     defaults:
