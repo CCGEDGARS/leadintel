@@ -63,13 +63,14 @@ export const FIX_HINTS=Object.freeze({
   delivery_unconfirmed:'A send left in an unknown state. Follow the reconciliation steps in the reliability runbook before any retry, so nothing is sent twice.',
   run_failed:'A research run failed. Open the run\u2019s error below, check whether the cause is a provider problem (key, quota) or a site that blocks scraping, and re-run after fixing it.',
   run_incomplete:'A company list stopped before its target (often storage full or budget checkpoint). Check the last_error and the workspace\u2019s storage plan.',
+  production_watch:'The hourly production watch found a background task that stopped, keeps failing or never finishes, or an email stuck in sending. The message names the task; check Workers Logs for that task, and for a stuck send follow the delivery reconciliation steps before any retry.',
   scheduler_failed:'A background task crashed. Check Workers Logs around this time; the production watch issue may already name it.',
   outreach_failed:'A queued outreach message failed. Check the mailbox connection for this workspace and the error code before releasing the queue.'
 });
 
 const CATEGORY_STEP=Object.freeze({
   run_failed:'Research',run_incomplete:'Companies',buyer_run_failed:'Buyers',provider_auth:'Providers',provider_quota:'Providers',provider_error:'Providers',
-  delivery_unconfirmed:'Delivery',outreach_failed:'Delivery',sync_conflict:'Workspace sync',slow_save:'Workspace sync',save_size:'Workspace sync',uncaught_exception:'Platform',scheduler_failed:'Platform',monitoring_failed:'Monitoring'
+  delivery_unconfirmed:'Delivery',outreach_failed:'Delivery',sync_conflict:'Workspace sync',slow_save:'Workspace sync',save_size:'Workspace sync',uncaught_exception:'Platform',scheduler_failed:'Platform',production_watch:'Platform',monitoring_failed:'Monitoring'
 });
 
 const PROVIDER_EVENT_CATEGORY=Object.freeze({
