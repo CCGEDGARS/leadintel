@@ -88,6 +88,16 @@ test('a contact page without staff cards gives no roster',()=>{
  assert.deepEqual(officialStaffRoster([page],input,[],websiteOfficialStaff(page,input)),[]);
 });
 
+// Found live on cphsteel.dk/kontakt-os, 11 Dec 2026: the page also carries a "Medarbejdere" heading, so it counts as a
+// staff directory, and the "Kontaktdata" address heading over "CPH Steel A/S" was saved as roster person 15 of 14.
+test('a company legal name under a heading never becomes a roster person, even on a staff directory page',()=>{
+ const page={url:'https://firma.example/kontakt',sourceRead:true,markdown:'# Kontakt\n\n#### Kontaktdata\n\nFirma A/S\n\nVej 1\n\n## Medarbejdere\n\n### Morten Rosenberg\nDirektør\n[mr@firma.example](mailto:mr@firma.example)\n\n### Tom Larsen\nTilbudsansvarlig\n[tl@firma.example](mailto:tl@firma.example)'};
+ const input={company:'Firma A/S',domain:'firma.example'};
+ const roster=officialStaffRoster([page],input,[],websiteOfficialStaff(page,input));
+ assert.ok(!roster.some(p=>/Kontaktdata|Firma A\/S/.test(p.name+' '+p.title)),'address heading read as a person');
+ assert.ok(['Morten Rosenberg','Tom Larsen'].every(name=>roster.some(p=>p.name===name)));
+});
+
 // Found live on vesti-olsen.dk, 10 Dec 2026: the homepage's "## VI BYGGER I HELE LANDET" heading and the
 // sentence under it ("... har gode kompetencer indenfor erhvervsbyggeri og projektering.") were saved as a
 // person in the top 10. A Nordic role word inside a sentence is not a staff role.

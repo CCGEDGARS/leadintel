@@ -84,7 +84,9 @@ export function officialStaffRoster(pages,candidate,previous=[],contacts=[]){
    if(!/^\p{Lu}[\p{L}’'.-]+(?:\s+[\p{L}’'.-]+){0,4}$/u.test(name)||
       /\b(?:our|meet|team|staff|leadership|contact|services?|department|manager|founders?|privacy|cookies?|preferences|navigation|about|hours|support|marketing|sales)\b/i.test(name))continue;
    // A contact page also has address and section headings ("Kontaktdata" over "CPH Steel A/S"): there only a full name counts.
-   if(!directoryPage&&(!D.hasFullBuyerName(name)||/(?:^|\s)(?:A\/S|ApS|AB|AS|ASA|Oy|Ltd|GmbH|Inc)\.?$/u.test(title)))continue;
+   // A heading over a company's legal name is an address block on any page, staff directories included (cphsteel.dk/kontakt-os, 11 Dec 2026).
+   if(/(?:^|\s)(?:A\/S|ApS|AB|AS|ASA|Oy|Ltd|GmbH|Inc)\.?$/u.test(title))continue;
+   if(!directoryPage&&!D.hasFullBuyerName(name))continue;
    if(!/^[\p{L}][\p{L} &/,’'()-]{1,95}$/u.test(title)||title.split(/\s+/).length>10||
       /^(?:read|meet|view|learn|click|contact us|our staff|our team)\b/i.test(title))continue;
    roster.push({name,title,url:page.url});
