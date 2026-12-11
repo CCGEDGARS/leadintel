@@ -670,7 +670,10 @@
     const name=clean(person.publicName||person.name),digits=clean(person.publicPhone).replace(/\D/g,'');
     if(!name||digits.length<8||normalizeUrl(row.url||row.metadata?.sourceURL)!==normalizeUrl(person.publicPhoneUrl))return false;
     const body=withoutInlineData(String(row.markdown||row.content||'')),at=body.indexOf(name);if(at<0)return false;
-    const card=body.slice(at+name.length,at+name.length+700).split(/\n\s*(?:#{1,6}\s|\[?!\[)/)[0];
+    let card=body.slice(at+name.length,at+name.length+700).split(/\n\s*(?:#{1,6}\s|\[?!\[)/)[0];
+    // A one-link card ("[**Name** Projektleder 20 45 85 67](profile)", vesti-olsen.dk 11 Dec 2026) prints its role and
+    // number inside the link label: the rest of that label is the card's title line and number line.
+    card=card.replace(/^\*{0,2}[ \t]+([^\]\n]*?)[ \t]+(\+?\d[\d \u00a0]{6,18}\d)\]\([^)\s]*\)/u,(all,role,phone)=>`\n${role}\n${phone}`);
     // A card is the name, its title and contact lines. The number must stand on a line of its own (optionally with the
     // card's address) within the first four lines; prose ("For interviews, contact the press office on …") never counts.
     const lines=card.replace(/^\*{0,2}\]\([^)\s]*\)/,'').split(/\r?\n/).map(line=>clean(line.replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_]/g,''))).filter(Boolean).slice(0,4);

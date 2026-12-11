@@ -188,3 +188,15 @@ test('one-link staff cards keep their own role and phone and never take the next
  // Saved inventories parsed before this fix (with the garbled cards) must be re-read, not reused for 30 days.
  assert.notEqual(D.OFFICIAL_CONTACT_RESEARCH_POLICY.readerVersion,'20261210-anchor-lines-v2');
 });
+
+test('a phone printed inside a one-link staff card stays attributed when the page is read again',()=>{
+ // Live vesti-olsen.dk/kontakt Find buyers runs on 11 Dec 2026 found the number in the inventory, then the phone recheck
+ // read "** Projektleder 20 45 85 67](profile)" as one line and dropped every published direct line as not attributed.
+ const url='https://www.vesti-olsen.dk/kontakt/';
+ const markdown=['## Projektledelse','[**Jan Knudsen** Beregner](https://www.vesti-olsen.dk/medarbejdere/jan-knudsen/)','[**Mike Madsen** Projektleder 20 45 85 67](https://www.vesti-olsen.dk/medarbejdere/mike-madsen/)','[mm@vesti-olsen.dk](mailto:mm@vesti-olsen.dk)','[**Claus Bruun** Projektchef 23 41 86 58](https://www.vesti-olsen.dk/medarbejdere/claus-bruun/)'].join('\n');
+ const person=(name,title,phone)=>({id:name,name,title,organization:'Vesti Olsen',publicNameUrl:url,companyContactSource:'official_staff',publicPhone:phone,publicPhoneUrl:url});
+ const [mike,jan]=D.matchPublicBuyerDetails([person('Mike Madsen','Projektleder','20 45 85 67'),person('Jan Knudsen','Beregner','23 41 86 58')],[{url,markdown,sourceRead:true,extractedAt:new Date().toISOString()}],'vesti-olsen.dk','Vesti Olsen');
+ assert.equal(mike.publicPhone,'20 45 85 67');assert.equal(mike.publicPhoneSourceCheck.status,'attributed');assert.match(mike.publicPhoneEvidence.quote,/20 45 85 67/);
+ // The next card's number is never given to a card that prints none.
+ assert.equal(jan.publicPhone,'');
+});
