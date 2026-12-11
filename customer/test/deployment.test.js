@@ -89,3 +89,10 @@ test('production root is the invitation-only sign-in page: no legacy chooser, wo
   assert.match(rootIndex, /response\.ok\)location\.replace\('\/customer\/'\)/);
   assert.match(legacyV2Index, /location\.replace\(['"]\/customer\/['"]\)/);
 });
+
+test('the /api proxy runs in Frankfurt, next to the EU database, not in the US default region', () => {
+  // Measured 11 Dec 2026: the proxy ran in iad1 (Washington) while the D1 primary is in Warsaw, so every database read
+  // from a request crossed the Atlantic (~110-140 ms each). fra1 keeps the proxy, Worker and database in Europe.
+  const liveConfig = JSON.parse(fs.readFileSync(path.join(root, 'customer/vercel.json'), 'utf8'));
+  assert.deepEqual(liveConfig.regions, ['fra1']);
+});
