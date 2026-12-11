@@ -1,6 +1,6 @@
 import {removeUnavailableMaterials,packMaterialPayload,materialWriteGuard} from './company-material-cleanup.js';
 import {messageBatch} from './message-operation-authority.js';
-import {WORKSPACE_RECORD_CODEC,MAX_WORKSPACE_TRANSFER_BYTES,preparePayloadRecord,payloadRecordWrites,payloadRecordCleanup,readStoredPayload,readOwnedPayload} from './workspace-record-store.js';
+import {WORKSPACE_RECORD_CODEC,MAX_WORKSPACE_TRANSFER_BYTES,PIECES_FORMAT,preparePayloadRecord,preparePieceRecord,pieceRowWrites,payloadRecordWrites,payloadRecordCleanup,readStoredPayload,readOwnedPayload} from './workspace-record-store.js';
 import {flowProjectionStatements} from './saved-flow-store.js';
 import {validatePlatformOriginalScriptsWrite} from './original-scripts-policy.js';
 import stateBudget from '../../customer/state-budget.js';
@@ -17,7 +17,7 @@ export function normalizeCustomerPayload(payload){
 export function customerStateSize(payload){return encoder.encode(JSON.stringify(payload)).byteLength;}
 export function emptyCustomerState(workspaceId){return {workspace_id:String(workspaceId||''),schema_version:1,version:0,payload:{},updated_at:null};}
 export function validateCustomerStateWrite(current,{expectedVersion,schemaVersion,payload,maxBytes=MAX_CUSTOMER_STATE_BYTES}){
-  if(payload?.format==='leadintel-workspace-records-v1')throw Error('Stored workspace references cannot be submitted as customer state');
+  if(payload?.format==='leadintel-workspace-records-v1'||payload?.format===PIECES_FORMAT)throw Error('Stored workspace references cannot be submitted as customer state');
   const normalized=normalizeCustomerPayload(payload);const size=customerStateSize(normalized);if(size>maxBytes)throw new Error(maxBytes===MAX_CUSTOMER_STATE_BYTES?'Customer state exceeds 500 KB limit':'Workspace exceeds the 8 MB transfer limit');
   stateBudget.restoreFromSync(normalized); // Reject malformed references before persisting them.
   const actual=Number(current?.version)||0;const expected=Number(expectedVersion)||0;if(actual!==expected)return {conflict:true,current};
@@ -28,7 +28,7 @@ export async function getCustomerState(env,workspaceId){
   if(!row)return {...emptyCustomerState(workspaceId),state_codec:'workspace-sections-v1',bundle_codec:'workspace-bundle-v1',compression_codec:'workspace-lzw-v2',record_codec:WORKSPACE_RECORD_CODEC,max_sync_bytes:MAX_WORKSPACE_TRANSFER_BYTES};
   const owned=await readOwnedPayload(env,workspaceId,row);row=owned.row;const payload=normalizeCustomerPayload(owned.payload);
   await removeUnavailableMaterials(env,workspaceId,payload);
-  return {workspace_id:row.workspace_id,schema_version:Number(row.schema_version)||1,version:Number(row.version)||1,payload,record_backed:JSON.parse(row.payload_json||'{}')?.format==='leadintel-workspace-records-v1',updated_at:row.updated_at||null,state_codec:'workspace-sections-v1',bundle_codec:'workspace-bundle-v1',compression_codec:'workspace-lzw-v2',record_codec:WORKSPACE_RECORD_CODEC,max_sync_bytes:MAX_WORKSPACE_TRANSFER_BYTES};
+  return {workspace_id:row.workspace_id,schema_version:Number(row.schema_version)||1,version:Number(row.version)||1,payload,record_backed:['leadintel-workspace-records-v1',PIECES_FORMAT].includes(JSON.parse(row.payload_json||'{}')?.format),updated_at:row.updated_at||null,state_codec:'workspace-sections-v1',bundle_codec:'workspace-bundle-v1',compression_codec:'workspace-lzw-v2',record_codec:WORKSPACE_RECORD_CODEC,max_sync_bytes:MAX_WORKSPACE_TRANSFER_BYTES};
 }
 // Save telemetry: wall-clock milliseconds per phase plus payload sizes. Holds
 // only numbers and code-defined section names, never workspace content, so it
@@ -45,13 +45,26 @@ export function saveTimingSummary(timing){
   const kb=value=>Math.round((Number(value)||0)/1024);
   const phases=Object.entries(timing.phases||{}).map(([key,ms])=>`${key} ${ms}`).join(', ');
   const sections=Object.entries(timing.sections||{}).filter(([,size])=>size>=1024).sort((a,b)=>b[1]-a[1]).map(([key,size])=>`${key} ${kb(size)}`).join(', ');
-  return `save ${Number(timing.totalMs)||0}ms, wire ${kb(timing.wireBytes)}KB, raw ${kb(timing.restoredBytes)}KB, ${timing.parts||0} parts. ms: ${phases}. KB: ${sections}`;
+  const pieces=timing.pieces?` pieces ${timing.pieces.newPieces}/${timing.pieces.pieces} new (${kb(timing.pieces.newBytes)}KB).`:'';
+  return `save ${Number(timing.totalMs)||0}ms, wire ${kb(timing.wireBytes)}KB, raw ${kb(timing.restoredBytes)}KB, ${timing.parts||0} parts.${pieces} ms: ${phases}. KB: ${sections}`;
 }
 export function serverTimingHeader(timing){
   if(!timing)return '';
   return Object.entries(timing.phases||{}).map(([key,ms])=>`${key.replace(/[^a-z_]/gi,'')};dur=${Number(ms)||0}`).concat(`total;dur=${Number(timing.totalMs)||0}`).join(', ');
 }
-export async function putCustomerState(env,{workspaceId,userId,expectedVersion,schemaVersion,payload,role,allowFlowSwitch=false,trustedSnapshotOriginals=false,operationContext=null,operationAssertions=[],timing=null},retryMaterialRace=true){
+// First piece save of a workspace: read the new copy back and compare it with
+// what was saved. On any mismatch restore the previous stored copy (kept in
+// workspace_record_backups) as a new version and record the failure.
+async function verifyPieceConversion(env,{workspaceId,version,encoded,expected}){
+  let reason='';
+  try{const {payload}=await readOwnedPayload(env,workspaceId,{payload_json:encoded});if(JSON.stringify(payload)!==JSON.stringify(expected))reason='read-back differs from the saved workspace';}
+  catch(error){reason=String(error?.message||error).slice(0,160);}
+  if(!reason)return true;
+  await env.DB.prepare(`UPDATE customer_workspace_state SET payload_json=(SELECT payload_json FROM workspace_record_backups WHERE workspace_id=? ORDER BY id DESC LIMIT 1),version=version+1,updated_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND version=? AND EXISTS(SELECT 1 FROM workspace_record_backups WHERE workspace_id=?)`).bind(workspaceId,workspaceId,version,workspaceId).run();
+  try{const {recordPlatformError}=await import('./owner-errors.js');await recordPlatformError(env,{workspaceId,source:'sync',category:'piece_conversion_failed',errorCode:'piece_conversion_failed',route:'/api/customer/state',method:'PUT',httpStatus:500,message:'Workspace piece conversion rolled back: '+reason});}catch{}
+  return false;
+}
+export async function putCustomerState(env,{workspaceId,userId,expectedVersion,schemaVersion,payload,role,allowFlowSwitch=false,trustedSnapshotOriginals=false,operationContext=null,operationAssertions=[],timing=null,pieces=true},retryMaterialRace=true){
   const started=Date.now();let mark=started;const phase=name=>{if(!timing)return;const now=Date.now();timing.phases=timing.phases||{};timing.phases[name]=(timing.phases[name]||0)+(now-mark);mark=now;};
   if(timing)timing.wireBytes=customerStateSize(object(payload));
   const current=await getCustomerState(env,workspaceId);phase('read_current');const decision=validateCustomerStateWrite(current,{expectedVersion,schemaVersion,payload,maxBytes:MAX_WORKSPACE_TRANSFER_BYTES});if(decision.conflict){phase('validate');if(timing)timing.totalMs=Date.now()-started;return decision;}
@@ -63,7 +76,12 @@ export async function putCustomerState(env,{workspaceId,userId,expectedVersion,s
   // database snapshot. Browser payloads never receive this internal authority.
   if(!(allowFlowSwitch&&trustedSnapshotOriginals&&operationContext&&operationAssertions.length))await validatePlatformOriginalScriptsWrite(env,current.payload,restored,userId);
   phase('scripts');
-  const next=decision.next,record=await preparePayloadRecord(next.payload,{forceRecords:current.record_backed===true}),encoded=record.encoded;if(timing)timing.parts=record.chunks.length;phase('encode');
+  const next=decision.next;
+  // Pieces: big workspaces are stored as content-addressed pieces so a save only
+  // writes what changed. WORKSPACE_PIECES=off keeps the records-v1 path.
+  const usePieces=pieces&&env.WORKSPACE_PIECES!=='off'&&(current.record_backed===true||customerStateSize(next.payload)>384*1024);
+  const record=usePieces?await preparePieceRecord(env,workspaceId,restored,{restored:true,currentVersion:current.version}):await preparePayloadRecord(next.payload,{forceRecords:current.record_backed===true}),encoded=record.encoded;
+  if(timing){timing.parts=usePieces?record.rows.length:record.chunks.length;if(usePieces)timing.pieces=record.stats;}phase('encode');
   const projection=await flowProjectionStatements(env,workspaceId,current.payload,restored,encoded,next.version);
   let guardSql=projection.guard?' AND EXISTS(SELECT 1 FROM saved_flows WHERE workspace_id=? AND id=? AND revision=?)':'';
   const guardArgs=projection.guard?[workspaceId,projection.guard.id,projection.guard.revision]:[];
@@ -75,18 +93,39 @@ export async function putCustomerState(env,{workspaceId,userId,expectedVersion,s
   }else{
     statement=env.DB.prepare(`UPDATE customer_workspace_state SET schema_version=?,version=version+1,payload_json=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND version=?${guardSql}`).bind(next.schema_version,encoded,userId,workspaceId,current.version,...guardArgs);
   }
-  const chunks=payloadRecordWrites(env,workspaceId,record,'EXISTS(SELECT 1 FROM customer_workspace_state WHERE workspace_id=? AND version=? AND payload_json=?)',[workspaceId,next.version,encoded]);
-  const writes=[statement,...projection.writes];
-  if(record.chunks.length||current.record_codec&&customerStateSize(current.payload)>384*1024)writes.push(payloadRecordCleanup(env,workspaceId));
-  writes.push(...chunks);
+  let writes,backupIndex=-1;
+  if(usePieces){
+   // Manifest (version CAS) first, then cleanup frees replaced pieces, then the
+   // new pieces land only while that manifest is the committed one.
+   // The first piece save keeps the previous stored copy as a 7-day backup.
+   const backup=env.DB.prepare(`INSERT INTO workspace_record_backups(workspace_id,payload_json,reason) SELECT workspace_id,payload_json,'pieces-conversion' FROM customer_workspace_state WHERE workspace_id=? AND version=? AND COALESCE(json_extract(payload_json,'$.format'),'')<>'${PIECES_FORMAT}'`).bind(workspaceId,current.version);
+   writes=[backup,statement,...projection.writes,env.DB.prepare("DELETE FROM workspace_record_backups WHERE workspace_id=? AND created_at<datetime('now','-7 days')").bind(workspaceId),payloadRecordCleanup(env,workspaceId),...pieceRowWrites(env,workspaceId,record,'EXISTS(SELECT 1 FROM customer_workspace_state WHERE workspace_id=? AND version=? AND payload_json=?)',[workspaceId,next.version,encoded])];
+   backupIndex=0;
+  }else{
+   const chunks=payloadRecordWrites(env,workspaceId,record,'EXISTS(SELECT 1 FROM customer_workspace_state WHERE workspace_id=? AND version=? AND payload_json=?)',[workspaceId,next.version,encoded]);
+   writes=[statement,...projection.writes];
+   if(record.chunks.length||current.record_codec&&customerStateSize(current.payload)>384*1024)writes.push(payloadRecordCleanup(env,workspaceId));
+   writes.push(...chunks);
+  }
+  const statementIndex=writes.indexOf(statement);
   phase('prepare_writes');
-  const result=operationContext?(await messageBatch(env,operationContext,writes,operationAssertions)).slice(-writes.length)[0]:writes.length>1?(await env.DB.batch(writes))[0]:await statement.run();
+  let results;
+  try{results=operationContext?(await messageBatch(env,operationContext,writes,operationAssertions)).slice(-writes.length):writes.length>1?await env.DB.batch(writes):[await statement.run()];}
+  catch(error){
+   // Converting keeps the old copy as a backup, so it briefly needs room for
+   // both. A workspace near its quota keeps saving the old way instead.
+   if(usePieces&&/WORKSPACE_STORAGE_FULL/.test(String(error?.message||error))&&JSON.parse((await env.DB.prepare('SELECT payload_json FROM customer_workspace_state WHERE workspace_id=?').bind(workspaceId).first())?.payload_json||'{}')?.format!==PIECES_FORMAT)
+    return putCustomerState(env,{workspaceId,userId,expectedVersion,schemaVersion,payload,role,allowFlowSwitch,trustedSnapshotOriginals,operationContext,operationAssertions,timing,pieces:false},retryMaterialRace);
+   throw error;
+  }
+  const result=results[statementIndex];
   phase('write');if(timing)timing.totalMs=Date.now()-started;
   if(Number(result?.meta?.changes||0)<1){
     const latest=await getCustomerState(env,workspaceId);
-    if(libraryGuard&&retryMaterialRace&&latest.version===current.version){const retried=await putCustomerState(env,{workspaceId,userId,expectedVersion,schemaVersion,payload,role,allowFlowSwitch,trustedSnapshotOriginals,operationContext,operationAssertions,timing},false);if(timing)timing.totalMs=Date.now()-started;return retried;}
+    if(libraryGuard&&retryMaterialRace&&latest.version===current.version){const retried=await putCustomerState(env,{workspaceId,userId,expectedVersion,schemaVersion,payload,role,allowFlowSwitch,trustedSnapshotOriginals,operationContext,operationAssertions,timing,pieces},false);if(timing)timing.totalMs=Date.now()-started;return retried;}
     return {conflict:true,current:latest};
   }
+  if(usePieces&&Number(results[backupIndex]?.meta?.changes||0)>0)await verifyPieceConversion(env,{workspaceId,version:next.version,encoded,expected:record.restored});
   // Return the revision this CAS committed, never a later writer's payload.
   return {conflict:false,state:{workspace_id:workspaceId,...next,updated_at:null}};
 }

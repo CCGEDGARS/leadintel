@@ -15,7 +15,8 @@ test('research above 500 KB saves outside the workspace row and hydrates every f
  assert.deepEqual(await currentPayload(env,workspaceId),payload);
  const row=DB.raw.prepare('SELECT payload_json FROM customer_workspace_state WHERE workspace_id=?').get(workspaceId);
  assert.ok(Buffer.byteLength(row.payload_json)<500*1024);
- assert.ok(DB.raw.prepare('SELECT count(*) n FROM workspace_payload_records WHERE workspace_id=?').get(workspaceId).n>1);
+ assert.ok(DB.raw.prepare('SELECT count(*) n FROM workspace_payload_records WHERE workspace_id=?').get(workspaceId).n>=1);
+ assert.equal(JSON.parse(row.payload_json).format,'leadintel-workspace-pieces-v1');
  const other=await getCustomerState(env,'storage-w2');assert.deepEqual(other.payload,{});
 });
 
@@ -55,9 +56,9 @@ test('saved-flow projection and inactive snapshots survive record cleanup',async
 test('new research snapshots replace unreferenced chunks and release their metered bytes',async()=>{
  const DB=storageDb(),env={DB},first=large(),second=large();
  await putCustomerState(env,{workspaceId,userId,expectedVersion:0,payload:first});
- const firstId=JSON.parse(DB.raw.prepare('SELECT payload_json FROM customer_workspace_state WHERE workspace_id=?').get(workspaceId).payload_json).snapshot;
- await putCustomerState(env,{workspaceId,userId,expectedVersion:1,payload:second});
- assert.equal(DB.raw.prepare('SELECT count(*) n FROM workspace_payload_records WHERE snapshot_id=?').get(firstId).n,0);
+ const firstRefs=JSON.parse(DB.raw.prepare('SELECT payload_json FROM customer_workspace_state WHERE workspace_id=?').get(workspaceId).payload_json).refs;
+ const secondRefs=new Set((await putCustomerState(env,{workspaceId,userId,expectedVersion:1,payload:second}),JSON.parse(DB.raw.prepare('SELECT payload_json FROM customer_workspace_state WHERE workspace_id=?').get(workspaceId).payload_json).refs));
+ for(const ref of firstRefs.filter(ref=>!secondRefs.has(ref)))assert.equal(DB.raw.prepare('SELECT count(*) n FROM workspace_payload_records WHERE snapshot_id=?').get(ref).n,0,'replaced piece is released');
  const chunks=DB.raw.prepare('SELECT sum(length(CAST(content AS BLOB))) n FROM workspace_payload_records').get().n;
  const used=DB.raw.prepare('SELECT records_bytes FROM workspace_storage_accounts WHERE workspace_id=?').get(workspaceId).records_bytes;
  assert.ok(used>=chunks&&used<chunks+1024);assert.deepEqual((await getCustomerState(env,workspaceId)).payload,second);
@@ -109,4 +110,50 @@ test('shrinking separate research near quota does not require an extra inline co
  assert.equal((await putCustomerState(env,{workspaceId,userId,expectedVersion:1,payload})).conflict,false);
  assert.deepEqual((await getCustomerState(env,workspaceId)).payload,payload);
  assert.ok(DB.raw.prepare('SELECT records_bytes FROM workspace_storage_accounts WHERE workspace_id=?').get(workspaceId).records_bytes<used);
+});
+
+test('piece saves write only the companies that changed and keep the rest',async()=>{
+ const DB=storageDb(),env={DB};
+ const company=i=>({company:'Buyer '+i,domain:'buyer'+i+'.example',evidence:[{url:'https://buyer'+i+'.example/',text:randomBytes(3000).toString('base64')}]});
+ const payload={main:{website:'https://seller.example',market:{notes:randomBytes(6000).toString('base64')}},discovery:{status:'complete',candidates:Array.from({length:120},(_,i)=>company(i))},meta:{discovery:{targetCount:5}}};
+ const timing={};await putCustomerState(env,{workspaceId,userId,expectedVersion:0,payload,timing});
+ assert.equal(timing.pieces.newPieces,timing.pieces.pieces,'first save writes every piece');
+ assert.ok(timing.pieces.pieces>=121,'each company is its own piece');
+ const edited=JSON.parse(JSON.stringify(payload));edited.discovery.candidates[7].company='Buyer 7 A/S';
+ const second={};await putCustomerState(env,{workspaceId,userId,expectedVersion:1,payload:edited,timing:second});
+ assert.equal(second.pieces.newPieces,1,'one edited company writes one piece');
+ assert.ok(second.pieces.newBytes<16*1024,'one company edit writes kilobytes ('+second.pieces.newBytes+')');
+ assert.deepEqual((await getCustomerState(env,workspaceId)).payload,edited);
+ assert.deepEqual(await currentPayload(env,workspaceId),edited);
+ const used=DB.raw.prepare('SELECT records_bytes FROM workspace_storage_accounts WHERE workspace_id=?').get(workspaceId).records_bytes;
+ const stored=DB.raw.prepare('SELECT sum(length(CAST(content AS BLOB))) n FROM workspace_payload_records WHERE workspace_id=?').get(workspaceId).n;
+ assert.ok(used>=stored&&used<stored+64*1024,'meter matches retained pieces');
+});
+
+test('the first piece save keeps the previous records copy as a verified backup',async()=>{
+ const DB=storageDb(),env={DB,WORKSPACE_PIECES:'off'},payload=large();
+ await putCustomerState(env,{workspaceId,userId,expectedVersion:0,payload});
+ const old=DB.raw.prepare('SELECT payload_json FROM customer_workspace_state WHERE workspace_id=?').get(workspaceId).payload_json;
+ assert.equal(JSON.parse(old).format,'leadintel-workspace-records-v1');
+ const edited=JSON.parse(JSON.stringify(payload));edited.main.website='https://seller-two.example';
+ env.WORKSPACE_PIECES='on';await putCustomerState(env,{workspaceId,userId,expectedVersion:1,payload:edited});
+ const now=DB.raw.prepare('SELECT version,payload_json FROM customer_workspace_state WHERE workspace_id=?').get(workspaceId);
+ assert.equal(JSON.parse(now.payload_json).format,'leadintel-workspace-pieces-v1');assert.equal(now.version,2,'verified conversion keeps the saved version');
+ const backup=DB.raw.prepare('SELECT payload_json FROM workspace_record_backups WHERE workspace_id=?').get(workspaceId);
+ assert.equal(backup.payload_json,old,'previous stored copy kept');
+ const {readStoredPayload}=await import('../src/workspace-record-store.js');
+ assert.deepEqual(await readStoredPayload(env,workspaceId,backup.payload_json),payload,'backup chunks stay readable');
+ assert.deepEqual((await getCustomerState(env,workspaceId)).payload,edited);
+ await putCustomerState(env,{workspaceId,userId,expectedVersion:2,payload:edited});
+ assert.equal(DB.raw.prepare('SELECT count(*) n FROM workspace_record_backups WHERE workspace_id=?').get(workspaceId).n,1,'only the conversion is backed up');
+});
+
+test('a tampered or missing piece fails closed',async()=>{
+ const DB=storageDb(),env={DB};await putCustomerState(env,{workspaceId,userId,expectedVersion:0,payload:large()});
+ const ref=JSON.parse(DB.raw.prepare('SELECT payload_json FROM customer_workspace_state WHERE workspace_id=?').get(workspaceId).payload_json).refs[0];
+ DB.raw.exec('DROP TRIGGER IF EXISTS workspace_payload_records_immutable');
+ DB.raw.prepare("UPDATE workspace_payload_records SET content='g:'||substr(content,3,10) WHERE snapshot_id=?").run(ref);
+ await assert.rejects(getCustomerState(env,workspaceId));
+ DB.raw.prepare('DELETE FROM workspace_payload_records WHERE snapshot_id=?').run(ref);
+ await assert.rejects(getCustomerState(env,workspaceId),/incomplete/);
 });
