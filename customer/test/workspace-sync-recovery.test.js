@@ -117,7 +117,7 @@ test('a committed PUT remains acknowledged when its durable browser snapshot out
  },{withBridge:true});
  root.AbortController=AbortController;root.DOMException=DOMException;
  const bridge=root.LeadIntelServerBridge;bridge.conflict=false;bridge.conflictState=null;
- let expire;const schedule=root.setTimeout;root.setTimeout=(fn,ms)=>{if(ms===15000)expire=fn;return schedule(fn,ms);};
+ let expire;const schedule=root.setTimeout;root.setTimeout=(fn,ms)=>{if(ms===40000)expire=fn;return schedule(fn,ms);};
  let release,started;const writing=new Promise(resolve=>{started=resolve;}),durable=new Promise(resolve=>{release=resolve;});
  root.LeadIntelAccountCache={saveRecoverySnapshot:async()=>{started();await durable;return 'committed-snapshot';}};
  const originalSet=root.localStorage.setItem;root.localStorage.setItem=function(key,value){if(key==='leadintel_customer_v2_workspace_saved_snapshot_v1'&&!String(value).includes('leadintel-indexed-workspace-snapshot-v1'))throw Object.assign(new Error('Quota exceeded'),{name:'QuotaExceededError'});return originalSet.call(this,key,value);};
@@ -534,7 +534,7 @@ test('workspace state response-body stalls retain the network deadline before ac
  const {root}=load(async()=>({ok:true,status:200,clone:()=>({json:()=>pendingBody}),json:()=>pendingBody}),{withBridge:true});
  root.AbortController=AbortController;root.DOMException=DOMException;
  const bridge=root.LeadIntelServerBridge;bridge.conflict=false;bridge.conflictState=null;
- const schedule=root.setTimeout;root.setTimeout=(fn,ms)=>{if(ms===15000)expire=fn;return schedule(fn,ms);};
+ const schedule=root.setTimeout;root.setTimeout=(fn,ms)=>{if(ms===40000)expire=fn;return schedule(fn,ms);};
  let outcome;const saving=bridge.saveNow({saveIntent:true,explicitSave:true}).then(result=>{outcome={result};},error=>{outcome={error};});
  await new Promise(resolve=>setImmediate(resolve));assert.equal(typeof expire,'function');expire();await new Promise(resolve=>setImmediate(resolve));
  assert.equal(outcome?.error?.code,'request_timeout');assert.equal(bridge.stateVersion,3);
