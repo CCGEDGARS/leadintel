@@ -303,7 +303,7 @@
    <p>The same evidence checks apply at every list size. You can close the app while research continues. A target is not a guarantee. Saved lists keep their original criteria; changed profiles or signals apply when you build a new list.</p>
    </details>
    <p class="cl-run-note">Research keeps running if you close the app. Every company still needs a reviewed fit of 80 or more.</p>
-   <button type="button" class="primary-btn" data-cl="review">Review criteria</button></div><div id="company-list-preview"></div>
+   <button type="button" class="primary-btn" data-cl="find">Find companies</button> <button type="button" class="secondary-btn" data-cl="review">Review criteria</button></div><div id="company-list-preview"></div>
    <p id="company-list-form-error" class="cl-blocker" role="alert" tabindex="-1" hidden></p></form>`;
   syncCriteriaFields();
   void primeIndustries($('company-list-form'));
@@ -687,6 +687,11 @@
   if(current?.id===list.id){current=null;$('company-list-content').replaceChildren();}
   if(fromLibrary)await loadHistory($('cl-history-lists'));else showLists();
  }
+ async function startResearch(criteria){
+  current=(await api({}, {action:'start',...criteria})).list;if(current)startedHere.set(current.id,Date.now());render();
+  const title=$('company-list-content').querySelector('h4');
+  if(title){title.tabIndex=-1;title.focus();}
+ }
  function click(event){
   let b=event.target.closest('[data-cl]');if(!b||b.disabled||b.dataset.cl==='lists')return;
   let command=b.dataset.cl;
@@ -728,12 +733,17 @@
    }
    if(command==='review')return review();
    if(command==='edit'){invalidateReview();$('company-list-form').elements.preset.focus();return;}
+   // 11 Dec 2026, the owner: the review page is optional. Find companies starts with the form as it stands;
+   // the same criteria blockers run first and stop with their message beside the button.
+   if(command==='find'){
+    invalidateReview();
+    const raw=formValue();
+    M.configuration(raw,options);
+    return startResearch(raw);
+   }
    if(command==='start'){
     if(!prepared||JSON.stringify(prepared)!==JSON.stringify(formValue()))throw Error('Review the current criteria first.');
-    current=(await api({}, {action:'start',...prepared})).list;if(current)startedHere.set(current.id,Date.now());render();
-    const title=$('company-list-content').querySelector('h4');
-    if(title){title.tabIndex=-1;title.focus();}
-    return;
+    return startResearch(prepared);
    }
    if(!current)return;
    if(command==='refresh')return open(current.id);
@@ -791,7 +801,7 @@
    if(command==='buyer'){if(owner!==identity()||current!==list)return;await root.LeadIntelDiscoveryUI?.openListCompany?.(result.candidate,{fullResearch:true});return;}
    if(command==='resume'&&result.list)startedHere.set(result.list.id,Date.now());
    current=result.list;render();
-  },command==='review'||command==='start',({new:'Loading the list criteria…',lists:'Loading your company lists…',open:'Opening the list…'})[command]||'');
+  },['review','start','find'].includes(command),({new:'Loading the list criteria…',lists:'Loading your company lists…',open:'Opening the list…',find:'Starting the search…'})[command]||'');
  }
  // Inside the search card the panel is hidden with the card on the Buyers stage. Hiding the panel itself left it hidden
   // after a return to Companies by the sidebar, which announces no focus change (found live on 23 Nov 2026).
