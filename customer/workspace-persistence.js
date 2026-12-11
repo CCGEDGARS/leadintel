@@ -436,8 +436,12 @@
     const name=typeof error?.name==='string'&&/^(?:Error|TypeError|RangeError|SyntaxError|ReferenceError|URIError|EvalError|AggregateError|AbortError|TimeoutError|QuotaExceededError|InvalidStateError|DataError|SecurityError|NetworkError|UnknownError)$/.test(error.name)?error.name:'Error';
     // The server's own reason ("Invalid customer state", a guard message) is
     // the one detail that lets anyone fix a failing save; dropping it left
-    // only "Sync failed · retry save" on screen.
-    const reason=String(error?.message||'').replace(/(?:api[_ -]?key|token|authorization|secret)\s*[=:]\s*\S+/gi,'[protected]').replace(/\s+/g,' ').trim().slice(0,160);
+    // only "Sync failed · retry save" on screen. Raw messages can carry
+    // emails, tokens, URLs or markup (workspace-save-diagnostics tests), so
+    // only a message made of plain words and basic punctuation is shown; one
+    // with @, =, /, quotes or angle brackets is withheld as before.
+    const text=String(error?.message||'').replace(/\s+/g,' ').trim().slice(0,160);
+    const reason=/^[A-Za-z0-9 .,:;'()…%-]{1,160}$/.test(text)&&!/\d{5,}/.test(text)?text:'';
     return [status,code,name,reason].filter(Boolean).join(' · ');
   }
   function persistenceLabel(){if(root.LeadIntelServerBridge?.conflict)return "Sync conflict · local and server versions preserved";if(saveInFlight())return "Saving workspace…";if(saveError)return `${saveError} · changes kept in this browser${saveDiagnostic?` · Details: ${saveDiagnostic}`:""}`;if(!hasMeaningfulWorkspaceData()&&!hasUnsavedChanges())return "New workspace · ready";if(!isExplicitlySaved())return "Unsaved draft · saving shortly";if(hasUnsavedChanges())return "Unsaved changes · saving shortly";return isBrowserOnlySnapshot()?"Saved in this browser · cloud sync pending":"Saved automatically to LeadIntel";}
