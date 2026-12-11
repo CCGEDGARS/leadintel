@@ -87,6 +87,21 @@
   if(opportunity.length!==1||opportunity[0].active!==true)return null;
   return {...scope,icps:scope.icps.map(item=>item===opportunity[0]?{...item,active:false}:item)};
  }
+ // Adding or activating one buying signal does not falsify evidence already
+ // gathered — it only leaves the new signal without research coverage. Prove
+ // the delta by reproducing the saved research digest without that signal.
+ let addedSignalCache=null;
+ function addedSignalDelta(scope,saved,current){
+  if(addedSignalCache&&addedSignalCache.saved===saved&&addedSignalCache.current===current)return addedSignalCache.result;
+  let result=null;
+  for(const [index,signal] of scope.signals.entries()){
+   const probes=[{...scope,signals:scope.signals.filter((_,i)=>i!==index)}];
+   if(signal.active===true)probes.push({...scope,signals:scope.signals.map((item,i)=>i===index?{...item,active:false}:item)});
+   if(probes.some(probe=>saved===scopeDigest(normalizedScope(probe),true)||matchesSavedScope(probe,saved,true))){result={id:signal.id,name:signal.name};break;}
+  }
+  addedSignalCache={saved,current,result};
+  return result;
+ }
  function researchContext(state={},companyBrain=globalThis.LeadIntelCompanyBrain){
   const market=state.market||{},saved=market.researchContextFingerprint||'';
   if(!rows(market.researchResults).length)return {stale:false,fingerprint:''};
@@ -96,6 +111,8 @@
   if(saved===current||matchesSavedScope(scope,saved,true))return {stale:false,fingerprint:current};
   const prior=completedOpportunityScope(market,scope);
   if(prior&&matchesSavedScope(prior,saved,true))return {stale:false,fingerprint:current};
+  const added=addedSignalDelta(scope,saved,current);
+  if(added)return {stale:false,fingerprint:current,addedSignal:added};
   return {stale:true,fingerprint:saved};
  }
  const excludeEarlierResearch=market=>market.researchContextStale===true||market.strategyApproval?.researchBasis==='profile';

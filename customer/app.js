@@ -1121,7 +1121,8 @@ function researchContextFingerprint(){
 }
 function syncResearchContextStale(){
   const market=state.market;if(!market)return false;
-  const {stale,fingerprint}=strategyIntegrity().researchContext(state,globalThis.LeadIntelCompanyBrain);
+  const {stale,fingerprint,addedSignal}=strategyIntegrity().researchContext(state,globalThis.LeadIntelCompanyBrain);
+  if(addedSignal?.id&&!(market.researchSignalGaps||[]).includes(addedSignal.id))market.researchSignalGaps=[...(market.researchSignalGaps||[]),addedSignal.id].slice(-20);
   if(!stale&&fingerprint)market.researchContextFingerprint=fingerprint;
   if(stale&&!(market.strategyApproval?.researchBasis==='profile'&&strategyIntegrity().status(state).current)){market.strategyApproved=false;market.strategyApprovedAt='';}
   if(market.researchResults?.length||market.researchContextStale)market.researchContextStale=stale;
@@ -1258,7 +1259,7 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
     taskCentre?.start({id:taskId,type:'market-research',title:'Market research',stage:'Searching public sources',total:totalJobs,completed:0,canRetry:true,canCancel:true});
     taskCentre?.registerActions(taskId,{retry:()=>runMarketResearch(mode),cancel:()=>{if(marketResearchScopeCurrent(run)){run.stopReason="Market research cancelled by user";run.controller.abort();}}});closeResearchPreview();
     if(state.market.researchExecution)state.market.researchExecutionHistory=[...(state.market.researchExecutionHistory||[]),state.market.researchExecution].slice(-10);
-    state.market.researchQuality=null;state.market.researchContextStale=false;state.market.researchContextFingerprint=run.context.signature;
+    state.market.researchQuality=null;state.market.researchContextStale=false;state.market.researchContextFingerprint=run.context.signature;state.market.researchSignalGaps=[];
     state.market.researchQueries=queries;state.market.researchResults=previous.results;state.market.researchErrors=retryOnly?state.market.researchErrors.filter(item=>!["ai discovery","openai"].includes(String(item.provider).toLowerCase())):[];
     state.market.researchStatus="running";state.market.researchStartedAt=run.startedAt;state.market.researchPhase="finding";state.market.strategyApproved=false;
     state.market.researchSourceStatus={...state.market.researchSourceStatus,discovery:queries.length?"running":"idle",openai:"idle",anthropic:"idle",...(state.market.researchSourceStatus.perplexity?{perplexity:"idle"}:{}),...(!retryOnly?{firecrawl:"running",gemini:"idle"}:{})};
@@ -1965,6 +1966,8 @@ function strategyHandoffModel(){
   const warnings=conflicts.filter(item=>!item.blocking).map(item=>item.message);
   if(earlierResearch)warnings.push(`${savedEvidence.length} earlier research source${savedEvidence.length===1?' is':'s are'} saved in Profile. This approval uses your current Profile and signals. Earlier research and Opportunity-led matching are excluded until market research is updated.`);
   else if(!evidence.length)warnings.push("Market research is optional. Company searches use your customer definition, offers, markets and signals.");
+  const gapSignals=earlierResearch?[]:(state.market.researchSignalGaps||[]).map(id=>signals.find(item=>item.id===id)).filter(Boolean);
+  if(gapSignals.length)warnings.push(`Market research has not yet covered: ${gapSignals.map(item=>item.name).join(", ")} (added after the last research run). Saved evidence and opportunities stay in use; update market research to extend coverage.`);
   if(signals.length===1)warnings.push("Only one active buying signal. Companies can be found, but ranking will be narrow. At least 3 active signals are recommended.");
   else if(signals.length===2)warnings.push("Only 2 active buying signals. Companies can be found, but at least 3 active signals are recommended.");
   if(lowEvidenceCoverage)warnings.push("Fewer than 3 evidence sources were saved. Discovery confidence may be limited.");
