@@ -10,7 +10,7 @@ import {putCustomerProjectState} from './customer-project-state.js';
 import {isContactSuppressed,markContactBounced,isContactBounced} from './contact-suppression.js';
 import {corsHeaders,allowedOrigin,sha256,randomToken,cookieValue,sessionCookie} from './security.js';
 import {safeReturnUrl,buildGoogleAuthorizationUrl,exchangeGoogleCode,fetchGoogleIdentity,buildMicrosoftAuthorizationUrl,exchangeMicrosoftCode,fetchMicrosoftIdentity,importAesKey,encryptSecret,decryptSecret,createOAuthState,consumeOAuthState,createPkcePair} from './oauth.js';
-import {getCustomerState,putCustomerState} from './customer-state.js';
+import {getCustomerState,putCustomerState,saveTimingSummary,serverTimingHeader} from './customer-state.js';
 import {normalizeEmail,buildMimeMessage,refreshGoogleAccessToken,sendGmailMessage,fetchGmailThread,normalizeInboundReplies} from './gmail.js';
 import {refreshMicrosoftAccessToken,sendMicrosoftMessage} from './microsoft-mail.js';
 import {validateEmailContent,validateEmailSubject} from './email-content.js';
@@ -43,6 +43,22 @@ const GMAIL_SCOPES=['openid','email','https://www.googleapis.com/auth/gmail.send
 const MICROSOFT_LOGIN_SCOPES=['openid','profile','email','https://graph.microsoft.com/User.Read'];
 const MICROSOFT_MAIL_SCOPES=['openid','profile','email','offline_access','https://graph.microsoft.com/User.Read','https://graph.microsoft.com/Mail.Send'];
 
+// Slow saves (over 5 s) and workspaces near the 4 MB browser wire cap go to the
+// owner error log with phase timings and section sizes, so the next "stuck on
+// Saving" report comes with numbers. The size warning is logged at most once a
+// day per workspace. Never blocks or fails the save itself.
+export const SLOW_SAVE_MS=5000,SAVE_SIZE_WARNING_BYTES=3*1024*1024;
+export async function recordSaveTiming(env,{workspaceId,route,timing}){
+  try{
+    if(!timing?.totalMs&&!timing?.wireBytes)return;
+    const message=saveTimingSummary(timing);
+    if(timing.totalMs>=SLOW_SAVE_MS)await recordPlatformError(env,{workspaceId,source:'sync',category:'slow_save',errorCode:'save_over_5s',route,method:'PUT',httpStatus:200,message});
+    if(timing.wireBytes>=SAVE_SIZE_WARNING_BYTES){
+      const seen=await env.DB.prepare("SELECT 1 AS seen FROM platform_errors WHERE workspace_id=? AND category='save_size' AND datetime(created_at)>=datetime('now','-1 day') LIMIT 1").bind(workspaceId).first();
+      if(!seen)await recordPlatformError(env,{workspaceId,source:'sync',category:'save_size',errorCode:'near_wire_limit',route,method:'PUT',httpStatus:200,message});
+    }
+  }catch{}
+}
 async function sessionUser(request,env){
   const token=cookieValue(request,'leadintel_session');if(!token)return null;const tokenHash=await sha256(token);
   return env.DB.prepare(`SELECT users.id,users.email,users.display_name,users.role,sessions.expires_at FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.expires_at>datetime('now')`).bind(tokenHash).first();
@@ -146,7 +162,8 @@ export async function handleSaasRoute(request,env,corsOverride){
     }
     if(request.method==='PUT'){
       let body;try{body=await readWorkspaceWrite(request);}catch(cause){return error(cause.message||'Customer state payload is required',cause.status||400,cors);}if(!body)return error('Customer state payload is required',400,cors);
-      try{const result=await putCustomerState(env,{workspaceId,userId:access.user.id,expectedVersion:body.version,schemaVersion:body.schema_version,payload:body.payload,role:access.member.role});if(result.conflict){await recordPlatformError(env,{workspaceId,source:'sync',category:'sync_conflict',errorCode:'version_conflict',route:path,method:'PUT',httpStatus:409,message:'Customer workspace state version conflict'});return json({error:'Customer state version conflict',current:result.current},409,cors);}await audit(env,{workspaceId,userId:access.user.id,type:'customer_state.saved',entityType:'customer_workspace_state',entityId:workspaceId,metadata:{version:result.state.version,schema_version:result.state.schema_version}});return json(result.state,200,cors);}catch(cause){const storageError=storageErrorResponse(cause,cors);if(storageError)return storageError;return error(String(cause?.message||'Invalid customer state'),400,cors);}
+      const timing={};
+      try{const result=await putCustomerState(env,{workspaceId,userId:access.user.id,expectedVersion:body.version,schemaVersion:body.schema_version,payload:body.payload,role:access.member.role,timing});await recordSaveTiming(env,{workspaceId,route:path,timing});const timedCors={...cors,'Server-Timing':serverTimingHeader(timing)};if(result.conflict){await recordPlatformError(env,{workspaceId,source:'sync',category:'sync_conflict',errorCode:'version_conflict',route:path,method:'PUT',httpStatus:409,message:'Customer workspace state version conflict'});return json({error:'Customer state version conflict',current:result.current},409,timedCors);}await audit(env,{workspaceId,userId:access.user.id,type:'customer_state.saved',entityType:'customer_workspace_state',entityId:workspaceId,metadata:{version:result.state.version,schema_version:result.state.schema_version}});return json(result.state,200,timedCors);}catch(cause){const storageError=storageErrorResponse(cause,cors);if(storageError)return storageError;return error(String(cause?.message||'Invalid customer state'),400,cors);}
     }
     return error('Method not allowed',405,cors);
   }
