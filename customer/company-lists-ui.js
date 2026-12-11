@@ -145,6 +145,7 @@
    </header>
    <p id="company-list-notice" role="status" aria-live="polite"></p>
    <div id="company-list-content"></div>`;if(search)search.prepend(panel);else anchor.before(panel);panel.addEventListener('click',click);panel.addEventListener('change',change);panel.addEventListener('input',e=>{
+   if(e.target.name==='markets')fitMarkets(e.target);
    if(e.target.id==='cl-industry-search'){
     const query=e.target.value.trim().toLocaleLowerCase();
     const labels=panel.querySelectorAll('.cl-industries label');
@@ -255,7 +256,7 @@
   $('company-list-content').innerHTML=`<form id="company-list-form">
    <div id="cl-edit-fields"><div class="cl-grid"><input type="hidden" name="name" value="My company list">
     <label>Companies to find<select name="preset"><option>5</option><option selected>10</option><option>20</option><option>50</option><option>100</option><option>200</option><option value="custom">Custom</option></select><input name="count" type="number" min="1" max="200" value="10" aria-label="Custom company count" hidden></label>
-    <label>Target countries or markets<textarea name="markets" rows="2" required>${esc(options.markets.join('\n'))}</textarea><small>One per line. These countries apply to this list; references may be elsewhere.</small></label></div>
+    <label>Target countries or markets<textarea name="markets" class="cl-markets" rows="1" required>${esc(options.markets.join('\n'))}</textarea><small>One per line. These countries apply to this list; references may be elsewhere.</small></label></div>
    <p id="cl-market-size" class="cl-market-size" role="status" hidden></p>
    <details class="cl-strategy-summary" id="company-list-strategy-details"><summary><strong>Targeting</strong> · Using your approved Strategy: ${esc(profiles.filter(p=>p.active&&p.ready).map(p=>p.name).join(' · ')||'no active profiles')} · Signals: ${trigger?'prioritized':'profiles only'} <span class="cl-strategy-adjust">Adjust</span></summary>
    <fieldset><legend>Targeting profiles</legend><p>Choose one or combine active profiles. Manage their definitions and switches in Strategy. Off profiles have no influence on this list.</p>
@@ -305,7 +306,7 @@
    </details>
    <p class="cl-run-note">Research keeps running if you close the app. Every company still needs a reviewed fit of 80 or more.</p>
    <button type="button" class="primary-btn" data-cl="find">Find companies</button> <button type="button" class="secondary-btn" data-cl="review">Review criteria</button></div><div id="company-list-preview"></div>
-   <p id="company-list-form-error" class="cl-blocker" role="alert" tabindex="-1" hidden></p></form>`;
+   <p id="company-list-form-error" class="cl-blocker" role="alert" tabindex="-1" hidden></p></form>`;fitMarkets($('company-list-form').elements.markets);
   syncCriteriaFields();
   void primeIndustries($('company-list-form'));
  }
@@ -518,6 +519,8 @@
   }
   if(['industryFocus','profile','markets','reference','referenceGroup','profileMode'].includes(e.target.name))resetIndustrySuggestions(f);
   if(e.target.name==='preset')f.elements.count.hidden=e.target.value!=='custom';if(e.target.name==='referenceGroup'){const v=e.target.value;if(v!=='custom')for(const box of f.querySelectorAll('[name="reference"]')){const r=options.references.find(r=>r.id===box.value);box.checked=r.ready&&(v==='active'?r.active:r.groupId===v);}}if(e.target.name==='reference')f.elements.referenceGroup.value='custom';syncCriteriaFields();}}
+ // 11 Dec 2026, the owner: Target countries must match the Companies to find select. One line high, grows per country line.
+ function fitMarkets(t){if(!t)return;t.style.height='auto';t.style.height=t.scrollHeight+(t.offsetHeight-t.clientHeight)+'px';}
  function statusLabel(status){return status==='canceled'?'Paused':status;}
  // 5 Dec 2026, the owner: rules read from the brief were applied invisibly, so a correct size exclusion looked like
  // a bug. Both the preview (before research starts) and the saved list echo what the engine understood.
