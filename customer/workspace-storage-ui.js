@@ -21,6 +21,18 @@
  }
  function meter(label,m){const used=bytes(m.used_bytes),limit=bytes(m.limit_bytes);return `<div class="storage-meter ${Number(m.percent)>=95?'is-critical':Number(m.percent)>=80?'is-warning':''}"><div><strong>${label}</strong><span>${m.measured===false?'Calculating existing usage…':`${used} / ${limit} · ${Number(m.percent)||0}% used`}</span></div>${m.measured===false?'':`<progress max="${Number(m.limit_bytes)}" value="${Math.min(Number(m.used_bytes),Number(m.limit_bytes))}" aria-label="${label}: ${used} of ${limit}"></progress>`}</div>`;}
  function priceLabel(status){const price=status.upgrade?.price;if(!price)return 'Price unavailable';return `${new Intl.NumberFormat('en-IE',{style:'currency',currency:price.currency}).format(price.amount_minor/100)}/month${price.tax_behavior==='inclusive'?' · VAT included':price.tax_behavior==='exclusive'?' · before applicable tax':''}`;}
+ // What fills the allowance, how fast it grows and what automatic clean-up
+ // removed, so the owner can see storage is managed before any upsell.
+ function summary(status){
+  const s=status?.summary;if(!s||!Array.isArray(s.areas))return '';
+  const rows=s.areas.map(row=>`<li><span>${esc(row.label)}</span><strong>${bytes(row.bytes)}</strong></li>`).join('');
+  const growth=s.find_buyers_runs_sampled?`<p class="storage-note" data-storage-growth>Each Find buyers run now keeps about ${bytes(s.find_buyers_per_run_bytes)} (average of the last ${Number(s.find_buyers_runs_sampled)} runs).</p>`:'';
+  const cleaned=`<p class="storage-note" data-storage-cleaned>Cleaned automatically in the last 30 days: ${bytes(s.cleaned_last_30_days_bytes)}.</p>`;
+  return `<div class="storage-summary" data-storage-summary><strong>What uses CRM &amp; workspace data</strong><ul>${rows}</ul>${growth}${cleaned}<small>${esc(s.retention||'')}</small></div>`;
+ }
+ // Storage Plus is offered only when it is actually needed (80%+ of an
+ // allowance, a quota block) or already bought.
+ function upsellNeeded(status){return Boolean(status&&(Number(status.records?.percent)>=80||Number(status.files?.percent)>=80||status.records?.state==='full'||status.files?.state==='full'||blockedContext===context()||status.plan?.key==='plus'||status.billing?.payment_issue));}
  let billingContext='',billingError='';
  function render(){
   const host=document.getElementById('workspace-storage-card');if(!host)return;
@@ -34,14 +46,15 @@
    ${status?.billing?.payment_issue?'<p class="storage-alert" role="alert">Storage payment needs attention. Update your payment method. Saved data is preserved.</p>':''}
    ${status&&(status.records.state==='full'||status.files.state==='full'||blockedContext===context())?'<p class="storage-alert" role="alert">The storage allowance blocks new growth. Upgrade or reduce stored content. Existing data remains readable.</p>':''}
    <p data-storage-connection class="${error?'is-warning':''}" role="status">${error?'Storage check could not connect. Reopen Storage to try again.':''}</p>
-   <div class="storage-upgrade"><strong>Storage Plus</strong><span>${status?bytes(status.upgrade.records_limit_bytes)+' of CRM/workspace data + '+bytes(status.upgrade.files_limit_bytes)+' of files':''}</span><small>${esc(status?priceLabel(status):'Checking upgrade availability…')}</small></div>
+   ${summary(status)}
+   ${upsellNeeded(status)?`<div class="storage-upgrade"><strong>Storage Plus</strong><span>${status?bytes(status.upgrade.records_limit_bytes)+' of CRM/workspace data + '+bytes(status.upgrade.files_limit_bytes)+' of files':''}</span><small>${esc(status?priceLabel(status):'Checking upgrade availability…')}</small></div>`:''}
 
 
    ${status?.billing?.available===false?`<p class="storage-setup is-warning" role="status">${esc(status.billing.message||'Storage billing is temporarily unavailable. Your usage and saved data remain available.')}</p>`:''}
    ${billingError?'<p role="alert">'+esc(billingError)+'</p>':''}
    ${status?.billing?.setup_required&&owner?'<p role="status">Stripe checkout is awaiting billing setup.</p>':''}
    <div class="storage-actions">
-    ${owner&&status?.billing.can_upgrade?'<button class="ai-settings-btn primary" data-storage-action="checkout" type="button" '+(busy?'disabled':'')+'>Buy storage</button>':''}
+    ${owner&&status?.billing.can_upgrade&&upsellNeeded(status)?'<button class="ai-settings-btn primary" data-storage-action="checkout" type="button" '+(busy?'disabled':'')+'>Buy storage</button>':''}
     ${owner&&!status?.billing.can_upgrade&&status?.billing.can_manage?'<button class="ai-settings-btn primary" data-storage-action="portal" type="button" '+(busy?'disabled':'')+'>Manage billing</button>':''}
     ${status?'<button type="button" class="ai-settings-btn" data-storage-action="manage">Manage storage</button>':''}
    </div>
@@ -49,11 +62,14 @@
 
  }
  function changed(){render();root.dispatchEvent(new root.CustomEvent('leadintel:storage-status-changed'));}
- async function refresh(){
+ // Details (breakdown, growth, cleaned) are read only while the card is shown:
+ // background sync refreshes stay cheap.
+ function wantsDetail(force){const card=document.getElementById('workspace-storage-card');return Boolean(card&&!card.hasAttribute('data-settings-hidden')&&(force||card.offsetParent));}
+ async function refresh(options={}){
   const requested=context(),requestEpoch=++epoch;
   if(!requested){data=null;dataContext='';error='';changed();return;}
   try{
-   const response=await root.fetch(`${apiBase}/api/storage/status?workspace_id=${encodeURIComponent(bridge().workspace.id)}`,{credentials:'include',headers:{Accept:'application/json'}});
+   const response=await root.fetch(`${apiBase}/api/storage/status?workspace_id=${encodeURIComponent(bridge().workspace.id)}${wantsDetail(options?.detail===true)?'&detail=1':''}`,{credentials:'include',headers:{Accept:'application/json'}});
    const next=await response.json();if(requestEpoch!==epoch||context()!==requested)return;
    if(!response.ok||next.workspace_id!==bridge().workspace.id)throw Error('Storage status unavailable');
    if(data&&blockedContext===requested&&(next.plan.key!==data.plan.key||next.records.limit_bytes>data.records.limit_bytes||next.files.limit_bytes>data.files.limit_bytes||next.records.used_bytes<data.records.used_bytes||next.files.used_bytes<data.files.used_bytes))blockedContext='';
@@ -79,14 +95,15 @@
  }
  function mount(){
   const drawer=document.getElementById('ai-settings-drawer');if(!drawer||document.getElementById('workspace-storage-card'))return;
-  if(!document.querySelector('[data-workspace-storage-css]')){const css=document.createElement('link');css.rel='stylesheet';css.href='workspace-storage.css?v=20261128-inventory';css.dataset.workspaceStorageCss='1';document.head.appendChild(css);}
+  if(!document.querySelector('[data-workspace-storage-css]')){const css=document.createElement('link');css.rel='stylesheet';css.href='workspace-storage.css?v=20261211-summary';css.dataset.workspaceStorageCss='1';document.head.appendChild(css);}
   const card=document.createElement('section');card.id='workspace-storage-card';card.setAttribute('aria-label','Workspace storage');
   const anchor=document.getElementById('communication-integration-heading')?.closest('section')||document.getElementById('ai-engine-summary');if(anchor)anchor.insertAdjacentElement('afterend',card);else drawer.appendChild(card);
   card.addEventListener('click',event=>{const button=event.target.closest('[data-storage-action]');if(button){event.preventDefault();void action(button.dataset.storageAction);}});render();
  }
  function scheduleRefresh(){clearTimeout(refreshTimer);refreshTimer=root.setTimeout(()=>void refresh(),500);}
  root.LeadIntelStorage={refresh,attentionItems};
- root.addEventListener('leadintel:settings-opened',()=>{mount();void refresh();});
+ root.addEventListener('leadintel:settings-opened',()=>{mount();void refresh({detail:true});});
+ root.addEventListener('leadintel:settings-tab-selected',event=>{if(event.detail?.tab==='storage'){mount();void refresh({detail:true});}});
  root.addEventListener('leadintel:server-ready',()=>{mount();void refresh();});
  root.addEventListener('leadintel:workspace-changed',()=>{++epoch;data=null;dataContext='';error='';blockedContext='';busy=false;changed();});
  root.addEventListener('leadintel:server-synced',scheduleRefresh);

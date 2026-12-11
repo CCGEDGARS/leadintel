@@ -28,6 +28,8 @@
     for(const section of sectionsOf(drawer)){const hide=(section.dataset.settingsTab||'engines')!==known;if(hide)section.setAttribute('data-settings-hidden','1');else section.removeAttribute('data-settings-hidden');}
     for(const button of drawer.querySelectorAll('.settings-tabs [data-settings-tab]')){const on=button.dataset.settingsTab===known;button.setAttribute('aria-selected',String(on));button.tabIndex=on?0:-1;}
     if(persist){try{root.localStorage?.setItem(STORAGE_KEY,known);}catch{}}
+    // Tabs that load data on demand (Storage details) refresh when shown.
+    try{root.dispatchEvent(new root.CustomEvent('leadintel:settings-tab-selected',{detail:{tab:known}}));}catch{}
     return known;
   }
   function build(drawer){
