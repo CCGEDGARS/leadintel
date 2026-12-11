@@ -1,5 +1,5 @@
 {
- "reviewedAt": "2026-12-11T18:28:23.978Z",
+ "reviewedAt": "2026-12-11T20:08:37.981Z",
  "note": "Audited unscoped-statement counts per file::table. Every entry is a reviewed safe idiom; a NEW statement must be reviewed, then --update.",
  "counts": {
   "apollo-crm-webhook.js::crm_enrichment_requests": 3,
@@ -60,6 +60,7 @@
   "saved-flow-runner.js::approved_workflow_runs": 8,
   "service-integrations.js::workspace_service_integrations": 1,
   "website-contact-runner.js::website_contact_jobs": 6,
+  "workspace-health.js::workspace_cleanup_archive": 1,
   "workspace-skill-runner.js::workspace_skills": 10,
   "workspace-skill-store.js::workspace_skills": 9,
   "workspace-storage-billing.js::workspace_storage_accounts": 1,
