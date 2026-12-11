@@ -10,7 +10,7 @@ const AREAS=[
  ['workspace','Saved workspace',/^(customer_workspace_state|workspace_payload_records|snapshots|saved_flow)/],
  ['crm','CRM and research',/^(crm_|companies|contacts|evidence_items|signals|opportunit|intelligence_|research_runs|run_events)/]
 ];
-export const RETENTION_NOTE='Find buyers keeps the latest run per company in full. Raw page text and search results of a replaced run are removed after 1 day, and of any run after 30 days. People, sources and paid emails/phones are always kept.';
+export const RETENTION_NOTE='Find buyers keeps the latest run per company in full. Raw page text and search results are archived after 1 day for a replaced or canceled run, after 7 days for a run that stopped before finishing, and after 30 days for any run; archived copies can be restored for 30 days. People, sources and paid emails/phones are always kept.';
 export async function storageSummary(env,workspaceId,usedBytes){
  const groups=(await storageBreakdown(env,workspaceId)).filter(group=>group.meter!=='files_bytes');
  const totals=new Map(AREAS.map(([key,label])=>[key,{key,label,bytes:0}]));
