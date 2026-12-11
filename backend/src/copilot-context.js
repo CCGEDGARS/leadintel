@@ -4,6 +4,8 @@ import {getCustomerState} from './customer-state.js';
 import {assertModelSafe,redactProtectedData,sanitizeClientScreenContext,sanitizeExternalResearchQuery} from './copilot-security.js';
 import {savedReferenceScope} from './copilot-research-scope.js';
 import {copilotOperationContext} from './copilot-operation-context.js';
+import {copilotMarketSize} from './copilot-market-size.js';
+import customerEstimate from '../../customer/market-customer-estimate.js';
 
 const MAX_TEXT=4000;
 const MAX_PROFILE_TEXT=8000;
@@ -102,7 +104,11 @@ function marketResearchSummary(market,items,historical){
     if(/401|403|unauth|authentication|not connected|no .*provider/i.test(text))return 'connection_or_access';
     return 'unclassified_failure';
   };
-  return {items,count:opportunities.length,omitted:Math.max(0,opportunities.length-items.length),
+  // Deep research's evidence-backed customer count (or why there is none), so Ask LeadIntel
+  // reads the same sizing result the research report shows instead of re-deriving it.
+  const sizing=customerEstimate.forRun(market);
+  const sized=sizing?{status:clean(sizing.status,40),label:clean(customerEstimate.label(sizing),300),...(sizing.status==='insufficient'?{reason:clean(sizing.reason,240)}:{period:clean(sizing.period,40),scope:{market:clean(sizing.scope?.market,90),customer:clean(sizing.scope?.customer,360)},sources:array(sizing.sources,5).map(row=>clean(row.url,500)).filter(Boolean)})}:null;
+  return {items,count:opportunities.length,...(sized?{customerEstimate:sized}:{}),omitted:Math.max(0,opportunities.length-items.length),
     sourceCount:array(market.researchResults).length,status:clean(market.researchStatus,40)||'not_run',stale:historical,
     lastRunAt:clean(market.lastResearchAt,40),completedAt:market.researchExecution?.completedAt||null,
     reports:{count:reports.length,items:reports.map(row=>({id:clean(row.id,160),mode:clean(row.mode,40),status:clean(row.status,40),savedAt:clean(row.createdAt,40),researchedAt:clean(row.researchedAt,40),sourceCount:row.sources.length}))},
@@ -196,12 +202,13 @@ async function deliveryActivity(env,workspaceId){
   return {period:'last 30 days',sent:find('sent'),replies:find('reply')};
 }
 
-export async function buildCopilotWorkspaceContext(env,{workspaceId,currentScreen,role,user,question=''}={}){
+export async function buildCopilotWorkspaceContext(env,{workspaceId,currentScreen,role,user,question='',marketSizeFetch}={}){
   const id=clean(workspaceId,160);if(!id)throw new Error('workspaceId is required');
   // Per-turn coverage: a failed read is unknown, never evidence of zero records.
   env={...env,copilotReadGaps:new Set()};
   // Speed burst step 3 (2026-10-26): the workspace state and the six summaries do not depend on each other; they load together.
-  const [state,crm,integrations,usage,dossiers,activities,delivery,operations]=await Promise.all([getCustomerState(env,id),crmSummary(env,id,question),integrationStatus(env,id),supportUsage(env,id),dossierSummary(env,id),crmActivities(env,id),deliveryActivity(env,id),copilotOperationContext(env,id)]);
+  const selection=sanitizeClientScreenContext(currentScreen).marketSelection;
+  const [state,crm,integrations,usage,dossiers,activities,delivery,operations,listSize]=await Promise.all([getCustomerState(env,id),crmSummary(env,id,question),integrationStatus(env,id),supportUsage(env,id),dossierSummary(env,id),crmActivities(env,id),deliveryActivity(env,id),copilotOperationContext(env,id),copilotMarketSize(env,id,{selection,fetch:marketSizeFetch})]);
   const payload=object(state.payload);const main=object(payload.main);const market=object(main.market);const profile=safeProfile(main.profile);
   const markets=array(main.targetMarkets||main.profile?.targetMarkets,20).map(item=>clean(item,300)).filter(Boolean);
   const scopedMarket={...market,icps:market.icps||main.icps,opportunities:market.opportunities||market.research?.items||main.research?.items};
@@ -233,6 +240,7 @@ export async function buildCopilotWorkspaceContext(env,{workspaceId,currentScree
     profile,
     icps,
     signals,
+    marketSize:listSize.status==='not_selected'&&!listSize.market&&markets.length?{...listSize,market:clean(markets[0],90)}:listSize,
     research:marketResearchSummary(scopedMarket,researchItems,executionMarket.researchContextStale===true||executionMarket.strategyApproval?.researchBasis==='profile'),
     discoverySummary:discoverySummary(payload,screen,question),
     crmSummary:crm,

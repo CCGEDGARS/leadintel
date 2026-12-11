@@ -404,6 +404,8 @@
   const market=String(new FormData(form).get('markets')||'').split('\n').map(value=>value.trim()).filter(Boolean)[0]||'';
   const codes=[...form.querySelectorAll('[name="industry"]:checked')].map(box=>box.value).sort();
   const epoch=++marketSizeEpoch,owner=identity();
+  // The selection behind this line is published for Ask LeadIntel's screen context (criteria only).
+  if(market&&codes.length){line.dataset.market=market.slice(0,90);line.dataset.industries=codes.join(',');}else{delete line.dataset.market;delete line.dataset.industries;}
   if(!market||!codes.length){line.hidden=true;line.textContent='';return;}
   const key=market.toLowerCase()+'|'+codes.join(',');
   let waiting=marketSizeCache.get(key);

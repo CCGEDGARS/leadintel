@@ -48,6 +48,9 @@ function boundedFetch(fetchImpl,timeoutMs){return async(url,init={})=>{const con
 
 export function shouldUseExternalResearch({question,skillIds=[],knowledge}={}){
   if(searchForbidden(question)||isFirecrawlUsageQuestion(question)||workspaceQuestionTopic(question))return false;
+  // The official market size is workspace data (workspace_context.marketSize, owner ask 11 Dec 2026):
+  // "what is my market size" is answered from it, not from a web search.
+  if(/\b(?:my|our|this|the selected|selected)\b/i.test(String(question||''))&&/\b(?:market size|size of (?:my|our|the) market|how many (?:companies|firms|potential (?:customers|clients|buyers)))\b/i.test(String(question||''))&&!/\b(?:web|internet|online|public sources?)\b/i.test(String(question||'')))return false;
   if(referenceResearchRequested(question))return true;
   if(knowledge?.freshness==='verify')return true;const q=String(question||'').toLowerCase();
   if(/https?:\/\/|\b(?:www\.)?[a-z0-9-]+\.[a-z]{2,}\b/i.test(String(question||'')))return true;
