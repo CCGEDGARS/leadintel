@@ -19,7 +19,7 @@ import {createBuyerSourceSearch,searchPublicPeople} from './buyer-source-search.
 import {unheldProfilePeople,unresolvedProfileUrls,publicPeopleQueries,publicPeopleCountry,isPublicProfileRow,collapseSameRecords,namedCompanyProfile} from './public-profile-people.js';
 import {PERPLEXITY_MAX_RESULTS} from './perplexity-request.js';
 import {buyerCreditWindowKey,buyerCreditLimitFor,createBuyerCreditMeter,readBuyerCredits} from './buyer-research-credits.js';
-import {fetchDirectPublicPage,readPublicBuyerPage,searchWorkspaceApolloPeople,requireWorkspaceServiceCredential} from './service-integrations.js';
+import {PAGE_READER_VERSION,fetchDirectPublicPage,readPublicBuyerPage,searchWorkspaceApolloPeople,requireWorkspaceServiceCredential} from './service-integrations.js';
 import {discoverApolloBuyerIdentities} from './buyer-apollo-discovery.js';
 import {reviewWorkspaceBuyerEvidence,searchWorkspaceBuyerContact} from './ai-routes.js';
 import {lookupCompanyManagement,registerManagementPage} from './company-registry.js';
@@ -221,7 +221,8 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      AND t.updated_at>=datetime('now','-30 days')) r WHERE datetime(json_extract(r.result_json,'$.extractedAt')) BETWEEN datetime('now','-30 days') AND datetime('now')
      ORDER BY r.updated_at DESC LIMIT 1`,row.workspace_id,row.domain,row.id,candidate.crmId||'',candidate.company,await sha256('read|'+C.url(url))).first();
     const page=receipt&&parse(receipt.result_json);
-    if(page?.sourceRead&&page.markdown&&D.buyerSourceReadLocation(candidate,url,page)){
+    // A page read by an older reader can carry a format today's parsers no longer match (Vesti 11 Dec: one-link cards → phones unattributed).
+    if(page?.sourceRead&&page.markdown&&page.readerVersion===PAGE_READER_VERSION&&D.buyerSourceReadLocation(candidate,url,page)){
      observe({provider:'saved',operation:'extract',status:'reused',results:1});
      return {...page,reused:true,researchTrace:[{provider:'saved',operation:'extract',status:'reused',results:1}]};
     }
@@ -235,7 +236,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    const trace=page.researchTrace||raw.researchTrace||[];if(trace.length)trace.forEach(observe);else{const provider=({'direct-fallback':'direct','scrapling-fallback':'scrapling',firecrawl:'firecrawl'})[page.metadata?.source];if(provider)observe({provider,operation:'extract',status:'succeeded',results:1});}
    let links=Array.isArray(page.links)?page.links:[];
    if(input.shortlistOnly&&D.canonicalDomain(actual)===candidate.domain)links=[...new Set([...publishedDirectoryLinks({...page,url:actual},candidate.domain),...links])];
-   return readProjection({url:actual,markdown:text,links:links.slice(0,100),metadata:{sourceURL:actual,statusCode:200,source:page.metadata?.source||'unknown'},researchTrace:page.researchTrace||raw.researchTrace||[],sourceRead:true,extractedAt:new Date().toISOString()},url);
+   return readProjection({url:actual,markdown:text,links:links.slice(0,100),metadata:{sourceURL:actual,statusCode:200,source:page.metadata?.source||'unknown'},researchTrace:page.researchTrace||raw.researchTrace||[],sourceRead:true,extractedAt:new Date().toISOString(),readerVersion:PAGE_READER_VERSION},url);
   });
   const allRows=async()=>{
    // Read bodies own factual attribution. A large search index must not evict
