@@ -121,8 +121,8 @@ test('settings assets are cache-busted and controls have individual borders and 
 test('AI provider save failures stay visible inside the provider card and do not clear the transient key',()=>{
   assert.match(js,/providerErrors/,'provider-specific errors must be tracked in transient memory');
   assert.match(js,/ai-provider-error/,'provider cards must render an inline error area');
-  assert.match(js,/providerErrors\[provider\]=error\.message/,'save failures must populate the inline provider error');
-  const saveStart=js.indexOf('async function saveProvider(provider)');
+  assert.match(js,/providerErrors\[provider\]=keyRejectedError\(error\.message\)\?`\$\{error\.message\} \$\{keyRejectionAdvice\(provider\)\}`:error\.message/,'save failures must populate the inline provider error, with key guidance on a 401');
+  const saveStart=js.indexOf('async function saveProvider(provider');
   const activateStart=js.indexOf('async function activateProvider(provider)');
   assert.ok(saveStart>=0&&activateStart>saveStart,'saveProvider function must be present before activateProvider');
   const saveFlow=js.slice(saveStart,activateStart);
@@ -239,12 +239,43 @@ test('Test & save confirmation names the provider, the cost scale and what happe
   const retest=helper({name:'OpenAI',model:'gpt-6.1-sol',configured:true,hasMain:true});
   assert.match(retest.message,/saved model changes only if the test succeeds/);
   assert.doesNotMatch(retest.message,/stays selected|becomes your main engine/);
-  const saveStart=js.indexOf('async function saveProvider(provider)');
+  const saveStart=js.indexOf('async function saveProvider(provider');
+  assert.ok(saveStart>=0,'saveProvider must exist');
   const saveFlow=js.slice(saveStart,js.indexOf('async function activateProvider(provider)'));
   assert.match(saveFlow,/const hasMain=status\.providers\.some\(p=>p\.active\)/,'the save flow must read whether a main engine exists before asking');
   assert.match(saveFlow,/providerSaveConfirmation\(\{name:config\.name,model,configured,hasMain\}\)/);
   assert.match(saveFlow,/LeadIntelDialogs\?\.confirm\(confirmation\.message,confirmation\.options\)/);
   assert.doesNotMatch(saveFlow,/small paid API request|existing main engine stays/);
+});
+
+test('pasting a key connects it automatically: cleaned, pre-checked, tested and saved without a dialog',()=>{
+  // Keys are cleaned of whitespace and invisible characters picked up by copy-paste.
+  const cleanStart=js.indexOf('function cleanApiKey(');
+  assert.ok(cleanStart>=0,'cleanApiKey helper must exist');
+  const clean=new Function(`${js.slice(cleanStart,js.indexOf('\n',cleanStart)+1)}; return cleanApiKey;`)();
+  assert.equal(clean(' sk- pro​j\n⁠key ﻿'),'sk-projkey');
+  // Preflight names the OpenAI Tracking ID trap and wrong prefixes before any request.
+  const preStart=js.indexOf('function apiKeyPreflight(');
+  assert.ok(preStart>=0,'apiKeyPreflight helper must exist');
+  const preflight=new Function(`const PROVIDERS=[{provider:'openai',name:'OpenAI'},{provider:'anthropic',name:'Anthropic'},{provider:'gemini',name:'Google Gemini'}];${js.slice(preStart,js.indexOf('\n}',preStart)+2)}; return apiKeyPreflight;`)();
+  assert.match(preflight('openai','key_g855xraZflpcY06P'),/Tracking ID/);
+  assert.match(preflight('openai','AIzaSomethingElseEntirely'),/start with sk-/);
+  assert.match(preflight('anthropic','sk-wrongPrefixButLongEnough'),/start with sk-ant-/);
+  assert.match(preflight('openai','sk-short'),/incomplete/);
+  assert.equal(preflight('openai','sk-proj-aValidLookingKeyText'),'');
+  assert.equal(preflight('gemini','AIzaSyValidLookingKeyText'),'');
+  // The paste listener cleans in place and runs the save without a confirmation dialog.
+  assert.match(js,/addEventListener\('paste'/);
+  assert.match(js,/saveProvider\(provider,\{auto:true\}\)/);
+  assert.match(js,/if\(!auto&&!\(await \(window\.LeadIntelDialogs\?\.confirm/);
+  // A 401/invalid_api_key failure carries guidance about the key text itself.
+  const rejectedStart=js.indexOf('function keyRejectedError(');
+  assert.ok(rejectedStart>=0,'keyRejectedError helper must exist');
+  const rejected=new Function(`${js.slice(rejectedStart,js.indexOf('\n',rejectedStart)+1)}; return keyRejectedError;`)();
+  assert.equal(rejected('OpenAI connection check failed (error 401 · invalid_api_key).'),true);
+  assert.equal(rejected('Your credit balance is too low'),false);
+  assert.match(js,/keyRejectionAdvice\(provider\)/);
+  assert.match(js,/Paste your API key — it is tested and saved automatically/);
 });
 
 test('Active tools lists every customer-owned tool that is ready, from the fast status before verification completes',()=>{

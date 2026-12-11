@@ -27,9 +27,10 @@ let status={role:'',providers:[]};
 let statusKnown=false,statusUnavailable='';
 let integrationStatus={checkedAt:null,checking:false,apollo:null,firecrawl:null,account:null,gmail:null,microsoftMail:null};
 let busy='',busyOperation=null,settingsEpoch=0,observedContext='';
+const pendingAutoConnect=[];
 function settingsContext(){return JSON.stringify([workspace()?.id||'',bridge()?.session?.user?.id||'',signedIn(),settingsEpoch]);}
 function settingsCurrent(context){return context===settingsContext()&&signedIn();}
-function prepareSettingsContext(){const context=settingsContext();if(observedContext&&observedContext!==context){++aiStatusGeneration;++integrationStatusGeneration;status={role:'',providers:[]};statusKnown=false;statusUnavailable='';integrationStatus={checkedAt:null,checking:false,apollo:null,firecrawl:null,account:null,gmail:null,microsoftMail:null};window.LeadIntelIntegrationHealth={apollo:null,firecrawl:null};for(const provider of Object.keys(providerErrors))delete providerErrors[provider];busy='';busyOperation=null;unmountCredentialControls();}observedContext=context;return context;}
+function prepareSettingsContext(){const context=settingsContext();if(observedContext&&observedContext!==context){++aiStatusGeneration;++integrationStatusGeneration;status={role:'',providers:[]};statusKnown=false;statusUnavailable='';integrationStatus={checkedAt:null,checking:false,apollo:null,firecrawl:null,account:null,gmail:null,microsoftMail:null};window.LeadIntelIntegrationHealth={apollo:null,firecrawl:null};for(const provider of Object.keys(providerErrors))delete providerErrors[provider];busy='';busyOperation=null;pendingAutoConnect.length=0;unmountCredentialControls();}observedContext=context;return context;}
 function beginSettingsOperation(provider){const operation={context:settingsContext(),provider};busyOperation=operation;busy=provider;return operation;}
 function finishSettingsOperation(operation,renderUi){if(busyOperation!==operation)return;busyOperation=null;busy='';if(settingsCurrent(operation.context))renderUi();}
 const providerErrors=Object.create(null);
@@ -119,6 +120,26 @@ function injectUi(){
   document.getElementById('ai-settings-backdrop')?.addEventListener('click',closeDrawer);
   document.getElementById('ai-provider-grid')?.addEventListener('click',handleProviderAction);
   document.getElementById('ai-provider-grid')?.addEventListener('change',handleModelModeChange);
+  // Zero-step connect: pasting a key cleans it, tests it and saves it with the selected
+  // (recommended by default) model; the first connected provider becomes the main engine.
+  document.getElementById('ai-provider-grid')?.addEventListener('paste',event=>{
+    const input=event.target.closest('[data-ai-key]');if(!input||input.disabled)return;
+    const provider=input.dataset.aiKey;
+    setTimeout(()=>{
+      const cleaned=cleanApiKey(input.value);if(input.value!==cleaned)input.value=cleaned;
+      if(!cleaned)return;
+      const flaw=apiKeyPreflight(provider,cleaned);
+      if(flaw){providerErrors[provider]=flaw;updateProviderErrorUi(provider);return;}
+      if(busy){
+        // Another provider's key is being verified: keep this paste (render preserves the
+        // input) and connect it right after, instead of dropping it silently.
+        if(!pendingAutoConnect.includes(provider))pendingAutoConnect.push(provider);
+        toast(`${PROVIDERS.find(p=>p.provider===provider)?.name||provider} will connect when the current test finishes`);
+        return;
+      }
+      void saveProvider(provider,{auto:true});
+    },0);
+  });
   document.getElementById('ai-settings-drawer')?.addEventListener('click',handleCommunicationAction);
   document.getElementById('meeting-platform')?.addEventListener('change',saveMeetingPlatform);
   document.getElementById('personal-linkedin-save')?.addEventListener('click',()=>savePersonalLinkedIn(false));
@@ -247,7 +268,7 @@ function renderActiveToolsSummary(){
     if(!signedIn()){
       summary.innerHTML='<span>Workspace access</span><strong>Sign in to configure LeadIntel</strong><small>Use your existing Google or Microsoft account. Mailbox permissions are connected separately.</small><div class="workspace-signin-options" id="ai-settings-signin"><button class="ai-settings-btn primary" data-settings-signin="google" type="button">Continue with Google</button><button class="ai-settings-btn microsoft" data-settings-signin="microsoft" type="button">Sign in with Microsoft</button></div>';
     }
-    else if(active)summary.innerHTML=`<span>Active tools</span><strong class="ai-engine-active-line"><span>Main engine · ${esc(active.name)} · ${esc(active.model)}</span><span class="ai-active-badge" role="status">MAIN ENGINE</span></strong>${activeToolsSummary(active)}<small>${esc(statusNotice())}${connectedCount} AI provider${connectedCount===1?'':'s'} connected · API key verified ${active.verified_at?esc(formatDate(active.verified_at)):'successfully'}${active.last_used_at?` · last used ${esc(formatDateTime(active.last_used_at))}`:''}. Manage every connection in its card below.</small>`;
+    else if(active)summary.innerHTML=`<span>Active tools</span><strong class="ai-engine-active-line"><span>Main engine · ${esc(active.name)} · ${esc(active.model)}</span><span class="ai-active-badge" role="status">MAIN ENGINE</span></strong>${activeToolsSummary(active)}<small>${esc(statusNotice())}${connectedCount} AI provider${connectedCount===1?'':'s'} connected · main engine key verified ${active.verified_at?esc(formatDate(active.verified_at)):'successfully'}${active.last_used_at?` · last used ${esc(formatDateTime(active.last_used_at))}`:''}. Manage every connection in its card below.</small>`;
     else summary.innerHTML=`<span>Active tools</span><strong>${statusKnown||connectedCount?'No main AI engine':statusUnavailable?'AI engine status unavailable':'Checking AI engines…'}</strong>${activeToolsSummary(null)}<small>${esc(statusNotice())}${connectedCount?`${connectedCount} AI provider${connectedCount===1?' is':'s are'} connected. Choose one as the main engine below.`:'Test and save an AI provider below to activate AI generation.'} Manage every connection in its card below.</small>`;
   }
 }
@@ -260,7 +281,11 @@ function render(){
   if(!settingsDrawerOpen()){unmountCredentialControls();return;}
   renderActiveToolsSummary();
   const researchHost=document.getElementById('company-research-settings');if(researchHost)researchHost.innerHTML=window.LeadIntelCompanyDossierUi?.settingsHtml([...status.providers,{provider:'perplexity',configured:perplexityResearchReady()}],status.research_settings||{},!signedIn()||!isOwner())||'';
+  // A re-render must not erase a key someone typed or pasted into another card
+  // while a save was running: carry unsaved input values across the rebuild.
+  const unsavedKeys={};for(const input of grid.querySelectorAll('[data-ai-key]'))if(input.value)unsavedKeys[input.getAttribute('data-ai-key')]=input.value;
   grid.innerHTML=PROVIDERS.map(config=>providerCard(config,providerState(config.provider)||(statusKnown?null:{pending:true}))).join('');
+  for(const [provider,value] of Object.entries(unsavedKeys)){const input=grid.querySelector(`[data-ai-key="${provider}"]`);if(input)input.value=value;}
   renderIntegrationMonitoring();
 }
 async function saveDossierSettings(event){
@@ -275,6 +300,20 @@ function handleModelModeChange(event){
 }
 function integrationTone(check={}){return check.creditIssue?'bad':check.state==='bad'?'warn':check.state||'neutral';}
 function paymentError(value=''){return /(?:\b402\b|insufficient_quota|credit_balance_exhausted|billing_hard_limit_reached|payment_required|not_enough_credits|out_of_credits|credits_exhausted|(?:insufficient|exhausted|no|out of|zero)\s+(?:available\s+)?(?:credits?|quota|balance)|(?:credits?|quota|balance)\s+(?:is\s+)?(?:exhausted|depleted)|(?:payment|billing)\s+(?:failed|required|declined|limit)|subscription\s+(?:expired|unpaid))/i.test(String(value));}
+// Provider API keys never contain whitespace: strip spaces, line breaks and invisible
+// characters a copy-paste can pick up, so a wrapped paste cannot become a mangled key.
+function cleanApiKey(value){return String(value||'').replace(/[\s​-‍⁠﻿]+/g,'');}
+// The provider rejected the key text itself (401-class), as opposed to billing or model issues.
+function keyRejectedError(value=''){return /(?:\b401\b|invalid_api_key|authentication_error|invalid x-api-key|API key not valid|API_KEY_INVALID)/i.test(String(value));}
+function keyRejectionAdvice(provider){const name=PROVIDERS.find(p=>p.provider===provider)?.name||'The provider';return `${name} rejected the key text itself. Paste the complete secret key in one piece — it is shown in full only once, when created${provider==='openai'?', and the dashboard’s Tracking ID (key_…) is not the secret key':''}. If unsure, create a new key and paste it fresh.`;}
+function apiKeyPreflight(provider,apiKey){
+  if(!apiKey)return '';
+  if(provider==='openai'&&/^key_/i.test(apiKey))return 'This is the Tracking ID from the OpenAI dashboard, not the secret key. Copy the secret key instead — it starts with sk- and is shown in full only once, when you create it.';
+  const prefix={openai:'sk-',anthropic:'sk-ant-',gemini:'AIza'}[provider];const name=PROVIDERS.find(p=>p.provider===provider)?.name||provider;
+  if(prefix&&!apiKey.startsWith(prefix))return `${name} API keys start with ${prefix}. Check that you copied the whole secret key.`;
+  if(apiKey.length<20)return 'This key looks incomplete. Paste the whole secret key.';
+  return '';
+}
 function providerCard(config,current){
   const configured=Boolean(current?.configured);const active=Boolean(current?.active);const owner=isOwner();const disabled=!signedIn()||!owner;
   const providerError=providerErrors[config.provider]||'';const paymentIssue=paymentError(providerError);
@@ -291,7 +330,7 @@ function providerCard(config,current){
     ${globalThis.LeadIntelToolAccountLinks?.html(config.provider)||''}
     <label class="ai-settings-field">Model<select data-ai-model-choice="${config.provider}" ${disabled?'disabled':''}>${options}</select></label>
     <div class="ai-model-note">Three ways to run ${esc(config.name)}: the strongest model, the balanced one we recommend, and the best low-cost option. Prices are per 1M tokens (input / output) and are billed by ${esc(config.name)} to your key. The saved model changes only when you Test &amp; save.</div><div class="ai-model-confirmed" role="status">${configured?`Confirmed model: <strong>${esc(model)}</strong> · tested ${esc(formatDate(current.verified_at))}`:'No model confirmed. Test &amp; save before use.'}</div>${config.provider==='gemini'?'<p class="ai-model-note">Specialist when connected: research/contact evidence review, grounded search fallback and native source-PDF extraction (up to 8 MiB / 60 pages). Main-engine tasks use the provider selected above.</p>':''}
-    <div class="ai-key-meta">${configured?`Saved key ${esc(current.key_hint||'')} · API key verified ${esc(formatDate(current.verified_at))}${usageMeta}`:'No credential stored yet.'}</div>
+    <div class="ai-key-meta">${configured?`Saved key ${esc(current.key_hint||'')} · API key verified ${esc(formatDate(current.verified_at))}${usageMeta}`:'No credential stored yet. Paste your API key — it is tested and saved automatically.'}</div>
     <div class="ai-provider-error" data-payment-error="${paymentError(providerError)}" data-ai-error="${config.provider}" role="alert" ${providerError?'':'hidden'}>${esc(providerError)}</div>
     <div class="ai-provider-actions">
       <button class="ai-settings-btn primary" data-ai-action="save" data-provider="${config.provider}" type="button" ${disabled||busy===config.provider?'disabled':''}>${busy===config.provider?'Testing…':configured?'Save & test model':'Test & save'}</button>
@@ -551,33 +590,48 @@ async function handleProviderAction(event){
   if(action==='activate')return activateProvider(provider);
   if(action==='disconnect')return disconnectProvider(provider);
 }
-async function saveProvider(provider){
+async function saveProvider(provider,{auto=false}={}){
   prepareSettingsContext();if(!signedIn()||!isOwner()||busy)return;
   const input=document.querySelector(`[data-ai-key="${provider}"]`);const choiceInput=document.querySelector(`[data-ai-model-choice="${provider}"]`);
   const config=PROVIDERS.find(item=>item.provider===provider);const configured=Boolean(providerState(provider)?.configured);
-  const apiKey=String(input?.value||'').trim();const model=String(choiceInput?.value||config?.model||'').trim();
+  const apiKey=cleanApiKey(input?.value||'');const model=String(choiceInput?.value||config?.model||'').trim();
   if(!model){toast('Choose a model');choiceInput?.focus();return;}
   if(!apiKey&&!configured){toast('Enter your provider API key first');input?.focus();return;}
+  // A pasted key only auto-runs when it looks complete; a manual save is stopped only by
+  // the certain mistake (the OpenAI Tracking ID) — the provider check is the real test.
+  const flaw=apiKeyPreflight(provider,apiKey);
+  if(flaw&&(auto||/Tracking ID/.test(flaw))){providerErrors[provider]=flaw;updateProviderErrorUi(provider);if(!auto){toast(flaw);input?.focus();}return;}
   const hasMain=status.providers.some(p=>p.active);
   const confirmation=providerSaveConfirmation({name:config.name,model,configured,hasMain});
   const originContext=settingsContext();
-  if(!(await (window.LeadIntelDialogs?.confirm(confirmation.message,confirmation.options)??false)))return;
+  // Zero-step connect (owner decision, 11 Dec 2026): a pasted key runs the tiny billed
+  // test request without a dialog; manual button presses keep the confirmation.
+  if(!auto&&!(await (window.LeadIntelDialogs?.confirm(confirmation.message,confirmation.options)??false)))return;
   if(!settingsCurrent(originContext)||busy)return;
   const operation=beginSettingsOperation(provider);clearProviderError(provider);setProviderSaveBusy(provider,true);
+  let saved=false;
   try{
     const updatingModel=configured&&!apiKey;
     const {response,payload}=await api('/api/integrations/ai/provider',{method:updatingModel?'PATCH':'PUT',body:JSON.stringify(updatingModel?{provider,model}:{provider,api_key:apiKey,model,make_active:Boolean(providerState(provider)?.active)||!status.providers.some(p=>p.active)})});
     if(!response.ok)throw new Error(payload.error||'Provider verification failed');
+    saved=true;
     if(!settingsCurrent(originContext))return;
     if(input)input.value='';providerErrors[provider]='';
     toast(`${config.name} · ${payload.model} confirmed${payload.active?' · Main engine':''}`);
     await refreshAllStatus();if(!settingsCurrent(originContext))return;window.dispatchEvent(new CustomEvent('leadintel:ai-provider-changed',{detail:{provider:payload.provider,model:payload.model}}));
   }catch(error){
     if(!settingsCurrent(originContext))return;
-    providerErrors[provider]=error.message;
+    providerErrors[provider]=keyRejectedError(error.message)?`${error.message} ${keyRejectionAdvice(provider)}`:error.message;
     updateProviderErrorUi(provider);
     toast(error.message);
-  }finally{finishSettingsOperation(operation,()=>setProviderSaveBusy(provider,false));}
+  }finally{
+    // After a successful save the grid was redrawn while busy was still set, which left
+    // Make main engine and Disconnect disabled on a freshly connected card: render again.
+    // A failed save keeps the existing card (and the typed key's input node) untouched.
+    finishSettingsOperation(operation,saved?render:()=>setProviderSaveBusy(provider,false));
+    const next=pendingAutoConnect.shift();
+    if(next&&!busy)void saveProvider(next,{auto:true});
+  }
 }
 async function activateProvider(provider){
   prepareSettingsContext();if(!signedIn()||!isOwner()||busy)return;
@@ -610,7 +664,7 @@ window.addEventListener('leadintel:service-status',()=>{
 window.addEventListener('leadintel:calendly-status',()=>renderActiveToolsSummary());
 window.addEventListener('leadintel:server-ready',()=>refreshAllStatus());
 addEventListener('leadintel:service-credential-changed',()=>{if(signedIn())void refreshIntegrationStatus();});
-window.addEventListener('leadintel:workspace-changed',()=>{++settingsEpoch;++aiStatusGeneration;++integrationStatusGeneration;status={role:'',providers:[]};statusKnown=false;statusUnavailable='';integrationStatus={checkedAt:null,checking:false,apollo:null,firecrawl:null,account:null,gmail:null,microsoftMail:null};window.LeadIntelIntegrationHealth={apollo:null,firecrawl:null};for(const provider of Object.keys(providerErrors))delete providerErrors[provider];busy='';busyOperation=null;unmountCredentialControls();refreshAllStatus();});
+window.addEventListener('leadintel:workspace-changed',()=>{++settingsEpoch;++aiStatusGeneration;++integrationStatusGeneration;status={role:'',providers:[]};statusKnown=false;statusUnavailable='';integrationStatus={checkedAt:null,checking:false,apollo:null,firecrawl:null,account:null,gmail:null,microsoftMail:null};window.LeadIntelIntegrationHealth={apollo:null,firecrawl:null};for(const provider of Object.keys(providerErrors))delete providerErrors[provider];busy='';busyOperation=null;pendingAutoConnect.length=0;unmountCredentialControls();refreshAllStatus();});
 window.addEventListener('leadintel:gmail-status',()=>{integrationStatus.gmail=gmailMailStatus();renderActiveToolsSummary();renderIntegrationMonitoring();});
 window.addEventListener('leadintel:microsoft-mail-status',()=>{integrationStatus.microsoftMail=microsoftMailStatus();renderActiveToolsSummary();renderIntegrationMonitoring();});
 if(shouldOpenSettingsFromUrl())openDrawer();
