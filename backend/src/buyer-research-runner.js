@@ -1,4 +1,5 @@
 import {documentReceiptText,reviewShortlistDocuments} from './shortlist-documents.js';
+import {PRUNED_TASK_BODY} from './buyer-task-retention.js';
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimitMessage} from './buyer-checkpoint.js';
 import {checkFreeEmails,SHORTLIST_EMAIL_CREDIT_CAP} from './firecrawl-buyer-email.js';
 import {checkPatternEmails} from './buyer-email-pattern.js';
@@ -130,6 +131,9 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const executeTaskBody=async(kind,value,operation,{phase:taskPhase=phase}={})=>{
    await guard();const key=await sha256(kind+'|'+value),prior=await stmt(env,'SELECT * FROM buyer_research_tasks WHERE job_id=? AND task_key=?',row.id,key).first();
    if(taskPhase==='contacts')contactTasks.add(key);
+   // Retention may have archived a body of a finished run that is now resumed:
+   // restore it from the archive, or redo the task when the archive expired.
+   if(prior?.status==='complete'&&prior.result_json===PRUNED_TASK_BODY){const archived=await stmt(env,'SELECT result_json FROM buyer_research_task_archive WHERE job_id=? AND task_key=?',row.id,key).first();if(archived?.result_json){await stmt(env,'UPDATE buyer_research_tasks SET result_json=? WHERE job_id=? AND task_key=? AND result_json=?',archived.result_json,row.id,key,PRUNED_TASK_BODY).run();prior.result_json=archived.result_json;}else prior.status='pruned';}
    if(prior?.status==='complete'){const result=parse(prior.result_json);return kind==='read'?{...readProjection(result,value),reused:true}:result;}
    if(kind==='read'&&fastEvidence?.pages.has(value))return {...readProjection(fastEvidence.pages.get(value),value),reused:true};
    if(kind==='search'&&fastEvidence?.index.has(value))return fastEvidence.index.get(value);
@@ -146,7 +150,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    // A running row belongs to the previous expired/canceled slice. It is not
    // a provider-failure receipt. Keep earlier real failures, but restore the
    // interrupted dispatch; bounded tasks and consecutive idle slices still bound work.
-   const attempts=ownPageRetry?Math.max(1,Number(prior.attempts||1)):prior?.status==='running'?(prior.error&&!/time budget reached/i.test(prior.error)?Math.max(0,Number(prior.attempts||0)-1):0):Number(prior?.attempts||0);
+   const attempts=prior?.status==='pruned'?0:ownPageRetry?Math.max(1,Number(prior.attempts||1)):prior?.status==='running'?(prior.error&&!/time budget reached/i.test(prior.error)?Math.max(0,Number(prior.attempts||0)-1):0):Number(prior?.attempts||0);
    if(attempts>=2)throw Object.assign(Error('Source task attempt limit reached'+(prior?.error?' ('+prior.error+')':'')),{code:'TASK_LIMIT'});
    // Grounded contact search owns a 25s deadline. Do not dispatch it into the
    // final seconds of a slice where it cannot return and save a receipt.
@@ -156,7 +160,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    // Each finite phase owns its task allowance. Retained official/dossier
    // receipts are reusable evidence, not admissions against the contact plan.
    const count=await stmt(env,'SELECT count(*) n FROM buyer_research_tasks WHERE job_id=? AND phase=?',row.id,taskPhase).first();if(!prior&&Number(count?.n)>=384)throw Object.assign(Error('Research task budget reached'),{code:'TASK_LIMIT'});
-   const reserved=await scopedWrite(args=>stmt(env,`INSERT INTO buyer_research_tasks(job_id,task_key,kind,phase,request_value,status,attempts) SELECT ?,?,?,?,?,'running',1 WHERE ${writeGuard} ON CONFLICT(job_id,task_key) DO UPDATE SET attempts=?,status='running',updated_at=CURRENT_TIMESTAMP WHERE (buyer_research_tasks.status='running' OR attempts<2) AND ${writeGuard}`,row.id,key,kind,taskPhase,String(value).slice(0,4000),...args,attempts+1,...args));
+   const reserved=await scopedWrite(args=>stmt(env,`INSERT INTO buyer_research_tasks(job_id,task_key,kind,phase,request_value,status,attempts) SELECT ?,?,?,?,?,'running',1 WHERE ${writeGuard} ON CONFLICT(job_id,task_key) DO UPDATE SET attempts=?,status='running',updated_at=CURRENT_TIMESTAMP WHERE (buyer_research_tasks.status='running' OR attempts<2 OR buyer_research_tasks.result_json='${PRUNED_TASK_BODY}') AND ${writeGuard}`,row.id,key,kind,taskPhase,String(value).slice(0,4000),...args,attempts+1,...args));
    if(!reserved.meta.changes)throw lost();
    try{
     const result=await operation();await guard();if(jsonSize(result)>160000)throw Error('Source task response exceeds bounded storage');
@@ -235,7 +239,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const allRows=async()=>{
    // Read bodies own factual attribution. A large search index must not evict
    // the completed company/staff pages merely because task hashes sort first.
-   const tasks=await stmt(env,"SELECT kind,request_value,result_json FROM buyer_research_tasks WHERE job_id=? AND status='complete' AND kind IN ('read','search') AND (kind='read' OR json_type(result_json,'$.rows')='array') ORDER BY CASE kind WHEN 'read' THEN 0 ELSE 1 END,updated_at DESC LIMIT 160",row.id).all();
+   const tasks=await stmt(env,"SELECT kind,request_value,result_json FROM buyer_research_tasks WHERE job_id=? AND status='complete' AND kind IN ('read','search') AND result_json<>'${PRUNED_TASK_BODY}' AND (kind='read' OR json_type(result_json,'$.rows')='array') ORDER BY CASE kind WHEN 'read' THEN 0 ELSE 1 END,updated_at DESC LIMIT 160",row.id).all();
    const savedRows=tasks.results.flatMap(r=>{const value=parse(r.result_json);return r.kind==='read'?[readProjection(value,r.request_value)]:r.kind==='search'?value.rows||[]:[];});
    const existing=new Set(savedRows.filter(r=>r.sourceRead).map(r=>r.url));
    return [...(fastEvidence?.pages.values()||[])].filter(r=>!existing.has(r.url)).concat(savedRows).slice(0,200);

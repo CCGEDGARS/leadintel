@@ -7,12 +7,14 @@
 // for 30 days, not counted in the quota) and leaves a small marker.
 export const PRUNED_TASK_BODY='{"pruned":"superseded_run"}';
 export const ARCHIVE_DAYS=30;
-// Trimmed when the run is finished and either (a) a newer finished run on the
-// same company replaced it and it has been idle a day, or (b) it has been idle
-// longer than the 30-day page-reuse and recovery windows.
+// Trimmed when the run is not active and either (a) it reached phase done, a
+// newer finished run on the same company replaced it and it has been idle a
+// day, or (b) it has been idle longer than the 30-day page-reuse and recovery
+// windows. If a trimmed run is ever resumed, the runner restores the body from
+// the archive or redoes the task (buyer-research-runner executeTaskBody).
 const SUPERSEDED=`t.kind IN ('read','search') AND t.status='complete' AND length(t.result_json)>${PRUNED_TASK_BODY.length}
  AND EXISTS(SELECT 1 FROM buyer_research_jobs j WHERE j.id=t.job_id AND j.status NOT IN ('queued','running') AND (
-  (datetime(j.updated_at)<datetime('now','-1 day') AND EXISTS(SELECT 1 FROM buyer_research_jobs n WHERE n.workspace_id=j.workspace_id AND n.domain=j.domain AND n.rowid>j.rowid AND n.phase='done' AND n.status IN ('complete','needs_review')))
+  (j.phase='done' AND datetime(j.updated_at)<datetime('now','-1 day') AND EXISTS(SELECT 1 FROM buyer_research_jobs n WHERE n.workspace_id=j.workspace_id AND n.domain=j.domain AND n.rowid>j.rowid AND n.phase='done' AND n.status IN ('complete','needs_review')))
   OR datetime(j.updated_at)<datetime('now','-${ARCHIVE_DAYS} days')))`;
 export async function pruneSupersededBuyerTasks(env,{limit=300}={}){
   const batch=Math.max(1,Math.min(1000,Number(limit)||300));
