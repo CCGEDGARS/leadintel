@@ -169,3 +169,20 @@ test('manual company contact action resumes a partial current-policy queue and r
   require('./helpers/strategy-discovery-context.cjs')(ctx);vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('async function refreshOfficialCompanyContacts('),source.indexOf('function companyContactDossierHtml(')),ctx);assert.equal(await ctx.refreshOfficialCompanyContacts(company.domain,{sourceUrl}),true);assert.deepEqual(flags,[expectedForce]);assert.equal(candidate.publicContactStatus,'idle');
  }
 });
+test('one-link staff cards keep their own role and phone and never take the next card as a role',()=>{
+ // Direct reader output for vesti-olsen.dk/kontakt (10 Dec 2026): name, role and phone inside one link. The live run
+ // read "Jan Knudsen Beregner" as a name with "Mike Madsen Projektleder 20 45 85 67" as its role, and the office dog card.
+ const vesti={company:'Vesti Olsen',domain:'vesti-olsen.dk',website:'https://www.vesti-olsen.dk/',people:[]};
+ const card=(name,rest,slug)=>'[**'+name+'**'+(rest?' '+rest:'')+'](https://www.vesti-olsen.dk/medarbejdere/'+slug+'/)';
+ const markdown=['## Direktionen',card('Christian Vesti Olsen','Adm. direktør 21 66 57 67','christian-vesti-olsen'),'[christian@vesti-olsen.dk](mailto:christian@vesti-olsen.dk)',
+  card('Olga','Humøransvarlig','olga'),card('Stine Greve','Marketingsansvarlig 20 25 39 57','stine-greve'),'[Sg@vesti-olsen.dk](mailto:Sg@vesti-olsen.dk)',
+  card('Jan Knudsen','Beregner','jan-knudsen'),card('Mike Madsen','Projektleder 20 45 85 67','mike-madsen'),'[mm@vesti-olsen.dk](mailto:mm@vesti-olsen.dk)',
+  card('Lars Vesti Olsen','Salgschef Tilbudsberegner 23 23 96 99','lars-vesti-olsen'),'[lars@vesti-olsen.dk](mailto:lars@vesti-olsen.dk)'].join('\n');
+ const inventory=D.officialCompanyContactInventory([{url:'https://www.vesti-olsen.dk/kontakt/',markdown,sourceRead:true}],vesti);
+ const byName=Object.fromEntries(inventory.contacts.map(p=>[p.name,p]));
+ assert.deepEqual(Object.keys(byName).sort(),['Christian Vesti Olsen','Jan Knudsen','Lars Vesti Olsen','Mike Madsen','Stine Greve']);
+ assert.equal(byName['Jan Knudsen'].title,'Beregner');assert.equal(byName['Jan Knudsen'].publicPhone,'');assert.deepEqual(byName['Jan Knudsen'].companyChannels,[]);
+ assert.equal(byName['Mike Madsen'].title,'Projektleder');assert.equal(byName['Mike Madsen'].publicPhone,'20 45 85 67');assert.deepEqual(byName['Mike Madsen'].companyChannels.map(c=>c.value),['mm@vesti-olsen.dk']);
+ assert.equal(byName['Stine Greve'].title,'Marketingsansvarlig');assert.deepEqual(byName['Stine Greve'].companyChannels.map(c=>c.value),['sg@vesti-olsen.dk']);
+ assert.equal(byName['Lars Vesti Olsen'].title,'Salgschef Tilbudsberegner');
+});
