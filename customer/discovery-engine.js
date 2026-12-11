@@ -2071,8 +2071,13 @@
       const nordicBuying=/(?<!\p{L})(?:beregner|kalkulat\p{L}*|kalkyl\p{L}*|tilbud\p{L}*|udbud\p{L}*|anbud\p{L}*|estimat\p{L}*|tender(?!\p{L})|bid manager|quantity surveyor|indkøb\p{L}*|innkjøp\p{L}*|inköp\p{L}*)/iu;
       const nordicDepartmentHead=/(?:afdelingschef|afdelingsleder|avdelingsleder|avdelingssjef|avdelningschef)/i;
       const backOffice=/(?:\bhr\b|human resources|personale|økonomi|ekonomi|finance|regnskab|bogholderi|løn|marketing|kommunikation|communication|kvalitet|quality|\bit\b|\bbim\b|\bkma\b|miljø|sikkerhed)/i;
+      // Project heads above the project managers (Projektchef, Projektdirektør; Norwegian prosjektsjef, Swedish
+      // projektchef) run the same projects and hire subcontract capacity for them. Live Vesti Olsen and CPH Steel
+      // runs (10 Dec 2026) left them out of the top 10 while their own Projektledere were kept.
+      const nordicProjectHead=/(?<!\p{L})(?:projekt|prosjekt)(?:chef|direktør|direktör|direktor|sjef)(?!\p{L})/iu;
       const functionalExact=(/procure|purchas|sourcing/.test(normalizedRole)&&nordicBuying.test(title))
-        ||(/project|operations|plant|production|site manager/.test(normalizedRole)&&nordicDepartmentHead.test(title)&&!backOffice.test(title));
+        ||(/project|operations|plant|production|site manager/.test(normalizedRole)&&nordicDepartmentHead.test(title)&&!backOffice.test(title))
+        ||(/project/.test(normalizedRole)&&nordicProjectHead.test(title));
       const exact=role==='Executive leadership'&&isExecutiveBuyer(person)||aliases.some(alias=>title===alias||title.includes(alias))||roleAliasMatch(title,role)||functionalExact;
       const wanted=new Set(roleSpecificTokens(role));const actual=new Set(roleSpecificTokens(title));
       const overlap=[...wanted].filter(token=>actual.has(token)).length;
@@ -3626,7 +3631,9 @@
     const emailValid=value=>/^[a-z0-9]+(?:[._+-][a-z0-9]+)*@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value)&&value.length<=254&&!/@(?:gmail|googlemail|outlook|hotmail|yahoo)\./i.test(value);
     // A middle name may be one capital letter without a full stop ("Henrik R Jensen", read on 1 Dec 2026).
     const nameValid=name=>hasFullBuyerName(name)&&/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}(?![ \t]*$)[\p{L}’'.-]*){0,3}[ \t]+\p{Lu}[\p{L}’'.-]+$/u.test(name)&&!/(?:contact|relations|president|manager|officer|director|group|board|organization|management|team|privacy|sustainability|media|governance|business)/i.test(name)&&!SECTION_HEADING_WORD.test(name);
-    const roleValid=role=>staffRoleShape(role)&&namedStaffRole(role)&&/\b(?:CEO|CFO|COO|CTO|CIO|CMO|CHRO)\b|president|officer|manager|director|chief|head|engineer|owner|founder|partner|consultant|specialist|chef|direktör|direktør|værkfører|projektled(?:er|else)|vadītāj/i.test(role)||NORDIC_STAFF_ROLE.test(role);
+    // A Nordic role word still needs a role's shape: without the brackets a homepage sentence that ends in
+    // "projektering." became a person under its own heading ("VI BYGGER I HELE LANDET", vesti-olsen.dk, live 10 Dec 2026).
+    const roleValid=role=>staffRoleShape(role)&&(namedStaffRole(role)&&/\b(?:CEO|CFO|COO|CTO|CIO|CMO|CHRO)\b|president|officer|manager|director|chief|head|engineer|owner|founder|partner|consultant|specialist|chef|direktör|direktør|værkfører|projektled(?:er|else)|vadītāj/i.test(role)||NORDIC_STAFF_ROLE.test(role));
     for(const row of rows){
       const url=normalizeUrl(row.url||row.metadata?.sourceURL);
       const provenance=companyContactSource(row,candidate);if(!provenance)continue;

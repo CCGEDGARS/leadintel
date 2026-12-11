@@ -87,3 +87,14 @@ test('a contact page without staff cards gives no roster',()=>{
  const input={company:'Firma A/S',domain:'firma.example'};
  assert.deepEqual(officialStaffRoster([page],input,[],websiteOfficialStaff(page,input)),[]);
 });
+
+// Found live on vesti-olsen.dk, 10 Dec 2026: the homepage's "## VI BYGGER I HELE LANDET" heading and the
+// sentence under it ("... har gode kompetencer indenfor erhvervsbyggeri og projektering.") were saved as a
+// person in the top 10. A Nordic role word inside a sentence is not a staff role.
+test('a homepage heading over a sentence that contains a Nordic role word is not a person',()=>{
+ const markdown='# Erhvervsbyggeri\n\n## VI BYGGER I HELE LANDET\n\nVi har mere end 40 års erfaring indenfor erhvervsbyggeri i hoved- og totalentreprise og beskæftiger i dag omkring 20 medarbejdere, som sammen med vores samarbejdspartnere, har gode kompetencer indenfor erhvervsbyggeri og projektering.\n\n[Kontakt os](https://www.vesti-olsen.dk/kontakt/)\n';
+ const page={url:'https://www.vesti-olsen.dk/',markdown,sourceRead:true,extractedAt:new Date().toISOString()};
+ const input={company:'Vesti Olsen',domain:'vesti-olsen.dk'};
+ assert.deepEqual(websiteOfficialStaff(page,input).map(p=>p.name),[]);
+ assert.deepEqual(D.officialCompanyContactInventory([page],input).contacts.map(p=>p.name),[]);
+});

@@ -103,3 +103,12 @@ test('Nordic purchasing and estimating titles fill the procurement role without 
  const topFour=result.priorityIds;
  assert.ok(['indkob','kalk','beregner','tilbud'].some(id=>topFour.includes(id)),'a buying-function person holds a top-four place: '+topFour.join(','));
 });
+test('Nordic project heads fill the project role when only Project Manager is asked for',()=>{
+ // Live Vesti Olsen and CPH Steel runs (10 Dec 2026): Projektchef and Projektdirektør matched no role and fell out of
+ // the top 10 while the Projektledere under them were kept. The workspace asks for "Project Manager", not "Project Director".
+ const asked={decisionMakers:'CEO; Procurement Manager; Project Manager; Technical Manager'};
+ const pool=[buyer('chef','Projektchef'),buyer('dir','Projektdirektør'),buyer('partner','Projektchef, partner'),buyer('sjef','Prosjektsjef'),buyer('pl','Projektleder'),buyer('asst','Projektassistent')];
+ const ids=D.rankedBuyerShortlist(pool,asked,{company:'Example'}).people.map(p=>p.id);
+ for(const id of ['chef','dir','partner','sjef','pl'])assert.ok(ids.includes(id),id+' in '+ids.join(','));
+ assert.ok(!ids.includes('asst'),'a project assistant is not a project head');
+});
