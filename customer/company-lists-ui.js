@@ -306,6 +306,48 @@
    <button type="button" class="primary-btn" data-cl="review">Review criteria</button></div><div id="company-list-preview"></div>
    <p id="company-list-form-error" class="cl-blocker" role="alert" tabindex="-1" hidden></p></form>`;
   syncCriteriaFields();
+  void primeIndustries($('company-list-form'));
+ }
+ // 11 Dec 2026, the owner: target industries fill themselves in when the form opens; the user edits if needed.
+ // The first open with a given targeting asks the AI once through the existing suggestion flow. The outcome,
+ // and every later manual edit, is kept per workspace, so reopening the form with unchanged targeting restores
+ // the same selection without another AI call. Changed targeting starts a fresh suggestion.
+ const industryStoreKey=()=>'leadintel.companyListIndustries.'+root.LeadIntelServerBridge?.workspace?.id;
+ function readIndustryStore(){try{const value=JSON.parse(localStorage.getItem(industryStoreKey()));return value&&typeof value==='object'?value:null;}catch{return null;}}
+ function storeIndustrySelection(form){
+  if(!T||!form?.querySelector('[name="industry"]'))return;
+  const suggestions=[...form.querySelectorAll('#cl-industry-picks label')].map(label=>({code:label.querySelector('[data-industry-choice]').dataset.industryChoice,reason:label.querySelector('span>span')?.textContent||''}));
+  try{localStorage.setItem(industryStoreKey(),JSON.stringify({context:JSON.stringify(industryContext(form)),
+   industries:[...form.querySelectorAll('[name="industry"]:checked')].map(box=>box.value),
+   manual:[...form.querySelectorAll('[name="industry"]')].filter(box=>box.dataset.manual).map(box=>box.value),
+   suggestions}));}catch{}
+ }
+ function industrySuggestionCard(division,reason){
+  const label=document.createElement('label');
+  label.innerHTML='<input type="checkbox" data-industry-choice="'+division.code+'"><span><small>'+division.code+'</small> <strong>'+esc(division.label)+'</strong><span>'+esc(String(reason).trim().slice(0,300))+'</span></span>';
+  return label;
+ }
+ async function primeIndustries(form){
+  if(!T||!form?.isConnected||!form.querySelector('[name="industry"]'))return;
+  const stored=readIndustryStore();
+  if(stored&&Array.isArray(stored.industries)&&stored.context===JSON.stringify(industryContext(form))){
+   const picks=$('cl-industry-picks');
+   for(const item of Array.isArray(stored.suggestions)?stored.suggestions.slice(0,15):[]){
+    const division=T.DIVISIONS.find(d=>d.code===item?.code);
+    if(division&&!picks.querySelector('[data-industry-choice="'+division.code+'"]'))picks.append(industrySuggestionCard(division,item.reason||''));
+   }
+   for(const box of form.querySelectorAll('[name="industry"]')){
+    box.checked=stored.industries.includes(box.value);
+    if(Array.isArray(stored.manual)&&stored.manual.includes(box.value))box.dataset.manual='true';
+    const pick=picks.querySelector('[data-industry-choice="'+box.value+'"]');if(pick)pick.checked=box.checked;
+   }
+   picks.hidden=!picks.children.length;
+   if(picks.children.length)form.querySelector('[data-cl="suggest-industries"]').hidden=true;
+   $('cl-industry-status').textContent=stored.industries.length?'Industries preselected from your last selection. Adjust them below.':'';
+   syncCriteriaFields();
+   return;
+  }
+  if(industryContext(form).profiles.length)await suggestIndustries(form);
  }
  function industryContext(form){
   const data=new FormData(form),ids=data.getAll('profile'),referenceIds=data.getAll('reference');
@@ -339,11 +381,11 @@
     known.add(division.code);
     const box=form.querySelector('[name="industry"][value="'+division.code+'"]');
     if(!box.dataset.manual&&form.querySelectorAll('[name="industry"]:checked').length<T.MAX_INDUSTRIES)box.checked=true;
-    const label=document.createElement('label');
-    label.innerHTML='<input type="checkbox" data-industry-choice="'+division.code+'"><span><small>'+division.code+'</small> <strong>'+esc(division.label)+'</strong><span>'+esc(item.reason.trim().slice(0,300))+'</span></span>';
+    const label=industrySuggestionCard(division,item.reason);
     label.firstElementChild.checked=box.checked;picks.append(label);
    }
    picks.hidden=!known.size;status.textContent=known.size?'Suggested for your business · '+known.size:'No supported industries found. Browse the catalogue to choose manually.';
+   storeIndustrySelection(form);
    if(known.size){button.hidden=true;invalidateReview();syncCriteriaFields();}
   }catch(error){if(stillCurrent())status.textContent='Suggestions unavailable. '+(error.name==='TimeoutError'?'The request timed out.':error.message)+' You can still choose industries below.';}
   finally{button.disabled=false;if(form.isConnected&&owner===identity()&&!prepared&&!stillCurrent())status.textContent='Targeting changed. Request suggestions for the updated criteria.';}
@@ -410,6 +452,7 @@
   if(choice||e.target.name==='industry'){
    const code=choice||e.target.value,box=f.querySelector('[name="industry"][value="'+code+'"]'),pick=f.querySelector('[data-industry-choice="'+code+'"]');
    box.dataset.manual='true';box.checked=e.target.checked;if(pick)pick.checked=box.checked;
+   storeIndustrySelection(f);
   }
   if(['industryFocus','profile','markets','reference','referenceGroup','profileMode'].includes(e.target.name))resetIndustrySuggestions(f);
   if(e.target.name==='preset')f.elements.count.hidden=e.target.value!=='custom';if(e.target.name==='referenceGroup'){const v=e.target.value;if(v!=='custom')for(const box of f.querySelectorAll('[name="reference"]')){const r=options.references.find(r=>r.id===box.value);box.checked=r.ready&&(v==='active'?r.active:r.groupId===v);}}if(e.target.name==='reference')f.elements.referenceGroup.value='custom';syncCriteriaFields();}}
