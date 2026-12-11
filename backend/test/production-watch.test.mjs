@@ -92,3 +92,42 @@ test('a task with no receipts while others run is reported, so the alert cannot 
   assert.equal(result.tasks.source_health.state,'missing');assert.notEqual(result.status,'ok');
   assert.ok(result.findings.some(f=>f.code==='task_missing'&&f.task==='source_health'));
 });
+
+// 11 Dec 2026: GitHub ran the scheduled watch only 1-2 times a day, so the Worker now runs it every hour and writes
+// what it finds to the owner error log (platform_errors), at most once per finding every 6 hours.
+import {runProductionWatch} from '../src/production-watch.js';
+import {storageDb} from './workspace-storage-fixture.mjs';
+import app from '../src/app.js';
+
+const receipt=(DB,task,outcome,minutesAgo)=>DB.raw.prepare("INSERT INTO audit_events(id,workspace_id,event_type,entity_type,entity_id,metadata_json,created_at) VALUES(?,NULL,'operations.scheduler',?,?,?,datetime('now',?))").run(crypto.randomUUID(),task,crypto.randomUUID(),JSON.stringify({outcome}),`-${minutesAgo} minutes`);
+function scheduledDb({failing}={}){
+ const DB=storageDb();
+ for(const [task,cadence] of Object.entries(WATCHED_TASKS)){if(task==='production_watch')continue;for(let i=1;i<=6;i++)receipt(DB,task,task===failing?'failed':'completed',cadence===60?i:30);}
+ return DB;
+}
+
+test('the hourly in-Worker watch logs a failing task for the owner once, and stays quiet when healthy',async()=>{
+ const healthyDb=scheduledDb();
+ assert.deepEqual(await runProductionWatch({DB:healthyDb}),{status:'completed',watch:'ok',findings:0,recorded:0});
+ const DB=scheduledDb({failing:'company_lists'});
+ const first=await runProductionWatch({DB});
+ assert.equal(first.watch,'critical');assert.equal(first.recorded,1);
+ const rows=DB.raw.prepare("SELECT source,category,error_code,route,message FROM platform_errors").all();
+ assert.equal(rows.length,1);assert.deepEqual({...rows[0],message:undefined},{source:'scheduler',category:'production_watch',error_code:'task_failing',route:'company_lists',message:undefined});
+ assert.match(rows[0].message,/company_lists: every run in the last hour failed/);
+ assert.equal((await runProductionWatch({DB})).recorded,0,'the same finding is not logged again within 6 hours');
+ assert.equal(DB.raw.prepare("SELECT COUNT(*) n FROM platform_errors").get().n,1);
+});
+
+test('the watch does not judge its own run, which is still in progress while it evaluates',async()=>{
+ const DB=scheduledDb();receipt(DB,'production_watch','started',0);
+ assert.equal((await runProductionWatch({DB})).watch,'ok');
+});
+
+test('the actual hourly cron runs the watch and records a receipt for it',async()=>{
+ const DB=scheduledDb({failing:'website_contacts'}),pending=[],noop=async()=>({});
+ const jobs=new Proxy({runProductionWatch},{get:(target,key)=>target[key]||noop});
+ await app.scheduled({cron:'0 * * * *',scheduledTime:Date.now()},{DB},{waitUntil:p=>pending.push(p)},jobs);await Promise.allSettled(pending);
+ assert.ok(DB.raw.prepare("SELECT COUNT(*) n FROM audit_events WHERE entity_type='production_watch' AND json_extract(metadata_json,'$.outcome')='completed'").get().n>=1);
+ assert.equal(DB.raw.prepare("SELECT route FROM platform_errors WHERE category='production_watch'").get().route,'website_contacts');
+});

@@ -18,10 +18,12 @@ Written 8 December 2026 (operating manual §10, step 3). Update it when access c
 
 `.github/workflows/production-watch.yml` runs `scripts/production-watch.mjs` every 30 minutes. It reads two read-only aggregate queries from production D1:
 
-- the scheduler receipts that `observeScheduledTask` writes for each of the 21 scheduled tasks (task name, outcome, time; no workspace data), and
+- the scheduler receipts that `observeScheduledTask` writes for each scheduled task (task name, outcome, time; no workspace data), and
 - counts of Gmail, Microsoft and automatic-queue sends stuck in `sending` for over 15 minutes.
 
 When something needs attention the run fails and opens one issue titled *Production watch: scheduled work or sending needs attention* (GitHub emails the repository owner). Later failures do not add comments, so there is no email storm. The first healthy check closes the issue.
+
+**Hourly in-Worker check (11 December 2026).** GitHub's scheduler was measured running this workflow only once or twice a day, not every 30 minutes. The Worker's hourly cron now runs the same evaluation itself (`backend/src/production-watch.js`, task `production_watch`). Each finding goes into the owner error log (`platform_errors`, category `production_watch`), at most once every 6 hours per finding, so it shows in the owner error dashboard and the daily supervisor summary. The GitHub workflow stays as the outside check, because only something outside the Worker can notice that the Worker's own cron triggers stopped (`scheduler_silent`).
 
 What each finding means:
 
