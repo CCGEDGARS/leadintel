@@ -9,8 +9,8 @@ const denmark = parseComparator(readFileSync(new URL('../docs/benchmarks/ercon-d
 const exportCsv = rows => '﻿' + [['Rank', 'Company', 'Website', 'Company fit score'], ...rows]
   .map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\r\n');
 
-test('Denmark comparator: 21 rows, 19 targets, two proposed exclusions', () => {
-  assert.equal(denmark.length, 21);
+test('Denmark comparator: 20 rows (CPH Steel removed), 18 targets, two proposed exclusions', () => {
+  assert.equal(denmark.length, 20);
   assert.deepEqual(denmark.filter(e => e.exclusion).map(e => e.id), [16, 21]);
   assert.deepEqual(denmark.find(e => e.id === 3).domains, ['mth.com']);
   assert.deepEqual(denmark.find(e => e.id === 1).domains, [], 'press sources are not company domains');
@@ -34,12 +34,12 @@ test('scores a run: domain and name matches, exclusion leak, extras kept apart',
   ]));
   const r = score(denmark, kept);
   assert.equal(r.keptCount, 7);
-  assert.equal(r.targetCount, 19);
+  assert.equal(r.targetCount, 18);
   assert.deepEqual(r.hits.map(h => h.id).sort((a, b) => a - b), [3, 10, 11, 18]);
   assert.deepEqual(r.leaks.map(l => l.id), [21]);
   assert.equal(r.extras.length, 2);
-  assert.equal(r.misses.length, 15);
-  assert.deepEqual(r.byTier, { A: { targets: 8, kept: 1 }, B: { targets: 7, kept: 2 }, C: { targets: 4, kept: 1 } });
+  assert.equal(r.misses.length, 14);
+  assert.deepEqual(r.byTier, { A: { targets: 8, kept: 1 }, B: { targets: 7, kept: 2 }, C: { targets: 3, kept: 1 } });
 });
 
 test('one exported row never counts for two comparator entries', () => {
@@ -64,4 +64,10 @@ test('a short normalized fragment never credits a different company (Codex P2, 1
 
 test('a CSV without a Company column is refused with a clear message', () => {
   assert.throws(() => parseCsv('"Name","URL"\r\n"x","y"'), /Download CSV/);
+});
+
+test('a removed comparator entry (CPH Steel, bankrupt Aug 2026) no longer counts toward recall', () => {
+  assert.equal(denmark.some(e => e.id === 17), false);
+  const r = score(denmark, parseCsv(exportCsv([[1, 'CPH Steel', 'https://cphsteel.dk', 85]])));
+  assert.equal(r.hits.length, 0);
 });

@@ -47,7 +47,7 @@ Tier C — Danish steel contractors and fabricators with their own workshops. **
 | # | Company | Evidence |
 |---|---|---|
 | 16 | DS Stålkonstruktion | ds-staal.dk — "Nordens største stålproducent"; proposed **exclusion** (the benchmark checks Step 4 excludes it for the right reason) |
-| 17 | CPH Steel | cphsteel.dk — bearing steel structures, Herlev factory |
+| 17 | ~~CPH Steel~~ | cphsteel.dk — **removed 12 Dec 2026**: CPH Steel A/S was renamed Smeden 2026 A/S (CVR 31767024) and declared bankrupt on 5 Aug 2026. A run that shows it as bankrupt or skips it is correct; it no longer counts toward recall (Tier C now has 3 targets, the whole list 18). |
 | 18 | Rala Steel | ralasteel.dk — EN 1090-1 subcontractor of building steel |
 | 19 | JT Stål | jtstaal.dk |
 | 20 | JKL Stålteknik | jklstaalteknik.dk — EN 1090-3 steel for construction |
