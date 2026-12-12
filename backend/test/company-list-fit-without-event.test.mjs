@@ -37,4 +37,8 @@ test('a reviewed profile fit without any dated event can clear an 80 minimum, an
  assert.match(instructions,/The company never has to publish that it buys, subcontracts, hires or needs the selected offer; its use of the offer is inferred from the definition\./);
  assert.match(instructions,/Give each grade a one-sentence reason naming its band and, below 80, what evidence the next band would need\./);
  assert.match(instructions,/A missing published need, tender, hiring post, named scope of work or other dated buying event never lowers profile strength\./);
+ assert.match(instructions,/The commercial application is confirmed when the read pages show the company does the work a selected profile's definition describes; a missing published need for the offer is never a gap\./);
+ const assess=prompts.find(p=>p.stage==='assess').instructions;
+ assert.match(assess,/supported when a quoted operation shows the company is the kind of customer a selected profile's definition names and does the work that definition describes\./);
+ assert.match(assess,/a missing published need, dated event, headcount or turnover never makes commercial fit unknown\./);
 });
