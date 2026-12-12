@@ -4,6 +4,10 @@ import {WORKSPACE_RECORD_CODEC,MAX_WORKSPACE_TRANSFER_BYTES,PIECES_FORMAT,prepar
 import {flowProjectionStatements} from './saved-flow-store.js';
 import {validatePlatformOriginalScriptsWrite} from './original-scripts-policy.js';
 import stateBudget from '../../customer/state-budget.js';
+import workspacePatch from '../../customer/workspace-patch.js';
+// A patch rebuilds the full (uncompressed) workspace on the server, so its size
+// check is on the rebuilt copy; the storage quota stays the real ceiling.
+export const MAX_PATCHED_WORKSPACE_BYTES=24*1024*1024;
 export const MAX_CUSTOMER_STATE_BYTES=500*1024;
 const ALLOWED_KEYS=new Set(['main','discovery','outreach','delivery','meta']);
 const encoder=new TextEncoder();
@@ -18,17 +22,17 @@ export function customerStateSize(payload){return encoder.encode(JSON.stringify(
 export function emptyCustomerState(workspaceId){return {workspace_id:String(workspaceId||''),schema_version:1,version:0,payload:{},updated_at:null};}
 export function validateCustomerStateWrite(current,{expectedVersion,schemaVersion,payload,maxBytes=MAX_CUSTOMER_STATE_BYTES}){
   if(payload?.format==='leadintel-workspace-records-v1'||payload?.format===PIECES_FORMAT)throw Error('Stored workspace references cannot be submitted as customer state');
-  const normalized=normalizeCustomerPayload(payload);const size=customerStateSize(normalized);if(size>maxBytes)throw new Error(maxBytes===MAX_CUSTOMER_STATE_BYTES?'Customer state exceeds 500 KB limit':'Workspace exceeds the 8 MB transfer limit');
+  const normalized=normalizeCustomerPayload(payload);const size=customerStateSize(normalized);if(size>maxBytes)throw new Error(maxBytes===MAX_CUSTOMER_STATE_BYTES?'Customer state exceeds 500 KB limit':maxBytes===MAX_PATCHED_WORKSPACE_BYTES?'Workspace exceeds the 24 MB size limit':'Workspace exceeds the 8 MB transfer limit');
   stateBudget.restoreFromSync(normalized); // Reject malformed references before persisting them.
   const actual=Number(current?.version)||0;const expected=Number(expectedVersion)||0;if(actual!==expected)return {conflict:true,current};
   return {conflict:false,next:{schema_version:Math.max(1,Number(schemaVersion)||1),version:actual+1,payload:normalized}};
 }
 export async function getCustomerState(env,workspaceId){
   let row=await env.DB.prepare('SELECT workspace_id,schema_version,version,payload_json,updated_at FROM customer_workspace_state WHERE workspace_id=?').bind(workspaceId).first();
-  if(!row)return {...emptyCustomerState(workspaceId),state_codec:'workspace-sections-v1',bundle_codec:'workspace-bundle-v1',compression_codec:'workspace-lzw-v2',record_codec:WORKSPACE_RECORD_CODEC,max_sync_bytes:MAX_WORKSPACE_TRANSFER_BYTES};
+  if(!row)return {...emptyCustomerState(workspaceId),state_codec:'workspace-sections-v1',bundle_codec:'workspace-bundle-v1',compression_codec:'workspace-lzw-v2',record_codec:WORKSPACE_RECORD_CODEC,patch_codec:env.WORKSPACE_PATCH==='off'?'':'workspace-patch-v1',max_sync_bytes:MAX_WORKSPACE_TRANSFER_BYTES};
   const owned=await readOwnedPayload(env,workspaceId,row);row=owned.row;const payload=normalizeCustomerPayload(owned.payload);
   await removeUnavailableMaterials(env,workspaceId,payload);
-  return {workspace_id:row.workspace_id,schema_version:Number(row.schema_version)||1,version:Number(row.version)||1,payload,record_backed:['leadintel-workspace-records-v1',PIECES_FORMAT].includes(JSON.parse(row.payload_json||'{}')?.format),updated_at:row.updated_at||null,state_codec:'workspace-sections-v1',bundle_codec:'workspace-bundle-v1',compression_codec:'workspace-lzw-v2',record_codec:WORKSPACE_RECORD_CODEC,max_sync_bytes:MAX_WORKSPACE_TRANSFER_BYTES};
+  return {workspace_id:row.workspace_id,schema_version:Number(row.schema_version)||1,version:Number(row.version)||1,payload,record_backed:['leadintel-workspace-records-v1',PIECES_FORMAT].includes(JSON.parse(row.payload_json||'{}')?.format),updated_at:row.updated_at||null,state_codec:'workspace-sections-v1',bundle_codec:'workspace-bundle-v1',compression_codec:'workspace-lzw-v2',record_codec:WORKSPACE_RECORD_CODEC,patch_codec:env.WORKSPACE_PATCH==='off'?'':'workspace-patch-v1',max_sync_bytes:MAX_WORKSPACE_TRANSFER_BYTES};
 }
 // Save telemetry: wall-clock milliseconds per phase plus payload sizes. Holds
 // only numbers and code-defined section names, never workspace content, so it
@@ -46,7 +50,7 @@ export function saveTimingSummary(timing){
   const phases=Object.entries(timing.phases||{}).map(([key,ms])=>`${key} ${ms}`).join(', ');
   const sections=Object.entries(timing.sections||{}).filter(([,size])=>size>=1024).sort((a,b)=>b[1]-a[1]).map(([key,size])=>`${key} ${kb(size)}`).join(', ');
   const pieces=timing.pieces?` pieces ${timing.pieces.newPieces}/${timing.pieces.pieces} new (${kb(timing.pieces.newBytes)}KB).`:'';
-  return `save ${Number(timing.totalMs)||0}ms, wire ${kb(timing.wireBytes)}KB, raw ${kb(timing.restoredBytes)}KB, ${timing.parts||0} parts.${pieces} ms: ${phases}. KB: ${sections}`;
+  return `save ${Number(timing.totalMs)||0}ms${timing.patch?' (changes only)':''}, wire ${kb(timing.wireBytes)}KB, raw ${kb(timing.restoredBytes)}KB, ${timing.parts||0} parts.${pieces} ms: ${phases}. KB: ${sections}`;
 }
 export function serverTimingHeader(timing){
   if(!timing)return '';
@@ -67,7 +71,24 @@ async function verifyPieceConversion(env,{workspaceId,version,encoded,expected})
 export async function putCustomerState(env,{workspaceId,userId,expectedVersion,schemaVersion,payload,role,allowFlowSwitch=false,trustedSnapshotOriginals=false,operationContext=null,operationAssertions=[],timing=null,pieces=true},retryMaterialRace=true){
   const started=Date.now();let mark=started;const phase=name=>{if(!timing)return;const now=Date.now();timing.phases=timing.phases||{};timing.phases[name]=(timing.phases[name]||0)+(now-mark);mark=now;};
   if(timing)timing.wireBytes=customerStateSize(object(payload));
-  const current=await getCustomerState(env,workspaceId);phase('read_current');const decision=validateCustomerStateWrite(current,{expectedVersion,schemaVersion,payload,maxBytes:MAX_WORKSPACE_TRANSFER_BYTES});if(decision.conflict){phase('validate');if(timing)timing.totalMs=Date.now()-started;return decision;}
+  const current=await getCustomerState(env,workspaceId);phase('read_current');
+  let maxBytes=MAX_WORKSPACE_TRANSFER_BYTES;
+  if(workspacePatch.isPatch(payload)){
+   if(env.WORKSPACE_PATCH==='off'){const error=new Error('Changed-parts saves are switched off');error.code='patch_rejected';throw error;}
+   // Changed-parts upload: rebuild from the stored copy at the CAS version and
+   // accept only the exact workspace the browser hashed. Otherwise 422, and the
+   // browser sends its full copy.
+   if((Number(expectedVersion)||0)!==(Number(current.version)||0))return {conflict:true,current};
+   let rebuilt=null;
+   try{rebuilt=workspacePatch.applyPatch(stateBudget.restoreFromSync(current.payload),payload);if(await workspacePatch.hash(rebuilt)!==payload.target)rebuilt=null;}catch{rebuilt=null;}
+   phase('patch');
+   if(!rebuilt){const error=new Error('Workspace patch does not match the saved workspace');error.code='patch_rejected';throw error;}
+   // Very large (but well-compressing) workspaces keep the full compressed path.
+   if(customerStateSize(rebuilt)>MAX_PATCHED_WORKSPACE_BYTES){const error=new Error('Workspace is too large to save as changes only');error.code='patch_rejected';throw error;}
+   if(timing)timing.patch=true;
+   payload=rebuilt;maxBytes=MAX_PATCHED_WORKSPACE_BYTES;
+  }
+  const decision=validateCustomerStateWrite(current,{expectedVersion,schemaVersion,payload,maxBytes});if(decision.conflict){phase('validate');if(timing)timing.totalMs=Date.now()-started;return decision;}
   const restored=stateBudget.restoreFromSync(decision.next.payload);phase('decode');
   if(timing){timing.restoredBytes=customerStateSize(restored);timing.sections=sectionSizes(restored);}
   if(await removeUnavailableMaterials(env,workspaceId,restored))decision.next.payload=packMaterialPayload(restored);phase('materials');

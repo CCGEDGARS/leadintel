@@ -58,7 +58,7 @@ export async function journeyFixture({durableWebsite=false,durableCopilot=false,
     if(['/api/buyers/research','/api/buyers/research/free'].includes(url.pathname)&&req.method==='POST'){call.action=JSON.parse(body).action;call.payloadBytes=body.byteLength;}
     const response=durableWebsite&&url.pathname==='/api/websites/contacts'?await handleWebsiteContactRoute(request,env,{},undefined):durableCopilot&&url.pathname.startsWith('/api/copilot/')?await handleCopilotRoute(request,env,{},undefined):['/api/buyers/research','/api/buyers/research/free'].includes(url.pathname)?await handleBuyerResearchRoute(request,env,{},undefined):await app.fetch(request,env,{waitUntil(promise){pending.add(promise);promise.finally(()=>pending.delete(promise));}});
     call.status=response.status;const out=Buffer.from(await response.arrayBuffer());
-    if(url.pathname==='/api/customer/state'&&req.method==='PUT'){try{call.version=JSON.parse(body).version;call.result=JSON.parse(out);}catch{}}
+    if(url.pathname==='/api/customer/state'&&req.method==='PUT'){call.bytes=body.byteLength;try{call.version=JSON.parse(body).version;call.patch=JSON.parse(body).payload?.format==='leadintel-workspace-patch-v1';call.result=JSON.parse(out);}catch{}}
     res.writeHead(response.status,Object.fromEntries(response.headers));res.end(out);return;
    }
    const relative=url.pathname==='/'?'customer/index.html':url.pathname.replace(/^\//,'');

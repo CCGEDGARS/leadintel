@@ -271,7 +271,9 @@
     // Record-capable servers retain complete research. Compress before returning
     // a large raw bundle, and never use the legacy evidence-trimming fallback.
     if(syncLimit(options)>MAX_SYNC_BYTES){
-      const wireLimit=Math.min(syncLimit(options),MAX_RECORD_WIRE_BYTES),rawBytes=bytes(payload);
+      // When the server can take changes only, a full copy is only a fallback:
+      // the save path enforces the wire limit on whatever it actually sends.
+      const wireLimit=options.changesOnlyAvailable===true?syncLimit(options):Math.min(syncLimit(options),MAX_RECORD_WIRE_BYTES),rawBytes=bytes(payload);
       if(rawBytes>TARGET_SYNC_BYTES&&options.allowCompressionPacking===true){const compressed=compressWorkspace(payload);compressionBytes=compressed?bytes(compressed):null;if(compressed&&compressionBytes<rawBytes)payload=compressed;}
       const wireBytes=bytes(payload);
       if(wireBytes>wireLimit)throw new Error(`Workspace exceeds the ${Math.floor(wireLimit/1024/1024)} MB transfer limit after lossless packing; research and edits remain preserved locally.`);
@@ -389,5 +391,5 @@
   root?.LeadIntelStartupTrace?.('storage codec:start');
   installStorageGuard();
   root?.LeadIntelStartupTrace?.('storage codec:complete');
-  return {packWorkspaceSnapshot,restoreWorkspaceSnapshot,restoreLocalStorageValue,syncCodecVersion:'workspace-lzw-v2',packRecoveryRecord,restoreRecoveryRecord,MAX_SYNC_BYTES,MAX_RECORD_SYNC_BYTES,MAX_RESTORED_DISCOVERY_BYTES,TARGET_SYNC_BYTES,bytes,compactBundle,restoreFromSync,prepareForSync,compactMainStorageValue,installStorageGuard};
+  return {MAX_RECORD_WIRE_BYTES,packWorkspaceSnapshot,restoreWorkspaceSnapshot,restoreLocalStorageValue,syncCodecVersion:'workspace-lzw-v2',packRecoveryRecord,restoreRecoveryRecord,MAX_SYNC_BYTES,MAX_RECORD_SYNC_BYTES,MAX_RESTORED_DISCOVERY_BYTES,TARGET_SYNC_BYTES,bytes,compactBundle,restoreFromSync,prepareForSync,compactMainStorageValue,installStorageGuard};
 });

@@ -141,10 +141,12 @@ async function hydratePayloadRecords(env,workspaceId,payload,parts){
 export function payloadRecordCleanup(env,workspaceId,snapshotId=null){
  // A saved flow, a saved-flow version or a conversion backup may still own an
  // older snapshot or piece. Never collect referenced data.
+ // D1 allows at most five SELECT terms per compound SELECT (local SQLite
+ // allows 500), so the owner lists stay in two separate four-term subqueries.
  const owners=['customer_workspace_state','saved_flows','saved_flow_versions','workspace_record_backups'];
  const v1=owners.map(table=>`SELECT json_extract(payload_json,'$.snapshot') FROM ${table} WHERE workspace_id=? AND json_extract(payload_json,'$.format')='${FORMAT}'`);
  const v2=owners.map(table=>`SELECT j.value FROM ${table} o, json_each(o.payload_json,'$.refs') j WHERE o.workspace_id=? AND json_extract(o.payload_json,'$.format')='${PIECES_FORMAT}'`);
- return env.DB.prepare(`DELETE FROM workspace_payload_records WHERE workspace_id=? AND snapshot_id NOT IN (${[...v1,...v2].join(' UNION ')})${snapshotId===null?'':' AND snapshot_id=?'}`).bind(workspaceId,...Array(owners.length*2).fill(workspaceId),...(snapshotId===null?[]:[snapshotId]));
+ return env.DB.prepare(`DELETE FROM workspace_payload_records WHERE workspace_id=? AND snapshot_id NOT IN (${v1.join(' UNION ')}) AND snapshot_id NOT IN (${v2.join(' UNION ')})${snapshotId===null?'':' AND snapshot_id=?'}`).bind(workspaceId,...Array(owners.length*2).fill(workspaceId),...(snapshotId===null?[]:[snapshotId]));
 }
 
 // A single SELECT gives both the owner revision and its immutable chunks the
