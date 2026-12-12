@@ -20,7 +20,7 @@ test('a reviewed profile fit without any dated event can clear an 80 minimum, an
  f.env.COMPANY_LIST_TEST_SERVICES={...base,generate:async p=>{
   const answer=await base.generate(p);
   if(p.stage==='assess')answer.signalMatches=[];
-  if(p.stage==='review')answer.profileStrengths=(answer.supportedProfileIds||[]).map(profileId=>({profileId,strength:p.candidate.company==='Factory0'?82:78}));
+  if(p.stage==='review')answer.profileStrengths=(answer.supportedProfileIds||[]).map(profileId=>({profileId,strength:p.candidate.company==='Factory0'?82:78,reason:'Band 70-79: plausible use; a named project type would lift it.'}));
   return answer;
  }};
  const fingerprint=(await (await request(f,null,{options:'1'})).json()).options.contextFingerprint,waits=[];
@@ -28,8 +28,11 @@ test('a reviewed profile fit without any dated event can clear an 80 minimum, an
  await Promise.all(waits);const started=await r.json();assert.ok(r.ok,JSON.stringify(started));
  const list=await finish(f,started.list?.id||started.id),state=stateOf(f,list.id);
  assert.deepEqual(state.results.map(x=>[x.company,x.score,x.signalBonus]),[['Factory0',82,0]],JSON.stringify(state.reviews?.slice(-3)));
- assert.ok(state.reviews.some(x=>/Reviewed score 78 is below the required 80/.test(x.reason)),'the gate itself is unchanged');
+ const low=state.reviews.filter(x=>/Reviewed score 78 is below the required 80/.test(x.reason));
+ assert.ok(low.length,'the gate itself is unchanged');
+ for(const x of low)assert.match(x.reason,/icp-core 78: Band 70-79: plausible use; a named project type would lift it\. Reviewer: \S/,'the rejection keeps the reviewer\'s own reasons');
  const instructions=prompts.find(p=>p.stage==='review').instructions;
  assert.match(instructions,/80–89 when the source identifies a specific process, product or project type the company itself carries out that directly uses the selected offer/);
+ assert.match(instructions,/Give each grade a one-sentence reason naming its band and, below 80, what evidence the next band would need\./);
  assert.match(instructions,/a published need, tender, hiring post or other dated buying event is never required for 80–89, and its absence never lowers profile strength/);
 });
