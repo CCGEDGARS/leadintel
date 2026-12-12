@@ -73,3 +73,12 @@ test('patch hash ignores key order and diff of identical workspaces is empty',as
  const patch=await P.createPatch(a,b);assert.deepEqual(patch.op,{o:{}});
  assert.deepEqual(P.applyPatch(b,patch),P.normalize(b));
 });
+
+test('a rebuilt workspace above the changes-only size cap falls back to the full save (Codex P2)',async()=>{
+ const DB=storageDb(),env={DB},base={main:{website:'https://seller.example'},discovery:{},meta:{}};
+ await putCustomerState(env,{workspaceId,userId,expectedVersion:0,payload:base});
+ const current=await getCustomerState(env,workspaceId),next=clone(base);next.main.notes='x'.repeat(25*1024*1024);
+ const patch=await P.createPatch(current.payload,next);
+ await assert.rejects(putCustomerState(env,{workspaceId,userId,expectedVersion:current.version,payload:patch}),error=>error.code==='patch_rejected','the browser then sends the compressed full copy');
+ assert.equal((await getCustomerState(env,workspaceId)).version,current.version);
+});

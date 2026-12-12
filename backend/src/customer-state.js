@@ -83,6 +83,8 @@ export async function putCustomerState(env,{workspaceId,userId,expectedVersion,s
    try{rebuilt=workspacePatch.applyPatch(stateBudget.restoreFromSync(current.payload),payload);if(await workspacePatch.hash(rebuilt)!==payload.target)rebuilt=null;}catch{rebuilt=null;}
    phase('patch');
    if(!rebuilt){const error=new Error('Workspace patch does not match the saved workspace');error.code='patch_rejected';throw error;}
+   // Very large (but well-compressing) workspaces keep the full compressed path.
+   if(customerStateSize(rebuilt)>MAX_PATCHED_WORKSPACE_BYTES){const error=new Error('Workspace is too large to save as changes only');error.code='patch_rejected';throw error;}
    if(timing)timing.patch=true;
    payload=rebuilt;maxBytes=MAX_PATCHED_WORKSPACE_BYTES;
   }
