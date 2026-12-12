@@ -109,3 +109,11 @@ test('a size limit scoped to a subset of companies never becomes a hard rule for
   assert.equal(rules[0].mandatory,true,text);assert.equal(rules[0].scoped,undefined,text);
  }
 });
+test('emphasis and requirement headings keep a size rule mandatory',()=>{
+ for(const text of ['Non-negotiable: must have at most 250 employees','Employee count: must have at most 250 employees','Hard requirements: must have at most 250 employees','Target companies: must have at most 250 employees']){
+  const rules=D.projectFactRules('',{ideal_customer:text});
+  assert.equal(rules[0].mandatory,true,text);assert.equal(rules[0].scoped,undefined,text);
+  const big={...candidate,evidence:[{...record,text:intro+'Employees: 900'}]};
+  assert.equal(D.companyEvidencePlan(big,{projectFactRules:rules}).hardFailure,true,text);
+ }
+});

@@ -1340,12 +1340,18 @@
   }
   // Names the subset a size clause is limited to, or '' when the clause covers every company.
   function sizeRuleScope(clause){
-    const text=String(clause||'');
-    const scope=text.match(/\bnon[- ][a-z\u00c0-\u024f-]+(?:\s+(?:companies|businesses|firms|customers|buyers))?|\b(?:except|unless|other than|apart from)\s+[^,.;:]+|\bfor\s+(?:these|those|such)\b[^,:]*/i);
+    const text=String(clause||''),group='(?:companies|businesses|firms|customers|buyers|manufacturers|contractors|fabricators|suppliers|producers)';
+    // Only a named group counts: "non-contractor companies", "except contractors", "for these companies".
+    // Emphasis and headings ("Non-negotiable:", "Employee count:") keep the rule global.
+    const scope=text.match(new RegExp('\\bnon[- ](?!negotiable|mandatory|optional|exceptional)[a-z\\u00c0-\\u024f-]+\\s+'+group+'|\\b(?:except|unless|other than|apart from)\\s+(?:for\\s+)?(?:the\\s+)?[a-z\\u00c0-\\u024f-]+(?:\\s+[a-z\\u00c0-\\u024f-]+){0,3}|\\bfor\\s+(?:these|those|such)\\b[^,:]*'+group,'i'));
     if(scope)return clean(scope[0]).slice(0,80);
-    // A leading label such as "Fabricators: under 250 employees" limits the clause to that group.
-    const label=text.match(/^\s*([a-z\u00c0-\u024f][a-z\u00c0-\u024f /&-]{2,48}):/i);
-    return label&&!/^(?:(?:all|any|target|other)\s+)?(?:companies|businesses|firms|customers|buyers|size|company size|employees|headcount|turnover|revenue|exclusions?|exclude|requirements?|rules?|note)$/i.test(label[1].trim())?clean(label[1]).slice(0,80):'';
+    // A leading group label such as "Fabricators: under 250 employees" limits the clause to that group.
+    const label=text.match(/^\s*([a-z\u00c0-\u024f-]+(?:\s+[a-z\u00c0-\u024f-]+){0,3}):/i);
+    if(!label)return '';
+    const words=label[1].toLowerCase().split(/\s+/),last=words.at(-1);
+    if(!/s$/.test(last)||/^(?:companies|businesses|firms|customers|buyers|requirements|rules|criteria|notes|limits|employees|exclusions|details|facts|figures|numbers|targets|thresholds|basics)$/.test(last)&&words.length===1)return '';
+    if(words.some(w=>/^(?:must|required|requirements?|mandatory|non-negotiable|hard|key|important|criteria|rules?|size|count|limits?|employees|headcount|turnover|revenue|exclusions?|all|any|target)$/.test(w)))return '';
+    return clean(label[1]).slice(0,80);
   }
   function projectFactRules(brief,answers={}){
     const rules=[];
