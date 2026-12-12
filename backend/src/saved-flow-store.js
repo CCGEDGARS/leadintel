@@ -1,13 +1,13 @@
 import {removeUnavailableMaterials} from './company-material-cleanup.js';
 import {readAdditionalContactPolicy} from './additional-contact-services.js';
-import {readStoredPayload,readOwnedPayload,preparePayloadRecord,payloadRecordWrites,MAX_WORKSPACE_TRANSFER_BYTES} from './workspace-record-store.js';
+import {readStoredPayload,readOwnedPayload,preparePayloadRecord,payloadRecordWrites,MAX_WORKSPACE_TRANSFER_BYTES,PIECES_FORMAT} from './workspace-record-store.js';
 import FlowState from '../../customer/my-flows.js';
 import stateBudget from '../../customer/state-budget.js';
 import {approvedContext,approvalStatus,normalizeWorkflowConfig,fingerprint,setupBlockers} from './approved-workflow-engine.js';
 import {automaticGmailDeliveryEnabled} from './outreach-automation.js';
 import {apolloCapabilities,hunterVerificationPolicy,resolveWorkspaceServiceCredential} from './service-integrations.js';
 export const parse=(value,fallback={})=>{try{return JSON.parse(value||'')??fallback;}catch{return fallback;}};
-export const decode=(row,env)=>JSON.parse(row?.payload_json||'{}')?.format==='leadintel-workspace-records-v1'?readOwnedPayload(env,row?.workspace_id,row,{flowId:row.id}).then(value=>value.payload):readStoredPayload(env,row?.workspace_id,row?.payload_json);
+export const decode=(row,env)=>['leadintel-workspace-records-v1',PIECES_FORMAT].includes(JSON.parse(row?.payload_json||'{}')?.format)?readOwnedPayload(env,row?.workspace_id,row,{flowId:row.id}).then(value=>value.payload):readStoredPayload(env,row?.workspace_id,row?.payload_json);
 export const encode=payload=>JSON.stringify(stateBudget.prepareForSync(payload,{allowSectionPacking:true,allowBundlePacking:true,allowCompressionPacking:true,maxSyncBytes:MAX_WORKSPACE_TRANSFER_BYTES}).payload);
 export async function currentPayload(env,workspaceId){return (await readOwnedPayload(env,workspaceId,await env.DB.prepare('SELECT payload_json FROM customer_workspace_state WHERE workspace_id=?').bind(workspaceId).first())).payload;}
 export async function savedFlowRow(env,workspaceId,id){return env.DB.prepare('SELECT * FROM saved_flows WHERE workspace_id=? AND id=?').bind(workspaceId,id).first();}
