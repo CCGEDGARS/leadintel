@@ -156,9 +156,13 @@ export async function readOwnedPayload(env,workspaceId,row,{flowId}={}){
  if(parsed?.format===PIECES_FORMAT){
   // One SELECT reads the owner row and the pieces its manifest names from the
   // same database snapshot, like the records-v1 path below.
-  const {results=[]}=await env.DB.prepare(`SELECT s.*,r.snapshot_id AS piece_id,r.part_index AS piece_part,r.content AS piece_content FROM ${table} s LEFT JOIN workspace_payload_records r ON r.workspace_id=s.workspace_id AND r.snapshot_id IN (SELECT value FROM json_each(s.payload_json,'$.refs')) WHERE s.workspace_id=?${where}`).bind(workspaceId,...(flowId?[flowId]:[])).all();
-  if(!results.length)throw Error('Stored workspace owner is unavailable');
-  const {piece_id,piece_part,piece_content,...owner}=results[0];
+  // The owner row (with its manifest) comes back once; piece rows carry NULL
+  // owner columns (a LEFT JOIN to an empty copy of the table), so the result
+  // grows with the pieces, not pieces x manifest. Still one statement.
+  const {results=[]}=await env.DB.prepare(`SELECT s.*,NULL AS piece_id,NULL AS piece_part,NULL AS piece_content FROM ${table} s WHERE s.workspace_id=?${where} UNION ALL SELECT e.*,r.snapshot_id,r.part_index,r.content FROM ${table} s JOIN workspace_payload_records r ON r.workspace_id=s.workspace_id AND r.snapshot_id IN (SELECT value FROM json_each(s.payload_json,'$.refs')) LEFT JOIN (SELECT * FROM ${table} WHERE 0) e ON 1 WHERE s.workspace_id=?${where}`).bind(workspaceId,...(flowId?[flowId]:[]),workspaceId,...(flowId?[flowId]:[])).all();
+  const ownerRow=results.find(r=>r.piece_id===null&&r.payload_json!==null);
+  if(!ownerRow)throw Error('Stored workspace owner is unavailable');
+  const {piece_id,piece_part,piece_content,...owner}=ownerRow;
   const manifest=JSON.parse(owner.payload_json||'{}');
   if(manifest?.format!==PIECES_FORMAT)return readOwnedPayload(env,workspaceId,owner,{flowId});
   return {row:owner,payload:await hydratePieces(manifest,results.filter(r=>r.piece_id!==null).map(r=>({snapshot_id:r.piece_id,part_index:r.piece_part,content:r.piece_content})))};

@@ -59,10 +59,10 @@ async function verifyPieceConversion(env,{workspaceId,version,encoded,expected})
   let reason='';
   try{const {payload}=await readOwnedPayload(env,workspaceId,{payload_json:encoded});if(JSON.stringify(payload)!==JSON.stringify(expected))reason='read-back differs from the saved workspace';}
   catch(error){reason=String(error?.message||error).slice(0,160);}
-  if(!reason)return true;
-  await env.DB.prepare(`UPDATE customer_workspace_state SET payload_json=(SELECT payload_json FROM workspace_record_backups WHERE workspace_id=? ORDER BY id DESC LIMIT 1),version=version+1,updated_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND version=? AND EXISTS(SELECT 1 FROM workspace_record_backups WHERE workspace_id=?)`).bind(workspaceId,workspaceId,version,workspaceId).run();
+  if(!reason)return {ok:true};
+  const rollback=await env.DB.prepare(`UPDATE customer_workspace_state SET payload_json=(SELECT payload_json FROM workspace_record_backups WHERE workspace_id=? ORDER BY id DESC LIMIT 1),version=version+1,updated_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND version=? AND EXISTS(SELECT 1 FROM workspace_record_backups WHERE workspace_id=?)`).bind(workspaceId,workspaceId,version,workspaceId).run();
   try{const {recordPlatformError}=await import('./owner-errors.js');await recordPlatformError(env,{workspaceId,source:'sync',category:'piece_conversion_failed',errorCode:'piece_conversion_failed',route:'/api/customer/state',method:'PUT',httpStatus:500,message:'Workspace piece conversion rolled back: '+reason});}catch{}
-  return false;
+  return {ok:false,rolledBack:Number(rollback?.meta?.changes||0)>0,version:version+1};
 }
 export async function putCustomerState(env,{workspaceId,userId,expectedVersion,schemaVersion,payload,role,allowFlowSwitch=false,trustedSnapshotOriginals=false,operationContext=null,operationAssertions=[],timing=null,pieces=true},retryMaterialRace=true){
   const started=Date.now();let mark=started;const phase=name=>{if(!timing)return;const now=Date.now();timing.phases=timing.phases||{};timing.phases[name]=(timing.phases[name]||0)+(now-mark);mark=now;};
@@ -125,7 +125,15 @@ export async function putCustomerState(env,{workspaceId,userId,expectedVersion,s
     if(libraryGuard&&retryMaterialRace&&latest.version===current.version){const retried=await putCustomerState(env,{workspaceId,userId,expectedVersion,schemaVersion,payload,role,allowFlowSwitch,trustedSnapshotOriginals,operationContext,operationAssertions,timing,pieces},false);if(timing)timing.totalMs=Date.now()-started;return retried;}
     return {conflict:true,current:latest};
   }
-  if(usePieces&&Number(results[backupIndex]?.meta?.changes||0)>0)await verifyPieceConversion(env,{workspaceId,version:next.version,encoded,expected:record.restored});
+  if(usePieces&&Number(results[backupIndex]?.meta?.changes||0)>0){
+   const verified=await verifyPieceConversion(env,{workspaceId,version:next.version,encoded,expected:record.restored});
+   // A rolled-back conversion never reports this save as stored: save the same
+   // workspace again in the previous (records-v1) format on top of the restore.
+   if(!verified.ok){
+    if(verified.rolledBack)return putCustomerState(env,{workspaceId,userId,expectedVersion:verified.version,schemaVersion,payload,role,allowFlowSwitch,trustedSnapshotOriginals,operationContext,operationAssertions,timing,pieces:false},false);
+    return {conflict:true,current:await getCustomerState(env,workspaceId)};
+   }
+  }
   // Return the revision this CAS committed, never a later writer's payload.
   return {conflict:false,state:{workspace_id:workspaceId,...next,updated_at:null}};
 }

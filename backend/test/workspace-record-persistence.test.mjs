@@ -157,3 +157,42 @@ test('a tampered or missing piece fails closed',async()=>{
  DB.raw.prepare('DELETE FROM workspace_payload_records WHERE snapshot_id=?').run(ref);
  await assert.rejects(getCustomerState(env,workspaceId),/incomplete/);
 });
+
+test('a saved-flow row fetched before a save still decodes after cleanup replaced its pieces (Codex P2)',async()=>{
+ const {decode}=await import('../src/saved-flow-store.js');
+ const DB=storageDb(),env={DB},payload=large();payload.main.myFlow={id:'flow-one'};
+ DB.raw.prepare("INSERT INTO saved_flows(id,workspace_id,name) VALUES('flow-one',?,'First')").run(workspaceId);
+ await putCustomerState(env,{workspaceId,userId,expectedVersion:0,payload,allowFlowSwitch:true});
+ const stale=DB.raw.prepare("SELECT * FROM saved_flows WHERE id='flow-one'").get();
+ assert.equal(JSON.parse(stale.payload_json).format,'leadintel-workspace-pieces-v1');
+ const edited=JSON.parse(JSON.stringify(payload));edited.discovery.candidates[0].evidence[0].text='changed research';
+ await putCustomerState(env,{workspaceId,userId,expectedVersion:1,payload:edited});
+ assert.deepEqual(await decode(stale,env),edited,'reads the flow owner and its pieces in one snapshot');
+});
+
+test('a piece read returns the owner manifest once, not once per piece (Codex P1)',async()=>{
+ const DB=storageDb(),env={DB};
+ const payload={main:{website:'https://seller.example'},discovery:{candidates:Array.from({length:160},(_,i)=>({company:'Buyer '+i,domain:'b'+i+'.example',evidence:[{text:randomBytes(2500).toString('base64')}]}))}};
+ await putCustomerState(env,{workspaceId,userId,expectedVersion:0,payload});
+ const prepare=DB.prepare.bind(DB);let rows=null;
+ DB.prepare=sql=>{const statement=prepare(sql);if(!/UNION ALL/.test(sql))return statement;const all=statement.all.bind(statement);statement.all=async()=>{const result=await all();rows=result.results;return result;};return statement;};
+ assert.deepEqual((await getCustomerState(env,workspaceId)).payload,payload);
+ assert.ok(rows.length>160,'one row per piece');
+ assert.equal(rows.filter(row=>row.payload_json!==null).length,1,'manifest returned once');
+});
+
+test('a conversion that fails its read-back is rolled back and the save is kept in the old format (Codex P2)',async()=>{
+ const DB=storageDb(),env={DB,WORKSPACE_PIECES:'off'},payload=large();
+ await putCustomerState(env,{workspaceId,userId,expectedVersion:0,payload});
+ const edited=JSON.parse(JSON.stringify(payload));edited.main.website='https://seller-two.example';
+ env.WORKSPACE_PIECES='on';
+ // Lose one new piece between the write and the verification read.
+ const batch=DB.batch.bind(DB);DB.batch=async statements=>{const result=await batch(statements);const row=DB.raw.prepare('SELECT payload_json FROM customer_workspace_state WHERE workspace_id=?').get(workspaceId);const manifest=JSON.parse(row.payload_json);if(manifest.format==='leadintel-workspace-pieces-v1'){DB.raw.exec('DROP TRIGGER IF EXISTS workspace_payload_records_immutable');DB.raw.prepare('DELETE FROM workspace_payload_records WHERE snapshot_id=?').run(manifest.refs[0]);}DB.batch=batch;return result;};
+ const result=await putCustomerState(env,{workspaceId,userId,expectedVersion:1,payload:edited});
+ assert.equal(result.conflict,false);
+ const stored=await getCustomerState(env,workspaceId);
+ assert.equal(result.state.version,stored.version,'the reported version is the stored one');
+ assert.deepEqual(stored.payload,edited,'the edit is not lost');
+ assert.equal(JSON.parse(DB.raw.prepare('SELECT payload_json FROM customer_workspace_state WHERE workspace_id=?').get(workspaceId).payload_json).format,'leadintel-workspace-records-v1');
+ assert.equal(DB.raw.prepare("SELECT count(*) n FROM platform_errors WHERE category='piece_conversion_failed'").get().n,1);
+});
