@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
+import {putCustomerState} from '../src/customer-state.js';
+import {runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
+import app from '../src/app.js';
+import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
+
+// Owner decision, 12 Dec 2026 (Ercon Denmark run 3799c503): contractors that verifiably do the work the offer serves
+// never publish a dated need, and the reviewer graded them 68–78 because the rubric reserved 75–89 for a named
+// "purchasing application". Fit alone may now reach 80; dated events only add the separate bonus.
+async function setup(t){const f=await buyerJobsFixture(t);f.payload.main={...f.payload.main,...profileMain()};f.version=1;await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:f.version++,payload:f.payload});return f;}
+async function request(f,body,params={},waits=[]){return app.fetch(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,...params}),{method:body?'POST':'GET',headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}),f.env,{waitUntil:p=>waits.push(p)});}
+async function tick(f){const waits=[],noop=async()=>{};await app.scheduled({cron:'* * * * *',scheduledTime:Date.now()},f.env,{waitUntil:p=>waits.push(p)},{runCompanyListJobs,runWritingReferenceJobs:noop,runWorkspaceSkillJobs:noop,runCompanyMaterialJobs:noop,runLanguagePackJobs:noop});await Promise.all(waits);}
+async function finish(f,id){for(let i=0;i<12;i++){await tick(f);const list=await readCompanyList(f.env,workspaceId,id);if(['complete','incomplete'].includes(list.status))return list;}assert.fail('Company-list scheduler did not finish');}
+const stateOf=(f,id)=>JSON.parse(f.DB.raw.prepare('SELECT state_json FROM company_lists WHERE id=?').get(id).state_json);
+
+test('a reviewed profile fit without any dated event can clear an 80 minimum, and the review prompt says so',async t=>{
+ const f=await setup(t),prompts=[],base=profileServices({count:3,observe:p=>prompts.push(p)});
+ f.env.COMPANY_LIST_TEST_SERVICES={...base,generate:async p=>{
+  const answer=await base.generate(p);
+  if(p.stage==='assess')answer.signalMatches=[];
+  if(p.stage==='review')answer.profileStrengths=(answer.supportedProfileIds||[]).map(profileId=>({profileId,strength:p.candidate.company==='Factory0'?82:78}));
+  return answer;
+ }};
+ const fingerprint=(await (await request(f,null,{options:'1'})).json()).options.contextFingerprint,waits=[];
+ const r=await request(f,{action:'start',name:'Fit without event',count:3,budget:100,minimumScore:80,profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Sweden'],contextFingerprint:fingerprint},{},waits);
+ await Promise.all(waits);const started=await r.json();assert.ok(r.ok,JSON.stringify(started));
+ const list=await finish(f,started.list?.id||started.id),state=stateOf(f,list.id);
+ assert.deepEqual(state.results.map(x=>[x.company,x.score,x.signalBonus]),[['Factory0',82,0]],JSON.stringify(state.reviews?.slice(-3)));
+ assert.ok(state.reviews.some(x=>/Reviewed score 78 is below the required 80/.test(x.reason)),'the gate itself is unchanged');
+ const instructions=prompts.find(p=>p.stage==='review').instructions;
+ assert.match(instructions,/80–89 when the source identifies a specific process, product or project type the company itself carries out that directly uses the selected offer/);
+ assert.match(instructions,/a published need, tender, hiring post or other dated buying event is never required for 80–89, and its absence never lowers profile strength/);
+});
