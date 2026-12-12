@@ -1883,7 +1883,11 @@ async function runMonitoringNow(){
   if(monitoringBusy)return;if(monitoringHasEdits()){showToast("Save your monitoring changes before running.");return;}
   const report=strategyIntegrity()?.status(state);if(!report?.current){showToast(report?.reason||'Review and activate Strategy first.');return false;}
   const context=captureMonitoringContext(true),serial=++monitoringRequestSerial;let failure="";monitoringBusy=true;renderMonitoringControls();
-  try{const result=await monitoringApi('/api/market-monitoring/run',{method:'POST',body:'{}'},context);if(!monitoringContextCurrent(context))return;
+  try{
+    // A run is cancelled when the workspace version changes while it runs, so
+    // upload pending edits (e.g. the monitoring settings just saved) first.
+    const bridge=window.LeadIntelServerBridge;if(bridge?.saveNow&&window.LeadIntelWorkspacePersistence?.hasUnsavedChanges?.()){const saved=await bridge.saveNow({saveIntent:true});if(!monitoringContextCurrent(context))return;if(saved&&saved.saved===false)throw Error('Workspace changes are not saved yet. Save the workspace, then run monitoring.');}
+    const result=await monitoringApi('/api/market-monitoring/run',{method:'POST',body:'{}'},context);if(!monitoringContextCurrent(context))return;
     failure=window.LeadIntelMonitoringModel?.runIssue?.(result.run.reason)||result.run.reason||'';showToast(failure||`Monitoring ${result.run.status||'completed'} · ${result.run.sourceCount} sources · ${result.run.alertCount} new alerts`);
   }catch(error){failure=error.message;if(monitoringContextCurrent(context))showToast(failure);}finally{if(serial===monitoringRequestSerial){monitoringBusy=false;monitoringRefreshing=false;renderMonitoringControls();if(monitoringContextCurrent(context)){await loadMonitoringServerState(true);if(failure&&monitoringContextCurrent(context))$("monitoring-status").textContent=failure;}}}
 }
