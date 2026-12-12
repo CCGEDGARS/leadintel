@@ -112,6 +112,15 @@ const registerInstructions=tradeInstructions+' Employee count and annual turnove
 const headcountReview=' Set headcountConfirmed:true only if the quoted employee count is current and explicitly refers to this legal entity. An unsupported figure has no effect on the decision.';
 const revenueInstructions=' If available, return headcount:{url,quote} for a current exact employee count with the company name on its own website. If available, return annualRevenue:{url,quote} with an exact statement of this legal entity’s actual full-year net revenue, company name, fiscal year, amount and currency from its own website. Omit projections, quarterly figures, group figures and other entities. If unavailable, omit the field and continue.';
 const financialReview=' When the candidate carries revenueEvidence, set annualRevenueConfirmed:true only if the source establishes that exact annual turnover for this legal entity, period and original currency; check for forecasts, other entities and newer contradictory figures. If unsupported, omit the figure and assess the company on its other evidence.';
+// Only four industry lists are seeded. They go to the industries the selected profiles name first, not to the
+// lowest division codes: Ercon Denmark, 12 Dec 2026, profile "First priority: construction ... contractors" with 11
+// industries seeded 08 mining, 24, 25 and 28, and 41-43 construction never got a list (run e5553078, 0 of 30).
+const SEED_STOP=new Set(['other','products','product','activities','services','specialised','related','support','general','trade','supply']);
+function seedOrder(divisions,profiles){
+ const text=(Array.isArray(profiles)?profiles:[]).filter(p=>p&&p.active!==false).map(p=>String(p.description||'')).join(' \n ').toLowerCase();
+ const mention=label=>{const at=label.toLowerCase().split(/[^a-z]+/).filter(w=>w.length>=5&&!SEED_STOP.has(w)).map(w=>text.search(new RegExp('\\b'+w.slice(0,6)))).filter(i=>i>=0);return at.length?Math.min(...at):Infinity;};
+ return divisions.map((d,i)=>({d,i,at:mention(d.label)})).sort((a,b)=>a.at-b.at||a.i-b.i).map(x=>x.d);
+}
 const modelCriteria=criteria=>{const {target,...rest}=criteria;const {projectFactRules,...profile}=rest.profile||{};return {...rest,profile};};
 const modelCandidate=candidate=>{const {target,projectChecks,preferenceMatches,...rest}=candidate;return rest;};
 // The planner gets industry names, never the numbers or the word
@@ -600,7 +609,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // plan itself is told to search for companies' own websites and stays so; these lists are read by `queueListed`.
   const industrySeeds=()=>{
    if(!profilePolicy||s.round||!criteria.target?.industries?.length)return [];
-   const labels=T.DIVISIONS.filter(d=>criteria.target.industries.includes(d.code)).map(d=>d.label),known=new Set(s.queries.map(q=>clean(q,350).toLowerCase()));
+   const labels=seedOrder(T.DIVISIONS.filter(d=>criteria.target.industries.includes(d.code)),criteria.profiles).map(d=>d.label),known=new Set(s.queries.map(q=>clean(q,350).toLowerCase()));
    return labels.flatMap(label=>criteria.markets.map(market=>`largest ${label} companies in ${market} list by number of employees`)).filter(q=>!known.has(q.toLowerCase())).slice(0,4);
   };
   // An assessment that named no company: a list page hands its companies on, any other page its follow-up pages.
