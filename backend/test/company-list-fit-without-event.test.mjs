@@ -6,9 +6,10 @@ import {runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
 import app from '../src/app.js';
 import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 
-// Owner decision, 12 Dec 2026 (Ercon Denmark run 3799c503): contractors that verifiably do the work the offer serves
-// never publish a dated need, and the reviewer graded them 68–78 because the rubric reserved 75–89 for a named
-// "purchasing application". Fit alone may now reach 80; dated events only add the separate bonus.
+// Owner decision, 12 Dec 2026 (Ercon Denmark runs 3799c503, 34c104f6, f627ec64): contractors that verifiably do the work the offer serves
+// never publish a dated need. Run f627ec64 kept the reviewer's reasons: contractors the profile ranks first were held at
+// 55–79 because 'the pages name no steel scope, subcontracting or workforce-hiring need'. Strength now measures fit to
+// the profile's own definition; use of the offer is inferred, and dated events only add the separate bonus.
 async function setup(t){const f=await buyerJobsFixture(t);f.payload.main={...f.payload.main,...profileMain()};f.version=1;await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:f.version++,payload:f.payload});return f;}
 async function request(f,body,params={},waits=[]){return app.fetch(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,...params}),{method:body?'POST':'GET',headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}),f.env,{waitUntil:p=>waits.push(p)});}
 async function tick(f){const waits=[],noop=async()=>{};await app.scheduled({cron:'* * * * *',scheduledTime:Date.now()},f.env,{waitUntil:p=>waits.push(p)},{runCompanyListJobs,runWritingReferenceJobs:noop,runWorkspaceSkillJobs:noop,runCompanyMaterialJobs:noop,runLanguagePackJobs:noop});await Promise.all(waits);}
@@ -32,7 +33,8 @@ test('a reviewed profile fit without any dated event can clear an 80 minimum, an
  assert.ok(low.length,'the gate itself is unchanged');
  for(const x of low)assert.match(x.reason,/icp-core 78: Band 70-79: plausible use; a named project type would lift it\. Reviewer: \S/,'the rejection keeps the reviewer\'s own reasons');
  const instructions=prompts.find(p=>p.stage==='review').instructions;
- assert.match(instructions,/80–89 when the source identifies a specific process, product or project type the company itself carries out that directly uses the selected offer/);
+ assert.match(instructions,/80–89 when the read pages show the company is the kind of customer the definition names and does the work the definition describes\./);
+ assert.match(instructions,/The company never has to publish that it buys, subcontracts, hires or needs the selected offer; its use of the offer is inferred from the definition\./);
  assert.match(instructions,/Give each grade a one-sentence reason naming its band and, below 80, what evidence the next band would need\./);
- assert.match(instructions,/a published need, tender, hiring post or other dated buying event is never required for 80–89, and its absence never lowers profile strength/);
+ assert.match(instructions,/A missing published need, tender, hiring post, named scope of work or other dated buying event never lowers profile strength\./);
 });
