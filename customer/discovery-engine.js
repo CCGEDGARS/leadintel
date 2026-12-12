@@ -1338,6 +1338,15 @@
     }
     return audience.replace(/\b(?:and|with|of|between|prefer(?:red)?|must have)\s*([,;.]|$)/gi,'$1').trim();
   }
+  // Names the subset a size clause is limited to, or '' when the clause covers every company.
+  function sizeRuleScope(clause){
+    const text=String(clause||'');
+    const scope=text.match(/\bnon[- ][a-z\u00c0-\u024f-]+(?:\s+(?:companies|businesses|firms|customers|buyers))?|\b(?:except|unless|other than|apart from)\s+[^,.;:]+|\bfor\s+(?:these|those|such)\b[^,:]*/i);
+    if(scope)return clean(scope[0]).slice(0,80);
+    // A leading label such as "Fabricators: under 250 employees" limits the clause to that group.
+    const label=text.match(/^\s*([a-z\u00c0-\u024f][a-z\u00c0-\u024f /&-]{2,48}):/i);
+    return label&&!/^(?:(?:all|any|target|other)\s+)?(?:companies|businesses|firms|customers|buyers|size|company size|employees|headcount|turnover|revenue|exclusions?|exclude|requirements?|rules?|note)$/i.test(label[1].trim())?clean(label[1]).slice(0,80):'';
+  }
   function projectFactRules(brief,answers={}){
     const rules=[];
     const fields=['priority_offers','ideal_customer','buyer_roles','exclusions','buying_outcomes','buying_triggers','value_proposition','differentiation','proof_points','objections','delivery_approach','meeting_value'];
@@ -1356,12 +1365,16 @@
           const lo=value(first,u1||u2),hi=second?value(second,u2||u1):lo;
           if(!Number.isFinite(lo)||hi<lo)continue;
           const negative=/\b(?:exclude|excluding|avoid|reject|must not)\b/i.test(clause);
+          // A size limit scoped to a subset of companies ("non-contractor companies over 250 employees",
+          // "for these companies: under 250 employees") cannot be applied to every company as a hard rule:
+          // Ercon Denmark, 12 Dec 2026, such a clause in the exclusions rejected NCC and Aarsleff.
+          const scoped=sizeRuleScope(clause);
           const preference=/\b(?:prefer\w*|ideally|ideally around)\b/i.test(clause);
           const excluded=negative||origin==='exclusions'&&!preference&&!/\b(?:minimum|maximum|at least|at most|must|required)\b/i.test(clause);
-          const mandatory=excluded||!preference&&(origin==='exclusions'||/^(?:minimum|maximum)/i.test(op))||/\b(?:must|only|required|mandatory|require)\b/i.test(clause);
+          const mandatory=!scoped&&(excluded||!preference&&(origin==='exclusions'||/^(?:minimum|maximum)/i.test(op))||/\b(?:must|only|required|mandatory|require)\b/i.test(clause));
           const lower=/at least|minimum|more than|over|above/i.test(op);
           const upper=/at most|maximum|fewer than|less than|under|below/i.test(op);
-          const rule={field,mandatory,excluded,min:upper?null:lo,max:lower?null:hi,openMin:/more than|over|above/i.test(op),openMax:/fewer than|less than|under|below/i.test(op),currency:field==='turnover'&&denominations.size===1?readCurrency(m[0]):''};
+          const rule={field,mandatory,excluded,...(scoped?{scoped}:{}),min:upper?null:lo,max:lower?null:hi,openMin:/more than|over|above/i.test(op),openMax:/fewer than|less than|under|below/i.test(op),currency:field==='turnover'&&denominations.size===1?readCurrency(m[0]):''};
           if(!rules.some(row=>JSON.stringify(row)===JSON.stringify(rule)))rules.push(rule);
         }
         const ownership=clause.match(/\b(family[- ]owned|privately[- ]owned|owner[- ]managed|state[- ]owned|publicly[- ]listed)\b/i);
@@ -1483,7 +1496,7 @@
       let status=outcomes.length&&outcomes.every(x=>x===outcomes[0])?outcomes[0]:'unknown';
       if(rule.excluded&&status!=='unknown')status=status==='match'?'mismatch':'match';
       const label={employees:'Headcount',turnover:'Turnover',ownership:'Ownership'}[rule.field];
-      return {label,status,mandatory:rule.mandatory,detail:label+' · '+(status==='unknown'?(rule.mandatory?'Needs verification':'Unknown'):status==='reported'?'Reported':status==='match'?'Matches project brief':rule.mandatory?'Outside required criteria':'Outside preference'),evidence:facts[0]?{url:facts[0].url,quote:facts[0].quote}:null};
+      return {label,status,mandatory:rule.mandatory,detail:label+' · '+(status==='unknown'?(rule.mandatory?'Needs verification':'Unknown'):status==='reported'?'Reported':status==='match'?'Matches project brief':rule.mandatory?'Outside required criteria':'Outside preference')+(rule.scoped?' (only for '+rule.scoped+')':''),evidence:facts[0]?{url:facts[0].url,quote:facts[0].quote}:null};
     });
   }
 

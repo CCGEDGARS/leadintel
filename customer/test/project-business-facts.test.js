@@ -89,3 +89,23 @@ test('year-column register tables survive the normal search, merge and reload pa
  const [missing]=facts('Prefer 30–250 employees','\n'+markdown.replace(row,'Average employees count | — | 245 | 250'));
  assert.equal(missing.status,'unknown');
 });
+test('a size limit scoped to a subset of companies never becomes a hard rule for every company',()=>{
+ // Ercon Denmark, 12 Dec 2026: "Non-contractor companies with over 250 employees" in the exclusions rejected NCC and Aarsleff.
+ for(const text of ['Non-contractor companies with over 250 employees','Exclude companies with over 250 employees, except contractors','Fabricators: over 250 employees','For these second-priority companies: more than 250 employees']){
+  const rules=D.projectFactRules('',{exclusions:text});
+  assert.equal(rules.length,1,text);
+  assert.equal(rules[0].mandatory,false,text);
+  assert.ok(rules[0].scoped,text);
+  const profile={projectFactRules:rules,exclusions:text};
+  const big={...candidate,evidence:[{...record,text:intro+'Employees: 900'}]};
+  assert.equal(D.companyEvidencePlan(big,profile).hardFailure,false,text);
+  assert.equal(D.evaluateExclusions(big,text,rules).violations.length,0,text);
+  const check=D.assessCompanyQualification(big,profile).projectChecks[0];
+  assert.equal(check.status,'mismatch',text);
+  assert.match(check.detail,/Outside preference \(only for /,text);
+ }
+ for(const text of ['Companies with over 250 employees','Exclude fewer than 30 employees','Company size: over 250 employees']){
+  const rules=D.projectFactRules('',{exclusions:text});
+  assert.equal(rules[0].mandatory,true,text);assert.equal(rules[0].scoped,undefined,text);
+ }
+});
