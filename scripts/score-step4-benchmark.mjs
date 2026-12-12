@@ -52,6 +52,8 @@ export function parseComparator(markdown) {
     const row = line.match(/^\|\s*(\d+)\s*\|\s*([^|]+?)\s*\|\s*([^|]*?)\s*\|\s*$/);
     if (!row || !tier) continue;
     const [, num, name, evidence] = row;
+    // A struck entry ("**removed <date>**", e.g. a company that went bankrupt) no longer counts.
+    if (/\*\*removed\b/i.test(evidence)) continue;
     const domains = [...evidence.matchAll(/\b([a-z0-9-]+\.(?:dk|no|se|fi|com|as|net|eu))\b/gi)]
       .map(m => domainOf(m[1])).filter(d => d && !PRESS.has(d));
     // A parenthesized alias ("KONCEPTHAL (TOTALHAL)") is a second matching key,

@@ -65,3 +65,14 @@ test('a short normalized fragment never credits a different company (Codex P2, 1
 test('a CSV without a Company column is refused with a clear message', () => {
   assert.throws(() => parseCsv('"Name","URL"\r\n"x","y"'), /Download CSV/);
 });
+
+test('a comparator entry marked **removed** no longer counts toward recall', () => {
+  const md = ['Tier C — test', '', '| # | Company | Evidence |', '|---|---|---|',
+    '| 1 | Kept Steel | kept.dk |',
+    '| 2 | ~~Gone Steel~~ | gone.dk — **removed 12 Dec 2026**: bankrupt |'].join('\n');
+  const entries = parseComparator(md);
+  assert.deepEqual(entries.map(e => e.id), [1]);
+  const r = score(entries, parseCsv(exportCsv([[1, 'Gone Steel', 'https://gone.dk', 85]])));
+  assert.equal(r.hits.length, 0);
+  assert.equal(r.targetCount, 1);
+});
