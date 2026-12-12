@@ -49,3 +49,16 @@ test('the plan does not see register or list wording added to its instructions',
  assert.ok(plans.length>0);
  for(const instructions of plans)assert.match(instructions,/do not search company registers or business directories/);
 });
+
+// Ercon Denmark, 12 Dec 2026 (run e5553078): 11 selected industries seeded only 08, 24, 25 and 28 because seeds went
+// in division-code order, so the profile's first priority (construction contractors, 41-43) never got a list.
+test('industry lists are seeded in the order the selected profile names them, not by division code',async t=>{
+ const f=await setup(t),{searches,services}=recorded();
+ const main=f.payload.main;main.market={...main.market,icps:main.market.icps.map(p=>p.id==='icp-core'?{...p,description:'First priority: construction and civil infrastructure contractors that hire in skilled workforce. Second priority: mining companies, metalworking companies and machinery makers.'}:p)};
+ await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:f.version++,payload:f.payload});
+ f.env.COMPANY_LIST_TEST_SERVICES=services;
+ const list=await finish(f,(await start(f,{target:{industries:['08','25','28','41','42','43'],registryOnly:true}})).id),state=stateOf(f,list.id);
+ const seeded=state.queries.filter(q=>q.startsWith('largest '));
+ assert.deepEqual(seeded,['Construction of buildings','Specialised construction activities','Civil engineering','Other mining and quarrying'].map(label=>`largest ${label} companies in Sweden list by number of employees`));
+ assert.equal(searches[0],seeded[0]);
+});
