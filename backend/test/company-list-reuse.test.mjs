@@ -57,7 +57,7 @@ test('a list page an earlier list found fruitless is never read again, and the s
  const f=await setup(t,services);
  insertPriorList(f,{markets:['Sweden'],reviews:[{url:'https://dead-directory.example/members',status:'resolved',reason:'This page lists companies; 0 of the 12 it names are queued for their own check.',check:'listed_companies',at:new Date().toISOString()}]});
  const {id}=await start(f,list=>{
-  assert.deepEqual(stateOf(f,list.id).knownListPages,['dead-directory.example'],'the fruitless page is known before research starts');
+  assert.deepEqual(stateOf(f,list.id).knownListPages,['https://dead-directory.example/members'],'the fruitless page is known by its exact URL before research starts');
  });
  const list=await finish(f,id);
  assert.equal(list.status,'complete',list.progress.reason);
@@ -95,4 +95,26 @@ test('a dead start vanishes after 3 minutes; drafts with knowledge stay (owner d
  assert.ok(ids.includes('spam-fresh'),'a dead start under 3 minutes old survives, in case the user is still setting it up');
  assert.ok(ids.includes('knowledge-old'),'a draft with spent operations keeps its fruitless-page knowledge');
  assert.ok(ids.includes('matches-old'),'a draft with matches is never auto-removed');
+});
+
+// Audit 13 Dec 2026 (finding 01): a fruitless German directory page blocked a different Swedish
+// page on the same domain, because skips were keyed by domain and ignored the market.
+test('a fruitless page skips only that exact URL in a shared market, never other pages of its domain',async t=>{
+ const reads=[];
+ const services=profileServices({count:2});
+ const base=services.search,read=services.read;
+ services.search=async q=>[{url:'https://portal.example/de/verzeichnis'},{url:'https://portal.example/se/drift'},{url:'https://shared.example/members'},{url:'https://shared.example/sv/foretag'},...(await base(q))];
+ services.read=async url=>{reads.push(url);return read(url);};
+ const f=await setup(t,services);
+ const fruitless=url=>({url,status:'resolved',reason:'This page lists companies; 0 of the 12 it names are queued for their own check.',check:'listed_companies',at:new Date().toISOString()});
+ insertPriorList(f,{markets:['Germany'],reviews:[fruitless('https://portal.example/de/verzeichnis')]});
+ insertPriorList(f,{markets:['Sweden'],reviews:[fruitless('https://shared.example/members')]});
+ const {id}=await start(f,list=>{
+  assert.deepEqual(stateOf(f,list.id).knownListPages,['https://shared.example/members'],'only the shared-market page, by exact URL');
+ });
+ await finish(f,id);
+ assert.ok(!reads.includes('https://shared.example/members'),'the identical fruitless page is still not read again');
+ for(const url of ['https://portal.example/de/verzeichnis','https://portal.example/se/drift','https://shared.example/sv/foretag'])assert.ok(reads.includes(url),url+' must be read');
+ const skips=stateOf(f,id).reviews.filter(r=>r.check==='reused_list_page');
+ assert.deepEqual(skips.map(r=>r.url),['https://shared.example/members'],'the receipt names only the page actually skipped');
 });

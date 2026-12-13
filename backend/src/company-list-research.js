@@ -27,7 +27,7 @@ function belowMinimum(result,review,minimum){
 }
 // Comparison keys only. Read and cite the original URL, keeping content-selecting
 // parameters, path case and hash routes distinct.
-function sourceKey(value){
+export function sourceKey(value){
  const safe=M.url(value);if(!safe)return '';
  const url=new URL(safe);
  if(/^#[\w.-]+$/.test(url.hash))url.hash='';
@@ -226,12 +226,15 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const siteFull=url=>(sitePages.get(M.domain(url))||0)>=PAGES_PER_SITE;
   const see=url=>{s.seen.push(url);seenSources.add(sourceKey(url));countSite(url);};
   // A list page an earlier list of this workspace read and found fruitless is
-  // never read again; the skip is recorded once per domain (reuse decision, 4 Dec 2026).
-  const knownListPages=new Set(s.knownListPages||[]),reuseNoted=new Set((s.reviews||[]).filter(r=>r.check==='reused_list_page').map(r=>M.domain(r.url)));
+  // never read again (reuse decision, 4 Dec 2026). The skip matches that exact
+  // page only: keyed by domain, one fruitless directory page hid every other page
+  // of the domain, company pages included (audit 13 Dec 2026, finding 01). Bare
+  // domains saved by older lists are ignored, so at worst a page is read once more.
+  const knownListPages=new Set((s.knownListPages||[]).filter(key=>/^https?:\/\//i.test(key)).map(sourceKey).filter(Boolean)),reuseNoted=new Set((s.reviews||[]).filter(r=>r.check==='reused_list_page').map(r=>sourceKey(r.url)));
   const reusedSkip=url=>{
-   const domain=M.domain(url);
-   if(!knownListPages.has(domain))return false;
-   if(!reuseNoted.has(domain)){reuseNoted.add(domain);s.reviews.push({url,status:'resolved',reason:'Skipped: an earlier list of this workspace read this page and it named no usable companies.',check:'reused_list_page',at:new Date().toISOString()});s.reviews=s.reviews.slice(-500);}
+   const key=sourceKey(url);
+   if(!key||!knownListPages.has(key))return false;
+   if(!reuseNoted.has(key)){reuseNoted.add(key);s.reviews.push({url,status:'resolved',reason:'Skipped: an earlier list of this workspace for the same market read this exact page and it named no usable companies.',check:'reused_list_page',at:new Date().toISOString()});s.reviews=s.reviews.slice(-500);}
    return true;
   };
   // Register-first discovery: once per list, right after the first search plan,
