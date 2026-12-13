@@ -190,3 +190,28 @@ test('Find buyers in a list hands the list review to the company, also when it i
  assert.equal(await fresh.ctx.openListCompany(fresh.row),true);await new Promise(setImmediate);
  assert.equal(fresh.ctx.discovery.selectedProspects[0].companyListEvidence,fresh.row);
 });
+
+// Audit 13 Dec 2026 (finding 03): one domain arriving with a second CRM ID kept the old ID and buyers while the
+// list's evidence was attached, and research started on that mixture.
+function mismatchRuntime(state={}){
+ const r=listCompanyRuntime(),ctx=r.ctx;
+ Object.assign(r.candidate,{crmId:'crm-old',people:[{name:'Old Buyer'}],peopleStatus:'complete',buyerDiscovery:{checkedAt:'2026-12-01'}},state);
+ ctx.rememberSelectedProspect=company=>{ctx.discovery.selectedProspects=[...ctx.discovery.selectedProspects.filter(c=>c.domain!==company.domain),company];};
+ return {...r,row:{...r.row,crmId:'crm-new',matches:[{url:'https://source.example/',quote:'Example builds steel halls.'}]}};
+}
+test('a list company whose CRM ID differs from the selected one replaces the stale selection instead of mixing them',async()=>{
+ const {ctx,calls,row}=mismatchRuntime();
+ assert.equal(await ctx.openListCompany(row),true);await new Promise(setImmediate);await new Promise(setImmediate);
+ const selected=ctx.discovery.selectedProspects.filter(c=>c.domain==='example.com');
+ assert.equal(selected.length,1);
+ assert.equal(selected[0].crmId,'crm-new','research runs under the list company CRM record');
+ assert.equal(selected[0].people.length,0,'no buyer of the older record is carried over');
+ assert.equal(selected[0].companyListEvidence,row);
+ assert.equal(calls.filter(call=>call==='example.com').length,1,'fresh research starts once, for the current record');
+});
+test('a run still going under the older CRM record is not mixed or restarted',async()=>{
+ const {ctx,calls,row,candidate}=mismatchRuntime({buyerResearchJob:{id:'job',status:'running'}});
+ await assert.rejects(ctx.openListCompany(row),/older CRM record/);
+ assert.equal(candidate.crmId,'crm-old');assert.equal(candidate.companyListEvidence,undefined,'the old selection is left untouched');
+ assert.equal(calls.length,0,'nothing starts');
+});

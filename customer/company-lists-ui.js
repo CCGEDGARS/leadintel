@@ -859,11 +859,22 @@
     const confirmed=await root.LeadIntelDialogs.confirm('Add '+extraOps+' research operations to finish this list? Completed matches are kept either way.',{title:'Continue research?',action:'Add '+extraOps+' operations'});
     if(!confirmed||owner!==identity()||current!==list)return;
    }
+   // Find buyers needs the Buyers module. Check before the request: the request saves the company to CRM,
+   // and with Buyers missing the click used to end with nothing on screen (audit 13 Dec 2026, finding 05).
+   if(command==='buyer'&&typeof root.LeadIntelDiscoveryUI?.openListCompany!=='function')throw Error('Buyers has not loaded, so nothing was started or saved. Reload the page, then choose Find buyers again.');
    const addBest=command==='add-best'?Number(b.dataset.count):0;
    if(addBest)command='extend';
    const extension=command==='extend'?{additional:addBest||Number($('cl-extra-count').value)}:{};
    const result=await api({}, {...extension,...(extraSearch?{additionalGroundedQueries:3}:{}),...(extraSpend?{additionalReasoningUsd:5}:{}),...(extraOps?{budget:extraOps}:{}),action:command,id:list.id,revision:list.revision,...(command==='buyer'?{domain:b.dataset.domain}:{})});
-   if(command==='buyer'){if(owner!==identity()||current!==list)return;await root.LeadIntelDiscoveryUI?.openListCompany?.(result.candidate,{fullResearch:true});return;}
+   if(command==='buyer'){
+    if(owner!==identity())return;
+    const name=result.candidate?.company||b.dataset.domain,again=' Choose Find buyers on it again to open Buyers; it will not be saved twice.';
+    if(current!==list){notice(name+' was saved to CRM, but another list was opened before Buyers could start.'+again);return;}
+    const openCompany=root.LeadIntelDiscoveryUI?.openListCompany;
+    if(typeof openCompany!=='function')throw Error(name+' was saved to CRM, but Buyers did not load. Reload the page.'+again);
+    if(!(await openCompany(result.candidate,{fullResearch:true})))throw Error(name+' was saved to CRM, but Buyers could not open it.'+again);
+    return;
+   }
    if(command==='resume'&&result.list)startedHere.set(result.list.id,Date.now());
    current=result.list;render();
   },['review','start','find'].includes(command),({new:'Loading the list criteria…',lists:'Loading your company lists…',open:'Opening the list…',find:'Starting the search…'})[command]||'');
