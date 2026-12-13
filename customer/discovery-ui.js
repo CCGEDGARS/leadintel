@@ -5387,7 +5387,18 @@ function openWebsiteBuyers(rows,host,isCurrent,{restoreOnly=false,clickedAt,scan
 }
 async function openListCompany(row,{fullResearch=false}={}){
   const key=canonicalDomain(row?.website||row?.domain);if(!key||!row?.company||!row.crmId)throw new Error('Save the selected list company to CRM first.');
-  const existing=(discovery.selectedProspects||[]).find(c=>canonicalDomain(c.domain)===key);
+  // The list can be open before Buyers was ever shown; without this the first click read a null state.
+  if(!discovery)ensureDiscoveryMounted({refreshCrm:false,preloadMessages:false});
+  let existing=(discovery.selectedProspects||[]).find(c=>canonicalDomain(c.domain)===key);
+  // One domain, two CRM identities (audit 13 Dec 2026, finding 03): the old selection kept its CRM ID and
+  // buyers while the list's evidence was attached, and research ran on that mixture. The list's CRM ID is
+  // the server's current record for this domain (one per domain), so the older selection is stale: it is
+  // replaced, never merged. A run still going under the old record is not interrupted.
+  if(existing?.crmId&&existing.crmId!==row.crmId){
+    if(existing.buyerResearchJob?.id&&['running','queued'].includes(existing.buyerResearchJob.status))throw new Error('Buyers is still researching '+row.company+' under an older CRM record. Wait until that run finishes, then choose Find buyers again. Nothing new was started.');
+    existing=null;
+    showToast(row.company+' now uses its current CRM record. Buyers found under the older record stay in CRM.');
+  }
   const candidate=existing||{company:row.company,domain:key,website:row.website,crmId:row.crmId,market:row.market,people:[],peopleStatus:'idle',buyerSearchMode:'user_selected_target',qualified:false,qualificationGaps:['List relevance is not confirmed buying intent'],evidence:row.matches.map(m=>({url:m.url,excerpt:m.quote,sourceRead:true})),companyListEvidence:row};
   if(!candidate.crmId)candidate.crmId=row.crmId;
   // A company already in Buyers also takes the list's review: the newest row replaces an older kept one.
