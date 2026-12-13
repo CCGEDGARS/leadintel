@@ -2,6 +2,12 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-13 — Step 4 assessments mistook prospects for the seller; refusals without gaps named no cause (run 6)
+- **Symptom:** Denmark run 6 (c9429f39, $4.91, 22/30, recall 3/18) left 401 checks incomplete. The visible reasons said "no dated buying signal", but the blocking check codes show mechanical refusals: 232 `company_or_website_missing` (kajbech.dk/, aarsleff.com/, aarsleffrail.dk/, DS Flexhal among them), 125 of them with no gaps at all.
+- **Cause (measured from the run's stored checks):** 36 assessments wrote that the page's company was "the seller's own site" and refused it (pkj.dk, jkj-d3s.dk, hrs.as, hhm.dk…). The seller's website and offers were sent unlabeled inside `criteria.profile`, while the system prompt says "exclude seller". The model guessed who the seller was. A refusal with no gaps was saved with only the generic sentence, so the remaining 125 cannot be explained from the data.
+- **Fix:** the model now receives `criteria.seller {website, offers}`, and the system prompt says the page's company is a prospect unless its domain is the seller's. The application still excludes the seller by domain. A refusal without gaps now records the answer's shape (`answer: "no company, no website, no gaps"`) beside the unchanged sentence. Regression test in `company-list-refused-check.test.mjs`, which fails on the old code.
+- **Open:** NCC (listed without a link, name search returned no own site); `commercial_page_not_read` (22) and `location_page_not_read` (12), where the model cited pages that had not been read. Run 7's `answer` field will show what the 125 empty answers were.
+
 ## 2026-12-13 — Company list usability (audit): typed name lost, archived companies hidden in "Saved", spend terms collapsed
 - **Typed name lost:** `render()` replaced the whole list panel, including the open "List name" form, on every sort or poll. The open form now moves to the new toolbar with its value and focus.
 - **"Saved to CRM" over-claimed:** save skips companies archived, suppressed or deleted in CRM (that restriction worked), but the list said only "Saved to CRM". Reading a saved list now checks CRM live (one bound JSON parameter, inside D1's limits) and shows "N available · M archived"; archived rows cannot start Find buyers and say why.
