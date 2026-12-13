@@ -29,6 +29,20 @@
   function retainedRows(current,saved){
     const seen=new Set();return [...(Array.isArray(current)?current:[]),...(Array.isArray(saved)?saved:[])].filter(row=>{const key=JSON.stringify(row);if(seen.has(key))return false;seen.add(key);return true;});
   }
+  function evidencePageKey(row){
+    const raw=clean(row?.url);if(!raw)return '';
+    try{const url=new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)?raw:`https://${raw}`);return (url.hostname.toLowerCase().replace(/^www\./,'')+url.pathname).replace(/\/+$/,'');}catch{return '';}
+  }
+  // Keeps the first position of each page and the newest read of it; rows without a page stay as they are.
+  function newestPageReads(rows){
+    const at=new Map(),out=[];
+    for(const row of rows){
+      const key=evidencePageKey(row);if(!key){out.push(row);continue;}
+      const index=at.get(key);if(index===undefined){at.set(key,out.length);out.push(row);continue;}
+      if((Date.parse(row?.verifiedAt)||0)>(Date.parse(out[index]?.verifiedAt)||0))out[index]=row;
+    }
+    return out;
+  }
   // Pure company patch. A local value owns its decision; saved context fills gaps.
   // Historical evidence remains evidence, never an approval of today's Strategy.
   function restoreCompanyResearch(candidate={},detail={},options={}){
@@ -43,7 +57,10 @@
     // Preserve the saved manual owner until the local user explicitly edits it.
     if(source.buyerRolesSource==='manual'&&candidate.buyerRolesSource!=='manual')for(const key of ['buyerRoles','buyerRolesChanged','buyerRolesSource'])if(source[key]!==undefined)restored[key]=source[key];
     Object.assign(restored,{domain,crmId:clean(company.id)||candidate.crmId||saved?.crmId});
-    restored.evidence=retainedRows(candidate.evidence,intelligence.evidence);
+    // One page is one evidence row, the newest read winning, the same rule every other
+    // evidence merge uses. Exact-copy matching kept each older read of a page beside the
+    // newer one, so every load grew the company again and sent the workspace to the server.
+    restored.evidence=newestPageReads(retainedRows(candidate.evidence,intelligence.evidence));
     restored.matchedSignals=retainedRows(candidate.matchedSignals,intelligence.matched_signals);
     if(options.strategyFingerprint&&!(options.sameStrategyFingerprint?options.sameStrategyFingerprint(saved?.strategyFingerprint,options.strategyFingerprint):saved?.strategyFingerprint===options.strategyFingerprint))restored.needsRecheck=true;
     return detached(restored);
