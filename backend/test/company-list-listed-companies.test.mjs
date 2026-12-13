@@ -128,3 +128,19 @@ test('a company named by two list pages is searched once',async t=>{
  assert.equal(searches.filter(query=>query==='Nowhere3 AB Sweden').length,1);
  assert.equal(searches.filter(query=>query==='Factory0 AB Sweden').length,1);
 });
+
+// Live list dfde3f97 (13 Dec 2026): Perplexity answered "NCC DANMARK A/S Denmark" with directories only, so NCC was never
+// checked; Firecrawl's web index returned ncc.com first. One Firecrawl-only retry finds the own website.
+test('a listed name whose search found only directories is looked up once more in the web index',async t=>{
+ const f=await setup(t),{reads,searches,services}=registerExtract(),lookups=[];
+ const tagged=(rows,provider)=>Object.defineProperty(rows,'searchProviders',{value:[provider]});
+ f.env.COMPANY_LIST_TEST_SERVICES={...services,search:async(query,options={})=>{
+  if(!/ AB Sweden$/.test(query))return services.search(query);
+  if(options.websiteLookup){lookups.push(query);return tagged(query==='Nowhere3 AB Sweden'?[{url:'https://nowhere3.example/'}]:[],'firecrawl');}
+  searches.push(query);return tagged(query==='Nowhere3 AB Sweden'?[{url:'https://directory9.example/nowhere3'}]:(await services.search(query)),'perplexity');
+ }};
+ const list=await finish(f,(await start(f,{count:4})).id),state=stateOf(f,list.id);
+ assert.deepEqual(lookups,['Nowhere3 AB Sweden'],'only the name without an own website is looked up again');
+ assert.ok(reads.some(url=>host(url)==='nowhere3.example'),'the own website found in the web index is read');
+ assert.equal(state.reviews.filter(r=>r.check==='listed_site_not_found').length,0);
+});

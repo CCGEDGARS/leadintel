@@ -15,7 +15,7 @@ const rowsWithSource=(rows,provider)=>{const values=rows.map(row=>({...row,buyer
 const perplexityRows=results=>results.filter(row=>/^https?:\/\//i.test(String(row?.url||''))).map(row=>{const text=String(row.snippet||'');return {url:row.url,title:String(row.title||''),description:text.slice(0,300),markdown:text,...(row.date?{publishedDate:row.date}:{}),...(row.last_updated?{lastUpdated:row.last_updated}:{}),evidenceKind:'search_excerpt'};});
 export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},observe=()=>{},credential=requireWorkspaceServiceCredential,perplexityCredential=requireWorkspaceServiceCredential,grounded=searchWorkspaceWeb,fetchImpl=fetch,signal,scrapeResults=true,primaryTimeoutMs=25000,purpose='buyer_research',meter,beforeGrounded,afterGrounded,preferGrounded=false}={}){
  let unavailable=false,connection,perplexityUnavailable=false,perplexity;
- return async function search(query,{limit=8,diversify=false,signal:requestSignal}={}){
+ return async function search(query,{limit=8,diversify=false,signal:requestSignal,websiteLookup=false}={}){
   const querySignal=requestSignal&&signal?AbortSignal.any([signal,requestSignal]):requestSignal||signal,check=async()=>{if(querySignal?.aborted)throw querySignal.reason||Error('Public source search canceled');await guard();};
   await check();let empty=false,primaryRows=[],primaryProvider='firecrawl',perplexityEmpty=false;
   // Answers with rows to return at once, or nothing when the search goes on (rows kept for a diversified merge, an
@@ -62,7 +62,12 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
   };
   const linkedInProfiles=LINKEDIN_PROFILE_SEARCH.test(String(query||''));
   // An AI-first owner still sends LinkedIn profile searches to Firecrawl first: its titles carry the role and company.
-  const groundedFirst=preferGrounded&&!linkedInProfiles;
+  // websiteLookup: a second try at one named company's own website, asked of Firecrawl's web index only. Live list
+  // dfde3f97 (13 Dec 2026): Perplexity answered "NCC DANMARK A/S Denmark" with directory and news pages only, so
+  // 28 listed companies (NCC, Elcon, BASE Entreprenør...) were never checked; Firecrawl's first hits for the same
+  // names were ncc.com, elcon.dk and base-as.dk. It never falls through to an AI web search, so it spends nothing
+  // from the list's AI budget.
+  const groundedFirst=preferGrounded&&!linkedInProfiles&&!websiteLookup;
   if(groundedFirst){
    const ticket=beforeGrounded?await beforeGrounded():undefined;
    const answer=await askGrounded(ticket);
@@ -72,7 +77,7 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
   // LinkedIn profile searches keep Firecrawl first. Perplexity titles a profile "<name> | LinkedIn" without the role
   // and company that the headline reader needs (live run 26 Nov 2026: 40 such rows, none with a role or company;
   // Firecrawl titles carry "Name - Role - Company"). Perplexity answers them only when Firecrawl cannot.
-  if(!linkedInProfiles){const answer=await askPerplexity();if(answer)return answer;}
+  if(!linkedInProfiles&&!websiteLookup){const answer=await askPerplexity();if(answer)return answer;}
   if(!unavailable&&!primaryRows.length){
    if(!connection)try{connection=await credential(env,workspaceId,'firecrawl');}catch{unavailable=true;observe({provider:'firecrawl',operation:'search',status:'skipped',reason:'Workspace Firecrawl credential unavailable'});}
    await check();
@@ -89,6 +94,7 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
   }
   if(linkedInProfiles&&!primaryRows.length){const answer=await askPerplexity();if(answer)return answer;}
   await check();
+  if(websiteLookup)return primaryRows.length?primaryRows:rowsWithSource([],'firecrawl');
   let secondaryTicket;
   if(!groundedFirst){
    if(beforeGrounded){
