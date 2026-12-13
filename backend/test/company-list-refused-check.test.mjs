@@ -59,10 +59,11 @@ test('the model is told which company is the seller, and an answer without gaps 
  assert.equal(list.incompleteChecks.find(r=>r.url===refused.url).answer,'no company, no website, no gaps');
 });
 
-test('a company\'s own page answered as an empty list is assessed once more as that company\'s page',async t=>{
+for(const lanes of ['','8'])test('a company\'s own page answered as an empty list is assessed once more as that company\'s page'+(lanes?' (production lanes)':''),async t=>{
  // Run 7 (13 Dec 2026, dfde3f97): aarsleff.com/about came back as company:"", listed:[] with no gap, so Per Aarsleff
- // was never assessed. 29 refusals had this shape.
- const f=await setup(t),retries=[],base=profileServices({count:3});
+ // was never assessed. 29 refusals had this shape. Production runs list jobs in lanes (COMPANY_LIST_LANES=8,
+ // Codex review on #1289), so both paths are checked.
+ const f=await setup(t),retries=[],base=profileServices({count:3});if(lanes)f.env.COMPANY_LIST_LANES=lanes;
  f.env.COMPANY_LIST_TEST_SERVICES={...base,generate:async p=>{
   const answer=await base.generate(p);
   if(p.stage!=='assess'||answer.company!=='Factory0')return answer;

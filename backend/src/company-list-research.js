@@ -753,8 +753,12 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      if(review.decision!=='reject')followup(task,review,pages);
      finishTask(task,(review.gaps||[]).map(g=>clean(g)).join(' · ')||clean(review.reason)||'Required evidence review did not pass.',review.decision==='reject'?'rejected':'needs_evidence');
     }else{
-     const raw=await laneAsk(lane,{stage:'assess',criteria:modelCriteria(criteria),pages,instructions:profileAssessment+listedCompanies+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:'')},task);
-     const result=M.assess(raw,criteria,pages);
+     const instructions=profileAssessment+listedCompanies+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:'');
+     let raw=await laneAsk(lane,{stage:'assess',criteria:modelCriteria(criteria),pages,instructions},task),result=M.assess(raw,criteria,pages);
+     if(!result&&ownSiteMisread(task,raw,M.refusedCheck(raw,criteria,pages))){
+      task.ownSiteRetry=true;
+      raw=await laneAsk(lane,{stage:'assess',criteria:modelCriteria(criteria),pages,instructions:instructions+ownSitePage},task);result=M.assess(raw,criteria,pages);
+     }
      if(result&&result.commercialFit){task.candidate=result;task.assessment={...lane.last};s.phase='reviewing';}
      else refusedAssessment(task,raw,pages,result?'':M.refusedCheck(raw,criteria,pages));
     }
