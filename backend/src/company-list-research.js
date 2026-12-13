@@ -104,7 +104,8 @@ const profilePlanning='Return {queries:[strings]}. Plan at most eight distinct s
 // A page that lists companies is a source of companies, not a company. Live list of 2 Dec 2026 (4bfce1b5): the member
 // lists of a trade association and a suppliers' directory were assessed as one company each and refused; seven of the
 // 25 companies a hand search had found are linked from those pages.
-const listedCompanies=' When the supplied page is not one company\'s own page but a list of several companies, such as a member list, a supplier directory or a register extract, return company:"" and website:"" and add listed:[{company,website}]: at most '+LISTED_PER_PAGE+' of the listed companies that could fit the selected profiles and markets, each name copied exactly as the page writes it, and website only when the page itself links that company\'s own site. Never return as listed the customers, partners or suppliers named on a company\'s own page.';
+const listedCompanies=' When the supplied page is not one company\'s own page but a list of several companies, such as a member list, a supplier directory or a register extract, return company:"" and website:"" and add listed:[{company,website}]: at most '+LISTED_PER_PAGE+' of the listed companies that could fit the selected profiles and markets, each name copied exactly as the page writes it, and website only when the page itself links that company\'s own site. Never return as listed the customers, partners or suppliers named on a company\'s own page. A company\'s own website (its home, about, services, expertise, projects, contact or careers pages) is never a list page, even when it names projects, subsidiaries, customers or partners: assess the company that owns the site.';
+const ownSitePage=' The previous answer named no company for these pages, listed none and gave no gap. These pages are not a list of companies: return the company whose own website they are, with its evidence, or the exact gaps that stop it.';
 // Structured target criteria are decided by business-register facts, not by the
 // model, so no prompt carries them or the register outcome: a live assessment that
 // saw "25-250 employees, register only" (20 Nov 2026) asked every company website
@@ -627,6 +628,10 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    return labels.flatMap(label=>criteria.markets.map(market=>`largest ${label} companies in ${market} list by number of employees`)).filter(q=>!known.has(q.toLowerCase())).slice(0,4);
   };
   // An assessment that named no company: a list page hands its companies on, any other page its follow-up pages.
+  // An answer that names no company, lists none and gives no gap on an ordinary page is the list-page branch taken on
+  // a company's own site. Run 7 (13 Dec 2026, dfde3f97): 29 refusals had this shape, aarsleff.com/about among them, so
+  // Per Aarsleff was never assessed. Such a page is assessed once more as that company's own page.
+  const ownSiteMisread=(task,raw,check)=>check==='company_or_website_missing'&&raw.excluded!==true&&!task.ownSiteRetry&&!task.listed&&!clean(raw?.company,180)&&!(raw.gaps||[]).some(g=>clean(g))&&!(Array.isArray(raw.listed)&&raw.listed.length);
   const refusedAssessment=(task,raw,pages,check)=>{
    const list=check==='company_or_website_missing'&&raw.excluded!==true?queueListed(task,raw,pages):0;
    if(list){finishTask(task,'This page lists companies; '+list.queued+' of the '+list.named+' it names are queued for their own check.','resolved','listed_companies');return;}
@@ -960,7 +965,12 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
         retain(result);finishTask(task);
        }else{if(review.decision!=='reject')followup(task,review,pages);finishTask(task,(review.gaps||[]).map(g=>clean(g)).join(' · ')||clean(review.reason)||'Required evidence review did not pass.',review.decision==='reject'?'rejected':'needs_evidence');}
       }else{
-       const raw=await generate({stage:'assess',criteria:modelCriteria(criteria),pages,instructions:profilePolicy?profileAssessment+listedCompanies+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:''):assessmentInstructions+tradeInstructions});let match=M.assess(raw,profilePolicy?criteria:{...criteria,mode:'any'},pages);
+       const instructions=profilePolicy?profileAssessment+listedCompanies+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:''):assessmentInstructions+tradeInstructions;
+       let raw=await generate({stage:'assess',criteria:modelCriteria(criteria),pages,instructions}),match=M.assess(raw,profilePolicy?criteria:{...criteria,mode:'any'},pages);
+       if(!match&&profilePolicy&&ownSiteMisread(task,raw,M.refusedCheck(raw,criteria,pages))){
+        task.ownSiteRetry=true;
+        raw=await generate({stage:'assess',criteria:modelCriteria(criteria),pages,instructions:instructions+ownSitePage});match=M.assess(raw,criteria,pages);
+       }
        // Legacy jobs can finish their already-evidenced multi-signal matches.
        // Their older policy is retained and never relabelled as a new review.
        if(!strict&&match){s.partial||={};match=M.mergeResult(s.partial[match.domain],match,criteria);if(Object.keys(s.partial).length<500)s.partial[match.domain]=match;}

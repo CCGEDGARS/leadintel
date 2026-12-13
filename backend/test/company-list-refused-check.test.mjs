@@ -58,3 +58,19 @@ test('the model is told which company is the seller, and an answer without gaps 
  assert.equal(refused.answer,'no company, no website, no gaps');
  assert.equal(list.incompleteChecks.find(r=>r.url===refused.url).answer,'no company, no website, no gaps');
 });
+
+test('a company\'s own page answered as an empty list is assessed once more as that company\'s page',async t=>{
+ // Run 7 (13 Dec 2026, dfde3f97): aarsleff.com/about came back as company:"", listed:[] with no gap, so Per Aarsleff
+ // was never assessed. 29 refusals had this shape.
+ const f=await setup(t),retries=[],base=profileServices({count:3});
+ f.env.COMPANY_LIST_TEST_SERVICES={...base,generate:async p=>{
+  const answer=await base.generate(p);
+  if(p.stage!=='assess'||answer.company!=='Factory0')return answer;
+  if(String(p.instructions).includes('These pages are not a list of companies')){retries.push(p);return answer;}
+  return {company:'',website:'',listed:[],gaps:[]};
+ }};
+ const list=await finish(f,(await start(f)).id),state=stateOf(f,list.id);
+ assert.equal(retries.length,1,'one more assessment, once');
+ assert.ok(state.results.some(r=>r.company==='Factory0'),'the company is assessed and kept on its own pages');
+ assert.equal(state.reviews.find(r=>new URL(r.url).hostname==='factory0.example'&&r.answer),undefined);
+});

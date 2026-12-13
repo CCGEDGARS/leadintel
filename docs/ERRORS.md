@@ -2,6 +2,11 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-13 — Step 4 read a company's own site as an empty list of companies (run 7)
+- **Symptom:** Denmark run 7 (dfde3f97, 27/30, recall 4/18) never assessed Per Aarsleff. aarsleff.com/about and /expertise were refused as `company_or_website_missing`, and the new answer field read "no company, no website, 0 listed, no gaps". 29 refusals had this shape.
+- **Cause:** the list-page instruction (`listedCompanies`) lets the model return company:"" with listed:[]. On a large contractor's own pages, which name projects and subsidiaries, the model took that branch and named nobody.
+- **Fix:** the instruction now says a company's own pages (home, about, services, expertise, projects, contact, careers) are never a list page. An answer that names no company, lists none and gives no gap on a page not reached from a list is assessed once more, told that the pages are not a list. This costs at most one extra call per such page. Regression test in `company-list-refused-check.test.mjs`, which fails on the old code.
+
 ## 2026-12-13 — Step 4 assessments mistook prospects for the seller; refusals without gaps named no cause (run 6)
 - **Symptom:** Denmark run 6 (c9429f39, $4.91, 22/30, recall 3/18) left 401 checks incomplete. The visible reasons said "no dated buying signal", but the blocking check codes show mechanical refusals: 232 `company_or_website_missing` (kajbech.dk/, aarsleff.com/, aarsleffrail.dk/, DS Flexhal among them), 125 of them with no gaps at all.
 - **Cause (measured from the run's stored checks):** 36 assessments wrote that the page's company was "the seller's own site" and refused it (pkj.dk, jkj-d3s.dk, hrs.as, hhm.dk…). The seller's website and offers were sent unlabeled inside `criteria.profile`, while the system prompt says "exclude seller". The model guessed who the seller was. A refusal with no gaps was saved with only the generic sentence, so the remaining 125 cannot be explained from the data.
