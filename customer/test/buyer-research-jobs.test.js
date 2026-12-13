@@ -134,7 +134,7 @@ function uiHarness(owner,respond){
  const h=harness(respond),state={selectedProspects:[owner],candidates:[],potentialMatches:[],pipeline:[]},timers=[];let saves=0,renders=0;
  const ctx={buyerCardLayouts:new WeakMap(),buyerRecheckLayouts:new WeakSet(),window:{LeadIntelBuyerResearchJobs:h.client},discovery:state,bridge:()=>h.bridge,crmAuthenticated:()=>true,discoveryOperationContext:()=>JSON.stringify([h.bridge.workspace.id,h.bridge.session.user.id]),discoveryAccountContext:()=>h.bridge.workspace.id,companyQualificationProfile:()=>({website:'https://seller.test',decisionMakers:'COO'}),mainState:()=>({profile:{decisionMakers:'COO'}}),LeadIntelDiscovery:{...D,buyerRolesForTarget:()=> 'COO'},canonicalDomain:D.canonicalDomain,saveDiscovery:()=>saves++,renderAll(){renders++;},setTimeout:fn=>timers.push(fn),refreshBuyerProgress(){},showToast(){},selectedProspects:()=>state.selectedProspects,automaticPublicChecks:new Set(),discoveryStageOpenRevision:1,publicContactPromises:new Map(),runPublicProspectContacts:()=>{throw Error('Legacy public provider chain executed');},AbortController,Date,Map,Set,JSON,Boolean,Error};
  vm.createContext(ctx);
- for(const name of ['runDurableBuyerResearch','queueRestoredResearchRender','searchDecisionMakers','findPublicProspectContacts','scheduleSavedBuyerPublicChecks']){
+ for(const name of ['runDurableBuyerResearch','queueRestoredResearchSave','searchDecisionMakers','findPublicProspectContacts','scheduleSavedBuyerPublicChecks']){
   const start=source.search(new RegExp(`(?:async )?function ${name}\\(`)),tail=source.slice(start+1),next=tail.search(/\n(?:async )?function /);assert.ok(start>=0&&next>=0,name);vm.runInContext(source.slice(start,start+1+next),ctx);
  }
  return {...h,ctx,state,get saves(){return saves;},get renders(){return renders;},flushTimers(){for(const fn of timers.splice(0))fn();}};
@@ -151,14 +151,15 @@ test('actual reopen scheduler queries authoritative jobs despite sync conflict a
  assert.equal(h.ctx.scheduleSavedBuyerPublicChecks(),true);h.ctx.scheduleSavedBuyerPublicChecks();await tick();h.flushTimers();
  assert.equal(h.calls.length,1);assert.equal(h.calls[0].method,'GET');assert.equal(h.saves,1);assert.equal(owner.publicContactStatus,'error');
 });
-test('reopening the app restores every saved Find buyers run with one Companies save and one redraw',async()=>{
- // Live, 13 Dec: seven saved runs each saved the 5 MB Companies section and redrew the page, twice.
+test('reopening the app restores every saved Find buyers run with one Companies save',async()=>{
+ // Live, 13 Dec: seven saved runs each saved the 5 MB Companies section. Redraws stay immediate so a
+ // later redraw never replaces a control the person has just opened.
  const owners=['alpha','beta','gamma'].map(name=>({...candidate(),company:name,domain:name+'.example',website:'https://'+name+'.example'}));
  const h=uiHarness(owners[0],call=>{const domain=new URL(call.url).searchParams.get('domain')||'';const owner=owners.find(row=>domain.includes(row.domain))||owners[0];return snapshot(owner,'needs_review');});
  h.state.selectedProspects.push(owners[1],owners[2]);
  await Promise.all(owners.map(owner=>h.ctx.runDurableBuyerResearch(owner,{restore:true})));
- assert.equal(h.saves,0);assert.equal(h.renders,0);
- h.flushTimers();assert.equal(h.saves,1);assert.equal(h.renders,1);
+ assert.equal(h.saves,0);const renders=h.renders;assert.ok(renders>=owners.length);
+ h.flushTimers();assert.equal(h.saves,1);assert.equal(h.renders,renders);
  assert.equal(owners.every(owner=>owner.buyerResearchJob?.id),true);
 });
 test('newer local evidence remains protected across later server revisions in the same observer',async()=>{
