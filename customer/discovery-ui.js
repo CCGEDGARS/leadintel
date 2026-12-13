@@ -2279,7 +2279,7 @@ async function runDurableBuyerResearch(candidate,options={}){
     if(!current())return;
     if(taskId)candidate.buyerResearchProgress={...candidate.buyerResearchProgress,taskId};
     const revision=`${job.id}:${job.revision}:${job.status}`;
-    if(lastRevision!==revision){lastRevision=revision;saveDiscovery();renderAll();}
+    if(lastRevision!==revision){lastRevision=revision;if(options.restore)queueRestoredResearchRender();else saveDiscovery(),renderAll();}
     options.persist?.(candidate,job);
   };
   const settings={profile,paidResearch,clickedAt:options.clickedAt,shortlistId:options.shortlistId,retryIdentityJobId:options.retryIdentityJobId,parentScanId:options.parentScanId,readStaff:options.readStaff===true,jobId:options.jobId,scanId:options.scanId,legacyScan:options.legacyScan,fullResearch:options.fullResearch===true,decisionMakers:options.decisionMakers===true,allowMeteredPublicResearch:options.allowMeteredPublicResearch===true,onMismatch:error=>{if(!current())return;candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),lastError:{name:error.code||error.name,message:error.message,phase:error.phase||'start'}};saveDiscovery();},resumeExisting:options.resumeExisting===true,personIds:options.personIds,force:options.force===true,resumeIncomplete:options.resumeIncomplete===true,signal:options.signal,isCurrent:current,persist,hydrateCrm:(owner,detail)=>{
@@ -2321,7 +2321,18 @@ async function runDurableBuyerResearch(candidate,options={}){
     }
     if(taskId&&taskCentre?.get(taskId)?.status!=='canceled')taskCentre?.complete(taskId,{status:'partial',stage:'Observation stopped · reopen saved research progress'});
     return false;
-  }finally{if(current())renderAll();}
+  }finally{if(current()){if(options.restore)queueRestoredResearchRender();else renderAll();}}
+}
+// Opening the app reads every saved Find buyers run back from the server. Each one used to
+// save the whole Companies section (about 5 MB to compare and write) and redraw the page,
+// twice, so seven saved runs held the browser for 20+ seconds after load. Reading saved
+// progress changes nothing the server does not already hold, so the reads that land close
+// together share one save and one redraw.
+const RESTORED_RESEARCH_RENDER_MS=250;
+let restoredResearchRender=null;
+function queueRestoredResearchRender(){
+  if(restoredResearchRender)return;
+  restoredResearchRender=setTimeout(()=>{restoredResearchRender=null;saveDiscovery();renderAll();},RESTORED_RESEARCH_RENDER_MS);
 }
 async function searchDecisionMakers(candidate,{pipeline=false,retry,allowCrmSync=true,fullResearch=false,decisionMakers=false,refreshDossier=false,forceResearch=false,resumeExisting=false,onError}={}){
   function armBuyerResearchDeadline(controller,previous,ms){clearTimeout(previous);return setTimeout(()=>controller.abort(Object.assign(new Error('Buyer research stage deadline reached; saved checks can be resumed'),{name:'TimeoutError',code:'BUYER_STAGE_TIMEOUT'})),ms);}
