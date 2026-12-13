@@ -35,6 +35,8 @@ test('a reviewed profile fit without any dated event can clear an 80 minimum, an
  const instructions=prompts.find(p=>p.stage==='review').instructions;
  assert.match(instructions,/80–89 when the read pages show the company is the kind of customer the definition names and does the work the definition describes\./);
  assert.match(instructions,/The company never has to publish that it buys, subcontracts, hires or needs the selected offer; its use of the offer is inferred from the definition\./);
+ assert.match(instructions,/A company the read pages show in a named segment and doing that segment's work scores at least 80 even when its pages are short\. Never lower a grade because the pages do not show project scale, references, the seller's own product or service, or how the company would use it; those only rank within a band\./,'thin pages are not a reason to grade a confirmed segment member under 80');
+ assert.doesNotMatch(instructions,/documented operations are thin or unclear/,'the old thin-pages escape hatch is gone');
  assert.match(instructions,/Give each grade a one-sentence reason naming its band and, below 80, what evidence the next band would need\./);
  assert.match(instructions,/A missing published need, tender, hiring post, named scope of work or other dated buying event never lowers profile strength\./);
  assert.match(instructions,/The commercial application is confirmed when the read pages show the company does the work a selected profile's definition describes; a missing published need for the offer is never a gap\./);
