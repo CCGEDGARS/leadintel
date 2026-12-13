@@ -68,12 +68,12 @@ export async function verifyProfileStrategyJourney({artifactDir='/tmp/leadintel-
    await p.waitForFunction(()=>document.getElementById('workspace-save-state')?.textContent==='Saved automatically to LeadIntel');
    let saved=(await f.getState()).payload.main;
    if(customerSizing){
-     // Root cause of the recurring "undefined !== 440" (4 sightings 4-5 Dec
-     // 2026, 5th on 10 Dec with the 12s poll in place): the client computes the
-     // estimate synchronously at research completion, but its upload rides the
-     // autosave timer, so polling the server on a fixed clock races that timer
-     // on loaded runners. Assert the client value first (a missing local value
-     // is a product bug, not save lag), then force the save instead of racing.
+     // "undefined !== 440" (7 sightings to 13 Dec 2026) was never save lag:
+     // the client assert below showed the estimate itself was "insufficient".
+     // Company-news searches that finished before the statistics search filled
+     // the five reviewer slots (market-customer-estimate evidenceFor), so the
+     // count had no classification/cross-check source. Fixed by ranking sizing
+     // sources first; the save loop stays as a guard against autosave lag.
      const localEstimate=await p.evaluate(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_state')).market.researchCustomerEstimate);
      assert.equal(localEstimate?.value,440,'client computed the customer estimate at research completion: '+JSON.stringify(localEstimate));
      for(let i=0;i<120&&saved.market.researchCustomerEstimate?.value===undefined;i++){

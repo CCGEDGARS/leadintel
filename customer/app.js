@@ -1255,7 +1255,7 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
     const queries=[...new Map(planned.map(item=>[String(item.query).trim().toLowerCase(),item])).values()].slice(0,limits.maxQueries);
     if(!queries.length&&!customSources.length){showToast(retryOnly?"No failed discovery queries are available to retry":"Choose research sources or add a valid public URL");return;}
     sizingScope=mode==='deep'&&!retryOnly?customerSizingScope():null;
-    if(sizingScope)run.collectSizingEvidence=rows=>{sizingReads=sizing.evidenceFor([...sizingReads,...rows],sizingScope);};
+    if(sizingScope)run.collectSizingEvidence=rows=>{sizingReads=[...sizingReads,...(Array.isArray(rows)?rows:[])].slice(0,240);};
     totalJobs=queries.length+customSources.length;started=true;taskId=`market-research:${run.id}`;
     taskCentre?.start({id:taskId,type:'market-research',title:'Market research',stage:'Searching public sources',total:totalJobs,completed:0,canRetry:true,canCancel:true});
     taskCentre?.registerActions(taskId,{retry:()=>runMarketResearch(mode),cancel:()=>{if(marketResearchScopeCurrent(run)){run.stopReason="Market research cancelled by user";run.controller.abort();}}});closeResearchPreview();

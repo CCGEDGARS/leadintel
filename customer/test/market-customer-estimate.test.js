@@ -62,3 +62,27 @@ test('rejects a broad total that names the target industry only as one example',
  const rows=S.evidenceFor([{...evidence[0],text:mixed},...evidence.slice(1)]);
  assert.equal(S.validate(scope,rows,review('count',440,mixed)).status,'insufficient');
 });
+
+test('which sources reach the reviewer does not depend on which search finished first',()=>{
+ // Lessons 13 Dec 2026: "undefined !== 440" (7 sightings). Five company news
+ // pages that arrived before the statistics search pushed the classification
+ // and cross-check sources past the five-source cap, so the count could never
+ // be corroborated and the estimate came back insufficient.
+ const news=Array.from({length:5},(_,i)=>({url:`https://metal-${i}.example/news/expansion`,title:'News',query:'Latvia metal fabrication expansion news',text:`Metal${i} announces a metal fabrication workshop expansion in Latvia with new machinery.`,extractedAt:'2026-12-02'}));
+ const sizingRows=evidence.map(row=>({...row,query:'Latvia official statistics sector output orders exports growth'}));
+ const hosts=rows=>rows.map(row=>new URL(row.url).hostname).slice(0,3).sort();
+ const newsFirst=S.evidenceFor([...news,...sizingRows],scope),sizingFirst=S.evidenceFor([...sizingRows,...news],scope);
+ assert.deepEqual(hosts(newsFirst),hosts(sizingFirst));
+ assert.deepEqual(hosts(newsFirst),['data.stat.gov.lv','industry-association.example','www.firmas.lv']);
+ assert.equal(S.validate(scope,newsFirst,review()).value,440);
+});
+
+test('the review packet keeps the ids its sources were selected with',()=>{
+ // Codex P2 on PR 1286: a source ranked by its search query lost that query on normalisation, so
+ // re-selecting the packet for review swapped size-N ids and the reviewer's claims cited the wrong quotes.
+ const association={url:'https://industry-association.example/metal',title:'Association',query:'Latvia official statistics sector output',text:'The Latvia metal fabrication directory covers domestic specialists.',extractedAt:'2026-12-02'};
+ const statsPage={url:'https://metal-news.example/report',title:'Report',query:'Latvia metal fabrication news',text:'Latvia metal fabrication statistics are reported by the trade press.',extractedAt:'2026-12-02'};
+ const selected=S.evidenceFor([evidence[0],association,statsPage],scope);
+ const packet=S.reviewInput({scope,evidence:selected});
+ assert.deepEqual(packet.evidence.map(row=>row.id+' '+row.url),selected.map(row=>row.id+' '+row.url));
+});

@@ -65,6 +65,11 @@
   const matchesMarket=(scope,text)=>(geoWords[fold(scope.market)]||[scope.market]).some(value=>phrase(text,value));
   const sectorTraits=scope=>scope.traits.filter(row=>['industry','broadIndustry','productionModel'].includes(row.key));
   const matchesSector=(scope,text)=>sectorTraits(scope).some(row=>phrase(text,row.value));
+  // A source found by a market-size search, or one that describes official
+  // statistics, a register or an industry classification.
+  const sizingQuery=/\b(?:official statistics|business statistics|business regist(?:er|ry)|economically active enterprises|number of (?:active )?(?:companies|enterprises))\b/;
+  const sizingText=/\b(?:statistics?|statistical|census|regist(?:er|ry)|classification|nace)\b/;
+  function sizingSource(row,text){return clean(row?.queryId,80)==='market-sizing'||sizingQuery.test(fold(clean(row?.query,400)))||sizingText.test(fold(text))?1:0;}
   function evidenceFor(results,scope=null){
     const candidates=[],seen=new Set();
     for(const row of getArray(results).slice(0,240)){
@@ -75,10 +80,16 @@
       if(!url||seen.has(url)||!extractedAt||!Number.isFinite(Date.parse(extractedAt))||text.length<35||row?.verification?.contradiction)continue;
       const host=hostOf(url);
       const rank=primary(host)?sourceNumber(text,'count')||sourceNumber(text,'range')?2:1:0;
-      seen.add(url);candidates.push({url,title:clean(row.title,140)||host,date:clean(row.date,60),extractedAt,text,rank});
+      seen.add(url);candidates.push({url,title:clean(row.title,140)||host,date:clean(row.date,60),extractedAt,text,rank,sizing:sizingSource(row,text),packet:/^size-\d+$/.test(clean(row?.id,20))});
     }
+    // Only five sources reach the reviewer. Arrival order of concurrent
+    // searches must not decide which ones: a statistics/registry source that
+    // can support the classification or cross-check outranks company news.
+    // A packet that was already selected (rows carry size-N ids) keeps its order and ids:
+    // the query that ranked it is not part of the packet, and the reviewer's claims cite those ids.
+    const ordered=candidates.length&&candidates.every(row=>row.packet)?candidates:candidates.sort((a,b)=>b.rank-a.rank||b.sizing-a.sizing);
     const replies=[],publishers=new Set();
-    for(const {rank,url,...row} of candidates.sort((a,b)=>b.rank-a.rank)){
+    for(const {rank,sizing,packet,url,...row} of ordered){
       const family=publisher(hostOf(url));if(publishers.has(family))continue;
       publishers.add(family);
       replies.push({id:'size-'+(replies.length+1),url,...row});
