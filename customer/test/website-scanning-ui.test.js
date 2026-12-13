@@ -319,3 +319,55 @@ test('the header Save buyers button saves the finished runs and never a failed s
  assert.deepEqual(savedIds,['alpha','beta']);
  w.close();
 });
+
+// Audit 13 Dec 2026 (finding 02): opening the oldest of five saved scans moved it to the front and marked the
+// workspace edited; after a reorder under the dialog, Save named one scan and removed another.
+function fiveSavedScans(w){
+ const items=[5,4,3,2,1].map(n=>({id:'s'+n,name:'Scan '+n,url:'https://s'+n+'.example/',createdAt:new Date(Date.UTC(2026,11,n)).toISOString(),rows:[]}));
+ w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify({websiteScans:{version:1,activeId:'s5',items}}));
+ w.LeadIntelWebsiteScanUI.refresh();
+}
+const savedIds=w=>JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items.map(v=>v.id);
+async function scanDraft(w){
+ const d=w.document,input=d.querySelector('#website-scanning-url');input.value='https://list.example/top';input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ d.querySelector('[data-scan-action="scan"]').click();await wait();await wait();
+ assert.ok(d.querySelector('[data-scan-action="save-scan"]'),'the new scan is an unsaved draft');
+}
+test('viewing a saved scan leaves the stored order alone and does not mark the workspace edited',async()=>{
+ const w=runtime();await wait();fiveSavedScans(w);let dirty=0;w.addEventListener('leadintel:workspace-dirty',()=>dirty++);
+ const before=w.localStorage.getItem('leadintel_customer_v2_state'),d=w.document;d.querySelector('#website-scanning-open').click();
+ const select=d.querySelector('#website-scanning-history');select.value='s1';select.dispatchEvent(new w.Event('change',{bubbles:true}));await wait();
+ assert.match(d.querySelector('#website-scanning-results').textContent,/s1\.example|Scan 1/);
+ assert.equal(w.localStorage.getItem('leadintel_customer_v2_state'),before,'viewing changes nothing that is stored');
+ assert.equal(dirty,0);w.close();
+});
+test('Save at the cap removes exactly the scan the dialog named, even if the collection is reordered meanwhile',async()=>{
+ const w=runtime();await wait();fiveSavedScans(w);const d=w.document;d.querySelector('#website-scanning-open').click();
+ let answer,question='';w.LeadIntelDialogs.confirm=text=>{question=text;return new Promise(r=>answer=r);};
+ await scanDraft(w);d.querySelector('[data-scan-action="save-scan"]').click();await wait();
+ assert.match(question,/"Scan 1"/,'the dialog names the oldest scan by save date');
+ // Another tab reorders the saved scans while the dialog is open.
+ const state=JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state'));state.websiteScans.items.reverse();w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify(state));
+ answer(true);await wait();
+ const ids=savedIds(w);assert.equal(ids.length,5);assert.ok(!ids.includes('s1'),'the approved scan was removed');
+ for(const id of ['s2','s3','s4','s5'])assert.ok(ids.includes(id),id+' must be kept');
+ w.close();
+});
+test('Save at the cap writes nothing when the named scan disappeared under the dialog',async()=>{
+ const w=runtime();await wait();fiveSavedScans(w);const d=w.document;d.querySelector('#website-scanning-open').click();
+ let answer;w.LeadIntelDialogs.confirm=()=>new Promise(r=>answer=r);
+ await scanDraft(w);d.querySelector('[data-scan-action="save-scan"]').click();await wait();
+ const state=JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state'));state.websiteScans.items=state.websiteScans.items.filter(v=>v.id!=='s1');state.websiteScans.items.push({id:'s6',name:'Scan 6',url:'https://s6.example/',createdAt:new Date().toISOString(),rows:[]});w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify(state));
+ answer(true);await wait();
+ assert.deepEqual(savedIds(w).sort(),['s2','s3','s4','s5','s6'],'no other scan is removed instead');
+ assert.match(d.querySelector('#website-scanning-results').textContent,/Not saved: your saved scans changed/);
+ assert.ok(d.querySelector('[data-scan-action="save-scan"]'),'the scan stays an unsaved draft that can be saved again');
+ w.close();
+});
+test('opening a saved scan asks before discarding an unsaved scan',async()=>{
+ const w=runtime();await wait();fiveSavedScans(w);const d=w.document;d.querySelector('#website-scanning-open').click();
+ let asked=0;w.LeadIntelDialogs.confirm=async()=>{asked++;return false;};
+ await scanDraft(w);const select=d.querySelector('#website-scanning-history');select.value='s3';select.dispatchEvent(new w.Event('change',{bubbles:true}));await wait();
+ assert.equal(asked,1);assert.ok(d.querySelector('[data-scan-action="save-scan"]'),'Cancel keeps the unsaved scan open');
+ w.close();
+});

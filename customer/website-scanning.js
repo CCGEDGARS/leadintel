@@ -90,5 +90,27 @@ function createRunner(providers){
  }
  };
 }
-return {fitCandidate,parseScanResponse:parseJson,scanCoverage,MAX_COMPANIES,MAX_SOURCE_CHARS,safeUrl,domain,companyWebsite,parseExtraction,assessIdentity,selectedRows,normalizeSnapshot,bounded,buildPrompt,createRunner};
+// Saved scans (owner rule, 10 Dec 2026: at most 5, none evicted silently). The stored order is the
+// order scans were saved in; viewing a scan never reorders it (audit, 13 Dec 2026: opening the oldest
+// scan moved it to the front, so Save then removed a different scan than the dialog named).
+function scanTime(item){const t=Date.parse(item?.createdAt||'');return Number.isFinite(t)?t:NaN;}
+function oldestSavedScan(items){
+ const list=Array.isArray(items)?items:[];if(!list.length)return null;
+ let oldest=list[list.length-1],oldestAt=scanTime(oldest);
+ for(const item of list){const at=scanTime(item);if(Number.isFinite(at)&&(!Number.isFinite(oldestAt)||at<oldestAt)){oldest=item;oldestAt=at;}}
+ return oldest;
+}
+// Places a scan in the saved collection. An existing scan is updated where it stands. A new scan goes
+// first; at the cap only the scan the user approved (evictId) may leave, and if that scan is no longer
+// there the collection changed under the dialog, so nothing is written and the user is asked again.
+function placeSavedScan(items,snapshot,{limit=5,evictId=''}={}){
+ const list=Array.isArray(items)?items:[],at=list.findIndex(v=>v.id===snapshot.id);
+ if(at>=0){const next=list.slice();next[at]=snapshot;return {ok:true,items:next,evicted:''};}
+ const next=[snapshot,...list];
+ if(next.length<=limit)return {ok:true,items:next,evicted:''};
+ if(!evictId||!list.some(v=>v.id===evictId))return {ok:false,items:list,evicted:'',reason:'changed'};
+ const kept=next.filter(v=>v.id!==evictId);
+ return kept.length<=limit?{ok:true,items:kept,evicted:evictId}:{ok:false,items:list,evicted:'',reason:'changed'};
+}
+return {oldestSavedScan,placeSavedScan,fitCandidate,parseScanResponse:parseJson,scanCoverage,MAX_COMPANIES,MAX_SOURCE_CHARS,safeUrl,domain,companyWebsite,parseExtraction,assessIdentity,selectedRows,normalizeSnapshot,bounded,buildPrompt,createRunner};
 });
