@@ -141,9 +141,10 @@ test('a committed PUT stays saved when the browser recovery copy times out, so t
  const first=await bridge.saveNow({saveIntent:true,explicitSave:true});
  assert.equal(first.saved,true);assert.equal(bridge.stateVersion,4);assert.equal(bridge.conflict,false);
  assert.equal(root.LeadIntelWorkspacePatchState.recoveryCopy.status,'deferred');
+ assert.equal(root.LeadIntelWorkspacePersistence.hasUnsavedChanges(),false,'a saved workspace must not look unsaved and autosave the same content again');
  root.localStorage.setItem(MAIN,JSON.stringify({website:'https://seller.example',answers:{offer:'Edited offer'}}));
  const second=await bridge.saveNow({saveIntent:true,explicitSave:true});
- assert.equal(second.saved,true);assert.deepEqual(versions,[3,4],'the second save must build on the acknowledged version, never trigger a sync conflict');
+ assert.equal(second.saved,true);assert.equal(root.LeadIntelWorkspacePersistence.hasUnsavedChanges(),false);assert.deepEqual(versions,[3,4],'the second save must build on the acknowledged version, never trigger a sync conflict');
 });
 test('PUT acknowledgement preserves HTTP status and rejects an invalid successful response',async()=>{
  const {root}=load(async()=>new Response(JSON.stringify({saved:true,version:4}),{status:201}));
