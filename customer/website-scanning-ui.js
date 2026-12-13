@@ -17,7 +17,27 @@ const SCAN_LIMIT=5;
 function collection(){const v=read().websiteScans||{};return {version:1,activeId:String(v.activeId||''),items:(Array.isArray(v.items)?v.items:[]).slice(0,SCAN_LIMIT).map(S.normalizeSnapshot)};}
 // Owner decision, 10 Dec 2026: nothing is kept without an explicit Save. An unsaved scan is a
 // draft held only in memory; it is discarded when the tab closes or another scan starts.
-function persist(){if(!snapshot||context!==scope()||snapshot.draft)return;const state=read(),saved=collection();snapshot=S.normalizeSnapshot(snapshot);saved.items=[snapshot,...saved.items.filter(v=>v.id!==snapshot.id)].slice(0,SCAN_LIMIT);saved.activeId=snapshot.id;state.websiteScans=saved;root.localStorage.setItem(KEY,JSON.stringify(state));root.dispatchEvent(new root.CustomEvent('leadintel:workspace-dirty',{detail:{source:'website-scanning'}}));}
+// A saved scan is updated where it stands; a newly saved scan may only remove the scan the user approved
+// (evictId). Returns false, writing nothing, when the collection changed under the confirmation.
+function persist({evictId=''}={}){if(!snapshot||context!==scope()||snapshot.draft)return false;const state=read(),saved=collection(),next=S.normalizeSnapshot(snapshot),placed=S.placeSavedScan(saved.items,next,{limit:SCAN_LIMIT,evictId});if(!placed.ok)return false;snapshot=next;saved.items=placed.items;saved.activeId=snapshot.id;state.websiteScans=saved;root.localStorage.setItem(KEY,JSON.stringify(state));root.dispatchEvent(new root.CustomEvent('leadintel:workspace-dirty',{detail:{source:'website-scanning'}}));return true;}
+const SLOT_CHANGED='Not saved: your saved scans changed while you were confirming. Save again to choose which scan to remove.';
+// Saves the current draft scan into Saved scans. Returns false (scan stays an unsaved draft) when not saved.
+async function saveDraftScan(declined='Not saved.'){
+ const slot=await confirmScanSlot();
+ if(!slot.ok){status=declined+' Delete a saved scan you no longer need, then save again.';render();return false;}
+ delete snapshot.draft;
+ if(!persist({evictId:slot.evictId})){snapshot.draft=true;status=SLOT_CHANGED;render();return false;}
+ return true;
+}
+// Viewing a saved scan changes nothing that is stored: no reorder, no activeId write, no unsaved mark.
+async function openSavedScan(id){
+ if(snapshot?.draft){
+  const keep=scope(),draft=snapshot;
+  const discard=await (root.LeadIntelDialogs?.confirm('Open the saved scan and discard this unsaved scan? Choose Cancel, then Save scan, to keep it. CRM companies and paid contact data are kept either way.')??false);
+  if(!discard||keep!==scope()||snapshot!==draft||busy){render();return;}
+ }
+ closeContacts();snapshot=collection().items.find(v=>v.id===id)||null;urlDraft=snapshot?.url||'';nameDraft=snapshot?.name||'';status=snapshot?.notice||'';render();restoreRankedBuyers();
+}
 function load(){if(busy&&context===scope())return;controller?.abort();busy=false;context=scope();const c=collection();snapshot=c.items.find(v=>v.id===c.activeId)||c.items[0]||null;urlDraft=snapshot?.url||'';nameDraft=snapshot?.name||'';status=snapshot?.status==='interrupted'?'The previous scan stopped before completion. Saved results remain available.':snapshot?.notice||'';loaded=true;render();}
 function mount(){const step=$('step-2');if(!step)return;if(!$('website-scanning-card')){
  const card=d.createElement('section');card.id='website-scanning-card';card.className='panel brand-identity-panel planning-card website-scanning-card';card.setAttribute('aria-labelledby','website-scanning-title');
@@ -27,7 +47,7 @@ function mount(){const step=$('step-2');if(!step)return;if(!$('website-scanning-
  $('website-scanning-close').onclick=async()=>{if(root.LeadIntelDiscoveryUI?.confirmWebsiteBuyerClose&&!await root.LeadIntelDiscoveryUI.confirmWebsiteBuyerClose())return;if(mode==='monitor'&&!$('monitoring-settings')?.hidden){$('close-monitoring-settings')?.click();if(!$('monitoring-settings')?.hidden)return;}close();};
  card.addEventListener('click',event=>{const toggle=event.target.closest('[data-scan-mode]');if(toggle){closeContacts();mode=toggle.dataset.scanMode;render();if(mode==='monitor'){if($('monitoring-settings')?.hidden)$('toggle-monitoring-settings')?.click();root.dispatchEvent(new root.CustomEvent('leadintel:monitoring-opened'));}return;}const action=event.target.closest('[data-scan-action]');if(action)void act(action.dataset.scanAction,action.dataset.rowId,action);});
  card.addEventListener('input',event=>{if(event.target.id==='website-scanning-url'){urlDraft=event.target.value;}if(event.target.id==='website-scanning-name')nameDraft=event.target.value;});
- card.addEventListener('change',event=>{const node=event.target;if(node.id==='website-scanning-history'){if(busy)return;closeContacts();snapshot=collection().items.find(v=>v.id===node.value)||null;urlDraft=snapshot?.url||'';nameDraft=snapshot?.name||'';status=snapshot?.notice||'';persist();render();restoreRankedBuyers();return;}if(node.id==='website-scanning-fit'&&snapshot){snapshot.fitOnly=node.value==='matching';persist();render();return;}const id=node.dataset.scanSelected||node.dataset.scanWebsite||node.dataset.scanName;if(!id||!snapshot||busy)return;const row=snapshot.rows.find(r=>r.id===id);if(!row)return;if(node.dataset.scanSelected){closeContacts();row.selected=node.checked;}else{if(node.dataset.scanWebsite)row.website=S.safeUrl(node.value);if(node.dataset.scanName)row.name=node.value.trim().slice(0,180);row.identityStatus='unchecked';row.identityUrl='';row.identityEvidence='Company identity edited. Check the website again before importing.';row.crmId='';row.assessment=null;row.officialText='';row.brief=null;row.description='';row.descriptionQuote='';row.descriptionSourceUrl='';row.contactsJobId='';row.rankedBuyers=false;closeContacts();}persist();render();});
+ card.addEventListener('change',event=>{const node=event.target;if(node.id==='website-scanning-history'){if(busy)return;void openSavedScan(node.value);return;}if(node.id==='website-scanning-fit'&&snapshot){snapshot.fitOnly=node.value==='matching';persist();render();return;}const id=node.dataset.scanSelected||node.dataset.scanWebsite||node.dataset.scanName;if(!id||!snapshot||busy)return;const row=snapshot.rows.find(r=>r.id===id);if(!row)return;if(node.dataset.scanSelected){closeContacts();row.selected=node.checked;}else{if(node.dataset.scanWebsite)row.website=S.safeUrl(node.value);if(node.dataset.scanName)row.name=node.value.trim().slice(0,180);row.identityStatus='unchecked';row.identityUrl='';row.identityEvidence='Company identity edited. Check the website again before importing.';row.crmId='';row.assessment=null;row.officialText='';row.brief=null;row.description='';row.descriptionQuote='';row.descriptionSourceUrl='';row.contactsJobId='';row.rankedBuyers=false;closeContacts();}persist();render();});
  }
  const card=$('website-scanning-card'),ref=step.querySelector('[data-reference-intelligence-card]'),home=$('campaign-planning-host');if(ref&&ref.nextElementSibling!==card)ref.after(card);else if(!ref&&home&&card.nextElementSibling!==home)home.before(card);
  const monitoring=$('monitoring-panel');if(monitoring&&monitoring.parentElement!==$('website-scanning-monitor'))$('website-scanning-monitor').append(monitoring);
@@ -117,12 +137,13 @@ function restoreRankedBuyers(){
  if(!rows.length||!root.LeadIntelDiscoveryUI?.openWebsiteBuyers)return false;
  openRankedBuyers(rows,{restoreOnly:true});return true;
 }
+// At the cap the dialog names one exact scan (the oldest by save date) and the approval is bound to its id.
 async function confirmScanSlot(){
- const confirmScope=scope(),items=collection().items;
- if(items.length<SCAN_LIMIT)return true;
- const oldest=items[items.length-1];
- const go=await (root.LeadIntelDialogs?.confirm('Saved scans are full ('+SCAN_LIMIT+'). Save this scan and remove the oldest saved scan, "'+(oldest.name||oldest.url||'untitled scan')+'"? Its CRM companies and saved buyer research are kept.')??false);
- return go&&confirmScope===scope();
+ const confirmScope=scope(),saving=snapshot,items=collection().items;
+ if(items.length<SCAN_LIMIT)return {ok:true,evictId:''};
+ const oldest=S.oldestSavedScan(items);
+ const go=await (root.LeadIntelDialogs?.confirm('Saved scans are full ('+SCAN_LIMIT+'). Save this scan and remove the oldest saved scan, "'+(oldest.name||oldest.url||'untitled scan')+'"'+(oldest.createdAt?' from '+new Date(oldest.createdAt).toLocaleString():'')+'? Its CRM companies and saved buyer research are kept.')??false);
+ return {ok:Boolean(go)&&confirmScope===scope()&&snapshot===saving,evictId:oldest.id};
 }
 function closeContacts(){
  root.LeadIntelWebsiteContacts?.close();
@@ -170,8 +191,8 @@ async function act(action,id,node){
  if(action==='save-scan'){
   // Saving is the only way a scan enters Saved scans; at the cap the user confirms which scan goes.
   if(!snapshot?.draft)return;
-  if(!(await confirmScanSlot())){status='Scan not saved. Delete a saved scan you no longer need, then save again.';render();return;}
-  delete snapshot.draft;persist();status='Scan saved. It stays under Saved scans (up to '+SCAN_LIMIT+').';snapshot.notice=status;persist();render();return;
+  if(!(await saveDraftScan('Scan not saved.')))return;
+  status='Scan saved. It stays under Saved scans (up to '+SCAN_LIMIT+').';snapshot.notice=status;persist();render();return;
  }
  if(action==='save-buyer-runs'){
   // Header "Save buyers" (owner ask, 10 Dec 2026): saves every buyer result from the current run in one
@@ -181,11 +202,10 @@ async function act(action,id,node){
   const allowed=new Set(String(node?.dataset?.runRows||'').split(',').filter(Boolean));
   const rows=(snapshot.rows||[]).filter(r=>allowed.has(r.id)&&activeRunKeys[r.id]&&r.buyersRunKey!==activeRunKeys[r.id]);
   if(!rows.length)return;
-  if(snapshot.draft){
-   if(!(await confirmScanSlot())){status='Not saved. Delete a saved scan you no longer need, then save again.';render();return;}
-   delete snapshot.draft;
-  }
-  for(const row of rows){row.rankedBuyers=true;row.buyersRunKey=activeRunKeys[row.id];root.LeadIntelDiscoveryUI?.markWebsiteRunSaved?.(row.id);}
+  if(snapshot.draft&&!(await saveDraftScan()))return;
+  // Saving the draft re-normalizes the snapshot, so mark the rows of the scan as it now stands.
+  const ids=new Set(rows.map(r=>r.id));
+  for(const row of snapshot.rows.filter(r=>ids.has(r.id))){row.rankedBuyers=true;row.buyersRunKey=activeRunKeys[row.id];root.LeadIntelDiscoveryUI?.markWebsiteRunSaved?.(row.id);}
   persist();
   status='Buyer research for '+(rows.length===1?(rows[0].name||'1 company'):rows.length+' companies')+' saved. Reopen it any time from Saved scans.';render();return;
  }
@@ -196,11 +216,9 @@ async function act(action,id,node){
   const row=(snapshot.rows||[]).find(r=>{try{return new URL(r.website).hostname.replace(/^www\./,'')===domain;}catch{return false;}});
   const key=row&&activeRunKeys[row.id];
   if(!row||!key){status='This result could not be matched to the current scan. Run Find buyers again, then save.';render();return;}
-  if(snapshot.draft){
-   if(!(await confirmScanSlot())){status='Not saved. Delete a saved scan you no longer need, then save again.';render();return;}
-   delete snapshot.draft;
-  }
-  row.rankedBuyers=true;row.buyersRunKey=key;persist();
+  if(snapshot.draft&&!(await saveDraftScan()))return;
+  const saved=snapshot.rows.find(r=>r.id===row.id)||row;
+  saved.rankedBuyers=true;saved.buyersRunKey=key;persist();
   root.LeadIntelDiscoveryUI?.markWebsiteRunSaved?.(row.id);
   status='Buyer research for '+(row.name||domain)+' saved. Reopen it any time from Saved scans.';render();return;
  }
