@@ -131,13 +131,13 @@ test('a completed job for another person cannot satisfy an explicit new selected
 });
 function uiHarness(owner,respond){
  const fs=require('node:fs'),vm=require('node:vm'),D=require('../discovery-engine.js'),source=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
- const h=harness(respond),state={selectedProspects:[owner],candidates:[],potentialMatches:[],pipeline:[]};let saves=0;
- const ctx={buyerCardLayouts:new WeakMap(),buyerRecheckLayouts:new WeakSet(),window:{LeadIntelBuyerResearchJobs:h.client},discovery:state,bridge:()=>h.bridge,crmAuthenticated:()=>true,discoveryOperationContext:()=>JSON.stringify([h.bridge.workspace.id,h.bridge.session.user.id]),discoveryAccountContext:()=>h.bridge.workspace.id,companyQualificationProfile:()=>({website:'https://seller.test',decisionMakers:'COO'}),mainState:()=>({profile:{decisionMakers:'COO'}}),LeadIntelDiscovery:{...D,buyerRolesForTarget:()=> 'COO'},canonicalDomain:D.canonicalDomain,saveDiscovery:()=>saves++,renderAll(){},refreshBuyerProgress(){},showToast(){},selectedProspects:()=>state.selectedProspects,automaticPublicChecks:new Set(),discoveryStageOpenRevision:1,publicContactPromises:new Map(),runPublicProspectContacts:()=>{throw Error('Legacy public provider chain executed');},AbortController,Date,Map,Set,JSON,Boolean,Error};
+ const h=harness(respond),state={selectedProspects:[owner],candidates:[],potentialMatches:[],pipeline:[]},timers=[];let saves=0,renders=0;
+ const ctx={buyerCardLayouts:new WeakMap(),buyerRecheckLayouts:new WeakSet(),window:{LeadIntelBuyerResearchJobs:h.client},discovery:state,bridge:()=>h.bridge,crmAuthenticated:()=>true,discoveryOperationContext:()=>JSON.stringify([h.bridge.workspace.id,h.bridge.session.user.id]),discoveryAccountContext:()=>h.bridge.workspace.id,companyQualificationProfile:()=>({website:'https://seller.test',decisionMakers:'COO'}),mainState:()=>({profile:{decisionMakers:'COO'}}),LeadIntelDiscovery:{...D,buyerRolesForTarget:()=> 'COO'},canonicalDomain:D.canonicalDomain,saveDiscovery:()=>saves++,renderAll(){renders++;},setTimeout:fn=>timers.push(fn),refreshBuyerProgress(){},showToast(){},selectedProspects:()=>state.selectedProspects,automaticPublicChecks:new Set(),discoveryStageOpenRevision:1,publicContactPromises:new Map(),runPublicProspectContacts:()=>{throw Error('Legacy public provider chain executed');},AbortController,Date,Map,Set,JSON,Boolean,Error};
  vm.createContext(ctx);
- for(const name of ['runDurableBuyerResearch','searchDecisionMakers','findPublicProspectContacts','scheduleSavedBuyerPublicChecks']){
+ for(const name of ['runDurableBuyerResearch','queueRestoredResearchRender','searchDecisionMakers','findPublicProspectContacts','scheduleSavedBuyerPublicChecks']){
   const start=source.search(new RegExp(`(?:async )?function ${name}\\(`)),tail=source.slice(start+1),next=tail.search(/\n(?:async )?function /);assert.ok(start>=0&&next>=0,name);vm.runInContext(source.slice(start,start+1+next),ctx);
  }
- return {...h,ctx,get saves(){return saves;}};
+ return {...h,ctx,state,get saves(){return saves;},get renders(){return renders;},flushTimers(){for(const fn of timers.splice(0))fn();}};
 }
 test('actual UI acquisition and public Recheck entries use the durable client without old provider orchestration',async()=>{
  for(const entry of ['initial','recheck']){
@@ -148,8 +148,18 @@ test('actual UI acquisition and public Recheck entries use the durable client wi
 });
 test('actual reopen scheduler queries authoritative jobs despite sync conflict and deduplicates retained owners',async()=>{
  const owner=candidate(),job=snapshot(owner,'needs_review'),h=uiHarness(owner,()=>job);h.bridge.conflict=true;
- assert.equal(h.ctx.scheduleSavedBuyerPublicChecks(),true);h.ctx.scheduleSavedBuyerPublicChecks();await tick();
+ assert.equal(h.ctx.scheduleSavedBuyerPublicChecks(),true);h.ctx.scheduleSavedBuyerPublicChecks();await tick();h.flushTimers();
  assert.equal(h.calls.length,1);assert.equal(h.calls[0].method,'GET');assert.equal(h.saves,1);assert.equal(owner.publicContactStatus,'error');
+});
+test('reopening the app restores every saved Find buyers run with one Companies save and one redraw',async()=>{
+ // Live, 13 Dec: seven saved runs each saved the 5 MB Companies section and redrew the page, twice.
+ const owners=['alpha','beta','gamma'].map(name=>({...candidate(),company:name,domain:name+'.example',website:'https://'+name+'.example'}));
+ const h=uiHarness(owners[0],call=>{const domain=new URL(call.url).searchParams.get('domain')||'';const owner=owners.find(row=>domain.includes(row.domain))||owners[0];return snapshot(owner,'needs_review');});
+ h.state.selectedProspects.push(owners[1],owners[2]);
+ await Promise.all(owners.map(owner=>h.ctx.runDurableBuyerResearch(owner,{restore:true})));
+ assert.equal(h.saves,0);assert.equal(h.renders,0);
+ h.flushTimers();assert.equal(h.saves,1);assert.equal(h.renders,1);
+ assert.equal(owners.every(owner=>owner.buyerResearchJob?.id),true);
 });
 test('newer local evidence remains protected across later server revisions in the same observer',async()=>{
  const owner=candidate(),job=snapshot(owner);job.candidate.people[0].publicPhone='+371 11111111';let first,saves=0;
