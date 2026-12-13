@@ -4,7 +4,7 @@ import '../../customer/us-market.js';
 import '../../customer/company-lists.js';
 import {sha256,cookieValue} from './security.js';
 import {getCustomerState} from './customer-state.js';
-import {runCompanyListJobs} from './company-list-research.js';
+import {runCompanyListJobs,sourceKey} from './company-list-research.js';
 export {runCompanyListJobs} from './company-list-research.js';
 import {storageErrorResponse} from './workspace-storage.js';
 import {providerCreditIssue} from './provider-credit-health.js';
@@ -96,7 +96,6 @@ export async function priorListKnowledge(env,workspaceId,criteria){
  const candidates=[],snapshotSeeds=[],seen=new Set(),exhausted=new Set();
  for(const r of rows.results||[]){
   let prior,st;try{prior=parse(r.input_json);st=parse(r.state_json);}catch{continue;}
-  for(const review of st.reviews||[])if(review.check==='listed_companies'&&/; 0 of the /.test(review.reason||'')){const d=M.domain(M.url(review.url));if(d)exhausted.add(d);}
   if(prior.kind==='search_snapshot'){
    // Saved copies of the older Company Search rank real companies but carry no
    // market criteria of their own: a result is seeded when its own market tag
@@ -111,6 +110,9 @@ export async function priorListKnowledge(env,workspaceId,criteria){
    continue;
   }
   if(!(prior.markets||[]).some(m=>markets.has(String(m).toLowerCase())))continue;
+  // A fruitless list page is remembered by its exact URL and only for lists in a shared market:
+  // a directory with nothing for one market can list companies for another (audit 13 Dec 2026).
+  for(const review of st.reviews||[])if(review.check==='listed_companies'&&/; 0 of the /.test(review.reason||'')){const key=sourceKey(review.url);if(key)exhausted.add(key);}
   for(const match of st.results||[]){
    const url=M.url(match.website||(match.domain?'https://'+match.domain+'/':''));const d=M.domain(url);
    if(!url||!d||seen.has(d)||candidates.length>=30)continue;
