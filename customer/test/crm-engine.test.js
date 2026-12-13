@@ -70,10 +70,32 @@ test('pure company CRM restore isolates identity, keeps newer/manual local input
  assert.equal(recovered.id,'company-stable');assert.equal(recovered.crmId,'crm-stable');assert.equal(recovered.buyerRoles,'Engineering Director');assert.equal(recovered.buyerRolesSource,'manual');assert.equal(recovered.needsRecheck,true);assert.equal(recovered.strategyFingerprint,'old');
  const local={domain:'acme.example',buyerRoles:'Custom role',buyerRolesSource:'manual',buyerRolesChanged:true,qualification:{version:2,eligible:false},exclusionCheck:{status:'blocked'},evidence:[{url:'https://acme.example/news',text:'New quote'}]};
  const merged=crm.restoreCompanyResearch(local,detail,{workspaceId:'w1'});
- assert.equal(merged.buyerRoles,'Custom role');assert.equal(merged.qualification.eligible,false);assert.equal(merged.exclusionCheck.status,'blocked');assert.equal(merged.evidence.length,2);assert.equal(local.evidence.length,1);merged.evidence[0].text='Mutation';assert.equal(local.evidence[0].text,'New quote');
+ assert.equal(merged.buyerRoles,'Custom role');assert.equal(merged.qualification.eligible,false);assert.equal(merged.exclusionCheck.status,'blocked');assert.equal(merged.evidence.length,1);assert.equal(merged.evidence[0].text,'New quote');assert.equal(local.evidence.length,1);merged.evidence[0].text='Mutation';assert.equal(local.evidence[0].text,'New quote');
  assert.equal(crm.restoreCompanyResearch({domain:'other.example'},detail),null);assert.equal(crm.restoreCompanyResearch({domain:'acme.example'},detail,{workspaceId:'w2'}),null);
 });
 
+
+test('company CRM restore keeps one row per page so reopening an untouched company changes nothing',()=>{
+ // Shape of a live company (13 Dec): the workspace kept the newest read of 5 pages,
+ // the CRM copy still held 12 rows, older and repeated reads of the same pages.
+ const page=(url,at,len,extra={})=>({url,title:'Kitron page',text:'x'.repeat(len),verifiedAt:at,...extra});
+ const local=[page('https://kitron.com/','2026-11-08T16:09:32.556Z',1662),page('https://www.webull.com/news/1','2026-11-08T16:09:36.727Z',1500),page('https://www.owler.com/company/kitron','2026-11-08T16:09:36.727Z',1500),page('https://live.euronext.com/en/product/k','2026-11-08T16:09:36.727Z',1500),page('https://soff.se/en/medlem/kitron-ab/','2026-11-08T16:09:36.727Z',1500)];
+ const saved=[page('https://kitron.com/','2026-11-08T16:09:32.556Z',1662,{sourceRead:true}),page('https://www.webull.com/news/1','2026-11-08T16:09:36.727Z',1500),page('https://www.owler.com/company/kitron','2026-11-08T16:09:36.727Z',1477),page('https://live.euronext.com/en/product/k','2026-11-08T15:21:18.899Z',667),page('https://soff.se/en/medlem/kitron-ab','2026-11-08T16:09:36.727Z',1474),page('https://live.euronext.com/en/product/k','2026-11-08T15:27:55.276Z',1473),page('https://live.euronext.com/en/product/k/','2026-11-08T16:09:36.727Z',1474),page('https://kitron.com','2026-11-08T16:09:32.556Z',1662),page('https://webull.com/news/1','2026-11-08T16:09:36.727Z',1500),page('https://www.owler.com/company/kitron','2026-11-08T16:09:36.727Z',1500),page('https://live.euronext.com/en/product/k','2026-11-08T16:09:36.727Z',1500),page('https://soff.se/en/medlem/kitron-ab/','2026-11-08T16:09:36.727Z',1500)];
+ const detail={company:{id:'crm-kitron',workspace_id:'w1',normalized_domain:'kitron.com'},intelligence:{evidence:saved}};
+ const candidate={domain:'kitron.com',evidence:local};
+ const first=crm.restoreCompanyResearch(candidate,detail,{workspaceId:'w1'});
+ assert.deepEqual(first.evidence,local);
+ const again=crm.restoreCompanyResearch({...candidate,evidence:first.evidence},detail,{workspaceId:'w1'});
+ assert.deepEqual(again.evidence,first.evidence);
+ // A workspace already carrying the duplicates collapses once and then stays put.
+ const healed=crm.restoreCompanyResearch({domain:'kitron.com',evidence:[...local,...saved]},detail,{workspaceId:'w1'});
+ assert.equal(healed.evidence.length,5);assert.deepEqual(crm.restoreCompanyResearch({domain:'kitron.com',evidence:healed.evidence},detail,{workspaceId:'w1'}).evidence,healed.evidence);
+ // A page only the CRM copy holds is still restored, a newer CRM read replaces an older local one,
+ // and rows without a page are never dropped.
+ const older={...local[0],verifiedAt:'2026-10-01T00:00:00Z'},note={title:'Manual note',text:'Called reception'};
+ const mixed=crm.restoreCompanyResearch({domain:'kitron.com',evidence:[older,note]},{...detail,intelligence:{evidence:[saved[0],page('https://kitron.com/careers','2026-11-01T00:00:00Z',10)]}},{workspaceId:'w1'});
+ assert.equal(mixed.evidence.length,3);assert.equal(mixed.evidence[0].verifiedAt,'2026-11-08T16:09:32.556Z');assert.deepEqual(mixed.evidence[1],note);assert.equal(mixed.evidence[2].url,'https://kitron.com/careers');
+});
 
 test('company restore patch leaves buyer identity, research and in-flight owner references intact',()=>{
  const person={id:'anna',name:'Anna Buyer'},buyerDiscovery={checkedAt:'2026-10-31T08:00:00Z'},publicResearch={issues:['Pending source']};
