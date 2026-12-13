@@ -129,6 +129,23 @@ test('a committed PUT remains acknowledged when its durable browser snapshot out
  assert.equal(root.LeadIntelWorkspacePersistence.syncedBase('w1').version,4);
  assert.equal(root.LeadIntelWorkspacePersistence.hasUnsavedChanges(),false);
 });
+test('a committed PUT stays saved when the browser recovery copy times out, so the next save uses the new version',async()=>{
+ const versions=[];let version=3;
+ const {root}=load(async(input,options)=>{
+  if(options?.method==='PUT'){const body=JSON.parse(options.body);versions.push(body.version);if(body.version!==version)return new Response(JSON.stringify({error:'conflict'}),{status:409});version+=1;return new Response(JSON.stringify({saved:true,version}),{status:200,headers:{'Content-Type':'application/json'}});}
+  return new Response(JSON.stringify({version,payload:{}}));
+ },{withBridge:true});
+ const bridge=root.LeadIntelServerBridge;bridge.conflict=false;bridge.conflictState=null;
+ root.LeadIntelAccountCache={saveRecoverySnapshot:async()=>{throw Object.assign(new Error('Your browser could not safely preserve the workspace (TimeoutError / archive_read_timeout / timeout).'),{name:'TimeoutError',code:'browser_archive_unavailable',phase:'archive_read_timeout',category:'timeout'});}};
+ const originalSet=root.localStorage.setItem;root.localStorage.setItem=function(key,value){if(key==='leadintel_customer_v2_workspace_saved_snapshot_v1'&&!String(value).includes('leadintel-indexed-workspace-snapshot-v1'))throw Object.assign(new Error('Quota exceeded'),{name:'QuotaExceededError'});return originalSet.call(this,key,value);};
+ const first=await bridge.saveNow({saveIntent:true,explicitSave:true});
+ assert.equal(first.saved,true);assert.equal(bridge.stateVersion,4);assert.equal(bridge.conflict,false);
+ assert.equal(root.LeadIntelWorkspacePatchState.recoveryCopy.status,'deferred');
+ assert.equal(root.LeadIntelWorkspacePersistence.hasUnsavedChanges(),false,'a saved workspace must not look unsaved and autosave the same content again');
+ root.localStorage.setItem(MAIN,JSON.stringify({website:'https://seller.example',answers:{offer:'Edited offer'}}));
+ const second=await bridge.saveNow({saveIntent:true,explicitSave:true});
+ assert.equal(second.saved,true);assert.equal(root.LeadIntelWorkspacePersistence.hasUnsavedChanges(),false);assert.deepEqual(versions,[3,4],'the second save must build on the acknowledged version, never trigger a sync conflict');
+});
 test('PUT acknowledgement preserves HTTP status and rejects an invalid successful response',async()=>{
  const {root}=load(async()=>new Response(JSON.stringify({saved:true,version:4}),{status:201}));
  const response=await root.fetch(endpoint,{method:'PUT',body:JSON.stringify({version:3,payload:{main:{website:'seller.example'}}}),leadintelSaveIntent:true,leadintelExplicitSave:true});

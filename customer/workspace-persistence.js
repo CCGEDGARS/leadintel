@@ -118,7 +118,11 @@
     for(const store of [root.localStorage,root.sessionStorage]){try{const raw=store?.getItem(WRITE_ACK_KEY),value=safeJson(raw);if(value?.workspace_id===workspaceId&&value.account_context===account&&value.version<=version&&store.getItem(WRITE_ACK_KEY)===raw)store.removeItem(WRITE_ACK_KEY);}catch{}}
   }
   function knownAcknowledgedSnapshot(value){try{return isObject(value)&&value.schema_version===1&&value.server_synced===true&&typeof value.workspace_id==='string'&&value.workspace_id&&Number.isSafeInteger(value.server_version)&&value.server_version>=0&&typeof value.saved_at==='string'&&Number.isFinite(Date.parse(value.saved_at))&&new Date(value.saved_at).toISOString()===value.saved_at&&isObject(value.server_payload)&&isObject(value.data)&&Object.keys(value).every(key=>['schema_version','server_synced','workspace_id','server_version','saved_at','server_payload','data'].includes(key))&&Object.entries(value.data).every(([key,item])=>{if(!WORKSPACE_DATA_KEYS.includes(key)||typeof item!=='string')return false;const section=JSON.parse(item);return isObject(section)&&!(typeof section.format==='string'&&section.format.startsWith('leadintel-'));});}catch{return false;}}
-  function readSnapshot(){const raw=root.localStorage?.getItem(SNAPSHOT_KEY)||"";if(raw===snapshotEncoded)return snapshotDecoded;const stored=safeJson(raw,null),parsed=root.LeadIntelStateBudget?.restoreWorkspaceSnapshot?.(stored)||stored;snapshotDecoded=isObject(parsed)&&isObject(parsed.data)?parsed:null;snapshotEncoded=raw;return snapshotDecoded;}
+  // A server-acknowledged save whose browser recovery copy could not be written in time (see the PUT boundary)
+  // is the baseline in memory until a durable copy of that version or a newer one exists.
+  let deferredSnapshot=null;
+  function readSnapshot(){const durable=readDurableSnapshot();if(!deferredSnapshot)return durable;if(durable&&(durable.workspace_id!==deferredSnapshot.workspace_id||Number(durable.server_version)>=deferredSnapshot.server_version)){if(durable.workspace_id===deferredSnapshot.workspace_id)deferredSnapshot=null;return durable;}return deferredSnapshot;}
+  function readDurableSnapshot(){const raw=root.localStorage?.getItem(SNAPSHOT_KEY)||"";if(raw===snapshotEncoded)return snapshotDecoded;const stored=safeJson(raw,null),parsed=root.LeadIntelStateBudget?.restoreWorkspaceSnapshot?.(stored)||stored;snapshotDecoded=isObject(parsed)&&isObject(parsed.data)?parsed:null;snapshotEncoded=raw;return snapshotDecoded;}
   const INDEXED_SNAPSHOT_FORMAT='leadintel-indexed-workspace-snapshot-v1';
   async function loadStoredSnapshot(){
     const archive=root.LeadIntelAccountCache;
@@ -443,8 +447,21 @@
         if(persisted){if(forceReset){root.sessionStorage?.removeItem(FORCE_RESET_KEY);root.localStorage?.removeItem(RESET_PENDING_KEY);root.setTimeout?.(renderPersistenceStatus,0);}else if(explicitSave||(saveIntent&&isExplicitlySaved())){
           const workspaceId=url.searchParams.get("workspace_id"),version=Number(result.version);
           await rememberAcknowledgedWrite(workspaceId,version,next.payload,writeAccount);clearAttemptedWrites(workspaceId,version,writeAccount);
-          await snapshotFromServerPayload(next.payload,{workspaceId,version,localData:localDataAtPutStart,dirty:!sameWorkspaceContent(currentWorkspaceData(),localDataAtPutStart)});
-          clearAcknowledgedWrite(workspaceId,version,writeAccount);
+          // The server has committed this version. The browser recovery copy is a second, local copy: when it cannot be
+          // read or written in time (IndexedDB answers late while the page is busy after load, archive_read_timeout),
+          // reporting the save as failed made the next save reuse the old version, hit a sync conflict and upload the
+          // whole workspace again (live, 13 Dec: 409 then a 3.4 MB PUT taking 48 s). Keep the acknowledgement receipt,
+          // which lets the next load recognise the server copy as this browser's own, and report the save as done.
+          try{
+            await snapshotFromServerPayload(next.payload,{workspaceId,version,localData:localDataAtPutStart,dirty:!sameWorkspaceContent(currentWorkspaceData(),localDataAtPutStart)});
+            clearAcknowledgedWrite(workspaceId,version,writeAccount);
+          }catch(cause){
+            if(cause?.code!=='browser_archive_unavailable')throw cause;
+            root.LeadIntelWorkspacePatchState.recoveryCopy={status:'deferred',version,phase:String(cause.phase||''),category:String(cause.category||'')};
+            // Without a new baseline the page would still look unsaved and autosave the same content again.
+            deferredSnapshot={schema_version:1,server_synced:true,workspace_id:workspaceId||'',server_version:version,saved_at:new Date().toISOString(),server_payload:next.payload,data:localDataAtPutStart};
+            markExplicitlySaved();dirtySinceSave=!sameWorkspaceContent(currentWorkspaceData(),localDataAtPutStart);
+          }
         }}
         // The server acknowledgement is already parsed. Snapshot work can
         // outlast the request deadline and invalidate the original stream.

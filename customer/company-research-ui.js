@@ -350,6 +350,14 @@ function combineDrafts(fallback,ai){
 
 
 function materialSignature(documents=[]){return JSON.stringify(documents.filter(d=>String(d.id||'').startsWith('material:')).map(d=>[d.id,d.materialRevision]));}
+// Browser storage keeps at most 12,000 characters of each document (state-budget compactMain), while the
+// server returns up to 20,000. Comparing the full server text with the stored copy found a "change" on every
+// page load, rewrote the workspace and triggered a save with no user edit (live 13 Dec: ERCON brochure
+// 13,076 vs 12,000 characters). Compare in the form that storage actually keeps.
+function storedDocuments(documents){
+ const budget=window.LeadIntelStateBudget;if(typeof budget?.compactMainStorageValue!=='function')return documents;
+ try{return JSON.parse(budget.compactMainStorageValue(JSON.stringify({documents}))).documents;}catch{return documents;}
+}
 async function hydrateMaterialEvidence(){
  const materials=window.LeadIntelCompanyMaterials;
  if(typeof materials?.profileDocuments!=='function')return readState();
@@ -362,7 +370,7 @@ async function hydrateMaterialEvidence(){
  const removed=new Set([...lifecycle.sourceIds(state)].filter(id=>!live.has(id)));
  for(const doc of state.documents||[])if(live.has(doc.id)&&live.get(doc.id)!==doc.materialRevision)removed.add(doc.id);
  const cleared=lifecycle.removeSources(state,removed);
- const next=[...(state.documents||[]).filter(doc=>!String(doc.id||'').startsWith('material:')),...documents].slice(0,20);
+ const next=storedDocuments([...(state.documents||[]).filter(doc=>!String(doc.id||'').startsWith('material:')),...documents].slice(0,20));
  if(cleared||state.materialSelectionReviewed||JSON.stringify(next)!==JSON.stringify(state.documents||[])){
   delete state.materialSelectionReviewed;
   state.documents=next;
