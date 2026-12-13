@@ -615,7 +615,18 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     const lookup=events?makeSearch(r=>events.push(safeEvent(r))):search;
     return lookup(query,{limit:5,signal});
    });
-   const url=ownSite(company,Array.isArray(found)?found:found?.results||[]),site=M.domain(url),at=s.pending.indexOf(task);
+   let url=ownSite(company,Array.isArray(found)?found:found?.results||[]);
+   // A search answered by Perplexity or an AI web search often lists only directories for a company name; ask
+   // Firecrawl's web index once before giving up (see websiteLookup in buyer-source-search).
+   const providers=found?.searchProviders||found?.results?.searchProviders||[];
+   if(!url&&providers.length&&!providers.includes('firecrawl')){
+    const again=await run('search',query,async(signal,receipt,events)=>{
+     const lookup=events?makeSearch(r=>events.push(safeEvent(r))):search;
+     return lookup(query,{limit:5,signal,websiteLookup:true});
+    });
+    url=ownSite(company,Array.isArray(again)?again:again?.results||[]);
+   }
+   const site=M.domain(url),at=s.pending.indexOf(task);
    if(!url)recordGap({url:task.url,candidate:{company}},'The page lists this company without a link, and a search by its name did not return its own website.','needs_evidence','listed_site_not_found');
    else if(at>=0&&site!==M.domain(task.url)&&!sitePages.has(site)&&s.seen.length<4000&&!s.results.some(r=>r.domain===site)){see(url);s.pending.splice(at+1,0,{url,listed:true});}
    drop(task);

@@ -32,3 +32,13 @@ test('a blocked AI search never calls the provider and preserves any primary res
  const primary=createBuyerSourceSearch({},'w',{...options,credential:async()=>({apiKey:'fixture'}),fetchImpl:async()=>Response.json({success:true,data:[{url:'https://example.org'}]})});
  assert.equal((await primary('next',{diversify:true}))[0].url,'https://example.org');
 });
+test('a website lookup asks only the Firecrawl web index and never an AI web search',async()=>{
+ const asked=[];let grounded=0,fail=false;
+ const search=createBuyerSourceSearch({},'w',{purpose:'company_list',preferGrounded:true,scrapeResults:false,credential:async()=>({apiKey:'fixture'}),perplexityCredential:async()=>({apiKey:'fixture'}),
+  fetchImpl:async url=>{asked.push(String(url).includes('perplexity')?'perplexity':'firecrawl');if(fail)return new Response('{}',{status:503});return Response.json({success:true,data:{web:[{url:'https://www.ncc.com/'}]}});},
+  grounded:async()=>{grounded++;return {status:'complete',results:[{url:'https://directory.example/ncc'}]};}});
+ const rows=await search('NCC DANMARK A/S Denmark',{limit:5,websiteLookup:true});
+ assert.equal(rows[0].url,'https://www.ncc.com/');assert.deepEqual(rows.searchProviders,['firecrawl']);assert.deepEqual(asked,['firecrawl']);assert.equal(grounded,0);
+ fail=true;const none=await search('Elcon A/S Denmark',{limit:5,websiteLookup:true});
+ assert.equal(none.length,0);assert.equal(grounded,0,'a failed lookup must not spend the AI budget on a web search');
+});
