@@ -443,8 +443,18 @@
         if(persisted){if(forceReset){root.sessionStorage?.removeItem(FORCE_RESET_KEY);root.localStorage?.removeItem(RESET_PENDING_KEY);root.setTimeout?.(renderPersistenceStatus,0);}else if(explicitSave||(saveIntent&&isExplicitlySaved())){
           const workspaceId=url.searchParams.get("workspace_id"),version=Number(result.version);
           await rememberAcknowledgedWrite(workspaceId,version,next.payload,writeAccount);clearAttemptedWrites(workspaceId,version,writeAccount);
-          await snapshotFromServerPayload(next.payload,{workspaceId,version,localData:localDataAtPutStart,dirty:!sameWorkspaceContent(currentWorkspaceData(),localDataAtPutStart)});
-          clearAcknowledgedWrite(workspaceId,version,writeAccount);
+          // The server has committed this version. The browser recovery copy is a second, local copy: when it cannot be
+          // read or written in time (IndexedDB answers late while the page is busy after load, archive_read_timeout),
+          // reporting the save as failed made the next save reuse the old version, hit a sync conflict and upload the
+          // whole workspace again (live, 13 Dec: 409 then a 3.4 MB PUT taking 48 s). Keep the acknowledgement receipt,
+          // which lets the next load recognise the server copy as this browser's own, and report the save as done.
+          try{
+            await snapshotFromServerPayload(next.payload,{workspaceId,version,localData:localDataAtPutStart,dirty:!sameWorkspaceContent(currentWorkspaceData(),localDataAtPutStart)});
+            clearAcknowledgedWrite(workspaceId,version,writeAccount);
+          }catch(cause){
+            if(cause?.code!=='browser_archive_unavailable')throw cause;
+            root.LeadIntelWorkspacePatchState.recoveryCopy={status:'deferred',version,phase:String(cause.phase||''),category:String(cause.category||'')};
+          }
         }}
         // The server acknowledgement is already parsed. Snapshot work can
         // outlast the request deadline and invalidate the original stream.
