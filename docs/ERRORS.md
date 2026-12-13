@@ -2,6 +2,11 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-13 — Company list usability (audit): typed name lost, archived companies hidden in "Saved", spend terms collapsed
+- **Typed name lost:** `render()` replaced the whole list panel, including the open "List name" form, on every sort or poll. The open form now moves to the new toolbar with its value and focus.
+- **"Saved to CRM" over-claimed:** save skips companies archived, suppressed or deleted in CRM (that restriction worked), but the list said only "Saved to CRM". Reading a saved list now checks CRM live (one bound JSON parameter, inside D1's limits) and shows "N available · M archived"; archived rows cannot start Find buyers and say why.
+- **Spend terms:** the $5 AI reasoning checkpoint and separate provider billing were only in collapsed options and not repeated beside results. Both are now shown next to Find companies, and results show usage "of the $5.00 checkpoint".
+
 ## 2026-12-13 — Market size estimate depended on which search finished first ("undefined !== 440")
 - **Symptom:** market-research-modes-journey test 7 failed 7 times (4–13 Dec) with "undefined !== 440". PR 1235 treated it as autosave lag; the 13 Dec failure log showed the client estimate itself was `insufficient` ("No defensible company count was found").
 - **Cause:** only five sources reach the AI reviewer (`evidenceFor` cap). Ties below the official-count source kept arrival order, and `collectSizingEvidence` re-capped to five after every search. When five company-news pages arrived before the statistics search, the classification and cross-check sources were cut, the count could not be corroborated, and the estimate was rejected. The same race applies to live Deep research runs.
