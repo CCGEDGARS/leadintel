@@ -179,3 +179,16 @@ test('a missing recommendation still follows a published relative operations lin
  const result=await readCompanyList(f.env,workspaceId,first.id);
  assert.equal(result.status,'complete');assert.deepEqual(reads,['https://factory0.example/','https://factory0.example/products']);assert.equal(result.results[0].audit.reads.length,2);
 });
+test('a saved list counts companies archived in CRM apart and keeps them out of Find buyers',async t=>{
+ // Audit 13 Dec 2026: a 10-company list said "Saved to CRM" while one company was archived, so 9 could move forward.
+ const f=await setup(t);f.env.COMPANY_LIST_TEST_SERVICES=services();const waits=[];const {list:first}=await (await route(f,input,'owner',{},waits)).json();await Promise.all(waits);
+ for(let i=0;i<10;i++){if((await readCompanyList(f.env,workspaceId,first.id)).status==='complete')break;await tick(f);}
+ let list=await readCompanyList(f.env,workspaceId,first.id);assert.equal(list.crm,undefined,'an unsaved list makes no CRM claim');
+ list=(await (await route(f,{action:'save',id:list.id,revision:list.revision})).json()).list;
+ assert.deepEqual(list.crm,{available:10,archived:0,notSaved:0});
+ f.DB.raw.prepare("UPDATE crm_companies SET lifecycle_status='archived' WHERE workspace_id=? AND normalized_domain='factory3.example'").run(workspaceId);
+ list=(await (await route(f,null,'owner',{id:list.id})).json()).list;
+ assert.deepEqual(list.crm,{available:9,archived:1,notSaved:0});
+ assert.deepEqual(list.results.filter(r=>r.crmArchived).map(r=>r.domain),['factory3.example']);
+ const refused=await route(f,{action:'buyer',id:list.id,revision:list.revision,domain:'factory3.example'});assert.equal(refused.status,409);assert.match(JSON.stringify(await refused.json()),/archived or suppressed/);
+});

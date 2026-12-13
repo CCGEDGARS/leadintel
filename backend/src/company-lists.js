@@ -62,12 +62,26 @@ async function loadEvidence(env,row,entries){
   return evidence;
  });
 }
+// A saved list says how many of its companies can still move forward (audit 13 Dec 2026):
+// CRM records archived, suppressed or deleted after the save stay out of Find buyers.
+// Read live, so a company archived later is counted too. One bound JSON parameter keeps
+// a 200-company list inside D1's parameter limit.
+async function withCrmAvailability(env,workspaceId,list){
+ if(!list||!(list.saved||list.criteria?.crmList)||list.criteria?.kind==='search_snapshot')return list;
+ const domains=[...new Set((list.results||[]).map(r=>r.domain).filter(Boolean))];if(!domains.length)return list;
+ const rows=(await sql(env,"SELECT normalized_domain domain,lifecycle_status status,deleted_at FROM crm_companies WHERE workspace_id=? AND normalized_domain IN (SELECT value FROM json_each(?))",workspaceId,JSON.stringify(domains)).all()).results||[];
+ const blocked=new Set(rows.filter(r=>r.deleted_at||['suppressed','archived'].includes(r.status)).map(r=>r.domain));
+ const saved=new Set(rows.filter(r=>!blocked.has(r.domain)).map(r=>r.domain));
+ list.crm={available:domains.filter(d=>saved.has(d)).length,archived:blocked.size,notSaved:domains.filter(d=>!saved.has(d)&&!blocked.has(d)).length};
+ if(blocked.size)list.results=list.results.map(r=>blocked.has(r.domain)?{...r,crmArchived:true}:r);
+ return list;
+}
 export async function readCompanyList(env,workspaceId,id){
  // Re-read the owner once if a replacement or deletion raced the evidence read.
  for(let attempt=0;;attempt++){
   const row=await sql(env,'SELECT * FROM company_lists WHERE workspace_id=? AND id=?',workspaceId,id).first();if(!row)return null;
   const state=parse(row.state_json);
-  try{state.results=await loadEvidence(env,row,state.results||[]);return publicList(row,state);}
+  try{state.results=await loadEvidence(env,row,state.results||[]);return await withCrmAvailability(env,workspaceId,publicList(row,state));}
   catch(cause){if(attempt||cause.code!=='list_revision_changed')throw cause;}
  }
 }
