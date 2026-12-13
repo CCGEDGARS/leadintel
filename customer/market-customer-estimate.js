@@ -80,13 +80,16 @@
       if(!url||seen.has(url)||!extractedAt||!Number.isFinite(Date.parse(extractedAt))||text.length<35||row?.verification?.contradiction)continue;
       const host=hostOf(url);
       const rank=primary(host)?sourceNumber(text,'count')||sourceNumber(text,'range')?2:1:0;
-      seen.add(url);candidates.push({url,title:clean(row.title,140)||host,date:clean(row.date,60),extractedAt,text,rank,sizing:sizingSource(row,text)});
+      seen.add(url);candidates.push({url,title:clean(row.title,140)||host,date:clean(row.date,60),extractedAt,text,rank,sizing:sizingSource(row,text),packet:/^size-\d+$/.test(clean(row?.id,20))});
     }
     // Only five sources reach the reviewer. Arrival order of concurrent
     // searches must not decide which ones: a statistics/registry source that
     // can support the classification or cross-check outranks company news.
+    // A packet that was already selected (rows carry size-N ids) keeps its order and ids:
+    // the query that ranked it is not part of the packet, and the reviewer's claims cite those ids.
+    const ordered=candidates.length&&candidates.every(row=>row.packet)?candidates:candidates.sort((a,b)=>b.rank-a.rank||b.sizing-a.sizing);
     const replies=[],publishers=new Set();
-    for(const {rank,sizing,url,...row} of candidates.sort((a,b)=>b.rank-a.rank||b.sizing-a.sizing)){
+    for(const {rank,sizing,packet,url,...row} of ordered){
       const family=publisher(hostOf(url));if(publishers.has(family))continue;
       publishers.add(family);
       replies.push({id:'size-'+(replies.length+1),url,...row});

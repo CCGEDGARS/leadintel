@@ -76,3 +76,13 @@ test('which sources reach the reviewer does not depend on which search finished 
  assert.deepEqual(hosts(newsFirst),['data.stat.gov.lv','industry-association.example','www.firmas.lv']);
  assert.equal(S.validate(scope,newsFirst,review()).value,440);
 });
+
+test('the review packet keeps the ids its sources were selected with',()=>{
+ // Codex P2 on PR 1286: a source ranked by its search query lost that query on normalisation, so
+ // re-selecting the packet for review swapped size-N ids and the reviewer's claims cited the wrong quotes.
+ const association={url:'https://industry-association.example/metal',title:'Association',query:'Latvia official statistics sector output',text:'The Latvia metal fabrication directory covers domestic specialists.',extractedAt:'2026-12-02'};
+ const statsPage={url:'https://metal-news.example/report',title:'Report',query:'Latvia metal fabrication news',text:'Latvia metal fabrication statistics are reported by the trade press.',extractedAt:'2026-12-02'};
+ const selected=S.evidenceFor([evidence[0],association,statsPage],scope);
+ const packet=S.reviewInput({scope,evidence:selected});
+ assert.deepEqual(packet.evidence.map(row=>row.id+' '+row.url),selected.map(row=>row.id+' '+row.url));
+});
