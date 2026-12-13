@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const {JSDOM}=require('jsdom');
 const engine=require('../company-research-engine.js');
-const ui=fs.readFileSync(require.resolve('../company-research-ui.js'),'utf8').replace(/^import .*?;\s*/gm,'')+'\nglobalThis.hooks={runCompanyResearch,runAiSynthesis,renderResearchReview,scrapeSource,retainAcceptedEvidence};';
+const ui=fs.readFileSync(require.resolve('../company-research-ui.js'),'utf8').replace(/^import .*?;\s*/gm,'')+'\nglobalThis.hooks={hydrateMaterialEvidence,runCompanyResearch,runAiSynthesis,renderResearchReview,scrapeSource,retainAcceptedEvidence};';
 const STATE='leadintel_customer_v2_state',META='leadintel_customer_v2_research_meta_v1';
 function runtime({fetchImpl,prior=false}={}){
  const dom=new JSDOM('<div id="research-summary"></div>');const saved=new Map(),calls=[],events=[],actions=new Map(),tasks=new Map(),timers=[];
@@ -157,4 +157,16 @@ test('research history from another seller and explicitly cleared history cannot
 for(const action of ['runCompanyResearch','runAiSynthesis'])test(`${action} respects saved answer acceptance even when older research metadata still calls it a draft`,async()=>{
  const r=runtime({prior:true}),state=r.state(),meta=r.meta();state.answers.ideal_customer='Previously approved customer segment';state.answerStatus.ideal_customer='user';meta.fields.ideal_customer={origin:'hypothesis_draft',reviewed:false,draftValue:state.answers.ideal_customer,sourceIds:['S1']};r.saved.set(STATE,JSON.stringify(state));r.saved.set(META,JSON.stringify(meta));
  await r.hooks[action]({rerun:true});const result=r.state();assert.equal(result.answers.ideal_customer,state.answers.ideal_customer);assert.equal(result.researchMeta.fields.ideal_customer.reviewed,true);const sourceId=result.researchMeta.fields.ideal_customer.sourceIds[0];assert.equal(result.scrapedSources.find((row,index)=>(row.id||`S${index+1}`)===sourceId).text,'Original named project proof');r.close();
+});
+
+test('reopening the app with an unchanged long uploaded material writes nothing and marks nothing unsaved',async()=>{
+ const r=runtime();const budget=require('../state-budget.js');r.context.window.LeadIntelStateBudget=budget;
+ let writes=0;const set=r.context.localStorage.setItem;r.context.localStorage.setItem=(key,value)=>{if(key===STATE){writes++;value=budget.compactMainStorageValue(value);}return set(key,value);};
+ const dirty=[];r.context.window.dispatchEvent=event=>{if(event.type==='leadintel:workspace-dirty')dirty.push(event);};
+ const text='page:1\n'+'Steel workforce rental and installation. '.repeat(330);assert.ok(text.length>12000);
+ r.context.window.LeadIntelCompanyMaterials={profileDocuments:async()=>[{id:'material:one',name:'brochure.pdf',materialId:'one',materialRevision:2,managedMaterial:true,status:'ready',text,coverage:null,partial:false}]};
+ await r.hooks.hydrateMaterialEvidence();assert.equal(writes,1,'first sight of the material is stored once');assert.equal(r.state().documents[0].text.length,12000);
+ dirty.length=0;
+ for(let load=0;load<3;load++)await r.hooks.hydrateMaterialEvidence();
+ assert.equal(writes,1,'an unchanged material must not rewrite the stored workspace on every load');assert.equal(dirty.length,0);r.close();
 });
