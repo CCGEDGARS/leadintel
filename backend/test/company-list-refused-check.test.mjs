@@ -38,3 +38,23 @@ test('a full answer the evidence check refuses is saved with the name of the che
  assert.ok(later.length,'a later planning request carries the reviews');
  for(const p of later)for(const gap of p.gaps)assert.equal(Object.hasOwn(gap,'check'),false,'the planning request is as before');
 });
+
+test('the model is told which company is the seller, and an answer without gaps keeps its shape',async t=>{
+ // Run 6 (13 Dec 2026): 36 assessments refused a prospect as "the seller's own site" because the seller's website and
+ // offers sat unlabeled inside criteria.profile, and 125 refusals carried no reason beyond the generic sentence.
+ const f=await setup(t),assessed=[],base=profileServices({count:3,observe:p=>{if(p.stage==='assess')assessed.push(p);}});
+ f.env.COMPANY_LIST_TEST_SERVICES={...base,generate:async p=>{
+  const answer=await base.generate(p);
+  return p.stage==='assess'&&answer.company==='Factory0'?{company:'',website:'',gaps:[]}:answer;
+ }};
+ const list=await finish(f,(await start(f)).id),state=stateOf(f,list.id);
+ assert.ok(assessed.length>0);
+ for(const p of assessed){
+  assert.ok(p.criteria.seller?.website,'the seller is named as the seller');
+  assert.equal(p.criteria.profile.website,undefined,'the seller website is not left inside the customer profile');
+ }
+ const refused=state.reviews.find(r=>new URL(r.url).hostname==='factory0.example');
+ assert.equal(refused.reason,'Identity, market, selected signal or commercial-fit evidence is incomplete.');
+ assert.equal(refused.answer,'no company, no website, no gaps');
+ assert.equal(list.incompleteChecks.find(r=>r.url===refused.url).answer,'no company, no website, no gaps');
+});
