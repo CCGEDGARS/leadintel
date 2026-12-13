@@ -2,6 +2,11 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-13 — Market size estimate depended on which search finished first ("undefined !== 440")
+- **Symptom:** market-research-modes-journey test 7 failed 7 times (4–13 Dec) with "undefined !== 440". PR 1235 treated it as autosave lag; the 13 Dec failure log showed the client estimate itself was `insufficient` ("No defensible company count was found").
+- **Cause:** only five sources reach the AI reviewer (`evidenceFor` cap). Ties below the official-count source kept arrival order, and `collectSizingEvidence` re-capped to five after every search. When five company-news pages arrived before the statistics search, the classification and cross-check sources were cut, the count could not be corroborated, and the estimate was rejected. The same race applies to live Deep research runs.
+- **Fix:** statistics/registry/classification sources (by their search query or text) rank above company news before the cap; search reads are kept uncapped until review. Regression: "which sources reach the reviewer does not depend on which search finished first" (fails on old code).
+
 ## 2026-12-11 — Find buyers top 10 kept a homepage slogan as a person and dropped Danish project heads
 - **Symptom:** live Find buyers on vesti-olsen.dk (10 Dec, release 7fb53b5f) listed "VI BYGGER I HELE LANDET" with a 30-word sentence as its title in the top 10, and left out Projektchef Claus Bruun while four Projektledere were kept. On cphsteel.dk, Projektchef Jens Buch Mikkelsen and Dennis Stark ranked below project assistants; Projektdirektør Ronni Desauv Pedersen matched no role.
 - **Cause:** (1) `roleValid` in `officialCompanyContactInventory` read `shape && named && englishRole || NORDIC_STAFF_ROLE`: the Nordic alternative skipped the shape check, so any sentence containing a Nordic role word ("... og projektering.") became a title under the heading above it. (2) `roleRelevance` matched Projektleder through the Danish aliases but had no rule for the project heads above them (Projektchef, Projektdirektør, Prosjektsjef) when the workspace asks for "Project Manager".
