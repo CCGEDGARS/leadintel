@@ -72,23 +72,13 @@ test('a completion event for a superseded commit defers instead of reporting the
  assert.match(workflow,/steps\.automatic_ci\.outputs\.superseded != 'true'/,'the sibling-defer message must not fire for a superseded commit');
 });
 
-function docsOnlyEquivalence(filenames){
- const line=workflow.split('\n').find(line=>line.trim().startsWith('docs_only='));
- assert.ok(line,'the scheduled proof must test documentation-only equivalence');
- const expression=line.match(/jq -r '([^']+)'/)[1];
- const result=spawnSync('jq',['-r',expression],{input:JSON.stringify({files:filenames.map(filename=>({filename}))}),encoding:'utf8'});
- assert.equal(result.status,0,result.stderr);
- return result.stdout.trim()==='true';
-}
-test('scheduled CI evidence maps a documentation-only tip to the covered commit, and nothing else',()=>{
- assert.equal(docsOnlyEquivalence(['docs/ACCESS.md']),true,'a docs-only commit is content-identical to the covered commit');
- assert.equal(docsOnlyEquivalence(['docs/a.md','README.md']),true,'root markdown notes do not change the deployed app');
- assert.equal(docsOnlyEquivalence(['AGENTS.md']),false,'agent policy changes must never ride the equivalence rule');
- assert.equal(docsOnlyEquivalence(['customer/app.js']),false);
- assert.equal(docsOnlyEquivalence(['docs/a.md','customer/app.js']),false,'one deployed file breaks the equivalence');
- assert.equal(docsOnlyEquivalence(['backend/src/crm.js']),false);
- assert.equal(docsOnlyEquivalence(['.github/workflows/release-integrity.yml']),false);
- assert.equal(docsOnlyEquivalence([]),false,'an empty or truncated diff is not evidence');
- assert.match(workflow,/CI_EVIDENCE_EQUIVALENT sha=\$\{EXPECTED_SHA\} ci_sha=\$\{covered_sha\}/,'the proof must name both SHAs and the rule out loud');
- assert.match(workflow,/MISSING_CI_EVIDENCE sha=\$\{EXPECTED_SHA\}/,'a tip that is not provably identical still fails with the missing evidence named');
+test('a tip with no CI run gets real exact-SHA evidence dispatched instead of borrowed',()=>{
+ assert.match(workflow,/actions\/workflows\/customer-ci\.yml\/dispatches" -f ref=main/,'the scheduled proof must dispatch Customer V2 CI for the uncovered tip');
+ assert.match(workflow,/git\/refs\/heads\/main" --jq '\.object\.sha'.*= "\$\{EXPECTED_SHA\}"/,'dispatch only while the tip is still the commit being proven');
+ assert.match(workflow,/CI_DISPATCHED sha=\$\{EXPECTED_SHA\}/,'the dispatch is named out loud');
+ assert.match(workflow,/MISSING_CI_EVIDENCE sha=\$\{EXPECTED_SHA\}/,'a tip whose CI cannot be dispatched still fails with the missing evidence named');
+ assert.ok(!/CI_EVIDENCE_EQUIVALENT/.test(workflow),'CI success for a different SHA never enters the proof');
+ const scheduled=workflow.split('Resolve scheduled CI evidence')[1].split('Resolve manual CI')[0];
+ assert.ok(/customer-ci\.yml\/runs\?branch=main&per_page=100/.test(scheduled),'scheduled evidence must also see dispatched runs');
+ assert.match(workflow,/actions: write/,'dispatching needs actions write permission');
 });
