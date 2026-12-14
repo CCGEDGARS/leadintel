@@ -142,20 +142,11 @@ jobs:
               # On 13 Dec 2026 a scheduled check in this window failed with "Missing value for --ci-run-id".
               deferred=true
             else
-              # The current tip never triggered Customer V2 CI (a workflow- or docs-only commit touches no CI
-              # path), so production correctly serves the newest CI-covered commit: verify that commit instead
-              # of failing with no evidence.
-              row="$(printf '%s' "${runs_json}" | jq -r '.workflow_runs[0] // empty | [.id,.head_sha,.status,(.conclusion // "")] | @tsv')"
-              if [ -n "${row}" ]; then
-                IFS=$'\t' read -r newest_id newest_sha newest_status newest_conclusion <<< "${row}"
-                if [ "${newest_status}" != "completed" ]; then
-                  deferred=true
-                else
-                  ci_run_id="${newest_id}"
-                  expected_sha="${newest_sha}"
-                  if [ "${newest_conclusion}" = "success" ]; then conclusion=success; fi
-                fi
-              fi
+              # The tip never triggered Customer V2 CI (a path-filtered commit), yet Vercel deploys every main
+              # push, so the tip can be live without CI evidence. The target stays the tip and the proof fails
+              # with the missing evidence named: an older CI-covered SHA is never substituted into the
+              # production proof (it may only be reported separately as LAST KNOWN WORKING).
+              echo "[release-integrity] MISSING_CI_EVIDENCE sha=${EXPECTED_SHA} · no Customer V2 CI run exists for the current main tip"
             fi
           fi
           echo "run_id=${ci_run_id}" >> "${GITHUB_OUTPUT}"
