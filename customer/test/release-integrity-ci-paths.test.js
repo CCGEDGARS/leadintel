@@ -56,3 +56,29 @@ test('every customer module imported by backend triggers exact backend deploymen
 test('Backend CI runs for every imported shared module on both push and PR',()=>{const backend=fs.readFileSync(path.join(root,'.github/workflows/backend-ci.yml'),'utf8');for(const section of [backend.split('  push:')[1].split('  pull_request:')[0],backend.split('  pull_request:')[1].split('\njobs:')[0]]){const paths=[...section.matchAll(/^\s+- '([^']+)'/gm)].map(match=>match[1]);for(const file of importedCustomerPaths())assert.ok(paths.some(pattern=>new RegExp('^'+pattern.split('*').map(part=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('.*')+'$').test(file)),file);}});
 
 test('customer browser CI configuration changes trigger exact-SHA backend verification on push and PR',()=>{const backend=fs.readFileSync(path.join(root,'.github/workflows/backend-ci.yml'),'utf8');for(const section of [backend.split('  push:')[1].split('  pull_request:')[0],backend.split('  pull_request:')[1].split('\njobs:')[0]])assert.ok(section.includes("'.github/workflows/customer-ci.yml'"),'Exact-release gates need backend CI for browser workflow edits');});
+
+test('an event proof reads the triggering run’s current conclusion, so a re-run cannot replay the frozen failure payload',()=>{
+ assert.match(workflow,/event_current_conclusion="\$\(gh api "repos\/\$\{GITHUB_REPOSITORY\}\/actions\/runs\/\$\{EVENT_RUN_ID\}" --jq '\.conclusion'/);
+ assert.match(workflow,/ci_conclusion="\$\{event_current_conclusion\}"/);
+ assert.match(workflow,/backend_conclusion="\$\{event_current_conclusion\}"/);
+ assert.ok(!/ci_conclusion="\$\{EVENT_CONCLUSION\}"/.test(workflow),'the frozen event conclusion must not feed the proof directly');
+});
+
+test('a completion event for a superseded commit defers instead of reporting the newer production as stale',()=>{
+ assert.match(workflow,/compare\/\$\{EXPECTED_SHA\}\.\.\.\$\{tip_sha\}/);
+ assert.match(workflow,/\[release-integrity\] SUPERSEDED sha=/);
+ const defer=workflow.split('\n').find(line=>line.includes('Defer the proof while the sibling workflow'));
+ assert.ok(defer,'sibling defer step stays');
+ assert.match(workflow,/steps\.automatic_ci\.outputs\.superseded != 'true'/,'the sibling-defer message must not fire for a superseded commit');
+});
+
+test('a tip with no CI run gets real exact-SHA evidence dispatched instead of borrowed',()=>{
+ assert.match(workflow,/actions\/workflows\/customer-ci\.yml\/dispatches" -f ref=main/,'the scheduled proof must dispatch Customer V2 CI for the uncovered tip');
+ assert.match(workflow,/git\/refs\/heads\/main" --jq '\.object\.sha'.*= "\$\{EXPECTED_SHA\}"/,'dispatch only while the tip is still the commit being proven');
+ assert.match(workflow,/CI_DISPATCHED sha=\$\{EXPECTED_SHA\}/,'the dispatch is named out loud');
+ assert.match(workflow,/MISSING_CI_EVIDENCE sha=\$\{EXPECTED_SHA\}/,'a tip whose CI cannot be dispatched still fails with the missing evidence named');
+ assert.ok(!/CI_EVIDENCE_EQUIVALENT/.test(workflow),'CI success for a different SHA never enters the proof');
+ const scheduled=workflow.split('Resolve scheduled CI evidence')[1].split('Resolve manual CI')[0];
+ assert.ok(/customer-ci\.yml\/runs\?branch=main&per_page=100/.test(scheduled),'scheduled evidence must also see dispatched runs');
+ assert.match(workflow,/actions: write/,'dispatching needs actions write permission');
+});

@@ -24,7 +24,8 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  # write: the scheduled proof dispatches Customer V2 CI for a path-filtered tip that has no run.
+  actions: write
 
 jobs:
   prove-production:
@@ -59,13 +60,33 @@ jobs:
           backend_run_id=""
           backend_conclusion=not_required
           deferred=false
+          superseded=false
+
+          # A re-run of this proof replays the frozen completion payload, so the triggering run's
+          # conclusion must be read from the API: a re-run of the failed CI may have succeeded since.
+          event_current_conclusion="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${EVENT_RUN_ID}" --jq '.conclusion' 2>/dev/null)"
+          if [ -z "${event_current_conclusion}" ] || [ "${event_current_conclusion}" = "null" ]; then
+            event_current_conclusion="${EVENT_CONCLUSION}"
+          fi
+
+          # A completion event for an older commit cannot judge a production that already serves a
+          # newer tip: expecting the ancestor live would report BLOCKED_STALE_DEPLOYMENT for a
+          # deployment that is newer, not stale. The tip's own evidence chain proves production.
+          tip_sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/heads/main" --jq '.sha' 2>/dev/null)"
+          if [ -n "${tip_sha}" ] && [ "${tip_sha}" != "${EXPECTED_SHA}" ]; then
+            relation="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${EXPECTED_SHA}...${tip_sha}" --jq '.status' 2>/dev/null)"
+            if [ "${relation}" = "ahead" ]; then
+              superseded=true
+              deferred=true
+            fi
+          fi
 
           if [ "${EVENT_WORKFLOW}" = "Customer V2 CI" ]; then
             ci_run_id="${EVENT_RUN_ID}"
-            ci_conclusion="${EVENT_CONCLUSION}"
+            ci_conclusion="${event_current_conclusion}"
           else
             backend_run_id="${EVENT_RUN_ID}"
-            backend_conclusion="${EVENT_CONCLUSION}"
+            backend_conclusion="${event_current_conclusion}"
             row="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/customer-ci.yml/runs?branch=main&event=push&per_page=100" 2>/dev/null | jq -r --arg sha "${EXPECTED_SHA}" '.workflow_runs[] | select(.head_sha == $sha and .status == "completed") | [.id,.head_sha,.conclusion] | @tsv' | head -n 1)"
             if [ -n "${row}" ]; then
               IFS=$'\t' read -r ci_run_id ci_sha ci_conclusion <<< "${row}"
@@ -113,6 +134,8 @@ jobs:
           echo "backend_run_id=${backend_run_id}" >> "${GITHUB_OUTPUT}"
           echo "backend_conclusion=${backend_conclusion}" >> "${GITHUB_OUTPUT}"
           echo "deferred=${deferred}" >> "${GITHUB_OUTPUT}"
+          echo "superseded=${superseded}" >> "${GITHUB_OUTPUT}"
+          echo "tip_sha=${tip_sha}" >> "${GITHUB_OUTPUT}"
 
       - name: Resolve scheduled CI evidence
         id: scheduled_ci
@@ -126,7 +149,8 @@ jobs:
           conclusion=failure
           expected_sha="${EXPECTED_SHA}"
           deferred=false
-          runs_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/customer-ci.yml/runs?branch=main&event=push&per_page=100" 2>/dev/null)"
+          # No event filter: a run this proof dispatched for a path-filtered tip is exact-SHA evidence too.
+          runs_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/customer-ci.yml/runs?branch=main&per_page=100" 2>/dev/null)"
           row="$(printf '%s' "${runs_json}" | jq -r --arg sha "${EXPECTED_SHA}" '.workflow_runs[] | select(.head_sha == $sha and .status == "completed") | [.id,.head_sha,.conclusion] | @tsv' | head -n 1)"
           if [ -n "${row}" ]; then
             ci_run_id="$(printf '%s' "${row}" | cut -f1)"
@@ -142,11 +166,17 @@ jobs:
               # On 13 Dec 2026 a scheduled check in this window failed with "Missing value for --ci-run-id".
               deferred=true
             else
-              # The tip never triggered Customer V2 CI (a path-filtered commit), yet Vercel deploys every main
-              # push, so the tip can be live without CI evidence. The target stays the tip and the proof fails
-              # with the missing evidence named: an older CI-covered SHA is never substituted into the
-              # production proof (it may only be reported separately as LAST KNOWN WORKING).
-              echo "[release-integrity] MISSING_CI_EVIDENCE sha=${EXPECTED_SHA} · no Customer V2 CI run exists for the current main tip"
+              # The tip never triggered Customer V2 CI (a path-filtered commit, e.g. documentation), yet
+              # Vercel deploys every main push, so the tip can be live without CI evidence. The exact-SHA
+              # gate has no exemption: instead of borrowing an older run's success, arrange real evidence by
+              # dispatching Customer V2 CI on main and defer. Its completion triggers the proof, the pending
+              # branch above defers the following scheduled checks, and a dispatched failure blocks truthfully.
+              if [ "$(gh api "repos/${GITHUB_REPOSITORY}/git/refs/heads/main" --jq '.object.sha' 2>/dev/null)" = "${EXPECTED_SHA}" ] && gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/customer-ci.yml/dispatches" -f ref=main >/dev/null 2>&1; then
+                deferred=true
+                echo "[release-integrity] CI_DISPATCHED sha=${EXPECTED_SHA} · the tip has no Customer V2 CI run, so one was dispatched; its completion proves this commit"
+              else
+                echo "[release-integrity] MISSING_CI_EVIDENCE sha=${EXPECTED_SHA} · no Customer V2 CI run exists for the current main tip and none could be dispatched"
+              fi
             fi
           fi
           echo "run_id=${ci_run_id}" >> "${GITHUB_OUTPUT}"
@@ -177,8 +207,12 @@ jobs:
           echo "conclusion=${conclusion}" >> "${GITHUB_OUTPUT}"
 
       - name: Defer the proof while the sibling workflow for this commit is still running
-        if: github.event_name == 'workflow_run' && steps.automatic_ci.outputs.deferred == 'true'
+        if: github.event_name == 'workflow_run' && steps.automatic_ci.outputs.deferred == 'true' && steps.automatic_ci.outputs.superseded != 'true'
         run: echo "[release-integrity] DEFERRED sha=${{ github.event.workflow_run.head_sha }} · the Release Integrity run triggered by the other required workflow proves this commit"
+
+      - name: Defer the proof when a newer main commit supersedes this one
+        if: github.event_name == 'workflow_run' && steps.automatic_ci.outputs.superseded == 'true'
+        run: echo "[release-integrity] SUPERSEDED sha=${{ github.event.workflow_run.head_sha }} tip=${{ steps.automatic_ci.outputs.tip_sha }} · production already serves a newer commit; its own evidence chain and the scheduled re-verification prove it"
 
       - name: Verify production after automatic verified workflow completion
         if: github.event_name == 'workflow_run' && steps.automatic_ci.outputs.deferred != 'true'
