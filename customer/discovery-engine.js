@@ -108,6 +108,23 @@
     if(!mx.length||!my.length)return true;
     return mx.length===my.length&&mx.every((part,i)=>part===my[i]||part.length===1&&my[i].startsWith(part)||my[i].length===1&&part.startsWith(my[i]));
   }
+  // Live, 14 Dec 2026 (CPH Steel): the website staff page listed "Lasse Hovmand" (lho@cphsteel.dk) and a LinkedIn
+  // profile listed "Lasse Hovmand-Olsen"; buyerNameVariant kept them apart because the last surname token differs, so
+  // the duplicate ate a top-10 slot and pushed out a real manager. A website roster surname is often a shortened form
+  // of a double-barrelled surname on a directory/profile row. Accept it only when the first name is identical and the
+  // shorter surname is a LEADING token-subset (prefix) of the longer one. A bare tail surname ("Olsen") is not a prefix
+  // of "Hovmand-Olsen" and stays separate, so a common Danish surname cannot over-merge two distinct people. The merge
+  // condition still requires the same employer, no conflicting LinkedIn profile, and a corroborating role signal.
+  function surnamePrefixVariant(a,b){
+    const split=value=>clean(value).toLowerCase().replace(/ø/g,'oe').replace(/å/g,'aa').replace(/æ/g,'ae').split(/\s+/).map(part=>part.replace(/\.$/,'')).filter(Boolean);
+    const x=split(a),y=split(b);
+    if(x.length<2||y.length<2||x[0]!==y[0]||x.join(' ')===y.join(' '))return false;
+    const surnameTokens=parts=>parts.slice(1).join('-').split('-').map(part=>part.trim()).filter(Boolean);
+    const sx=surnameTokens(x),sy=surnameTokens(y);
+    const [short,long]=sx.length<=sy.length?[sx,sy]:[sy,sx];
+    if(short.length<1||short.length>=long.length)return false;
+    return short.every((token,i)=>token===long[i]);
+  }
   // For a name variant only: a title one of whose parts leads the company ("Manager / Owner", "Direktør").
   const LEADING_TITLE_PART=/^(?:owner|co-owner|ejer|medejer|indehaver|founder|co-founder|stifter|ceo|managing director|adm\.?\s*direktør|administrerende direktør|direktør)$/iu;
   function variantLeadsCompany(person={}){return isExecutiveBuyer(person)||clean(person.title).split(/\s*[\/,&–—-]\s*|\s+(?:og|and)\s+/iu).some(part=>LEADING_TITLE_PART.test(part.trim()));}
@@ -2450,7 +2467,7 @@
         // A name variant (middle name missing or an initial) needs the same profile or two compatible roles; a
         // missing title is never enough for it.
         if(full!==oldFull&&sameEmployer&&maskedDirectoryMatch(person,old))return true;
-        if(full!==oldFull)return buyerNameVariant(full,oldFull)&&(!url||!oldUrl||url===oldUrl)&&sameEmployer&&(url&&oldUrl&&url===oldUrl||variantLeadsCompany(person)&&variantLeadsCompany(old)||sharedRoleWord(person.title,old.title));
+        if(full!==oldFull)return (buyerNameVariant(full,oldFull)||surnamePrefixVariant(full,oldFull))&&(!url||!oldUrl||url===oldUrl)&&sameEmployer&&(url&&oldUrl&&url===oldUrl||variantLeadsCompany(person)&&variantLeadsCompany(old)||sharedRoleWord(person.title,old.title));
         // Two titles that both lead the company ("CEO", "Administrerende direktør", "Ejer") are one role for one name.
         return full.split(/\s+/).length>=2&&(!url||!oldUrl||url===oldUrl)&&sameEmployer&&(url&&oldUrl&&url===oldUrl||!person.title||!old.title||Boolean(roleRelevance(person,[old.title]))||isExecutiveBuyer(person)&&isExecutiveBuyer(old));
       });
