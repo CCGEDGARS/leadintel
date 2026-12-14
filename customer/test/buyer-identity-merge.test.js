@@ -140,3 +140,30 @@ for(const order of [
   assert.ok(!merged.some(p=>/olsen/i.test(p.name)&&/jensen/i.test(p.name)),'no record carries both surnames');
  });
 }
+
+// Live, 14 Dec 2026 (Nordisk Staal): the CEO read from the Danish and English about pages merged with an
+// order-dependent winner. Every Companies/Buyers open merged the copies in a different order, the merged
+// identity source flipped between the two URLs, the recomputed qualification basis flipped with it, and the
+// workspace saved with no edit on every cycle. The merged identity source must not depend on arrival order.
+test('two reads of one person from two language pages merge to the same identity source in either order',()=>{
+ const danish=person('web-1','CEO',{publicNameUrl:'https://fjord-staal.example/om-os/',companyContactSource:'official_staff'});
+ const english=person('public-en-2','CEO',{publicNameUrl:'https://fjord-staal.example/en/about-us/',companyContactSource:'official_staff'});
+ const ab=D.mergeBuyerPool([],[{...danish},{...english}],{});
+ const ba=D.mergeBuyerPool([],[{...english},{...danish}],{});
+ assert.equal(ab.length,1);assert.equal(ba.length,1);
+ assert.equal(ab[0].publicNameUrl,ba[0].publicNameUrl,'the merged identity source flips with arrival order');
+ const prevFirst=D.mergeBuyerPool([{...danish,kept:true}],[{...english}],{});
+ const prevSecond=D.mergeBuyerPool([{...english,kept:true}],[{...danish}],{});
+ assert.equal(prevFirst[0].publicNameUrl,prevSecond[0].publicNameUrl,'a kept pool copy must not flip the winner either');
+ assert.equal(prevFirst[0].publicNameUrl,ab[0].publicNameUrl);
+});
+
+test('the freshest dated identity evidence wins the merged identity source, with its own date',()=>{
+ const stale=person('a','CEO',{publicNameUrl:'https://fjord-staal.example/om-os/',identityEvidenceDate:'2026-11-01T00:00:00.000Z'});
+ const fresh=person('b','CEO',{publicNameUrl:'https://fjord-staal.example/en/about-us/',identityEvidenceDate:'2026-12-10T00:00:00.000Z'});
+ for(const merged of [D.mergeBuyerPool([],[{...stale},{...fresh}],{}),D.mergeBuyerPool([],[{...fresh},{...stale}],{})]){
+  assert.equal(merged.length,1);
+  assert.equal(merged[0].publicNameUrl,'https://fjord-staal.example/en/about-us/');
+  assert.equal(merged[0].identityEvidenceDate,'2026-12-10T00:00:00.000Z');
+ }
+});

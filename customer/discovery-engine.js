@@ -2394,6 +2394,16 @@
     const selectedIncoming=person.flowSelected===true&&old.flowSelected!==true||old.flowSelected!==true&&Boolean(person.linkedinConfirmedUrl)&&person.linkedinConfirmationMethod==='manual'&&!(old.linkedinConfirmedUrl&&old.linkedinConfirmationMethod==='manual');
     const next={...old,...person,identitySourceIds:[...new Set(sourceIds)].slice(0,12),id:selectedIncoming&&old.id&&!idConflict?person.id:old.id||(idConflict?person.id+'|'+url:person.id),kept:old.kept===true||person.kept===true,keptAt:old.keptAt||person.keptAt};
     if(old.title&&person.title&&Dossier?.roleKey&&Dossier.roleKey(old.title)===Dossier.roleKey(person.title))next.title=old.title;
+    // The same person read from two pages (the Danish and English about page) must merge to ONE identity
+    // source whatever order the copies arrive in: an order-dependent winner flips the derived qualification
+    // basis on every merge and dirties the workspace with no edit (measured live 14 Dec, Nordisk Staal).
+    // Freshest dated identity evidence wins; an undated tie resolves by the URL itself, kept with its date.
+    if(old.publicNameUrl&&person.publicNameUrl&&old.publicNameUrl!==person.publicNameUrl){
+      const dated=item=>Date.parse(item.identityEvidenceDate||'')||0;
+      const pick=dated(old)>dated(person)?old:dated(person)>dated(old)?person:String(old.publicNameUrl)<String(person.publicNameUrl)?old:person;
+      next.publicNameUrl=pick.publicNameUrl;
+      if(pick.identityEvidenceDate||next.identityEvidenceDate)next.identityEvidenceDate=pick.identityEvidenceDate;
+    }
     const previousProfileReview=safeLinkedInProfileReview(old.linkedinProfileReview),newProfileEvidence=safeLinkedInIdentityEvidence(person.linkedinIdentityEvidence);
     if(previousProfileReview&&!safeLinkedInProfileReview(next.linkedinProfileReview)&&!(newProfileEvidence&&Date.parse(newProfileEvidence.checkedAt)>Date.parse(previousProfileReview.checkedAt)&&newProfileEvidence.url===normalizeLinkedInUrl(next.publicLinkedinUrl||next.linkedin_url)))next.linkedinProfileReview=previousProfileReview;
     if(safeLinkedInProfileReview(next.linkedinProfileReview)){
