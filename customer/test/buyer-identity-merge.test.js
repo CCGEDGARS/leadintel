@@ -140,3 +140,43 @@ for(const order of [
   assert.ok(!merged.some(p=>/olsen/i.test(p.name)&&/jensen/i.test(p.name)),'no record carries both surnames');
  });
 }
+
+// Live, 14 Dec 2026 (Nordisk Staal): the CEO read from the Danish and English about pages merged with an
+// order-dependent winner. Every Companies/Buyers open merged the copies in a different order, the merged
+// identity source flipped between the two URLs, the recomputed qualification basis flipped with it, and the
+// workspace saved with no edit on every cycle. The merged identity source must not depend on arrival order.
+test('two reads of one person from two language pages merge to the same identity source in either order',()=>{
+ const danish=person('web-1','CEO',{publicNameUrl:'https://fjord-staal.example/om-os/',companyContactSource:'official_staff'});
+ const english=person('public-en-2','CEO',{publicNameUrl:'https://fjord-staal.example/en/about-us/',companyContactSource:'official_staff'});
+ const ab=D.mergeBuyerPool([],[{...danish},{...english}],{});
+ const ba=D.mergeBuyerPool([],[{...english},{...danish}],{});
+ assert.equal(ab.length,1);assert.equal(ba.length,1);
+ assert.equal(ab[0].publicNameUrl,ba[0].publicNameUrl,'the merged identity source flips with arrival order');
+ const prevFirst=D.mergeBuyerPool([{...danish,kept:true}],[{...english}],{});
+ const prevSecond=D.mergeBuyerPool([{...english,kept:true}],[{...danish}],{});
+ assert.equal(prevFirst[0].publicNameUrl,prevSecond[0].publicNameUrl,'a kept pool copy must not flip the winner either');
+ assert.equal(prevFirst[0].publicNameUrl,ab[0].publicNameUrl);
+});
+
+test('the freshest dated identity evidence wins the merged identity source, with its own date',()=>{
+ const stale=person('a','CEO',{publicNameUrl:'https://fjord-staal.example/om-os/',identityEvidenceDate:'2026-11-01T00:00:00.000Z'});
+ const fresh=person('b','CEO',{publicNameUrl:'https://fjord-staal.example/en/about-us/',identityEvidenceDate:'2026-12-10T00:00:00.000Z'});
+ for(const merged of [D.mergeBuyerPool([],[{...stale},{...fresh}],{}),D.mergeBuyerPool([],[{...fresh},{...stale}],{})]){
+  assert.equal(merged.length,1);
+  assert.equal(merged[0].publicNameUrl,'https://fjord-staal.example/en/about-us/');
+  assert.equal(merged[0].identityEvidenceDate,'2026-12-10T00:00:00.000Z');
+ }
+});
+
+// CI (step5 Viscaria journey) caught the first tie-break: a plain URL-string tie let a LinkedIn profile
+// outrank the official page as the merged identity source, which demoted the buyer out of the priority
+// shortlist. An official page beats a social profile host as the identity source, in either order and
+// even when the social copy carries a fresher evidence date.
+test('the official page beats a social profile host as the merged identity source, in either order',()=>{
+ const official=person('a','COO',{publicNameUrl:'https://www.viscaria.example/en/investors/governance/executive-management-team/'});
+ const social=person('b','COO',{publicNameUrl:'https://se.linkedin.com/in/charlotte-odenberger-77953760',identityEvidenceDate:'2026-12-10T00:00:00.000Z'});
+ for(const merged of [D.mergeBuyerPool([],[{...official},{...social}],{}),D.mergeBuyerPool([],[{...social},{...official}],{})]){
+  assert.equal(merged.length,1);
+  assert.equal(merged[0].publicNameUrl,'https://www.viscaria.example/en/investors/governance/executive-management-team/');
+ }
+});
