@@ -82,3 +82,61 @@ test('the same name at another company stays another person',()=>{
  const merged=D.mergeBuyerPool([],[person('x','CEO'),{...person('y','CEO'),organization:'Harbour Steel A/S'}],{});
  assert.equal(merged.length,2);
 });
+
+// Live, 14 Dec 2026 (CPH Steel, Denmark benchmark rerun): the website staff page listed "Lasse Hovmand"
+// (lho@cphsteel.dk, Projektleder) and a LinkedIn profile listed "Lasse Hovmand-Olsen" (same title, no e-mail).
+// buyerNameVariant kept them apart because the last surname token differs, so the unmerged LinkedIn copy ate a
+// top-10 slot and pushed the real "Jess Andersen" out of the shortlist. A shortened surname that is a leading
+// token-subset (prefix) of a double-barrelled one, same first name and employer, is one person. Invented email aside,
+// these are the real benchmark records.
+const dbl=(id,name,title,extra={})=>({id,name,publicName:name,title,organization:'CPH Steel A/S',...extra});
+test('a website short surname and a LinkedIn double-barrelled surname are one person',()=>{
+ const merged=D.mergeBuyerPool([],[
+  dbl('public-lasse-hovmand','Lasse Hovmand','Projektleder',{publicEmail:'lho@cphsteel.dk',companyContactSource:'official_staff'}),
+  dbl('li-lasse-hovmand-olsen','Lasse Hovmand-Olsen','Projektleder',{publicLinkedinUrl:'https://www.linkedin.com/in/lasse-hovmand-olsen-505969215',companyContactSource:'public_identity'})
+ ],{});
+ assert.equal(merged.length,1,JSON.stringify(merged.map(p=>[p.id,p.name,p.publicEmail,p.publicLinkedinUrl])));
+ assert.equal(merged[0].publicEmail,'lho@cphsteel.dk','keeps the website e-mail');
+ assert.equal(merged[0].publicLinkedinUrl,'https://www.linkedin.com/in/lasse-hovmand-olsen-505969215','attaches the LinkedIn profile');
+});
+test('the merge is order-independent',()=>{
+ const merged=D.mergeBuyerPool([],[
+  dbl('li-lasse-hovmand-olsen','Lasse Hovmand-Olsen','Projektleder',{publicLinkedinUrl:'https://www.linkedin.com/in/lasse-hovmand-olsen-505969215',companyContactSource:'public_identity'}),
+  dbl('public-lasse-hovmand','Lasse Hovmand','Projektleder',{publicEmail:'lho@cphsteel.dk',companyContactSource:'official_staff'})
+ ],{});
+ assert.equal(merged.length,1,JSON.stringify(merged.map(p=>[p.id,p.name])));
+});
+test('a space-separated double surname is the same prefix case',()=>{
+ assert.equal(D.mergeBuyerPool([],[dbl('a','Lasse Hovmand','Projektleder'),dbl('b','Lasse Hovmand Olsen','Projektleder')],{}).length,1);
+});
+test('a bare tail surname does not merge into a double-barrelled surname',()=>{
+ // "Olsen" is not a prefix of "Hovmand-Olsen": a common Danish surname must not swallow a distinct person.
+ assert.equal(D.mergeBuyerPool([],[dbl('a','Lasse Olsen','Projektleder'),dbl('b','Lasse Hovmand-Olsen','Projektleder')],{}).length,2);
+});
+test('a different first name with a prefix surname stays two people',()=>{
+ assert.equal(D.mergeBuyerPool([],[dbl('a','Lars Hovmand','Projektleder'),dbl('b','Lasse Hovmand-Olsen','Projektleder')],{}).length,2);
+});
+test('a prefix surname at another company stays another person',()=>{
+ assert.equal(D.mergeBuyerPool([],[dbl('a','Lasse Hovmand','Projektleder'),{...dbl('b','Lasse Hovmand-Olsen','Projektleder'),organization:'Harbour Steel A/S'}],{}).length,2);
+});
+test('a prefix surname with unrelated, non-leading roles and no shared profile stays two people',()=>{
+ assert.equal(D.mergeBuyerPool([],[dbl('a','Lasse Hovmand','Lagermedarbejder'),dbl('b','Lasse Hovmand-Olsen','Montør')],{}).length,2);
+});
+
+// Codex P2, 14 Dec 2026: a short "Lasse Hovmand" record is a prefix of BOTH "Lasse Hovmand-Olsen" and
+// "Lasse Hovmand-Jensen". If the short name overwrote the fuller one on merge, the second double-barrelled
+// surname would then match the short form and collapse two distinct employees into one (and overwrite an e-mail).
+// A prefix merge must keep the fuller surname, so the two distinct people stay apart in every order.
+const dbl2=(id,name,email)=>({id,name,publicName:name,title:'Projektleder',organization:'CPH Steel A/S',...(email?{publicEmail:email}:{})});
+for(const order of [
+ ['Lasse Hovmand-Olsen','Lasse Hovmand','Lasse Hovmand-Jensen'],
+ ['Lasse Hovmand','Lasse Hovmand-Olsen','Lasse Hovmand-Jensen'],
+ ['Lasse Hovmand-Jensen','Lasse Hovmand-Olsen','Lasse Hovmand']
+]){
+ test('a short prefix name never collapses two distinct double-barrelled people ['+order.join(', ')+']',()=>{
+  const merged=D.mergeBuyerPool([],order.map((n,i)=>dbl2('id'+i,n,n.includes('Olsen')?'olsen@cphsteel.dk':n.includes('Jensen')?'jensen@cphsteel.dk':'')),{});
+  const emails=merged.map(p=>p.publicEmail).filter(Boolean).sort();
+  assert.deepEqual(emails,['jensen@cphsteel.dk','olsen@cphsteel.dk'],'both employees keep their own e-mail: '+JSON.stringify(merged.map(p=>[p.name,p.publicEmail])));
+  assert.ok(!merged.some(p=>/olsen/i.test(p.name)&&/jensen/i.test(p.name)),'no record carries both surnames');
+ });
+}
