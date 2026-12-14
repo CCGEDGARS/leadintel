@@ -89,6 +89,15 @@ jobs:
               # Backend Deploy for this commit is still running: the proof it triggers on completion will cover this SHA.
               pending_backend="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/backend-deploy.yml/runs?branch=main&per_page=100" 2>/dev/null | jq -r --arg sha "${EXPECTED_SHA}" '.workflow_runs[] | select(.head_sha == $sha and .status != "completed") | .id' | head -n 1)"
               if [ -n "${pending_backend}" ]; then deferred=true; fi
+              if [ "${deferred}" != "true" ]; then
+                # Backend Deploy starts only when Backend CI completes, so while Backend CI for this commit is still
+                # running (or has just succeeded and its deploy run is not created yet) no deploy run exists to find.
+                # The Release Integrity run that Backend Deploy triggers on completion proves this SHA. A completed
+                # Backend CI failure is not deferred: no deploy will follow, so the block is real.
+                backend_ci_row="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/backend-ci.yml/runs?branch=main&event=push&per_page=100" 2>/dev/null | jq -r --arg sha "${EXPECTED_SHA}" '.workflow_runs[] | select(.head_sha == $sha) | [.status,(.conclusion // "")] | @tsv' | head -n 1)"
+                IFS=$'\t' read -r backend_ci_status backend_ci_conclusion <<< "${backend_ci_row}"
+                if [ -n "${backend_ci_row}" ] && { [ "${backend_ci_status}" != "completed" ] || [ "${backend_ci_conclusion}" = "success" ]; }; then deferred=true; fi
+              fi
             fi
           fi
 
@@ -115,7 +124,10 @@ jobs:
           set +e
           ci_run_id=""
           conclusion=failure
-          row="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/customer-ci.yml/runs?branch=main&event=push&per_page=100" 2>/dev/null | jq -r --arg sha "${EXPECTED_SHA}" '.workflow_runs[] | select(.head_sha == $sha and .status == "completed") | [.id,.head_sha,.conclusion] | @tsv' | head -n 1)"
+          expected_sha="${EXPECTED_SHA}"
+          deferred=false
+          runs_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/customer-ci.yml/runs?branch=main&event=push&per_page=100" 2>/dev/null)"
+          row="$(printf '%s' "${runs_json}" | jq -r --arg sha "${EXPECTED_SHA}" '.workflow_runs[] | select(.head_sha == $sha and .status == "completed") | [.id,.head_sha,.conclusion] | @tsv' | head -n 1)"
           if [ -n "${row}" ]; then
             ci_run_id="$(printf '%s' "${row}" | cut -f1)"
             ci_sha="$(printf '%s' "${row}" | cut -f2)"
@@ -123,9 +135,24 @@ jobs:
             if [ "${ci_sha}" = "${EXPECTED_SHA}" ] && [ "${ci_conclusion}" = "success" ]; then
               conclusion=success
             fi
+          else
+            pending_ci="$(printf '%s' "${runs_json}" | jq -r --arg sha "${EXPECTED_SHA}" '.workflow_runs[] | select(.head_sha == $sha and .status != "completed") | .id' | head -n 1)"
+            if [ -n "${pending_ci}" ]; then
+              # Customer V2 CI for the current tip is still running: the run it triggers on completion proves it.
+              # On 13 Dec 2026 a scheduled check in this window failed with "Missing value for --ci-run-id".
+              deferred=true
+            else
+              # The tip never triggered Customer V2 CI (a path-filtered commit), yet Vercel deploys every main
+              # push, so the tip can be live without CI evidence. The target stays the tip and the proof fails
+              # with the missing evidence named: an older CI-covered SHA is never substituted into the
+              # production proof (it may only be reported separately as LAST KNOWN WORKING).
+              echo "[release-integrity] MISSING_CI_EVIDENCE sha=${EXPECTED_SHA} · no Customer V2 CI run exists for the current main tip"
+            fi
           fi
           echo "run_id=${ci_run_id}" >> "${GITHUB_OUTPUT}"
           echo "conclusion=${conclusion}" >> "${GITHUB_OUTPUT}"
+          echo "expected_sha=${expected_sha}" >> "${GITHUB_OUTPUT}"
+          echo "deferred=${deferred}" >> "${GITHUB_OUTPUT}"
 
       - name: Resolve manual CI and backend deployment evidence
         id: manual_ci
@@ -164,10 +191,14 @@ jobs:
             --config release-integrity.config.json \
             --proof release-proof.json
 
+      - name: Defer the scheduled proof while Customer V2 CI for the current tip is still running
+        if: github.event_name == 'schedule' && steps.scheduled_ci.outputs.deferred == 'true'
+        run: echo "[release-integrity] DEFERRED sha=${{ github.sha }} · the Release Integrity run that CI completion triggers proves this commit"
+
       - name: Re-verify production on schedule
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' && steps.scheduled_ci.outputs.deferred != 'true'
         env:
-          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_SHA: ${{ steps.scheduled_ci.outputs.expected_sha }}
         run: |
           node scripts/verify-release-integrity.mjs \
             --expected-sha "${EXPECTED_SHA}" \
