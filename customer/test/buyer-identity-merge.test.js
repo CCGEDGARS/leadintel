@@ -122,3 +122,21 @@ test('a prefix surname at another company stays another person',()=>{
 test('a prefix surname with unrelated, non-leading roles and no shared profile stays two people',()=>{
  assert.equal(D.mergeBuyerPool([],[dbl('a','Lasse Hovmand','Lagermedarbejder'),dbl('b','Lasse Hovmand-Olsen','Montør')],{}).length,2);
 });
+
+// Codex P2, 14 Dec 2026: a short "Lasse Hovmand" record is a prefix of BOTH "Lasse Hovmand-Olsen" and
+// "Lasse Hovmand-Jensen". If the short name overwrote the fuller one on merge, the second double-barrelled
+// surname would then match the short form and collapse two distinct employees into one (and overwrite an e-mail).
+// A prefix merge must keep the fuller surname, so the two distinct people stay apart in every order.
+const dbl2=(id,name,email)=>({id,name,publicName:name,title:'Projektleder',organization:'CPH Steel A/S',...(email?{publicEmail:email}:{})});
+for(const order of [
+ ['Lasse Hovmand-Olsen','Lasse Hovmand','Lasse Hovmand-Jensen'],
+ ['Lasse Hovmand','Lasse Hovmand-Olsen','Lasse Hovmand-Jensen'],
+ ['Lasse Hovmand-Jensen','Lasse Hovmand-Olsen','Lasse Hovmand']
+]){
+ test('a short prefix name never collapses two distinct double-barrelled people ['+order.join(', ')+']',()=>{
+  const merged=D.mergeBuyerPool([],order.map((n,i)=>dbl2('id'+i,n,n.includes('Olsen')?'olsen@cphsteel.dk':n.includes('Jensen')?'jensen@cphsteel.dk':'')),{});
+  const emails=merged.map(p=>p.publicEmail).filter(Boolean).sort();
+  assert.deepEqual(emails,['jensen@cphsteel.dk','olsen@cphsteel.dk'],'both employees keep their own e-mail: '+JSON.stringify(merged.map(p=>[p.name,p.publicEmail])));
+  assert.ok(!merged.some(p=>/olsen/i.test(p.name)&&/jensen/i.test(p.name)),'no record carries both surnames');
+ });
+}

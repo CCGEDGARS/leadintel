@@ -2444,6 +2444,14 @@
       if(!person.gmailCandidates?.length)next.gmailCandidates=old.gmailCandidates;
     }
     for(const field of ['flowSelected','flowConfirmEmail','flowConfirmPhone','flowEmailCompletedFor','flowPhoneCompletedFor'])if(old[field])next[field]=old[field];
+    // A prefix-surname merge keeps the fuller double-barrelled surname: the short "Lasse Hovmand" must not overwrite
+    // "Lasse Hovmand-Olsen", or a later "Lasse Hovmand-Jensen" would match the short form and collapse two distinct people.
+    {const oldName=old.publicName||old.name||'',personName=person.publicName||person.name||'';
+     if(surnamePrefixVariant(oldName,personName)){
+       const surnameTokens=value=>clean(value).toLowerCase().split(/\s+/).slice(1).join('-').split('-').filter(Boolean).length;
+       const fuller=surnameTokens(oldName)>surnameTokens(personName)?oldName:personName;
+       next.name=fuller;next.publicName=fuller;
+     }}
     return preserveConfirmedPublicEmail(old,next);
   }
   // A person read from a page title or search excerpt (not a profile, staff card or directory) needs a job word in the
