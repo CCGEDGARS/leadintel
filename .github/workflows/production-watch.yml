@@ -35,6 +35,8 @@ jobs:
         working-directory: backend
         run: npm ci
       - name: Read scheduler receipts and stuck sends
+        id: read
+        continue-on-error: true
         working-directory: backend
         run: |
           SQL_SCHEDULER=$(node -e "import('../scripts/production-watch.mjs').then(m=>process.stdout.write(m.SCHEDULER_SQL.replace(/\s+/g,' ')))")
@@ -43,12 +45,23 @@ jobs:
           npx wrangler d1 execute leadintel --remote --json --command "$SQL_STUCK" > /tmp/stuck.json
       - name: Evaluate
         id: evaluate
+        if: steps.read.outcome == 'success'
         continue-on-error: true
         run: node scripts/production-watch.mjs /tmp/scheduler.json /tmp/stuck.json /tmp/summary.md
+      - name: Describe a failed observation
+        # A failed D1 read proves nothing about production, in either direction: it must still raise the
+        # issue (as "the watch is blind"), not end the run silently before alert evaluation.
+        if: steps.read.outcome != 'success'
+        run: |
+          {
+            echo '## Production watch: NO OBSERVATION'
+            echo ''
+            echo '- **critical** · The watch could not read production D1 (the wrangler query failed), so this check proves nothing about production health. This is a failed observation, not an outage and not health. Check the run log and Cloudflare status.'
+          } > /tmp/summary.md
       - name: Open or close the watch issue
         run: |
           open=$(gh api "repos/${{ github.repository }}/issues?state=open&per_page=100" --jq "[.[] | select(.title==\"$ISSUE_TITLE\") | .number][0] // empty")
-          if [ "${{ steps.evaluate.outcome }}" = "success" ]; then
+          if [ "${{ steps.read.outcome }}" = "success" ] && [ "${{ steps.evaluate.outcome }}" = "success" ]; then
             if [ -n "$open" ]; then
               gh api -X POST "repos/${{ github.repository }}/issues/$open/comments" -f body="Recovered: the latest check found nothing wrong. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
               gh api -X PATCH "repos/${{ github.repository }}/issues/$open" -f state=closed
@@ -61,5 +74,5 @@ jobs:
             gh api -X POST "repos/${{ github.repository }}/issues" -f title="$ISSUE_TITLE" -f body="$body"
           fi
       - name: Fail the run when something needs attention
-        if: steps.evaluate.outcome != 'success'
+        if: steps.read.outcome != 'success' || steps.evaluate.outcome != 'success'
         run: exit 1
