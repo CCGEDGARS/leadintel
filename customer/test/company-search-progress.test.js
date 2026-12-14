@@ -19,6 +19,15 @@ test('rendered clock ticks preserve the meter node, do not advance counts, and s
  }finally{w.close();}
 });
 
+test('a dormant panel names the date of its last search, so an old funnel cannot read as a live run',()=>{
+ const startedAt=Date.parse('2026-11-22T14:03:00Z');
+ const old=Progress.model({status:'partial',run:{startedAt:'2026-11-22T14:03:00Z'},funnel:{companiesIdentified:5,companySitesChecked:4}});
+ assert.equal(old.step,`Last search · ${new Date(startedAt).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})}`);
+ assert.match(Progress.html(old),/Last search · /);
+ assert.equal(Progress.model({status:'partial'}).step,'Last search');
+ assert.equal(Progress.model({status:'running',progress:{phase:'finding'},startedAt:1000,now:2000}).step,'Stage 1 of 5');
+});
+
 test('an interrupted search identifies the recorded check and distinguishes run activity from list quality',()=>{
  const result=Progress.outcome({status:'error',goal:'strong_fit',pendingCount:17});
  const model=Progress.model({status:'error',result,failureNote:'Assessment could not verify the supplied quote · example.com',funnel:{companiesIdentified:25,companySitesChecked:12,officialSitesRead:[]}});
