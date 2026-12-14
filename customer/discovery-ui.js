@@ -106,10 +106,14 @@ function refreshSelectedCompanyQualifications(){
     const winner=rankedCompanyResults().rows.find(row=>row.key===researchReviewKey(selected));const fresh=winner?.storedIndex>=0&&winner.candidate!==selected?winner.candidate:null;
     if(!fresh||!candidateIsActionable(fresh))continue;
     const merged=mergeWorkflowCompanies([selected],[fresh])[0],qualification=qualificationAssessment(fresh);
-    const before=JSON.stringify([fields.map(key=>selected[key]),selected.evidence,selected.matchedSignals,selected.qualification]);
+    const before=JSON.stringify([fields.map(key=>selected[key]),selected.evidence,selected.matchedSignals]);
+    const hadQualification=Boolean(selected.qualification);
     for(const key of fields){if(Object.hasOwn(fresh,key))selected[key]=fresh[key];else delete selected[key];}
+    // The assessment is derived from the fields, evidence and signals above: a recompute may pick a
+    // different evidence row for the same result, so drift in it alone must not dirty the workspace
+    // (measured live 14 Dec: every Buyers open saved because one basis URL flipped).
     selected.evidence=merged.evidence;selected.matchedSignals=merged.matchedSignals;selected.qualification=qualification;
-    if(before!==JSON.stringify([fields.map(key=>selected[key]),selected.evidence,selected.matchedSignals,selected.qualification]))changed=true;
+    if(before!==JSON.stringify([fields.map(key=>selected[key]),selected.evidence,selected.matchedSignals])||!hadQualification)changed=true;
   }
   if(changed)saveDiscovery();
   return changed;

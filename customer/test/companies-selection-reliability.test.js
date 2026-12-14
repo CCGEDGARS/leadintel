@@ -38,3 +38,18 @@ test('Pipeline stage action remains attached to its company after reorder',async
 for(const response of [{id:'crm',lifecycle_status:'suppressed'},{id:'crm',lifecycle_status:'archived'},{id:'crm',normalized_domain:'another.example'},{id:'crm',workspace_id:'another-workspace'}])test('qualified selection rejects fresh blocked or mismatched CRM identity '+JSON.stringify(response),async()=>{const r=runtime();try{r.state.candidates=[company('alpha.example')];r.b.saveCrmCompany=async()=>({ok:true,company:response});assert.equal(await r.c.selectQualifiedForBuyers(0),false);assert.equal(r.state.selectedProspects.length,0);assert.equal(r.calls.some(x=>x.startsWith('research:')),false);}finally{r.close();}});
 test('direct CRM save reports a rejected acknowledgement without an unhandled failure',async()=>{const r=runtime();try{r.state.candidates=[company('alpha.example')];r.b.saveCrmCompany=async()=>{throw Error('Connection unavailable');};assert.equal(await r.c.saveCandidate(0),false);assert.ok(r.calls.some(x=>/unavailable/i.test(x)));}finally{r.close();}});
 test('a cached archived potential company requires explicit restoration before buyer research',async()=>{const r=runtime();try{const candidate=company('alpha.example');r.state.potentialMatches=[candidate];r.state.checkedCompanyDomains=['alpha.example'];r.c.LeadIntelDiscovery={...D,isPotentialBuyerSearchAllowed:()=>true};r.c.crmCompanyByDomain=()=>({id:'crm',lifecycle_status:'archived',normalized_domain:'alpha.example'});assert.equal(await r.c.savePotentialProspect('alpha.example'),false);assert.equal(r.state.selectedProspects.length,0);}finally{r.close();}});
+test('opening Buyers with unchanged company inputs never persists assessment drift, while the view stays fresh',()=>{const r=runtime();try{
+ const inputs={buyerFit:{context:'current'},fitScore:82,qualificationGaps:[],evidence:[{url:'https://alpha.example/about',text:'Company evidence'}],matchedSignals:[{id:'signal'}]};
+ const old={...company('alpha.example'),...JSON.parse(JSON.stringify(inputs)),qualification:{eligible:true,score:82,basis:'https://alpha.example/om-os/'}};
+ const fresh={...company('alpha.example'),...JSON.parse(JSON.stringify(inputs))};
+ r.state.selectedProspects=[old];r.state.candidates=[fresh];
+ let recomputes=0;r.c.qualificationAssessment=()=>({eligible:true,score:82,basis:'https://alpha.example/en/about-us/?n='+(++recomputes)});
+ r.c.setJourneyFocus('buyers',{scroll:false});
+ assert.ok(recomputes>=1);
+ assert.equal(r.data.has('leadintel_customer_v2_discovery'),false,'derived assessment drift alone must not write the discovery blob');
+ assert.match(old.qualification.basis,/en\/about-us/,'the in-memory view still shows the fresh assessment');
+ const freshEvidence={...company('alpha.example'),...JSON.parse(JSON.stringify(inputs)),evidence:[{url:'https://alpha.example/new',text:'New company evidence'}]};
+ r.state.candidates=[freshEvidence];
+ r.c.setJourneyFocus('buyers',{scroll:false});
+ assert.equal(JSON.parse(r.data.get('leadintel_customer_v2_discovery')).selectedProspects[0].evidence.some(row=>row.url==='https://alpha.example/new'),true,'a real input change still persists');
+}finally{r.close();}});
