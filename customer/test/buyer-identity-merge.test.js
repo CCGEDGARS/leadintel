@@ -167,3 +167,16 @@ test('the freshest dated identity evidence wins the merged identity source, with
   assert.equal(merged[0].identityEvidenceDate,'2026-12-10T00:00:00.000Z');
  }
 });
+
+// CI (step5 Viscaria journey) caught the first tie-break: a plain URL-string tie let a LinkedIn profile
+// outrank the official page as the merged identity source, which demoted the buyer out of the priority
+// shortlist. An official page beats a social profile host as the identity source, in either order and
+// even when the social copy carries a fresher evidence date.
+test('the official page beats a social profile host as the merged identity source, in either order',()=>{
+ const official=person('a','COO',{publicNameUrl:'https://www.viscaria.example/en/investors/governance/executive-management-team/'});
+ const social=person('b','COO',{publicNameUrl:'https://se.linkedin.com/in/charlotte-odenberger-77953760',identityEvidenceDate:'2026-12-10T00:00:00.000Z'});
+ for(const merged of [D.mergeBuyerPool([],[{...official},{...social}],{}),D.mergeBuyerPool([],[{...social},{...official}],{})]){
+  assert.equal(merged.length,1);
+  assert.equal(merged[0].publicNameUrl,'https://www.viscaria.example/en/investors/governance/executive-management-team/');
+ }
+});

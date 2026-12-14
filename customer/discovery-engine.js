@@ -2397,10 +2397,14 @@
     // The same person read from two pages (the Danish and English about page) must merge to ONE identity
     // source whatever order the copies arrive in: an order-dependent winner flips the derived qualification
     // basis on every merge and dirties the workspace with no edit (measured live 14 Dec, Nordisk Staal).
-    // Freshest dated identity evidence wins; an undated tie resolves by the URL itself, kept with its date.
+    // An official page outranks a social profile host as the identity source, then the freshest dated
+    // identity evidence wins, and an undated same-class tie resolves by the URL itself, kept with its date.
     if(old.publicNameUrl&&person.publicNameUrl&&old.publicNameUrl!==person.publicNameUrl){
+      const official=item=>isBlockedDomain(canonicalDomain(item.publicNameUrl))?0:1;
       const dated=item=>Date.parse(item.identityEvidenceDate||'')||0;
-      const pick=dated(old)>dated(person)?old:dated(person)>dated(old)?person:String(old.publicNameUrl)<String(person.publicNameUrl)?old:person;
+      const pick=official(old)!==official(person)?(official(old)?old:person)
+        :dated(old)>dated(person)?old:dated(person)>dated(old)?person
+        :String(old.publicNameUrl)<String(person.publicNameUrl)?old:person;
       next.publicNameUrl=pick.publicNameUrl;
       if(pick.identityEvidenceDate||next.identityEvidenceDate)next.identityEvidenceDate=pick.identityEvidenceDate;
     }
