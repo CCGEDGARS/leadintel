@@ -500,9 +500,11 @@ function deepFailureHarness(opts={}){
  const official=name=>opts.thin?name+'.':name+' rents certified welders to Danish steel contractors for peak loads and handles on-site installation across Denmark.';
  const rows=[{id:'one',name:'Alpha Tools',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:official('Alpha Tools'),selected:true,sourceUrl:'https://list.example/',quote:'Alpha Tools'}];
  if(opts.secondRow)rows.push({id:'two',name:'Beta Steel',website:'https://beta.example/',identityUrl:'https://beta.example/',identityStatus:'verified',officialText:official('Beta Steel'),selected:true,sourceUrl:'https://list.example/',quote:'Beta Steel'});
+ for(let i=0;i<(opts.extraRows||0);i++){const n=i+3,name='Steel'+n+' Tools';rows.push({id:'r'+n,name,website:'https://c'+n+'.example/',identityUrl:'https://c'+n+'.example/',identityStatus:'verified',officialText:official(name),selected:true,sourceUrl:'https://list.example/',quote:name});}
+ const hosts=rows.map(r=>r.website.replace('https://','').replace('/',''));
  w.localStorage.setItem(key,JSON.stringify({...base,websiteScans:{activeId:'scan-one',items:[{id:'scan-one',url:'https://list.example/',createdAt:new Date().toISOString(),rows}]}}));
  const aiCalls=[],reads=[];
- const h={w,d,key,aiCalls,reads,base,failDeepReads:false,onSecondAi:()=>({ok:false,json:async()=>({error:'AI unavailable'})})};
+ const h={w,d,key,aiCalls,reads,base,hosts,failDeepReads:false,onSecondAi:()=>({ok:false,json:async()=>({error:'AI unavailable'})})};
  w.fetch=async(path,options)=>{
    if(path.includes('/scrape')){
      const url=JSON.parse(options.body).url;reads.push(url);
@@ -517,7 +519,7 @@ function deepFailureHarness(opts={}){
    const body=JSON.parse(options.body);aiCalls.push(body.prompt);
    if(aiCalls.length>1)return h.onSecondAi(w,body.prompt);
    if(h.onFirstAi)return h.onFirstAi(w,body.prompt);
-   const companies=['alpha.example','beta.example'].filter(domain=>body.prompt.includes(domain)).map(domain=>({domain,fit:72,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The official text shows steel contracting that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}));
+   const companies=hosts.filter(domain=>body.prompt.includes(domain)).map(domain=>({domain,fit:72,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The official text shows steel contracting that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}));
    return {ok:true,json:async()=>({text:JSON.stringify({companies})})};
  };
  return h;
@@ -641,6 +643,35 @@ test('a failed deeper attempt is named on a row that has no score yet',async()=>
  const text=d.querySelector('#website-scanning-results').textContent;
  assert.match(text,/Deeper research failed · 503/,'the awaiting-score cell names the failed deeper attempt');
  assert.match(text,/retries the deeper read/,'the retry guidance is shown');
+ w.close();
+});
+
+test('an interrupted preliminary assessment still marks its already-scored thin rows for deeper research',async()=>{
+ // Five rows = two batches of four and one. The second batch call cancels the operation, so the
+ // first four rows keep valid homepage-only scores while the whole assessment rejects.
+ const h=deepFailureHarness({secondRow:true,extraRows:3}),{w,d,key,aiCalls,reads,hosts}=h;
+ const scoredFor=(prompt,fit)=>({ok:true,json:async()=>({text:JSON.stringify({companies:hosts.filter(domain=>prompt.includes(domain)).map(domain=>({domain,fit,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The official text shows steel contracting that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}))})})});
+ let cancelSecondBatch=true;
+ h.onSecondAi=(win,prompt)=>{
+   // The batches run concurrently: hold this one until the first batch has saved its scores,
+   // then cancel, as a real deadline would land while a slower batch is still in flight.
+   if(cancelSecondBatch){cancelSecondBatch=false;return (async()=>{for(let i=0;i<40&&!JSON.parse(win.localStorage.getItem(key)).websiteScans.items[0].rows.some(r=>r.assessment?.buyerFit);i++)await wait();d.querySelector('[data-scan-action="cancel"]')?.click();throw new Error('The operation was aborted.');})();}
+   return scoredFor(prompt,78);
+ };
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<100;i++)await wait();
+ let rows=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows;
+ const scored=rows.filter(r=>r.assessment?.buyerFit?.fit===72);
+ assert.ok(scored.length>=1,'at least one preliminary batch saved scores before the interruption');
+ for(const row of scored)assert.match(row.assessment.deepIssue||'',/interrupted/i,'scored thin row '+row.id+' is marked for deeper research');
+ assert.ok(!reads.some(url=>url.includes('/services')),'no deep page was read during the interrupted run');
+ reads.length=0;
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<200;i++)await wait();
+ for(const row of scored){const host=hosts[rows.indexOf(row)];assert.ok(reads.some(url=>url.includes(host+'/services')),'the next fit check deepens '+host+': '+JSON.stringify(reads));}
+ rows=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows;
+ for(const row of rows.filter(r=>scored.some(s=>s.id===r.id)))assert.equal(row.assessment.deepIssue,undefined,'the marker clears after the deeper rescore on '+row.id);
  w.close();
 });
 

@@ -139,7 +139,12 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    });
    return issues;
  };
- if(pending.length)await runAssessment(pending);
+ // A cancel or the deadline can reject the preliminary assessment AFTER earlier batches saved
+ // their scores. Those homepage-only rows would then satisfy the score cache guard and never be
+ // deepened, so the thin queue is still built and marked before the error continues to the
+ // caller (Codex P2, 15 Dec 2026).
+ let preliminaryError=null;
+ if(pending.length){try{await runAssessment(pending);}catch(error){preliminaryError=error;}}
  // Owner, 15 Dec 2026: the fit score is the key number. When round one rests on thin official
  // evidence (only the homepage, or nothing sufficient), read up to three more official pages
  // and score once more, instead of leaving "insufficient evidence" or a one-page score standing.
@@ -152,7 +157,7 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    if(row.deepPages?.length||!pending.some(c=>c.id===row.id))return false;
    return saved.buyerFit?candidate.evidence.length<=1:/insufficient/i.test(saved.issue||'');
  });
- if(!thin.length)return;
+ if(!thin.length&&!preliminaryError)return;
  // Rows are reacquired by id at every step because persist() replaces the snapshot with a
  // normalized copy on saved scans. liveScan deliberately ignores signal.aborted: a plain cancel
  // on this same scan must still restore and mark, but a scan/project/workspace switch never
@@ -169,6 +174,7 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    for(const id of queue.slice(index)){const fresh=current(id);if(!fresh?.assessment||fresh.assessment.key!==key||fresh.assessment.deepIssue)continue;fresh.assessment={...fresh.assessment,deepIssue:'The deeper read was interrupted before this company\'s official pages were read.'};changed=true;}
    if(changed){persist();render();}
  };
+ if(preliminaryError){markRemaining(0);throw preliminaryError;}
  if(!active()){markRemaining(0);return;}
  status='Evidence was thin for '+thin.length+(thin.length===1?' company':' companies')+'. Reading more official pages…';render();
  // Each row is rescored right after its own deepen (Codex P2, 15 Dec 2026): a cancel or
