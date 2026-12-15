@@ -103,6 +103,8 @@ test('a size limit scoped to a subset of companies never becomes a hard rule for
   const check=D.assessCompanyQualification(big,profile).projectChecks[0];
   assert.equal(check.status,'mismatch',text);
   assert.match(check.detail,/Outside preference \(only for /,text);
+  // Ercon, 15 Dec 2026: "For these second-priority companies…" rendered as "(only for For these…)".
+  assert.doesNotMatch(check.detail,/only for for\b/i,text);
  }
  for(const text of ['Companies with over 250 employees','Exclude fewer than 30 employees','Company size: over 250 employees']){
   const rules=D.projectFactRules('',{exclusions:text});
