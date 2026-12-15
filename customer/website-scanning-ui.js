@@ -75,7 +75,10 @@ function fitHtml(row,key,profile){
      saved?.key&&saved.key!==key?'Project criteria changed. Check fit again.':
      (matches&&saved.issue)||(row.identityStatus==='verified'?'Company fit has not been assessed.':'Check the official website to assess fit.');
    const deepened=matches&&saved.issue&&row.deepPages?.length?' A deeper check read '+row.deepPages.length+' more official page'+(row.deepPages.length===1?'':'s')+'.':'';
-   return {score:'<span class="website-scan-awaiting-score">Awaiting score</span><p class="website-scan-fit-why">'+esc(reason+deepened)+'</p>',details:''};
+   // A failed deeper attempt is named here too (Codex P2, 15 Dec 2026): without a score the row
+   // would otherwise show only the old insufficient-evidence message and hide the failed retry.
+   const failure=matches&&saved.deepIssue?' Deeper research failed · '+saved.deepIssue+' Check company fit retries the deeper read.':'';
+   return {score:'<span class="website-scan-awaiting-score">Awaiting score</span><p class="website-scan-fit-why">'+esc(reason+deepened+failure)+'</p>',details:''};
  }
  const source=fit.evidence?.[0];
  const criteria=[profile.campaignRequirements?'Project brief':'',Object.keys(profile.fitAnswers||{}).length+' saved Profile answers'].filter(Boolean).join(' · ');

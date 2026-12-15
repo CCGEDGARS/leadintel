@@ -624,3 +624,18 @@ test('a deselected company with a failed deeper attempt is not retried from anot
  assert.deepEqual(rows[1].deepPages,[]);
  w.close();
 });
+
+test('a failed deeper attempt is named on a row that has no score yet',async()=>{
+ const h=deepFailureHarness({thin:true}),{w,d,key}=h;
+ h.failDeepReads=true;
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ const row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.match(row.assessment.deepIssue||'',/503/);
+ assert.equal(row.assessment.buyerFit,null,'no score exists for the insufficient round-one row');
+ const text=d.querySelector('#website-scanning-results').textContent;
+ assert.match(text,/Deeper research failed · 503/,'the awaiting-score cell names the failed deeper attempt');
+ assert.match(text,/retries the deeper read/,'the retry guidance is shown');
+ w.close();
+});
