@@ -68,7 +68,10 @@ function relevantOfficialLinks(links,host){
    if(!url||domain(url)!==host)continue;
    let parsed;try{parsed=new URL(url);}catch{continue;}
    const path=parsed.pathname.replace(/\/+$/,'');
-   if(!path||DEEP_LINK_BLOCK.test(path)||!DEEP_LINK_PATH.test(path))continue;
+   // URL.pathname percent-encodes accented paths, so /tjänster/ arrives as /tj%C3%A4nster/:
+   // classify on the decoded path, fetch the encoded URL (Codex P2, 15 Dec 2026).
+   let readable=path;try{readable=decodeURIComponent(path);}catch{}
+   if(!path||DEEP_LINK_BLOCK.test(readable)||!DEEP_LINK_PATH.test(readable))continue;
    const normalized=parsed.origin+path;
    if(!out.includes(normalized))out.push(normalized);
    if(out.length===6)break;

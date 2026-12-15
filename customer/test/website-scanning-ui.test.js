@@ -378,6 +378,10 @@ test('relevant official links keep operating pages, drop legal/media/foreign lin
  const S=require('../website-scanning.js');
  const links=['https://alpha.example/services/','https://alpha.example/projekter/','https://alpha.example/privacy/','https://alpha.example/karriere/','https://alpha.example/brochure.pdf','https://other.example/services/','https://alpha.example/services/'];
  assert.deepEqual(S.relevantOfficialLinks(links,'alpha.example'),['https://alpha.example/services','https://alpha.example/projekter']);
+ // Accented localized paths arrive percent-encoded from URL.pathname and must still classify,
+ // while the stored URL stays encoded for fetching (Codex P2, 15 Dec 2026).
+ assert.deepEqual(S.relevantOfficialLinks(['https://alpha.example/tj%C3%A4nster/','https://alpha.example/l%C3%B8sninger/','https://alpha.example/tjänster/priser','https://alpha.example/%ZZbroken'],'alpha.example'),
+   ['https://alpha.example/tj%C3%A4nster','https://alpha.example/l%C3%B8sninger','https://alpha.example/tj%C3%A4nster/priser']);
  const row={name:'Alpha Tools',website:'https://alpha.example/',identityStatus:'verified',identityUrl:'https://alpha.example/',officialText:'Alpha Tools.',deepPages:[{url:'https://alpha.example/services',text:'S'.repeat(220)}]};
  const candidate=S.fitCandidate(row);
  assert.equal(candidate.evidence.length,2);
