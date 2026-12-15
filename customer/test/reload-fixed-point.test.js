@@ -21,3 +21,19 @@ test('a full provider record still drops unknown providers and bad values',()=>{
  const status=D.normalizeDiscoveryState({selectedProspects:[row]}).selectedProspects[0].buyerDiscovery.providerStatus;
  assert.deepEqual(status,{firecrawl:{sources:['firecrawl'],status:'pending',results:200}});
 });
+test('a register extract never becomes the source of a row with another title, so loading keeps the merged person',()=>{
+ // Live 15 Dec, Arnborg Kleinsmedie: the CVR row ("Administrerende direktør") and the LinkedIn
+ // row ("CEO") share one id. The register URL won the merge, loading dropped it as the source of
+ // a "CEO" record, and the next merge restored it: the CEO was re-assessed and saved on every load.
+ const url='https://apicvr.dk/api/v1/27468624';
+ const registry={id:'registry-example-anna',name:'Anna Marie Berg',publicName:'Anna Marie Berg',title:'Administrerende direktør',organization:'Example A/S',publicNameUrl:url,companyContactSource:'registry',identityStatus:'confirmed',identitySource:'public',corporateRoleEvidence:{version:1,sourceKind:'registry',url,company:'Example A/S',title:'Administrerende direktør',quote:'Anna Marie Berg, Administrerende direktør, Example A/S',checkedAt:'2026-11-25T21:00:00.000Z'}};
+ const linkedIn={id:'registry-example-anna',name:'Anna Berg',publicName:'Anna Berg',title:'CEO',organization:'Example A/S',publicNameUrl:'https://dk.linkedin.com/in/anna-berg',publicLinkedinUrl:'https://dk.linkedin.com/in/anna-berg',companyContactSource:'public_identity',identityStatus:'confirmed',identitySource:'public',corporateRoleEvidence:registry.corporateRoleEvidence};
+ for(const rows of [[registry,linkedIn],[linkedIn,registry]]){
+  const merged=D.mergeBuyerPool([structuredClone(rows[0])],[structuredClone(rows[1])],{decisionMakers:'CEO'});
+  const state={selectedProspects:[{company:'Example A/S',domain:'example.dk',buyerSearchMode:'user_selected_target',evidence:[],people:merged}]};
+  const once=D.normalizeDiscoveryState(state),person=once.selectedProspects[0].people[0];
+  assert.ok(person.publicName&&person.publicNameUrl,'loading keeps a sourced name: '+JSON.stringify([merged[0].title,merged[0].publicName,merged[0].publicNameUrl]));
+  assert.equal(person.publicNameUrl,merged[0].publicNameUrl);assert.equal(person.publicName,merged[0].publicName);
+  const text=JSON.stringify(once);assert.equal(JSON.stringify(D.normalizeDiscoveryState(JSON.parse(text))),text);
+ }
+});
