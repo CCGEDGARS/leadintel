@@ -140,19 +140,22 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
  status='Evidence was thin for '+thin.length+(thin.length===1?' company':' companies')+'. Reading more official pages…';render();
  // Each row is rescored right after its own deepen (Codex P2, 15 Dec 2026): a cancel or
  // deadline mid-list must never leave earlier rows with deep pages but a stale evidence key,
- // which would hide their valid round-one score as "Awaiting score".
- for(const row of thin){
+ // which would hide their valid round-one score as "Awaiting score". Rows are reacquired by id
+ // at every step because persist() replaces the snapshot with a normalized copy on saved scans.
+ const current=id=>snapshot.rows.find(r=>r.id===id);
+ for(const id of thin.map(row=>row.id)){
    if(!active())return;
+   const row=current(id);if(!row)continue;
    const before=row.deepPages;
    let added=0;
    try{added=await runner.deepen(row,{signal,isCurrent:active});}
    catch{return;}
    if(!added)continue;
    persist();
-   const candidate={...S.fitCandidate(row),id:row.id};
+   const candidate={...S.fitCandidate(current(id)||row),id};
    if(!candidate.domain)continue;
    try{await runAssessment([candidate]);}
-   catch(error){row.deepPages=before;persist();return;}
+   catch(error){const fresh=current(id);if(fresh)fresh.deepPages=before;persist();return;}
  }
 }
 function linkDescription(row){return row.description&&S.safeUrl(row.descriptionSourceUrl)?'<a href="'+esc(row.descriptionSourceUrl)+'" target="_blank" rel="noopener noreferrer">Description source ↗</a>':'';}

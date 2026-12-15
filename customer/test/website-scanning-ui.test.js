@@ -451,10 +451,14 @@ test('each thin row is rescored right after its own deepen, so an interruption c
  w.localStorage.setItem(key,JSON.stringify({profile:{companyName:'Seller'},targetMarkets:['Denmark'],answers,market:{campaignRequirements:'Prioritize steel contractors.'}}));
  const page='The company rents certified welders to Danish steel contractors for peak loads. '.repeat(5);
  const events=[];
+ // A SAVED scan (not a draft): persist() then replaces the snapshot with a normalized copy
+ // after every checkpoint, which detached the later rows (Codex P2, 15 Dec 2026).
+ const state=JSON.parse(w.localStorage.getItem(key));
+ state.websiteScans={activeId:'scan-deep',items:[{id:'scan-deep',url:'https://list.example/',createdAt:new Date().toISOString(),scopedBuyers:true,rows:[
+   {id:'a',name:'Alpha Tools',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:'Alpha Tools.',selected:true,sourceUrl:'https://list.example/',quote:'Alpha Tools'},
+   {id:'b',name:'Beta Steel',website:'https://beta.example/',identityUrl:'https://beta.example/',identityStatus:'verified',officialText:'Beta Steel.',selected:true,sourceUrl:'https://list.example/',quote:'Beta Steel'}]}]};
+ w.localStorage.setItem(key,JSON.stringify(state));
  w.fetch=async(path,options)=>{
-   if(path.includes('/websites/contacts'))return {ok:true,json:async()=>({url:'https://list.example/',fastResearch:true,rows:[
-     {id:'a',name:'Alpha Tools',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:'Alpha Tools.',selected:true},
-     {id:'b',name:'Beta Steel',website:'https://beta.example/',identityUrl:'https://beta.example/',identityStatus:'verified',officialText:'Beta Steel.',selected:true}]})};
    if(path.includes('/scrape')){
      const url=JSON.parse(options.body).url,host=new w.URL(url).host;events.push('read:'+url);
      if(url==='https://alpha.example/'||url==='https://beta.example/')return {ok:true,json:async()=>({data:{metadata:{title:host},markdown:'Short.',links:['https://'+host+'/services/']}})};
@@ -464,12 +468,14 @@ test('each thin row is rescored right after its own deepen, so an interruption c
    const domain=body.prompt.includes('alpha.example')?'alpha.example':'beta.example';events.push('ai:'+domain);
    return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain,fit:70,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q','reason':'The services page shows absorbable rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})};
  };
- await wait();d.querySelector('#website-scanning-open').click();
- const input=d.querySelector('#website-scanning-url');input.value='https://list.example';input.dispatchEvent(new w.Event('input',{bubbles:true}));
- d.querySelector('[data-scan-action="scan"]').click();
- for(let i=0;i<60&&d.querySelectorAll('.website-scan-score-cell strong').length<2;i++)await wait();
- assert.equal(d.querySelectorAll('.website-scan-score-cell .company-row-score strong').length,2);
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&d.querySelectorAll('.website-scan-score-cell .company-row-score strong').length<2;i++)await wait();
+ const cells=[...d.querySelectorAll('.website-scan-score-cell .company-row-score strong')].map(n=>n.textContent);
+ assert.deepEqual(cells,['70/100','70/100'],'both saved rows show a current deepened score');
  const alphaAi=events.indexOf('ai:alpha.example'),betaRead=events.findIndex(e=>e.startsWith('read:https://beta.example/services'));
  assert.ok(alphaAi>=0&&betaRead>alphaAi,'Alpha must be rescored before Beta\'s deep pages are read: '+JSON.stringify(events));
+ const savedRows=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows;
+ assert.deepEqual(savedRows.map(r=>r.deepPages.length),[1,1],'deep pages of every row survive the saved-scan checkpoints');
  w.close();
 });
