@@ -388,8 +388,51 @@ test('relevant official links keep operating pages, drop legal/media/foreign lin
  assert.equal(candidate.evidence[1].url,'https://alpha.example/services');
  const snap=S.normalizeSnapshot({rows:[{...row,id:'one',deepPages:[{url:'https://alpha.example/a',text:'x'.repeat(5000)},{url:'https://alpha.example/b',text:'short'},{url:'https://alpha.example/c',text:'y'.repeat(300)},{url:'https://alpha.example/d',text:'z'.repeat(300)},{url:'https://alpha.example/e',text:'w'.repeat(300)}],fitLinks:links}]});
  assert.equal(snap.rows[0].deepPages.length,3,'deep pages are capped at three and short reads dropped');
- assert.equal(snap.rows[0].deepPages[0].text.length,3500);
  assert.equal(snap.rows[0].fitLinks.length,6);
+ // Storage review, 15 Dec 2026: a saved deep page keeps its URL and a fingerprint, never the text.
+ const stored=JSON.parse(JSON.stringify(snap.rows[0].deepPages));
+ assert.ok(stored.every(p=>p.text===undefined&&/^[0-9a-f]+-[0-9a-f]+-\d+$/.test(p.digest)),'no page text is persisted: '+JSON.stringify(stored).slice(0,200));
+ assert.ok(JSON.stringify(stored).length<400,'three saved deep pages cost a few hundred bytes, not 10 KB');
+ assert.equal(stored[0].digest.split('-')[2],'3500','the fingerprint covers the capped 3,500-character text');
+ const restored={...row,deepPages:stored};
+ assert.equal(S.fitCandidate(restored).evidence.find(e=>e.url==='https://alpha.example/a').text.length,3500,'the same session still scores on the page text kept in memory');
+ assert.equal(S.deepTextMissing(restored),false);
+ assert.equal(S.deepTextMissing({...row,deepPages:[{url:'https://alpha.example/zz',digest:'1-2-300'}]}),true,'a fingerprint with no text in memory needs a re-read');
+});
+
+test('a deepened score survives a reload with no stored page text, and a rescore re-reads the pages',async()=>{
+ const h=deepFailureHarness({thin:true}),{w,d,key,aiCalls,reads}=h;
+ // A thin homepage gives round one no readable evidence, so the only AI call is the deeper rescore.
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ const saved=w.localStorage.getItem(key);
+ const row=JSON.parse(saved).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,72,'the deeper pass scored the company');
+ assert.equal(row.deepPages.length,1);
+ assert.ok(!saved.includes('The services page describes steel contracting crews for Danish projects. '.repeat(6).trim()),'the full deep page body is not in the saved workspace (only the fit score\'s short cited quote)');
+ w.close();
+ // A fresh page load: a new module instance has no in-memory text, only the saved fingerprint.
+ delete require.cache[require.resolve('../website-scanning.js')];
+ const h2=deepFailureHarness({thin:true});
+ h2.w.localStorage.setItem(key,saved);
+ await wait();h2.w.LeadIntelWebsiteScanUI.refresh();h2.d.querySelector('#website-scanning-open').click();
+ await wait();
+ assert.equal(h2.d.querySelector('.website-scan-score-cell .company-row-score strong').textContent,'72/100','the saved deepened score still shows after the reload');
+ h2.d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<40;i++)await wait();
+ assert.equal(h2.aiCalls.length,0,'the cached deepened score is reused: no AI call');
+ assert.equal(h2.reads.length,0,'and no page read');
+ // A project change forces a rescore: the deep page is read again, never scored from a fingerprint.
+ const state=JSON.parse(h2.w.localStorage.getItem(key));state.answers.priority_offers='Steel manufacturing';h2.w.localStorage.setItem(key,JSON.stringify(state));
+ h2.onFirstAi=(win,prompt)=>{assert.match(prompt,/The services page describes steel contracting crews/,'the rescore prompt carries the re-read page text');return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:75,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The services page shows steel contracting crews that need steel manufacturing.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})};};
+ h2.w.dispatchEvent(new h2.w.CustomEvent('leadintel:workspace-changed'));await wait();
+ h2.d.querySelector('#website-scanning-open')?.click();await wait();
+ h2.d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ assert.ok(h2.reads.some(url=>url.endsWith('/services')),'the deep page is re-read for the rescore: '+JSON.stringify(h2.reads));
+ assert.equal(JSON.parse(h2.w.localStorage.getItem(key)).websiteScans.items[0].rows[0].assessment.buyerFit.fit,75);
+ h2.w.close();
 });
 
 test('a thin fit round reads more official pages automatically and rescores once on the new evidence',async()=>{

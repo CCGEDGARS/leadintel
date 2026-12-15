@@ -68,7 +68,7 @@ function scanProfile(main=read()){
 }
 function fitHtml(row,key,profile){
  const saved=row.assessment,candidate=S.fitCandidate(row);
- const matches=key&&candidate&&saved?.key===key&&saved.evidenceKey===root.LeadIntelDiscovery.fitEvidenceKey(candidate);
+ const matches=key&&candidate&&saved?.key===key&&saved.evidenceKey===S.fitEvidenceKey(row,root.LeadIntelDiscovery);
  const fit=matches?saved.buyerFit:null;
  if(!fit){
    const reason=!key?'Add an offer and target customer in Profile to assess fit.':
@@ -101,14 +101,17 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
  const active=()=>isCurrent()&&!signal.aborted&&snapshot?.id===scanId&&key===engine.fitProjectKey(scanProfile()||{});
  const pending=[];
  for(const row of rows){
-   const candidate=S.fitCandidate(row);if(!candidate)continue;
-   const evidenceKey=engine.fitEvidenceKey(candidate);
-   if(row.assessment?.key===key&&row.assessment?.evidenceKey===evidenceKey&&row.assessment.buyerFit)continue;
-   pending.push({...candidate,id:row.id});
+   if(!S.fitCandidate(row))continue;
+   if(row.assessment?.key===key&&row.assessment?.evidenceKey===S.fitEvidenceKey(row,engine)&&row.assessment.buyerFit)continue;
+   // Deep page text is not stored. A row that must be rescored after a reload starts again from
+   // its round-one evidence and the deeper pass re-reads its pages, instead of scoring on less
+   // evidence than its fingerprint claims (storage review, 15 Dec 2026).
+   if(S.deepTextMissing(row))row.deepPages=[];
+   pending.push({...S.fitCandidate(row),id:row.id});
  }
  const saveResult=(candidate,issue)=>{
    const target=snapshot.rows.find(r=>r.id===candidate.id);
-   if(target)target.assessment={key,evidenceKey:engine.fitEvidenceKey(candidate),buyerFit:candidate.buyerFit||null,issue:issue||candidate.buyerFitIssue||'Fit check unavailable. Check fit again.'};
+   if(target)target.assessment={key,evidenceKey:S.fitEvidenceKey(target,engine),buyerFit:candidate.buyerFit||null,issue:issue||candidate.buyerFitIssue||'Fit check unavailable. Check fit again.'};
  };
  // A row whose deeper attempt failed keeps its round-one score and stays retriable on the next
  // explicit fit check (Codex P2, 15 Dec 2026), so an empty pending list alone must not end the run.

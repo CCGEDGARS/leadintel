@@ -40,7 +40,30 @@ function selectedRows(rows,{fitOnly=false,verifiedOnly=false}={}){return rows.fi
 const BRIEF_KEYS=['whatTheyDo','businessModel','size','founded','headquarters','phones','ownership'];
 function normalizeBrief(b){if(!b||typeof b!=='object')return null;const fields={};for(const k of BRIEF_KEYS){const f=b.fields?.[k];const url=safeUrl(f?.url);if(f&&url&&clean(f.text))fields[k]={text:clean(f.text).slice(0,400),quote:clean(f.quote).slice(0,600),url,evidenceKind:clean(f.evidenceKind).slice(0,40)};}
  return {version:clean(b.version).slice(0,60),checkedAt:clean(b.checkedAt).slice(0,40),status:b.status==='complete'?'complete':'partial',fields,ownershipSignals:(Array.isArray(b.ownershipSignals)?b.ownershipSignals:[]).slice(0,5).map(s=>({url:safeUrl(s.url),title:clean(s.title).slice(0,200),quote:clean(s.quote).slice(0,500)})).filter(s=>s.url),gaps:(Array.isArray(b.gaps)?b.gaps:[]).slice(0,8).map(g=>clean(g).slice(0,300)),receipts:(Array.isArray(b.receipts)?b.receipts:[]).slice(0,12).map(r=>({provider:clean(r.provider).slice(0,40),operation:clean(r.operation).slice(0,20),status:clean(r.status).slice(0,20),results:Number(r.results)||0}))};}
-function normalizeSnapshot(value={}){return {scopedBuyers:value.scopedBuyers===true,fastResearch:value.fastResearch===true,id:clean(value.id).slice(0,100),url:safeUrl(value.url),name:clean(value.name).slice(0,100),createdAt:clean(value.createdAt).slice(0,40),status:value.status==='running'?'interrupted':['complete','canceled','error','interrupted'].includes(value.status)?value.status:'complete',notice:clean(value.notice).slice(0,1500),fitAllowed:value.fitAllowed!==false,fitOnly:false,retainSavedContacts:value.retainSavedContacts??(!value.managementLimit&&Boolean(value.rows?.some?.(row=>row.crmId))),managementLimit:Number.isInteger(value.managementLimit)&&value.managementLimit>=1&&value.managementLimit<=10?value.managementLimit:10,rows:(Array.isArray(value.rows)?value.rows:[]).slice(0,MAX_COMPANIES).map((r,i)=>({id:clean(r.id)||'scan-'+i,description:clean(r.description).slice(0,400),descriptionQuote:clean(r.descriptionQuote).slice(0,700),descriptionSourceUrl:safeUrl(r.descriptionSourceUrl||r.sourceUrl),rankedBuyers:r.rankedBuyers===true,buyersRunKey:/^[a-zA-Z0-9-]{1,100}$/.test(r.buyersRunKey||'')?r.buyersRunKey:'',contactsJobId:clean(r.contactsJobId).slice(0,100),name:clean(r.name).slice(0,180),website:safeUrl(r.website),sourceUrl:safeUrl(r.sourceUrl),quote:clean(r.quote).slice(0,700),person:clean(r.person).slice(0,180),fit:['match','exclude'].includes(r.fit)?r.fit:'unknown',fitReason:clean(r.fitReason).slice(0,500),identityStatus:['verified','unresolved'].includes(r.identityStatus)?r.identityStatus:'unchecked',identityEvidence:clean(r.identityEvidence).slice(0,500),selected:r.selected!==false,crmId:clean(r.crmId).slice(0,100),identityUrl:safeUrl(r.identityUrl),brief:normalizeBrief(r.brief),officialText:String(r.officialText||'').slice(0,4500),fitLinks:(Array.isArray(r.fitLinks)?r.fitLinks:[]).map(safeUrl).filter(Boolean).slice(0,6),deepPages:(Array.isArray(r.deepPages)?r.deepPages:[]).map(p=>({url:safeUrl(p?.url),text:String(p?.text||'').slice(0,3500)})).filter(p=>p.url&&p.text.length>=200).slice(0,3),assessment:r.assessment&&typeof r.assessment.key==='string'?r.assessment:null}))};}
+function normalizeSnapshot(value={}){return {scopedBuyers:value.scopedBuyers===true,fastResearch:value.fastResearch===true,id:clean(value.id).slice(0,100),url:safeUrl(value.url),name:clean(value.name).slice(0,100),createdAt:clean(value.createdAt).slice(0,40),status:value.status==='running'?'interrupted':['complete','canceled','error','interrupted'].includes(value.status)?value.status:'complete',notice:clean(value.notice).slice(0,1500),fitAllowed:value.fitAllowed!==false,fitOnly:false,retainSavedContacts:value.retainSavedContacts??(!value.managementLimit&&Boolean(value.rows?.some?.(row=>row.crmId))),managementLimit:Number.isInteger(value.managementLimit)&&value.managementLimit>=1&&value.managementLimit<=10?value.managementLimit:10,rows:(Array.isArray(value.rows)?value.rows:[]).slice(0,MAX_COMPANIES).map((r,i)=>({id:clean(r.id)||'scan-'+i,description:clean(r.description).slice(0,400),descriptionQuote:clean(r.descriptionQuote).slice(0,700),descriptionSourceUrl:safeUrl(r.descriptionSourceUrl||r.sourceUrl),rankedBuyers:r.rankedBuyers===true,buyersRunKey:/^[a-zA-Z0-9-]{1,100}$/.test(r.buyersRunKey||'')?r.buyersRunKey:'',contactsJobId:clean(r.contactsJobId).slice(0,100),name:clean(r.name).slice(0,180),website:safeUrl(r.website),sourceUrl:safeUrl(r.sourceUrl),quote:clean(r.quote).slice(0,700),person:clean(r.person).slice(0,180),fit:['match','exclude'].includes(r.fit)?r.fit:'unknown',fitReason:clean(r.fitReason).slice(0,500),identityStatus:['verified','unresolved'].includes(r.identityStatus)?r.identityStatus:'unchecked',identityEvidence:clean(r.identityEvidence).slice(0,500),selected:r.selected!==false,crmId:clean(r.crmId).slice(0,100),identityUrl:safeUrl(r.identityUrl),brief:normalizeBrief(r.brief),officialText:String(r.officialText||'').slice(0,4500),fitLinks:(Array.isArray(r.fitLinks)?r.fitLinks:[]).map(safeUrl).filter(Boolean).slice(0,6),deepPages:storedDeepPages(r.deepPages),assessment:r.assessment&&typeof r.assessment.key==='string'?r.assessment:null}))};}
+// Deep page text is never persisted (storage review, 15 Dec 2026): up to 3 x 3.5 KB per row across
+// 50 rows and 5 saved scans is ~2.6 MB of raw text inside the workspace body every save stringifies.
+// A saved deep page keeps its URL and a fingerprint of the text the score was made on; the text
+// itself stays in this session's memory, and a fit check that needs it again re-reads the page.
+const deepText=new Map();
+function textDigest(text){let a=2166136261,b=5381;for(const char of String(text)){a=Math.imul(a^char.charCodeAt(0),16777619);b=Math.imul(b,33)^char.charCodeAt(0);}return (a>>>0).toString(16)+'-'+(b>>>0).toString(16)+'-'+String(text).length;}
+function deepPageText(page){const text=String(page?.text||'');if(text)return text;const cached=deepText.get(page?.url);return cached&&cached.digest===page?.digest?cached.text:'';}
+function storedDeepPages(pages){
+ return (Array.isArray(pages)?pages:[]).map(p=>{
+   const url=safeUrl(p?.url),text=String(p?.text||'').slice(0,3500);
+   if(url&&text.length>=200){const digest=textDigest(text);deepText.set(url,{digest,text});return {url,digest};}
+   return {url,digest:/^[0-9a-f]+-[0-9a-f]+-\d+$/.test(String(p?.digest||''))?String(p.digest):''};
+ }).filter(p=>p.url&&p.digest).slice(0,3);
+}
+function deepTextMissing(row){return (Array.isArray(row?.deepPages)?row.deepPages:[]).some(p=>!deepPageText(p));}
+// The cached-score key covers the round-one evidence plus each deep page's fingerprint, so a saved
+// deepened score still matches after a reload without the page text being stored. Rows without deep
+// pages keep exactly the engine's key, so no existing score is invalidated.
+function fitEvidenceKey(row,engine){
+ const base=fitCandidate({...row,deepPages:[]});if(!base)return '';
+ const deep=(Array.isArray(row.deepPages)?row.deepPages:[]).map(p=>p.url+'#'+(p.digest||textDigest(deepPageText(p))));
+ return engine.fitEvidenceKey(base)+(deep.length?'|deep:'+deep.join(','):'');
+}
 function fitCandidate(row){
  const host=domain(row.website);
  if(!host||row.identityStatus!=='verified'||domain(row.identityUrl)!==host)return null;
@@ -51,7 +74,7 @@ function fitCandidate(row){
  };
  add(row.identityUrl,row.officialText);
  for(const field of Object.values(row.brief?.fields||{}))if(field.evidenceKind==='official_page')add(field.url,field.quote);
- for(const page of Array.isArray(row.deepPages)?row.deepPages:[])add(page.url,page.text);
+ for(const page of Array.isArray(row.deepPages)?row.deepPages:[])add(page.url,deepPageText(page));
  const evidence=Array.from(pages,([url,parts])=>({url,title:row.name,text:parts.join('\n'),sourceRead:true,evidenceKind:'source_excerpt'}));
  return {company:row.name,domain:host,website:row.website,evidence};
 }
@@ -118,7 +141,8 @@ function createRunner(providers){
  async deepen(row,options={}){
   const host=domain(row.identityUrl);
   if(!host||row.identityStatus!=='verified')return 0;
-  const pages=(Array.isArray(row.deepPages)?row.deepPages:[]).slice();
+  // A saved page whose text is no longer in memory counts as unread, so it is read again.
+  const pages=(Array.isArray(row.deepPages)?row.deepPages:[]).filter(p=>deepPageText(p)).map(p=>({url:p.url,text:deepPageText(p)}));
   const read=new Set(pages.map(p=>p.url).concat(row.identityUrl));
   let links=(Array.isArray(row.fitLinks)?row.fitLinks:[]).filter(url=>!read.has(url)&&!read.has(url+'/'));
   if(!links.length&&!(row.fitLinks||[]).length){
@@ -135,10 +159,10 @@ function createRunner(providers){
       const landed=safeUrl(page.url)||url;
       if(domain(landed)!==host)continue;
       const text=String(page.text||'').slice(0,3500);
-      if(text.length>=200&&!pages.some(p=>p.url===landed))pages.push({url:landed,text});
+      if(text.length>=200&&!pages.some(p=>p.url===landed)){pages.push({url:landed,text});deepText.set(landed,{digest:textDigest(text),text});}
     }catch(error){assert(options);options.onFailure?.(String(error?.message||'Official page read failed.').slice(0,200));}
   }
-  row.deepPages=pages;
+  row.deepPages=pages.map(p=>({url:p.url,text:p.text,digest:textDigest(p.text)}));
   return pages.length-before;
  }
  };
@@ -165,5 +189,5 @@ function placeSavedScan(items,snapshot,{limit=5,evictId=''}={}){
  const kept=next.filter(v=>v.id!==evictId);
  return kept.length<=limit?{ok:true,items:kept,evicted:evictId}:{ok:false,items:list,evicted:'',reason:'changed'};
 }
-return {oldestSavedScan,placeSavedScan,fitCandidate,relevantOfficialLinks,parseScanResponse:parseJson,scanCoverage,MAX_COMPANIES,MAX_SOURCE_CHARS,safeUrl,domain,companyWebsite,parseExtraction,assessIdentity,selectedRows,normalizeSnapshot,bounded,buildPrompt,createRunner};
+return {oldestSavedScan,placeSavedScan,fitCandidate,fitEvidenceKey,deepTextMissing,storedDeepPages,relevantOfficialLinks,parseScanResponse:parseJson,scanCoverage,MAX_COMPANIES,MAX_SOURCE_CHARS,safeUrl,domain,companyWebsite,parseExtraction,assessIdentity,selectedRows,normalizeSnapshot,bounded,buildPrompt,createRunner};
 });
