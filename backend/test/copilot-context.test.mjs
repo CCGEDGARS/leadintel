@@ -65,6 +65,40 @@ test('integration context exposes safe provider state and timestamps without key
   assert.match(serialized,/openai/i);assert.match(serialized,/apollo/i);assert.match(serialized,/gmail/i);assert.match(serialized,/firecrawl/i);assert.doesNotMatch(serialized,/FIRECRAWL-PRIVATE/);
 });
 
+// Owner request, 15 Dec 2026: Ask LeadIntel must know what market research found,
+// not only how many sources it saved, and must know when (and why) it went stale.
+test('research context carries evidence content, extracted pages first, and names why stale research is stale',async()=>{
+  class ResearchDB extends FakeDB{
+    first(sql,args){
+      if(/customer_workspace_state/i.test(sql))return {workspace_id:args[0],schema_version:1,version:7,payload_json:JSON.stringify({
+        main:{website:'https://safe.example',targetMarkets:['Denmark'],profile:{company:'Safe Industries'},market:{
+          researchContextStale:true,
+          lastResearchAt:'2026-12-10T09:00:00Z',
+          researchStatus:'complete',
+          researchVerification:{provider:'gemini',status:'complete',summary:'Sources agree on steel demand growth in Denmark.',verifiedAt:'2026-12-10T09:05:00Z'},
+          researchResults:[
+            {title:'Search-only snippet',description:'Snippet about Danish construction '.repeat(30),url:'https://news.example/a',date:'2026-11-01',market:'Denmark'},
+            {title:'Extracted market page',description:'Danish steel fabricators are expanding capacity.',text:'Full page text',url:'https://news.example/b?token=1',date:'2026-11-20',market:'Denmark',extractedAt:'2026-12-10T09:01:00Z',verification:{relevance:'high'}}
+          ],
+          opportunities:[{name:'Capacity expansion',summary:'Fabricators adding halls',evidence:[{url:'https://news.example/b'}]}]
+        }}
+      }),updated_at:'2026-12-10T10:00:00Z'};
+      return super.first(sql,args);
+    }
+  }
+  const context=await buildCopilotWorkspaceContext({DB:new ResearchDB()},{workspaceId:'w1',role:'owner',currentScreen:{step:4,label:'Market Strategy'}});
+  assert.equal(context.research.stale,true);
+  assert.equal(context.research.staleReason,'profile_or_strategy_changed_since_research_ran');
+  assert.equal(context.research.evidence.length,2);
+  assert.equal(context.research.evidence[0].title,'Extracted market page','extracted pages rank before search-only snippets');
+  assert.equal(context.research.evidence[0].pageExtracted,true);
+  assert.equal(context.research.evidence[0].aiRelevance,'high');
+  assert.equal(context.research.evidence[0].url,'https://news.example/b','query strings are stripped from evidence urls');
+  assert.ok(context.research.evidence[1].summary.length<=360,'evidence summaries are bounded');
+  assert.equal(context.research.evidenceOmitted,0);
+  assert.match(context.research.verification.summary,/steel demand growth/);
+});
+
 test('context is bounded before model use by truncating large arrays and text',async()=>{
   const context=await buildCopilotWorkspaceContext({DB:new FakeDB()},{workspaceId:'w1',role:'owner',currentScreen:{step:4,label:'Market Strategy'}});
   assert.ok(context.signals.length<=20);

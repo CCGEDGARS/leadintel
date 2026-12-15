@@ -108,11 +108,20 @@ function marketResearchSummary(market,items,historical){
   // reads the same sizing result the research report shows instead of re-deriving it.
   const sizing=customerEstimate.forRun(market);
   const sized=sizing?{status:clean(sizing.status,40),label:clean(customerEstimate.label(sizing),300),...(sizing.status==='insufficient'?{reason:clean(sizing.reason,240)}:{period:clean(sizing.period,40),scope:{market:clean(sizing.scope?.market,90),customer:clean(sizing.scope?.customer,360)},sources:array(sizing.sources,5).map(row=>clean(row.url,500)).filter(Boolean)})}:null;
+  // Research content, not only counts (owner request, 15 Dec 2026): the top
+  // collected evidence rows, extracted pages first, so Ask LeadIntel can answer
+  // "what did my market research find" from the same sources the report shows.
+  const evidenceRows=[...array(market.researchResults)].sort((a,b)=>(b?.extractedAt?1:0)-(a?.extractedAt?1:0)).slice(0,MAX_RESEARCH).map(row=>{
+    const value=object(redactProtectedData(row));
+    return {title:clean(value.title,240),summary:clean(value.description||value.text,360),url:publicEvidenceUrl(value.url),date:clean(value.date,40),market:clean(value.market,120),pageExtracted:Boolean(value.extractedAt),aiRelevance:clean(value.verification?.relevance,40)};
+  });
   return {items,count:opportunities.length,...(sized?{customerEstimate:sized}:{}),omitted:Math.max(0,opportunities.length-items.length),
+    evidence:evidenceRows,evidenceOmitted:Math.max(0,array(market.researchResults).length-evidenceRows.length),
     sourceCount:array(market.researchResults).length,status:clean(market.researchStatus,40)||'not_run',stale:historical,
+    ...(historical?{staleReason:'profile_or_strategy_changed_since_research_ran'}:{}),
     lastRunAt:clean(market.lastResearchAt,40),completedAt:market.researchExecution?.completedAt||null,
     reports:{count:reports.length,items:reports.map(row=>({id:clean(row.id,160),mode:clean(row.mode,40),status:clean(row.status,40),savedAt:clean(row.createdAt,40),researchedAt:clean(row.researchedAt,40),sourceCount:row.sources.length}))},
-    verification:{provider:clean(verification.provider,40),status:clean(verification.status,40)||'not_run',checkedAt:clean(verification.verifiedAt,40),coverage:Object.fromEntries(['supplied','eligible','reviewed','omitted','unreviewed'].map(key=>[key,Number.isFinite(Number(verification.coverage?.[key]))?Number(verification.coverage[key]):null]))},
+    verification:{provider:clean(verification.provider,40),status:clean(verification.status,40)||'not_run',summary:clean(verification.summary,600),checkedAt:clean(verification.verifiedAt,40),coverage:Object.fromEntries(['supplied','eligible','reviewed','omitted','unreviewed'].map(key=>[key,Number.isFinite(Number(verification.coverage?.[key]))?Number(verification.coverage[key]):null]))},
     errors:array(market.researchErrors,12).map(row=>({provider:clean(row.provider,40),category:reason(row.message)})),
     receiptsOmitted:Math.max(0,receipts.length-20),receipts:receipts.slice(0,20).map(row=>({provider:clean(row.provider,40),status:clean(row.status,40),phase:clean(row.phase,80)}))};
 }
