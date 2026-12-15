@@ -416,7 +416,11 @@
     if(typeof root.Worker!=='function'||!root.LeadIntelWorkspacePatch)return null;
     const baseReady=patchCodec==='workspace-patch-v1'&&patchBase&&patchBase.workspaceId===workspaceId&&patchBase.version===Number(next.version);
     try{
-      const prepared=await runCodec('prepareWorkspaceSaveBody',{workspaceId,next,patchWanted:baseReady,baseText:baseReady&&typeof patchBase.text==='string'?patchBase.text:null});
+      // A base acknowledged through the page fallback is held as an object
+      // (text null); serialize it once here or the worker could not patch and
+      // a workspace over the wire limit would fail although a patch exists.
+      const baseText=baseReady?(typeof patchBase.text==='string'&&patchBase.text?patchBase.text:patchBase.restored?JSON.stringify(patchBase.restored):null):null;
+      const prepared=await runCodec('prepareWorkspaceSaveBody',{workspaceId,next,patchWanted:baseReady,baseText});
       if(typeof prepared?.fullBody!=='string')return null;
       return prepared;
     }catch{return null;}

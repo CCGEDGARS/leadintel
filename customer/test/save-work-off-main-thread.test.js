@@ -150,3 +150,38 @@ test('a rejected worker patch falls back to the full body in the same save',asyn
   assert.equal(budget.restoreFromSync(serverState.payload).main.website,'resend.example');
  }finally{await Promise.all(workers.map(worker=>worker.terminate()));}
 });
+
+// Codex P2 on PR 1304: one worker preparation failure made the page fallback
+// hold its acknowledged base as an object (text null), so the next worker save
+// could not patch and sent the full body again.
+test('a save after a one-off worker failure still patches from the fallback-acknowledged base',async()=>{
+ const base=serverPayload(),values=localValues(base),workers=[];
+ const wires=[];let serverState={version:7,payload:base};
+ const root=load(values,async(input,options)=>{
+  if((options?.method||'GET')==='GET')return Response.json({...serverState,patch_codec:'workspace-patch-v1'});
+  const sent=JSON.parse(options.body);wires.push(sent);
+  if(patchTools.isPatch(sent.payload)){
+   const rebuilt=patchTools.applyPatch(budget.restoreFromSync(serverState.payload),sent.payload);
+   assert.equal(await patchTools.hash(rebuilt),sent.payload.target);
+   serverState={version:sent.version+1,payload:rebuilt};
+  }else serverState={version:sent.version+1,payload:sent.payload};
+  return Response.json({saved:true,version:serverState.version});
+ });
+ const Real=realWorker(workers);let failSaveBody=true;
+ root.Worker=class extends Real{
+  postMessage(job){
+   if(job.operation==='prepareWorkspaceSaveBody'&&failSaveBody){failSaveBody=false;setImmediate(()=>this.onmessage({data:{id:job.id,error:'Worker preparation failed once'}}));return;}
+   super.postMessage(job);
+  }
+ };
+ try{
+  await root.fetch(endpoint);
+  const edited=version=>({schema_version:1,version,payload:{main:{...base.main,website:`edit-${version}.example`},discovery:base.discovery,outreach:{},delivery:{},meta:{discovery:{}}}});
+  values.set(KEYS.main,JSON.stringify({...base.main,website:'edit-7.example'}));
+  await root.fetch(endpoint,{method:'PUT',body:JSON.stringify(edited(7)),leadintelSaveIntent:true,leadintelExplicitSave:true});
+  values.set(KEYS.main,JSON.stringify({...base.main,website:'edit-8.example'}));
+  await root.fetch(endpoint,{method:'PUT',body:JSON.stringify(edited(8)),leadintelSaveIntent:true,leadintelExplicitSave:true});
+  assert.deepEqual(wires.map(wire=>patchTools.isPatch(wire.payload)),[true,true],'the save after a worker failure must patch from the base the page fallback acknowledged');
+  assert.equal(budget.restoreFromSync(serverState.payload).main.website,'edit-8.example');
+ }finally{await Promise.all(workers.map(worker=>worker.terminate()));}
+});
