@@ -143,7 +143,6 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
  // Owner, 15 Dec 2026: the fit score is the key number. When round one rests on thin official
  // evidence (only the homepage, or nothing sufficient), read up to three more official pages
  // and score once more, instead of leaving "insufficient evidence" or a one-page score standing.
- if(!active())return;
  const thin=snapshot.rows.filter(row=>{
    const candidate=S.fitCandidate(row),saved=row.assessment;
    if(!requested.has(row.id)||!candidate||!saved)return false;
@@ -154,14 +153,30 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    return saved.buyerFit?candidate.evidence.length<=1:/insufficient/i.test(saved.issue||'');
  });
  if(!thin.length)return;
+ // Rows are reacquired by id at every step because persist() replaces the snapshot with a
+ // normalized copy on saved scans. liveScan deliberately ignores signal.aborted: a plain cancel
+ // on this same scan must still restore and mark, but a scan/project/workspace switch never
+ // touches a same-derived-id row of the replacement context (Codex P1, 15 Dec 2026).
+ const current=id=>snapshot.rows.find(r=>r.id===id);
+ const liveScan=()=>isCurrent()&&snapshot?.id===scanId&&key===engine.fitProjectKey(scanProfile()||{});
+ const queue=thin.map(row=>row.id);
+ // A cancel or deadline mid-list must leave every unvisited thin row retriable too: their cached
+ // homepage-only scores exclude them from pending, so without a marker the next explicit fit
+ // check would skip their deeper research forever (Codex P2, 15 Dec 2026). A marked row whose
+ // later deepen finds nothing left to read settles and the marker comes off.
+ const markRemaining=index=>{
+   if(!liveScan())return;let changed=false;
+   for(const id of queue.slice(index)){const fresh=current(id);if(!fresh?.assessment||fresh.assessment.key!==key||fresh.assessment.deepIssue)continue;fresh.assessment={...fresh.assessment,deepIssue:'The deeper read was interrupted before this company\'s official pages were read.'};changed=true;}
+   if(changed){persist();render();}
+ };
+ if(!active()){markRemaining(0);return;}
  status='Evidence was thin for '+thin.length+(thin.length===1?' company':' companies')+'. Reading more official pages…';render();
  // Each row is rescored right after its own deepen (Codex P2, 15 Dec 2026): a cancel or
  // deadline mid-list must never leave earlier rows with deep pages but a stale evidence key,
- // which would hide their valid round-one score as "Awaiting score". Rows are reacquired by id
- // at every step because persist() replaces the snapshot with a normalized copy on saved scans.
- const current=id=>snapshot.rows.find(r=>r.id===id);
- for(const id of thin.map(row=>row.id)){
-   if(!active())return;
+ // which would hide their valid round-one score as "Awaiting score".
+ for(let index=0;index<queue.length;index++){
+   const id=queue[index];
+   if(!active()){markRemaining(index);return;}
    const row=current(id);if(!row)continue;
    const before=row.deepPages,prior=row.assessment;
    // A failed deeper attempt restores the round-one result: the deep pages come off so the saved
@@ -170,7 +185,7 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    // The restore still runs after a plain cancel on this same scan, but never once the scan,
    // project or workspace changed, because after a switch current(id) can name an unrelated row
    // that shares the same derived id (Codex P1, 15 Dec 2026).
-   const live=()=>isCurrent()&&snapshot?.id===scanId&&key===engine.fitProjectKey(scanProfile()||{});
+   const live=liveScan;
    const restore=issue=>{if(!live())return;const fresh=current(id);if(fresh){fresh.deepPages=before;fresh.assessment=issue?{...prior,deepIssue:String(issue).slice(0,300)}:prior;persist();render();}};
    let added=0;const readIssues=[];
    try{added=await runner.deepen(row,{signal,isCurrent:active,onFailure:message=>readIssues.push(message)});}
@@ -178,7 +193,7 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    // The round-one score must come back WITH a marker, or the cache guard makes the unfinished
    // deeper research permanently unretriable (Codex P2, 15 Dec 2026). restore() checks live(),
    // so a scan/project/workspace switch still leaves the other context untouched.
-   catch(error){restore(error?.message||'Deeper research was interrupted before every page could be read.');return;}
+   catch(error){restore(error?.message||'Deeper research was interrupted before every page could be read.');markRemaining(index+1);return;}
    // A transient page-read failure is not "nothing more to read": it is stamped like a failed
    // AI call so the row stays visible and retriable (Codex P2, 15 Dec 2026). A retry that finds
    // nothing left to read and sees no failure settles: the marker comes off so later clicks
@@ -194,7 +209,7 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    if(!candidate.domain)continue;
    let failures;
    try{failures=await runAssessment([candidate]);}
-   catch(error){restore(error?.message||'Deeper research was interrupted.');return;}
+   catch(error){restore(error?.message||'Deeper research was interrupted.');markRemaining(index+1);return;}
    if(failures.has(id)){restore(failures.get(id));continue;}
    // Some pages were read and scored, others failed: keep the new score and evidence, but stamp
    // the partial failure so the unread pages stay named and retriable (Codex P2, 15 Dec 2026).

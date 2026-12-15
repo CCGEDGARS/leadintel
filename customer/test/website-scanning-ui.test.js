@@ -644,6 +644,31 @@ test('a failed deeper attempt is named on a row that has no score yet',async()=>
  w.close();
 });
 
+test('an interruption on one row leaves every unvisited thin row retriable on the next fit check',async()=>{
+ const h=deepFailureHarness({secondRow:true}),{w,d,key,aiCalls,reads}=h;
+ h.abortMidDeepRead=true;
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ let rows=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows;
+ assert.equal(rows[0].assessment.buyerFit.fit,72,'the interrupted row keeps its round-one score');
+ assert.match(rows[0].assessment.deepIssue||'',/canceled|interrupted/i,'the interrupted row is stamped');
+ assert.equal(rows[1].assessment.buyerFit.fit,72,'the unvisited row keeps its round-one score');
+ assert.match(rows[1].assessment.deepIssue||'',/interrupted/i,'the unvisited thin row is stamped retriable too');
+ h.abortMidDeepRead=false;reads.length=0;
+ h.onSecondAi=(win,prompt)=>({ok:true,json:async()=>({text:JSON.stringify({companies:['alpha.example','beta.example'].filter(domain=>prompt.includes(domain)).map(domain=>({domain,fit:78,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The services page shows steel contracting crews that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}))})})});
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<120;i++)await wait();
+ assert.ok(reads.some(url=>url.includes('beta.example/services')),'the next fit check finishes the unvisited row\'s deeper read: '+JSON.stringify(reads));
+ rows=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows;
+ assert.equal(rows[0].assessment.buyerFit.fit,78,'the interrupted row is rescored');
+ assert.equal(rows[1].assessment.buyerFit.fit,78,'the unvisited row is deepened and rescored');
+ assert.equal(rows[0].assessment.deepIssue,undefined);
+ assert.equal(rows[1].assessment.deepIssue,undefined);
+ assert.equal(rows[1].deepPages.length,1,'the unvisited row\'s deep evidence is stored');
+ w.close();
+});
+
 test('an unscored partial deeper failure survives the next check\'s reassessment and retries the page',async()=>{
  const h=deepFailureHarness({thin:true,twoLinks:true}),{w,d,key,aiCalls,reads}=h;
  h.failProjekter=true;
