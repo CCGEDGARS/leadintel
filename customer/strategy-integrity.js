@@ -144,7 +144,19 @@
   const scope=signature(state);
   return {version:1,signature:scope,approvedAt:at,...(researchBasis==='profile'&&{researchBasis,profileSignature:profileBasisSignature(scope)})};
  }
+ // status() is a pure function of the state (and the Company Brain signal rule), but each run builds the
+ // whole strategy material and hashes it in JavaScript several times (signature, saved-scope and research
+ // checks): ~265 ms on a real workspace. Opening Buyers asked 136 times with nothing changed (measured live
+ // 15 Dec: ~36 s of a 14.8 s page freeze plus follow-up frames). Remember the last answer for the same state.
+ let statusCache=null;
  function status(state={}){
+  let key;try{key=JSON.stringify(state);}catch{return computeStatus(state);}
+  const brain=globalThis.LeadIntelCompanyBrain?.unrelatedSignals;
+  if(statusCache&&statusCache.key===key&&statusCache.brain===brain)return {...statusCache.value};
+  const value=computeStatus(state);statusCache={key,brain,value};
+  return {...value};
+ }
+ function computeStatus(state={}){
   const saved=state.market?.strategyApproval;
   const profileBasis=saved?.version===1&&saved.researchBasis==='profile'&&saved.profileSignature===profileBasisSignature(saved.signature);
   const issue=requirements(state,profileBasis?'profile':'research');if(issue)return {current:false,...issue,signature:''};
