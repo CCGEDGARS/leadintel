@@ -115,8 +115,11 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
  // Retries only cover the rows this call was asked about: a deselected company must not be
  // re-read or re-assessed from another company's fit check (Codex P2, 15 Dec 2026).
  const requested=new Set(rows.map(r=>r?.id).filter(Boolean));
- const retriable=snapshot.rows.some(row=>requested.has(row.id)&&row.assessment?.key===key&&row.assessment.deepIssue&&S.fitCandidate(row));
- if(!pending.length&&!retriable)return;
+ // The marker set is taken BEFORE the preliminary reassessment: an unscored row with an
+ // outstanding deeper failure sits in pending too, and saveResult replaces its assessment
+ // without the deepIssue, which must not end its retries (Codex P2, 15 Dec 2026).
+ const marked=new Set(snapshot.rows.filter(row=>requested.has(row.id)&&row.assessment?.key===key&&row.assessment.deepIssue&&S.fitCandidate(row)).map(row=>row.id));
+ if(!pending.length&&!marked.size)return;
  if(snapshot.fitAllowed===false&&!manual){pending.forEach(c=>saveResult(c,'Company fit needs an active AI provider and enabled AI research.'));persist();return;}
  status='Comparing company evidence with your project brief and Profile answers…';render();
  const generate=async prompt=>{
@@ -146,7 +149,7 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    if(!requested.has(row.id)||!candidate||!saved)return false;
    // A row carrying a deeper failure stays retriable even when some deep pages were read:
    // deepen skips the pages it already has and fetches only the unread links (Codex P2, 15 Dec 2026).
-   if(saved.key===key&&saved.deepIssue)return true;
+   if(saved.key===key&&saved.deepIssue||marked.has(row.id))return true;
    if(row.deepPages?.length||!pending.some(c=>c.id===row.id))return false;
    return saved.buyerFit?candidate.evidence.length<=1:/insufficient/i.test(saved.issue||'');
  });

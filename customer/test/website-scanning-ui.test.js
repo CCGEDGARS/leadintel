@@ -516,6 +516,7 @@ function deepFailureHarness(opts={}){
    }
    const body=JSON.parse(options.body);aiCalls.push(body.prompt);
    if(aiCalls.length>1)return h.onSecondAi(w,body.prompt);
+   if(h.onFirstAi)return h.onFirstAi(w,body.prompt);
    const companies=['alpha.example','beta.example'].filter(domain=>body.prompt.includes(domain)).map(domain=>({domain,fit:72,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The official text shows steel contracting that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}));
    return {ok:true,json:async()=>({text:JSON.stringify({companies})})};
  };
@@ -640,6 +641,33 @@ test('a failed deeper attempt is named on a row that has no score yet',async()=>
  const text=d.querySelector('#website-scanning-results').textContent;
  assert.match(text,/Deeper research failed · 503/,'the awaiting-score cell names the failed deeper attempt');
  assert.match(text,/retries the deeper read/,'the retry guidance is shown');
+ w.close();
+});
+
+test('an unscored partial deeper failure survives the next check\'s reassessment and retries the page',async()=>{
+ const h=deepFailureHarness({thin:true,twoLinks:true}),{w,d,key,aiCalls,reads}=h;
+ h.failProjekter=true;
+ // The rescore on the one readable page completes but stays unscored, so the row keeps its
+ // deep page AND re-enters pending on the next click (buyerFit is still null).
+ const insufficient=()=>({ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:null,offerId:null,relationship:'unverified',evidenceStatus:'insufficient',reason:'Operating evidence too thin.',evidence:[]}]})})});
+ h.onFirstAi=insufficient;h.onSecondAi=insufficient;
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ let row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit,null,'the rescore on the readable page stayed unscored');
+ assert.equal(row.deepPages.length,1,'the successful read is kept');
+ assert.match(row.assessment.deepIssue||'',/503/,'the failed page is stamped');
+ h.failProjekter=false;reads.length=0;
+ const scored=fit=>({ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The projects page shows steel contracting crews that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})});
+ h.onSecondAi=()=>scored(80);
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ assert.ok(reads.some(url=>url.includes('/projekter')),'the next fit check still retries the failed page after the reassessment: '+JSON.stringify(reads));
+ row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.deepPages.length,2,'the recovered page joins the deep evidence');
+ assert.equal(row.assessment.buyerFit.fit,80,'the final score covers both deep pages');
+ assert.equal(row.assessment.deepIssue,undefined,'the settled failure marker is cleared');
  w.close();
 });
 
