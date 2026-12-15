@@ -1519,7 +1519,7 @@
       let status=outcomes.length&&outcomes.every(x=>x===outcomes[0])?outcomes[0]:'unknown';
       if(rule.excluded&&status!=='unknown')status=status==='match'?'mismatch':'match';
       const label={employees:'Headcount',turnover:'Turnover',ownership:'Ownership'}[rule.field];
-      return {label,status,mandatory:rule.mandatory,detail:label+' · '+(status==='unknown'?(rule.mandatory?'Needs verification':'Unknown'):status==='reported'?'Reported':status==='match'?'Matches project brief':rule.mandatory?'Outside required criteria':'Outside preference')+(rule.scoped?' (only for '+rule.scoped+')':''),evidence:facts[0]?{url:facts[0].url,quote:facts[0].quote}:null};
+      return {label,status,mandatory:rule.mandatory,detail:label+' · '+(status==='unknown'?(rule.mandatory?'Needs verification':'Unknown'):status==='reported'?'Reported':status==='match'?'Matches project brief':rule.mandatory?'Outside required criteria':'Outside preference')+(rule.scoped?' (only for '+rule.scoped.replace(/^for\s+/i,'')+')':''),evidence:facts[0]?{url:facts[0].url,quote:facts[0].quote}:null};
     });
   }
 
