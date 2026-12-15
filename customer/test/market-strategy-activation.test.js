@@ -116,3 +116,13 @@ test('company handoff accepts configured strategy without optional market resear
  state.market.signals=[];
  assert.ok(vm.runInNewContext(fn+';strategyHandoffModel()',context).blockers.some(x=>x.includes('No active buying signal')));
 });
+
+test('a stale opportunity-led block says the profile changed since research ran and that a rerun reconnects automatically',()=>{
+  // Owner request, 15 Dec 2026: the banner told users to run research without
+  // saying why two finished reports no longer counted.
+  assert.match(app,/changed after market research ran/);
+  assert.match(app,/reconnects and activates automatically/);
+  assert.match(app,/state\.market\.lastResearchAt/);
+  assert.match(app,/no active opportunity with a public evidence source yet/);
+  assert.match(app,/Run Market Research in Profile, then select an opportunity with a public evidence source\./);
+});

@@ -766,8 +766,19 @@ function icpActivationRequirement(icp={}){
   const prerequisite=LeadIntelMarket.strategyActivationRequirement(state,globalThis.LeadIntelTargeting?.isConfirmed?.(state));
   if(prerequisite)return prerequisite;
   if(icp.type==="opportunity-led"){
-    const available=!state.market.researchContextStale&&(state.market.opportunities||[]).some(item=>item?.active!==false&&item?.profileOnly!==true&&Array.isArray(item?.evidence)&&item.evidence.length>0);
-    return {available,reason:"Run Market Research in Profile, then select an opportunity with a public evidence source.",action:"Research & activate",target:"run-market-research"};
+    const stale=state.market.researchContextStale===true;
+    const hasResearch=(state.market.researchResults||[]).length>0;
+    const available=!stale&&(state.market.opportunities||[]).some(item=>item?.active!==false&&item?.profileOnly!==true&&Array.isArray(item?.evidence)&&item.evidence.length>0);
+    // The blocked message must say WHY earlier research no longer counts
+    // (owner request, 15 Dec 2026): research is fingerprinted against the
+    // profile it ran on, so a later profile/strategy edit disconnects it.
+    const ranDate=(value=>{const date=new Date(value||"");return Number.isFinite(date.getTime())?date.toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"}):"";})(state.market.lastResearchAt);
+    const reason=stale&&hasResearch
+      ?`Your profile or strategy changed after market research ran${ranDate?` on ${ranDate}`:""}, so that research no longer matches this profile. Run research again — this profile reconnects and activates automatically when an opportunity has a public evidence source.`
+      :hasResearch&&!available
+        ?"The saved research has no active opportunity with a public evidence source yet. Run research again, or activate an evidence-backed opportunity in Strategy."
+        :"Run Market Research in Profile, then select an opportunity with a public evidence source.";
+    return {available,reason,action:"Research & activate",target:"run-market-research"};
   }
   if(icp.type==="lookalike"||icp.type==="lookalike-led"||icp.id==="icp-reference-lookalike"){
     // Reference Customers saves independently of this module's in-memory state.
