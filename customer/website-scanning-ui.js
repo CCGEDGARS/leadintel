@@ -68,7 +68,7 @@ function scanProfile(main=read()){
 }
 function fitHtml(row,key,profile){
  const saved=row.assessment,candidate=S.fitCandidate(row);
- const matches=key&&candidate&&saved?.key===key&&saved.evidenceKey===root.LeadIntelDiscovery.fitEvidenceKey(candidate);
+ const matches=key&&candidate&&saved?.key===key&&saved.evidenceKey===S.fitEvidenceKey(row,root.LeadIntelDiscovery);
  const fit=matches?saved.buyerFit:null;
  if(!fit){
    const reason=!key?'Add an offer and target customer in Profile to assess fit.':
@@ -99,16 +99,22 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
  if(!profile||!rows.length)return;
  const key=engine.fitProjectKey(profile),scanId=snapshot.id;
  const active=()=>isCurrent()&&!signal.aborted&&snapshot?.id===scanId&&key===engine.fitProjectKey(scanProfile()||{});
- const pending=[];
+ const pending=[],rehydrate=new Set();
  for(const row of rows){
-   const candidate=S.fitCandidate(row);if(!candidate)continue;
-   const evidenceKey=engine.fitEvidenceKey(candidate);
-   if(row.assessment?.key===key&&row.assessment?.evidenceKey===evidenceKey&&row.assessment.buyerFit)continue;
-   pending.push({...candidate,id:row.id});
+   if(!S.fitCandidate(row))continue;
+   if(row.assessment?.key===key&&row.assessment?.evidenceKey===S.fitEvidenceKey(row,engine)&&row.assessment.buyerFit)continue;
+   // Deep page text is not stored. A row that must be rescored after a reload starts again from
+   // its round-one evidence and the deeper pass re-reads its pages, instead of scoring on less
+   // evidence than its fingerprint claims (storage review, 15 Dec 2026).
+   // The cleared row is queued for the deeper pass explicitly: with a homepage plus a brief page
+   // it would not look thin, and the rescore would silently replace a deeper result with a
+   // shallower one (Codex P2, 15 Dec 2026).
+   if(S.deepTextMissing(row)){row.deepPages=[];rehydrate.add(row.id);}
+   pending.push({...S.fitCandidate(row),id:row.id});
  }
  const saveResult=(candidate,issue)=>{
    const target=snapshot.rows.find(r=>r.id===candidate.id);
-   if(target)target.assessment={key,evidenceKey:engine.fitEvidenceKey(candidate),buyerFit:candidate.buyerFit||null,issue:issue||candidate.buyerFitIssue||'Fit check unavailable. Check fit again.'};
+   if(target)target.assessment={key,evidenceKey:S.fitEvidenceKey(target,engine),buyerFit:candidate.buyerFit||null,issue:issue||candidate.buyerFitIssue||'Fit check unavailable. Check fit again.'};
  };
  // A row whose deeper attempt failed keeps its round-one score and stays retriable on the next
  // explicit fit check (Codex P2, 15 Dec 2026), so an empty pending list alone must not end the run.
@@ -139,7 +145,12 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    });
    return issues;
  };
- if(pending.length)await runAssessment(pending);
+ // A cancel or the deadline can reject the preliminary assessment AFTER earlier batches saved
+ // their scores. Those homepage-only rows would then satisfy the score cache guard and never be
+ // deepened, so the thin queue is still built and marked before the error continues to the
+ // caller (Codex P2, 15 Dec 2026).
+ let preliminaryError=null;
+ if(pending.length){try{await runAssessment(pending);}catch(error){preliminaryError=error;}}
  // Owner, 15 Dec 2026: the fit score is the key number. When round one rests on thin official
  // evidence (only the homepage, or nothing sufficient), read up to three more official pages
  // and score once more, instead of leaving "insufficient evidence" or a one-page score standing.
@@ -148,11 +159,11 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    if(!requested.has(row.id)||!candidate||!saved)return false;
    // A row carrying a deeper failure stays retriable even when some deep pages were read:
    // deepen skips the pages it already has and fetches only the unread links (Codex P2, 15 Dec 2026).
-   if(saved.key===key&&saved.deepIssue||marked.has(row.id))return true;
+   if(saved.key===key&&saved.deepIssue||marked.has(row.id)||rehydrate.has(row.id))return true;
    if(row.deepPages?.length||!pending.some(c=>c.id===row.id))return false;
    return saved.buyerFit?candidate.evidence.length<=1:/insufficient/i.test(saved.issue||'');
  });
- if(!thin.length)return;
+ if(!thin.length&&!preliminaryError)return;
  // Rows are reacquired by id at every step because persist() replaces the snapshot with a
  // normalized copy on saved scans. liveScan deliberately ignores signal.aborted: a plain cancel
  // on this same scan must still restore and mark, but a scan/project/workspace switch never
@@ -169,6 +180,7 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    for(const id of queue.slice(index)){const fresh=current(id);if(!fresh?.assessment||fresh.assessment.key!==key||fresh.assessment.deepIssue)continue;fresh.assessment={...fresh.assessment,deepIssue:'The deeper read was interrupted before this company\'s official pages were read.'};changed=true;}
    if(changed){persist();render();}
  };
+ if(preliminaryError){markRemaining(0);throw preliminaryError;}
  if(!active()){markRemaining(0);return;}
  status='Evidence was thin for '+thin.length+(thin.length===1?' company':' companies')+'. Reading more official pages…';render();
  // Each row is rescored right after its own deepen (Codex P2, 15 Dec 2026): a cancel or

@@ -388,8 +388,51 @@ test('relevant official links keep operating pages, drop legal/media/foreign lin
  assert.equal(candidate.evidence[1].url,'https://alpha.example/services');
  const snap=S.normalizeSnapshot({rows:[{...row,id:'one',deepPages:[{url:'https://alpha.example/a',text:'x'.repeat(5000)},{url:'https://alpha.example/b',text:'short'},{url:'https://alpha.example/c',text:'y'.repeat(300)},{url:'https://alpha.example/d',text:'z'.repeat(300)},{url:'https://alpha.example/e',text:'w'.repeat(300)}],fitLinks:links}]});
  assert.equal(snap.rows[0].deepPages.length,3,'deep pages are capped at three and short reads dropped');
- assert.equal(snap.rows[0].deepPages[0].text.length,3500);
  assert.equal(snap.rows[0].fitLinks.length,6);
+ // Storage review, 15 Dec 2026: a saved deep page keeps its URL and a fingerprint, never the text.
+ const stored=JSON.parse(JSON.stringify(snap.rows[0].deepPages));
+ assert.ok(stored.every(p=>p.text===undefined&&/^[0-9a-f]+-[0-9a-f]+-\d+$/.test(p.digest)),'no page text is persisted: '+JSON.stringify(stored).slice(0,200));
+ assert.ok(JSON.stringify(stored).length<400,'three saved deep pages cost a few hundred bytes, not 10 KB');
+ assert.equal(stored[0].digest.split('-')[2],'3500','the fingerprint covers the capped 3,500-character text');
+ const restored={...row,deepPages:stored};
+ assert.equal(S.fitCandidate(restored).evidence.find(e=>e.url==='https://alpha.example/a').text.length,3500,'the same session still scores on the page text kept in memory');
+ assert.equal(S.deepTextMissing(restored),false);
+ assert.equal(S.deepTextMissing({...row,deepPages:[{url:'https://alpha.example/zz',digest:'1-2-300'}]}),true,'a fingerprint with no text in memory needs a re-read');
+});
+
+test('a deepened score survives a reload with no stored page text, and a rescore re-reads the pages',async()=>{
+ const h=deepFailureHarness({thin:true}),{w,d,key,aiCalls,reads}=h;
+ // A thin homepage gives round one no readable evidence, so the only AI call is the deeper rescore.
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ const saved=w.localStorage.getItem(key);
+ const row=JSON.parse(saved).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,72,'the deeper pass scored the company');
+ assert.equal(row.deepPages.length,1);
+ assert.ok(!saved.includes('The services page describes steel contracting crews for Danish projects. '.repeat(6).trim()),'the full deep page body is not in the saved workspace (only the fit score\'s short cited quote)');
+ w.close();
+ // A fresh page load: a new module instance has no in-memory text, only the saved fingerprint.
+ delete require.cache[require.resolve('../website-scanning.js')];
+ const h2=deepFailureHarness({thin:true});
+ h2.w.localStorage.setItem(key,saved);
+ await wait();h2.w.LeadIntelWebsiteScanUI.refresh();h2.d.querySelector('#website-scanning-open').click();
+ await wait();
+ assert.equal(h2.d.querySelector('.website-scan-score-cell .company-row-score strong').textContent,'72/100','the saved deepened score still shows after the reload');
+ h2.d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<40;i++)await wait();
+ assert.equal(h2.aiCalls.length,0,'the cached deepened score is reused: no AI call');
+ assert.equal(h2.reads.length,0,'and no page read');
+ // A project change forces a rescore: the deep page is read again, never scored from a fingerprint.
+ const state=JSON.parse(h2.w.localStorage.getItem(key));state.answers.priority_offers='Steel manufacturing';h2.w.localStorage.setItem(key,JSON.stringify(state));
+ h2.onFirstAi=(win,prompt)=>{assert.match(prompt,/The services page describes steel contracting crews/,'the rescore prompt carries the re-read page text');return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:75,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The services page shows steel contracting crews that need steel manufacturing.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})};};
+ h2.w.dispatchEvent(new h2.w.CustomEvent('leadintel:workspace-changed'));await wait();
+ h2.d.querySelector('#website-scanning-open')?.click();await wait();
+ h2.d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ assert.ok(h2.reads.some(url=>url.endsWith('/services')),'the deep page is re-read for the rescore: '+JSON.stringify(h2.reads));
+ assert.equal(JSON.parse(h2.w.localStorage.getItem(key)).websiteScans.items[0].rows[0].assessment.buyerFit.fit,75);
+ h2.w.close();
 });
 
 test('a thin fit round reads more official pages automatically and rescores once on the new evidence',async()=>{
@@ -500,9 +543,11 @@ function deepFailureHarness(opts={}){
  const official=name=>opts.thin?name+'.':name+' rents certified welders to Danish steel contractors for peak loads and handles on-site installation across Denmark.';
  const rows=[{id:'one',name:'Alpha Tools',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:official('Alpha Tools'),selected:true,sourceUrl:'https://list.example/',quote:'Alpha Tools'}];
  if(opts.secondRow)rows.push({id:'two',name:'Beta Steel',website:'https://beta.example/',identityUrl:'https://beta.example/',identityStatus:'verified',officialText:official('Beta Steel'),selected:true,sourceUrl:'https://list.example/',quote:'Beta Steel'});
+ for(let i=0;i<(opts.extraRows||0);i++){const n=i+3,name='Steel'+n+' Tools';rows.push({id:'r'+n,name,website:'https://c'+n+'.example/',identityUrl:'https://c'+n+'.example/',identityStatus:'verified',officialText:official(name),selected:true,sourceUrl:'https://list.example/',quote:name});}
+ const hosts=rows.map(r=>r.website.replace('https://','').replace('/',''));
  w.localStorage.setItem(key,JSON.stringify({...base,websiteScans:{activeId:'scan-one',items:[{id:'scan-one',url:'https://list.example/',createdAt:new Date().toISOString(),rows}]}}));
  const aiCalls=[],reads=[];
- const h={w,d,key,aiCalls,reads,base,failDeepReads:false,onSecondAi:()=>({ok:false,json:async()=>({error:'AI unavailable'})})};
+ const h={w,d,key,aiCalls,reads,base,hosts,failDeepReads:false,onSecondAi:()=>({ok:false,json:async()=>({error:'AI unavailable'})})};
  w.fetch=async(path,options)=>{
    if(path.includes('/scrape')){
      const url=JSON.parse(options.body).url;reads.push(url);
@@ -517,7 +562,7 @@ function deepFailureHarness(opts={}){
    const body=JSON.parse(options.body);aiCalls.push(body.prompt);
    if(aiCalls.length>1)return h.onSecondAi(w,body.prompt);
    if(h.onFirstAi)return h.onFirstAi(w,body.prompt);
-   const companies=['alpha.example','beta.example'].filter(domain=>body.prompt.includes(domain)).map(domain=>({domain,fit:72,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The official text shows steel contracting that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}));
+   const companies=hosts.filter(domain=>body.prompt.includes(domain)).map(domain=>({domain,fit:72,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The official text shows steel contracting that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}));
    return {ok:true,json:async()=>({text:JSON.stringify({companies})})};
  };
  return h;
@@ -641,6 +686,79 @@ test('a failed deeper attempt is named on a row that has no score yet',async()=>
  const text=d.querySelector('#website-scanning-results').textContent;
  assert.match(text,/Deeper research failed · 503/,'the awaiting-score cell names the failed deeper attempt');
  assert.match(text,/retries the deeper read/,'the retry guidance is shown');
+ w.close();
+});
+
+test('a deepened row whose page text was dropped is re-read even when round one no longer looks thin',async()=>{
+ const scored=fit=>(win,prompt)=>({ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The official pages show steel contracting crews that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})});
+ const h=deepFailureHarness(),{w,d,key}=h;
+ h.onSecondAi=scored(78);
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ const state=JSON.parse(w.localStorage.getItem(key)),row=state.websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,78);assert.equal(row.deepPages.length,1);
+ w.close();
+ // After the reload the row also carries an official brief page, so round one has two evidence
+ // URLs and the ordinary thin predicate would not deepen it again.
+ row.brief={version:'v',checkedAt:'',status:'complete',fields:{whatTheyDo:{text:'Rents welders.',quote:'Alpha Tools rents certified welders to Danish steel contractors for peak loads.',url:'https://alpha.example/about',evidenceKind:'official_page'}}};
+ delete require.cache[require.resolve('../website-scanning.js')];
+ const h2=deepFailureHarness();
+ h2.w.localStorage.setItem(key,JSON.stringify(state));
+ h2.onFirstAi=scored(70);h2.onSecondAi=scored(80);
+ await wait();h2.w.LeadIntelWebsiteScanUI.refresh();h2.d.querySelector('#website-scanning-open').click();await wait();
+ h2.d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ assert.ok(h2.reads.some(url=>url.endsWith('/services')),'the dropped deep page is read again: '+JSON.stringify(h2.reads));
+ const after=JSON.parse(h2.w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(after.deepPages.length,1,'the deep evidence is restored, not silently replaced by a shallower score');
+ assert.equal(after.assessment.buyerFit.fit,80,'the final score is the deeper rescore');
+ h2.w.close();
+});
+
+test('Companies research reuses a deepened scan fit through the fingerprint-aware key',async()=>{
+ const h=deepFailureHarness(),{w,d,key}=h;
+ h.onSecondAi=()=>({ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:78,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The services page shows steel contracting crews that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})});
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ const main=JSON.parse(w.localStorage.getItem(key)),row=main.websiteScans.items[0].rows[0];
+ assert.equal(row.deepPages.length,1);assert.match(row.assessment.evidenceKey,/\|deep:/);
+ const S=w.LeadIntelWebsiteScanning,engine=w.LeadIntelDiscovery,profile=w.LeadIntelDiscoveryUI.companyQualificationProfile(main);
+ const reused=S.reusableScanFit(row,{company:'Alpha Tools',domain:'alpha.example',evidence:[]},engine,profile);
+ assert.equal(reused.buyerFit?.fit,78,'the deepened scan score is reused, not re-checked with another AI call');
+ assert.equal(reused.evidence.length,2,'the scan evidence, deep page included, travels with it');
+ const extra=S.reusableScanFit(row,{company:'Alpha Tools',domain:'alpha.example',evidence:[{url:'https://alpha.example/about',title:'About',text:'Alpha Tools wins a new contract for a Danish bridge project this spring and hires crews.',sourceRead:true,evidenceKind:'source_excerpt'}]},engine,profile);
+ assert.equal(extra.buyerFit,undefined,'different first-party Companies evidence still forces a fresh check');
+ w.close();
+});
+
+test('an interrupted preliminary assessment still marks its already-scored thin rows for deeper research',async()=>{
+ // Five rows = two batches of four and one. The second batch call cancels the operation, so the
+ // first four rows keep valid homepage-only scores while the whole assessment rejects.
+ const h=deepFailureHarness({secondRow:true,extraRows:3}),{w,d,key,aiCalls,reads,hosts}=h;
+ const scoredFor=(prompt,fit)=>({ok:true,json:async()=>({text:JSON.stringify({companies:hosts.filter(domain=>prompt.includes(domain)).map(domain=>({domain,fit,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The official text shows steel contracting that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}))})})});
+ let cancelSecondBatch=true;
+ h.onSecondAi=(win,prompt)=>{
+   // The batches run concurrently: hold this one until the first batch has saved its scores,
+   // then cancel, as a real deadline would land while a slower batch is still in flight.
+   if(cancelSecondBatch){cancelSecondBatch=false;return (async()=>{for(let i=0;i<40&&!JSON.parse(win.localStorage.getItem(key)).websiteScans.items[0].rows.some(r=>r.assessment?.buyerFit);i++)await wait();d.querySelector('[data-scan-action="cancel"]')?.click();throw new Error('The operation was aborted.');})();}
+   return scoredFor(prompt,78);
+ };
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<100;i++)await wait();
+ let rows=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows;
+ const scored=rows.filter(r=>r.assessment?.buyerFit?.fit===72);
+ assert.ok(scored.length>=1,'at least one preliminary batch saved scores before the interruption');
+ for(const row of scored)assert.match(row.assessment.deepIssue||'',/interrupted/i,'scored thin row '+row.id+' is marked for deeper research');
+ assert.ok(!reads.some(url=>url.includes('/services')),'no deep page was read during the interrupted run');
+ reads.length=0;
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<200;i++)await wait();
+ for(const row of scored){const host=hosts[rows.indexOf(row)];assert.ok(reads.some(url=>url.includes(host+'/services')),'the next fit check deepens '+host+': '+JSON.stringify(reads));}
+ rows=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows;
+ for(const row of rows.filter(r=>scored.some(s=>s.id===r.id)))assert.equal(row.assessment.deepIssue,undefined,'the marker clears after the deeper rescore on '+row.id);
  w.close();
 });
 
