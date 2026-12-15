@@ -3,7 +3,7 @@ const source=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
 test('legacy accepted count remains unknown while measured zero stays zero on reload',()=>{
  for(const accepted of [undefined,0,2]){
  const result=D.normalizeDiscoveryState({selectedProspects:[{company:'Example',domain:'example.com',buyerSearchMode:'user_selected_target',buyerDiscovery:{researchVersion:'v1',providerStatus:{firecrawl:{status:'complete',results:8,...(accepted===undefined?{}:{accepted})}}}}]}).selectedProspects[0];
- assert.equal(result.buyerDiscovery.providerStatus.firecrawl.accepted,accepted??null);assert.equal(result.buyerDiscovery.researchVersion,'v1');
+ assert.equal(result.buyerDiscovery.providerStatus.firecrawl.accepted??null,accepted??null);assert.equal(Object.hasOwn(result.buyerDiscovery.providerStatus.firecrawl,"accepted"),accepted!==undefined);assert.equal(result.buyerDiscovery.researchVersion,'v1');
  }
 });
 test('per buyer completed and incomplete email research survives selected, pool and candidate reload',()=>{
