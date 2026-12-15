@@ -467,3 +467,35 @@ test('a running job always refreshes even when the stored reference matches its 
  assert.equal(result.status,'complete');
  assert.equal(persisted[0]?.unchanged,false,'an active job must keep refreshing its live progress');
 });
+test('a reload after a restored finished run is a fixed point: loading keeps the run and saves nothing',async()=>{
+ // Live 15 Dec: loading stripped the finished-run reference and the person fields Find buyers
+ // writes (roleSourceQuote, companyChannels). CRM hydration saved the stripped copy, the restore
+ // merged the run again (new assessment clock) and saved it back: a save on every page load.
+ const D=require('../discovery-engine.js');
+ const owner={...candidate(),crmId:'crm-1',company:'Example',domain:'example.com',website:'https://example.com/',peopleStatus:'complete',evidence:[]};
+ owner.people=[{id:'anna',name:'Anna Buyer',publicName:'Anna Buyer',title:'COO',organization:'Example',publicNameUrl:'https://example.com/team',identitySource:'public',identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff'}];
+ const server=snapshot(owner,'needs_review');
+ server.candidate.people[0].roleSourceQuote='Anna Buyer is COO of Example.';
+ server.candidate.people[0].companyChannels=[{kind:'email',value:'sales@example.com',url:'https://example.com/team',status:'published_listing',type:'company_channel',purpose:'company_contact',sourceKind:'official_page',emailDomain:'example.com',quote:'sales@example.com'}];
+ const first=uiHarness(owner,()=>structuredClone(server));
+ await first.ctx.runDurableBuyerResearch(owner,{restore:true});first.flushTimers();
+ assert.equal(first.saves,1);assert.equal(owner.buyerResearchJob.status,'needs_review');
+ // What the browser stores, then what a reload reads back from it.
+ const stored=JSON.stringify({selectedProspects:[owner]});
+ const loaded=D.normalizeDiscoveryState(JSON.parse(stored)),reloaded=loaded.selectedProspects[0];
+ assert.equal(reloaded.buyerResearchJob?.id,'job-1');
+ assert.equal(reloaded.people[0].roleSourceQuote,'Anna Buyer is COO of Example.');
+ assert.deepEqual(reloaded.people[0].companyChannels,server.candidate.people[0].companyChannels);
+ // Loading twice changes nothing, so CRM hydration's save on load writes nothing.
+ const once=JSON.stringify(loaded);assert.equal(JSON.stringify(D.normalizeDiscoveryState(JSON.parse(once))),once);
+ const second=uiHarness(reloaded,()=>structuredClone(server));
+ await second.ctx.runDurableBuyerResearch(reloaded,{restore:true});second.flushTimers();
+ assert.equal(second.saves,0);assert.equal(JSON.stringify({...loaded,selectedProspects:[reloaded]}),once);
+});
+test('loading never keeps a running Find buyers reference, so a crashed run cannot hold the company busy',()=>{
+ const D=require('../discovery-engine.js');
+ const row={...candidate(),evidence:[],buyerResearchJob:{id:'job-9',revision:2,status:'running'},buyerResearchProgress:{phase:'people'}};
+ const out=D.normalizeDiscoveryState({selectedProspects:[row],pipeline:[{...row,stage:'Discovered'}]});
+ assert.equal(out.selectedProspects[0].buyerResearchJob,undefined);assert.equal(out.selectedProspects[0].buyerResearchProgress,undefined);
+ assert.equal(out.pipeline[0].buyerResearchJob,undefined);
+});
