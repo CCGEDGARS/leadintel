@@ -12,7 +12,7 @@ test('returning to monitoring announces visibility even when its settings were a
 });
 function runtime(){const w=new JSDOM('<section id="step-2"><section data-reference-intelligence-card></section><section id="campaign-planning-host"><details id="event-campaign-panel"></details><details id="email-campaign-panel"></details></section><div class="stage-next-action"></div></section><section id="step-4"><section id="monitoring-panel"><div class="monitoring-card-head"><button id="toggle-monitoring-settings"></button><span id="monitoring-summary-status">Off</span></div><div id="monitoring-settings" hidden><button id="close-monitoring-settings"></button></div></section></section>',{url:'https://app.example',runScripts:'outside-only'}).window;w.LeadIntelWebsiteScanning=require('../website-scanning.js');w.LeadIntelWebsiteScanHandoff=require('../website-scanning-handoff.js');w.LeadIntelServerBridge={session:{authenticated:true,user:{id:'u'}},workspace:{id:'w'}};w.LeadIntelDialogs={confirm:async()=>true};w.document.querySelector('#toggle-monitoring-settings').onclick=()=>{w.document.querySelector('#monitoring-settings').hidden=false;};w.document.querySelector('#close-monitoring-settings').onclick=()=>{w.document.querySelector('#monitoring-settings').hidden=true;};w.fetch=async url=>({ok:true,json:async()=>url.includes('/websites/contacts')?{url:'https://list.example/top',rows:[{id:'alpha',name:'Alpha Tools',website:'https://alpha.example/',selected:true,sourceUrl:'https://list.example/top',quote:'Alpha Tools makes equipment for exporters.'}],notice:'Scanned the supplied page only.'}:{data:{markdown:'Alpha Tools makes equipment for exporters.',metadata:{title:'Alpha Tools'}}}});w.eval(fs.readFileSync(require.resolve('../website-scanning-ui.js'),'utf8').replace(/^import .*?;\s*/gm,''));w.document.dispatchEvent(new w.Event('DOMContentLoaded'));return w;}
 test('card mounts below company intelligence, uses two modes and preserves monitoring controls',async()=>{const w=runtime();await wait();const d=w.document,card=d.querySelector('#website-scanning-card');assert.equal(d.querySelector('[data-reference-intelligence-card]').nextElementSibling,card);assert.equal(card.nextElementSibling.id,'campaign-planning-host');d.querySelector('#website-scanning-open').click();assert.equal(d.querySelector('#website-scanning-workspace').hidden,false);d.querySelector('[data-scan-mode="monitor"]').click();assert.equal(d.querySelector('#monitoring-panel').closest('#website-scanning-card'),card);assert.equal(d.querySelector('#monitoring-settings').hidden,false);d.querySelector('[data-scan-mode="find"]').click();assert.equal(d.querySelector('#website-scanning-results').hidden,false);w.close();});
-test('scan persists grounded rows across remount; changing a checked website invalidates identity',async()=>{const w=runtime();await wait();const d=w.document;d.querySelector('#website-scanning-open').click();const input=d.querySelector('#website-scanning-url');input.value='https://list.example/top';input.dispatchEvent(new w.Event('input',{bubbles:true}));d.querySelector('[data-scan-action="scan"]').click();assert.equal(d.querySelector('[data-scan-action="scan"]').textContent,'Scanning website…');await wait();await wait();assert.match(d.querySelector('#website-scanning-status').textContent,/^Page scan complete\. 1 company found\./);assert.match(d.querySelector('#website-scanning-results').textContent,/Alpha Tools/);d.querySelector('[data-scan-action="save-scan"]').click();await wait();const state=JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state'));assert.equal(state.websiteScans.items[0].rows.length,1);state.websiteScans.items[0].rows[0].identityStatus='verified';state.websiteScans.items[0].rows[0].identityUrl='https://alpha.example/';w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify(state));w.dispatchEvent(new w.CustomEvent('leadintel:workspace-changed'));await wait();d.querySelector('#website-scanning-open').click();const site=d.querySelector('[data-scan-website]');site.value='https://other.example';site.dispatchEvent(new w.Event('change',{bubbles:true}));assert.equal(JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items[0].rows[0].identityStatus,'unchecked');w.close();});
+test('scan persists grounded rows across remount; changing a checked website invalidates identity',async()=>{const w=runtime();await wait();const d=w.document;d.querySelector('#website-scanning-open').click();const input=d.querySelector('#website-scanning-url');input.value='https://list.example/top';input.dispatchEvent(new w.Event('input',{bubbles:true}));d.querySelector('[data-scan-action="scan"]').click();assert.equal(d.querySelector('[data-scan-action="scan"]').textContent,'Scanning website…');await wait();await wait();assert.match(d.querySelector('#website-scanning-status').textContent,/^Page scan complete\. 1 company found\./);assert.match(d.querySelector('#website-scanning-results').textContent,/Alpha Tools/);d.querySelector('[data-scan-action="save-scan"]').click();await wait();const state=JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state'));assert.equal(state.websiteScans.items[0].rows.length,1);state.websiteScans.items[0].rows[0].identityStatus='verified';state.websiteScans.items[0].rows[0].identityUrl='https://alpha.example/';state.websiteScans.items[0].rows[0].deepPages=[{url:'https://alpha.example/services',text:'x'.repeat(300)}];state.websiteScans.items[0].rows[0].fitLinks=['https://alpha.example/services'];w.localStorage.setItem('leadintel_customer_v2_state',JSON.stringify(state));w.dispatchEvent(new w.CustomEvent('leadintel:workspace-changed'));await wait();d.querySelector('#website-scanning-open').click();const site=d.querySelector('[data-scan-website]');site.value='https://other.example';site.dispatchEvent(new w.Event('change',{bubbles:true}));const edited=JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items[0].rows[0];assert.equal(edited.identityStatus,'unchecked');assert.deepEqual(edited.deepPages,[],'identity edits drop deep fit evidence (Codex P2, 15 Dec 2026)');assert.deepEqual(edited.fitLinks,[]);w.close();});
 test('background app normalization preserves saved scan results',()=>{const P=require('../profile-engine.js');const input={website:'https://seller.example',websiteScans:{version:1,activeId:'x',items:[{id:'x',rows:[]}]}};assert.deepEqual(P.normalizeSavedState(input).websiteScans,input.websiteScans);});
 test('reference-card refresh preserves the approved scanner placement',async()=>{const w=runtime();await wait();const source=fs.readFileSync(require.resolve('../process-map.js'),'utf8');const start=source.indexOf('function ensureReferenceCustomerTool(){'),end=source.indexOf('function patchMarketLookalikeIsolation',start);w.eval(source.slice(start,end)+'\nensureReferenceCustomerTool();');const d=w.document;assert.equal(d.querySelector('[data-reference-intelligence-card]').nextElementSibling.id,'website-scanning-card');w.close();});
 test('scan, website verification, CRM provenance and scan deletion work together without deleting companies',async()=>{
@@ -369,5 +369,382 @@ test('opening a saved scan asks before discarding an unsaved scan',async()=>{
  let asked=0;w.LeadIntelDialogs.confirm=async()=>{asked++;return false;};
  await scanDraft(w);const select=d.querySelector('#website-scanning-history');select.value='s3';select.dispatchEvent(new w.Event('change',{bubbles:true}));await wait();
  assert.equal(asked,1);assert.ok(d.querySelector('[data-scan-action="save-scan"]'),'Cancel keeps the unsaved scan open');
+ w.close();
+});
+
+// Owner, 15 Dec 2026: the fit score is the key number. A thin first round (homepage only, or
+// insufficient evidence) reads up to three more official pages and scores once more.
+test('relevant official links keep operating pages, drop legal/media/foreign links, and deep pages feed the fit candidate',()=>{
+ const S=require('../website-scanning.js');
+ const links=['https://alpha.example/services/','https://alpha.example/projekter/','https://alpha.example/privacy/','https://alpha.example/karriere/','https://alpha.example/brochure.pdf','https://other.example/services/','https://alpha.example/services/'];
+ assert.deepEqual(S.relevantOfficialLinks(links,'alpha.example'),['https://alpha.example/services','https://alpha.example/projekter']);
+ // Accented localized paths arrive percent-encoded from URL.pathname and must still classify,
+ // while the stored URL stays encoded for fetching (Codex P2, 15 Dec 2026).
+ assert.deepEqual(S.relevantOfficialLinks(['https://alpha.example/tj%C3%A4nster/','https://alpha.example/l%C3%B8sninger/','https://alpha.example/tjänster/priser','https://alpha.example/%ZZbroken'],'alpha.example'),
+   ['https://alpha.example/tj%C3%A4nster','https://alpha.example/l%C3%B8sninger','https://alpha.example/tj%C3%A4nster/priser']);
+ const row={name:'Alpha Tools',website:'https://alpha.example/',identityStatus:'verified',identityUrl:'https://alpha.example/',officialText:'Alpha Tools.',deepPages:[{url:'https://alpha.example/services',text:'S'.repeat(220)}]};
+ const candidate=S.fitCandidate(row);
+ assert.equal(candidate.evidence.length,2);
+ assert.equal(candidate.evidence[1].url,'https://alpha.example/services');
+ const snap=S.normalizeSnapshot({rows:[{...row,id:'one',deepPages:[{url:'https://alpha.example/a',text:'x'.repeat(5000)},{url:'https://alpha.example/b',text:'short'},{url:'https://alpha.example/c',text:'y'.repeat(300)},{url:'https://alpha.example/d',text:'z'.repeat(300)},{url:'https://alpha.example/e',text:'w'.repeat(300)}],fitLinks:links}]});
+ assert.equal(snap.rows[0].deepPages.length,3,'deep pages are capped at three and short reads dropped');
+ assert.equal(snap.rows[0].deepPages[0].text.length,3500);
+ assert.equal(snap.rows[0].fitLinks.length,6);
+});
+
+test('a thin fit round reads more official pages automatically and rescores once on the new evidence',async()=>{
+ const w=runtime(),d=w.document,engine=require('../discovery-engine.js'),schema=require('../step2-brief-schema.js');
+ const key='leadintel_customer_v2_state',ui=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
+ w.LeadIntelDiscovery=engine;w.LeadIntelStep2Brief=schema;w.LeadIntelTargeting=require('../targeting-policy.js');
+ const profileFn=ui.slice(ui.indexOf('function companyQualificationProfile('),ui.indexOf('\n}',ui.indexOf('function companyQualificationProfile('))+2);
+ w.LeadIntelDiscoveryUI={companyQualificationProfile:w.eval('(function(){const discoveryMarket=m=>m.market;const canonicalDomain=LeadIntelDiscovery.canonicalDomain;'+profileFn+';return companyQualificationProfile;})()')};
+ const scoreFn=ui.slice(ui.indexOf('function companyFitScoreHtml('),ui.indexOf('function companyRankedCardHtml('));
+ w.LeadIntelDiscoveryUI.companyFitScoreHtml=w.eval('(function(){const esc=String;'+scoreFn+';return companyFitScoreHtml;})()');
+ const answers=Object.fromEntries(schema.FIELD_IDS.map(id=>[id,'Saved answer for '+id]));
+ answers.priority_offers='Workforce rental';answers.ideal_customer='Danish steel contractors';
+ w.localStorage.setItem(key,JSON.stringify({profile:{companyName:'Seller'},targetMarkets:['Denmark'],answers,market:{campaignRequirements:'Prioritize steel contractors.'}}));
+ const servicesText='Alpha Tools rents certified welders to Danish steel contractors for peak loads. '+'Our teams handle fabrication and on-site installation across Denmark. '.repeat(4);
+ const aiCalls=[],reads=[];
+ w.fetch=async(path,options)=>{
+   if(path.includes('/websites/contacts'))return {ok:true,json:async()=>({url:'https://alpha.example/',fastResearch:true,rows:[{id:'one',name:'Alpha Tools',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:'Alpha Tools.',selected:true}]})};
+   if(path.includes('/scrape')){
+     const url=JSON.parse(options.body).url;reads.push(url);
+     if(url==='https://alpha.example/')return {ok:true,json:async()=>({data:{metadata:{title:'Alpha Tools'},markdown:'Alpha Tools.',links:['https://alpha.example/services/','https://alpha.example/privacy/']}})};
+     return {ok:true,json:async()=>({data:{metadata:{title:'Services'},markdown:servicesText}})};
+   }
+   const body=JSON.parse(options.body);assert.equal(body.task,'buyer-fit');aiCalls.push(body.prompt);
+   assert.match(body.prompt,/rents certified welders/,'the rescore must carry the deep page text');
+   return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:72,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'Do they rent crews for peaks?',reason:'The services page shows steel contracting that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})};
+ };
+ await wait();d.querySelector('#website-scanning-open').click();
+ const input=d.querySelector('#website-scanning-url');input.value='https://alpha.example';input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ d.querySelector('[data-scan-action="scan"]').click();
+ for(let i=0;i<40&&!d.querySelector('.website-scan-score-cell strong');i++)await wait();
+ const results=()=>d.querySelector('#website-scanning-results').textContent;
+ assert.equal(d.querySelector('.website-scan-score-cell .company-row-score strong').textContent,'72/100');
+ assert.equal(aiCalls.length,1,'round one had no sufficient source, so only the rescore called the AI');
+ assert.deepEqual(reads,['https://alpha.example/','https://alpha.example/services'],'one link read, homepage reread only for links');
+ assert.match(results(),/Deeper check · read 1 more official page/);
+ d.querySelector('[data-scan-action="save-scan"]').click();await wait();
+ const row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.deepPages.length,1);
+ assert.equal(row.assessment.buyerFit.fit,72);
+ d.querySelector('[data-scan-action="assess"]').click();await wait();await wait();
+ assert.equal(aiCalls.length,1,'a settled deepened score is not re-bought on the next click');
+ w.close();
+});
+
+test('a deep page that redirects off the company site is never stored as first-party evidence',async()=>{
+ const S=require('../website-scanning.js');
+ const runner=S.createRunner({scrape:async url=>url==='https://alpha.example/services'?{url:'https://tracker.example/landing',title:'Landing',text:'x'.repeat(400)}:{url,title:'Projects',text:'y'.repeat(400)},search:async()=>[]});
+ const row={name:'Alpha Tools',website:'https://alpha.example/',identityStatus:'verified',identityUrl:'https://alpha.example/',fitLinks:['https://alpha.example/services','https://alpha.example/projekter']};
+ assert.equal(await runner.deepen(row,{}),1,'only the page that stayed on the company domain is kept');
+ assert.deepEqual(row.deepPages.map(p=>p.url),['https://alpha.example/projekter']);
+});
+
+test('each thin row is rescored right after its own deepen, so an interruption cannot hide earlier scores',async()=>{
+ const w=runtime(),d=w.document,engine=require('../discovery-engine.js'),schema=require('../step2-brief-schema.js');
+ const key='leadintel_customer_v2_state',ui=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
+ w.LeadIntelDiscovery=engine;w.LeadIntelStep2Brief=schema;w.LeadIntelTargeting=require('../targeting-policy.js');
+ const profileFn=ui.slice(ui.indexOf('function companyQualificationProfile('),ui.indexOf('\n}',ui.indexOf('function companyQualificationProfile('))+2);
+ w.LeadIntelDiscoveryUI={companyQualificationProfile:w.eval('(function(){const discoveryMarket=m=>m.market;const canonicalDomain=LeadIntelDiscovery.canonicalDomain;'+profileFn+';return companyQualificationProfile;})()')};
+ const scoreFn=ui.slice(ui.indexOf('function companyFitScoreHtml('),ui.indexOf('function companyRankedCardHtml('));
+ w.LeadIntelDiscoveryUI.companyFitScoreHtml=w.eval('(function(){const esc=String;'+scoreFn+';return companyFitScoreHtml;})()');
+ const answers=Object.fromEntries(schema.FIELD_IDS.map(id=>[id,'Saved answer for '+id]));
+ answers.priority_offers='Workforce rental';answers.ideal_customer='Danish steel contractors';
+ w.localStorage.setItem(key,JSON.stringify({profile:{companyName:'Seller'},targetMarkets:['Denmark'],answers,market:{campaignRequirements:'Prioritize steel contractors.'}}));
+ const page='The company rents certified welders to Danish steel contractors for peak loads. '.repeat(5);
+ const events=[];
+ // A SAVED scan (not a draft): persist() then replaces the snapshot with a normalized copy
+ // after every checkpoint, which detached the later rows (Codex P2, 15 Dec 2026).
+ const state=JSON.parse(w.localStorage.getItem(key));
+ state.websiteScans={activeId:'scan-deep',items:[{id:'scan-deep',url:'https://list.example/',createdAt:new Date().toISOString(),scopedBuyers:true,rows:[
+   {id:'a',name:'Alpha Tools',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:'Alpha Tools.',selected:true,sourceUrl:'https://list.example/',quote:'Alpha Tools'},
+   {id:'b',name:'Beta Steel',website:'https://beta.example/',identityUrl:'https://beta.example/',identityStatus:'verified',officialText:'Beta Steel.',selected:true,sourceUrl:'https://list.example/',quote:'Beta Steel'}]}]};
+ w.localStorage.setItem(key,JSON.stringify(state));
+ w.fetch=async(path,options)=>{
+   if(path.includes('/scrape')){
+     const url=JSON.parse(options.body).url,host=new w.URL(url).host;events.push('read:'+url);
+     if(url==='https://alpha.example/'||url==='https://beta.example/')return {ok:true,json:async()=>({data:{metadata:{title:host},markdown:'Short.',links:['https://'+host+'/services/']}})};
+     return {ok:true,json:async()=>({data:{metadata:{title:'Services'},markdown:page}})};
+   }
+   const body=JSON.parse(options.body);
+   const domain=body.prompt.includes('alpha.example')?'alpha.example':'beta.example';events.push('ai:'+domain);
+   return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain,fit:70,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q','reason':'The services page shows absorbable rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})};
+ };
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&d.querySelectorAll('.website-scan-score-cell .company-row-score strong').length<2;i++)await wait();
+ const cells=[...d.querySelectorAll('.website-scan-score-cell .company-row-score strong')].map(n=>n.textContent);
+ assert.deepEqual(cells,['70/100','70/100'],'both saved rows show a current deepened score');
+ const alphaAi=events.indexOf('ai:alpha.example'),betaRead=events.findIndex(e=>e.startsWith('read:https://beta.example/services'));
+ assert.ok(alphaAi>=0&&betaRead>alphaAi,'Alpha must be rescored before Beta\'s deep pages are read: '+JSON.stringify(events));
+ const savedRows=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows;
+ assert.deepEqual(savedRows.map(r=>r.deepPages.length),[1,1],'deep pages of every row survive the saved-scan checkpoints');
+ w.close();
+});
+
+// A deeper attempt that fails must not cost the valid round-one score, and its rollback must
+// never touch a row of another workspace's scan that shares the same id (Codex P1+P2, 15 Dec 2026).
+function deepFailureHarness(opts={}){
+ const w=runtime(),d=w.document,engine=require('../discovery-engine.js'),schema=require('../step2-brief-schema.js');
+ const key='leadintel_customer_v2_state',ui=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
+ w.LeadIntelDiscovery=engine;w.LeadIntelStep2Brief=schema;w.LeadIntelTargeting=require('../targeting-policy.js');
+ const profileFn=ui.slice(ui.indexOf('function companyQualificationProfile('),ui.indexOf('\n}',ui.indexOf('function companyQualificationProfile('))+2);
+ w.LeadIntelDiscoveryUI={companyQualificationProfile:w.eval('(function(){const discoveryMarket=m=>m.market;const canonicalDomain=LeadIntelDiscovery.canonicalDomain;'+profileFn+';return companyQualificationProfile;})()')};
+ const scoreFn=ui.slice(ui.indexOf('function companyFitScoreHtml('),ui.indexOf('function companyRankedCardHtml('));
+ w.LeadIntelDiscoveryUI.companyFitScoreHtml=w.eval('(function(){const esc=String;'+scoreFn+';return companyFitScoreHtml;})()');
+ const answers=Object.fromEntries(schema.FIELD_IDS.map(id=>[id,'Saved answer for '+id]));
+ answers.priority_offers='Workforce rental';answers.ideal_customer='Danish steel contractors';
+ const base={profile:{companyName:'Seller'},targetMarkets:['Denmark'],answers,market:{campaignRequirements:'Prioritize steel contractors.'}};
+ const official=name=>opts.thin?name+'.':name+' rents certified welders to Danish steel contractors for peak loads and handles on-site installation across Denmark.';
+ const rows=[{id:'one',name:'Alpha Tools',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:official('Alpha Tools'),selected:true,sourceUrl:'https://list.example/',quote:'Alpha Tools'}];
+ if(opts.secondRow)rows.push({id:'two',name:'Beta Steel',website:'https://beta.example/',identityUrl:'https://beta.example/',identityStatus:'verified',officialText:official('Beta Steel'),selected:true,sourceUrl:'https://list.example/',quote:'Beta Steel'});
+ w.localStorage.setItem(key,JSON.stringify({...base,websiteScans:{activeId:'scan-one',items:[{id:'scan-one',url:'https://list.example/',createdAt:new Date().toISOString(),rows}]}}));
+ const aiCalls=[],reads=[];
+ const h={w,d,key,aiCalls,reads,base,failDeepReads:false,onSecondAi:()=>({ok:false,json:async()=>({error:'AI unavailable'})})};
+ w.fetch=async(path,options)=>{
+   if(path.includes('/scrape')){
+     const url=JSON.parse(options.body).url;reads.push(url);
+     const host=new w.URL(url).host;
+     if(url==='https://'+host+'/')return {ok:true,json:async()=>({data:{metadata:{title:host},markdown:official(host),links:opts.twoLinks?['https://'+host+'/services/','https://'+host+'/projekter/']:['https://'+host+'/services/']}})};
+     if(h.failDeepReads||(h.failProjekter&&url.includes('/projekter')))throw new Error('503 Service Unavailable');
+     // Simulates the 180s operation deadline firing mid-read: the controller aborts, then the
+     // in-flight fetch rejects, so deepen throws through assert() before reporting onFailure.
+     if(h.abortMidDeepRead&&url.includes('/services')){d.querySelector('[data-scan-action="cancel"]')?.click();throw new Error('The operation was aborted.');}
+     return {ok:true,json:async()=>({data:{metadata:{title:'Services'},markdown:'The services page describes steel contracting crews for Danish projects. '.repeat(6)}})};
+   }
+   const body=JSON.parse(options.body);aiCalls.push(body.prompt);
+   if(aiCalls.length>1)return h.onSecondAi(w,body.prompt);
+   if(h.onFirstAi)return h.onFirstAi(w,body.prompt);
+   const companies=['alpha.example','beta.example'].filter(domain=>body.prompt.includes(domain)).map(domain=>({domain,fit:72,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The official text shows steel contracting that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}));
+   return {ok:true,json:async()=>({text:JSON.stringify({companies})})};
+ };
+ return h;
+}
+
+test('a failed deeper call keeps the valid round-one score instead of replacing it with unavailable',async()=>{
+ const {w,d,key,aiCalls}=deepFailureHarness();
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&aiCalls.length<2;i++)await wait();
+ for(let i=0;i<20;i++)await wait();
+ assert.equal(aiCalls.length,2,'round one scored, then the deeper rescore was attempted once');
+ assert.equal(d.querySelector('.website-scan-score-cell .company-row-score strong').textContent,'72/100','the round-one score survives the failed deeper call');
+ const row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,72,'the saved assessment is the round-one score, not a failure issue');
+ assert.deepEqual(row.deepPages,[],'failed deep evidence is rolled back so the saved evidence key still matches');
+ assert.match(row.assessment.deepIssue,/AI unavailable/,'the failure is kept on the row, not discarded');
+ assert.match(d.querySelector('#website-scanning-results').textContent,/Deeper research failed/,'the failure is named next to the score');
+ w.close();
+});
+
+test('an explicit fit check retries a failed deeper attempt and the retry can raise the score',async()=>{
+ const h=deepFailureHarness(),{w,d,key,aiCalls}=h;
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&aiCalls.length<2;i++)await wait();
+ for(let i=0;i<20;i++)await wait();
+ assert.equal(aiCalls.length,2,'the first deeper attempt failed once');
+ assert.match(JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0].assessment.deepIssue||'',/AI unavailable/);
+ h.onSecondAi=()=>({ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:78,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The services page shows steel contracting crews that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})});
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&aiCalls.length<3;i++)await wait();
+ for(let i=0;i<20;i++)await wait();
+ assert.equal(aiCalls.length,3,'the explicit retry made exactly one more provider call');
+ assert.equal(d.querySelector('.website-scan-score-cell .company-row-score strong').textContent,'78/100','the retried deeper score replaces the round-one score');
+ const row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,78);
+ assert.equal(row.assessment.deepIssue,undefined,'a successful retry clears the failure marker');
+ assert.equal(row.deepPages.length,1,'the retried deep evidence is stored');
+ w.close();
+});
+
+test('a deeper-call rollback never touches a same-id row of another workspace scan',async()=>{
+ const h=deepFailureHarness(),{w,d,key,aiCalls}=h;
+ h.onSecondAi=win=>{
+   win.LeadIntelServerBridge.workspace.id='w2';
+   const next=JSON.parse(JSON.stringify(h.base));
+   next.websiteScans={activeId:'scan-two',items:[{id:'scan-two',url:'https://w2.example/',createdAt:new Date().toISOString(),rows:[{id:'one',name:'Omega Steel',website:'https://omega.example/',identityUrl:'https://omega.example/',identityStatus:'verified',officialText:'Omega Steel fabricates heavy structures for industrial clients across Denmark.',selected:true,deepPages:[{url:'https://omega.example/own',text:'W'.repeat(250)}],fitLinks:['https://omega.example/own']}]}]};
+   win.localStorage.setItem(key,JSON.stringify(next));
+   win.dispatchEvent(new win.CustomEvent('leadintel:workspace-changed'));
+   return {ok:false,json:async()=>({error:'AI unavailable'})};
+ };
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&aiCalls.length<2;i++)await wait();
+ for(let i=0;i<20;i++)await wait();
+ const row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.name,'Omega Steel','the switched workspace scan is what remains stored');
+ assert.deepEqual(row.deepPages.map(p=>p.url),['https://omega.example/own'],'the other workspace row keeps its own deep evidence untouched');
+ assert.equal(row.assessment,undefined,'no assessment of the old run leaks into the other workspace row');
+ w.close();
+});
+
+test('failed deeper page reads are stamped on the row and an explicit fit check retries them',async()=>{
+ const h=deepFailureHarness(),{w,d,key,aiCalls}=h;
+ h.failDeepReads=true;
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&!aiCalls.length;i++)await wait();
+ for(let i=0;i<30;i++)await wait();
+ assert.equal(aiCalls.length,1,'only round one called the AI; no deep page could be read');
+ let row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,72,'the round-one score stands');
+ assert.match(row.assessment.deepIssue||'',/503/,'the failed page read is stamped on the row');
+ h.failDeepReads=false;
+ h.onSecondAi=()=>({ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:78,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The services page shows steel contracting crews that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})});
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&aiCalls.length<2;i++)await wait();
+ for(let i=0;i<20;i++)await wait();
+ assert.equal(aiCalls.length,2,'the retry re-read the pages and made one more provider call');
+ row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,78,'the retried deeper score replaces the round-one score');
+ assert.equal(row.assessment.deepIssue,undefined);
+ assert.equal(row.deepPages.length,1);
+ w.close();
+});
+
+test('a deselected company with a failed deeper attempt is not retried from another row\'s fit check',async()=>{
+ const h=deepFailureHarness({secondRow:true,thin:true}),{w,d,key,aiCalls,reads}=h;
+ h.failDeepReads=true;
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ const stamped=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows;
+ assert.match(stamped[0].assessment.deepIssue||'',/503/);
+ assert.match(stamped[1].assessment.deepIssue||'',/503/);
+ d.querySelector('[data-scan-selected="two"]').click();
+ await wait();
+ h.failDeepReads=false;reads.length=0;
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ assert.ok(!reads.some(url=>url.includes('beta.example')),'the deselected company gets no page reads: '+JSON.stringify(reads));
+ assert.ok(aiCalls.every(prompt=>!prompt.includes('beta.example')),'the deselected company is never re-assessed');
+ const rows=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows;
+ assert.equal(rows[0].assessment.buyerFit.fit,72,'the selected company got its deeper score');
+ assert.equal(rows[0].deepPages.length,1);
+ assert.match(rows[1].assessment.deepIssue||'',/503/,'the deselected company keeps its failed state untouched');
+ assert.deepEqual(rows[1].deepPages,[]);
+ w.close();
+});
+
+test('a failed deeper attempt is named on a row that has no score yet',async()=>{
+ const h=deepFailureHarness({thin:true}),{w,d,key}=h;
+ h.failDeepReads=true;
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ const row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.match(row.assessment.deepIssue||'',/503/);
+ assert.equal(row.assessment.buyerFit,null,'no score exists for the insufficient round-one row');
+ const text=d.querySelector('#website-scanning-results').textContent;
+ assert.match(text,/Deeper research failed · 503/,'the awaiting-score cell names the failed deeper attempt');
+ assert.match(text,/retries the deeper read/,'the retry guidance is shown');
+ w.close();
+});
+
+test('an interruption on one row leaves every unvisited thin row retriable on the next fit check',async()=>{
+ const h=deepFailureHarness({secondRow:true}),{w,d,key,aiCalls,reads}=h;
+ h.abortMidDeepRead=true;
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ let rows=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows;
+ assert.equal(rows[0].assessment.buyerFit.fit,72,'the interrupted row keeps its round-one score');
+ assert.match(rows[0].assessment.deepIssue||'',/canceled|interrupted/i,'the interrupted row is stamped');
+ assert.equal(rows[1].assessment.buyerFit.fit,72,'the unvisited row keeps its round-one score');
+ assert.match(rows[1].assessment.deepIssue||'',/interrupted/i,'the unvisited thin row is stamped retriable too');
+ h.abortMidDeepRead=false;reads.length=0;
+ h.onSecondAi=(win,prompt)=>({ok:true,json:async()=>({text:JSON.stringify({companies:['alpha.example','beta.example'].filter(domain=>prompt.includes(domain)).map(domain=>({domain,fit:78,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The services page shows steel contracting crews that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}))})})});
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<120;i++)await wait();
+ assert.ok(reads.some(url=>url.includes('beta.example/services')),'the next fit check finishes the unvisited row\'s deeper read: '+JSON.stringify(reads));
+ rows=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows;
+ assert.equal(rows[0].assessment.buyerFit.fit,78,'the interrupted row is rescored');
+ assert.equal(rows[1].assessment.buyerFit.fit,78,'the unvisited row is deepened and rescored');
+ assert.equal(rows[0].assessment.deepIssue,undefined);
+ assert.equal(rows[1].assessment.deepIssue,undefined);
+ assert.equal(rows[1].deepPages.length,1,'the unvisited row\'s deep evidence is stored');
+ w.close();
+});
+
+test('an unscored partial deeper failure survives the next check\'s reassessment and retries the page',async()=>{
+ const h=deepFailureHarness({thin:true,twoLinks:true}),{w,d,key,aiCalls,reads}=h;
+ h.failProjekter=true;
+ // The rescore on the one readable page completes but stays unscored, so the row keeps its
+ // deep page AND re-enters pending on the next click (buyerFit is still null).
+ const insufficient=()=>({ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:null,offerId:null,relationship:'unverified',evidenceStatus:'insufficient',reason:'Operating evidence too thin.',evidence:[]}]})})});
+ h.onFirstAi=insufficient;h.onSecondAi=insufficient;
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ let row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit,null,'the rescore on the readable page stayed unscored');
+ assert.equal(row.deepPages.length,1,'the successful read is kept');
+ assert.match(row.assessment.deepIssue||'',/503/,'the failed page is stamped');
+ h.failProjekter=false;reads.length=0;
+ const scored=fit=>({ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The projects page shows steel contracting crews that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})});
+ h.onSecondAi=()=>scored(80);
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ assert.ok(reads.some(url=>url.includes('/projekter')),'the next fit check still retries the failed page after the reassessment: '+JSON.stringify(reads));
+ row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.deepPages.length,2,'the recovered page joins the deep evidence');
+ assert.equal(row.assessment.buyerFit.fit,80,'the final score covers both deep pages');
+ assert.equal(row.assessment.deepIssue,undefined,'the settled failure marker is cleared');
+ w.close();
+});
+
+test('a deadline that interrupts the deeper read keeps the score retriable on the next fit check',async()=>{
+ const h=deepFailureHarness(),{w,d,key,aiCalls,reads}=h;
+ h.abortMidDeepRead=true;
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ assert.equal(aiCalls.length,1,'the interrupted run scored round one only');
+ let row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,72,'the round-one score survives the interrupted deeper read');
+ assert.match(row.assessment.deepIssue||'',/canceled|interrupted/i,'the interrupted attempt is stamped on the row');
+ assert.ok(!row.deepPages?.length,'no partial deep evidence is kept past the interruption');
+ h.abortMidDeepRead=false;reads.length=0;
+ h.onSecondAi=()=>({ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:78,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The services page shows steel contracting crews that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})});
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&aiCalls.length<2;i++)await wait();
+ for(let i=0;i<20;i++)await wait();
+ assert.ok(reads.some(url=>url.includes('/services')),'the next explicit fit check retries the interrupted page read: '+JSON.stringify(reads));
+ assert.equal(aiCalls.length,2,'the retry rescored once');
+ row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,78,'the retried deeper score replaces the round-one score');
+ assert.equal(row.assessment.deepIssue,undefined,'a successful retry clears the interruption marker');
+ assert.equal(row.deepPages.length,1);
+ w.close();
+});
+
+test('a partial deeper read keeps the new score, names the unread page and retries only it',async()=>{
+ const h=deepFailureHarness({twoLinks:true}),{w,d,key,aiCalls,reads}=h;
+ h.failProjekter=true;
+ h.onSecondAi=()=>({ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:78,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The services page shows steel contracting crews that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})});
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&aiCalls.length<2;i++)await wait();
+ for(let i=0;i<20;i++)await wait();
+ assert.equal(aiCalls.length,2,'round one plus one deeper rescore on the page that could be read');
+ let row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,78,'the score from the readable deep page is kept');
+ assert.equal(row.deepPages.length,1,'the successful read is stored');
+ assert.match(row.assessment.deepIssue||'',/503/,'the failed page is stamped as a partial failure');
+ assert.match(d.querySelector('#website-scanning-results').textContent,/Deeper research failed/);
+ h.failProjekter=false;reads.length=0;
+ h.onSecondAi=()=>({ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:80,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The projects page shows steel contracting crews that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})});
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&aiCalls.length<3;i++)await wait();
+ for(let i=0;i<20;i++)await wait();
+ assert.ok(reads.some(url=>url.includes('/projekter')),'the retry reads the page that failed');
+ assert.ok(!reads.some(url=>url.endsWith('/services')),'the already-read page is not fetched again: '+JSON.stringify(reads));
+ row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,80,'the rescore covers the recovered page');
+ assert.equal(row.deepPages.length,2,'both deep pages are stored after the retry');
+ assert.equal(row.assessment.deepIssue,undefined,'the partial-failure marker is cleared');
  w.close();
 });
