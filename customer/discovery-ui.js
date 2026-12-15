@@ -166,29 +166,14 @@ function recoverUnchangedCompanyResearch(value,meta,current,main){
   value.needsRefresh=false;
   return true;
 }
-function loadDiscovery(){try{const normalized=LeadIntelDiscovery.normalizeDiscoveryState(JSON.parse(localStorage.getItem(DISCOVERY_STORAGE_KEY)||"{}"));const recovered=LeadIntelDiscovery.recoverInterruptedDiscoveryState?LeadIntelDiscovery.recoverInterruptedDiscoveryState(normalized):normalized;recoveredInterruptedRun=normalized.status==="running"&&recovered.status!=="running";for(const candidate of recovered.selectedProspects||[]){
+function loadDiscovery(){try{const stored=localStorage.getItem(DISCOVERY_STORAGE_KEY),normalized=canonicalDiscovery(JSON.parse(stored||"{}"));
+    // The loaded form is the stored copy's canonical form at load time (assessment clocks included),
+    // so the first save after a reload compares against exactly what this load produced.
+    if(stored!=null)Object.assign(canonicalDiscoveryCache,{stored,storedForm:JSON.stringify(normalized)});
+    const recovered=LeadIntelDiscovery.recoverInterruptedDiscoveryState?LeadIntelDiscovery.recoverInterruptedDiscoveryState(normalized):normalized;recoveredInterruptedRun=normalized.status==="running"&&recovered.status!=="running";for(const candidate of recovered.selectedProspects||[]){
       if(candidate.publicContactStatus==="loading")candidate.publicContactStatus="idle";
       // A buyer search persisted as "loading" with no run in flight (page reload or a crash) must not block the stage forever.
       if(candidate.peopleStatus==="loading"){candidate.peopleStatus=candidate.people?.length?"complete":"idle";delete candidate.buyerResearchProgress;}
-      const roles=LeadIntelDiscovery.buyerRolesForTarget(mainState(),candidate);
-      const selectionKey=value=>LeadIntelDiscovery.buyerSelectionRoles({decisionMakers:value}).map(role=>role.toLowerCase()).sort().join(';');
-      if(roles&&selectionKey(roles)!==selectionKey(candidate.buyerRoles)){
-        const researched=selectionKey(candidate.buyerDiscovery?.opportunityRoles).split(';');
-        const covered=!selectionKey(candidate.buyerRoles)&&selectionKey(roles).split(';').every(role=>researched.includes(role));
-        candidate.buyerRoles=roles;if(candidate.people?.length&&!covered)candidate.buyerRolesChanged=true;
-      }
-      const retainedReceipts=candidate.people||[];
-      const profile={decisionMakers:roles||candidate.buyerRoles},saved=LeadIntelDiscovery.mergeBuyerPool([...(candidate.people||[]),...(candidate.buyerDiscovery?.pool||[])],candidate.buyerDiscovery?.companyContacts||[],profile);
-      if(candidate.buyerRolesChanged&&LeadIntelDiscovery.canReassessSavedBuyerRoles(candidate,saved,profile))candidate.buyerRolesChanged=false;
-      // Sparse pool checkpoints may omit this derived assessment. Reconcile it
-      // only against the exact retained owner, never another person or company.
-      for(const person of saved){
-        const previous=retainedReceipts.filter(row=>String(row.id)===String(person.id)&&LeadIntelDiscovery.buyerResearchIdentityKey(candidate,row)===LeadIntelDiscovery.buyerResearchIdentityKey(candidate,person)&&String(row.publicNameUrl||'')===String(person.publicNameUrl||''));
-        if(previous.length===1)person.buyerQualification=LeadIntelDiscovery.retainedBuyerQualification({...person,buyerQualification:previous[0].buyerQualification},profile,candidate);
-      }
-      const visible=LeadIntelDiscovery.retainBuyerIdentities(saved,profile,candidate),ids=new Set(visible.map(person=>String(person.id)));
-      candidate.people=[...visible,...(candidate.people||[]).filter(person=>!ids.has(String(person.id))&&LeadIntelDiscovery.hasFullBuyerName(person.publicName||person.name)&&person.identityStatus!=='pending'&&!LeadIntelDiscovery.publicationRole(person.title))].slice(0,10);
-      LeadIntelDiscovery.restoreBuyerResearchReceipts(candidate,retainedReceipts);
     }return recovered;}catch{return LeadIntelDiscovery.normalizeDiscoveryState({});}}
 function registerCompanySaveRetry(taskId,run){
   if(!taskId||run?.persistence!=='failed')return;
@@ -224,12 +209,65 @@ function restoreCompanySaveRetry(){
   });
   if(matches.length===1)registerCompanySaveRetry(matches[0].id,run);
 }
+// The one stored form of discovery. Loading and saving both pass through it, so what is
+// stored is exactly what the next load produces: a reload has nothing left to save. Three
+// field-by-field fixes (PRs 1311-1313) never converged because the stored copy and the
+// loaded copy differed in ~1,800 fields (15 Dec, measured on edgars-latvia).
+function canonicalDiscovery(value){
+  const state=LeadIntelDiscovery.normalizeDiscoveryState(value);
+  for(const candidate of state.selectedProspects||[]){
+      const roles=LeadIntelDiscovery.buyerRolesForTarget(mainState(),candidate);
+      const selectionKey=value=>LeadIntelDiscovery.buyerSelectionRoles({decisionMakers:value}).map(role=>role.toLowerCase()).sort().join(';');
+      if(roles&&selectionKey(roles)!==selectionKey(candidate.buyerRoles)){
+        const researched=selectionKey(candidate.buyerDiscovery?.opportunityRoles).split(';');
+        const covered=!selectionKey(candidate.buyerRoles)&&selectionKey(roles).split(';').every(role=>researched.includes(role));
+        candidate.buyerRoles=roles;if(candidate.people?.length&&!covered)candidate.buyerRolesChanged=true;
+      }
+      const retainedReceipts=candidate.people||[];
+      const profile={decisionMakers:roles||candidate.buyerRoles},saved=LeadIntelDiscovery.mergeBuyerPool([...(candidate.people||[]),...(candidate.buyerDiscovery?.pool||[])],candidate.buyerDiscovery?.companyContacts||[],profile);
+      if(candidate.buyerRolesChanged&&LeadIntelDiscovery.canReassessSavedBuyerRoles(candidate,saved,profile))candidate.buyerRolesChanged=false;
+      // Sparse pool checkpoints may omit this derived assessment. Reconcile it
+      // only against the exact retained owner, never another person or company.
+      for(const person of saved){
+        const previous=retainedReceipts.filter(row=>String(row.id)===String(person.id)&&LeadIntelDiscovery.buyerResearchIdentityKey(candidate,row)===LeadIntelDiscovery.buyerResearchIdentityKey(candidate,person)&&String(row.publicNameUrl||'')===String(person.publicNameUrl||''));
+        if(previous.length===1)person.buyerQualification=LeadIntelDiscovery.retainedBuyerQualification({...person,buyerQualification:previous[0].buyerQualification},profile,candidate);
+      }
+      const visible=LeadIntelDiscovery.retainBuyerIdentities(saved,profile,candidate),ids=new Set(visible.map(person=>String(person.id)));
+      candidate.people=[...visible,...(candidate.people||[]).filter(person=>!ids.has(String(person.id))&&LeadIntelDiscovery.hasFullBuyerName(person.publicName||person.name)&&person.identityStatus!=='pending'&&!LeadIntelDiscovery.publicationRole(person.title))].slice(0,10);
+      LeadIntelDiscovery.restoreBuyerResearchReceipts(candidate,retainedReceipts);
+      // Keep an assessment's clock whenever any stored copy of the same person agrees with the
+      // fresh result in full. One person can be stored more than once under one id (a register
+      // row and a LinkedIn row); requiring exactly one copy re-stamped the CEO on every load.
+      for(const person of candidate.people){
+        const copies=retainedReceipts.filter(row=>row.buyerQualification&&String(row.id)===String(person.id)&&LeadIntelDiscovery.buyerResearchIdentityKey(candidate,row)===LeadIntelDiscovery.buyerResearchIdentityKey(candidate,person)&&String(row.publicNameUrl||'')===String(person.publicNameUrl||''));
+        for(const copy of copies){const kept=LeadIntelDiscovery.retainedBuyerQualification({...person,buyerQualification:copy.buyerQualification},profile,candidate);if(kept===copy.buyerQualification){person.buyerQualification=kept;break;}}
+      }
+  }
+  return LeadIntelDiscovery.normalizeDiscoveryState(state);
+}
+let canonicalDiscoveryCache={stored:null,storedForm:null,raw:null,rawForm:null};
 function saveDiscovery(){
   // CRM hydration on every page load calls this with an unchanged section. Rewriting it
   // re-encodes the whole section on the main thread and raises workspace-dirty, which sends
   // an identical PUT, bumps the server version and makes other tabs reload on their next save.
-  const next=JSON.stringify(discovery);
-  if(localStorage.getItem(DISCOVERY_STORAGE_KEY)!==next){localStorage.setItem(DISCOVERY_STORAGE_KEY,next);window.dispatchEvent?.(new CustomEvent("leadintel:workspace-dirty"));}
+  // "Unchanged" means unchanged once loaded: boot writers re-add shape that loading removes
+  // (sparse run checkpoints, merged duplicate people), and a byte compare saved that on every
+  // reload (15 Dec). Both copies are compared in their canonical (loaded) form; each form is
+  // cached by its text because one pass costs ~0.5 s on a 5 MB workspace.
+  const raw=JSON.stringify(discovery),stored=localStorage.getItem(DISCOVERY_STORAGE_KEY);
+  if(stored!==raw){
+    let same=false;
+    if(stored!=null){
+      const cache=canonicalDiscoveryCache,form=text=>JSON.stringify(canonicalDiscovery(JSON.parse(text)));
+      if(cache.stored!==stored){cache.stored=stored;cache.storedForm=form(stored);}
+      if(cache.raw!==raw){cache.raw=raw;cache.rawForm=form(raw);}
+      same=cache.rawForm===cache.storedForm;
+    }
+    if(!same){
+      localStorage.setItem(DISCOVERY_STORAGE_KEY,raw);window.dispatchEvent?.(new CustomEvent("leadintel:workspace-dirty"));
+      const cache=canonicalDiscoveryCache;if(cache.raw===raw){cache.stored=raw;cache.storedForm=cache.rawForm;}
+    }
+  }
   window.LeadIntelJourney?.refresh?.();
 }
 let clearCompanyResultsReturnFocus=null,clearCompanyResultsOwner=null;

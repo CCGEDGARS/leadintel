@@ -1,7 +1,8 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
 function slice(start,end){const from=source.indexOf(start);assert.ok(from>=0,start);const to=source.indexOf(end,from);assert.ok(to>from,end);return source.slice(from,to);}
-const saveDiscoverySource=slice('function saveDiscovery(','let clearCompanyResultsReturnFocus');
+globalThis.window=globalThis;require('../evidence-policy.js');const D=require('../discovery-engine.js');
+const saveDiscoverySource=slice('function canonicalDiscovery(','let clearCompanyResultsReturnFocus');
 
 // Every page load re-hydrates the local pipeline from the CRM and calls saveDiscovery().
 // Live on 2026-10-20 that rewrote an identical discovery section, raised
@@ -12,7 +13,8 @@ function harness(stored){
   const writes=[],events=[];let refreshed=0;
   const context={
     DISCOVERY_STORAGE_KEY:'leadintel_customer_v2_discovery',
-    discovery:{selectedProspects:[{company:'Example',domain:'example.com'}],pipeline:[]},
+    discovery:{selectedProspects:[{company:'Example',domain:'example.com',buyerSearchMode:'user_selected_target',evidence:[]}],pipeline:[]},
+    LeadIntelDiscovery:D,mainState:()=>({profile:{}}),
     localStorage:{getItem:key=>key==='leadintel_customer_v2_discovery'?stored:null,setItem:(key,value)=>writes.push([key,value])},
     CustomEvent:class CustomEvent{constructor(type,init){this.type=type;this.detail=init?.detail;}},
   };
@@ -32,7 +34,7 @@ test('saveDiscovery writes and marks the workspace dirty when the discovery sect
 });
 
 test('saveDiscovery neither writes nor marks the workspace dirty when the serialized discovery is unchanged',()=>{
-  const h=harness(JSON.stringify({selectedProspects:[{company:'Example',domain:'example.com'}],pipeline:[]}));
+  const h=harness(JSON.stringify({selectedProspects:[{company:'Example',domain:'example.com',buyerSearchMode:'user_selected_target',evidence:[]}],pipeline:[]}));
   h.context.saveDiscovery();
   assert.equal(h.writes.length,0,'an identical section must not be rewritten (LZW re-encode on the main thread)');
   assert.deepEqual(h.events,[],'an identical section must not raise leadintel:workspace-dirty (identical PUT, version bump, cross-tab reload)');
@@ -44,4 +46,13 @@ test('saveDiscovery still writes when nothing is stored yet',()=>{
   h.context.saveDiscovery();
   assert.equal(h.writes.length,1);
   assert.deepEqual(h.events,['leadintel:workspace-dirty']);
+});
+
+test('saveDiscovery skips a copy that only differs in shape that loading removes',()=>{
+  // 15 Dec: boot writers re-added sparse rows and defaults; the byte compare saved on every reload.
+  const loaded=JSON.parse(JSON.stringify(D.normalizeDiscoveryState({selectedProspects:[{company:'Example',domain:'example.com',buyerSearchMode:'user_selected_target',evidence:[]}],pipeline:[]})));
+  const h=harness(JSON.stringify(loaded));
+  h.context.saveDiscovery();
+  assert.notEqual(JSON.stringify(h.context.discovery),JSON.stringify(loaded),'the working copy is sparse, the stored copy is the loaded form');
+  assert.equal(h.writes.length,0);assert.deepEqual(h.events,[]);
 });
