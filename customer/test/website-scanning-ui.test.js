@@ -689,6 +689,50 @@ test('a failed deeper attempt is named on a row that has no score yet',async()=>
  w.close();
 });
 
+test('a deepened row whose page text was dropped is re-read even when round one no longer looks thin',async()=>{
+ const scored=fit=>(win,prompt)=>({ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The official pages show steel contracting crews that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})});
+ const h=deepFailureHarness(),{w,d,key}=h;
+ h.onSecondAi=scored(78);
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ const state=JSON.parse(w.localStorage.getItem(key)),row=state.websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,78);assert.equal(row.deepPages.length,1);
+ w.close();
+ // After the reload the row also carries an official brief page, so round one has two evidence
+ // URLs and the ordinary thin predicate would not deepen it again.
+ row.brief={version:'v',checkedAt:'',status:'complete',fields:{whatTheyDo:{text:'Rents welders.',quote:'Alpha Tools rents certified welders to Danish steel contractors for peak loads.',url:'https://alpha.example/about',evidenceKind:'official_page'}}};
+ delete require.cache[require.resolve('../website-scanning.js')];
+ const h2=deepFailureHarness();
+ h2.w.localStorage.setItem(key,JSON.stringify(state));
+ h2.onFirstAi=scored(70);h2.onSecondAi=scored(80);
+ await wait();h2.w.LeadIntelWebsiteScanUI.refresh();h2.d.querySelector('#website-scanning-open').click();await wait();
+ h2.d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ assert.ok(h2.reads.some(url=>url.endsWith('/services')),'the dropped deep page is read again: '+JSON.stringify(h2.reads));
+ const after=JSON.parse(h2.w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(after.deepPages.length,1,'the deep evidence is restored, not silently replaced by a shallower score');
+ assert.equal(after.assessment.buyerFit.fit,80,'the final score is the deeper rescore');
+ h2.w.close();
+});
+
+test('Companies research reuses a deepened scan fit through the fingerprint-aware key',async()=>{
+ const h=deepFailureHarness(),{w,d,key}=h;
+ h.onSecondAi=()=>({ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:78,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The services page shows steel contracting crews that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})});
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ const main=JSON.parse(w.localStorage.getItem(key)),row=main.websiteScans.items[0].rows[0];
+ assert.equal(row.deepPages.length,1);assert.match(row.assessment.evidenceKey,/\|deep:/);
+ const S=w.LeadIntelWebsiteScanning,engine=w.LeadIntelDiscovery,profile=w.LeadIntelDiscoveryUI.companyQualificationProfile(main);
+ const reused=S.reusableScanFit(row,{company:'Alpha Tools',domain:'alpha.example',evidence:[]},engine,profile);
+ assert.equal(reused.buyerFit?.fit,78,'the deepened scan score is reused, not re-checked with another AI call');
+ assert.equal(reused.evidence.length,2,'the scan evidence, deep page included, travels with it');
+ const extra=S.reusableScanFit(row,{company:'Alpha Tools',domain:'alpha.example',evidence:[{url:'https://alpha.example/about',title:'About',text:'Alpha Tools wins a new contract for a Danish bridge project this spring and hires crews.',sourceRead:true,evidenceKind:'source_excerpt'}]},engine,profile);
+ assert.equal(extra.buyerFit,undefined,'different first-party Companies evidence still forces a fresh check');
+ w.close();
+});
+
 test('an interrupted preliminary assessment still marks its already-scored thin rows for deeper research',async()=>{
  // Five rows = two batches of four and one. The second batch call cancels the operation, so the
  // first four rows keep valid homepage-only scores while the whole assessment rejects.

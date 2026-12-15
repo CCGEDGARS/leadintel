@@ -99,14 +99,17 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
  if(!profile||!rows.length)return;
  const key=engine.fitProjectKey(profile),scanId=snapshot.id;
  const active=()=>isCurrent()&&!signal.aborted&&snapshot?.id===scanId&&key===engine.fitProjectKey(scanProfile()||{});
- const pending=[];
+ const pending=[],rehydrate=new Set();
  for(const row of rows){
    if(!S.fitCandidate(row))continue;
    if(row.assessment?.key===key&&row.assessment?.evidenceKey===S.fitEvidenceKey(row,engine)&&row.assessment.buyerFit)continue;
    // Deep page text is not stored. A row that must be rescored after a reload starts again from
    // its round-one evidence and the deeper pass re-reads its pages, instead of scoring on less
    // evidence than its fingerprint claims (storage review, 15 Dec 2026).
-   if(S.deepTextMissing(row))row.deepPages=[];
+   // The cleared row is queued for the deeper pass explicitly: with a homepage plus a brief page
+   // it would not look thin, and the rescore would silently replace a deeper result with a
+   // shallower one (Codex P2, 15 Dec 2026).
+   if(S.deepTextMissing(row)){row.deepPages=[];rehydrate.add(row.id);}
    pending.push({...S.fitCandidate(row),id:row.id});
  }
  const saveResult=(candidate,issue)=>{
@@ -156,7 +159,7 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    if(!requested.has(row.id)||!candidate||!saved)return false;
    // A row carrying a deeper failure stays retriable even when some deep pages were read:
    // deepen skips the pages it already has and fetches only the unread links (Codex P2, 15 Dec 2026).
-   if(saved.key===key&&saved.deepIssue||marked.has(row.id))return true;
+   if(saved.key===key&&saved.deepIssue||marked.has(row.id)||rehydrate.has(row.id))return true;
    if(row.deepPages?.length||!pending.some(c=>c.id===row.id))return false;
    return saved.buyerFit?candidate.evidence.length<=1:/insufficient/i.test(saved.issue||'');
  });

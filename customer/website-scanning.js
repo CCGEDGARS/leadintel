@@ -64,6 +64,20 @@ function fitEvidenceKey(row,engine){
  const deep=(Array.isArray(row.deepPages)?row.deepPages:[]).map(p=>p.url+'#'+(p.digest||textDigest(deepPageText(p))));
  return engine.fitEvidenceKey(base)+(deep.length?'|deep:'+deep.join(','):'');
 }
+// Companies research reuses a scan's verified fit only when the scan assessment still matches the
+// scan row (fingerprint-aware key) and Companies would score exactly the same evidence; the quote
+// check in verifiedBuyerFit still runs against that evidence (Codex P2, 15 Dec 2026).
+function reusableScanFit(row,candidate,engine,profile){
+ if(!row?.assessment?.buyerFit||row.assessment.key!==engine.fitProjectKey(profile))return candidate;
+ const scan=fitCandidate(row);
+ if(!scan||scan.company.toLowerCase()!==String(candidate.company||'').toLowerCase())return candidate;
+ const evidence=[...(candidate.evidence||[])];
+ for(const page of scan.evidence)if(!evidence.some(e=>e.url===page.url&&e.sourceRead!==false&&(e.text||'').length>=40))evidence.push(page);
+ const enriched={...candidate,evidence,scanFitScore:row.assessment.buyerFit.fit};
+ if(row.assessment.evidenceKey!==fitEvidenceKey(row,engine)||engine.fitEvidenceKey(enriched)!==engine.fitEvidenceKey(scan))return enriched;
+ const buyerFit=engine.verifiedBuyerFit({...enriched,buyerFit:row.assessment.buyerFit},profile);
+ return buyerFit?{...enriched,buyerFit}:enriched;
+}
 function fitCandidate(row){
  const host=domain(row.website);
  if(!host||row.identityStatus!=='verified'||domain(row.identityUrl)!==host)return null;
@@ -189,5 +203,5 @@ function placeSavedScan(items,snapshot,{limit=5,evictId=''}={}){
  const kept=next.filter(v=>v.id!==evictId);
  return kept.length<=limit?{ok:true,items:kept,evicted:evictId}:{ok:false,items:list,evicted:'',reason:'changed'};
 }
-return {oldestSavedScan,placeSavedScan,fitCandidate,fitEvidenceKey,deepTextMissing,storedDeepPages,relevantOfficialLinks,parseScanResponse:parseJson,scanCoverage,MAX_COMPANIES,MAX_SOURCE_CHARS,safeUrl,domain,companyWebsite,parseExtraction,assessIdentity,selectedRows,normalizeSnapshot,bounded,buildPrompt,createRunner};
+return {oldestSavedScan,placeSavedScan,fitCandidate,fitEvidenceKey,deepTextMissing,reusableScanFit,storedDeepPages,relevantOfficialLinks,parseScanResponse:parseJson,scanCoverage,MAX_COMPANIES,MAX_SOURCE_CHARS,safeUrl,domain,companyWebsite,parseExtraction,assessIdentity,selectedRows,normalizeSnapshot,bounded,buildPrompt,createRunner};
 });

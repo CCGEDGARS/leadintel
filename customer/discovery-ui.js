@@ -1021,15 +1021,8 @@ async function runCompanyDiscovery({targetOnly=false,savingMode=false,targetDoma
         throwIfDiscoveryRunAborted(runController.signal);
         input=input.map(candidate=>{
           const row=scannedFits.get(candidate.domain);
-          if(!row||row.assessment.key!==LeadIntelDiscovery.fitProjectKey(profile))return candidate;
-          const scan=window.LeadIntelWebsiteScanning?.fitCandidate(row);
-          if(!scan||scan.company.toLowerCase()!==candidate.company.toLowerCase())return candidate;
-          const evidence=[...(candidate.evidence||[])];
-          for(const page of scan.evidence)if(!evidence.some(e=>e.url===page.url&&e.sourceRead!==false&&(e.text||'').length>=40))evidence.push(page);
-          const enriched={...candidate,evidence,scanFitScore:row.assessment.buyerFit.fit};
-          if(row.assessment.evidenceKey!==LeadIntelDiscovery.fitEvidenceKey(enriched))return enriched;
-          const buyerFit=LeadIntelDiscovery.verifiedBuyerFit({...enriched,buyerFit:row.assessment.buyerFit},profile);
-          return buyerFit?{...enriched,buyerFit}:enriched;
+          if(!row||!window.LeadIntelWebsiteScanning?.reusableScanFit)return candidate;
+          return window.LeadIntelWebsiteScanning.reusableScanFit(row,candidate,LeadIntelDiscovery,profile);
         });
         for(const c of input)if(!cachedFit(c)&&LeadIntelDiscovery.verifiedBuyerFit(c,profile,{freshResearch:true}))fitCache.set(c.domain,{key:fitEvidenceKey(c),buyerFit:c.buyerFit});
         let pool=[...new Map(input.map(c=>[canonicalDomain(c.domain),c])).values()].map(c=>cachedFit(c)?{...c,buyerFit:cachedFit(c).buyerFit,buyerFitIssue:cachedFit(c).buyerFitIssue,buyerFitIssueCode:cachedFit(c).buyerFitIssueCode}:c);
