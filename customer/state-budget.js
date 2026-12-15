@@ -388,8 +388,17 @@
     for(const key of sectionKeys){try{const raw=originalGet.call(root.localStorage,key);if(raw&&!raw.startsWith(prefix)){const encoded=encodeLocal(raw,key);if(encoded!==raw){prepareWrite(encoded);originalSet.call(root.localStorage,key,encoded);}}}catch{}}
   }
 
+  // One key-ordered text per workspace revision, shared by the page and the
+  // codec worker so both compute the same save-acknowledgement digest.
+  function orderedWorkspaceText(payload){
+    const restored=restoreFromSync(payload)||payload;
+    const isPlain=value=>Boolean(value&&typeof value==='object'&&!Array.isArray(value));
+    const ordered=value=>Array.isArray(value)?value.map(ordered):isPlain(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,ordered(value[key])])):value;
+    return JSON.stringify(ordered(restored));
+  }
+
   root?.LeadIntelStartupTrace?.('storage codec:start');
   installStorageGuard();
   root?.LeadIntelStartupTrace?.('storage codec:complete');
-  return {MAX_RECORD_WIRE_BYTES,packWorkspaceSnapshot,restoreWorkspaceSnapshot,restoreLocalStorageValue,syncCodecVersion:'workspace-lzw-v2',packRecoveryRecord,restoreRecoveryRecord,MAX_SYNC_BYTES,MAX_RECORD_SYNC_BYTES,MAX_RESTORED_DISCOVERY_BYTES,TARGET_SYNC_BYTES,bytes,compactBundle,restoreFromSync,prepareForSync,compactMainStorageValue,installStorageGuard};
+  return {MAX_RECORD_WIRE_BYTES,packWorkspaceSnapshot,restoreWorkspaceSnapshot,restoreLocalStorageValue,syncCodecVersion:'workspace-lzw-v2',packRecoveryRecord,restoreRecoveryRecord,MAX_SYNC_BYTES,MAX_RECORD_SYNC_BYTES,MAX_RESTORED_DISCOVERY_BYTES,TARGET_SYNC_BYTES,bytes,compactBundle,restoreFromSync,prepareForSync,compactMainStorageValue,installStorageGuard,orderedWorkspaceText};
 });

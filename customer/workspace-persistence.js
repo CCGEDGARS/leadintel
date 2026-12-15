@@ -43,7 +43,7 @@
   function runCodec(operation,value,options){
     if(typeof root.Worker!=='function')return root.LeadIntelStateBudget?.[operation]?.(value,options)||value;
     if(!codecWorker){
-      codecWorker=new root.Worker(new URL('workspace-codec-worker.js?v=20261020-v1&research-storage=20261101-v1&workspace-transfer=20261110-v1&byte-decode=20261117-v1',root.location.href));
+      codecWorker=new root.Worker(new URL('workspace-codec-worker.js?v=20261020-v1&research-storage=20261101-v1&workspace-transfer=20261110-v1&byte-decode=20261117-v1&save-body=20261215-v1',root.location.href));
       codecWorker.onmessage=event=>{const job=codecJobs.get(event.data?.id);if(!job)return;codecJobs.delete(event.data.id);root.clearTimeout(job.timer);if(event.data.error)job.reject(new Error(event.data.error));else job.resolve(event.data.result);};
       codecWorker.onerror=()=>failCodec(new Error('Workspace encoding failed; your local data was preserved'));
       codecWorker.onmessageerror=()=>failCodec(new Error('Workspace encoding response could not be read'));
@@ -66,6 +66,9 @@
     return root.localStorage?.getItem('leadintel_account_context_v1')||'';
   }
   function acknowledgementText(payload){
+    // The codec worker computes the same text through this shared helper, so a
+    // digest it prepares matches one computed on the page for the same payload.
+    const shared=root.LeadIntelStateBudget?.orderedWorkspaceText;if(shared)return shared(payload);
     const restored=root.LeadIntelStateBudget?.restoreFromSync?.(payload)||payload;
     const ordered=value=>Array.isArray(value)?value.map(ordered):isObject(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,ordered(value[key])])):value;
     return JSON.stringify(ordered(restored));
@@ -75,8 +78,18 @@
     const digest=await root.crypto.subtle.digest('SHA-256',new root.TextEncoder().encode(text));
     return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
   }
-  async function rememberAcknowledgedWrite(workspaceId,version,payload,account){
+  async function rememberAcknowledgedWrite(workspaceId,version,payload,account,precomputedHash=null){
     if(account===null||acknowledgementScope(workspaceId)!==account||!Number.isSafeInteger(version)||version<0)return;
+    if(typeof precomputedHash==='string'&&/^[a-f0-9]{64}$/.test(precomputedHash)){
+      // The codec worker already digested this exact payload; reusing its hash
+      // avoids decompressing and re-serializing the workspace on the page.
+      const entry={schema_version:1,workspace_id:workspaceId,account_context:account,version,payload_hash:precomputedHash};
+      if(acknowledgedWrite?.workspace_id===workspaceId&&acknowledgedWrite.account_context===account&&acknowledgedWrite.version>version)return;
+      acknowledgedWrite=entry;
+      const encoded=JSON.stringify(entry);
+      for(const store of [root.localStorage,root.sessionStorage]){try{const prior=safeJson(store?.getItem(WRITE_ACK_KEY));if(prior?.workspace_id===workspaceId&&prior.account_context===account&&prior.version>version)continue;store?.setItem(WRITE_ACK_KEY,encoded);}catch{}}
+      return;
+    }
     const text=acknowledgementText(payload),entry={schema_version:1,workspace_id:workspaceId,account_context:account,version,payload_hash:null,payloadText:text};
     if(acknowledgedWrite?.workspace_id===workspaceId&&acknowledgedWrite.account_context===account&&acknowledgedWrite.version>version)return;
     acknowledgedWrite=entry;
@@ -98,12 +111,17 @@
   // A save can be committed by the server while its answer never reaches this browser (request limit, dropped
   // connection). Keep the digest of what each save sent so the server's copy of such a save is recognised as our own
   // instead of being treated as a competing edit. In memory only: it serves the tab that sent the save.
-  function rememberAttemptedWrite(workspaceId,baseVersion,payload,account){
+  function rememberAttemptedWrite(workspaceId,baseVersion,payload,account,precomputedHash=null){
     if(account===null||!workspaceId||!Number.isSafeInteger(baseVersion)||baseVersion<0)return;
-    let text;try{text=acknowledgementText(payload);}catch{return;}
-    const entry={workspace_id:workspaceId,account_context:account,base_version:baseVersion,payload_hash:null,payloadText:text};
+    let entry;
+    if(typeof precomputedHash==='string'&&/^[a-f0-9]{64}$/.test(precomputedHash)){
+      entry={workspace_id:workspaceId,account_context:account,base_version:baseVersion,payload_hash:precomputedHash};
+    }else{
+      let text;try{text=acknowledgementText(payload);}catch{return;}
+      entry={workspace_id:workspaceId,account_context:account,base_version:baseVersion,payload_hash:null,payloadText:text};
+      acknowledgementHash(text).then(hash=>{entry.payload_hash=hash;delete entry.payloadText;},()=>{});
+    }
     attemptedWrites=[...attemptedWrites.filter(value=>value.workspace_id===workspaceId&&value.account_context===account&&value.base_version>=baseVersion).slice(-3),entry];
-    acknowledgementHash(text).then(hash=>{entry.payload_hash=hash;delete entry.payloadText;},()=>{});
   }
   async function matchesAttemptedWrite(state,workspaceId){
     const account=acknowledgementScope(workspaceId),version=Number(state?.version);if(account===null||state?.workspace_id!==undefined&&state.workspace_id!==workspaceId||!Number.isSafeInteger(version)||version<0||!isObject(state?.payload))return false;
@@ -390,6 +408,23 @@
     if(!workspaceId||!Number.isSafeInteger(version)||codec!=='workspace-patch-v1'||!isObject(payload)){patchBase=null;return;}
     try{patchBase={workspaceId,version,codec,text:restored?null:JSON.stringify(payload),restored};}catch{patchBase=null;}
   }
+  // The full save body, the changed-parts diff and the acknowledgement digest
+  // all walk the whole multi-megabyte workspace. The codec worker builds them
+  // off the page thread; the page falls back to building them itself only when
+  // no worker exists or the worker fails.
+  async function prepareSaveBodyOffThread(workspaceId,next){
+    if(typeof root.Worker!=='function'||!root.LeadIntelWorkspacePatch)return null;
+    const baseReady=patchCodec==='workspace-patch-v1'&&patchBase&&patchBase.workspaceId===workspaceId&&patchBase.version===Number(next.version);
+    try{
+      // A base acknowledged through the page fallback is held as an object
+      // (text null); serialize it once here or the worker could not patch and
+      // a workspace over the wire limit would fail although a patch exists.
+      const baseText=baseReady?(typeof patchBase.text==='string'&&patchBase.text?patchBase.text:patchBase.restored?JSON.stringify(patchBase.restored):null):null;
+      const prepared=await runCodec('prepareWorkspaceSaveBody',{workspaceId,next,patchWanted:baseReady,baseText});
+      if(typeof prepared?.fullBody!=='string')return null;
+      return prepared;
+    }catch{return null;}
+  }
   async function patchBodyFor(workspaceId,next,fullBody){
     const tools=root.LeadIntelWorkspacePatch,restore=root.LeadIntelStateBudget?.restoreFromSync;
     if(!tools||!patchBase||patchBase.workspaceId!==workspaceId||patchBase.version!==Number(next.version))return null;
@@ -431,8 +466,9 @@
         if(!saveIntent&&!forceReset){root.setTimeout?.(renderPersistenceStatus,0);return jsonResponse({version:Math.max(0,Number(parsed?.version)||0),saved:false},200);}
         const next=withPersistenceMetadata(parsed,!forceReset&&(explicitSave||isExplicitlySaved()));if(forceReset)next.payload.meta.persistence={explicit_saved:false};
         if(!leadintelPreparedSync)next.payload=await prepareSyncPayload(next.payload,{explicitSaved:!forceReset&&(explicitSave||isExplicitlySaved())});
-        rememberAttemptedWrite(writeWorkspaceId,Number(next.version),next.payload,writeAccount);
-        const fullBody=JSON.stringify(next),patched=await patchBodyFor(writeWorkspaceId,next,fullBody);
+        const offThread=await prepareSaveBodyOffThread(writeWorkspaceId,next);
+        rememberAttemptedWrite(writeWorkspaceId,Number(next.version),next.payload,writeAccount,offThread?.ackHash||null);
+        const fullBody=offThread?offThread.fullBody:JSON.stringify(next),patched=offThread?offThread.patched||null:await patchBodyFor(writeWorkspaceId,next,fullBody);
         const wireLimit=Number(root.LeadIntelStateBudget?.MAX_RECORD_WIRE_BYTES)||4*1024*1024,overLimit=()=>new Error(`Workspace exceeds the ${Math.floor(wireLimit/1024/1024)} MB transfer limit after lossless packing; research and edits remain preserved locally.`);
         const fullBytes=root.TextEncoder?new root.TextEncoder().encode(fullBody).byteLength:fullBody.length;
         if(!patched?.body&&fullBytes>wireLimit)throw overLimit();
@@ -440,13 +476,18 @@
         if(patched?.body&&response.status===422&&result?.code==='patch_rejected'){patchBase=null;if(fullBytes>wireLimit)throw overLimit();response=await nativeFetch(input,{...requestInit,body:fullBody});result=await response.clone().json().catch(error=>{if(response.ok)throw error;return {};});}
         root.LeadIntelWorkspacePatchState.last={bytes:patched?.body&&response.ok?patched.bytes:fullBody.length,full:fullBody.length,patched:Boolean(patched?.body&&response.ok),status:response.status};
         if(requestInit.signal?.aborted)throw requestInit.signal.reason||new DOMException('Workspace save canceled','AbortError');
-        if(response.ok&&result?.saved!==false&&Number(result?.version)===Number(next.version)+1)rememberPatchBase(writeWorkspaceId,Number(result.version),next.payload,patchCodec,patched?.target||null);else if(response.status===409){patchBase=null;if(isObject(result?.current?.payload))rememberPatchBase(writeWorkspaceId,Number(result.current.version),result.current.payload,patchCodec);}
+        if(response.ok&&result?.saved!==false&&Number(result?.version)===Number(next.version)+1){
+          // The worker kept the restored copy of this save; promoting it there
+          // gives the next changed-parts save its base without re-decoding.
+          if(offThread&&patchCodec==='workspace-patch-v1'){patchBase={workspaceId:writeWorkspaceId,version:Number(result.version),codec:patchCodec,text:null,restored:null};runCodec('promoteWorkspaceSaveBase',{workspaceId:writeWorkspaceId,version:Number(result.version)}).catch(()=>{});}
+          else rememberPatchBase(writeWorkspaceId,Number(result.version),next.payload,patchCodec,patched?.target||null);
+        }else if(response.status===409){patchBase=null;if(isObject(result?.current?.payload))rememberPatchBase(writeWorkspaceId,Number(result.current.version),result.current.payload,patchCodec);}
         // The network response and body are complete. Durable browser storage
         // remains awaited, but must not be rejected by the network deadline.
         leadintelNetworkReadComplete?.();const persisted=response.ok&&result?.saved!==false;
         if(persisted){if(forceReset){root.sessionStorage?.removeItem(FORCE_RESET_KEY);root.localStorage?.removeItem(RESET_PENDING_KEY);root.setTimeout?.(renderPersistenceStatus,0);}else if(explicitSave||(saveIntent&&isExplicitlySaved())){
           const workspaceId=url.searchParams.get("workspace_id"),version=Number(result.version);
-          await rememberAcknowledgedWrite(workspaceId,version,next.payload,writeAccount);clearAttemptedWrites(workspaceId,version,writeAccount);
+          await rememberAcknowledgedWrite(workspaceId,version,next.payload,writeAccount,offThread?.ackHash||null);clearAttemptedWrites(workspaceId,version,writeAccount);
           // The server has committed this version. The browser recovery copy is a second, local copy: when it cannot be
           // read or written in time (IndexedDB answers late while the page is busy after load, archive_read_timeout),
           // reporting the save as failed made the next save reuse the old version, hit a sync conflict and upload the
