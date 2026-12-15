@@ -109,7 +109,10 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
  };
  // A row whose deeper attempt failed keeps its round-one score and stays retriable on the next
  // explicit fit check (Codex P2, 15 Dec 2026), so an empty pending list alone must not end the run.
- const retriable=snapshot.rows.some(row=>row.assessment?.key===key&&row.assessment.deepIssue&&!row.deepPages?.length&&S.fitCandidate(row));
+ // Retries only cover the rows this call was asked about: a deselected company must not be
+ // re-read or re-assessed from another company's fit check (Codex P2, 15 Dec 2026).
+ const requested=new Set(rows.map(r=>r?.id).filter(Boolean));
+ const retriable=snapshot.rows.some(row=>requested.has(row.id)&&row.assessment?.key===key&&row.assessment.deepIssue&&!row.deepPages?.length&&S.fitCandidate(row));
  if(!pending.length&&!retriable)return;
  if(snapshot.fitAllowed===false&&!manual){pending.forEach(c=>saveResult(c,'Company fit needs an active AI provider and enabled AI research.'));persist();return;}
  status='Comparing company evidence with your project brief and Profile answers…';render();
@@ -136,7 +139,7 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
  // and score once more, instead of leaving "insufficient evidence" or a one-page score standing.
  if(!active())return;
  const thin=snapshot.rows.filter(row=>{
-   if(row.deepPages?.length)return false;
+   if(!requested.has(row.id)||row.deepPages?.length)return false;
    const candidate=S.fitCandidate(row),saved=row.assessment;
    if(!candidate||!saved)return false;
    if(saved.key===key&&saved.deepIssue)return true;
@@ -154,21 +157,23 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    if(!active())return;
    const row=current(id);if(!row)continue;
    const before=row.deepPages,prior=row.assessment;
-   let added=0;
-   try{added=await runner.deepen(row,{signal,isCurrent:active});}
+   // A failed deeper attempt restores the round-one result: the deep pages come off so the saved
+   // evidence key still matches, and the prior assessment (a valid score included) comes back,
+   // stamped with the failure so the row names it and stays retriable (Codex P2, 15 Dec 2026).
+   // The restore still runs after a plain cancel on this same scan, but never once the scan,
+   // project or workspace changed, because after a switch current(id) can name an unrelated row
+   // that shares the same derived id (Codex P1, 15 Dec 2026).
+   const live=()=>isCurrent()&&snapshot?.id===scanId&&key===engine.fitProjectKey(scanProfile()||{});
+   const restore=issue=>{if(!live())return;const fresh=current(id);if(fresh){fresh.deepPages=before;fresh.assessment=issue?{...prior,deepIssue:String(issue).slice(0,300)}:prior;persist();render();}};
+   let added=0;const readIssues=[];
+   try{added=await runner.deepen(row,{signal,isCurrent:active,onFailure:message=>readIssues.push(message)});}
    catch{return;}
-   if(!added)continue;
+   // A transient page-read failure is not "nothing more to read": it is stamped like a failed
+   // AI call so the row stays visible and retriable (Codex P2, 15 Dec 2026).
+   if(!added){if(readIssues.length)restore(readIssues[0]);continue;}
    persist();
    const candidate={...S.fitCandidate(current(id)||row),id};
    if(!candidate.domain)continue;
-   // A failed deeper attempt restores the round-one result: the deep pages come off so the saved
-   // evidence key still matches, and the prior assessment (a valid score included) comes back
-   // (Codex P2, 15 Dec 2026). The restore still runs after a plain cancel on this same scan, but
-   // never once the scan, project or workspace changed, because after a switch current(id) can
-   // name an unrelated row that shares the same derived id (Codex P1, 15 Dec 2026).
-   const live=()=>isCurrent()&&snapshot?.id===scanId&&key===engine.fitProjectKey(scanProfile()||{});
-   // The failure is stamped on the restored assessment so the row names it and stays retriable.
-   const restore=issue=>{if(!live())return;const fresh=current(id);if(fresh){fresh.deepPages=before;fresh.assessment=issue?{...prior,deepIssue:String(issue).slice(0,300)}:prior;persist();render();}};
    let failures;
    try{failures=await runAssessment([candidate]);}
    catch(error){restore(error?.message||'Deeper research was interrupted.');return;}

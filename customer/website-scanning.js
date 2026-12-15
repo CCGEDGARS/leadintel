@@ -121,7 +121,7 @@ function createRunner(providers){
   if(!links.length&&!(row.fitLinks||[]).length){
     // Scans saved before link capture: one homepage read recovers the official links.
     try{const page=await request(()=>providers.scrape(row.identityUrl,options),options);row.fitLinks=relevantOfficialLinks(page.links,host);links=row.fitLinks.filter(url=>!read.has(url)&&!read.has(url+'/'));}
-    catch(error){assert(options);return 0;}
+    catch(error){assert(options);options.onFailure?.(String(error?.message||'Official page read failed.').slice(0,200));return 0;}
   }
   const before=pages.length;
   for(const url of links){
@@ -133,7 +133,7 @@ function createRunner(providers){
       if(domain(landed)!==host)continue;
       const text=String(page.text||'').slice(0,3500);
       if(text.length>=200&&!pages.some(p=>p.url===landed))pages.push({url:landed,text});
-    }catch(error){assert(options);}
+    }catch(error){assert(options);options.onFailure?.(String(error?.message||'Official page read failed.').slice(0,200));}
   }
   row.deepPages=pages;
   return pages.length-before;
