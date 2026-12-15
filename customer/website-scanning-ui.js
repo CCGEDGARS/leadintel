@@ -87,7 +87,7 @@ function fitHtml(row,key,profile){
  // Owner, 3 Dec 2026: the reason sits right under the score; the evidence opens below it in the same cell.
  const why=String(fit.reason||'').split(/(?<=[.!?])\s+/)[0];
  const deepened=row.deepPages?.length?'<small>Deeper check · read '+row.deepPages.length+' more official page'+(row.deepPages.length===1?'':'s')+' before scoring.</small>':'';
- const deepIssue=saved.deepIssue?'<small class="website-scan-deep-issue">Deeper research failed · '+esc(saved.deepIssue)+' This score rests on the first evidence round; Check company fit retries the deeper read.</small>':'';
+ const deepIssue=saved.deepIssue?'<small class="website-scan-deep-issue">Deeper research failed · '+esc(saved.deepIssue)+' Not every official page could be read; Check company fit retries the unread pages.</small>':'';
  const details='<p class="website-scan-fit-why">'+esc(why)+'</p>'+deepIssue+'<details class="website-scan-fit-details"><summary>Why this score</summary><p>'+esc(fit.reason)+'</p><small>'+esc(criteria)+'</small>'+deepened+
    checks.map(check=>'<p>'+esc(check.detail)+'</p>').join('')+
    (question?'<p><strong>Worth checking</strong> '+esc(question)+'</p>':'')+
@@ -115,7 +115,7 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
  // Retries only cover the rows this call was asked about: a deselected company must not be
  // re-read or re-assessed from another company's fit check (Codex P2, 15 Dec 2026).
  const requested=new Set(rows.map(r=>r?.id).filter(Boolean));
- const retriable=snapshot.rows.some(row=>requested.has(row.id)&&row.assessment?.key===key&&row.assessment.deepIssue&&!row.deepPages?.length&&S.fitCandidate(row));
+ const retriable=snapshot.rows.some(row=>requested.has(row.id)&&row.assessment?.key===key&&row.assessment.deepIssue&&S.fitCandidate(row));
  if(!pending.length&&!retriable)return;
  if(snapshot.fitAllowed===false&&!manual){pending.forEach(c=>saveResult(c,'Company fit needs an active AI provider and enabled AI research.'));persist();return;}
  status='Comparing company evidence with your project brief and Profile answers…';render();
@@ -142,11 +142,12 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
  // and score once more, instead of leaving "insufficient evidence" or a one-page score standing.
  if(!active())return;
  const thin=snapshot.rows.filter(row=>{
-   if(!requested.has(row.id)||row.deepPages?.length)return false;
    const candidate=S.fitCandidate(row),saved=row.assessment;
-   if(!candidate||!saved)return false;
+   if(!requested.has(row.id)||!candidate||!saved)return false;
+   // A row carrying a deeper failure stays retriable even when some deep pages were read:
+   // deepen skips the pages it already has and fetches only the unread links (Codex P2, 15 Dec 2026).
    if(saved.key===key&&saved.deepIssue)return true;
-   if(!pending.some(c=>c.id===row.id))return false;
+   if(row.deepPages?.length||!pending.some(c=>c.id===row.id))return false;
    return saved.buyerFit?candidate.evidence.length<=1:/insufficient/i.test(saved.issue||'');
  });
  if(!thin.length)return;
@@ -172,15 +173,25 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    try{added=await runner.deepen(row,{signal,isCurrent:active,onFailure:message=>readIssues.push(message)});}
    catch{return;}
    // A transient page-read failure is not "nothing more to read": it is stamped like a failed
-   // AI call so the row stays visible and retriable (Codex P2, 15 Dec 2026).
-   if(!added){if(readIssues.length)restore(readIssues[0]);continue;}
+   // AI call so the row stays visible and retriable (Codex P2, 15 Dec 2026). A retry that finds
+   // nothing left to read and sees no failure settles: the marker comes off so later clicks
+   // stop re-reading a site with no further pages.
+   const stamp=issue=>{if(!live())return;const fresh=current(id);if(!fresh?.assessment)return;const next={...fresh.assessment};if(issue)next.deepIssue=String(issue).slice(0,300);else delete next.deepIssue;fresh.assessment=next;persist();render();};
+   if(!added){
+     if(readIssues.length)restore(readIssues[0]);
+     else if(prior?.deepIssue)stamp('');
+     continue;
+   }
    persist();
    const candidate={...S.fitCandidate(current(id)||row),id};
    if(!candidate.domain)continue;
    let failures;
    try{failures=await runAssessment([candidate]);}
    catch(error){restore(error?.message||'Deeper research was interrupted.');return;}
-   if(failures.has(id))restore(failures.get(id));
+   if(failures.has(id)){restore(failures.get(id));continue;}
+   // Some pages were read and scored, others failed: keep the new score and evidence, but stamp
+   // the partial failure so the unread pages stay named and retriable (Codex P2, 15 Dec 2026).
+   if(readIssues.length)stamp(readIssues[0]);
  }
 }
 function linkDescription(row){return row.description&&S.safeUrl(row.descriptionSourceUrl)?'<a href="'+esc(row.descriptionSourceUrl)+'" target="_blank" rel="noopener noreferrer">Description source ↗</a>':'';}

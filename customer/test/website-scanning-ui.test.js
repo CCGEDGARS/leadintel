@@ -507,8 +507,8 @@ function deepFailureHarness(opts={}){
    if(path.includes('/scrape')){
      const url=JSON.parse(options.body).url;reads.push(url);
      const host=new w.URL(url).host;
-     if(url==='https://'+host+'/')return {ok:true,json:async()=>({data:{metadata:{title:host},markdown:official(host),links:['https://'+host+'/services/']}})};
-     if(h.failDeepReads)throw new Error('503 Service Unavailable');
+     if(url==='https://'+host+'/')return {ok:true,json:async()=>({data:{metadata:{title:host},markdown:official(host),links:opts.twoLinks?['https://'+host+'/services/','https://'+host+'/projekter/']:['https://'+host+'/services/']}})};
+     if(h.failDeepReads||(h.failProjekter&&url.includes('/projekter')))throw new Error('503 Service Unavailable');
      return {ok:true,json:async()=>({data:{metadata:{title:'Services'},markdown:'The services page describes steel contracting crews for Danish projects. '.repeat(6)}})};
    }
    const body=JSON.parse(options.body);aiCalls.push(body.prompt);
@@ -637,5 +637,33 @@ test('a failed deeper attempt is named on a row that has no score yet',async()=>
  const text=d.querySelector('#website-scanning-results').textContent;
  assert.match(text,/Deeper research failed · 503/,'the awaiting-score cell names the failed deeper attempt');
  assert.match(text,/retries the deeper read/,'the retry guidance is shown');
+ w.close();
+});
+
+test('a partial deeper read keeps the new score, names the unread page and retries only it',async()=>{
+ const h=deepFailureHarness({twoLinks:true}),{w,d,key,aiCalls,reads}=h;
+ h.failProjekter=true;
+ h.onSecondAi=()=>({ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:78,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The services page shows steel contracting crews that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})});
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&aiCalls.length<2;i++)await wait();
+ for(let i=0;i<20;i++)await wait();
+ assert.equal(aiCalls.length,2,'round one plus one deeper rescore on the page that could be read');
+ let row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,78,'the score from the readable deep page is kept');
+ assert.equal(row.deepPages.length,1,'the successful read is stored');
+ assert.match(row.assessment.deepIssue||'',/503/,'the failed page is stamped as a partial failure');
+ assert.match(d.querySelector('#website-scanning-results').textContent,/Deeper research failed/);
+ h.failProjekter=false;reads.length=0;
+ h.onSecondAi=()=>({ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:80,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The projects page shows steel contracting crews that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})});
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&aiCalls.length<3;i++)await wait();
+ for(let i=0;i<20;i++)await wait();
+ assert.ok(reads.some(url=>url.includes('/projekter')),'the retry reads the page that failed');
+ assert.ok(!reads.some(url=>url.endsWith('/services')),'the already-read page is not fetched again: '+JSON.stringify(reads));
+ row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,80,'the rescore covers the recovered page');
+ assert.equal(row.deepPages.length,2,'both deep pages are stored after the retry');
+ assert.equal(row.assessment.deepIssue,undefined,'the partial-failure marker is cleared');
  w.close();
 });
