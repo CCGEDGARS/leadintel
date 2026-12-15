@@ -2279,11 +2279,17 @@ async function runDurableBuyerResearch(candidate,options={}){
   if(!options.restore&&!options.resumeExisting&&options.paidResearch===true&&!options.personIds?.length){await window.LeadIntelAdditionalContacts?.load();if(!current()||options.signal?.aborted)return false;}
   const paidPolicy=window.LeadIntelAdditionalContacts?.policy?.(),paidResearch=options.paidResearch===true&&!options.personIds?.length&&Boolean(paidPolicy?.enabled||paidPolicy?.phoneEnabled);
   const taskCentre=window.LeadIntelTaskCentre;let taskId='',lastRevision='',observedJob=null;
-  const persist=(_owner,job)=>{
+  const persist=(_owner,job,detail)=>{
     if(!current())return;
     if(taskId)candidate.buyerResearchProgress={...candidate.buyerResearchProgress,taskId};
     const revision=`${job.id}:${job.revision}:${job.status}`;
-    if(lastRevision!==revision){lastRevision=revision;if(options.restore)queueRestoredResearchSave();else saveDiscovery();renderAll();}
+    if(lastRevision!==revision){
+      lastRevision=revision;
+      // Reopening a page re-reads every saved run. A finished run the workspace
+      // already holds at this exact revision merged nothing, so it needs no
+      // save and no redraw; repeating both per run froze page boot (~46 s).
+      if(!(detail?.unchanged&&options.restore)){if(options.restore)queueRestoredResearchSave();else saveDiscovery();renderAll();}
+    }
     options.persist?.(candidate,job);
   };
   const settings={profile,paidResearch,clickedAt:options.clickedAt,shortlistId:options.shortlistId,retryIdentityJobId:options.retryIdentityJobId,parentScanId:options.parentScanId,readStaff:options.readStaff===true,jobId:options.jobId,scanId:options.scanId,legacyScan:options.legacyScan,fullResearch:options.fullResearch===true,decisionMakers:options.decisionMakers===true,allowMeteredPublicResearch:options.allowMeteredPublicResearch===true,onMismatch:error=>{if(!current())return;candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),lastError:{name:error.code||error.name,message:error.message,phase:error.phase||'start'}};saveDiscovery();},resumeExisting:options.resumeExisting===true,personIds:options.personIds,force:options.force===true,resumeIncomplete:options.resumeIncomplete===true,signal:options.signal,isCurrent:current,persist,hydrateCrm:(owner,detail)=>{

@@ -51,7 +51,7 @@ test('a changed-parts save builds its full body, diff and digest in the worker, 
  try{
   await root.fetch(endpoint);
   // After hydration, every per-save whole-workspace walk on the page is a defect.
-  root.LeadIntelStateBudget={...budget,prepareForSync(){throw new Error('Transfer packing blocked the page');},orderedWorkspaceText(){throw new Error('Acknowledgement digest blocked the page');}};
+  root.LeadIntelStateBudget={...budget,prepareForSync(){throw new Error('Transfer packing blocked the page');},orderedWorkspaceText(){throw new Error('Acknowledgement digest blocked the page');},restoreFromSync(){throw new Error('Recovery copy decoded the whole acknowledged workspace on the page');}};
   root.LeadIntelWorkspacePatch={...patchTools,createPatch(){throw new Error('Changed-parts diff blocked the page');},normalize(){throw new Error('Patch normalize blocked the page');}};
   values.set(KEYS.main,JSON.stringify({...base.main,website:'edited.example'}));
   const response=await root.fetch(endpoint,{method:'PUT',body:JSON.stringify({schema_version:1,version:7,payload:{main:JSON.parse(values.get(KEYS.main)),discovery:base.discovery,outreach:{},delivery:{},meta:{discovery:{}}}}),leadintelSaveIntent:true,leadintelExplicitSave:true});
