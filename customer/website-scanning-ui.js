@@ -138,15 +138,22 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
  });
  if(!thin.length)return;
  status='Evidence was thin for '+thin.length+(thin.length===1?' company':' companies')+'. Reading more official pages…';render();
- const second=[];
+ // Each row is rescored right after its own deepen (Codex P2, 15 Dec 2026): a cancel or
+ // deadline mid-list must never leave earlier rows with deep pages but a stale evidence key,
+ // which would hide their valid round-one score as "Awaiting score".
  for(const row of thin){
    if(!active())return;
-   try{if(await runner.deepen(row,{signal,isCurrent:active})>0)second.push(row);}
+   const before=row.deepPages;
+   let added=0;
+   try{added=await runner.deepen(row,{signal,isCurrent:active});}
    catch{return;}
+   if(!added)continue;
+   persist();
+   const candidate={...S.fitCandidate(row),id:row.id};
+   if(!candidate.domain)continue;
+   try{await runAssessment([candidate]);}
+   catch(error){row.deepPages=before;persist();return;}
  }
- persist();
- const recheck=second.map(row=>({...S.fitCandidate(row),id:row.id})).filter(c=>c&&c.domain);
- if(recheck.length&&active())await runAssessment(recheck);
 }
 function linkDescription(row){return row.description&&S.safeUrl(row.descriptionSourceUrl)?'<a href="'+esc(row.descriptionSourceUrl)+'" target="_blank" rel="noopener noreferrer">Description source ↗</a>':'';}
 // Find buyers always runs a fresh search (owner decision, 10 Dec 2026): the backend reuses a buyer

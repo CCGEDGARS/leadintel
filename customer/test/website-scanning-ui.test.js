@@ -437,3 +437,39 @@ test('a deep page that redirects off the company site is never stored as first-p
  assert.equal(await runner.deepen(row,{}),1,'only the page that stayed on the company domain is kept');
  assert.deepEqual(row.deepPages.map(p=>p.url),['https://alpha.example/projekter']);
 });
+
+test('each thin row is rescored right after its own deepen, so an interruption cannot hide earlier scores',async()=>{
+ const w=runtime(),d=w.document,engine=require('../discovery-engine.js'),schema=require('../step2-brief-schema.js');
+ const key='leadintel_customer_v2_state',ui=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
+ w.LeadIntelDiscovery=engine;w.LeadIntelStep2Brief=schema;w.LeadIntelTargeting=require('../targeting-policy.js');
+ const profileFn=ui.slice(ui.indexOf('function companyQualificationProfile('),ui.indexOf('\n}',ui.indexOf('function companyQualificationProfile('))+2);
+ w.LeadIntelDiscoveryUI={companyQualificationProfile:w.eval('(function(){const discoveryMarket=m=>m.market;const canonicalDomain=LeadIntelDiscovery.canonicalDomain;'+profileFn+';return companyQualificationProfile;})()')};
+ const scoreFn=ui.slice(ui.indexOf('function companyFitScoreHtml('),ui.indexOf('function companyRankedCardHtml('));
+ w.LeadIntelDiscoveryUI.companyFitScoreHtml=w.eval('(function(){const esc=String;'+scoreFn+';return companyFitScoreHtml;})()');
+ const answers=Object.fromEntries(schema.FIELD_IDS.map(id=>[id,'Saved answer for '+id]));
+ answers.priority_offers='Workforce rental';answers.ideal_customer='Danish steel contractors';
+ w.localStorage.setItem(key,JSON.stringify({profile:{companyName:'Seller'},targetMarkets:['Denmark'],answers,market:{campaignRequirements:'Prioritize steel contractors.'}}));
+ const page='The company rents certified welders to Danish steel contractors for peak loads. '.repeat(5);
+ const events=[];
+ w.fetch=async(path,options)=>{
+   if(path.includes('/websites/contacts'))return {ok:true,json:async()=>({url:'https://list.example/',fastResearch:true,rows:[
+     {id:'a',name:'Alpha Tools',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:'Alpha Tools.',selected:true},
+     {id:'b',name:'Beta Steel',website:'https://beta.example/',identityUrl:'https://beta.example/',identityStatus:'verified',officialText:'Beta Steel.',selected:true}]})};
+   if(path.includes('/scrape')){
+     const url=JSON.parse(options.body).url,host=new w.URL(url).host;events.push('read:'+url);
+     if(url==='https://alpha.example/'||url==='https://beta.example/')return {ok:true,json:async()=>({data:{metadata:{title:host},markdown:'Short.',links:['https://'+host+'/services/']}})};
+     return {ok:true,json:async()=>({data:{metadata:{title:'Services'},markdown:page}})};
+   }
+   const body=JSON.parse(options.body);
+   const domain=body.prompt.includes('alpha.example')?'alpha.example':'beta.example';events.push('ai:'+domain);
+   return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain,fit:70,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q','reason':'The services page shows absorbable rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})};
+ };
+ await wait();d.querySelector('#website-scanning-open').click();
+ const input=d.querySelector('#website-scanning-url');input.value='https://list.example';input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ d.querySelector('[data-scan-action="scan"]').click();
+ for(let i=0;i<60&&d.querySelectorAll('.website-scan-score-cell strong').length<2;i++)await wait();
+ assert.equal(d.querySelectorAll('.website-scan-score-cell .company-row-score strong').length,2);
+ const alphaAi=events.indexOf('ai:alpha.example'),betaRead=events.findIndex(e=>e.startsWith('read:https://beta.example/services'));
+ assert.ok(alphaAi>=0&&betaRead>alphaAi,'Alpha must be rescored before Beta\'s deep pages are read: '+JSON.stringify(events));
+ w.close();
+});
