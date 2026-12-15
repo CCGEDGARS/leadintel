@@ -166,11 +166,11 @@ function recoverUnchangedCompanyResearch(value,meta,current,main){
   value.needsRefresh=false;
   return true;
 }
-function loadDiscovery(){try{const stored=localStorage.getItem(DISCOVERY_STORAGE_KEY),normalized=canonicalDiscovery(JSON.parse(stored||"{}"));
+function loadDiscovery(){try{const stored=localStorage.getItem(DISCOVERY_STORAGE_KEY),parsed=JSON.parse(stored||"{}"),recovered=canonicalDiscovery(parsed);
     // The loaded form is the stored copy's canonical form at load time (assessment clocks included),
     // so the first save after a reload compares against exactly what this load produced.
-    if(stored!=null)Object.assign(canonicalDiscoveryCache,{stored,storedForm:JSON.stringify(normalized)});
-    const recovered=LeadIntelDiscovery.recoverInterruptedDiscoveryState?LeadIntelDiscovery.recoverInterruptedDiscoveryState(normalized):normalized;recoveredInterruptedRun=normalized.status==="running"&&recovered.status!=="running";for(const candidate of recovered.selectedProspects||[]){
+    if(stored!=null)Object.assign(canonicalDiscoveryCache,{stored,storedForm:JSON.stringify(recovered)});
+    recoveredInterruptedRun=parsed?.status==="running"&&recovered.status!=="running";for(const candidate of recovered.selectedProspects||[]){
       if(candidate.publicContactStatus==="loading")candidate.publicContactStatus="idle";
       // A buyer search persisted as "loading" with no run in flight (page reload or a crash) must not block the stage forever.
       if(candidate.peopleStatus==="loading"){candidate.peopleStatus=candidate.people?.length?"complete":"idle";delete candidate.buyerResearchProgress;}
@@ -214,7 +214,10 @@ function restoreCompanySaveRetry(){
 // field-by-field fixes (PRs 1311-1313) never converged because the stored copy and the
 // loaded copy differed in ~1,800 fields (15 Dec, measured on edgars-latvia).
 function canonicalDiscovery(value){
-  const state=LeadIntelDiscovery.normalizeDiscoveryState(value);
+  // Same order as before this form existed: normalise and recover first, merge the saved pool last.
+  // Normalising after the merge would strip identity sources that only the pool or an accepted
+  // diagnostic supports (Codex P1 on #1314), so the merge result is the loaded form.
+  const normalized=LeadIntelDiscovery.normalizeDiscoveryState(value),state=LeadIntelDiscovery.recoverInterruptedDiscoveryState?LeadIntelDiscovery.recoverInterruptedDiscoveryState(normalized):normalized;
   for(const candidate of state.selectedProspects||[]){
       const roles=LeadIntelDiscovery.buyerRolesForTarget(mainState(),candidate);
       const selectionKey=value=>LeadIntelDiscovery.buyerSelectionRoles({decisionMakers:value}).map(role=>role.toLowerCase()).sort().join(';');
@@ -249,7 +252,7 @@ function canonicalDiscovery(value){
         for(const copy of copies){const kept=LeadIntelDiscovery.retainedBuyerQualification({...person,buyerQualification:copy.buyerQualification},profile,candidate);if(kept===copy.buyerQualification){person.buyerQualification=kept;break;}}
       }
   }
-  return LeadIntelDiscovery.normalizeDiscoveryState(state);
+  return state;
 }
 let canonicalDiscoveryCache={stored:null,storedForm:null,raw:null,rawForm:null};
 function saveDiscovery(){

@@ -75,7 +75,6 @@ test('the loaded (canonical) form of discovery is a fixed point of loading',()=>
  const stored=page.store.get('discovery');assert.ok(stored);
  const once=JSON.stringify(page.ctx.canonicalDiscovery(JSON.parse(stored)));
  assert.equal(JSON.stringify(page.ctx.canonicalDiscovery(JSON.parse(once))),once,'loading the loaded form must change nothing');
- assert.equal(JSON.stringify(D.normalizeDiscoveryState(JSON.parse(once))),once,'the extra normalise inside interrupted-run recovery must change nothing');
  for(const person of JSON.parse(once).selectedProspects[0].people)
   if(person.publicNameUrl==='https://apicvr.dk/api/v1/27468624')assert.equal(person.title,'Administrerende direktør','a register page sources only its registered title');
 });
@@ -118,6 +117,18 @@ test('unticking Add to flow or Keep is stored and survives a reload when the run
   assert.equal(Boolean(again.flowConfirmEmail),false,'reload '+reload+' turned Add to flow back on');
   assert.equal(Boolean(again.kept),false,'reload '+reload+' kept the person again');
   assert.equal(Boolean(again.flowSelected),false);
+ }
+});
+test('a buyer whose only identity source is an accepted external read keeps it through loading',()=>{
+ const page=pageHarness(),url='https://news.example.org/2026/anna-berg-ceo';
+ const person={id:'public-example-dk-anna-berg',name:'Anna Berg',publicName:'Anna Berg',title:'CEO',organization:'Example A/S',publicNameUrl:url,identityStatus:'confirmed',nameVerification:'confirmed',identitySource:'public'};
+ const candidate={company:'Example A/S',domain:'example.dk',website:'https://example.dk/',buyerSearchMode:'user_selected_target',evidence:[],buyerRoles:'CEO',peopleStatus:'complete',people:[structuredClone(person)],
+  buyerDiscovery:{companyContacts:[],pool:[structuredClone(person)],resultDiagnostics:[{source:'identity',url,parsedName:'Anna Berg',parsedCompany:'Example A/S',parsedTitle:'CEO',companyVerification:'complete',roleMatching:'complete',accepted:true}]}};
+ page.ctx.discovery={selectedProspects:[candidate],candidates:[],potentialMatches:[],pipeline:[]};
+ page.ctx.saveDiscovery();
+ for(let reload=0;reload<2;reload++){
+  const loaded=page.ctx.loadDiscovery().selectedProspects[0].people.find(row=>row.name==='Anna Berg');
+  assert.ok(loaded,'reload '+reload+' lost the buyer');assert.equal(loaded.publicNameUrl,url,'reload '+reload+' dropped the accepted identity source');
  }
 });
 test('merging a source-less CEO row with its register row never fills in the register page under the CEO title',()=>{
