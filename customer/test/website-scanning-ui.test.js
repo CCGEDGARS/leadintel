@@ -521,6 +521,29 @@ test('a failed deeper call keeps the valid round-one score instead of replacing 
  const row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
  assert.equal(row.assessment.buyerFit.fit,72,'the saved assessment is the round-one score, not a failure issue');
  assert.deepEqual(row.deepPages,[],'failed deep evidence is rolled back so the saved evidence key still matches');
+ assert.match(row.assessment.deepIssue,/AI unavailable/,'the failure is kept on the row, not discarded');
+ assert.match(d.querySelector('#website-scanning-results').textContent,/Deeper research failed/,'the failure is named next to the score');
+ w.close();
+});
+
+test('an explicit fit check retries a failed deeper attempt and the retry can raise the score',async()=>{
+ const h=deepFailureHarness(),{w,d,key,aiCalls}=h;
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&aiCalls.length<2;i++)await wait();
+ for(let i=0;i<20;i++)await wait();
+ assert.equal(aiCalls.length,2,'the first deeper attempt failed once');
+ assert.match(JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0].assessment.deepIssue||'',/AI unavailable/);
+ h.onSecondAi=()=>({ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:78,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The services page shows steel contracting crews that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})});
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&aiCalls.length<3;i++)await wait();
+ for(let i=0;i<20;i++)await wait();
+ assert.equal(aiCalls.length,3,'the explicit retry made exactly one more provider call');
+ assert.equal(d.querySelector('.website-scan-score-cell .company-row-score strong').textContent,'78/100','the retried deeper score replaces the round-one score');
+ const row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,78);
+ assert.equal(row.assessment.deepIssue,undefined,'a successful retry clears the failure marker');
+ assert.equal(row.deepPages.length,1,'the retried deep evidence is stored');
  w.close();
 });
 

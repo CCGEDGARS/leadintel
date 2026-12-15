@@ -84,7 +84,8 @@ function fitHtml(row,key,profile){
  // Owner, 3 Dec 2026: the reason sits right under the score; the evidence opens below it in the same cell.
  const why=String(fit.reason||'').split(/(?<=[.!?])\s+/)[0];
  const deepened=row.deepPages?.length?'<small>Deeper check · read '+row.deepPages.length+' more official page'+(row.deepPages.length===1?'':'s')+' before scoring.</small>':'';
- const details='<p class="website-scan-fit-why">'+esc(why)+'</p><details class="website-scan-fit-details"><summary>Why this score</summary><p>'+esc(fit.reason)+'</p><small>'+esc(criteria)+'</small>'+deepened+
+ const deepIssue=saved.deepIssue?'<small class="website-scan-deep-issue">Deeper research failed · '+esc(saved.deepIssue)+' This score rests on the first evidence round; Check company fit retries the deeper read.</small>':'';
+ const details='<p class="website-scan-fit-why">'+esc(why)+'</p>'+deepIssue+'<details class="website-scan-fit-details"><summary>Why this score</summary><p>'+esc(fit.reason)+'</p><small>'+esc(criteria)+'</small>'+deepened+
    checks.map(check=>'<p>'+esc(check.detail)+'</p>').join('')+
    (question?'<p><strong>Worth checking</strong> '+esc(question)+'</p>':'')+
    (S.safeUrl(source?.url)?'<details><summary>Fit evidence</summary><blockquote>'+esc(source.quote)+'</blockquote><a href="'+esc(S.safeUrl(source.url))+'" target="_blank" rel="noopener noreferrer">Company source ↗</a></details>':'')+'</details>';
@@ -106,7 +107,10 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    const target=snapshot.rows.find(r=>r.id===candidate.id);
    if(target)target.assessment={key,evidenceKey:engine.fitEvidenceKey(candidate),buyerFit:candidate.buyerFit||null,issue:issue||candidate.buyerFitIssue||'Fit check unavailable. Check fit again.'};
  };
- if(!pending.length)return;
+ // A row whose deeper attempt failed keeps its round-one score and stays retriable on the next
+ // explicit fit check (Codex P2, 15 Dec 2026), so an empty pending list alone must not end the run.
+ const retriable=snapshot.rows.some(row=>row.assessment?.key===key&&row.assessment.deepIssue&&!row.deepPages?.length&&S.fitCandidate(row));
+ if(!pending.length&&!retriable)return;
  if(snapshot.fitAllowed===false&&!manual){pending.forEach(c=>saveResult(c,'Company fit needs an active AI provider and enabled AI research.'));persist();return;}
  status='Comparing company evidence with your project brief and Profile answers…';render();
  const generate=async prompt=>{
@@ -126,15 +130,17 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    });
    return issues;
  };
- await runAssessment(pending);
+ if(pending.length)await runAssessment(pending);
  // Owner, 15 Dec 2026: the fit score is the key number. When round one rests on thin official
  // evidence (only the homepage, or nothing sufficient), read up to three more official pages
  // and score once more, instead of leaving "insufficient evidence" or a one-page score standing.
  if(!active())return;
  const thin=snapshot.rows.filter(row=>{
-   if(!pending.some(c=>c.id===row.id)||row.deepPages?.length)return false;
+   if(row.deepPages?.length)return false;
    const candidate=S.fitCandidate(row),saved=row.assessment;
    if(!candidate||!saved)return false;
+   if(saved.key===key&&saved.deepIssue)return true;
+   if(!pending.some(c=>c.id===row.id))return false;
    return saved.buyerFit?candidate.evidence.length<=1:/insufficient/i.test(saved.issue||'');
  });
  if(!thin.length)return;
@@ -161,11 +167,12 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    // never once the scan, project or workspace changed, because after a switch current(id) can
    // name an unrelated row that shares the same derived id (Codex P1, 15 Dec 2026).
    const live=()=>isCurrent()&&snapshot?.id===scanId&&key===engine.fitProjectKey(scanProfile()||{});
-   const restore=()=>{if(!live())return;const fresh=current(id);if(fresh){fresh.deepPages=before;fresh.assessment=prior;persist();render();}};
+   // The failure is stamped on the restored assessment so the row names it and stays retriable.
+   const restore=issue=>{if(!live())return;const fresh=current(id);if(fresh){fresh.deepPages=before;fresh.assessment=issue?{...prior,deepIssue:String(issue).slice(0,300)}:prior;persist();render();}};
    let failures;
    try{failures=await runAssessment([candidate]);}
-   catch(error){restore();return;}
-   if(failures.has(id))restore();
+   catch(error){restore(error?.message||'Deeper research was interrupted.');return;}
+   if(failures.has(id))restore(failures.get(id));
  }
 }
 function linkDescription(row){return row.description&&S.safeUrl(row.descriptionSourceUrl)?'<a href="'+esc(row.descriptionSourceUrl)+'" target="_blank" rel="noopener noreferrer">Description source ↗</a>':'';}
