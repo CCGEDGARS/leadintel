@@ -435,6 +435,69 @@ test('a deepened score survives a reload with no stored page text, and a rescore
  h2.w.close();
 });
 
+// Owner, 15 Dec 2026 (Alberts' liljassvets.se scan): service pages named in the site's own
+// language still reach the deeper check through the top-level menu, in the site's order.
+test('menu pages in the site language fill the deeper-check links when no keyword path matches',()=>{
+ const S=require('../website-scanning.js'),site='https://www.liljassvets.se/';
+ const links=[site,site+'om-foretaget/',site+'maskintillverkning/',site+'processanlaggning/',site+'legotillverkning/',site+'smide/',site+'referenser/',site+'personal/',site+'kontakt/',site+'lediga-jobb/',site+'?s=',site+'#prev',site+'en/',site+'smide/detalj/','https://kriesi.at/'];
+ assert.deepEqual(S.relevantOfficialLinks(links,'liljassvets.se'),['https://www.liljassvets.se/om-foretaget','https://www.liljassvets.se/referenser','https://www.liljassvets.se/maskintillverkning','https://www.liljassvets.se/processanlaggning','https://www.liljassvets.se/legotillverkning','https://www.liljassvets.se/smide']);
+ assert.deepEqual(S.relevantOfficialLinks(['https://alpha.example/kontakt/','https://alpha.example/team/','https://alpha.example/privacy/','https://alpha.example/a/b/'],'alpha.example'),[],'people, contact, legal and nested pages are never menu fallbacks');
+});
+
+function scanFitRuntime(reply,{links=['https://alpha.example/privacy/']}={}){
+ const w=runtime(),engine=require('../discovery-engine.js'),schema=require('../step2-brief-schema.js');
+ const key='leadintel_customer_v2_state',ui=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
+ w.LeadIntelDiscovery=engine;w.LeadIntelStep2Brief=schema;w.LeadIntelTargeting=require('../targeting-policy.js');
+ const profileFn=ui.slice(ui.indexOf('function companyQualificationProfile('),ui.indexOf('\n}',ui.indexOf('function companyQualificationProfile('))+2);
+ w.LeadIntelDiscoveryUI={companyQualificationProfile:w.eval('(function(){const discoveryMarket=m=>m.market;const canonicalDomain=LeadIntelDiscovery.canonicalDomain;'+profileFn+';return companyQualificationProfile;})()')};
+ const scoreFn=ui.slice(ui.indexOf('function companyFitScoreHtml('),ui.indexOf('function companyRankedCardHtml('));
+ w.LeadIntelDiscoveryUI.companyFitScoreHtml=w.eval('(function(){const esc=String;'+scoreFn+';return companyFitScoreHtml;})()');
+ const answers=Object.fromEntries(schema.FIELD_IDS.map(id=>[id,'Saved answer for '+id]));
+ answers.priority_offers='Workforce and steel manufacturing';answers.ideal_customer='Steel manufacturing companies';
+ w.localStorage.setItem(key,JSON.stringify({profile:{companyName:'Seller'},targetMarkets:['Denmark'],answers}));
+ const homepage='Liljas Svets & Mekaniska AB erbjuder kompletta lösningar inom processanläggning och maskintillverkning för industri med allt från rörinstallationer, plattformar och komplettering av utrustning till maskinen. Vi på Liljas Svets & Mekaniska AB tillverkar legoserier med mellan 50-100 detaljer.';
+ const calls={ai:0,reads:[]};
+ w.fetch=async(path,options)=>{
+   if(path.includes('/websites/contacts'))return {ok:true,json:async()=>({url:'https://alpha.example/',fastResearch:true,rows:[{id:'one',name:'Liljas Svets',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:homepage,selected:true}]})};
+   if(path.includes('/scrape')){calls.reads.push(JSON.parse(options.body).url);return {ok:true,json:async()=>({data:{metadata:{title:'Liljas Svets'},markdown:homepage,links}})};}
+   assert.equal(JSON.parse(options.body).task,'buyer-fit');
+   return {ok:true,json:async()=>({text:JSON.stringify(reply(calls.ai++))})};
+ };
+ return {w,calls,key};
+}
+const insufficientReply={companies:[{domain:'alpha.example',fit:null,relationship:'unverified',evidenceStatus:'insufficient',offerId:null,reason:'It does not establish whether the company buys outside fabrication.',buyerRole:'',evidence:[]}]};
+const scoredReply={companies:[{domain:'alpha.example',fit:66,relationship:'buyer',evidenceStatus:'sufficient',offerId:'offer-0',reason:'Series fabrication and plant work can use rented welders.',buyerRole:'Fabricator',needStatus:'inferred',openQuestion:'Do they hire crews for peaks?',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]};
+async function runScan(w){
+ const d=w.document;await wait();d.querySelector('#website-scanning-open').click();
+ const input=d.querySelector('#website-scanning-url');input.value='https://alpha.example';input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ d.querySelector('[data-scan-action="scan"]').click();
+ for(let i=0;i<60&&!/finished|complete/i.test(d.querySelector('#website-scanning-status')?.textContent||'');i++)await wait();
+ for(let i=0;i<10;i++)await wait();
+ return d.querySelector('.website-scan-score-cell').textContent;
+}
+test('an insufficient answer on rich official evidence with nothing more to read is asked once more and its score shows',async()=>{
+ const {w,calls}=scanFitRuntime(n=>n===0?insufficientReply:scoredReply);
+ const cell=await runScan(w);
+ assert.match(cell,/66\/100/,'the second answer scores the same evidence');
+ assert.doesNotMatch(cell,/Awaiting score/);
+ assert.equal(calls.ai,2,'exactly one extra fit check');
+ assert.deepEqual(calls.reads,['https://alpha.example/'],'the homepage is read once for links and nothing else is bought');
+ w.close();
+});
+test('a second insufficient answer on the same evidence stands and is not asked a third time',async()=>{
+ const {w,calls}=scanFitRuntime(()=>insufficientReply);
+ const cell=await runScan(w);
+ assert.match(cell,/Awaiting score/);assert.match(cell,/Insufficient operating evidence/);
+ assert.equal(calls.ai,2);
+ w.close();
+});
+test('a scored first answer is never asked again when no further page exists',async()=>{
+ const {w,calls}=scanFitRuntime(()=>scoredReply);
+ const cell=await runScan(w);
+ assert.match(cell,/66\/100/);assert.equal(calls.ai,1,'only an insufficient answer earns a second ask');
+ w.close();
+});
+
 test('a thin fit round reads more official pages automatically and rescores once on the new evidence',async()=>{
  const w=runtime(),d=w.document,engine=require('../discovery-engine.js'),schema=require('../step2-brief-schema.js');
  const key='leadintel_customer_v2_state',ui=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
