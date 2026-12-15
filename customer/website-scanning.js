@@ -93,7 +93,7 @@ function createRunner(providers){
     const inspect=async candidates=>{for(const candidate of candidates){
      const candidateUrl=companyWebsite(candidate.url);if(!candidateUrl)continue;
      const url=new URL(candidateUrl).origin+'/';if(attempted.has(url))continue;if(attempted.size===3)break;attempted.add(url);
-     try{const page=await request(()=>providers.scrape(url,options),options),check=assessIdentity(row,{...page,url:page.url||url});if(check.verified&&domain(check.url)===domain(url)){accepted=check;row.officialText=String(page.text||'').slice(0,4500);row.fitLinks=relevantOfficialLinks(page.links,domain(url));break;}}
+     try{const page=await request(()=>providers.scrape(url,options),options),check=assessIdentity(row,{...page,url:page.url||url});if(check.verified&&domain(check.url)===domain(url)){accepted=check;row.officialText=String(page.text||'').slice(0,4500);row.fitLinks=relevantOfficialLinks(page.links,domain(url));row.deepPages=(Array.isArray(row.deepPages)?row.deepPages:[]).filter(p=>domain(p.url)===domain(url));break;}}
      catch(error){assert(options);readError=clean(error.message).slice(0,400);}
     }};
     if(row.website)await inspect([{url:row.website}]);
@@ -128,8 +128,11 @@ function createRunner(providers){
     if(pages.length>=3)break;
     try{
       const page=await request(()=>providers.scrape(url,options),options);
+      // A redirect off the company's own site is never first-party evidence (Codex P2, 15 Dec 2026).
+      const landed=safeUrl(page.url)||url;
+      if(domain(landed)!==host)continue;
       const text=String(page.text||'').slice(0,3500);
-      if(text.length>=200&&!pages.some(p=>p.url===url))pages.push({url,text});
+      if(text.length>=200&&!pages.some(p=>p.url===landed))pages.push({url:landed,text});
     }catch(error){assert(options);}
   }
   row.deepPages=pages;
