@@ -2425,7 +2425,12 @@
     if(old.publicNameUrl&&person.publicNameUrl&&old.publicNameUrl!==person.publicNameUrl){
       const official=item=>isBlockedDomain(canonicalDomain(item.publicNameUrl))?0:1;
       const dated=item=>Date.parse(item.identityEvidenceDate||'')||0;
-      const pick=official(old)!==official(person)?(official(old)?old:person)
+      // A register extract names the person only under the registered title. Loading drops
+      // it as the source of a record with another title (CVR "Administrerende direktør" under
+      // a LinkedIn "CEO" row), and the next merge put it back: a save on every load (15 Dec).
+      const usable=item=>{const evidence=safeCorporateRoleEvidence(item.corporateRoleEvidence);return !evidence||normalizeUrl(item.publicNameUrl)!==evidence.url||clean(evidence.title).toLowerCase()===clean(next.title).toLowerCase()?1:0;};
+      const pick=usable(old)!==usable(person)?(usable(old)?old:person)
+        :official(old)!==official(person)?(official(old)?old:person)
         :dated(old)>dated(person)?old:dated(person)>dated(old)?person
         :String(old.publicNameUrl)<String(person.publicNameUrl)?old:person;
       next.publicNameUrl=pick.publicNameUrl;
