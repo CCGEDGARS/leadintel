@@ -200,8 +200,20 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    // stop re-reading a site with no further pages.
    const stamp=issue=>{if(!live())return;const fresh=current(id);if(!fresh?.assessment)return;const next={...fresh.assessment};if(issue)next.deepIssue=String(issue).slice(0,300);else delete next.deepIssue;fresh.assessment=next;persist();render();};
    if(!added){
-     if(readIssues.length)restore(readIssues[0]);
-     else if(prior?.deepIssue)stamp('');
+     if(readIssues.length){restore(readIssues[0]);continue;}
+     if(prior?.deepIssue)stamp('');
+     // Owner, 15 Dec 2026 (Alberts' liljassvets.se scan): the same official evidence was called
+     // "insufficient" in about 1 of 5 live answers and scored 64-74 in the rest. With no further
+     // page to read, a round-one insufficient answer is asked once more on the same evidence
+     // instead of leaving "Awaiting score". A second insufficient answer stands.
+     if(!prior?.buyerFit&&/insufficient/i.test(prior?.issue||'')&&pending.some(c=>c.id===id)){
+       const candidate={...S.fitCandidate(current(id)||row),id};
+       if(!candidate.domain)continue;
+       let failures;
+       try{failures=await runAssessment([candidate]);}
+       catch(error){restore(error?.message||'The second fit check was interrupted.');markRemaining(index+1);return;}
+       if(failures.has(id))restore(failures.get(id));
+     }
      continue;
    }
    persist();

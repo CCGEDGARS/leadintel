@@ -59,10 +59,12 @@ function fitCandidate(row){
 // round rests on too little official text the scan reads up to three more pages from the
 // company's own site. Operating evidence lives on service/product/project/reference/news pages;
 // legal, career and media files never carry it.
-const DEEP_LINK_PATH=/(?:^|[\/_.-])(?:about|services?|products?|projects?|references?|cases?|solutions?|capabilit\w*|fabrication|production|rental|staffing|news|history|ydelser|produkter|projekter|referencer|l(?:ø|oe|o)sninger|nyheder|om-os|historie|bemanding|mandskab|montage|udlejning|produktion|tjenester|tj(?:ä|a)nster|leistungen|referenzen)(?:$|[\/_.-])/i;
+const DEEP_LINK_PATH=/(?:^|[\/_.-])(?:about|services?|products?|projects?|references?|cases?|solutions?|capabilit\w*|fabrication|production|rental|staffing|news|history|ydelser|produkter|projekter|referencer|l(?:ø|oe|o)sninger|nyheder|om-os|om-oss|om-f(?:ö|o)retaget|referenser|historie|bemanding|mandskab|montage|udlejning|produktion|tjenester|tj(?:ä|a)nster|leistungen|referenzen)(?:$|[\/_.-])/i;
 const DEEP_LINK_BLOCK=/privacy|cookie|gdpr|terms|career|karriere|job|login|cart|checkout|\.(?:pdf|jpe?g|png|webp|avif|svg|gif|zip|mp4)(?:$|\?)/i;
+// Navigation fallback: pages about people, contact or site utilities never describe operations.
+const DEEP_NAV_SKIP=/(?:^|[\/_.-])(?:contact|kontakt|personal|people|team|staff|medarbejdere|ledelse|management|employees|sitemap|search|sok|s(?:ø|ö)g|login|en|da|sv|de|lv|nb|no|fi)(?:$|[\/_.-])/i;
 function relevantOfficialLinks(links,host){
- const out=[];
+ const out=[],nav=[];
  for(const value of Array.isArray(links)?links:[]){
    const url=safeUrl(typeof value==='string'?value:value?.url||value?.href);
    if(!url||domain(url)!==host)continue;
@@ -70,12 +72,17 @@ function relevantOfficialLinks(links,host){
    const path=parsed.pathname.replace(/\/+$/,'');
    // URL.pathname percent-encodes accented paths, so /tjänster/ arrives as /tj%C3%A4nster/:
    // classify on the decoded path, fetch the encoded URL (Codex P2, 15 Dec 2026).
-   let readable=path;try{readable=decodeURIComponent(path);}catch{}
-   if(!path||DEEP_LINK_BLOCK.test(readable)||!DEEP_LINK_PATH.test(readable))continue;
+   let readable=path,decoded=true;try{readable=decodeURIComponent(path);}catch{decoded=false;}
+   if(!path||DEEP_LINK_BLOCK.test(readable))continue;
    const normalized=parsed.origin+path;
-   if(!out.includes(normalized))out.push(normalized);
+   if(DEEP_LINK_PATH.test(readable)){if(!out.includes(normalized))out.push(normalized);}
+   // Owner, 15 Dec 2026 (Alberts' liljassvets.se scan): service pages are named in the site's own
+   // language (/maskintillverkning/, /smide/), which no keyword list can cover. Top-level menu
+   // pages, in the site's own order, fill the remaining slots.
+   else if(decoded&&!/\/./.test(path.slice(1))&&!DEEP_NAV_SKIP.test(readable)&&!nav.includes(normalized))nav.push(normalized);
    if(out.length===6)break;
  }
+ for(const url of nav){if(out.length>=6)break;if(!out.includes(url))out.push(url);}
  return out;
 }
 function bounded(operation,{signal,timeout=45000}={}){return new Promise((resolve,reject)=>{let done=false;const finish=(error,value)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);error?reject(error):resolve(value);};const abort=()=>finish(new Error('Scan canceled. Previous results were preserved.'));const timer=setTimeout(()=>finish(new Error('Request timed out. Retry when ready.')),timeout);Promise.resolve(operation).then(value=>finish(null,value),error=>finish(error));if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});});}
