@@ -509,6 +509,9 @@ function deepFailureHarness(opts={}){
      const host=new w.URL(url).host;
      if(url==='https://'+host+'/')return {ok:true,json:async()=>({data:{metadata:{title:host},markdown:official(host),links:opts.twoLinks?['https://'+host+'/services/','https://'+host+'/projekter/']:['https://'+host+'/services/']}})};
      if(h.failDeepReads||(h.failProjekter&&url.includes('/projekter')))throw new Error('503 Service Unavailable');
+     // Simulates the 180s operation deadline firing mid-read: the controller aborts, then the
+     // in-flight fetch rejects, so deepen throws through assert() before reporting onFailure.
+     if(h.abortMidDeepRead&&url.includes('/services')){d.querySelector('[data-scan-action="cancel"]')?.click();throw new Error('The operation was aborted.');}
      return {ok:true,json:async()=>({data:{metadata:{title:'Services'},markdown:'The services page describes steel contracting crews for Danish projects. '.repeat(6)}})};
    }
    const body=JSON.parse(options.body);aiCalls.push(body.prompt);
@@ -637,6 +640,31 @@ test('a failed deeper attempt is named on a row that has no score yet',async()=>
  const text=d.querySelector('#website-scanning-results').textContent;
  assert.match(text,/Deeper research failed · 503/,'the awaiting-score cell names the failed deeper attempt');
  assert.match(text,/retries the deeper read/,'the retry guidance is shown');
+ w.close();
+});
+
+test('a deadline that interrupts the deeper read keeps the score retriable on the next fit check',async()=>{
+ const h=deepFailureHarness(),{w,d,key,aiCalls,reads}=h;
+ h.abortMidDeepRead=true;
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<80;i++)await wait();
+ assert.equal(aiCalls.length,1,'the interrupted run scored round one only');
+ let row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,72,'the round-one score survives the interrupted deeper read');
+ assert.match(row.assessment.deepIssue||'',/canceled|interrupted/i,'the interrupted attempt is stamped on the row');
+ assert.ok(!row.deepPages?.length,'no partial deep evidence is kept past the interruption');
+ h.abortMidDeepRead=false;reads.length=0;
+ h.onSecondAi=()=>({ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:78,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The services page shows steel contracting crews that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})});
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&aiCalls.length<2;i++)await wait();
+ for(let i=0;i<20;i++)await wait();
+ assert.ok(reads.some(url=>url.includes('/services')),'the next explicit fit check retries the interrupted page read: '+JSON.stringify(reads));
+ assert.equal(aiCalls.length,2,'the retry rescored once');
+ row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,78,'the retried deeper score replaces the round-one score');
+ assert.equal(row.assessment.deepIssue,undefined,'a successful retry clears the interruption marker');
+ assert.equal(row.deepPages.length,1);
  w.close();
 });
 

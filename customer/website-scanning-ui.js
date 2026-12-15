@@ -171,7 +171,11 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    const restore=issue=>{if(!live())return;const fresh=current(id);if(fresh){fresh.deepPages=before;fresh.assessment=issue?{...prior,deepIssue:String(issue).slice(0,300)}:prior;persist();render();}};
    let added=0;const readIssues=[];
    try{added=await runner.deepen(row,{signal,isCurrent:active,onFailure:message=>readIssues.push(message)});}
-   catch{return;}
+   // A deadline or cancel that fires during the deeper read throws before onFailure reports.
+   // The round-one score must come back WITH a marker, or the cache guard makes the unfinished
+   // deeper research permanently unretriable (Codex P2, 15 Dec 2026). restore() checks live(),
+   // so a scan/project/workspace switch still leaves the other context untouched.
+   catch(error){restore(error?.message||'Deeper research was interrupted before every page could be read.');return;}
    // A transient page-read failure is not "nothing more to read": it is stamped like a failed
    // AI call so the row stays visible and retriable (Codex P2, 15 Dec 2026). A retry that finds
    // nothing left to read and sees no failure settles: the marker comes off so later clicks
