@@ -371,3 +371,61 @@ test('opening a saved scan asks before discarding an unsaved scan',async()=>{
  assert.equal(asked,1);assert.ok(d.querySelector('[data-scan-action="save-scan"]'),'Cancel keeps the unsaved scan open');
  w.close();
 });
+
+// Owner, 15 Dec 2026: the fit score is the key number. A thin first round (homepage only, or
+// insufficient evidence) reads up to three more official pages and scores once more.
+test('relevant official links keep operating pages, drop legal/media/foreign links, and deep pages feed the fit candidate',()=>{
+ const S=require('../website-scanning.js');
+ const links=['https://alpha.example/services/','https://alpha.example/projekter/','https://alpha.example/privacy/','https://alpha.example/karriere/','https://alpha.example/brochure.pdf','https://other.example/services/','https://alpha.example/services/'];
+ assert.deepEqual(S.relevantOfficialLinks(links,'alpha.example'),['https://alpha.example/services','https://alpha.example/projekter']);
+ const row={name:'Alpha Tools',website:'https://alpha.example/',identityStatus:'verified',identityUrl:'https://alpha.example/',officialText:'Alpha Tools.',deepPages:[{url:'https://alpha.example/services',text:'S'.repeat(220)}]};
+ const candidate=S.fitCandidate(row);
+ assert.equal(candidate.evidence.length,2);
+ assert.equal(candidate.evidence[1].url,'https://alpha.example/services');
+ const snap=S.normalizeSnapshot({rows:[{...row,id:'one',deepPages:[{url:'https://alpha.example/a',text:'x'.repeat(5000)},{url:'https://alpha.example/b',text:'short'},{url:'https://alpha.example/c',text:'y'.repeat(300)},{url:'https://alpha.example/d',text:'z'.repeat(300)},{url:'https://alpha.example/e',text:'w'.repeat(300)}],fitLinks:links}]});
+ assert.equal(snap.rows[0].deepPages.length,3,'deep pages are capped at three and short reads dropped');
+ assert.equal(snap.rows[0].deepPages[0].text.length,3500);
+ assert.equal(snap.rows[0].fitLinks.length,6);
+});
+
+test('a thin fit round reads more official pages automatically and rescores once on the new evidence',async()=>{
+ const w=runtime(),d=w.document,engine=require('../discovery-engine.js'),schema=require('../step2-brief-schema.js');
+ const key='leadintel_customer_v2_state',ui=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
+ w.LeadIntelDiscovery=engine;w.LeadIntelStep2Brief=schema;w.LeadIntelTargeting=require('../targeting-policy.js');
+ const profileFn=ui.slice(ui.indexOf('function companyQualificationProfile('),ui.indexOf('\n}',ui.indexOf('function companyQualificationProfile('))+2);
+ w.LeadIntelDiscoveryUI={companyQualificationProfile:w.eval('(function(){const discoveryMarket=m=>m.market;const canonicalDomain=LeadIntelDiscovery.canonicalDomain;'+profileFn+';return companyQualificationProfile;})()')};
+ const scoreFn=ui.slice(ui.indexOf('function companyFitScoreHtml('),ui.indexOf('function companyRankedCardHtml('));
+ w.LeadIntelDiscoveryUI.companyFitScoreHtml=w.eval('(function(){const esc=String;'+scoreFn+';return companyFitScoreHtml;})()');
+ const answers=Object.fromEntries(schema.FIELD_IDS.map(id=>[id,'Saved answer for '+id]));
+ answers.priority_offers='Workforce rental';answers.ideal_customer='Danish steel contractors';
+ w.localStorage.setItem(key,JSON.stringify({profile:{companyName:'Seller'},targetMarkets:['Denmark'],answers,market:{campaignRequirements:'Prioritize steel contractors.'}}));
+ const servicesText='Alpha Tools rents certified welders to Danish steel contractors for peak loads. '+'Our teams handle fabrication and on-site installation across Denmark. '.repeat(4);
+ const aiCalls=[],reads=[];
+ w.fetch=async(path,options)=>{
+   if(path.includes('/websites/contacts'))return {ok:true,json:async()=>({url:'https://alpha.example/',fastResearch:true,rows:[{id:'one',name:'Alpha Tools',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:'Alpha Tools.',selected:true}]})};
+   if(path.includes('/scrape')){
+     const url=JSON.parse(options.body).url;reads.push(url);
+     if(url==='https://alpha.example/')return {ok:true,json:async()=>({data:{metadata:{title:'Alpha Tools'},markdown:'Alpha Tools.',links:['https://alpha.example/services/','https://alpha.example/privacy/']}})};
+     return {ok:true,json:async()=>({data:{metadata:{title:'Services'},markdown:servicesText}})};
+   }
+   const body=JSON.parse(options.body);assert.equal(body.task,'buyer-fit');aiCalls.push(body.prompt);
+   assert.match(body.prompt,/rents certified welders/,'the rescore must carry the deep page text');
+   return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:72,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'Do they rent crews for peaks?',reason:'The services page shows steel contracting that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})};
+ };
+ await wait();d.querySelector('#website-scanning-open').click();
+ const input=d.querySelector('#website-scanning-url');input.value='https://alpha.example';input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ d.querySelector('[data-scan-action="scan"]').click();
+ for(let i=0;i<40&&!d.querySelector('.website-scan-score-cell strong');i++)await wait();
+ const results=()=>d.querySelector('#website-scanning-results').textContent;
+ assert.equal(d.querySelector('.website-scan-score-cell .company-row-score strong').textContent,'72/100');
+ assert.equal(aiCalls.length,1,'round one had no sufficient source, so only the rescore called the AI');
+ assert.deepEqual(reads,['https://alpha.example/','https://alpha.example/services'],'one link read, homepage reread only for links');
+ assert.match(results(),/Deeper check · read 1 more official page/);
+ d.querySelector('[data-scan-action="save-scan"]').click();await wait();
+ const row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.deepPages.length,1);
+ assert.equal(row.assessment.buyerFit.fit,72);
+ d.querySelector('[data-scan-action="assess"]').click();await wait();await wait();
+ assert.equal(aiCalls.length,1,'a settled deepened score is not re-bought on the next click');
+ w.close();
+});
