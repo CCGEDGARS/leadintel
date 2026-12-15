@@ -433,3 +433,37 @@ test('an updated full roster admits the newly ranked person and retains displace
   assert.equal(owner.people.length,10);assert.ok(owner.people.some(p=>p.id==='new'));assert.ok(owner.buyerDiscovery.pool.some(p=>p.id==='p9'));
  }finally{globalThis.LeadIntelDiscovery=previous;}
 });
+
+// Reopening a page re-reads every saved run (boot restore). A finished run the
+// workspace already merged at this exact id/revision/status must not merge,
+// redraw or save again: repeating that per run froze page boot (~46 s live).
+test('reopening a page does not re-merge or re-persist a finished run the workspace already holds',async()=>{
+ const owner=candidate();
+ const job=snapshot(owner,'complete',4);job.createdAt='2026-12-10T10:00:00.000Z';
+ job.candidate.people[0].publicNameUrl='https://example.com/en/about-us/';
+ owner.people[0].publicNameUrl='https://example.com/om-os/';
+ owner.buyerResearchJob={id:'job-1',revision:4,status:'complete',startedAt:'2026-12-10T10:00:00.000Z'};
+ const persisted=[],h=harness(()=>job);
+ const result=await h.client.restore(owner,{profile:{decisionMakers:'COO'},persist:(_o,_j,detail)=>persisted.push(detail)});
+ assert.equal(result.status,'complete');
+ assert.deepEqual(persisted.map(d=>d?.unchanged),[true]);
+ assert.equal(owner.people[0].publicNameUrl,'https://example.com/om-os/','an already-merged revision must not overwrite the local identity source');
+ assert.equal(owner.buyerResearchJob.startedAt,'2026-12-10T10:00:00.000Z');
+});
+test('a newer server revision than the workspace holds still merges on reopen',async()=>{
+ const owner=candidate();
+ const job=snapshot(owner,'complete',5);job.candidate.people[0].publicPhone='+371 23456789';
+ owner.buyerResearchJob={id:'job-1',revision:4,status:'complete',startedAt:'2026-12-10T10:00:00.000Z'};
+ const persisted=[],h=harness(()=>job);
+ await h.client.restore(owner,{profile:{decisionMakers:'COO'},persist:(_o,_j,detail)=>persisted.push(detail)});
+ assert.equal(persisted[0]?.unchanged,false);
+ assert.equal(owner.people[0].publicPhone,'+371 23456789');
+});
+test('a running job always refreshes even when the stored reference matches its revision',async()=>{
+ const owner=candidate();let reads=0;
+ owner.buyerResearchJob={id:'job-1',revision:1,status:'running',startedAt:'2026-12-10T10:00:00.000Z'};
+ const persisted=[],h=harness(()=>({...snapshot(owner,'running',1),status:++reads===1?'running':'complete',revision:reads}));
+ const result=await h.client.restore(owner,{profile:{decisionMakers:'COO'},persist:(_o,_j,detail)=>persisted.push(detail)});
+ assert.equal(result.status,'complete');
+ assert.equal(persisted[0]?.unchanged,false,'an active job must keep refreshing its live progress');
+});

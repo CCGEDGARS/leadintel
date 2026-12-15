@@ -112,7 +112,12 @@
     function apply(scope,job,options){
       if(!scope.current()||!matching(scope,job))return false;
       const previous=references.get(scope.owner);if(previous?.id===job.id&&Number(job.revision)<Number(previous.revision))return false;
-      const unchanged=!job.retainedEvidenceRecovered&&previous?.id===job.id&&Number(job.revision)===Number(previous.revision)&&previous.status===job.status;
+      // A fresh page holds no in-memory reference, but the workspace kept the
+      // last merged reference on the company. A terminal job at that exact
+      // id/revision/status was already merged before the save that stored it,
+      // so reopening the page must not repeat the merge, redraw or save.
+      const stored=!previous&&TERMINAL.has(job.status)?scope.owner.buyerResearchJob:null;
+      const unchanged=!job.retainedEvidenceRecovered&&(previous?.id===job.id&&Number(job.revision)===Number(previous.revision)&&previous.status===job.status||Boolean(stored&&stored.id===job.id&&Number(job.revision)===Number(stored.revision)&&stored.status===job.status));
       // Company restore repairs missing retained identities, without touching
       // existing local people or expanding a person-scoped recheck.
       if(scope.restoreReceipts&&Array.isArray(job.savedBuyerRoster)){
@@ -173,7 +178,7 @@
       const running=ACTIVE.has(job.status);owner.peopleStatus=running?'loading':owner.people?.length?'complete':job.status==='complete'?'empty':'error';
       owner.publicContactStatus=job.input?.shortlistOnly?'idle':running?'loading':job.status==='complete'?'complete':'error';
       if(!selected){owner.buyerDiscovery={...(owner.buyerDiscovery||{}),researchIncomplete:job.status!=='complete'};const error=owner.buyerDiscovery.lastError;if(error?.phase==='start'||/^BUYER_JOB_.*MISMATCH$/.test(error?.name||''))delete owner.buyerDiscovery.lastError;}
-      const ref={id:job.id,shortlistSaved:job.shortlistSaved===true,personIds:selectedIds?selectedIds.map(String):null,contextKey:job.contextKey||'',revision:Number(job.revision)||0,status:job.status,updatedAt:job.updatedAt||'',startedAt:job.createdAt||(previous?.id===job.id?previous.startedAt:null)||new Date().toISOString()};references.set(owner,ref);owner.buyerResearchJob=ref;
+      const ref={id:job.id,shortlistSaved:job.shortlistSaved===true,personIds:selectedIds?selectedIds.map(String):null,contextKey:job.contextKey||'',revision:Number(job.revision)||0,status:job.status,updatedAt:job.updatedAt||'',startedAt:job.createdAt||(previous?.id===job.id?previous.startedAt:null)||(stored?.id===job.id?stored.startedAt:null)||new Date().toISOString()};references.set(owner,ref);owner.buyerResearchJob=ref;
       // This progress is kept on the company, and the company list is saved with the workspace. For a job that no
       // longer runs it must not depend on when the job is read, or every reading makes an untouched workspace count
       // as changed and sends it to the server again: so how long the job ran, not how long ago it started.
@@ -182,7 +187,7 @@
       owner.buyerResearchProgress={decisionMakers:websiteContacts,freeOnly:job.input?.freeOnly===true,freeDiscovery:job.input?.freeDiscovery===true,publicContactChecks:job.input?.publicContactChecks===true,fullResearch:Boolean(job.input?.fullResearch),peopleFirst:Boolean(job.input?.peopleFirst),workerPhase:job.phase,phase:running?job.phase||'company':job.status==='complete'?'complete':'error',label:job.progress?.label||'Buyer research needs review',step:websiteContacts?({official:1,identities:2,contacts:3,review:4,done:4}[job.phase]||1):({official:1,dossier:job.input?.fullResearch?3:job.input?.peopleFirst?4:2,identities:job.input?.peopleFirst?2:3,company:1,roles:2,people:3,identity:4,contacts:job.input?.peopleFirst&&!job.input?.fullResearch?3:4,review:5,paid:5})[job.phase]||1,total:websiteContacts?4:5,executionStatus:job.status,aiReviewStatus:job.quality?.aiReviewStatus||'not_assessed',startedAt:ref.startedAt,elapsedSeconds:Number.isFinite(elapsedMs)?Math.max(0,Math.floor(elapsedMs/1000)):0,timing:running?job.progress?.timing||{}:endedTiming(job.progress?.timing),credits:job.progress?.credits||null,windowPaused:job.progress?.windowPaused,stages:job.progress?.stages,connection:'connected',completedChecks:Number(job.progress?.completed)||0,inProgressChecks:Number(job.progress?.inProgress)||0,checkpointAt:job.progress?.lastActivityAt||job.updatedAt,jobId:job.id,diagnostics:(job.diagnostics||[]).slice(-10),...options.progressFields};
       if(job.crm)options.hydrateCrm?.(owner,job.crm);
       if(scope.restoreReceipts&&!ACTIVE.has(job.status)&&receiptOwners.length===(owner.people||[]).length&&Array.isArray(job.savedBuyerResearch))root.LeadIntelDiscovery?.restoreBuyerResearchReceipts?.(owner,job.savedBuyerResearch);
-      scope.acceptRoster();options.onProgress?.({...job.progress,phase:job.phase,job,status:job.status});options.persist?.(owner,job);return true;
+      scope.acceptRoster();options.onProgress?.({...job.progress,phase:job.phase,job,status:job.status});options.persist?.(owner,job,{unchanged});return true;
     }
     async function observe(scope,job,options,controller){
       const started=Date.now();let misses=0;

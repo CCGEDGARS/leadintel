@@ -355,13 +355,17 @@
     if(!isObject(payload))return null;
     const previous=readSnapshot(),workspaceId=options.workspaceId||root.LeadIntelServerBridge?.workspace?.id||'';
     if(previous?.server_synced&&previous.workspace_id===workspaceId&&Number.isSafeInteger(options.version)&&previous.server_version>options.version)return previous;
-    const serverPayload=payload;payload=root.LeadIntelStateBudget?.restoreFromSync?.(payload)||payload;const data={};
+    const serverPayload=payload,data={};
+    // After a save (and on a same-revision GET) the caller passes the exact local copy the server acknowledged.
+    // Decoding the full packed payload (~9 MB) and re-stringifying every section only to discard the result cost
+    // seconds of page-thread time per save while "Saving workspace…" was showing (15 Dec, 52 s save).
+    if(!isObject(options.localData)){payload=root.LeadIntelStateBudget?.restoreFromSync?.(payload)||payload;
     if(isObject(payload.main))data["leadintel_customer_v2_state"]=JSON.stringify(payload.main);
     if(isObject(payload.discovery))data["leadintel_customer_v2_discovery"]=JSON.stringify(payload.discovery);
     if(isObject(payload.outreach))data["leadintel_customer_v2_outreach"]=JSON.stringify(payload.outreach);
     if(isObject(payload.delivery))data["leadintel_customer_v2_delivery"]=JSON.stringify(payload.delivery);
     if(isObject(payload.meta?.discovery))data["leadintel_customer_v2_discovery_meta"]=JSON.stringify(payload.meta.discovery);
-    const activation=buildActivationRecord(payload.main||{});if(activation)data["leadintel_customer_v2_website_activation_v1"]=JSON.stringify(activation);
+    const activation=buildActivationRecord(payload.main||{});if(activation)data["leadintel_customer_v2_website_activation_v1"]=JSON.stringify(activation);}
     const snapshot={schema_version:1,server_synced:true,workspace_id:options.workspaceId||root.LeadIntelServerBridge?.workspace?.id||"",server_version:Number.isSafeInteger(options.version)?options.version:null,saved_at:new Date().toISOString(),server_payload:serverPayload,data:options.localData||data};const finish=(value=snapshot)=>{markExplicitlySaved();dirtySinceSave=typeof options.dirty==='boolean'?options.dirty||!sameWorkspaceContent(currentWorkspaceData(),snapshot.data):!sameWorkspaceContent(currentWorkspaceData(),data);return value;};
     // A repeated GET acknowledgement is not a new customer revision. Compare
     // the complete local copy too: richer local evidence must never be dropped
