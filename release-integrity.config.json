@@ -4078,9 +4078,31 @@
       "url": "/customer/workspace-codec-worker.js",
       "status": 200,
       "contains": [
-        "importScripts('./state-budget.js?v=20261020-workspace-worker-v1&research-storage=20261101-v1&workspace-transfer=20261110-v1&byte-decode=20261117-v1')",
+        "importScripts('./state-budget.js?v=20261020-workspace-worker-v1&research-storage=20261101-v1&workspace-transfer=20261110-v1&byte-decode=20261117-v1&save-body=20261215-v1')",
         "'prepareForSync','packWorkspaceSnapshot','packRecoveryRecord'",
         "self.postMessage({id,result})"
+      ]
+    },
+    {
+      "id": "workspace-save-off-main-thread",
+      "type": "text",
+      "url": "/customer/workspace-codec-worker.js",
+      "status": 200,
+      "contains": [
+        "async function prepareWorkspaceSaveBody(",
+        "function promoteWorkspaceSaveBase(",
+        "importScripts('./workspace-patch.js?v=20261215-worker-v1')"
+      ]
+    },
+    {
+      "id": "workspace-save-off-main-thread-client",
+      "type": "text",
+      "url": "/customer/workspace-persistence.js",
+      "status": 200,
+      "contains": [
+        "async function prepareSaveBodyOffThread(",
+        "runCodec('prepareWorkspaceSaveBody'",
+        "runCodec('promoteWorkspaceSaveBase'"
       ]
     },
     {
@@ -8652,7 +8674,7 @@
       "url": "/customer/workspace-persistence.js",
       "status": 200,
       "contains": [
-        "await rememberAcknowledgedWrite(workspaceId,version,next.payload,writeAccount)",
+        "await rememberAcknowledgedWrite(workspaceId,version,next.payload,writeAccount,offThread?.ackHash||null)",
         "matchesAcknowledgedWrite"
       ]
     },
