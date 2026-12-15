@@ -124,6 +124,7 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
        persist();render();
      }
    });
+   return issues;
  };
  await runAssessment(pending);
  // Owner, 15 Dec 2026: the fit score is the key number. When round one rests on thin official
@@ -146,7 +147,7 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
  for(const id of thin.map(row=>row.id)){
    if(!active())return;
    const row=current(id);if(!row)continue;
-   const before=row.deepPages;
+   const before=row.deepPages,prior=row.assessment;
    let added=0;
    try{added=await runner.deepen(row,{signal,isCurrent:active});}
    catch{return;}
@@ -154,8 +155,17 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
    persist();
    const candidate={...S.fitCandidate(current(id)||row),id};
    if(!candidate.domain)continue;
-   try{await runAssessment([candidate]);}
-   catch(error){const fresh=current(id);if(fresh)fresh.deepPages=before;persist();return;}
+   // A failed deeper attempt restores the round-one result: the deep pages come off so the saved
+   // evidence key still matches, and the prior assessment (a valid score included) comes back
+   // (Codex P2, 15 Dec 2026). The restore still runs after a plain cancel on this same scan, but
+   // never once the scan, project or workspace changed, because after a switch current(id) can
+   // name an unrelated row that shares the same derived id (Codex P1, 15 Dec 2026).
+   const live=()=>isCurrent()&&snapshot?.id===scanId&&key===engine.fitProjectKey(scanProfile()||{});
+   const restore=()=>{if(!live())return;const fresh=current(id);if(fresh){fresh.deepPages=before;fresh.assessment=prior;persist();render();}};
+   let failures;
+   try{failures=await runAssessment([candidate]);}
+   catch(error){restore();return;}
+   if(failures.has(id))restore();
  }
 }
 function linkDescription(row){return row.description&&S.safeUrl(row.descriptionSourceUrl)?'<a href="'+esc(row.descriptionSourceUrl)+'" target="_blank" rel="noopener noreferrer">Description source ↗</a>':'';}

@@ -479,3 +479,68 @@ test('each thin row is rescored right after its own deepen, so an interruption c
  assert.deepEqual(savedRows.map(r=>r.deepPages.length),[1,1],'deep pages of every row survive the saved-scan checkpoints');
  w.close();
 });
+
+// A deeper attempt that fails must not cost the valid round-one score, and its rollback must
+// never touch a row of another workspace's scan that shares the same id (Codex P1+P2, 15 Dec 2026).
+function deepFailureHarness(){
+ const w=runtime(),d=w.document,engine=require('../discovery-engine.js'),schema=require('../step2-brief-schema.js');
+ const key='leadintel_customer_v2_state',ui=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
+ w.LeadIntelDiscovery=engine;w.LeadIntelStep2Brief=schema;w.LeadIntelTargeting=require('../targeting-policy.js');
+ const profileFn=ui.slice(ui.indexOf('function companyQualificationProfile('),ui.indexOf('\n}',ui.indexOf('function companyQualificationProfile('))+2);
+ w.LeadIntelDiscoveryUI={companyQualificationProfile:w.eval('(function(){const discoveryMarket=m=>m.market;const canonicalDomain=LeadIntelDiscovery.canonicalDomain;'+profileFn+';return companyQualificationProfile;})()')};
+ const scoreFn=ui.slice(ui.indexOf('function companyFitScoreHtml('),ui.indexOf('function companyRankedCardHtml('));
+ w.LeadIntelDiscoveryUI.companyFitScoreHtml=w.eval('(function(){const esc=String;'+scoreFn+';return companyFitScoreHtml;})()');
+ const answers=Object.fromEntries(schema.FIELD_IDS.map(id=>[id,'Saved answer for '+id]));
+ answers.priority_offers='Workforce rental';answers.ideal_customer='Danish steel contractors';
+ const base={profile:{companyName:'Seller'},targetMarkets:['Denmark'],answers,market:{campaignRequirements:'Prioritize steel contractors.'}};
+ const official='Alpha Tools rents certified welders to Danish steel contractors for peak loads and handles on-site installation across Denmark.';
+ w.localStorage.setItem(key,JSON.stringify({...base,websiteScans:{activeId:'scan-one',items:[{id:'scan-one',url:'https://list.example/',createdAt:new Date().toISOString(),rows:[{id:'one',name:'Alpha Tools',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:official,selected:true,sourceUrl:'https://list.example/',quote:'Alpha Tools'}]}]}}));
+ const aiCalls=[];
+ const h={w,d,key,aiCalls,base,onSecondAi:()=>({ok:false,json:async()=>({error:'AI unavailable'})})};
+ w.fetch=async(path,options)=>{
+   if(path.includes('/scrape')){
+     const url=JSON.parse(options.body).url;
+     if(url==='https://alpha.example/')return {ok:true,json:async()=>({data:{metadata:{title:'Alpha Tools'},markdown:official,links:['https://alpha.example/services/']}})};
+     return {ok:true,json:async()=>({data:{metadata:{title:'Services'},markdown:'The services page describes steel contracting crews for Danish projects. '.repeat(6)}})};
+   }
+   aiCalls.push(path);
+   if(aiCalls.length>1)return h.onSecondAi(w);
+   return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit:72,buyerRole:'Contractor',relationship:'buyer',offerId:'offer-0',needStatus:'inferred',openQuestion:'q',reason:'The official text shows steel contracting that can absorb rented welders.',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})};
+ };
+ return h;
+}
+
+test('a failed deeper call keeps the valid round-one score instead of replacing it with unavailable',async()=>{
+ const {w,d,key,aiCalls}=deepFailureHarness();
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&aiCalls.length<2;i++)await wait();
+ for(let i=0;i<20;i++)await wait();
+ assert.equal(aiCalls.length,2,'round one scored, then the deeper rescore was attempted once');
+ assert.equal(d.querySelector('.website-scan-score-cell .company-row-score strong').textContent,'72/100','the round-one score survives the failed deeper call');
+ const row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.assessment.buyerFit.fit,72,'the saved assessment is the round-one score, not a failure issue');
+ assert.deepEqual(row.deepPages,[],'failed deep evidence is rolled back so the saved evidence key still matches');
+ w.close();
+});
+
+test('a deeper-call rollback never touches a same-id row of another workspace scan',async()=>{
+ const h=deepFailureHarness(),{w,d,key,aiCalls}=h;
+ h.onSecondAi=win=>{
+   win.LeadIntelServerBridge.workspace.id='w2';
+   const next=JSON.parse(JSON.stringify(h.base));
+   next.websiteScans={activeId:'scan-two',items:[{id:'scan-two',url:'https://w2.example/',createdAt:new Date().toISOString(),rows:[{id:'one',name:'Omega Steel',website:'https://omega.example/',identityUrl:'https://omega.example/',identityStatus:'verified',officialText:'Omega Steel fabricates heavy structures for industrial clients across Denmark.',selected:true,deepPages:[{url:'https://omega.example/own',text:'W'.repeat(250)}],fitLinks:['https://omega.example/own']}]}]};
+   win.localStorage.setItem(key,JSON.stringify(next));
+   win.dispatchEvent(new win.CustomEvent('leadintel:workspace-changed'));
+   return {ok:false,json:async()=>({error:'AI unavailable'})};
+ };
+ await wait();w.LeadIntelWebsiteScanUI.refresh();d.querySelector('#website-scanning-open').click();
+ d.querySelector('[data-scan-action="assess"]').click();
+ for(let i=0;i<60&&aiCalls.length<2;i++)await wait();
+ for(let i=0;i<20;i++)await wait();
+ const row=JSON.parse(w.localStorage.getItem(key)).websiteScans.items[0].rows[0];
+ assert.equal(row.name,'Omega Steel','the switched workspace scan is what remains stored');
+ assert.deepEqual(row.deepPages.map(p=>p.url),['https://omega.example/own'],'the other workspace row keeps its own deep evidence untouched');
+ assert.equal(row.assessment,undefined,'no assessment of the old run leaks into the other workspace row');
+ w.close();
+});
