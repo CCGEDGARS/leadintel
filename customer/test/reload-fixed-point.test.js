@@ -101,6 +101,25 @@ test('a real edit after a reload is still stored',()=>{
  page.ctx.saveDiscovery();
  assert.equal(page.writes,writes+1);assert.equal(JSON.parse(page.store.get('discovery')).selectedProspects[0].people.find(p=>p.name==='Bo Lund').kept,true);
 });
+test('unticking Add to flow or Keep is stored and survives a reload when the run checkpoint still has it on',()=>{
+ const page=pageHarness(),shape=arnborgShape(),ticked={flowConfirmEmail:true,flowSelected:true,kept:true,keptAt:'2026-12-15T10:00:00.000Z'};
+ Object.assign(shape.people.find(p=>p.name==='Bo Lund'),ticked);Object.assign(shape.buyerDiscovery.pool.find(p=>p.name==='Bo Lund'),ticked);
+ page.ctx.discovery={selectedProspects:[shape],candidates:[],potentialMatches:[],pipeline:[]};
+ page.ctx.saveDiscovery();const writes=page.writes;
+ page.ctx.discovery=page.ctx.loadDiscovery();
+ const bo=page.ctx.discovery.selectedProspects[0].people.find(p=>p.name==='Bo Lund');assert.equal(bo.flowConfirmEmail,true);
+ // What toggleBuyerContactFlow and the Keep button change: only the visible row, never the pool checkpoint.
+ bo.flowConfirmEmail=false;bo.flowEmailCompletedFor='';bo.kept=false;bo.keptAt='';bo.flowSelected=false;
+ page.ctx.saveDiscovery();
+ assert.equal(page.writes,writes+1,'the untick must be stored');
+ for(let reload=0;reload<2;reload++){
+  page.ctx.discovery=page.ctx.loadDiscovery();
+  const again=page.ctx.discovery.selectedProspects[0].people.find(p=>p.name==='Bo Lund');
+  assert.equal(Boolean(again.flowConfirmEmail),false,'reload '+reload+' turned Add to flow back on');
+  assert.equal(Boolean(again.kept),false,'reload '+reload+' kept the person again');
+  assert.equal(Boolean(again.flowSelected),false);
+ }
+});
 test('merging a source-less CEO row with its register row never fills in the register page under the CEO title',()=>{
  const shape=arnborgShape(),registry=shape.people[1];
  // What loading leaves of the stored "CEO with register page" row: name source dropped.

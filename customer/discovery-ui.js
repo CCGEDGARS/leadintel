@@ -224,6 +224,12 @@ function canonicalDiscovery(value){
         candidate.buyerRoles=roles;if(candidate.people?.length&&!covered)candidate.buyerRolesChanged=true;
       }
       const retainedReceipts=candidate.people||[];
+      // The user's own choices live on candidate.people; a pool checkpoint only carries a stale copy.
+      // The merge keeps any truthy flag, so without this an unticked "Add to flow" or "Keep" came
+      // back on reload and, once saves compare loaded forms, the untick was not saved at all.
+      {const own=new Map();for(const person of retainedReceipts)if(!own.has(String(person.id)))own.set(String(person.id),person);
+       for(const row of candidate.buyerDiscovery?.pool||[]){const person=own.get(String(row?.id));if(!person)continue;
+         for(const field of ['kept','keptAt','flowSelected','flowConfirmEmail','flowConfirmPhone','flowEmailCompletedFor','flowPhoneCompletedFor'])if(Object.prototype.hasOwnProperty.call(person,field))row[field]=person[field];else delete row[field];}}
       const profile={decisionMakers:roles||candidate.buyerRoles},saved=LeadIntelDiscovery.mergeBuyerPool([...(candidate.people||[]),...(candidate.buyerDiscovery?.pool||[])],candidate.buyerDiscovery?.companyContacts||[],profile);
       if(candidate.buyerRolesChanged&&LeadIntelDiscovery.canReassessSavedBuyerRoles(candidate,saved,profile))candidate.buyerRolesChanged=false;
       // Sparse pool checkpoints may omit this derived assessment. Reconcile it
