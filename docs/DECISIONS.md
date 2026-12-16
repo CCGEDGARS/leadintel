@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-16 — Step 4 reference figures (audit 04)
+
+Edgars requested finding 04 against [6f567a2](https://github.com/CCGEDGARS/leadintel/commit/6f567a2a90d649d08f55b2c96ff002e16436c251). Keep the 3 December size policy. Only a clear missing, unverified or out-of-preference headcount or turnover statement qualifies for the exception. Retain the original notes and typed reasons. Mixed and ambiguous evidence still needs review. No change to explicit rejections, scoring, provider budgets or previously saved lists.
+
 ## 2026-12-16 — Delivery permissions (audit 03)
 
 Edgars requested finding 03 on [db7c225](https://github.com/CCGEDGARS/leadintel/commit/db7c225ebb62e47474a7ee0733575acbe9d6acb4). Preserve the two existing delivery modes and introduce an independent Worker stop across all outbound mail. No flag changes during rollout. Persist only a digest of the reviewed sequence and mailbox in the existing audit transaction. Never infer approval from a legacy queue entry or overwrite an accepted delivery. Unbound pending steps need owner review. No schema migration. [Permissions, operational stop and rollback](delivery-automation-setup.md).

@@ -2,6 +2,12 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-16 — Step 4 dropped required evidence gaps (audit 04)
+
+On [6f567a2](https://github.com/CCGEDGARS/leadintel/commit/6f567a2a90d649d08f55b2c96ff002e16436c251), both reviewers accepted 12 of 24 controlled English and Danish cases with missing market, ownership or identity evidence. All 12 false passes combined that gap with a size note in one string. A keyword match exempted the entire string. Even valid size notes were left on the transient review instead of the saved result.
+
+The shared review now requires a size field and an explicit advisory reason for every clause. Regression tests cover both review versions and authenticated list save, reopen, CSV and CRM with one and three research lanes. The reproduction used controlled inputs and establishes no incident for any specific customer.
+
 ## 2026-12-16 — Delivery approval and stop checks (audit 03)
 
 On [db7c225](https://github.com/CCGEDGARS/leadintel/commit/db7c225ebb62e47474a7ee0733575acbe9d6acb4), a real SQLite enqueue followed by changing the queued body, replacing the HTML or clearing the approval time produced one simulated submission per case. The runner verified source and recipient but derived its request hash from the mutable job. A fresh polling timestamp also allowed a follow-up when the simulated inbox contained a new opt-out. Flow activation and resume could clear emergency_stop. The manual-only test covered only the general Gmail flag. No production send or incident is inferred.
