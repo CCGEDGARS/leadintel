@@ -25,6 +25,23 @@ function belowMinimum(result,review,minimum){
  const grades=(Array.isArray(review?.profileStrengths)?review.profileStrengths:[]).filter(g=>clean(g?.reason)).map(g=>clean(g.profileId,60)+' '+(Number(g.strength)||'?')+': '+clean(g.reason,240));
  return ['Reviewed score '+result.score+' is below the required '+minimum+'.',...grades.slice(0,3),clean(review?.reason)?'Reviewer: '+clean(review.reason,300):''].filter(Boolean).join(' ');
 }
+// A reviewer may apply the separate event bonus as a prerequisite. Only
+// reconsider explicit event-only reasons. Never infer a score or grant a pass.
+const missingEvent=value=>typeof value==='string'&&/^(?:band \d{1,2}[-–]\d{1,2}:\s*)?(?:(?:needs?|requires?|missing|no|without|lacks?|absence of)\s+(?:a |an |any )?(?:verified |published |specific )?dated (?:buying |purchase |demand )?(?:event|signal|trigger)s?(?: (?:found|shown|provided|documented|on the (?:site|pages)))?|(?:a )?dated (?:buying |purchase |demand )?(?:event|signal|trigger)s? (?:is |are )?(?:missing|required|not (?:found|shown|documented)))[.!]?$/i.test(value.trim());
+export function eventGradeConflict(review,criteria){
+ if(!['off','boost'].includes(criteria.signalMode)||!criteria.profiles?.length||
+    !criteria.profiles.every(p=>['core','lookalike'].includes(p.type))||
+    !['pass','needs_evidence'].includes(review?.decision))return false;
+ if([review.identityConfirmed,review.marketConfirmed,review.exclusionsChecked].includes(false))return false;
+ if(review.gaps!==undefined&&!Array.isArray(review.gaps))return false;
+ if(review.gaps?.length)return review.gaps.every(missingEvent);
+ if(review.decision==='needs_evidence')return missingEvent(review.reason);
+ return criteria.minimumScore>0&&Array.isArray(review.supportedProfileIds)&&Array.isArray(review.profileStrengths)&&review.profileStrengths.some(
+  grade=>grade?.strength>0&&grade.strength<criteria.minimumScore&&missingEvent(grade.reason)&&
+   criteria.profiles.some(p=>p.id===grade.profileId)&&review.supportedProfileIds.includes(grade.profileId));
+}
+const correction=' Correct the optional-event grading error. Recheck the supplied sources independently. Grade the profile on its definition and documented operations. Report any genuine evidence gaps. Leave buying intent unconfirmed without evidence.';
+
 // Comparison keys only. Read and cite the original URL, keeping content-selecting
 // parameters, path case and hash routes distinct.
 export function sourceKey(value){
@@ -401,7 +418,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   };
   const ask=async(prompt,signal,receipt,streamed=false)=>{
    if(criteria.profile?.campaignRequirements||criteria.profile?.projectFactRules?.length){
-     prompt={...prompt,instructions:prompt.instructions+' Apply the campaign brief to commercial fit. Discover by business activity and purchasing need. Treat employee count and turnover only as references, even when stated as exclusions. Never use them for eligibility, scoring or ranking. Ownership checks remain independent.'};
+     prompt={...prompt,instructions:prompt.instructions+' Apply the campaign brief to commercial fit. Discover by documented business activity and the purchasing application implied by the profile. A published purchase is unnecessary unless the selected evidence rules require it. Treat employee count and turnover only as references, even when stated as exclusions. Never use them for eligibility, scoring or ranking. Ownership checks remain independent.'};
    }
    if(criteria.usStates?.length){
      prompt={...prompt,instructions:prompt.instructions+' US state codes '+criteria.usStates.join(', ')+': search local segments for actual operating sites, showrooms, service or completed projects in these states. Search importers, distributors and private-label brands across the US regardless of headquarters. Read official location, coverage and company pages and quote the relevant footprint. Distinguish nationwide from regional or unverified coverage. Climate is a review flag only.'};
@@ -651,6 +668,14 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    finishTask(task,gaps||(raw.excluded?'Company excluded':'Identity, market, selected signal or commercial-fit evidence is incomplete.'),raw.excluded?'rejected':'needs_evidence',check,answer);
   };
   const drop=task=>{const at=s.pending.indexOf(task);if(at>=0)s.pending.splice(at,1);};
+  const retryEventGrade=(task,review,result)=>{
+   if(!profilePolicy||task.eventRecheck||(result&&result.score>=criteria.minimumScore)||
+      !eventGradeConflict(review,criteria))return false;
+   task.eventRecheck=true;
+   recordGap(task,'Optional event treated as mandatory. Rechecking the profile grade once.','needs_evidence','optional_event_grade',
+    review.gaps?.[0]||(Array.isArray(review.profileStrengths)&&review.profileStrengths.find(g=>missingEvent(g?.reason))?.reason)||review.reason);
+   return true;
+  };
   const finishTask=(task,reason,status,check,answer)=>{if(reason)recordGap(task,reason,status,check,answer);s.checked++;drop(task);s.reason=`${s.results.length} of ${criteria.count} companies matched`;};
   const allowance=async()=>{s.failureCode='allowance';s.reason='Research allowance reached. Completed matches are retained. Resume grants the displayed additional allowance.';await checkpoint('incomplete');};
   // Several companies at once inside one slice (COMPANY_LIST_LANES above 1). A lane takes one pending page of a website
@@ -751,8 +776,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     }else if(task.candidate&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
      await checkProjectFacts(task,pages,(kind,target,fn)=>laneOperation(lane,kind,target,fn));
     }else if(task.candidate){
-     const review=await laneAsk(lane,{stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profileReview+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:'')},task);
+     const review=await laneAsk(lane,{stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profileReview+(task.eventRecheck?correction:'')+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:'')},task);
      const result=M.reviewResult(task.candidate,review,criteria);
+     if(retryEventGrade(task,review,result)){save();return;}
      if(result&&criteria.minimumScore&&result.score<criteria.minimumScore){
       finishTask(task,belowMinimum(result,review,criteria.minimumScore),'rejected');
       save();return;
@@ -979,8 +1005,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       }else if(task.candidate&&strict&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
        await checkProjectFacts(task,pages,operation);
       }else if(task.candidate&&strict){
-       const review=await generate({stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profilePolicy?profileReview+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:''):reviewInstructions+tradeInstructions});
+       const review=await generate({stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profilePolicy?profileReview+(task.eventRecheck?correction:'')+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:''):reviewInstructions+tradeInstructions});
        const result=M.reviewResult(task.candidate,review,criteria);
+       if(retryEventGrade(task,review,result)){await checkpoint();continue;}
        if(result&&criteria.minimumScore&&result.score<criteria.minimumScore){
         finishTask(task,belowMinimum(result,review,criteria.minimumScore),'rejected');
         await checkpoint();continue;

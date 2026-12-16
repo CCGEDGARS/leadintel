@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-16 — An optional event blocked a profile match (audit 07)
+
+The campaign prompt asked for purchasing need even when only operations were required. The earlier prompt test used a compliant reviewer. Injecting an event-only hold and a 76/80 grade into the HTTP and SQLite fixture on cba3f76 returned zero matches in both one and four lanes. A single checkpointed independent review now recovers both when the evidence passes. The second refusal stays out. company-list-fit-without-event.test.mjs checks saved scores, no event points and CRM rows. The actual causes for NCC and Aarsleff in run 8 remain unverified.
+
 ## 2026-12-16 — A segment preference reordered unrelated companies (audit 06)
 
 On [4335d4f](https://github.com/CCGEDGARS/leadintel/commit/4335d4fd5f6c1177b424e09ac5021f92dc30c98c), the Ercon Q02 wording lost the lower comparisons. Scoped matches were counted as global tie-breaks. Two equal fits with 1,680 and 48 employees reopened in reverse order even though neither was identified as second priority. Legacy Q04 exclusions also held seven active references. Apply the 16 December clarification at evaluation time, including raw exclusion text and saved rules. Keep both range boundaries visible and remove size from gates and tie-breaking. Tests cover currency, strict boundaries, persisted ordering, CRM and Buyers. See [#1328](https://github.com/CCGEDGARS/leadintel/pull/1328).
