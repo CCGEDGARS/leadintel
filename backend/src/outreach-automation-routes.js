@@ -1,3 +1,5 @@
+import {approvalReceipt} from './queue-approval.js';
+import {outboundEmailStopped} from './outbound-email.js';
 import {assertMessageSourceAuthority,messageSourceReceiptStatement,queuedMessageSourceCurrent} from './message-source-authority.js';
 import {assertReviewedRecipient} from './reviewed-recipient.js';
 import {contactRequestGuard} from './contact-operation-authority.js';
@@ -48,6 +50,7 @@ async function enqueueSequence(request,env,cors,workspaceId){
 }
 
 export async function enqueueApprovedSequence(env,cors,workspaceId,access,body,workflow=null){
+  if(outboundEmailStopped(env))return error('Outbound email is temporarily stopped.',409,cors,{code:'OUTBOUND_EMAIL_STOPPED'});
   const policySnapshot=await policyRow(env,workspaceId),policy=rowToPolicy(policySnapshot);if(!automaticGmailDeliveryEnabled(env)&&!(workflow&&env.APPROVED_WORKFLOW_DELIVERY_MODE==='enabled'))return error('Automatic Gmail delivery is disabled. Use the explicit Send with Gmail action instead.',409,cors,{code:'AUTOMATIC_GMAIL_DISABLED'});if(policy.mode!=='automatic'||!policy.enabled)return error('Automatic outreach is not enabled for this workspace',409,cors,{code:'AUTOMATION_DISABLED'});
   if(policy.paused)return error('Automatic outreach is paused',409,cors,{code:'AUTOMATION_PAUSED'});
   if(policy.emergencyStop)return error('Automatic outreach emergency stop is active',409,cors,{code:'AUTOMATION_EMERGENCY_STOP'});
@@ -76,6 +79,12 @@ export async function enqueueApprovedSequence(env,cors,workspaceId,access,body,w
     if(workflow&&!authority)return error('Current workflow authority is required to queue approved outreach',409,cors,{code:'AUTOMATION_WORKFLOW_AUTHORITY_REQUIRED'});
     const values=placeholders=>authority?`SELECT ${placeholders} WHERE (${authority.sql})`:`VALUES(${placeholders})`,authorityArgs=authority?.args||[];
     try{results=(await messageBatch(env,{guard:access.guard},[
+      await approvalReceipt(env,{
+        id:sequenceId,workspace_id:workspaceId,created_by:access.user.id,source_package_key:sourcePackageKey,
+        domain,recipient,contact_identity:contactIdentity,approved_at:approvedAt,initial_subject:subject,
+        initial_body:messageBody,followup_body:followupBody,followup_html_body:followupHtml,
+        workflow_run_id:workflow?.runId,workflow_revision:workflow?.revision
+      },{id:queueId,idempotency_key:idempotencyKey,html_body:messageHtml},connection,authority),
       ...(source?[messageSourceReceiptStatement(env,{workspaceId,userId:access.user.id,sequenceId,authority:source.authority})]:[]),
       env.DB.prepare(`INSERT OR IGNORE INTO outreach_automation_sequences(id,workspace_id,gmail_connection_workspace_id,source_package_key,domain,recipient,contact_identity,approved_at,initial_subject,initial_body,followup_body,followup_html_body,status,created_by,workflow_run_id,workflow_revision) ${values('?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?')}`).bind(sequenceId,workspaceId,connection.workspace_id,sourcePackageKey,domain,recipient,contactIdentity,approvedAt,subject,messageBody,followupBody,followupHtml,'active',access.user.id,workflow?.runId||null,workflow?.revision||null,...authorityArgs),
       env.DB.prepare(`INSERT OR IGNORE INTO outreach_automation_queue(id,workspace_id,sequence_id,gmail_connection_workspace_id,step_index,recipient,subject,body,html_body,status,earliest_send_at,scheduled_send_at,idempotency_key) ${values('?,?,?,?,?,?,?,?,?,?,?,?,?')}`).bind(queueId,workspaceId,sequenceId,connection.workspace_id,0,recipient,subject,messageBody,messageHtml,'queued',scheduled,scheduled,idempotencyKey,...authorityArgs)

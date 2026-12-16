@@ -1,3 +1,4 @@
+import {outboundEmailStopped} from './outbound-email.js';
 // Invitation-only admission for new sign-ins (CTO decision, 2026-10-25).
 // Rule: an identity that already maps to a user signs in as before. A NEW identity is admitted only when
 // access_invitations holds an active (non-revoked) row for its e-mail address; otherwise the sign-in
@@ -47,6 +48,7 @@ export function inviteRequiredUrl(env,reason='invite-required'){
 }
 
 async function sendInvitationEmail(env,user,email){
+  if(outboundEmailStopped(env))return 'use_draft';
   try{
     const mailbox=await env.DB.prepare(`SELECT g.encrypted_refresh_token FROM gmail_connections g
       JOIN workspace_members m ON m.workspace_id=g.workspace_id AND m.user_id=g.user_id
@@ -58,6 +60,7 @@ async function sendInvitationEmail(env,user,email){
     const token=await refreshGoogleAccessToken(refresh,{clientId:env.GOOGLE_OAUTH_CLIENT_ID,clientSecret:env.GOOGLE_OAUTH_CLIENT_SECRET});
     const link=new URL('/',String(env.CUSTOMER_APP_URL).split(',')[0].trim());
     const message=buildMimeMessage({from:user.email,to:email,subject:'Your LeadIntel invitation',body:`You have been invited to LeadIntel. Open ${link.href} and sign in with Google or Microsoft using ${email}.`});
+    if(outboundEmailStopped(env))return 'use_draft';
     await sendGmailMessage(token.accessToken,message);
     return 'submitted';
   }catch{return 'unconfirmed';}

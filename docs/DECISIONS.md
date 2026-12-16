@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-16 — Delivery permissions (audit 03)
+
+Edgars requested finding 03 on [db7c225](https://github.com/CCGEDGARS/leadintel/commit/db7c225ebb62e47474a7ee0733575acbe9d6acb4). Preserve the two existing delivery modes and introduce an independent Worker stop across all outbound mail. No flag changes during rollout. Persist only a digest of the reviewed sequence and mailbox in the existing audit transaction. Never infer approval from a legacy queue entry or overwrite an accepted delivery. Unbound pending steps need owner review. No schema migration. [Permissions, operational stop and rollback](delivery-automation-setup.md).
+
 ## 2026-12-16 — Apply the 3 December contact contract to website shortlists
 No paid batch is offered or authorized. The free finder always requests zero contact credits, even on a retry. The separate Enrow pattern check has no zero-cost guarantee and is excluded from discovery. Preserve existing receipts and explicit single-buyer reservations. Public-source research is separately metered. Use service.firecrawl_request once per request and leave missing costs unknown. No migration. Reverting this patch would restore the unsolicited spend risk.
 

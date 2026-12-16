@@ -1,7 +1,7 @@
 import {queuedRecipientCurrent} from './queued-recipient-authority.js';
 import {importAesKey,decryptSecret} from './oauth.js';
 import {messageBatch,messageRowAssertion} from './message-operation-authority.js';
-import {refreshGoogleAccessToken,fetchGmailThread,normalizeInboundReplies} from './gmail.js';
+import {refreshGoogleAccessToken,fetchGmailThread,normalizeInboundReplies,isDelayNotice} from './gmail.js';
 import {markContactBounced} from './contact-suppression.js';
 import {findCrmCompanyByDomain,appendCrmActivity,setCrmPipelineStage} from './crm.js';
 
@@ -17,8 +17,18 @@ export async function pollOutreachReplies(env,{now=new Date(),limit=25,fetchThre
   const {results:sequences=[]}=await env.DB.prepare(`SELECT s.*,p.reply_poll_interval_minutes,q.gmail_message_id,q.gmail_thread_id,q.sent_at FROM outreach_automation_sequences s JOIN outreach_automation_policies p ON p.workspace_id=s.workspace_id JOIN outreach_automation_queue q ON q.sequence_id=s.id AND q.step_index=0 AND q.status='sent' WHERE s.status IN ('active','completed') AND q.gmail_message_id IS NOT NULL AND q.gmail_thread_id IS NOT NULL ORDER BY COALESCE(s.last_polled_at,'') ASC,s.created_at ASC LIMIT ?`).bind(max).all();
   for(const sequence of sequences){summary.considered++;if(!pollDue(sequence,clock)){summary.skipped++;continue;}try{
     const connection=await env.DB.prepare(`SELECT * FROM gmail_connections WHERE workspace_id=? AND status='connected'`).bind(sequence.workspace_id).first();if(!connection){summary.failed++;await audit(env,{workspaceId:sequence.workspace_id,userId:sequence.created_by,type:'outreach_automation.reply_poll_failed',entityId:sequence.id,metadata:{code:'gmail_not_connected'}});continue;}
+    const thread=await fetchThread({env,connection,threadId:sequence.gmail_thread_id,sequence});summary.polled++;
+    const {stopped,assertions}=await observeThread(env,{sequence,connection,thread,clock,summary,onReply});
+    if(stopped)continue;await messageBatch(env,{},[env.DB.prepare(`UPDATE outreach_automation_sequences SET last_polled_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('active','completed')`).bind(clock.toISOString(),sequence.id)],assertions());
+  }catch(cause){summary.failed++;await audit(env,{workspaceId:sequence.workspace_id,userId:sequence.created_by,type:'outreach_automation.reply_poll_failed',entityId:sequence.id,metadata:{error:String(cause?.message||cause).slice(0,160)}});}}
+  return summary;
+}
+
+// Share the authoritative reply, opt-out and CRM transaction between periodic
+// polling and the last read immediately before an automatic follow-up.
+async function observeThread(env,{sequence,connection,thread,clock,summary,onReply}){
     const assertions=()=>[messageRowAssertion(env.DB,'gmail_connections','workspace_id=?',[sequence.workspace_id],Object.fromEntries(['workspace_id','user_id','google_email','encrypted_refresh_token','scopes','status'].map(key=>[key,connection[key]??null]))),messageRowAssertion(env.DB,'outreach_automation_sequences','id=? AND workspace_id=?',[sequence.id,sequence.workspace_id],{status:sequence.status,recipient:sequence.recipient,domain:sequence.domain,created_by:sequence.created_by,contact_identity:sequence.contact_identity})];
-    const thread=await fetchThread({env,connection,threadId:sequence.gmail_thread_id,sequence});summary.polled++;await messageBatch(env,{},[],assertions());const replies=normalizeInboundReplies(thread,{sentMessageId:sequence.gmail_message_id,sentAt:sequence.sent_at,connectedEmail:connection.google_email});
+    await messageBatch(env,{},[],assertions());const replies=normalizeInboundReplies(thread,{sentMessageId:sequence.gmail_message_id,sentAt:sequence.sent_at,connectedEmail:connection.google_email});
     let stopped=false;
     for(const reply of replies){const id=`auto-reply-${sequence.id}-${String(reply.gmailMessageId||'').slice(0,80)}`;
       const {results:pending=[]}=await env.DB.prepare(`SELECT id FROM outreach_automation_queue WHERE sequence_id=? AND status IN ('queued','waiting_window','blocked_limit','failed') ORDER BY step_index`).bind(sequence.id).all();
@@ -32,7 +42,37 @@ export async function pollOutreachReplies(env,{now=new Date(),limit=25,fetchThre
       if(reply.bounce)await markContactBounced(env.DB,sequence.workspace_id,sequence.recipient).catch(cause=>console.warn('Bounced contact status could not be saved',cause?.message||cause));
       break;
     }
-    if(stopped)continue;await messageBatch(env,{},[env.DB.prepare(`UPDATE outreach_automation_sequences SET last_polled_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('active','completed')`).bind(clock.toISOString(),sequence.id)],assertions());
-  }catch(cause){summary.failed++;await audit(env,{workspaceId:sequence.workspace_id,userId:sequence.created_by,type:'outreach_automation.reply_poll_failed',entityId:sequence.id,metadata:{error:String(cause?.message||cause).slice(0,160)}});}}
-  return summary;
+    return {stopped,assertions};
+}
+
+// Periodic polling is bounded, can fail, and normally checks only the first
+// thread. Check every prior accepted step (at most ten) before submitting.
+export async function checkFollowupReplies(env,{sequence,connection,queue,accessToken}){
+  const {results:prior=[]}=await env.DB.prepare(`SELECT q.gmail_message_id,q.gmail_thread_id,q.sent_at
+    FROM outreach_automation_queue q JOIN gmail_messages m
+      ON m.workspace_id=q.workspace_id AND m.idempotency_key=q.idempotency_key
+      AND m.gmail_message_id=q.gmail_message_id AND m.gmail_thread_id=q.gmail_thread_id
+      AND m.recipient=q.recipient AND m.status='sent'
+    WHERE q.workspace_id=? AND q.sequence_id=? AND q.recipient=? AND q.step_index<?
+      AND q.status='sent' ORDER BY q.step_index LIMIT 10`)
+    .bind(sequence.workspace_id,sequence.id,sequence.recipient,queue.step_index).all();
+  const hold=()=>{throw Object.assign(Error('Original Gmail thread could not be verified. Review before resuming.'),{code:'AUTHORIZATION_CHANGED'});};
+  if(prior.length!==queue.step_index)hold();
+  const threads=new Map(), signal=AbortSignal.timeout(10000);
+  for(const previous of prior){
+    const id=previous.gmail_thread_id;
+    if(!id||!previous.gmail_message_id||!previous.sent_at||!safeDate(previous.sent_at))hold();
+    if(!threads.has(id)){
+      threads.set(id,await fetchGmailThread(accessToken,id,(url,init)=>fetch(url,{...init,signal})));
+    }
+    const thread=threads.get(id);
+    if(thread?.id!==id||!Array.isArray(thread.messages)||!thread.messages.some(m=>m.id===previous.gmail_message_id))hold();
+    const {stopped}=await observeThread(env,{sequence:{...sequence,...previous},connection,thread,
+      clock:new Date(),summary:{stopped:0,replies:0},onReply:defaultOnReply});
+    if(stopped)throw Object.assign(Error('A reply stopped this follow-up.'),{code:'INBOUND_REPLY'});
+    // Attachments, empty replies or malformed headers can leave the classifier
+    // without text. An unclassified incoming message still precludes a send.
+    if(thread.messages.some(m=>m.id!==previous.gmail_message_id &&
+      !m.labelIds?.includes('SENT') && !isDelayNotice(m)))hold();
+  }
 }

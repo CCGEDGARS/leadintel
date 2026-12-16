@@ -54,7 +54,17 @@ test('pause during a stage prevents downstream work and a completion claim',asyn
 test('native research through one confirmed send, reply-stop and CRM reopening uses controlled providers',async()=>{
   const env=await fixture();await approve(env);env.DB.raw.exec("CREATE TABLE conversation_mailbox_locks(workspace_id TEXT PRIMARY KEY,lease_token TEXT,expires_at TEXT);INSERT INTO crm_companies(id,workspace_id,normalized_domain,company_name,lifecycle_status,first_seen_at,last_seen_at,created_at,updated_at) VALUES('c1','w1','nordicmachines.se','Nordic Machines','prospect',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP);INSERT INTO crm_contacts(id,workspace_id,company_id,name,title,work_email,normalized_email,email_status,source,created_at,updated_at) VALUES('p1','w1','c1','Alex Example','COO','alex@nordicmachines.se','alex@nordicmachines.se','verified','apollo',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP);");
   const oldFetch=globalThis.fetch;let calls=0;globalThis.fetch=async()=>{calls++;return new Response(JSON.stringify({data:[{url:'https://industrialjournal.se/nordic-investment',title:'Nordic Machines investment confirmed',markdown:'Nordic Machines announced a new factory in Sweden. The project expands manufacturing capacity with industrial automation and custom machinery, according to the company investment announcement.',date:new Date().toISOString()},{url:'https://nordicmachines.se/news',title:'Nordic Machines factory expansion',description:'Swedish manufacturer expanding capacity',markdown:'Swedish manufacturer in Sweden with 100 employees announces a new factory and capacity expansion with industrial automation and custom machinery. Production equipment upgrade and automation investment budget €100,000.',date:new Date().toISOString()}]}),{status:200});};
-  try{assert.equal((await runApprovedWorkflows(env,{execute:(stage,args)=>executeWorkflowStage(stage,{...args,generateResearch,researchDossier:dossierFixture})})).completed,1);const run=env.DB.raw.prepare('SELECT * FROM approved_workflow_runs').get(),result=JSON.parse(run.result_json);assert.equal(result.candidates.length,1,JSON.stringify(result));assert.equal(result.queued,1);assert.ok(calls>=2);assert.equal(env.DB.raw.prepare('SELECT workflow_run_id FROM outreach_automation_sequences').get().workflow_run_id,run.id);const now=new Date();now.setUTCDate(now.getUTCDate()+((4-now.getUTCDay()+7)%7));now.setUTCHours(12,0,0,0);env.DB.raw.prepare('UPDATE outreach_automation_queue SET scheduled_send_at=?').run(now.toISOString());let sent=0;const response=await runOutreachAutomation(env,{now,sendMessage:async({queue})=>{sent++;assert.match(queue.body,/Alex/);return {id:'mock-gmail',threadId:'mock-thread'};}});assert.equal(response.sent,1);assert.equal(sent,1);await runOutreachAutomation(env,{now,sendMessage:async()=>{sent++;}});assert.equal(sent,1);
+  try{assert.equal((await runApprovedWorkflows(env,{execute:(stage,args)=>executeWorkflowStage(stage,{...args,generateResearch,researchDossier:dossierFixture})})).completed,1);const run=env.DB.raw.prepare('SELECT * FROM approved_workflow_runs').get(),result=JSON.parse(run.result_json);assert.equal(result.candidates.length,1,JSON.stringify(result));assert.equal(result.queued,1);assert.ok(calls>=2);assert.equal(env.DB.raw.prepare('SELECT workflow_run_id FROM outreach_automation_sequences').get().workflow_run_id,run.id);const now=new Date();now.setUTCDate(now.getUTCDate()+((4-now.getUTCDay()+7)%7));now.setUTCHours(12,0,0,0);env.DB.raw.prepare('UPDATE outreach_automation_queue SET scheduled_send_at=?').run(now.toISOString());let sent=0;
+    assert.equal(env.AUTOMATIC_GMAIL_DELIVERY_MODE,'manual_only');
+    assert.equal(env.APPROVED_WORKFLOW_DELIVERY_MODE,'enabled');
+    const blocked=async()=>{sent++;throw Error('Unexpected delivery');};
+    const stopped=await runOutreachAutomation({...env,OUTBOUND_EMAIL_STOP:'1'},{now,sendMessage:blocked});
+    assert.equal(stopped.deliveryStopped,true);assert.equal(sent,0);
+    env.DB.raw.exec("UPDATE approved_workflows SET revision=revision+1 WHERE workspace_id='w1'");
+    await runOutreachAutomation(env,{now,sendMessage:blocked});
+    assert.equal(sent,0);assert.equal(env.DB.raw.prepare("SELECT status FROM outreach_automation_queue").get().status,'queued');
+    env.DB.raw.exec("UPDATE approved_workflows SET revision=revision-1 WHERE workspace_id='w1'");
+    const response=await runOutreachAutomation(env,{now,sendMessage:async({queue})=>{sent++;assert.match(queue.body,/Alex/);return {id:'mock-gmail',threadId:'mock-thread'};}});assert.equal(response.sent,1);assert.equal(sent,1);await runOutreachAutomation(env,{now,sendMessage:async()=>{sent++;}});assert.equal(sent,1);
     const storageSchema=fs.readFileSync(new URL('../migrations/0031_workspace_storage.sql',import.meta.url),'utf8');
     env.DB.raw.exec(storageSchema.slice(0,storageSchema.indexOf('INSERT INTO workspace_storage_accounts')));
     env.DB.raw.exec('DROP TABLE IF EXISTS conversation_mailbox_locks');env.DB.raw.exec(fs.readFileSync(new URL('../migrations/0049_supervised_follow_up.sql',import.meta.url),'utf8'));
@@ -632,4 +642,14 @@ test('approved Profile-based workflows keep current signals and reference eviden
   assert.equal(context.profile.targetMarkets,'Sweden');
  }
  assert.deepEqual(state.market.researchResults,[history]);
+});
+
+test('resuming a workflow cannot clear the workspace emergency stop',async()=>{
+ const env=await fixture();await approve(env);
+ assert.equal((await call(env,{action:'pause',revision:1})).status,200);
+ env.DB.raw.exec("UPDATE outreach_automation_policies SET emergency_stop=1");
+ const result=await call(env,{action:'resume',revision:1});
+ assert.equal(result.status,409);
+ assert.match((await result.json()).error,/emergency stop/i);
+ assert.equal(env.DB.raw.prepare('SELECT emergency_stop FROM outreach_automation_policies').get().emergency_stop,1);
 });

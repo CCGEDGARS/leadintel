@@ -119,7 +119,10 @@ test('an admin Gmail submission addresses the invited mailbox and requires a pro
     message=Buffer.from(JSON.parse(init.body).raw,'base64url').toString();
     return Response.json({id:'gmail-1'});
   });
-  const response=await handleAccessRoute(new Request('https://api/api/access/invitations',{method:'POST',headers:{Cookie:'leadintel_session='+token},body:JSON.stringify({email,action:'resend'})}),env(db,{OAUTH_TOKEN_ENCRYPTION_KEY:secret}),{});
+  const send=extra=>handleAccessRoute(new Request('https://api/api/access/invitations',{method:'POST',headers:{Cookie:'leadintel_session='+token},body:JSON.stringify({email,action:'resend'})}),env(db,{OAUTH_TOKEN_ENCRYPTION_KEY:secret,...extra}),{});
+  assert.deepEqual(await (await send({OUTBOUND_EMAIL_STOP:'1'})).json(),{delivery:'use_draft'});
+  assert.equal(message,undefined);
+  const response=await send();
   assert.deepEqual(await response.json(),{delivery:'submitted'});
   assert.match(message,/To: guest@example.com\r\n/);
   assert.match(message,/https:\/\/leadintel.ccgroup.lv\//);

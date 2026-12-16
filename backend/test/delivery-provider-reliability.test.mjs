@@ -66,3 +66,35 @@ test('Gmail sync records a bounce as a bounce: no prospect reply, no Replied sta
  assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM outreach_contact_suppression').get().n,0,'the mailer daemon is not put on the do-not-contact list');
  const blocked=await f.call();assert.equal(blocked.status,409);assert.equal((await blocked.json()).code,'CONTACT_EMAIL_BOUNCED');assert.equal(sends,0);
 }finally{globalThis.fetch=old;f.DB.raw.close();}});
+
+for(const provider of ['gmail','microsoft-mail']){
+ test(provider+' global stop prevents manual submissions and keeps accepted receipts readable',async()=>{
+  const f=await fixture(provider);
+  await controlled(f,async sends=>{
+   f.env.OUTBOUND_EMAIL_STOP='1';
+   const held=await f.call();
+   assert.equal(held.status,409);
+   assert.equal((await held.json()).code,'OUTBOUND_EMAIL_STOPPED');
+   assert.equal(sends(),0);
+   assert.equal(f.DB.raw.prepare('SELECT COUNT(*) n FROM '+f.table).get().n,0);
+   delete f.env.OUTBOUND_EMAIL_STOP;
+   assert.equal((await f.call()).status,201);
+   f.env.OUTBOUND_EMAIL_STOP='1';
+   const replay=await f.call();
+   assert.equal(replay.status,200);
+   assert.equal((await replay.json()).message.status,'sent');
+   assert.equal(sends(),1);
+  });
+ });
+ test(provider+' rechecks a stop imposed during token refresh',async t=>{
+  const f=await fixture(provider);t.after(()=>f.DB.raw.close());
+  let submissions=0,refreshes=0;
+  t.mock.method(globalThis,'fetch',async url=>{
+   if(String(url).includes('token')){refreshes++;f.env.OUTBOUND_EMAIL_STOP='1';return Response.json({access_token:'access'});}
+   submissions++;throw Error('Unexpected request');
+  });
+  const result=await f.call();
+  assert.equal(result.ok,false);assert.equal(refreshes,1);assert.equal(submissions,0);
+  assert.equal(f.DB.raw.prepare("SELECT count(*) n FROM "+f.table+" WHERE status IN ('sent','sending')").get().n,0);
+ });
+}
