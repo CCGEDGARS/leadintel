@@ -44,3 +44,42 @@ test('a reviewed profile fit without any dated event can clear an 80 minimum, an
  assert.match(assess,/supported when a quoted operation shows the company is the kind of customer a selected profile's definition names and does the work that definition describes\./);
  assert.match(assess,/a missing published need, dated event, headcount or turnover never makes commercial fit unknown\./);
 });
+
+// Controlled review responses, not a reconstruction of the unavailable run 8.
+// The contractor names come from the Danish comparator. No live demand is asserted.
+test('NCC Danmark and Per Aarsleff: a missing optional event must not decide a core grade',async()=>{
+ const {eventGradeConflict}=await import('../src/company-list-research.js');
+ const criteria={signalMode:'boost',profiles:[{type:'core'}],minimumScore:80};
+ const gap='Needs dated buying event';
+ const ncc={company:'NCC Danmark',decision:'needs_evidence',gaps:[gap]};
+ const pa={company:'Per Aarsleff',decision:'pass',profileStrengths:[{strength:76,reason:'No dated buying signal.'}]};
+ for(const review of [ncc,pa]){
+  assert.equal(eventGradeConflict(review,criteria),true);
+  assert.equal(eventGradeConflict(review,{...criteria,signalMode:'require'}),false);
+  for(const type of ['opportunity-led','trigger-led'])assert.equal(eventGradeConflict(review,{...criteria,profiles:[{type}]}),false);
+ }
+ assert.equal(eventGradeConflict({...ncc,gaps:[gap,'Identity unclear']},criteria),false);
+ assert.equal(eventGradeConflict({...ncc,decision:'reject'},criteria),false);
+ assert.equal(eventGradeConflict({...pa,profileStrengths:[{strength:76,reason:'Operations unclear.'}]},criteria),false);
+});
+
+for(const lanes of [1,4])test('only one corrective review, and a second refusal still blocks the company, lanes='+lanes,async t=>{
+ const f=await setup(t),base=profileServices({count:3}),calls=new Map();
+ f.env.COMPANY_LIST_LANES=lanes;
+ f.env.COMPANY_LIST_TEST_SERVICES={...base,generate:async p=>{
+  const answer=await base.generate(p);
+  if(p.stage!=='review')return answer;
+  const name=p.candidate.company;
+  calls.set(name,(calls.get(name)||0)+1);
+  if(p.instructions.includes('Correct the optional-event grading error')&&name!=='Factory2')return answer;
+  if(name==='Factory1')return {...answer,profileStrengths:[{profileId:'icp-core',strength:76,reason:'No dated buying signal.'}]};
+  return {...answer,decision:'needs_evidence',gaps:['Needs dated buying event']};
+ }};
+ const fingerprint=(await (await request(f,null,{options:'1'})).json()).options.contextFingerprint,waits=[];
+ const res=await request(f,{action:'start',name:'Optional event',count:3,budget:100,minimumScore:80,profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Sweden'],contextFingerprint:fingerprint},{},waits);
+ await Promise.all(waits);const started=await res.json();assert.ok(res.ok,JSON.stringify(started));
+ const list=await finish(f,started.list?.id||started.id);
+ assert.deepEqual(list.results.map(r=>r.company).sort(),['Factory0','Factory1']);
+ assert.deepEqual([...calls.values()],[2,2,2]);
+ assert.ok(list.results.every(r=>r.signalBonus===0&&r.buyingIntent==='unconfirmed'));
+});

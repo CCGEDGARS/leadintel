@@ -2,6 +2,9 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-16 — Dated-event conflict in profile review
+PR #1295 verified instructions but the test reviewer already obeyed them. A campaign suffix still asked for purchasing need, and a needs_evidence gap or below-minimum grade based on a missing optional event passed straight into rejection. The controlled company-list-fit-without-event.test.mjs cases reproduced this. Recheck only an explicit contradiction once per page within the same metered budget. Require a fresh passing review. Trigger, opportunity and required signals remain gated. Exact run 8 reasons and outcomes for both contractors still need archived checks.
+
 ## 2026-12-10 — Scan buyers: a website that names nobody is a finding, not a failure
 - **Decided by:** Edgars' audit ask (10 Dec 2026); live check of nordisk-staal.dk showed the site publishes no named people anywhere, so "No readable staff cards" was correct but read as a broken scan.
 - **Decision:** when the staff-directory check completed and found no cards, the scan panel says the website was checked and publishes no staff names, and that listed people come from Apollo Free, the business register and public web search with their sources. The retry button stays, relabelled "Check the website again". A directory that could not be read keeps the original wording.

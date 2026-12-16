@@ -20,6 +20,9 @@ Required behavior:
 
 Acceptance must record code checks, exact-release proof and authenticated UI evidence separately. Use controlled provider fixtures for regression work. Do not spend another paid research run solely to repeat deterministic tests or export private workspace detail to prove a label change.
 
+## 2026-12-16 — Dated-event conflict in profile review
+PR #1295 verified instructions but the test reviewer already obeyed them. A campaign suffix still asked for purchasing need, and a needs_evidence gap or below-minimum grade based on a missing optional event passed straight into rejection. The controlled company-list-fit-without-event.test.mjs cases reproduced this. Recheck only an explicit contradiction once per page within the same metered budget. Require a fresh passing review. Trigger, opportunity and required signals remain gated. Exact run 8 reasons and outcomes for both contractors still need archived checks.
+
 ## 10 November acquisition amendment
 
 See `2026-11-10-company-research-yield-audit.md`. Normal discovery now explicitly targets strong-fit (80+) companies; lower-score checked results still remain available for manual selection. Deliberate saved-target rechecks and campaign checks retain their checked-company completion semantics. Keep the goal and its actual count in the page and journey model consistent. Use fresh saved operating evidence before another web request, country/operations queries for static gaps, small complete acquisition/fit batches and a request-scoped deduplicated operation ledger. Earlier runs without receipts display aggregate totals only. Whole-request spending must be compared with whole-request counters, never the last-pass website count.
