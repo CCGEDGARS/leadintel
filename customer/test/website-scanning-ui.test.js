@@ -929,3 +929,35 @@ test('a partial deeper read keeps the new score, names the unread page and retri
  assert.equal(row.assessment.deepIssue,undefined,'the partial-failure marker is cleared');
  w.close();
 });
+test('fit panel shows each size figure once with its source, names each rule, and the Source evidence column shows the scored quote (Nordisk Staal, 16 Dec 2026)',async()=>{
+ const w=runtime(),d=w.document,engine=require('../discovery-engine.js'),schema=require('../step2-brief-schema.js');
+ const key='leadintel_customer_v2_state',ui=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
+ w.LeadIntelDiscovery=engine;w.LeadIntelStep2Brief=schema;w.LeadIntelTargeting=require('../targeting-policy.js');
+ const profileFn=ui.slice(ui.indexOf('function companyQualificationProfile('),ui.indexOf('\n}',ui.indexOf('function companyQualificationProfile('))+2);
+ w.LeadIntelDiscoveryUI={companyQualificationProfile:w.eval('(function(){const discoveryMarket=m=>m.market;const canonicalDomain=LeadIntelDiscovery.canonicalDomain;'+profileFn+';return companyQualificationProfile;})()')};
+ const scoreFn=ui.slice(ui.indexOf('function companyFitScoreHtml('),ui.indexOf('function companyRankedCardHtml('));
+ w.LeadIntelDiscoveryUI.companyFitScoreHtml=w.eval('(function(){const esc=String;'+scoreFn+';return companyFitScoreHtml;})()');
+ const answers=Object.fromEntries(schema.FIELD_IDS.map(id=>[id,'Saved answer for '+id]));
+ answers.priority_offers='Workforce rental and steel manufacturing';
+ answers.ideal_customer='Second priority: Metalworking companies. For these second-priority companies: mid-size, more than 30 and less than 250 employees, more than 3 million and less than 150 million turnover.';
+ answers.exclusions='Companies with less than 30 employees. Companies with less than 3 million turnover.';
+ w.localStorage.setItem(key,JSON.stringify({profile:{companyName:'Seller'},targetMarkets:['Denmark'],answers}));
+ const quote='Nordisk Staal designs, builds and installs custom steel structures of all kinds.';
+ const text=quote+' Today, Nordisk Staal has grown and there are approximately 50-55 employees.';
+ w.fetch=async(path)=>{
+   if(path.includes('/websites/contacts'))return {ok:true,json:async()=>({url:'https://nordisk-staal.dk/en/',fastResearch:true,rows:[{id:'one',name:'Nordisk Staal',website:'https://nordisk-staal.dk/en/',identityUrl:'https://nordisk-staal.dk/en/',identityStatus:'verified',officialText:text,quote:'Nordisk Staal - Experts in tailor-made steel structures',sourceUrl:'https://nordisk-staal.dk/en/',selected:true}]})};
+   return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'nordisk-staal.dk',fit:65,buyerRole:'Production Manager',relationship:'buyer',needStatus:'inferred',offerId:'offer-0',reason:'Adjacent steel fabricator that could rent skilled workforce for peak projects.',openQuestion:'Do you hire in welders at peak load?',evidence:[{sourceId:'source-0',quote}]}]})})};
+ };
+ await wait();d.querySelector('#website-scanning-open').click();
+ const input=d.querySelector('#website-scanning-url');input.value='https://nordisk-staal.dk/en/';input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ d.querySelector('[data-scan-action="scan"]').click();await wait();await wait();
+ const facts=[...d.querySelectorAll('.website-scan-fact')];
+ assert.deepEqual(facts.map(f=>f.dataset.fact),['Headcount','Turnover'],'each figure appears once');
+ assert.match(facts[0].textContent,/approximately 50-55 employees/);
+ assert.deepEqual([...facts[0].querySelectorAll('li')].map(li=>li.textContent),['fewer than 250 preferred for second-priority companies · Matches project brief','fewer than 30 excluded · Not excluded']);
+ assert.match(facts[1].textContent,/not published on the checked pages/);
+ assert.doesNotMatch(d.querySelector('#website-scanning-results').textContent,/only for|Headcount · Unknown/);
+ const basis=d.querySelector('.website-scan-company-row td:nth-child(4) .website-scan-fit-basis');
+ assert.ok(basis,'the Source evidence column shows the scored quote');
+ assert.equal(basis.querySelector('blockquote').textContent,quote);
+});
