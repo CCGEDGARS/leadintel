@@ -1,8 +1,7 @@
 import {documentReceiptText,reviewShortlistDocuments} from './shortlist-documents.js';
 import {PRUNED_TASK_BODY,TASK_BODY_SQL} from './buyer-task-retention.js';
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimitMessage} from './buyer-checkpoint.js';
-import {checkFreeEmails,SHORTLIST_EMAIL_CREDIT_CAP} from './firecrawl-buyer-email.js';
-import {checkPatternEmails} from './buyer-email-pattern.js';
+import {checkFreeEmails} from './firecrawl-buyer-email.js';
 import {websiteStaffCards,officialStaffRoster,restoreDirectHeadings,publishedDirectoryLinks,readPublishedRoster,mergePublishedStaff} from './website-contact-staff.js';
 import {savedFastResearch} from './fast-research-evidence.js';
 import {planBuyerSearch} from './buyer-search-plan.js';
@@ -574,20 +573,13 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       const selected=candidate.people.filter(person=>priorityIds.has(person.id||D.buyerIdentity(person))&&!checkedEmailOwners.has(emailOwner(person)));
       if(!selected.length||!contactOptions.companyId)return;
       const context={workspaceId:row.workspace_id,userId:row.requested_by,guard,writeAuthority:()=>({sql:writeGuard,args:[row.id,lease,clock(),contextVersion]})};
-      await withTaskBudget(()=>checkFreeEmails(env,context,candidate,contactOptions.companyId,selected,{confirmedEmail:contactOptions.confirmedEmail,lookup:services.emailWaterfall,signal:controller.signal,refresh:!!input.recheck,jobId:row.id,maxCredits:listedIds?SHORTLIST_EMAIL_CREDIT_CAP:0}));
+      await withTaskBudget(()=>checkFreeEmails(env,context,candidate,contactOptions.companyId,selected,{confirmedEmail:contactOptions.confirmedEmail,lookup:services.emailWaterfall,signal:controller.signal,refresh:!!input.recheck,jobId:row.id}));
       for(const person of selected)checkedEmailOwners.add(emailOwner(person));
      };
-     // Listed managers still without an e-mail get the company's own address pattern, used only after a mailbox check.
-     const checkPatterns=async()=>{if(!(input.shortlistOnly&&!input.sourceShortlistId&&input.emailWaterfallVersion))return;
-      const listedIds=new Set(D.rankedBuyerShortlist(candidate.people||[],input.profile,candidate).people.slice(0,10).map(person=>String(person.id||D.buyerIdentity(person))));
-      const listedPeople=(candidate.people||[]).filter(person=>listedIds.has(String(person.id||D.buyerIdentity(person))));
-      const summary=await withTaskBudget(()=>checkPatternEmails(env,{workspaceId:row.workspace_id},candidate,listedPeople,{signal:controller.signal,guard,...(services.mailboxVerify?{verify:services.mailboxVerify}:{})}));
-      if(summary&&summary.checked)diagnostics.push({phase,code:'shortlist_pattern_emails',reason:'Company e-mail pattern '+summary.pattern+': '+summary.deliverable+' of '+summary.checked+' mailboxes exist'+(summary.status==='catch_all'?' (domain accepts every address, so unconfirmed)':''),at:new Date().toISOString()});
-     };
-     // Website Find buyers: the cheap, high-value checks (Firecrawl e-mail lookup, company pattern) run before the long
-     // per-person research, so the eight-minute window cannot cut them off.
+     // A shortlist never authorizes paid enrichment or separate Enrow mailbox
+     // probes. Reuse published evidence and run the zero-credit finder only.
      if(input.shortlistOnly&&!input.sourceShortlistId){
-      await checkPriorityEmails();await checkPatterns();
+      await checkPriorityEmails();
       // Marks the end of the e-mail step for the progress narration.
       if(!diagnostics.some(d=>d.code==='shortlist_emails_checked'))diagnostics.push({phase,code:'shortlist_emails_checked',reason:'Work e-mails checked for the listed managers',at:new Date().toISOString()});
      }
@@ -600,7 +592,6 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      scheduledContactWork=true;report=contactBudgetSpent?report:await D.runMandatoryBuyerResearch(candidate,{search,readPage:read,rows,guard,signal:controller.signal,contactOptions,rankedPriorities:input.fullResearch===true||freeContactChecks,recheckPlans:input.recheck?.plans,maxDurationMs:Math.min(remaining,input.recheck?Math.max(1,input.recheck.maxActiveMs-phaseMs):180000),observeTools:false,buyerAgentContext:D.buyerAgentContext(candidate,input.profile),accountability:report,crossCheck:freeContactChecks?undefined:async person=>task('independent',JSON.stringify([person.id,person.name,person.title,...(services.independent?[]:['grounded-low-v1'])]),async()=>{let result;try{result=await (services.independent?services.independent(person,controller.signal):searchWorkspaceBuyerContact(env,row.workspace_id,{company:candidate.company,domain:row.domain,person,signal:controller.signal}));}catch(error){observe({provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw error;}if(result.status==='not_configured'||result.status==='unavailable'&&/not configured/i.test(result.reason||'')){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'skipped',reason:'Independent provider not configured'});return {...result,status:'not_configured'};}if(result.status!=='complete'||result.web_search===false){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw Error('Independent research unavailable');}observe({provider:result.provider||'grounded',operation:'search',status:'succeeded',results:result.results?.length||0});return result;})});
      confirmNamed();
      await checkPriorityEmails();
-     await checkPatterns();
      // A retained dispatch is not sent again, so it is not work this phase can still retry.
      const retryable=report.status!=='complete'&&!changed&&report.stopReason!=='time_budget'?(await stmt(env,"SELECT task_key,status,request_value FROM buyer_research_tasks WHERE job_id=? AND phase='contacts' AND status<>'complete' AND (status='running' OR attempts<2)",row.id).all()).results.filter(task=>contactTasks.has(task.task_key)&&!(task.status==='running'&&retainsDispatch(task.request_value))).length:0;
      if(contactBudgetSpent||report.status==='complete'||!changed&&report.stopReason!=='time_budget'&&!retryable){

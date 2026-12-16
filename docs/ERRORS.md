@@ -2,6 +2,9 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-16 — Free website shortlist requested paid contact credits (audit 02)
+A controlled website job on 6ddff976 requested max_credits 30 on the free path. The earlier batch allowance conflicted with the 3 December contact rule. The same runner also invoked mailbox verification without a zero-credit contract. Neither proves a real charge. Removed both spend paths. Regression tests exercise a finder outage, reopening, stale caps, partial answers and request-level receipts.
+
 ## 2026-12-16 — Idle discovery writers (#1314)
 Opening sparse checkpoints and merging repeated identities changed the serialized discovery. A controlled replay on ed061c7e made one unnecessary PUT across three opens. On b7861309 the idle stale tab still wrote back over a newer Keep edit (two writes instead of one). Comparing against the tab's own loaded or last-written form first prevents this rollback. Regression coverage in reload-fixed-point.test.js includes independent opens, a real edit, offline retry, stale callbacks and cleared storage. A second replay found two tabs keeping different buyers still lost one selection. Compare each tab's loaded baseline with current storage via the workspace three-way merge. Disjoint edits survived, competing edits to a sourced phone and workspace changes were blocked. Blocked edits remain in the open tab only. This does not establish production behavior.
 
