@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-16 — Denmark benchmark history (audit 05)
+
+Keep the 16 targets approved in [#1322](https://github.com/CCGEDGARS/leadintel/pull/1322) as the active comparison. Use the [18-target snapshot](benchmarks/ercon-denmark-step4-v1.md) from the parent revision for historical comparisons. Run the paired report on new Denmark exports. Leave archived reports untouched. A change in the reference population alone is not evidence that discovery improved.
+
 ## 2026-12-16 — Step 4 reference figures (audit 04)
 
 Edgars requested finding 04 against [6f567a2](https://github.com/CCGEDGARS/leadintel/commit/6f567a2a90d649d08f55b2c96ff002e16436c251). Keep the 3 December size policy. Only a clear missing, unverified or out-of-preference headcount or turnover statement qualifies for the exception. Retain the original notes and typed reasons. Mixed and ambiguous evidence still needs review. No change to explicit rejections, scoring, provider budgets or previously saved lists.

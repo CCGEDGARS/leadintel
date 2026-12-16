@@ -1,8 +1,10 @@
-# Ercon Denmark · CVR check of the 18 Step 4 targets
+# Ercon Denmark · CVR check of the 18 historical Step 4 targets
 
 Checked 16 December 2026 against the [frozen Denmark list](ercon-denmark-step4-2026-12-03.md). Original row numbers retained. Rows 16 and 21 are proposed exclusions and row 17 was removed.
 
-**Two references need a decision before interpreting recall.** Davidsen Partnere is dissolved. KPC and CASA became Nordstern, already row 4. Counting both as separate active prospects risks penalizing correct deduplication. Keep the official denominator at 18 until the owner rules on both.
+**Decision recorded 16 December in [#1322](https://github.com/CCGEDGARS/leadintel/pull/1322).** The active list has 16 targets. Count Nordstern (row 4, CVR 29205272) once. Historical KPC Herning (row 7, CVR 31179742) merged and Davidsen Partnere (row 8, CVR 10498899) dissolved. Retain both rows below for historical comparisons only.
+
+Use the [paired Denmark report](ercon-denmark-step4-v1.md) for new exports. Keep the scores recorded for earlier runs unchanged.
 
 Each CVR number opens the Danish public register entry. Status and primary industry code are as displayed, including historical codes. Bands below are derived from employees (Ansatte), not full-time equivalents. Figures in parentheses are September 2026 unless otherwise dated. The register pages did not display a dedicated website field. Website links come from separate company publications, with no inference from email addresses.
 
