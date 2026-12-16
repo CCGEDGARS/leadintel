@@ -2,6 +2,9 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-16 — First-plan coverage in company lists
+The single worker exhausted pending pages before searching again. Concurrent workers counted pending pages as sufficient even when all came from a few searches. In company-list-search-share.test.mjs the old workers used 3 and 4 of 10 searches respectively. For new profile lists with at least one place per initial query, collect the bounded plan first, then prioritize queries with the fewest unique keeps and active claims. Preserve follow-up origins across slices. This trades more early search calls for broader coverage within the same allowance. Controlled results reached 3 per search in both modes. Actual Denmark recall remains unmeasured.
+
 ## 2026-12-10 — Scan buyers: a website that names nobody is a finding, not a failure
 - **Decided by:** Edgars' audit ask (10 Dec 2026); live check of nordisk-staal.dk showed the site publishes no named people anywhere, so "No readable staff cards" was correct but read as a broken scan.
 - **Decision:** when the staff-directory check completed and found no cards, the scan panel says the website was checked and publishes no staff names, and that listed people come from Apollo Free, the business register and public web search with their sources. The retry button stays, relabelled "Check the website again". A directory that could not be read keeps the original wording.

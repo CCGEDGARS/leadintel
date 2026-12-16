@@ -2,6 +2,9 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-16 — First-plan coverage in company lists
+The single worker exhausted pending pages before searching again. Concurrent workers counted pending pages as sufficient even when all came from a few searches. In company-list-search-share.test.mjs the old workers used 3 and 4 of 10 searches respectively. For new profile lists with at least one place per initial query, collect the bounded plan first, then prioritize queries with the fewest unique keeps and active claims. Preserve follow-up origins across slices. This trades more early search calls for broader coverage within the same allowance. Controlled results reached 3 per search in both modes. Actual Denmark recall remains unmeasured.
+
 ## 2026-12-13 — Step 4 read a company's own site as an empty list of companies (run 7)
 - **Symptom:** Denmark run 7 (dfde3f97, 27/30, recall 4/18) never assessed Per Aarsleff. aarsleff.com/about and /expertise were refused as `company_or_website_missing`, and the new answer field read "no company, no website, 0 listed, no gaps". 29 refusals had this shape.
 - **Cause:** the list-page instruction (`listedCompanies`) lets the model return company:"" with listed:[]. On a large contractor's own pages, which name projects and subsidiaries, the model took that branch and named nobody.
