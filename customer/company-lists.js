@@ -417,10 +417,8 @@
   };
   const effect=r=>{
    const scope=r.scoped?' · '+r.scoped.replace(/^for (?:these |those |such )?/i,'for '):'';
-   if(r.field==='turnover'&&!r.currency)return 'currency unspecified, comparison unavailable'+scope;
-   if(r.scoped)return 'reference only'+scope;
-   if(r.mandatory)return (r.excluded?'excluded':'required')+' — verified conflicts are set aside, unknown figures stay visible';
-   return 'preferred — breaks ties, never excludes a company';
+   const currency=r.field==='turnover'&&!r.currency?' · currency unspecified, comparison unavailable':'';
+   return (r.excluded?'outside preference · ':'')+'reference only'+scope+currency;
   };
   const labels={employees:'Company size',turnover:'Turnover',ownership:'Ownership'};
   const lines=[];

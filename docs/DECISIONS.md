@@ -2,9 +2,9 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
-## 2026-12-16 — Keep segment preferences local (audit 06)
+## 2026-12-16 — Use employee count and turnover as references only (audit 06)
 
-A size match cannot prove membership of a company segment. The shared ranking rule gives no automatic credit for scoped preferences. Keep comparisons visible, preserve explicit global exclusions and do not infer currency. See the [Ercon review](benchmarks/ercon-denmark-targeting-2026-12-16.md) for all 18 cases. Moving verified Q04 conflicts to review remains a proposal. No benchmark or sending policy change.
+Edgars confirmed on 16 December that both figures are optional. [#1328](https://github.com/CCGEDGARS/leadintel/pull/1328) keeps them visible without changing score, order or eligibility, including legacy Q04 exclusions. Leave unspecified currencies unknown. Preserve independent requirements and sending permissions. No rewrite of saved records. See the [Ercon review](benchmarks/ercon-denmark-targeting-2026-12-16.md) for all 18 cases.
 
 ## 2026-12-16 — Denmark benchmark history (audit 05)
 

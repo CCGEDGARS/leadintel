@@ -963,7 +963,7 @@ test('fit panel shows each size figure once with its source, names each rule, an
  const facts=[...d.querySelectorAll('.website-scan-fact')];
  assert.deepEqual(facts.map(f=>f.dataset.fact),['Headcount','Turnover'],'each figure appears once');
  assert.match(facts[0].textContent,/approximately 50-55 employees/);
- assert.deepEqual([...facts[0].querySelectorAll('li')].map(li=>li.textContent),['more than 30 and fewer than 250 preferred for second-priority companies · Matches project brief','fewer than 30 excluded · Not excluded']);
+ assert.deepEqual([...facts[0].querySelectorAll('li')].map(li=>li.textContent),['Reference only · more than 30 and fewer than 250 preferred for second-priority companies · Matches project brief','Reference only · fewer than 30 avoided · Matches project brief']);
  assert.match(facts[1].textContent,/not published on the checked pages/);
  assert.doesNotMatch(d.querySelector('#website-scanning-results').textContent,/only for|Headcount · Unknown/);
  const basis=d.querySelector('.website-scan-company-row td:nth-child(4) .website-scan-fit-basis');

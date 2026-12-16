@@ -18,16 +18,16 @@ test('any of the twelve answers can request country sources, independent of the 
  assert.match(D.buildCandidateVerificationQueries([candidate],{}).at(-1).query,/business news/);
  assert.deepEqual(D.projectFactRules('We employ 45 people.'),[]);
 });
-test('missing preferred figures are neutral, mandatory gaps need verification, and only an established hard mismatch disqualifies',()=>{
+test('size remains reference only, including mandatory wording and verified mismatches',()=>{
  for(const mandatory of [true,false]){
   const brief=(mandatory?'Must have':'Prefer')+' 30–250 employees',profile={projectFactRules:D.projectFactRules(brief)};
   for(const [text,status] of [['','unknown'],['Employees: 30','match'],['Employees: 250','match'],['Employees: 251','mismatch']]){
    const item={...candidate,evidence:[{...record,text:intro+text}]};
    const q=D.assessCompanyQualification(item,profile);
    assert.equal(q.projectChecks[0].status,status);
-   assert.equal(q.gaps.some(g=>/Headcount/.test(g)),mandatory&&status!=='match');
-   assert.equal(D.companyEvidencePlan(item,profile).hardFailure,mandatory&&status==='mismatch');
-   assert.equal(q.preferenceMatches,Number(!mandatory&&status==='match'));
+   assert.equal(q.gaps.some(g=>/Headcount/.test(g)),false);
+   assert.equal(D.companyEvidencePlan(item,profile).hardFailure,false);
+   assert.equal(q.preferenceMatches,0);
   }
  }
  const profile={projectFactRules:D.projectFactRules('',{exclusions:'Exclude fewer than 30 employees'}),exclusions:'Exclude fewer than 30 employees'};
@@ -99,7 +99,7 @@ test('a size limit scoped to a subset of companies never becomes a hard rule for
   const profile={projectFactRules:rules,exclusions:text};
   const big={...candidate,evidence:[{...record,text:intro+'Employees: 900'}]};
   assert.equal(D.companyEvidencePlan(big,profile).hardFailure,false,text);
-  assert.equal(D.evaluateExclusions(big,text,rules).violations.length,0,text);
+  assert.equal(D.evaluateExclusions(big,text,rules).status,'clear',text);
   const check=D.assessCompanyQualification(big,profile).projectChecks[0];
   assert.equal(check.status,'mismatch',text);
   assert.match(check.detail,/(?:preferred|avoided) (?:for|except) .* · Outside preference$/,text);
@@ -112,12 +112,12 @@ test('a size limit scoped to a subset of companies never becomes a hard rule for
   assert.equal(rules[0].mandatory,true,text);assert.equal(rules[0].scoped,undefined,text);
  }
 });
-test('emphasis and requirement headings keep a size rule mandatory',()=>{
+test('preserve the recorded requirement but never enforce a size threshold',()=>{
  for(const text of ['Non-negotiable: must have at most 250 employees','Employee count: must have at most 250 employees','Hard requirements: must have at most 250 employees','Target companies: must have at most 250 employees']){
   const rules=D.projectFactRules('',{ideal_customer:text});
   assert.equal(rules[0].mandatory,true,text);assert.equal(rules[0].scoped,undefined,text);
   const big={...candidate,evidence:[{...record,text:intro+'Employees: 900'}]};
-  assert.equal(D.companyEvidencePlan(big,{projectFactRules:rules}).hardFailure,true,text);
+  assert.equal(D.companyEvidencePlan(big,{projectFactRules:rules}).hardFailure,false,text);
  }
 });
 
@@ -131,24 +131,24 @@ test('third-person, approximate and Danish headcount statements on the company s
  assert.match(heads[0].evidence.quote,/approximately 50-55 employees/);
  // The two headcount checks are two different rules and say so.
  assert.deepEqual(nordisk.map(c=>c.detail),[
-  'Headcount · more than 30 and fewer than 250 preferred for second-priority companies · Matches project brief',
-  'Turnover · more than 3 million and less than 150 million preferred for second-priority companies · Unknown',
-  'Headcount · fewer than 30 excluded · Not excluded',
-  'Turnover · less than 3 million excluded · Needs verification']);
+  'Headcount · Reference only · more than 30 and fewer than 250 preferred for second-priority companies · Matches project brief',
+  'Turnover · Reference only · more than 3 million and less than 150 million preferred for second-priority companies · Unknown',
+  'Headcount · Reference only · fewer than 30 avoided · Matches project brief',
+  'Turnover · Reference only · less than 3 million avoided · Unknown']);
  for(const [company,text,min,max] of [
   ['Acme Steel','Acme Steel employs about 120 people.',120,120],
   ['Acme Steel','Founded in 1990, Acme Steel is family owned and the company has over 300 employees.',301,Infinity],
   ['Acme Steel','Vi er i dag ca. 45 medarbejdere.',45,45],
   ['Acme Steel','Acme Steel beskæftiger omkring 80 ansatte.',80,80],
   ['Acme Steel','I dag er der 25 ansatte i alt, og der er 40-45 medarbejdere hos Acme Steel.',40,45]]){
-  const head=site(company,text).find(c=>c.label==='Headcount'&&c.rule.includes('excluded'));
+  const head=site(company,text).find(c=>c.label==='Headcount'&&c.rule.includes('avoided'));
   assert.ok(head.evidence,text);
   assert.equal(head.status,min>=30?'match':'mismatch',text);
  }
  // Counts of customers, a department or a shift, or another company's staff, are never company size.
  // Codex P2, 16 Dec 2026: "nearly/almost 30" is fewer than 30, "godt 50" is more than 50.
  for(const [text,status] of [['We have nearly 30 employees.','mismatch'],['We have almost 30 employees.','mismatch'],['Vi er knap 30 medarbejdere.','mismatch'],['Vi er godt 29 medarbejdere.','match'],['We have around 30 employees.','match'],['We have 45 employees in total.','match'],['Vi er 45 medarbejdere hos Acme Steel.','match']]){
-  assert.equal(site('Acme Steel',text).find(c=>c.label==='Headcount'&&c.rule.includes('excluded')).status,status==='mismatch'?'mismatch':'match',text);
+  assert.equal(site('Acme Steel',text).find(c=>c.label==='Headcount'&&c.rule.includes('avoided')).status,status==='mismatch'?'mismatch':'match',text);
  }
  for(const text of ['We have over 400 customers and there are 2,000 projects.','In the welding department there are 12 employees.','There are 4 employees on each shift.','Ramboll has 18,000 employees worldwide and is one of our clients.','Acme Steel has 12 employees in the welding department.','We have 8 people in our sales team.','Vi er 6 medarbejdere i salgsafdelingen.','Acme Steel employs 9 people on the night shift.','Our supplier is Beta Manufacturing. The company has 12 employees.','Acme Steel has 25 employees in Denmark and 80 in Sweden.','We employ 15 people at our Odense plant.']){
   assert.equal(site('Acme Steel',text).find(c=>c.label==='Headcount').evidence,null,text);
@@ -165,10 +165,9 @@ test('second-priority ranges preserve exclusive ends and never rank an unclassif
   const checks=D.projectFactChecks({company:'Contractor',domain:'contractor.dk',market:'Denmark',register:{status:'found',employees:{count}}},{projectFactRules:rules});
   assert.equal(checks[0].status,count===undefined?'unknown':count>30&&count<250?'match':'mismatch');
   assert.equal(checks[2].status,count===undefined?'unknown':count<30?'mismatch':'match');
-  assert.equal(D.preferenceMatches(checks,rules),0);
+  assert.equal(D.preferenceMatches(checks),0);
  }
- const general=D.projectFactRules('Prefer fewer than 250 employees');
- assert.equal(D.preferenceMatches([{status:'match',mandatory:false}],general),1);
+ assert.equal(D.preferenceMatches([{label:'Ownership',status:'match',mandatory:false}]),1);
  const M=require('../company-lists.js');
  const lines=M.understoodCriteria({profile:{projectFactRules:rules}});
  assert.match(lines[0],/more than 30 and under 250.*second-priority companies/i);
@@ -184,7 +183,28 @@ test('scoped turnover requires comparable currency and both strict bounds',()=>{
    const rules=D.projectFactRules('For these second-priority companies: more than 3 million and less than 150 million '+currency+' turnover.');
    const checks=D.projectFactChecks({...candidate,evidence},{projectFactRules:rules});
    assert.equal(checks[0].status,currency?status:'unknown',amount);
-   assert.equal(D.preferenceMatches(checks,rules),0);
+   assert.equal(D.preferenceMatches(checks),0);
   }
+ }
+});
+
+test('saved mandatory size checks remain advisory alongside a real ownership requirement',()=>{
+ const rules=D.projectFactRules('Must have 30–250 employees. Must have EUR 3–150 million turnover. Must be family owned.');
+ assert.deepEqual(rules.map(r=>r.field),['employees','turnover','ownership']);
+ const item={...candidate,evidence:[{...record,text:intro+'Employees: 3. Turnover 2025: EUR 1 million.'}]};
+ const result=D.assessCompanyQualification(item,{projectFactRules:rules});
+ assert.deepEqual(result.projectChecks.map(c=>[c.status,c.mandatory]),[['mismatch',false],['mismatch',false],['unknown',true]]);
+ assert.ok(result.gaps.some(g=>/Ownership/.test(g)));
+ assert.ok(!result.gaps.some(g=>/Headcount|Turnover/.test(g)));
+ assert.equal(result.preferenceMatches,0);
+});
+
+test('raw size references do not hide unrelated requirements in the same exclusion',()=>{
+ for(const exclusions of ['Employee count and turnover','No turnover data','Companies with less than 30 employees']){
+  assert.equal(D.evaluateExclusions(candidate,exclusions).status,'clear',exclusions);
+ }
+ for(const exclusions of ['Less than 30 employees and no Danish presence','Less than 30 employees and ISO 9001 required']){
+  const rules=D.projectFactRules('',{exclusions});
+  assert.equal(D.evaluateExclusions(candidate,exclusions,rules).status,'unverified',exclusions);
  }
 });

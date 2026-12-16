@@ -97,3 +97,11 @@ test('a recheck flag still blocks a company without a list review',()=>{
  const {candidate}=fixture();candidate.needsRecheck=true;
  assert.equal(P.readiness(candidate,candidate.people[0],{provider:'treg'}).eligible,false);
 });
+
+test('legacy size exclusions add no Buyers gate and leave required purchasing evidence open',()=>{
+ const {candidate,profile}=fromList(),before=assess(candidate,profile);
+ const exclusions='Companies with less than 30 employees. Companies with less than EUR 3 million turnover.';
+ const after=assess(candidate,{...profile,exclusions,projectFactRules:D.projectFactRules('',{exclusions})});
+ for(const key of ['companyScore','gaps','eligible','automaticEligible'])assert.deepEqual(after[key],before[key],key);
+ assert.equal(after.eligible,false);
+});
