@@ -83,3 +83,29 @@ for(const lanes of [1,4])test('only one corrective review, and a second refusal 
  assert.deepEqual([...calls.values()],[2,2,2]);
  assert.ok(list.results.every(r=>r.signalBonus===0&&r.buyingIntent==='unconfirmed'));
 });
+
+test('Danish contractors can pass the actual evidence gate with no buying date or bonus',()=>{
+ const M=globalThis.LeadIntelCompanyLists;
+ const config={qualityVersion:M.PROFILE_VERSION,profile:{website:'https://ercon.lv/'},references:[],markets:['Denmark'],
+  profiles:[{id:'icp-core',type:'core',name:'Construction contractors'}],profileMode:'any',signalMode:'off',signals:[],weights:{}};
+ // Short excerpts from each company's own contact and operations pages, checked 16 Dec 2026.
+ for(const [company,url,quote,label,workUrl,work] of [
+  ['NCC Danmark','https://www.ncc.dk/kontakt-os/','Hovedkontor, NCC Danmark Tobaksvejen 2A 2860 Søborg','Søborg',
+   'https://www.ncc.dk/om-ncc/','NCC er en af de førende entreprenørvirksomheder i Norden.'],
+  ['Per Aarsleff','https://www.aarsleff.dk/kontakt','Per Aarsleff A/S Hasselager Allé 5 8260 Viby J Danmark','Viby J',
+   'https://www.aarsleff.dk/om-aarsleff/anl%C3%A6g-byggeri','planlægger og gennemfører vi komplekse projekter inden for infrastruktur, klimatilpasning, miljø, energi og byggeri.']
+ ]){
+  const operation={url:workUrl,quote:work,reason:'Construction activity documented by the contractor.'};
+  const candidate=M.assess({company,website:url,identity:{url,quote},location:{url,quote,label,market:'Denmark'},
+   commercialFit:{...operation,status:'supported'},profileMatches:[{...operation,profileId:'icp-core',strength:82}]},
+   config,[{url,text:quote},{url:workUrl,text:work}]);
+  assert.ok(candidate,company);
+  const review={decision:'pass',reason:'Contractor operations verified.',supportedProfileIds:['icp-core'],
+   identityConfirmed:true,commercialFitConfirmed:true,marketConfirmed:true,exclusionsChecked:true};
+  const result=M.reviewResult(candidate,review,config);
+  assert.equal(result.score,82);
+  assert.equal(result.signalBonus,0);
+  assert.equal(result.buyingIntent,'unconfirmed');
+  assert.equal(M.reviewResult(candidate,review,{...config,signalMode:'require'}),null);
+ }
+});

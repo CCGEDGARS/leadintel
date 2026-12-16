@@ -2,9 +2,6 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
-## 2026-12-16 — Dated-event conflict in profile review
-PR #1295 verified instructions but the test reviewer already obeyed them. A campaign suffix still asked for purchasing need, and a needs_evidence gap or below-minimum grade based on a missing optional event passed straight into rejection. The controlled company-list-fit-without-event.test.mjs cases reproduced this. Recheck only an explicit contradiction once per page within the same metered budget. Require a fresh passing review. Trigger, opportunity and required signals remain gated. Exact run 8 reasons and outcomes for both contractors still need archived checks.
-
 ## 2026-12-13 — Step 4 read a company's own site as an empty list of companies (run 7)
 - **Symptom:** Denmark run 7 (dfde3f97, 27/30, recall 4/18) never assessed Per Aarsleff. aarsleff.com/about and /expertise were refused as `company_or_website_missing`, and the new answer field read "no company, no website, 0 listed, no gaps". 29 refusals had this shape.
 - **Cause:** the list-page instruction (`listedCompanies`) lets the model return company:"" with listed:[]. On a large contractor's own pages, which name projects and subsidiaries, the model took that branch and named nobody.
@@ -15,6 +12,9 @@ PR #1295 verified instructions but the test reviewer already obeyed them. A camp
 - **Cause (measured from the run's stored checks):** 36 assessments wrote that the page's company was "the seller's own site" and refused it (pkj.dk, jkj-d3s.dk, hrs.as, hhm.dk…). The seller's website and offers were sent unlabeled inside `criteria.profile`, while the system prompt says "exclude seller". The model guessed who the seller was. A refusal with no gaps was saved with only the generic sentence, so the remaining 125 cannot be explained from the data.
 - **Fix:** the model now receives `criteria.seller {website, offers}`, and the system prompt says the page's company is a prospect unless its domain is the seller's. The application still excludes the seller by domain. A refusal without gaps now records the answer's shape (`answer: "no company, no website, no gaps"`) beside the unchanged sentence. Regression test in `company-list-refused-check.test.mjs`, which fails on the old code.
 - **Open:** NCC (listed without a link, name search returned no own site); `commercial_page_not_read` (22) and `location_page_not_read` (12), where the model cited pages that had not been read. Run 7's `answer` field will show what the 125 empty answers were.
+
+### 2026-12-16 — Dated-event conflict in profile review
+PR #1295 verified instructions but the test reviewer already obeyed them. A campaign suffix still asked for purchasing need, and a needs_evidence gap or below-minimum grade based on a missing optional event passed straight into rejection. The controlled company-list-fit-without-event.test.mjs cases reproduced this. Recheck only an explicit contradiction once per page within the same metered budget. Require a fresh passing review. Trigger, opportunity and required signals remain gated. Exact run 8 reasons and outcomes for both contractors still need archived checks.
 
 ## 2026-12-13 — Company list usability (audit): typed name lost, archived companies hidden in "Saved", spend terms collapsed
 - **Typed name lost:** `render()` replaced the whole list panel, including the open "List name" form, on every sort or poll. The open form now moves to the new toolbar with its value and focus.
