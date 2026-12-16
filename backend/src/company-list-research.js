@@ -401,7 +401,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   };
   const ask=async(prompt,signal,receipt,streamed=false)=>{
    if(criteria.profile?.campaignRequirements||criteria.profile?.projectFactRules?.length){
-     prompt={...prompt,instructions:prompt.instructions+' Apply the campaign brief to commercial fit. Discover by business activity and purchasing need. Separate application checks verify employee count, turnover and ownership after commercial assessment. Keep otherwise qualified companies when these figures are unavailable.'};
+     prompt={...prompt,instructions:prompt.instructions+' Apply the campaign brief to commercial fit. Discover by business activity and purchasing need. Treat employee count and turnover only as references, even when stated as exclusions. Never use them for eligibility, scoring or ranking. Ownership checks remain independent.'};
    }
    if(criteria.usStates?.length){
      prompt={...prompt,instructions:prompt.instructions+' US state codes '+criteria.usStates.join(', ')+': search local segments for actual operating sites, showrooms, service or completed projects in these states. Search importers, distributors and private-label brands across the US regardless of headquarters. Read official location, coverage and company pages and quote the relevant footprint. Distinguish nationwide from regional or unverified coverage. Climate is a review flag only.'};
@@ -525,18 +525,11 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    }
    task.businessChecked=true;
    const failed=checks.find(c=>c.mandatory&&c.status==='mismatch');
-   // Owner ruling (3 Dec 2026, applied to this second gate 4 Dec after the live
-   // Denmark run parked eight fitting steel companies on 'Headcount · Needs
-   // verification'): headcount and turnover are reference figures, never a
-   // gate. When the register cannot verify them, the candidate proceeds with
-   // the figures annotated as unverified; an evidence-backed mismatch on a
-   // mandatory size rule still fails, and other mandatory facts (ownership)
-   // still require evidence.
-   const sizeLabel=label=>label==='Headcount'||label==='Turnover';
-   const unknown=checks.filter(c=>c.mandatory&&c.status==='unknown'&&!sizeLabel(c.label));
-   const sizeUnverified=checks.filter(c=>sizeLabel(c.label)&&c.status==='unknown');
+   // Size comparisons carry no eligibility or ranking weight, including on resumed lists.
+   const unknown=checks.filter(c=>c.mandatory&&c.status==='unknown');
+   const sizeUnverified=checks.filter(c=>c.referenceOnly&&c.status==='unknown');
    if(failed||unknown.length){finishTask(task,failed?failed.detail+' · '+(failed.evidence?.quote||'')+' '+(failed.evidence?.url||''):unknown.map(c=>c.detail).join(' · '),failed?'rejected':'needs_evidence');return;}
-   task.candidate={...candidate,projectChecks:checks,...(sizeUnverified.length?{sizeReference:sizeUnverified.map(c=>c.label+' unverified · reference only')}:{}),preferenceMatches:checks.filter(c=>!c.mandatory&&c.status==='match').length};
+   task.candidate={...candidate,projectChecks:checks,...(sizeUnverified.length?{sizeReference:sizeUnverified.map(c=>c.label+' unverified · reference only')}:{}),preferenceMatches:D.preferenceMatches(checks)};
   }
   // On the first planning outage a selected industry and market already give
   // us real search terms. Assessments and independent reviews still run normally.

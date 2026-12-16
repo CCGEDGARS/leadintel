@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-16 — Use employee count and turnover as references only (audit 06)
+
+Edgars confirmed on 16 December that both figures are optional. [#1328](https://github.com/CCGEDGARS/leadintel/pull/1328) keeps them visible without changing score, order or eligibility, including legacy Q04 exclusions. Leave unspecified currencies unknown. Preserve independent requirements and sending permissions. No rewrite of saved records. See the [Ercon review](benchmarks/ercon-denmark-targeting-2026-12-16.md) for all 18 cases.
+
 ## 2026-12-16 — Denmark benchmark history (audit 05)
 
 Keep the 16 targets approved in [#1322](https://github.com/CCGEDGARS/leadintel/pull/1322) as the active comparison. Use the [18-target snapshot](benchmarks/ercon-denmark-step4-v1.md) from the parent revision for historical comparisons. Run the paired report on new Denmark exports. Leave archived reports untouched. A change in the reference population alone is not evidence that discovery improved.

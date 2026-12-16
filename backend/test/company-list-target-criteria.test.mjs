@@ -157,3 +157,30 @@ test('unverifiable headcount and turnover never park a candidate: size figures a
  const annotated=[...state.reviews,...list.results].find(r=>Array.isArray(r.sizeReference)||Array.isArray(r.candidate?.sizeReference));
  void annotated; // Annotation shape is advisory; the contract above is the gate.
 });
+
+test('a scoped preference cannot reorder equal fits during save and reopen',async t=>{
+ const f=await setup(t);
+ f.payload.main.answers.exclusions='Companies with less than 30 employees. Companies with less than EUR 3 million turnover.';
+ f.payload.main.answers.ideal_customer='For these second-priority companies: more than 30 and less than 250 employees.';
+ await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:f.version++,payload:f.payload});
+ const services=profileServices({count:3});
+ f.env.COMPANY_LIST_TEST_SERVICES={...services,read:async url=>{
+  const page=await services.read(url);
+  return {...page,markdown:page.markdown+' Today we employ '+(url.includes('factory0')?1680:url.includes('factory1')?12:48)+' employees. Annual turnover 2025: EUR 1 million.'};
+ }};
+ const list=await finish(f,(await start(f,{count:3})).id);
+ assert.ok(list.criteria.profile.projectFactRules[0].scoped);
+ const saved=await request(f,{action:'save',id:list.id,revision:list.revision});
+ assert.equal(saved.status,200,await saved.clone().text());
+ const reopened=(await (await request(f,null,{id:list.id})).json()).list;
+ assert.equal(reopened.saved,true);
+ assert.deepEqual(reopened.results.map(r=>[r.company,r.projectChecks[0].status,r.preferenceMatches]),[
+  ['Factory0','mismatch',0],['Factory1','mismatch',0],['Factory2','match',0]
+ ]);
+ const small=reopened.results.find(r=>r.company==='Factory1');
+ assert.deepEqual(small.projectChecks.map(c=>[c.status,c.mandatory,c.referenceOnly]),[
+  ['mismatch',false,true],['mismatch',false,true],['mismatch',false,true]
+ ]);
+ assert.equal(small.score,reopened.results[0].score);
+ assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM crm_companies').get().n,3);
+});
