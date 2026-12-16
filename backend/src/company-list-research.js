@@ -25,6 +25,19 @@ function belowMinimum(result,review,minimum){
  const grades=(Array.isArray(review?.profileStrengths)?review.profileStrengths:[]).filter(g=>clean(g?.reason)).map(g=>clean(g.profileId,60)+' '+(Number(g.strength)||'?')+': '+clean(g.reason,240));
  return ['Reviewed score '+result.score+' is below the required '+minimum+'.',...grades.slice(0,3),clean(review?.reason)?'Reviewer: '+clean(review.reason,300):''].filter(Boolean).join(' ');
 }
+// A prompt alone did not prevent reviewers from applying the event rule to
+// ordinary profile fit. Never manufacture a pass or increase a grade here.
+export function eventGradeConflict(review,criteria){
+ if(!['off','boost'].includes(criteria.signalMode)||!criteria.profiles?.length||
+    !criteria.profiles.every(p=>['core','lookalike'].includes(p.type))||review.decision==='reject')return false;
+ const missing=value=>/\b(?:needs?|requires?|missing|no|without|lacks?|absence of|not (?:found|shown))\b[^.!?]{0,80}\bdated (?:buying |purchase |demand )?(?:event|signal|trigger)s?\b/i.test(clean(value));
+ if(review.gaps?.length)return review.gaps.every(missing);
+ if(review.decision==='needs_evidence')return missing(review.reason);
+ return review.decision==='pass'&&criteria.minimumScore>0&&review.profileStrengths?.some(
+  grade=>grade?.strength<criteria.minimumScore&&missing(grade.reason))===true;
+}
+const correction=' Correct the optional-event grading error. Recheck the supplied sources independently. Decide the grade solely on the profile definition and documented operations. Report any genuine evidence gaps. Leave buying intent unconfirmed.';
+
 // Comparison keys only. Read and cite the original URL, keeping content-selecting
 // parameters, path case and hash routes distinct.
 export function sourceKey(value){
@@ -400,7 +413,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   };
   const ask=async(prompt,signal,receipt,streamed=false)=>{
    if(criteria.profile?.campaignRequirements||criteria.profile?.projectFactRules?.length){
-     prompt={...prompt,instructions:prompt.instructions+' Apply the campaign brief to commercial fit. Discover by business activity and purchasing need. Separate application checks verify employee count, turnover and ownership after commercial assessment. Keep otherwise qualified companies when these figures are unavailable.'};
+     prompt={...prompt,instructions:prompt.instructions+' Apply the campaign brief to commercial fit. Discover by documented business activity and the purchasing application implied by the profile. A published purchase is unnecessary unless the selected evidence rules require it. Separate application checks verify employee count, turnover and ownership after commercial assessment. Keep otherwise qualified companies when these figures are unavailable.'};
    }
    if(criteria.usStates?.length){
      prompt={...prompt,instructions:prompt.instructions+' US state codes '+criteria.usStates.join(', ')+': search local segments for actual operating sites, showrooms, service or completed projects in these states. Search importers, distributors and private-label brands across the US regardless of headquarters. Read official location, coverage and company pages and quote the relevant footprint. Distinguish nationwide from regional or unverified coverage. Climate is a review flag only.'};
@@ -744,8 +757,13 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     }else if(task.candidate&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
      await checkProjectFacts(task,pages,(kind,target,fn)=>laneOperation(lane,kind,target,fn));
     }else if(task.candidate){
-     const review=await laneAsk(lane,{stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profileReview+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:'')},task);
+     const review=await laneAsk(lane,{stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profileReview+(task.eventRecheck?correction:'')+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:'')},task);
      const result=M.reviewResult(task.candidate,review,criteria);
+     if(profilePolicy&&!task.eventRecheck&&(!result||result.score<criteria.minimumScore)&&eventGradeConflict(review,criteria)){
+      task.eventRecheck=true;
+      recordGap(task,'Optional event treated as mandatory. Rechecking the profile grade once.','resolved','optional_event_grade');
+      save();return;
+     }
      if(result&&criteria.minimumScore&&result.score<criteria.minimumScore){
       finishTask(task,belowMinimum(result,review,criteria.minimumScore),'rejected');
       save();return;
@@ -968,8 +986,13 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       }else if(task.candidate&&strict&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
        await checkProjectFacts(task,pages,operation);
       }else if(task.candidate&&strict){
-       const review=await generate({stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profilePolicy?profileReview+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:''):reviewInstructions+tradeInstructions});
+       const review=await generate({stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profilePolicy?profileReview+(task.eventRecheck?correction:'')+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:''):reviewInstructions+tradeInstructions});
        const result=M.reviewResult(task.candidate,review,criteria);
+       if(profilePolicy&&!task.eventRecheck&&(!result||result.score<criteria.minimumScore)&&eventGradeConflict(review,criteria)){
+        task.eventRecheck=true;
+        recordGap(task,'Optional event treated as mandatory. Rechecking the profile grade once.','resolved','optional_event_grade');
+        await checkpoint();continue;
+       }
        if(result&&criteria.minimumScore&&result.score<criteria.minimumScore){
         finishTask(task,belowMinimum(result,review,criteria.minimumScore),'rejected');
         await checkpoint();continue;
