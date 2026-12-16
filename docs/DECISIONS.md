@@ -2,6 +2,9 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-16 — Buyer review journey cleanup
+Job [152468004077](https://github.com/CCGEDGARS/leadintel/actions/runs/49523244254/job/152468004077) logged test 2 then silence until cancellation. The fixture close hook ran before browser close, so an incomplete request could keep server.close waiting on its own client. A launch failure also leaked the first server. Close the browser first, release held reads and close fixture connections on teardown. step5-fixture-close.test.mjs reproduces a blocked request body and now exits. This establishes a hang mechanism, not the socket state of the historical runner.
+
 ## 2026-12-10 — Scan buyers: a website that names nobody is a finding, not a failure
 - **Decided by:** Edgars' audit ask (10 Dec 2026); live check of nordisk-staal.dk showed the site publishes no named people anywhere, so "No readable staff cards" was correct but read as a broken scan.
 - **Decision:** when the staff-directory check completed and found no cards, the scan panel says the website was checked and publishes no staff names, and that listed people come from Apollo Free, the business register and public web search with their sources. The retry button stays, relabelled "Check the website again". A directory that could not be read keeps the original wording.
