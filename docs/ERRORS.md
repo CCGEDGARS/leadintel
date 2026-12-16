@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-16 — Named Danish exclusions appeared as unmatched exports (audit 08)
+
+On 5184a6d the scorer read numbered rows alone. A six-row control with NCC Danmark, DS Stålkonstruktion and the four named trades and merchants reported one exclusion and four unmatched rows. Read those names from the existing exclusion line and compare full names with Danish suffix handling. The active report now shows five exclusions and zero unmatched rows. Historical v1 retains its original two numbered controls. The paired scorer refuses to silently lose the named controls if the brief changes format. See tests/score-step4-denmark.test.mjs. This measures exported results only.
+
 ## 2026-12-16 — An optional event blocked a profile match (audit 07)
 
 The campaign prompt asked for purchasing need even when only operations were required. The earlier prompt test used a compliant reviewer. Injecting an event-only hold and a 76/80 grade into the HTTP and SQLite fixture on cba3f76 returned zero matches in both one and four lanes. A single checkpointed independent review now recovers both when the evidence passes. The second refusal stays out. company-list-fit-without-event.test.mjs checks saved scores, no event points and CRM rows. The actual causes for NCC and Aarsleff in run 8 remain unverified.

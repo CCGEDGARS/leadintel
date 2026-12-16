@@ -60,9 +60,35 @@ test('CLI reports both scores for one unchanged file outside the repository', t 
   const run = (...args) => execFileSync(process.execPath, [script, 'list.csv', ...args], { cwd, encoding: 'utf8' });
   const result = JSON.parse(run('--json'));
   const text = run();
-  assert.match(text, /Active.*1\/16/);
+  assert.match(text, /Active.*1\/16.*Exclusions kept 1 · Unmatched 3/);
+  assert.match(text, /Active exclusions kept: DS Stålkonstruktion/);
   assert.match(text, /Historical v1.*3\/18/);
   assert.equal(result.exportSha256, createHash('sha256').update(csv).digest('hex'));
   assert.ok(text.includes(result.exportSha256));
   assert.equal(readFileSync(join(cwd, 'list.csv'), 'utf8'), csv);
+});
+
+test('active named exclusions and the original numeric controls stay distinct', () => {
+  const input = 'Company\nNCC Danmark\nBravida Danmark A/S\nKemp & Lauritzen\nStark\nBygma\nDS Stålkonstruktion\n';
+  const { active, historicalV1 } = compareDenmark(input);
+  assert.equal(active.keptRecall, 1 / 16);
+  assert.equal(historicalV1.keptRecall, 1 / 18);
+  assert.deepEqual(active.leaks.map(x => x.as).sort(), input.trim().split('\n').slice(2).sort());
+  assert.deepEqual(active.extras, []);
+  assert.deepEqual(historicalV1.leaks.map(x => x.id), [16]);
+  assert.equal(historicalV1.extras.length, 4);
+});
+
+test('named exclusions allow Danish legal forms but never fragment or foreign matches', () => {
+  const extras = ['Stark Industries', 'Bygma Logistics', 'Kemp', 'Bravida Sverige AB', 'Wicotec Kirkebjerg', 'Stark (Tools)'];
+  const names = ['STARK Danmark A/S', 'Bygma ApS', 'Kemp og Lauritzen A/S', 'Bravida'];
+  const report = compareDenmark('Company\n' + [...extras, ...names].join('\n'));
+  assert.deepEqual(report.active.extras.map(x => x.company), extras);
+  assert.deepEqual(report.active.leaks.map(x => x.as).sort(), names.sort());
+});
+
+test('changing the exclusion format cannot silently turn off the named checks', () => {
+  assert.throws(() => compareDenmark(csv, active.replace("builders' merchants", 'merchants')), /named Denmark exclusions/);
+  const duplicated = active.replace('Stark, Bygma', 'Stark, STARK Danmark A/S, Bygma');
+  assert.equal(compareDenmark('Company\nStark\n', duplicated).active.leaks.length, 1);
 });

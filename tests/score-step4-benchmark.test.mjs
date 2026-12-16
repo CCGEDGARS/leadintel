@@ -9,9 +9,10 @@ const denmark = parseComparator(readFileSync(new URL('../docs/benchmarks/ercon-d
 const exportCsv = rows => '﻿' + [['Rank', 'Company', 'Website', 'Company fit score'], ...rows]
   .map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\r\n');
 
-test('Denmark comparator: 18 rows (CPH Steel, KPC, Davidsen removed), 16 targets, two proposed exclusions', () => {
-  assert.equal(denmark.length, 18);
-  assert.deepEqual(denmark.filter(e => e.exclusion).map(e => e.id), [16, 21]);
+test('Denmark comparator: 16 targets, two numbered exclusions and four named exclusions', () => {
+  assert.equal(denmark.filter(e => Number.isInteger(e.id)).length, 18);
+  assert.deepEqual(denmark.filter(e => e.named).map(e => e.name), ['Stark', 'Bygma', 'Kemp & Lauritzen', 'Bravida']);
+  assert.deepEqual(denmark.filter(e => e.exclusion && !e.named).map(e => e.id), [16, 21]);
   assert.deepEqual(denmark.find(e => e.id === 3).domains, ['mth.com']);
   assert.deepEqual(denmark.find(e => e.id === 1).domains, [], 'press sources are not company domains');
 });
