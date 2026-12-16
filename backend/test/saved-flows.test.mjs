@@ -130,3 +130,13 @@ test('a protected website-free workflow copies its exact brief and PDF revisions
  assert.equal(restored.state.payload.main.market.campaignRequirements,requirements);
  assert.deepEqual(restored.state.payload.main.documents,main.documents);
 });
+
+test('activating a saved flow cannot clear the workspace emergency stop',async()=>{
+ const env=await fixture(),flow=await create(env);
+ await approve(env,flow.id);
+ env.DB.raw.exec("INSERT INTO outreach_automation_policies(workspace_id,emergency_stop) VALUES('w1',1)");
+ const result=await call(env,flow.id,{action:'activate',revision:1,approved:true});
+ assert.equal(result.status,409);
+ assert.match((await result.json()).error,/emergency stop/i);
+ assert.equal(env.DB.raw.prepare('SELECT emergency_stop FROM outreach_automation_policies').get().emergency_stop,1);
+});

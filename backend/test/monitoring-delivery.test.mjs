@@ -41,3 +41,13 @@ test('a monitor daily limit counts its own reservations while preserving shared 
  f.DB.raw.prepare("INSERT INTO gmail_messages(id,workspace_id,idempotency_key,domain,recipient,subject,status,sent_at) VALUES('other','storage-w1','other','example.test','other@example.test','Different','sent',?)").run(new Date(Date.now()-180000).toISOString());
  const result=await runMonitoringDeliveries(f.env,{sendMessage:async()=>({id:'own-first',threadId:'own-first'})});assert.equal(result.sent,1);
 }finally{f.DB.raw.close();}});
+
+test('global stop leaves an approved monitoring message pending',async()=>{
+ const f=await approvedMessage();
+ try{
+  let calls=0;
+  const result=await runMonitoringDeliveries({...f.env,OUTBOUND_EMAIL_STOP:'1'},{sendMessage:async()=>{calls++;}});
+  assert.equal(result.deliveryStopped,true);assert.equal(calls,0);
+  assert.equal(f.DB.raw.prepare('SELECT status FROM monitoring_messages').get().status,'approved');
+ }finally{f.DB.raw.close();}
+});

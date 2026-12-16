@@ -1,3 +1,4 @@
+import {outboundEmailStopped,assertOutboundEmailOpen} from './outbound-email.js';
 import {normalizeEmail,buildMimeMessage,sendGmailMessage,fetchGmailThread,normalizeInboundReplies,refreshGoogleAccessToken} from './gmail.js';
 import {validateEmailContent} from './email-content.js';
 import {sha256} from './security.js';
@@ -31,6 +32,10 @@ export function parseTestFollowup(input){
  const content=validateEmailContent({body:input.body,html_body:typeof input.html_body==='string'?input.html_body:''});
  return {delay,body:content.body,htmlBody:content.htmlBody||''};
 }
+function sameMailbox(original, current){
+ return current && ['workspace_id','user_id','google_email','encrypted_refresh_token','scopes','status']
+  .every(key=>original[key]===current[key]);
+}
 export async function handleGmailTestSend(request,env,cors,{requireMember,connectedGmail,gmailAccess}){
  const workspaceId=new URL(request.url).searchParams.get('workspace_id')||'';
  const access=await requireMember(request,env,workspaceId,['owner','sales']);
@@ -53,6 +58,8 @@ export async function handleGmailTestSend(request,env,cors,{requireMember,connec
  const lookup=()=>env.DB.prepare('SELECT id,status,recipient,subject,request_hash,gmail_message_id,sent_at,followup_status,followup_due_at,followup_sent_at,followup_reply_at,followup_error FROM gmail_test_messages WHERE workspace_id=? AND user_id=? AND idempotency_key=?').bind(workspaceId,access.user.id,key).first();
  const duplicate=row=>row.request_hash!==fingerprint?failure('This test request already belongs to a different message',409,cors):reply({message:row,followup:exposeFollowup(row),duplicate:true,test:true},200,cors);
  const existing=await lookup();if(existing)return duplicate(existing);
+ if(outboundEmailStopped(env))return failure('Outbound email is temporarily stopped.',409,cors,{code:'OUTBOUND_EMAIL_STOPPED'});
+ if(!followup&&await isContactSuppressed(env.DB,workspaceId,recipient))return failure('This address is on the do-not-contact list.',409,cors,{code:'CONTACT_SUPPRESSED'});
  const connection=await connectedGmail(env,workspaceId);if(!connection)return failure('Connect Gmail in this workspace before sending a test',409,cors);
  if(followup){const refused=await testInboxRefusal(env,workspaceId,recipient,connection);if(refused)return failure(refused.error,409,cors,{code:refused.code});}
  let mime;try{mime=buildMimeMessage({from:connection.google_email,to:recipient,subject,body:content.body,textBody:content.textBody,htmlBody:content.htmlBody});}catch(e){return failure(e.message,400,cors);}
@@ -63,7 +70,15 @@ export async function handleGmailTestSend(request,env,cors,{requireMember,connec
  }catch(e){return storageErrorResponse(e,cors)||failure('Unable to reserve test email',500,cors);}
  let submitted=false,confirmed=null;
  try{
-  const token=await gmailAccess(env,connection);submitted=true;
+  const token=await gmailAccess(env,connection);
+  const current=await requireMember(request,env,workspaceId,['owner','sales']);
+  if(current.error||current.user.id!==access.user.id||current.member.role!==access.member.role||
+     !sameMailbox(connection,await connectedGmail(env,workspaceId)))throw Error('Test sender or mailbox changed. Review before retrying.');
+  if(followup){
+   const refused=await testInboxRefusal(env,workspaceId,recipient,connection);
+   if(refused)throw Error(refused.error);
+  }else if(await isContactSuppressed(env.DB,workspaceId,recipient))throw Error('This address is on the do-not-contact list.');
+  assertOutboundEmailOpen(env);submitted=true;
   const sent=await sendGmailMessage(token.accessToken,mime);confirmed={id,status:'sent',recipient,subject,gmail_message_id:sent.id,sent_at:new Date().toISOString()};
   const due=followup?new Date(Date.parse(confirmed.sent_at)+followup.delay*60000).toISOString():null;
   await env.DB.prepare("UPDATE gmail_test_messages SET status='sent',gmail_message_id=?,gmail_thread_id=?,sent_at=?,followup_body=?,followup_html_body=?,followup_due_at=?,followup_status=? WHERE id=?").bind(sent.id,sent.threadId,confirmed.sent_at,followup?.body??null,followup?.htmlBody??null,due,followup?'scheduled':null,id).run();
@@ -101,6 +116,7 @@ async function productionAccess(env,connection){
 // reply arrived first. Never retries: any uncertain outcome is held for review.
 export async function runTestFollowups(env,{now=new Date(),limit=10,fetchImpl=fetch,access=productionAccess}={}){
  const clock=new Date(now),summary={considered:0,sent:0,stopped:0,held:0};
+ if(outboundEmailStopped(env))return {...summary,deliveryStopped:true};
  await env.DB.prepare("UPDATE gmail_test_messages SET followup_status='held',followup_error='An earlier follow-up attempt did not finish. Check Gmail Sent; it is not retried.' WHERE followup_status='sending' AND followup_due_at<?").bind(new Date(clock.getTime()-10*60000).toISOString()).run();
  const {results:due=[]}=await env.DB.prepare("SELECT * FROM gmail_test_messages WHERE followup_status='scheduled' AND followup_due_at<=? AND status='sent' ORDER BY followup_due_at LIMIT ?").bind(clock.toISOString(),Math.max(1,Math.min(50,Number(limit)||10))).all();
  for(const row of due){
@@ -125,7 +141,14 @@ export async function runTestFollowups(env,{now=new Date(),limit=10,fetchImpl=fe
    const rfcId=header(original,'Message-ID');
    if(!rfcId||/[\r\n]/.test(rfcId)){await hold('The original Message-ID is missing, so the follow-up could not be threaded');continue;}
    mime=`In-Reply-To: ${rfcId}\r\nReferences: ${rfcId}\r\n`+buildMimeMessage({from:connection.google_email,to:row.recipient,subject:'Re: '+row.subject,body:row.followup_body,htmlBody:row.followup_html_body||''});
-   submitted=true;
+   // The thread read can outlive a session, an opt-out or a mailbox change.
+   const live=await env.DB.prepare("SELECT g.* FROM gmail_connections g JOIN workspace_members m ON m.workspace_id=g.workspace_id WHERE g.workspace_id=? AND g.status='connected' AND m.user_id=? AND m.role='owner'").bind(row.workspace_id,row.user_id).first();
+   if(!sameMailbox(connection,live))throw Error('Test owner or mailbox changed.');
+   const latest=await env.DB.prepare("SELECT * FROM gmail_test_messages WHERE id=? AND workspace_id=? AND user_id=? AND status='sent' AND followup_status='sending'").bind(row.id,row.workspace_id,row.user_id).first();
+   if(!latest||['request_hash','recipient','subject','gmail_message_id','gmail_thread_id','followup_body','followup_html_body','followup_due_at'].some(key=>latest[key]!==row[key]))throw Error('Test follow-up changed.');
+   const blocked=await testInboxRefusal(env,row.workspace_id,row.recipient,live);
+   if(blocked)throw Error(blocked.error);
+   assertOutboundEmailOpen(env);submitted=true;
    const sent=await sendGmailMessage(token.accessToken,mime,fetchImpl,row.gmail_thread_id);
    await env.DB.prepare("UPDATE gmail_test_messages SET followup_status='sent',followup_gmail_message_id=?,followup_sent_at=?,followup_error=NULL WHERE id=?").bind(sent.id,clock.toISOString(),row.id).run();summary.sent++;
   }catch(e){await hold(submitted&&e.deliveryRejected!==true?'Follow-up delivery is unconfirmed. Check Gmail Sent; it is not retried.':'Follow-up not sent: '+String(e?.message||e));}

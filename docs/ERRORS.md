@@ -2,6 +2,12 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-16 — Delivery approval and stop checks (audit 03)
+
+On [db7c225](https://github.com/CCGEDGARS/leadintel/commit/db7c225ebb62e47474a7ee0733575acbe9d6acb4), a real SQLite enqueue followed by changing the queued body, replacing the HTML or clearing the approval time produced one simulated submission per case. The runner verified source and recipient but derived its request hash from the mutable job. A fresh polling timestamp also allowed a follow-up when the simulated inbox contained a new opt-out. Flow activation and resume could clear emergency_stop. The manual-only test covered only the general Gmail flag. No production send or incident is inferred.
+
+Store the exact queue approval in the enqueue transaction, recheck after OAuth, inspect prior threads before automatic follow-ups, and require separate release of an emergency stop. Regression coverage in outreach-automation-delivery-reliability.test.mjs, approved-workflow.test.mjs, saved-flows.test.mjs and provider-specific tests covers changed work, duplicate ticks, unavailable threads, suppression, revocation and stop/resume.
+
 ## 2026-12-16 — Free website shortlist requested paid contact credits (audit 02)
 A controlled website job on 6ddff976 requested max_credits 30 on the free path. The earlier batch allowance conflicted with the 3 December contact rule. The same runner also invoked mailbox verification without a zero-credit contract. Neither proves a real charge. Removed both spend paths. Regression tests exercise a finder outage, reopening, stale caps, partial answers and request-level receipts.
 

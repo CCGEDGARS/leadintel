@@ -99,3 +99,32 @@ test('an address added to CRM after scheduling is held, not sent',async t=>{
  f.DB.raw.exec("INSERT INTO crm_companies(id,workspace_id,company_name,normalized_domain,first_seen_at,last_seen_at,created_at,updated_at) VALUES('c2','storage-w1','Gmail','gmail.com',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
  assert.equal((await runTestFollowups(f.env,{now:f.later(11)})).held,1);assert.equal(f.state.sends,1);assert.equal(f.row().followup_status,'held');
 });
+
+test('global stop covers both test sends and scheduled inbox tests',async t=>{
+ const f=await fixture(t);f.env.OUTBOUND_EMAIL_STOP='1';
+ assert.equal((await f.send()).status,409);assert.equal(f.state.sends,0);
+ delete f.env.OUTBOUND_EMAIL_STOP;
+ assert.equal((await f.send()).status,201);
+ f.state.thread={id:'thread-1',messages:[f.original]};f.env.OUTBOUND_EMAIL_STOP='1';
+ assert.equal((await runTestFollowups(f.env,{now:f.later(11)})).deliveryStopped,true);
+ assert.equal(f.row().followup_status,'scheduled');assert.equal(f.state.sends,1);
+});
+
+test('a one-off test cannot email an opted-out address',async t=>{
+ const f=await fixture(t);
+ f.DB.raw.prepare("INSERT INTO outreach_contact_suppression(workspace_id,email,reason) VALUES('storage-w1',?,'manual')").run(OWNER);
+ assert.equal((await f.send({followup:null})).status,409);
+ assert.equal(f.state.sends,0);
+});
+
+test('a revocation during the Gmail thread read prevents a test follow-up',async t=>{
+ const f=await fixture(t);await f.send();
+ const result=await runTestFollowups(f.env,{now:f.later(11),fetchImpl:async url=>{
+  if(String(url).includes('/threads/')){
+   f.DB.raw.exec("UPDATE workspace_members SET role='sales' WHERE workspace_id='storage-w1'");
+   return Response.json({id:'thread-1',messages:[f.original]});
+  }
+  f.state.sends++;return Response.json({id:'unexpected'});
+ }});
+ assert.equal(result.held,1);assert.equal(f.row().followup_status,'held');assert.equal(f.state.sends,1);
+});

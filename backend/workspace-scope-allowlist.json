@@ -51,7 +51,6 @@
   "outreach-automation-replies.js::outreach_automation_sequences": 1,
   "outreach-automation-routes.js::outreach_automation_queue": 2,
   "outreach-automation-routes.js::outreach_automation_sequences": 1,
-  "outreach-automation-runner.js::outreach_automation_queue": 4,
   "owner-errors.js::platform_errors": 2,
   "production-watch.js::microsoft_mail_messages": 1,
   "production-watch.js::outreach_automation_queue": 1,
