@@ -27,3 +27,24 @@ test('register-facts needs workspace access',async t=>{
  const response=await handleWebsiteContactRoute(new Request('https://app.fixture.test/api/websites/contacts?workspace_id='+workspaceId,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'register-facts',market:'Denmark',company:'X'})}),f.env,{},{});
  assert.ok(response.status>=400&&response.status<500);
 });
+test('register-facts on a generic domain accepts only an entry tied to the company, never a namesake (Codex P2)',async t=>{
+ const f=await buyerJobsFixture(t),original=globalThis.fetch;
+ let record={vat:11223344,name:'ACME STEEL A/S',status:'NORMAL',enddate:null,bankrupt:false,employees:40,startdate:'2001-01-01',protected:false,website:'acmesteel.dk'};
+ globalThis.fetch=async url=>/\/search\/company\//.test(String(url))?Response.json([record]):Response.json(record);
+ t.after(()=>{globalThis.fetch=original;});
+ const ask=extra=>call(f,{action:'register-facts',market:'Denmark',company:'Acme Steel',website:'https://acme-steel.com/',requireIdentity:true,...extra}).then(r=>r.json());
+ // The only Danish "Acme Steel" registers another website: a namesake, so no facts for the scanned company.
+ let {facts}=await ask();
+ assert.equal(facts.status,'not_found');assert.equal(facts.employees,undefined);
+ // Without requireIdentity (a .dk site) the same unique legal name is accepted, as before.
+ ({facts}=await ask({requireIdentity:false}));
+ assert.equal(facts.status,'found');
+ // The register's own website on the scanned domain ties it to the company.
+ record={...record,website:'acme-steel.com'};
+ ({facts}=await ask());
+ assert.equal(facts.status,'found');assert.deepEqual(facts.employees,{count:40});
+ // So does the CVR number printed on the company's own page.
+ record={...record,website:''};
+ ({facts}=await ask({pages:[{url:'https://acme-steel.com/kontakt',text:'Acme Steel A/S · CVR 11223344 · Odense'}]}));
+ assert.equal(facts.status,'found');assert.equal(facts.id,'11223344');
+});

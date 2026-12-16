@@ -5,7 +5,7 @@ import {apolloCapabilities} from './service-integrations.js';
 import {readAdditionalContactPolicy} from './additional-contact-services.js';
 import {scanWebsite} from './website-scan.js';
 import {storageErrorResponse} from './workspace-storage.js';
-import {lookupCompanyFacts} from './company-registry.js';
+import {lookupCompanyFacts,registerMatchBasis} from './company-registry.js';
 
 export async function handleWebsiteContactRoute(request,env,cors={},ctx){
  const url=new URL(request.url);if(url.pathname!=='/api/websites/contacts')return null;
@@ -27,6 +27,9 @@ export async function handleWebsiteContactRoute(request,env,cors={},ctx){
   if(body.action==='register-facts'){
    const pages=(Array.isArray(body.pages)?body.pages:[]).slice(0,3).map(p=>({url:String(p?.url||'').slice(0,500),text:String(p?.text||'').slice(0,3000)}));
    const facts=await lookupCompanyFacts({market:String(body.market||'').slice(0,40),company:String(body.company||'').slice(0,180),website:String(body.website||'').slice(0,500),pages});
+   // A company on a generic domain (.com, .eu) is not known to be Danish: a namesake's register entry is not
+   // its entry. It counts only when tied by a CVR number on its own pages or by the register's own domain.
+   if(body.requireIdentity===true&&facts?.status==='found'&&!['number','name+domain'].includes(registerMatchBasis(facts)))return json({facts:{status:'not_found',registry:facts.registry,country:facts.country,source:facts.source}});
    return json({facts});
   }
   if(body.action==='paid'){const result=await lookupWebsiteContact(request,env,context,body);return json({result,job:await websiteContactView(env,await readWebsiteContacts(env,workspaceId,{id:body.jobId}))});}

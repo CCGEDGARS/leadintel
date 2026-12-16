@@ -83,7 +83,7 @@ async function denmark({company,website,pages},{fetch,signal,now,baseUrl=DK_BASE
  // it counts only for an entity that reports employees.
  const onDomain=entity=>Boolean(domain)&&(host(entity.website)===domain||Number.isFinite(entity.employees)&&emailHost(entity.email)===domain);
  const sameName=active.filter(entity=>comparable(entity.name)===wanted);
- if(sameName.length===1)return settle(sameName[0],now,'name');
+ if(sameName.length===1)return settle(sameName[0],now,onDomain(sameName[0])?'name+domain':'name');
  if(sameName.length>1){
   const located=sameName.filter(onDomain);
   if(located.length===1)return settle(located[0],now,'name+domain');
@@ -141,6 +141,10 @@ export async function discoverRegisterCompanies({market,text,size=30}={},{fetch=
  const total=Number.isFinite(totalRaw)?Math.max(totalRaw,rows.length):rows.length;
  return rows.length?{status:'found',registry:'DK-CVR',rows:rows.slice(0,50),total}:{status:'zero_results',registry:'DK-CVR',total:Number.isFinite(totalRaw)?totalRaw:0};
 }
+// How a found entity was tied to the company: 'number' (a CVR number printed on its own pages), 'name+domain'
+// (its legal name plus the register's website or e-mail on the company's domain), 'name' (legal name only),
+// or '' (a domain-only or group match). A company whose country is not established needs one of the first two.
+export function registerMatchBasis(found){return found&&typeof found==='object'?SETTLED_BY.get(found)||'':'';}
 export async function lookupCompanyFacts(input={},{fetch=globalThis.fetch,signal,now=Date.now(),baseUrl}={}){
  if(registryMarket(input.market)!=='DK')return {status:'unsupported'};
  return denmark(input,{fetch,signal,now,baseUrl});

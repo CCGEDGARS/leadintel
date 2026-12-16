@@ -1042,3 +1042,12 @@ test('a CVR lookup that fails is shown beside the score as failed, and the site 
  assert.equal(saved.register.status,'unavailable','the failure is kept, so the next fit check retries it');
  }finally{delete globalThis.registerFacts;}
 });
+test('the CVR register step follows the scanned company\'s own country, not the seller\'s target markets (Codex P2)',()=>{
+ const S=require('../website-scanning.js'),dk=['Denmark'];
+ assert.equal(S.registerMarket({website:'https://nordisk-staal.dk/'},[]),'Denmark');
+ assert.equal(S.registerIdentityRequired({website:'https://nordisk-staal.dk/'}),false);
+ for(const site of ['https://www.liljassvets.se/','https://stal.no/','https://firma.de/','https://ercon.lv/'])assert.equal(S.registerMarket({website:site},dk),'',site);
+ assert.equal(S.registerMarket({website:'https://acme-steel.com/'},dk),'Denmark');
+ assert.equal(S.registerIdentityRequired({website:'https://acme-steel.com/'}),true);
+ assert.equal(S.registerMarket({website:'https://acme-steel.com/'},['Norway']),'');
+});

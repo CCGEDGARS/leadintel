@@ -130,7 +130,7 @@ async function registerRows(rows,{signal,isCurrent}){
    let register;
    try{
      const pages=[{url:row.identityUrl,text:String(row.officialText||'').slice(0,3000)}].filter(p=>p.url&&p.text);
-     const result=await request('/api/websites/contacts',{action:'register-facts',market,company:row.name,website,pages},{signal});
+     const result=await request('/api/websites/contacts',{action:'register-facts',market,company:row.name,website,pages,requireIdentity:S.registerIdentityRequired(row)},{signal});
      register=S.normalizeRegister({...(result.facts||{}),website,checkedAt:result.facts?.source?.checkedAt||new Date().toISOString()})||S.normalizeRegister({status:'failed',website,reason:'The register returned no answer.'});
    }catch(error){
      if(signal.aborted||!isCurrent())return;

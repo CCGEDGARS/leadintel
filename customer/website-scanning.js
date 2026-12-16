@@ -55,12 +55,19 @@ function normalizeRegister(value){
   ...(status==='failed'?{reason:clean(value.reason).slice(0,200)}:{})};
 }
 // Denmark is the one market with a register adapter today; every Danish company in a scan goes through it.
+// A .dk website establishes the country. Another country domain (.se, .no, .lv…) rules Denmark out, whatever the
+// seller targets. A generic domain (.com, .eu…) is looked up when Denmark is a target market, but only with
+// registerIdentityRequired: the register entry must then be tied to this company, not a namesake.
+const GENERIC_TLDS=new Set(['com','net','org','eu','biz','info','io','co','ai','app','tech','group','global','online','site','company','industries','dev','me','tv','cc']);
 function registerMarket(row,targetMarkets=[]){
  const host=domain(row?.website);
  if(!host)return '';
- if(/\.dk$/.test(host)||(Array.isArray(targetMarkets)?targetMarkets:[]).some(m=>/^(?:denmark|danmark|dk)$/i.test(String(m).trim())))return 'Denmark';
- return '';
+ if(/\.dk$/.test(host))return 'Denmark';
+ const tld=host.split('.').pop();
+ if(!GENERIC_TLDS.has(tld))return '';
+ return (Array.isArray(targetMarkets)?targetMarkets:[]).some(m=>/^(?:denmark|danmark|dk)$/i.test(String(m).trim()))?'Denmark':'';
 }
+function registerIdentityRequired(row){return !/\.dk$/.test(domain(row?.website));}
 function normalizeSnapshot(value={}){return {scopedBuyers:value.scopedBuyers===true,fastResearch:value.fastResearch===true,id:clean(value.id).slice(0,100),url:safeUrl(value.url),name:clean(value.name).slice(0,100),createdAt:clean(value.createdAt).slice(0,40),status:value.status==='running'?'interrupted':['complete','canceled','error','interrupted'].includes(value.status)?value.status:'complete',notice:clean(value.notice).slice(0,1500),fitAllowed:value.fitAllowed!==false,fitOnly:false,retainSavedContacts:value.retainSavedContacts??(!value.managementLimit&&Boolean(value.rows?.some?.(row=>row.crmId))),managementLimit:Number.isInteger(value.managementLimit)&&value.managementLimit>=1&&value.managementLimit<=10?value.managementLimit:10,rows:(Array.isArray(value.rows)?value.rows:[]).slice(0,MAX_COMPANIES).map((r,i)=>({id:clean(r.id)||'scan-'+i,description:clean(r.description).slice(0,400),descriptionQuote:clean(r.descriptionQuote).slice(0,700),descriptionSourceUrl:safeUrl(r.descriptionSourceUrl||r.sourceUrl),rankedBuyers:r.rankedBuyers===true,buyersRunKey:/^[a-zA-Z0-9-]{1,100}$/.test(r.buyersRunKey||'')?r.buyersRunKey:'',contactsJobId:clean(r.contactsJobId).slice(0,100),name:clean(r.name).slice(0,180),website:safeUrl(r.website),sourceUrl:safeUrl(r.sourceUrl),quote:clean(r.quote).slice(0,700),person:clean(r.person).slice(0,180),fit:['match','exclude'].includes(r.fit)?r.fit:'unknown',fitReason:clean(r.fitReason).slice(0,500),identityStatus:['verified','unresolved'].includes(r.identityStatus)?r.identityStatus:'unchecked',identityEvidence:clean(r.identityEvidence).slice(0,500),selected:r.selected!==false,crmId:clean(r.crmId).slice(0,100),identityUrl:safeUrl(r.identityUrl),brief:normalizeBrief(r.brief),officialText:String(r.officialText||'').slice(0,4500),fitLinks:(Array.isArray(r.fitLinks)?r.fitLinks:[]).map(safeUrl).filter(Boolean).slice(0,6),deepPages:storedDeepPages(r.deepPages),register:normalizeRegister(r.register),assessment:r.assessment&&typeof r.assessment.key==='string'?r.assessment:null}))};}
 // Deep page text is never persisted (storage review, 15 Dec 2026): up to 3 x 3.5 KB per row across
 // 50 rows and 5 saved scans is ~2.6 MB of raw text inside the workspace body every save stringifies.
@@ -231,5 +238,5 @@ function placeSavedScan(items,snapshot,{limit=5,evictId=''}={}){
  const kept=next.filter(v=>v.id!==evictId);
  return kept.length<=limit?{ok:true,items:kept,evicted:evictId}:{ok:false,items:list,evicted:'',reason:'changed'};
 }
-return {normalizeRegister,registerMarket,oldestSavedScan,placeSavedScan,fitCandidate,fitEvidenceKey,deepTextMissing,reusableScanFit,storedDeepPages,relevantOfficialLinks,parseScanResponse:parseJson,scanCoverage,MAX_COMPANIES,MAX_SOURCE_CHARS,safeUrl,domain,companyWebsite,parseExtraction,assessIdentity,selectedRows,normalizeSnapshot,bounded,buildPrompt,createRunner};
+return {normalizeRegister,registerMarket,registerIdentityRequired,oldestSavedScan,placeSavedScan,fitCandidate,fitEvidenceKey,deepTextMissing,reusableScanFit,storedDeepPages,relevantOfficialLinks,parseScanResponse:parseJson,scanCoverage,MAX_COMPANIES,MAX_SOURCE_CHARS,safeUrl,domain,companyWebsite,parseExtraction,assessIdentity,selectedRows,normalizeSnapshot,bounded,buildPrompt,createRunner};
 });
