@@ -8,7 +8,7 @@
     // identity, market, lifecycle and freshness still block; automation is unchanged.
     const pendingCompanyChecks=new Set(['Resolve exclusion checks']);
     for(const check of q?.projectChecks||[]){
-      if(check.mandatory&&check.status==='unknown'&&['Headcount','Turnover','Ownership'].includes(check.label))pendingCompanyChecks.add(check.label+' · Needs verification');
+      if(check.mandatory&&check.status==='unknown'&&['Headcount','Turnover','Ownership'].includes(check.label))pendingCompanyChecks.add(check.detail);
     }
     const manualReviewPending=options.automatic!==true&&q?.version===2&&q.qualificationKind==='company'&&gaps.length>0&&gaps.every(gap=>gap==='Verify a specific purchasing application for a confirmed offer'||pendingCompanyChecks.has(gap));
     const manualFitPending=manualReviewPending&&gaps.includes('Verify a specific purchasing application for a confirmed offer'),manualExclusionsPending=manualReviewPending&&gaps.some(gap=>pendingCompanyChecks.has(gap));
