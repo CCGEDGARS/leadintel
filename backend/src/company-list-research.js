@@ -536,7 +536,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const unknown=checks.filter(c=>c.mandatory&&c.status==='unknown'&&!sizeLabel(c.label));
    const sizeUnverified=checks.filter(c=>sizeLabel(c.label)&&c.status==='unknown');
    if(failed||unknown.length){finishTask(task,failed?failed.detail+' · '+(failed.evidence?.quote||'')+' '+(failed.evidence?.url||''):unknown.map(c=>c.detail).join(' · '),failed?'rejected':'needs_evidence');return;}
-   task.candidate={...candidate,projectChecks:checks,...(sizeUnverified.length?{sizeReference:sizeUnverified.map(c=>c.label+' unverified · reference only')}:{}),preferenceMatches:checks.filter(c=>!c.mandatory&&c.status==='match').length};
+   task.candidate={...candidate,projectChecks:checks,...(sizeUnverified.length?{sizeReference:sizeUnverified.map(c=>c.label+' unverified · reference only')}:{}),preferenceMatches:D.preferenceMatches(checks,profile.projectFactRules)};
   }
   // On the first planning outage a selected industry and market already give
   // us real search terms. Assessments and independent reviews still run normally.

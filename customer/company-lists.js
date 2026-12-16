@@ -411,10 +411,17 @@
   const range=(r,unit)=>{
    const currency=r.field==='turnover'?r.currency:'';
    const lo=r.min==null?null:amount(r.min,currency),hi=r.max==null?null:amount(r.max,currency);
+   if(lo!=null&&hi!=null&&(r.openMin||r.openMax))return (r.openMin?'more than ':'at least ')+lo+(r.openMax?' and under ':' and up to ')+hi+' '+unit;
    const span=lo!=null&&hi!=null?(lo===hi?lo:lo+'–'+hi):lo!=null?(r.openMin?'more than ':'at least ')+lo:(r.openMax?'under ':'up to ')+hi;
    return span+(unit?' '+unit:'');
   };
-  const effect=r=>r.excluded?'excluded — such companies are set aside':r.mandatory?'required — companies outside this are set aside, and a company that publishes no figure waits for register verification':'preferred — counts toward fit, never excludes a company';
+  const effect=r=>{
+   const scope=r.scoped?' · '+r.scoped.replace(/^for (?:these |those |such )?/i,'for '):'';
+   if(r.field==='turnover'&&!r.currency)return 'currency unspecified, comparison unavailable'+scope;
+   if(r.scoped)return 'reference only'+scope;
+   if(r.mandatory)return (r.excluded?'excluded':'required')+' — verified conflicts are set aside, unknown figures stay visible';
+   return 'preferred — breaks ties, never excludes a company';
+  };
   const labels={employees:'Company size',turnover:'Turnover',ownership:'Ownership'};
   const lines=[];
   for(const r of profile.projectFactRules||[]){

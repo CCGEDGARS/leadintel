@@ -131,8 +131,8 @@ test('third-person, approximate and Danish headcount statements on the company s
  assert.match(heads[0].evidence.quote,/approximately 50-55 employees/);
  // The two headcount checks are two different rules and say so.
  assert.deepEqual(nordisk.map(c=>c.detail),[
-  'Headcount · fewer than 250 preferred for second-priority companies · Matches project brief',
-  'Turnover · less than 150 million preferred for second-priority companies · Unknown',
+  'Headcount · more than 30 and fewer than 250 preferred for second-priority companies · Matches project brief',
+  'Turnover · more than 3 million and less than 150 million preferred for second-priority companies · Unknown',
   'Headcount · fewer than 30 excluded · Not excluded',
   'Turnover · less than 3 million excluded · Needs verification']);
  for(const [company,text,min,max] of [
@@ -152,5 +152,39 @@ test('third-person, approximate and Danish headcount statements on the company s
  }
  for(const text of ['We have over 400 customers and there are 2,000 projects.','In the welding department there are 12 employees.','There are 4 employees on each shift.','Ramboll has 18,000 employees worldwide and is one of our clients.','Acme Steel has 12 employees in the welding department.','We have 8 people in our sales team.','Vi er 6 medarbejdere i salgsafdelingen.','Acme Steel employs 9 people on the night shift.','Our supplier is Beta Manufacturing. The company has 12 employees.','Acme Steel has 25 employees in Denmark and 80 in Sweden.','We employ 15 people at our Odense plant.']){
   assert.equal(site('Acme Steel',text).find(c=>c.label==='Headcount').evidence,null,text);
+ }
+});
+
+test('second-priority ranges preserve exclusive ends and never rank an unclassified company',()=>{
+ const answers={ideal_customer:'Second priority: Metalworking companies. For these second-priority companies: mid-size, more than 30 and less than 250 employees, more than 3 million and less than 150 million turnover.',exclusions:'Companies with less than 30 employees. Companies with less than 3 million turnover.'};
+ const rules=D.projectFactRules('',answers);
+ assert.deepEqual(rules.slice(0,2).map(r=>[r.min,r.max,r.openMin,r.openMax,r.mandatory]),[
+  [30,250,true,true,false],[3000000,150000000,true,true,false]
+ ]);
+ for(const count of [undefined,20,30,31,249,250,1680]){
+  const checks=D.projectFactChecks({company:'Contractor',domain:'contractor.dk',market:'Denmark',register:{status:'found',employees:{count}}},{projectFactRules:rules});
+  assert.equal(checks[0].status,count===undefined?'unknown':count>30&&count<250?'match':'mismatch');
+  assert.equal(checks[2].status,count===undefined?'unknown':count<30?'mismatch':'match');
+  assert.equal(D.preferenceMatches(checks,rules),0);
+ }
+ const general=D.projectFactRules('Prefer fewer than 250 employees');
+ assert.equal(D.preferenceMatches([{status:'match',mandatory:false}],general),1);
+ const M=require('../company-lists.js');
+ const lines=M.understoodCriteria({profile:{projectFactRules:rules}});
+ assert.match(lines[0],/more than 30 and under 250.*second-priority companies/i);
+ assert.match(lines[1],/currency unspecified/i);
+ assert.doesNotMatch(lines[0],/counts toward fit/);
+});
+
+test('scoped turnover requires comparable currency and both strict bounds',()=>{
+ const candidate={company:'Factory',domain:'factory.dk',market:'Denmark'};
+ for(const [amount,status] of [['EUR 3 million','mismatch'],['EUR 4 million','match'],['EUR 150 million','mismatch'],['DKK 4 million','unknown']]){
+  const evidence=[{url:'https://factory.dk/',text:'Annual turnover 2025: '+amount+'.',sourceRead:true}];
+  for(const currency of ['EUR','']){
+   const rules=D.projectFactRules('For these second-priority companies: more than 3 million and less than 150 million '+currency+' turnover.');
+   const checks=D.projectFactChecks({...candidate,evidence},{projectFactRules:rules});
+   assert.equal(checks[0].status,currency?status:'unknown',amount);
+   assert.equal(D.preferenceMatches(checks,rules),0);
+  }
  }
 });

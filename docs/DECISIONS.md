@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-16 — Keep segment preferences local (audit 06)
+
+A size match cannot prove membership of a company segment. The shared ranking rule gives no automatic credit for scoped preferences. Keep comparisons visible, preserve explicit global exclusions and do not infer currency. See the [Ercon review](benchmarks/ercon-denmark-targeting-2026-12-16.md) for all 18 cases. Moving verified Q04 conflicts to review remains a proposal. No benchmark or sending policy change.
+
 ## 2026-12-16 — Denmark benchmark history (audit 05)
 
 Keep the 16 targets approved in [#1322](https://github.com/CCGEDGARS/leadintel/pull/1322) as the active comparison. Use the [18-target snapshot](benchmarks/ercon-denmark-step4-v1.md) from the parent revision for historical comparisons. Run the paired report on new Denmark exports. Leave archived reports untouched. A change in the reference population alone is not evidence that discovery improved.
