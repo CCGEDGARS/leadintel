@@ -1460,6 +1460,19 @@
     const table=registerTableRows(raw).flatMap(r=>[r.header,r.row]);
     return [...new Set([identity.slice(Math.max(0,identity.toLowerCase().indexOf(domain)-120),identity.toLowerCase().indexOf(domain)+domain.length+180),...table,...excerpts.map(v=>v.slice(0,650)),raw.slice(0,1500)])].join('\n').slice(0,3500);
   }
+  // The rule a check applies, in plain words, so two checks on one field read as two rules
+  // ("fewer than 30 excluded" vs "fewer than 250 preferred for second-priority companies"), not as a duplicate.
+  function factRuleText(rule={}){
+    if(rule.field==='ownership')return rule.value+(rule.excluded?(rule.mandatory?' excluded':' avoided'):rule.mandatory?' required':' preferred');
+    const amount=n=>{if(rule.field!=='turnover')return Number(n).toLocaleString('en-US');const v=Number(n);const t=v>=1e9?+(v/1e9).toFixed(2)+' billion':v>=1e6?+(v/1e6).toFixed(2)+' million':v.toLocaleString('en-US');return (rule.currency?rule.currency+' ':'')+t;};
+    const lo=rule.min===null||rule.min===undefined?'':(rule.openMin?'more than ':'at least ')+amount(rule.min);
+    const hi=rule.max===null||rule.max===undefined?'':(rule.openMax?'fewer than ':'at most ')+amount(rule.max);
+    const range=rule.min!==null&&rule.max!==null&&rule.min!==undefined&&rule.max!==undefined&&!rule.openMin&&!rule.openMax?(rule.min===rule.max?amount(rule.min):amount(rule.min)+'–'+amount(rule.max)):[lo,hi].filter(Boolean).join(' and ');
+    const text=(rule.field==='turnover'?range.replace(/^fewer than/,'less than').replace(/and fewer than/,'and less than'):range)||'size';
+    const scope=String(rule.scoped||'').trim().replace(/^for\s+(?:these|those|such)\s+/i,'').replace(/^for\s+/i,'');
+    const scopeText=!scope?'':/^(?:except|unless|other than|apart from)\b/i.test(scope)?' '+scope.toLowerCase():' for '+scope.charAt(0).toLowerCase()+scope.slice(1);
+    return text+(rule.excluded?(rule.mandatory?' excluded':' avoided'):rule.mandatory?' required':' preferred')+scopeText;
+  }
   function projectFactChecks(candidate,profile){
     const rules=profile.projectFactRules||[];
     if(!rules.length)return [];
@@ -1519,7 +1532,8 @@
       let status=outcomes.length&&outcomes.every(x=>x===outcomes[0])?outcomes[0]:'unknown';
       if(rule.excluded&&status!=='unknown')status=status==='match'?'mismatch':'match';
       const label={employees:'Headcount',turnover:'Turnover',ownership:'Ownership'}[rule.field];
-      return {label,status,mandatory:rule.mandatory,detail:label+' · '+(status==='unknown'?(rule.mandatory?'Needs verification':'Unknown'):status==='reported'?'Reported':status==='match'?'Matches project brief':rule.mandatory?'Outside required criteria':'Outside preference')+(rule.scoped?' (only for '+rule.scoped.replace(/^for\s+/i,'')+')':''),evidence:facts[0]?{url:facts[0].url,quote:facts[0].quote}:null};
+      const verdict=status==='unknown'?(rule.mandatory?'Needs verification':'Unknown'):status==='reported'?'Reported':status==='match'?(rule.excluded&&rule.mandatory?'Not excluded':'Matches project brief'):rule.excluded&&rule.mandatory?'Excluded by your rule':rule.mandatory?'Outside required criteria':'Outside preference';
+      return {label,status,mandatory:rule.mandatory,rule:factRuleText(rule),detail:label+' · '+(rule.reportOnly?'':factRuleText(rule)+' · ')+verdict,evidence:facts[0]?{url:facts[0].url,quote:facts[0].quote}:null};
     });
   }
 
@@ -1768,11 +1782,25 @@
   }
   function officialHeadcounts(candidate){
     const rows=[];
+    // A count for one department, team, division or shift is never the company total (Codex P2, 16 Dec 2026).
+    // A count scoped to a department, team, shift, site or country is never the company total (Codex P2 x3,
+    // 16 Dec 2026): any count followed by a scope ("in the welding department", "in Denmark and 80 in Sweden",
+    // "at our Odense plant") stays unknown. Only a total ("in total", "i alt") or the company itself ("hos Acme")
+    // may follow the count.
+    const ownName=clean(candidate.company).replace(/\s+(?:a\/s|aps|ab|as|oy|sia|gmbh|ltd|limited|inc)\.?$/i,'').toLowerCase();
+    const partialCount=after=>{
+      const m=/^\s*(?:in|on|at|per|within|across|for|i|på|hos|inom|pr\.)\s+(.{0,80})/i.exec(after);
+      if(!m)return false;
+      const scope=m[1].toLowerCase();
+      if(/^(?:total|all|alt|the\s+(?:company|group)|our\s+(?:company|group))\b/.test(scope))return false;
+      return !(ownName.length>=3&&scope.startsWith(ownName));
+    };
     const number=String.raw`\d(?:[\d,]|[ \u00a0](?=\d{3}(?:\D|$)))*`,range=String.raw`(${number})(?:\s*[–—-]\s*(${number}))?`,qualifier=String.raw`(?:(more than|over|at least|fewer than|less than|under)\s+)?`;
     for(const source of trustedEvidence(candidate).filter(e=>EvidencePolicy.firstParty(e.url,candidate.domain))){
       const text=[source.title,source.description,source.text].filter(Boolean).join('. ');
       const patterns=[new RegExp(String.raw`\b(?:we|our company|our group)\s+(?:currently\s+|are\s+proud\s+to\s+)?(?:employ|employs|have|has)\s+${qualifier}${range}\s+(?:(?:skilled|dedicated|full-time|qualified)\s+)?(?:employees|people|staff|workers|professionals)\b`,'gi'),new RegExp(String.raw`\b(?:number of employees|employee count|headcount)\s*[:\-]?\s*${range}\b`,'gi'),new RegExp(String.raw`\b(?:we|our company|our group)\s+(?:are|is)\s+(?:(?:already|currently)\s+)?(?:a\s+)?(?:team|workforce|staff)\s+of\s+${qualifier}${range}\s+(?:employees|people|staff|workers)\b`,'gi')];
       for(const [index,pattern] of patterns.entries())for(const m of text.matchAll(pattern)){
+        if(partialCount(text.slice(m.index+m[0].length)))continue;
         const attributed=index!==1,qualifier=attributed?(m[1]||'').toLowerCase():'',low=Number(m[attributed?2:1].replace(/[,\s]/g,'')),high=m[attributed?3:2];
         let min=low,max=high?Number(high.replace(/[,\s]/g,'')):low;
         if(/^\s*\+/.test(text.slice(m.index+m[0].length)))max=Infinity;
@@ -1788,6 +1816,35 @@
         // A team/facility count establishes a floor for company size, never an
         // upper bound that could exclude a larger company.
         rows.push({min,max:kind>0||m[1]||m[3]?Infinity:min,url:source.url,quote:m[0]});
+      }
+      // Third-person and approximate statements (Nordisk Staal, 16 Dec 2026: "Today, Nordisk Staal has grown
+      // and there are approximately 50-55 employees." read as Unknown while the company summary showed it).
+      // The sentence must name the company, "we" or "the company", so a count of customers, projects or a
+      // single department never stands in for company size. Danish and Swedish wordings are read the same way.
+      const about='(approximately|approx\\.?|about|around|roughly|some|circa|ca\\.?|cirka|omkring|ungefär|nearly|almost|just under|knap|close to|godt|just over|drygt)\\s+';
+      const more='(more than|over|at least|fewer than|less than|under|mere end|flere end|mindst|færre end|mer än|fler än|minst|över|färre än)\\s+';
+      const staff='(?:employees|people|staff|workers|medarbejdere|ansatte|medarbetare|anställda)';
+      const name=clean(candidate.company).replace(/\s+(?:a\/s|aps|ab|as|oy|sia|gmbh|ltd|limited|inc)\.?$/i,'');
+      const named=name.length>=3?name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?:\\s+(?:A\\/S|ApS|AB|AS))?\\s+(?:currently\\s+|i dag\\s+)?(?:has|employs|har|beskæftiger)|':'';
+      const subject='(?:'+named+'there\\s+are|we\\s+(?:are|have|employ)|(?:the\\s+)?(?:company|firm|group)\\s+(?:currently\\s+)?(?:has|have|employs)|it\\s+(?:currently\\s+)?(?:has|employs)|vi\\s+(?:er|har|beskæftiger|är)|der\\s+er|virksomheden\\s+(?:har|beskæftiger)|företaget\\s+har)';
+      const stated=new RegExp('(?<![\\p{L}\\p{N}])'+subject+'\\s+(?:(?:today|currently|now|i dag|nu|idag)\\s+)?(?:'+about+')?(?:'+more+')?'+range+'\\s+(?:(?:skilled|dedicated|full-time|qualified|dygtige|faglærte)\\s+)?'+staff+'(?![\\p{L}\\p{N}])','giu');
+      for(const m of text.matchAll(stated)){
+        const before=text.slice(0,m.index),sentence=(before.split(/[!?\n]|\.\s+(?=[A-ZÆØÅÄÖ])/).at(-1)+m[0]).toLowerCase();
+        if(/\b(?:customers?|clients?|departments?|projects?|kunder|afdeling\w*|projekter)\b/i.test(sentence.slice(0,sentence.length-m[0].length)))continue;
+        // A count for one department, team, division or shift is never the company total (Codex P2, 16 Dec 2026).
+        if(partialCount(text.slice(m.index+m[0].length)))continue;
+        // A generic subject ("there are", "the company", "it") can describe a supplier or customer named earlier,
+        // so its count counts only when the same sentence names this company (Codex P2, 16 Dec 2026).
+        if(/^(?:there\s+are|der\s+er|(?:the\s+)?(?:company|firm|group)\b|it\b|virksomheden\b|företaget\b)/i.test(m[0])&&!(name&&(sentence+text.slice(m.index+m[0].length).split(/[!?\n]|\.\s/)[0].toLowerCase()).includes(name.toLowerCase())))continue;
+        const approx=(m[1]||'').toLowerCase(),qualifier=(m[2]||'').toLowerCase(),low=Number(m[3].replace(/[,\s\u00a0]/g,'')),high=m[4]?Number(m[4].replace(/[,\s\u00a0]/g,'')):low;
+        let min=low,max=high;
+        // "Nearly 30" is fewer than 30 and "a good 50" (godt) is more than 50: the direction is kept (Codex P2, 16 Dec 2026).
+        if(/^(?:nearly|almost|just under|knap|close to)$/.test(approx)){min=0;max=low-1;}
+        else if(/^(?:godt|just over|drygt)$/.test(approx)){min=high+1;max=Infinity;}
+        if(/more than|over|mere end|flere end|mer än|fler än|över/.test(qualifier)){min=low+1;max=Infinity;}
+        else if(/at least|mindst|minst/.test(qualifier))max=Infinity;
+        else if(/fewer than|less than|under|færre end|färre än/.test(qualifier)){min=0;max=low-1;}
+        if(min<=max&&!rows.some(r=>r.url===source.url&&r.min===min&&r.max===max))rows.push({min,max,url:source.url,quote:m[0]});
       }
     }
     return rows;
