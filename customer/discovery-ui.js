@@ -166,29 +166,15 @@ function recoverUnchangedCompanyResearch(value,meta,current,main){
   value.needsRefresh=false;
   return true;
 }
-function loadDiscovery(){try{const normalized=LeadIntelDiscovery.normalizeDiscoveryState(JSON.parse(localStorage.getItem(DISCOVERY_STORAGE_KEY)||"{}"));const recovered=LeadIntelDiscovery.recoverInterruptedDiscoveryState?LeadIntelDiscovery.recoverInterruptedDiscoveryState(normalized):normalized;recoveredInterruptedRun=normalized.status==="running"&&recovered.status!=="running";for(const candidate of recovered.selectedProspects||[]){
+function loadDiscovery(){try{const stored=localStorage.getItem(DISCOVERY_STORAGE_KEY),parsed=JSON.parse(stored||"{}"),recovered=canonicalDiscovery(parsed);
+    // The loaded form is the stored copy's canonical form at load time (assessment clocks included),
+    // so the first save after a reload compares against exactly what this load produced.
+    Object.assign(canonicalDiscoveryCache,{stored,storedForm:stored==null?null:JSON.stringify(recovered),
+      workspace:localStorage.getItem('leadintel_customer_v2_workspace'),raw:null,rawForm:null});
+    recoveredInterruptedRun=parsed?.status==="running"&&recovered.status!=="running";for(const candidate of recovered.selectedProspects||[]){
       if(candidate.publicContactStatus==="loading")candidate.publicContactStatus="idle";
       // A buyer search persisted as "loading" with no run in flight (page reload or a crash) must not block the stage forever.
       if(candidate.peopleStatus==="loading"){candidate.peopleStatus=candidate.people?.length?"complete":"idle";delete candidate.buyerResearchProgress;}
-      const roles=LeadIntelDiscovery.buyerRolesForTarget(mainState(),candidate);
-      const selectionKey=value=>LeadIntelDiscovery.buyerSelectionRoles({decisionMakers:value}).map(role=>role.toLowerCase()).sort().join(';');
-      if(roles&&selectionKey(roles)!==selectionKey(candidate.buyerRoles)){
-        const researched=selectionKey(candidate.buyerDiscovery?.opportunityRoles).split(';');
-        const covered=!selectionKey(candidate.buyerRoles)&&selectionKey(roles).split(';').every(role=>researched.includes(role));
-        candidate.buyerRoles=roles;if(candidate.people?.length&&!covered)candidate.buyerRolesChanged=true;
-      }
-      const retainedReceipts=candidate.people||[];
-      const profile={decisionMakers:roles||candidate.buyerRoles},saved=LeadIntelDiscovery.mergeBuyerPool([...(candidate.people||[]),...(candidate.buyerDiscovery?.pool||[])],candidate.buyerDiscovery?.companyContacts||[],profile);
-      if(candidate.buyerRolesChanged&&LeadIntelDiscovery.canReassessSavedBuyerRoles(candidate,saved,profile))candidate.buyerRolesChanged=false;
-      // Sparse pool checkpoints may omit this derived assessment. Reconcile it
-      // only against the exact retained owner, never another person or company.
-      for(const person of saved){
-        const previous=retainedReceipts.filter(row=>String(row.id)===String(person.id)&&LeadIntelDiscovery.buyerResearchIdentityKey(candidate,row)===LeadIntelDiscovery.buyerResearchIdentityKey(candidate,person)&&String(row.publicNameUrl||'')===String(person.publicNameUrl||''));
-        if(previous.length===1)person.buyerQualification=LeadIntelDiscovery.retainedBuyerQualification({...person,buyerQualification:previous[0].buyerQualification},profile,candidate);
-      }
-      const visible=LeadIntelDiscovery.retainBuyerIdentities(saved,profile,candidate),ids=new Set(visible.map(person=>String(person.id)));
-      candidate.people=[...visible,...(candidate.people||[]).filter(person=>!ids.has(String(person.id))&&LeadIntelDiscovery.hasFullBuyerName(person.publicName||person.name)&&person.identityStatus!=='pending'&&!LeadIntelDiscovery.publicationRole(person.title))].slice(0,10);
-      LeadIntelDiscovery.restoreBuyerResearchReceipts(candidate,retainedReceipts);
     }return recovered;}catch{return LeadIntelDiscovery.normalizeDiscoveryState({});}}
 function registerCompanySaveRetry(taskId,run){
   if(!taskId||run?.persistence!=='failed')return;
@@ -224,12 +210,97 @@ function restoreCompanySaveRetry(){
   });
   if(matches.length===1)registerCompanySaveRetry(matches[0].id,run);
 }
+// The one stored form of discovery. Loading and saving both pass through it, so what is
+// stored is exactly what the next load produces: a reload has nothing left to save. Three
+// field-by-field fixes (PRs 1311-1313) never converged because the stored copy and the
+// loaded copy differed in ~1,800 fields (15 Dec, measured on edgars-latvia).
+function canonicalDiscovery(value){
+  // Same order as before this form existed: normalise and recover first, merge the saved pool last.
+  // Normalising after the merge would strip identity sources that only the pool or an accepted
+  // diagnostic supports (Codex P1 on #1314), so the merge result is the loaded form.
+  const normalized=LeadIntelDiscovery.normalizeDiscoveryState(value),state=LeadIntelDiscovery.recoverInterruptedDiscoveryState?LeadIntelDiscovery.recoverInterruptedDiscoveryState(normalized):normalized;
+  for(const candidate of state.selectedProspects||[]){
+      const roles=LeadIntelDiscovery.buyerRolesForTarget(mainState(),candidate);
+      const selectionKey=value=>LeadIntelDiscovery.buyerSelectionRoles({decisionMakers:value}).map(role=>role.toLowerCase()).sort().join(';');
+      if(roles&&selectionKey(roles)!==selectionKey(candidate.buyerRoles)){
+        const researched=selectionKey(candidate.buyerDiscovery?.opportunityRoles).split(';');
+        const covered=!selectionKey(candidate.buyerRoles)&&selectionKey(roles).split(';').every(role=>researched.includes(role));
+        candidate.buyerRoles=roles;if(candidate.people?.length&&!covered)candidate.buyerRolesChanged=true;
+      }
+      const retainedReceipts=candidate.people||[];
+      // The user's own choices live on candidate.people; a pool checkpoint only carries a stale copy.
+      // The merge keeps any truthy flag, so without this an unticked "Add to flow" or "Keep" came
+      // back on reload and, once saves compare loaded forms, the untick was not saved at all.
+      {const own=new Map();for(const person of retainedReceipts)if(!own.has(String(person.id)))own.set(String(person.id),person);
+       for(const row of candidate.buyerDiscovery?.pool||[]){const person=own.get(String(row?.id));if(!person)continue;
+         for(const field of ['kept','keptAt','flowSelected','flowConfirmEmail','flowConfirmPhone','flowEmailCompletedFor','flowPhoneCompletedFor'])if(Object.prototype.hasOwnProperty.call(person,field))row[field]=person[field];else delete row[field];}}
+      const profile={decisionMakers:roles||candidate.buyerRoles},saved=LeadIntelDiscovery.mergeBuyerPool([...(candidate.people||[]),...(candidate.buyerDiscovery?.pool||[])],candidate.buyerDiscovery?.companyContacts||[],profile);
+      if(candidate.buyerRolesChanged&&LeadIntelDiscovery.canReassessSavedBuyerRoles(candidate,saved,profile))candidate.buyerRolesChanged=false;
+      // Sparse pool checkpoints may omit this derived assessment. Reconcile it
+      // only against the exact retained owner, never another person or company.
+      for(const person of saved){
+        const previous=retainedReceipts.filter(row=>String(row.id)===String(person.id)&&LeadIntelDiscovery.buyerResearchIdentityKey(candidate,row)===LeadIntelDiscovery.buyerResearchIdentityKey(candidate,person)&&String(row.publicNameUrl||'')===String(person.publicNameUrl||''));
+        if(previous.length===1)person.buyerQualification=LeadIntelDiscovery.retainedBuyerQualification({...person,buyerQualification:previous[0].buyerQualification},profile,candidate);
+      }
+      const visible=LeadIntelDiscovery.retainBuyerIdentities(saved,profile,candidate),ids=new Set(visible.map(person=>String(person.id)));
+      candidate.people=[...visible,...(candidate.people||[]).filter(person=>!ids.has(String(person.id))&&LeadIntelDiscovery.hasFullBuyerName(person.publicName||person.name)&&person.identityStatus!=='pending'&&!LeadIntelDiscovery.publicationRole(person.title))].slice(0,10);
+      LeadIntelDiscovery.restoreBuyerResearchReceipts(candidate,retainedReceipts);
+      // Keep an assessment's clock whenever any stored copy of the same person agrees with the
+      // fresh result in full. One person can be stored more than once under one id (a register
+      // row and a LinkedIn row); requiring exactly one copy re-stamped the CEO on every load.
+      for(const person of candidate.people){
+        const copies=retainedReceipts.filter(row=>row.buyerQualification&&String(row.id)===String(person.id)&&LeadIntelDiscovery.buyerResearchIdentityKey(candidate,row)===LeadIntelDiscovery.buyerResearchIdentityKey(candidate,person)&&String(row.publicNameUrl||'')===String(person.publicNameUrl||''));
+        for(const copy of copies){const kept=LeadIntelDiscovery.retainedBuyerQualification({...person,buyerQualification:copy.buyerQualification},profile,candidate);if(kept===copy.buyerQualification){person.buyerQualification=kept;break;}}
+      }
+  }
+  return state;
+}
+let canonicalDiscoveryCache={stored:null,storedForm:null,raw:null,rawForm:null};
 function saveDiscovery(){
   // CRM hydration on every page load calls this with an unchanged section. Rewriting it
   // re-encodes the whole section on the main thread and raises workspace-dirty, which sends
   // an identical PUT, bumps the server version and makes other tabs reload on their next save.
-  const next=JSON.stringify(discovery);
-  if(localStorage.getItem(DISCOVERY_STORAGE_KEY)!==next){localStorage.setItem(DISCOVERY_STORAGE_KEY,next);window.dispatchEvent?.(new CustomEvent("leadintel:workspace-dirty"));}
+  // "Unchanged" means unchanged once loaded: boot writers re-add shape that loading removes
+  // (sparse run checkpoints, merged duplicate people), and a byte compare saved that on every
+  // reload (15 Dec). Both copies are compared in their canonical (loaded) form; each form is
+  // cached by its text because one pass costs ~0.5 s on a 5 MB workspace.
+  const raw=JSON.stringify(discovery),stored=localStorage.getItem(DISCOVERY_STORAGE_KEY);
+  if(stored!==raw){
+    const cache=canonicalDiscoveryCache,form=text=>JSON.stringify(canonicalDiscovery(JSON.parse(text)));
+    if(cache.raw!==raw)Object.assign(cache,{raw,rawForm:form(raw)});
+    // The last copy this tab loaded or wrote is its baseline. Another tab may
+    // have saved newer choices (or cleared storage) since then. Never promote
+    // an idle render over that edit, even on repeated refresh callbacks.
+    const idle=cache.storedForm!=null&&cache.rawForm===cache.storedForm;
+    if(!idle){
+      const workspace=localStorage.getItem('leadintel_customer_v2_workspace');
+      const current=stored===cache.stored?cache.storedForm:stored==null?null:form(stored);
+      const stop=()=>{
+        const message='Workspace changed in another tab. This edit was not saved. Keep this tab open and review both versions.';
+        if(typeof showToast==='function')showToast(message);
+        throw Object.assign(new Error(message),{code:'DISCOVERY_EDIT_CONFLICT'});
+      };
+      if(cache.workspace!==undefined&&cache.workspace!==workspace)stop();
+      let next=raw;
+      if(cache.storedForm!=null&&current!==cache.storedForm&&current!==cache.rawForm){
+        // Rebase only actual edits. Do not copy the other tab's values into
+        // live objects held by asynchronous research and UI handlers.
+        if(current==null||!window.LeadIntelWorkspaceSync?.merge)stop();
+        const section=text=>({discovery:JSON.parse(text)});
+        const merged=window.LeadIntelWorkspaceSync.merge(section(cache.storedForm),section(cache.rawForm),section(current));
+        if(!merged.safe)stop();
+        next=JSON.stringify(merged.payload.discovery);
+      }
+      if(cache.rawForm!==current&&next!==stored){
+        if(localStorage.getItem(DISCOVERY_STORAGE_KEY)!==stored)stop();
+        localStorage.setItem(DISCOVERY_STORAGE_KEY,next);
+        // Keep this tab's baseline separate after a merge, so its next edit
+        // is also reconciled against any fields only the other tab changed.
+        Object.assign(cache,{workspace,stored:next===raw?raw:undefined,storedForm:cache.rawForm});
+        window.dispatchEvent?.(new CustomEvent("leadintel:workspace-dirty"));
+      }else Object.assign(cache,{workspace,stored,storedForm:cache.rawForm});
+    }
+  }
   window.LeadIntelJourney?.refresh?.();
 }
 let clearCompanyResultsReturnFocus=null,clearCompanyResultsOwner=null;
@@ -308,6 +379,7 @@ function normalizedDiscoveryTarget(value,fallback=DEFAULT_DISCOVERY_TARGET){cons
 function selectedDiscoveryTarget(){const control=$("discovery-target-count");const custom=$("discovery-target-custom");const meta=loadMeta();if(control?.value==="custom")return normalizedDiscoveryTarget(custom?.value,normalizedDiscoveryTarget(meta.targetCount,DEFAULT_DISCOVERY_TARGET));return normalizedDiscoveryTarget(control?.value||meta.targetCount,DEFAULT_DISCOVERY_TARGET);}
 function persistDiscoveryTarget(){const control=$("discovery-target-count");const target=selectedDiscoveryTarget();saveMeta({...loadMeta(),companyGoal:'strong_fit',targetCount:target,targetMode:control?.value==="custom"?"custom":"preset"});window.LeadIntelJourney?.refresh?.();return target;}
 function resetLocalDownstreamState(){
+  if(typeof canonicalDiscoveryCache!=='undefined')canonicalDiscoveryCache={};
   discovery=LeadIntelDiscovery.normalizeDiscoveryState({});
   enrichmentResults.clear();enrichmentPending.clear();
   localStorage.removeItem(DISCOVERY_STORAGE_KEY);

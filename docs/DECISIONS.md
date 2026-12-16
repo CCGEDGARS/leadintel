@@ -2,6 +2,9 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-16 — Workspace saving (#1314)
+Retain the tab's own comparison baseline across idle callbacks even when shared storage changes. Preserve raw records on a meaningful write. No schema migration. Main ed061c7e also changed discovery-engine.js. Applied the PR hunks without dropping the newer headcount logic. Rollback by reverting the PR. Verify on a sanitized full workspace and check the authenticated revision before claiming production success.
+
 ## 2026-12-16 — Buyer review journey cleanup
 Job [152468004077](https://github.com/CCGEDGARS/leadintel/actions/runs/49523244254/job/152468004077) logged test 2 then silence until cancellation. The fixture close hook ran before browser close, so an incomplete request could keep server.close waiting on its own client. A launch failure also leaked the first server. Close the browser first, release held reads and close fixture connections on teardown. step5-fixture-close.test.mjs reproduces a blocked request body and now exits. This establishes a hang mechanism, not the socket state of the historical runner.
 
