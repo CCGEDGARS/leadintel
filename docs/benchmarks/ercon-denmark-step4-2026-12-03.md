@@ -53,6 +53,16 @@ Tier C — Danish steel contractors and fabricators with their own workshops. **
 | 20 | JKL Stålteknik | jklstaalteknik.dk — EN 1090-3 steel for construction |
 | 21 | Vinderup Kleinsmedie | vinderup-kleinsmedie.dk — works only as subcontractor to contractors; direct Ercon competitor, proposed **exclusion** |
 
+## Named exclusions
+
+These names supplement the two proposed exclusions in Tier C. Match normalized company names exactly. Other firms still require manual review.
+
+- Bravida Danmark
+- Wicotec Kirkebjerg
+- Kemp & Lauritzen
+- Stark
+- Bygma
+
 ## Why Denmark also tests the pipeline well
 
 - The November Step 4 failure case was a Denmark run (25 identified → 2 qualified), so this case measures whether that is fixed — on Ercon's own market.
