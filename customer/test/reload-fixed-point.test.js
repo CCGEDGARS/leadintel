@@ -205,3 +205,37 @@ test('three independent opens, one edit, offline retry and fresh read',async()=>
  await assert.rejects(t.flush);assert.equal(JSON.parse(t.values.get(key)).selectedProspects[0].people.find(p=>p.name==='Bo Lund').kept,false);
  offline=false;await t.flush();assert.equal(puts,2);assert.equal((await tab()).buyer.kept,false);
 });
+test('simultaneous different buyer edits',()=>{
+ const first=pageHarness(),second=pageHarness(),key='discovery';
+ first.store.set(key,JSON.stringify({selectedProspects:[arnborgShape()]}));
+ second.ctx.localStorage=first.ctx.localStorage;
+ for(const tab of [first,second]){tab.ctx.window.LeadIntelWorkspaceSync=require('../workspace-sync.js');tab.ctx.discovery=tab.ctx.loadDiscovery()}
+ const people=tab=>tab.ctx.discovery.selectedProspects[0].people;
+ people(first).find(p=>p.name==='Bo Lund').kept=true;
+ people(second).find(p=>p.name!=='Bo Lund').kept=true;
+ first.ctx.saveDiscovery();second.ctx.saveDiscovery();
+ const reopened=first.ctx.loadDiscovery().selectedProspects[0].people;
+ assert.equal(reopened.filter(p=>p.kept).length,2)
+})
+test('a stale edit cannot replace another workspace or an overlapping manual edit',()=>{
+ const first=pageHarness(),second=pageHarness(),key='discovery';
+ first.store.set(key,JSON.stringify({selectedProspects:[arnborgShape()]}));
+ first.store.set('leadintel_customer_v2_workspace','one');
+ second.ctx.localStorage=first.ctx.localStorage;
+ for(const tab of [first,second]){
+  tab.ctx.window.LeadIntelWorkspaceSync=require('../workspace-sync.js');
+  tab.ctx.discovery=tab.ctx.loadDiscovery();
+ }
+ const bo=tab=>tab.ctx.discovery.selectedProspects[0].people.find(p=>p.name==='Bo Lund');
+ for(const tab of [first,second])bo(tab).publicPhoneUrl='https://example.dk/team';
+ bo(first).publicPhone='+45 11111111';first.ctx.saveDiscovery();
+ const stored=first.store.get(key);
+ bo(second).publicPhone='+45 22222222';
+ assert.throws(()=>second.ctx.saveDiscovery(),{code:'DISCOVERY_EDIT_CONFLICT'});
+ assert.equal(first.store.get(key),stored);
+ assert.equal(bo(second).publicPhone,'+45 22222222');
+ first.store.set('leadintel_customer_v2_workspace','two');
+ bo(first).kept=true;
+ assert.throws(()=>first.ctx.saveDiscovery(),{code:'DISCOVERY_EDIT_CONFLICT'});
+ assert.equal(first.store.get(key),stored);
+});

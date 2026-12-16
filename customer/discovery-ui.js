@@ -169,7 +169,8 @@ function recoverUnchangedCompanyResearch(value,meta,current,main){
 function loadDiscovery(){try{const stored=localStorage.getItem(DISCOVERY_STORAGE_KEY),parsed=JSON.parse(stored||"{}"),recovered=canonicalDiscovery(parsed);
     // The loaded form is the stored copy's canonical form at load time (assessment clocks included),
     // so the first save after a reload compares against exactly what this load produced.
-    if(stored!=null)Object.assign(canonicalDiscoveryCache,{stored,storedForm:JSON.stringify(recovered)});
+    Object.assign(canonicalDiscoveryCache,{stored,storedForm:stored==null?null:JSON.stringify(recovered),
+      workspace:localStorage.getItem('leadintel_customer_v2_workspace'),raw:null,rawForm:null});
     recoveredInterruptedRun=parsed?.status==="running"&&recovered.status!=="running";for(const candidate of recovered.selectedProspects||[]){
       if(candidate.publicContactStatus==="loading")candidate.publicContactStatus="idle";
       // A buyer search persisted as "loading" with no run in flight (page reload or a crash) must not block the stage forever.
@@ -272,12 +273,32 @@ function saveDiscovery(){
     // an idle render over that edit, even on repeated refresh callbacks.
     const idle=cache.storedForm!=null&&cache.rawForm===cache.storedForm;
     if(!idle){
+      const workspace=localStorage.getItem('leadintel_customer_v2_workspace');
       const current=stored===cache.stored?cache.storedForm:stored==null?null:form(stored);
-      if(cache.rawForm!==current){
-        localStorage.setItem(DISCOVERY_STORAGE_KEY,raw);
-        Object.assign(cache,{stored:raw,storedForm:cache.rawForm});
+      const stop=()=>{
+        const message='Workspace changed in another tab. This edit was not saved. Keep this tab open and review both versions.';
+        if(typeof showToast==='function')showToast(message);
+        throw Object.assign(new Error(message),{code:'DISCOVERY_EDIT_CONFLICT'});
+      };
+      if(cache.workspace!==undefined&&cache.workspace!==workspace)stop();
+      let next=raw;
+      if(cache.storedForm!=null&&current!==cache.storedForm&&current!==cache.rawForm){
+        // Rebase only actual edits. Do not copy the other tab's values into
+        // live objects held by asynchronous research and UI handlers.
+        if(current==null||!window.LeadIntelWorkspaceSync?.merge)stop();
+        const section=text=>({discovery:JSON.parse(text)});
+        const merged=window.LeadIntelWorkspaceSync.merge(section(cache.storedForm),section(cache.rawForm),section(current));
+        if(!merged.safe)stop();
+        next=JSON.stringify(merged.payload.discovery);
+      }
+      if(cache.rawForm!==current&&next!==stored){
+        if(localStorage.getItem(DISCOVERY_STORAGE_KEY)!==stored)stop();
+        localStorage.setItem(DISCOVERY_STORAGE_KEY,next);
+        // Keep this tab's baseline separate after a merge, so its next edit
+        // is also reconciled against any fields only the other tab changed.
+        Object.assign(cache,{workspace,stored:next===raw?raw:undefined,storedForm:cache.rawForm});
         window.dispatchEvent?.(new CustomEvent("leadintel:workspace-dirty"));
-      }else Object.assign(cache,{stored,storedForm:current});
+      }else Object.assign(cache,{workspace,stored,storedForm:cache.rawForm});
     }
   }
   window.LeadIntelJourney?.refresh?.();
@@ -358,6 +379,7 @@ function normalizedDiscoveryTarget(value,fallback=DEFAULT_DISCOVERY_TARGET){cons
 function selectedDiscoveryTarget(){const control=$("discovery-target-count");const custom=$("discovery-target-custom");const meta=loadMeta();if(control?.value==="custom")return normalizedDiscoveryTarget(custom?.value,normalizedDiscoveryTarget(meta.targetCount,DEFAULT_DISCOVERY_TARGET));return normalizedDiscoveryTarget(control?.value||meta.targetCount,DEFAULT_DISCOVERY_TARGET);}
 function persistDiscoveryTarget(){const control=$("discovery-target-count");const target=selectedDiscoveryTarget();saveMeta({...loadMeta(),companyGoal:'strong_fit',targetCount:target,targetMode:control?.value==="custom"?"custom":"preset"});window.LeadIntelJourney?.refresh?.();return target;}
 function resetLocalDownstreamState(){
+  if(typeof canonicalDiscoveryCache!=='undefined')canonicalDiscoveryCache={};
   discovery=LeadIntelDiscovery.normalizeDiscoveryState({});
   enrichmentResults.clear();enrichmentPending.clear();
   localStorage.removeItem(DISCOVERY_STORAGE_KEY);
