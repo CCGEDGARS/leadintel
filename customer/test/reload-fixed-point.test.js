@@ -146,3 +146,62 @@ test('loading twice equals loading once for a row whose register source is dropp
  assert.equal(JSON.stringify(D.normalizeDiscoveryState(JSON.parse(once))),once);
  assert.equal(JSON.parse(once).selectedProspects[0].people[0].companyContactSource,'');
 });
+
+test('an idle stale tab must not roll back a newer Keep edit or recreate a cleared section',()=>{
+ const first=pageHarness(),stale=pageHarness(),key='discovery';
+ first.store.set(key,JSON.stringify({selectedProspects:[arnborgShape()]}));
+ stale.ctx.localStorage=first.ctx.localStorage;
+ for(const tab of [first,stale])tab.ctx.discovery=tab.ctx.loadDiscovery();
+ first.ctx.discovery.selectedProspects[0].people.find(p=>p.name==='Bo Lund').kept=true;
+ first.ctx.saveDiscovery();
+ const edited=first.store.get(key);
+ assert.equal(JSON.parse(edited).selectedProspects[0].people.find(p=>p.name==='Bo Lund').kept,true);
+ for(let i=0;i<2;i++){
+  stale.ctx.discovery.selectedProspects[0].buyerDiscovery.pool=arnborgShape().buyerDiscovery.pool;
+  stale.ctx.saveDiscovery();
+  assert.equal(first.writes,1,'idle writer rolled back the other tab');
+  assert.equal(first.store.get(key),edited);
+ }
+ first.store.delete(key);
+ stale.ctx.saveDiscovery();
+ assert.equal(first.store.has(key),false);
+ assert.equal(stale.dirty,0);
+});
+
+// Independent JS contexts with the real persistence controller and server bridge.
+// Transport is controlled. Flush only when the controller finds a pending edit.
+test('three independent opens, one edit, offline retry and fresh read',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const key='leadintel_customer_v2_discovery',main={website:'https://seller.example'};
+ let version=3,puts=0,offline=false,payload={main,discovery:{selectedProspects:[arnborgShape()]},outreach:{},delivery:{},meta:{discovery:{}}};
+ const fetchImpl=async(input,opts)=>{
+  assert.equal(opts.method,'PUT');if(offline)throw Error('offline');
+  const body=JSON.parse(opts.body);assert.equal(body.version,version);puts++;payload=body.payload;return Response.json({saved:true,version:++version});
+ };
+ async function tab(){
+  const values=new Map([['leadintel_customer_v2_workspace','w1']]);
+ const events=[],timers=new Map();let id=0;
+ const storage={getItem:key=>values.get(key)??null,setItem(key,value){values.set(key,String(value));},removeItem:key=>values.delete(key)};
+ const root={console,URL,Request,Response,Headers,FormData,Blob,Date,Promise,localStorage:storage,sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},location:{href:'https://leadintel.ccgroup.lv/customer/',reload(){events.push('reload');}},fetch:fetchImpl,document:{readyState:'loading',getElementById:()=>null,querySelector:()=>null,addEventListener(){}},addEventListener(){},dispatchEvent:e=>events.push(e.type),setTimeout(fn){timers.set(++id,fn);return id;},clearTimeout:id=>timers.delete(id),CustomEvent:class{constructor(type){this.type=type;}}};
+  root.window=root;root.globalThis=root;
+  for(const name of ['workspace-sync','workspace-persistence','server-bridge']){
+   vm.runInNewContext(fs.readFileSync(require.resolve('../'+name+'.js'),'utf8'),root);
+  }
+  Object.assign(root.LeadIntelServerBridge,{ready:true,workspace:{id:"w1"},session:{authenticated:true},stateVersion:version,conflict:false,conflictState:null});
+  values.set('leadintel_customer_v2_state',JSON.stringify(main));values.set(key,JSON.stringify(payload.discovery));
+  const wp=root.LeadIntelWorkspacePersistence;
+  await wp.snapshotFromServerPayload(payload,{workspaceId:'w1',version,localData:wp.currentWorkspaceData(),dirty:false});
+  const {ctx}=pageHarness();ctx.DISCOVERY_STORAGE_KEY=key;ctx.localStorage=root.localStorage;
+  ctx.discovery=ctx.loadDiscovery();
+  ctx.discovery.selectedProspects[0].buyerDiscovery.pool=arnborgShape().buyerDiscovery.pool;
+  const flush=async()=>{ctx.saveDiscovery();if(wp.hasUnsavedChanges())await root.LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true})};
+  const buyer=ctx.discovery.selectedProspects[0].people.find(p=>p.name==='Bo Lund');
+  return {buyer,flush,values};
+ }
+ for(let i=0;i<3;i++){let t=await tab();await t.flush()}
+ assert.equal(puts,0);assert.equal(version,3);
+ let t=await tab();t.buyer.kept=true;await t.flush();await t.flush();assert.equal(puts,1);assert.equal(version,4);
+ t=await tab();assert.equal(t.buyer.kept,true);t.buyer.kept=false;offline=true;
+ await assert.rejects(t.flush);assert.equal(JSON.parse(t.values.get(key)).selectedProspects[0].people.find(p=>p.name==='Bo Lund').kept,false);
+ offline=false;await t.flush();assert.equal(puts,2);assert.equal((await tab()).buyer.kept,false);
+});

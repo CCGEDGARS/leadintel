@@ -2,6 +2,12 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-16 — Workspace saving (#1314)
+Retain the tab's own comparison baseline across idle callbacks even when shared storage changes. Preserve raw records on a meaningful write. No schema migration. Main ed061c7e also changed discovery-engine.js. Applied the PR hunks without dropping the newer headcount logic. Rollback by reverting the PR. Verify on a sanitized full workspace and check the authenticated revision before claiming production success.
+
+## 2026-12-16 — Buyer review journey cleanup
+Job [152468004077](https://github.com/CCGEDGARS/leadintel/actions/runs/49523244254/job/152468004077) logged test 2 then silence until cancellation. The fixture close hook ran before browser close, so an incomplete request could keep server.close waiting on its own client. A launch failure also leaked the first server. Close the browser first, release held reads and close fixture connections on teardown. step5-fixture-close.test.mjs reproduces a blocked request body and now exits. This establishes a hang mechanism, not the socket state of the historical runner.
+
 ## 2026-12-10 — Scan buyers: a website that names nobody is a finding, not a failure
 - **Decided by:** Edgars' audit ask (10 Dec 2026); live check of nordisk-staal.dk showed the site publishes no named people anywhere, so "No readable staff cards" was correct but read as a broken scan.
 - **Decision:** when the staff-directory check completed and found no cards, the scan panel says the website was checked and publishes no staff names, and that listed people come from Apollo Free, the business register and public web search with their sources. The retry button stays, relabelled "Check the website again". A directory that could not be read keeps the original wording.
@@ -96,6 +102,9 @@ What was decided, by whom, and why. Newest first. Each entry links its PR or com
 - **Decided by:** Edgars (standing project rule: "company-list runs never interrupt before target or the $5 AI checkpoint"); implemented by Claude.
 - **Decision:** standard lists no longer pause at a three-AI-web-search cap or a 45-minute window. Each AI web search reserves a model-aware worst case on the $5 reasoning ledger and settles to its measured token usage plus the search fee, so spend has one checkpoint and is never overrun. Ask-LeadIntel tasks keep their bounded search cap and window. A typed operation limit, Pause, and genuine search exhaustion still end a run. Same-trade companies that subcontract, buy overflow capacity or hire in workforce are judged as buyers unless a supplied exclusion explicitly covers them (generic rule; Ercon's 3 Dec Tier C ruling is the case that showed it).
 - **Why:** with OpenAI/Anthropic/Gemini as main researcher every search is an AI web search, so the cap stopped runs after about three queries. Details: docs/project-state/2026-11-09-company-search-result-contract.md.
+### 2026-12-16 — First-plan coverage in company lists
+The single worker exhausted pending pages before searching again. Concurrent workers counted pending pages as sufficient even when all came from a few searches. In company-list-search-share.test.mjs the old workers used 3 and 4 of 10 searches respectively. For new profile lists with at least one place per initial query, collect the bounded plan first, then prioritize queries with the fewest unique keeps and active claims. Preserve follow-up origins across slices. This trades more early search calls for broader coverage within the same allowance. Controlled results reached 3 per search in both modes. Actual Denmark recall remains unmeasured.
+
 ## 9 December 2026 · Step 4 benchmark is scored by script, not by hand
 
 - **Decision:** `scripts/score-step4-benchmark.mjs` scores an exported Companies CSV against a frozen comparator in `docs/benchmarks/` (kept recall overall and by tier, exclusions that leaked through, misses, and companies outside the comparator listed for the manual precision check). It reads the comparator file as-is, so benchmark and code stay in separate PRs (manual §5).

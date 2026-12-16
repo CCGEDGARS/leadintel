@@ -265,16 +265,19 @@ function saveDiscovery(){
   // cached by its text because one pass costs ~0.5 s on a 5 MB workspace.
   const raw=JSON.stringify(discovery),stored=localStorage.getItem(DISCOVERY_STORAGE_KEY);
   if(stored!==raw){
-    let same=false;
-    if(stored!=null){
-      const cache=canonicalDiscoveryCache,form=text=>JSON.stringify(canonicalDiscovery(JSON.parse(text)));
-      if(cache.stored!==stored){cache.stored=stored;cache.storedForm=form(stored);}
-      if(cache.raw!==raw){cache.raw=raw;cache.rawForm=form(raw);}
-      same=cache.rawForm===cache.storedForm;
-    }
-    if(!same){
-      localStorage.setItem(DISCOVERY_STORAGE_KEY,raw);window.dispatchEvent?.(new CustomEvent("leadintel:workspace-dirty"));
-      const cache=canonicalDiscoveryCache;if(cache.raw===raw){cache.stored=raw;cache.storedForm=cache.rawForm;}
+    const cache=canonicalDiscoveryCache,form=text=>JSON.stringify(canonicalDiscovery(JSON.parse(text)));
+    if(cache.raw!==raw)Object.assign(cache,{raw,rawForm:form(raw)});
+    // The last copy this tab loaded or wrote is its baseline. Another tab may
+    // have saved newer choices (or cleared storage) since then. Never promote
+    // an idle render over that edit, even on repeated refresh callbacks.
+    const idle=cache.storedForm!=null&&cache.rawForm===cache.storedForm;
+    if(!idle){
+      const current=stored===cache.stored?cache.storedForm:stored==null?null:form(stored);
+      if(cache.rawForm!==current){
+        localStorage.setItem(DISCOVERY_STORAGE_KEY,raw);
+        Object.assign(cache,{stored:raw,storedForm:cache.rawForm});
+        window.dispatchEvent?.(new CustomEvent("leadintel:workspace-dirty"));
+      }else Object.assign(cache,{stored,storedForm:current});
     }
   }
   window.LeadIntelJourney?.refresh?.();

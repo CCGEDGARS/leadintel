@@ -88,7 +88,15 @@ export async function journeyFixture({durableWebsite=false,durableCopilot=false,
   await app.scheduled({cron:'* * * * *',scheduledTime:Date.now()},env,{waitUntil:p=>waits.push(p)},{runBuyerResearchJobs:async(scoped,options)=>{result=await runBuyerResearchJobs(scoped,{...options,jobId,maxJobs:1,windowMs:5000,services:{...services,...researchServices}});return result;},runWritingReferenceJobs:noop,runWorkspaceSkillJobs:noop,runCompanyMaterialJobs:noop,runLanguagePackJobs:noop});
   await Promise.all(waits);return result;
  }
- return {DB,env,origin,candidate,calls,externalCalls,providerCalls,runJobs:scheduledBuyerSlice,getState:()=>getCustomerState(env,workspaceId),holdOfficialRead(){let started,release;const began=new Promise(resolve=>started=resolve),wait=new Promise(resolve=>release=resolve);sourceGate={started,wait};return {began,release(){sourceGate=null;release();}};},async replace(payload,version){return putCustomerState(env,{workspaceId,userId:'storage-owner',expectedVersion:version,payload});},async close(){globalThis.fetch=originalFetch;await Promise.allSettled([...pending]);await new Promise(resolve=>server.close(resolve));DB.raw.close();}};
+ return {DB,env,origin,candidate,calls,externalCalls,providerCalls,runJobs:scheduledBuyerSlice,getState:()=>getCustomerState(env,workspaceId),holdOfficialRead(){let started,release;const began=new Promise(resolve=>started=resolve),wait=new Promise(resolve=>release=resolve);sourceGate={started,wait};return {began,release(){sourceGate=null;release();}};},async replace(payload,version){return putCustomerState(env,{workspaceId,userId:'storage-owner',expectedVersion:version,payload});},async close(){
+  // Stop admission first. server.close alone waits forever if a browser
+  // leaves an unfinished request body while the next hook owns the browser.
+  const closed=new Promise(resolve=>server.close(resolve));
+  server.closeAllConnections();
+  sourceGate?.release();
+  try{await Promise.allSettled([...pending]);await closed;}
+  finally{globalThis.fetch=originalFetch;DB.raw.close();}
+ }};
 }
 
 export async function loadPlaywright(){
