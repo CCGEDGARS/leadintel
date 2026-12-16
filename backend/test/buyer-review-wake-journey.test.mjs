@@ -3,10 +3,22 @@ import {journeyFixture,loadPlaywright,workspaceId,sessionToken,sourceText,source
 import {ready,settleInitialSave} from '../../scripts/verify-step5-journey.mjs';
 import {startBuyerJob} from '../src/buyer-research-store.js';import {sha256} from '../src/security.js';import {importAesKey,encryptSecret} from '../src/oauth.js';
 import app from '../src/app.js';import {runBuyerResearchJobs} from '../src/buyer-research-runner.js';
+// Node runs after hooks in registration order. Register cleanup immediately
+// after creating the fixture, including when browser launch itself fails.
+function ownBrowser(t,f){
+ let browser;
+ t.after(async()=>{
+  try{await browser?.close();}
+  finally{await f.close();}
+ });
+ return launched=>{browser=launched;return launched;};
+}
+
 test('an explicitly expanded final-stage job restores queued coverage and finishes native AI review after browser reopen',{timeout:90000},async t=>{
  try{await loadPlaywright();await fs.access(process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium');}catch(e){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw e;t.skip('Chromium unavailable; mandatory in Customer CI.');return;}
  const dir='/tmp/leadintel-buyer-review-wake';await fs.mkdir(dir,{recursive:true});let reviews=0;const f=await journeyFixture({durableJobs:true,roleReviewPending:true,externalFetch:async(input,options)=>{if(new URL(typeof input==='string'?input:input.url).hostname==='api.openai.com'){if(!String(options?.body).includes('Review only the supplied public evidence for identity'))return Response.json({error:{message:'Unrelated AI request deliberately unavailable in this fixture'}},{status:503});reviews++;return Response.json({output_text:JSON.stringify({reviewed_person_ids:['robert','alice'],findings:[],conflicts:[],summary:'Saved staff source reviewed.'}),usage:{}});}}});
- const {chromium}=await loadPlaywright(),browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});let context,page;const errors=[];
+ const own=ownBrowser(t,f);
+ const {chromium}=await loadPlaywright(),browser=own(await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']}));let context,page;const errors=[];
  const open=async()=>{context=await browser.newContext({viewport:{width:1440,height:1050}});await context.route('**/*',r=>new URL(r.request().url()).origin===f.origin?r.continue():r.abort());await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(f.origin+'/customer/',{waitUntil:'domcontentloaded'});await ready(page);await settleInitialSave(page);await page.evaluate(()=>showDiscoveryStep('buyers'));};
  try{
   const job=await startBuyerJob(f.env,workspaceId,{id:'storage-owner',role:'owner',sessionTokenHash:await sha256(sessionToken)},{candidate:f.candidate,peopleFirst:true,freeDiscovery:true});f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='identities',status='needs_review',input_json=json_set(json_remove(input_json,'$.emailWaterfallVersion'),'$.apolloIdentityVersion',1),diagnostic_json='[{\"code\":\"free_discovery_finished\"}]' WHERE id=?").run(job.id);
@@ -27,7 +39,7 @@ test('an explicitly expanded final-stage job restores queued coverage and finish
   const reviewReceipts=after.filter(task=>task.phase==='review'&&task.request_value.startsWith('Full research review · '));
   assert.equal(reviewReceipts.length,1);assert.equal(reviewReceipts[0].attempts,1);assert.equal(reviewReceipts[0].status,'complete');
   assert.deepEqual(after.filter(task=>task.task_key!==reviewReceipts[0].task_key),receipts);assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM crm_enrichment_requests').get().n,0);assert.deepEqual(errors,[]);await page.screenshot({path:dir+'/reviewed.png',fullPage:true});await fs.writeFile(dir+'/result.json',JSON.stringify({sameJob:true,savedChecks:129,sourceReplays:0,queuedHasNoExecutingStage:true,freshReopen:true,nativeReviewCalls:reviews,wholeQualityApproved:false,paidContactCalls:0,pageErrors:errors},null,2));
- }catch(e){await page?.screenshot({path:dir+'/failure.png',fullPage:true}).catch(()=>{});throw e;}finally{await context?.close();await browser.close();await f.close();}
+ }catch(e){await page?.screenshot({path:dir+'/failure.png',fullPage:true}).catch(()=>{});throw e;}finally{await context?.close();}
 });
 
 test('reopening a running official-source job shows saved names without completing identity or contact checks',{timeout:90000},async t=>{
@@ -35,13 +47,12 @@ test('reopening a running official-source job shows saved names without completi
  try{({chromium}=await loadPlaywright());await fs.access(process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium');}
  catch(error){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw error;t.skip('Chromium unavailable');return;}
  const f=await journeyFixture({durableJobs:true,roleReviewPending:true,incompleteDossier:true});
- t.after(()=>f.close());
+ const own=ownBrowser(t,f);
  const job=await startBuyerJob(f.env,workspaceId,{id:'storage-owner',sessionTokenHash:await sha256(sessionToken)},{candidate:f.candidate});
  f.DB.raw.prepare("UPDATE buyer_research_jobs SET status='running',lease_token='test-worker',lease_until=? WHERE id=?").run(Date.now()+180000,job.id);
  const insert=f.DB.raw.prepare("INSERT INTO buyer_research_tasks(job_id,task_key,kind,phase,request_value,status,attempts,result_json) VALUES(?,?,'search','official',?,'complete',1,'{\"rows\":[]}')");
  for(let i=0;i<42;i++)insert.run(job.id,'receipt-'+i,'Completed source check '+i);
- const browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
- t.after(()=>browser.close());
+ const browser=own(await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']}));
  const context=await browser.newContext();
  await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.continue():route.abort());
  await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
@@ -81,7 +92,7 @@ test('Step 5 can finish a saved identity search under free-only policy and reope
    failures.push({domain,names,cap:options.maxCredits});throw Error('Controlled finder outage');
   }
  }});
- t.after(()=>f.close());
+ const own=ownBrowser(t,f);
  f.DB.raw.prepare("INSERT INTO workspace_research_settings(workspace_id,full_research_policy) VALUES(?,'free_only') ON CONFLICT(workspace_id) DO UPDATE SET full_research_policy='free_only'").run(workspaceId);
  const job=await startBuyerJob(f.env,workspaceId,{id:'storage-owner',role:'owner',sessionTokenHash:await sha256(sessionToken)},{candidate:f.candidate,peopleFirst:true,freeDiscovery:true});
  const row=()=>f.DB.raw.prepare('SELECT * FROM buyer_research_jobs WHERE id=?').get(job.id);
@@ -94,7 +105,7 @@ test('Step 5 can finish a saved identity search under free-only policy and reope
  await finish();
  const reads=()=>f.DB.raw.prepare("SELECT task_key,attempts,updated_at FROM buyer_research_tasks WHERE job_id=? AND kind='read' AND phase='official' AND status='complete' ORDER BY task_key").all(job.id);
  const before=reads();assert.ok(before.length>0);
- const browser=await chromium.launch({executablePath,args:['--no-sandbox']});t.after(()=>browser.close());
+ const browser=own(await chromium.launch({executablePath,args:['--no-sandbox']}));
  const context=await browser.newContext();await context.route('**/*',r=>new URL(r.request().url()).origin===f.origin?r.continue():r.abort());
  await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);const page=await context.newPage();
  async function open(){

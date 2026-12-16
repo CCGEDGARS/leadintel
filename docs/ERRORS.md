@@ -2,6 +2,9 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-16 — Buyer review journey cleanup
+Job [152468004077](https://github.com/CCGEDGARS/leadintel/actions/runs/49523244254/job/152468004077) logged test 2 then silence until cancellation. The fixture close hook ran before browser close, so an incomplete request could keep server.close waiting on its own client. A launch failure also leaked the first server. Close the browser first, release held reads and close fixture connections on teardown. step5-fixture-close.test.mjs reproduces a blocked request body and now exits. This establishes a hang mechanism, not the socket state of the historical runner.
+
 ## 2026-12-13 — Step 4 read a company's own site as an empty list of companies (run 7)
 - **Symptom:** Denmark run 7 (dfde3f97, 27/30, recall 4/18) never assessed Per Aarsleff. aarsleff.com/about and /expertise were refused as `company_or_website_missing`, and the new answer field read "no company, no website, 0 listed, no gaps". 29 refusals had this shape.
 - **Cause:** the list-page instruction (`listedCompanies`) lets the model return company:"" with listed:[]. On a large contractor's own pages, which name projects and subsidiaries, the model took that branch and named nobody.
