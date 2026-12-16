@@ -10,7 +10,7 @@
 //
 // Reports:
 //   kept recall       comparator targets in the exported list / comparator targets
-//   excluded leaks    comparator entries marked "proposed exclusion" that were kept
+//   excluded leaks    named exclusions and proposed exclusions that were kept
 //   misses            targets the run did not keep, by tier
 //   extras            kept companies outside the comparator: precision needs a
 //                     manual fit check of each (the script never guesses fit)
@@ -45,8 +45,19 @@ const PRESS = new Set(['dagensbyggeri.dk', 'byensejendom.dk', 'scrap.io', 'stray
 
 export function parseComparator(markdown) {
   const entries = [];
-  let tier = '';
+  let tier = '', exclusions = false;
+  const named = new Set();
   for (const line of markdown.split(/\r?\n/)) {
+    if (/^##\s/.test(line)) exclusions = line.trim() === '## Named exclusions';
+    if (exclusions) {
+      const name = line.match(/^-\s+(.+)/)?.[1].trim();
+      const key = normName(name);
+      if (key && !named.has(key)) {
+        named.add(key);
+        entries.push({ id: 'excluded-' + key, name, key, domains: [], exclusion: true, exact: true });
+      }
+      continue;
+    }
     const heading = line.match(/^Tier\s+([A-Z])\b/);
     if (heading) { tier = heading[1]; continue; }
     const row = line.match(/^\|\s*(\d+)\s*\|\s*([^|]+?)\s*\|\s*([^|]*?)\s*\|\s*$/);
@@ -99,6 +110,7 @@ function matches(entry, kept) {
   if (d && entry.domains.includes(d)) return true;
   const k = normName(kept.company);
   if (!k) return false;
+  if (entry.exact) return k === entry.key;
   const wrap = s => ' ' + s + ' ';
   for (const key of entry.keys || [entry.key]) {
     if (!key) continue;
