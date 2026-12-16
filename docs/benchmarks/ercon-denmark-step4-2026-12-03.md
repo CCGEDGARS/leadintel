@@ -25,8 +25,8 @@ Tier A — total/general contractors that buy steel packages per project (source
 | 4 | Nordstern | dagensbyggeri.dk top-10 |
 | 5 | A. Enggaard | enggaard.dk; scrap.io overview table |
 | 6 | Pihl & Søn | byensejendom.dk top-10 ("højdespringer") |
-| 7 | KPC | byensejendom.dk top-10 |
-| 8 | Davidsen Partnere | byensejendom.dk top-10 |
+| 7 | ~~KPC~~ | byensejendom.dk top-10 — **removed 16 Dec 2026** (owner OK): KPC and CASA became Nordstern on 1 Oct 2022 (row 4). KPC Herning ApS, CVR 31179742, is dissolved after merger. A run that keeps Nordstern has found KPC. |
+| 8 | ~~Davidsen Partnere~~ | byensejendom.dk top-10 — **removed 16 Dec 2026** (owner OK): Davidsen Partnere A/S, CVR 10498899, went bankrupt in 2010 and was dissolved on 27 Nov 2018. |
 
 Note: the giants have heavy procurement departments and long decision paths (a point the trade coverage itself makes), so Tier B is Ercon's sweet spot; Tier A still counts for recall because they buy the most steel.
 
@@ -47,7 +47,7 @@ Tier C — Danish steel contractors and fabricators with their own workshops. **
 | # | Company | Evidence |
 |---|---|---|
 | 16 | DS Stålkonstruktion | ds-staal.dk — "Nordens største stålproducent"; proposed **exclusion** (the benchmark checks Step 4 excludes it for the right reason) |
-| 17 | ~~CPH Steel~~ | cphsteel.dk — **removed 12 Dec 2026** (owner OK): CPH Steel A/S was renamed Smeden 2026 A/S (CVR 31767024) and declared bankrupt on 5 Aug 2026. A run that shows it as bankrupt or skips it is correct. Tier C now has 3 targets, the whole list 18. |
+| 17 | ~~CPH Steel~~ | cphsteel.dk — **removed 12 Dec 2026** (owner OK): CPH Steel A/S was renamed Smeden 2026 A/S (CVR 31767024) and declared bankrupt on 5 Aug 2026. A run that shows it as bankrupt or skips it is correct. Tier C now has 3 targets, the whole list 18. After the 16 Dec 2026 removals (rows 7 and 8) the whole list is 16. |
 | 18 | Rala Steel | ralasteel.dk — EN 1090-1 subcontractor of building steel |
 | 19 | JT Stål | jtstaal.dk |
 | 20 | JKL Stålteknik | jklstaalteknik.dk — EN 1090-3 steel for construction |
