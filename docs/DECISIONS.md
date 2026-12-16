@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-16 — Optional events in profile grading (audit 07)
+
+Core and lookalike fit comes from documented operations. Missing optional events earn no bonus and should not lower fit. A contradictory review may be reconsidered once per task under normal accounting. Keep required signals, triggers, opportunities, explicit refusals and mixed evidence gaps protected. No automatic promotion or change to contact rights. Ported the approach from [#1318](https://github.com/CCGEDGARS/leadintel/pull/1318) onto cba3f76 with stricter handling of mixed reasons.
+
 ## 2026-12-16 — Use employee count and turnover as references only (audit 06)
 
 Edgars confirmed on 16 December that both figures are optional. [#1328](https://github.com/CCGEDGARS/leadintel/pull/1328) keeps them visible without changing score, order or eligibility, including legacy Q04 exclusions. Leave unspecified currencies unknown. Preserve independent requirements and sending permissions. No rewrite of saved records. See the [Ercon review](benchmarks/ercon-denmark-targeting-2026-12-16.md) for all 18 cases.

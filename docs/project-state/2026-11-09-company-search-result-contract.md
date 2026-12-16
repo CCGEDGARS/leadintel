@@ -20,6 +20,11 @@ Required behavior:
 
 Acceptance must record code checks, exact-release proof and authenticated UI evidence separately. Use controlled provider fixtures for regression work. Do not spend another paid research run solely to repeat deterministic tests or export private workspace detail to prove a label change.
 
+
+## 16 December 2026 — Optional events in Step 4
+
+For core and lookalike lists with signals off or boosted, allow one metered review of the existing pages when a missing dated event alone explains a gap or low profile grade. Persist the retry on the task. Keep the original reason in the review log and require the new review to clear all ordinary gates. A required signal, trigger-led or opportunity-led search does not use this correction. No migration or retroactive change to completed lists.
+
 ## 10 November acquisition amendment
 
 See `2026-11-10-company-research-yield-audit.md`. Normal discovery now explicitly targets strong-fit (80+) companies; lower-score checked results still remain available for manual selection. Deliberate saved-target rechecks and campaign checks retain their checked-company completion semantics. Keep the goal and its actual count in the page and journey model consistent. Use fresh saved operating evidence before another web request, country/operations queries for static gaps, small complete acquisition/fit batches and a request-scoped deduplicated operation ledger. Earlier runs without receipts display aggregate totals only. Whole-request spending must be compared with whole-request counters, never the last-pass website count.
