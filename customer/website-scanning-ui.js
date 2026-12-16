@@ -47,7 +47,7 @@ function mount(){const step=$('step-2');if(!step)return;if(!$('website-scanning-
  $('website-scanning-close').onclick=async()=>{if(root.LeadIntelDiscoveryUI?.confirmWebsiteBuyerClose&&!await root.LeadIntelDiscoveryUI.confirmWebsiteBuyerClose())return;if(mode==='monitor'&&!$('monitoring-settings')?.hidden){$('close-monitoring-settings')?.click();if(!$('monitoring-settings')?.hidden)return;}close();};
  card.addEventListener('click',event=>{const toggle=event.target.closest('[data-scan-mode]');if(toggle){closeContacts();mode=toggle.dataset.scanMode;render();if(mode==='monitor'){if($('monitoring-settings')?.hidden)$('toggle-monitoring-settings')?.click();root.dispatchEvent(new root.CustomEvent('leadintel:monitoring-opened'));}return;}const action=event.target.closest('[data-scan-action]');if(action)void act(action.dataset.scanAction,action.dataset.rowId,action);});
  card.addEventListener('input',event=>{if(event.target.id==='website-scanning-url'){urlDraft=event.target.value;}if(event.target.id==='website-scanning-name')nameDraft=event.target.value;});
- card.addEventListener('change',event=>{const node=event.target;if(node.id==='website-scanning-history'){if(busy)return;void openSavedScan(node.value);return;}if(node.id==='website-scanning-fit'&&snapshot){snapshot.fitOnly=node.value==='matching';persist();render();return;}const id=node.dataset.scanSelected||node.dataset.scanWebsite||node.dataset.scanName;if(!id||!snapshot||busy)return;const row=snapshot.rows.find(r=>r.id===id);if(!row)return;if(node.dataset.scanSelected){closeContacts();row.selected=node.checked;}else{if(node.dataset.scanWebsite)row.website=S.safeUrl(node.value);if(node.dataset.scanName)row.name=node.value.trim().slice(0,180);row.identityStatus='unchecked';row.identityUrl='';row.identityEvidence='Company identity edited. Check the website again before importing.';row.crmId='';row.assessment=null;row.officialText='';row.brief=null;row.deepPages=[];row.fitLinks=[];row.description='';row.descriptionQuote='';row.descriptionSourceUrl='';row.contactsJobId='';row.rankedBuyers=false;closeContacts();}persist();render();});
+ card.addEventListener('change',event=>{const node=event.target;if(node.id==='website-scanning-history'){if(busy)return;void openSavedScan(node.value);return;}if(node.id==='website-scanning-fit'&&snapshot){snapshot.fitOnly=node.value==='matching';persist();render();return;}const id=node.dataset.scanSelected||node.dataset.scanWebsite||node.dataset.scanName;if(!id||!snapshot||busy)return;const row=snapshot.rows.find(r=>r.id===id);if(!row)return;if(node.dataset.scanSelected){closeContacts();row.selected=node.checked;}else{if(node.dataset.scanWebsite)row.website=S.safeUrl(node.value);if(node.dataset.scanName)row.name=node.value.trim().slice(0,180);row.identityStatus='unchecked';row.identityUrl='';row.identityEvidence='Company identity edited. Check the website again before importing.';row.crmId='';row.assessment=null;row.officialText='';row.brief=null;row.deepPages=[];row.fitLinks=[];row.register=null;row.description='';row.descriptionQuote='';row.descriptionSourceUrl='';row.contactsJobId='';row.rankedBuyers=false;closeContacts();}persist();render();});
  }
  const card=$('website-scanning-card'),ref=step.querySelector('[data-reference-intelligence-card]'),home=$('campaign-planning-host');if(ref&&ref.nextElementSibling!==card)ref.after(card);else if(!ref&&home&&card.nextElementSibling!==home)home.before(card);
  const monitoring=$('monitoring-panel');if(monitoring&&monitoring.parentElement!==$('website-scanning-monitor'))$('website-scanning-monitor').append(monitoring);
@@ -66,6 +66,20 @@ function scanProfile(main=read()){
  const profile=root.LeadIntelDiscoveryUI.companyQualificationProfile(main);
  return profile.priorityOffers&&profile.idealCustomer?profile:null;
 }
+// The register line sits beside the score: what the official register says, or plainly that the lookup failed.
+function registerHtml(row){
+ const r=row.register;
+ if(!r||S.domain(r.website)!==S.domain(row.website))return S.registerMarket(row,read().targetMarkets||[])&&row.identityStatus==='verified'?'<p class="website-scan-register" data-register-status="pending"><strong>CVR register</strong> · not checked yet. Check company fit runs it.</p>':'';
+ const link=root.LeadIntelDiscovery.registerEntryUrl?.(r)||'';
+ const a=S.safeUrl(link)?' <a href="'+esc(S.safeUrl(link))+'" target="_blank" rel="noopener noreferrer">CVR entry ↗</a>':'';
+ if(r.status==='found'){
+   const e=r.employees,staff=e?(Number.isFinite(e.count)?e.count+' employees':Number.isFinite(e.min)?'at least '+e.min+' employees (largest group company)':''):'no employee count registered';
+   const parts=['CVR '+r.id,r.name,r.active?'active':'not active'+(r.statusLabel?' ('+r.statusLabel.toLowerCase()+')':''),staff,r.industry?'industry '+r.industry.code+(r.industry.label?' '+r.industry.label:''):'',r.founded?'registered '+r.founded:''].filter(Boolean);
+   return '<p class="website-scan-register" data-register-status="found"><strong>CVR register</strong> · '+esc(parts.join(' · '))+a+'</p>';
+ }
+ const why={not_found:'no company with this name is registered in CVR.',ambiguous:'several CVR entries match this name; none was chosen.',unavailable:'the register could not be reached. Check company fit retries it.',unsupported:'no register adapter for this market.',failed:'lookup failed'+(r.reason?' · '+r.reason:'')+'. Check company fit retries it.'}[r.status]||'';
+ return '<p class="website-scan-register" data-register-status="'+esc(r.status)+'"><strong>CVR register'+(['unavailable','failed'].includes(r.status)?' check failed':'')+'</strong> · '+esc(why)+'</p>';
+}
 function fitHtml(row,key,profile){
  const saved=row.assessment,candidate=S.fitCandidate(row);
  const matches=key&&candidate&&saved?.key===key&&saved.evidenceKey===S.fitEvidenceKey(row,root.LeadIntelDiscovery);
@@ -78,7 +92,7 @@ function fitHtml(row,key,profile){
    // A failed deeper attempt is named here too (Codex P2, 15 Dec 2026): without a score the row
    // would otherwise show only the old insufficient-evidence message and hide the failed retry.
    const failure=matches&&saved.deepIssue?' Deeper research failed · '+saved.deepIssue+' Check company fit retries the deeper read.':'';
-   return {score:'<span class="website-scan-awaiting-score">Awaiting score</span><p class="website-scan-fit-why">'+esc(reason+deepened+failure)+'</p>',details:''};
+   return {score:'<span class="website-scan-awaiting-score">Awaiting score</span><p class="website-scan-fit-why">'+esc(reason+deepened+failure)+'</p>'+registerHtml(row),details:''};
  }
  const source=fit.evidence?.[0];
  const criteria=[profile.campaignRequirements?'Project brief':'','Checked against '+Object.keys(profile.fitAnswers||{}).length+' saved Profile answers'].filter(Boolean).join(' · ');
@@ -94,13 +108,37 @@ function fitHtml(row,key,profile){
  const why=String(fit.reason||'').split(/(?<=[.!?])\s+/)[0];
  const deepened=row.deepPages?.length?'<small>Deeper check · read '+row.deepPages.length+' more official page'+(row.deepPages.length===1?'':'s')+' before scoring.</small>':'';
  const deepIssue=saved.deepIssue?'<small class="website-scan-deep-issue">Deeper research failed · '+esc(saved.deepIssue)+' Not every official page could be read; Check company fit retries the unread pages.</small>':'';
- const details='<p class="website-scan-fit-why">'+esc(why)+'</p>'+deepIssue+'<details class="website-scan-fit-details"><summary>Why this score</summary><p>'+esc(fit.reason)+'</p><small>'+esc(criteria)+'</small>'+deepened+
+ const details='<p class="website-scan-fit-why">'+esc(why)+'</p>'+registerHtml(row)+deepIssue+'<details class="website-scan-fit-details"><summary>Why this score</summary><p>'+esc(fit.reason)+'</p><small>'+esc(criteria)+'</small>'+deepened+
    [...facts.values()].map(group=>'<div class="website-scan-fact" data-fact="'+esc(group.label)+'"><p><strong>'+esc(group.label)+'</strong> · '+(group.evidence?'<q>'+esc(group.evidence.quote)+'</q>'+(S.safeUrl(group.evidence.url)?' <a href="'+esc(S.safeUrl(group.evidence.url))+'" target="_blank" rel="noopener noreferrer">Source ↗</a>':''):'not published on the checked pages')+'</p><ul>'+group.checks.map(check=>'<li data-fact-status="'+esc(check.status)+'">'+esc(check.detail.replace(/^[^·]+·\s*/,''))+'</li>').join('')+'</ul></div>').join('')+
    (question?'<p><strong>Worth checking</strong> '+esc(question)+'</p>':'')+
    (S.safeUrl(source?.url)?'<details><summary>Fit evidence</summary><blockquote>'+esc(source.quote)+'</blockquote><a href="'+esc(S.safeUrl(source.url))+'" target="_blank" rel="noopener noreferrer">Company source ↗</a></details>':'')+'</details>';
  // The Source evidence column shows the quote the score rests on, not only the listing tagline (16 Dec 2026).
  const basis=S.safeUrl(source?.url)&&source.quote?'<div class="website-scan-fit-basis"><small>Score based on</small><blockquote><research-reading>'+esc(source.quote)+'</research-reading></blockquote><a href="'+esc(S.safeUrl(source.url))+'" target="_blank" rel="noopener noreferrer">Company source ↗</a></div>':'';
  return {score:root.LeadIntelDiscoveryUI.companyFitScoreHtml(fit.fit,'Current score')+details,details:'',basis};
+}
+// Mandatory register step (owner, 16 Dec 2026): every verified Danish company in a scan is looked up in the CVR
+// register before its fit is checked. A failed lookup is stored as failed and shown beside the score; a later fit
+// check retries it. Nothing here is paid.
+async function registerRows(rows,{signal,isCurrent}){
+ const targets=read().targetMarkets||[];
+ for(const row of rows){
+   if(!isCurrent()||signal.aborted)return;
+   const market=S.registerMarket(row,targets);
+   if(!market||row.identityStatus!=='verified')continue;
+   if(row.register&&['found','not_found','ambiguous'].includes(row.register.status)&&S.domain(row.register.website)===S.domain(row.website))continue;
+   const id=row.id,website=row.website;
+   let register;
+   try{
+     const pages=[{url:row.identityUrl,text:String(row.officialText||'').slice(0,3000)}].filter(p=>p.url&&p.text);
+     const result=await request('/api/websites/contacts',{action:'register-facts',market,company:row.name,website,pages},{signal});
+     register=S.normalizeRegister({...(result.facts||{}),website,checkedAt:result.facts?.source?.checkedAt||new Date().toISOString()})||S.normalizeRegister({status:'failed',website,reason:'The register returned no answer.'});
+   }catch(error){
+     if(signal.aborted||!isCurrent())return;
+     register=S.normalizeRegister({status:'failed',website,reason:String(error?.message||'Register lookup failed.'),checkedAt:new Date().toISOString()});
+   }
+   const target=snapshot?.rows.find(r=>r.id===id);
+   if(target&&target.website===website){target.register=register;persist();render();}
+ }
 }
 async function assessRows(rows,{signal,isCurrent,manual=false}){
  const profile=scanProfile(),engine=root.LeadIntelDiscovery;
@@ -378,6 +416,7 @@ async function act(action,id,node){
   if(scanProfile()){
     const linked=snapshot.rows.filter(r=>r.website&&r.identityStatus==='unchecked');
     if(linked.length&&snapshot.fitAllowed)await runner.verify(linked,{signal:operation.signal,isCurrent:current,onProgress:progress,timeout:25000});
+    if(current()&&!operation.signal.aborted)await registerRows(snapshot.rows,{signal:operation.signal,isCurrent:current});
     if(current()&&!operation.signal.aborted)await assessRows(snapshot.rows,{signal:operation.signal,isCurrent:current});
     if(current())status=snapshot.notice;
   }
@@ -385,6 +424,8 @@ async function act(action,id,node){
  else if(action==='verify'||action==='assess'){
    const selected=S.selectedRows(snapshot?.rows||[]),toRead=action==='verify'?selected:selected.filter(r=>r.identityStatus!=='verified'||!S.fitCandidate(r)?.evidence.length);
    if(toRead.length)await runner.verify(toRead,{signal:operation.signal,isCurrent:current,onProgress:progress,timeout:25000});
+   if(!current()||operation.signal.aborted)return;
+   await registerRows(snapshot.rows.filter(r=>r.selected),{signal:operation.signal,isCurrent:current});
    if(!current()||operation.signal.aborted)return;
    await assessRows(snapshot.rows.filter(r=>r.selected),{signal:operation.signal,isCurrent:current,manual:action==='assess'});
    if(!current()||operation.signal.aborted)return;

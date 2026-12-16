@@ -34,7 +34,7 @@ test('an unsupported market makes no request',async()=>{
 test('one active entity with the same name becomes register facts with its source',async()=>{
  const {facts,calls}=await lookup({},{'/search/company/Nordstål':json([dissolved,entity(),holding])});
  assert.deepEqual(facts,{status:'found',registry:'DK-CVR',country:'DK',id:'11111111',name:'NORDSTÅL A/S',city:'Give',active:true,statusLabel:'NORMAL',
-  industry:{code:'251100',label:'Fremstilling af metalkonstruktioner og dele heraf'},employees:{count:120},revenue:null,marketingProtected:false,
+  industry:{code:'251100',label:'Fremstilling af metalkonstruktioner og dele heraf'},employees:{count:120},revenue:null,marketingProtected:false,founded:'2008-05-20',
   source:{name:'CVR (Danish Central Business Register) via apicvr.dk',url:'https://apicvr.dk/api/v1/11111111',checkedAt:'2026-11-20T18:00:00.000Z'}});
  assert.equal(calls.length,1);
  assert.equal(calls[0].url,'https://apicvr.dk/api/v1/search/company/Nordst%C3%A5l');

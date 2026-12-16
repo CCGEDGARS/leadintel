@@ -5,6 +5,7 @@ import {apolloCapabilities} from './service-integrations.js';
 import {readAdditionalContactPolicy} from './additional-contact-services.js';
 import {scanWebsite} from './website-scan.js';
 import {storageErrorResponse} from './workspace-storage.js';
+import {lookupCompanyFacts} from './company-registry.js';
 
 export async function handleWebsiteContactRoute(request,env,cors={},ctx){
  const url=new URL(request.url);if(url.pathname!=='/api/websites/contacts')return null;
@@ -20,6 +21,13 @@ export async function handleWebsiteContactRoute(request,env,cors={},ctx){
   if(body.action==='scan-website'){
    const scan=await scanWebsite(request,env,context,body);
    return json({...scan,job:null});
+  }
+  // Official register facts for a scanned company (owner, 16 Dec 2026: government register sources are mandatory for
+  // company facts in every step, not only Step 4). Free; reads at most four register requests per company.
+  if(body.action==='register-facts'){
+   const pages=(Array.isArray(body.pages)?body.pages:[]).slice(0,3).map(p=>({url:String(p?.url||'').slice(0,500),text:String(p?.text||'').slice(0,3000)}));
+   const facts=await lookupCompanyFacts({market:String(body.market||'').slice(0,40),company:String(body.company||'').slice(0,180),website:String(body.website||'').slice(0,500),pages});
+   return json({facts});
   }
   if(body.action==='paid'){const result=await lookupWebsiteContact(request,env,context,body);return json({result,job:await websiteContactView(env,await readWebsiteContacts(env,workspaceId,{id:body.jobId}))});}
   if(!['start','shortlist','resume','cancel','wake','review-identities','check-linkedin','check-identity'].includes(body.action||'start'))throw contactError('Unknown research action.',400);

@@ -40,6 +40,7 @@ function facts(entity,now){
   industry:entity.industrycode?{code:String(entity.industrycode),label:String(entity.industrydesc||'')}:null,
   employees:Number.isFinite(entity.employees)?{count:entity.employees}:null,revenue:null,
   marketingProtected:typeof entity.protected==='boolean'?entity.protected:null,
+  founded:/^\d{4}-\d{2}-\d{2}/.test(String(entity.startdate||''))?String(entity.startdate).slice(0,10):'',
   source:{name:'CVR (Danish Central Business Register) via apicvr.dk',url:DK_BASE+'/'+id,checkedAt:new Date(now).toISOString()}};
 }
 

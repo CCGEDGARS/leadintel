@@ -38,3 +38,4 @@
 }
 .website-scan-fact{margin:8px 0}.website-scan-fact p{margin:0}.website-scan-fact ul{margin:2px 0 0;padding-left:18px}.website-scan-fact li{font-size:13px;line-height:1.4}.website-scan-fact li[data-fact-status="mismatch"]{color:#8a2d1d}.website-scan-fact q{font-style:italic}
 .website-scan-fit-basis{margin:0 0 10px}.website-scan-fit-basis small{display:block;font-weight:600;color:#24372f}
+.website-scan-register{margin:6px 0 0;font-size:13px;line-height:1.4;color:#24372f}.website-scan-register[data-register-status="failed"],.website-scan-register[data-register-status="unavailable"]{color:#8a2d1d}
