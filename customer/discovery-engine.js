@@ -1782,11 +1782,14 @@
   }
   function officialHeadcounts(candidate){
     const rows=[];
+    // A count for one department, team, division or shift is never the company total (Codex P2, 16 Dec 2026).
+    const partialCount=after=>/^\s*(?:in|on|at|per|within|i|på)\s+(?:each|every|hver)\b|^\s*(?:pr\.|per)\s/i.test(after)||/^\s*(?:in|on|at|within|i|på)\s+(?:(?:the|our|its|vores|sin|their)\s+)?(?:[\p{L}-]+\s+){0,3}(?:department|team|division|shift|unit|section|hold|skift|[\p{L}-]*(?:afdeling|avdelning|enhed)[\p{L}]*)(?![\p{L}])/iu.test(after);
     const number=String.raw`\d(?:[\d,]|[ \u00a0](?=\d{3}(?:\D|$)))*`,range=String.raw`(${number})(?:\s*[–—-]\s*(${number}))?`,qualifier=String.raw`(?:(more than|over|at least|fewer than|less than|under)\s+)?`;
     for(const source of trustedEvidence(candidate).filter(e=>EvidencePolicy.firstParty(e.url,candidate.domain))){
       const text=[source.title,source.description,source.text].filter(Boolean).join('. ');
       const patterns=[new RegExp(String.raw`\b(?:we|our company|our group)\s+(?:currently\s+|are\s+proud\s+to\s+)?(?:employ|employs|have|has)\s+${qualifier}${range}\s+(?:(?:skilled|dedicated|full-time|qualified)\s+)?(?:employees|people|staff|workers|professionals)\b`,'gi'),new RegExp(String.raw`\b(?:number of employees|employee count|headcount)\s*[:\-]?\s*${range}\b`,'gi'),new RegExp(String.raw`\b(?:we|our company|our group)\s+(?:are|is)\s+(?:(?:already|currently)\s+)?(?:a\s+)?(?:team|workforce|staff)\s+of\s+${qualifier}${range}\s+(?:employees|people|staff|workers)\b`,'gi')];
       for(const [index,pattern] of patterns.entries())for(const m of text.matchAll(pattern)){
+        if(partialCount(text.slice(m.index+m[0].length)))continue;
         const attributed=index!==1,qualifier=attributed?(m[1]||'').toLowerCase():'',low=Number(m[attributed?2:1].replace(/[,\s]/g,'')),high=m[attributed?3:2];
         let min=low,max=high?Number(high.replace(/[,\s]/g,'')):low;
         if(/^\s*\+/.test(text.slice(m.index+m[0].length)))max=Infinity;
@@ -1807,7 +1810,7 @@
       // and there are approximately 50-55 employees." read as Unknown while the company summary showed it).
       // The sentence must name the company, "we" or "the company", so a count of customers, projects or a
       // single department never stands in for company size. Danish and Swedish wordings are read the same way.
-      const about='(?:approximately|approx\\.?|about|around|roughly|some|nearly|almost|circa|ca\\.?|cirka|omkring|godt|knap|ungefär|omkring)\\s+';
+      const about='(approximately|approx\\.?|about|around|roughly|some|circa|ca\\.?|cirka|omkring|ungefär|nearly|almost|just under|knap|close to|godt|just over|drygt)\\s+';
       const more='(more than|over|at least|fewer than|less than|under|mere end|flere end|mindst|færre end|mer än|fler än|minst|över|färre än)\\s+';
       const staff='(?:employees|people|staff|workers|medarbejdere|ansatte|medarbetare|anställda)';
       const name=clean(candidate.company).replace(/\s+(?:a\/s|aps|ab|as|oy|sia|gmbh|ltd|limited|inc)\.?$/i,'');
@@ -1817,10 +1820,14 @@
       for(const m of text.matchAll(stated)){
         const before=text.slice(0,m.index),sentence=(before.split(/[!?\n]|\.\s+(?=[A-ZÆØÅÄÖ])/).at(-1)+m[0]).toLowerCase();
         if(/\b(?:customers?|clients?|departments?|projects?|kunder|afdeling\w*|projekter)\b/i.test(sentence.slice(0,sentence.length-m[0].length)))continue;
-        if(/^\s*(?:in|on|at|per)\s+(?:each|every|the\s+(?:department|team|site|shift))\b|^\s*(?:pr\.|per|i hver)\b/i.test(text.slice(m.index+m[0].length)))continue;
+        // A count for one department, team, division or shift is never the company total (Codex P2, 16 Dec 2026).
+        if(partialCount(text.slice(m.index+m[0].length)))continue;
         if(/^(?:there\s+are|der\s+er)\b/i.test(m[0])&&!(name&&sentence.includes(name.toLowerCase()))&&!/\b(?:we|our|today|currently|now|in total)\b|\b(?:i dag|vi|vores|i alt)\b/i.test(sentence))continue;
-        const qualifier=(m[1]||'').toLowerCase(),low=Number(m[2].replace(/[,\s\u00a0]/g,'')),high=m[3]?Number(m[3].replace(/[,\s\u00a0]/g,'')):low;
+        const approx=(m[1]||'').toLowerCase(),qualifier=(m[2]||'').toLowerCase(),low=Number(m[3].replace(/[,\s\u00a0]/g,'')),high=m[4]?Number(m[4].replace(/[,\s\u00a0]/g,'')):low;
         let min=low,max=high;
+        // "Nearly 30" is fewer than 30 and "a good 50" (godt) is more than 50: the direction is kept (Codex P2, 16 Dec 2026).
+        if(/^(?:nearly|almost|just under|knap|close to)$/.test(approx)){min=0;max=low-1;}
+        else if(/^(?:godt|just over|drygt)$/.test(approx)){min=high+1;max=Infinity;}
         if(/more than|over|mere end|flere end|mer än|fler än|över/.test(qualifier)){min=low+1;max=Infinity;}
         else if(/at least|mindst|minst/.test(qualifier))max=Infinity;
         else if(/fewer than|less than|under|færre end|färre än/.test(qualifier)){min=0;max=low-1;}

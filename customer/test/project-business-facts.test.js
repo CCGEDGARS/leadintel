@@ -146,7 +146,11 @@ test('third-person, approximate and Danish headcount statements on the company s
   assert.equal(head.status,min>=30?'match':'mismatch',text);
  }
  // Counts of customers, a department or a shift, or another company's staff, are never company size.
- for(const text of ['We have over 400 customers and there are 2,000 projects.','In the welding department there are 12 employees.','There are 4 employees on each shift.','Ramboll has 18,000 employees worldwide and is one of our clients.']){
+ // Codex P2, 16 Dec 2026: "nearly/almost 30" is fewer than 30, "godt 50" is more than 50.
+ for(const [text,status] of [['We have nearly 30 employees.','mismatch'],['We have almost 30 employees.','mismatch'],['Vi er knap 30 medarbejdere.','mismatch'],['Vi er godt 29 medarbejdere.','match'],['We have around 30 employees.','match']]){
+  assert.equal(site('Acme Steel',text).find(c=>c.label==='Headcount'&&c.rule.includes('excluded')).status,status==='mismatch'?'mismatch':'match',text);
+ }
+ for(const text of ['We have over 400 customers and there are 2,000 projects.','In the welding department there are 12 employees.','There are 4 employees on each shift.','Ramboll has 18,000 employees worldwide and is one of our clients.','Acme Steel has 12 employees in the welding department.','We have 8 people in our sales team.','Vi er 6 medarbejdere i salgsafdelingen.','Acme Steel employs 9 people on the night shift.']){
   assert.equal(site('Acme Steel',text).find(c=>c.label==='Headcount').evidence,null,text);
  }
 });
