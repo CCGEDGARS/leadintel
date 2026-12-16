@@ -12,7 +12,7 @@ async function tick(f){const waits=[],noop=async()=>{};await app.scheduled({cron
 async function finish(f,id){for(let i=0;i<35;i++){await tick(f);const list=await readCompanyList(f.env,workspaceId,id);if(['complete','incomplete'].includes(list.status))return list;}assert.fail('Company-list scheduler did not finish');}
 const stateOf=(f,id)=>JSON.parse(f.DB.raw.prepare('SELECT state_json FROM company_lists WHERE id=?').get(id).state_json);
 
-for(const lanes of [1,4])test('30 places are shared by two industry searches and eight planned searches, lanes='+lanes,async t=>{
+for(const [lanes,sparse] of [[1,false],[4,false],[8,true]])test('30 places across two industry and eight planned searches, lanes='+lanes+' sparse='+sparse,async t=>{
  const f=await setup(t),base=profileServices(),queries=Array.from({length:8},(_,i)=>'equipment search '+i),searched=[];
  f.env.COMPANY_LIST_LANES=lanes;
  f.env.COMPANY_LIST_TEST_SERVICES={...base,
@@ -20,6 +20,7 @@ for(const lanes of [1,4])test('30 places are shared by two industry searches and
   generate:p=>p.stage==='plan'?{queries:p.round?[]:queries}:base.generate(p),
   search:async q=>{
    const index=searched.push(q)-1;
+   if(sparse&&index===0)return [];
    return Array.from({length:10},(_,i)=>({url:'https://factory'+(index*10+i)+'.example/'}));
   }
  };
@@ -31,6 +32,9 @@ for(const lanes of [1,4])test('30 places are shared by two industry searches and
  assert.equal(new Set(searched).size,10);
  const counts=Array(10).fill(0);
  for(const row of state.results)counts[Math.floor(Number(row.company.slice(7))/10)]++;
- assert.deepEqual(counts,Array(10).fill(3));
+ if(sparse){
+  assert.equal(counts[0],0);
+  assert.ok(counts.slice(1).every(n=>n===3||n===4),JSON.stringify(counts));
+ }else assert.deepEqual(counts,Array(10).fill(3));
  assert.equal((await readCompanyList(f.env,workspaceId,list.id)).results.length,30);
 });
