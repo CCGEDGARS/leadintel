@@ -98,22 +98,53 @@
   return {company,website,domain:host,location:clean(raw.location.label,180)||raw.location.market,market:raw.location.market,score,matches,identity,locationEvidence:location,commercialFit,checkedAt:new Date(now).toISOString(),buyingIntent:'unconfirmed'};
  }
  // Owner ruling, 3 Dec 2026: employee counts and turnover are reference figures, never a rule.
- // A review gap that only reports a missing or out-of-preference figure does not hold the company;
- // the note is kept on the result as reference. Every other gap and a reject stand unchanged.
- const SIZE_REFERENCE_GAP=/\b(employees?|headcount|ansatte|medarbe[ji]dere?|medarbetare|staff count|turnover|revenue|oms[æä]tt?ning)\b/i;
- function sizeReferenceReview(review){
-  if(!review||!Array.isArray(review.gaps)||!review.gaps.length)return review;
-  const reference=review.gaps.filter(gap=>SIZE_REFERENCE_GAP.test(String(gap)));
-  if(!reference.length)return review;
-  return {...review,gaps:review.gaps.filter(gap=>!SIZE_REFERENCE_GAP.test(String(gap))),sizeReference:reference.map(gap=>clean(gap,300))};
+ // A size word identifies neither the subject nor the scope of a gap. Accept only
+ // a complete statement about known size fields. Extra or unclear text stays blocking.
+ const SIZE_FIELDS=[
+  ['employees',/^(?:head ?count|employee count|number of employees|employees|staff count|antal(?:let af)? (?:ansatte|medarbejdere)|ansatte|medarbejdere|medarbejderantal|antal anställda|anställda|medarbetare)$/u],
+  ['revenue',/^(?:(?:annual )?(?:turnover|revenue)|(?:årlig )?(?:omsætning|omsättning)(?:en)?)$/u]
+ ];
+ const SIZE_REASONS=[
+  ['unverified',/^(.+?)(?: |: ?)(?:(?:is|are) )?(?:unknown|unverified|unconfirmed|unpublished|missing|unavailable|not (?:published|disclosed|verified|confirmed|available|reported|provided|found|stated|documented)|could not be (?:verified|confirmed|found))(?: on (?:the )?(?:official |company )?website)?$/u],
+  ['unverified',/^(.+?)(?: |: ?)(?:er )?(?:ukendte?|mangler|kendes ikke|ikke (?:oplyst|offentliggjort|bekræftet|verificeret|tilgængelig|angivet))(?: på (?:den officielle )?hjemmeside)?$/u],
+  ['unverified',/^(.+?)(?: |: ?)(?:är )?(?:okän[dt]|saknas|inte (?:verifierad|angiven|bekräftad))$/u],
+  ['unverified',/^(?:unknown|missing|unverified|no (?:published|verified|confirmed)|no data on|manglende oplysninger om|ukendt|manglende) (.+)$/u],
+  ['unverified',/^no (.+?) (?:available|published|reported|disclosed|found)$/u],
+  ['outside_preference',/^(.+?)(?: |: ?)(?:(?:is|are) )?(?:(?:outside|above|below) (?:the )?(?:(?:preferred|requested|target) )?(?:range|minimum|maximum|threshold)|out of range)$/u],
+  ['outside_preference',/^(.+?)(?: |: ?)(?:er )?(?:uden for (?:det )?(?:(?:ønskede|foretrukne) )?interval|(?:over|under) (?:den )?(?:ønskede )?grænse)$/u]
+ ];
+ function sizeStatement(text){
+  for(const [reason,pattern] of SIZE_REASONS){
+   const match=pattern.exec(text);
+   if(!match)continue;
+   const fields=match[1].split(/ (?:and|og|och) | ?[&/] ?/u).map(name=>SIZE_FIELDS.find(([,field])=>field.test(name))?.[0]);
+   if(fields.every(Boolean))return {fields,reason};
+  }
+  return null;
+ }
+ function sizeOnlyReasons(gap){
+  // Never truncate before classification. A trailing clause can change the decision.
+  if(typeof gap!=='string'||gap.length>300)return [null];
+  const text=gap.trim().toLowerCase().replace(/\s+/gu,' ').replace(/\.$/u,'');
+  const single=sizeStatement(text);
+  if(single)return [single];
+  return text.split(/ (?:and|og|och) |[,;] ?/u).map(sizeStatement);
  }
  function reviewResult(candidate,review,config,now=Date.now()){
-  review=sizeReferenceReview(review);
-  if(config.qualityVersion===PROFILE_VERSION)return reviewProfiles(candidate,review,config,now);
-  if(!candidate||!candidate.commercialFit||review?.decision!=='pass'||!clean(review.reason))return null;
+  if(!candidate||review?.decision!=='pass'||!clean(review.reason))return null;
   if(['identityConfirmed','marketConfirmed','commercialFitConfirmed','exclusionsChecked'].some(k=>review[k]!==true))return null;
+  const {gaps=[]}=review;
+  if(!Array.isArray(gaps))return null;
+  const sizeReasons=gaps.flatMap(sizeOnlyReasons);
+  if(sizeReasons.some(reason=>!reason))return null;
+  const result=config.qualityVersion===PROFILE_VERSION?reviewProfiles(candidate,review,config,now):reviewSignals(candidate,review,config,now);
+  if(!result||!gaps.length)return result;
+  return {...result,sizeReference:[...(result.sizeReference||[]),...gaps],quality:{...result.quality,sizeReasons}};
+ }
+ function reviewSignals(candidate,review,config,now){
+  if(!candidate.commercialFit)return null;
   const ids=new Set(Array.isArray(review.supportedSignalIds)?review.supportedSignalIds:[]),matches=candidate.matches.filter(m=>ids.has(m.signalId));
-  if(!matches.length||matches.length!==candidate.matches.length||config.mode==='all'&&matches.length!==config.signals.length||(review.gaps||[]).length)return null;
+  if(!matches.length||matches.length!==candidate.matches.length||config.mode==='all'&&matches.length!==config.signals.length)return null;
   return {...candidate,quality:{version:QUALITY_VERSION,status:'reviewed',reason:clean(review.reason,1000),checkedAt:new Date(now).toISOString(),checks:['identity','market','selected_signals','commercial_fit','exclusions'],sourceCount:new Set([candidate.identity.url,candidate.locationEvidence.url,candidate.commercialFit.url,...matches.map(m=>m.url)]).size}};
  }
  const PROFILE_TYPES=[['core','Core'],['lookalike','Lookalike'],['trigger-led','Trigger-led'],['opportunity-led','Opportunity-led']];
@@ -320,7 +351,6 @@
    commercialFit:{...commercial,status:'supported',reason:clean(raw.commercialFit.reason,700),buyingIntent:'unconfirmed'},profileMatches,signalMatches,checkedAt:new Date(now).toISOString(),buyingIntent:'unconfirmed'},c);
  }
  function reviewProfiles(candidate,review,c,now){
-  if(!candidate||review?.decision!=='pass'||!clean(review.reason)||(review.gaps||[]).length||['identityConfirmed','marketConfirmed','commercialFitConfirmed','exclusionsChecked'].some(k=>review[k]!==true))return null;
   if(candidate.headcountEvidence&&review.headcountConfirmed!==true){
    const {headcountEvidence,...rest}=candidate;
    candidate={...rest,target:{...rest.target,checks:(rest.target?.checks||[]).map(check=>check.key==='employees'&&check.evidence?{key:'employees',status:'unknown',detail:'Headcount unconfirmed'}:check)}};

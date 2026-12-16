@@ -237,3 +237,36 @@ test('a saved questionnaire preference uses the local directory only for unresol
   assert.equal(list.results.find(r=>r.company==='Factory1').projectChecks[0].evidence.url,reads[0]);
  });
 });
+
+for(const lanes of [1,3])test('size notes and mixed review gaps survive save and reopen with '+lanes+' research lane(s)',async t=>{
+ const f=await setup(t);
+ f.env.COMPANY_LIST_LANES=String(lanes);
+ const notes={
+  Factory0:'Employee count not published on the official website',
+  Factory1:'Antal ansatte er ukendt og ejerforhold ikke bekræftet',
+  Factory2:'Market evidence missing and turnover unknown',
+  Factory3:'Headcount unknown'
+ };
+ f.env.COMPANY_LIST_TEST_SERVICES=profileServices({count:4,reviewChange:({company})=>({
+  gaps:[notes[company]],...(company==='Factory3'?{decision:'reject'}:{})
+ })});
+ const list=await finish(f,(await start(f,{count:4})).id);
+ assert.deepEqual(list.results.map(r=>r.company),['Factory0']);
+ const saved=await request(f,{action:'save',id:list.id,revision:list.revision});
+ assert.equal(saved.status,200,await saved.clone().text());
+ const reopened=(await (await request(f,null,{id:list.id})).json()).list;
+ assert.equal(reopened.saved,true);
+ assert.deepEqual(reopened.results.map(r=>r.company),['Factory0']);
+ assert.deepEqual(reopened.results[0].sizeReference,[notes.Factory0]);
+ assert.deepEqual(reopened.results[0].quality.sizeReasons,[{fields:['employees'],reason:'unverified'}]);
+ for(const company of ['Factory1','Factory2','Factory3']){
+  const check=reopened.incompleteChecks.find(c=>c.company===company);
+  assert.equal(check?.status,company==='Factory3'?'rejected':'needs_evidence',company);
+  assert.equal(check.reason,notes[company]);
+ }
+ const csv=M.csv(reopened);
+ assert.match(csv,/Factory0/);
+ assert.doesNotMatch(csv,/Factory[123]/i);
+ const domains=f.DB.raw.prepare('SELECT normalized_domain FROM crm_companies WHERE workspace_id=?').all(workspaceId).map(r=>r.normalized_domain);
+ assert.deepEqual(domains,['factory0.example']);
+});
