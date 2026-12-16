@@ -259,12 +259,12 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    queueHits(outcome.rows.filter(r=>r.website).slice(0,15).map(r=>({url:r.website})));
    for(const row of outcome.rows.filter(r=>!r.website).slice(0,15)){const query='"'+row.name+'" official website';if(!s.queries.includes(query))s.queries.push(query);}
   };
-  const queueHits=rows=>{
+  const queueHits=(rows,origin)=>{
    for(const hit of rows.slice(0,10)){
     const url=M.url(hit.url),key=sourceKey(url);
     if(!key||seenSources.has(key)||s.seen.length>=4000||siteFull(url)||s.results.some(r=>r.domain===M.domain(url)))continue;
     if(reusedSkip(url))continue;
-    see(url);s.pending.push({url});
+    see(url);s.pending.push({url,origin});
    }
   };
   // Older jobs keep their existing accounting. Do not invent past receipts.
@@ -279,7 +279,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // first stays; a company the register did not name has no key and is never taken for another.
   const registerKey=r=>r?.registerKey||(r?.target?.register?.id?`${r.target.register.registry}:${r.target.register.id}`:'');
   const keptElsewhere=candidate=>{const key=registerKey(candidate);return Boolean(key)&&s.results.some(prior=>prior.domain!==candidate.domain&&registerKey(prior)===key);};
-  const retain=result=>{
+  const retain=(result,task)=>{
    const index=s.results.findIndex(prior=>prior.domain===result.domain);
    if(index>=0&&s.results[index].score>result.score)return;
    if(index<0&&keptElsewhere(result))return;
@@ -297,6 +297,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    }
    if(index<0){
     s.results.push(entry);
+    if(s.searchShares&&task.origin!==undefined)s.searchShares[task.origin]++;
     const kept=s.results.length-(s.run?.baseline||0);
     if(s.run&&[1,5,10].includes(kept))s.run.milestones[kept]=Date.now()-s.run.startedAt;
    }else s.results[index]=entry;
@@ -576,7 +577,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     if(queued>=0)s.pending.splice(queued,1);
     else if(seenSources.has(key)||s.seen.length>=4000||siteFull(url))continue;
     else see(url);
-    additions.push({url,context:pages.slice(-4),depth:(task.depth||0)+1});
+    additions.push({url,origin:task.origin,context:pages.slice(-4),depth:(task.depth||0)+1});
    }
    s.pending.splice(s.pending.indexOf(task)+1,0,...additions);return additions.length>0;
   };
@@ -600,8 +601,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     if(names.has(key)||s.seen.length+additions.length>=4000)continue;
     names.add(key);
     const site=M.domain(entry?.website),url=linked.get(site);
-    if(!url)additions.push({url:task.url,find:{company},listed:true});
-    else if(!sitePages.has(site)&&!s.results.some(r=>r.domain===site)){see(url);additions.push({url,listed:true});}
+    if(!url)additions.push({origin:task.origin,url:task.url,find:{company},listed:true});
+    else if(!sitePages.has(site)&&!s.results.some(r=>r.domain===site)){see(url);additions.push({url,origin:task.origin,listed:true});}
    }
    s.listedNames=[...names].slice(-2000);
    s.pending.splice(s.pending.indexOf(task)+1,0,...additions);
@@ -628,7 +629,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    }
    const site=M.domain(url),at=s.pending.indexOf(task);
    if(!url)recordGap({url:task.url,candidate:{company}},'The page lists this company without a link, and a search by its name did not return its own website.','needs_evidence','listed_site_not_found');
-   else if(at>=0&&site!==M.domain(task.url)&&!sitePages.has(site)&&s.seen.length<4000&&!s.results.some(r=>r.domain===site)){see(url);s.pending.splice(at+1,0,{url,listed:true});}
+   else if(at>=0&&site!==M.domain(task.url)&&!sitePages.has(site)&&s.seen.length<4000&&!s.results.some(r=>r.domain===site)){see(url);s.pending.splice(at+1,0,{url,origin:task.origin,listed:true});}
    drop(task);
   };
   // Lists of the largest companies of each selected industry and market, searched before the plan's first queries. The
@@ -662,6 +663,18 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // Several companies at once inside one slice (COMPANY_LIST_LANES above 1). A lane takes one pending page of a website
   // no other lane holds through the same steps as the one-lane loop below; one lane at a time searches or plans when
   // nothing is left to claim. Model answers are streamed, which frees the Worker's connection slot after about a second.
+  // Discover the bounded first plan before a directory can fill the list.
+  // Register extras and retries still follow the ordinary demand-based refill.
+  const collecting=()=>s.queryIndex<s.searchShares?.length;
+  // Charge only unique keeps. Reserve one place per active lane while choosing
+  // work, so concurrent lanes cannot all take the last place from one query.
+  const shareOrder=()=>{
+   if(!s.searchShares)return s.pending;
+   const used=s.searchShares.slice();
+   for(const task of held)if(task.origin!==undefined)used[task.origin]++;
+   const rank=task=>used[task.origin]??Infinity;
+   return [...s.pending].sort((a,b)=>rank(a)-rank(b));
+  };
   const runLanes=async (count,recovering=false)=>{
    const busy=new Set(),cooled=new Set(),feeders=new Set(),FEEDERS=3;packing=true;s.slice={at:new Date().toISOString(),lanes:count,from:s.operations,writes:0,writeMs:0,slowestWriteMs:0,workMs:0,waitMs:0,idleMs:0,tailMs:0,feedMs:0};const sliceBegan=Date.now(),left=[];let stop=null,drained=null,feedDown=null,readStreak=0,waiters=[];
    const wake=()=>{const all=waiters;waiters=[];for(const resolve of all)resolve();};
@@ -669,12 +682,13 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const claim=()=>{
     const remaining=criteria.count-s.results.length;
     if(held.size>=remaining)return null;
+    if(!recovering&&!feedDown&&s.searchShares&&(collecting()||feeders.size&&s.queryIndex<=s.searchShares.length))return null;
     let selected=null,best=-1;
-    for(const task of s.pending){
+    for(const task of shareOrder()){
      if(held.has(task)||cooled.has(task)||busy.has(M.domain(task.url)))continue;
      const priority=task.candidate?2:task.page?1:0;
      if(priority>best){selected=task;best=priority;}
-     if(remaining>count||best===2)break;
+     if(s.searchShares||remaining>count||best===2)break;
     }
     if(selected){held.add(selected);busy.add(M.domain(selected.url));}
     return selected;
@@ -757,7 +771,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       await commit(()=>{
        if(s.results.length>=criteria.count&&!s.results.some(r=>r.domain===result.domain)){drop(task);return;}
        for(const prior of s.reviews)if(prior.status==='needs_evidence'&&M.domain(prior.url)===result.domain)prior.status='resolved';
-       retain(result);finishTask(task);
+       retain(result,task);finishTask(task);
       });
       return;
      }
@@ -839,7 +853,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       const found=await run(q,{limit:10,signal}),rows=Array.isArray(found)?found:found?.results;if(!Array.isArray(rows))throw error('Search response needs retry.','invalid_response');return rows;
      });
      searched=true;
-     queueHits(rows);
+     queueHits(rows,index<s.searchShares?.length?index:undefined);
      s.phase='researching';await checkpoint();
     }catch(e){
      // The query is added to the end of the queries for a later try; the planned queries stay where they are (other
@@ -864,6 +878,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      const prompt={stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,...review})=>review),round:s.round,instructions:profilePlanning+targetPlanning(criteria)};
      const plan=await laneOperation(me,'analysis','search plan',(signal,receipt)=>ask(prompt,signal,receipt,true)).catch(recoverInitialPlan);
      const queries=[...industrySeeds(),...newQueries(plan,s.queries)];
+     if(profilePolicy&&!s.round&&queries.length>1&&criteria.count>=queries.length)s.searchShares=Array(queries.length).fill(0);
      s.round++;s.roundStart={seen:s.seen.length,matches:s.results.length};s.queries.push(...queries);
      await registerDiscovery(queries[0]||'');
      if(!queries.length)drained={end:'incomplete',code:'search_exhausted',phase:'exhausted',reason:'No further useful queries. Completed matches are retained; review the criteria.'};
@@ -877,6 +892,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     const remaining=criteria.count-s.results.length;
     // Finish available candidates when the target is close. A rejection opens
     // capacity for another search immediately.
+    while(collecting()&&feeders.size<FEEDERS)start(feedSearch);
+    if(collecting()||s.searchShares&&feeders.size)return;
     const enough=()=>remaining<=count&&(feeders.size>0||held.size+unclaimed()>=remaining);
     while(!enough()&&feeders.size<FEEDERS&&s.queryIndex<s.queries.length&&unclaimed()+feeders.size*5<count*2)start(feedSearch);
     if(!enough()&&!feeders.size&&s.queryIndex>=s.queries.length&&unclaimed()<count)start(feedPlan);
@@ -938,7 +955,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     return await runLanes(retryProbe?1:laneCount,retryProbe);
    }
    for(let stage=0;stage<12&&clock()-start<windowMs-10000;stage++){
-    if(s.pending.length){
+    if(s.pending.length&&!collecting()){
+     if(s.searchShares)s.pending=shareOrder();
      const task=s.pending[0];
      if(task.find){await findListed(task,operation);await checkpoint();continue;}
      if(s.results.some(r=>r.domain===M.domain(task.url))){s.pending.shift();await checkpoint();continue;}
@@ -977,7 +995,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
        if(result){
         result.audit={reads:pages.map(p=>({url:p.url,readAt:p.readAt,operationId:p.receipt?.id,providers:p.receipt?.providers||[]})),assessment:task.assessment,review:{...lastOperation}};
         for(const prior of s.reviews)if(prior.status==='needs_evidence'&&M.domain(prior.url)===result.domain)prior.status='resolved';
-        retain(result);finishTask(task);
+        retain(result,task);finishTask(task);
        }else{if(review.decision!=='reject')followup(task,review,pages);finishTask(task,(review.gaps||[]).map(g=>clean(g)).join(' · ')||clean(review.reason)||'Required evidence review did not pass.',review.decision==='reject'?'rejected':'needs_evidence');}
       }else{
        const instructions=profilePolicy?profileAssessment+listedCompanies+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:''):assessmentInstructions+tradeInstructions;
@@ -992,14 +1010,14 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
        const result=match&&(profilePolicy||criteria.mode==='any'||match.matches.length===criteria.signals.length)?match:null;
        if(result&&(!strict||result.commercialFit)){
         if(strict){task.candidate=result;task.assessment={...lastOperation};s.phase='reviewing';s.reason=criteria.target?'Checking the business register':'Reviewing source evidence before counting a match';}
-        else{retain(result);finishTask(task);}
+        else{retain(result,task);finishTask(task);}
        }else refusedAssessment(task,raw,pages,match?'':M.refusedCheck(raw,profilePolicy?criteria:{...criteria,mode:'any'},pages));
       }
       await checkpoint();
      }
     }else if(s.queryIndex<s.queries.length){
      const q=s.queries[s.queryIndex],rows=await operation('search',q,async signal=>{const found=await search(q,{limit:10,signal}),rows=Array.isArray(found)?found:found?.results;if(!Array.isArray(rows))throw error('Search response needs retry.','invalid_response');return rows;});
-     queueHits(rows);
+     queueHits(rows,s.queryIndex<s.searchShares?.length?s.queryIndex:undefined);
      s.queryIndex++;s.phase='researching';s.reason='Reading discovered sources';await checkpoint();
     }else{
      if(s.roundStart){s.noProgressRounds=(s.seen.length===s.roundStart.seen&&s.results.length===s.roundStart.matches)?(s.noProgressRounds||0)+1:0;s.roundStart=null;}
@@ -1007,6 +1025,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      if((!criteria.runToTarget&&s.round>=maxRounds)||s.noProgressRounds>=3||s.seen.length>=4000){s.failureCode='search_exhausted';s.phase='exhausted';s.reason='The search ran out of useful new queries below the target. Saved matches passed their checks; no weaker matches were added to fill the list.';await checkpoint('incomplete');return [row.id];}
      const plan=await generate({stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,...review})=>review),round:s.round,instructions:profilePolicy?profilePlanning+targetPlanning(criteria):'Return {queries:[strings]}. Plan at most eight distinct company searches for ONLY selected signals and target markets. For Lookalike, use selected reference source-backed operations, products and relevant purchasing applications; no unrelated hiring, investment or tender requirement. Reference countries are not target markets. Use local business language and English. Diversify relevant industry subsegments and official company sites, trade associations and specialist sources. Avoid previous queries and matched companies. Resolve the supplied evidence gaps where useful. Never invent company names. Empty queries only when no further useful research is justified.'}).catch(recoverInitialPlan);
      const queries=[...industrySeeds(),...newQueries(plan,s.queries)];
+     if(profilePolicy&&!s.round&&queries.length>1&&criteria.count>=queries.length)s.searchShares=Array(queries.length).fill(0);
      s.round++;s.roundStart={seen:s.seen.length,matches:s.results.length};s.queries.push(...queries);await registerDiscovery(queries[0]||'');s.phase=queries.length||s.pending.length?'researching':'exhausted';s.reason=queries.length?(profilePolicy?'Researching your selected profiles and buying signals':'Researching your selected signals'):'No further useful queries. Completed matches are retained; review the criteria.';
      if(!queries.length)s.failureCode='search_exhausted';await checkpoint(queries.length?'running':'incomplete');if(!queries.length)return [row.id];
     }
