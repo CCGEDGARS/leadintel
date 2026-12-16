@@ -15,6 +15,10 @@ export function compareDenmark(input, activeText = readFileSync(activeFile, 'utf
   const expected = historical.filter(row => row.id !== 7 && row.id !== 8);
   // Named exclusions can grow separately without changing the numbered reference rows.
   const numbered = active.filter(row => !row.exclusion || Number.isInteger(row.id));
+  // A formatting change to the prose must not silently disable the audit.
+  if (active.filter(row => row.named).length !== 4) {
+    throw new Error('Review the four named Denmark exclusions before scoring.');
+  }
   const targetIds = historical.filter(row => !row.exclusion).map(row => row.id);
   if (!isDeepStrictEqual(targetIds, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18, 19, 20]) ||
       !isDeepStrictEqual(historical.filter(row => row.exclusion).map(row => row.id), [16, 21]) ||
@@ -32,7 +36,8 @@ export function compareDenmark(input, activeText = readFileSync(activeFile, 'utf
 function summary(label, result) {
   const tiers = Object.entries(result.byTier).map(([tier, t]) => tier + ' ' + t.kept + '/' + t.targets);
   return label + ' · ' + result.hits.length + '/' + result.targetCount +
-    ' (' + (100 * result.keptRecall).toFixed(2) + '%) · ' + tiers.join(' · ');
+    ' (' + (100 * result.keptRecall).toFixed(2) + '%) · ' + tiers.join(' · ') +
+    ' · Exclusions kept ' + result.leaks.length + ' · Unmatched ' + result.extras.length;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -49,6 +54,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log('Denmark · kept recall · ' + report.active.keptCount + ' exported companies');
     console.log(summary('Active', report.active));
     console.log(summary('Historical v1', report.historicalV1));
+    if (report.active.leaks.length) console.log('Active exclusions kept: ' + report.active.leaks.map(x => x.as).join(', '));
     console.log('Export SHA-256', report.exportSha256);
     console.log('Use --json for row details. Review exclusions and unmatched companies manually.');
   }

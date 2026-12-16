@@ -10,7 +10,7 @@
 //
 // Reports:
 //   kept recall       comparator targets in the exported list / comparator targets
-//   excluded leaks    comparator entries marked "proposed exclusion" that were kept
+//   excluded leaks    numbered or explicitly named exclusions that were kept
 //   misses            targets the run did not keep, by tier
 //   extras            kept companies outside the comparator: precision needs a
 //                     manual fit check of each (the script never guesses fit)
@@ -43,10 +43,31 @@ export function domainOf(value) {
 
 const PRESS = new Set(['dagensbyggeri.dk', 'byensejendom.dk', 'scrap.io', 'straye.no', 'bygg.no', 'skanska.com', 'building-supply.dk']);
 
+// Exclusions need stricter identity matching than target aliases. Preserve
+// foreign markets, qualifiers and business names such as "Stark Industries".
+function namedKey(value) {
+  return String(value || '').toLowerCase().normalize('NFC')
+    .replace(/\ba\s*\/\s*s\b/g, 'as').replace(/&/g, ' og ')
+    .replace(/[^\p{L}\d]+/gu, ' ').trim()
+    .replace(/(?: (?:danmark|denmark|as|aps))+$/, '');
+}
+
 export function parseComparator(markdown) {
   const entries = [];
+  const named = new Map();
   let tier = '';
   for (const line of markdown.split(/\r?\n/)) {
+    // Only the two named lists in the written Danish exclusions are company
+    // names. Other parentheses in the brief contain explanations and sources.
+    if (/^-\s+Exclusions:/i.test(line)) {
+      for (const group of line.matchAll(/(?:builders' merchants\s*\(|installation-only trades\s*\(electrical\/VVS:\s*)([^)]+)\)/gi)) {
+        for (const name of group[1].split(',').map(s => s.trim())) {
+          const key = namedKey(name);
+          if (key) named.set(key, { id: 'named:' + key, name, key, named: true, exclusion: true });
+        }
+      }
+      continue;
+    }
     const heading = line.match(/^Tier\s+([A-Z])\b/);
     if (heading) { tier = heading[1]; continue; }
     const row = line.match(/^\|\s*(\d+)\s*\|\s*([^|]+?)\s*\|\s*([^|]*?)\s*\|\s*$/);
@@ -66,7 +87,7 @@ export function parseComparator(markdown) {
       exclusion: /proposed\s+\*?\*?exclusion/i.test(evidence),
     });
   }
-  return entries;
+  return entries.concat([...named.values()]);
 }
 
 export function parseCsv(text) {
@@ -95,6 +116,7 @@ export function parseCsv(text) {
 }
 
 function matches(entry, kept) {
+  if (entry.named) return namedKey(kept.company) === entry.key;
   const d = domainOf(kept.website);
   if (d && entry.domains.includes(d)) return true;
   const k = normName(kept.company);
