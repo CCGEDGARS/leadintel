@@ -1,4 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),{JSDOM}=require('jsdom');
+// The website scan looks Danish companies up in the CVR register (16 Dec 2026); tests answer it as 'not found' unless they set registerFacts.
+const registerCall=options=>{try{return JSON.parse(options?.body||'{}').action==='register-facts';}catch{return false;}};
+const registerReply=options=>({ok:true,json:async()=>({facts:globalThis.registerFacts?.(JSON.parse(options.body))||{status:'not_found',registry:'DK-CVR'}})});
 const wait=()=>new Promise(r=>setTimeout(r,15));
 test('approval return opens the real monitoring wrapper without starting a scan',async()=>{
  const w=runtime();await wait();let requests=0,opened=0;w.fetch=async()=>{requests++;throw Error('No research expected');};w.addEventListener('leadintel:monitoring-opened',()=>opened++);
@@ -126,6 +129,7 @@ test('website scan uses the saved brief and 12 answers, validates the quote, and
  }
  const prompts=[],quote='Alpha Tools sells glass greenhouses through its US dealer network.';
  w.fetch=async(path,options)=>{
+   if(registerCall(options))return registerReply(options);
    if(path.includes('/websites/contacts'))return {ok:true,json:async()=>({url:'https://alpha.example/',fastResearch:true,rows:[{id:'one',name:'Alpha Tools',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:quote,selected:true}]})};
    const body=JSON.parse(options.body);assert.equal(body.task,'buyer-fit');
    const seller=JSON.parse(body.prompt.split(' Seller: ')[1].split('. Companies: ')[0]);prompts.push(seller);
@@ -458,6 +462,7 @@ function scanFitRuntime(reply,{links=['https://alpha.example/privacy/']}={}){
  const homepage='Liljas Svets & Mekaniska AB erbjuder kompletta lösningar inom processanläggning och maskintillverkning för industri med allt från rörinstallationer, plattformar och komplettering av utrustning till maskinen. Vi på Liljas Svets & Mekaniska AB tillverkar legoserier med mellan 50-100 detaljer.';
  const calls={ai:0,reads:[]};
  w.fetch=async(path,options)=>{
+   if(registerCall(options))return registerReply(options);
    if(path.includes('/websites/contacts'))return {ok:true,json:async()=>({url:'https://alpha.example/',fastResearch:true,rows:[{id:'one',name:'Liljas Svets',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:homepage,selected:true}]})};
    if(path.includes('/scrape')){calls.reads.push(JSON.parse(options.body).url);return {ok:true,json:async()=>({data:{metadata:{title:'Liljas Svets'},markdown:homepage,links}})};}
    assert.equal(JSON.parse(options.body).task,'buyer-fit');
@@ -512,6 +517,7 @@ test('a thin fit round reads more official pages automatically and rescores once
  const servicesText='Alpha Tools rents certified welders to Danish steel contractors for peak loads. '+'Our teams handle fabrication and on-site installation across Denmark. '.repeat(4);
  const aiCalls=[],reads=[];
  w.fetch=async(path,options)=>{
+   if(registerCall(options))return registerReply(options);
    if(path.includes('/websites/contacts'))return {ok:true,json:async()=>({url:'https://alpha.example/',fastResearch:true,rows:[{id:'one',name:'Alpha Tools',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:'Alpha Tools.',selected:true}]})};
    if(path.includes('/scrape')){
      const url=JSON.parse(options.body).url;reads.push(url);
@@ -569,6 +575,7 @@ test('each thin row is rescored right after its own deepen, so an interruption c
    {id:'b',name:'Beta Steel',website:'https://beta.example/',identityUrl:'https://beta.example/',identityStatus:'verified',officialText:'Beta Steel.',selected:true,sourceUrl:'https://list.example/',quote:'Beta Steel'}]}]};
  w.localStorage.setItem(key,JSON.stringify(state));
  w.fetch=async(path,options)=>{
+   if(registerCall(options))return registerReply(options);
    if(path.includes('/scrape')){
      const url=JSON.parse(options.body).url,host=new w.URL(url).host;events.push('read:'+url);
      if(url==='https://alpha.example/'||url==='https://beta.example/')return {ok:true,json:async()=>({data:{metadata:{title:host},markdown:'Short.',links:['https://'+host+'/services/']}})};
@@ -612,6 +619,7 @@ function deepFailureHarness(opts={}){
  const aiCalls=[],reads=[];
  const h={w,d,key,aiCalls,reads,base,hosts,failDeepReads:false,onSecondAi:()=>({ok:false,json:async()=>({error:'AI unavailable'})})};
  w.fetch=async(path,options)=>{
+   if(registerCall(options))return registerReply(options);
    if(path.includes('/scrape')){
      const url=JSON.parse(options.body).url;reads.push(url);
      const host=new w.URL(url).host;
@@ -944,7 +952,8 @@ test('fit panel shows each size figure once with its source, names each rule, an
  w.localStorage.setItem(key,JSON.stringify({profile:{companyName:'Seller'},targetMarkets:['Denmark'],answers}));
  const quote='Nordisk Staal designs, builds and installs custom steel structures of all kinds.';
  const text=quote+' Today, Nordisk Staal has grown and there are approximately 50-55 employees.';
- w.fetch=async(path)=>{
+ w.fetch=async(path,options)=>{
+   if(registerCall(options))return registerReply(options);
    if(path.includes('/websites/contacts'))return {ok:true,json:async()=>({url:'https://nordisk-staal.dk/en/',fastResearch:true,rows:[{id:'one',name:'Nordisk Staal',website:'https://nordisk-staal.dk/en/',identityUrl:'https://nordisk-staal.dk/en/',identityStatus:'verified',officialText:text,quote:'Nordisk Staal - Experts in tailor-made steel structures',sourceUrl:'https://nordisk-staal.dk/en/',selected:true}]})};
    return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'nordisk-staal.dk',fit:65,buyerRole:'Production Manager',relationship:'buyer',needStatus:'inferred',offerId:'offer-0',reason:'Adjacent steel fabricator that could rent skilled workforce for peak projects.',openQuestion:'Do you hire in welders at peak load?',evidence:[{sourceId:'source-0',quote}]}]})})};
  };
@@ -960,4 +969,85 @@ test('fit panel shows each size figure once with its source, names each rule, an
  const basis=d.querySelector('.website-scan-company-row td:nth-child(4) .website-scan-fit-basis');
  assert.ok(basis,'the Source evidence column shows the scored quote');
  assert.equal(basis.querySelector('blockquote').textContent,quote);
+});
+
+test('every Danish company in a scan is looked up in CVR before its fit check; the register count wins and a failed lookup is shown, never skipped (16 Dec 2026)',async()=>{
+ const lookups=[];
+ globalThis.registerFacts=body=>{lookups.push(body);return lookups.length===1?{status:'found',registry:'DK-CVR',country:'DK',id:'26119715',name:'NORDISK STAAL A/S',active:true,statusLabel:'NORMAL',industry:{code:'251100',label:'Fremstilling af metalkonstruktioner'},employees:{count:52},founded:'2003-04-01',source:{name:'CVR',url:'https://apicvr.dk/api/v1/26119715',checkedAt:'2026-12-16T05:00:00.000Z'}}:{status:'unavailable',registry:'DK-CVR'};};
+ try{
+ const w=runtime(),d=w.document,engine=require('../discovery-engine.js'),schema=require('../step2-brief-schema.js');
+ const key='leadintel_customer_v2_state',ui=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
+ w.LeadIntelDiscovery=engine;w.LeadIntelStep2Brief=schema;w.LeadIntelTargeting=require('../targeting-policy.js');
+ const profileFn=ui.slice(ui.indexOf('function companyQualificationProfile('),ui.indexOf('\n}',ui.indexOf('function companyQualificationProfile('))+2);
+ w.LeadIntelDiscoveryUI={companyQualificationProfile:w.eval('(function(){const discoveryMarket=m=>m.market;const canonicalDomain=LeadIntelDiscovery.canonicalDomain;'+profileFn+';return companyQualificationProfile;})()')};
+ const scoreFn=ui.slice(ui.indexOf('function companyFitScoreHtml('),ui.indexOf('function companyRankedCardHtml('));
+ w.LeadIntelDiscoveryUI.companyFitScoreHtml=w.eval('(function(){const esc=String;'+scoreFn+';return companyFitScoreHtml;})()');
+ const answers=Object.fromEntries(schema.FIELD_IDS.map(id=>[id,'Saved answer for '+id]));
+ answers.priority_offers='Workforce rental and steel manufacturing';
+ answers.ideal_customer='Second priority: Metalworking companies. For these second-priority companies: mid-size, more than 30 and less than 250 employees, more than 3 million and less than 150 million turnover.';
+ answers.exclusions='Companies with less than 30 employees. Companies with less than 3 million turnover.';
+ w.localStorage.setItem(key,JSON.stringify({profile:{companyName:'Seller'},targetMarkets:['Denmark'],answers}));
+ const quote='Nordisk Staal designs, builds and installs custom steel structures of all kinds.';
+ const text=quote+' Today, Nordisk Staal has grown and there are approximately 50-55 employees.';
+ w.fetch=async(path,options)=>{
+   if(registerCall(options))return registerReply(options);
+   if(path.includes('/websites/contacts'))return {ok:true,json:async()=>({url:'https://nordisk-staal.dk/en/',fastResearch:true,rows:[{id:'one',name:'Nordisk Staal',website:'https://nordisk-staal.dk/en/',identityUrl:'https://nordisk-staal.dk/en/',identityStatus:'verified',officialText:text,quote:'Nordisk Staal - Experts in tailor-made steel structures',sourceUrl:'https://nordisk-staal.dk/en/',selected:true}]})};
+   return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'nordisk-staal.dk',fit:65,buyerRole:'Production Manager',relationship:'buyer',needStatus:'inferred',offerId:'offer-0',reason:'Adjacent steel fabricator that could rent skilled workforce for peak projects.',openQuestion:'Do you hire in welders at peak load?',evidence:[{sourceId:'source-0',quote}]}]})})};
+ };
+ await wait();d.querySelector('#website-scanning-open').click();
+ const input=d.querySelector('#website-scanning-url');input.value='https://nordisk-staal.dk/en/';input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ d.querySelector('[data-scan-action="scan"]').click();await wait();await wait();
+ assert.equal(lookups.length,1);assert.equal(lookups[0].market,'Denmark');assert.equal(lookups[0].company,'Nordisk Staal');assert.match(lookups[0].pages[0].text,/50-55 employees/);
+ const line=d.querySelector('.website-scan-register');
+ assert.equal(line.dataset.registerStatus,'found');
+ assert.match(line.textContent,/CVR 26119715 · NORDISK STAAL A\/S · active · 52 employees · industry 251100/);
+ assert.equal(line.querySelector('a').getAttribute('href'),'https://datacvr.virk.dk/enhed/virksomhed/26119715');
+ const head=d.querySelector('.website-scan-fact[data-fact="Headcount"]');
+ assert.match(head.textContent,/CVR register · 52 employees/,'the register count is the headcount source');
+ }finally{delete globalThis.registerFacts;}
+});
+test('a CVR lookup that fails is shown beside the score as failed, and the site headcount still counts (16 Dec 2026)',async()=>{
+ const lookups=[];
+ globalThis.registerFacts=body=>{lookups.push(body);return lookups.length===99?{status:'found',registry:'DK-CVR',country:'DK',id:'26119715',name:'NORDISK STAAL A/S',active:true,statusLabel:'NORMAL',industry:{code:'251100',label:'Fremstilling af metalkonstruktioner'},employees:{count:52},founded:'2003-04-01',source:{name:'CVR',url:'https://apicvr.dk/api/v1/26119715',checkedAt:'2026-12-16T05:00:00.000Z'}}:{status:'unavailable',registry:'DK-CVR'};};
+ try{
+ const w=runtime(),d=w.document,engine=require('../discovery-engine.js'),schema=require('../step2-brief-schema.js');
+ const key='leadintel_customer_v2_state',ui=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
+ w.LeadIntelDiscovery=engine;w.LeadIntelStep2Brief=schema;w.LeadIntelTargeting=require('../targeting-policy.js');
+ const profileFn=ui.slice(ui.indexOf('function companyQualificationProfile('),ui.indexOf('\n}',ui.indexOf('function companyQualificationProfile('))+2);
+ w.LeadIntelDiscoveryUI={companyQualificationProfile:w.eval('(function(){const discoveryMarket=m=>m.market;const canonicalDomain=LeadIntelDiscovery.canonicalDomain;'+profileFn+';return companyQualificationProfile;})()')};
+ const scoreFn=ui.slice(ui.indexOf('function companyFitScoreHtml('),ui.indexOf('function companyRankedCardHtml('));
+ w.LeadIntelDiscoveryUI.companyFitScoreHtml=w.eval('(function(){const esc=String;'+scoreFn+';return companyFitScoreHtml;})()');
+ const answers=Object.fromEntries(schema.FIELD_IDS.map(id=>[id,'Saved answer for '+id]));
+ answers.priority_offers='Workforce rental and steel manufacturing';
+ answers.ideal_customer='Second priority: Metalworking companies. For these second-priority companies: mid-size, more than 30 and less than 250 employees, more than 3 million and less than 150 million turnover.';
+ answers.exclusions='Companies with less than 30 employees. Companies with less than 3 million turnover.';
+ w.localStorage.setItem(key,JSON.stringify({profile:{companyName:'Seller'},targetMarkets:['Denmark'],answers}));
+ const quote='Nordisk Staal designs, builds and installs custom steel structures of all kinds.';
+ const text=quote+' Today, Nordisk Staal has grown and there are approximately 50-55 employees.';
+ w.fetch=async(path,options)=>{
+   if(registerCall(options))return registerReply(options);
+   if(path.includes('/websites/contacts'))return {ok:true,json:async()=>({url:'https://nordisk-staal.dk/en/',fastResearch:true,rows:[{id:'one',name:'Nordisk Staal',website:'https://nordisk-staal.dk/en/',identityUrl:'https://nordisk-staal.dk/en/',identityStatus:'verified',officialText:text,quote:'Nordisk Staal - Experts in tailor-made steel structures',sourceUrl:'https://nordisk-staal.dk/en/',selected:true}]})};
+   return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'nordisk-staal.dk',fit:65,buyerRole:'Production Manager',relationship:'buyer',needStatus:'inferred',offerId:'offer-0',reason:'Adjacent steel fabricator that could rent skilled workforce for peak projects.',openQuestion:'Do you hire in welders at peak load?',evidence:[{sourceId:'source-0',quote}]}]})})};
+ };
+ await wait();d.querySelector('#website-scanning-open').click();
+ const input=d.querySelector('#website-scanning-url');input.value='https://nordisk-staal.dk/en/';input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ d.querySelector('[data-scan-action="scan"]').click();await wait();await wait();
+ assert.equal(lookups.length,1);assert.equal(lookups[0].market,'Denmark');assert.equal(lookups[0].company,'Nordisk Staal');assert.match(lookups[0].pages[0].text,/50-55 employees/);
+ const line=d.querySelector('.website-scan-register');
+ assert.equal(line.dataset.registerStatus,'unavailable');
+ assert.match(line.textContent,/CVR register check failed · the register could not be reached\. Check company fit retries it\./);
+ assert.match(d.querySelector('.website-scan-fact[data-fact="Headcount"]').textContent,/approximately 50-55 employees/);
+ d.querySelector('[data-scan-action="save-scan"]').click();await wait();
+ const saved=JSON.parse(w.localStorage.getItem('leadintel_customer_v2_state')).websiteScans.items[0].rows[0];
+ assert.equal(saved.register.status,'unavailable','the failure is kept, so the next fit check retries it');
+ }finally{delete globalThis.registerFacts;}
+});
+test('the CVR register step follows the scanned company\'s own country, not the seller\'s target markets (Codex P2)',()=>{
+ const S=require('../website-scanning.js'),dk=['Denmark'];
+ assert.equal(S.registerMarket({website:'https://nordisk-staal.dk/'},[]),'Denmark');
+ assert.equal(S.registerIdentityRequired({website:'https://nordisk-staal.dk/'}),false);
+ for(const site of ['https://www.liljassvets.se/','https://stal.no/','https://firma.de/','https://ercon.lv/'])assert.equal(S.registerMarket({website:site},dk),'',site);
+ assert.equal(S.registerMarket({website:'https://acme-steel.com/'},dk),'Denmark');
+ assert.equal(S.registerIdentityRequired({website:'https://acme-steel.com/'}),true);
+ assert.equal(S.registerMarket({website:'https://acme-steel.com/'},['Norway']),'');
 });
