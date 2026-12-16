@@ -1783,7 +1783,18 @@
   function officialHeadcounts(candidate){
     const rows=[];
     // A count for one department, team, division or shift is never the company total (Codex P2, 16 Dec 2026).
-    const partialCount=after=>/^\s*(?:in|on|at|per|within|i|på)\s+(?:each|every|hver)\b|^\s*(?:pr\.|per)\s/i.test(after)||/^\s*(?:in|on|at|within|i|på)\s+(?:(?:the|our|its|vores|sin|their)\s+)?(?:[\p{L}-]+\s+){0,3}(?:department|team|division|shift|unit|section|hold|skift|[\p{L}-]*(?:afdeling|avdelning|enhed)[\p{L}]*)(?![\p{L}])/iu.test(after);
+    // A count scoped to a department, team, shift, site or country is never the company total (Codex P2 x3,
+    // 16 Dec 2026): any count followed by a scope ("in the welding department", "in Denmark and 80 in Sweden",
+    // "at our Odense plant") stays unknown. Only a total ("in total", "i alt") or the company itself ("hos Acme")
+    // may follow the count.
+    const ownName=clean(candidate.company).replace(/\s+(?:a\/s|aps|ab|as|oy|sia|gmbh|ltd|limited|inc)\.?$/i,'').toLowerCase();
+    const partialCount=after=>{
+      const m=/^\s*(?:in|on|at|per|within|across|for|i|på|hos|inom|pr\.)\s+(.{0,80})/i.exec(after);
+      if(!m)return false;
+      const scope=m[1].toLowerCase();
+      if(/^(?:total|all|alt|the\s+(?:company|group)|our\s+(?:company|group))\b/.test(scope))return false;
+      return !(ownName.length>=3&&scope.startsWith(ownName));
+    };
     const number=String.raw`\d(?:[\d,]|[ \u00a0](?=\d{3}(?:\D|$)))*`,range=String.raw`(${number})(?:\s*[–—-]\s*(${number}))?`,qualifier=String.raw`(?:(more than|over|at least|fewer than|less than|under)\s+)?`;
     for(const source of trustedEvidence(candidate).filter(e=>EvidencePolicy.firstParty(e.url,candidate.domain))){
       const text=[source.title,source.description,source.text].filter(Boolean).join('. ');
@@ -1822,7 +1833,9 @@
         if(/\b(?:customers?|clients?|departments?|projects?|kunder|afdeling\w*|projekter)\b/i.test(sentence.slice(0,sentence.length-m[0].length)))continue;
         // A count for one department, team, division or shift is never the company total (Codex P2, 16 Dec 2026).
         if(partialCount(text.slice(m.index+m[0].length)))continue;
-        if(/^(?:there\s+are|der\s+er)\b/i.test(m[0])&&!(name&&sentence.includes(name.toLowerCase()))&&!/\b(?:we|our|today|currently|now|in total)\b|\b(?:i dag|vi|vores|i alt)\b/i.test(sentence))continue;
+        // A generic subject ("there are", "the company", "it") can describe a supplier or customer named earlier,
+        // so its count counts only when the same sentence names this company (Codex P2, 16 Dec 2026).
+        if(/^(?:there\s+are|der\s+er|(?:the\s+)?(?:company|firm|group)\b|it\b|virksomheden\b|företaget\b)/i.test(m[0])&&!(name&&(sentence+text.slice(m.index+m[0].length).split(/[!?\n]|\.\s/)[0].toLowerCase()).includes(name.toLowerCase())))continue;
         const approx=(m[1]||'').toLowerCase(),qualifier=(m[2]||'').toLowerCase(),low=Number(m[3].replace(/[,\s\u00a0]/g,'')),high=m[4]?Number(m[4].replace(/[,\s\u00a0]/g,'')):low;
         let min=low,max=high;
         // "Nearly 30" is fewer than 30 and "a good 50" (godt) is more than 50: the direction is kept (Codex P2, 16 Dec 2026).

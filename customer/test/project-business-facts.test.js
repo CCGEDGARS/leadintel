@@ -136,9 +136,9 @@ test('third-person, approximate and Danish headcount statements on the company s
   'Headcount · fewer than 30 excluded · Not excluded',
   'Turnover · less than 3 million excluded · Needs verification']);
  for(const [company,text,min,max] of [
-  ['Acme Steel','Acme Steel employs about 120 people at two workshops.',120,120],
-  ['Acme Steel','The company has over 300 employees.',301,Infinity],
-  ['Acme Steel','Vi er i dag ca. 45 medarbejdere på værkstedet.',45,45],
+  ['Acme Steel','Acme Steel employs about 120 people.',120,120],
+  ['Acme Steel','Founded in 1990, Acme Steel is family owned and the company has over 300 employees.',301,Infinity],
+  ['Acme Steel','Vi er i dag ca. 45 medarbejdere.',45,45],
   ['Acme Steel','Acme Steel beskæftiger omkring 80 ansatte.',80,80],
   ['Acme Steel','I dag er der 25 ansatte i alt, og der er 40-45 medarbejdere hos Acme Steel.',40,45]]){
   const head=site(company,text).find(c=>c.label==='Headcount'&&c.rule.includes('excluded'));
@@ -147,10 +147,10 @@ test('third-person, approximate and Danish headcount statements on the company s
  }
  // Counts of customers, a department or a shift, or another company's staff, are never company size.
  // Codex P2, 16 Dec 2026: "nearly/almost 30" is fewer than 30, "godt 50" is more than 50.
- for(const [text,status] of [['We have nearly 30 employees.','mismatch'],['We have almost 30 employees.','mismatch'],['Vi er knap 30 medarbejdere.','mismatch'],['Vi er godt 29 medarbejdere.','match'],['We have around 30 employees.','match']]){
+ for(const [text,status] of [['We have nearly 30 employees.','mismatch'],['We have almost 30 employees.','mismatch'],['Vi er knap 30 medarbejdere.','mismatch'],['Vi er godt 29 medarbejdere.','match'],['We have around 30 employees.','match'],['We have 45 employees in total.','match'],['Vi er 45 medarbejdere hos Acme Steel.','match']]){
   assert.equal(site('Acme Steel',text).find(c=>c.label==='Headcount'&&c.rule.includes('excluded')).status,status==='mismatch'?'mismatch':'match',text);
  }
- for(const text of ['We have over 400 customers and there are 2,000 projects.','In the welding department there are 12 employees.','There are 4 employees on each shift.','Ramboll has 18,000 employees worldwide and is one of our clients.','Acme Steel has 12 employees in the welding department.','We have 8 people in our sales team.','Vi er 6 medarbejdere i salgsafdelingen.','Acme Steel employs 9 people on the night shift.']){
+ for(const text of ['We have over 400 customers and there are 2,000 projects.','In the welding department there are 12 employees.','There are 4 employees on each shift.','Ramboll has 18,000 employees worldwide and is one of our clients.','Acme Steel has 12 employees in the welding department.','We have 8 people in our sales team.','Vi er 6 medarbejdere i salgsafdelingen.','Acme Steel employs 9 people on the night shift.','Our supplier is Beta Manufacturing. The company has 12 employees.','Acme Steel has 25 employees in Denmark and 80 in Sweden.','We employ 15 people at our Odense plant.']){
   assert.equal(site('Acme Steel',text).find(c=>c.label==='Headcount').evidence,null,text);
  }
 });
