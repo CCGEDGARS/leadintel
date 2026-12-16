@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-16 — Comparing Denmark scores after #1322 (audit 05)
+
+The CVR review still said to wait for a decision, and the general scorer printed a single rounded percentage. A controlled six-row export gave 6% against either list. The paired Denmark command now reports 1/16 (6.25%) and 1/18 (5.56%) together on that input. Both scores use one CSV read and a common SHA-256 fingerprint. The historical row digest, separate numerators and target identity checks cover accidental changes. This does not resolve the named-exclusion undercount tracked in #1316.
+
 ## 2026-12-16 — Step 4 dropped required evidence gaps (audit 04)
 
 On [6f567a2](https://github.com/CCGEDGARS/leadintel/commit/6f567a2a90d649d08f55b2c96ff002e16436c251), both reviewers accepted 12 of 24 controlled English and Danish cases with missing market, ownership or identity evidence. All 12 false passes combined that gap with a size note in one string. A keyword match exempted the entire string. Even valid size notes were left on the transient review instead of the saved result.
