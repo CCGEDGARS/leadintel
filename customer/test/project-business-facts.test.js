@@ -102,9 +102,10 @@ test('a size limit scoped to a subset of companies never becomes a hard rule for
   assert.equal(D.evaluateExclusions(big,text,rules).violations.length,0,text);
   const check=D.assessCompanyQualification(big,profile).projectChecks[0];
   assert.equal(check.status,'mismatch',text);
-  assert.match(check.detail,/Outside preference \(only for /,text);
-  // Ercon, 15 Dec 2026: "For these second-priority companies…" rendered as "(only for For these…)".
-  assert.doesNotMatch(check.detail,/only for for\b/i,text);
+  assert.match(check.detail,/(?:preferred|avoided) (?:for|except) .* · Outside preference$/,text);
+  // Ercon, 15 Dec 2026: "For these second-priority companies…" rendered as "(only for For these…)";
+  // 16 Dec: the scope now reads as part of the rule, never as a bracketed afterthought.
+  assert.doesNotMatch(check.detail,/only for|for for\b|for these\b|\(/i,text);
  }
  for(const text of ['Companies with over 250 employees','Exclude fewer than 30 employees','Company size: over 250 employees']){
   const rules=D.projectFactRules('',{exclusions:text});
@@ -117,5 +118,35 @@ test('emphasis and requirement headings keep a size rule mandatory',()=>{
   assert.equal(rules[0].mandatory,true,text);assert.equal(rules[0].scoped,undefined,text);
   const big={...candidate,evidence:[{...record,text:intro+'Employees: 900'}]};
   assert.equal(D.companyEvidencePlan(big,{projectFactRules:rules}).hardFailure,true,text);
+ }
+});
+
+test('third-person, approximate and Danish headcount statements on the company site are read (Nordisk Staal, 16 Dec 2026)',()=>{
+ const answers={ideal_customer:'Second priority: Metalworking companies. For these second-priority companies: mid-size, more than 30 and less than 250 employees, more than 3 million and less than 150 million turnover.',exclusions:'Companies with less than 30 employees. Companies with less than 3 million turnover.'};
+ const profile={projectFactRules:D.projectFactRules('',answers)};
+ const site=(company,text,url='https://example.dk/en/about-us/')=>D.projectFactChecks({company,domain:'example.dk',market:'Denmark',evidence:[{url,title:company,text,sourceRead:true}]},profile);
+ const nordisk=site('Nordisk Staal','Nordisk Staal A/S on April 1, 2003 started up with 20 employees. Today, Nordisk Staal has grown and there are approximately 50-55 employees.');
+ const heads=nordisk.filter(c=>c.label==='Headcount');
+ assert.deepEqual(heads.map(c=>c.status),['match','match']);
+ assert.match(heads[0].evidence.quote,/approximately 50-55 employees/);
+ // The two headcount checks are two different rules and say so.
+ assert.deepEqual(nordisk.map(c=>c.detail),[
+  'Headcount · fewer than 250 preferred for second-priority companies · Matches project brief',
+  'Turnover · less than 150 million preferred for second-priority companies · Unknown',
+  'Headcount · fewer than 30 excluded · Not excluded',
+  'Turnover · less than 3 million excluded · Needs verification']);
+ for(const [company,text,min,max] of [
+  ['Acme Steel','Acme Steel employs about 120 people at two workshops.',120,120],
+  ['Acme Steel','The company has over 300 employees.',301,Infinity],
+  ['Acme Steel','Vi er i dag ca. 45 medarbejdere på værkstedet.',45,45],
+  ['Acme Steel','Acme Steel beskæftiger omkring 80 ansatte.',80,80],
+  ['Acme Steel','I dag er der 25 ansatte i alt, og der er 40-45 medarbejdere hos Acme Steel.',40,45]]){
+  const head=site(company,text).find(c=>c.label==='Headcount'&&c.rule.includes('excluded'));
+  assert.ok(head.evidence,text);
+  assert.equal(head.status,min>=30?'match':'mismatch',text);
+ }
+ // Counts of customers, a department or a shift, or another company's staff, are never company size.
+ for(const text of ['We have over 400 customers and there are 2,000 projects.','In the welding department there are 12 employees.','There are 4 employees on each shift.','Ramboll has 18,000 employees worldwide and is one of our clients.']){
+  assert.equal(site('Acme Steel',text).find(c=>c.label==='Headcount').evidence,null,text);
  }
 });

@@ -1460,6 +1460,19 @@
     const table=registerTableRows(raw).flatMap(r=>[r.header,r.row]);
     return [...new Set([identity.slice(Math.max(0,identity.toLowerCase().indexOf(domain)-120),identity.toLowerCase().indexOf(domain)+domain.length+180),...table,...excerpts.map(v=>v.slice(0,650)),raw.slice(0,1500)])].join('\n').slice(0,3500);
   }
+  // The rule a check applies, in plain words, so two checks on one field read as two rules
+  // ("fewer than 30 excluded" vs "fewer than 250 preferred for second-priority companies"), not as a duplicate.
+  function factRuleText(rule={}){
+    if(rule.field==='ownership')return rule.value+(rule.excluded?(rule.mandatory?' excluded':' avoided'):rule.mandatory?' required':' preferred');
+    const amount=n=>{if(rule.field!=='turnover')return Number(n).toLocaleString('en-US');const v=Number(n);const t=v>=1e9?+(v/1e9).toFixed(2)+' billion':v>=1e6?+(v/1e6).toFixed(2)+' million':v.toLocaleString('en-US');return (rule.currency?rule.currency+' ':'')+t;};
+    const lo=rule.min===null||rule.min===undefined?'':(rule.openMin?'more than ':'at least ')+amount(rule.min);
+    const hi=rule.max===null||rule.max===undefined?'':(rule.openMax?'fewer than ':'at most ')+amount(rule.max);
+    const range=rule.min!==null&&rule.max!==null&&rule.min!==undefined&&rule.max!==undefined&&!rule.openMin&&!rule.openMax?(rule.min===rule.max?amount(rule.min):amount(rule.min)+'–'+amount(rule.max)):[lo,hi].filter(Boolean).join(' and ');
+    const text=(rule.field==='turnover'?range.replace(/^fewer than/,'less than').replace(/and fewer than/,'and less than'):range)||'size';
+    const scope=String(rule.scoped||'').trim().replace(/^for\s+(?:these|those|such)\s+/i,'').replace(/^for\s+/i,'');
+    const scopeText=!scope?'':/^(?:except|unless|other than|apart from)\b/i.test(scope)?' '+scope.toLowerCase():' for '+scope.charAt(0).toLowerCase()+scope.slice(1);
+    return text+(rule.excluded?(rule.mandatory?' excluded':' avoided'):rule.mandatory?' required':' preferred')+scopeText;
+  }
   function projectFactChecks(candidate,profile){
     const rules=profile.projectFactRules||[];
     if(!rules.length)return [];
@@ -1519,7 +1532,8 @@
       let status=outcomes.length&&outcomes.every(x=>x===outcomes[0])?outcomes[0]:'unknown';
       if(rule.excluded&&status!=='unknown')status=status==='match'?'mismatch':'match';
       const label={employees:'Headcount',turnover:'Turnover',ownership:'Ownership'}[rule.field];
-      return {label,status,mandatory:rule.mandatory,detail:label+' · '+(status==='unknown'?(rule.mandatory?'Needs verification':'Unknown'):status==='reported'?'Reported':status==='match'?'Matches project brief':rule.mandatory?'Outside required criteria':'Outside preference')+(rule.scoped?' (only for '+rule.scoped.replace(/^for\s+/i,'')+')':''),evidence:facts[0]?{url:facts[0].url,quote:facts[0].quote}:null};
+      const verdict=status==='unknown'?(rule.mandatory?'Needs verification':'Unknown'):status==='reported'?'Reported':status==='match'?(rule.excluded&&rule.mandatory?'Not excluded':'Matches project brief'):rule.excluded&&rule.mandatory?'Excluded by your rule':rule.mandatory?'Outside required criteria':'Outside preference';
+      return {label,status,mandatory:rule.mandatory,rule:factRuleText(rule),detail:label+' · '+(rule.reportOnly?'':factRuleText(rule)+' · ')+verdict,evidence:facts[0]?{url:facts[0].url,quote:facts[0].quote}:null};
     });
   }
 
@@ -1788,6 +1802,29 @@
         // A team/facility count establishes a floor for company size, never an
         // upper bound that could exclude a larger company.
         rows.push({min,max:kind>0||m[1]||m[3]?Infinity:min,url:source.url,quote:m[0]});
+      }
+      // Third-person and approximate statements (Nordisk Staal, 16 Dec 2026: "Today, Nordisk Staal has grown
+      // and there are approximately 50-55 employees." read as Unknown while the company summary showed it).
+      // The sentence must name the company, "we" or "the company", so a count of customers, projects or a
+      // single department never stands in for company size. Danish and Swedish wordings are read the same way.
+      const about='(?:approximately|approx\\.?|about|around|roughly|some|nearly|almost|circa|ca\\.?|cirka|omkring|godt|knap|ungefär|omkring)\\s+';
+      const more='(more than|over|at least|fewer than|less than|under|mere end|flere end|mindst|færre end|mer än|fler än|minst|över|färre än)\\s+';
+      const staff='(?:employees|people|staff|workers|medarbejdere|ansatte|medarbetare|anställda)';
+      const name=clean(candidate.company).replace(/\s+(?:a\/s|aps|ab|as|oy|sia|gmbh|ltd|limited|inc)\.?$/i,'');
+      const named=name.length>=3?name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?:\\s+(?:A\\/S|ApS|AB|AS))?\\s+(?:currently\\s+|i dag\\s+)?(?:has|employs|har|beskæftiger)|':'';
+      const subject='(?:'+named+'there\\s+are|we\\s+(?:are|have|employ)|(?:the\\s+)?(?:company|firm|group)\\s+(?:currently\\s+)?(?:has|have|employs)|it\\s+(?:currently\\s+)?(?:has|employs)|vi\\s+(?:er|har|beskæftiger|är)|der\\s+er|virksomheden\\s+(?:har|beskæftiger)|företaget\\s+har)';
+      const stated=new RegExp('(?<![\\p{L}\\p{N}])'+subject+'\\s+(?:(?:today|currently|now|i dag|nu|idag)\\s+)?(?:'+about+')?(?:'+more+')?'+range+'\\s+(?:(?:skilled|dedicated|full-time|qualified|dygtige|faglærte)\\s+)?'+staff+'(?![\\p{L}\\p{N}])','giu');
+      for(const m of text.matchAll(stated)){
+        const before=text.slice(0,m.index),sentence=(before.split(/[!?\n]|\.\s+(?=[A-ZÆØÅÄÖ])/).at(-1)+m[0]).toLowerCase();
+        if(/\b(?:customers?|clients?|departments?|projects?|kunder|afdeling\w*|projekter)\b/i.test(sentence.slice(0,sentence.length-m[0].length)))continue;
+        if(/^\s*(?:in|on|at|per)\s+(?:each|every|the\s+(?:department|team|site|shift))\b|^\s*(?:pr\.|per|i hver)\b/i.test(text.slice(m.index+m[0].length)))continue;
+        if(/^(?:there\s+are|der\s+er)\b/i.test(m[0])&&!(name&&sentence.includes(name.toLowerCase()))&&!/\b(?:we|our|today|currently|now|in total)\b|\b(?:i dag|vi|vores|i alt)\b/i.test(sentence))continue;
+        const qualifier=(m[1]||'').toLowerCase(),low=Number(m[2].replace(/[,\s\u00a0]/g,'')),high=m[3]?Number(m[3].replace(/[,\s\u00a0]/g,'')):low;
+        let min=low,max=high;
+        if(/more than|over|mere end|flere end|mer än|fler än|över/.test(qualifier)){min=low+1;max=Infinity;}
+        else if(/at least|mindst|minst/.test(qualifier))max=Infinity;
+        else if(/fewer than|less than|under|færre end|färre än/.test(qualifier)){min=0;max=low-1;}
+        if(min<=max&&!rows.some(r=>r.url===source.url&&r.min===min&&r.max===max))rows.push({min,max,url:source.url,quote:m[0]});
       }
     }
     return rows;
