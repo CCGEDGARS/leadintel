@@ -185,12 +185,15 @@ test('a failed evidence write is atomic and mixed historical rows retain hydrate
   search:async()=>{const offset=batch++*10;return Array.from({length:10},(_,i)=>({url:'https://factory'+(offset+i)+'.example/'}));},
   generate:async p=>p.stage==='plan'?{queries:['first','second','third']}:base.generate(p)
  };
- f.DB.raw.exec("CREATE TRIGGER fixture_failed_evidence BEFORE INSERT ON company_list_evidence WHEN NEW.domain='factory2.example' BEGIN SELECT RAISE(ABORT,'WORKSPACE_STORAGE_FULL'); END");
+ // Interrupt the third unique write, independent of which query supplies it.
+ // Collecting the plan can put this operation in the next scheduler slice.
+ f.DB.raw.exec("CREATE TRIGGER fixture_failed_evidence BEFORE INSERT ON company_list_evidence WHEN (SELECT count(*) FROM company_list_evidence WHERE list_id=NEW.list_id)=2 BEGIN SELECT RAISE(ABORT,'WORKSPACE_STORAGE_FULL'); END");
  const first=await start(f,{count:22,budget:200,profileIds:['icp-core','icp-reference-lookalike']});
- const stopped=await readCompanyList(f.env,workspaceId,first.id);assert.equal(stopped.status,'incomplete');assert.equal(stopped.failureCode,'storage_full');assert.equal(stopped.results.length,2);
+ const stopped=await finish(f,first.id);assert.equal(stopped.status,'incomplete');assert.equal(stopped.failureCode,'storage_full');assert.equal(stopped.results.length,2);
  const row=f.DB.raw.prepare('SELECT state_json FROM company_lists WHERE id=?').get(first.id),state=JSON.parse(row.state_json);
- assert.equal(state.pending[0].candidate.domain,'factory2.example','the pre-write checkpoint retains the assessed candidate');
- assert.equal(state.results.some(r=>r.domain==='factory2.example'),false);
+ const interrupted=state.pending[0].candidate.domain;
+ assert.equal(interrupted,'factory20.example','the checkpoint retains the first assessed candidate from the third search');
+ assert.equal(state.results.some(r=>r.domain===interrupted),false);
  assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM company_list_evidence WHERE list_id=?').get(first.id).n,2);
  f.DB.raw.exec('DROP TRIGGER fixture_failed_evidence');
  // A list created before migration can have an inline result and later acquire separate evidence records.
@@ -199,6 +202,7 @@ test('a failed evidence write is atomic and mixed historical rows retain hydrate
  f.DB.raw.prepare('DELETE FROM company_list_evidence WHERE list_id=? AND domain=?').run(first.id,state.results[0].domain);
  const wakes=[];assert.equal((await request(f,{action:'resume',id:stopped.id,revision:stopped.revision},{},wakes)).status,200);await Promise.all(wakes);
  const list=await finish(f,first.id);assert.equal(list.status,'complete');assert.equal(list.results.length,22);
+ assert.equal(list.results.filter(r=>r.domain===interrupted).length,1);
  assert.equal(list.results[0].matches.length,2);assert.equal(list.results.at(-1).matches.length,1);
  assert.equal(new Set(list.results.map(r=>r.score)).size,1);
  const saved=await (await request(f,{action:'save',id:list.id,revision:list.revision,cursor:0})).json();assert.equal(saved.nextCursor,20);
