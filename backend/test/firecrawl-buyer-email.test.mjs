@@ -59,28 +59,51 @@ test('a deliverability response cannot reassign an existing address or revive a 
  }
 });
 
-test('website Find buyers sends one capped batch and re-checks buyers only looked up at zero credits',async t=>{
- const {DB,env,context}=fixture(t);
+test('a shortlist cannot opt into paid contact credits, even with one buyer remaining',async t=>{
+ const {env}=fixture(t);
+ for(const count of [1,2,10])for(const maxCredits of [1,10,30,31]){
+  const names=Array(count).fill('Ada Smith');
+  await assert.rejects(lookupFirecrawlEmails(env,workspaceId,domain,names,{maxCredits,shortlistBatch:true,guard:async()=>{},requestId:'old-job'}),/zero-credit batch/);
+ }
+ await assert.rejects(lookupFirecrawlEmails(env,workspaceId,domain,['Ada Smith','Sam Smith'],{maxCredits:30}),/zero-credit batch/);
+ await assert.rejects(lookupFirecrawlEmails(env,workspaceId,domain,['Ada Smith'],{maxCredits:10}),/zero-credit batch/);
+});
+
+test('legacy caps are ignored on partial results, restart, refresh and recheck',async t=>{
+ const {DB,env,context}=fixture(t),requests=[];
+ const lookup=async(_env,_workspace,_domain,names,options)=>{
+  requests.push([names,options.maxCredits]);
+  if(names.length===1)return [{status:'not_found'}];
+  return [{status:'found',email:'ada@forge.example',finder:'orbisearch',providerVerified:true,mailbox:'deliverable'}];
+ };
+ const run=async(jobId,refresh=false)=>{
+  const c=candidate();
+  await checkFreeEmails(env,context,c,companyId,c.people,{jobId,refresh,lookup,maxCredits:30});
+  return c.people.map(p=>p.waterfallEmail);
+ };
+ const first=await run('first');
+ assert.equal(first[1].status,'incomplete');
+ assert.ok(first.every(r=>r.creditCap===0));
+ await run('first',true);await run('reopen');
+ assert.equal(requests.length,1);
+ await run('refresh',true);
+ assert.deepEqual(requests,[[['Ada Smith','Sam Smith'],0],[['Sam Smith'],0]]);
+ assert.equal(DB.raw.prepare('SELECT count(*) n FROM additional_contact_attempts').get().n,0);
+});
+
+test('partial batches log reported usage once per request and leave missing costs unknown',async t=>{
+ const {DB,env}=fixture(t);
  const encrypted=await encryptSecret('test-api-token',await importAesKey(env.OAUTH_TOKEN_ENCRYPTION_KEY));
  DB.raw.prepare('INSERT INTO workspace_service_integrations(workspace_id,provider,encrypted_api_key,key_hint) VALUES(?,?,?,?)').run(workspaceId,'firecrawl',encrypted,'test');
- await assert.rejects(lookupFirecrawlEmails(env,workspaceId,domain,['Ada Smith','Sam Smith'],{maxCredits:30}),/capped shortlist batch/);
- await assert.rejects(lookupFirecrawlEmails(env,workspaceId,domain,['Ada Smith','Sam Smith'],{maxCredits:31,shortlistBatch:true}),/capped shortlist batch/);
- const budgets=[];
- const fetchImpl=async(url,request)=>{
-  const options=JSON.parse(request.body).alexandria[0].options;budgets.push(options.max_credits);
-  const found=options.max_credits>0;
-  return Response.json({success:true,data:{alexandria:[{data:{credits_used:found?2:0,people:options.people.map((_,i)=>found
-   ?{input_index:i,calls:[{provider:'anymailfinder',status:'found'}],...receipt(['ada','sam'][i]+'@forge.example','anymailfinder',{email_status:'valid'})}
-   :{input_index:i,calls:[]})}}]}});
- };
- const lookup=(env,id,domain,names,options)=>lookupFirecrawlEmails(env,id,domain,names,{...options,fetchImpl});
- const c=candidate();
- await checkFreeEmails(env,context,c,companyId,c.people,{jobId:'free',lookup});
- assert.deepEqual(c.people.map(p=>p.waterfallEmail.status),['incomplete','incomplete']);
- await checkFreeEmails(env,context,c,companyId,c.people,{jobId:'capped',lookup,maxCredits:30});
- assert.deepEqual(budgets,[0,30]);
- assert.deepEqual(c.people.map(p=>[p.waterfallEmail.email,p.waterfallEmail.providerVerified]),[['ada@forge.example',true],['sam@forge.example',true]]);
- const reopened=candidate();
- await checkFreeEmails(env,context,reopened,companyId,reopened.people,{jobId:'proceed',lookup,maxCredits:30});
- assert.deepEqual(budgets,[0,30],'a found e-mail is reused without another paid lookup');
+ for(const credits_used of [undefined,2]){
+  const fetchImpl=async(_url,request)=>{
+   assert.equal(JSON.parse(request.body).alexandria[0].options.max_credits,0);
+   return Response.json({success:true,data:{alexandria:[{data:{credits_used,stopped:true,people:[{input_index:0,calls:[]}]}}]}});
+  };
+  const rows=await lookupFirecrawlEmails(env,workspaceId,domain,buyers.map(p=>p.name),{fetchImpl});
+  assert.equal(rows[1].status,'incomplete');
+  assert.ok(rows.every(r=>!Object.hasOwn(r,'credits')));
+ }
+ const receipts=DB.raw.prepare("SELECT metadata_json FROM audit_events WHERE event_type='service.firecrawl_request' ORDER BY rowid").all();
+ assert.deepEqual(receipts.map(r=>JSON.parse(r.metadata_json).reportedCredits),[null,2]);
 });
