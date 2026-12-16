@@ -200,7 +200,7 @@ test('saved mandatory size checks remain advisory alongside a real ownership req
 });
 
 test('raw size references do not hide unrelated requirements in the same exclusion',()=>{
- for(const exclusions of ['Employee count and turnover','No turnover data','Companies with less than 30 employees']){
+ for(const exclusions of ['Employee count and turnover','No turnover data','Turnover <€3m','Headcount < 30','Companies must have 30+ employees','Exclude companies with <30 employees','Companies with less than 30 employees']){
   assert.equal(D.evaluateExclusions(candidate,exclusions).status,'clear',exclusions);
  }
  for(const exclusions of ['Less than 30 employees and no Danish presence','Less than 30 employees and ISO 9001 required']){

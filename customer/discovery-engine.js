@@ -1884,10 +1884,14 @@
       // Profiles saved before typed checks can carry only the original exclusion text.
       // Set aside pure size statements without swallowing a second requirement.
       if(/\b(?:employees?|headcount|people|workers?|staff|turnover|revenue|sales)\b/i.test(rule)){
-        const rest=commercialAudience(rule.replace(sizeRuleScope(rule),' ')).replace(/\b(?:employee count|number of employees|employees?|headcount|turnover|revenue|data|unknown|missing|unverified|unavailable|mid-size|non-negotiable|hard requirements?|target companies)\b/gi,'').replace(/\b(?:exclude|avoid|reject|no|companies|company|businesses|firms|with|having|must|have|or|and|size|annual|minimum|maximum|of|only|required|the|a|an)\b/gi,'').replace(/[\s,.:()-]/g,'');
+        const normalized=rule.replace(sizeRuleScope(rule),' ').replace(/[<>≤≥=+]+/g,' ').replace(/\s+/g,' ');
+        const rest=commercialAudience(normalized)
+          .replace(/\b(?:employee count|number of employees|employees?|headcount|turnover|revenue|data|unknown|missing|unverified|unavailable|mid-size|non-negotiable|hard requirements?|target companies)\b/gi,'')
+          .replace(/\b(?:exclude|avoid|reject|no|companies|company|businesses|firms|with|having|must|have|or|and|size|annual|minimum|maximum|of|only|required|the|a|an)\b/gi,'')
+          .replace(/[\s,.:()-]/g,'');
         if(!rest)continue;
       }
-      // A project size rule is evaluated against the matched local record as well as the website.
+      // Ownership is checked against the matched local record as well as the website.
       // Preserve separate industry, certification and commercial exclusions in mixed clauses.
       if(projectRules.length&&!/\b(?:iso|certifi\w*|industry|industries|sector|logistics?|contracts?|deals?|location)\b/i.test(rule)){
         const typed=projectFactRules('',{exclusions:rule});
