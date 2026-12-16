@@ -1670,6 +1670,9 @@ test('saved checked low-score research returns to the ranked list without anothe
  const full=Array.from({length:50},(_,i)=>({...saved.candidates[0],company:`Retained ${i}`,domain:`retained${i}.lv`}));
  context.__setDiscovery({lastRunAt:at,candidates:full,potentialMatches:[{...candidate,qualificationGaps:['Buyer fit below the old minimum']}]});
  context.localStorage.setItem('leadintel_customer_v2_discovery',JSON.stringify(context.__discoveryState()));
+ // Simulate reopening the replacement fixture through the real loader. Otherwise the previous case is still this tab's baseline.
+ vm.runInContext('discovery=loadDiscovery()',context);
+ assert.equal(context.__discoveryState().candidates.length,50);
  context.__syncStrategyFingerprint();
  assert.equal(context.__discoveryState().candidates.length,51,'checked overflow must remain in the ranked list without a durable fifty-company cap');
  assert.ok(context.__discoveryState().candidates.some(row=>row.domain===candidate.domain));
