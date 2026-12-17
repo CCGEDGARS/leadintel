@@ -78,6 +78,9 @@
     if(!current)return {cleared:false,reason:"no-current-website",website:"",previousWebsite:"",removedKeys:0};
     const meta=read(storage,DISCOVERY_META_KEY);
     const previous=websiteFromMeta(meta);
+    // Both reset cases below require a missing or different owner. Re-read
+    // the owner on every call, but avoid decoding saved research on a match.
+    if(previous===current)return {cleared:false,reason:"same-website",website:current,previousWebsite:previous,removedKeys:0};
     const hasData=hasMeaningfulDerivedData(storage);
     const researchCurrent=websiteFromMeta(read(storage,RESEARCH_META_KEY))===current;
     const hasOtherData=hasMeaningfulDerivedData(storage,{includeResearch:false});
@@ -98,13 +101,17 @@
     return ["rawResults","candidates","potentialMatches","pipeline","selectedProspects"].some(key=>Array.isArray(discovery[key])&&discovery[key].length>0);
   }
   function hasSavedMessageHandoff(storage,main={},workspaceId='',requireApproval=false){
-    if(!hasPreviousDiscovery(storage,main))return false;
-    const choice=read(storage,DISCOVERY_META_KEY).scriptBuyer;
+    const website=websiteFromMain(main),meta=read(storage,DISCOVERY_META_KEY);
+    if(!website||websiteFromMeta(meta)!==website)return false;
+    const choice=meta.scriptBuyer;
     if(!choice?.workspaceId||workspaceId&&choice.workspaceId!==workspaceId||!choice.personId||!['email','linkedin'].includes(choice.channel))return false;
     const discovery=read(storage,DISCOVERY_KEY),domain=canonicalDomain(choice.domain);
-    const company=[...(discovery.pipeline||[]),...(discovery.selectedProspects||[])].find(row=>canonicalDomain(row.domain)===domain);
-    if(!company?.people?.some(person=>person.id===choice.personId&&person.kept))return false;
-    const item=(read(storage,OUTREACH_KEY).items||[]).find(row=>canonicalDomain(row.domain)===domain);
+    // The exact company and kept contact establish prior discovery. A
+    // separate scan for any previous results would parse the same data twice.
+    const rows=value=>Array.isArray(value)?value:[];
+    const company=[...rows(discovery.pipeline),...rows(discovery.selectedProspects)].find(row=>canonicalDomain(row?.domain)===domain);
+    if(!domain||!rows(company?.people).some(person=>person?.id===choice.personId&&person.kept))return false;
+    const item=rows(read(storage,OUTREACH_KEY).items).find(row=>canonicalDomain(row?.domain)===domain);
     return Boolean(item?.messageStudioDraft&&item.dossier&&item.selectedPersonId===choice.personId&&item.channel===choice.channel&&(!requireApproval||item.approved&&!item.reapprovalRequired&&item.channel==='email'));
   }
   function safeStep(storage,main={},requested=1){
