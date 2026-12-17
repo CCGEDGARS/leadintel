@@ -3685,7 +3685,7 @@
     return companyNameMatches(organization,candidate.company)||employerLabelMatchesDomain(organization,candidate);
   }
   // A role that is over, in the languages the engine reads titles in.
-  const FORMER_ROLE=/(?<![\p{L}\p{N}])(?:former|formerly|previous|previously|past|retired|no longer|tidigare|f\.\s*d|före detta|fore detta|pensionerad|tidligere|tidl|forhenværende|fhv|pensioneret)(?![\p{L}\p{N}])|(?:^|[\s(,])ex[-‐‑–— ](?=\p{L})/iu;
+  const FORMER_ROLE=/(?<![\p{L}\p{N}])(?:former|formerly|previous|previously|past|retired|no longer|tidigare|f\.\s*d|före detta|fore detta|pensionerad|tidligere|tidl|forhenværende|fhv|pensioneret)(?![\p{L}\p{N}])|(?:^|[\s(,])ex[-‐‑–—](?=\p{L})/iu;
   function formerBuyerRole(person){
     return FORMER_ROLE.test(clean(person.title))||FORMER_ROLE.test(clean(person.directoryTitle));
   }
