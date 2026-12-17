@@ -305,3 +305,27 @@ test('one failed page cannot starve the next page or establish a false baseline'
  assert.ok(history.runs.slice(0,2).every(r=>JSON.parse(r.coverage)[0].baseline));
  assert.equal((await f.call('/inbox/summary')).unread,0);
 });
+
+test('scheduled Radar holds a wrong language and reopens a matching original without rewriting it',async t=>{
+ const f=await fixture(t),cfg=config();
+ cfg.workflow.templateId='';
+ Object.assign(cfg.workflow.radar,{writing:'original',language:'Latviešu',aiLimit:2});
+ f.DB.raw.prepare("INSERT INTO workspace_ai_integrations(workspace_id,provider,encrypted_api_key,key_hint,model,active) VALUES('storage-w1','openai',?,'fixture','gpt-4.1-mini',1)").run(f.secret);
+ const upstream=globalThis.fetch,requests=[];
+ const lv={subject:'Jaunā vakance',body:'Pamanīju jūsu sludinājumu. Vai varam sarunāt īsu sarunu?'};
+ globalThis.fetch=async(url,options)=>{
+  if(new URL(url).hostname!=='api.openai.com')return upstream(url,options);
+  requests.push(JSON.stringify(JSON.parse(options.body)));
+  return Response.json({output_text:JSON.stringify(requests.length===1?{subject:'Your vacancy',body:'Can we discuss engineering?'}:lv)});
+ };
+ await f.start(cfg,{confirmWriting:true});await f.schedule();
+ f.pages.set(site,post('910'));await f.schedule();
+ const held=(await f.call('/inbox?status=opportunities')).findings[0];
+ assert.match(held.assessment.writingError,/language/);assert.equal(held.assessment.draftPreview,undefined);
+ assert.ok(requests[0].includes('Latvian only'));
+ f.pages.set(site,post('911'));await f.schedule();await f.schedule();
+ const next=(await f.call('/inbox?status=opportunities')).findings.find(r=>r.id!==held.id);
+ assert.deepEqual((await f.call('/inbox/'+next.id)).finding.assessment.draftPreview,lv);
+ assert.equal(requests.length,2);
+ assert.equal(f.DB.raw.prepare('SELECT COUNT(*) n FROM monitoring_messages').get().n,0);
+});

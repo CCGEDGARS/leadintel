@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-17 — [Check the language of new Radar drafts before showing them](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-draft-language)
+
+On 59eef604 a simulated English original passed a Latvian monitor. Language was forwarded alongside the source but the parser validated only shape, size and unsafe text.
+
 ## 2026-12-17 — [Use the deployment branch history for the update notice](https://github.com/CCGEDGARS/leadintel/tree/gem/release-worker-merge)
 
 On 59eef604 the manifest pointed to f50bf772, the feature branch tip. The healthy Worker reported the merge commit. The resulting mismatch hid the update for open tabs. A local Git merge reproduced the same error with the static build.

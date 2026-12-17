@@ -1,3 +1,4 @@
+import {radarLanguage} from './radar-language.js';
 import {automaticGmailDeliveryEnabled} from './outreach-automation.js';
 import {suggestRadar,operations,emailScripts,radarWriter} from './opportunity-radar.js';
 import Library from '../../customer/personal-template-library.js';
@@ -91,6 +92,7 @@ export async function handleMonitoringManager(request,env,scope,cors,services){
     if(config.enabled&&radar.writing!=='fixed'){
      if(role!=='owner'||body.confirmWriting!==true)fail('Confirm the AI writing allowance as workspace owner.');
      if(!chosen)fail('Select or create a personal email template.');
+     if(!radar.auto&&radar.language&&!radarLanguage(radar.language))fail('Choose a supported Messages language. / Izvēlieties ziņojumiem pieejamu valodu.');
      w.writingHash=await sha256(JSON.stringify(chosen));
      if(chosen.id.startsWith('personal-')){
       if(body.writingRevision!==chosen.revision)fail('Template changed. Reopen Radar and review it.');

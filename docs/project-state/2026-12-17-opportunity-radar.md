@@ -25,3 +25,11 @@ In Step 2 select a saved personal email or use Create a template in My templates
 New monitors default to AI-personalized drafts. The model writes an opening for each new eligible scheduled finding. Fixed uses no scheduled writing requests. AI original drafts need no template and require review. Under an automatic rule the model can only select one of up to four explicitly authorized openings. Delivery still requires an eligible event, an approved recipient, the owner's connected Gmail, workspace delivery enabled and current Strategy approval. The separate workspace delivery confirmation applies across the workspace, including previously approved messages. Existing queues and stopped policies need review. The daily AI limit counts attempted requests per monitor in UTC, including failures, independently of page budgets and sending limits. It is not a currency cap. Repeated reads reuse the saved result. Invalid output, changed templates and exhausted limits require review.
 
 No schema change. Additional fields use existing run snapshots, findings and workflow JSON. Pause these monitors and check held messages before rollback. Never enable their schedules on an older worker.
+
+## Check the language of new Radar drafts before showing them
+
+On 59eef604 a simulated English original passed a Latvian monitor. Language was forwarded alongside the source but the parser validated only shape, size and unsafe text.
+
+Resolve the requested language through the Messages catalogue. Give a trusted instruction and check generated prose for conflicting scripts and vocabulary before keeping the preview. Hold uncertain results for review. Keep fixed wording and authorized automatic choices unchanged. Do not spend a second request to translate.
+
+The language checks are heuristics. They can reject terse or ambiguous text and cannot establish native fluency. The scheduled SQLite regression covers an English response to a Latvian request and a subsequent Latvian draft through reopen. Revert the change to roll back. No historical drafts are rewritten.

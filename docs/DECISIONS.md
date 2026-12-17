@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-17 — [Check the language of new Radar drafts before showing them](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-draft-language)
+
+Resolve the requested language through the Messages catalogue. Give a trusted instruction and check generated prose for conflicting scripts and vocabulary before keeping the preview. Hold uncertain results for review. Keep fixed wording and authorized automatic choices unchanged. Do not spend a second request to translate.
+
 ## 2026-12-17 — [Use the deployment branch history for the update notice](https://github.com/CCGEDGARS/leadintel/tree/gem/release-worker-merge)
 
 Read the first-parent deployment history and keep path patterns literal so removed backend files count. Preserve the shallow-boundary exclusion, exact Worker check and explicit update action.
