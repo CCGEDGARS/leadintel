@@ -173,3 +173,90 @@ test('explicit Writing Assistant profile review saves exact copy, approves and r
  }catch(error){if(p&&!p.isClosed()){await p.screenshot({path:path.join(dir,'failure.png'),fullPage:true}).catch(()=>{});await fs.writeFile(path.join(dir,'failure.json'),JSON.stringify({error:String(error),consoleErrors:errors,toast:await p.locator('#toast').textContent().catch(()=>''),assistantStatus:await p.locator('[data-wa-work-status]').textContent().catch(()=>''),approvalControls:await p.evaluate(()=>({legacyDisabled:document.getElementById('approve-outreach')?.disabled,visibleDisabled:document.getElementById('mw-add-flow')?.disabled,readiness:document.getElementById('mw-readiness-text')?.textContent,quality:window.LeadIntelPageQuality?.getReport('messages')})).catch(()=>null),active:await p.locator('.step-view.active').getAttribute('id').catch(()=>''),context:await p.evaluate(()=>{const meta=JSON.parse(localStorage.getItem('leadintel_customer_v2_discovery_meta')||'{}'),o=JSON.parse(localStorage.getItem('leadintel_customer_v2_outreach')||'{}'),d=JSON.parse(localStorage.getItem('leadintel_customer_v2_discovery')||'{}'),i=o.items?.find(i=>i.selectedPersonId==='robert'),c=d.selectedProspects?.find(c=>c.domain===i?.domain);return {choice:meta.scriptBuyer,person:c?.people?.find(p=>p.id==='robert'),item:i&&{approved:i.approved,contextNeedsRefresh:i.contextNeedsRefresh,reapprovalRequired:i.reapprovalRequired,error:i.error,flow:i.messageStudioDraft?.flowMembership,recipient:i.approvalAuthority?.recipient,sourceAuthority:i.approvalAuthority?.sourceAuthority},delivery:JSON.parse(localStorage.getItem('leadintel_customer_v2_delivery')||'{}'),eligible:window.LeadIntelDelivery?.approvedDeliveryPackages(o,JSON.parse(localStorage.getItem('leadintel_customer_v2_state'))).map(i=>({key:LeadIntelDelivery.packageKey(i),recipient:LeadIntelOutreach.approvedRecipient(i)})),sourceCurrent:i&&LeadIntelOutreach.sourceAuthorityCurrent(i,JSON.parse(localStorage.getItem('leadintel_customer_v2_state')),o.messageStudio||{}),approvalCurrent:i&&LeadIntelOutreach.approvalCurrent(i),options:[...document.querySelectorAll('#delivery-company-select option')].map(n=>({value:n.value,text:n.textContent})),readiness:document.getElementById('mw-readiness-text')?.textContent};}).catch(()=>null),requests:f.calls.slice(-20).map(({method,path,status})=>({method,path,status}))},null,2));}throw error;}
  finally{await browser.close();await f.close();}
 });
+
+test('skill import, review and applied script survive a fresh authenticated browser without sending',{timeout:90000},async t=>{
+ let chromium;
+ try{({chromium}=await loadPlaywright());await fs.access(process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium');}
+ catch(error){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw error;t.skip('Chromium unavailable');return;}
+ const f=await step6Fixture(),dir=await fs.mkdtemp(path.join(os.tmpdir(),'leadintel-step6-test-'));
+ const browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
+ const objects=new Map(),errors=[],requests=[],providerFetch=globalThis.fetch;
+ f.env.WORKSPACE_STORAGE_ENABLED='true';
+ f.env.WRITING_REFERENCES_BUCKET={
+  async put(k,v){objects.set(k,v);},async get(k){return objects.has(k)?{text:async()=>objects.get(k)}:null;},
+  async delete(k){objects.delete(k);},async head(k){return objects.has(k)?{size:Buffer.byteLength(objects.get(k))}:null;}
+ };
+ const original='We should review the options.',improved='Which option best fits your priorities?';
+ globalThis.fetch=async(input,options)=>{
+  if(new URL(typeof input==='string'?input:input.url).hostname==='api.openai.com'){
+   const data=JSON.parse(JSON.parse(options.body).input||'{}');
+   if(data.context?.writingContext==='general'){
+    requests.push(data);
+    const result={reply:'I asked about priorities so the reader can compare options.',draft:{subject:'Options',message:improved},
+     citations:[],warnings:[],used_skill_ids:data.workspaceSkills.skills.map(s=>s.id)};
+    return Response.json({output_text:JSON.stringify(result),usage:{input_tokens:10,output_tokens:10}});
+   }
+  }
+  return providerFetch(input,options);
+ };
+ async function open(){
+  const context=await browser.newContext({viewport:{width:1440,height:1100}});
+  await context.route('**/*',r=>new URL(r.request().url()).origin===f.origin?r.continue():r.abort());
+  await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
+  const page=await context.newPage();page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(f.origin+'/customer/');
+  await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&LeadIntelServerBridge.session?.authenticated&&typeof discovery!=='undefined'&&discovery.selectedProspects?.length);
+  await page.waitForLoadState('networkidle');return page;
+ }
+ let p;
+ try{
+  p=await open();
+  await p.locator('[data-workflow-stage="3"] strong').click();await p.locator('#step-4.active').waitFor();
+  await p.locator('[data-workflow-stage="5"] strong').click();await p.locator('#step-5.active').waitFor();
+  const buyer=p.locator('[data-keep-buyer][data-person-id="robert"]').first();
+  await buyer.evaluate(n=>{for(let a=n.parentElement;a;a=a.parentElement)if(a.tagName==='DETAILS')a.open=true;});
+  await buyer.click();await p.locator('#step-6.active').waitFor();
+  await p.locator('[data-wa-open]').click();await p.locator('[data-wa-context-mode]').selectOption('general');
+  await p.locator('[data-wa-clear]').click();
+  await p.locator('[data-wa-edit-subject]').fill('Options');await p.locator('#wa-working-message-rich').fill(original);
+  await p.locator('[data-wa-attach]').click();
+  assert.equal(await p.locator('[data-wa-book-slot],[data-upload],.wa-mentors').count(),0);
+  await p.locator('[data-skill-file]').setInputFiles({name:'SKILL.md',mimeType:'text/markdown',buffer:Buffer.from('# Reader first\nAsk one question about the reader’s priorities.')});
+  await p.locator('[data-skill-import]').click();
+  await p.locator('.skill-library article h4').filter({hasText:'Reader first'}).waitFor();
+  await p.screenshot({path:path.join(dir,'library.png')});
+  await p.locator('#mw-writing-references > summary').click();
+  const skill=p.locator('[data-wa-skill]').filter({hasText:'Reader first'});
+  await skill.click();assert.equal(requests.length,0);
+  await p.locator('[data-wa-generate]').click();await p.locator('[data-wa-comparison]').waitFor();
+  assert.equal(requests.length,1);assert.match(JSON.stringify(requests[0].workspaceSkills),/reader’s priorities/);
+  assert.match(await p.locator('[data-wa-methods]').textContent(),/Reader first/);
+  assert.equal(await p.locator('[data-wa-edit-body]').inputValue(),original);
+  await p.screenshot({path:path.join(dir,'skills-review.png')});
+  await p.locator('[data-wa-apply]').click();
+  await p.waitForFunction(v=>document.querySelector('[data-wa-edit-body]').value===v,improved);
+  await p.locator('[data-wa-undo]').click();assert.equal(await p.locator('[data-wa-edit-body]').inputValue(),original);
+  await p.locator('[data-wa-redo]').click();await p.locator('[data-wa-continue]').click();await p.locator('#wa-writing-dialog').waitFor({state:'hidden'});
+  const saved=f.DB.raw.prepare('SELECT payload_json FROM writing_workspace_records WHERE workspace_id=?').all(workspaceId).map(r=>JSON.parse(r.payload_json));
+  assert.ok(saved.some(r=>r.message===improved));
+  await p.context().close();p=await open();await p.evaluate(()=>LeadIntelCustomerNavigation.setStep(6));await p.locator('#step-6.active').waitFor();
+  await p.locator('[data-wa-open]').click();await p.locator('[data-wa-context-mode]').selectOption('general');
+  const reopened=p.locator('[data-wa-skill]').filter({hasText:'Reader first'});await reopened.waitFor();
+  assert.equal(await reopened.getAttribute('aria-pressed'),'false');
+  await p.locator('[data-wa-load]').click();await p.locator('[data-wa-scripts] option').first().waitFor({state:'attached'});
+  await p.locator('[data-wa-load-selected]').click();
+  const confirmation=p.getByRole('dialog',{name:'Replace the working copy?'});
+  if(await confirmation.isVisible())await confirmation.getByRole('button',{name:'Continue',exact:true}).click();
+  await p.waitForFunction(v=>document.querySelector('[data-wa-edit-body]').value===v,improved);
+  assert.equal(requests.length,1);assert.deepEqual(errors,[]);
+  await p.setViewportSize({width:390,height:844});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+  await p.screenshot({path:path.join(dir,'skills-mobile.png')});
+  await fs.writeFile(path.join(dir,'evidence.json'),JSON.stringify({provider:'controlled',imports:1,generations:1,applied:true,reopened:true}));
+ }catch(error){
+  if(p&&!p.isClosed()){
+   await p.screenshot({path:path.join(dir,'failure.png')}).catch(()=>{});
+   console.log('Skill journey',errors,await p.locator('[data-wa-status],.skill-library [role=alert],[data-wa-work-status]').allTextContents(),f.calls.slice(-6).map(row=>[row.path,row.status]));
+  }
+  throw error;
+ }finally{globalThis.fetch=providerFetch;await browser.close();await f.close();}
+});

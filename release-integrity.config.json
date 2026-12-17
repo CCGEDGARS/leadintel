@@ -375,11 +375,13 @@
       "url": "/customer/writing-references-ui.js",
       "status": 200,
       "contains": [
-        "Turn to skill",
-        "Create skill",
-        "data-library-tab=\"skills\"",
+        "mountSkillLibrary",
+        "Import skill",
         "Download ZIP",
-        "Saved skills stay available independently."
+        "api.importSkill",
+        "api.deleteSkill",
+        "api.patchSkill",
+        "SKILL.md"
       ]
     },
     {
@@ -1183,10 +1185,12 @@
       "url": "/customer/writing-references-ui.js",
       "status": 200,
       "contains": [
-        "To apply these methods to content, select the saved skill in the Writing Assistant (up to three skills). Use Book knowledge to discuss one book at a time.",
-        "What AI learned",
-        "Retry analysis",
-        "error.snapshot?.cards"
+        "mountSkillLibrary",
+        "file.accept='.md,.zip'",
+        "api.listSkills",
+        "data.canManage",
+        "referenceRevision",
+        "skill-library-actions"
       ]
     },
     {
@@ -2962,12 +2966,10 @@
       "url": "/customer/writing-references-ui.js",
       "status": 200,
       "contains": [
-        "To apply these methods to content, select the saved skill in the Writing Assistant (up to three skills). Use Book knowledge to discuss one book at a time.",
-        "data-delete",
-        "wr-options",
-        "[1,2,3].map(slot=>",
-        "wr-book-cover",
-        "data-save-details"
+        "LeadIntel Skills",
+        "My Skills",
+        "api.viewSkill",
+        "reader.textContent"
       ]
     },
     {
@@ -3575,10 +3577,11 @@
       "url": "/customer/writing-references-ui.js",
       "status": 200,
       "contains": [
-        "wr-add-source",
-        "wr-empty-slot",
-        "function uploadControl",
-        "Delete book"
+        "skillFile",
+        "skillPaste",
+        "skillImport",
+        "file.arrayBuffer()",
+        "win.btoa"
       ]
     },
     {
@@ -3648,9 +3651,9 @@
       "status": 200,
       "contains": [
         "Your instructions",
-        "data-wa-books",
-        "Book knowledge",
-        "activateBook(card.id)",
+        "data-wa-comparison",
+        "What changed and why",
+        "Activate ",
         "Writing skills"
       ]
     },
@@ -3671,9 +3674,10 @@
       "url": "/customer/writing-references-loader.js",
       "status": 200,
       "contains": [
-        "activate:async id",
-        "instance.setActive(id,true)",
-        "techniques:c.techniques"
+        "toggleSkillSession",
+        "sourceRefs:[],cards:[]",
+        "selected.get(s.id)===s.revision",
+        "mountSkillLibrary"
       ]
     },
     {
@@ -5061,7 +5065,7 @@
         "data-wa-continue",
         "data-wa-generate",
         "Preview changes",
-        "Discuss",
+        "data-wa-apply",
         "resetBooks()"
       ]
     },
@@ -5083,8 +5087,9 @@
       "status": 200,
       "contains": [
         "sessionSnapshot",
-        "toggleSession",
-        "resetSession"
+        "toggleSkillSession",
+        "resetSession",
+        "identity()===owner"
       ]
     },
     {
@@ -5622,6 +5627,7 @@
       "contains": [
         "async function improveDraft",
         "writingOnly:true",
+        "if(preview.reviewSkills)return true",
         "await applyPreview()"
       ],
       "type": "text"
@@ -5632,9 +5638,11 @@
       "status": 200,
       "contains": [
         "Writing skills",
-        "Book knowledge",
+        "LeadIntel Skills",
+        "My Skills",
         "Improve draft",
-        "wa-skill-list"
+        "wa-skill-list",
+        "renderComparison"
       ],
       "type": "text"
     },
