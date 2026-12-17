@@ -19,3 +19,13 @@ The first release passed exact-SHA checks but live navigation still exceeded the
 ## Run each navigation transition once
 
 The authenticated follow-up still exceeded the input deadline. `showDiscoveryStep` rendered focus, refreshed journey, reconciled strategy and rendered cards, while `persistMainStep` synchronously dispatched `module-opened` and ran those same checks/rendering plus CRM refresh again. The opening function now saves the desired focus before entering shared navigation. Its module-opened listener owns the refresh; a revision counter detects standalone mounts that still need a fallback. The redundant deferred Buyers focus reset is removed, so an old navigation callback cannot override a newer Companies click. A regression reproduced two renders/CRM refreshes/public-check schedules for one transition and requires exactly one.
+
+## 17 December 2026 · Repeated reads in journey status
+
+The navigation model reconciled same-site ownership by parsing discovery, outreach and delivery twice before finding that neither reset condition could apply. The Messages handoff also read all discovery results before checking whether a saved buyer choice even existed.
+
+Check the saved website metadata on each invocation. A canonical match cannot trigger either existing cleanup branch. Validate the workspace and saved choice first, then read the current company, kept contact and matching message once. There is no cross-call cache. Unreadable collections cannot grant a handoff. No change to mismatched-website or legacy cleanup, research, original scripts, storage format or permissions.
+
+Run `node scripts/measure-navigation-reads.cjs` to reproduce the in-memory navigation exercise. For 20 redraws using 5 MiB of discovery, 2 MiB of messages and 1 MiB of delivery records, reads of those three keys fell from 240 to 100. Total cumulative input fell from 780 to 360 MiB. The navigation result hash stayed b00d0c7ebdc2. Three batches with Node 24 had median CPU-path wall times of 563 ms before and 247 ms after. No DOM, network, real provider work or customer content. This test cannot attribute the user's full save wait to navigation.
+
+Regression coverage in `customer/test/workspace-navigation-reads.test.js` checks matching ownership, changes after reopen, corrupt collections, revoked contacts, the wrong workspace and preservation of original scripts. Revert this branch for rollback. There is no persisted state change to reverse.
