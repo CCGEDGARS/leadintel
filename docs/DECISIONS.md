@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-17 — [Use the deployment branch history for the update notice](https://github.com/CCGEDGARS/leadintel/tree/gem/release-worker-merge)
+
+Read the first-parent deployment history and keep path patterns literal so removed backend files count. Preserve the shallow-boundary exclusion, exact Worker check and explicit update action.
+
 ## 2026-12-17 — [Share the redraw when saved buyer checks finish](https://github.com/CCGEDGARS/leadintel/tree/gem/startup-buyer-render)
 
 Group only startup status reads. Refresh after their observation locks release, with a 250 ms maximum wait for slower neighbours after the first result. Active polling and explicit actions stay immediate. Check the original workspace and retained owner at flush time.

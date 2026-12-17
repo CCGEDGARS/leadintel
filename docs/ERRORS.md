@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-17 — [Use the deployment branch history for the update notice](https://github.com/CCGEDGARS/leadintel/tree/gem/release-worker-merge)
+
+On 59eef604 the manifest pointed to f50bf772, the feature branch tip. The healthy Worker reported the merge commit. The resulting mismatch hid the update for open tabs. A local Git merge reproduced the same error with the static build.
+
 ## 2026-12-17 — [Share the redraw when saved buyer checks finish](https://github.com/CCGEDGARS/leadintel/tree/gem/startup-buyer-render)
 
 On 59eef604 account verification completed in Chrome. With no interaction, company renders continued for over a minute, some taking two seconds. The earlier recovery fix bounded reloads. It did not handle post-login work. Each saved job returned through an unconditional redraw in finally even if the persistence callback skipped an unchanged result. A seven-company scheduler fixture produced eight renders.
