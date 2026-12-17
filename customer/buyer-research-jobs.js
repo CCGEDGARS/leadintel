@@ -118,6 +118,9 @@
       // so reopening the page must not repeat the merge, redraw or save.
       const stored=!previous&&TERMINAL.has(job.status)?scope.owner.buyerResearchJob:null;
       const unchanged=!job.retainedEvidenceRecovered&&(previous?.id===job.id&&Number(job.revision)===Number(previous.revision)&&previous.status===job.status||Boolean(stored&&stored.id===job.id&&Number(job.revision)===Number(stored.revision)&&stored.status===job.status));
+      // Even at the same revision, independent CRM/receipt data may repair a
+      // retained buyer. Report those changes separately from the job merge.
+      let recovered=false;
       // Company restore repairs missing retained identities, without touching
       // existing local people or expanding a person-scoped recheck.
       if(scope.restoreReceipts&&Array.isArray(job.savedBuyerRoster)){
@@ -128,7 +131,7 @@
           if(!text(person.id)||known.has(identity(person))||people.some(p=>text(p.id)===text(person.id)))continue;
           const next=bounded(person);for(const field of LOCAL_PERSON)delete next[field];people.push(next);known.add(identity(next));added=true;
         }
-        if(added){scope.owner.people=people;scope.acceptRoster();}
+        if(added){recovered=true;scope.owner.people=people;scope.acceptRoster();}
       }
       const owner=scope.owner,source=unchanged?{}:root.LeadIntelDiscovery?.mergeRetainedBuyerResearch?.(owner,job.candidate||{},{retainPeople:true})||job.candidate||{},jobIds=job.input?.personIds||job.progress?.personIds,selectedIds=scope.personIds?.length?scope.personIds:Array.isArray(jobIds)&&jobIds.length?jobIds:null,selected=selectedIds&&new Set(selectedIds.map(String)),byId=new Map((owner.people||[]).map(p=>[String(p.id),p]));
       const receiptOwners=scope.restoreReceipts?(owner.people||[]).filter(p=>!['contactResearch','emailResearch','gmailMatches','gmailCandidates'].some(k=>Object.hasOwn(scope.localEdits(p),k))):[];
@@ -174,7 +177,8 @@
       }
       // Old job snapshots can retain a role hold after reading the named official
       // contact. Reassess the merged current evidence, never the terminal label.
-      if(!selected&&owner.buyerRolesChanged&&root.LeadIntelDiscovery?.canReassessSavedBuyerRoles?.(owner,owner.people||[],scope.profile))owner.buyerRolesChanged=false;
+      if(!selected&&owner.buyerRolesChanged&&root.LeadIntelDiscovery?.canReassessSavedBuyerRoles?.(owner,owner.people||[],scope.profile)){owner.buyerRolesChanged=false;recovered=true;}
+      if(unchanged&&!ACTIVE.has(job.status)&&(owner.peopleStatus==='loading'||owner.publicContactStatus==='loading'||owner.buyerResearchProgress?.connection==='unavailable'))recovered=true;
       const running=ACTIVE.has(job.status);owner.peopleStatus=running?'loading':owner.people?.length?'complete':job.status==='complete'?'empty':'error';
       owner.publicContactStatus=job.input?.shortlistOnly?'idle':running?'loading':job.status==='complete'?'complete':'error';
       if(!selected){owner.buyerDiscovery={...(owner.buyerDiscovery||{}),researchIncomplete:job.status!=='complete'};const error=owner.buyerDiscovery.lastError;if(error?.phase==='start'||/^BUYER_JOB_.*MISMATCH$/.test(error?.name||''))delete owner.buyerDiscovery.lastError;}
@@ -185,9 +189,9 @@
       const elapsedMs=(running?Date.now():Date.parse(job.updatedAt))-Date.parse(ref.startedAt);
       const websiteContacts=job.input?.decisionMakers===true;
       owner.buyerResearchProgress={decisionMakers:websiteContacts,freeOnly:job.input?.freeOnly===true,freeDiscovery:job.input?.freeDiscovery===true,publicContactChecks:job.input?.publicContactChecks===true,fullResearch:Boolean(job.input?.fullResearch),peopleFirst:Boolean(job.input?.peopleFirst),workerPhase:job.phase,phase:running?job.phase||'company':job.status==='complete'?'complete':'error',label:job.progress?.label||'Buyer research needs review',step:websiteContacts?({official:1,identities:2,contacts:3,review:4,done:4}[job.phase]||1):({official:1,dossier:job.input?.fullResearch?3:job.input?.peopleFirst?4:2,identities:job.input?.peopleFirst?2:3,company:1,roles:2,people:3,identity:4,contacts:job.input?.peopleFirst&&!job.input?.fullResearch?3:4,review:5,paid:5})[job.phase]||1,total:websiteContacts?4:5,executionStatus:job.status,aiReviewStatus:job.quality?.aiReviewStatus||'not_assessed',startedAt:ref.startedAt,elapsedSeconds:Number.isFinite(elapsedMs)?Math.max(0,Math.floor(elapsedMs/1000)):0,timing:running?job.progress?.timing||{}:endedTiming(job.progress?.timing),credits:job.progress?.credits||null,windowPaused:job.progress?.windowPaused,stages:job.progress?.stages,connection:'connected',completedChecks:Number(job.progress?.completed)||0,inProgressChecks:Number(job.progress?.inProgress)||0,checkpointAt:job.progress?.lastActivityAt||job.updatedAt,jobId:job.id,diagnostics:(job.diagnostics||[]).slice(-10),...options.progressFields};
-      if(job.crm)options.hydrateCrm?.(owner,job.crm);
-      if(scope.restoreReceipts&&!ACTIVE.has(job.status)&&receiptOwners.length===(owner.people||[]).length&&Array.isArray(job.savedBuyerResearch))root.LeadIntelDiscovery?.restoreBuyerResearchReceipts?.(owner,job.savedBuyerResearch);
-      scope.acceptRoster();options.onProgress?.({...job.progress,phase:job.phase,job,status:job.status});options.persist?.(owner,job,{unchanged});return true;
+      const crm=job.crm&&options.hydrateCrm?.(owner,job.crm);
+      if(scope.restoreReceipts&&!ACTIVE.has(job.status)&&receiptOwners.length===(owner.people||[]).length&&Array.isArray(job.savedBuyerResearch)&&root.LeadIntelDiscovery?.restoreBuyerResearchReceipts?.(owner,job.savedBuyerResearch))recovered=true;
+      scope.acceptRoster();options.onProgress?.({...job.progress,phase:job.phase,job,status:job.status});options.persist?.(owner,job,{unchanged,recovered:recovered||crm?.recovered===true,contactChanged:crm?.contactChanged===true});return true;
     }
     async function observe(scope,job,options,controller){
       const started=Date.now();let misses=0;
@@ -226,7 +230,7 @@
       }
       old?.controller.abort();const controller=new AbortController();let stop;
       stop=()=>controller.abort();options.signal?.addEventListener('abort',stop,{once:true});
-      const entry={scope,controller,promise:null,readOnly,fullResearch:options.fullResearch===true};
+      const entry={scope,controller,promise:null,readOnly,pendingRestore:readOnly&&options.backgroundCheck===true,fullResearch:options.fullResearch===true};
       entry.promise=(async()=>{
         if(options.shortlistId){
           const job=await request(scope,'POST',{action:'open_profile',jobId:options.shortlistId,websiteScanId:options.parentScanId,personId:scope.personIds[0],retryIdentityJobId:options.retryIdentityJobId},null,controller);
@@ -297,6 +301,10 @@
             job=await request(scope,'POST',{...command,...(observed?{jobId:observed.id,expectedRevision:observed.revision}:{})},null,controller);
           }
         }
+        // An automatic GET alone is not research. Promote it to visible busy
+        // state before the first live progress update. An explicit action can
+        // still supersede a passive GET through the normal owner checks above.
+        if(ACTIVE.has(job?.status))entry.pendingRestore=false;
         return observe(scope,job,options,controller);
       })();active.set(key,entry);
       try{return await entry.promise;}finally{options.signal?.removeEventListener('abort',stop);if(active.get(key)===entry)active.delete(key);controller.abort();}
@@ -310,7 +318,10 @@
       const result=await request(scope,'POST',{action:'cancel',jobId:job.id,expectedRevision:job.revision},null,controller);
       entry?.controller.abort();apply(scope,result,options);return result;
     }
-    function isObserving(owner){const b=getBridge(),entry=active.get(`${b?.workspace?.id}|${domain(owner?.domain)}`);return Boolean(entry&&entry.scope.owner===owner&&!entry.controller.signal.aborted&&entry.scope.current());}
+    function isObserving(owner,{includePendingRestore=true}={}){
+      const b=getBridge(),entry=active.get(`${b?.workspace?.id}|${domain(owner?.domain)}`);
+      return Boolean(entry&&(includePendingRestore||!entry.pendingRestore)&&entry.scope.owner===owner&&!entry.controller.signal.aborted&&entry.scope.current());
+    }
     return {isObserving,resume:(owner,options={})=>execute(owner,{...options,resumeExisting:true},false),research:(owner,options={})=>execute(owner,options,false),restore:(owner,options={})=>execute(owner,options,true),cancel};
   }
   return {...createClient(),createClient,requestInput};

@@ -572,3 +572,39 @@ test('a slow saved job cannot block its neighbours or publish a stale render aft
  h.bridge.workspace.id='different';resume(snapshot(two));await tick();h.flushTimers();
  assert.equal(h.renders,1);assert.equal(h.saves,1);assert.equal(two.buyerResearchJob,undefined);
 });
+test('staggered absent and already merged reads leave a reopened buyer card alone',async()=>{
+ const rows=Array.from({length:6},(_,i)=>({...candidate(),domain:'slow'+i+'.example'}));
+ const resolvers=[],h=uiHarness(rows[0],()=>new Promise(resolve=>resolvers.push(resolve)));
+ for(const row of rows)row.buyerResearchJob={id:'job-1',revision:4,status:'complete'};
+ h.state.selectedProspects=rows;h.ctx.scheduleSavedBuyerPublicChecks();await tick();
+ for(const [i,release] of resolvers.entries()){
+  release(i%2?snapshot(rows[i],'complete',4):null);await tick();h.flushTimers();
+ }
+ assert.equal(h.calls.length,6);assert.ok(h.calls.every(c=>c.method==='GET'));
+ assert.equal(h.saves,0);assert.equal(h.renders,0);
+});
+test('a queued restore save cannot write into another workspace',async()=>{
+ const owner=candidate(),h=uiHarness(owner,()=>snapshot(owner));h.ctx.scheduleSavedBuyerPublicChecks();
+ await tick();assert.equal(h.renders,1);assert.equal(h.saves,0);
+ h.bridge.workspace.id='different';h.flushTimers();assert.equal(h.saves,0);
+});
+test('a passive startup read only shows busy controls once live research is observed',async()=>{
+ const owner=candidate(),running=snapshot(owner,'running',1);
+ let start,finish,observed;
+ const first=new Promise(resolve=>start=resolve),last=new Promise(resolve=>finish=resolve),live=new Promise(resolve=>observed=resolve);
+ const h=harness(()=>h.calls.length===1?first:last);
+ const busy=()=>h.client.isObserving(owner,{includePendingRestore:false});
+ const read=h.client.restore(owner,{backgroundCheck:true,onProgress:observed});
+ assert.equal(h.client.isObserving(owner),true);assert.equal(busy(),false);
+ start(running);await live;assert.equal(busy(),true);
+ finish(snapshot(owner,'complete',2));await read;
+ assert.equal(busy(),false);assert.ok(h.calls.every(c=>c.method==='GET'));
+});
+test('a retained buyer missing from a merged revision still repairs, redraws and saves once',async()=>{
+ const owner=candidate(),job=snapshot(owner,'complete',4);
+ owner.buyerResearchJob={id:job.id,revision:4,status:'complete'};
+ owner.people[0].localNote='keep';job.savedBuyerRoster=[person(),person('bob')];
+ const h=uiHarness(owner,()=>job);h.ctx.scheduleSavedBuyerPublicChecks();await tick();h.flushTimers();
+ assert.deepEqual(owner.people.map(p=>p.id),['anna','bob']);assert.equal(owner.people[0].localNote,'keep');
+ assert.equal(h.saves,1);assert.equal(h.renders,1);assert.equal(h.calls[0].method,'GET');
+});
