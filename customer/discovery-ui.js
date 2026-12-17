@@ -688,9 +688,9 @@ async function refreshCrmState({render=true}={}){
   const selected=[...new Map([...(discovery.selectedProspects||[]).filter(item=>crmCompanyByDomain(item.domain)),...(discovery.pipeline||[]).filter(item=>crmPipeline.some(company=>company.normalized_domain===item.domain))].map(item=>[item.domain,item])).values()];
   let nextCompany=0;const hydrateCompany=async candidate=>{
     const company=crmCompanyByDomain(candidate.domain);
+    let recoveredProfiles=false;
     try{const detail=await b.getCrmCompany(company.id);if(!detail.ok||!current()||!buyerHydrationScope(candidate,detail))return;
-      if(restoreNewerBuyerResearch(candidate,detail))scheduleRepair();
-      let recoveredProfiles=false;
+      recoveredProfiles=restoreNewerBuyerResearch(candidate,detail);
       for(const person of candidate.people){const contact=buyerHydrationContact(candidate,person,detail);if(!contact)continue;
         if(!person.linkedin_url&&LeadIntelDiscovery.normalizeLinkedInUrl(contact.linkedin_url)){person.linkedin_url=LeadIntelDiscovery.normalizeLinkedInUrl(contact.linkedin_url);recoveredProfiles=true;}
         if(!person.publicLinkedinUrl&&LeadIntelDiscovery.normalizeLinkedInUrl(contact.public_linkedin_url)){person.publicLinkedinUrl=LeadIntelDiscovery.normalizeLinkedInUrl(contact.public_linkedin_url);recoveredProfiles=true;}
@@ -698,8 +698,12 @@ async function refreshCrmState({render=true}={}){
         enrichmentResults.set(personKey(candidate,person),{contact,request:{status:LeadIntelDiscovery.phoneLookupState?.(contact,detail.phoneRequests||[],person.id)||"not_requested"}});
       }
       if(typeof hydratePublishedCompanyEmails==='function'&&hydratePublishedCompanyEmails(candidate,(candidate.buyerDiscovery?.companyContacts||[]).map(person=>buyerHydrationContact(candidate,person,detail)).filter(Boolean)))recoveredProfiles=true;
-      if(recoveredProfiles)scheduleRepair();
     }catch{ /* CRM history remains available even if this display refresh fails. */ }
+    finally{
+      // Finish binding contacts before scheduling persistence. A failed
+      // optional detail must still leave earlier recovered evidence saveable.
+      if(recoveredProfiles&&current())scheduleRepair();
+    }
   };
   await Promise.all(Array.from({length:Math.min(4,selected.length)},async()=>{while(current()){const candidate=selected[nextCompany++];if(!candidate)return;await hydrateCompany(candidate);}}));
   flushRepairs();

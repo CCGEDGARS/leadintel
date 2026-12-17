@@ -182,3 +182,17 @@ test('a save acknowledgement leaves the buyer panel intact while sync restrictio
  sync.resolvingSync=false;listeners['leadintel:sync-settled']();assert.equal(paints,2);
  listeners['leadintel:server-synced']();assert.equal(paints,2);
 });
+test('a later contact read failure still saves the recovered buyer once',async()=>{
+ const candidate={domain:'one.example',people:[]},saves=[];
+ const r=runtime({list:async()=>({ok:true,companies:[candidate]})});
+ r.bridge.getCrmCompany=async()=>({ok:true});
+ Object.assign(r.ctx,{
+  setTimeout,clearTimeout,discovery:{pipeline:[],selectedProspects:[candidate]},
+  crmCompanyByDomain:()=>({id:'one'}),buyerHydrationScope:()=>true,
+  restoreNewerBuyerResearch:c=>{c.people.push({id:'saved-person',kept:true});return true;},
+  buyerHydrationContact:()=>{throw Error('Optional contact read failed');},
+  saveDiscovery:()=>saves.push(structuredClone(candidate.people))
+ });
+ assert.equal(await r.ctx.refreshCrmState(),true);
+ assert.deepEqual(saves,[[{id:'saved-person',kept:true}]]);
+});

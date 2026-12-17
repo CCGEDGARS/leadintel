@@ -83,6 +83,9 @@ export async function verifyBuyerReopen(){
   console.log('Reopen result',JSON.stringify(result));
   assert.deepEqual(errors,[]);
   assert.equal(f.providerCalls.length,0);
+  // Only the two Swedish language reference hosts intercepted at startup
+  // are expected here. The fixture blocks both without sending a request.
+  assert.deepEqual(result.blockedOrSimulatedHosts.filter(host=>!['www.isof.se','svenska.se'].includes(host)),[]);
   assert.equal(f.calls.filter(x=>x.path.startsWith('/api/buyers/research')&&x.method!=='GET').length,0);
   assert.deepEqual(result.lateRenderMs,[]);
   assert.equal(result.retained,true);
