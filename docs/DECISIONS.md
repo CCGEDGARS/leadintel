@@ -2,6 +2,14 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-17 — Custom Radar evidence (follow-up to #1350)
+
+For reviewed custom Radar drafts only, include at most one short sentence containing the organization and a configured term. Treat it as untrusted evidence. Reject ambiguous identities and obvious contact details. Count the extra prompt in the existing reserve. No new requests, persistent fields or delivery permissions. Rollback removes this context from future drafts.
+
+## 2026-12-17 — Radar scheduled writing budget (follow-up to #1349)
+
+A daily request cap alone treats long prompts and short ones equally. Add an optional estimate for scheduled Radar writing, independent of delivery and source limits. The owner supplies the higher input/output rate in euros per million tokens. Reserve UTF-8 bytes plus 256 wrapper and 520 output tokens at that rate before calling. Retain the reservation on failure and hold on model change. No provider billing guarantee.
+
 ## 2026-12-16 — Optional events in profile grading (audit 07)
 
 Core and lookalike fit comes from documented operations. Missing optional events earn no bonus and should not lower fit. A contradictory review may be reconsidered once per task under normal accounting. Keep required signals, triggers, opportunities, explicit refusals and mixed evidence gaps protected. No automatic promotion or change to contact rights. Ported the approach from [#1318](https://github.com/CCGEDGARS/leadintel/pull/1318) onto cba3f76 with stricter handling of mixed reasons.
@@ -132,3 +140,10 @@ The single worker exhausted pending pages before searching again. Concurrent wor
 
 - **Decision:** `scripts/score-step4-benchmark.mjs` scores an exported Companies CSV against a frozen comparator in `docs/benchmarks/` (kept recall overall and by tier, exclusions that leaked through, misses, and companies outside the comparator listed for the manual precision check). It reads the comparator file as-is, so benchmark and code stay in separate PRs (manual §5).
 - **Why:** the Ercon → Denmark comparator existed since 3 Dec but no run was ever scored, so "Step 4 works" had no number behind it. A scored baseline is the first acceptance gate for Ercon. Raw recall still needs the run's raw hits, which the export does not include.
+## 17 December 2026 — Step 2 Opportunity Radar
+
+Use the existing monitor manager, durable scheduler, versioned findings, Monitoring inbox, personal formats and shared Gmail delivery queue. Existing monitors retain their scope. No automatic enrollment. AI recommendations are optional, reviewed and bounded. A draft preview has no sending authority. See docs/project-state/2026-12-17-opportunity-radar.md for the decision on narrowly scoped future authorization, tests and rollback.
+
+## 17 December 2026 — Radar and the Messages library
+
+Personal email templates remain in the Messages Script Library. Radar stores references, pins approved revisions and keeps the rendered draft in the finding. AI personalization defaults to a reviewed opening. Automatic selection is limited to owner-approved opening text. AI originals always require review.

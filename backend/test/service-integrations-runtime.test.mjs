@@ -601,3 +601,75 @@ sqliteTest('Treg credit health reaches authenticated status and clears only afte
   httpStatus=200;assert.equal((await status(true)).credit_issue,null);assert.equal((await status(false)).state,'good');
  }finally{globalThis.fetch=original;DB.raw.close();}
 });
+
+sqliteTest('a successful HTTP envelope alone is not credential or balance evidence',async()=>{
+ const {env,token}=await fixture(),original=globalThis.fetch;
+ try{
+  for(const [provider,body] of [['apollo','{}'],['apollo','{"healthy":true,"is_logged_in":"false"}'],['firecrawl','<html>Gateway</html>'],['firecrawl','{"success":true,"data":{"remainingCredits":""}}'],['hunter','{"data":[]}'],['perplexity','bad gateway']]){
+   globalThis.fetch=async()=>new Response(body,{status:provider==='perplexity'?400:200});
+   const response=await handleServiceIntegrationRoute(req('/api/integrations/services/provider?workspace_id=w1',{method:'PUT',token,body:{provider,api_key:'fixture-credential-only'}}),env,{});
+   assert.notEqual(response.status,200,provider+' '+body);
+   assert.doesNotMatch(await response.text(),/fixture-credential-only/);
+   assert.equal(env.DB.raw.prepare("SELECT count(*) n FROM workspace_service_integrations WHERE provider=?").get(provider).n,0);
+  }
+ }finally{globalThis.fetch=original;env.DB.raw.close();}
+});
+sqliteTest('an interrupted verification body settles without persisting late metadata or exposing a secret',async()=>{
+ const {env,token}=await fixture(),original=globalThis.fetch,stop=new AbortController();
+ await connectFirecrawl(env,{remaining_credits:51});
+ let finish,read,signal;
+ const reading=new Promise(resolve=>read=resolve);
+ globalThis.fetch=async(url,options)=>{signal=options.signal;return {ok:true,status:200,json:()=>new Promise(resolve=>{finish=resolve;read();})};};
+ try{
+  const request=new Request(req('/api/integrations/services/status?workspace_id=w1&verify=1',{token}),{signal:stop.signal});
+  const pending=handleServiceIntegrationRoute(request,env,{});
+  await reading;stop.abort();
+  const result=await Promise.race([pending,new Promise(resolve=>setTimeout(()=>resolve(null),250))]);
+  finish({success:true,data:{remainingCredits:0}});
+  await pending;
+  assert.ok(result,'a stalled reader must release the status request');
+  assert.equal(signal.aborted,true);
+  const state=(await result.json()).providers.find(p=>p.provider==='firecrawl');
+  assert.equal(state.state,'bad');assert.doesNotMatch(JSON.stringify(state),/fc-customer-test/);
+  const row=env.DB.raw.prepare("SELECT metadata_json FROM workspace_service_integrations WHERE provider='firecrawl'").get();
+  assert.equal(JSON.parse(row.metadata_json).remaining_credits,51);
+ }finally{globalThis.fetch=original;env.DB.raw.close();}
+});
+sqliteTest('independent provider checks run together in fixed order with no duplicate calls',async()=>{
+ const {env,token}=await fixture(),original=globalThis.fetch;
+ await connectFirecrawl(env);
+ const key=await encryptSecret('apollo-fixture-only',await importAesKey(env.OAUTH_TOKEN_ENCRYPTION_KEY));
+ env.DB.raw.prepare("INSERT INTO workspace_service_integrations(workspace_id,provider,encrypted_api_key,key_hint,metadata_json) VALUES('w1','apollo',?,'test','{}')").run(key);
+ let open=0,peak=0,calls=0,release;
+ const both=new Promise(resolve=>release=resolve);
+ globalThis.fetch=async url=>{
+  calls++;peak=Math.max(peak,++open);if(open===2)release();
+  await Promise.race([both,new Promise(resolve=>setTimeout(resolve,200))]);open--;
+  return String(url).includes('apollo.io')?Response.json({healthy:true,is_logged_in:true}):Response.json({success:true,data:{remainingCredits:8}});
+ };
+ try{
+  const result=await handleServiceIntegrationRoute(req('/api/integrations/services/status?workspace_id=w1&verify=1',{token}),env,{});
+  const rows=(await result.json()).providers;
+  assert.deepEqual(rows.slice(0,2).map(p=>p.provider),['apollo','firecrawl']);
+  assert.ok(rows.slice(0,2).every(p=>p.state==='good'));
+  assert.equal(peak,2);assert.equal(calls,2);
+ }finally{globalThis.fetch=original;env.DB.raw.close();}
+});
+sqliteTest('a stalled Setup check times out once and never replaces an existing connection',async t=>{
+ const {env,token,DB}=await fixture(),original=globalThis.fetch;
+ await connectFirecrawl(env,{remaining_credits:51});
+ const snapshot=()=>DB.raw.prepare("SELECT encrypted_api_key,verified_at,metadata_json FROM workspace_service_integrations WHERE provider='firecrawl'").get();
+ const before=snapshot();
+ let notify,signal,calls=0;
+ const entered=new Promise(resolve=>notify=resolve);
+ t.mock.timers.enable({apis:['setTimeout']});
+ globalThis.fetch=async(_,options)=>{calls++;signal=options.signal;notify();return new Promise(()=>{});};
+ try{
+  const checking=handleServiceIntegrationRoute(req('/api/integrations/services/provider?workspace_id=w1',{method:'PUT',token,body:{provider:'firecrawl',api_key:'fixture-stalled-credential'}}),env,{});
+  await entered;t.mock.timers.tick(15000);
+  const result=await checking;
+  assert.notEqual(result.status,200);assert.equal(calls,1);assert.equal(signal.aborted,true);
+  assert.match(await result.text(),/did not respond in time/);
+  assert.deepEqual(snapshot(),before);
+ }finally{globalThis.fetch=original;t.mock.timers.reset();DB.raw.close();}
+});

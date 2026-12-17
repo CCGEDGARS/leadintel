@@ -1,3 +1,4 @@
+import {classifyRadar,radarSourceKey,nextRadarRun} from './opportunity-radar.js';
 import {requestFirecrawl} from './firecrawl-request.js';
 import {monitorScope,readMonitor,categoryAuthority,resolveWorkflow} from './monitoring-store.js';
 import {handleMonitoringManager} from './monitoring-manager.js';
@@ -23,7 +24,7 @@ async function requireMember(request,env,workspaceId,roles=[]){const user=await 
 function parse(value,fallback=[]){try{return JSON.parse(value||'')??fallback;}catch{return fallback;}}
 function configFromRow(row){if(!row)return {...normalizeMonitoringConfig({}),revision:0};return {...normalizeMonitoringConfig({enabled:Boolean(row.enabled),frequency:row.frequency,research_depth:row.research_depth,minimum_score:row.minimum_score,source_types:parse(row.source_types_json),signal_ids:parse(row.signal_ids_json),workflow:parse(row.workflow_json,{}),custom_sources:parse(row.custom_sources_json)}),revision:row.revision,nextRunAt:row.next_run_at||'',lastRunAt:row.last_run_at||'',updatedAt:row.updated_at||''};}
 async function strategyState(env,workspaceId){const state=await env.DB.prepare('SELECT * FROM customer_workspace_state WHERE workspace_id=?').bind(workspaceId).first();const owned=await readOwnedPayload(env,workspaceId,state);const approval=integrity.status(owned.payload?.main||{});return {...owned,approval:{...approval,signature:await sha256(approval.signature||'')}};}
-function normalizeResult(item,query){const url=canonicalMonitoringUrl(item?.url||item?.link||'');if(!url)return null;return {url,title:clean(item?.title,300),description:clean(item?.description||item?.snippet,1000),text:String(item?.markdown||item?.content||item?.text||item?.description||'').slice(0,60000),sourceRead:Boolean(item?.markdown||item?.content||item?.text),sourceScope:query.customSource||'',date:clean(item?.publishedDate||item?.date||item?.metadata?.publishedDate,80),sourceType:query.sourceType,sourceId:query.sourceId||'',plannedSignalIds:query.signalIds||[],company:clean(item?.company||item?.companyName||item?.metadata?.company,160)};}
+function normalizeResult(item,query){const url=canonicalMonitoringUrl(item?.url||item?.link||'');if(!url)return null;return {url,title:clean(item?.title,300),description:clean(item?.description||item?.snippet,1000),text:String(item?.markdown||item?.content||item?.text||item?.description||'').slice(0,60000),sourceRead:Boolean(item?.markdown||item?.content||item?.text),sourceScope:query.customSource||'',publishedDate:clean(item?.publishedDate||item?.metadata?.publishedDate||item?.metadata?.['article:published_time'],80),date:clean(item?.publishedDate||item?.date||item?.metadata?.publishedDate,80),sourceType:query.sourceType,sourceId:query.sourceId||'',plannedSignalIds:query.signalIds||[],company:clean(item?.company||item?.companyName||item?.metadata?.company,160)};}
 async function boundedProviderOperation(operation,requestSignal,timeoutMs){
  const controller=new AbortController();let timer,onAbort;
  const check=()=>{if(controller.signal.aborted)throw controller.signal.reason;};
@@ -58,7 +59,8 @@ async function runWorkspaceMonitoring(env,row,triggerType='scheduled',request,du
  const scheduled=triggerType==='scheduled';
  const claim=await env.DB.prepare(`UPDATE ${ms.table} SET lease_id=?,lease_expires_at=? WHERE ${ms.where} ${ms.id==='legacy'?'':'AND archived=0'} AND revision=? AND (lease_id IS NULL OR lease_expires_at<=?) ${scheduled?'AND enabled=1 AND next_run_at IS ? AND (next_run_at IS NULL OR next_run_at<=?)':''}`).bind(runId,leaseExpires,...ms.args,row.revision,new Date(start).toISOString(),...(scheduled?[row.next_run_at??null,dueAt]:[])).run();
  if(!changed(claim))return {workspaceId,status:'skipped',reason:'monitoring_already_running_or_changed'};
- let sources=0,alerts=0,failures=0,unreadQueries=0,queries=[],mandatorySources=[],completed='',status='failed',reason='',currentState;const slowSources=new Set();
+ const radar=ms.id!=='legacy'&&config.workflow.radar,checked=new Set(),coverage=[],seenEvents=new Set();
+ let attempts=0,sources=0,alerts=0,failures=0,unreadQueries=0,queries=[],mandatorySources=[],completed='',status='failed',reason='',currentState;const slowSources=new Set();
  const creator=row.created_by,sessionHash=request?await sha256(cookieValue(request,'leadintel_session')):'';
  const assertFresh=async()=>{
   if(request?.signal.aborted)throw failure('request_canceled',499);
@@ -83,6 +85,7 @@ async function runWorkspaceMonitoring(env,row,triggerType='scheduled',request,du
   mandatorySources=mandatorySources.filter(source=>source.sourceType!=='tenders'||(config.sourceTypes.includes('tenders')&&signals.some(isTenderSignal)));
   const previous=await env.DB.prepare("SELECT snapshot_json FROM market_monitoring_runs WHERE workspace_id=? AND monitor_id=? AND status IN ('completed','partial') ORDER BY started_at DESC,rowid DESC LIMIT 1").bind(workspaceId,ms.id).first();
   const snapshot=parse(previous?.snapshot_json,{}),cursor=snapshot.config_revision===cursorRevision?snapshot.next_query_cursor:{};
+  if(radar&&snapshot.config_revision===cursorRevision)for(const key of snapshot.radarSources||[])checked.add(key);
   const universal=ms.id!=='legacy'||Boolean(config.workflow.categoryId)||config.workflow.purpose!=='signals';
   const plan=universal?Monitoring.buildPlan(payload,config,cursor):buildMonitoringRunPlan(payload,config,buildMandatorySourceQueries(mandatorySources,signals,profile),cursor);queries=plan.queries;
   await env.DB.prepare('UPDATE market_monitoring_runs SET query_count=?,snapshot_json=? WHERE id=?').bind(queries.length,JSON.stringify({markets:profile.targetMarkets||'',source_types:config.sourceTypes,signal_ids:config.signalIds,config_revision:cursorRevision,strategy_signature:row.strategy_signature,next_query_cursor:plan.nextCursor,queried_websites:queries.filter(query=>query.customSource).map(query=>query.customSource),mandatory_sources:mandatorySources.map(source=>({id:source.id,host:source.host,signal_ids:source.triggerIds}))}),runId).run();
@@ -90,14 +93,26 @@ async function runWorkspaceMonitoring(env,row,triggerType='scheduled',request,du
   const seen=new Set(),signalMap=new Map(signals.map(signal=>[clean(signal.id),signal]));
   for(const query of queries){
    await assertFresh();
+   const sourceKeyHash=radar?await radarSourceKey(query):'',baseline=radar&&!checked.has(sourceKeyHash);
+   const report={url:query.customSource,baseline,read:0,unread:0,status:'failed'};
+   if(radar)coverage.push(report);
    try{
     // Reading every result page can outlast the per-query limit on a slow source. Do not lose the query:
     // repeat it as a plain search and keep what it returns as unread; later queries of that source skip the reading.
     const limit=config.researchDepth==='deep'?8:5,sourceKey=query.customSource||query.sourceType||'',plain=()=>{unreadQueries++;return firecrawlSearch(env,workspaceId,{...query,searchOnly:true},limit,assertFresh,request?.signal,start+300000-Date.now());};
-    let results;
+    let results;attempts++;
     if(query.operation!=='scrape'&&slowSources.has(sourceKey))results=await plain();
     else try{results=await firecrawlSearch(env,workspaceId,query,limit,assertFresh,request?.signal,start+300000-Date.now());}
-    catch(cause){if(cause?.code!=='provider_timeout'||query.operation==='scrape')throw cause;slowSources.add(sourceKey);results=await plain();}
+    catch(cause){if(radar||cause?.code!=='provider_timeout'||query.operation==='scrape')throw cause;slowSources.add(sourceKey);results=await plain();}
+    if(radar){
+     for(const result of results){
+      const readable=result.sourceRead&&result.text.trim()&&Monitoring.extractEvents(result,config.workflow).some(e=>e.access==='read');
+      if(readable)report.read++;else report.unread++;
+     }
+     if(!results.length&&query.operation==='scrape')report.unread++;
+     report.status=report.unread?'unread':report.read?'read':'no_results';
+     if(report.unread)unreadQueries++;
+    }
     const scoringSignals=query.signalIds?.length?query.signalIds.map(id=>signalMap.get(id)).filter(Boolean):signals;
     for(const item of results){
      if(!universal&&isTenderSignal({name:item.title,keywords:item.description})&&!(config.sourceTypes.includes('tenders')&&signals.some(isTenderSignal)))continue;
@@ -106,7 +121,28 @@ async function runWorkspaceMonitoring(env,row,triggerType='scheduled',request,du
      const existing=await env.DB.prepare('SELECT id FROM market_monitoring_evidence WHERE workspace_id=? AND fingerprint=?').bind(workspaceId,fingerprint).first(),evidenceId=existing?.id||`ME-${uuid()}`;
      const g=guard();const stored=await env.DB.prepare(`INSERT INTO market_monitoring_evidence(id,workspace_id,monitor_id,run_id,fingerprint,source_url,source_type,title,excerpt,published_at,score,signal_ids_json) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE ${g.sql} ON CONFLICT(workspace_id,fingerprint) DO UPDATE SET run_id=excluded.run_id,source_type=excluded.source_type,title=excluded.title,excerpt=excluded.excerpt,published_at=excluded.published_at,score=excluded.score,signal_ids_json=excluded.signal_ids_json,last_seen_at=CURRENT_TIMESTAMP`).bind(evidenceId,workspaceId,ms.id,runId,fingerprint,item.url,item.sourceType,item.title,item.description||item.text,item.date||null,scored.total,JSON.stringify(scored.signalIds),...g.args).run();
      if(!changed(stored))throw failure('monitoring_context_changed');sources++;
-     if(universal){for(const event of Monitoring.extractEvents(item,config.workflow.purpose==='signals'?{...config.workflow,purpose:'custom'}:config.workflow)){if(config.workflow.purpose==='signals')event.purpose='signals';const assessment=Monitoring.assessEvent(event,config.workflow);assessment.minimumScore=config.minimumScore;assessment.meetsThreshold=assessment.relevant&&assessment.score>=config.minimumScore;const recorded=await recordFinding(env,{workspaceId,monitorId:ms.id,configRevision:row.revision},event,assessment,guard());if(recorded.changed&&assessment.meetsThreshold)alerts++;}}
+     if(universal){
+      const workflow=config.workflow;
+      for(const event of Monitoring.extractEvents(item,workflow.purpose==='signals'?{...workflow,purpose:'custom'}:workflow)){
+       if(workflow.purpose==='signals')event.purpose='signals';
+       const assessment=Monitoring.assessEvent(event,workflow);
+       if(radar){
+        classifyRadar(event,assessment,workflow,baseline);
+        const target=workflow.radar.target.toLowerCase();
+        if(target&&!event.subjects.some(s=>s.kind==='organization'&&s.name.toLowerCase().includes(target))){
+         assessment.relevant=false;assessment.gaps.push('Organization does not match your target');
+        }
+        event.eventKey=await sha256(event.eventKey);
+        if(seenEvents.has(event.eventKey))continue;
+        if(event.access==='read')seenEvents.add(event.eventKey);
+       }
+       assessment.minimumScore=config.minimumScore;
+       assessment.meetsThreshold=assessment.relevant&&assessment.score>=config.minimumScore;
+       const recorded=await recordFinding(env,{workspaceId,monitorId:ms.id,configRevision:row.revision,
+        radar:radar?{workflow,owned:currentState,creator,scheduled,runId,assertFresh,enabled:!!row.enabled}:null},event,assessment,guard());
+       if(recorded.changed&&assessment.meetsThreshold)alerts++;
+      }
+     }
      const syndicated=(!universal&&eventFingerprint)?await env.DB.prepare('SELECT source_url FROM market_monitoring_alerts WHERE workspace_id=? AND event_fingerprint=?').bind(workspaceId,eventFingerprint).first():null;
      if(!universal&&(!syndicated||syndicated.source_url===item.url)){for(const event of Monitoring.extractEvents(item,{...config.workflow,purpose:'custom'})){
       event.purpose='signals';const assessment=Monitoring.assessEvent(event,{...config.workflow,purpose:'custom'});
@@ -118,17 +154,19 @@ async function runWorkspaceMonitoring(env,row,triggerType='scheduled',request,du
      if(!universal&&!existing&&scored.signalIds.length&&scored.total>=config.minimumScore){const alertGuard=guard();const storedAlert=await env.DB.prepare(`INSERT OR IGNORE INTO market_monitoring_alerts(id,workspace_id,evidence_id,score,title,summary,source_url,event_fingerprint) SELECT ?,?,?,?,?,?,?,? WHERE ${alertGuard.sql}`).bind(`MA-${uuid()}`,workspaceId,evidenceId,scored.total,item.title||'New market signal',clean(item.description||item.text,1200),item.url,eventFingerprint,...alertGuard.args).run();// Legacy alert rows remain readable; the run count follows the shared opportunity queue.
      void storedAlert;}
     }
-   }catch(cause){if(cause.code&&cause.code!=='provider_query_failed'&&!(universal&&cause.code==='provider_timeout'))throw cause;failures++;}
+    if(radar&&!report.unread)checked.add(sourceKeyHash);
+   }catch(cause){if(radar)report.status='failed';if(cause.code&&cause.code!=='provider_query_failed'&&!(universal&&cause.code==='provider_timeout'))throw cause;failures++;}
   }
-  await assertFresh();const unread=Math.max(0,unreadQueries-failures);status=failures===0?(unread?'partial':'completed'):sources?'partial':'failed';reason=[failures?`${failures} research queries failed`:'',unread&&status!=='failed'?`${unread} ${unread===1?'query':'queries'} kept search results only: page reading timed out`:''].filter(Boolean).join('; ');
+  await assertFresh();const unread=radar?unreadQueries:Math.max(0,unreadQueries-failures);status=failures===0?(unread?'partial':'completed'):sources?'partial':'failed';reason=[failures?`${failures} research queries failed`:'',radar&&unread?unread+' checks had unreadable or restricted pages':unread&&status!=='failed'?`${unread} ${unread===1?'query':'queries'} kept search results only: page reading timed out`:''].filter(Boolean).join('; ');
  }catch(cause){reason=typeof cause.code==='string'?cause.code:cause.name==='TimeoutError'?'provider_timeout':cause.name==='AbortError'?'request_canceled':'monitoring_run_failed';status='failed';}
  finally{
   completed=new Date().toISOString();
+  if(radar)await env.DB.prepare("UPDATE market_monitoring_runs SET snapshot_json=json_set(snapshot_json,'$.radarSources',json(?),'$.coverage',json(?),'$.operations',?) WHERE id=? AND workspace_id=?").bind(JSON.stringify([...checked]),JSON.stringify(coverage),attempts,runId,workspaceId).run();
   let finalized=false;
   if((status==='completed'||status==='partial')&&currentState){const g=guard();finalized=changed(await env.DB.prepare(`UPDATE market_monitoring_runs SET status=?,source_count=?,alert_count=?,error_message=?,completed_at=? WHERE id=? AND ${g.sql}`).bind(status,sources,alerts,reason||null,completed,runId,...g.args).run());if(!finalized){status='failed';reason='monitoring_context_changed';}}
   if(!finalized)await env.DB.prepare('UPDATE market_monitoring_runs SET status=?,source_count=?,alert_count=?,error_message=?,completed_at=? WHERE id=?').bind(status,sources,alerts,reason||null,completed,runId).run();
   const suspend=['strategy_approval_stale','monitoring_authorization_revoked','no_active_monitoring_queries','monitoring_category_changed'].includes(reason);
-  await env.DB.prepare(`UPDATE ${ms.table} SET last_run_at=?,next_run_at=?,enabled=CASE WHEN ? THEN 0 ELSE enabled END,lease_id=NULL,lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE ${ms.where} AND revision=? AND lease_id=?`).bind(completed,suspend?null:nextMonitoringRun(completed,config.frequency),suspend?1:0,...ms.args,row.revision,runId).run();
+  await env.DB.prepare(`UPDATE ${ms.table} SET last_run_at=?,next_run_at=?,enabled=CASE WHEN ? THEN 0 ELSE enabled END,lease_id=NULL,lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE ${ms.where} AND revision=? AND lease_id=?`).bind(completed,suspend?null:radar?nextRadarRun(completed,config,nextMonitoringRun):nextMonitoringRun(completed,config.frequency),suspend?1:0,...ms.args,row.revision,runId).run();
  }
  const savedConfig=await env.DB.prepare(`SELECT next_run_at FROM ${ms.table} WHERE ${ms.where}`).bind(...ms.args).first();
  return {id:runId,monitorId:ms.id,status,reason,nextRunAt:savedConfig?.next_run_at||'',queryCount:queries.length,sourceCount:sources,alertCount:alerts,mandatorySourceCount:mandatorySources.length,completedAt:completed};

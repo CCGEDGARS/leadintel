@@ -9,3 +9,9 @@ Manual and automatic mandatory research run configured Gemini/Google cross-check
 Grounded third-party business citations require the exact name and employer plus professional context in cited support. They remain model summaries until underlying source extraction and the existing attribution checks pass. Private hosts and unsupported citations stay excluded. Compound surname variants remain unconfirmed hypotheses, preserving the original identity.
 
 Validation: deterministic mocked provider, resume, cross-workspace/cancellation, namesake, phone callback and saved-flow tests. Broad local contact run encountered a sandbox EPERM timezone child-process test; remote CI is authoritative. No live paid Apollo lookup for Klas, no outreach and no account policy changes. Authenticated Chris/Klas contact outcomes remain unverified.
+
+## 17 December 2026 — reopening after a slow first status read
+
+On 30a35ae the saved buyer view reported a timeout twice across reloads. A controlled client with an unanswered first GET returned BUYER_JOB_REQUEST_TIMEOUT after 15,004 ms. It made no second read until another reopen. The earlier recovery loop handled only a job already in memory. An elapsed contact research budget in the last saved run is a separate issue.
+
+Allow one retry at the polling interval after a local deadline on a read-only restore. The same workspace, user, company, job and buyer set must still own the request. Stop on cancellation and do not replay starts, resumes, paid actions, refusals or malformed first responses. Keep the saved snapshot on exhaustion. The client tests cover coalescing, late responses, account changes and manual edits. Actual provider speed and live completion remain unmeasured.

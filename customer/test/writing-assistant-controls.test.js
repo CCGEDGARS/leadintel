@@ -15,7 +15,7 @@ test('failed skill selection is visible beside skills and clears after a success
  try{
   f.d.querySelector('[data-wa-skill]').click();await tick();
   const error=f.d.querySelector('.wa-skill-selection [role="alert"]');assert.ok(error,'selection failure must be visible outside collapsed Book knowledge');assert.match(error.textContent,/Skill changed/);
-  assert.equal(f.d.querySelector('.wa-mentors').open,false);assert.equal(f.controller.state().working.message,'My working text');
+  assert.equal(f.d.querySelector('.wa-mentors'),null);assert.equal(f.controller.state().working.message,'My working text');
   fail=false;f.d.querySelector('[data-wa-skill]').click();await tick();assert.equal(f.d.querySelector('.wa-skill-selection [role="alert"]'),null);assert.equal(f.d.querySelector('[data-wa-skill]').getAttribute('aria-pressed'),'true');
  }finally{f.close();}
 });

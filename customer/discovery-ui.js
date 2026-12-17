@@ -637,12 +637,23 @@ async function refreshCrmState({render=true}={}){
   const current=()=>refreshCrmState.owner===owner&&discovery===stateAtStart&&revision===crmRefreshRevision&&crmAuthenticated()&&bridge()===b&&identity()===context;
   refreshCrmState.owner=owner;crmRefreshing=true;try{
   let allResult,pipelineResult;
-  try{[allResult,pipelineResult]=await Promise.all([b.listCrmCompanies({limit:100}),b.listCrmCompanies({pipeline_stage:"active",limit:100})]);}
+  const interrupted=error=>error?.transient===true&&['request_timeout','response_body_failed'].includes(error.code)&&error.requestPath==='/api/crm/companies';
+  // Retry just the interrupted read. Never replace one cache ahead of the other.
+  const readList=async filters=>{
+    try{return await b.listCrmCompanies(filters);}
+    catch(error){
+      if(!interrupted(error)||!current()||error.status>=400&&![502,503,504].includes(error.status))throw error;
+      if(window.setTimeout)await new Promise(resolve=>window.setTimeout(resolve,350));
+      if(!current())throw error;
+      return b.listCrmCompanies(filters);
+    }
+  };
+  try{[allResult,pipelineResult]=await Promise.all([readList({limit:100}),readList({pipeline_stage:"active",limit:100})]);}
   catch(error){
     // A bounded CRM read can fail while the workspace and its saved evidence
     // remain usable. Handle that transport result here; programming errors in
     // this refresh, hydration or rendering must still reach runtime reporting.
-    if(error?.transient!==true||!['request_timeout','response_body_failed'].includes(error?.code)||error?.requestPath!=='/api/crm/companies')throw error;
+    if(!interrupted(error))throw error;
     if(!current())return false;
     crmAvailable=false;
     const tasks=window.LeadIntelTaskCentre;

@@ -2,3 +2,21 @@
 .monitoring-manager .mm-health{font-size:13px;line-height:1.5;margin-top:10px}
 .monitoring-manager .mm-health p{margin:5px 0}
 .monitoring-manager .mm-health-error{border:1px solid #d79994;border-radius:9px;background:#fff3f2;color:#8b2924;padding:12px}
+.radar-summary,.monitoring-manager .radar-plan{background:#f1f7f3;border:1px solid #b8d0c1;border-radius:12px;padding:16px;text-align:left;color:#16392e}
+.radar-summary{width:100%;margin-top:14px;cursor:pointer}
+.radar-summary span,.monitoring-manager .radar-source small{display:block;font-size:13px;margin-top:6px;line-height:1.55}
+.monitoring-manager .radar-plan .mm-toolbar{margin:12px 0}
+.monitoring-manager .radar-add{color:white;background:#194c3c;border-color:#194c3c}
+.monitoring-manager .radar-choice{display:flex;flex-direction:row;align-items:center;gap:10px;min-height:42px;margin:4px 0;overflow-wrap:anywhere;cursor:pointer}
+.monitoring-manager .radar-choice input{width:18px;height:18px;min-height:18px;padding:0;flex-shrink:0;margin:0;accent-color:#194c3c}
+.monitoring-manager [hidden],.radar-summary[hidden]{display:none!important}
+.monitoring-manager .radar-source{overflow-wrap:anywhere;border-top:1px solid #cfe0d8;margin:12px 0;padding-top:6px}
+.monitoring-manager .radar-source a{color:#155241;text-decoration:underline}
+.monitoring-manager .radar-metrics{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:13px;margin:10px 0}
+.monitoring-manager .mm-grid>*{min-width:0}
+.radar-summary:focus-visible{outline:3px solid #194c3c;outline-offset:3px}
+
+.monitoring-manager [data-radar-skills][data-loaded]{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:4px 12px;max-height:250px;overflow:auto;padding:3px}
+.monitoring-manager [data-radar-skills] p{grid-column:1/-1;margin:4px 0;font-size:14px}
+.monitoring-manager [data-radar-skills] .radar-choice{border:1px solid #ccdcd5;border-radius:9px;padding:8px 10px;background:white;margin:0}
+.monitoring-manager [data-radar-skills] .radar-choice:has(:checked){background:#e2f1e8;border-color:#417059}

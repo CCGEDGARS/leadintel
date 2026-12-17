@@ -46,9 +46,11 @@ test('mounted source check cancellation releases controls and ignores late valid
 test('mounted Reload confirmation cannot replace a reopened assistant session',async()=>{
  let confirm;const f=mounted({uiOptions:{confirmReplace:()=>new Promise(resolve=>confirm=resolve)}});f.controller.setDraft({subject:'My subject',message:'My unsaved manual draft'});f.q('[data-wa-load]').click();await tick();f.ui.close();f.ui.open();confirm(true);await tick();assert.equal(f.controller.state().working.message,'My unsaved manual draft');f.close();
 });
-test('closing between book deselection and selection prevents the late selection',async()=>{
- let resolve,calls=[];const rows=[{id:'a',slot:1,status:'Ready',active:true,filename:'A.pdf'},{id:'b',slot:2,status:'Ready',active:false,filename:'B.pdf'}];
- const f=mounted({uiOptions:{books:()=>rows,activateBook:async id=>{calls.push(id);if(id==='a')await new Promise(r=>resolve=r);return true;},resetBooks:()=>{for(const row of rows)row.active=false;}}});rows[0].active=true;f.ui.render();f.q('[data-wa-book-slot="2"]').click();await tick();f.ui.close();f.ui.open();resolve();await tick();await tick();assert.deepEqual(calls,['a']);assert.equal(f.q('[data-wa-generate]').disabled,false);f.close();
+test('closing while skill selection is pending cannot surface a stale error after reopening',async()=>{
+ let resolve,calls=[];const rows=[{id:'a',title:'Friendly',status:'Ready',enabled:true}];
+ const f=mounted({uiOptions:{skills:()=>rows,activateSkill:async id=>{calls.push(id);return new Promise(r=>resolve=r);}}});
+ f.q('[data-wa-skill="a"]').click();await tick();f.ui.close();f.ui.open();resolve(false);await tick();await tick();
+ assert.deepEqual(calls,['a']);assert.equal(f.q('[data-wa-generate]').disabled,false);assert.equal(f.q('.wa-skill-selection [role=alert]'),null);f.close();
 });
 test('source attribution follows exact HTML as well as plain subject and body',()=>{
  const draft={subject:'Invitation',message:'Alice, Bob Seller here.'},assistant={workspaceId:'w',referenceRevision:1},input={workspace:'w',item:{domain:'buyer.test',selectedPersonId:'alice',channel:'email',messageStudioDraft:{writingAssistant:assistant,writingAssistantDraft:draft}},candidate:{company:'Buyer'},person:{id:'alice',name:'Alice'},studio:{mode:'original',essentials:{}},facts:{},refs:{workspaceId:'w',referenceRevision:1},usable:true,currentDraft:draft};

@@ -2,6 +2,18 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-17 — Custom Radar evidence (follow-up to #1350)
+
+A custom event headed “Investment update” matched “production facility” in the body, but the scheduled writing request omitted the sentence and Sweden. The writer received only the title, organization, role, reference and date. Added a generic-headline regression using a personal script, a quiet baseline, a repeated read and an empty delivery queue.
+
+## 2026-12-17 — Inline the inbox workspace predicate
+
+[Backend scope check](https://github.com/CCGEDGARS/leadintel/actions/runs/50057771220/job/154320339123) could not see the first entry in the dynamically joined filters. Keep workspace_id mandatory in the base SQL and append only optional filters. Same bind order, no allowlist change.
+
+## 2026-12-17 — Radar scheduled writing budget (follow-up to #1349)
+
+Radar counted writing requests but did not distinguish prompt sizes. The SQLite regression checks that two requests at the exact daily euro boundary fit, a third is blocked, and other monitors remain independent. Missing or partial rate settings must never silently remove a configured limit.
+
 ## 2026-12-16 — Named Danish exclusions appeared as unmatched exports (audit 08)
 
 On 5184a6d the scorer read numbered rows alone. A six-row control with NCC Danmark, DS Stålkonstruktion and the four named trades and merchants reported one exclusion and four unmatched rows. Read those names from the existing exclusion line and compare full names with Danish suffix handling. The active report now shows five exclusions and zero unmatched rows. Historical v1 retains its original two numbered controls. The paired scorer refuses to silently lose the named controls if the brief changes format. See tests/score-step4-denmark.test.mjs. This measures exported results only.
@@ -130,3 +142,17 @@ The single worker exhausted pending pages before searching again. Concurrent wor
 - **Symptom (external audit, 13 Dec, reproduced on 1b714a02):** the "Incomplete or rejected source checks (45)" panel listed only the latest 30; the first 15 reasons could not be seen without another paid run.
 - **Cause:** `customer/company-lists-ui.js` rendered `incompleteChecks.slice(-30)` under a summary that counted all of them, and mixed rejections with checks still waiting for evidence.
 - **Fix:** `checksHtml()` lists every counted check, newest first, in two groups (Rejected / Needs more evidence) with their counts. Regression: `customer/test/company-list-all-checks.test.js` (fails on 1b714a02).
+
+## 17 December 2026 — Old notices counted as fresh leads
+
+The pre-Radar assessor gave a read notice with a matching phrase, named party and reference 85 points even when it was two years old or undated. Event dates could also reflect a hearing rather than the publication. A URL-based identity counted syndicated listings separately. A failed page could be indistinguishable from an empty run.
+
+New Radar monitors gate alerts by publication time, baseline and source readability independently of score. A shared organization and event reference can identify a syndicated notice. Coverage retains failures and operation counts. Regression coverage lives in backend/test/opportunity-radar.test.mjs and scripts/verify-monitoring-categories.mjs. Existing classic monitors retain their older scoring and approval contract.
+
+## 17 December 2026 — Step 2 personal template list empty before Messages loads
+
+The stronger Chromium check on feab995 found no template-1 option in the monitor editor. The selector depended on the Messages-only client module and browser storage. The manager now reads the same saved workspace formats as the scheduler and inbox. Owners can review the exact saved body at activation. The authenticated regression selects the format before visiting Messages and checks the rendered opening, subject and new reference after reopening. The writing skill selector also uses the shared catalogue so imported and built-in methods remain available together.
+
+## 17 December 2026 — Radar and the Messages library
+
+The original Radar browser test started with a template already in the earlier library. It missed the personal IDs written by Save as template. The updated browser check creates one through the real Script Library route. The scheduler, preparation and delivery now resolve the same user and workspace record and reject changed revisions.

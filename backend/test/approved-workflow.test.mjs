@@ -15,6 +15,8 @@ import {verifyAutomaticEmail} from '../src/automatic-email-verification.js';
 import {listConversations,syncConversation,approveConversationPlan,runConversationPlans} from '../src/conversations.js';
 import {base64UrlEncode} from '../src/gmail.js';
 import {getCrmCompany} from '../src/crm.js';
+import {processCalendlyWebhook} from '../src/calendly-integration.js';
+import {verifiedConversationMeeting} from '../src/conversation-workflows.js';
 class Statement{constructor(db,sql){this.db=db;this.sql=sql;this.args=[];}bind(...a){this.args=a;return this;}async first(){return this.db.prepare(this.sql).get(...this.args)||null;}async all(){return {results:this.db.prepare(this.sql).all(...this.args)};}async run(){const result=this.db.prepare(this.sql).run(...this.args);return {meta:{changes:Number(result.changes)}};}}
 class DB{constructor(){this.raw=new DatabaseSync(':memory:');this.raw.exec("CREATE TABLE enrichment_policies(workspace_id TEXT PRIMARY KEY,daily_credit_limit INTEGER NOT NULL DEFAULT 3,monthly_credit_limit INTEGER NOT NULL DEFAULT 30,retry_after_days INTEGER NOT NULL DEFAULT 30,allow_personal_email INTEGER NOT NULL DEFAULT 0,phone_lookup_mode TEXT NOT NULL DEFAULT 'on_request')");for(const file of ['0001_initial.sql','0009_customer_saas.sql','0010_workspace_ai_integrations.sql','0011_master_crm.sql','0012_crm_contact_enrichment.sql','0013_workspace_service_integrations.sql','0019_microsoft_mail.sql','0023_hunter_service_integration.sql','0015_outreach_automation.sql','0022_crm_public_contact_sources.sql','0024_automation_brand_html.sql','0025_contact_suppression.sql','0027_approved_workflow.sql','0030_saved_flows.sql','0076_saved_workflow_versions.sql','0041_additional_contact_services.sql','0043_additional_contact_provider_receipts.sql','0044_company_dossier_settings.sql','0045_treg_paid_search.sql','0046_treg_workspace_credentials.sql','0047_paid_phone_permission.sql','0069_automatic_buyer_limit.sql'])this.raw.exec(fs.readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));}prepare(sql){return new Statement(this.raw,sql);}async batch(statements){this.raw.exec('BEGIN');try{const results=[];for(const s of statements)results.push(await s.run());this.raw.exec('COMMIT');return results;}catch(e){this.raw.exec('ROLLBACK');throw e;}}}
 const dossierFixture=async()=>({status:'complete',people:[],facts:[],channels:[],sources:[],passes:[]});
@@ -87,6 +89,31 @@ test('native research through one confirmed send, reply-stop and CRM reopening u
     const reopened=await getCrmCompany(env.DB,scope,'c1');assert.equal(reopened.company.pipeline_stage,'Replied');
     assert.ok(reopened.activities.some(a=>a.activity_type==='email.sent'));assert.match(JSON.stringify(reopened.activities),/Please send the technical information/);
     assert.equal((await listConversations(env,{...scope,workspaceId:'w2'},{now:replyTime})).conversations.length,0);
+    // Continue the same message and CRM identity through a controlled booking.
+    // A reply alone never proves that a meeting exists.
+    env.DB.raw.exec(fs.readFileSync(new URL('../migrations/0021_calendly_integration.sql',import.meta.url),'utf8'));
+    assert.equal(await verifiedConversationMeeting(env,message),null);
+    const secret='controlled-booking-test';
+    env.DB.raw.prepare(`INSERT INTO workspace_calendly_integrations(workspace_id,scheduling_url,encrypted_personal_access_token,token_hint,user_uri,organization_uri,webhook_subscription_uri,webhook_secret_hash,status)
+      VALUES('w1','https://calendly.com/fixture/meeting','encrypted','test','user','org','subscription',?,'connected')`).run(await sha256(secret));
+    const at=Math.max(replyTime.getTime(),Date.parse(message.sent_at)||0)+60000;
+    const event=(type,offset=0)=>({event:type,created_at:new Date(at+offset).toISOString(),payload:{email:message.recipient,uri:'https://api.calendly.com/scheduled_events/fixture/invitees/controlled',event:'https://api.calendly.com/scheduled_events/fixture'}});
+    const notify=body=>processCalendlyWebhook(env,{workspaceId:scope.workspaceId,secret,body});
+    const booking=event('invitee.created');
+    assert.equal((await notify(booking)).matched,true);
+    assert.equal((await notify(booking)).duplicate,true);
+    assert.equal((await verifiedConversationMeeting(env,message)).status,'confirmed');
+    const booked=await getCrmCompany(env.DB,scope,'c1');
+    assert.equal(booked.company.pipeline_stage,'Meeting');
+    assert.equal(booked.activities.filter(a=>a.activity_type==='meeting.booked').length,1);
+    assert.equal(await verifiedConversationMeeting(env,{...message,workspace_id:'w2'}),null);
+    assert.equal((await notify(event('invitee.canceled',60000))).matched,true);
+    assert.equal((await verifiedConversationMeeting(env,message)).status,'cancelled');
+    const cancelled=await getCrmCompany(env.DB,scope,'c1');
+    assert.equal(cancelled.company.pipeline_stage,'Meeting');
+    assert.equal(cancelled.activities.filter(a=>a.activity_type==='meeting.cancelled').length,1);
+    await runConversationPlans(env,{now:new Date(at+8*86400000),fetchThread,sendMessage:blocked});
+    assert.equal(sent,1,'no follow-up after the reply, booking, duplicate or cancellation');
   }finally{globalThis.fetch=oldFetch;}
 });
 test('expired execution leases block automatic replay and revoked ownership stops execution',async()=>{const env=await fixture();await approve(env);env.DB.raw.exec("INSERT INTO approved_workflow_runs(id,workspace_id,revision,status,lease_token,lease_until) VALUES('stale','w1',1,'running','old','2000-01-01T00:00:00.000Z')");let calls=0;const outcome=await runApprovedWorkflows(env,{execute:async()=>{calls++;return {};}});assert.equal(outcome.blocked,1);assert.equal(calls,0);assert.match(env.DB.raw.prepare("SELECT error_message FROM approved_workflow_runs WHERE id='stale'").get().error_message,/interrupted/);env.DB.raw.exec("UPDATE workspace_members SET role='sales' WHERE workspace_id='w1'");assert.equal(await workflowAuthorized(env,'w1',1),false);assert.equal((await call(env,{action:'pause',revision:1})).status,403);});

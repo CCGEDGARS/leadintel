@@ -5,12 +5,52 @@
  const list=v=>[...new Set((Array.isArray(v)?v:String(v??'').split(/[;\n|]/)).map(x=>clean(x,160)).filter(Boolean))].slice(0,30);
  const integer=(v,min,max,fallback)=>Number.isFinite(Number(v))?Math.max(min,Math.min(max,Math.floor(Number(v)))):fallback;
  function publicUrl(value){try{const u=new URL(String(value||'')),h=u.hostname.toLowerCase().replace(/\.$/,'');if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.port&&!['80','443'].includes(u.port)||!h.includes('.')||h.includes(':')||/^(localhost|.*\.(local|localhost|internal|lan))$/.test(h))return '';const ip=h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);if(ip){const [a,b]=ip.slice(1).map(Number);if(a===0||a===10||a===127||a>=224||a===169&&b===254||a===172&&b>=16&&b<=31||a===192&&b===168||a===100&&b>=64&&b<=127||ip.slice(1).some(n=>Number(n)>255))return '';}u.hash='';for(const k of [...u.searchParams.keys()])if(/^(utm_.+|fbclid|gclid)$/i.test(k))u.searchParams.delete(k);u.searchParams.sort();return u.href;}catch{return '';}}
+ // Absent for pre-Radar monitors. Never infer consent from existing settings.
+ function writingBudget(r){
+  const values=[r.dailyEuro,r.euroRate];
+  if(values.every(x=>x==null||x===''))return {};
+  const valid=values.every(x=>['number','string'].includes(typeof x)&&/^\d{1,5}(?:\.\d{1,4})?$/.test(String(x))&&Number(x)>0);
+  return valid?{dailyEuro:Number(r.dailyEuro),euroRate:Number(r.euroRate),pricedWriter:clean(r.pricedWriter,200)}:{dailyEuro:0,euroRate:0};
+ }
+ function radarOptions(v){
+  const r=v?.radar;
+  if(!r||r.version!==1)return {};
+  const skillRefs=Array.isArray(r.skillRefs)?r.skillRefs.filter(i=>typeof i?.id==='string'&&i.id.length<=150&&Number.isSafeInteger(i.revision)).slice(0,3).map(({id,revision})=>({id,revision})):[];
+  return {radar:{version:1,
+   writing:['personalized','original'].includes(r.writing)?r.writing:'fixed',
+   language:clean(r.language,40),tone:clean(r.tone,60),offer:clean(r.offer,400),target:clean(r.target,140),
+   ...writingBudget(r),aiLimit:integer(r.aiLimit,1,25,3),alternatives:String(r.alternatives||'').split('\n').map(x=>clean(x,280)).filter(Boolean).slice(0,4).join('\n'),
+   brief:clean(r.brief,800),maxAgeHours:integer(r.maxAgeHours,1,2160,48),
+   intervalHours:[1,6].includes(Number(r.intervalHours))?Number(r.intervalHours):0,
+   operations:integer(r.operations,1,12,4),intro:clean(r.intro,420),skillRefs,
+   organization:clean(r.organization,150),recipient:clean(r.recipient,254).toLowerCase(),permissionUrl:publicUrl(r.permissionUrl),
+   auto:r.auto===true}};
+ }
+ // Calendar dates use UTC midnight. A hearing or deadline is never a publication date.
+ function publication(raw){
+  const day=date(raw);
+  if(!day)return '';
+  if(/^\d{4}-\d{2}-\d{2}T/.test(raw)){
+   if(!/(?:Z|[+-]\d\d:\d\d)$/i.test(raw)||!Number.isFinite(Date.parse(raw)))return '';
+   return new Date(raw).toISOString();
+  }
+  return day;
+ }
+ function freshness(event,workflow,now=new Date()){
+  if(!workflow.radar)return '';
+  const published=Date.parse(event.publishedAt);
+  if(!Number.isFinite(published))return 'Publication date unverified';
+  const elapsed=new Date(now).getTime()-published;
+  if(elapsed<0)return 'Publication date is in the future';
+  if(elapsed>workflow.radar.maxAgeHours*3600000)return 'Outside the publication window';
+  return '';
+ }
  function normalizeWorkflow(input={}){
   const v=input&&typeof input==='object'?input:{},purpose=Object.hasOwn(PURPOSES,v.purpose)?v.purpose:'signals';
-  return {...(/^MC-[a-zA-Z0-9-]{1,80}$/.test(v.categoryId||'')?{categoryId:v.categoryId,categoryDefinitionHash:clean(v.categoryDefinitionHash,64)}:{}),version:1,purpose,readMode:['indexed','page'].includes(v.readMode)?v.readMode:['court','procurement'].includes(purpose)?'page':'indexed',queryTerms:list(v.queryTerms),excludeTerms:list(v.excludeTerms),nextAction:['review','company_research','case_review','bid_review','prepare_message'].includes(v.nextAction)?v.nextAction:purpose==='court'?'case_review':purpose==='procurement'?'bid_review':purpose==='hiring'?'company_research':'review',messageMode:['alerts','draft','automatic'].includes(v.messageMode)?v.messageMode:'alerts',templateId:/^template-(?:[1-9]|1\d|20)$/.test(v.templateId||'')?v.templateId:'',dailyLimit:integer(v.dailyLimit,1,50,5)};
+  return {...radarOptions(v),...(/^MC-[a-zA-Z0-9-]{1,80}$/.test(v.categoryId||'')?{categoryId:v.categoryId,categoryDefinitionHash:clean(v.categoryDefinitionHash,64)}:{}),version:1,purpose,readMode:['indexed','page'].includes(v.readMode)?v.readMode:['court','procurement'].includes(purpose)?'page':'indexed',queryTerms:list(v.queryTerms),excludeTerms:list(v.excludeTerms),nextAction:['review','company_research','case_review','bid_review','prepare_message'].includes(v.nextAction)?v.nextAction:purpose==='court'?'case_review':purpose==='procurement'?'bid_review':purpose==='hiring'?'company_research':'review',messageMode:['alerts','draft','automatic'].includes(v.messageMode)?v.messageMode:'alerts',templateId:/^(?:template-(?:[1-9]|1\d|20)|personal-[a-f0-9-]{36}|radar-original)$/.test(v.templateId||'')?v.templateId:'',dailyLimit:integer(v.dailyLimit,1,50,5)};
  }
  function buildPlan(payload={},config={},cursor={}){
-  const w=normalizeWorkflow(config.workflow),limit=config.researchDepth==='deep'?12:4,urls=[...new Set((Array.isArray(config.customSources)?config.customSources:String(config.customSources||'').split(/\n/)).map(v=>String(v).trim()).filter(v=>v.length<=2000).map(publicUrl).filter(Boolean))].slice(0,20),main=payload.main||{},markets=list(main.targetMarkets||main.profile?.targetMarkets),fallback={hiring:['hiring vacancy recruitment'],court:['case hearing judgment'],procurement:['tender procurement notice'],custom:['announcement update'],signals:[]};
+  const w=normalizeWorkflow(config.workflow),limit=Math.min(w.radar?.operations||12,config.researchDepth==='deep'?12:4),urls=[...new Set((Array.isArray(config.customSources)?config.customSources:String(config.customSources||'').split(/\n/)).map(v=>String(v).trim()).filter(v=>v.length<=2000).map(publicUrl).filter(Boolean))].slice(0,20),main=payload.main||{},markets=list(main.targetMarkets||main.profile?.targetMarkets),fallback={hiring:['hiring vacancy recruitment'],court:['case hearing judgment'],procurement:['tender procurement notice'],custom:['announcement update'],signals:[]};
   const terms=w.queryTerms.length?w.queryTerms:fallback[w.purpose],queries=[],nextCursor={...cursor,workflowSource:integer(cursor.workflowSource,0,1000000,0),workflowTerm:integer(cursor.workflowTerm,0,1000000,0)};
   if(w.readMode==='page'){for(let n=0;n<Math.min(limit,urls.length);n++){const url=urls[nextCursor.workflowSource%urls.length];nextCursor.workflowSource++;queries.push({operation:'scrape',url,customSource:url,sourceType:'custom',query:'Read '+url});}return {queries,nextCursor};}
   const sourceCount=Math.max(urls.length,1),termCount=Math.max(terms.length,1),marketCount=Math.max(markets.length,1),combinations=sourceCount*termCount*marketCount,count=Math.min(limit,combinations),seen=new Set();
@@ -19,7 +59,7 @@
   return {queries,nextCursor};
  }
  function date(value){const text=clean(value,100),iso=text.match(/\b(\d{4}-\d{2}-\d{2})(?:T[^\s]+)?/);if(iso&&Number.isFinite(Date.parse(iso[1]))&&new Date(iso[1]).toISOString().startsWith(iso[1]))return iso[1];const eu=text.match(/\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/);if(eu){const candidate=eu[3]+'-'+eu[2].padStart(2,'0')+'-'+eu[1].padStart(2,'0');if(Number.isFinite(Date.parse(candidate))&&new Date(candidate).toISOString().startsWith(candidate))return candidate;}return '';}
- function line(text,names){const escaped=names.map(n=>n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|');const match=String(text).match(new RegExp('^\\s*(?:\\*\\*)?(?:'+escaped+')(?:\\*\\*)?\\s*[:：]\\s*(.+)$','im'));return match?clean(match[1].replace(/\*\*/g,''),600):'';}
+ function line(text,names){const escaped=names.map(n=>n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|');const match=String(text).match(new RegExp('^[ \\t]*(?:\\*\\*)?(?:'+escaped+')(?:\\*\\*)?[ \\t]*[:：][ \\t]*(.+)$','im'));return match?clean(match[1].replace(/\*\*/g,''),600):'';}
  function subject(name,kind,role,text,website=''){
   name=clean(name.replace(/\s*\((?:company|organization|individual|person)\)\s*$/i,''),180);const anonymized=/^(?:[A-ZÀ-Ž]\.\s*){1,5}$/u.test(name)||/anonymous|anonymi|redacted|anonimiz|\[.*?\]/i.test(name),sourceLine=String(text).split('\n').find(l=>l.includes(name))||'';
   return {kind,name,role:clean(role,100),website:publicUrl(website),sourceQuote:clean(sourceLine,800),identityStatus:'source_observed',contactStatus:'review_required',anonymized};
@@ -37,11 +77,11 @@
   const scope=publicUrl(evidence.sourceScope)||sourceUrl,eventKey=[w.purpose,scope,reference||sourceUrl+(index?'#entry-'+index:'')].join('|');
   // For labelled notices fingerprint semantic facts, excluding page navigation.
   const semantic=reference?{title,sourceUrl,reference,fields,eventDate,deadline,subjects:subjects.map(s=>({kind:s.kind,name:s.name,role:s.role,website:s.website})),status:line(text,['Status','Decision','Amendment','Stage'])}:{title,summary};
-  return {purpose:w.purpose,eventKey,title,summary,bodyText:clean(text,60000),sourceUrl,sourceType:clean(evidence.sourceType,60)||'public',sourceRead,reference,eventDate,publishedAt:date(line(text,['Published','Publication date'])||evidence.date),deadline,fields,subjects,access:restricted?'restricted':sourceRead?'read':'unread',sensitive,versionMaterial:JSON.stringify({facts:semantic,body:clean(text,60000),access:restricted?'restricted':sourceRead?'read':'unread',sensitive})};
+  return {purpose:w.purpose,eventKey,title,summary,bodyText:clean(text,60000),sourceUrl,sourceType:clean(evidence.sourceType,60)||'public',sourceRead,reference,eventDate,publishedAt:w.radar?publication(line(text,['Published','Publication date','Publicēts','Publicēšanas datums','Publicēts datumā','Publicēta'])||evidence.publishedDate):date(line(text,['Published','Publication date'])||evidence.date),deadline,fields,subjects,access:restricted?'restricted':sourceRead?'read':'unread',sensitive,versionMaterial:JSON.stringify({facts:semantic,body:clean(text,60000),access:restricted?'restricted':sourceRead?'read':'unread',sensitive})};
  }
  function extractEvents(evidence={},workflow={}){
-  const text=String(evidence.text||evidence.markdown||evidence.description||'').slice(0,60000),chunks=text.split(/(?=^#{1,3}\s+)/m).filter(s=>s.trim()),w=normalizeWorkflow(workflow),label=w.purpose==='court'?/Case number|Case no\.|Case ID|Lieta Nr\.|Lietas numurs/i:w.purpose==='procurement'?/Notice ID|Tender ID|Procurement ID|Iepirkuma numurs/i:w.purpose==='hiring'?/Employer\s*:|Virksomhed\s*:|Darba devējs\s*:/i:null;
-  const entries=label?chunks.filter(t=>label.test(t)):[];return (entries.length>1?entries:[text]).slice(0,20).map((body,i)=>extractOne(evidence,w,body,i));
+  const text=String(evidence.text||evidence.markdown||evidence.description||'').slice(0,60000),chunks=text.split(/(?=^#{1,3}\s+)/m).filter(s=>s.trim()),w=normalizeWorkflow(workflow),label=w.purpose==='court'?/Case number|Case no\.|Case ID|Lieta Nr\.|Lietas numurs/i:w.purpose==='procurement'?/Notice ID|Tender ID|Procurement ID|Iepirkuma numurs/i:w.radar&&['custom','signals'].includes(w.purpose)?/Event ID|Reference|Company\s*:|Published\s*:|Publicēts\s*:/i:w.purpose==='hiring'?/Employer\s*:|Virksomhed\s*:|Darba devējs\s*:/i:null;
+  const entries=label?chunks.filter(t=>label.test(t)):[];return (entries.length>1?entries:[text]).slice(0,20).map((body,i)=>extractOne(entries.length>1?{...evidence,publishedDate:null}:evidence,w,body,i));
  }
  function assessEvent(event={},workflow={},now=new Date()){
   const w=normalizeWorkflow(workflow),corpus=clean(event.title+' '+(event.bodyText||event.summary),61000).toLowerCase(),matched=w.queryTerms.filter(t=>corpus.includes(t.toLowerCase())),excluded=w.excludeTerms.filter(t=>corpus.includes(t.toLowerCase())),reasons=[],gaps=[];
@@ -53,13 +93,18 @@
   if(w.purpose==='procurement'&&!event.deadline)gaps.push('Confirm the procurement deadline');
   const expired=Boolean(event.deadline&&Date.parse(event.deadline+'T23:59:59Z')<new Date(now).getTime());if(expired)gaps.push('The stated deadline has passed');
   if(event.subjects?.some(s=>s.anonymized))gaps.push('An anonymized party must not be deanonymized');if(event.subjects?.some(s=>s.kind==='unresolved'))gaps.push('Confirm party type and identity');if(event.sensitive)gaps.push('Sensitive case context requires specialist review; contact automation is held');
+  const stale=freshness(event,w,now);
+  if(stale)gaps.push(stale);
   const age=event.eventDate?(new Date(now).getTime()-Date.parse(event.eventDate))/86400000:null,score=Math.min(100,(event.access==='read'?25:0)+(event.reference?15:0)+(event.subjects?.length?20:0)+(matched.length?25:0)+(age!==null&&age>=0&&age<=90?15:0));
   const relevant=!excluded.length&&!expired&&!gaps.length;
   if(relevant)reasons.push('Source-backed '+PURPOSES[w.purpose].toLowerCase()+' matches the monitoring criteria');
   gaps.push(w.purpose==='procurement'?'Supplier eligibility is unconfirmed':w.purpose==='court'?'Service relevance and contact permission require review':'Buying intent is unconfirmed');
-  return {relevant,excluded:Boolean(excluded.length),score,matchedTerms:matched,reasons,gaps,qualification:'not_assessed',contactReadiness:'review_required'};
+  return {relevant,...(w.radar?{freshUntil:Number.isFinite(Date.parse(event.publishedAt))?new Date(Date.parse(event.publishedAt)+w.radar.maxAgeHours*3600000).toISOString():'',freshnessIssue:stale}:{}),excluded:Boolean(excluded.length),score,matchedTerms:matched,reasons,gaps,qualification:'not_assessed',contactReadiness:'review_required'};
  }
- function isOpportunity(finding={}){return finding.assessment?.relevant===true&&finding.assessment?.meetsThreshold===true;}
+ function isOpportunity(finding={}){
+  const a=finding.assessment;
+  return a?.relevant===true&&a.meetsThreshold===true&&(!Object.hasOwn(a,'freshUntil')||Date.parse(a.freshUntil)>=Date.now());
+ }
  function eventChanges(previous={},event={}){
   const fields=[['title','Title'],['eventDate','Event date'],['publishedAt','Publication date'],['deadline','Deadline'],['reference','Reference'],['sourceUrl','Source'],['access','Source access']];
   const changes=fields.filter(([key])=>(previous[key]||'')!==(event[key]||'')).map(([key,label])=>label+': '+(previous[key]||'Not stated')+' → '+(event[key]||'Not stated'));
@@ -79,7 +124,7 @@
    lastSuccess:displayTime(m.lastSuccessfulAt)||'No successful check yet',
    next:m.archived?'Archived — no scheduled checks':!m.enabled?'Paused — no scheduled checks':Number.isFinite(due)&&due<=now?'Due now · awaiting scheduler':displayTime(m.nextRunAt)||'Next scheduler check'};
  }
- const FIELDS=new Set(['firstName','name','buyerName','company','buyerCompany','role','buyerRole','event','eventDate','deadline','reference','caseNumber','tenderId','jobRole','sourceUrl','evidenceUrl','sender','offer']);
+ const FIELDS=new Set(['firstName','name','buyerName','company','buyerCompany','role','buyerRole','event','eventDate','deadline','reference','caseNumber','tenderId','jobRole','sourceUrl','evidenceUrl','sender','offer','verifiedProject','subjectProject','sellerWebsite','calendly','target','problem','value','proof','difference','approach','meetingValue']);
  function renderMessage(template={},context={}){
   const missing=new Set(),fill=value=>String(value||'').replace(/\{\{([^{}]+)\}\}/g,(literal,key)=>{if(!FIELDS.has(key)||typeof context[key]!=='string'||!context[key].trim()){missing.add(key);return literal;}return context[key];});
   const subject=fill(template.subject),body=fill(template.body);if(!subject.trim())missing.add('subject');if(!body.trim())missing.add('body');if(/[\r\n]/.test(subject))missing.add('subject_single_line');return {subject,body,missingFields:[...missing]};
@@ -108,5 +153,5 @@
   request_canceled:'The check was interrupted. Refresh status to see what was saved.',
   monitoring_run_failed:'The check could not finish. Saved evidence is retained; refresh status before retrying.'
  })[code]||'';}
- return Object.freeze({PURPOSES,normalizeWorkflow,publicUrl,buildPlan,extractEvents,assessEvent,renderMessage,messageStudio,runIssue,isOpportunity,eventChanges,displayTime,monitorHealth});
+ return Object.freeze({freshness,PURPOSES,normalizeWorkflow,publicUrl,buildPlan,extractEvents,assessEvent,renderMessage,messageStudio,runIssue,isOpportunity,eventChanges,displayTime,monitorHealth});
 });

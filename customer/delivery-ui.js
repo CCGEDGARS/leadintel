@@ -203,7 +203,14 @@ async function refreshDeliveryHistory(){
   let cursor=detail.activity_next_cursor,pages=0;const seen=new Set();
   while(cursor&&owner.bridge.getCrmActivities&&pages++<4&&!seen.has(cursor)){seen.add(cursor);const page=await owner.bridge.getCrmActivities(resolved.company.id,{limit:100,cursor});requireDeliveryAction(owner);if(!page.ok)throw Error(page.error||'CRM history unavailable');detail.activities.push(...(page.activities||[]));cursor=page.next_cursor;}
   if(detail.company?.id!==resolved.company.id)throw Error('Saved company changed.');
-  delivery=LeadIntelDelivery.restoreCrmHistory(delivery,detail,owner.bridge.workspace.id);saveDelivery();deliverySyncAcknowledged=true;deliverySyncError=cursor?'Older history is available in CRM.':'';
+  // A read can normalize a compact workspace without adding any history.
+  // Persist only changes to the records that CRM history actually owns.
+  const restored=LeadIntelDelivery.restoreCrmHistory(delivery,detail,owner.bridge.workspace.id);
+  if(JSON.stringify(restored.opportunities)!==JSON.stringify(delivery.opportunities)){
+   delivery=restored;
+   saveDelivery();
+  }
+  deliverySyncAcknowledged=true;deliverySyncError=cursor?'Older history is available in CRM.':'';
  }catch(error){if(deliveryActionCurrent(owner))deliverySyncError=error.message;}
  finally{if(historyOperation===operation){historyOperation=null;if(crmBridge()===owner.bridge&&deliveryAccountContext()===owner.account){renderAll();if(!deliveryActionCurrent(owner))void refreshDeliveryHistory();}}}
 }

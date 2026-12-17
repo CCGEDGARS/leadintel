@@ -42,3 +42,9 @@ The existing website-activation recovery and race suite also passed: **9 tests**
 `journey-progress.js` and `process-map.js` form one runtime contract: the latter now selects `stage.active` and displays required counts. They must receive the same journey-clarity cache revision in the customer shell. `premium.css` needs the corresponding revision for the optional section and actionable guide button. Update the shell’s initial overall and Setup counter text to required counts, so static first paint agrees with the runtime.
 
 `attention-centre.js` passes the journey model indirectly to `attention-centre-model.js`. The reliability workstream updated that consumer to select `active` first (with a legacy `current` fallback) and ignore missing optional steps. Its regressions cover active unfinished work, completed required work with optional gaps, and conflicting old markers. Attention changes and cache revisions are owned outside this workstream.
+
+## 17 December 2026 · Buyer guidance
+
+A partial time-limited run and a generic quality gap previously produced the same instruction. A passed pipeline snapshot could also satisfy the stage despite an unresolved active selection. When prospects are selected, the stage now checks those rows. Retained pipeline evidence remains a fallback when no selection exists. A queued or running row cannot count as checked. Existing aggregate completion across selected companies is unchanged.
+
+Use fixed messages for time, credit, connection, storage, cancellation and pending requirement states. Prefer the focused company's assessment without a second research call. The link opens and focuses the checklist. It never approves work, spends credits or sends. Regression tests cover reopening, a stale pipeline copy, transient connection failure, resolution and navigation. Customer timing and actual accepted contact counts remain separate checks.

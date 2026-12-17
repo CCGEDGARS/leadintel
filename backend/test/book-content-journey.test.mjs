@@ -80,6 +80,9 @@ test('uploaded book resumes in cron, grounds discussion and becomes an independe
   const zip=await fetchImpl(api.skillDownloadUrl(skillId));assert.equal(zip.status,200);assert.equal(zip.headers.get('Content-Type'),'application/zip');assert.ok((await zip.arrayBuffer()).byteLength>1000);
   sourceRefs=[];skillRefs=[{id:skill.id,revision:skill.revision}];
   assert.equal(await assistant.improveDraft('Draft a question to help compare business options.'),true,assistant.state().error);
+  assert.equal(assistant.state().working.message,'','an existing skill cannot overwrite the draft before review');
+  assert.match(assistant.state().preview.draft.message,/available evidence/);
+  assert.equal(await assistant.applyPreview(),true,assistant.state().error);
   assert.match(assistant.state().working.message,/available evidence/);assert.deepEqual(assistant.state().workingAssistant.skillRefs,skillRefs);
   assert.match(assistant.state().messages.at(-1).warnings.join(' '),/Skills used:/);assert.doesNotMatch(assistant.state().messages.at(-1).warnings.join(' '),/invented/);
   const writing=createWritingWorkspaceApi({workspaceId,fetchImpl}),draftId=crypto.randomUUID(),state=assistant.state();
