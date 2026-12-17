@@ -157,3 +157,38 @@ test('snapshot bounds the window and reports unavailable sources honestly',async
  const degraded=await ownerErrorsSnapshot(DB,{days:7});
  assert.ok(degraded.unavailableSources.includes('research'));
 });
+
+test('successful sync telemetry and buyer reviews remain visible without inventing failed research',async t=>{
+ const DB=seededDb();t.after(()=>DB.raw.close());
+ for(const [category,errorCode,httpStatus] of [['save_size','near_wire_limit',200],['slow_save','save_over_5s',200],['save_size','near_wire_limit',413]]){
+  await recordPlatformError({DB},{workspaceId:'storage-w1',source:'sync',category,errorCode,httpStatus,message:'save timing'});
+ }
+ const insert=DB.raw.prepare("INSERT INTO buyer_research_jobs(id,workspace_id,requested_by,session_hash,domain,context_key,input_json,status,last_error,diagnostic_json) VALUES(?,'storage-w1','storage-owner','hash','example.dk','ctx','{}','needs_review',?,?)");
+ for(const code of ['free_discovery_finished','provider_unavailable','credit_limit','unexpected-private-value']){
+  insert.run(code,'',JSON.stringify([{code,reason:'private diagnostic'}]));
+ }
+ insert.run('error','workspace_records_full','[]');
+ const snapshot=await ownerErrorsSnapshot(DB,{workspaceId:'storage-w1'});
+ assert.deepEqual(snapshot.unavailableSources,[]);
+ const notices=snapshot.notices;
+ assert.equal(notices.reduce((n,g)=>n+g.count,0),6);
+ assert.equal(snapshot.totals.notices,6);
+ assert.equal(snapshot.totals.errors,4); // seeded research + key check, 413, review with explicit error
+ assert.equal(snapshot.totals.byCategory.save_size,1);
+ assert.equal(snapshot.totals.byCategory.buyer_run_failed,1);
+ assert.ok(snapshot.groups.some(g=>g.category==='buyer_run_failed'&&g.latestMessage==='workspace_records_full'));
+ assert.ok(snapshot.groups.some(g=>g.category==='save_size'&&/failed|rejected/i.test(g.fixSteps)));
+ assert.ok(notices.some(g=>g.category==='save_size'&&/transfer/i.test(g.fixSteps)));
+ assert.ok(notices.some(g=>g.category==='slow_save'&&/timing/i.test(g.fixSteps)));
+ assert.ok(notices.some(g=>g.category==='buyer_review'&&g.code==='needs_review'&&g.latestMessage));
+ assert.ok(notices.some(g=>g.code==='provider_unavailable'&&/provider/i.test(g.latestMessage)));
+ assert.ok(notices.some(g=>g.code==='credit_limit'&&/allowance/i.test(g.latestMessage)));
+ assert.ok(notices.every(g=>!g.fixSteps.includes('A research run failed')));
+ assert.doesNotMatch(JSON.stringify(snapshot),/unexpected-private-value|private diagnostic/);
+ assert.equal((await ownerErrorsSnapshot(DB,{workspaceId:'storage-w2'})).notices.length,0);
+ const env={DB,SUPERVISOR_REPORT_TOKEN:'t'.repeat(40)};
+ const summary=await (await handleAccessRoute(new Request('https://app.test/api/access/errors?days=7',{headers:{'X-Report-Token':env.SUPERVISOR_REPORT_TOKEN}}),env,{})).json();
+ assert.equal(summary.errors,undefined);
+ assert.equal(summary.totals.notices,6);
+ assert.ok(summary.notices.every(g=>g.count>0&&!('diagnostic_json' in g)));
+});

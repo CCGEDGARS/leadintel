@@ -56,11 +56,16 @@ export async function recordPlatformError(env,{workspaceId=null,source='other',c
 // Suggested first fix steps per error category. Shown to the platform owner only.
 export const FIX_HINTS=Object.freeze({
   uncaught_exception:'Open Cloudflare Workers Logs for the stack trace at this time, reproduce the route locally, add a regression test, deploy the fix.',
-  sync_conflict:'Two browser sessions edited the same workspace. Usually self-heals on reload; if one customer repeats it, check for two open tabs or a stale cached app version.',
+  sync_conflict:'A save used an older workspace revision. Check Workspace status and preserve a recovery copy before resolving competing edits. Check for repeated idle writes.',
   provider_auth:'The customer\u2019s provider key is invalid or revoked. Ask them to re-save the key in Settings \u2192 AI providers / Services, then Test & save.',
-  provider_quota:'The customer\u2019s provider credits are exhausted. They need to top up with the provider; LeadIntel pauses paid calls until the key recovers.',
+  provider_quota:'Check which account supplies the provider and confirm its quota or spending limit before considering a top-up.',
   provider_error:'Provider check or save failed (timeout, 5xx or rejected request). Retry once; if it repeats, check the provider\u2019s status page and the stored key.',
   delivery_unconfirmed:'A send left in an unknown state. Follow the reconciliation steps in the reliability runbook before any retry, so nothing is sent twice.',
+  save_size:'Check the failed transfer and the request size. Preserve local changes before recovery.',
+  slow_save:'Check the save response and phase timings before retrying.',
+  buyer_run_failed:'Inspect the saved buyer job and its last error. Keep completed evidence and retry only unfinished checks.',
+  buyer_review:'Open the saved buyer evidence and review gaps before any further lookup. A paid search requires separate approval.',
+  monitoring_failed:'Inspect the failed monitoring run and source status before retrying.',
   run_failed:'A research run failed. Open the run\u2019s error below, check whether the cause is a provider problem (key, quota) or a site that blocks scraping, and re-run after fixing it.',
   run_incomplete:'A company list stopped before its target (often storage full or budget checkpoint). Check the last_error and the workspace\u2019s storage plan.',
   production_watch:'The hourly production watch found a background task that stopped, keeps failing or never finishes, or an email stuck in sending. The message names the task; check Workers Logs for that task, and for a stuck send follow the delivery reconciliation steps before any retry.',
@@ -69,7 +74,7 @@ export const FIX_HINTS=Object.freeze({
 });
 
 const CATEGORY_STEP=Object.freeze({
-  run_failed:'Research',run_incomplete:'Companies',buyer_run_failed:'Buyers',provider_auth:'Providers',provider_quota:'Providers',provider_error:'Providers',
+  buyer_review:'Buyers',run_failed:'Research',run_incomplete:'Companies',buyer_run_failed:'Buyers',provider_auth:'Providers',provider_quota:'Providers',provider_error:'Providers',
   delivery_unconfirmed:'Delivery',outreach_failed:'Delivery',sync_conflict:'Workspace sync',slow_save:'Workspace sync',save_size:'Workspace sync',uncaught_exception:'Platform',scheduler_failed:'Platform',production_watch:'Platform',monitoring_failed:'Monitoring'
 });
 
@@ -81,6 +86,22 @@ const PROVIDER_EVENT_CATEGORY=Object.freeze({
   'gmail.post_send_sync_failed':'delivery_unconfirmed','microsoft_mail.post_send_sync_failed':'delivery_unconfirmed',
   'outreach_automation.confirmation_persist_failed':'delivery_unconfirmed','outreach_automation.delivery_unconfirmed':'delivery_unconfirmed'
 });
+
+// The job may stop for review with no error. Never return free-form diagnostic
+// text to the dashboard or the supervisor. Unknown codes stay explicitly unknown.
+const REVIEW_NOTES=new Map([
+  ['free_discovery_finished','Public checks ended within the free allowance. Review their coverage.'],
+  ['credit_limit','Research paused at the approved allowance. Check the remaining work and cost.'],
+  ['run_window','The research window ended. Check saved progress before resuming.'],
+  ['provider_unavailable','A provider was unavailable. Check the connection and retained results.'],
+  ['workspace_records_full','The workspace reached its storage limit. Check storage before resuming.'],
+  ['shortlist_staff_gap','Some published staff still need review.'],
+  ['task_required_check','A required evidence check is incomplete.']
+]);
+const SAVE_NOTES=new Map([
+  ['save_size:near_wire_limit','The save succeeded. Check transfer size and the largest changed sections before the next large edit.'],
+  ['slow_save:save_over_5s','The save succeeded. Compare phase timings to locate the slow step.']
+]);
 
 const timestamp=value=>{const ms=Date.parse(typeof value==='string'&&/^\d{4}-\d\d-\d\d[ T]/.test(value)?value.replace(' ','T')+(/Z$|[+-]\d\d:\d\d$/.test(value)?'':'Z'):'');return Number.isFinite(ms)?new Date(ms).toISOString():null;};
 
@@ -101,7 +122,11 @@ export async function ownerErrorsSnapshot(db,{days=7,workspaceId=null,now=new Da
   const [platform,research,buyers,lists,queue,monitoring,enrichment,crmEnrichment,copilot,providerEvents,scheduler]=await Promise.all([
     sample(db,`SELECT workspace_id,source,category,error_code AS code,message,route,http_status,created_at AS at FROM platform_errors WHERE datetime(created_at)>=datetime(?)${scope} ORDER BY created_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>({...entry(bounded(row.category,64),row),source:row.source,route:sanitizeRoutePath(row.route),httpStatus:Number.isSafeInteger(row.http_status)?row.http_status:null})),
     sample(db,`SELECT workspace_id,error_code AS code,error_message AS message,created_at AS at FROM research_runs WHERE status IN ('failed','timed_out') AND datetime(created_at)>=datetime(?)${scope} ORDER BY created_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>entry('run_failed',row)),
-    sample(db,`SELECT workspace_id,status AS code,last_error AS message,updated_at AS at FROM buyer_research_jobs WHERE status IN ('failed','needs_review') AND datetime(updated_at)>=datetime(?)${scope} ORDER BY updated_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>({...entry('buyer_run_failed',row),step:'Buyers'})),
+    sample(db,`SELECT workspace_id,status AS code,last_error AS message,json_extract(diagnostic_json,'$[#-1].code') AS reason,updated_at AS at FROM buyer_research_jobs WHERE status IN ('failed','needs_review') AND datetime(updated_at)>=datetime(?)${scope} ORDER BY updated_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>{
+      if(row.code==='failed'||String(row.message||'').trim())return entry('buyer_run_failed',row);
+      const known=REVIEW_NOTES.has(row.reason);
+      return entry('buyer_review',{...row,code:known?row.reason:'needs_review',message:known?REVIEW_NOTES.get(row.reason):'Review requested. No specific cause was recorded.'});
+    }),
     sample(db,`SELECT workspace_id,status AS code,last_error AS message,updated_at AS at FROM company_lists WHERE status='incomplete' AND COALESCE(last_error,'')!='' AND datetime(updated_at)>=datetime(?)${scope} ORDER BY updated_at DESC LIMIT ${LIMIT}`,[since,...scopeArgs],row=>entry('run_incomplete',row)),
     // Intentional stops (status 'skipped' with codes like meeting_booked or followup_limit_reduced)
     // are not failures; count failed rows and the unresolved-delivery codes only.
@@ -114,13 +139,18 @@ export async function ownerErrorsSnapshot(db,{days=7,workspaceId=null,now=new Da
     workspaceId?Promise.resolve({status:'recorded',rows:[]}):sample(db,`SELECT entity_type,metadata_json,created_at AS at FROM audit_events WHERE workspace_id IS NULL AND event_type='operations.scheduler' AND datetime(created_at)>=datetime(?) AND json_extract(metadata_json,'$.outcome')='failed' ORDER BY created_at DESC LIMIT ${LIMIT}`,[since],row=>entry('scheduler_failed',{workspace_id:null,code:row.entity_type,message:'Scheduled task failed; error text is in Workers Logs',at:row.at}))
   ]);
   const sources={platform,research,buyers,lists,queue,monitoring,enrichment,crmEnrichment,copilot,providerEvents,scheduler};
-  const errors=Object.values(sources).flatMap(source=>source.rows).sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
-  const groups=new Map();
-  for(const row of errors){
+  const entries=Object.values(sources).flatMap(source=>source.rows).sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
+  // Keep the existing errors-only contract for Ask LeadIntel. Successful
+  // timing receipts and review items stay visible in a separate grouped list.
+  const groups=new Map(),notices=new Map(),errors=[];
+  for(const row of entries){
+    const saveHint=row.source==='sync'&&row.httpStatus===200&&SAVE_NOTES.get(row.category+':'+row.code);
+    const bucket=saveHint||row.category==='buyer_review'?notices:groups;
+    if(bucket===groups)errors.push(row);
     const key=`${row.category}|${row.code}|${row.workspaceId||''}`;
-    const group=groups.get(key)||{category:row.category,code:row.code,workspaceId:row.workspaceId,step:row.step,count:0,lastAt:row.at,latestMessage:row.message,fixSteps:FIX_HINTS[row.category]||FIX_HINTS.run_failed};
+    const group=bucket.get(key)||{category:row.category,code:row.code,workspaceId:row.workspaceId,step:row.step,count:0,lastAt:row.at,latestMessage:row.message,fixSteps:saveHint||(Object.hasOwn(FIX_HINTS,row.category)?FIX_HINTS[row.category]:'Review the recorded step and status before taking action.')};
     group.count+=1;if(!group.lastAt||(row.at&&row.at>group.lastAt)){group.lastAt=row.at;group.latestMessage=row.message;}
-    groups.set(key,group);
+    bucket.set(key,group);
   }
   const byCategory={},byWorkspace={};
   for(const row of errors){byCategory[row.category]=(byCategory[row.category]||0)+1;const ws=row.workspaceId||'(platform)';byWorkspace[ws]=(byWorkspace[ws]||0)+1;}
@@ -129,7 +159,8 @@ export async function ownerErrorsSnapshot(db,{days=7,workspaceId=null,now=new Da
     version:'20261210-owner-errors-v1',
     generatedAt:now.toISOString(),
     window:{since,days:window,maxRowsPerSource:LIMIT,coverage:'Bounded sample per source; counts are within-window minimums, not lifetime totals.'},
-    totals:{errors:errors.length,groups:groups.size,byCategory,byWorkspace},
+    totals:{errors:errors.length,groups:groups.size,byCategory,byWorkspace,notices:entries.length-errors.length},
+    notices:[...notices.values()],
     groups:[...groups.values()].sort((a,b)=>String(b.lastAt||'').localeCompare(String(a.lastAt||''))),
     errors:errors.slice(0,LIMIT),
     unavailableSources:unavailable
@@ -160,7 +191,7 @@ export async function ownerErrorsAdmin(request,env,cors,{summaryOnly=false}={}){
     const snapshot=await ownerErrorsSnapshot(env.DB,{days:url.searchParams.get('days'),workspaceId:workspace});
     if(summaryOnly||url.searchParams.get('format')==='summary'){
       const {errors,...summary}=snapshot;
-      return json({...summary,groups:summary.groups.slice(0,25)},200,cors);
+      return json({...summary,groups:summary.groups.slice(0,25),notices:summary.notices.slice(0,25)},200,cors);
     }
     return json(snapshot,200,cors);
   }catch{return json({error:'Error records are unavailable'},503,cors);}
