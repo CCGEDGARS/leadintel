@@ -24,7 +24,8 @@ function fixture(step=5){
  vm.runInContext(source.slice(source.indexOf('let deliveryModulesReady='),source.indexOf('function studioState(')),ctx);
  vm.runInContext(source.slice(source.indexOf('function initOutreach('),source.indexOf('import ',source.indexOf('function initOutreach('))),ctx);
  vm.runInContext(discovery.slice(discovery.indexOf('window.LeadIntelCampaignModuleLoader='),discovery.indexOf('window.LeadIntelAdditionalContacts?.register(')),ctx);
- window.LeadIntelOutreachUI.ensureDeliveryReady=ctx.ensureDeliveryReady;
+ const start=source.indexOf('window.LeadIntelOutreachUI.ensureDeliveryReady=');
+ if(start!==-1)vm.runInContext(source.slice(start,source.indexOf(';',start)+1),ctx);
  return {window,ctx,tags,timers,toasts,go:s=>{step=s;},tick:()=>new Promise(r=>setImmediate(r)),
   finish(){window.LeadIntelDelivery={};tags.find(t=>t.dataset.deliveryEngine)?.dispatchEvent(new Event('load'));window.LeadIntelDeliveryUI={ready:true};tags.find(t=>t.dataset.deliveryUi)?.dispatchEvent(new Event('load'));},
   timeout(){const deadline=[...timers.values()].find(t=>t.ms===20000);assert.ok(deadline);deadline.fn();}};
@@ -87,5 +88,5 @@ test('late engine events cannot start a second UI load or finish a replacement a
  h.finish();await retry;
  assert.equal(h.tags.length,2);
  assert.equal(h.timers.size,0);
- assert.ok(source.includes('window.LeadIntelOutreachUI.ensureDeliveryReady=ensureDeliveryReady'));
+ assert.equal(typeof h.window.LeadIntelOutreachUI.ensureDeliveryReady,'function');
 });

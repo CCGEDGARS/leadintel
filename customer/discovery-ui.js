@@ -5573,16 +5573,9 @@ function restoreDiscoveryNavigation(){
 }
 function initDiscoveryWhenReady(attempt=0){if(window.LeadIntelAccountCache&&(window.LeadIntelServerBridge?.ready!==true||!window.LeadIntelAccountCache.current())){window.LeadIntelAccountCache.afterVerification(()=>initDiscoveryWhenReady(attempt));return;}if(!window.LeadIntelDiscovery){if(attempt<400)setTimeout(()=>initDiscoveryWhenReady(attempt+1),25);return;}initDiscovery();}
 // Campaigns reuse the existing lazy workspace without selecting or replacing a buyer draft.
-window.LeadIntelCampaignModuleLoader=async step=>{
- ensureDiscoveryMounted({refreshCrm:false});
- await loadOutreachModules();
- if(Number(step)!==7)return;
- // The Delivery loader owns readiness and retries. A mounted container alone
- // does not establish that the module finished binding its controls.
- const ready=window.LeadIntelOutreachUI?.ensureDeliveryReady;
- if(ready)return ready();
- if(!window.LeadIntelDeliveryUI?.ready||!document.getElementById('step-7'))throw Error('Delivery could not load. Refresh the page to retry.');
-};
+// Keep the public entry point self-contained. Older cached Messages builds
+// can use an already mounted Delivery page. New builds own loading and retry.
+window.LeadIntelCampaignModuleLoader=async step=>{ensureDiscoveryMounted({refreshCrm:false});await loadOutreachModules();if(Number(step)!==7)return;const ready=window.LeadIntelOutreachUI?.ensureDeliveryReady;if(ready)return ready();if(!document.getElementById('step-7'))throw Error('Delivery could not load. Refresh the page to retry.');};
 window.LeadIntelAdditionalContacts?.register({
   context:()=>discoveryOperationContext(),
   contactOptions:c=>({contactForPerson:person=>enrichmentResults.get(personKey(c,person))?.contact||{},workspaceId:typeof bridge==='function'?bridge()?.workspace?.id:undefined,companyId:c.crmId||(typeof crmCompanyByDomain==='function'?crmCompanyByDomain(c.domain)?.id:undefined),confirmedEmail:person=>verifiedBuyerEmail(c,person,enrichmentResults.get(personKey(c,person))?.contact||{},{channelOnly:true})}),

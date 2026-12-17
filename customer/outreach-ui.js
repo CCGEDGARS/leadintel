@@ -1756,7 +1756,7 @@ async function openVerifiedBuyerScripts(choice,{navigate=true}={}){
  if(!active()||!bufferCurrent())return false;cancelPendingScriptGeneration();const old=currentItem();if(old)outreach=LeadIntelOutreach.rememberBuyerDraft(outreach,old);outreach.selectedDomain=choice.domain;
  handoffContact={domain:choice.domain,personId:choice.personId,channel:'email',current:active,draftMatchesIdentity,contact};if(saved)upsertItem(saved);saveOutreach();prepareStudioBuyer(candidate,person);if(navigate)showOutreachStep();else renderAll();if(navigate||mainState().step===6)prepareMessageOnOpen();return true;
 }
-window.LeadIntelOutreachUI={openBuyerScripts};window.LeadIntelOutreachUI.ensureDeliveryReady=ensureDeliveryReady;window.LeadIntelOutreachUI.openMessageChannel=openMessageChannel;
+window.LeadIntelOutreachUI={openBuyerScripts};window.LeadIntelOutreachUI.ensureDeliveryReady=()=>ensureDeliveryReady();window.LeadIntelOutreachUI.openMessageChannel=openMessageChannel;
 window.addEventListener('leadintel:buyer-for-scripts',event=>{messageChannelNavigationRequest++;messageChannelNavigationBaseline=null;void openBuyerScripts(event.detail).then(opened=>{if(!opened)toast('The selected recipient could not be opened. Check email confirmation and workspace synchronization, then retry.');}).catch(()=>toast('Unable to load the selected CRM contact.'));});
 // Hydration and conflict resolution can finish after the module has loaded.
 // Revalidate the saved selection at that boundary, once per in-flight attempt.
