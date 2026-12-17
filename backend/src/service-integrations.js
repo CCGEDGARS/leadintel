@@ -69,38 +69,51 @@ function tregConnectionFailure(code,httpStatus){return Object.assign(new Error(T
 function verificationDiagnostic(provider,cause){return provider==='treg'&&Object.hasOwn(TREG_CONNECTION_ERRORS,cause?.code)?{code:cause.code,...(Number.isInteger(cause.httpStatus)&&cause.httpStatus>=100&&cause.httpStatus<=599?{http_status:cause.httpStatus}:{})}:{};}
 function verificationMessage(provider,cause){
   if(provider==='treg'&&Object.hasOwn(TREG_CONNECTION_ERRORS,cause?.code))return TREG_CONNECTION_ERRORS[cause.code];
+  if(cause?.code==='CHECK_TIMEOUT')return PROVIDER_NAMES[provider]+' did not respond in time. Retry the connection check shortly.';
+  if(cause?.code==='CHECK_CANCELLED')return PROVIDER_NAMES[provider]+' check cancelled. Retry when ready.';
+  if(cause?.code==='CHECK_RESPONSE')return PROVIDER_NAMES[provider]+' returned an unexpected response. Retry the connection check shortly.';
   // Provider bodies and network errors can echo credentials or account details.
   return creditFailure(0,cause?.message)||/\(402\)/.test(String(cause?.message))?`${PROVIDER_NAMES[provider]} credits exhausted or payment required`:`${PROVIDER_NAMES[provider]} connection check failed. Check the API key and try again.`;
 }
 async function integrationRow(env,workspaceId,provider){return env.DB.prepare(`SELECT provider,encrypted_api_key,key_hint,metadata_json,verified_at,last_used_at FROM workspace_service_integrations WHERE workspace_id=? AND provider=?`).bind(workspaceId,provider).first();}
 async function decryptRow(env,row){if(!row||!encryptionConfigured(env))return '';const key=await importAesKey(env.OAUTH_TOKEN_ENCRYPTION_KEY);return decryptSecret(row.encrypted_api_key,key);}
 
-async function verifyApollo(apiKey){
-  const response=await fetch('https://api.apollo.io/api/v1/auth/health',{method:'GET',headers:{'Content-Type':'application/json','Cache-Control':'no-cache','x-api-key':apiKey}});
+function invalidCheckResponse(){return Object.assign(new Error('Unexpected account response'),{code:'CHECK_RESPONSE'});}
+function accountData(value){return !!value&&typeof value==='object'&&!Array.isArray(value);}
+function creditCount(value){
+  if(value==null)return null;
+  if(typeof value==='number'&&Number.isFinite(value))return value;
+  if(typeof value==='string'&&/^-?\d+(?:\.\d+)?$/.test(value.trim())&&Number.isFinite(Number(value)))return Number(value);
+  throw invalidCheckResponse();
+}
+async function verifyApollo(apiKey,signal){
+  const response=await fetch('https://api.apollo.io/api/v1/auth/health',{method:'GET',signal,headers:{'Content-Type':'application/json','Cache-Control':'no-cache','x-api-key':apiKey}});
   const payload=await response.json().catch(()=>({}));
-  if(!response.ok||payload.healthy===false||payload.is_logged_in===false)throw new Error(payload.error||`Apollo verification failed (${response.status})`);
-  return {healthy:true,is_logged_in:payload.is_logged_in!==false};
+  if(!response.ok||payload?.healthy===false||payload?.is_logged_in===false)throw new Error(payload?.error||`Apollo verification failed (${response.status})`);
+  if(payload?.healthy!==true||payload?.is_logged_in!==true)throw invalidCheckResponse();
+  return {healthy:true,is_logged_in:true};
 }
-async function verifyFirecrawl(apiKey){
-  const response=await fetch('https://api.firecrawl.dev/v2/team/credit-usage',{method:'GET',headers:{Accept:'application/json',Authorization:`Bearer ${apiKey}`}});
-  const payload=await response.json().catch(()=>({}));if(!response.ok||payload.success===false)throw new Error(payload.error||`Firecrawl verification failed (${response.status})`);
-  const data=payload.data||{};return {remaining_credits:data.remainingCredits!=null&&Number.isFinite(Number(data.remainingCredits))?Number(data.remainingCredits):null,plan_credits:Number(data.planCredits)||0,billing_period_end:data.billingPeriodEnd||null,credits_checked_at:new Date().toISOString()};
+async function verifyFirecrawl(apiKey,signal){
+  const response=await fetch('https://api.firecrawl.dev/v2/team/credit-usage',{method:'GET',signal,headers:{Accept:'application/json',Authorization:`Bearer ${apiKey}`}});
+  const payload=await response.json().catch(()=>({}));if(!response.ok||payload?.success===false)throw new Error(payload?.error||`Firecrawl verification failed (${response.status})`);
+  if(payload?.success!==true||!accountData(payload.data))throw invalidCheckResponse();
+  const data=payload.data;return {remaining_credits:creditCount(data.remainingCredits),plan_credits:creditCount(data.planCredits)??0,billing_period_end:data.billingPeriodEnd||null,credits_checked_at:new Date().toISOString()};
 }
-async function verifyHunter(apiKey){
-  const response=await fetch('https://api.hunter.io/v2/account',{method:'GET',headers:{Accept:'application/json','X-API-KEY':apiKey}});
+async function verifyHunter(apiKey,signal){
+  const response=await fetch('https://api.hunter.io/v2/account',{method:'GET',signal,headers:{Accept:'application/json','X-API-KEY':apiKey}});
   const payload=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(creditFailure(response.status,JSON.stringify(payload))?'Hunter credits exhausted or payment required':response.status===401||response.status===403?'Hunter rejected this API key':`Hunter connection check failed (${response.status})`);
-  if(!payload?.data||typeof payload.data!=='object')throw new Error('Hunter account information was unavailable');
-  const remaining=kind=>{const value=payload.data.requests?.[kind]?.remaining;return value!=null&&String(value).trim()!==''&&Number.isFinite(Number(value))?Number(value):null;};
+  if(!accountData(payload?.data)||(!accountData(payload.data.requests)&&!clean(payload.data.plan_name,80)))throw invalidCheckResponse();
+  const remaining=kind=>creditCount(payload.data.requests?.[kind]?.remaining);
   return {plan:clean(payload.data.plan_name,80),remaining_credits:remaining('credits'),remaining_searches:remaining('searches'),remaining_verifications:remaining('verifications')};
 }
-export async function verifyTreg(apiKey){
+export async function verifyTreg(apiKey,signal=AbortSignal.timeout(20000)){
   // Check the same REST credential surface as /call/, not MCP OAuth.
   // /home is a read-only member endpoint: it proves a resolved team and balance
   // without dispatching a metered contact lookup. Never forward this token in
   // Authorization: /call/ relays that header to upstream providers.
   let response;
-  try{response=await fetch('https://treg.to/home',{method:'GET',headers:{'X-Treg-Token':apiKey,Accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(20000)});}
+  try{response=await fetch('https://treg.to/home',{method:'GET',headers:{'X-Treg-Token':apiKey,Accept:'application/json'},redirect:'manual',signal});}
   catch(cause){throw tregConnectionFailure(cause?.name==='TimeoutError'||cause?.name==='AbortError'?'TREG_TIMEOUT':'TREG_NETWORK_ERROR');}
   if(response.status>=300&&response.status<400)throw tregConnectionFailure('TREG_REDIRECT_BLOCKED',response.status);
   if(!response.ok)throw tregConnectionFailure(response.status===401?'TREG_AUTH_REJECTED':response.status===403?'TREG_ACCESS_DENIED':response.status===429?'TREG_RATE_LIMITED':response.status>=500?'TREG_UNAVAILABLE':'TREG_HTTP_ERROR',response.status);
@@ -113,16 +126,43 @@ export async function verifyTreg(apiKey){
 // Perplexity has no account or balance endpoint. An empty query is refused with 400 invalid_request once the key is
 // accepted, and with 401 invalid_api_key when it is not; invalid requests are not billed (Perplexity pricing and probe,
 // 26 Nov 2026). The check therefore costs nothing.
-export async function verifyPerplexity(apiKey,{fetchImpl=fetch}={}){
-  const response=await fetchImpl('https://api.perplexity.ai/search',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json',Authorization:`Bearer ${apiKey}`},body:JSON.stringify({query:[]})});
+export async function verifyPerplexity(apiKey,{fetchImpl=fetch,signal}={}){
+  const response=await fetchImpl('https://api.perplexity.ai/search',{method:'POST',signal,headers:{Accept:'application/json','Content-Type':'application/json',Authorization:`Bearer ${apiKey}`},body:JSON.stringify({query:[]})});
   const failure=message=>Object.assign(new Error(message),{httpStatus:response.status});
-  if(response.status===400||response.ok)return {search_api:'available',check:'no_credit_validation',checked_at:new Date().toISOString()};
+  if(response.status===400||response.ok){
+    const payload=await response.json().catch(()=>null);
+    if(response.status===400?payload?.error?.type!=='invalid_request':!Array.isArray(payload?.results))throw invalidCheckResponse();
+    return {search_api:'available',check:'no_credit_validation',checked_at:new Date().toISOString()};
+  }
   if(response.status===401||response.status===403)throw failure('Perplexity rejected this API key');
   if(response.status===402)throw failure('Perplexity credits exhausted or payment required');
   if(response.status===429)throw failure('Perplexity rate limit reached; check the connection again shortly');
   throw failure(`Perplexity connection check failed (${response.status})`);
 }
-async function verifyCredential(provider,apiKey){if(provider==='perplexity')return verifyPerplexity(apiKey);if(provider==='treg')return verifyTreg(apiKey);if(provider==='apollo')return verifyApollo(apiKey);if(provider==='firecrawl')return verifyFirecrawl(apiKey);return verifyHunter(apiKey);}
+async function verifyCredential(provider,apiKey,requestSignal){
+  // Bound both transport and body consumption, even if a reader ignores abort.
+  const controller=new AbortController(),signal=controller.signal;
+  const cancel=()=>controller.abort();
+  const interrupted=()=>Object.assign(new Error('Connection check interrupted'),{code:'CHECK_CANCELLED'});
+  if(requestSignal?.aborted)throw interrupted();
+  requestSignal?.addEventListener('abort',cancel,{once:true});
+  const timer=setTimeout(()=>controller.abort(),15000);
+  try{
+    const stopped=new Promise((_,reject)=>signal.addEventListener('abort',()=>{
+      if(requestSignal?.aborted)return reject(interrupted());
+      reject(provider==='treg'?tregConnectionFailure('TREG_TIMEOUT'):Object.assign(new Error('Connection check timed out'),{code:'CHECK_TIMEOUT'}));
+    },{once:true}));
+    const check=provider==='perplexity'?verifyPerplexity(apiKey,{signal})
+      :provider==='treg'?verifyTreg(apiKey,signal)
+      :provider==='apollo'?verifyApollo(apiKey,signal)
+      :provider==='firecrawl'?verifyFirecrawl(apiKey,signal):verifyHunter(apiKey,signal);
+    return await Promise.race([stopped,check]);
+  }finally{
+    clearTimeout(timer);
+    requestSignal?.removeEventListener('abort',cancel);
+  }
+}
+
 
 function privateIpv4(hostname){
   const parts=hostname.split('.');if(parts.length!==4||parts.some(part=>!/^\d+$/.test(part)||Number(part)>255))return false;
@@ -292,7 +332,7 @@ export async function withWorkspaceServiceCredentials(request,env){
   return runtime;
 }
 
-async function providerStatus(env,workspaceId,provider,{verify=false,operationId,userId}={}){
+async function providerStatus(env,workspaceId,provider,{verify=false,operationId,userId,signal}={}){
   let row=null;try{row=await integrationRow(env,workspaceId,provider);}catch{}
   if(row){
     let metadata={};try{metadata=JSON.parse(row.metadata_json||'{}')||{};}catch{}
@@ -301,7 +341,7 @@ async function providerStatus(env,workspaceId,provider,{verify=false,operationId
       const trace=(type,diagnostic={})=>audit(env,{workspaceId,userId,type,provider,metadata:{operation_id:operationId,...diagnostic}});
       await trace('service.provider_check_started');
       try{
-        const apiKey=await decryptRow(env,row);metadata={...metadata,...await verifyCredential(provider,apiKey)};
+        const apiKey=await decryptRow(env,row);metadata={...metadata,...await verifyCredential(provider,apiKey,signal)};
         // A check belongs to the exact encrypted credential it read. Replacing or
         // disconnecting that credential while the provider responds invalidates it.
         const saved=await env.DB.prepare(`UPDATE workspace_service_integrations SET metadata_json=CASE WHEN provider='hunter' THEN json_set(?, '$.additional_verification_enabled', json(CASE WHEN json_extract(metadata_json,'$.additional_verification_enabled')=1 THEN 'true' ELSE 'false' END)) ELSE json_patch(?,CASE WHEN provider='apollo' THEN json_object('discovery_enabled',json(CASE WHEN json_extract(metadata_json,'$.discovery_enabled')=0 THEN 'false' ELSE 'true' END),'email_enrichment_enabled',json(CASE WHEN json_extract(metadata_json,'$.email_enrichment_enabled')=1 THEN 'true' ELSE 'false' END),'phone_enrichment_enabled',json(CASE WHEN json_extract(metadata_json,'$.phone_enrichment_enabled')=1 THEN 'true' ELSE 'false' END)) ELSE json('{}') END) END,verified_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
@@ -526,13 +566,13 @@ export async function handleServiceIntegrationRoute(request,env,cors={}){
   if(path==='/api/integrations/services/status'&&request.method==='GET'){
     const access=await requireMember(request,env,workspaceId);if(access.error)return error(access.error,access.status,cors);
     const verify=url.searchParams.get('verify')==='1';
-    const providers=[];for(const provider of PROVIDERS){
-      const state=await providerStatus(env,workspaceId,provider,{verify,operationId,userId:access.user.id});
+    const providers=await Promise.all(PROVIDERS.map(async provider=>{
+      const state=await providerStatus(env,workspaceId,provider,{verify,operationId,userId:access.user.id,signal:request.signal});
       state.credit_issue=state.source==='customer'?await providerCreditIssue(env,workspaceId,provider):null;
       if(state.source==='customer'&&verifiedCreditBalance(provider,state.metadata)==='failed')state.credit_issue={code:'credits_exhausted',source:'customer'};
       if(state.credit_issue?.source===state.source){state.state='bad';state.label='Credits exhausted';}
-      providers.push(state);
-    }
+      return state;
+    }));
     return json({role:access.member.role,providers,checked_at:new Date().toISOString()},200,cors);
   }
 
@@ -565,7 +605,7 @@ export async function handleServiceIntegrationRoute(request,env,cors={}){
     let apiKey;try{apiKey=validateApiKey(body.api_key);}catch(cause){return error(cause.message,400,cors);}
     const previous=await integrationRow(env,workspaceId,provider);
     await audit(env,{workspaceId,userId:access.user.id,type:'service.provider_check_started',provider,metadata:{operation_id:operationId}});
-    let metadata;try{metadata=await verifyCredential(provider,apiKey);if(provider==='apollo'){let prior={};try{prior=JSON.parse((await integrationRow(env,workspaceId,provider))?.metadata_json||'{}');}catch{}for(const key of ['discovery_enabled','email_enrichment_enabled','phone_enrichment_enabled'])metadata[key]=prior[key]??(key==='discovery_enabled');}if(provider==='hunter')metadata.additional_verification_enabled=hunterVerificationEnabled(await integrationRow(env,workspaceId,provider));}catch(cause){await audit(env,{workspaceId,userId:access.user.id,type:'service.provider_check_failed',provider,metadata:{operation_id:operationId,...verificationDiagnostic(provider,cause)}});return error(verificationMessage(provider,cause),422,cors,verificationDiagnostic(provider,cause).code);}
+    let metadata;try{metadata=await verifyCredential(provider,apiKey,request.signal);if(provider==='apollo'){let prior={};try{prior=JSON.parse((await integrationRow(env,workspaceId,provider))?.metadata_json||'{}');}catch{}for(const key of ['discovery_enabled','email_enrichment_enabled','phone_enrichment_enabled'])metadata[key]=prior[key]??(key==='discovery_enabled');}if(provider==='hunter')metadata.additional_verification_enabled=hunterVerificationEnabled(await integrationRow(env,workspaceId,provider));}catch(cause){await audit(env,{workspaceId,userId:access.user.id,type:'service.provider_check_failed',provider,metadata:{operation_id:operationId,...verificationDiagnostic(provider,cause)}});return error(verificationMessage(provider,cause),422,cors,verificationDiagnostic(provider,cause).code);}
     try{
       const key=await importAesKey(env.OAUTH_TOKEN_ENCRYPTION_KEY);const encrypted=await encryptSecret(apiKey,key);
       const saved=await env.DB.prepare(`INSERT INTO workspace_service_integrations(workspace_id,provider,encrypted_api_key,key_hint,metadata_json,verified_at,created_at,updated_at)

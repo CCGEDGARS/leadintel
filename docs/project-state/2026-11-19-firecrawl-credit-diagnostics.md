@@ -13,3 +13,11 @@ Firecrawl usage questions now take a deterministic read-only support path before
 Acceptance covers concurrent HTTP/background admission, actual/unknown/zero credit amounts, failure/no-retry behavior, privacy and cross-workspace isolation, historical windows, unavailable storage, authentication, real HTTP/SQLite chat save/reopen, and desktop/mobile Chromium. Tests use controlled credentials/providers and cannot settle Alberts's invoice. Reconciliation requires the affected account's Firecrawl Usage/Logs for the same time window and API key, including other clients using that key.
 
 Rollback: revert this change; no schema migration or operational-data conversion is required. The added bounded diagnostic receipts can remain. Exact-SHA customer/backend CI, production manifest, backend version marker and release proof are separate publication gates.
+
+## 17 December 2026 · Setup verification
+
+A controlled status run accepted missing Apollo authentication evidence. An interrupted body could block completion, and independent checks waited for one another. These were implementation failures reproduced with simulated transport and SQLite. No provider outage or customer credential issue was established.
+
+Require provider-specific account or validation evidence, distinguish unknown balances from zero, bound each transport and reader to 15 seconds, forward cancellation and preserve credential ownership checks. Recheck configured providers concurrently in display order, once per provider. No metered search or fallback was added.
+
+Regression coverage in service-integrations-runtime checks malformed success responses, late bodies, a stalled replacement, unchanged stored metadata, sanitized errors and two overlapping requests. Real provider behavior remains unverified. If a valid response shape changes, capture a redacted fixture and adjust its provider-specific validator. Never accept an HTTP status alone.
