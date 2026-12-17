@@ -30,3 +30,9 @@ test('real operating roles still qualify when the legacy classification is absen
   assert.equal(r.buyerFit.fit,97);
  }
 });
+test('a distributor can purchase the confirmed offer when buyer is explicitly established',()=>{
+ const explicit=read('Distributor','buyer');
+ assert.equal(explicit.buyerFit?.relationship,'buyer');assert.equal(explicit.buyerFit.fit,97);
+ assert.notEqual(read('Distributor').buyerFit?.relationship,'buyer');
+ assert.equal(read('Distributor (not a buyer)','buyer').buyerFit,undefined);
+});

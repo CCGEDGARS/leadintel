@@ -4675,6 +4675,7 @@
   }
   // A stated non-buyer or uncertain classification must never default to buyer.
   const BUYER_FIT_RELATIONSHIPS=new Set(['buyer','competitor','supplier','reseller','unrelated','unverified']);
+  const nonBuyerLabel=label=>/\b(?:unrelated|not (?:a |an )?(?:(?:potential|qualified|confirmed) )?(?:buyer|customer|prospect)|no (?:fit|relationship)|non-?buyer)\b/.test(label);
   function buyerFitRelationship(value){
     const label=typeof value==='string'?clean(value).toLowerCase():'';
     if(BUYER_FIT_RELATIONSHIPS.has(label))return label;
@@ -4682,7 +4683,7 @@
     if(/\bcompetitors?\b/.test(label))return 'competitor';
     if(/\b(?:resellers?|distributors?)\b/.test(label))return 'reseller';
     if(/\b(?:suppliers?|vendors?)\b/.test(label))return 'supplier';
-    if(/\b(?:unrelated|not (?:a |an )?(?:(?:potential|qualified|confirmed) )?(?:buyer|customer|prospect)|no (?:fit|relationship)|non-?buyer)\b/.test(label))return 'unrelated';
+    if(nonBuyerLabel(label))return 'unrelated';
     if(/^(?:(?:potential|prospective|confirmed|qualified) )?(?:buyer|customer|purchaser|prospect)$/.test(label))return 'buyer';
     return '';
   }
@@ -4717,7 +4718,9 @@
       const role=clean(row.buyerRole),category=buyerFitRelationship(role);
       const negative=category==='unrelated'||category==='competitor'||/\b(?:resellers?|material suppliers?)\b/i.test(role)
         ||/^(?:(?:direct|indirect|potential|local|industrial|equipment|material) )?(?:suppliers?|vendors?|distributors?|resellers?)\b(?:\s+(?:of|for|to)\b.*|[.!])?$/i.test(role);
-      if(relationshipLabel==='buyer'&&(negative||category==='unverified'))return issue('The buyer category contradicts the stated relationship.');
+      // A distributor can purchase an offer for resale. Treat the channel as a
+      // fallback only when no explicit purchasing relationship was supplied.
+      if(relationshipLabel==='buyer'&&(['unverified','unrelated','competitor'].includes(category)||nonBuyerLabel(role.toLowerCase())))return issue('The buyer category contradicts the stated relationship.');
       const relationship=relationshipLabel||(category==='unverified'?'unverified':negative?'unrelated':'buyer');
       if(relationship==='unverified')return issue('Insufficient operating evidence to establish a purchasing application.','insufficient_evidence');
       return {...candidate,buyerFit:{version:2,fit:Math.round(numericFit),...(clean(row.openQuestion)?{openQuestion:clean(row.openQuestion).slice(0,320)}:{}),relationship,purchase:offer,reason:clean(row.reason).slice(0,700),buyerRole:clean(row.buyerRole).slice(0,120),relevantSignalUrls:(Array.isArray(row.relevantSignalUrls)?row.relevantSignalUrls:[]).filter(url=>(candidate.matchedSignals||[]).some(s=>(s.evidence||[]).some(e=>e.url===url))).slice(0,12),needStatus:typeof row.needStatus==='string'&&clean(row.needStatus).toLowerCase()==='evidenced'?'evidenced':'inferred',evidence:quotes,...(profile.fitAnswers||profile.usStates?.length?{projectKey:fitProjectKey(profile)}:{}),context:buyerFitContext(profile)}};
