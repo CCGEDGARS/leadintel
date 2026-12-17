@@ -11,7 +11,7 @@
           </div>
           <p id="errors-totals" class="admin-status" role="status" aria-live="polite"></p>
           <div class="admin-scroll"><table id="errors-table">
-            <thead><tr><th>Last seen</th><th>Type</th><th>Workspace</th><th>Step</th><th>Count</th><th>Latest error</th><th>Suggested fix</th></tr></thead>
+            <thead><tr><th>Last seen (UTC)</th><th>Type</th><th>Workspace</th><th>Step</th><th>Count</th><th>Latest detail</th><th>Next step</th></tr></thead>
             <tbody></tbody>
           </table></div>
           <p class="admin-empty" id="errors-empty" hidden>No errors recorded in this window.</p>
@@ -23,11 +23,13 @@
   function render(data,scopedWorkspace){
     const body=host.querySelector('#errors-table tbody');body.replaceChildren();
     const groups=Array.isArray(data.groups)?data.groups:[];
-    for(const group of groups){
+    const notices=Array.isArray(data.notices)?data.notices:[];
+    const unavailable=Array.isArray(data.unavailableSources)?data.unavailableSources:[];
+    for(const group of [...groups,...notices]){
       const tr=document.createElement('tr');
       tr.append(
         cell(String(group.lastAt||'').slice(0,16).replace('T',' ')),
-        cell(group.category+(group.code&&group.code!==group.category?' · '+group.code:'')),
+        cell((notices.includes(group)?'Notice · ':'')+group.category+(group.code&&group.code!==group.category?' · '+group.code:'')),
         cell(group.workspaceId||'platform','muted'),
         cell(group.step||''),
         cell(group.count),
@@ -35,17 +37,22 @@
         cell(group.fixSteps||'','muted'));
       body.append(tr);
     }
-    element('empty').hidden=groups.length>0;
+    element('empty').hidden=Boolean(groups.length||notices.length||unavailable.length);
     const totals=data.totals||{};
     const byCategory=Object.entries(totals.byCategory||{}).map(([key,count])=>key+' '+count).join(' · ');
-    status.textContent=totals.errors?`${totals.errors} errors in ${totals.groups} groups — ${byCategory}`:'';
-    const unavailable=Array.isArray(data.unavailableSources)?data.unavailableSources:[];
+    const count=(n,label)=>n+' '+label+(n===1?'':'s');
+    const parts=[];
+    if(totals.errors)parts.push(count(totals.errors,'error')+' in '+count(totals.groups,'group'));
+    if(totals.notices)parts.push(count(totals.notices,'notice'));
+    if(byCategory)parts.push(byCategory);
+    if(unavailable.length)parts.push('Partial results');
+    status.textContent=parts.join(' · ');
     element('coverage').textContent=(data.window?`Bounded sample since ${String(data.window.since||'').slice(0,10)}; counts are minimums within the window.`:'')+(unavailable.length?` Unavailable sources (not proven error-free): ${unavailable.join(', ')}.`:'');
     // Rebuild the workspace choices only from an unfiltered snapshot; a scoped response names
     // one workspace and must not erase the other choices or the active selection.
     if(!scopedWorkspace){
       const select=element('workspace');const chosen=select.value;
-      const names=Object.keys(totals.byWorkspace||{}).filter(name=>name!=='(platform)').sort();
+      const names=[...new Set([...Object.keys(totals.byWorkspace||{}),...notices.map(g=>g.workspaceId)])].filter(name=>name&&name!=='(platform)').sort();
       const option=(label,value)=>{const out=document.createElement('option');out.textContent=label;out.value=value;return out;};
       select.replaceChildren(option('All workspaces',''),...names.map(name=>option(name,name)));
       if([...select.options].some(item=>item.value===chosen))select.value=chosen;
@@ -53,6 +60,10 @@
   }
   async function load(){
     const serial=++requestNumber;
+    // Never leave an old workspace's rows under a new filter on failure.
+    host.querySelector('#errors-table tbody').replaceChildren();
+    element('empty').hidden=true;
+    element('coverage').textContent='';
     status.textContent='Loading errors…';
     try{
       const params=new URLSearchParams({days:element('days').value});
@@ -61,6 +72,7 @@
       const data=await response.json();
       if(serial!==requestNumber)return;
       if(!response.ok)throw Error(data.error||'Could not load the error log.');
+      if(!Array.isArray(data.groups)||!data.totals||!Array.isArray(data.unavailableSources))throw Error('Incomplete error report. Reload to try again.');
       render(data,workspace);
     }catch(error){if(serial===requestNumber)status.textContent=error.message;}
   }

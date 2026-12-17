@@ -38,13 +38,14 @@ const SNAPSHOT={
   unavailableSources:['monitoring']
 };
 
-async function mount(){
+async function mount(respond){
   const {JSDOM}=await import('jsdom');
   const dom=new JSDOM(read('admin','index.html'),{url:'https://example.test/admin/'});
   const win=dom.window;const calls=[];
   win.fetch=async(url,options={})=>{
     calls.push({url:String(url),credentials:options.credentials});
     if(String(url).startsWith('/api/access/errors')){
+      if(respond)return respond(String(url));
       // A scoped request answers with only that workspace, as the server does.
       const scoped=String(url).includes('workspace=');
       const payload=scoped?{...SNAPSHOT,totals:{...SNAPSHOT.totals,byWorkspace:{'ercon-dk':2}},groups:[SNAPSHOT.groups[0]]}:SNAPSHOT;
@@ -84,4 +85,35 @@ test('an administrator sees grouped errors with workspace, count and the suggest
   // The scoped response names one workspace; the selector must keep every choice and the selection.
   assert.deepEqual([...select.options].map(option=>option.value),['','ercon-dk','other-ws']);
   assert.equal(select.value,'ercon-dk');
+});
+
+test('notices do not imply failure, incomplete data never implies success and filters cannot leak stale rows',async t=>{
+  const partial={...SNAPSHOT,totals:{errors:0,notices:0,byWorkspace:{}},groups:[]};
+  const notice={...partial,unavailableSources:[],totals:{...partial.totals,notices:1},notices:[{category:'save_size',workspaceId:'only-notice',count:1,step:'Workspace sync'}]};
+  const response=data=>({ok:true,json:async()=>data});
+  const {win,doc}=await mount(url=>{
+    if(url.includes('workspace='))throw Error('Offline');
+    return response(url.includes('days=30')?partial:notice);
+  });
+  t.after(()=>win.close());
+  const get=id=>doc.getElementById('errors-'+id);
+  const change=async(id,value)=>{
+    get(id).value=value;
+    get(id).dispatchEvent(new win.Event('change'));
+    assert.equal(get('table').querySelectorAll('tbody tr').length,0);
+    await new Promise(resolve=>setTimeout(resolve,0));
+  };
+  assert.equal(get('totals').textContent,'1 notice');
+  assert.match(get('table').textContent,/Notice · save_size/);
+  assert.equal(get('empty').hidden,true);
+  assert.equal(get('workspace').options[1].value,'only-notice');
+  await change('workspace','only-notice');
+  assert.match(get('totals').textContent,/Offline/);
+  assert.equal(get('empty').hidden,true);
+  assert.doesNotMatch(get('table').textContent,/save_size/);
+  await change('workspace','');
+  await change('days','30');
+  assert.match(get('totals').textContent,/Partial results/);
+  assert.match(get('coverage').textContent,/monitoring/);
+  assert.equal(get('empty').hidden,true);
 });

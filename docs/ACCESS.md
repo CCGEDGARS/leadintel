@@ -56,3 +56,9 @@ never reported as error-free.
 aggregated summary only — grouped counts, never the raw error list — read-only, for the daily
 AI supervisor report. A wrong or missing token falls through to the normal platform-admin
 session gate. Rotate by setting a new secret value.
+
+### 17 December 2026 · Distinguishing errors and notices
+
+The previous report counted HTTP 200 size and timing receipts and every buyer review as failed work. The suggested research retry was misleading. The admin view and supervisor summary now keep successful save warnings and review-only jobs in grouped `notices`. Explicit errors and failed jobs remain in `groups`. The workspace assistant continues to read the errors-only view. A review reason comes from an allowlist of final diagnostic codes. Missing detail means the cause is unknown. A review still requires inspection before anyone retries research.
+
+A failed filter request clears the prior rows. An unavailable source prevents a clean result. No storage migration or retention change is required. Reverting the report and renderer restores the previous classification without changing any recorded event. Regression coverage lives in backend/test/owner-errors.test.mjs and customer/test/admin-errors.test.js.
