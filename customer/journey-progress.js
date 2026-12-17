@@ -56,7 +56,7 @@
   function buyerReviewAction(candidate,report){
     // Use fixed instructions so a provider message or old diagnostic cannot
     // become a command, expose private data or start work from a navigation link.
-    const fallback='Open Buyer quality and review the first pending check';
+    const fallback='Open the buyer quality check and review the first pending item';
     if(!candidate)return fallback;
     if(candidate.buyerResearchProgress?.connection==='unavailable')return 'Check the saved research status before restarting';
     if(candidate.peopleStatus==='loading'||candidate.publicContactStatus==='loading'||['queued','running'].includes(candidate.buyerResearchJob?.status))return 'View buyer research progress';
