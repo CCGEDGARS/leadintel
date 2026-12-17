@@ -320,19 +320,28 @@
       if(persistence.hasMeaningfulWorkspaceData?.()===false)return {saved:false,skipped:true,reason:'empty_workspace'};
       clearTimeout(saveTimer);const saved=await persistence.saveWorkspace({automatic:true});return {saved:Boolean(saved),version:bridge.stateVersion};
     }
-    clearTimeout(saveTimer);const context={workspaceId:bridge.workspace.id,saveIntent:options?.saveIntent===true,explicitSave:options?.explicitSave===true};return runWorkspaceSave(context,()=>saveWorkspaceState(context));}
-  async function saveWorkspaceState(context){if(!bridge.session?.authenticated||!bridge.workspace||bridge.workspace.id!==context.workspaceId||bridge.conflict)return {saved:false};
+    clearTimeout(saveTimer);
+    const workspaceId=bridge.workspace.id,userId=bridge.session.user?.id,account=localStorage.getItem('leadintel_account_context_v1'),queuedAt=Date.now();
+    const current=()=>root.LeadIntelServerBridge===bridge&&bridge.session?.authenticated&&bridge.session.user?.id===userId&&bridge.workspace?.id===workspaceId&&localStorage.getItem('leadintel_account_context_v1')===account&&root.LeadIntelAccountCache?.current?.()!==false;
+    const context={workspaceId,current,queuedAt,saveIntent:options?.saveIntent===true,explicitSave:options?.explicitSave===true};
+    return runWorkspaceSave(context,()=>saveWorkspaceState(context));
+  }
+  async function saveWorkspaceState(context){
+    if(!context.current()||bridge.conflict)return {saved:false};
+    const startedAt=Date.now();
     const acknowledged=root.LeadIntelWorkspacePersistence?.syncedBase?.(context.workspaceId),remembered=readRememberedVersion(context.workspaceId);
     if(acknowledged?.version===remembered&&remembered>bridge.stateVersion)bridge.stateVersion=remembered;
     markDirtyLocalState();setStatus('Saving to LeadIntel…','saving');const localDataAtSaveStart=root.LeadIntelWorkspacePersistence?.currentWorkspaceData?.();const localPayload=bundle();const base=root.LeadIntelWorkspacePersistence?.syncedBase?.(context.workspaceId);let response,result;
     try{
       const prepare=root.LeadIntelWorkspacePersistence?.prepareSyncPayload;
       const syncPayload=prepare?await prepare(localPayload,{explicitSaved:context.explicitSave||root.LeadIntelWorkspacePersistence.isExplicitlySaved()}):root.LeadIntelStateBudget?.prepareForSync?.(localPayload,{maxSyncBytes:bridge.workspaceMaxSyncBytes,allowSectionPacking:bridge.workspaceStateCodec==='workspace-sections-v1',allowBundlePacking:bridge.workspaceBundleCodec==='workspace-bundle-v1',allowCompressionPacking:bridge.workspaceCompressionCodec==='workspace-lzw-v2'})?.payload||localPayload;
-      if(bridge.workspace?.id!==context.workspaceId||!bridge.session?.authenticated)return {saved:false};
+      if(!context.current()||bridge.conflict)return {saved:false};
       const payload={schema_version:1,version:bridge.stateVersion,payload:syncPayload};
-      const request=await api(`/api/customer/state?workspace_id=${encodeURIComponent(context.workspaceId)}`,{method:'PUT',timeoutMs:SAVE_PUT_TIMEOUT_MS,body:JSON.stringify(payload),leadintelSaveIntent:context.saveIntent,leadintelExplicitSave:context.explicitSave,leadintelPreparedSync:Boolean(prepare),leadintelLocalDataAtSaveStart:localDataAtSaveStart});response=request.response;result=request.payload;
+      const request=await api(`/api/customer/state?workspace_id=${encodeURIComponent(context.workspaceId)}`,{method:'PUT',timeoutMs:SAVE_PUT_TIMEOUT_MS,body:JSON.stringify(payload),leadintelSaveIntent:context.saveIntent,leadintelExplicitSave:context.explicitSave,leadintelPreparedSync:Boolean(prepare),leadintelLocalDataAtSaveStart:localDataAtSaveStart,leadintelSaveTiming:{queueMs:Math.max(0,startedAt-context.queuedAt),packMs:Math.max(0,Date.now()-startedAt)}});
+      if(!context.current())return {saved:false,reason:'workspace_changed'};
+      response=request.response;result=request.payload;
     }
-    catch(error){setStatus(/500 KB|sync limit|transfer limit/i.test(String(error?.message))?'Workspace exceeds sync limit · local changes preserved':'Sync failed · local changes preserved','error');throw error;}
+    catch(error){if(!context.current()||error?.code==='save_owner_changed')return {saved:false,reason:'workspace_changed'};setStatus(/500 KB|sync limit|transfer limit/i.test(String(error?.message))?'Workspace exceeds sync limit · local changes preserved':'Sync failed · local changes preserved','error');throw error;}
     if(response.status===409){
       if(Number(context.syncRetries||0)<2&&await recoverAcknowledgedCheckpoint(result.current,context.workspaceId))return saveWorkspaceState({...context,syncRetries:Number(context.syncRetries||0)+1});
       if(root.LeadIntelTaskCentre?.list?.().some(task=>['running','queued'].includes(task.status))){

@@ -27,3 +27,11 @@ Authenticated customer acceptance is separate from these checks. During this rep
 ## Prevention
 
 CPU-heavy persistence work must not run in the page's save loop. A network deadline must measure transport rather than duplicate encoding. Every asynchronous save boundary must retain the local representation that produced the acknowledged payload, and must revalidate workspace ownership before installing its result. A progress or coverage clock is not authorization to merge contact verification evidence.
+
+## 17 December 2026 — who owns a delayed save and where time went
+
+The earlier fixes removed redundant packing and preserved slow browser acknowledgements. In the 30a35ae review a different defect appeared in the controlled bridge. Switching the user with the same workspace ID before a queued save could allow the old intent to read the new state. Switching after the PUT could publish the old acknowledgement into the new context. These are isolated race reproductions. No production cross-account write was observed.
+
+Check owner, user and account at queue entry, after preparation, around transmission and after the acknowledgement. Do not retry a rejected patch as a full write under changed ownership. Keep the existing revision reconciliation and late-edit guards. Tests in workspace-sync-recovery cover both transitions.
+
+The 422 fallback used to attribute the full retry to the rejected patch. LeadIntelWorkspacePatchState.last now reports byte counts for both attempts and the final request, plus queue, pack, preparation, network and local acknowledgement/archive times for one request cycle. It holds no customer text, addresses, tokens or IDs. Timings are local to the tab, not uploaded. The 81-second observation has no matching timing trace yet. Recheck a large save with concurrent tabs and compare the phase values before deciding whether to change any deadlines.
