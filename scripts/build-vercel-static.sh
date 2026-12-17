@@ -39,8 +39,12 @@ backend_sha=""
 if [[ -n "$backend_paths" ]]; then
   # In a shallow clone the boundary commit looks as if it changed every file, so it never counts.
   shallow_file=$(git rev-parse --git-path shallow 2>/dev/null || true)
-  # shellcheck disable=SC2086
-  for candidate in $(git log --format=%H -- $backend_paths 2>/dev/null || true); do
+  # Follow pushes on the deployment branch. A merge can have the same Worker
+  # tree as its topic branch, but the deploy uses the merge commit itself.
+  # Pass pathspecs literally so deletions still count in a newer checkout.
+  paths=()
+  while IFS= read -r pattern; do paths+=("$pattern"); done <<< "$backend_paths"
+  for candidate in $(git log --first-parent --format=%H -- "${paths[@]}" 2>/dev/null || true); do
     if [[ -n "$shallow_file" && -f "$shallow_file" ]] && grep -qx "$candidate" "$shallow_file"; then continue; fi
     backend_sha="$candidate"; break
   done

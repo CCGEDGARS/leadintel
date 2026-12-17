@@ -29,3 +29,30 @@ test('automatic approval needs both server capabilities and owner access',async(
  assert.equal(blocked.html,'');await blocked.click('copy-body');assert.deepEqual(blocked.copied,[]);
  const stale=open();stale.message.status='held';await stale.click('copy-body');assert.deepEqual(stale.copied,[]);
 });
+test('only the owner can request one retry and cancel or changing workspace prevents the request',async()=>{
+ for(const mode of ['owner','lv','sales','cancel','changed','reserved']){
+  const calls=[],panels={},root={document:{documentElement:{lang:mode==='lv'?'lv':'en'}},mode,calls,panels};
+  let valid=true;
+  root.LeadIntelDialogs={confirm:async()=>{if(mode==='changed')valid=false;return mode!=='cancel';}};
+  root.valid=()=>valid;
+  vm.runInNewContext(source.replace('return {configure,open,close,escape:esc};',`
+   detail={finding:{id:'f',revision:7,config_revision:2,assessment:{writingError:'failed',writingRetry:root.mode==='reserved'?'spent':''}},canRetryWriting:root.mode!=='reserved'};
+   inbox={role:root.mode==='sales'?'sales':'owner'};
+   dialog={querySelector:key=>(root.panels[key]??={})};context={};deps={current:root.valid,api:async(path,options)=>{
+    root.calls.push([path,JSON.parse(options.body)]);
+    return {ready:true,assessment:{gaps:[],draftPreview:{subject:'Reopened',body:'New draft'}}};
+   }};
+   return {html:draftReview(detail.finding.assessment),retryWriting};
+  `),root);
+  const ui=root.LeadIntelMonitoringInbox;
+  assert.equal(ui.html.includes('data-mi="retry-writing"'),!['sales','reserved'].includes(mode));
+  if(mode==='lv')assert.match(ui.html,/Veidot melnrakstu vēlreiz/);
+  await ui.retryWriting({isConnected:true});
+  assert.equal(calls.length,['owner','lv'].includes(mode)?1:0);
+  if(calls.length){
+   assert.equal(calls[0][0],'/api/market-monitoring/inbox/f/retry-writing');
+   assert.equal(calls[0][1].confirmWriting,true);
+   assert.match(panels['[data-mi-preview]'].innerHTML,/New draft/);
+  }
+ }
+});

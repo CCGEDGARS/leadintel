@@ -1,3 +1,4 @@
+import {radarLanguage} from './radar-language.js';
 import {automaticGmailDeliveryEnabled} from './outreach-automation.js';
 import {suggestRadar,operations,emailScripts,radarWriter} from './opportunity-radar.js';
 import Library from '../../customer/personal-template-library.js';
@@ -50,7 +51,7 @@ export async function handleMonitoringManager(request,env,scope,cors,services){
  }
  const action=path.match(/^\/monitors\/([^/]+)\/(pause|archive|run|runs)$/);
  if(action){const row=await readMonitor(env,workspaceId,action[1]);if(!row)fail('Monitor not found',404);const ms=monitorScope(row);
-  if(action[2]==='runs'&&request.method==='GET'){const {results}=await env.DB.prepare(`SELECT id,status,query_count,source_count,alert_count,started_at,completed_at,error_message,json_extract(snapshot_json,'$.coverage') coverage,json_extract(snapshot_json,'$.operations') operations,json_extract(snapshot_json,'$.writingCalls') writingCalls,json_extract(snapshot_json,'$.writingMicros') writingMicros FROM market_monitoring_runs WHERE workspace_id=? AND monitor_id=? ORDER BY started_at DESC,rowid DESC LIMIT 20`).bind(workspaceId,ms.id).all();return json({runs:results},200,cors);}
+  if(action[2]==='runs'&&request.method==='GET'){const {results}=await env.DB.prepare(`SELECT id,status,query_count,source_count,alert_count,started_at,completed_at,error_message,json_extract(snapshot_json,'$.writingOnly') writingOnly,json_extract(snapshot_json,'$.coverage') coverage,json_extract(snapshot_json,'$.operations') operations,json_extract(snapshot_json,'$.writingCalls') writingCalls,json_extract(snapshot_json,'$.writingMicros') writingMicros FROM market_monitoring_runs WHERE workspace_id=? AND monitor_id=? ORDER BY started_at DESC,rowid DESC LIMIT 20`).bind(workspaceId,ms.id).all();return json({runs:results},200,cors);}
   if(action[2]==='run'&&request.method==='POST'){if(row.archived)fail('Archived monitors cannot run');return json({run:await services.run(env,row,'manual',request)},200,cors);}
   if(['pause','archive'].includes(action[2])&&request.method==='POST'){const body=await input(request);if(body.revision!==row.revision)fail('Monitor changed. Reopen it.');if(ms.id==='legacy'&&action[2]==='archive')fail('The original monitor can be paused; its settings stay in Strategy.');await messageBatch(env,context,[env.DB.prepare(`UPDATE ${ms.table} SET enabled=0,${action[2]==='archive'?'archived=1,':''}next_run_at=NULL,lease_id=NULL,lease_expires_at=NULL,revision=revision+1 WHERE ${ms.where}`).bind(...ms.args),env.DB.prepare("UPDATE monitoring_messages SET status='held',error_code='monitor_paused',revision=revision+1 WHERE workspace_id=? AND monitor_id=? AND status IN ('draft','approved')").bind(workspaceId,ms.id)],[messageRowAssertion(env.DB,ms.table,ms.where,ms.args,{revision:row.revision})]);return json({monitor:monitorConfig(await readMonitor(env,workspaceId,ms.id))},200,cors);}
  }
@@ -91,6 +92,7 @@ export async function handleMonitoringManager(request,env,scope,cors,services){
     if(config.enabled&&radar.writing!=='fixed'){
      if(role!=='owner'||body.confirmWriting!==true)fail('Confirm the AI writing allowance as workspace owner.');
      if(!chosen)fail('Select or create a personal email template.');
+     if(!radar.auto&&radar.language&&!radarLanguage(radar.language))fail('Choose a supported Messages language. / Izvēlieties ziņojumiem pieejamu valodu.');
      w.writingHash=await sha256(JSON.stringify(chosen));
      if(chosen.id.startsWith('personal-')){
       if(body.writingRevision!==chosen.revision)fail('Template changed. Reopen Radar and review it.');

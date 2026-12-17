@@ -5,8 +5,17 @@ import {loadPlaywright,sessionToken,workspaceId} from '../backend/test/step5-jou
 import app from '../backend/src/app.js';
 import '../customer/strategy-integrity.js';
 export async function verifyMonitoringCategories({artifactDir='/tmp/leadintel-monitoring-categories'}={}){
- const f=await step1Fixture();await f.connectControlledExtraction();const originalFetch=globalThis.fetch;let reads=0,radarId='J-100';const published=new Date(Date.now()-60000).toISOString();const readUrls=[];
- globalThis.fetch=async(input,options={})=>{const url=new URL(typeof input==='string'||input instanceof URL?input:input.url);if(url.hostname==='api.firecrawl.dev'){reads++;const body=JSON.parse(options.body||'{}'),source=body.url||'';readUrls.push(source);return Response.json({success:true,data:{markdown:source.includes('radar')?'Vacancy ID: '+radarId+'\nPublished: '+published+'\nEmployer: Example Works\nJob role: Welder\nStatus: Hiring welders':source.includes('procurement')?'Notice ID: P-24\nContracting authority: Public Works Authority\nDeadline: 2027-12-20\nStatus: New construction procurement':source.includes('jobs')?'Vacancy ID: J-12\nEmployer: Example Works\nJob role: Welder\nStatus: Hiring welders':'Case number: C-24\nHearing date: 2027-12-20\nClaimant (individual): Alex Rowan\nDefendant (company): Example Works Ltd\nStatus: Civil hearing scheduled',metadata:{title:'Synthetic public notice'}}});}return originalFetch(input,options);};
+ const f=await step1Fixture();await f.connectControlledExtraction();const originalFetch=globalThis.fetch;let reads=0,creditChecks=0,radarId='J-100';const published=new Date(Date.now()-60000).toISOString();const readUrls=[];
+ globalThis.fetch=async(input,options={})=>{const url=new URL(typeof input==='string'||input instanceof URL?input:input.url);if(url.hostname==='api.firecrawl.dev'){
+   // A new signed-in tab also checks the credit balance. Count the exact
+   // endpoint separately. Any other provider operation counts as research.
+   if(url.pathname==='/v2/team/credit-usage'&&options.method==='GET'){
+    creditChecks++;
+    // The full multi-monitor journey exceeds ten setup reads per minute.
+    // Model a Hobby plan and keep the real workspace rate gate enabled.
+    return Response.json({success:true,data:{remainingCredits:5000-reads,planCredits:5000}});
+   }
+   reads++;const body=JSON.parse(options.body||'{}'),source=body.url||'';readUrls.push(source);return Response.json({success:true,data:{markdown:source.includes('radar')?'Vacancy ID: '+radarId+'\nPublished: '+published+'\nEmployer: Example Works\nJob role: Welder\nStatus: Hiring welders':source.includes('procurement')?'Notice ID: P-24\nContracting authority: Public Works Authority\nDeadline: 2027-12-20\nStatus: New construction procurement':source.includes('jobs')?'Vacancy ID: J-12\nEmployer: Example Works\nJob role: Welder\nStatus: Hiring welders':'Case number: C-24\nHearing date: 2027-12-20\nClaimant (individual): Alex Rowan\nDefendant (company): Example Works Ltd\nStatus: Civil hearing scheduled',metadata:{title:'Synthetic public notice'}}});}return originalFetch(input,options);};
  const request=async(path,method='GET',body)=>{const r=await fetch(f.origin+'/api/market-monitoring'+path+(path.includes('?')?'&':'?')+'workspace_id='+workspaceId,{method,headers:{Cookie:'leadintel_session='+sessionToken,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const result=await r.json();assert.equal(r.status,200,JSON.stringify(result));return result;};
  const main={...(await f.getState()).payload.main,approved:true,website:'https://seller.example/',profile:{companyName:'Fixture Seller',targetMarkets:'Denmark',priorityOffers:'Engineering'},targetMarkets:['Denmark'],messageStudio:{myTemplates:{'template-1':{id:'template-1',name:'Monitored case letter',subject:'Regarding {{reference}}',body:'Hello {{name}},\n\nRegarding {{event}}.\n{{sourceUrl}}\n\nRegards,\n{{sender}}'}},essentials:{sender:'Synthetic Sender',offer:'Engineering'}},market:{strategyApproved:true,signals:[{id:'hiring',active:true,name:'Hiring',keywords:'welder',weight:10}],icps:[{id:'core',type:'core',active:true,name:'Industrial buyers',description:'Manufacturers'}]}};const {createRequire}=await import('node:module'),require=createRequire(import.meta.url),Profile=require('../customer/profile-engine.js'),Canonical=require('../customer/canonical-intelligence.js'),Targeting=require('../customer/targeting-policy.js');main.answers={priority_offers:'Engineering',ideal_customer:'Manufacturers',buyer_roles:'Engineering Director',exclusions:'Private consumers',buying_triggers:'Hiring',buying_outcomes:'Reduce production equipment downtime'};main.profile=Profile.buildCompanyIntelligenceProfile(main);Canonical.confirmProfileContext(main);main.approved=true;main.targetingConfirmation=Targeting.confirm(main,new Date().toISOString());const messageStudio=main.messageStudio;Object.assign(main,Profile.normalizeSavedState(main));main.market=require('../customer/market-engine.js').normalizeMarketState(main.market);main.profile.companyClassification=require('../customer/company-brain.js').classifyCompany(main);main.profile.customerPainPointsStatus='Customer-confirmed';main.profile.customerPainPointsLanguage='en';main.answerStatus=Object.fromEntries(Object.entries(main.answers).map(([key,value])=>[key,String(value||'').trim()?'user':'missing']));main.approved=true;main.market.strategyApproved=true;main.targetingConfirmation=Targeting.confirm(main,new Date().toISOString());main.market.strategyApproval=globalThis.LeadIntelStrategyIntegrity.approval(main);const saved=(await f.getState()).payload;saved.main=main;
  saved.meta={...saved.meta,discovery:{...saved.meta?.discovery,website:main.website}};
@@ -112,6 +121,54 @@ export async function verifyMonitoringCategories({artifactDir='/tmp/leadintel-mo
    await page.screenshot({path:artifactDir+'/radar-reopened.png'});
    await page.context().close();
   }
+  // The writer is simulated. The scheduler, authenticated HTTP, UI and
+  // database are real. Use a new monitor to keep the fixed example intact.
+  await f.connectControlledAi('openai');
+  f.DB.raw.prepare("UPDATE workspace_ai_integrations SET model='gpt-4.1-mini' WHERE workspace_id=? AND provider='openai'").run(workspaceId);
+  let writes=0;const upstream=globalThis.fetch;
+  globalThis.fetch=async(input,options={})=>{
+   const url=new URL(typeof input==='string'||input instanceof URL?input:input.url);
+   if(url.hostname!=='api.openai.com')return upstream(input,options);
+   writes++;
+   return Response.json({output_text:JSON.stringify(writes===1?
+    {subject:'Your vacancy',body:'Can we discuss engineering?'}:
+    {subject:'Jaunā vakance',body:'Pamanīju jūsu sludinājumu. Vai varam sarunāt īsu sarunu?'})});
+  };
+  const retryUrl='https://public.example/radar-draft';
+  const {monitor:paused}=await request('/monitors','POST',{name:'Draft retry',frequency:'daily',researchDepth:'quick',minimumScore:65,customSources:[retryUrl],
+    workflow:{purpose:'hiring',readMode:'page',messageMode:'draft',queryTerms:['welder'],radar:{version:1,maxAgeHours:48,operations:1,writing:'original',language:'Latvian',aiLimit:2}}});
+  const {preview:sample}=await request('/previews','POST',{config:paused,url:retryUrl});
+  const {monitor:live}=await request('/monitors/'+paused.id,'PUT',{...paused,enabled:true,previewId:sample.id,confirmWriting:true});
+  async function checkDraft(){
+   f.DB.raw.prepare("UPDATE monitoring_monitors SET next_run_at='2001-01-01T00:00:00Z' WHERE id=?").run(live.id);
+   const work=[];await app.scheduled({cron:'0 * * * *',scheduledTime:Date.now()+1000},f.env,{waitUntil:p=>work.push(p)});await Promise.all(work);
+  }
+  await checkDraft();radarId='J-300';await checkDraft();assert.equal(writes,1);
+  async function viewDraft(){
+   const p=await open();await p.locator('[data-mm="inbox"]').click();
+   await p.locator('[data-mi-monitor]').selectOption(live.id);
+   await p.locator('[data-mi="finding"]').first().click();
+   await p.getByText('J-300',{exact:true}).first().waitFor();
+   return p;
+  }
+  page=await viewDraft();
+  const retry=page.locator('[data-mi="retry-writing"]'),initialReads=reads,initialChecks=creditChecks;
+  await retry.scrollIntoViewIfNeeded();
+  await page.screenshot({path:artifactDir+'/radar-before-retry.png'});
+  await retry.click();await page.keyboard.press('Escape');
+  await page.locator('[data-li-confirm]').waitFor({state:'hidden'});assert.equal(writes,1);
+  await retry.click();await page.locator('[data-li-confirm] [data-li-accept]').click();
+  await page.locator('[data-mi-preview] pre').waitFor();
+  assert.equal(writes,2);assert.equal(reads,initialReads);
+  await page.context().close();page=await viewDraft();
+  const result=page.locator('[data-mi-preview] pre');
+  assert.match(await result.textContent(),/Pamanīju jūsu sludinājumu/);
+  assert.equal(await page.locator('[data-mi="retry-writing"]').count(),0);
+  await result.scrollIntoViewIfNeeded();await page.screenshot({path:artifactDir+'/radar-after-retry.png'});
+  await page.context().close();assert.equal(writes,2);
+  assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM monitoring_messages WHERE monitor_id=?').get(live.id).n,0);
+  assert.equal(reads,initialReads,'reopening must not search or scrape');
+  evidence.draftRetry={writes,extraSourceReads:reads-initialReads,creditChecks:creditChecks-initialChecks,reopened:true};
   assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM gmail_messages').get().n,0);
   assert.deepEqual(errors,[]);evidence.radarReopened=true;evidence.personalFormatReopened=true;
   Object.assign(evidence,{workspaceCategoryFromDropdown:true,draftPreserved:true,oneReadPerPreview:true,noPreviewFindings:true,twoMonitorsSavedReopened:true,pauseIsolated:true,registeredSchedulerWithoutBrowser:true,sharedInboxWithOriginFilter:true,legacySettingsPreserved:true,mobile:true});await fs.writeFile(artifactDir+'/acceptance.json',JSON.stringify(evidence,null,2));return evidence;

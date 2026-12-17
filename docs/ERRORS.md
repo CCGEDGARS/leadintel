@@ -2,6 +2,26 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-17 — [Hold conflicting Radar drafts across closely related languages](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-language-overlap)
+
+The first language check missed eight of 812 deliberately mismatched pairs in a controlled set of 29 introductions. A second set of short invitations exposed six more mismatches in 812 checks, including Lithuanian accepted as Latvian. Shared words were counted as strong evidence, a Cyrillic letter counted for two languages, and any Han text was accepted for either Chinese writing system.
+
+## 2026-12-17 — [Retry one failed Radar draft from saved evidence](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-owner-retry)
+
+On 59eef604 a failed writing request became a permanent hold. A later source check returned the old error. Automatically repeating that call could spend credits on every check.
+
+## 2026-12-17 — [Check the language of new Radar drafts before showing them](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-draft-language)
+
+On 59eef604 a simulated English original passed a Latvian monitor. Language was forwarded alongside the source but the parser validated only shape, size and unsafe text.
+
+## 2026-12-17 — [Use the deployment branch history for the update notice](https://github.com/CCGEDGARS/leadintel/tree/gem/release-worker-merge)
+
+On 59eef604 the manifest pointed to f50bf772, the feature branch tip. The healthy Worker reported the merge commit. The resulting mismatch hid the update for open tabs. A local Git merge reproduced the same error with the static build.
+
+## 2026-12-17 — [Share the redraw when saved buyer checks finish](https://github.com/CCGEDGARS/leadintel/tree/gem/startup-buyer-render)
+
+On 59eef604 account verification completed in Chrome. With no interaction, company renders continued for over a minute, some taking two seconds. The earlier recovery fix bounded reloads. It did not handle post-login work. Each saved job returned through an unconditional redraw in finally even if the persistence callback skipped an unchanged result. A seven-company scheduler fixture produced eight renders.
+
 ## 2026-12-17 — [Verify an opportunity before using it](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-evidence-recovery)
 
 On 4b9423af cancelled plans and an unheaded pair of companies could receive full relevance. The test page skipped freshness, threshold and target. A failed batch restarted from the same source. The draft view offered approval even when the server could only store a manual draft.

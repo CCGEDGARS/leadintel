@@ -25,3 +25,27 @@ In Step 2 select a saved personal email or use Create a template in My templates
 New monitors default to AI-personalized drafts. The model writes an opening for each new eligible scheduled finding. Fixed uses no scheduled writing requests. AI original drafts need no template and require review. Under an automatic rule the model can only select one of up to four explicitly authorized openings. Delivery still requires an eligible event, an approved recipient, the owner's connected Gmail, workspace delivery enabled and current Strategy approval. The separate workspace delivery confirmation applies across the workspace, including previously approved messages. Existing queues and stopped policies need review. The daily AI limit counts attempted requests per monitor in UTC, including failures, independently of page budgets and sending limits. It is not a currency cap. Repeated reads reuse the saved result. Invalid output, changed templates and exhausted limits require review.
 
 No schema change. Additional fields use existing run snapshots, findings and workflow JSON. Pause these monitors and check held messages before rollback. Never enable their schedules on an older worker.
+
+## Check the language of new Radar drafts before showing them
+
+On 59eef604 a simulated English original passed a Latvian monitor. Language was forwarded alongside the source but the parser validated only shape, size and unsafe text.
+
+Resolve the requested language through the Messages catalogue. Give a trusted instruction and check generated prose for conflicting scripts and vocabulary before keeping the preview. Hold uncertain results for review. Keep fixed wording and authorized automatic choices unchanged. Do not spend a second request to translate.
+
+The language checks are heuristics. They can reject terse or ambiguous text and cannot establish native fluency. The scheduled SQLite regression covers an English response to a Latvian request and a subsequent Latvian draft through reopen. Revert the change to roll back. No historical drafts are rewritten.
+
+## Retry one failed Radar draft from saved evidence
+
+On 59eef604 a failed writing request became a permanent hold. A later source check returned the old error. Automatically repeating that call could spend credits on every check.
+
+Only the monitor owner can confirm one retry on an eligible reviewed-mode finding. Recheck freshness, Strategy, format, role and monitor revision, then reserve the attempt and existing daily allowance atomically. Persist the claim before calling. Interrupted or failed requests still count. A writing-only receipt appears in monitor history and never advances the source cursor or resets source health. No additional source reads, recipient changes or sending.
+
+The existing run snapshot and assessment JSON carry the reservation. No schema migration. The tests cover concurrency, a changed format, refusal, pausing, a repeated failure, daily limits and reopening. To roll back, pause affected monitors, preserve receipts and revert the change. Recheck source coverage before restarting on an older build, since it cannot distinguish writing-only history.
+
+## Hold conflicting Radar drafts across closely related languages
+
+The first language check missed eight of 812 deliberately mismatched pairs in a controlled set of 29 introductions. A second set of short invitations exposed six more mismatches in 812 checks, including Lithuanian accepted as Latvian. Shared words were counted as strong evidence, a Cyrillic letter counted for two languages, and any Han text was accepted for either Chinese writing system.
+
+Check distinguishing words alongside shared vocabulary. Compare Cyrillic clues for all candidates, and check for several different conflicting Chinese characters before holding a draft. Keep shared proper names intact. Test every direction against the same examples. No translation call, message rewrite or change to approved openings.
+
+The examples are synthetic regression cases. They cannot establish accuracy on unseen text. A short passage with only shared words or characters can still be ambiguous. Revert this follow-up for rollback.

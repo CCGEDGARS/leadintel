@@ -2355,6 +2355,7 @@ async function runDurableBuyerResearch(candidate,options={}){
   if(!options.restore&&!options.resumeExisting&&options.paidResearch===true&&!options.personIds?.length){await window.LeadIntelAdditionalContacts?.load();if(!current()||options.signal?.aborted)return false;}
   const paidPolicy=window.LeadIntelAdditionalContacts?.policy?.(),paidResearch=options.paidResearch===true&&!options.personIds?.length&&Boolean(paidPolicy?.enabled||paidPolicy?.phoneEnabled);
   const taskCentre=window.LeadIntelTaskCentre;let taskId='',lastRevision='',observedJob=null;
+  let settled=options.onRestoreSettled;
   const persist=(_owner,job,detail)=>{
     if(!current())return;
     if(taskId)candidate.buyerResearchProgress={...candidate.buyerResearchProgress,taskId};
@@ -2364,7 +2365,7 @@ async function runDurableBuyerResearch(candidate,options={}){
       // Reopening a page re-reads every saved run. A finished run the workspace
       // already holds at this exact revision merged nothing, so it needs no
       // save and no redraw; repeating both per run froze page boot (~46 s).
-      if(!(detail?.unchanged&&options.restore)){if(options.restore)queueRestoredResearchSave();else saveDiscovery();renderAll();}
+      if(!(detail?.unchanged&&options.restore)){if(options.restore)queueRestoredResearchSave();else saveDiscovery();if(!settled)renderAll();}
     }
     options.persist?.(candidate,job);
   };
@@ -2375,6 +2376,9 @@ async function runDurableBuyerResearch(candidate,options={}){
     }
   },onProgress:detail=>{
     if(!current())return;observedJob=detail.job;
+    // Live progress and explicit actions keep their immediate controls. Never make
+    // startup wait for the end of a running job.
+    if(settled&&['queued','running'].includes(detail.status)){settled(null);settled=null;}
     if(options.shortlistId&&detail.job.input?.sourceShortlistId===options.shortlistId){
       const selection=websiteBuyerPanel?.profiles?.get(candidate.crmId);
       if(selection&&selection.id===options.personIds?.[0])selection.job=detail.job;
@@ -2407,13 +2411,16 @@ async function runDurableBuyerResearch(candidate,options={}){
     }
     if(taskId&&taskCentre?.get(taskId)?.status!=='canceled')taskCentre?.complete(taskId,{status:'partial',stage:'Observation stopped · reopen saved research progress'});
     return false;
-  }finally{if(current())renderAll();}
+  }finally{
+    if(settled)settled(current);
+    else if(current())renderAll();
+  }
 }
 // Opening the app reads every saved Find buyers run back from the server. Each one used to
 // save the whole Companies section (about 5 MB to turn into text, compare and write), so
 // seven saved runs held the browser for 20+ seconds after load. The reads that land close
-// together share one save. The page is still redrawn at once: a redraw that came later
-// would replace a button or confirmation the person had just opened (step5 Resume journey).
+// together share one save. Explicit checks still redraw immediately. Background reads share
+// the final refresh after their observation locks have been released.
 const RESTORED_RESEARCH_SAVE_MS=250;
 let restoredResearchSave=null;
 function queueRestoredResearchSave(){
@@ -4334,10 +4341,33 @@ function scheduleSavedBuyerPublicChecks(){
   // it cannot start or resume provider calls, including during a sync conflict.
   if(!window.LeadIntelBuyerResearchJobs||!crmAuthenticated())return false;
   const owners=[...new Map([...selectedProspects(),...(discovery.pipeline||[])].map(candidate=>[canonicalDomain(candidate.domain),candidate])).values()];
+  const batch=[];
   for(const candidate of owners){
     const key=`${discoveryOperationContext()}|${discoveryStageOpenRevision}|${canonicalDomain(candidate.domain)}`;
     if([...automaticPublicChecks].some(entry=>entry.key===key&&entry.candidate===candidate))continue;automaticPublicChecks.add({key,candidate});
-    void runDurableBuyerResearch(candidate,{restore:true});
+    batch.push(candidate);
+  }
+  // An unchanged or missing job used to rebuild the whole Companies and Buyers
+  // interface in finally. Collect the first results, including released busy
+  // states, then paint once. A slow read cannot hide its faster neighbours.
+  let pending=batch.length,timer=null;
+  const guards=[];
+  const flush=()=>{
+    if(timer!==null)clearTimeout(timer);
+    timer=null;
+    if(guards.splice(0).some(current=>current()))renderAll();
+  };
+  for(const candidate of batch){
+    let done=false;
+    const finish=current=>{
+      if(done)return;
+      done=true;
+      if(current)guards.push(current);
+      if(!--pending)flush();
+      else if(guards.length&&timer===null)timer=setTimeout(flush,250);
+    };
+    void runDurableBuyerResearch(candidate,{restore:true,onRestoreSettled:finish})
+      .finally(()=>finish(null));
   }
   return true;
 }
