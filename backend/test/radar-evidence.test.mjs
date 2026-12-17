@@ -84,3 +84,14 @@ test('bounded boards keep the newest notices and disclose partial coverage',()=>
  assert.equal(events[0].omittedEntries,2);
  assert.equal(Model.radarCycleHours({workflow:{...workflow,readMode:'page'},customSources:rows.slice(0,20),frequency:'daily',researchDepth:'quick'}),120);
 });
+
+test('headings within a notice retain the complete status and single-article publication metadata',()=>{
+ const source={url:'https://manufacturer.example/news',sourceRead:true,publishedDate:'2026-12-17'};
+ const article='# Production facility\nCompany: Fixture Works\nReference: A23\n## Details\n'+line;
+ const assess=text=>Model.extractEvents({...source,text},workflow).map(e=>Model.assessEvent(e,workflow,'2026-12-17T13:00Z').relevant);
+ assert.deepEqual(assess(article),[true]);
+ assert.deepEqual(assess(article+'\n## Status update\nThe production facility was cancelled.'),[false]);
+ const dated='Published: 2026-12-17\n'+line;
+ assert.deepEqual(assess(article+'\n'+dated+'\n## Update\nWithdrawn.\n# Other\nCompany: Other Ltd\nReference: B42\n'+dated),[false,true]);
+ assert.deepEqual(assess(article+'\n# Other\nCompany: Other Ltd\nReference: B42\n'+line),[false,false]);
+});

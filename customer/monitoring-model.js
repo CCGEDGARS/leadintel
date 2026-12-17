@@ -73,7 +73,7 @@
   if(w.purpose==='court')for(const match of text.matchAll(/^\s*(Claimant|Plaintiff|Applicant|Defendant|Respondent|Prasītājs|Atbildētājs)(?:\s*\((individual|person|company|organization)\))?\s*:\s*(.+)$/gim)){const kind=['individual','person'].includes(String(match[2]).toLowerCase())?'person':['company','organization'].includes(String(match[2]).toLowerCase())?'organization':'unresolved';subjects.push(subject(match[3],kind,match[1],text));if(subjects.length===10)break;}
   if(!subjects.length&&(w.purpose==='custom'||w.radar&&w.purpose==='signals')&&employer)subjects.push(subject(employer,'organization','Mentioned organization',text,line(text,['Company website'])));
   const reference=clean(w.purpose==='court'?fields.caseNumber:w.purpose==='procurement'?fields.tenderId:line(text,['Vacancy ID','Job ID','Reference','Event ID']),180),eventDate=date(line(text,['Hearing date','Event date','Published','Publication date','Date','Tiesas sēde'])||evidence.date),deadline=date(line(text,['Deadline','Closing date','Application deadline','Termiņš']));
-  const heading=text.match(/^#{1,3}\s+(.+)$/m)?.[1],title=clean(heading||evidence.title||reference||PURPOSES[w.purpose],300),summary=clean(text,1200),sensitive=w.purpose==='court'&&/\bcriminal|\bpenal|krimināl|криминал|уголов|health record|medical diagnosis|sensitive personal/i.test(text);
+  const heading=text.match(w.radar?/^#{1,6}[ \t]+(.+)$/m:/^#{1,3}\s+(.+)$/m)?.[1],title=clean(heading||evidence.title||reference||PURPOSES[w.purpose],300),summary=clean(text,1200),sensitive=w.purpose==='court'&&/\bcriminal|\bpenal|krimināl|криминал|уголов|health record|medical diagnosis|sensitive personal/i.test(text);
   const scope=publicUrl(evidence.sourceScope)||sourceUrl,eventKey=[w.purpose,scope,reference||sourceUrl+(index?'#entry-'+index:'')].join('|');
   // For labelled notices fingerprint semantic facts, excluding page navigation.
   const semantic=reference?{title,sourceUrl,reference,fields,eventDate,deadline,subjects:subjects.map(s=>({kind:s.kind,name:s.name,role:s.role,website:s.website})),status:line(text,['Status','Decision','Amendment','Stage'])}:{title,summary};
@@ -81,10 +81,17 @@
  }
  function extractEvents(evidence={},workflow={}){
   const raw=String(evidence.text||evidence.markdown||evidence.description||''),text=raw.slice(0,60000);
-  const w=normalizeWorkflow(workflow),chunks=text.split(w.radar?/(?=^#{1,6}[ \t]+)/m:/(?=^#{1,3}\s+)/m).filter(s=>s.trim()),label=w.purpose==='court'?/Case number|Case no\.|Case ID|Lieta Nr\.|Lietas numurs/i:w.purpose==='procurement'?/Notice ID|Tender ID|Procurement ID|Iepirkuma numurs/i:w.radar&&['custom','signals'].includes(w.purpose)?/Event ID|Reference|(?:Company|Employer|Uzņēmums|Darba devējs|Virksomhed|Published|Publication date|Publicēts|Publicēta|Publicēšanas datums)(?:\*\*)?\s*[:：]/i:w.purpose==='hiring'?/Employer\s*:|Virksomhed\s*:|Darba devējs\s*:/i:null;
-  const entries=label?chunks.filter(t=>label.test(t)):[];
+  const w=normalizeWorkflow(workflow),chunks=text.split(w.radar?/(?=^#{1,6}[ \t]+)/m:/(?=^#{1,3}\s+)/m).filter(s=>s.trim()),label=w.purpose==='court'?/Case number|Case no\.|Case ID|Lieta Nr\.|Lietas numurs/i:w.purpose==='procurement'?/Notice ID|Tender ID|Procurement ID|Iepirkuma numurs/i:w.purpose==='hiring'?/Employer\s*:|Virksomhed\s*:|Darba devējs\s*:/i:null;
+  // A subheading is not a notice boundary. Keep status updates and other
+  // sections with their notice, including page dates on a single article.
+  const entries=[];
+  const radarLabel=/^[ \t]*(?:\*\*)?(?:company|employer|virksomhed|darba devējs|uzņēmums|reference|event id|vacancy id|job id)(?:\*\*)?[ \t]*[:：]/im;
+  const start=w.radar&&['custom','signals','hiring'].includes(w.purpose)?radarLabel:label;
+  for(const chunk of chunks){
+   if(start?.test(chunk))entries.push(chunk);
+   else if(w.radar&&entries.length)entries[entries.length-1]+=chunk;
+  }
   let bodies=entries.length>1?entries:[text];
-  if(w.radar&&chunks.length>1&&entries.length===1)bodies=entries;
   const omitted=w.radar?Math.max(0,bodies.length-20):0;
   if(omitted){
    // Sort only when capped, preserving ordinary board order and the read cap.
@@ -92,7 +99,7 @@
    bodies=bodies.map(body=>({body,time:time(body)})).sort((a,b)=>b.time-a.time).map(x=>x.body);
   }
   return bodies.slice(0,20).map((body,i)=>{
-   const event=extractOne(entries.length>1||w.radar&&chunks.length>1?{...evidence,publishedDate:null}:evidence,w,body,i);
+   const event=extractOne(entries.length>1?{...evidence,publishedDate:null}:evidence,w,body,i);
    if(omitted)event.omittedEntries=omitted;
    if(w.radar&&(raw.length>60000||evidence.truncated)){
     event.partialSource=true;
@@ -106,7 +113,7 @@
   if(!workflow.radar)return '';
   if(event.incompleteEntry)return 'Source text was cut off. Review the complete notice';
   const text=String(event.bodyText||event.summary||'').slice(0,60000);
-  const repeated=pattern=>pattern.test(text)&&pattern.test(text);
+  const repeated=pattern=>{const matches=text.matchAll(pattern);return !matches.next().done&&!matches.next().done;};
   if(repeated(/(?:^|\s)(?:\*\*)?(?:company|employer|virksomhed|darba devējs|uzņēmums)(?:\*\*)?\s*[:：]/giu)||
      repeated(/(?:^|\s)(?:\*\*)?(?:reference|event id|job id|vacancy id|case number|notice id|tender id)(?:\*\*)?\s*[:：]/giu)||
      repeated(/(?:^|\s)(?:\*\*)?(?:published|publication date|publicēts(?: datumā)?|publicēta|publicēšanas datums)(?:\*\*)?\s*[:：]/giu))
