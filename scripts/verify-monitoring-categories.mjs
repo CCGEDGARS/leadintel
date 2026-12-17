@@ -33,8 +33,9 @@ export async function verifyMonitoringCategories({artifactDir='/tmp/leadintel-mo
   // Provider adapters and the permission boundary have their own integration tests.
   page=await open();
   await page.screenshot({path:artifactDir+'/radar-overview.png'});
-  await page.locator('[data-mm="radar"]').click();
+  await page.locator('#monitoring-manager').getByRole('button',{name:'New Opportunity Radar',exact:true}).click();
   const panel=page.locator('#monitoring-manager');
+  await panel.getByRole('heading',{name:'New Opportunity Radar',exact:true}).waitFor();
   const field=name=>panel.locator('[name="'+name+'"]');
   await field('name').fill('Welder opportunities');
   await field('purpose').selectOption('hiring');
