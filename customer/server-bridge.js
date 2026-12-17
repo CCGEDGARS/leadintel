@@ -191,11 +191,11 @@
     });
   }
   // Only idempotent startup reads retry. Writes and account changes never do.
-  async function bootstrapRead(path,valid,{allowUnauthorized=false,timeoutMs,leadintelBeforeSnapshot}={}){
+  async function bootstrapRead(path,valid,{allowUnauthorized=false,timeoutMs}={}){
     const requestPath=String(path).split('?')[0];
     for(let attempt=0;attempt<3;attempt++){
       let result;
-      try{result=await api(path,timeoutMs?{timeoutMs,leadintelBeforeSnapshot}:{});}
+      try{result=await api(path,timeoutMs?{timeoutMs}:{});}
       catch(cause){
         const transient=cause?.transient===true||['TypeError','AbortError','TimeoutError'].includes(cause?.name)||/timed out|network|failed to fetch/i.test(String(cause?.message||''));
         if(!transient||attempt===2||root.LeadIntelAccountCache?.current?.()===false)throw startupFailure(cause,requestPath);
@@ -234,7 +234,7 @@
   // earlier. The answer is applied only once the session is known to be authenticated; a failure is kept for that
   // moment and simply dropped when the visitor turns out to be signed out.
   function prefetchWorkspaces(){return bootstrapRead('/api/workspaces',validWorkspaces).then(({payload})=>({workspaces:payload.workspaces}),error=>({error}));}
-  async function fetchWorkspaceState(leadintelBeforeSnapshot){if(!bridge.workspace)return null;const {payload}=await bootstrapRead(`/api/customer/state?workspace_id=${encodeURIComponent(bridge.workspace.id)}`,value=>Number.isSafeInteger(value?.version)&&value.version>=0&&value.payload&&typeof value.payload==='object'&&!Array.isArray(value.payload),{timeoutMs:STATE_READ_TIMEOUT_MS,leadintelBeforeSnapshot});bridge.stateVersion=payload.version;bridge.workspaceStateCodec=payload.state_codec||'';bridge.workspaceBundleCodec=payload.bundle_codec||'';bridge.workspaceCompressionCodec=payload.compression_codec||'';bridge.workspaceRecordCodec=payload.record_codec||'';bridge.workspaceMaxSyncBytes=bridge.workspaceRecordCodec==='workspace-records-v1'?Math.min(8*1024*1024,Number(payload.max_sync_bytes)||500*1024):500*1024;return payload;}
+  async function fetchWorkspaceState(){if(!bridge.workspace)return null;const {payload}=await bootstrapRead(`/api/customer/state?workspace_id=${encodeURIComponent(bridge.workspace.id)}`,value=>Number.isSafeInteger(value?.version)&&value.version>=0&&value.payload&&typeof value.payload==='object'&&!Array.isArray(value.payload),{timeoutMs:STATE_READ_TIMEOUT_MS});bridge.stateVersion=payload.version;bridge.workspaceStateCodec=payload.state_codec||'';bridge.workspaceBundleCodec=payload.bundle_codec||'';bridge.workspaceCompressionCodec=payload.compression_codec||'';bridge.workspaceRecordCodec=payload.record_codec||'';bridge.workspaceMaxSyncBytes=bridge.workspaceRecordCodec==='workspace-records-v1'?Math.min(8*1024*1024,Number(payload.max_sync_bytes)||500*1024):500*1024;return payload;}
   function pickWorkspace(){const preferred=localStorage.getItem(WORKSPACE_KEY);const dirty=readDirtyLocalState();const dirtyWorkspace=dirty?.workspace_id?bridge.workspaces.find(item=>item.id===dirty.workspace_id):null;bridge.workspace=dirtyWorkspace||bridge.workspaces.find(item=>item.id===preferred)||bridge.workspaces[0]||null;if(bridge.workspace&&!root.LeadIntelAccountCache)localStorage.setItem(WORKSPACE_KEY,bridge.workspace.id);}
   // A tab or device returning to the foreground may hold a stale in-memory
   // version; editing and saving from it later is the main way sync conflicts
@@ -290,9 +290,11 @@
       if(version>0&&applied!==workspaceId+':'+version&&previousReload===reloadFor(applied)&&!hasDirtyLocalState()&&bridge.workspace?.id===workspaceId)
         throw Object.assign(new Error('Workspace changed during startup'),{code:'workspace_changing',phase:'hydration'});
     };
-    const state=await fetchWorkspaceState(checkReload);if(bridge.workspace?.id!==workspaceId)return false;const latest=persistence?.syncedBase?.(bridge.workspace.id);if(latest?.version===readRememberedVersion(bridge.workspace.id)&&latest.version>Number(state.version)){bridge.stateVersion=latest.version;setStatus(hasDirtyLocalState()?'Unsynced changes · retrying':'Synced to LeadIntel',hasDirtyLocalState()?'saving':'synced');if(hasDirtyLocalState())scheduleSave();return true;}const marker=`${bridge.workspace.id}:${state.version}`;const dirty=readDirtyLocalState();if(hasDirtyLocalState()){if(!dirty.workspace_id&&Number(state.version)===0)rebaseDirtyLocalState();else if(Number(dirty.base_version)!==Number(state.version)){if(await recoverAcknowledgedCheckpoint(state,workspaceId)){setStatus('Acknowledged checkpoint recovered · saving local progress','saving');scheduleSave();return true;}if(await reconcileServerState(state,base)){if(bridge.workspace?.id!==workspaceId)return false;location.reload();return false;}if(bridge.workspace?.id!==workspaceId)return false;await enterConflict(state,'LeadIntel preserved your local changes because the server workspace changed in another session.');return true;}setStatus('Unsynced changes · retrying','saving');scheduleSave();return true;}
-    const applied=sessionStorage.getItem(HYDRATION_KEY);
-    if(state.version>0&&applied!==marker){
+    let state;
+    bridge.checkHydrationRevision=(id,version)=>{if(id===workspaceId)checkReload(version);};
+    try{state=await fetchWorkspaceState();}finally{delete bridge.checkHydrationRevision;}
+    if(bridge.workspace?.id!==workspaceId)return false;const latest=persistence?.syncedBase?.(bridge.workspace.id);if(latest?.version===readRememberedVersion(bridge.workspace.id)&&latest.version>Number(state.version)){bridge.stateVersion=latest.version;setStatus(hasDirtyLocalState()?'Unsynced changes · retrying':'Synced to LeadIntel',hasDirtyLocalState()?'saving':'synced');if(hasDirtyLocalState())scheduleSave();return true;}const marker=`${bridge.workspace.id}:${state.version}`;const dirty=readDirtyLocalState();if(hasDirtyLocalState()){if(!dirty.workspace_id&&Number(state.version)===0)rebaseDirtyLocalState();else if(Number(dirty.base_version)!==Number(state.version)){if(await recoverAcknowledgedCheckpoint(state,workspaceId)){setStatus('Acknowledged checkpoint recovered · saving local progress','saving');scheduleSave();return true;}if(await reconcileServerState(state,base)){if(bridge.workspace?.id!==workspaceId)return false;location.reload();return false;}if(bridge.workspace?.id!==workspaceId)return false;await enterConflict(state,'LeadIntel preserved your local changes because the server workspace changed in another session.');return true;}setStatus('Unsynced changes · retrying','saving');scheduleSave();return true;}
+    if(state.version>0&&sessionStorage.getItem(HYDRATION_KEY)!==marker){
       // A refresh is needed for modules initialized from local storage. If
       // another writer changed the state again, avoid a second blind replace.
       checkReload(state.version);
