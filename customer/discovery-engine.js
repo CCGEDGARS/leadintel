@@ -2138,6 +2138,7 @@
     return clean(value).toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu," ").split(/\s+/).filter(token=>token.length>=3&&!ROLE_GENERIC_WORDS.has(token));
   }
   function isExecutiveBuyer(person={}){
+    if(formerBuyerRole(person))return false;
     const title=clean(person.title);
     if(/\b(assistant|associate|advisor|adviser|former|previous|past|tidigare|tidligere|assistent|fhv)\b|forhenværende|assistant to|executive assistant|\b(?:CEO|COO)\s+(?:staff|office|support)\b|chief of staff/i.test(title))return false;
     // Danish company leadership. Every part of the title must itself be a leadership form (or a neutral
@@ -2687,7 +2688,7 @@
       &&hasFullBuyerName(person.publicName||person.name)
       &&Boolean(person.identitySource==='apollo'||normalizeUrl(person.publicNameUrl)||normalizeLinkedInUrl(person.publicLinkedinUrl||person.linkedin_url))
       &&(!candidate.company||targetEmployerMatches(person.organization,candidate))
-      &&!FORMER_ROLE.test(clean(person.title));
+      &&!formerBuyerRole(person);
   }
   function rankedBuyerShortlist(pool=[],profile={},candidate={}){
     const eligible=pool.filter(person=>sourcedBuyerIdentity(person,candidate));
@@ -3431,7 +3432,7 @@
     const market=normalizeMarket(candidate.market),country=normalizeMarket(person.country||(/^UK\b/i.test(clean(person.title))?'United Kingdom':''));
     if(market&&country&&market!==country)blocked.push('Buyer country differs from target market; opportunity responsibility must be reviewed');
     if(!employer)blocked.push('Employer mismatch');if(!source&&!directory)blocked.push('Identity source missing');if(!match)blocked.push('Required role not matched');
-    if(FORMER_ROLE.test(clean(person.title)))blocked.push('Former role');
+    if(formerBuyerRole(person))blocked.push('Former role');
     if(candidate.buyerRolesChanged)blocked.push('Buying roles changed; research again');
     if([...(candidate.publicResearch?.conflicts||[]),...(candidate.publicResearch?.aiReview?.conflicts||[])].some(row=>String(row.person_id)===String(person.id)))blocked.push('Identity or employment conflict');
     const now=Date.parse(options.now||new Date().toISOString()),date=Date.parse(person.identityEvidenceDate||''),age=Number.isFinite(date)?(now-date)/86400000:null;
@@ -3684,7 +3685,10 @@
     return companyNameMatches(organization,candidate.company)||employerLabelMatchesDomain(organization,candidate);
   }
   // A role that is over, in the languages the engine reads titles in.
-  const FORMER_ROLE=/(?<![\p{L}\p{N}])(?:former|formerly|previous|past|tidigare|f\.d|före detta|pensionerad|tidligere|tidl|forhenværende|fhv|pensioneret)(?![\p{L}\p{N}])/iu;
+  const FORMER_ROLE=/(?<![\p{L}\p{N}])(?:former|formerly|previous|previously|past|retired|no longer|tidigare|f\.\s*d|före detta|fore detta|pensionerad|tidligere|tidl|forhenværende|fhv|pensioneret)(?![\p{L}\p{N}])|(?:^|[\s(,])ex[-‐‑–— ](?=\p{L})/iu;
+  function formerBuyerRole(person){
+    return FORMER_ROLE.test(clean(person.title))||FORMER_ROLE.test(clean(person.directoryTitle));
+  }
 
   function isOfficeContactRole(value){return /^(?:head office|headquarters|corporate office)$/i.test(clean(value));}
   // Section headings on team pages ("Our Staff", "About Exaco", "Meet the Founders") are not people.
