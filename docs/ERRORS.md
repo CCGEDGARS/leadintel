@@ -130,3 +130,9 @@ The single worker exhausted pending pages before searching again. Concurrent wor
 - **Symptom (external audit, 13 Dec, reproduced on 1b714a02):** the "Incomplete or rejected source checks (45)" panel listed only the latest 30; the first 15 reasons could not be seen without another paid run.
 - **Cause:** `customer/company-lists-ui.js` rendered `incompleteChecks.slice(-30)` under a summary that counted all of them, and mixed rejections with checks still waiting for evidence.
 - **Fix:** `checksHtml()` lists every counted check, newest first, in two groups (Rejected / Needs more evidence) with their counts. Regression: `customer/test/company-list-all-checks.test.js` (fails on 1b714a02).
+
+## 17 December 2026 — Old notices counted as fresh leads
+
+The pre-Radar assessor gave a read notice with a matching phrase, named party and reference 85 points even when it was two years old or undated. Event dates could also reflect a hearing rather than the publication. A URL-based identity counted syndicated listings separately. A failed page could be indistinguishable from an empty run.
+
+New Radar monitors gate alerts by publication time, baseline and source readability independently of score. A shared organization and event reference can identify a syndicated notice. Coverage retains failures and operation counts. Regression coverage lives in backend/test/opportunity-radar.test.mjs and scripts/verify-monitoring-categories.mjs. Existing classic monitors retain their older scoring and approval contract.

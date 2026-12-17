@@ -10289,6 +10289,20 @@
       ]
     },
     {
+      "id": "radar-entry-20261217",
+      "type": "text",
+      "url": "/customer/",
+      "status": 200,
+      "contains": ["open-opportunity-radar", "radar=20261217-v1", "Opportunity Radar"]
+    },
+    {
+      "id": "radar-setup-20261217",
+      "type": "text",
+      "url": "/customer/monitoring-manager.js",
+      "status": 200,
+      "contains": ["/monitors/suggest", "confirmResearch", "data-radar-rule", "data-apply-radar"]
+    },
+    {
       "id": "monitoring-opportunity-cache-20261119",
       "type": "text",
       "url": "/customer/",

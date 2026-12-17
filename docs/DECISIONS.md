@@ -132,3 +132,6 @@ The single worker exhausted pending pages before searching again. Concurrent wor
 
 - **Decision:** `scripts/score-step4-benchmark.mjs` scores an exported Companies CSV against a frozen comparator in `docs/benchmarks/` (kept recall overall and by tier, exclusions that leaked through, misses, and companies outside the comparator listed for the manual precision check). It reads the comparator file as-is, so benchmark and code stay in separate PRs (manual §5).
 - **Why:** the Ercon → Denmark comparator existed since 3 Dec but no run was ever scored, so "Step 4 works" had no number behind it. A scored baseline is the first acceptance gate for Ercon. Raw recall still needs the run's raw hits, which the export does not include.
+## 17 December 2026 — Step 2 Opportunity Radar
+
+Use the existing monitor manager, durable scheduler, versioned findings, Monitoring inbox, personal formats and shared Gmail delivery queue. Existing monitors retain their scope. No automatic enrollment. AI recommendations are optional, reviewed and bounded. A draft preview has no sending authority. See docs/project-state/2026-12-17-opportunity-radar.md for the decision on narrowly scoped future authorization, tests and rollback.

@@ -1,4 +1,4 @@
-import {findingCounts,monitorStatuses,opportunitySql} from './monitoring-status.js';
+import {findingCounts,monitorStatuses,opportunitySql,reviewSql} from './monitoring-status.js';
 import {readMonitor,monitorScope,categoryAuthority,categoryAssertion} from './monitoring-store.js';
 import '../../customer/strategy-integrity.js';
 import Model from '../../customer/monitoring-model.js';
@@ -18,9 +18,19 @@ const assertSql=(env,guard)=>env.DB.prepare(`SELECT CASE WHEN (${guard.sql}) THE
 
 // Immutable event versions and current subjects commit as one unit under the run's
 // lease/config/source authority. A semantic amendment revokes pending messages.
-export async function recordFinding(env,{workspaceId,configRevision,monitorId='legacy',sourceId=null,sourceRevision=null},event,assessment,guard){
+export async function recordFinding(env,{workspaceId,configRevision,monitorId='legacy',sourceId=null,sourceRevision=null,radar=null},event,assessment,guard){
  const eventKey=await sha256(monitorId==='legacy'?event.eventKey:monitorId+'|'+event.eventKey),fingerprint=await sha256(event.versionMaterial),previous=await env.DB.prepare('SELECT * FROM monitoring_findings WHERE workspace_id=? AND event_key=?').bind(workspaceId,eventKey).first();
+ const prior=parseMonitoring(previous?.assessment_json);
+ if(radar&&previous?.fingerprint===fingerprint){
+  // A baseline cannot become an alert just because another check read it.
+  if(prior.baseline){assessment.baseline=true;assessment.relevant=false;assessment.meetsThreshold=false;assessment.score=0;assessment.gaps.unshift('Already present when this source was first checked');}
+  if(!prior.baseline&&prior.meetsThreshold&&assessment.baseline&&previous.config_revision===configRevision)return {id:previous.id,changed:false};
+  if(prior.draftPreview&&assessment.meetsThreshold&&previous.config_revision===configRevision){
+   assessment.draftPreview=prior.draftPreview;assessment.contactReadiness=prior.contactReadiness;
+  }
+ }
  if(previous?.fingerprint===fingerprint){await env.DB.batch([assertSql(env,guard),messageRowAssertion(env.DB,'monitoring_findings','workspace_id=? AND id=?',[workspaceId,previous.id],previous),env.DB.prepare('UPDATE monitoring_findings SET config_revision=?,assessment_json=? WHERE workspace_id=? AND id=?').bind(configRevision,JSON.stringify(assessment),workspaceId,previous.id)]);return {id:previous.id,changed:false};}
+ const plan=radar?await planRadarMessage(env,{...radar,workspaceId,monitorId},event,assessment,previous):null;
  const id=previous?.id||'MF-'+crypto.randomUUID(),revision=(previous?.revision||0)+1,writes=[],eventJson=JSON.stringify({...event,changes:previous?Model.eventChanges(parseMonitoring(previous.event_json),event):[],versionMaterial:undefined}),assessmentJson=JSON.stringify(assessment),assertions=[assertSql(env,guard),messageRowAssertion(env.DB,'monitoring_findings','workspace_id=? AND event_key=?',[workspaceId,eventKey],previous)];
  if(sourceId)assertions.push(env.DB.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM intelligence_sources WHERE id=? AND workspace_id=? AND revision=? AND monitoring_enabled=1) THEN 1 ELSE json('MESSAGE_CONTEXT_CHANGED') END").bind(sourceId,workspaceId,sourceRevision));
  if(previous)writes.push(env.DB.prepare("UPDATE monitoring_findings SET title=?,source_url=?,event_json=?,assessment_json=?,fingerprint=?,revision=?,status='new',config_revision=?,source_id=?,source_revision=?,updated_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND id=?").bind(event.title,event.sourceUrl,eventJson,assessmentJson,fingerprint,revision,configRevision,sourceId,sourceRevision,workspaceId,id));
@@ -28,14 +38,34 @@ export async function recordFinding(env,{workspaceId,configRevision,monitorId='l
  writes.push(env.DB.prepare('INSERT INTO monitoring_finding_versions(id,workspace_id,finding_id,revision,fingerprint,event_json,assessment_json) VALUES(?,?,?,?,?,?,?)').bind('MV-'+crypto.randomUUID(),workspaceId,id,revision,fingerprint,eventJson,assessmentJson));
  writes.push(env.DB.prepare("UPDATE monitoring_messages SET status='held',error_code='source_facts_changed',revision=revision+1 WHERE workspace_id=? AND finding_id=? AND status IN ('draft','approved')").bind(workspaceId,id));
  for(const subject of (event.subjects||[]).slice(0,10)){
-  const key=await sha256(JSON.stringify([subject.kind,subject.name,subject.role]));
-  writes.push(env.DB.prepare(`INSERT INTO monitoring_subjects(id,workspace_id,finding_id,subject_key,kind,name,role,website,source_quote,finding_revision) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(workspace_id,finding_id,subject_key) DO UPDATE SET finding_revision=excluded.finding_revision,website=COALESCE(NULLIF(excluded.website,''),monitoring_subjects.website),source_quote=excluded.source_quote,review_json='{}',revision=monitoring_subjects.revision+1`).bind('MS-'+crypto.randomUUID(),workspaceId,id,key,subject.kind,subject.name,subject.role,subject.website||'',subject.sourceQuote||'',revision));
+  const key=await sha256(JSON.stringify([subject.kind,subject.name,subject.role])),subjectId='MS-'+crypto.randomUUID();
+  writes.push(env.DB.prepare(`INSERT INTO monitoring_subjects(id,workspace_id,finding_id,subject_key,kind,name,role,website,source_quote,finding_revision) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(workspace_id,finding_id,subject_key) DO UPDATE SET finding_revision=excluded.finding_revision,website=COALESCE(NULLIF(excluded.website,''),monitoring_subjects.website),source_quote=excluded.source_quote,review_json='{}',revision=monitoring_subjects.revision+1`).bind(subjectId,workspaceId,id,key,subject.kind,subject.name,subject.role,subject.website||'',subject.sourceQuote||'',revision));
+  if(plan){
+   const now=new Date().toISOString();
+   const review={identityConfirmed:true,contactPermitted:true,contactSourceUrl:plan.permissionUrl,reviewedBy:radar.creator,reviewedAt:now,ownerRule:true};
+   assertions.push(rowAssertion(env,'gmail_connections',plan.connection,'workspace_id=?',[workspaceId]),
+    messageRowAssertion(env.DB,'workspace_members','workspace_id=? AND user_id=?',[workspaceId,radar.creator],{role:'owner'}));
+   writes.push(env.DB.prepare('UPDATE monitoring_subjects SET email=?,review_json=? WHERE workspace_id=? AND id=?').bind(plan.recipient,JSON.stringify(review),workspaceId,subjectId));
+   const m={id:'MM-'+crypto.randomUUID(),workspace_id:workspaceId,monitor_id:monitorId,finding_id:id,subject_id:subjectId,
+    finding_revision:revision,subject_revision:1,config_revision:configRevision,template_id:plan.template.id,
+    template_hash:await sha256(JSON.stringify(plan.template)),workspace_version:radar.owned.row.version,
+    recipient:plan.recipient,subject:plan.rendered.subject,body:plan.rendered.body,status:'approved',
+    prepared_by:radar.creator,approved_by:radar.creator,approved_at:now,connection_hash:await monitoringConnectionHash(plan.connection)};
+   const cols=Object.keys(m);
+   writes.push(env.DB.prepare('INSERT INTO monitoring_messages('+cols.join(',')+') VALUES('+cols.map(()=>'?').join(',')+')').bind(...Object.values(m)));
+  }
  }
  await env.DB.batch([...assertions,...writes]);return {id,changed:true};
 }
 export async function monitoringWorkspace(env,workspaceId){const row=await env.DB.prepare('SELECT * FROM customer_workspace_state WHERE workspace_id=?').bind(workspaceId).first();return readOwnedPayload(env,workspaceId,row);}
 export function monitoringTemplate(payload,id){const template=Library.normalize(Model.messageStudio(payload).myTemplates)[id];return template&&!template.deleted?template:null;}
-function renderMonitoringTemplate(template,owned,subject,event){const studio=Model.messageStudio(owned.payload);return Model.renderMessage(template,{name:subject.name,buyerName:subject.name,firstName:subject.kind==='person'?subject.name.split(' ')[0]:'',company:studio.essentials?.company||owned.payload.main?.profile?.companyName||'',buyerCompany:subject.kind==='organization'?subject.name:'',role:subject.role,buyerRole:subject.role,event:event.title,eventDate:event.eventDate||'',deadline:event.deadline||'',reference:event.reference||'',caseNumber:event.fields?.caseNumber||'',tenderId:event.fields?.tenderId||'',jobRole:event.fields?.jobRole||'',sourceUrl:event.sourceUrl,evidenceUrl:event.sourceUrl,sender:studio.essentials?.sender||'',offer:studio.essentials?.offer||''});}
+export function renderMonitoringTemplate(template,owned,subject,event,workflow){
+ const intro=workflow?.radar?.intro;
+ if(intro){
+  const greeting=template.body.match(/^([^\n]{1,70}[,!])\s*\n+/)?.[0]||'';
+  template={...template,body:greeting+intro+'\n\n'+template.body.slice(greeting.length)};
+ }
+ const studio=Model.messageStudio(owned.payload);return Model.renderMessage(template,{name:subject.name,buyerName:subject.name,firstName:subject.kind==='person'?subject.name.split(' ')[0]:'',company:studio.essentials?.company||owned.payload.main?.profile?.companyName||'',buyerCompany:subject.kind==='organization'?subject.name:'',role:subject.role,buyerRole:subject.role,event:event.title,eventDate:event.eventDate||'',deadline:event.deadline||'',reference:event.reference||'',caseNumber:event.fields?.caseNumber||'',tenderId:event.fields?.tenderId||'',jobRole:event.fields?.jobRole||'',sourceUrl:event.sourceUrl,evidenceUrl:event.sourceUrl,sender:studio.essentials?.sender||'',offer:studio.essentials?.offer||''});}
 export async function monitoringConnectionHash(connection){return sha256(JSON.stringify(connection?Object.fromEntries(['workspace_id','user_id','google_email','connected_at','encrypted_refresh_token','status'].map(k=>[k,connection[k]??null])):{}));}
 export async function currentMonitoringAuthority(env,message){
  const {workspace_id:workspaceId}=message,[finding,subject,config,owned,connection,member]=await Promise.all([
@@ -47,8 +77,15 @@ export async function currentMonitoringAuthority(env,message){
  ]);
  const workflow=Model.normalizeWorkflow(parseMonitoring(config?.workflow_json)),category=await categoryAuthority(env,workspaceId,workflow),ms=monitorScope(config),event=parseMonitoring(finding?.event_json),review=parseMonitoring(subject?.review_json),assessment=Model.assessEvent(event,workflow),template=monitoringTemplate(owned.payload,message.template_id);
  if(!finding||!subject||config?.archived||(finding.monitor_id||'legacy')!==(message.monitor_id||'legacy')||finding.config_revision!==config?.revision||workflow.purpose!==finding.purpose||subject.finding_id!==finding.id||subject.finding_revision!==finding.revision||finding.revision!==message.finding_revision||subject.revision!==message.subject_revision||subject.email!==message.recipient||config?.revision!==message.config_revision||member?.role!=='owner'||!review.identityConfirmed||!review.contactPermitted||!Model.publicUrl(review.contactSourceUrl)||subject.kind==='unresolved'||subject.kind==='person'&&!review.publicationReviewed||event.sensitive||!assessment.relevant||finding.status==='dismissed')fail('Source, recipient or workspace changed. Review this finding and prepare a new message.');
+ if(workflow.radar){
+  if(workflow.purpose==='court'||workflow.messageMode==='alerts'||!Model.isOpportunity({assessment:parseMonitoring(finding.assessment_json)}))fail('This finding is for internal review only.');
+  if(review.ownerRule){
+   const grant=await radarBinding(env,workspaceId,workflow,owned,config.created_by);
+   if(!workflow.radar.auto||grant.pin!==parseMonitoring(config.workflow_json).radarPin||!allowedMatch(event,workflow)||workflow.radar.recipient!==message.recipient||message.template_id!==workflow.templateId)fail('The automatic rule changed. Review the finding.');
+  }
+ }
  if(!template||await sha256(JSON.stringify(template))!==message.template_hash)fail('The saved format changed. Prepare a new message.');
- const rendered=renderMonitoringTemplate(template,owned,subject,event);if(rendered.missingFields.length||rendered.subject!==message.subject||rendered.body!==message.body)fail('The message facts or sender changed. Prepare and review a new message.');
+ const rendered=renderMonitoringTemplate(template,owned,subject,event,workflow);if(rendered.missingFields.length||rendered.subject!==message.subject||rendered.body!==message.body)fail('The message facts or sender changed. Prepare and review a new message.');
  const approval=globalThis.LeadIntelStrategyIntegrity.status(owned.payload?.main||{});if(!approval.current||await sha256(approval.signature||'')!==config.strategy_signature)fail('The current Strategy needs approval before message preparation or delivery.');
  const source=finding.source_id?await env.DB.prepare('SELECT * FROM intelligence_sources WHERE workspace_id=? AND id=?').bind(workspaceId,finding.source_id).first():null;
  if(finding.source_id&&(!source?.monitoring_enabled||source.revision!==finding.source_revision))fail('Monitoring source settings changed. Run monitoring and review again.');
@@ -67,7 +104,7 @@ export async function handleMonitoringInbox(request,env,scope,cors={}){
  const context={...scope};context.guard=await contactRequestGuard(request,env,context);context.writeAuthority=context.guard.writeAuthority;await context.guard();
  if(path==='/inbox/summary'&&request.method==='GET'){const [counts,monitors]=await Promise.all([findingCounts(env,workspaceId),monitorStatuses(env,workspaceId)]);return json({...counts,monitors},200,cors);}
  if(path==='/inbox'&&request.method==='GET'){
-  const offset=Math.max(0,Math.min(10000,Number(url.searchParams.get('offset'))||0)),purpose=url.searchParams.get('purpose'),status=url.searchParams.get('status'),filters=['workspace_id=?'],args=[workspaceId];if(Model.PURPOSES[purpose]){filters.push('purpose=?');args.push(purpose);}if(['new','reviewed','dismissed'].includes(status)){filters.push('status=?');args.push(status);}else if(['opportunities','needs_review'].includes(status)){filters.push("status='new'",(status==='needs_review'?'NOT ':'')+opportunitySql);}const search=(url.searchParams.get('q')||'').trim().slice(0,160);if(search){filters.push("(title LIKE ? ESCAPE '\\' OR source_url LIKE ? ESCAPE '\\' OR event_json LIKE ? ESCAPE '\\')");const term='%'+search.replace(/[\\%_]/g,'\\$&')+'%';args.push(term,term,term);}
+  const offset=Math.max(0,Math.min(10000,Number(url.searchParams.get('offset'))||0)),purpose=url.searchParams.get('purpose'),status=url.searchParams.get('status'),filters=['workspace_id=?'],args=[workspaceId];if(Model.PURPOSES[purpose]){filters.push('purpose=?');args.push(purpose);}if(['new','reviewed','dismissed'].includes(status)){filters.push('status=?');args.push(status);}else if(['opportunities','needs_review'].includes(status)){filters.push("status='new'",status==='needs_review'?reviewSql:opportunitySql);}const search=(url.searchParams.get('q')||'').trim().slice(0,160);if(search){filters.push("(title LIKE ? ESCAPE '\\' OR source_url LIKE ? ESCAPE '\\' OR event_json LIKE ? ESCAPE '\\')");const term='%'+search.replace(/[\\%_]/g,'\\$&')+'%';args.push(term,term,term);}
   const monitorId=url.searchParams.get('monitor_id'),categoryId=url.searchParams.get('category_id');if(monitorId){filters.push('monitor_id=?');args.push(monitorId);}if(categoryId){filters.push("(monitor_id IN (SELECT id FROM monitoring_monitors WHERE workspace_id=? AND category_id=?) OR (monitor_id='legacy' AND EXISTS(SELECT 1 FROM market_monitoring_configs WHERE workspace_id=? AND json_extract(workflow_json,'$.categoryId')=?)))");args.push(workspaceId,categoryId,workspaceId,categoryId);}
   const {results:findings=[]}=await env.DB.prepare('SELECT * FROM monitoring_findings WHERE '+filters.join(' AND ')+` ORDER BY CASE WHEN status='new' AND ${opportunitySql} THEN 0 WHEN status='new' THEN 1 ELSE 2 END,julianday(updated_at) DESC,id LIMIT 31 OFFSET ?`).bind(...args,offset).all();
   const counts=await findingCounts(env,workspaceId);const owned=await monitoringWorkspace(env,workspaceId),templates=Object.values(Library.normalize(Model.messageStudio(owned.payload).myTemplates)).filter(t=>!t.deleted).map(t=>({id:t.id,name:t.name}));
@@ -77,7 +114,7 @@ export async function handleMonitoringInbox(request,env,scope,cors={}){
  }
  const detail=path.match(/^\/inbox\/([^/]+)$/);
  if(detail){const finding=await env.DB.prepare('SELECT * FROM monitoring_findings WHERE workspace_id=? AND id=?').bind(workspaceId,detail[1]).first();if(!finding)fail('Finding not found',404);
-  if(request.method==='GET'){const [subjects,versions,messages]=await Promise.all([env.DB.prepare('SELECT * FROM monitoring_subjects WHERE workspace_id=? AND finding_id=? AND finding_revision=? ORDER BY rowid').bind(workspaceId,finding.id,finding.revision).all(),env.DB.prepare('SELECT revision,event_json,created_at FROM monitoring_finding_versions WHERE workspace_id=? AND finding_id=? ORDER BY revision DESC LIMIT 20').bind(workspaceId,finding.id).all(),env.DB.prepare('SELECT * FROM monitoring_messages WHERE workspace_id=? AND finding_id=? ORDER BY created_at DESC LIMIT 20').bind(workspaceId,finding.id).all()]);const findingConfig=await readMonitor(env,workspaceId,finding.monitor_id||'legacy');return json({selectedTemplateId:Model.normalizeWorkflow(parseMonitoring(findingConfig?.workflow_json)).templateId,finding:{...finding,event:parseMonitoring(finding.event_json),assessment:parseMonitoring(finding.assessment_json)},subjects:subjects.results.map(s=>({...s,review:parseMonitoring(s.review_json)})),versions:versions.results,messages:messages.results},200,cors);}
+  if(request.method==='GET'){const [subjects,versions,messages]=await Promise.all([env.DB.prepare('SELECT * FROM monitoring_subjects WHERE workspace_id=? AND finding_id=? AND finding_revision=? ORDER BY rowid').bind(workspaceId,finding.id,finding.revision).all(),env.DB.prepare('SELECT revision,event_json,created_at FROM monitoring_finding_versions WHERE workspace_id=? AND finding_id=? ORDER BY revision DESC LIMIT 20').bind(workspaceId,finding.id).all(),env.DB.prepare('SELECT * FROM monitoring_messages WHERE workspace_id=? AND finding_id=? ORDER BY created_at DESC LIMIT 20').bind(workspaceId,finding.id).all()]);const findingConfig=await readMonitor(env,workspaceId,finding.monitor_id||'legacy');const workflow=Model.normalizeWorkflow(parseMonitoring(findingConfig?.workflow_json));return json({internalOnly:!!workflow.radar&&workflow.purpose==='court',selectedTemplateId:workflow.templateId,finding:{...finding,event:parseMonitoring(finding.event_json),assessment:parseMonitoring(finding.assessment_json)},subjects:subjects.results.map(s=>({...s,review:parseMonitoring(s.review_json)})),versions:versions.results,messages:messages.results},200,cors);}
   if(request.method==='PATCH'){const input=await body(request);if(input.revision!==finding.revision||!['new','reviewed','dismissed'].includes(input.status))fail('Finding changed; reopen it before reviewing.');await messageBatch(env,context,[env.DB.prepare('UPDATE monitoring_findings SET status=? WHERE workspace_id=? AND id=?').bind(input.status,workspaceId,finding.id),...(finding.monitor_id==='legacy'&&finding.purpose==='signals'?[env.DB.prepare('UPDATE market_monitoring_alerts SET status=? WHERE workspace_id=? AND source_url=?').bind(input.status==='reviewed'?'read':input.status,workspaceId,finding.source_url)]:[]),...(input.status==='dismissed'?[env.DB.prepare("UPDATE monitoring_messages SET status='held',error_code='finding_dismissed',revision=revision+1 WHERE workspace_id=? AND finding_id=? AND status IN ('draft','approved')").bind(workspaceId,finding.id)]:[])],[rowAssertion(env,'monitoring_findings',finding)]);return json({updated:true},200,cors);}
  }
  if(role!=='owner')fail('Only the workspace owner can review contacts or approve messages',403);
@@ -95,6 +132,7 @@ export async function handleMonitoringInbox(request,env,scope,cors={}){
   const input=await body(request),subject=await env.DB.prepare('SELECT * FROM monitoring_subjects WHERE workspace_id=? AND id=?').bind(workspaceId,subjectMatch[1]).first();if(!subject)fail('Subject not found',404);
   const finding=await env.DB.prepare('SELECT * FROM monitoring_findings WHERE workspace_id=? AND id=?').bind(workspaceId,subject.finding_id).first(),event=parseMonitoring(finding.event_json);
   if(input.revision!==subject.revision||input.findingRevision!==finding.revision||subject.finding_revision!==finding.revision)fail('Source facts changed. Reopen this finding.');
+  if(finding.purpose==='court'&&parseMonitoring((await readMonitor(env,workspaceId,finding.monitor_id))?.workflow_json).radar)fail('Court monitoring is for internal review only.');
   if(subject.kind==='unresolved'||event.sensitive||event.subjects?.some(s=>s.anonymized)||event.access!=='read')fail('The source or identity needs further review; contact preparation is held.');
   const email=String(input.email||'').trim().toLowerCase(),source=Model.publicUrl(input.contactSourceUrl);if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||!source||input.identityConfirmed!==true||input.contactPermitted!==true||subject.kind==='person'&&input.publicationReviewed!==true)fail('Confirm the exact identity, published contact source and contact permission first.');
   const review={...parseMonitoring(subject.review_json),identityConfirmed:true,contactPermitted:true,publicationReviewed:input.publicationReviewed===true,contactSourceUrl:source,reviewedBy:userId,reviewedAt:new Date().toISOString()};
@@ -104,9 +142,10 @@ export async function handleMonitoringInbox(request,env,scope,cors={}){
  if(prepare&&request.method==='POST'){
   const input=await body(request),subject=await env.DB.prepare('SELECT * FROM monitoring_subjects WHERE workspace_id=? AND id=? AND finding_id=?').bind(workspaceId,input.subjectId||'',prepare[1]).first();if(!subject)fail('Subject not found',404);
   const finding=await env.DB.prepare('SELECT * FROM monitoring_findings WHERE workspace_id=? AND id=?').bind(workspaceId,prepare[1]).first(),config=await readMonitor(env,workspaceId,finding.monitor_id||'legacy'),owned=await monitoringWorkspace(env,workspaceId),workflow=Model.normalizeWorkflow(parseMonitoring(config?.workflow_json)),template=monitoringTemplate(owned.payload,input.templateId),event=parseMonitoring(finding.event_json);
+  if(workflow.radar&&workflow.purpose==='court')fail('Court monitoring is for internal review only.');
   if(workflow.messageMode==='alerts')fail('Select draft or automatic message mode in monitoring settings first.');if(!template)fail('Choose a saved personal format in Messages.');
   if(input.findingRevision!==finding.revision||input.subjectRevision!==subject.revision)fail('Finding or recipient changed. Reload before preparing.');
-  const rendered=renderMonitoringTemplate(template,owned,subject,event);
+  const rendered=renderMonitoringTemplate(template,owned,subject,event,workflow);
   if(rendered.missingFields.length)fail('This format needs factual values: '+rendered.missingFields.join(', '));
   const message={id:'MM-'+crypto.randomUUID(),workspace_id:workspaceId,monitor_id:finding.monitor_id||'legacy',finding_id:finding.id,subject_id:subject.id,finding_revision:finding.revision,subject_revision:subject.revision,config_revision:config.revision,template_id:template.id,template_hash:await sha256(JSON.stringify(template)),workspace_version:owned.row.version,recipient:subject.email,subject:rendered.subject,body:rendered.body,status:'draft',revision:1,prepared_by:userId};
   const authority=await currentMonitoringAuthority(env,message),columns=Object.keys(message);await messageBatch(env,context,[env.DB.prepare(`INSERT INTO monitoring_messages(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')})`).bind(...columns.map(k=>message[k]))],authority.assertions);return json({message},200,cors);
@@ -120,4 +159,60 @@ export async function handleMonitoringInbox(request,env,scope,cors={}){
  }
  fail('Monitoring inbox route not found',404);
  }catch(cause){return json({error:String(cause.message||'Monitoring inbox failed').slice(0,500)},cause.status||(/MESSAGE_|malformed JSON/.test(cause.message)?409:500),cors);}
+}
+
+// An owner may bind one permitted business mailbox to one named monitor.
+// The server pins the sender and template at activation. A changed pin fails
+// closed. No auto approval for people, case parties, tenders or indexed pages.
+function allowedBusiness(r){
+ if(!r.organization||!r.permissionUrl||!r.permissionUrl.startsWith('https://')||!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(r.recipient))return false;
+ return sameDomain(r.permissionUrl,r.recipient);
+}
+function sameDomain(url,email){
+ try{return new URL(url).hostname.toLowerCase().replace(/^www\./,'')===email.split('@')[1];}catch{return false;}
+}
+const senderFacts=owned=>{
+ const studio=Model.messageStudio(owned.payload);
+ return {sender:studio.essentials?.sender||'',company:studio.essentials?.company||owned.payload.main?.profile?.companyName||'',offer:studio.essentials?.offer||''};
+};
+export async function radarBinding(env,workspaceId,workflow,owned,userId){
+ const r=workflow.radar,template=monitoringTemplate(owned.payload,workflow.templateId);
+ if(!allowedBusiness(r)||!['hiring','custom'].includes(workflow.purpose)||workflow.readMode!=='page'||workflow.messageMode!=='automatic'||!template||!workflow.queryTerms.length)fail('Choose a public organization page, matching terms, permitted business email, contact source and personal format.');
+ if(!automaticGmailDeliveryEnabled(env))fail('Automatic Gmail delivery is unavailable. Use reviewed drafts.');
+ const connection=await env.DB.prepare("SELECT * FROM gmail_connections WHERE workspace_id=? AND status='connected'").bind(workspaceId).first();
+ if(!connection||connection.user_id!==userId)fail('Connect the owner’s Gmail account before enabling this rule.');
+ const pin=await sha256(JSON.stringify([userId,template,senderFacts(owned),await monitoringConnectionHash(connection)]));
+ return {pin,connection,template};
+}
+function allowedMatch(event,workflow){
+ const r=workflow.radar,org=event.subjects[0];
+ return event.access==='read'&&event.reference&&event.subjects.length===1&&org.kind==='organization'&&!org.anonymized&&
+  org.name.toLowerCase()===r.organization.toLowerCase()&&sameDomain(event.sourceUrl,r.recipient)&&
+  event.sourceUrl.startsWith('https://')&&(!org.website||sameDomain(org.website,r.recipient))&&
+  !event.fields.caseNumber&&!event.fields.tenderId&&!event.sensitive&&
+  !/claimant|defendant|respondent|court notice|court hearing|prasītājs|atbildētājs|tiesas sēde|krimināl|plaintiff/i.test(event.bodyText)&&
+  [event.title,event.reference,event.fields.jobRole].every(v=>!/(?:https?:|www\.|@|[<>{}\r\n]|\p{Cf})/iu.test(v||''));
+}
+async function planRadarMessage(env,context,event,assessment,previous){
+ const {workflow,owned,creator,enabled,scheduled}=context,rule=workflow.radar;
+ if(!assessment.meetsThreshold||workflow.messageMode==='alerts'||workflow.purpose==='court')return null;
+ const template=monitoringTemplate(owned.payload,workflow.templateId),subject=event.subjects[0];
+ if(!template||event.subjects.length!==1||subject.kind!=='organization'){
+  assessment.gaps.push('Select a personal format and verify a single organization in the inbox');return null;
+ }
+ const rendered=renderMonitoringTemplate(template,owned,subject,event,workflow);
+ if(rendered.missingFields.length){assessment.gaps.push('Missing template fields: '+rendered.missingFields.join(', '));return null;}
+ assessment.draftPreview={subject:rendered.subject,body:rendered.body};
+ if(!rule.auto||!enabled||!scheduled||previous||!allowedMatch(event,workflow)){
+  assessment.gaps.push('Review the draft and contact permission before delivery');return null;
+ }
+ const {workspaceId,monitorId}=context;
+ const row=await readMonitor(env,workspaceId,monitorId);
+ const pin=parseMonitoring(row?.workflow_json).radarPin;
+ let authority;
+ try{authority=await radarBinding(env,workspaceId,workflow,owned,creator);}
+ catch{assessment.gaps.push('Review the automatic rule and mailbox');return null;}
+ if(!pin||authority.pin!==pin){assessment.gaps.push('Format, mailbox or sender changed. Reapprove the monitor.');return null;}
+ assessment.contactReadiness='owner_rule';
+ return {...authority,rendered,recipient:rule.recipient,permissionUrl:rule.permissionUrl};
 }
