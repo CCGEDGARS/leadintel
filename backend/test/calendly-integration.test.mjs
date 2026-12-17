@@ -100,3 +100,64 @@ sqliteTest('owner connection verifies Calendly, registers the webhook, and store
     const subscription=seen.find(item=>item.url.endsWith('/webhook_subscriptions'));const posted=JSON.parse(subscription.options.body);assert.deepEqual(posted.events,['invitee.created','invitee.canceled']);assert.equal(posted.scope,'user');assert.match(posted.url,/\/api\/webhooks\/calendly\/w1\//);assert.equal(posted.url.includes(personalAccessToken),false);
   }finally{globalThis.fetch=originalFetch;}
 });
+
+sqliteTest('an unmatched booking stays unmatched on replay even after outreach data changes',async()=>{
+ const env=await fixture(),body=webhook();
+ body.payload.email='unmatched@example.com';
+ const submit=()=>processCalendlyWebhook(env,{workspaceId:'w1',secret:'webhook-secret',body:structuredClone(body)});
+ try{
+  assert.equal((await submit()).matched,false);
+  env.DB.raw.exec("UPDATE outreach_automation_sequences SET recipient='unmatched@example.com' WHERE id='s1'");
+  const replay=await submit();
+  assert.equal(replay.duplicate,true);assert.equal(replay.matched,false);
+  assert.equal(env.DB.raw.prepare("SELECT status FROM outreach_automation_sequences WHERE id='s1'").get().status,'active');
+  assert.equal(env.DB.raw.prepare("SELECT count(*) n FROM crm_activities").get().n,0);
+ }finally{env.DB.raw.close();}
+});
+sqliteTest('simultaneous booking receipts return exactly one first acceptance and one audit event',async()=>{
+ const env=await fixture(),submit=()=>processCalendlyWebhook(env,{workspaceId:'w1',secret:'webhook-secret',body:webhook()});
+ try{
+  // Exercise the same concurrent read before either request has recorded a receipt.
+  const prepare=env.DB.prepare.bind(env.DB);
+  let readers=0,release;
+  const gate=new Promise(resolve=>release=resolve);
+  env.DB.prepare=sql=>{
+   const statement=prepare(sql);
+   if(/SELECT .*FROM calendly_webhook_events WHERE id=/i.test(sql)){
+    const first=statement.first.bind(statement);
+    statement.first=async()=>{const result=await first();if(++readers===2)release();await gate;return result;};
+   }
+   return statement;
+  };
+  const results=await Promise.all([submit(),submit()]);
+  assert.deepEqual(results.map(r=>r.duplicate).sort(),[false,true]);
+  assert.ok(results.every(r=>r.matched===true));
+  assert.equal(env.DB.raw.prepare("SELECT count(*) n FROM audit_events WHERE event_type='calendly.meeting_booked'").get().n,1);
+  assert.equal(env.DB.raw.prepare("SELECT count(*) n FROM crm_activities WHERE activity_type='meeting.booked'").get().n,1);
+  assert.equal(env.DB.raw.prepare("SELECT count(*) n FROM calendly_webhook_events").get().n,1);
+ }finally{env.DB.raw.close();}
+});
+sqliteTest('a CRM stage advanced during booking processing cannot be moved backwards',async()=>{
+ const env=await fixture(),prepare=env.DB.prepare.bind(env.DB);
+ try{
+  env.DB.prepare=sql=>{
+   if(sql.includes("UPDATE crm_companies SET pipeline_stage='Meeting'"))env.DB.raw.exec("UPDATE crm_companies SET pipeline_stage='Won' WHERE id='c1'");
+   return prepare(sql);
+  };
+  const result=await processCalendlyWebhook(env,{workspaceId:'w1',secret:'webhook-secret',body:webhook()});
+  assert.equal(result.matched,true);assert.equal(env.DB.raw.prepare("SELECT pipeline_stage FROM crm_companies WHERE id='c1'").get().pipeline_stage,'Won');
+  assert.equal(env.DB.raw.prepare("SELECT status FROM outreach_automation_sequences WHERE id='s1'").get().status,'cancelled');
+ }finally{env.DB.raw.close();}
+});
+sqliteTest('a missing sender timestamp cannot generate a different event on redelivery',async()=>{
+ const env=await fixture(),body=webhook();
+ delete body.created_at;
+ try{
+  const args={workspaceId:'w1',secret:'webhook-secret',body};
+  assert.equal((await processCalendlyWebhook(env,args)).duplicate,false);
+  await new Promise(resolve=>setTimeout(resolve,10));
+  const replay=await processCalendlyWebhook(env,args);
+  assert.equal(replay.duplicate,true);assert.equal(replay.matched,true);
+  assert.equal(env.DB.raw.prepare("SELECT count(*) n FROM crm_activities").get().n,1);
+ }finally{env.DB.raw.close();}
+});
