@@ -49,10 +49,10 @@ const cyrillic=new Set(['ru','kk','uk','bg']);
 // Shared Han characters are neutral. A name or one repeated character should
 // not outweigh the rest of the text. Do not convert any of the original copy.
 const hanVariants={
- 'zh-CN':'贵关厂发国业门扩设项请与为这会进开产计备资联络时机组织话场购运应贸务销长见兴书对团区动',
- 'zh-TW':'貴關廠發國業門擴設項請與為這會進開產計備資聯絡時機組織話場購運應貿務銷長見興書對團區動'
+ 'zh-CN':'贵关厂发国业门扩设项请与为这会进开产计备资联络时机组织话场购运应贸务销长见兴书对团区动间简吗询谢议沟电过还将让们来后点谈',
+ 'zh-TW':'貴關廠發國業門擴設項請與為這會進開產計備資聯絡時機組織話場購運應貿務銷長見興書對團區動間簡嗎詢謝議溝電過還將讓們來後點談'
 };
-const closeLanguages={no:'da',da:'no',cs:'sk',sk:'cs'};
+const closeLanguages={no:'da',da:'no',cs:'sk',sk:'cs',sl:'hr',hr:'sl',lv:'lt',lt:'lv',uk:'ru',ru:'uk'};
 function conflictingHan(code,text){
  const distinct=new Set(text);
  const count=key=>[...hanVariants[key]].filter(letter=>distinct.has(letter)).length;
@@ -66,6 +66,12 @@ function evidence(code,text){
  // A conflicting language gets the same weight as the requested one.
  if(/[әғқңөұүһ]/u.test(normalized))scores.kk+=2;
  if(/[їєґ]/u.test(normalized)||(scores.uk>=2&&/і/u.test(normalized)))scores.uk+=2;
+ // Shared greetings need a second clue. A foreign name alone does not
+ // decide between Baltic languages in an otherwise unrelated sentence.
+ if(code==='lv'||code==='lt'){
+  if(/[āēīļķņģ]/u.test(normalized))scores.lv+=2;
+  if(/[ąęėįų]/u.test(normalized))scores.lt+=2;
+ }
  const dominant=Math.max(...Object.values(scores));
  const foreignScript=/[\p{Script=Cyrillic}\p{Script=Han}\p{Script=Greek}]{3}/u.test(normalized);
  if(code.startsWith('zh')||code==='el'){
@@ -75,13 +81,13 @@ function evidence(code,text){
   return matches.test(normalized)?1:foreignScript?-1:0;
  }
  if(foreignScript&&!cyrillic.has(code))return -1;
- if(code==='lv'&&/[āēīūļķņģ]/u.test(normalized))scores.lv+=2;
  const own=scores[code]||0;
  // When the languages share most function words, even a one-word lead
  // can distinguish them. A lone company or product name is inconclusive.
  const related=scores[closeLanguages[code]];
  if(related>=2&&related>own)return -1;
  if(dominant>=2&&dominant>=own+2)return -1;
+ if(related===own)return 0;
  if(own>=2||own===1&&dominant===1&&tokens.size>=2)return 1;
  return 0;
 }

@@ -4,7 +4,7 @@ What broke, why, and how it was fixed. Newest first. Started 6 December 2026; ol
 
 ## 2026-12-17 — [Hold conflicting Radar drafts across closely related languages](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-language-overlap)
 
-The first language check missed eight of 812 deliberately mismatched pairs in a controlled set of 29 introductions. Shared words were counted as strong evidence, a Cyrillic letter counted for two languages, and any Han text was accepted for either Chinese writing system.
+The first language check missed eight of 812 deliberately mismatched pairs in a controlled set of 29 introductions. A second set of short invitations exposed six more mismatches in 812 checks, including Lithuanian accepted as Latvian. Shared words were counted as strong evidence, a Cyrillic letter counted for two languages, and any Han text was accepted for either Chinese writing system.
 
 ## 2026-12-17 — [Retry one failed Radar draft from saved evidence](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-owner-retry)
 

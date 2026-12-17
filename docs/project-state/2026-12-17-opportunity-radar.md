@@ -44,7 +44,7 @@ The existing run snapshot and assessment JSON carry the reservation. No schema m
 
 ## Hold conflicting Radar drafts across closely related languages
 
-The first language check missed eight of 812 deliberately mismatched pairs in a controlled set of 29 introductions. Shared words were counted as strong evidence, a Cyrillic letter counted for two languages, and any Han text was accepted for either Chinese writing system.
+The first language check missed eight of 812 deliberately mismatched pairs in a controlled set of 29 introductions. A second set of short invitations exposed six more mismatches in 812 checks, including Lithuanian accepted as Latvian. Shared words were counted as strong evidence, a Cyrillic letter counted for two languages, and any Han text was accepted for either Chinese writing system.
 
 Check distinguishing words alongside shared vocabulary. Compare Cyrillic clues for all candidates, and check for several different conflicting Chinese characters before holding a draft. Keep shared proper names intact. Test every direction against the same examples. No translation call, message rewrite or change to approved openings.
 

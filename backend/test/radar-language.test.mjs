@@ -63,15 +63,47 @@ test('Radar keeps the requested language across the full Messages catalogue',()=
  'zh-CN':'我看到了贵公司关于在瑞典新建工厂的公告。',
  'zh-TW':'我看到了貴公司關於在瑞典新建工廠的公告。'
  };
+ const invitations={
+ lv:'Labdien! Vai jums būtu laiks nelielai sarunai nākamnedēļ?',
+ lt:'Sveiki, ar galėtume trumpai pasikalbėti kitą savaitę?',
+ et:'Tere! Kas saaksime järgmisel nädalal lühidalt rääkida?',
+ en:'Would you be open to a short call next week?',
+ da:'Hej, har I tid til en kort samtale i næste uge?',
+ no:'Hei, har dere tid til en kort samtale neste uke?',
+ sv:'Hej, har ni tid för ett kort samtal nästa vecka?',
+ de:'Guten Tag, hätten Sie nächste Woche Zeit für ein kurzes Gespräch?',
+ fi:'Hei, olisiko teillä aikaa lyhyeen keskusteluun ensi viikolla?',
+ pl:'Dzień dobry, czy mają Państwo czas na krótką rozmowę w przyszłym tygodniu?',
+ fr:'Bonjour, auriez-vous un moment pour un bref échange la semaine prochaine ?',
+ es:'Hola, ¿tendría tiempo para una breve llamada la próxima semana?',
+ it:'Buongiorno, avrebbe tempo per una breve telefonata la prossima settimana?',
+ pt:'Olá, teria tempo para uma breve conversa na próxima semana?',
+ nl:'Hallo, heeft u volgende week tijd voor een kort gesprek?',
+ cs:'Dobrý den, měli byste příští týden čas na krátký rozhovor?',
+ sk:'Dobrý deň, mali by ste budúci týždeň čas na krátky rozhovor?',
+ ro:'Bună ziua, ați avea timp pentru o scurtă discuție săptămâna viitoare?',
+ hr:'Dobar dan, imate li vremena za kratak razgovor sljedeći tjedan?',
+ sl:'Dober dan, ali imate prihodnji teden čas za kratek pogovor?',
+ hu:'Üdvözlöm, lenne ideje egy rövid beszélgetésre a jövő héten?',
+ tr:'Merhaba, gelecek hafta kısa bir görüşme için vaktiniz var mı?',
+ el:'Καλημέρα, θα είχατε χρόνο για μια σύντομη συζήτηση την επόμενη εβδομάδα;',
+ bg:'Здравейте, имате ли време за кратък разговор следващата седмица?',
+ uk:'Добрий день! Чи матимете ви час для короткої розмови наступного тижня?',
+ ru:'Добрый день! У вас будет время для короткой беседы на следующей неделе?',
+ kk:'Сәлеметсіз бе, келесі аптада қысқаша сөйлесуге уақытыңыз бар ма?',
+ 'zh-CN':'您好，下周有时间简短交流一下吗？',
+ 'zh-TW':'您好，下週有時間簡短交流一下嗎？'
+ };
  const codes=Object.keys(samples);
+ assert.deepEqual(Object.keys(invitations).sort(),[...codes].sort());
  assert.deepEqual(codes.sort(),Object.keys(Translations.languages).sort());
  const conflicts=[];
  for(const code of codes){
   const target=radarLanguage(code);
   assert.equal(target?.code,code);
-  for(const [language,intro] of Object.entries(samples)){
+  for(const set of [samples,invitations])for(const [language,intro] of Object.entries(set)){
    const accepted=checkDraftLanguage(target,{intro});
-   if(accepted!==(language===code))conflicts.push({code,language,accepted});
+   if(accepted!==(language===code))conflicts.push({code,language,accepted,intro});
   }
  }
  assert.deepEqual(conflicts,[]);
@@ -83,4 +115,10 @@ test('a shared name does not override the writing system of an entire sentence',
  for(const target of [traditional,simplified,radarLanguage('el')]){
   assert.equal(checkDraftLanguage(target,{intro:'We noticed your announcement at 公司 and Ελλάδα.'}),false);
  }
+});
+
+test('a shared greeting by itself cannot verify a Baltic language',()=>{
+ for(const locale of ['lv','lt'])assert.equal(checkDraftLanguage(radarLanguage(locale),{intro:'Sveiki, Anna!'}),false);
+ assert.equal(checkDraftLanguage(radarLanguage('lv'),{intro:'Labdien, vai varam aprunāties par sadarbību ar UAB Rūta?'}),true);
+ assert.equal(checkDraftLanguage(radarLanguage('lt'),{intro:'Sveiki, ar galėtume aptarti jūsų projektą?'}),true);
 });
