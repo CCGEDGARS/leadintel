@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-17 — [Hold conflicting Radar drafts across closely related languages](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-language-overlap)
+
+Check distinguishing words alongside shared vocabulary. Compare Cyrillic clues for all candidates, and check for several different conflicting Chinese characters before holding a draft. Keep shared proper names intact. Test every direction against the same examples. No translation call, message rewrite or change to approved openings.
+
 ## 2026-12-17 — [Retry one failed Radar draft from saved evidence](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-owner-retry)
 
 Only the monitor owner can confirm one retry on an eligible reviewed-mode finding. Recheck freshness, Strategy, format, role and monitor revision, then reserve the attempt and existing daily allowance atomically. Persist the claim before calling. Interrupted or failed requests still count. A writing-only receipt appears in monitor history and never advances the source cursor or resets source health. No additional source reads, recipient changes or sending.

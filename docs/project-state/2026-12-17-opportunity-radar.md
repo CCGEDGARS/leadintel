@@ -41,3 +41,11 @@ On 59eef604 a failed writing request became a permanent hold. A later source che
 Only the monitor owner can confirm one retry on an eligible reviewed-mode finding. Recheck freshness, Strategy, format, role and monitor revision, then reserve the attempt and existing daily allowance atomically. Persist the claim before calling. Interrupted or failed requests still count. A writing-only receipt appears in monitor history and never advances the source cursor or resets source health. No additional source reads, recipient changes or sending.
 
 The existing run snapshot and assessment JSON carry the reservation. No schema migration. The tests cover concurrency, a changed format, refusal, pausing, a repeated failure, daily limits and reopening. To roll back, pause affected monitors, preserve receipts and revert the change. Recheck source coverage before restarting on an older build, since it cannot distinguish writing-only history.
+
+## Hold conflicting Radar drafts across closely related languages
+
+The first language check missed eight of 812 deliberately mismatched pairs in a controlled set of 29 introductions. Shared words were counted as strong evidence, a Cyrillic letter counted for two languages, and any Han text was accepted for either Chinese writing system.
+
+Check distinguishing words alongside shared vocabulary. Compare Cyrillic clues for all candidates, and check for several different conflicting Chinese characters before holding a draft. Keep shared proper names intact. Test every direction against the same examples. No translation call, message rewrite or change to approved openings.
+
+The examples are synthetic regression cases. They cannot establish accuracy on unseen text. A short passage with only shared words or characters can still be ambiguous. Revert this follow-up for rollback.

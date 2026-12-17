@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-17 — [Hold conflicting Radar drafts across closely related languages](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-language-overlap)
+
+The first language check missed eight of 812 deliberately mismatched pairs in a controlled set of 29 introductions. Shared words were counted as strong evidence, a Cyrillic letter counted for two languages, and any Han text was accepted for either Chinese writing system.
+
 ## 2026-12-17 — [Retry one failed Radar draft from saved evidence](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-owner-retry)
 
 On 59eef604 a failed writing request became a permanent hold. A later source check returned the old error. Automatically repeating that call could spend credits on every check.
