@@ -23,8 +23,18 @@ test('market research preview and the Companies budget line show credits, and mi
   for(const source of [app,ui])assert.match(source,/globalThis\.LeadIntelAttention\?\.providerStatus\?\.\(\)/,'the plan comes from the cached services status, never from a new paid call');
 });
 
-test('the Companies estimate is redrawn when the first provider status arrives, so the plan and minutes appear',()=>{
-  const centre=read('attention-centre.js'),ui=read('discovery-ui.js');
-  assert.match(centre,/lastProviderStatus=\{ai,services,workspaceId,checkedAt:Date\.now\(\)\};try\{root\.dispatchEvent\(new root\.CustomEvent\('leadintel:provider-status'/);
-  assert.match(ui,/window\.addEventListener\('leadintel:provider-status',\(\)=>\{try\{renderDiscoveryEstimate\(\);\}catch\{\}\}\)/);
+test('the Companies estimate is redrawn from the first service response without another provider call',async()=>{
+  const vm=require('node:vm'),f=require('./helpers/provider-status-fixture.cjs')();
+  const ui=read('discovery-ui.js'),cost={textContent:''};
+  const ctx={window:f.window,LeadIntelAttention:f.api,LeadIntelFirecrawlPlan:require('../firecrawl-plan.js'),
+    LeadIntelDiscovery:require('../discovery-engine.js'),loadMeta:()=>({}),selectedDiscoveryTarget:()=>10,
+    selectedTargets:()=>[],$:id=>id==='discovery-cost-estimate'?cost:null};
+  vm.runInNewContext(ui.slice(ui.indexOf('function boundedDiscoveryCallLimit('),ui.indexOf('function renderDiscoveryFocus(')),ctx);
+  ctx.renderDiscoveryEstimate();
+  assert.match(cost.textContent,/Firecrawl/);
+  assert.doesNotMatch(cost.textContent,/Hobby/);
+  await f.answer(0,[],[{provider:'firecrawl',configured:true,metadata:{plan_credits:5000,remaining_credits:888}}]);
+  assert.match(cost.textContent,/min on the Hobby plan/);
+  assert.match(cost.textContent,/888 remaining/);
+  assert.equal(f.requests.length,2);
 });
