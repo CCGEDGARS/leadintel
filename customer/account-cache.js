@@ -498,8 +498,25 @@
     };
     root.addEventListener?.('leadintel:server-ready',run);run();
   }
-  function complete(){root.document?.documentElement?.removeAttribute('data-account-check');}
-  function failed(cause){verified=false;root.document?.documentElement?.setAttribute('data-account-check','error');const message=root.document?.getElementById?.('account-recovery-message');if(!message)return;if(cause?.code==='browser_archive_unavailable'||cause?.name==='QuotaExceededError'){const name=ARCHIVE_ERROR_NAMES.has(cause?.name)?cause.name:'Error',phase=ARCHIVE_PHASES.has(cause?.phase)?cause.phase:'archive',category=ARCHIVE_CATEGORIES.has(cause?.category)?cause.category:'unknown';message.textContent='Your browser could not safely preserve the workspace ('+name+' / '+phase+' / '+category+'). Your local data is preserved. Keep your browser data and retry without clearing storage.';return;}const failure=root.LeadIntelServerBridge?.startupFailure;const code=String(failure?.code||cause?.code||'startup_failed').slice(0,80);const phase=String(failure?.phase||cause?.phase||'verification').slice(0,80);const path=String(failure?.requestPath||cause?.requestPath||'').slice(0,120);message.textContent='Startup check failed ('+code+' / '+phase+(path?' / '+path:'')+'). Your local data is preserved. Retry without clearing browser storage.';}
+  let waitingTimer;
+  function showRecovery(slow){
+    const doc=root.document,lv=(doc?.documentElement?.lang||root.navigator?.language||'').startsWith('lv');
+    const title=doc?.getElementById?.('account-recovery-title'),message=doc?.getElementById?.('account-recovery-message');
+    const retry=doc?.querySelector?.('#account-recovery button');
+    if(title)title.textContent=slow?(lv?'Darbvietas pārbaude vēl turpinās':'Still loading your workspace'):(lv?'Darbvieta ir mainījusies':'Workspace changed during startup');
+    if(message)message.textContent=slow?
+      (lv?'Varat pagaidīt vai mēģināt vēlreiz. Nedzēsiet pārlūka datus.':'We’re still checking your workspace. Wait or retry without clearing browser data.'):
+      (lv?'Saglabājiet izmaiņas citās cilnēs un mēģiniet vēlreiz. Lokālie dati ir saglabāti.':'Finish saving in other tabs and retry. Your local workspace has been preserved.');
+    if(retry)retry.textContent=lv?'Mēģināt vēlreiz':'Try again';
+    doc?.documentElement?.setAttribute('data-account-check','error');
+  }
+  function stopWaiting(){if(waitingTimer!==undefined)root.clearTimeout?.(waitingTimer);waitingTimer=undefined;}
+  function complete(){stopWaiting();root.document?.documentElement?.removeAttribute('data-account-check');}
+  function failed(cause){
+    stopWaiting();verified=false;
+    if(cause?.code==='workspace_changing'){showRecovery(false);return;}
+    const title=root.document?.getElementById?.('account-recovery-title');if(title)title.textContent='We couldn’t load your workspace.';
+    root.document?.documentElement?.setAttribute('data-account-check','error');const message=root.document?.getElementById?.('account-recovery-message');if(!message)return;if(cause?.code==='browser_archive_unavailable'||cause?.name==='QuotaExceededError'){const name=ARCHIVE_ERROR_NAMES.has(cause?.name)?cause.name:'Error',phase=ARCHIVE_PHASES.has(cause?.phase)?cause.phase:'archive',category=ARCHIVE_CATEGORIES.has(cause?.category)?cause.category:'unknown';message.textContent='Your browser could not safely preserve the workspace ('+name+' / '+phase+' / '+category+'). Your local data is preserved. Keep your browser data and retry without clearing storage.';return;}const failure=root.LeadIntelServerBridge?.startupFailure;const code=String(failure?.code||cause?.code||'startup_failed').slice(0,80);const phase=String(failure?.phase||cause?.phase||'verification').slice(0,80);const path=String(failure?.requestPath||cause?.requestPath||'').slice(0,120);message.textContent='Startup check failed ('+code+' / '+phase+(path?' / '+path:'')+'). Your local data is preserved. Retry without clearing browser storage.';}
   const api={localCodecVersion:2,afterVerification,prepareLocalStorageCodec,saveRecoverySnapshot,readRecoverySnapshot,publishRecoverySnapshot,readRecoveryPointer,compactRecoveryStorage,getRecoveryStorageDiagnostics,checkpoint,detach,activate,current,complete,failed,hasWorkspace:()=>Boolean(context.workspaceId),CONTEXT_KEY,ARCHIVE_PREFIX};
   root.LeadIntelAccountCache=api;
   // Protect delayed work in old tabs, even before a storage event is delivered.
@@ -532,7 +549,13 @@
   // The callback only detaches data; URL parameters never grant cache access.
   try{
     const url=new URL(root.location.href);
-    if(context.workspaceId||url.searchParams.get('auth')==='success')root.document?.documentElement?.setAttribute('data-account-check','pending');
+    if(context.workspaceId||url.searchParams.get('auth')==='success'){
+      root.document?.documentElement?.setAttribute('data-account-check','pending');
+      waitingTimer=root.setTimeout?.(()=>{
+        if(root.document?.documentElement?.getAttribute?.('data-account-check')==='pending')showRecovery(true);
+      },15000);
+      waitingTimer?.unref?.();
+    }
     if(url.searchParams.get('auth')==='success'&&url.searchParams.get('workspace_id')&&url.searchParams.get('workspace_id')!==context.workspaceId){const pending=api.pending?api.pending.then(()=>detach()):detach();if(pending&&typeof pending.then==='function'){api.pending=pending;pending.catch(failed);}}
   }catch(cause){failed(cause);}
 })(typeof globalThis!=='undefined'?globalThis:this);

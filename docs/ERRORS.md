@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-17 — [Bound workspace reloads during startup](https://github.com/CCGEDGARS/leadintel/tree/gem/workspace-startup-recovery)
+
+On 4b9423af the clean startup path could reload on each new server revision. Refusing the replacement after GET still advanced the stored baseline and made the next opening see an apparent local edit.
+
 ## 2026-12-17 — Custom Radar evidence (follow-up to #1350)
 
 A custom event headed “Investment update” matched “production facility” in the body, but the scheduled writing request omitted the sentence and Sweden. The writer received only the title, organization, role, reference and date. Added a generic-headline regression using a personal script, a quiet baseline, a repeated read and an empty delivery queue.

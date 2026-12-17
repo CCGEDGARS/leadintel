@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-17 — [Bound workspace reloads during startup](https://github.com/CCGEDGARS/leadintel/tree/gem/workspace-startup-recovery)
+
+Consume one account and workspace scoped reload marker. Stop a second moving revision before the GET snapshot and show the existing recovery control. Pending verification offers a retry after 15 seconds while the workspace stays locked. No schema change or reset.
+
 ## 2026-12-17 — Custom Radar evidence (follow-up to #1350)
 
 For reviewed custom Radar drafts only, include at most one short sentence containing the organization and a configured term. Treat it as untrusted evidence. Reject ambiguous identities and obvious contact details. Count the extra prompt in the existing reserve. No new requests, persistent fields or delivery permissions. Rollback removes this context from future drafts.
