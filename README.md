@@ -53,7 +53,13 @@ npm ci
 npm test
 ```
 
-Customer workspace:
+### Sequential backend regression check
+
+From the repository root, run `node scripts/test-baseline-check.mjs` after installing the test dependencies. To check a subset, pass paths relative to `backend/`, for example `node scripts/test-baseline-check.mjs test/danish-staff-pages.test.mjs`. Both JavaScript test extensions are included. Exit code 1 means new failures and 2 means the comparison could not be completed. Review skipped counts separately. Only a full run can rewrite the baseline with `--update`.
+
+On 17 December 2026 the previous command reported zero failures for a nonexistent file and even counted eight passing tests as zero under Node 24. It assumed the default reporter was TAP. The checker now requests TAP explicitly, verifies process completion and counts, and guards updates. See `backend/test/baseline-command.test.mjs`. This is a per-file check. Normal CI must also pass.
+
+### Customer workspace
 
 ```sh
 node --test customer/test/*.test.js
