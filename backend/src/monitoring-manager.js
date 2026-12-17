@@ -1,4 +1,5 @@
-import {suggestRadar,radarSkills,operations} from './opportunity-radar.js';
+import {suggestRadar,operations} from './opportunity-radar.js';
+import Library from '../../customer/personal-template-library.js';
 import {radarBinding} from './monitoring-inbox.js';
 import {monitorStatuses,radarOverview} from './monitoring-status.js';
 import Model from '../../customer/monitoring-model.js';
@@ -22,9 +23,6 @@ export async function handleMonitoringManager(request,env,scope,cors,services){
   try{return json(await suggestRadar(env,context,draft,state,request),200,cors);}
   catch(error){return json({error:error.code==='AI_SEARCH_PROVIDER_NOT_CONNECTED'?'Connect a research provider or enter websites manually.':error.status&&error.status<500&&!error.code?error.message:'Discovery failed or timed out. Your manual settings are unchanged. Review Connections and retry.'},error.status===400?400:409,cors);}
  }
- if(path==='/monitors/skills'&&request.method==='GET'){
-  const skills=await radarSkills(env,context);await context.guard();return json({skills},200,cors);
- }
  const owner=()=>{if(role!=='owner')fail('Only the workspace owner can manage categories',403);};
  if(path==='/categories'&&request.method==='GET'){const rows=await env.DB.prepare('SELECT * FROM monitoring_categories WHERE workspace_id=? ORDER BY archived,name').bind(workspaceId).all();return json({categories:rows.results.map(categoryView),role},200,cors);}
  const cm=path.match(/^\/categories(?:\/([^/]+))?$/);
@@ -40,7 +38,13 @@ export async function handleMonitoringManager(request,env,scope,cors,services){
  }
  if(path==='/monitors'&&request.method==='GET'){
   const legacy=await readMonitor(env,workspaceId),{results}=await env.DB.prepare('SELECT * FROM monitoring_monitors WHERE workspace_id=? ORDER BY archived,name').bind(workspaceId).all();
-  const owned=await services.strategyState(env,workspaceId).catch(()=>({approval:{current:false}}));return json({overview:await radarOverview(env,workspaceId),monitors:await monitorStatuses(env,workspaceId),role,strategyCurrent:owned.approval.current,maximumOperationsPerDueRun:results.filter(r=>r.enabled&&!r.archived).reduce((n,r)=>n+operations(monitorConfig(r)),legacy?.enabled?(legacy.research_depth==='quick'?4:12):0)},200,cors);
+  const owned=await services.strategyState(env,workspaceId).catch(()=>({approval:{current:false}}));
+  // Step 2 may be opened before the Messages module and its local store.
+  // Read the same authoritative library used by the scheduler and inbox.
+  const formats=Object.values(Library.normalize(Model.messageStudio(owned.payload||{}).myTemplates))
+   .filter(t=>!t.deleted).map(t=>role==='owner'?t:{id:t.id,name:t.name});
+  await context.guard();
+  return json({formats,overview:await radarOverview(env,workspaceId),monitors:await monitorStatuses(env,workspaceId),role,strategyCurrent:owned.approval.current,maximumOperationsPerDueRun:results.filter(r=>r.enabled&&!r.archived).reduce((n,r)=>n+operations(monitorConfig(r)),legacy?.enabled?(legacy.research_depth==='quick'?4:12):0)},200,cors);
  }
  const action=path.match(/^\/monitors\/([^/]+)\/(pause|archive|run|runs)$/);
  if(action){const row=await readMonitor(env,workspaceId,action[1]);if(!row)fail('Monitor not found',404);const ms=monitorScope(row);

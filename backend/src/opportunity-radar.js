@@ -2,18 +2,12 @@ import Model from '../../customer/monitoring-model.js';
 import {sha256} from './security.js';
 import {generateText} from './ai-provider.js';
 import {searchWorkspaceResearch,workspaceResearchRoles,researchCredential,observeSpecialist} from './ai-task-routing.js';
-import {selectWorkspaceSkillContext,WORKSPACE_SKILL_RULES} from './workspace-skill-context.js';
-import {listWorkspaceSkills} from './workspace-skill-store.js';
+import {selectWorkspaceSkillContext,assertWorkspaceSkillsCurrent,WORKSPACE_SKILL_RULES} from './workspace-skill-context.js';
 
 const clean=(value,n=160)=>String(value??'').replace(/\s+/g,' ').trim().slice(0,n);
 const fail=(message,status=409)=>{throw Object.assign(Error(message),{status});};
 const label=value=>clean(value).toLowerCase();
 export const operations=config=>Math.min(config.researchDepth==='quick'?4:12,config.workflow?.radar?.operations||12);
-
-export async function radarSkills(env,scope){
- if(!env.WRITING_REFERENCES_BUCKET)return [];
- return (await listWorkspaceSkills(env,scope)).filter(s=>s.enabled&&s.status==='Ready').map(({id,title,revision})=>({id,title,revision}));
-}
 
 // Suggestions are untrusted until the owner selects and tests a page. Generated
 // prose cannot create URLs, select recipients or grant spending authority.
@@ -45,6 +39,10 @@ export async function suggestRadar(env,context,body,state,request){
  const main=state.payload?.main||{},markets=clean(main.targetMarkets||main.profile?.targetMarkets,220);
  const purpose=Model.normalizeWorkflow(body).purpose;
  const refs=body.skillRefs||[];
+ if(refs.length){
+  const {writingReferencesEnabled}=await import('./writing-reference-routes.js');
+  if(!writingReferencesEnabled(env,workspaceId))fail('Connect workspace storage before selecting skills.',403);
+ }
  const roles=await workspaceResearchRoles(env,workspaceId,{skipPerplexity:true});
  const writer=roles.main&&await researchCredential(env,workspaceId,roles,roles.main);
  if(refs.length&&!writer)fail('Connect a writing provider to use writing skills.');
@@ -60,6 +58,7 @@ export async function suggestRadar(env,context,body,state,request){
    prompt:JSON.stringify({brief,purpose,markets,offer:clean(main.profile?.priorityOffers,300),pages:pages.map(({title,reason})=>({title,reason})),methods:skills.skills})
   }),{guard:current,signal});
   await current();
+  if(refs.length)await assertWorkspaceSkillsCurrent(env,context,refs);
   const data=JSON.parse(output.text.replace(/^.*?\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60\s*$/gi,''));
   if(!Array.isArray(data.queryTerms)||!data.queryTerms.some(x=>typeof x==='string'&&x.trim()))throw Error();
   const terms=Model.normalizeWorkflow({queryTerms:data.queryTerms.slice(0,8),excludeTerms:Array.isArray(data.excludeTerms)?data.excludeTerms.slice(0,8):[]});

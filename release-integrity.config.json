@@ -10293,7 +10293,7 @@
       "type": "text",
       "url": "/customer/",
       "status": 200,
-      "contains": ["open-opportunity-radar", "radar=20261217-v2", "Opportunity Radar"]
+      "contains": ["open-opportunity-radar", "radar=20261217-v3", "Opportunity Radar"]
     },
     {
       "id": "radar-setup-20261217",

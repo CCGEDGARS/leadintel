@@ -40,9 +40,17 @@ export async function verifyMonitoringCategories({artifactDir='/tmp/leadintel-mo
   await field('purpose').selectOption('hiring');
   await field('readMode').selectOption('page');
   await field('frequency').selectOption('six');
+  assert.ok((await request('/monitors')).formats.some(t=>t.id==='template-1'),'Expected a persisted personal format before opening Messages');
   await field('templateId').selectOption('template-1');
   await field('brief').fill('Find new jobs for welders in Denmark');
   await field('customSources').fill('https://public.example/radar');
+  await page.route('**/api/workspace-skills?*',r=>r.fulfill({json:{
+   builtIns:[{id:'built-in',title:'Clear writing',status:'Ready',revision:1,enabled:true}],
+   skills:[{id:'custom',title:'My skill',status:'Ready',revision:3,enabled:true},{id:'paused',status:'Ready',enabled:false}]
+  }}));
+  await panel.locator('[data-mm="skills"]').click();
+  await panel.locator('[data-skill-ref][value="custom"]').check();
+  assert.equal(await panel.locator('[data-skill-ref]').count(),2);
   await page.route('**/api/market-monitoring/monitors/suggest*',r=>r.fulfill({json:{
    provider:'controlled',attempts:[{}],queryTerms:['welder'],excludeTerms:['trainee'],intro:'I noticed {{jobRole}}.',
    pages:[{url:'https://public.example/radar-2',title:'Job board',reason:'Second public board'}]
@@ -68,6 +76,7 @@ export async function verifyMonitoringCategories({artifactDir='/tmp/leadintel-mo
   await page.getByText('Monitor enabled.',{exact:false}).waitFor();
   await page.context().close();
   const radar=(await request('/monitors')).monitors.find(m=>m.name==='Welder opportunities');
+  assert.deepEqual(radar.workflow.radar.skillRefs,[{id:'custom',revision:3}]);
   assert.equal(radar.workflow.radar.intervalHours,6);assert.equal(radar.customSources.length,2);
   const check=async()=>{
    f.DB.raw.prepare("UPDATE monitoring_monitors SET next_run_at='2001-01-01T00:00:00Z' WHERE id=?").run(radar.id);

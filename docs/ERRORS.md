@@ -136,3 +136,7 @@ The single worker exhausted pending pages before searching again. Concurrent wor
 The pre-Radar assessor gave a read notice with a matching phrase, named party and reference 85 points even when it was two years old or undated. Event dates could also reflect a hearing rather than the publication. A URL-based identity counted syndicated listings separately. A failed page could be indistinguishable from an empty run.
 
 New Radar monitors gate alerts by publication time, baseline and source readability independently of score. A shared organization and event reference can identify a syndicated notice. Coverage retains failures and operation counts. Regression coverage lives in backend/test/opportunity-radar.test.mjs and scripts/verify-monitoring-categories.mjs. Existing classic monitors retain their older scoring and approval contract.
+
+## 17 December 2026 — Step 2 personal template list empty before Messages loads
+
+The stronger Chromium check on feab995 found no template-1 option in the monitor editor. The selector depended on the Messages-only client module and browser storage. The manager now reads the same saved workspace formats as the scheduler and inbox. Owners can review the exact saved body at activation. The authenticated regression selects the format before visiting Messages and checks the rendered opening, subject and new reference after reopening. The writing skill selector also uses the shared catalogue so imported and built-in methods remain available together.

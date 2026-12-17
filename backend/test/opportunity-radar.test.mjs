@@ -61,7 +61,10 @@ test('paused save, reload, per-source baseline, new syndicated job, exact previe
  const f=await fixture(t),cfg=config(),other='https://board.example/vacancies';
  cfg.customSources.push(other);f.pages.set(other,'Access denied');
  const monitor=await f.start(cfg);
- const current=(await f.call('/monitors')).monitors.find(m=>m.id===monitor.id);
+ const manager=await f.call('/monitors');
+ assert.equal(manager.formats[0].id,'template-1');
+ assert.equal(manager.formats[0].body,f.main.messageStudio.myTemplates['template-1'].body);
+ const current=manager.monitors.find(m=>m.id===monitor.id);
  assert.equal(current.workflow.radar.brief,cfg.workflow.radar.brief);
  assert.equal((await f.schedule()).status,'partial');
  assert.equal((await f.call('/inbox/summary')).unread,0);
