@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-17 — Inline the inbox workspace predicate
+
+[Backend scope check](https://github.com/CCGEDGARS/leadintel/actions/runs/50057771220/job/154320339123) could not see the first entry in the dynamically joined filters. Keep workspace_id mandatory in the base SQL and append only optional filters. Same bind order, no allowlist change.
+
 ## 2026-12-17 — Radar scheduled writing budget (follow-up to #1349)
 
 Radar counted writing requests but did not distinguish prompt sizes. The SQLite regression checks that two requests at the exact daily euro boundary fit, a third is blocked, and other monitors remain independent. Missing or partial rate settings must never silently remove a configured limit.
