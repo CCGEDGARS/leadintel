@@ -147,6 +147,13 @@ test('a rejected worker patch falls back to the full body in the same save',asyn
   assert.equal(bodies.length,2,'a 422 patch rejection must resend the full body once');
   assert.ok(patchTools.isPatch(bodies[0].payload));
   assert.ok(!patchTools.isPatch(bodies[1].payload));
+  const trace=root.LeadIntelWorkspacePatchState.last;
+  assert.equal(trace.patched,false,'the accepted request was the full retry');
+  assert.equal(trace.bytes,Buffer.byteLength(JSON.stringify(bodies[1])));
+  assert.equal(trace.attempts,2);
+  assert.equal(trace.transferBytes,bodies.reduce((sum,row)=>sum+Buffer.byteLength(JSON.stringify(row)),0));
+  for(const key of ['prepareMs','networkMs','archiveMs'])assert.ok(Number.isFinite(trace[key])&&trace[key]>=0,key);
+  assert.doesNotMatch(JSON.stringify(trace),/resend|example|@|website/);
   assert.equal(budget.restoreFromSync(serverState.payload).main.website,'resend.example');
  }finally{await Promise.all(workers.map(worker=>worker.terminate()));}
 });

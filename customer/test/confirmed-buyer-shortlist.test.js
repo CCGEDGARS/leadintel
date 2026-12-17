@@ -68,3 +68,23 @@ test('malformed zero-prefixed and repeated-digit phones never qualify as confirm
   assert.equal(D.confirmedBuyerPhone(c,p),'',phone);
  }
 });
+
+test('historical titles stay on record but cannot qualify even with a confirmed contact after reload',()=>{
+ for(const title of ['Retired CEO','CEO (retired)','Previously CEO','No longer CEO','Ex-CEO','Ex‑CEO','F. d. CEO','Före detta CEO','Tidligere CEO']){
+  const c=fixture(),p={...c.people[0],title,kept:true},profile={decisionMakers:['CEO']};
+  c.people=[p];
+  const saved=JSON.stringify(c),reopened=JSON.parse(saved);
+  assert.equal(D.qualifyBuyer(p,profile,c).eligible,false,title);
+  assert.deepEqual(D.confirmedBuyerShortlist(reopened.people,profile,reopened,{confirmedContact:()=>true}).priorityIds,[],title);
+  assert.equal(JSON.stringify(reopened),saved);
+ }
+});
+test('a current-looking title cannot override a retained explicit former role from the directory',()=>{
+ const c=fixture(),profile={decisionMakers:['CEO']},p={...c.people[0],directoryTitle:'Retired CEO'};
+ assert.equal(D.qualifyBuyer(p,profile,c).eligible,false);
+ assert.deepEqual(D.rankedBuyerShortlist([p],profile,c).people,[]);
+ for(const title of ['CEO','CEO & Co-founder','Executive Director']){
+  const active={...p,title,directoryTitle:title};
+  assert.deepEqual(D.confirmedBuyerShortlist([active],{decisionMakers:[title]},c,{confirmedContact:()=>true}).priorityIds,[p.id],title);
+ }
+});

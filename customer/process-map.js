@@ -146,8 +146,20 @@ function journeyModel(availability,current){
   const state=readJourneyState();
   const journeyFocus=state.discoveryMeta.activeJourneyStage===5?'buyers':'companies';
   const quality=window.LeadIntelDiscoveryUI?.assessBuyerQuality;
-  const buyerQualityPassed=typeof quality==='function'&&[...(state.discovery.selectedProspects||[]),...(state.discovery.pipeline||[])].some(candidate=>candidate.people?.length&&candidate.peopleStatus!=='loading'&&candidate.publicContactStatus!=='loading'&&quality(candidate).passed);
-  return window.LeadIntelJourneyProgress?.buildJourneyModel?.({...state,currentStep:current,availability,journeyFocus,buyerQualityPassed,syncConflict:Boolean(window.LeadIntelServerBridge?.conflict),websiteActivated:websiteActivated(state.main)})||[];
+  // The expanded company owns the warning. A retained pipeline copy may
+  // be older than the current selection and must not clear its unmet checks.
+  const selected=state.discovery.selectedProspects||[],rows=selected.length?selected:(state.discovery.pipeline||[]);
+  const domain=value=>String(value||'').trim().toLowerCase().replace(/^www\./,'');
+  const focus=domain(state.discoveryMeta.activeBuyerCompanyDomain);
+  const buyerCandidate=(focus&&rows.find(row=>domain(row?.domain||row?.website)===focus))||(focus?rows[0]:rows.at(-1));
+  let buyerReport;
+  const buyerQualityPassed=typeof quality==='function'&&rows.some(candidate=>{
+    if(!candidate?.people?.length||candidate.peopleStatus==='loading'||candidate.publicContactStatus==='loading'||['queued','running'].includes(candidate.buyerResearchJob?.status))return false;
+    const report=quality(candidate);
+    if(candidate===buyerCandidate)buyerReport=report;
+    return report?.passed===true;
+  });
+  return window.LeadIntelJourneyProgress?.buildJourneyModel?.({...state,currentStep:current,availability,journeyFocus,buyerQualityPassed,buyerCandidate,buyerReport,syncConflict:Boolean(window.LeadIntelServerBridge?.conflict),websiteActivated:websiteActivated(state.main)})||[];
 }
 const statusLabels={'in-progress':"In progress",'not-started':"Not started",complete:"Complete",locked:"Locked"};
 function stageStatusLabel(stage){return window.LeadIntelJourneyProgress?.stageStatusLabel?.(stage)||statusLabels[stage?.status]||"Not started";}
@@ -344,7 +356,17 @@ function reviewMiniStep(stageId,itemId){
   };
   const selector=targets[stageId]?.[itemId];
   if(selector)setTimeout(()=>{
-    const target=document.querySelector(selector);if(!target||target.closest('[hidden]'))return;
+    let target=document.querySelector(selector);
+    if(stageId===5&&itemId==='buyer-quality'){
+      const expanded=document.querySelector('[data-buyer-company-expanded="true"]');
+      const panel=expanded?.querySelector(selector)||target;
+      if(panel&&!panel.closest('[hidden]')){
+        const details=panel.querySelector('details');
+        if(details)details.open=true;
+        target=panel;
+      }else target=expanded;
+    }
+    if(!target||target.closest('[hidden]'))return;
     const view=target.closest('.step-view');if(view&&!view.classList.contains('active'))return;
     for(let details=target.closest('details');details;details=details.parentElement?.closest('details'))details.open=true;
     target.scrollIntoView({behavior:'smooth',block:'center'});

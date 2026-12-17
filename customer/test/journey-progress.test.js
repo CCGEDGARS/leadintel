@@ -242,3 +242,47 @@ test('a strong-fit search goal keeps the Companies journey incomplete when check
  const model=Journey.buildJourneyModel({currentStep:5,discovery,discoveryMeta:{targetCount:2,companyGoal:'strong_fit'},availability:{5:true}});
  assert.equal(model[3].steps.find(s=>s.id==='companies').complete,false);
 });
+
+function buyerStageFor(selectedProspects,activeBuyerCompanyDomain,pipeline=[]){
+ const source=fs.readFileSync(require.resolve('../process-map.js'),'utf8'),vm=require('node:vm');
+ const state={discovery:{selectedProspects,pipeline},discoveryMeta:{activeJourneyStage:5,activeBuyerCompanyDomain},main:{}};
+ const model=vm.runInNewContext(source.slice(source.indexOf('function journeyModel('),source.indexOf('function stageStatusLabel('))+';journeyModel',{
+  readJourneyState:()=>JSON.parse(JSON.stringify(state)),websiteActivated:()=>true,
+  window:{LeadIntelJourneyProgress:Journey,LeadIntelDiscoveryUI:{assessBuyerQuality:c=>c.assessment}}
+ });
+ return model({5:true},5)[4];
+}
+test('Buyers shows the focused company’s saved research stop and never uses raw diagnostic text',()=>{
+ const candidate={domain:'focus.example',people:[{name:'Ada Example'}],assessment:{passed:false,requirements:[{id:'research',passed:false,reason:'SECRET'}]},publicResearch:{accountability:{status:'partial',stopReason:'time_budget'}}};
+ const other={...candidate,domain:'other.example',publicResearch:{}};
+ const stage=buyerStageFor([other,candidate],candidate.domain);
+ assert.match(stage.nextAction,/time limit/i);assert.match(stage.nextAction,/review/i);assert.doesNotMatch(stage.nextAction,/SECRET/);
+ assert.equal(stage.nextTarget.itemId,'buyer-quality');
+ for(const [reason,expected] of [['credit_limit',/credit/i],['provider_unavailable',/connection/i],['run_window',/time limit/i],['SECRET',/contact check/i]]){
+  candidate.publicResearch.accountability.stopReason=reason;
+  const text=buyerStageFor([other,candidate],candidate.domain).nextAction;
+  assert.match(text,expected);assert.doesNotMatch(text,/SECRET/);
+ }
+});
+test('a saved pipeline copy cannot mask a current gap or a running check for the same company',()=>{
+ const candidate={domain:'focused.example',people:[{name:'Ada Example'}],assessment:{passed:false,requirements:[{id:'official_contacts',passed:true},{id:'contacts',passed:false}]}};
+ const pipeline=[{...candidate,assessment:{passed:true}}];
+ const stage=()=>buyerStageFor([candidate],candidate.domain,pipeline);
+ assert.equal(stage().requiredComplete,false);assert.match(stage().nextAction,/email, phone or LinkedIn/i);
+ candidate.buyerResearchJob={status:'running'};assert.match(stage().nextAction,/progress/i);
+ candidate.buyerResearchProgress={connection:'unavailable'};assert.match(stage().nextAction,/status/i);
+ candidate.buyerResearchProgress={};candidate.buyerResearchJob.status='complete';
+ candidate.assessment={passed:true};assert.equal(stage().requiredComplete,true);
+ assert.equal(buyerStageFor([],null,pipeline).requiredComplete,true);
+});
+test('the quality action opens the expanded company checklist and focuses it without starting research',()=>{
+ const source=fs.readFileSync(require.resolve('../process-map.js'),'utf8'),vm=require('node:vm');
+ const details={open:false};let focused=false,opened;
+ const panel={closest:()=>null,matches:()=>false,querySelector:s=>s==='details'?details:null,scrollIntoView(){},setAttribute(){},focus(){focused=true;}};
+ const expanded={querySelector:s=>s==='.buyer-quality-supervisor'?panel:null};
+ const review=vm.runInNewContext(source.slice(source.indexOf('function reviewMiniStep('),source.indexOf('if(processMap){',source.indexOf('function reviewMiniStep(')))+';reviewMiniStep',{
+  window:{},openProcessStep:id=>opened=id,setTimeout:fn=>fn(),document:{querySelector:s=>s==='[data-buyer-company-expanded="true"]'?expanded:null}
+ });
+ review(5,'buyer-quality');
+ assert.equal(opened,5);assert.equal(details.open,true);assert.equal(focused,true);
+});

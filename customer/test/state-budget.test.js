@@ -139,7 +139,7 @@ test('capacity failure ends the saving indicator and preserves the dirty local w
  const vm=require('node:vm'),source=fs.readFileSync(path.join(__dirname,'../server-bridge.js'),'utf8');let status='',dirty=false;
  const context={SAVE_PUT_TIMEOUT_MS:40000,bridge:{session:{authenticated:true},workspace:{id:'w1'},stateVersion:3},root:{LeadIntelStateBudget:budget},readRememberedVersion:()=>3,markDirtyLocalState:()=>dirty=true,setStatus:(text,kind)=>status=kind,bundle:()=>({main:{notes:'x'.repeat(520*1024)}})};
  vm.createContext(context);vm.runInContext(source.slice(source.indexOf('  async function saveWorkspaceState('),source.indexOf('  async function reconcileServerState(')),context);
- await assert.rejects(context.saveWorkspaceState({workspaceId:'w1'}),/500 KB sync limit/);assert.equal(status,'error');assert.equal(dirty,true);
+ await assert.rejects(context.saveWorkspaceState({workspaceId:'w1',current:()=>true,queuedAt:Date.now()}),/500 KB sync limit/);assert.equal(status,'error');assert.equal(dirty,true);
 });
 
 test('compact references cannot expand into an unbounded workspace payload',()=>{
@@ -164,7 +164,7 @@ test('save-boundary failures end the saving indicator too',async()=>{
  const vm=require('node:vm'),source=fs.readFileSync(path.join(__dirname,'../server-bridge.js'),'utf8');let status='',dirty=false;
  const context={SAVE_PUT_TIMEOUT_MS:40000,bridge:{session:{authenticated:true},workspace:{id:'w1'},stateVersion:3},root:{LeadIntelStateBudget:budget},readRememberedVersion:()=>3,markDirtyLocalState:()=>dirty=true,setStatus:(text,kind)=>status=kind,bundle:()=>({main:{website:'seller.example'}}),api:async()=>{throw new Error('500 KB sync limit at the metadata boundary');}};
  vm.createContext(context);vm.runInContext(source.slice(source.indexOf('  async function saveWorkspaceState('),source.indexOf('  async function reconcileServerState(')),context);
- await assert.rejects(context.saveWorkspaceState({workspaceId:'w1'}),/500 KB sync limit/);assert.equal(status,'error');assert.equal(dirty,true);
+ await assert.rejects(context.saveWorkspaceState({workspaceId:'w1',current:()=>true,queuedAt:Date.now()}),/500 KB sync limit/);assert.equal(status,'error');assert.equal(dirty,true);
 });
 
 test('compressed recovery snapshots reject workspace mismatch and damaged encoding while reading legacy snapshots',()=>{

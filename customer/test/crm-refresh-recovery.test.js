@@ -116,3 +116,32 @@ test('Discovery initialization rebinds a retained CRM retry when server-ready oc
  vm.runInContext(source.slice(source.indexOf('function initDiscovery(){'),source.indexOf('function initDiscoveryWhenReady(')),r.ctx);r.ctx.initDiscovery();
  assert.equal(tasks.hasAction('crm-refresh:w1','retry'),true);assert.equal(tasks.get('crm-refresh:w1').status,'error');assert.equal(r.ctx.discoveryMounted,false);
 });
+
+test('only the timed-out CRM list retries once, and both fresh lists publish together',async()=>{
+ const reads={all:0,active:0};
+ let commits=0;
+ const {ctx,tasks}=runtime({list:async filters=>{
+  const part=filters.pipeline_stage||'all';
+  if(++reads[part]===1&&part==='active')throw timeout();
+  return {ok:true,companies:[{id:part}]};
+ },hydrate:()=>commits++});
+ assert.equal(await ctx.refreshCrmState(),true);
+ assert.deepEqual(reads,{all:1,active:2});assert.equal(commits,1);assert.equal(tasks.list().length,0);
+ assert.equal(ctx.crmCompanies[0].id,'all');assert.equal(ctx.crmPipeline[0].id,'active');
+});
+test('a sustained CRM timeout is bounded and keeps both cached lists',async()=>{
+ let count=0;const {ctx,tasks}=runtime({list:async()=>{count++;throw timeout();}});
+ assert.equal(await ctx.refreshCrmState(),false);assert.equal(count,4);
+ assert.equal(ctx.crmCompanies[0].id,'cached-company');assert.equal(ctx.crmPipeline[0].id,'cached-pipeline');
+ assert.equal(tasks.list().length,1);assert.equal(tasks.list()[0].status,'error');
+});
+test('CRM retries neither an authorization failure nor a late read in another account',async()=>{
+ let calls=0;
+ const r=runtime({list:async()=>{calls++;throw Object.assign(timeout(),{code:'response_body_failed',status:403});}});
+ assert.equal(await r.ctx.refreshCrmState(),false);assert.equal(calls,2);
+ calls=0;
+ const next=runtime({list:async()=>{calls++;throw timeout();}});
+ next.ctx.window.setTimeout=finish=>{next.bridge.workspace.id='different';finish();};
+ assert.equal(await next.ctx.refreshCrmState(),false);assert.equal(calls,2);
+ assert.equal(next.tasks.list().length,0);assert.equal(next.ctx.crmAvailable,true);
+});

@@ -24,8 +24,8 @@ async function requireMember(request,env,workspaceId){
   const member=await env.DB.prepare('SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=?').bind(workspaceId,user.id).first();
   return member?{user,member}:{error:'Workspace access denied',status:403};
 }
-async function audit(env,{workspaceId,userId=null,type,metadata={}}){
-  try{await env.DB.prepare(`INSERT INTO audit_events(id,workspace_id,user_id,event_type,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),workspaceId,userId,type,'workspace_calendly_integration',workspaceId,JSON.stringify(metadata)).run();}catch{}
+async function audit(env,{workspaceId,userId=null,type,metadata={},id=crypto.randomUUID()}){
+  try{await env.DB.prepare(`INSERT INTO audit_events(id,workspace_id,user_id,event_type,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?,?)`).bind(id,workspaceId,userId,type,'workspace_calendly_integration',workspaceId,JSON.stringify(metadata)).run();}catch{}
 }
 function validCalendlyApiUri(value,kind){
   let url;try{url=new URL(String(value||''));}catch{throw new Error(`Calendly ${kind} response is invalid`);}
@@ -79,25 +79,43 @@ async function insertActivity(env,{id,workspaceId,match,type,parts}){
   await env.DB.prepare(`INSERT OR IGNORE INTO crm_activities(id,workspace_id,company_id,contact_id,activity_type,channel,direction,subject,summary,metadata_json,occurred_at,created_at,actor_user_id) VALUES(?,?,?,?,?,'calendly','inbound',?,?,?, ?,CURRENT_TIMESTAMP,?)`)
     .bind(id,workspaceId,match.company_id,match.contact_id||null,type,title,title,JSON.stringify({invitee_uri:parts.inviteeUri,scheduled_event_uri:parts.scheduledEventUri,invitee_email:parts.email,automation_sequence_id:match.sequence_id}),parts.createdAt,match.created_by||null).run();
 }
+async function bookingReplay(env,workspaceId,eventId,event){
+  // Read the original decision. A new customer record with the same address
+  // cannot turn a previously unmatched event into an attributed booking.
+  const evidence=await env.DB.prepare(`SELECT metadata_json FROM audit_events
+    WHERE id=? AND workspace_id=? AND entity_type='workspace_calendly_integration'`).bind(eventId,workspaceId).first();
+  let matched=null;
+  try{
+    const original=JSON.parse(evidence?.metadata_json||'{}');
+    if(typeof original.matched==='boolean')matched=original.matched;
+  }catch{}
+  // Older receipts had random audit IDs. Only a linked activity proves a match.
+  if(matched===null){
+    const suffix=event==='invitee.created'?'booked':'cancelled';
+    if(await env.DB.prepare('SELECT id FROM crm_activities WHERE workspace_id=? AND id=?').bind(workspaceId,eventId+'-'+suffix).first())matched=true;
+  }
+  return {accepted:true,duplicate:true,matched,event};
+}
 export async function processCalendlyWebhook(env,{workspaceId,secret,body}){
   const row=await env.DB.prepare(`SELECT * FROM workspace_calendly_integrations WHERE workspace_id=? AND status='connected'`).bind(workspaceId).first();
   if(!row||!secret||!constantTimeEqual(await sha256(secret),row.webhook_secret_hash))return {accepted:false,reason:'unauthorized'};
   const parts=webhookParts(body);if(!parts)return {accepted:false,reason:'unsupported_event'};
-  const eventId=`cal-${await sha256(`${workspaceId}|${parts.event}|${parts.inviteeUri}|${parts.createdAt}`)}`;
+  const eventId=`cal-${await sha256(`${workspaceId}|${parts.event}|${parts.inviteeUri}|${clean(body.created_at,80)}`)}`;
   const duplicate=await env.DB.prepare('SELECT id FROM calendly_webhook_events WHERE id=?').bind(eventId).first();
-  if(duplicate)return {accepted:true,duplicate:true,matched:true,event:parts.event};
+  if(duplicate)return bookingReplay(env,workspaceId,eventId,parts.event);
   const match=await matchingOutreach(env,workspaceId,parts.email);
   if(match){
     if(parts.event==='invitee.created'){
       await env.DB.prepare(`UPDATE outreach_automation_queue SET status='skipped',last_error_code='meeting_booked',last_error_message='Pending automatic follow-up cancelled because a Calendly meeting was booked',updated_at=CURRENT_TIMESTAMP WHERE sequence_id IN (SELECT id FROM outreach_automation_sequences WHERE workspace_id=? AND lower(recipient)=lower(?)) AND status IN ('queued','waiting_window','blocked_limit','failed')`).bind(workspaceId,parts.email).run();
       await env.DB.prepare(`UPDATE outreach_automation_sequences SET status='cancelled',stop_reason='meeting_booked',updated_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND lower(recipient)=lower(?) AND status='active'`).bind(workspaceId,parts.email).run();
-      if(match.company_id&&!['Meeting','Proposal','Won','Lost'].includes(match.pipeline_stage))await env.DB.prepare(`UPDATE crm_companies SET pipeline_stage='Meeting',updated_at=CURRENT_TIMESTAMP WHERE id=? AND workspace_id=?`).bind(match.company_id,workspaceId).run();
+      if(match.company_id&&!['Meeting','Proposal','Won','Lost'].includes(match.pipeline_stage))await env.DB.prepare(`UPDATE crm_companies SET pipeline_stage='Meeting',updated_at=CURRENT_TIMESTAMP WHERE id=? AND workspace_id=? AND deleted_at IS NULL AND pipeline_stage IS ?`).bind(match.company_id,workspaceId,match.pipeline_stage??null).run();
       await insertActivity(env,{id:`${eventId}-booked`,workspaceId,match,type:'meeting.booked',parts});
     }else await insertActivity(env,{id:`${eventId}-cancelled`,workspaceId,match,type:'meeting.cancelled',parts});
   }
-  await env.DB.prepare(`INSERT OR IGNORE INTO calendly_webhook_events(id,workspace_id,event_type,invitee_uri,scheduled_event_uri,invitee_email,payload_json,received_at,processed_at) VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`).bind(eventId,workspaceId,parts.event,parts.inviteeUri,parts.scheduledEventUri||null,parts.email,JSON.stringify(body)).run();
+  const receipt=await env.DB.prepare(`INSERT INTO calendly_webhook_events(id,workspace_id,event_type,invitee_uri,scheduled_event_uri,invitee_email,payload_json,received_at,processed_at) VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(id) DO NOTHING`).bind(eventId,workspaceId,parts.event,parts.inviteeUri,parts.scheduledEventUri||null,parts.email,JSON.stringify(body)).run();
+  if(receipt.meta?.changes===0)return bookingReplay(env,workspaceId,eventId,parts.event);
   await env.DB.prepare(`UPDATE workspace_calendly_integrations SET last_event_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE workspace_id=?`).bind(workspaceId).run();
-  await audit(env,{workspaceId,userId:match?.created_by||null,type:parts.event==='invitee.created'?'calendly.meeting_booked':'calendly.meeting_cancelled',metadata:{matched:Boolean(match),invitee_email:parts.email,sequence_id:match?.sequence_id||null,company_id:match?.company_id||null}});
+  await audit(env,{id:eventId,workspaceId,userId:match?.created_by||null,type:parts.event==='invitee.created'?'calendly.meeting_booked':'calendly.meeting_cancelled',metadata:{matched:Boolean(match),invitee_email:parts.email,sequence_id:match?.sequence_id||null,company_id:match?.company_id||null}});
   return {accepted:true,duplicate:false,matched:Boolean(match),event:parts.event};
 }
 export async function handleCalendlyWebhook(request,env){
