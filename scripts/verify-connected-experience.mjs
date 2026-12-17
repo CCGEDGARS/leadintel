@@ -53,3 +53,4 @@ export async function verifyConnectedExperience({artifactDir='/tmp/leadintel-con
  }finally{await browser.close();await fixture.close();}
 }
 if(process.argv[1]?.endsWith('verify-connected-experience.mjs'))console.log(JSON.stringify(await verifyConnectedExperience({observeOnly:process.argv.includes('--observe'),artifactDir:process.env.LEADINTEL_EXPERIENCE_ARTIFACTS||'/tmp/leadintel-connected-experience'}),null,2));
+if(process.argv[1]?.endsWith('verify-connected-experience.mjs'))await (await import('./verify-buyer-reopen.mjs')).verifyBuyerReopen();
