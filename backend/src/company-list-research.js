@@ -1,3 +1,4 @@
+import {specialistSearches} from './company-list-specialist-search.js';
 import {allowFullResearch} from './research-strategy.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
 import {reserveReasoning,reserveGroundedSearch,settleGroundedSearch,researchPrompt,routeStageModel} from './company-list-spend.js';
@@ -647,7 +648,12 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const industrySeeds=()=>{
    if(!profilePolicy||s.round||!criteria.target?.industries?.length)return [];
    const labels=seedOrder(T.DIVISIONS.filter(d=>criteria.target.industries.includes(d.code)),criteria.profiles).map(d=>d.label),known=new Set(s.queries.map(q=>clean(q,350).toLowerCase()));
-   return labels.flatMap(label=>criteria.markets.map(market=>`largest ${label} companies in ${market} list by number of employees`)).filter(q=>!known.has(q.toLowerCase())).slice(0,4);
+   const seeds=labels.flatMap(label=>criteria.markets.map(market=>`largest ${label} companies in ${market} list by number of employees`)).filter(q=>!known.has(q.toLowerCase())).slice(0,4);
+   return specialistSearches(criteria,seeds).filter(q=>!known.has(q.toLowerCase()));
+  };
+  const firstQueries=plan=>{
+   const seeds=industrySeeds();
+   return [...seeds,...newQueries(plan,[...s.queries,...seeds])];
   };
   // An assessment that named no company: a list page hands its companies on, any other page its follow-up pages.
   // An answer that names no company, lists none and gives no gap on an ordinary page is the list-page branch taken on
@@ -896,7 +902,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     try{
      const prompt={stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,...review})=>review),round:s.round,instructions:profilePlanning+targetPlanning(criteria)};
      const plan=await laneOperation(me,'analysis','search plan',(signal,receipt)=>ask(prompt,signal,receipt,true)).catch(recoverInitialPlan);
-     const queries=[...industrySeeds(),...newQueries(plan,s.queries)];
+     const queries=firstQueries(plan);
      if(profilePolicy&&!s.round&&queries.length>1&&criteria.count>=queries.length)s.searchShares=Array(queries.length).fill(0);
      s.round++;s.roundStart={seen:s.seen.length,matches:s.results.length};s.queries.push(...queries);
      await registerDiscovery(queries[0]||'');
@@ -1044,7 +1050,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      const maxRounds=Math.max(10,Math.ceil(criteria.count/5));
      if((!criteria.runToTarget&&s.round>=maxRounds)||s.noProgressRounds>=3||s.seen.length>=4000){s.failureCode='search_exhausted';s.phase='exhausted';s.reason='The search ran out of useful new queries below the target. Saved matches passed their checks; no weaker matches were added to fill the list.';await checkpoint('incomplete');return [row.id];}
      const plan=await generate({stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,...review})=>review),round:s.round,instructions:profilePolicy?profilePlanning+targetPlanning(criteria):'Return {queries:[strings]}. Plan at most eight distinct company searches for ONLY selected signals and target markets. For Lookalike, use selected reference source-backed operations, products and relevant purchasing applications; no unrelated hiring, investment or tender requirement. Reference countries are not target markets. Use local business language and English. Diversify relevant industry subsegments and official company sites, trade associations and specialist sources. Avoid previous queries and matched companies. Resolve the supplied evidence gaps where useful. Never invent company names. Empty queries only when no further useful research is justified.'}).catch(recoverInitialPlan);
-     const queries=[...industrySeeds(),...newQueries(plan,s.queries)];
+     const queries=firstQueries(plan);
      if(profilePolicy&&!s.round&&queries.length>1&&criteria.count>=queries.length)s.searchShares=Array(queries.length).fill(0);
      s.round++;s.roundStart={seen:s.seen.length,matches:s.results.length};s.queries.push(...queries);await registerDiscovery(queries[0]||'');s.phase=queries.length||s.pending.length?'researching':'exhausted';s.reason=queries.length?(profilePolicy?'Researching your selected profiles and buying signals':'Researching your selected signals'):'No further useful queries. Completed matches are retained; review the criteria.';
      if(!queries.length)s.failureCode='search_exhausted';await checkpoint(queries.length?'running':'incomplete');if(!queries.length)return [row.id];
