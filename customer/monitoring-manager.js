@@ -40,10 +40,14 @@ function radarRules(w){
  '<small class="mm-wide">'+lang('The first successful check of each source records a baseline. Only new or changed, dated matches trigger alerts. Pages rotate within the per-check limit. Date-only notices use midnight UTC.','Pirmajā sekmīgajā pārbaudē saglabājam sākotnējo stāvokli. Paziņosim tikai par jauniem vai mainītiem ierakstiem ar datumu. Avotus pārbaudām secīgi noteiktā limita ietvaros. Ja nav norādīts laiks, izmantojam pusnakti pēc UTC.')+'</small>';
 }
 function writingControls(r){
+ const money=(key,en,lv)=>'<label>'+lang(en,lv)+'<input type="number" min="0.0001" max="99999.9999" step="0.0001" name="'+key+'" value="'+esc(r[key]??'')+'"></label>';
  const input=(key,en,lv,n)=>'<label>'+lang(en,lv)+'<input name="'+key+'" maxlength="'+n+'" value="'+esc(r[key])+'"></label>';
  return '<section class="mm-wide radar-plan" data-writing-controls><strong>'+lang('Message setup','Ziņojuma iestatījumi')+'</strong><div class="mm-grid">'+
  '<label>'+lang('How to write','Sagatavošana')+'<select name="writing">'+opts([['personalized',lang('AI-personalized template','MI personalizēta veidne')],['fixed',lang('Fixed template','Fiksēta veidne')],['original',lang('Fully AI-generated · review','MI veidots ziņojums · pārskatīt')]],r.writing)+'</select></label>'+
  '<label data-live>'+lang('AI requests per day (UTC)','MI pieprasījumi dienā (UTC)')+'<input type="number" min="1" max="25" name="aiLimit" value="'+r.aiLimit+'"></label></div>'+
+ '<details data-live'+(r.dailyEuro?' open':'')+'><summary>'+lang('Optional daily writing budget (€)','Tekstu veidošanas dienas budžets (€)')+'</summary><div class="mm-grid">'+
+ money('dailyEuro','Estimated € per UTC day','Aplēstais limits dienā (UTC), €')+money('euroRate','Highest € per million tokens','Augstākā maksa par miljonu tokenu, €')+'</div>'+
+ '<small>'+lang('Enter the higher input or output rate for your model. Scheduled writing reserves one token per UTF-8 byte plus 776 tokens, even on failure. Excludes research. This estimate cannot cap your provider bill. Clear both fields for request limits only.','Norādiet lielāko no modeļa ievades un izvades cenām. Katram plānotajam tekstam rezervē vienu tokenu par UTF-8 baitu un vēl 776 tokenus arī kļūdas gadījumā. Izpēte nav iekļauta. Aplēse neierobežo pakalpojuma sniedzēja rēķinu. Atstājiet abus laukus tukšus, lai ierobežotu tikai pieprasījumu skaitu.')+'</small></details>'+
  '<div class="mm-grid" data-live>'+input('language','Language','Valoda',40)+input('tone','Tone','Tonis',60)+input('offer','Offer for AI writing','Piedāvājums MI tekstam',400)+
  '<small>'+lang('One writing request per new scheduled match. Failed requests count. Original emails always require review.','Viens MI pieprasījums katrai jaunai atbilstībai. Arī neveiksmīgie tiek uzskaitīti. MI veidotie e-pasti ir jāpārskata.')+'</small></div>'+
  '<label data-openings>'+lang('Approved openings · one per line, up to four. AI selects one for automatic delivery.','Apstiprinātie ievadi · līdz četriem, katru savā rindā. MI izvēlas vienu automātiskai sūtīšanai.')+'<textarea name="alternatives" rows="3" placeholder="I noticed {{event}}.">'+esc(r.alternatives)+'</textarea></label>'+
@@ -138,7 +142,7 @@ function readRadar(){
  const choices=dialog.querySelector('[data-radar-skills][data-loaded]');
  const skillRefs=choices?Array.from(dialog.querySelectorAll('[data-skill-ref]:checked'),i=>({id:i.value,revision:Number(i.dataset.revision)})):r.skillRefs;
  const auto=!!field('auto')?.checked&&val('messageMode')==='automatic'&&val('readMode')==='page';
- return {radar:{version:1,writing:val('writing')||r.writing,language:val('language'),tone:val('tone'),offer:val('offer'),aiLimit:val('aiLimit')||r.aiLimit,alternatives:val('alternatives'),target:val('target'),brief:val('brief'),maxAgeHours:val('maxAgeHours'),operations:val('operations'),skillRefs,
+ return {radar:{version:1,writing:val('writing')||r.writing,language:val('language'),tone:val('tone'),offer:val('offer'),dailyEuro:val('dailyEuro'),euroRate:val('euroRate'),aiLimit:val('aiLimit')||r.aiLimit,alternatives:val('alternatives'),target:val('target'),brief:val('brief'),maxAgeHours:val('maxAgeHours'),operations:val('operations'),skillRefs,
   intervalHours:val('frequency')==='hourly'?1:val('frequency')==='six'?6:0,intro:val('intro'),auto,
   organization:auto?val('organization'):'',recipient:auto?val('recipient'):'',permissionUrl:auto?val('permissionUrl'):''}};
 }
@@ -192,7 +196,7 @@ async function suggest(){
 }
 function coverage(run){
  let rows=[];try{rows=JSON.parse(run.coverage||'[]');}catch{}
- return rows.length?'<details><summary>'+run.operations+' · AI '+Number(run.writingCalls||0)+' '+lang('operations · coverage','darbības · pārklājums')+'</summary>'+rows.map(r=>'<p class="radar-source">'+esc(r.url)+' · '+esc(r.status)+(r.baseline&&r.status==='read'?' · '+lang('baseline','sākotnējā pārbaude'):'')+'</p>').join('')+'</details>':'';
+ return rows.length?'<details><summary>'+run.operations+' · AI '+Number(run.writingCalls||0)+(run.writingMicros?' · €'+(run.writingMicros/1e6).toFixed(6)+lang(' reserved',' rezervēti'):'')+' '+lang('operations · coverage','darbības · pārklājums')+'</summary>'+rows.map(r=>'<p class="radar-source">'+esc(r.url)+' · '+esc(r.status)+(r.baseline&&r.status==='read'?' · '+lang('baseline','sākotnējā pārbaude'):'')+'</p>').join('')+'</details>':'';
 }
 async function enableMonitor(){
  if(dirty||!preview?.canActivate)throw Error('Settings changed. Test the updated page before enabling.');
@@ -207,7 +211,7 @@ async function enableMonitor(){
  const limit=Math.min(edit.researchDepth==='quick'?4:12,r?.operations||12);
  const ai=r&&r.writing!=='fixed'&&edit.workflow.messageMode!=='alerts';
  if(ai&&r.writing!=='original'&&!t)throw Error('Choose or create a personal template before enabling.');
- const budget=ai?lang(' Scheduled AI requests per UTC day, up to ',' MI pieprasījumi UTC dienā līdz ')+r.aiLimit+' · '+r.writing+' · '+r.language+' · '+r.tone+' · '+r.offer+'\n':'';
+ const budget=ai?lang(' Scheduled AI requests per UTC day, up to ',' MI pieprasījumi UTC dienā līdz ')+r.aiLimit+(r.dailyEuro?' · €'+r.dailyEuro+lang(' estimated daily at €',' dienā pēc aplēses, €')+r.euroRate+lang('/million tokens',' par miljonu tokenu'):'')+' · '+r.writing+' · '+r.language+' · '+r.tone+' · '+r.offer+'\n':'';
  const review=r?.auto?lang('I confirm permission for automatic delivery to ','Apstiprinu automātiskas sūtīšanas atļauju adresātam ')+r.organization+' · '+r.recipient+'\n'+r.permissionUrl+'\n'+t.subject+'\n'+(ai?r.alternatives:r.intro)+'\n'+t.body:lang('Sending requires an exact approval.','Sūtīšanai vajadzīgs atsevišķs apstiprinājums.');
  if(!await confirm(lang('Enable monitoring for ','Ieslēgt uzraudzību ')+edit.name+' · '+cadence(edit)+' · '+limit+lang(' Firecrawl operations maximum per check. ',' Firecrawl darbības vienā pārbaudē. ')+budget+review,'Enable monitoring',r?.auto?lang('Authorize and enable','Atļaut un ieslēgt'):'Enable schedule'))return;
  if(dirty||!preview?.canActivate)return;
@@ -226,6 +230,8 @@ function read(){const raw=Object.fromEntries(['name','readMode','frequency','res
 async function save(){
  if(edit.workflow.radar){
   if(['scriptName','scriptSubject','scriptBody'].some(k=>field(k)?.value.trim()))throw Error('Save or clear the unfinished template first.');
+  if(field('dailyEuro')&&(!['dailyEuro','euroRate'].every(k=>field(k).checkValidity())||!!field('dailyEuro').value!==!!field('euroRate').value||read().workflow.radar.dailyEuro===0))
+   throw Error(lang('Enter both positive budget values or clear both.','Ievadiet abas pozitīvās summas vai notīriet abus laukus.'));
   if(field('aiLimit')&&(!field('aiLimit').value||!field('aiLimit').checkValidity()))throw Error('Choose 1–25 AI requests per day.');
   if(field('alternatives')&&(field('alternatives').value.split('\n').length>4||field('alternatives').value.split('\n').some(x=>x.length>280)))throw Error('Use up to four openings, each up to 280 characters.');
   if(!['maxAgeHours','operations','dailyLimit','minimumScore'].every(key=>field(key).value&&field(key).checkValidity()))throw Error(lang('Review numeric limits.','Pārbaudiet skaitliskos ierobežojumus.'));

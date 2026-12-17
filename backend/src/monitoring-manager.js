@@ -49,7 +49,7 @@ export async function handleMonitoringManager(request,env,scope,cors,services){
  }
  const action=path.match(/^\/monitors\/([^/]+)\/(pause|archive|run|runs)$/);
  if(action){const row=await readMonitor(env,workspaceId,action[1]);if(!row)fail('Monitor not found',404);const ms=monitorScope(row);
-  if(action[2]==='runs'&&request.method==='GET'){const {results}=await env.DB.prepare(`SELECT id,status,query_count,source_count,alert_count,started_at,completed_at,error_message,json_extract(snapshot_json,'$.coverage') coverage,json_extract(snapshot_json,'$.operations') operations,json_extract(snapshot_json,'$.writingCalls') writingCalls FROM market_monitoring_runs WHERE workspace_id=? AND monitor_id=? ORDER BY started_at DESC,rowid DESC LIMIT 20`).bind(workspaceId,ms.id).all();return json({runs:results},200,cors);}
+  if(action[2]==='runs'&&request.method==='GET'){const {results}=await env.DB.prepare(`SELECT id,status,query_count,source_count,alert_count,started_at,completed_at,error_message,json_extract(snapshot_json,'$.coverage') coverage,json_extract(snapshot_json,'$.operations') operations,json_extract(snapshot_json,'$.writingCalls') writingCalls,json_extract(snapshot_json,'$.writingMicros') writingMicros FROM market_monitoring_runs WHERE workspace_id=? AND monitor_id=? ORDER BY started_at DESC,rowid DESC LIMIT 20`).bind(workspaceId,ms.id).all();return json({runs:results},200,cors);}
   if(action[2]==='run'&&request.method==='POST'){if(row.archived)fail('Archived monitors cannot run');return json({run:await services.run(env,row,'manual',request)},200,cors);}
   if(['pause','archive'].includes(action[2])&&request.method==='POST'){const body=await input(request);if(body.revision!==row.revision)fail('Monitor changed. Reopen it.');if(ms.id==='legacy'&&action[2]==='archive')fail('The original monitor can be paused; its settings stay in Strategy.');await messageBatch(env,context,[env.DB.prepare(`UPDATE ${ms.table} SET enabled=0,${action[2]==='archive'?'archived=1,':''}next_run_at=NULL,lease_id=NULL,lease_expires_at=NULL,revision=revision+1 WHERE ${ms.where}`).bind(...ms.args),env.DB.prepare("UPDATE monitoring_messages SET status='held',error_code='monitor_paused',revision=revision+1 WHERE workspace_id=? AND monitor_id=? AND status IN ('draft','approved')").bind(workspaceId,ms.id)],[messageRowAssertion(env.DB,ms.table,ms.where,ms.args,{revision:row.revision})]);return json({monitor:monitorConfig(await readMonitor(env,workspaceId,ms.id))},200,cors);}
  }
@@ -77,6 +77,8 @@ export async function handleMonitoringManager(request,env,scope,cors,services){
   const radar=config.workflow.radar,extraAssertions=[];
   if(previous&&parse(previous.workflow_json).radar&&!radar)fail('Reopen this Radar monitor before saving.');
   if(radar){
+   if(radar.dailyEuro===0)fail('Enter both a positive daily budget and token rate or clear both fields.',400);
+   if(radar.dailyEuro)radar.pricedWriter='';
    if(!config.workflow.queryTerms.length&&['signals','custom'].includes(config.workflow.purpose))fail('Add at least one matching phrase.',400);
    if(body.customSources.length>20||body.customSources.some(url=>!Model.publicUrl(url)))fail('Enter up to 20 public page URLs, one per line.',400);
    if(config.workflow.purpose==='court'){config.workflow.messageMode='alerts';config.workflow.nextAction='case_review';radar.intro='';}
@@ -95,7 +97,12 @@ export async function handleMonitoringManager(request,env,scope,cors,services){
       if(body.writingRevision!==chosen.revision)fail('Template changed. Reopen Radar and review it.');
       extraAssertions.push(messageRowAssertion(env.DB,'personal_script_library','workspace_id=? AND user_id=? AND id=?',[workspaceId,userId,chosen.id],{revision:chosen.revision}));
      }
-     if(!await radarWriter(env,workspaceId))fail('Select a template and connect a writing provider before enabling AI.');
+     const writer=await radarWriter(env,workspaceId);
+     if(radar.dailyEuro&&writer){
+      if(!writer.model)fail('Choose a specific writing model before setting a budget.');
+      radar.pricedWriter=writer.provider+'/'+writer.model;
+     }
+     if(!writer)fail('Select a template and connect a writing provider before enabling AI.');
     }
    }
    if(radar.intervalHours)config.frequency='daily';

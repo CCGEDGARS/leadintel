@@ -198,3 +198,27 @@ for(const mode of ['personalized','original','malformed','automatic','invalid ch
  const runs=(await f.call('/monitors/'+m.id+'/runs')).runs;
  assert.equal(runs.reduce((n,r)=>n+Number(r.writingCalls),0),1);
 });
+
+test('scheduled writer reserves failed attempts and holds on a model change',async t=>{
+ const f=await fixture(t),cfg=config(),script=await saveLibraryScript(f);
+ cfg.workflow.templateId=script.id;
+ Object.assign(cfg.workflow.radar,{writing:'personalized',aiLimit:3,dailyEuro:1,euroRate:1});
+ f.DB.raw.prepare("INSERT INTO workspace_ai_integrations(workspace_id,provider,encrypted_api_key,key_hint,model,active) VALUES('storage-w1','openai',?,'fixture','gpt-4.1-mini',1)").run(f.secret);
+ let calls=0;
+ const upstream=globalThis.fetch;
+ globalThis.fetch=async(url,options)=>{
+  if(new URL(url).hostname!=='api.openai.com')return upstream(url,options);
+  calls++;
+  return Response.json({output_text:'invalid JSON'});
+ };
+ const m=await f.start(cfg,{confirmWriting:true,writingRevision:script.revision});
+ await f.schedule();
+ f.pages.set(site,post('70'));await f.schedule();
+ assert.equal(calls,1);
+ f.DB.raw.prepare("UPDATE workspace_ai_integrations SET model='gpt-4.1' WHERE workspace_id='storage-w1' AND provider='openai'").run();
+ f.pages.set(site,post('71'));await f.schedule();
+ assert.equal(calls,1);
+ const {runs}=await f.call('/monitors/'+m.id+'/runs');
+ assert.equal(runs.filter(r=>r.writingMicros>0).length,1);
+ assert.equal(f.DB.raw.prepare('SELECT COUNT(*) n FROM monitoring_messages').get().n,0);
+});
