@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-17 — [Share the redraw when saved buyer checks finish](https://github.com/CCGEDGARS/leadintel/tree/gem/startup-buyer-render)
+
+Group only startup status reads. Refresh after their observation locks release, with a 250 ms maximum wait for slower neighbours after the first result. Active polling and explicit actions stay immediate. Check the original workspace and retained owner at flush time.
+
 ## 2026-12-17 — [Verify an opportunity before using it](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-evidence-recovery)
 
 Use shared evidence and target checks for preview, scoring and revalidation. Keep historical samples explicitly separate. Rank capped boards by publication and show partial coverage. Advance only after a fully attempted failed batch. Offer copy controls for manual drafts. Keep all existing delivery and provider permissions.

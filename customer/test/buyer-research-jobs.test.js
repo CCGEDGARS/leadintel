@@ -132,7 +132,7 @@ test('a completed job for another person cannot satisfy an explicit new selected
 function uiHarness(owner,respond){
  const fs=require('node:fs'),vm=require('node:vm'),D=require('../discovery-engine.js'),source=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
  const h=harness(respond),state={selectedProspects:[owner],candidates:[],potentialMatches:[],pipeline:[]},timers=[];let saves=0,renders=0;
- const ctx={buyerCardLayouts:new WeakMap(),buyerRecheckLayouts:new WeakSet(),window:{LeadIntelBuyerResearchJobs:h.client},discovery:state,bridge:()=>h.bridge,crmAuthenticated:()=>true,discoveryOperationContext:()=>JSON.stringify([h.bridge.workspace.id,h.bridge.session.user.id]),discoveryAccountContext:()=>h.bridge.workspace.id,companyQualificationProfile:()=>({website:'https://seller.test',decisionMakers:'COO'}),mainState:()=>({profile:{decisionMakers:'COO'}}),LeadIntelDiscovery:{...D,buyerRolesForTarget:()=> 'COO'},canonicalDomain:D.canonicalDomain,saveDiscovery:()=>saves++,renderAll(){renders++;},setTimeout:fn=>timers.push(fn),refreshBuyerProgress(){},showToast(){},selectedProspects:()=>state.selectedProspects,automaticPublicChecks:new Set(),discoveryStageOpenRevision:1,publicContactPromises:new Map(),runPublicProspectContacts:()=>{throw Error('Legacy public provider chain executed');},AbortController,Date,Map,Set,JSON,Boolean,Error};
+ const ctx={buyerCardLayouts:new WeakMap(),buyerRecheckLayouts:new WeakSet(),window:{LeadIntelBuyerResearchJobs:h.client},discovery:state,bridge:()=>h.bridge,crmAuthenticated:()=>true,discoveryOperationContext:()=>JSON.stringify([h.bridge.workspace.id,h.bridge.session.user.id]),discoveryAccountContext:()=>h.bridge.workspace.id,companyQualificationProfile:()=>({website:'https://seller.test',decisionMakers:'COO'}),mainState:()=>({profile:{decisionMakers:'COO'}}),LeadIntelDiscovery:{...D,buyerRolesForTarget:()=> 'COO'},canonicalDomain:D.canonicalDomain,saveDiscovery:()=>saves++,renderAll(){renders++;},clearTimeout,setTimeout:fn=>timers.push(fn),refreshBuyerProgress(){},showToast(){},selectedProspects:()=>state.selectedProspects,automaticPublicChecks:new Set(),discoveryStageOpenRevision:1,publicContactPromises:new Map(),runPublicProspectContacts:()=>{throw Error('Legacy public provider chain executed');},AbortController,Date,Map,Set,JSON,Boolean,Error};
  vm.createContext(ctx);
  for(const name of ['runDurableBuyerResearch','queueRestoredResearchSave','searchDecisionMakers','findPublicProspectContacts','scheduleSavedBuyerPublicChecks']){
   const start=source.search(new RegExp(`(?:async )?function ${name}\\(`)),tail=source.slice(start+1),next=tail.search(/\n(?:async )?function /);assert.ok(start>=0&&next>=0,name);vm.runInContext(source.slice(start,start+1+next),ctx);
@@ -542,4 +542,33 @@ test('reopen retry never repeats a write or an explicit start preflight, or retr
   await assert.rejects(mode==='refused'?h.client.restore(owner):h.client.research(owner));
   assert.deepEqual(h.calls.map(v=>v.method),mode==='write'?['GET','POST']:['GET']);
  }
+});
+
+test('startup checks seven saved companies with one redraw, including unchanged and absent jobs',async()=>{
+ const rows=Array.from({length:7},(_,i)=>({...candidate(),domain:'row'+i+'.example',company:'Row '+i}));
+ const jobs=rows.map((row,i)=>i===6?null:{...snapshot(row,'complete',5),id:'saved-'+i});
+ for(let i=0;i<5;i++)rows[i].buyerResearchJob={id:jobs[i].id,status:'complete',revision:5};
+ jobs[5].candidate.people[0].publicPhone='+371 12345678';
+ const h=uiHarness(rows[0],call=>jobs[rows.findIndex(r=>call.url.includes(r.domain))]);
+ h.state.selectedProspects=rows;
+ h.ctx.scheduleSavedBuyerPublicChecks();h.ctx.scheduleSavedBuyerPublicChecks();
+ await tick();h.flushTimers();
+ assert.equal(h.calls.length,7);assert.ok(h.calls.every(c=>c.method==='GET'));
+ assert.equal(rows[5].people[0].publicPhone,'+371 12345678');
+ assert.equal(h.saves,1);assert.equal(h.renders,1);
+});
+test('a late read from a different account cannot redraw or save the startup batch',async()=>{
+ const owner=candidate(),h=uiHarness(owner,()=>snapshot(owner));h.ctx.scheduleSavedBuyerPublicChecks();
+ h.bridge.session.user.id='other';await tick();h.flushTimers();
+ assert.equal(h.saves,0);assert.equal(h.renders,0);
+});
+test('a slow saved job cannot block its neighbours or publish a stale render after an account switch',async()=>{
+ const one=candidate(),two={...candidate(),domain:'slow.example'};
+ let resume;const delayed=new Promise(resolve=>{resume=resolve;});
+ const h=uiHarness(one,call=>call.url.includes(two.domain)?delayed:snapshot(one));
+ h.state.selectedProspects.push(two);h.ctx.scheduleSavedBuyerPublicChecks();await tick();
+ h.flushTimers();assert.equal(h.renders,1);assert.equal(h.saves,1);
+ assert.equal(one.buyerResearchJob.status,'complete');assert.equal(two.buyerResearchJob,undefined);
+ h.bridge.workspace.id='different';resume(snapshot(two));await tick();h.flushTimers();
+ assert.equal(h.renders,1);assert.equal(h.saves,1);assert.equal(two.buyerResearchJob,undefined);
 });

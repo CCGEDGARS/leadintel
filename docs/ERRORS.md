@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-17 — [Share the redraw when saved buyer checks finish](https://github.com/CCGEDGARS/leadintel/tree/gem/startup-buyer-render)
+
+On 59eef604 account verification completed in Chrome. With no interaction, company renders continued for over a minute, some taking two seconds. The earlier recovery fix bounded reloads. It did not handle post-login work. Each saved job returned through an unconditional redraw in finally even if the persistence callback skipped an unchanged result. A seven-company scheduler fixture produced eight renders.
+
 ## 2026-12-17 — [Verify an opportunity before using it](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-evidence-recovery)
 
 On 4b9423af cancelled plans and an unheaded pair of companies could receive full relevance. The test page skipped freshness, threshold and target. A failed batch restarted from the same source. The draft view offered approval even when the server could only store a manual draft.
