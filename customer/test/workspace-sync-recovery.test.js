@@ -614,8 +614,8 @@ test('a late PUT response cannot publish a previous account’s revision or brow
  bridge.session.user.id='next';values.set('leadintel_account_context_v1','new-account');
  values.set(MAIN,JSON.stringify({website:'next.example'}));
  respond(Response.json({saved:true,version:4}));
- const outcome=await saving;
- assert.equal(outcome.saved,false);assert.equal(bridge.stateVersion,3);
+ await assert.rejects(saving,{code:'account_context_changed'});
+ assert.equal(bridge.stateVersion,3);
  assert.equal(JSON.parse(values.get(MAIN)).website,'next.example');
  assert.equal(values.has(root.LeadIntelWorkspacePersistence.SNAPSHOT_KEY),false);
 });

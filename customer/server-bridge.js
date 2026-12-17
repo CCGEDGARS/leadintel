@@ -338,10 +338,15 @@
       if(!context.current()||bridge.conflict)return {saved:false};
       const payload={schema_version:1,version:bridge.stateVersion,payload:syncPayload};
       const request=await api(`/api/customer/state?workspace_id=${encodeURIComponent(context.workspaceId)}`,{method:'PUT',timeoutMs:SAVE_PUT_TIMEOUT_MS,body:JSON.stringify(payload),leadintelSaveIntent:context.saveIntent,leadintelExplicitSave:context.explicitSave,leadintelPreparedSync:Boolean(prepare),leadintelLocalDataAtSaveStart:localDataAtSaveStart,leadintelSaveTiming:{queueMs:Math.max(0,startedAt-context.queuedAt),packMs:Math.max(0,Date.now()-startedAt)}});
-      if(!context.current())return {saved:false,reason:'workspace_changed'};
+      if(!context.current())throw Object.assign(new Error('Account changed while saving'),{code:'account_context_changed'});
       response=request.response;result=request.payload;
     }
-    catch(error){if(!context.current()||error?.code==='save_owner_changed')return {saved:false,reason:'workspace_changed'};setStatus(/500 KB|sync limit|transfer limit/i.test(String(error?.message))?'Workspace exceeds sync limit · local changes preserved':'Sync failed · local changes preserved','error');throw error;}
+    catch(error){
+      // An already dispatched request may have committed. Preserve the existing
+      // account-change rejection without updating the new session's status.
+      if(!context.current()||error?.code==='save_owner_changed'||error?.code==='account_context_changed')
+        throw Object.assign(new Error('Account changed while saving'),{code:'account_context_changed'});
+      setStatus(/500 KB|sync limit|transfer limit/i.test(String(error?.message))?'Workspace exceeds sync limit · local changes preserved':'Sync failed · local changes preserved','error');throw error;}
     if(response.status===409){
       if(Number(context.syncRetries||0)<2&&await recoverAcknowledgedCheckpoint(result.current,context.workspaceId))return saveWorkspaceState({...context,syncRetries:Number(context.syncRetries||0)+1});
       if(root.LeadIntelTaskCentre?.list?.().some(task=>['running','queued'].includes(task.status))){
