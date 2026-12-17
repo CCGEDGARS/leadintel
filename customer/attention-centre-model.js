@@ -35,15 +35,16 @@
     return [...(ai.providers||[]),...(services.providers||[])].filter(row=>(row?.configured||row?.source==='managed')&&(row.credit_issue?.code==='credits_exhausted'||Number(row.metadata?.proxy_status)===402)).map(row=>({provider:row.provider,name:names[row.provider]||row.name||row.provider,source:row.credit_issue?.source||row.source||'customer'})).filter(row=>names[row.provider]);
   }
   function providerConnectionIssues({ai={},services={},requiredProviders=[]}={}){return [...(ai.providers||[]),...(services.providers||[])].filter(row=>!row.credit_issue&&(((row.configured||row.source==='managed')&&(row.state==='bad'||row.state==='error'))||(requiredProviders.includes(row.provider)&&!row.configured&&row.source!=='managed'))).map(row=>({id:'provider-'+row.provider+'-connection',severity:'recommendation',title:(row.name||row.provider)+' needs attention',detail:clean(row.metadata?.error||row.label||'Check the provider connection before using this tool.'),target:{type:'settings'}}));}
-  function healthSummary(items=[]){const billing=items.filter(item=>item.severity==='error').length,attention=items.filter(item=>item.severity==='recommendation').length;return {status:billing?'error':attention?'recommendation':'healthy',count:billing+attention,text:billing?`${billing} billing issue${billing===1?'':'s'}${attention?` · ${attention} need attention`:''}`:attention?`${attention} item${attention===1?'':'s'} need attention`:'Workspace healthy'};}
-  // Warn before the 500 KB sync ceiling fails a save: research evidence grows with every run.
+  function healthSummary(items=[]){const billing=items.filter(item=>item.severity==='error').length,attention=items.filter(item=>item.severity==='recommendation').length;return {status:billing?'error':attention?'recommendation':'healthy',count:billing+attention,text:billing?`${billing} billing issue${billing===1?'':'s'}${attention?` · ${attention} ${attention===1?'needs':'need'} attention`:''}`:attention?`${attention} item${attention===1?' needs':'s need'} attention`:'Workspace healthy'};}
+  // The measured sync budget and the network request limit are different.
   function syncBudgetNotice(budget){
     if(!budget||typeof budget!=='object')return null;
-    const limit=Math.max(1,Number(budget.limit)||500*1024),bytes=Number(budget.bytes);
+    const limit=Number(budget.limit),bytes=Number(budget.bytes);
+    const lv=/^lv(?:-|$)/i.test(globalThis.document?.documentElement?.lang||'');
     const kb=value=>Math.ceil(value/1024);
-    if(budget.exceeded===true)return {id:'workspace-sync-budget',severity:'recommendation',title:'Workspace is over the sync limit',detail:`Saved research exceeds the ${kb(limit)} KB sync limit even after compaction, so cloud saves fail. Clear older company search results in Companies, then save again.`,target:{type:'stage',id:4}};
-    if(!Number.isFinite(bytes)||bytes<limit*0.8)return null;
-    return {id:'workspace-sync-budget',severity:'recommendation',title:'Workspace is close to the sync limit',detail:`Saved research is ${kb(bytes)} KB of the ${kb(limit)} KB sync limit after compaction. Clear older company search results in Companies before a larger research run so saving keeps working.`,target:{type:'stage',id:4}};
+    if(budget.exceeded===true)return {id:'workspace-sync-budget',severity:'recommendation',title:lv?'Pārsniegts sinhronizācijas apjoms':'Workspace is over the sync limit',detail:lv?'Izmaiņas neizdevās saglabāt mākonī. Atstāj šo cilni atvērtu un izveido datu kopiju, pirms samazini to apjomu.':'Cloud save failed. Keep this tab open and preserve a copy of your edits before reducing the workspace size.',target:{type:'stage',id:4}};
+    if(!Number.isFinite(limit)||limit<=0||!Number.isFinite(bytes)||bytes<limit*0.8)return null;
+    return {id:'workspace-sync-budget',severity:'recommendation',title:lv?'Darbvieta tuvojas sinhronizācijas apjoma robežai':'Workspace is close to the sync limit',detail:lv?`Pēc saspiešanas izmantoti ${kb(bytes)} KB no ${kb(limit)} KB. Pirms plašākas izpētes pārskati saglabāto informāciju.`:`Saved research is ${kb(bytes)} KB of the ${kb(limit)} KB sync limit after compaction. Review saved research before a larger run.`,target:{type:'stage',id:4}};
   }
   function buildAttentionItems({connectionIssues=[],model=[],tasks=[],workspaceId='',unsaved=false,runtimeErrors=[],aiProviderIssue=null,providerIssues=[],workspaceStarted=true,syncBudget=null,now=Date.now()}={}){
     const items=[...connectionIssues];
