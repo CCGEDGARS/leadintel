@@ -4754,7 +4754,7 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
       const source=`<a href="${esc(person.publicNameUrl)}" target="_blank" rel="noopener noreferrer">Company source ↗</a>`;
       return `<li><strong>${esc(person.publicName||person.name)}</strong> · ${esc(person.title)} · ${source} · <a href="#${esc(contactAnchor(person))}">${email?esc(email):'View contact options'}</a></li>`;
     }).join('')}</ul>`:'';
-    const shortlistGapHtml=heldBuyers.length?'<p class="buyer-retained-holds">Saved buyers awaiting role review: '+heldBuyers.map(person=>esc(person.publicName||person.name)).join(', ')+'.</p>':'';
+    const shortlistGapHtml=heldBuyerSummary(heldBuyers);
 
     const companyResearchAction=buyerCompanyResearchAction(candidate);
     const finding=researchBusy&&companyResearchAction.action!=='upgrade';
@@ -4852,6 +4852,22 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
   const pagination=pageCount>1?`<nav class="buyer-company-pagination" data-buyer-company-pagination tabindex="-1" aria-label="Company pages"><button type="button" class="secondary-btn small" data-buyer-company-page="${page-1}" data-buyer-context="${context}" ${page===0?'disabled':''}>Previous</button><span role="status">Page ${page+1} of ${pageCount} · ${page*pageSize+1}–${Math.min((page+1)*pageSize,prospects.length)} of ${prospects.length} companies</span><button type="button" class="secondary-btn small" data-buyer-company-page="${page+1}" data-buyer-context="${context}" ${page===pageCount-1?'disabled':''}>Next</button></nav>`:'';
   const hasPeople=prospects.some(item=>Array.isArray(item.people)&&item.people.length);
   return `<section class="selected-prospect-list">${hasPeople?`<div class="buyer-review-heading"><span class="eyebrow">Review buyers</span><h3>Confirm the decision-makers</h3><p>Verify identity, current role and company before continuing to Messages.</p></div>`:""}<p class="buyer-company-list-help">Choose a company to open its saved research. Up to 10 companies per page.</p>${pagination}${cards}</section>`;
+}
+function heldBuyerSummary(people){
+  // Group display labels only. The contact cards, evidence and holds stay keyed by record.
+  const labels=new Map();
+  for(const person of people){
+    const name=String(person.publicName||person.name||'').normalize('NFC').replace(/\s+/g,' ').trim();
+    if(!name)continue;
+    const key=name.toLowerCase(),entry=labels.get(key);
+    if(entry)entry.count++;
+    else labels.set(key,{name,count:1});
+  }
+  if(!labels.size)return '';
+  const lv=/^lv(?:-|$)/i.test(window.document?.documentElement?.lang||'');
+  const label=lv?'Jāpārbauda saglabāto kontaktpersonu amati':'Saved buyers awaiting role review';
+  const names=Array.from(labels.values(),({name,count})=>esc(name)+(count===1?'':' ('+count+(lv?' ieraksti':' records')+')'));
+  return '<p class="buyer-retained-holds">'+label+': '+names.join(', ')+'.</p>';
 }
 function openBuyerCompany(domain){
   const candidate=buyerSelectionRows().find(row=>canonicalDomain(row.domain)===canonicalDomain(domain));if(!candidate)return false;

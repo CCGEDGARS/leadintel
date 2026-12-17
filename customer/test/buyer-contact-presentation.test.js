@@ -203,3 +203,28 @@ test('a public business Gmail listing has a source and its own mailbox verificat
  assert.equal(field.querySelector('a').href,'https://example.com/team');
  assert.match(field.textContent,/Mailbox unverified/);
 });
+
+test('role review groups repeated display names while retaining every held contact and identity',()=>{
+ const {ctx,candidate,person}=runtime();
+ candidate.people=['Anna Smith','Anna Smith','ANNA SMITH','Anna  Smith','Anne Smith'].map((name,i)=>({...person,id:'hold-'+i,name}));
+ candidate.publicResearch.conflicts=candidate.people.map(p=>({person_id:p.id,reason:'Current employer conflict'}));
+ const before=JSON.stringify(candidate.people);
+ const html=ctx.renderSelectedProspects([candidate]);
+ const summary=html.match(/<p class="buyer-retained-holds">([^<]+)<\/p>/)[1];
+ assert.equal((summary.match(/anna\s+smith/ig)||[]).length,1);
+ assert.match(summary,/Anna Smith \(4 records\), Anne Smith/i);
+ for(const p of candidate.people)assert.ok(html.includes('buyer-contact-example.com-'+p.id),p.id);
+ assert.equal(JSON.stringify(candidate.people),before);
+});
+
+test('labels are escaped and scoped to each company without accent folding or identity changes',()=>{
+ const {ctx}=runtime();
+ const held=[{publicName:'Jānis Ozols',name:'Other Name'},{name:'Ja\u0304nis Ozols'},{name:'Janis Ozols'},{name:'A <B>'}];
+ const en=ctx.heldBuyerSummary(held);
+ assert.match(en,/Jānis Ozols \(2 records\), Janis Ozols, A &lt;B&gt;/);
+ assert.doesNotMatch(en,/Other Name|<B>/);
+ assert.doesNotMatch(ctx.heldBuyerSummary(held.slice(0,1)),/records/);
+ assert.equal(ctx.heldBuyerSummary([]),'');
+ ctx.window.document={documentElement:{lang:'lv-LV'}};
+ assert.match(ctx.heldBuyerSummary(held),/Jānis Ozols \(2 ieraksti\)/);
+});
