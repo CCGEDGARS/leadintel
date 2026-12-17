@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-17 — Radar scheduled writing budget (follow-up to #1349)
+
+A daily request cap alone treats long prompts and short ones equally. Add an optional estimate for scheduled Radar writing, independent of delivery and source limits. The owner supplies the higher input/output rate in euros per million tokens. Reserve UTF-8 bytes plus 256 wrapper and 520 output tokens at that rate before calling. Retain the reservation on failure and hold on model change. No provider billing guarantee.
+
 ## 2026-12-16 — Optional events in profile grading (audit 07)
 
 Core and lookalike fit comes from documented operations. Missing optional events earn no bonus and should not lower fit. A contradictory review may be reconsidered once per task under normal accounting. Keep required signals, triggers, opportunities, explicit refusals and mixed evidence gaps protected. No automatic promotion or change to contact rights. Ported the approach from [#1318](https://github.com/CCGEDGARS/leadintel/pull/1318) onto cba3f76 with stricter handling of mixed reasons.

@@ -6,6 +6,12 @@
  const integer=(v,min,max,fallback)=>Number.isFinite(Number(v))?Math.max(min,Math.min(max,Math.floor(Number(v)))):fallback;
  function publicUrl(value){try{const u=new URL(String(value||'')),h=u.hostname.toLowerCase().replace(/\.$/,'');if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.port&&!['80','443'].includes(u.port)||!h.includes('.')||h.includes(':')||/^(localhost|.*\.(local|localhost|internal|lan))$/.test(h))return '';const ip=h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);if(ip){const [a,b]=ip.slice(1).map(Number);if(a===0||a===10||a===127||a>=224||a===169&&b===254||a===172&&b>=16&&b<=31||a===192&&b===168||a===100&&b>=64&&b<=127||ip.slice(1).some(n=>Number(n)>255))return '';}u.hash='';for(const k of [...u.searchParams.keys()])if(/^(utm_.+|fbclid|gclid)$/i.test(k))u.searchParams.delete(k);u.searchParams.sort();return u.href;}catch{return '';}}
  // Absent for pre-Radar monitors. Never infer consent from existing settings.
+ function writingBudget(r){
+  const values=[r.dailyEuro,r.euroRate];
+  if(values.every(x=>x==null||x===''))return {};
+  const valid=values.every(x=>['number','string'].includes(typeof x)&&/^\d{1,5}(?:\.\d{1,4})?$/.test(String(x))&&Number(x)>0);
+  return valid?{dailyEuro:Number(r.dailyEuro),euroRate:Number(r.euroRate),pricedWriter:clean(r.pricedWriter,200)}:{dailyEuro:0,euroRate:0};
+ }
  function radarOptions(v){
   const r=v?.radar;
   if(!r||r.version!==1)return {};
@@ -13,7 +19,7 @@
   return {radar:{version:1,
    writing:['personalized','original'].includes(r.writing)?r.writing:'fixed',
    language:clean(r.language,40),tone:clean(r.tone,60),offer:clean(r.offer,400),target:clean(r.target,140),
-   aiLimit:integer(r.aiLimit,1,25,3),alternatives:String(r.alternatives||'').split('\n').map(x=>clean(x,280)).filter(Boolean).slice(0,4).join('\n'),
+   ...writingBudget(r),aiLimit:integer(r.aiLimit,1,25,3),alternatives:String(r.alternatives||'').split('\n').map(x=>clean(x,280)).filter(Boolean).slice(0,4).join('\n'),
    brief:clean(r.brief,800),maxAgeHours:integer(r.maxAgeHours,1,2160,48),
    intervalHours:[1,6].includes(Number(r.intervalHours))?Number(r.intervalHours):0,
    operations:integer(r.operations,1,12,4),intro:clean(r.intro,420),skillRefs,
