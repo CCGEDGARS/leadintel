@@ -5,8 +5,12 @@ export function managementLimit(value){
  if(!Number.isInteger(value)||value<1||value>10)throw Object.assign(Error('Choose between 1 and 10 decision-makers.'),{status:400});
  return value;
 }
+// Screen both role fields before preference boosts or directory lookups.
+// Folded Nordic titles use the same markers as the main buyer shortlister.
+const historicalRole=/(?<![\p{L}\p{N}])(?:former|formerly|previous|previously|past|retired|no longer|tidigare|f\.\s*d|fore detta|pensionerad|tidligere|tidl|forhenværende|fhv|pensioneret)(?![\p{L}\p{N}])|(?:^|\s)ex[-‐‑–— ](?=\p{L})/iu;
 function roleScore(person,roles){
  const title=websiteNameKey(person.title);
+ if(historicalRole.test(title)||historicalRole.test(websiteNameKey(person.directoryTitle)))return 0;
  // Titles arrive accent-folded (inköp -> inkop, verkställande -> verkstallande); ø and æ stay.
  const operational=/production|operations|procurement|purchasing|sourcing|manufacturing|plant|workshop|produktion|produksjon|indkøb|innkjøp|inkop|værkfør|verkmester|verksted|verkstad|forman\b|formann\b|driftschef|driftssjef|driftsleder|fabrikk|fabrik|platschef/.test(title);
  const manager=/\b(manager|director|head|chief|partner|founder|owner|president|executive|chair|lead|supervisor|ceo|cfo|coo|cto|cio|chro|vd)\b|direkt[øo]r|direktor|chef\b|sjef\b|leder\b|ansvarlig\b|ansvarig\b|værkfører|verkmester|forman\b|formann\b|bestyrels|styreleder|styremedlem|styrelseledamot|ordforande|chairman/i.test(title);
@@ -14,7 +18,7 @@ function roleScore(person,roles){
  // Anbudsansvarlig): on contractor sites they sit with purchasing, not with the back office (9 Dec 2026).
  const estimating=/estimat|quantity surveyor|tender|bid manager|beregner|kalkul|tilbud|udbud|anbud|kalkyl/.test(title);
  const authority=estimating||/\b(?:responsible for|leads?|manages?)\s+(?:staffing|procurement|purchasing|suppliers)\b|indkøbsansvarlig|innkjøpsansvarlig|inkopsansvarig/i.test(title+' '+websiteNameKey(person.roleEvidence||''));
- if(!manager&&!authority||/former|retired|assistant to|executive assistant|assistent for/.test(title))return 0;
+ if(!manager&&!authority||/assistant to|executive assistant|assistent for/.test(title))return 0;
  if(/payroll|bookkeep|boghold|reception|løn|administration|administrative assistant/.test(title)&&!authority&&!operational)return 0;
  const preferred=roles.some(role=>role.length>=3&&title.includes(role));
  // Back-office heads (finance, marketing, HR, IT/BIM, quality) are listed, after the people who run and buy for projects.
@@ -22,7 +26,7 @@ function roleScore(person,roles){
  return (preferred?60:0)+(operational||estimating?50:support?10:/board|bestyrels|chair|styreleder|styremedlem|styrelseledamot|ordforande/.test(title)?12:/direktør|direktor|director|chief|ceo|owner|founder|daglig leder|\bvd\b|verkstallande|administrerende/.test(title)?42:/project|projekt|prosjekt/.test(title)?35:25)+(person.identityOrigin==='official'?4:0);
 }
 export function managementShortlist(people,limit,roles=''){
- const requested=websiteNameKey(roles).split(/[;,\n]/).map(x=>x.trim()).filter(Boolean);
+ const requested=String(roles||'').split(/[;,\r\n]/).map(websiteNameKey).filter(Boolean);
  return people.filter(websiteContactIdentity).map(person=>({person,score:roleScore(person,requested)})).filter(row=>row.score)
   .sort((a,b)=>b.score-a.score||a.person.name.localeCompare(b.person.name)).slice(0,limit).map(row=>row.person);
 }

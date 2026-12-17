@@ -117,3 +117,9 @@ Why earlier tests passed: the EXACO and Nordic-title fixtures use heading-pair c
 Causes, fix and before/after numbers: `docs/ERRORS.md` (9 Dec entry). Regression: `backend/test/danish-staff-pages.test.mjs` with the saved pages in `backend/test/fixtures/danish-staff/`.
 
 Still open: a live Step 2 and Step 5 run on these three companies in the Ercon workspace (provider timing, Apollo Free merge, LinkedIn matching), and owner approval of a frozen Ercon Denmark Step 2/5 reference.
+
+## 17 December 2026 · Current roles in the website management shortlist
+
+The 3 December former-officer rule was covered by the main buyer engine. The independent website management path also ranks saved contacts and directory candidates. It rejected only a subset of historical titles and folded newlines before splitting the preferred roles. On dfef9f75 a controlled two-place saved list chose a CEO and an ex-CEO ahead of a requested current project manager. A single-role preference test could not catch the newline failure.
+
+Split role preferences first and reject explicit historical titles in either role field before scoring. The view does not rewrite saved identities. Existing runs that already dropped another manager cannot recover an absent person by reranking alone. Test website-management-current.test.mjs covers opening the saved job through SQLite and the CRM view, source retention, workspace isolation, Nordic titles, and the eleven EXACO staff. The three saved Danish pages retain the same roster counts and ranked names. A fresh live-provider job remains separate acceptance evidence.
