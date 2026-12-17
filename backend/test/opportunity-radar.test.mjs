@@ -222,3 +222,35 @@ test('scheduled writer reserves failed attempts and holds on a model change',asy
  assert.equal(runs.filter(r=>r.writingMicros>0).length,1);
  assert.equal(f.DB.raw.prepare('SELECT COUNT(*) n FROM monitoring_messages').get().n,0);
 });
+
+test('custom expansion in the article reaches the shared template once and stays in review',async t=>{
+ const f=await fixture(t),cfg=config(),script=await saveLibraryScript(f);
+ const sentence='Fixture Works announced a new production facility in Sweden.';
+ const article=id=>['# Investment update','Published: '+iso(),'Company: Fixture Works',
+  'Reference: '+id,sentence,'Unrelated private text.'].join('\n');
+ f.pages.set(site,article('A22'));
+ Object.assign(cfg.workflow,{purpose:'custom',templateId:script.id,queryTerms:['production facility']});
+ Object.assign(cfg.workflow.radar,{writing:'personalized',brief:'Watch factory expansions',intro:'',
+  offer:'Steel fabrication',language:'English',aiLimit:2,dailyEuro:1,euroRate:1});
+ f.DB.raw.prepare("INSERT INTO workspace_ai_integrations(workspace_id,provider,encrypted_api_key,key_hint,model,active) VALUES('storage-w1','openai',?,'fixture','gpt-4.1-mini',1)").run(f.secret);
+ const upstream=globalThis.fetch,requests=[];
+ globalThis.fetch=async(url,options)=>{
+  if(new URL(url).hostname!=='api.openai.com')return upstream(url,options);
+  requests.push(JSON.parse(options.body).input);
+  return Response.json({output_text:JSON.stringify({intro:'I noticed your announcement about Sweden.'})});
+ };
+ const monitor=await f.start(cfg,{confirmWriting:true,writingRevision:script.revision});
+ await f.schedule();
+ assert.equal(requests.length,0);
+ f.pages.set(site,article('A23'));
+ await f.schedule();await f.schedule();
+ assert.equal(requests.length,1);
+ assert.ok(requests[0].includes(sentence));
+ assert.doesNotMatch(requests[0],/Unrelated private text/);
+ const inbox=await f.call('/inbox?status=opportunities&monitor_id='+monitor.id);
+ assert.equal(inbox.findings.length,1);
+ const draft=inbox.findings[0].assessment.draftPreview;
+ assert.equal(draft.subject,'About A23');
+ assert.equal(draft.body,'Hello Fixture Works,\n\nI noticed your announcement about Sweden.\n\nCan we help?');
+ assert.equal(f.DB.raw.prepare('SELECT COUNT(*) n FROM monitoring_messages').get().n,0);
+});
