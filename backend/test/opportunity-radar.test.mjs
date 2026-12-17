@@ -187,7 +187,20 @@ for(const mode of ['personalized','original','malformed','automatic','invalid ch
  const a=finding.assessment,queued=f.DB.raw.prepare('SELECT * FROM monitoring_messages').all();
  assert.equal(queued.length,mode==='automatic'?1:0);
  if(mode==='malformed'||mode==='invalid choice'){assert.ok(a.writingError);assert.equal(a.draftPreview,undefined);}
- else if(mode==='original')assert.equal(a.draftPreview.subject,'Your vacancy');
+ else if(mode==='original'){
+  assert.equal(a.draftPreview.subject,'Your vacancy');
+  f.env.AUTOMATIC_GMAIL_DELIVERY_MODE='manual_only';
+  const detail=await f.call('/inbox/'+finding.id),s=detail.subjects[0];
+  assert.equal(detail.canApproveAutomatic,false);
+  assert.equal((await f.call('/monitors')).automaticDeliveryAvailable,false);
+  const review=await f.call('/subjects/'+s.id,'PATCH',{revision:s.revision,findingRevision:finding.revision,email:'team@factory.example',contactSourceUrl:site,identityConfirmed:true,contactPermitted:true});
+  const {message}=await f.call('/inbox/'+finding.id+'/messages','POST',{findingRevision:finding.revision,subjectId:s.id,subjectRevision:review.revision,templateId:'radar-original'});
+  const reopened=await f.call('/inbox/'+finding.id);
+  assert.equal(reopened.messages[0].body,a.draftPreview.body);
+  assert.equal(reopened.messages[0].status,'draft');
+  await f.call('/messages/'+message.id+'/approve','POST',{revision:message.revision},409);
+  assert.equal((await f.call('/inbox/'+finding.id)).messages[0].status,'draft');
+ }
  else assert.equal(a.draftPreview.body,'Hello Factory Ltd,\n\nI saw the Engineer vacancy.\n\nCan we help?');
  if(mode==='automatic'){
   await currentMonitoringAuthority(f.env,queued[0]);
@@ -242,6 +255,12 @@ test('custom expansion in the article reaches the shared template once and stays
  const monitor=await f.start(cfg,{confirmWriting:true,writingRevision:script.revision});
  await f.schedule();
  assert.equal(requests.length,0);
+ f.pages.set(site,article('C24').replace(sentence,'Fixture Works cancelled plans for a production facility.'));
+ await f.schedule();
+ f.pages.set(site,article('D25').replace(sentence,'Holiday hours.')+'\nPublished: '+iso()+'\nCompany: Another Factory\nReference: Z400\nAnother Factory opened a production facility.');
+ await f.schedule();
+ assert.equal(requests.length,0);
+ assert.equal((await f.call('/inbox?status=opportunities')).findings.length,0);
  f.pages.set(site,article('A23'));
  await f.schedule();await f.schedule();
  assert.equal(requests.length,1);
@@ -253,4 +272,36 @@ test('custom expansion in the article reaches the shared template once and stays
  assert.equal(draft.subject,'About A23');
  assert.equal(draft.body,'Hello Fixture Works,\n\nI noticed your announcement about Sweden.\n\nCan we help?');
  assert.equal(f.DB.raw.prepare('SELECT COUNT(*) n FROM monitoring_messages').get().n,0);
+});
+
+test('a different target or a future publication cannot authorize the monitor',async t=>{
+ const f=await fixture(t),cfg=config();
+ const {monitor}=await f.call('/monitors','POST',cfg);
+ const preview=async()=> (await f.call('/previews','POST',{config:monitor,url:site})).preview;
+ const valid=await preview();assert.equal(valid.canActivate,true);
+ monitor.workflow.radar.target='Unrelated';
+ await f.call('/monitors/'+monitor.id,'PUT',{...monitor,enabled:true,previewId:valid.id},409);
+ assert.equal((await preview()).canActivate,false);
+ monitor.workflow.radar.target='';
+ f.pages.set(site,post('future','2099-01-01'));
+ assert.equal((await preview()).canActivate,false);
+ f.pages.set(site,post('cancelled')+'\nVacancy withdrawn');
+ assert.equal((await preview()).canActivate,false);
+});
+
+test('one failed page cannot starve the next page or establish a false baseline',async t=>{
+ const f=await fixture(t),cfg=config(),other='https://other.example/jobs';
+ cfg.customSources.push(other);cfg.workflow.radar.operations=1;
+ f.pages.set(other,post('2'));
+ const monitor=await f.start(cfg);
+ const upstream=globalThis.fetch;
+ globalThis.fetch=async()=>Response.json({success:false,error:'source failed'},{status:502});
+ f.DB.raw.prepare("UPDATE monitoring_monitors SET next_run_at='2001-01-01T00:00:00Z' WHERE enabled=1").run();
+ const [run]=await runDueMarketMonitoring(f.env);assert.equal(run.status,'failed');
+ globalThis.fetch=upstream;f.reads.length=0;
+ await f.schedule();await f.schedule();
+ assert.deepEqual(f.reads,[other,site]);
+ const history=await f.call('/monitors/'+monitor.id+'/runs');
+ assert.ok(history.runs.slice(0,2).every(r=>JSON.parse(r.coverage)[0].baseline));
+ assert.equal((await f.call('/inbox/summary')).unread,0);
 });

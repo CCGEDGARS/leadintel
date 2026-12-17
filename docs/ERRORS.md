@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-17 — [Verify an opportunity before using it](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-evidence-recovery)
+
+On 4b9423af cancelled plans and an unheaded pair of companies could receive full relevance. The test page skipped freshness, threshold and target. A failed batch restarted from the same source. The draft view offered approval even when the server could only store a manual draft.
+
 ## 2026-12-17 — [Separate former employees from current executives](https://github.com/CCGEDGARS/leadintel/tree/gem/buyer-current-role)
 
 On 4b9423af the official team page fixture promoted a CEO with a closed 2018–2021 tenure. The former-role pattern missed departure wording, while a blanket former marker excluded a distinct current CEO title.

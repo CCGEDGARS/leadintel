@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-17 — [Verify an opportunity before using it](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-evidence-recovery)
+
+Use shared evidence and target checks for preview, scoring and revalidation. Keep historical samples explicitly separate. Rank capped boards by publication and show partial coverage. Advance only after a fully attempted failed batch. Offer copy controls for manual drafts. Keep all existing delivery and provider permissions.
+
 ## 2026-12-17 — [Separate former employees from current executives](https://github.com/CCGEDGARS/leadintel/tree/gem/buyer-current-role)
 
 Keep the full source title and directory holds. Recognize closed year ranges and explicit departure terms. Separate only two clearly distinct executive abbreviations with a former-role qualifier when matching the current role.

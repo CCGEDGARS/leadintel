@@ -1,3 +1,4 @@
+import {automaticGmailDeliveryEnabled} from './outreach-automation.js';
 import {suggestRadar,operations,emailScripts,radarWriter} from './opportunity-radar.js';
 import Library from '../../customer/personal-template-library.js';
 import {radarBinding,resolveFormat} from './monitoring-inbox.js';
@@ -45,7 +46,7 @@ export async function handleMonitoringManager(request,env,scope,cors,services){
    .filter(t=>!t.deleted).map(t=>role==='owner'?t:{id:t.id,name:t.name});
   if(role==='owner')formats.unshift(...await emailScripts(env,workspaceId,userId));
   await context.guard();
-  return json({formats,overview:await radarOverview(env,workspaceId),monitors:await monitorStatuses(env,workspaceId),role,strategyCurrent:owned.approval.current,maximumOperationsPerDueRun:results.filter(r=>r.enabled&&!r.archived).reduce((n,r)=>n+operations(monitorConfig(r)),legacy?.enabled?(legacy.research_depth==='quick'?4:12):0)},200,cors);
+  return json({formats,automaticDeliveryAvailable:automaticGmailDeliveryEnabled(env),overview:await radarOverview(env,workspaceId),monitors:await monitorStatuses(env,workspaceId),role,strategyCurrent:owned.approval.current,maximumOperationsPerDueRun:results.filter(r=>r.enabled&&!r.archived).reduce((n,r)=>n+operations(monitorConfig(r)),legacy?.enabled?(legacy.research_depth==='quick'?4:12):0)},200,cors);
  }
  const action=path.match(/^\/monitors\/([^/]+)\/(pause|archive|run|runs)$/);
  if(action){const row=await readMonitor(env,workspaceId,action[1]);if(!row)fail('Monitor not found',404);const ms=monitorScope(row);
@@ -62,11 +63,9 @@ export async function handleMonitoringManager(request,env,scope,cors,services){
   await messageBatch(env,context,[env.DB.prepare("INSERT INTO monitoring_previews(id,workspace_id,user_id,monitor_id,monitor_revision,strategy_signature,research_hash,source_url,result_json,expires_at) SELECT ?,?,?,?,?,?,?,?,'{}',? WHERE (SELECT count(*) FROM monitoring_previews WHERE workspace_id=? AND created_at>datetime('now','-1 hour'))<20").bind(id,workspaceId,userId,monitor.id,monitor.revision,state.approval.signature,hash,sourceUrl,expires,workspaceId)],assertions);
   if(!await env.DB.prepare('SELECT id FROM monitoring_previews WHERE workspace_id=? AND id=?').bind(workspaceId,id).first())fail('Page test limit reached',429);
   const results=await services.readPage(env,workspaceId,sourceUrl,async()=>{await context.guard();if(resolved.category){const fresh=await resolveWorkflow(env,workspaceId,config.workflow);if(fresh.category.definition_hash!==resolved.category.definition_hash)fail('Category changed during the test');}},request.signal);
-  await context.guard();const events=results.flatMap(item=>Model.extractEvents(item,config.workflow)),assessments=events.map(e=>Model.assessEvent(e,config.workflow));
-  // A readable page is not proof of an unknown site's schema. Relevant typed facts
-  // or a matching custom event are required before a new monitor may activate.
-  const canActivate=events.some((e,i)=>e.access==='read'&&!e.sensitive&&(config.workflow.radar?
-   !!e.publishedAt&&Model.assessEvent(e,{...config.workflow,radar:null}).relevant:assessments[i].relevant)),preview={id,sourceUrl,canActivate,events:events.map(e=>({...e,bodyText:undefined,versionMaterial:undefined})),assessments,expiresAt:expires,operations:1};
+  await context.guard();const events=results.flatMap(item=>Model.extractEvents(item,config.workflow)),assessments=events.map(e=>config.workflow.radar?Model.radarPreview(e,config):Model.assessEvent(e,config.workflow));
+  const canActivate=assessments.some(a=>config.workflow.radar?a.canActivate:a.relevant);
+  const preview={id,sourceUrl,canActivate,events:events.map(e=>({...e,bodyText:undefined,versionMaterial:undefined})),assessments,expiresAt:expires,operations:1};
   await messageBatch(env,context,[env.DB.prepare('DELETE FROM monitoring_previews WHERE workspace_id=? AND expires_at<=?').bind(workspaceId,new Date().toISOString()),env.DB.prepare('UPDATE monitoring_previews SET result_json=?,can_activate=? WHERE workspace_id=? AND id=?').bind(JSON.stringify(preview),canActivate?1:0,workspaceId,id)],assertions);return json({preview},200,cors);
  }
  const mm=path.match(/^\/monitors(?:\/([^/]+))?$/);
