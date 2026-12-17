@@ -192,3 +192,6 @@ The stronger Chromium check on feab995 found no template-1 option in the monitor
 ## 17 December 2026 — Radar and the Messages library
 
 The original Radar browser test started with a template already in the earlier library. It missed the personal IDs written by Save as template. The updated browser check creates one through the real Script Library route. The scheduler, preparation and delivery now resolve the same user and workspace record and reject changed revisions.
+
+## 17 Dec 2026 · Denmark specialist discovery
+At 75ef14d9, replaying eleven selected industries with a construction-first core definition produced two construction lists followed by mining and basic metals. Sharing page checks across queries cannot correct a missing query. The 14 Dec list kept 4/16 including one specialist and no workshops. Its historical query trace is unknown, so this is a reproduced planning defect, not attribution of each miss.

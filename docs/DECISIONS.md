@@ -183,3 +183,6 @@ Use the existing monitor manager, durable scheduler, versioned findings, Monitor
 ## 17 December 2026 — Radar and the Messages library
 
 Personal email templates remain in the Messages Script Library. Radar stores references, pins approved revisions and keeps the rendered draft in the finding. AI personalization defaults to a reviewed opening. Automatic selection is limited to owner-approved opening text. AI originals always require review.
+
+## 17 Dec 2026 · Danish construction discovery
+For a single Danish market and matching active structural steel offer and construction core, replace up to two trailing broad searches with Danish trade vocabulary in selected industries. Keep the existing slot ceiling and qualification checks. Never seed comparator companies. Measure kept matches, exclusions and cost on a new authorized run before claiming a recall gain.
