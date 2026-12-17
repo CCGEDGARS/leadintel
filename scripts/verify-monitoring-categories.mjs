@@ -11,7 +11,9 @@ export async function verifyMonitoringCategories({artifactDir='/tmp/leadintel-mo
    // endpoint separately. Any other provider operation counts as research.
    if(url.pathname==='/v2/team/credit-usage'&&options.method==='GET'){
     creditChecks++;
-    return Response.json({success:true,data:{remainingCredits:100,planCredits:100}});
+    // The full multi-monitor journey exceeds ten setup reads per minute.
+    // Model a Hobby plan and keep the real workspace rate gate enabled.
+    return Response.json({success:true,data:{remainingCredits:5000-reads,planCredits:5000}});
    }
    reads++;const body=JSON.parse(options.body||'{}'),source=body.url||'';readUrls.push(source);return Response.json({success:true,data:{markdown:source.includes('radar')?'Vacancy ID: '+radarId+'\nPublished: '+published+'\nEmployer: Example Works\nJob role: Welder\nStatus: Hiring welders':source.includes('procurement')?'Notice ID: P-24\nContracting authority: Public Works Authority\nDeadline: 2027-12-20\nStatus: New construction procurement':source.includes('jobs')?'Vacancy ID: J-12\nEmployer: Example Works\nJob role: Welder\nStatus: Hiring welders':'Case number: C-24\nHearing date: 2027-12-20\nClaimant (individual): Alex Rowan\nDefendant (company): Example Works Ltd\nStatus: Civil hearing scheduled',metadata:{title:'Synthetic public notice'}}});}return originalFetch(input,options);};
  const request=async(path,method='GET',body)=>{const r=await fetch(f.origin+'/api/market-monitoring'+path+(path.includes('?')?'&':'?')+'workspace_id='+workspaceId,{method,headers:{Cookie:'leadintel_session='+sessionToken,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const result=await r.json();assert.equal(r.status,200,JSON.stringify(result));return result;};
