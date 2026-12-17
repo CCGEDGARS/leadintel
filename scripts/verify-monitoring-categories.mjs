@@ -42,7 +42,19 @@ export async function verifyMonitoringCategories({artifactDir='/tmp/leadintel-mo
   await field('readMode').selectOption('page');
   await field('frequency').selectOption('six');
   assert.ok((await request('/monitors')).formats.some(t=>t.id==='template-1'),'Expected a persisted personal format before opening Messages');
-  await field('templateId').selectOption('template-1');
+  assert.equal(await field('writing').inputValue(),'personalized');
+  await field('writing').selectOption('original');
+  assert.equal(await field('templateId').isVisible(),false);
+  await field('writing').selectOption('fixed');
+  await panel.locator('[data-compose] summary').click();
+  await field('scriptName').fill('Shared factory format');
+  await field('scriptSubject').fill('Regarding {{reference}}');
+  await field('scriptBody').fill('Hello {{buyerCompany}},\n\nRegarding {{event}}.');
+  await panel.locator('[data-mm="script"]').click();
+  await page.getByText('Template saved in Messages and selected.',{exact:false}).waitFor();
+  const scriptId=await field('templateId').inputValue();
+  assert.match(scriptId,/^personal-/);
+  assert.ok((await request('/monitors')).formats.some(t=>t.id===scriptId));
   await field('brief').fill('Find new jobs for welders in Denmark');
   await field('customSources').fill('https://public.example/radar');
   await page.route('**/api/workspace-skills?*',r=>r.fulfill({json:{
@@ -79,7 +91,7 @@ export async function verifyMonitoringCategories({artifactDir='/tmp/leadintel-mo
   await page.context().close();
   const radar=(await request('/monitors')).monitors.find(m=>m.name==='Welder opportunities');
   assert.deepEqual(radar.workflow.radar.skillRefs,[{id:'custom',revision:3}]);
-  assert.equal(radar.workflow.radar.intervalHours,6);assert.equal(radar.customSources.length,2);
+  assert.equal(radar.workflow.templateId,scriptId);assert.equal(radar.workflow.radar.intervalHours,6);assert.equal(radar.customSources.length,2);
   const check=async()=>{
    f.DB.raw.prepare("UPDATE monitoring_monitors SET next_run_at='2001-01-01T00:00:00Z' WHERE id=?").run(radar.id);
    const work=[];await app.scheduled({cron:'0 * * * *',scheduledTime:Date.now()+1000},f.env,{waitUntil:p=>work.push(p)});await Promise.all(work);

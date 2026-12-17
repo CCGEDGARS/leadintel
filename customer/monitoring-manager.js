@@ -35,34 +35,101 @@ function radarForm(w){
 function radarRules(w){
  const r=w.radar;if(!r)return '';
  const input=(key,title,kind='text',extra='')=>'<label>'+title+'<input name="'+key+'" type="'+kind+'" '+extra+' value="'+esc(r[key])+'"></label>';
- return input('maxAgeHours',lang('Maximum age in hours','Maksimālais vecums stundās'),'number','min="1" max="2160"')+
+ return input('target',lang('Organization name contains (optional)','Uzņēmuma nosaukumā ietilpst (pēc izvēles)'),'text','maxlength="140"')+input('maxAgeHours',lang('Maximum age in hours','Maksimālais vecums stundās'),'number','min="1" max="2160"')+
  input('operations',lang('Operations per check','Darbību skaits vienā pārbaudē'),'number','min="1" max="12"')+
  '<small class="mm-wide">'+lang('The first successful check of each source records a baseline. Only new or changed, dated matches trigger alerts. Pages rotate within the per-check limit. Date-only notices use midnight UTC.','Pirmajā sekmīgajā pārbaudē saglabājam sākotnējo stāvokli. Paziņosim tikai par jauniem vai mainītiem ierakstiem ar datumu. Avotus pārbaudām secīgi noteiktā limita ietvaros. Ja nav norādīts laiks, izmantojam pusnakti pēc UTC.')+'</small>';
+}
+function writingControls(r){
+ const input=(key,en,lv,n)=>'<label>'+lang(en,lv)+'<input name="'+key+'" maxlength="'+n+'" value="'+esc(r[key])+'"></label>';
+ return '<section class="mm-wide radar-plan" data-writing-controls><strong>'+lang('Message setup','Ziņojuma iestatījumi')+'</strong><div class="mm-grid">'+
+ '<label>'+lang('How to write','Sagatavošana')+'<select name="writing">'+opts([['personalized',lang('AI-personalized template','MI personalizēta veidne')],['fixed',lang('Fixed template','Fiksēta veidne')],['original',lang('Fully AI-generated · review','MI veidots ziņojums · pārskatīt')]],r.writing)+'</select></label>'+
+ '<label data-live>'+lang('AI requests per day (UTC)','MI pieprasījumi dienā (UTC)')+'<input type="number" min="1" max="25" name="aiLimit" value="'+r.aiLimit+'"></label></div>'+
+ '<div class="mm-grid" data-live>'+input('language','Language','Valoda',40)+input('tone','Tone','Tonis',60)+input('offer','Offer for AI writing','Piedāvājums MI tekstam',400)+
+ '<small>'+lang('One writing request per new scheduled match. Failed requests count. Original emails always require review.','Viens MI pieprasījums katrai jaunai atbilstībai. Arī neveiksmīgie tiek uzskaitīti. MI veidotie e-pasti ir jāpārskata.')+'</small></div>'+
+ '<label data-openings>'+lang('Approved openings · one per line, up to four. AI selects one for automatic delivery.','Apstiprinātie ievadi · līdz četriem, katru savā rindā. MI izvēlas vienu automātiskai sūtīšanai.')+'<textarea name="alternatives" rows="3" placeholder="I noticed {{event}}.">'+esc(r.alternatives)+'</textarea></label>'+
+ '<div data-library><pre data-script-preview style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:12rem;overflow:auto"></pre>'+
+ (role==='owner'?'<details data-compose><summary>'+lang('Create a template in My templates','Izveidot veidni sadaļā Manas veidnes')+'</summary><p>'+lang('Shared with Messages → Script Library. Use fields such as','Pieejama arī skriptu bibliotēkā. Pieejamie lauki')+' {{buyerCompany}}, {{event}}, {{reference}}, {{jobRole}}, {{sender}}, {{offer}}.</p>'+
+ '<label>'+lang('Template name','Veidnes nosaukums')+'<input name="scriptName" maxlength="80"></label><label>'+lang('Subject','Temats')+'<input name="scriptSubject" maxlength="500"></label><label>'+lang('Email body','E-pasta teksts')+'<textarea name="scriptBody" rows="6" maxlength="12000"></textarea></label><button type="button" data-mm="script">'+lang('Save and select template','Saglabāt un atlasīt veidni')+'</button></details>':'')+'</div></section>';
+}
+async function createScript(){
+ const value=k=>field(k).value.trim(),owner=context;
+ const payload={name:value('scriptName'),subject:value('scriptSubject'),body:value('scriptBody'),channel:'email',style:'original',expectedRevision:0};
+ if(!payload.name||!payload.subject||!payload.body)throw Error(lang('Complete all three template fields.','Aizpildiet visus trīs veidnes laukus.'));
+ const form=dialog.querySelector('[data-compose]');
+ form.dataset.id ||= 'personal-'+root.crypto.randomUUID();
+ const result=await deps.api('/api/script-library/personal/'+form.dataset.id,{method:'PUT',body:JSON.stringify(payload)},owner);
+ if(owner!==context||!current()||!form.isConnected)return;
+ const t=result.script;
+ formats.unshift(t);
+ const select=field('templateId'),option=root.document.createElement('option');
+ option.value=t.id;option.textContent=t.name;select.append(option);select.value=t.id;
+ for(const key of ['scriptName','scriptSubject','scriptBody'])field(key).value='';
+ delete form.dataset.id;form.open=false;dirty=true;preview=null;ruleState();
+ say(lang('Template saved in Messages and selected. Save your monitor next.','Veidne saglabāta un atlasīta. Saglabājiet uzraudzību.'));
+}
+// Delivery is workspace-wide. Never turn it on as a side effect of a monitor save.
+async function reviewDelivery(){
+ const owner=context;
+ const status=async()=>{
+  const data=await deps.api('/api/outreach-automation/status',{},owner);
+  if(!current()||owner!==context)throw Error('Workspace changed. Reopen Radar.');
+  return data;
+ };
+ const {usage,queue,policy:p}=await status();
+ if(!usage.mailboxEmail)throw Error(lang('Connect the owner’s Gmail in Setup.','Pievienojiet īpašnieka Gmail kontu iestatījumos.'));
+ if(p.automaticDelivery!=='enabled'||p.paused||p.emergencyStop)throw Error(lang('Delivery is stopped or unavailable. Check workspace controls.','Sūtīšana apturēta vai nav pieejama. Pārbaudiet iestatījumus.'));
+ const info=usage.mailboxEmail+' · '+p.timezone+' · '+p.sendWindowStart+'–'+p.sendWindowEnd+' · '+p.workingDays.join(', ')+' · '+lang('Daily limits, workspace / mailbox ','Dienas limiti, darbvieta / pastkaste ')+p.workspaceDailyLimit+' / '+p.mailboxDailyLimit;
+ if(p.enabled&&p.mode==='automatic')return say(lang('Workspace delivery enabled. ','Darbvietas sūtīšana ieslēgta. ')+info);
+ if(queue.queued||queue.blockedByLimit||queue.sequences.length||p.approvedWorkflow)throw Error(lang('Review existing queues in Delivery before enabling workspace sending.','Pirms ieslēgšanas pārbaudiet esošo rindu sūtīšanas sadaļā.'));
+ const review=lang('Enable automatic delivery for this entire workspace? Previously approved messages may be sent. This does not activate this monitor.','Ieslēgt automātisku sūtīšanu visai darbvietai? Var tikt nosūtīti iepriekš apstiprinātie ziņojumi. Šī uzraudzība paliks neaktīva.');
+ if(!await confirm(review+'\n'+info,lang('Workspace delivery','Darbvietas sūtīšana'),lang('Enable automatic delivery','Ieslēgt automātisku sūtīšanu')))return;
+ const check=await status();
+ if(check.usage.mailboxEmail!==usage.mailboxEmail||JSON.stringify(check.policy)!==JSON.stringify(p)||JSON.stringify(check.queue)!==JSON.stringify(queue))throw Error('Delivery settings changed. Review again.');
+ await deps.api('/api/outreach-automation/policy',{method:'PUT',body:JSON.stringify({mode:'automatic',enabled:true})},owner);
+ const saved=await status();
+ if(!saved.policy.enabled||saved.policy.mode!=='automatic')throw Error('Automatic delivery could not be confirmed.');
+ say(lang('Workspace delivery enabled. Review the monitor separately.','Sūtīšana ieslēgta. Atsevišķi pārskatiet uzraudzību.'));
 }
 function radarDelivery(w){
  const r=w.radar;if(!r)return '';
  if(w.purpose==='court')return '<p class="mm-warning mm-wide">'+lang('Internal case review only. Outreach to court parties is disabled.','Tikai lietas iekšējai izvērtēšanai. Ziņojumu sūtīšana lietas dalībniekiem ir izslēgta.')+'</p>';
- return '<div class="mm-wide" data-radar-letter><p data-radar-format class="mm-footnote"></p><label>'+lang('Optional opening for the personal format','Neobligāts ievads personīgajai veidnei')+
+ return writingControls(r)+'<div class="mm-wide" data-radar-letter><p data-radar-format class="mm-footnote"></p><label>'+lang('Optional opening for the personal format','Neobligāts ievads personīgajai veidnei')+
  '<textarea name="intro" maxlength="420" rows="2">'+esc(r.intro)+'</textarea></label><small>'+lang('The AI opening stays editable. Only the approved text and named fields are used on future runs.','MI ieteikto ievadu varat rediģēt. Turpmāk izmantosim tikai apstiprināto tekstu un norādītos laukus.')+'</small></div>'+
- (role==='owner'&&['custom','hiring'].includes(w.purpose)?'<div class="radar-plan mm-wide" data-radar-rule><label class="radar-choice"><input type="checkbox" name="auto" '+(r.auto?'checked':'')+'>'+lang('Authorize future matches for one permitted business recipient','Atļaut automātisku nosūtīšanu vienam uzņēmuma adresātam')+'</label>'+
+ (role==='owner'&&['custom','hiring'].includes(w.purpose)?'<div class="radar-plan mm-wide" data-radar-rule><button type="button" data-mm="delivery">'+lang('Check or enable workspace delivery','Pārbaudīt vai ieslēgt sūtīšanu darbvietā')+'</button><label class="radar-choice"><input type="checkbox" name="auto" '+(r.auto?'checked':'')+'>'+lang('Authorize future matches for one permitted business recipient','Atļaut automātisku nosūtīšanu vienam uzņēmuma adresātam')+'</label>'+
  '<div class="mm-grid" data-radar-recipient><label>'+lang('Exact organization name','Precīzs uzņēmuma nosaukums')+'<input maxlength="150" name="organization" value="'+esc(r.organization)+'"></label><label>'+lang('Authorized mailbox','Atļautā e-pasta adrese')+'<input type="email" name="recipient" value="'+esc(r.recipient)+'"></label><label class="mm-wide">'+lang('Contact source on its domain','Kontakta avots uzņēmuma vietnē')+'<input type="url" name="permissionUrl" value="'+esc(r.permissionUrl)+'"></label><small class="mm-wide">'+lang('Only new referenced events on the organization’s own HTTPS page qualify. The recipient must have requested these messages. A published address alone is insufficient.','Tikai jauni ieraksti ar identifikatoru uzņēmuma HTTPS lapā. Adresātam iepriekš jāpiekrīt šādiem ziņojumiem. Ar publicētu adresi vien nepietiek.')+'</small></div></div>':'');
 }
 function ruleState(){
  if(!edit?.workflow?.radar||!field('messageMode'))return;
  const court=selection(field('purpose').value).purpose==='court';
  if(court){field('messageMode').value='alerts';field('messageMode').disabled=true;field('nextAction').value='case_review';field('nextAction').disabled=true;}
- const mode=field('messageMode').value,rule=dialog.querySelector('[data-radar-rule]');
+ const writing=field('writing')?.value,original=writing==='original';
+ const modeField=field('messageMode');
+ if(original&&modeField.value==='automatic')modeField.value='draft';
+ if(writing)modeField.querySelector('[value="automatic"]').disabled=original;
+ const mode=modeField.value,rule=dialog.querySelector('[data-radar-rule]');
  const letter=dialog.querySelector('[data-radar-letter]');
  if(letter){
-  letter.hidden=mode==='alerts';
+  letter.hidden=mode==='alerts'||writing!=='fixed';
+  const controls=dialog.querySelector('[data-writing-controls]');
+  controls.hidden=mode==='alerts';
+  controls.querySelectorAll('[data-live]').forEach(x=>x.hidden=writing==='fixed');
+  controls.querySelector('[data-library]').hidden=original;
+  controls.querySelector('[data-openings]').hidden=writing!=='personalized'||mode!=='automatic'||!field('auto')?.checked;
+  const t=formats.find(x=>x.id===field('templateId').value);
+  controls.querySelector('[data-script-preview]').textContent=t?[t.subject,t.body].join('\n\n'):lang('Select an email template or create one here.','Izvēlieties vai izveidojiet e-pasta veidni.');
+
   letter.querySelector('[data-radar-format]').textContent=field('templateId').value?
    lang('Preview the tailored format in the inbox for each eligible match.','Katras atbilstošās iespējas ziņojuma priekšskatījums būs iesūtnē.'):
    lang('Choose a saved personal format for automatic draft previews. Without one you can select a format later in the inbox.','Lai automātiski veidotu melnrakstu, izvēlieties personīgo veidni. To varēsiet izvēlēties arī vēlāk iesūtnē.');
  }
- if(rule)rule.hidden=mode!=='automatic'||field('readMode').value!=='page';
+ if(rule){
+  rule.hidden=mode!=='automatic'||field('readMode').value!=='page';
+  if(rule.hidden)field('auto').checked=false;
+ }
  const target=dialog.querySelector('[data-radar-recipient]');
  if(target)target.hidden=!field('auto').checked;
- field('templateId').closest('label').hidden=mode==='alerts';
+ field('templateId').closest('label').hidden=mode==='alerts'||original;
+ if(writing&&mode!=='alerts'&&!original)field('templateId').options[0].textContent=writing==='fixed'?'Choose in the inbox':lang('Select a template','Izvēlieties veidni');
  field('dailyLimit').closest('label').hidden=mode!=='automatic';
 }
 function readRadar(){
@@ -71,7 +138,7 @@ function readRadar(){
  const choices=dialog.querySelector('[data-radar-skills][data-loaded]');
  const skillRefs=choices?Array.from(dialog.querySelectorAll('[data-skill-ref]:checked'),i=>({id:i.value,revision:Number(i.dataset.revision)})):r.skillRefs;
  const auto=!!field('auto')?.checked&&val('messageMode')==='automatic'&&val('readMode')==='page';
- return {radar:{version:1,brief:val('brief'),maxAgeHours:val('maxAgeHours'),operations:val('operations'),skillRefs,
+ return {radar:{version:1,writing:val('writing')||r.writing,language:val('language'),tone:val('tone'),offer:val('offer'),aiLimit:val('aiLimit')||r.aiLimit,alternatives:val('alternatives'),target:val('target'),brief:val('brief'),maxAgeHours:val('maxAgeHours'),operations:val('operations'),skillRefs,
   intervalHours:val('frequency')==='hourly'?1:val('frequency')==='six'?6:0,intro:val('intro'),auto,
   organization:auto?val('organization'):'',recipient:auto?val('recipient'):'',permissionUrl:auto?val('permissionUrl'):''}};
 }
@@ -86,7 +153,7 @@ async function loadSkills(){
  if(refs.some(ref=>!skills.some(s=>ref.id===s.id&&ref.revision===s.revision))){
   dirty=true;preview=null;say(lang('A selected skill changed or became unavailable. Review the current list.','Izvēlētā prasme ir mainīta vai vairs nav pieejama. Pārskatiet sarakstu.'));
  }
- target.innerHTML=skills.length?'<p>'+lang('Use up to three skills for the suggested opening.','Izvēlieties līdz trim prasmēm ievada veidošanai.')+'</p>'+skills.map(s=>'<label class="radar-choice"><input type="checkbox" data-skill-ref data-revision="'+s.revision+'" value="'+esc(s.id)+'" '+(refs.some(ref=>ref.id===s.id&&ref.revision===s.revision)?'checked':'')+'>'+esc(s.title)+'</label>').join(''):'<p>'+lang('No enabled writing skills. Import or enable a skill in Messages first.','Nav aktīvu prasmju. Vispirms importējiet vai aktivizējiet prasmi sadaļā Ziņojumi.')+'</p>';
+ target.innerHTML=skills.length?'<p>'+lang('Choose up to three skills for suggestions and scheduled AI writing.','Izvēlieties līdz trim prasmēm ievada veidošanai.')+'</p>'+skills.map(s=>'<label class="radar-choice"><input type="checkbox" data-skill-ref data-revision="'+s.revision+'" value="'+esc(s.id)+'" '+(refs.some(ref=>ref.id===s.id&&ref.revision===s.revision)?'checked':'')+'>'+esc(s.title)+'</label>').join(''):'<p>'+lang('No enabled writing skills. Import or enable a skill in Messages first.','Nav aktīvu prasmju. Vispirms importējiet vai aktivizējiet prasmi sadaļā Ziņojumi.')+'</p>';
 }
 async function suggest(){
  const w=read().workflow;
@@ -102,7 +169,7 @@ async function suggest(){
  result.pages.map((p,i)=>'<div class="radar-source"><label class="radar-choice"><input type="checkbox" data-page="'+i+'">'+esc(p.title)+'</label><a target="_blank" rel="noopener noreferrer" href="'+esc(p.url)+'">'+esc(p.url)+'</a><small>'+esc(p.reason)+'</small></div>').join('')+
  (!result.pages.length?'<p>'+lang('No public pages confirmed. Add a URL manually.','Nav apstiprinātu publisku lapu. Ievadiet adresi manuāli.')+'</p>':'')+
  (result.queryTerms?.length&&!w.categoryId?'<label class="radar-choice"><input type="checkbox" data-terms>'+lang('Add matching phrases','Pievienot meklēšanas frāzes')+' · '+esc(result.queryTerms.join(' / '))+'</label>'+(result.excludeTerms.length?'<p>'+lang('Exclusions','Izņēmumi')+' · '+esc(result.excludeTerms.join(' / '))+'</p>':''):'')+
- (result.intro&&field('intro')?'<label class="radar-choice"><input type="checkbox" data-intro>'+esc(result.intro)+'</label>':'')+
+ (result.intro&&field('intro')&&field('writing')?.value==='fixed'?'<label class="radar-choice"><input type="checkbox" data-intro>'+esc(result.intro)+'</label>':'')+
  '<button type="button" data-apply-radar>'+lang('Use selected suggestions','Lietot izvēlētos ieteikumus')+'</button>';
  target.querySelector('[data-apply-radar]').onclick=async()=>{
   if(!current()||busy)return;
@@ -125,21 +192,30 @@ async function suggest(){
 }
 function coverage(run){
  let rows=[];try{rows=JSON.parse(run.coverage||'[]');}catch{}
- return rows.length?'<details><summary>'+run.operations+' '+lang('operations · coverage','darbības · pārklājums')+'</summary>'+rows.map(r=>'<p class="radar-source">'+esc(r.url)+' · '+esc(r.status)+(r.baseline&&r.status==='read'?' · '+lang('baseline','sākotnējā pārbaude'):'')+'</p>').join('')+'</details>':'';
+ return rows.length?'<details><summary>'+run.operations+' · AI '+Number(run.writingCalls||0)+' '+lang('operations · coverage','darbības · pārklājums')+'</summary>'+rows.map(r=>'<p class="radar-source">'+esc(r.url)+' · '+esc(r.status)+(r.baseline&&r.status==='read'?' · '+lang('baseline','sākotnējā pārbaude'):'')+'</p>').join('')+'</details>':'';
 }
 async function enableMonitor(){
  if(dirty||!preview?.canActivate)throw Error('Settings changed. Test the updated page before enabling.');
  const r=edit.workflow.radar,t=formats.find(t=>t.id===edit.workflow.templateId);
+ if(r?.auto&&r.writing==='personalized'&&!r.alternatives)throw Error('Add at least one approved opening for automatic delivery.');
+ if(r?.auto){
+  const owner=context,{policy,usage}=await deps.api('/api/outreach-automation/status',{},owner);
+  if(owner!==context||!current())return;
+  if(!usage.mailboxEmail||policy.mode!=='automatic'||!policy.enabled||policy.paused||policy.emergencyStop)throw Error('Check or enable workspace delivery before activating this rule.');
+ }
  if(r?.auto&&!t)throw Error('Choose a saved personal format for this rule.');
  const limit=Math.min(edit.researchDepth==='quick'?4:12,r?.operations||12);
- const review=r?.auto?lang('I confirm permission for automatic delivery to ','Apstiprinu automātiskas sūtīšanas atļauju adresātam ')+r.organization+' · '+r.recipient+'\n'+r.permissionUrl+'\n'+t.subject+'\n'+r.intro+'\n'+t.body:lang('Sending requires an exact approval.','Sūtīšanai vajadzīgs atsevišķs apstiprinājums.');
- if(!await confirm(lang('Enable monitoring for ','Ieslēgt uzraudzību ')+edit.name+' · '+cadence(edit)+' · '+limit+lang(' Firecrawl operations maximum per check. ',' Firecrawl darbības vienā pārbaudē. ')+review,'Enable monitoring',r?.auto?lang('Authorize and enable','Atļaut un ieslēgt'):'Enable schedule'))return;
+ const ai=r&&r.writing!=='fixed'&&edit.workflow.messageMode!=='alerts';
+ if(ai&&r.writing!=='original'&&!t)throw Error('Choose or create a personal template before enabling.');
+ const budget=ai?lang(' Scheduled AI requests per UTC day, up to ',' MI pieprasījumi UTC dienā līdz ')+r.aiLimit+' · '+r.writing+' · '+r.language+' · '+r.tone+' · '+r.offer+'\n':'';
+ const review=r?.auto?lang('I confirm permission for automatic delivery to ','Apstiprinu automātiskas sūtīšanas atļauju adresātam ')+r.organization+' · '+r.recipient+'\n'+r.permissionUrl+'\n'+t.subject+'\n'+(ai?r.alternatives:r.intro)+'\n'+t.body:lang('Sending requires an exact approval.','Sūtīšanai vajadzīgs atsevišķs apstiprinājums.');
+ if(!await confirm(lang('Enable monitoring for ','Ieslēgt uzraudzību ')+edit.name+' · '+cadence(edit)+' · '+limit+lang(' Firecrawl operations maximum per check. ',' Firecrawl darbības vienā pārbaudē. ')+budget+review,'Enable monitoring',r?.auto?lang('Authorize and enable','Atļaut un ieslēgt'):'Enable schedule'))return;
  if(dirty||!preview?.canActivate)return;
- await api('/monitors/'+encodeURIComponent(edit.id),'PUT',{...edit,enabled:true,previewId:preview.id,...(r?.auto?{confirmRule:true,reviewSubject:t.subject,reviewBody:t.body}:{})});
+ await api('/monitors/'+encodeURIComponent(edit.id),'PUT',{...edit,enabled:true,confirmWriting:!!ai,writingRevision:t?.revision,previewId:preview.id,...(r?.auto?{confirmRule:true,reviewSubject:t.subject,reviewBody:t.body}:{})});
  await load();say('Monitor enabled. Findings will appear in the Monitoring inbox.');
 }
 
-function fresh(radar=false){return {name:'',enabled:false,frequency:'daily',researchDepth:'quick',minimumScore:70,customSources:[],workflow:model().normalizeWorkflow({purpose:'custom',...(radar?{readMode:'page',messageMode:'draft',nextAction:'prepare_message',radar:{version:1}}:{})}),revision:0};}
+function fresh(radar=false){return {name:'',enabled:false,frequency:'daily',researchDepth:'quick',minimumScore:70,customSources:[],workflow:model().normalizeWorkflow({purpose:'custom',...(radar?{readMode:'page',messageMode:'draft',nextAction:'prepare_message',radar:{version:1,writing:'personalized',tone:'Professional'}}:{})}),revision:0};}
 function editorTitle(m){
  if(!m.workflow?.radar)return m.id?'Edit monitor':'Add monitor';
  return m.id?lang('Edit Opportunity Radar','Rediģēt iespēju radaru'):lang('New Opportunity Radar','Jauns iespēju radars');
@@ -149,6 +225,9 @@ function renderEditor(){dialog.querySelector('#monitoring-manager-title').textCo
 function read(){const raw=Object.fromEntries(['name','readMode','frequency','researchDepth','minimumScore','nextAction','messageMode','templateId','dailyLimit','queryTerms','excludeTerms','customSources'].map(k=>[k,field(k).value])),s=selection(field('purpose').value),workflow=model().normalizeWorkflow({...raw,...s,...readRadar(),...(!s.categoryId?{queryTerms:raw.queryTerms,excludeTerms:raw.excludeTerms}:{})});return {...edit,name:raw.name.trim(),enabled:false,frequency:['six','hourly'].includes(raw.frequency)?'daily':raw.frequency,researchDepth:raw.researchDepth,minimumScore:Number(raw.minimumScore),customSources:raw.customSources.split('\n').map(s=>s.trim()).filter(Boolean),workflow};}
 async function save(){
  if(edit.workflow.radar){
+  if(['scriptName','scriptSubject','scriptBody'].some(k=>field(k)?.value.trim()))throw Error('Save or clear the unfinished template first.');
+  if(field('aiLimit')&&(!field('aiLimit').value||!field('aiLimit').checkValidity()))throw Error('Choose 1–25 AI requests per day.');
+  if(field('alternatives')&&(field('alternatives').value.split('\n').length>4||field('alternatives').value.split('\n').some(x=>x.length>280)))throw Error('Use up to four openings, each up to 280 characters.');
   if(!['maxAgeHours','operations','dailyLimit','minimumScore'].every(key=>field(key).value&&field(key).checkValidity()))throw Error(lang('Review numeric limits.','Pārbaudiet skaitliskos ierobežojumus.'));
   if(readRadar().radar.skillRefs.length>3)throw Error(lang('Choose up to three skills.','Izvēlieties līdz trim prasmēm.'));
  }
@@ -157,7 +236,7 @@ function showPreview(){const target=dialog.querySelector('[data-mm-preview]');ta
 function categoryForm(c=null,back=null){categoryBackDirty=dirty;categoryBack=back;categoryEdit=c;shell(c?'Edit category':'Add category');const criteria=c?.criteria||{};content('<button data-mm="category-back">← Back</button><p>A reusable category defines what to find. Choose an existing base type; new names do not add support for unknown website layouts.</p><div class="mm-grid"><label>Category name<input name="categoryName" maxlength="100" value="'+esc(c?.name||'')+'" placeholder="e.g. Civil hearings"></label><label>Base type<select name="basePurpose">'+opts(Object.entries(model().PURPOSES),c?.purpose||'custom')+'</select></label><label class="mm-wide">What are you looking for?<textarea name="description" maxlength="1000">'+esc(c?.description||'')+'</textarea></label><label>Matching words · one per line<textarea name="categoryTerms">'+esc((criteria.queryTerms||[]).join('\n'))+'</textarea></label><label>Exclude words · one per line<textarea name="categoryExcludes">'+esc((criteria.excludeTerms||[]).join('\n'))+'</textarea></label></div><p class="mm-warning">Changing criteria or archiving pauses linked monitors and holds pending messages. Renaming alone preserves schedules.</p><div class="mm-toolbar"><button data-mm="category-save">Save category</button>'+(c?'<button data-mm="category-archive">'+(c.archived?'Restore category':'Archive category')+'</button>':'')+'</div>');}
 async function confirm(text,title,action){const own=context,yes=await root.LeadIntelDialogs.confirm(text,{title,action});return yes&&own===context&&current();}
 async function action(event){const b=event.target.closest('[data-mm]');if(!b||busy)return;const act=b.dataset.mm,id=b.dataset.id;if(act==='close'){await close();return;}const previous=dialog.querySelector('[data-mm-content]');try{busy=true;b.disabled=true;if(previous)previous.inert=true;
- if(act==='radar')editor(fresh(true));else if(act==='suggest')await suggest();else if(act==='skills')await loadSkills();else if(act==='add')editor(fresh());else if(act==='refresh')await load();else if(act==='inbox'){await close(false);root.LeadIntelMonitoringInbox?.open();}else if(act==='back'){if(!dirty||await confirm('Discard unsaved monitor changes?','Unsaved changes','Discard'))list();}
+ if(act==='delivery')await reviewDelivery();else if(act==='script')await createScript();else if(act==='radar')editor(fresh(true));else if(act==='suggest')await suggest();else if(act==='skills')await loadSkills();else if(act==='add')editor(fresh());else if(act==='refresh')await load();else if(act==='inbox'){await close(false);root.LeadIntelMonitoringInbox?.open();}else if(act==='back'){if(!dirty||await confirm('Discard unsaved monitor changes?','Unsaved changes','Discard'))list();}
  else if(act==='edit'){const m=monitors.find(m=>m.id===id);if(id==='legacy'){await close(false);deps.legacy();}else editor(m);}
  else if(act==='strategy'){await close(false);deps.reviewStrategy?.();}else if(act==='save')await save();
  else if(act==='test'){if(!await confirm('Test one public page using 1 Firecrawl read from your connected credits? This saves a paused draft first. No contacts or messages will be sent.','Test public page','Test page'))return;const m=await save();say('Reading one public page…');const r=await api('/previews','POST',{config:m,url:m.customSources[0]});preview=r.preview;showPreview();say(preview.canActivate?'Page test complete. Review the extracted facts below.':'Page test needs attention. Your paused draft is saved.');}
@@ -169,7 +248,7 @@ async function action(event){const b=event.target.closest('[data-mm]');if(!b||bu
  }catch(e){if(current()){say(e.message);if(/Strategy/i.test(e.message)&&deps.reviewStrategy){const button=root.document.createElement('button');button.dataset.mm='strategy';button.textContent='Review Strategy →';dialog.querySelector('[data-mm-notice]').append(' ',button);}}}finally{busy=false;if(previous)previous.inert=false;if(b.isConnected)b.disabled=false;}}
 async function close(check=true){if(check&&dirty&&!await confirm('Discard unsaved changes?','Unsaved changes','Discard'))return false;ticket++;dialog?.close();context=null;edit=null;preview=null;dirty=false;returnFocus?.focus?.();return true;}
 async function open(){if(!deps)return;returnFocus=root.document.activeElement;context=deps.capture();edit=null;preview=null;categories=[];monitors=[];formats=[];overview=[];role='';legacyReturn=null;shell();content('<button data-mm="refresh">Retry loading monitors</button>');dialog.showModal();say('Loading monitors…');try{await load();}catch(e){if(current()){say(e.message);if(/Strategy/i.test(e.message)&&deps.reviewStrategy){const button=root.document.createElement('button');button.dataset.mm='strategy';button.textContent='Review Strategy →';dialog.querySelector('[data-mm-notice]').append(' ',button);}}}}
-function configure(options){deps=options;if(!root.document||dialog)return;dialog=root.document.createElement('dialog');dialog.id='monitoring-manager';dialog.className='monitoring-manager';dialog.setAttribute('aria-labelledby','monitoring-manager-title');root.document.body.append(dialog);dialog.addEventListener('click',action);dialog.addEventListener('input',()=>{dirty=true;preview=null;const p=dialog.querySelector('[data-mm-preview]');if(p)p.innerHTML='Settings changed. Test again before enabling.';});dialog.addEventListener('change',async e=>{dirty=true;if(e.target.name!=='purpose'){ruleState();return;}const value=e.target.value;if(value==='add-category'){if(role!=='owner'){say('Only the workspace owner can add a category.');e.target.value=edit.workflow.categoryId||edit.workflow.purpose;return;}categoryForm(null,read());}else{const next=read(),s=selection(value),defaults=model().normalizeWorkflow(s);next.workflow=model().normalizeWorkflow({...next.workflow,...s,readMode:defaults.readMode,nextAction:defaults.nextAction});edit=next;renderEditor();dirty=true;}});dialog.addEventListener('cancel',e=>{e.preventDefault();if(!busy)void close();});root.document.querySelector('#open-opportunity-radar')?.addEventListener('click',open);root.document.querySelector('#monitoring-manage')?.addEventListener('click',open);root.setInterval(()=>{if(dialog.open&&!current())void close(false);},1000);root.addEventListener('leadintel:workspace-changed',()=>{if(dialog.open)void close(false);categories=[];formats=[];overview=[];cacheScope='';});}
+function configure(options){deps=options;if(!root.document||dialog)return;dialog=root.document.createElement('dialog');dialog.id='monitoring-manager';dialog.className='monitoring-manager';dialog.setAttribute('aria-labelledby','monitoring-manager-title');root.document.body.append(dialog);dialog.addEventListener('click',action);dialog.addEventListener('input',()=>{dirty=true;preview=null;const p=dialog.querySelector('[data-mm-preview]');if(p)p.innerHTML='Settings changed. Test again before enabling.';});dialog.addEventListener('change',async e=>{dirty=true;if(e.target.name!=='purpose'){ruleState();return;}if(['scriptName','scriptSubject','scriptBody'].some(k=>field(k)?.value.trim())){e.target.value=edit.workflow.categoryId||edit.workflow.purpose;say('Save or clear the unfinished template first.');return;}const value=e.target.value;if(value==='add-category'){if(role!=='owner'){say('Only the workspace owner can add a category.');e.target.value=edit.workflow.categoryId||edit.workflow.purpose;return;}categoryForm(null,read());}else{const next=read(),s=selection(value),defaults=model().normalizeWorkflow(s);next.workflow=model().normalizeWorkflow({...next.workflow,...s,readMode:defaults.readMode,nextAction:defaults.nextAction});edit=next;renderEditor();dirty=true;}});dialog.addEventListener('cancel',e=>{e.preventDefault();if(!busy)void close();});root.document.querySelector('#open-opportunity-radar')?.addEventListener('click',open);root.document.querySelector('#monitoring-manage')?.addEventListener('click',open);root.setInterval(()=>{if(dialog.open&&!current())void close(false);},1000);root.addEventListener('leadintel:workspace-changed',()=>{if(dialog.open)void close(false);categories=[];formats=[];overview=[];cacheScope='';});}
 async function decorate(select,workflow){if(!select||!deps)return;const captured=deps.capture(),scope=JSON.stringify(captured),value=workflow.categoryId||workflow.purpose;
  const render=()=>{select.innerHTML=categoryOptions(value);if(value.startsWith('MC-')&&!categories.some(c=>c.id===value)){const o=root.document.createElement('option');o.value=value;o.textContent='Saved category · review settings';select.prepend(o);}select.value=value;};
  render();select.dataset.previousPurpose=value;if(!captured.authenticated||cacheScope===scope)return;try{const r=await deps.api('/api/market-monitoring/categories',{},captured);if(!deps.current(captured)||!select.isConnected)return;categories=r.categories;cacheScope=scope;const now=select.value;render();select.value=now;}catch{/* Existing settings remain usable while categories load later. */}}

@@ -1,6 +1,6 @@
-import {suggestRadar,operations} from './opportunity-radar.js';
+import {suggestRadar,operations,emailScripts,radarWriter} from './opportunity-radar.js';
 import Library from '../../customer/personal-template-library.js';
-import {radarBinding} from './monitoring-inbox.js';
+import {radarBinding,resolveFormat} from './monitoring-inbox.js';
 import {monitorStatuses,radarOverview} from './monitoring-status.js';
 import Model from '../../customer/monitoring-model.js';
 import {normalizeMonitoringConfig} from './market-monitoring-engine.js';
@@ -43,12 +43,13 @@ export async function handleMonitoringManager(request,env,scope,cors,services){
   // Read the same authoritative library used by the scheduler and inbox.
   const formats=Object.values(Library.normalize(Model.messageStudio(owned.payload||{}).myTemplates))
    .filter(t=>!t.deleted).map(t=>role==='owner'?t:{id:t.id,name:t.name});
+  if(role==='owner')formats.unshift(...await emailScripts(env,workspaceId,userId));
   await context.guard();
   return json({formats,overview:await radarOverview(env,workspaceId),monitors:await monitorStatuses(env,workspaceId),role,strategyCurrent:owned.approval.current,maximumOperationsPerDueRun:results.filter(r=>r.enabled&&!r.archived).reduce((n,r)=>n+operations(monitorConfig(r)),legacy?.enabled?(legacy.research_depth==='quick'?4:12):0)},200,cors);
  }
  const action=path.match(/^\/monitors\/([^/]+)\/(pause|archive|run|runs)$/);
  if(action){const row=await readMonitor(env,workspaceId,action[1]);if(!row)fail('Monitor not found',404);const ms=monitorScope(row);
-  if(action[2]==='runs'&&request.method==='GET'){const {results}=await env.DB.prepare(`SELECT id,status,query_count,source_count,alert_count,started_at,completed_at,error_message,json_extract(snapshot_json,'$.coverage') coverage,json_extract(snapshot_json,'$.operations') operations FROM market_monitoring_runs WHERE workspace_id=? AND monitor_id=? ORDER BY started_at DESC,rowid DESC LIMIT 20`).bind(workspaceId,ms.id).all();return json({runs:results},200,cors);}
+  if(action[2]==='runs'&&request.method==='GET'){const {results}=await env.DB.prepare(`SELECT id,status,query_count,source_count,alert_count,started_at,completed_at,error_message,json_extract(snapshot_json,'$.coverage') coverage,json_extract(snapshot_json,'$.operations') operations,json_extract(snapshot_json,'$.writingCalls') writingCalls FROM market_monitoring_runs WHERE workspace_id=? AND monitor_id=? ORDER BY started_at DESC,rowid DESC LIMIT 20`).bind(workspaceId,ms.id).all();return json({runs:results},200,cors);}
   if(action[2]==='run'&&request.method==='POST'){if(row.archived)fail('Archived monitors cannot run');return json({run:await services.run(env,row,'manual',request)},200,cors);}
   if(['pause','archive'].includes(action[2])&&request.method==='POST'){const body=await input(request);if(body.revision!==row.revision)fail('Monitor changed. Reopen it.');if(ms.id==='legacy'&&action[2]==='archive')fail('The original monitor can be paused; its settings stay in Strategy.');await messageBatch(env,context,[env.DB.prepare(`UPDATE ${ms.table} SET enabled=0,${action[2]==='archive'?'archived=1,':''}next_run_at=NULL,lease_id=NULL,lease_expires_at=NULL,revision=revision+1 WHERE ${ms.where}`).bind(...ms.args),env.DB.prepare("UPDATE monitoring_messages SET status='held',error_code='monitor_paused',revision=revision+1 WHERE workspace_id=? AND monitor_id=? AND status IN ('draft','approved')").bind(workspaceId,ms.id)],[messageRowAssertion(env.DB,ms.table,ms.where,ms.args,{revision:row.revision})]);return json({monitor:monitorConfig(await readMonitor(env,workspaceId,ms.id))},200,cors);}
  }
@@ -79,6 +80,24 @@ export async function handleMonitoringManager(request,env,scope,cors,services){
    if(!config.workflow.queryTerms.length&&['signals','custom'].includes(config.workflow.purpose))fail('Add at least one matching phrase.',400);
    if(body.customSources.length>20||body.customSources.some(url=>!Model.publicUrl(url)))fail('Enter up to 20 public page URLs, one per line.',400);
    if(config.workflow.purpose==='court'){config.workflow.messageMode='alerts';config.workflow.nextAction='case_review';radar.intro='';}
+   const w=config.workflow;
+   if(w.messageMode!=='alerts'){
+    if(radar.writing==='original'){w.templateId='radar-original';if(w.messageMode==='automatic')fail('AI originals require individual review.');}
+    else if(w.templateId==='radar-original')fail('Choose a personal format.');
+    if(w.templateId.startsWith('personal-')&&role!=='owner')fail('Only the owner can attach personal email scripts.',403);
+    const chosen=w.templateId&&await resolveFormat(env,workspaceId,userId,state,w.templateId);
+    if(w.templateId&&!chosen)fail('This personal format is no longer available.');
+    if(config.enabled&&radar.writing!=='fixed'){
+     if(role!=='owner'||body.confirmWriting!==true)fail('Confirm the AI writing allowance as workspace owner.');
+     if(!chosen)fail('Select or create a personal email template.');
+     w.writingHash=await sha256(JSON.stringify(chosen));
+     if(chosen.id.startsWith('personal-')){
+      if(body.writingRevision!==chosen.revision)fail('Template changed. Reopen Radar and review it.');
+      extraAssertions.push(messageRowAssertion(env.DB,'personal_script_library','workspace_id=? AND user_id=? AND id=?',[workspaceId,userId,chosen.id],{revision:chosen.revision}));
+     }
+     if(!await radarWriter(env,workspaceId))fail('Select a template and connect a writing provider before enabling AI.');
+    }
+   }
    if(radar.intervalHours)config.frequency='daily';
    radar.operations=operations(config);
    if(radar.auto){

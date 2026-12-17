@@ -10,7 +10,11 @@
   const r=v?.radar;
   if(!r||r.version!==1)return {};
   const skillRefs=Array.isArray(r.skillRefs)?r.skillRefs.filter(i=>typeof i?.id==='string'&&i.id.length<=150&&Number.isSafeInteger(i.revision)).slice(0,3).map(({id,revision})=>({id,revision})):[];
-  return {radar:{version:1,brief:clean(r.brief,800),maxAgeHours:integer(r.maxAgeHours,1,2160,48),
+  return {radar:{version:1,
+   writing:['personalized','original'].includes(r.writing)?r.writing:'fixed',
+   language:clean(r.language,40),tone:clean(r.tone,60),offer:clean(r.offer,400),target:clean(r.target,140),
+   aiLimit:integer(r.aiLimit,1,25,3),alternatives:String(r.alternatives||'').split('\n').map(x=>clean(x,280)).filter(Boolean).slice(0,4).join('\n'),
+   brief:clean(r.brief,800),maxAgeHours:integer(r.maxAgeHours,1,2160,48),
    intervalHours:[1,6].includes(Number(r.intervalHours))?Number(r.intervalHours):0,
    operations:integer(r.operations,1,12,4),intro:clean(r.intro,420),skillRefs,
    organization:clean(r.organization,150),recipient:clean(r.recipient,254).toLowerCase(),permissionUrl:publicUrl(r.permissionUrl),
@@ -37,7 +41,7 @@
  }
  function normalizeWorkflow(input={}){
   const v=input&&typeof input==='object'?input:{},purpose=Object.hasOwn(PURPOSES,v.purpose)?v.purpose:'signals';
-  return {...radarOptions(v),...(/^MC-[a-zA-Z0-9-]{1,80}$/.test(v.categoryId||'')?{categoryId:v.categoryId,categoryDefinitionHash:clean(v.categoryDefinitionHash,64)}:{}),version:1,purpose,readMode:['indexed','page'].includes(v.readMode)?v.readMode:['court','procurement'].includes(purpose)?'page':'indexed',queryTerms:list(v.queryTerms),excludeTerms:list(v.excludeTerms),nextAction:['review','company_research','case_review','bid_review','prepare_message'].includes(v.nextAction)?v.nextAction:purpose==='court'?'case_review':purpose==='procurement'?'bid_review':purpose==='hiring'?'company_research':'review',messageMode:['alerts','draft','automatic'].includes(v.messageMode)?v.messageMode:'alerts',templateId:/^template-(?:[1-9]|1\d|20)$/.test(v.templateId||'')?v.templateId:'',dailyLimit:integer(v.dailyLimit,1,50,5)};
+  return {...radarOptions(v),...(/^MC-[a-zA-Z0-9-]{1,80}$/.test(v.categoryId||'')?{categoryId:v.categoryId,categoryDefinitionHash:clean(v.categoryDefinitionHash,64)}:{}),version:1,purpose,readMode:['indexed','page'].includes(v.readMode)?v.readMode:['court','procurement'].includes(purpose)?'page':'indexed',queryTerms:list(v.queryTerms),excludeTerms:list(v.excludeTerms),nextAction:['review','company_research','case_review','bid_review','prepare_message'].includes(v.nextAction)?v.nextAction:purpose==='court'?'case_review':purpose==='procurement'?'bid_review':purpose==='hiring'?'company_research':'review',messageMode:['alerts','draft','automatic'].includes(v.messageMode)?v.messageMode:'alerts',templateId:/^(?:template-(?:[1-9]|1\d|20)|personal-[a-f0-9-]{36}|radar-original)$/.test(v.templateId||'')?v.templateId:'',dailyLimit:integer(v.dailyLimit,1,50,5)};
  }
  function buildPlan(payload={},config={},cursor={}){
   const w=normalizeWorkflow(config.workflow),limit=Math.min(w.radar?.operations||12,config.researchDepth==='deep'?12:4),urls=[...new Set((Array.isArray(config.customSources)?config.customSources:String(config.customSources||'').split(/\n/)).map(v=>String(v).trim()).filter(v=>v.length<=2000).map(publicUrl).filter(Boolean))].slice(0,20),main=payload.main||{},markets=list(main.targetMarkets||main.profile?.targetMarkets),fallback={hiring:['hiring vacancy recruitment'],court:['case hearing judgment'],procurement:['tender procurement notice'],custom:['announcement update'],signals:[]};
@@ -114,7 +118,7 @@
    lastSuccess:displayTime(m.lastSuccessfulAt)||'No successful check yet',
    next:m.archived?'Archived — no scheduled checks':!m.enabled?'Paused — no scheduled checks':Number.isFinite(due)&&due<=now?'Due now · awaiting scheduler':displayTime(m.nextRunAt)||'Next scheduler check'};
  }
- const FIELDS=new Set(['firstName','name','buyerName','company','buyerCompany','role','buyerRole','event','eventDate','deadline','reference','caseNumber','tenderId','jobRole','sourceUrl','evidenceUrl','sender','offer']);
+ const FIELDS=new Set(['firstName','name','buyerName','company','buyerCompany','role','buyerRole','event','eventDate','deadline','reference','caseNumber','tenderId','jobRole','sourceUrl','evidenceUrl','sender','offer','verifiedProject','subjectProject','sellerWebsite','calendly','target','problem','value','proof','difference','approach','meetingValue']);
  function renderMessage(template={},context={}){
   const missing=new Set(),fill=value=>String(value||'').replace(/\{\{([^{}]+)\}\}/g,(literal,key)=>{if(!FIELDS.has(key)||typeof context[key]!=='string'||!context[key].trim()){missing.add(key);return literal;}return context[key];});
   const subject=fill(template.subject),body=fill(template.body);if(!subject.trim())missing.add('subject');if(!body.trim())missing.add('body');if(/[\r\n]/.test(subject))missing.add('subject_single_line');return {subject,body,missingFields:[...missing]};

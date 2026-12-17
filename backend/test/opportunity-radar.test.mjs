@@ -151,3 +151,50 @@ test('rejected discovery and invalid recommendations cannot turn on a monitor or
  assert.equal(f.reads.length,0);
  assert.equal((await f.call('/monitors')).monitors.length,0);
 });
+
+async function saveLibraryScript(f,id='personal-'+crypto.randomUUID(),revision=0){
+ const {handleScriptLibraryRoute}=await import('../src/script-library-routes.js');
+ const request=f.request('', 'PUT',{name:'Factory',subject:'About {{reference}}',body:'Hello {{buyerCompany}},\n\nCan we help?',channel:'email',style:'original',expectedRevision:revision});
+ const url=new URL(request.url);url.pathname='/api/script-library/personal/'+id;
+ const response=await handleScriptLibraryRoute(new Request(url,request),f.env);
+ const data=await response.json();assert.equal(response.status,200,JSON.stringify(data));return data.script;
+}
+for(const mode of ['personalized','original','malformed','automatic','invalid choice'])test('Step 2 shared Messages library and scheduled writing • '+mode,async t=>{
+ const f=await fixture(t),cfg=config(),script=await saveLibraryScript(f),auto=['automatic','invalid choice'].includes(mode);
+ const formats=(await f.call('/monitors')).formats;
+ assert.equal(formats.find(t=>t.id===script.id).body,script.body);
+ assert.ok((await f.call('/inbox')).templates.some(t=>t.id===script.id));
+ cfg.workflow.templateId=mode==='original'?'':script.id;
+ Object.assign(cfg.workflow.radar,{writing:mode==='original'?'original':'personalized',aiLimit:1,tone:'Professional',language:'English',offer:'Training',target:'Factory'});
+ f.DB.raw.prepare("INSERT INTO workspace_ai_integrations(workspace_id,provider,encrypted_api_key,key_hint,model,active) VALUES('storage-w1','openai',?,'fixture','gpt-4.1-mini',1)").run(f.secret);
+ if(auto){
+  f.DB.raw.prepare("INSERT INTO gmail_connections(workspace_id,user_id,google_email,encrypted_refresh_token) VALUES('storage-w1','storage-owner','sender@example.test',?)").run(f.secret);
+  cfg.workflow.messageMode='automatic';
+  Object.assign(cfg.workflow.radar,{auto:true,organization:'Factory Ltd',recipient:'team@factory.example',permissionUrl:'https://factory.example/team',alternatives:'About {{event}}.\nI saw the {{jobRole}} vacancy.'});
+ }
+ const upstream=globalThis.fetch,calls=[];
+ globalThis.fetch=async(url,options)=>{
+  if(new URL(url).hostname!=='api.openai.com')return upstream(url,options);
+  calls.push(JSON.parse(options.body));
+  const result=auto?{choice:mode==='automatic'?2:77,intro:'unauthorized'}:mode==='original'?{subject:'Your vacancy',body:'Can we discuss engineering?'}:{intro:mode==='malformed'?'https://invented.example':'I saw the Engineer vacancy.'};
+  return Response.json({output_text:JSON.stringify(result)});
+ };
+ const m=await f.start(cfg,{confirmWriting:true,writingRevision:script.revision,...(auto?{confirmRule:true,reviewSubject:script.subject,reviewBody:script.body}:{})});
+ await f.schedule();assert.equal(calls.length,0);
+ f.pages.set(site,post('55'));await f.schedule();await f.schedule();
+ assert.equal(calls.length,1);assert.match(calls[0].input,/Training/);
+ const list=await f.call('/inbox?status=opportunities'),finding=list.findings[0];
+ const a=finding.assessment,queued=f.DB.raw.prepare('SELECT * FROM monitoring_messages').all();
+ assert.equal(queued.length,mode==='automatic'?1:0);
+ if(mode==='malformed'||mode==='invalid choice'){assert.ok(a.writingError);assert.equal(a.draftPreview,undefined);}
+ else if(mode==='original')assert.equal(a.draftPreview.subject,'Your vacancy');
+ else assert.equal(a.draftPreview.body,'Hello Factory Ltd,\n\nI saw the Engineer vacancy.\n\nCan we help?');
+ if(mode==='automatic'){
+  await currentMonitoringAuthority(f.env,queued[0]);
+  await saveLibraryScript(f,script.id,1);
+  await assert.rejects(currentMonitoringAuthority(f.env,queued[0]));
+ }
+ f.pages.set(site,post('56'));await f.schedule();assert.equal(calls.length,1);
+ const runs=(await f.call('/monitors/'+m.id+'/runs')).runs;
+ assert.equal(runs.reduce((n,r)=>n+Number(r.writingCalls),0),1);
+});

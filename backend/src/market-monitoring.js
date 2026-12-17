@@ -128,6 +128,10 @@ async function runWorkspaceMonitoring(env,row,triggerType='scheduled',request,du
        const assessment=Monitoring.assessEvent(event,workflow);
        if(radar){
         classifyRadar(event,assessment,workflow,baseline);
+        const target=workflow.radar.target.toLowerCase();
+        if(target&&!event.subjects.some(s=>s.kind==='organization'&&s.name.toLowerCase().includes(target))){
+         assessment.relevant=false;assessment.gaps.push('Organization does not match your target');
+        }
         event.eventKey=await sha256(event.eventKey);
         if(seenEvents.has(event.eventKey))continue;
         if(event.access==='read')seenEvents.add(event.eventKey);
@@ -135,7 +139,7 @@ async function runWorkspaceMonitoring(env,row,triggerType='scheduled',request,du
        assessment.minimumScore=config.minimumScore;
        assessment.meetsThreshold=assessment.relevant&&assessment.score>=config.minimumScore;
        const recorded=await recordFinding(env,{workspaceId,monitorId:ms.id,configRevision:row.revision,
-        radar:radar?{workflow,owned:currentState,creator,scheduled,enabled:!!row.enabled}:null},event,assessment,guard());
+        radar:radar?{workflow,owned:currentState,creator,scheduled,runId,assertFresh,enabled:!!row.enabled}:null},event,assessment,guard());
        if(recorded.changed&&assessment.meetsThreshold)alerts++;
       }
      }

@@ -140,3 +140,7 @@ New Radar monitors gate alerts by publication time, baseline and source readabil
 ## 17 December 2026 — Step 2 personal template list empty before Messages loads
 
 The stronger Chromium check on feab995 found no template-1 option in the monitor editor. The selector depended on the Messages-only client module and browser storage. The manager now reads the same saved workspace formats as the scheduler and inbox. Owners can review the exact saved body at activation. The authenticated regression selects the format before visiting Messages and checks the rendered opening, subject and new reference after reopening. The writing skill selector also uses the shared catalogue so imported and built-in methods remain available together.
+
+## 17 December 2026 — Radar and the Messages library
+
+The original Radar browser test started with a template already in the earlier library. It missed the personal IDs written by Save as template. The updated browser check creates one through the real Script Library route. The scheduler, preparation and delivery now resolve the same user and workspace record and reject changed revisions.

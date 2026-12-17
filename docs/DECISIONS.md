@@ -135,3 +135,7 @@ The single worker exhausted pending pages before searching again. Concurrent wor
 ## 17 December 2026 — Step 2 Opportunity Radar
 
 Use the existing monitor manager, durable scheduler, versioned findings, Monitoring inbox, personal formats and shared Gmail delivery queue. Existing monitors retain their scope. No automatic enrollment. AI recommendations are optional, reviewed and bounded. A draft preview has no sending authority. See docs/project-state/2026-12-17-opportunity-radar.md for the decision on narrowly scoped future authorization, tests and rollback.
+
+## 17 December 2026 — Radar and the Messages library
+
+Personal email templates remain in the Messages Script Library. Radar stores references, pins approved revisions and keeps the rendered draft in the finding. AI personalization defaults to a reviewed opening. Automatic selection is limited to owner-approved opening text. AI originals always require review.
