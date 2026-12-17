@@ -7,11 +7,16 @@
 .radar-summary span,.monitoring-manager .radar-source small{display:block;font-size:13px;margin-top:6px;line-height:1.55}
 .monitoring-manager .radar-plan .mm-toolbar{margin:12px 0}
 .monitoring-manager .radar-add{color:white;background:#194c3c;border-color:#194c3c}
-.monitoring-manager .radar-choice{display:flex;align-items:flex-start;gap:10px;margin:12px 0;overflow-wrap:anywhere;cursor:pointer}
-.monitoring-manager .radar-choice input{width:18px;height:18px;flex-shrink:0;margin:0;accent-color:#194c3c}
+.monitoring-manager .radar-choice{display:flex;flex-direction:row;align-items:center;gap:10px;min-height:42px;margin:4px 0;overflow-wrap:anywhere;cursor:pointer}
+.monitoring-manager .radar-choice input{width:18px;height:18px;min-height:18px;padding:0;flex-shrink:0;margin:0;accent-color:#194c3c}
 .monitoring-manager [hidden],.radar-summary[hidden]{display:none!important}
 .monitoring-manager .radar-source{overflow-wrap:anywhere;border-top:1px solid #cfe0d8;margin:12px 0;padding-top:6px}
 .monitoring-manager .radar-source a{color:#155241;text-decoration:underline}
 .monitoring-manager .radar-metrics{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:13px;margin:10px 0}
 .monitoring-manager .mm-grid>*{min-width:0}
 .radar-summary:focus-visible{outline:3px solid #194c3c;outline-offset:3px}
+
+.monitoring-manager [data-radar-skills][data-loaded]{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:4px 12px;max-height:250px;overflow:auto;padding:3px}
+.monitoring-manager [data-radar-skills] p{grid-column:1/-1;margin:4px 0;font-size:14px}
+.monitoring-manager [data-radar-skills] .radar-choice{border:1px solid #ccdcd5;border-radius:9px;padding:8px 10px;background:white;margin:0}
+.monitoring-manager [data-radar-skills] .radar-choice:has(:checked){background:#e2f1e8;border-color:#417059}

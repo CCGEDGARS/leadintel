@@ -51,8 +51,9 @@ export async function verifyMonitoringCategories({artifactDir='/tmp/leadintel-mo
   await panel.locator('[data-mm="skills"]').click();
   await panel.locator('[data-skill-ref][value="custom"]').check();
   assert.equal(await panel.locator('[data-skill-ref]').count(),2);
+  assert.ok(await panel.locator('[data-skill-ref]').first().evaluate(el=>getComputedStyle(el.parentElement).flexDirection==='row'&&el.getBoundingClientRect().height<=22));
   await page.route('**/api/market-monitoring/monitors/suggest*',r=>r.fulfill({json:{
-   provider:'controlled',attempts:[{}],queryTerms:['welder'],excludeTerms:['trainee'],intro:'I noticed {{jobRole}}.',
+   provider:'controlled',attempts:[{}],queryTerms:['welder'],excludeTerms:['trainee'],intro:'I saw your opening for a {{jobRole}}.',
    pages:[{url:'https://public.example/radar-2',title:'Job board',reason:'Second public board'}]
   }}));
   await panel.locator('[data-mm="suggest"]').click();
@@ -61,7 +62,7 @@ export async function verifyMonitoringCategories({artifactDir='/tmp/leadintel-mo
   await panel.locator('[data-intro]').check();await panel.locator('[data-apply-radar]').click();
   assert.equal(await field('queryTerms').inputValue(),'welder');
   assert.equal((await field('customSources').inputValue()).split('\n').length,2);
-  assert.equal(await field('intro').inputValue(),'I noticed {{jobRole}}.');
+  assert.equal(await field('intro').inputValue(),'I saw your opening for a {{jobRole}}.');
   assert.equal(await field('messageMode').inputValue(),'draft');
   await panel.evaluate(d=>d.scrollTop=0);await page.screenshot({path:artifactDir+'/radar-desktop.png'});
   await page.setViewportSize({width:390,height:844});
@@ -92,7 +93,7 @@ export async function verifyMonitoringCategories({artifactDir='/tmp/leadintel-mo
    await page.locator('[data-mi="finding"]').first().click();
    await page.getByText('J-200',{exact:true}).first().waitFor();
    await page.getByText('Personalized draft preview',{exact:true}).waitFor();
-   assert.match(await page.locator('[data-mi-content] .mi-message pre').first().textContent(),/I noticed Welder\./);
+   assert.match(await page.locator('[data-mi-content] .mi-message pre').first().textContent(),/I saw your opening for a Welder\./);
    assert.match(await page.locator('[data-mi-content] .mi-message').first().textContent(),/Regarding J-200/);
    await page.getByText('Personalized draft preview',{exact:true}).scrollIntoViewIfNeeded();
    await page.screenshot({path:artifactDir+'/radar-reopened.png'});
