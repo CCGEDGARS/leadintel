@@ -12,6 +12,7 @@
  const valid=()=>Boolean(owner)&&identity()===owner;
  const eligible=s=>s.status==='Ready'&&s.enabled;
  function changed(){
+  instance?.syncSelection?.();
   root.dispatchEvent(new root.CustomEvent('leadintel:writing-references-changed',{detail:{workspaceId:workspace,referenceRevision}}));
  }
  function resetSession(){if(selected.size){selected.clear();changed();}return true;}
@@ -43,7 +44,7 @@
    workspace=root.LeadIntelServerBridge.workspace.id;owner=next;
    const ticket=generation,current=()=>generation===ticket&&valid();
    const api=root.LeadIntelWritingReferencesApi.createWritingReferencesApi({workspaceId:workspace});
-   instance=root.LeadIntelWritingReferences.mountSkillLibrary({root:host,api,current,onChange(data){
+   instance=root.LeadIntelWritingReferences.mountSkillLibrary({root:host,api,current,selected,toggleSkillSession,onChange(data){
     if(!current())return;
     if(data.refreshFailed){retryDelay=Math.min(60000,(retryDelay||2500)*2);return;}
     retryDelay=0;

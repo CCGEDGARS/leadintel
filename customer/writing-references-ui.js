@@ -62,7 +62,7 @@
   },upload,destroy(){alive=false;request++;root.removeEventListener('change',change);root.removeEventListener('click',click);root.removeEventListener('cancel',cancel,true);pendingFiles={};root.replaceChildren();instances.delete(root);}};
   root.addEventListener('change',change);root.addEventListener('click',click);root.addEventListener('cancel',cancel,true);instances.set(root,app);render();return app;
  }
- function mountSkillLibrary({root,api,current=()=>true,onChange=()=>{}}){
+ function mountSkillLibrary({root,api,current=()=>true,onChange=()=>{},selected=new Map(),toggleSkillSession}){
   const doc=root.ownerDocument,win=doc.defaultView;
   const t=(en,lv)=>doc.documentElement.lang?.toLowerCase().startsWith('lv')?lv:en;
   let alive=true,busy=false,loading=false,sequence=0,revision=null,last=null;
@@ -88,9 +88,18 @@
   const status=node('p',t('Loading skills…','Ielādē prasmes…'),section);status.setAttribute('role','status');
   const retry=button(t('Refresh skills','Atjaunināt prasmes'),section,()=>refresh());retry.hidden=true;
   const list=node('div','',section);
+  function syncSelection(){
+   for(const action of list.querySelectorAll('[data-activate-skill]')){
+    const chosen=selected.has(action.dataset.activateSkill);
+    action.textContent=chosen?t('Deactivate','Deaktivizēt'):t('Activate for this script','Aktivizēt šim tekstam');
+    action.setAttribute('aria-pressed',String(chosen));
+    action.disabled=busy||(!chosen&&selected.size>=3);
+   }
+  }
   function lock(value){
    busy=value;section.setAttribute('aria-busy',String(value));
    for(const el of section.querySelectorAll('button,input,textarea'))el.disabled=value;
+   syncSelection();
   }
   function report(message,error=false){
    status.textContent=message;status.setAttribute('role',error?'alert':'status');
@@ -124,8 +133,14 @@
     if(active())return api.importSkill(body);
    },data=>{
     form.reset();
+    const saved=[...list.querySelectorAll('[data-skill-id]')].find(card=>card.dataset.skillId===data.imported?.id);
+    if(saved)win.queueMicrotask(()=>{
+     if(!active()||!list.contains(saved))return;
+     const action=saved.querySelector('[data-activate-skill]:not(:disabled)')||saved.querySelector('button:not(:disabled)');
+     if(root.closest('details')?.open)action?.focus();
+    });
     return data.imported?.duplicate?t('Already in My Skills. Your saved version is unchanged.','Prasme jau ir saglabāta.'):
-     t('Imported. Select the skill in the Writing Assistant to use it.','Importēts. Izvēlieties prasmi rakstīšanas palīgā.');
+     t('Imported. Activate this skill when you want to use it.','Importēts. Aktivizējiet prasmi, kad vēlaties to izmantot.');
    });
   };
   function renderSkill(skill,parent,manage){
@@ -136,6 +151,16 @@
    if(!ready||!skill.enabled)node('small',ready?t('Disabled','Atspējota'):skill.status,card);
    if(skill.error)node('p',skill.error,card);
    if(ready){
+    if(skill.enabled&&toggleSkillSession){
+     const activate=button('',actions,()=>{
+      if(!active()||busy||!list.contains(card))return;
+      if(!toggleSkillSession(skill.id)){report(t('Choose up to three available skills.','Izvēlieties līdz trim pieejamām prasmēm.'),true);return;}
+      syncSelection();
+      const panel=root.closest('#mw-writing-references');
+      if(panel)panel.open=false;
+     });
+     activate.dataset.activateSkill=skill.id;
+    }
     const reader=node('pre','',card);reader.hidden=true;
     const show=t('View','Skatīt');
     const view=button(show,actions,async()=>{
@@ -174,6 +199,7 @@
    const signature=JSON.stringify([data.canManage,data.builtIns,data.skills]);
    if(signature!==last){
     last=signature;list.replaceChildren();
+    node('p',t('Activate up to 3 skills for this writing session. Closing the assistant clears your selection.','Aktivizējiet līdz 3 prasmēm. Aizverot rakstīšanas palīgu, izvēle tiek atiestatīta.'),list);
     node('h3',t('LeadIntel Skills','LeadIntel prasmes'),list);
     for(const skill of data.builtIns||[])renderSkill(skill,list,false);
     node('h3',t('My Skills','Manas prasmes')+' · '+data.skills.length+' / '+(data.limit||30),list);
@@ -181,7 +207,7 @@
     if(!data.skills.length)node('p',t('No imported skills yet.','Vēl nav importētu prasmju.'),list);
     for(const skill of data.skills)renderSkill(skill,list,data.canManage);
    }
-   onChange(data);
+   onChange(data);syncSelection();
   }
   async function refresh(){
    if(!active()||busy||loading)return;
@@ -196,7 +222,7 @@
     retry.hidden=false;report(error.message+t(' Retrying shortly.',' Drīz mēģināsim vēlreiz.'),true);onChange({refreshFailed:true});
    }finally{loading=false;}
   }
-  return {refresh,destroy(){alive=false;root.replaceChildren();}};
+  return {refresh,syncSelection,destroy(){alive=false;root.replaceChildren();}};
  }
  const api={mountSkillLibrary,mountWritingReferences,bookCover};if(typeof module==='object'&&module.exports)module.exports=api;else global.LeadIntelWritingReferences=api;
 })(typeof window==='object'?window:globalThis);

@@ -68,3 +68,6 @@
 .skill-library pre{max-height:42vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
 .skill-library [role=alert]{color:#932918}
 .skill-library [hidden]{display:none!important}
+.skill-library button[data-activate-skill]{background:#e8f3ec;color:#225439;border-color:#94b6a3}
+.skill-library button[data-activate-skill][aria-pressed=true]{background:#304e3c;color:white}
+.skill-library article{scroll-margin-block:72px 16px}

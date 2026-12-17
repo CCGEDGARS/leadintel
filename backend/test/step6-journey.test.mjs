@@ -219,15 +219,17 @@ test('skill import, review and applied script survive a fresh authenticated brow
   await p.locator('[data-wa-open]').click();await p.locator('[data-wa-context-mode]').selectOption('general');
   await p.locator('[data-wa-clear]').click();
   await p.locator('[data-wa-edit-subject]').fill('Options');await p.locator('#wa-working-message-rich').fill(original);
+  await p.locator('[data-wa-attach]').waitFor({state:'visible'});
   await p.locator('[data-wa-attach]').click();
   assert.equal(await p.locator('[data-wa-book-slot],[data-upload],.wa-mentors').count(),0);
   await p.locator('[data-skill-file]').setInputFiles({name:'SKILL.md',mimeType:'text/markdown',buffer:Buffer.from('# Reader first\nAsk one question about the reader’s priorities.')});
   await p.locator('[data-skill-import]').click();
   await p.locator('.skill-library article h4').filter({hasText:'Reader first'}).waitFor();
   await p.screenshot({path:path.join(dir,'library.png')});
-  await p.locator('#mw-writing-references > summary').click();
+  await p.locator('.skill-library article').filter({hasText:'Reader first'}).locator('[data-activate-skill]').click();
+  await p.locator('#mw-writing-references').waitFor({state:'hidden'});
   const skill=p.locator('[data-wa-skill]').filter({hasText:'Reader first'});
-  await skill.click();assert.equal(requests.length,0);
+  assert.equal(await skill.getAttribute('aria-pressed'),'true');assert.equal(requests.length,0);
   await p.locator('[data-wa-generate]').click();await p.locator('[data-wa-comparison]').waitFor();
   assert.equal(requests.length,1);assert.match(JSON.stringify(requests[0].workspaceSkills),/reader’s priorities/);
   assert.match(await p.locator('[data-wa-methods]').textContent(),/Reader first/);
@@ -238,7 +240,8 @@ test('skill import, review and applied script survive a fresh authenticated brow
   await p.locator('[data-wa-undo]').click();assert.equal(await p.locator('[data-wa-edit-body]').inputValue(),original);
   await p.locator('[data-wa-redo]').click();await p.locator('[data-wa-continue]').click();await p.locator('#wa-writing-dialog').waitFor({state:'hidden'});
   const saved=f.DB.raw.prepare('SELECT payload_json FROM writing_workspace_records WHERE workspace_id=?').all(workspaceId).map(r=>JSON.parse(r.payload_json));
-  assert.ok(saved.some(r=>r.message===improved));
+  assert.ok(saved.some(r=>r.message===improved&&r.writingAssistant?.skillRefs?.[0]?.id===requests[0].workspaceSkills.skills[0].id));
+  assert.equal(f.calls.some(r=>r.method==='POST'&&/\/send(?:\/|$)/.test(r.path)),false);
   await p.context().close();p=await open();await p.evaluate(()=>LeadIntelCustomerNavigation.setStep(6));await p.locator('#step-6.active').waitFor();
   await p.locator('[data-wa-open]').click();await p.locator('[data-wa-context-mode]').selectOption('general');
   const reopened=p.locator('[data-wa-skill]').filter({hasText:'Reader first'});await reopened.waitFor();
@@ -255,7 +258,7 @@ test('skill import, review and applied script survive a fresh authenticated brow
  }catch(error){
   if(p&&!p.isClosed()){
    await p.screenshot({path:path.join(dir,'failure.png')}).catch(()=>{});
-   console.log('Skill journey',errors,await p.locator('[data-wa-status],.skill-library [role=alert],[data-wa-work-status]').allTextContents(),f.calls.slice(-6).map(row=>[row.path,row.status]));
+   console.log('Skill journey',errors,await p.locator('[data-wa-status],.skill-library [role=alert],[data-wa-work-status]').allTextContents(),f.calls.filter(row=>/writing-|workspace-skills/.test(row.path)).slice(-10).map(row=>[row.path,row.status]));
   }
   throw error;
  }finally{globalThis.fetch=providerFetch;await browser.close();await f.close();}

@@ -124,3 +124,40 @@ test('real storage accounting reserves the private package exactly once, then re
  assert.equal((await handleWorkspaceSkillRoute(req('/'+data.imported.id,'DELETE',{expectedRevision:1},workspace),env)).status,200);
  assert.equal(objects.size,0);assert.equal(DB.raw.prepare('SELECT count(*) n FROM workspace_storage_objects').get().n,0);
 });
+
+test('concurrent import uses one quota slot, respects the 30-skill limit and never re-enables a duplicate',async()=>{
+ const {env}=await fixture();
+ const bucket=env.WRITING_REFERENCES_BUCKET,put=bucket.put.bind(bucket);
+ let release,started;
+ const held=new Promise(resolve=>release=resolve),began=new Promise(resolve=>started=resolve);
+ bucket.put=async(...values)=>{started();await held;return put(...values);};
+ const pending=upload(env,{text:instructions});
+ await began;
+ const overlapping=await upload(env,{text:instructions});
+ release();
+ assert.equal(overlapping.status,409);
+ const {imported}=await (await pending).json();
+ bucket.put=put;
+ await handleWorkspaceSkillRoute(req('/'+imported.id,'PATCH',{expectedRevision:1,enabled:false}),env);
+ const add=env.DB.raw.prepare("INSERT INTO workspace_skills(id,workspace_id,title,source_hash,status) VALUES(?,'w1','Existing',?,'Ready')");
+ for(let n=0;n<29;n++)add.run('s'+n,'h'+n);
+ const duplicate=await (await upload(env,{text:instructions})).json();
+ assert.equal(duplicate.imported.id,imported.id);
+ assert.equal(duplicate.skills.find(row=>row.id===imported.id).enabled,false);
+ assert.equal(duplicate.skills.length,30);
+ assert.equal(duplicate.builtIns.length,4);
+ assert.equal((await upload(env,{text:'# One more\nAsk about alternatives.'})).status,409);
+ assert.equal(env.DB.raw.prepare("SELECT count(*) n FROM workspace_skill_objects").get().n,1);
+});
+
+test('long skill excerpts retain core instructions and relevant references, and do not call a method-selection provider',async()=>{
+ const {env}=await fixture();
+ env.WORKSPACE_SKILL_TEST_GENERATE=()=>{throw Error('No extra call expected');};
+ const data=await (await upload(env,zip({'SKILL.md':instructions,'references/background.md':'Background notes. '.repeat(400),'references/pricing.md':'Ask which pricing option fits the budget.'}))).json();
+ const prepared=await prepareAssistantRequest(env,scope,{instruction:'Explain pricing and budget',context:{writingContext:'general',currentDraft:{subject:'',message:''}},sourceSelection:'session',sourceRefs:[],intent:'advice',skillRefs:[{id:data.imported.id,revision:1}]});
+ const methods=prepared.workspaceSkills.skills[0].methods;
+ assert.match(methods[0].content,/one open question/);
+ assert.ok(methods.some(m=>m.content.includes('pricing option')));
+ assert.ok(methods.reduce((sum,m)=>sum+m.content.length,0)<=4800);
+ assert.match(prepared.workspaceSkills.warnings.join(' '),/excerpts/);
+});

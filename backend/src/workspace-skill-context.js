@@ -7,6 +7,7 @@ const tokens=text=>new Set(String(text||'').toLowerCase().match(/[\p{L}\p{N}]{3,
 function methodExcerpt(m,budget){const fields=['principles','steps','questions','checklist','examples','cautions'];const each=Math.floor((budget-500)/fields.length);return m.title+'\n'+m.purpose.slice(0,180)+'\n'+fields.map(key=>key+': '+m[key].join(' | ').slice(0,each)).join('\n')+'\nSources: '+m.locations.join(', ').slice(0,200);}
 export async function selectWorkspaceSkillContext(env,scope,{question='',generate,refs}={}){
  if(refs!==undefined&&(!Array.isArray(refs)||refs.length>3||new Set(refs.map(r=>r?.id)).size!==refs.length))skillFail('Choose up to three different skills',400);
+ if(refs?.length===0)return empty();
  if(!env.DB||!env.WRITING_REFERENCES_BUCKET){if(refs?.length)skillFail('Skill Library is unavailable',503);return empty();}
  let available;try{available=(await listWorkspaceSkills(env,scope)).filter(s=>s.status==='Ready'&&s.enabled);}catch(error){if(refs?.length)throw error;return {...empty(),warnings:['Skill Library could not be loaded; no saved skill was applied.']};}
  let selections=[];

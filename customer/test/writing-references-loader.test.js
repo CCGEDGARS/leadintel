@@ -22,7 +22,10 @@ test('owner imports pasted instructions and selects built-in and custom skills w
   f.q('[data-skill-paste]').value='# Customer voice\nUse the reader’s own terms.';f.q('[data-skill-import]').click();await tick();
   assert.equal(sent.length,1);assert.match(sent[0].text,/Customer voice/);assert.equal(f.snapshot().skills.length,2);
   assert.equal(f.snapshot().skillRefs.length,0);assert.equal(f.q('[data-skill-paste]').value,'');
-  for(const id of ['a','b'])assert.equal(f.w.LeadIntelWritingReferenceSelection.toggleSkillSession(id),true);
+  f.q('[data-activate-skill="b"]').click();
+  assert.equal(f.q('[data-activate-skill="b"]').getAttribute('aria-pressed'),'true');
+  assert.equal(f.w.LeadIntelWritingReferenceSelection.toggleSkillSession('a'),true);
+  assert.equal(f.q('[data-activate-skill="a"]').getAttribute('aria-pressed'),'true');
   assert.equal(f.snapshot().skillRefs.length,2);assert.equal(f.snapshot().sourceRefs.length,0);
  }finally{f.close();}
 });
@@ -41,5 +44,27 @@ test('late first load from a previous identity cannot repopulate the new workspa
   f.w.LeadIntelServerBridge.workspace.id='w2';f.sync();await tick();
   resolve({...base,skills:[{title:'Secret'}]});await tick();assert.equal(f.snapshot().workspaceId,'w2');
   assert.equal(f.q('form').hidden,true);assert.doesNotMatch(f.d.body.textContent,/Secret|Delete|Disable/);
+ }finally{f.close();}
+});
+test('private skill manager safely views and downloads, prunes activation on disable and checks revisions on delete',async()=>{
+ const calls=[];let row={id:'own',title:'Private writing',status:'Ready',revision:1,enabled:true};
+ const list=()=>({...base,skills:row?[row]:[]});
+ const f=setup(()=>({
+  listSkills:async()=>list(),viewSkill:async()=>({skill:row,markdown:'<img src=x onerror=run()>',methods:[{id:'m',markdown:'Use a question.'}]}),
+  patchSkill:async(id,change)=>{calls.push(['patch',id,change.expectedRevision]);row={...row,revision:row.revision+1,enabled:change.enabled};return list();},
+  deleteSkill:async(id,change)=>{calls.push(['delete',id,change.expectedRevision]);row=null;return list();}
+ }));
+ try{
+  await tick();const card=()=>f.q('[data-skill-id="own"]');
+  const action=async label=>{[...card().querySelectorAll('button')].find(el=>el.textContent===label).click();await tick();};
+  await action('View');assert.match(card().querySelector('pre').textContent,/img src/);assert.equal(card().querySelector('img'),null);
+  assert.equal(card().querySelector('a').getAttribute('href'),'/own');
+  await action('Activate for this script');assert.equal(f.snapshot().skillRefs.length,1);
+  await action('Disable');assert.equal(f.snapshot().skillRefs.length,0);assert.equal(card().querySelector('[data-activate-skill]'),null);
+  await action('Enable');assert.equal(f.snapshot().skillRefs.length,0);
+  f.w.LeadIntelDialogs={confirm:async()=>false};await action('Delete');assert.ok(card());
+  f.w.LeadIntelDialogs.confirm=async()=>true;await action('Delete');assert.equal(card(),null);
+  assert.deepEqual(calls,[['patch','own',1],['patch','own',2],['delete','own',3]]);
+  assert.ok(f.q('[data-skill-id="a"]'));
  }finally{f.close();}
 });
