@@ -200,6 +200,8 @@ async function suggest(){
  say(result.warning||lang('Select suggestions to add. The page test checks actual readability.','Izvēlieties ieteikumus. Lapas pārbaudē noskaidrosim, vai avots ir lasāms.'));
 }
 function coverage(run){
+ if(run.writingOnly)return '<p>'+lang('Draft retry · 1 AI request · saved source','Atkārtots melnraksts · 1 MI pieprasījums · saglabātais avots')+
+  (run.writingMicros?' · €'+(run.writingMicros/1e6).toFixed(6)+lang(' reserved',' rezervēti'):'')+'</p>';
  let rows=[];try{rows=JSON.parse(run.coverage||'[]');}catch{}
  return rows.length?'<details><summary>'+run.operations+' · AI '+Number(run.writingCalls||0)+(run.writingMicros?' · €'+(run.writingMicros/1e6).toFixed(6)+lang(' reserved',' rezervēti'):'')+' '+lang('operations · coverage','darbības · pārklājums')+'</summary>'+rows.map(r=>'<p class="radar-source">'+esc(r.url)+' · '+esc(r.status)+(r.omittedEntries?' · '+esc(r.omittedEntries)+lang(' notices omitted',' izlaisti paziņojumi'):'')+(r.partialSource?lang(' · truncated page',' · saīsināta lapa'):'')+(r.baseline&&r.status==='read'?' · '+lang('baseline','sākotnējā pārbaude'):'')+'</p>').join('')+'</details>':'';
 }

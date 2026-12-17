@@ -83,7 +83,7 @@ async function runWorkspaceMonitoring(env,row,triggerType='scheduled',request,du
   await assertFresh();const payload=currentState.payload,signals=activeSignals(payload,config),profile=monitoringTargetingProfile(payload?.main||{});
   mandatorySources=await loadMandatorySources(env,workspaceId);
   mandatorySources=mandatorySources.filter(source=>source.sourceType!=='tenders'||(config.sourceTypes.includes('tenders')&&signals.some(isTenderSignal)));
-  const previous=await env.DB.prepare("SELECT snapshot_json FROM market_monitoring_runs WHERE workspace_id=? AND monitor_id=? AND (status IN ('completed','partial') OR (?=1 AND status='failed' AND json_extract(snapshot_json,'$.rotateAfterFailure')=1)) ORDER BY started_at DESC,rowid DESC LIMIT 1").bind(workspaceId,ms.id,radar?1:0).first();
+  const previous=await env.DB.prepare("SELECT snapshot_json FROM market_monitoring_runs WHERE workspace_id=? AND monitor_id=? AND COALESCE(json_extract(snapshot_json,'$.writingOnly'),0)=0 AND (status IN ('completed','partial') OR (?=1 AND status='failed' AND json_extract(snapshot_json,'$.rotateAfterFailure')=1)) ORDER BY started_at DESC,rowid DESC LIMIT 1").bind(workspaceId,ms.id,radar?1:0).first();
   const snapshot=parse(previous?.snapshot_json,{}),cursor=snapshot.config_revision===cursorRevision?snapshot.next_query_cursor:{};
   if(radar&&snapshot.config_revision===cursorRevision)for(const key of snapshot.radarSources||[])checked.add(key);
   const universal=ms.id!=='legacy'||Boolean(config.workflow.categoryId)||config.workflow.purpose!=='signals';

@@ -112,6 +112,53 @@ export async function verifyMonitoringCategories({artifactDir='/tmp/leadintel-mo
    await page.screenshot({path:artifactDir+'/radar-reopened.png'});
    await page.context().close();
   }
+  // The writer is simulated. The scheduler, authenticated HTTP, UI and
+  // database are real. Use a new monitor to keep the fixed example intact.
+  await f.connectControlledAi('openai');
+  f.DB.raw.prepare("UPDATE workspace_ai_integrations SET model='gpt-4.1-mini' WHERE workspace_id=? AND provider='openai'").run(workspaceId);
+  let writes=0;const upstream=globalThis.fetch;
+  globalThis.fetch=async(input,options={})=>{
+   const url=new URL(typeof input==='string'||input instanceof URL?input:input.url);
+   if(url.hostname!=='api.openai.com')return upstream(input,options);
+   writes++;
+   return Response.json({output_text:JSON.stringify(writes===1?
+    {subject:'Your vacancy',body:'Can we discuss engineering?'}:
+    {subject:'Jaunā vakance',body:'Pamanīju jūsu sludinājumu. Vai varam sarunāt īsu sarunu?'})});
+  };
+  const retryUrl='https://public.example/radar-draft';
+  const {monitor:paused}=await request('/monitors','POST',{name:'Draft retry',frequency:'daily',researchDepth:'quick',minimumScore:65,customSources:[retryUrl],
+    workflow:{purpose:'hiring',readMode:'page',messageMode:'draft',queryTerms:['welder'],radar:{version:1,maxAgeHours:48,operations:1,writing:'original',language:'Latvian',aiLimit:2}}});
+  const {preview:sample}=await request('/previews','POST',{config:paused,url:retryUrl});
+  const {monitor:live}=await request('/monitors/'+paused.id,'PUT',{...paused,enabled:true,previewId:sample.id,confirmWriting:true});
+  async function checkDraft(){
+   f.DB.raw.prepare("UPDATE monitoring_monitors SET next_run_at='2001-01-01T00:00:00Z' WHERE id=?").run(live.id);
+   const work=[];await app.scheduled({cron:'0 * * * *',scheduledTime:Date.now()+1000},f.env,{waitUntil:p=>work.push(p)});await Promise.all(work);
+  }
+  await checkDraft();radarId='J-300';await checkDraft();assert.equal(writes,1);
+  async function viewDraft(){
+   const p=await open();await p.locator('[data-mm="inbox"]').click();
+   await p.locator('[data-mi-monitor]').selectOption(live.id);
+   await p.locator('[data-mi="finding"]').first().click();
+   await p.getByText('J-300',{exact:true}).first().waitFor();
+   return p;
+  }
+  page=await viewDraft();
+  const retry=page.locator('[data-mi="retry-writing"]'),initialReads=reads;
+  await retry.scrollIntoViewIfNeeded();
+  await page.screenshot({path:artifactDir+'/radar-before-retry.png'});
+  await retry.click();await page.keyboard.press('Escape');
+  await page.locator('[data-li-confirm]').waitFor({state:'hidden'});assert.equal(writes,1);
+  await retry.click();await page.locator('[data-li-confirm] [data-li-accept]').click();
+  await page.locator('[data-mi-preview] pre').waitFor();
+  assert.equal(writes,2);assert.equal(reads,initialReads);
+  await page.context().close();page=await viewDraft();
+  const result=page.locator('[data-mi-preview] pre');
+  assert.match(await result.textContent(),/Pamanīju jūsu sludinājumu/);
+  assert.equal(await page.locator('[data-mi="retry-writing"]').count(),0);
+  await result.scrollIntoViewIfNeeded();await page.screenshot({path:artifactDir+'/radar-after-retry.png'});
+  await page.context().close();assert.equal(writes,2);
+  assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM monitoring_messages WHERE monitor_id=?').get(live.id).n,0);
+  evidence.draftRetry={writes,extraSourceReads:reads-initialReads,reopened:true};
   assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM gmail_messages').get().n,0);
   assert.deepEqual(errors,[]);evidence.radarReopened=true;evidence.personalFormatReopened=true;
   Object.assign(evidence,{workspaceCategoryFromDropdown:true,draftPreserved:true,oneReadPerPreview:true,noPreviewFindings:true,twoMonitorsSavedReopened:true,pauseIsolated:true,registeredSchedulerWithoutBrowser:true,sharedInboxWithOriginFilter:true,legacySettingsPreserved:true,mobile:true});await fs.writeFile(artifactDir+'/acceptance.json',JSON.stringify(evidence,null,2));return evidence;

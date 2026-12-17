@@ -21,7 +21,7 @@ export async function monitorStatuses(env,workspaceId){
   env.DB.prepare(`WITH history AS (SELECT monitor_id,status,error_message,started_at,completed_at,
    ROW_NUMBER() OVER(PARTITION BY monitor_id ORDER BY started_at DESC,rowid DESC) position,
    MAX(CASE WHEN status='completed' THEN completed_at END) OVER(PARTITION BY monitor_id) last_successful_at
-   FROM market_monitoring_runs WHERE workspace_id=?) SELECT * FROM history WHERE position=1`).bind(workspaceId).all()
+   FROM market_monitoring_runs WHERE workspace_id=? AND COALESCE(json_extract(snapshot_json,'$.writingOnly'),0)=0) SELECT * FROM history WHERE position=1`).bind(workspaceId).all()
  ]);
  return [...(legacy?[legacy]:[]),...named.results].map(row=>{
   const config=monitorConfig(row),run=runs.results.find(r=>r.monitor_id===config.id);

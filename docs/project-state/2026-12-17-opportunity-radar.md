@@ -33,3 +33,11 @@ On 59eef604 a simulated English original passed a Latvian monitor. Language was 
 Resolve the requested language through the Messages catalogue. Give a trusted instruction and check generated prose for conflicting scripts and vocabulary before keeping the preview. Hold uncertain results for review. Keep fixed wording and authorized automatic choices unchanged. Do not spend a second request to translate.
 
 The language checks are heuristics. They can reject terse or ambiguous text and cannot establish native fluency. The scheduled SQLite regression covers an English response to a Latvian request and a subsequent Latvian draft through reopen. Revert the change to roll back. No historical drafts are rewritten.
+
+## Retry one failed Radar draft from saved evidence
+
+On 59eef604 a failed writing request became a permanent hold. A later source check returned the old error. Automatically repeating that call could spend credits on every check.
+
+Only the monitor owner can confirm one retry on an eligible reviewed-mode finding. Recheck freshness, Strategy, format, role and monitor revision, then reserve the attempt and existing daily allowance atomically. Persist the claim before calling. Interrupted or failed requests still count. A writing-only receipt appears in monitor history and never advances the source cursor or resets source health. No additional source reads, recipient changes or sending.
+
+The existing run snapshot and assessment JSON carry the reservation. No schema migration. The tests cover concurrency, a changed format, refusal, pausing, a repeated failure, daily limits and reopening. To roll back, pause affected monitors, preserve receipts and revert the change. Recheck source coverage before restarting on an older build, since it cannot distinguish writing-only history.

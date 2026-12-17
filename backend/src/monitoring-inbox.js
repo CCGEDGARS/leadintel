@@ -23,6 +23,7 @@ export async function recordFinding(env,{workspaceId,configRevision,monitorId='l
  const eventKey=await sha256(monitorId==='legacy'?event.eventKey:monitorId+'|'+event.eventKey),fingerprint=await sha256(event.versionMaterial),previous=await env.DB.prepare('SELECT * FROM monitoring_findings WHERE workspace_id=? AND event_key=?').bind(workspaceId,eventKey).first();
  const prior=parseMonitoring(previous?.assessment_json);
  if(radar&&previous?.fingerprint===fingerprint){
+  if(prior.writingRetry)assessment.writingRetry=prior.writingRetry;
   // A baseline cannot become an alert just because another check read it.
   if(prior.baseline){assessment.baseline=true;assessment.relevant=false;assessment.meetsThreshold=false;assessment.score=0;assessment.gaps.unshift('Already present when this source was first checked');}
   if(!prior.baseline&&prior.meetsThreshold&&assessment.baseline&&previous.config_revision===configRevision)return {id:previous.id,changed:false};
@@ -131,10 +132,12 @@ export async function handleMonitoringInbox(request,env,scope,cors={}){
  const detail=path.match(/^\/inbox\/([^/]+)$/);
  if(detail){const finding=await env.DB.prepare('SELECT * FROM monitoring_findings WHERE workspace_id=? AND id=?').bind(workspaceId,detail[1]).first();if(!finding)fail('Finding not found',404);
   if(request.method==='GET'){const [subjects,versions,messages]=await Promise.all([env.DB.prepare('SELECT * FROM monitoring_subjects WHERE workspace_id=? AND finding_id=? AND finding_revision=? ORDER BY rowid').bind(workspaceId,finding.id,finding.revision).all(),env.DB.prepare('SELECT revision,event_json,created_at FROM monitoring_finding_versions WHERE workspace_id=? AND finding_id=? ORDER BY revision DESC LIMIT 20').bind(workspaceId,finding.id).all(),env.DB.prepare('SELECT * FROM monitoring_messages WHERE workspace_id=? AND finding_id=? ORDER BY created_at DESC LIMIT 20').bind(workspaceId,finding.id).all()]);const findingConfig=await readMonitor(env,workspaceId,finding.monitor_id||'legacy');const workflow=Model.normalizeWorkflow(parseMonitoring(findingConfig?.workflow_json));const canApproveAutomatic=role==='owner'&&automaticGmailDeliveryEnabled(env)&&!!findingConfig?.enabled&&!findingConfig.archived&&workflow.messageMode==='automatic'&&workflow.radar?.writing!=='original'&&finding.status!=='dismissed';
-   return json({canApproveAutomatic,internalOnly:!!workflow.radar&&workflow.purpose==='court',selectedTemplateId:workflow.templateId,finding:{...finding,event:parseMonitoring(finding.event_json),assessment:parseMonitoring(finding.assessment_json)},subjects:subjects.results.map(s=>({...s,review:parseMonitoring(s.review_json)})),versions:versions.results,messages:messages.results},200,cors);}
+   return json({canRetryWriting:mayRetry(finding,findingConfig,workflow,context)&&!messages.results.some(m=>m.finding_revision===finding.revision&&['draft','approved','sent'].includes(m.status)),canApproveAutomatic,internalOnly:!!workflow.radar&&workflow.purpose==='court',selectedTemplateId:workflow.templateId,finding:{...finding,event:parseMonitoring(finding.event_json),assessment:parseMonitoring(finding.assessment_json)},subjects:subjects.results.map(s=>({...s,review:parseMonitoring(s.review_json)})),versions:versions.results,messages:messages.results},200,cors);}
   if(request.method==='PATCH'){const input=await body(request);if(input.revision!==finding.revision||!['new','reviewed','dismissed'].includes(input.status))fail('Finding changed; reopen it before reviewing.');await messageBatch(env,context,[env.DB.prepare('UPDATE monitoring_findings SET status=? WHERE workspace_id=? AND id=?').bind(input.status,workspaceId,finding.id),...(finding.monitor_id==='legacy'&&finding.purpose==='signals'?[env.DB.prepare('UPDATE market_monitoring_alerts SET status=? WHERE workspace_id=? AND source_url=?').bind(input.status==='reviewed'?'read':input.status,workspaceId,finding.source_url)]:[]),...(input.status==='dismissed'?[env.DB.prepare("UPDATE monitoring_messages SET status='held',error_code='finding_dismissed',revision=revision+1 WHERE workspace_id=? AND finding_id=? AND status IN ('draft','approved')").bind(workspaceId,finding.id)]:[])],[rowAssertion(env,'monitoring_findings',finding)]);return json({updated:true},200,cors);}
  }
  if(role!=='owner')fail('Only the workspace owner can review contacts or approve messages',403);
+ const retry=path.match(/^\/inbox\/([^/]+)\/retry-writing$/);
+ if(retry&&request.method==='POST')return json(await retryDraft(env,context,retry[1],await body(request)),200,cors);
  const identityMatch=path.match(/^\/subjects\/([^/]+)\/identity$/);
  if(identityMatch&&request.method==='PATCH'){
   const input=await body(request),subject=await env.DB.prepare('SELECT * FROM monitoring_subjects WHERE workspace_id=? AND id=?').bind(workspaceId,identityMatch[1]).first();if(!subject)fail('Subject not found',404);
@@ -211,6 +214,94 @@ function allowedMatch(event,workflow){
   !/claimant|defendant|respondent|court notice|court hearing|prasītājs|atbildētājs|tiesas sēde|krimināl|plaintiff/i.test(event.bodyText)&&
   [event.title,event.reference,event.fields.jobRole].every(v=>!/(?:https?:|www\.|@|[<>{}\r\n]|\p{Cf})/iu.test(v||''));
 }
+function mayRetry(finding,config,workflow,context){
+ const a=parseMonitoring(finding?.assessment_json),r=workflow.radar;
+ return Boolean(context.role==='owner'&&config?.created_by===context.userId&&config.enabled&&!config.archived&&
+  finding.monitor_id===config.id&&config.revision===finding.config_revision&&finding.status!=='dismissed'&&
+  r&&!r.auto&&workflow.messageMode==='draft'&&workflow.purpose!=='court'&&workflow.purpose===finding.purpose&&
+  ['personalized','original'].includes(r.writing)&&!a.baseline&&a.writingError&&!a.writing&&!a.draftPreview&&
+  !a.writingRetry&&Model.isOpportunity({assessment:a}));
+}
+
+// One explicit, review-only attempt from a persisted finding. It never acquires
+// the source scanner, advances its cursor, changes a subject or queues email.
+async function retryDraft(env,context,id,input){
+ const {workspaceId,userId}=context;
+ const finding=await env.DB.prepare('SELECT * FROM monitoring_findings WHERE workspace_id=? AND id=?').bind(workspaceId,id).first();
+ if(!finding)fail('Finding not found',404);
+ const monitorId=finding.monitor_id,config=await readMonitor(env,workspaceId,monitorId);
+ const saved=parseMonitoring(config?.workflow_json),workflow=Model.normalizeWorkflow(saved);
+ if(input.confirmWriting!==true||input.revision!==finding.revision||input.configRevision!==finding.config_revision||
+    !mayRetry(finding,config,workflow,context))fail('Reopen this opportunity. Draft retry is unavailable.');
+ if(config.lease_id&&Date.parse(config.lease_expires_at)>Date.now())fail('A source check is running. Reopen the finding after it finishes.');
+ const event=parseMonitoring(finding.event_json),a=parseMonitoring(finding.assessment_json);
+ const current=()=>Model.radarPreview(event,{workflow,minimumScore:config.minimum_score}).meetsThreshold;
+ if(!current()||event.subjects?.length!==1||event.subjects[0].kind!=='organization')fail('The saved evidence needs review.');
+ const owned=await monitoringWorkspace(env,workspaceId);
+ const approval=globalThis.LeadIntelStrategyIntegrity.status(owned.payload.main);
+ if(!approval.current||await sha256(approval.signature||'')!==config.strategy_signature)fail('Review Strategy before retrying.');
+ const category=await categoryAuthority(env,workspaceId,workflow);
+ const template=await resolveFormat(env,workspaceId,userId,owned,workflow.templateId);
+ if(!template||!a.formatHash||a.formatHash!==saved.writingHash||await sha256(JSON.stringify(template))!==a.formatHash)
+  fail('The template changed. Review the monitor.');
+ const runId='MON-'+crypto.randomUUID();
+ const pins=()=>[
+  rowAssertion(env,'monitoring_findings',finding),rowAssertion(env,'monitoring_monitors',config),
+  rowAssertion(env,'customer_workspace_state',owned.row,'workspace_id=?',[workspaceId]),
+  ...scriptGuard(env,workspaceId,userId,template),...(category?[categoryAssertion(env,category)]:[]),
+  ...(finding.source_id?[messageRowAssertion(env.DB,'intelligence_sources','workspace_id=? AND id=?',[workspaceId,finding.source_id],{revision:finding.source_revision,monitoring_enabled:1})]:[]),
+  messageRowAssertion(env.DB,'monitoring_messages','workspace_id=? AND finding_id=? AND finding_revision=? AND status IN (\'draft\',\'approved\',\'sent\')',[workspaceId,id,finding.revision],null)
+ ];
+ const assertFresh=async()=>{
+  await context.guard();
+  if(!current())fail('The saved evidence expired.');
+ };
+ const update=(value,condition='',params=[])=>env.DB.prepare('UPDATE monitoring_findings SET assessment_json=? WHERE workspace_id=? AND id=?'+condition)
+  .bind(value,workspaceId,id,...params);
+ let claimed=false;
+ const reserveRetry=async(predicate,args,micros)=>{
+  await assertFresh();
+  // Reserve funds and mark the exact revision in one transaction. A lost
+  // response, a second tab or an interrupted worker cannot buy a second retry.
+  const snapshot=JSON.stringify({writingOnly:1,writingCalls:1,writingMicros:micros});
+  const claim=JSON.stringify({...a,writingRetry:runId});
+  const result=await messageBatch(env,context,[
+   env.DB.prepare(`INSERT INTO market_monitoring_runs(id,workspace_id,monitor_id,trigger_type,research_depth,status,snapshot_json,completed_at,error_message)
+    SELECT ?,?,?,'manual',?,'partial',?,CURRENT_TIMESTAMP,'draft_retry_unconfirmed' WHERE ${predicate}`)
+    .bind(runId,workspaceId,monitorId,config.research_depth,snapshot,...args),
+   update(claim,' AND EXISTS(SELECT 1 FROM market_monitoring_runs WHERE workspace_id=? AND monitor_id=? AND id=?)',[workspaceId,monitorId,runId])
+  ],pins());
+  if(!changed(result.at(-1)))return false;
+  finding.assessment_json=claim;
+  claimed=true;
+  return true;
+ };
+ let result;
+ try{
+  result=await writeMatch(env,{runId,monitorId,workspaceId,creator:userId,owned,workflow,assertFresh,reserveRetry},event,template);
+ }catch(error){
+  if(!claimed)throw error;
+  result={error:'AI writing failed. Review the opportunity manually.'};
+ }
+ if(!claimed)fail(result.error||'Writing is unavailable.');
+ await assertFresh();
+ const next={...a,writingRetry:runId,gaps:(a.gaps||[]).filter(g=>g!==a.writingError)};
+ delete next.writingError;
+ if(result.error){next.writingError=result.error;next.gaps.push(result.error);}
+ else{
+  next.writing=result;
+  const rendered=renderMonitoringTemplate(template,owned,event.subjects[0],event,workflow,result);
+  if(rendered.missingFields.length)next.gaps.push('Missing template fields: '+rendered.missingFields.join(', '));
+  else{next.draftPreview={subject:rendered.subject,body:rendered.body};next.gaps.push('Review the draft and contact permission before delivery');}
+ }
+ await messageBatch(env,context,[
+  update(JSON.stringify(next)),
+  env.DB.prepare('UPDATE market_monitoring_runs SET status=?,error_message=?,completed_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND monitor_id=? AND id=?')
+   .bind(next.draftPreview?'completed':'partial',next.draftPreview?null:'draft_retry_needs_review',workspaceId,monitorId,runId)
+ ],pins());
+ return {ready:Boolean(next.draftPreview),assessment:next};
+}
+
 async function savedWriting(finding,workflow,template){
  if(template.id==='radar-original'&&workflow.templateId!==template.id)fail('Select a personal format.');
  if(!workflow.radar||workflow.radar.writing==='fixed'||template.id!==workflow.templateId)return;

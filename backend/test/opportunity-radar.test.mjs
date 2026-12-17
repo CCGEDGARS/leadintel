@@ -329,3 +329,53 @@ test('scheduled Radar holds a wrong language and reopens a matching original wit
  assert.equal(requests.length,2);
  assert.equal(f.DB.raw.prepare('SELECT COUNT(*) n FROM monitoring_messages').get().n,0);
 });
+
+for(const scenario of ['concurrent','limit','paused','changed script','changed during call','second failure','dismissed'])test('owner retry from saved Radar evidence · '+scenario,async t=>{
+ const f=await fixture(t),cfg=config(),script=await saveLibraryScript(f);
+ cfg.workflow.templateId=script.id;
+ Object.assign(cfg.workflow.radar,{writing:'personalized',language:'English',aiLimit:scenario==='limit'?1:4,dailyEuro:1,euroRate:1});
+ f.DB.raw.prepare("INSERT INTO workspace_ai_integrations(workspace_id,provider,encrypted_api_key,key_hint,model,active) VALUES('storage-w1','openai',?,'fixture','gpt-4.1-mini',1)").run(f.secret);
+ let calls=0;
+ const upstream=globalThis.fetch;
+ globalThis.fetch=async(url,options)=>{
+  if(new URL(url).hostname!=='api.openai.com')return upstream(url,options);
+  calls++;
+  if(calls===2&&scenario==='changed during call')await saveLibraryScript(f,script.id,1);
+  return Response.json({output_text:JSON.stringify({intro:calls===1||scenario==='second failure'?'Pamanīju jūsu sludinājumu par vakanci.':'I saw the Engineer vacancy.'})});
+ };
+ const monitor=await f.start(cfg,{confirmWriting:true,writingRevision:script.revision});
+ await f.schedule();f.pages.set(site,post('700'));await f.schedule();await f.schedule();
+ const found=(await f.call('/inbox?status=opportunities')).findings[0],path='/inbox/'+found.id;
+ const before=await f.call(path),reads=f.reads.length;
+ assert.equal(before.canRetryWriting,true);assert.equal(calls,1);
+ const payload={revision:found.revision,configRevision:before.finding.config_revision,confirmWriting:true};
+ const retry=(expected=200,input=payload)=>f.call(path+'/retry-writing','POST',input,expected);
+ await retry(409,{...payload,confirmWriting:false});await retry(409,{...payload,revision:0});
+ assert.equal(calls,1);
+ if(scenario==='changed script')await saveLibraryScript(f,script.id,1);
+ if(scenario==='paused')await f.call('/monitors/'+monitor.id+'/pause','POST',{revision:monitor.revision});
+ if(scenario==='dismissed')await f.call(path,'PATCH',{revision:found.revision,status:'dismissed'});
+ if(scenario==='concurrent'){
+  const responses=await Promise.all([1,2].map(()=>handleMarketMonitoringRoute(f.request(path+'/retry-writing','POST',payload),f.env)));
+  assert.deepEqual(responses.map(r=>r.status).sort(),[200,409],JSON.stringify(await Promise.all(responses.map(r=>r.json()))));
+ }else if(scenario==='second failure')assert.equal((await retry()).ready,false);
+ else await retry(409);
+ const count=['concurrent','changed during call','second failure'].includes(scenario)?2:1;
+ assert.equal(f.reads.length,reads);assert.equal(calls,count);
+ const reopened=await f.call(path);
+ assert.equal(!!reopened.finding.assessment.draftPreview,scenario==='concurrent');
+ assert.equal(reopened.messages.length,0);
+ if(count===2){
+  assert.equal(reopened.canRetryWriting,false);await retry(409);
+  const runs=(await f.call('/monitors/'+monitor.id+'/runs')).runs;
+  assert.equal(runs.reduce((n,r)=>n+Number(r.writingCalls),0),2);
+  assert.equal(runs.filter(r=>r.writingOnly&&r.writingMicros>0).length,1);
+  if(scenario!=='changed during call'){
+   await f.schedule();await retry(409);
+   const saved=(await f.call(path)).finding.assessment;
+   assert.equal(saved.writingRetry,reopened.finding.assessment.writingRetry);
+   assert.deepEqual(saved.draftPreview,reopened.finding.assessment.draftPreview);
+  }
+  assert.equal(calls,2);
+ }
+});
