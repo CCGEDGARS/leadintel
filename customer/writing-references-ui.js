@@ -62,5 +62,171 @@
   },upload,destroy(){alive=false;request++;root.removeEventListener('change',change);root.removeEventListener('click',click);root.removeEventListener('cancel',cancel,true);pendingFiles={};root.replaceChildren();instances.delete(root);}};
   root.addEventListener('change',change);root.addEventListener('click',click);root.addEventListener('cancel',cancel,true);instances.set(root,app);render();return app;
  }
- const api={mountWritingReferences,bookCover};if(typeof module==='object'&&module.exports)module.exports=api;else global.LeadIntelWritingReferences=api;
+ function mountSkillLibrary({root,api,current=()=>true,onChange=()=>{},selected=new Map(),toggleSkillSession}){
+  const doc=root.ownerDocument,win=doc.defaultView;
+  const t=(en,lv)=>doc.documentElement.lang?.toLowerCase().startsWith('lv')?lv:en;
+  let alive=true,busy=false,loading=false,sequence=0,revision=null,last=null;
+  const active=()=>alive&&current();
+  function node(tag,text,parent){
+   const el=doc.createElement(tag);el.textContent=text;parent.append(el);return el;
+  }
+  function button(label,parent,handler){
+   const b=node('button',label,parent);b.type='button';b.onclick=handler;return b;
+  }
+  root.replaceChildren();root.classList.add('writing-references','skill-library');
+  const section=node('section','',root);
+  const form=node('form','',section);form.hidden=true;
+  node('h3',t('Import skill','Importēt prasmi'),form);
+  node('p',t('Choose a Markdown file or a ZIP with SKILL.md and optional references/*.md. Maximum 512 KiB. Only writing instructions are used. Long skills use selected excerpts.',
+   'Izvēlieties Markdown failu vai ZIP ar SKILL.md un papildu references/*.md failiem. Līdz 512 KiB. Garām prasmēm izmanto atlasītus fragmentus.'),form);
+  const file=node('input','',node('label',t('Skill file','Prasmes fails'),form));
+  file.type='file';file.accept='.md,.zip';file.dataset.skillFile='';
+  const paste=node('textarea','',node('label',t('Or paste instructions','Vai ielīmējiet norādījumus'),form));
+  paste.rows=4;paste.placeholder=t('# Clear opening\nStart with a question about the reader’s goal.','# Skaidrs ievads\nSāciet ar jautājumu par lasītāja mērķi.');
+  paste.dataset.skillPaste='';
+  const submit=node('button',t('Import skill','Importēt prasmi'),form);submit.type='submit';submit.dataset.skillImport='';
+  const status=node('p',t('Loading skills…','Ielādē prasmes…'),section);status.setAttribute('role','status');
+  const retry=button(t('Refresh skills','Atjaunināt prasmes'),section,()=>refresh());retry.hidden=true;
+  const list=node('div','',section);
+  function syncSelection(){
+   for(const action of list.querySelectorAll('[data-activate-skill]')){
+    const chosen=selected.has(action.dataset.activateSkill);
+    action.textContent=chosen?t('Deactivate','Deaktivizēt'):t('Activate for this script','Aktivizēt šim tekstam');
+    action.setAttribute('aria-pressed',String(chosen));
+    action.disabled=busy||(!chosen&&selected.size>=3);
+   }
+  }
+  function lock(value){
+   busy=value;section.setAttribute('aria-busy',String(value));
+   for(const el of section.querySelectorAll('button,input,textarea'))el.disabled=value;
+   syncSelection();
+  }
+  function report(message,error=false){
+   status.textContent=message;status.setAttribute('role',error?'alert':'status');
+  }
+  async function perform(task,success){
+   if(busy||!active())return;
+   sequence++;lock(true);report(t('Working…','Apstrādā…'));
+   try{
+    const data=await task();
+    if(!active()||!data)return;
+    publish(data);report(success(data));
+   }catch(error){if(active()){report(error.message,true);retry.hidden=false;}}
+   finally{if(active())lock(false);}
+  }
+  async function read(file){
+   if(!/\.(md|zip)$/i.test(file.name))throw Error(t('Choose a .md or .zip file.','Izvēlieties .md vai .zip failu.'));
+   if(file.size>512*1024)throw Error(t('Maximum file size is 512 KiB.','Faila lielums nedrīkst pārsniegt 512 KiB.'));
+   const buffer=await file.arrayBuffer();
+   if(/\.md$/i.test(file.name))return {filename:file.name,text:new TextDecoder('utf-8',{fatal:true}).decode(buffer)};
+   const bytes=new Uint8Array(buffer);
+   let binary='';
+   for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+   return {filename:file.name,zipBase64:win.btoa(binary)};
+  }
+  form.onsubmit=event=>{
+   event.preventDefault();
+   const picked=file.files?.[0],text=paste.value.trim();
+   if(Boolean(picked)===Boolean(text)){report(t('Choose one file or paste instructions.','Izvēlieties vienu failu vai ielīmējiet norādījumus.'),true);return;}
+   perform(async()=>{
+    const body=picked?await read(picked):{text};
+    if(active())return api.importSkill(body);
+   },data=>{
+    form.reset();
+    const saved=[...list.querySelectorAll('[data-skill-id]')].find(card=>card.dataset.skillId===data.imported?.id);
+    if(saved)win.queueMicrotask(()=>{
+     if(!active()||!list.contains(saved))return;
+     const action=saved.querySelector('[data-activate-skill]:not(:disabled)')||saved.querySelector('button:not(:disabled)');
+     if(root.closest('details')?.open)action?.focus();
+    });
+    return data.imported?.duplicate?t('Already in My Skills. Your saved version is unchanged.','Prasme jau ir saglabāta.'):
+     t('Imported. Activate this skill when you want to use it.','Importēts. Aktivizējiet prasmi, kad vēlaties to izmantot.');
+   });
+  };
+  function renderSkill(skill,parent,manage){
+   const card=node('article','',parent);card.dataset.skillId=skill.id;
+   node('h4',skill.title,card);node('p',skill.description||'',card);
+   const actions=node('div','',card);actions.className='skill-library-actions';
+   const ready=skill.status==='Ready';
+   if(!ready||!skill.enabled)node('small',ready?t('Disabled','Atspējota'):skill.status,card);
+   if(skill.error)node('p',skill.error,card);
+   if(ready){
+    if(skill.enabled&&toggleSkillSession){
+     const activate=button('',actions,()=>{
+      if(!active()||busy||!list.contains(card))return;
+      if(!toggleSkillSession(skill.id)){report(t('Choose up to three available skills.','Izvēlieties līdz trim pieejamām prasmēm.'),true);return;}
+      syncSelection();
+      const panel=root.closest('#mw-writing-references');
+      if(panel)panel.open=false;
+     });
+     activate.dataset.activateSkill=skill.id;
+    }
+    const reader=node('pre','',card);reader.hidden=true;
+    const show=t('View','Skatīt');
+    const view=button(show,actions,async()=>{
+     if(!reader.hidden){reader.hidden=true;view.textContent=show;view.setAttribute('aria-expanded','false');return;}
+     view.disabled=true;
+     try{
+      const data=await api.viewSkill(skill.id);
+      if(!active()||!list.contains(card))return;
+      if(data.skill?.revision!==skill.revision)throw Error(t('Skill changed. Refresh and try again.','Prasme mainīta. Atjauniniet sarakstu.'));
+      reader.textContent=[data.markdown,...(data.methods||[]).filter(m=>m.id!=='instructions').map(m=>m.markdown)].join('\n\n');
+      reader.hidden=false;view.textContent=t('Close','Aizvērt');view.setAttribute('aria-expanded','true');
+     }catch(error){if(active())report(error.message,true);}
+     finally{if(active())view.disabled=busy;}
+    });
+    view.setAttribute('aria-expanded','false');
+    node('a',t('Download ZIP','Lejupielādēt ZIP'),actions).href=api.skillDownloadUrl(skill.id);
+   }
+   if(!manage)return;
+   const expectedRevision=skill.revision;
+   if(ready)button(skill.enabled?t('Disable','Atspējot'):t('Enable','Iespējot'),actions,
+    ()=>perform(()=>api.patchSkill(skill.id,{expectedRevision,enabled:!skill.enabled}),()=>t('Availability updated.','Pieejamība mainīta.')));
+   if(skill.status==='Failed'&&skill.sourceId)button(t('Retry','Mēģināt vēlreiz'),actions,
+    ()=>perform(()=>api.retrySkill(skill.id,{expectedRevision}),()=>t('Retry started.','Apstrāde atsākta.')));
+   button(t('Delete','Dzēst'),actions,async()=>{
+    const prompt=t('Delete this skill from the workspace? ','Dzēst šo prasmi no darbvietas? ')+skill.title;
+    if(typeof win.LeadIntelDialogs?.confirm!=='function'){
+     report(t('Confirmation unavailable. Your skill was kept.','Apstiprināšana nav pieejama. Prasme nav dzēsta.'),true);
+     return;
+    }
+    if(await win.LeadIntelDialogs.confirm(prompt,{title:t('Delete skill?','Dzēst prasmi?'),action:t('Delete','Dzēst'),danger:true})&&active()&&list.contains(card)){
+     perform(()=>api.deleteSkill(skill.id,{expectedRevision}),()=>t('Skill deleted.','Prasme dzēsta.'));
+    }
+   });
+  }
+  function publish(data){
+   if(!Number.isInteger(data.referenceRevision)||!Array.isArray(data.skills)||revision!==null&&data.referenceRevision<revision)
+    throw Error(t('Refresh to load the latest skills.','Atjauniniet prasmju sarakstu.'));
+   revision=data.referenceRevision;retry.hidden=true;
+   form.hidden=!data.canManage;
+   const signature=JSON.stringify([data.canManage,data.builtIns,data.skills]);
+   if(signature!==last){
+    last=signature;list.replaceChildren();
+    node('p',t('Activate up to 3 skills for this writing session. Closing the assistant clears your selection.','Aktivizējiet līdz 3 prasmēm. Aizverot rakstīšanas palīgu, izvēle tiek atiestatīta.'),list);
+    node('h3',t('LeadIntel Skills','LeadIntel prasmes'),list);
+    for(const skill of data.builtIns||[])renderSkill(skill,list,false);
+    node('h3',t('My Skills','Manas prasmes')+' · '+data.skills.length+' / '+(data.limit||30),list);
+    if(!data.canManage)node('p',t('Only the workspace owner can import and manage skills.','Tikai darbvietas īpašnieks var importēt un pārvaldīt prasmes.'),list);
+    if(!data.skills.length)node('p',t('No imported skills yet.','Vēl nav importētu prasmju.'),list);
+    for(const skill of data.skills)renderSkill(skill,list,data.canManage);
+   }
+   onChange(data);syncSelection();
+  }
+  async function refresh(){
+   if(!active()||busy||loading)return;
+   const ticket=++sequence;loading=true;
+   try{
+    const data=await api.listSkills();
+    if(!active()||sequence!==ticket)return;
+    if(!last||retry.hidden===false)report('');
+    publish(data);
+   }catch(error){
+    if(!active()||sequence!==ticket)return;
+    retry.hidden=false;report(error.message+t(' Retrying shortly.',' Drīz mēģināsim vēlreiz.'),true);onChange({refreshFailed:true});
+   }finally{loading=false;}
+  }
+  return {refresh,syncSelection,destroy(){alive=false;root.replaceChildren();}};
+ }
+ const api={mountSkillLibrary,mountWritingReferences,bookCover};if(typeof module==='object'&&module.exports)module.exports=api;else global.LeadIntelWritingReferences=api;
 })(typeof window==='object'?window:globalThis);

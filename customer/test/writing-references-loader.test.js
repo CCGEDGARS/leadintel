@@ -1,15 +1,72 @@
-const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');const {JSDOM}=require('jsdom');
-test('reference revision changes dispatch invalidation before an old generation response can apply',async()=>{const dom=new JSDOM('<section id="message-studio"><details></details><select id="message-mode"><option value="original"></option></select></section>',{runScripts:'outside-only'});const w=dom.window;w.setInterval=()=>{};w.LeadIntelServerBridge={session:{authenticated:true},workspace:{id:'w1'}};w.LeadIntelWritingReferences=require('../writing-references-ui.js');let callback;w.LeadIntelWritingReferencesApi={createWritingReferencesApi:({onResult})=>{callback=onResult;return{list:async()=>{const d={cards:[],referenceRevision:1};onResult(d);return d;}};}};const seen=[];w.addEventListener('leadintel:writing-references-changed',e=>seen.push(e.detail));w.eval(fs.readFileSync(require.resolve('../writing-references-loader.js'),'utf8'));await new Promise(r=>setImmediate(r));callback({cards:[],referenceRevision:2});assert.deepEqual(seen.map(s=>s.referenceRevision),[1,2]);assert.equal(seen[1].workspaceId,'w1');dom.window.close();});
-test('message settings mount three source slots and clear source data on workspace switch',async()=>{const dom=new JSDOM('<section id="message-studio"><details></details><label id="message-mode-label"></label><select id="message-mode"><option value="original">AI original</option></select></section>',{runScripts:'outside-only',url:'https://app.test/customer/'});const w=dom.window;let tick;w.setInterval=fn=>{tick=fn;};w.LeadIntelServerBridge={session:{authenticated:true},workspace:{id:'w1'}};w.LeadIntelWritingReferences=require('../writing-references-ui.js');w.LeadIntelWritingReferencesApi={createWritingReferencesApi:({workspaceId,onResult})=>({list:async()=>{const data={cards:workspaceId==='w1'?[{id:'s1',slot:1,filename:'private.txt',status:'Ready',active:true,summary:'Questions'}]:[],referenceRevision:1};onResult(data);return data;}})};let source='';try{source=fs.readFileSync(require.resolve('../writing-references-loader.js'),'utf8');}catch{}w.eval(source);await new Promise(r=>setImmediate(r));assert.equal(w.document.querySelectorAll('[data-slot]').length,3);assert.match(w.document.getElementById('writing-reference-indicator').textContent,/private.txt/);w.LeadIntelServerBridge.workspace.id='w2';tick();await new Promise(r=>setImmediate(r));assert.ok(!w.document.getElementById('writing-reference-cards').textContent.includes('private.txt'));dom.window.close();});
-test('returning from file chooser does not erase selection or occupy uploader with a refresh',async()=>{
- const dom=new JSDOM('<section id="message-studio"><details></details><select id="message-mode"><option value="original"></option></select></section>',{runScripts:'outside-only'});const w=dom.window;w.setInterval=()=>{};w.LeadIntelServerBridge={session:{authenticated:true},workspace:{id:'w1'}};w.LeadIntelWritingReferences=require('../writing-references-ui.js');let calls=0;
- w.LeadIntelWritingReferencesApi={createWritingReferencesApi:()=>({list:async()=>{calls++;return {cards:[],referenceRevision:1};}})};
- w.eval(fs.readFileSync(require.resolve('../writing-references-loader.js'),'utf8'));await new Promise(r=>setImmediate(r));
- const input=w.document.querySelector('[data-upload="1"]');input.click();w.dispatchEvent(new w.Event('focus'));await new Promise(r=>setImmediate(r));
- assert.equal(w.document.querySelector('[data-upload="1"]'),input);assert.equal(calls,1);dom.window.close();
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
+const {JSDOM}=require('jsdom');
+const tick=()=>new Promise(r=>setImmediate(r));
+const base={referenceRevision:1,canManage:true,skills:[],builtIns:[{id:'a',revision:1,status:'Ready',enabled:true,title:'Clarity',builtIn:true}]};
+function setup(api){
+ const w=new JSDOM('<section id="message-studio"><details open><summary>Library</summary></details></section>',{runScripts:'outside-only'}).window;
+ let sync;
+ w.setInterval=fn=>sync=fn;w.LeadIntelServerBridge={session:{authenticated:true,user:{id:'u1'}},workspace:{id:'w1'}};
+ w.LeadIntelWritingReferences=require('../writing-references-ui.js');
+ w.LeadIntelWritingReferencesApi={createWritingReferencesApi:({workspaceId})=>({skillDownloadUrl:id=>'/'+id,...api(workspaceId)})};
+ w.eval(fs.readFileSync(require.resolve('../writing-references-loader.js'),'utf8'));
+ return {w,sync,d:w.document,q:s=>w.document.querySelector(s),snapshot:()=>w.LeadIntelWritingReferenceSelection.snapshot(),close:()=>w.close()};
+}
+test('owner imports pasted instructions and selects built-in and custom skills without a book request',async()=>{
+ const sent=[];
+ const f=setup(()=>({listSkills:async()=>base,importSkill:async body=>{
+  sent.push(body);return {...base,skills:[{id:'b',revision:1,status:'Ready',enabled:true,title:'Customer voice'}]};
+ }}));
+ try{
+  await tick();assert.equal(f.q('input[type=file]').accept,'.md,.zip');
+  assert.equal(f.q('[data-upload],[data-library-tab=books],[data-book-title]'),null);assert.doesNotMatch(f.d.body.textContent,/book|pdf/i);
+  f.q('[data-skill-paste]').value='# Customer voice\nUse the reader’s own terms.';f.q('[data-skill-import]').click();await tick();
+  assert.equal(sent.length,1);assert.match(sent[0].text,/Customer voice/);assert.equal(f.snapshot().skills.length,2);
+  assert.equal(f.snapshot().skillRefs.length,0);assert.equal(f.q('[data-skill-paste]').value,'');
+  f.q('[data-activate-skill="b"]').click();
+  assert.equal(f.q('[data-activate-skill="b"]').getAttribute('aria-pressed'),'true');
+  assert.equal(f.w.LeadIntelWritingReferenceSelection.toggleSkillSession('a'),true);
+  assert.equal(f.q('[data-activate-skill="a"]').getAttribute('aria-pressed'),'true');
+  assert.equal(f.snapshot().skillRefs.length,2);assert.equal(f.snapshot().sourceRefs.length,0);
+ }finally{f.close();}
 });
-test('mentor selection publishes slot and learned guidance and refuses a stale workspace activation',async()=>{
- const dom=new JSDOM('<section id="message-studio"><details></details></section>',{runScripts:'outside-only'}),w=dom.window;let tick,patches=[];w.setInterval=fn=>tick=fn;w.LeadIntelServerBridge={session:{authenticated:true},workspace:{id:'w1'}};w.LeadIntelWritingReferences=require('../writing-references-ui.js');
- w.LeadIntelWritingReferencesApi={createWritingReferencesApi:({onResult})=>({list:async()=>{const data={cards:[{id:'book',slot:2,filename:'guide.txt',summary:'Source summary',techniques:[{name:'Question',principle:'One next step'}],status:'Ready',revision:4,active:false}],referenceRevision:1};onResult(data);return data;},patch:async(id,body)=>{patches.push({id,body});const data={cards:[{id,slot:2,filename:'guide.txt',status:'Ready',active:true,revision:5}],referenceRevision:2};onResult(data);return data;}})};
- w.eval(fs.readFileSync(require.resolve('../writing-references-loader.js'),'utf8'));await new Promise(r=>setImmediate(r));const selection=w.LeadIntelWritingReferenceSelection;assert.equal(selection.snapshot().cards[0].slot,2);assert.equal(selection.snapshot().cards[0].techniques[0].name,'Question');assert.equal(await selection.activate('book'),true);assert.deepEqual(JSON.parse(JSON.stringify(patches)),[{id:'book',body:{expectedRevision:4,active:true}}]);assert.equal(selection.snapshot().sourceRefs.length,1);w.LeadIntelServerBridge.workspace.id='w2';assert.equal(await selection.activate('book'),false);assert.equal(patches.length,1);tick();await new Promise(r=>setImmediate(r));dom.window.close();
+test('failed import preserves pasted text, file input and existing cards across focus refresh',async()=>{
+ const f=setup(()=>({listSkills:async()=>base,importSkill:async()=>{throw Error('Missing instructions');}}));
+ try{
+  await tick();const input=f.q('[data-skill-file]'),paste=f.q('[data-skill-paste]');paste.value='Keep this';
+  f.q('[data-skill-import]').click();await tick();assert.match(f.q('[role=alert]').textContent,/Missing instructions/);
+  f.w.dispatchEvent(new f.w.Event('focus'));await tick();assert.equal(f.q('[data-skill-file]'),input);assert.equal(paste.value,'Keep this');assert.equal(f.snapshot().skills.length,1);
+ }finally{f.close();}
+});
+test('late first load from a previous identity cannot repopulate the new workspace or expose controls to a member',async()=>{
+ let resolve;
+ const f=setup(id=>({listSkills:async()=>id==='w1'?new Promise(r=>resolve=r):{...base,canManage:false}}));
+ try{
+  f.w.LeadIntelServerBridge.workspace.id='w2';f.sync();await tick();
+  resolve({...base,skills:[{title:'Secret'}]});await tick();assert.equal(f.snapshot().workspaceId,'w2');
+  assert.equal(f.q('form').hidden,true);assert.doesNotMatch(f.d.body.textContent,/Secret|Delete|Disable/);
+ }finally{f.close();}
+});
+test('private skill manager safely views and downloads, prunes activation on disable and checks revisions on delete',async()=>{
+ const calls=[];let row={id:'own',title:'Private writing',status:'Ready',revision:1,enabled:true};
+ const list=()=>({...base,skills:row?[row]:[]});
+ const f=setup(()=>({
+  listSkills:async()=>list(),viewSkill:async()=>({skill:row,markdown:'<img src=x onerror=run()>',methods:[{id:'m',markdown:'Use a question.'}]}),
+  patchSkill:async(id,change)=>{calls.push(['patch',id,change.expectedRevision]);row={...row,revision:row.revision+1,enabled:change.enabled};return list();},
+  deleteSkill:async(id,change)=>{calls.push(['delete',id,change.expectedRevision]);row=null;return list();}
+ }));
+ try{
+  await tick();const card=()=>f.q('[data-skill-id="own"]');
+  const action=async label=>{[...card().querySelectorAll('button')].find(el=>el.textContent===label).click();await tick();};
+  await action('View');assert.match(card().querySelector('pre').textContent,/img src/);assert.equal(card().querySelector('img'),null);
+  assert.equal(card().querySelector('a').getAttribute('href'),'/own');
+  await action('Activate for this script');assert.equal(f.snapshot().skillRefs.length,1);
+  await action('Disable');assert.equal(f.snapshot().skillRefs.length,0);assert.equal(card().querySelector('[data-activate-skill]'),null);
+  await action('Enable');assert.equal(f.snapshot().skillRefs.length,0);
+  let nativeCalls=0;f.w.confirm=()=>{nativeCalls++;return true;};
+  f.w.LeadIntelDialogs=undefined;await action('Delete');assert.ok(card());assert.equal(nativeCalls,0);
+  f.w.LeadIntelDialogs={confirm:async()=>false};await action('Delete');assert.ok(card());
+  f.w.LeadIntelDialogs.confirm=async()=>true;await action('Delete');assert.equal(card(),null);
+  assert.deepEqual(calls,[['patch','own',1],['patch','own',2],['delete','own',3]]);
+  assert.ok(f.q('[data-skill-id="a"]'));
+ }finally{f.close();}
 });

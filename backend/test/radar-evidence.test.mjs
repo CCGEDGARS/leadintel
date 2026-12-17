@@ -18,6 +18,8 @@ test('custom expansion survives a generic headline and workflow reload',()=>{
   assert.equal(Model.assessEvent(event,reopened,'2026-12-17T13:00Z').relevant,true);
   assert.equal(event.title,'Investment update');
   assert.deepEqual(matchEvidence(event,reopened),{sourceSentence:line});
+  const conditional = 'Fixture Works will open a production facility in the U.S. only if permits are approved.';
+  assert.equal(matchEvidence(notice(conditional),reopened).sourceSentence,conditional);
   const negative = 'Fixture Works has not approved the production facility.';
   assert.equal(matchEvidence(notice(negative),reopened).sourceSentence,negative);
 });

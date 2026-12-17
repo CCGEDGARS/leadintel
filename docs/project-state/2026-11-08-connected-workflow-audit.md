@@ -67,3 +67,11 @@ Prevention rule: every asynchronous queue needs its own cancellation/context bou
 ## Acceptance still requiring production evidence
 
 The audit does not establish the current LKAB/Viscaria research outcome, the exact number of usable contacts, actual paid charges, live research duration or the completeness of the customer's saved script library. Those require authenticated production receipts. Exact-SHA CI and a PROVEN release establish implementation/deployment status, not these customer outcomes.
+
+## 17 December 2026 · Booking receipt and CRM attribution
+
+SQLite reproduced three failures. An unmatched booking became matched on replay. Two simultaneous requests both reported first acceptance. A CRM record changed to Won during processing could move backwards to Meeting.
+
+The unique receipt determines which handler records first acceptance. New audit IDs bind the original matching result to the receipt. Older receipts can prove a match through the exact linked activity. Without that evidence attribution remains unknown. Retries with no event timestamp no longer hash a different local clock value each time. The CRM write requires the same workspace, stage and non-deleted record seen at selection. No changes were made to delivery permissions, queue eligibility or stop rules.
+
+The approved-workflow integration now uses one controlled company, contact and message through discovery, the disabled-delivery guard, a simulated first send, reply stop, CRM reopen, booking, duplicate, cancellation and another scheduler pass. It checks that an email reply is insufficient booking evidence, another workspace cannot see the event, and exactly one simulated dispatch occurred. No actual prospect, calendar or mailbox was used. This is implementation evidence only.

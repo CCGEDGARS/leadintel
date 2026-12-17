@@ -594,3 +594,28 @@ test('a 409 while reviewing different pending companies preserves both assessmen
  assert.deepEqual(puts[1].payload.discovery.potentialMatches.map(r=>r.score),[73,82]);
  assert.equal(root.LeadIntelServerBridge.conflict,false);
 });
+
+test('a queued save must not pack or upload the next signed-in user’s data under an old intent',async()=>{
+ const puts=[],{root,values}=load(async(_,opts)=>{puts.push(opts.body);return Response.json({saved:true,version:4});},{withBridge:true});
+ const bridge=root.LeadIntelServerBridge;
+ Object.assign(bridge,{conflict:false,session:{authenticated:true,user:{id:'first'}}});
+ const save=bridge.saveNow({saveIntent:true,explicitSave:true});
+ bridge.session.user.id='next';
+ values.set(MAIN,JSON.stringify({website:'next.example'}));
+ assert.equal((await save).saved,false);assert.equal(puts.length,0);assert.equal(bridge.stateVersion,3);
+});
+
+test('a late PUT response cannot publish a previous account’s revision or browser snapshot',async()=>{
+ let respond,begin;const started=new Promise(resolve=>begin=resolve);
+ const {root,values}=load(()=>new Promise(resolve=>{respond=resolve;begin();}),{withBridge:true});
+ const bridge=root.LeadIntelServerBridge;
+ Object.assign(bridge,{conflict:false,session:{authenticated:true,user:{id:'first'}}});
+ const saving=bridge.saveNow({saveIntent:true,explicitSave:true});await started;
+ bridge.session.user.id='next';values.set('leadintel_account_context_v1','new-account');
+ values.set(MAIN,JSON.stringify({website:'next.example'}));
+ respond(Response.json({saved:true,version:4}));
+ await assert.rejects(saving,{code:'account_context_changed'});
+ assert.equal(bridge.stateVersion,3);
+ assert.equal(JSON.parse(values.get(MAIN)).website,'next.example');
+ assert.equal(values.has(root.LeadIntelWorkspacePersistence.SNAPSHOT_KEY),false);
+});

@@ -30,3 +30,11 @@ Root cause of slow recovery: the purchasing-fit retry routed to a full saved-com
 
 ## Companies event context
 Event setup remains in Step 1. The Companies step now shows one collapsed event-context panel when no event is active; users can add an event name or HTTPS event website and optional edition year without creating or editing a saved campaign. The year starts at the current year and can be cleared to search without a year filter. That context is tab-session and workspace scoped, is used by standard Find companies searches, and can be cleared explicitly. When a Step 1 event is active, the panel opens automatically on Companies, summarizes the edition, audience, roles, purpose, participation, search scope, target count and source route, and links back to Step 1 for edits. Event listings remain discovery evidence only; they do not establish an individual buyer’s attendance. Focused regression tests cover both panel states and quick-query generation.
+
+## 17 December 2026 — missing relationship field
+
+Step 4 already checked decorated classifications in the relationship field. The fallback for older responses used another vocabulary on buyerRole. With a real quoted operating fact and a high numeric score, the strings “not a buyer”, “Distributor” and “not verified” could produce checked buyers. An object in place of text was accepted too.
+
+Reject malformed category and reasoning fields. Treat explicit negative and uncertain classifications conservatively in the fallback and withhold contradictory buyer labels for reassessment. Keep operating roles such as supplier quality engineer. Employee count and turnover remain reference data. Added company-role-fallback tests include a saved round trip. The Danish scorer is an offline control, not a live accuracy result.
+
+Full-suite correction. The dealer-specific website scan exposed an important distinction. A distributor can buy an offer. Preserve a documented explicit buyer relationship, and reject contradictory non-buyer wording even when the channel is also named. An unclassified distributor still cannot default to a buyer. Added paired controls against the same evidence.

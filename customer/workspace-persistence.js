@@ -443,7 +443,7 @@
   function installFetchBoundary(){
     if(!root.fetch||root.__leadintelPersistenceFetchInstalled)return;root.__leadintelPersistenceFetchInstalled=true;nativeFetch=root.fetch.bind(root);
     root.fetch=async function(input,init={}){
-      const {leadintelSaveIntent=false,leadintelExplicitSave=false,leadintelPreparedSync=false,leadintelLocalDataAtSaveStart,leadintelNetworkReadComplete,...requestInit}=init||{};const url=customerStateUrl(input);if(!url)return nativeFetch(input,requestInit);const method=requestMethod(input,requestInit);
+      const {leadintelSaveIntent=false,leadintelExplicitSave=false,leadintelPreparedSync=false,leadintelLocalDataAtSaveStart,leadintelNetworkReadComplete,leadintelSaveTiming,...requestInit}=init||{};const url=customerStateUrl(input);if(!url)return nativeFetch(input,requestInit);const method=requestMethod(input,requestInit);
       if(method==="GET"){
         // Reuse the parsed body after snapshot work: its original network stream
         // may expire while a large recovery baseline is being prepared.
@@ -467,18 +467,42 @@
       if(method==="PUT"){
         const forceReset=root.sessionStorage?.getItem(FORCE_RESET_KEY)==="1"||resetIntentMatchesUrl(url);const saveIntent=leadintelSaveIntent===true;const explicitSave=leadintelExplicitSave===true;const parsed=safeJson(typeof requestInit?.body==="string"?requestInit.body:"{}",{});const localDataAtPutStart=leadintelLocalDataAtSaveStart||currentWorkspaceData();
         const writeWorkspaceId=url.searchParams.get("workspace_id"),writeAccount=acknowledgementScope(writeWorkspaceId);
+        const startedAt=Date.now(),writeBridge=root.LeadIntelServerBridge,writeUser=writeBridge?.session?.user?.id;
+        const assertOwner=()=>{
+          if(writeAccount===null||acknowledgementScope(writeWorkspaceId)!==writeAccount||root.LeadIntelServerBridge!==writeBridge||writeBridge?.session?.user?.id!==writeUser||writeBridge?.session?.authenticated===false)
+            throw Object.assign(new Error('Workspace changed during save'),{code:'save_owner_changed'});
+        };
         if(!saveIntent&&!forceReset){root.setTimeout?.(renderPersistenceStatus,0);return jsonResponse({version:Math.max(0,Number(parsed?.version)||0),saved:false},200);}
         const next=withPersistenceMetadata(parsed,!forceReset&&(explicitSave||isExplicitlySaved()));if(forceReset)next.payload.meta.persistence={explicit_saved:false};
         if(!leadintelPreparedSync)next.payload=await prepareSyncPayload(next.payload,{explicitSaved:!forceReset&&(explicitSave||isExplicitlySaved())});
         const offThread=await prepareSaveBodyOffThread(writeWorkspaceId,next);
+        assertOwner();
         rememberAttemptedWrite(writeWorkspaceId,Number(next.version),next.payload,writeAccount,offThread?.ackHash||null);
         const fullBody=offThread?offThread.fullBody:JSON.stringify(next),patched=offThread?offThread.patched||null:await patchBodyFor(writeWorkspaceId,next,fullBody);
         const wireLimit=Number(root.LeadIntelStateBudget?.MAX_RECORD_WIRE_BYTES)||4*1024*1024,overLimit=()=>new Error(`Workspace exceeds the ${Math.floor(wireLimit/1024/1024)} MB transfer limit after lossless packing; research and edits remain preserved locally.`);
         const fullBytes=root.TextEncoder?new root.TextEncoder().encode(fullBody).byteLength:fullBody.length;
         if(!patched?.body&&fullBytes>wireLimit)throw overLimit();
-        let response=await nativeFetch(input,{...requestInit,body:patched?.body||fullBody});let result=await response.clone().json().catch(error=>{if(response.ok)throw error;return {};});
-        if(patched?.body&&response.status===422&&result?.code==='patch_rejected'){patchBase=null;if(fullBytes>wireLimit)throw overLimit();response=await nativeFetch(input,{...requestInit,body:fullBody});result=await response.clone().json().catch(error=>{if(response.ok)throw error;return {};});}
-        root.LeadIntelWorkspacePatchState.last={bytes:patched?.body&&response.ok?patched.bytes:fullBody.length,full:fullBody.length,patched:Boolean(patched?.body&&response.ok),status:response.status};
+        const firstBytes=patched?.body?(root.TextEncoder?new root.TextEncoder().encode(patched.body).byteLength:patched.body.length):fullBytes;
+        let usedPatch=Boolean(patched?.body),attempts=1;
+        const sentAt=Date.now();
+        const send=async body=>{
+          assertOwner();
+          const response=await nativeFetch(input,{...requestInit,body});
+          const result=await response.clone().json().catch(error=>{if(response.ok)throw error;return {};});
+          assertOwner();
+          return {response,result};
+        };
+        let {response,result}=await send(patched?.body||fullBody);
+        if(usedPatch&&response.status===422&&result?.code==='patch_rejected'){
+          patchBase=null;if(fullBytes>wireLimit)throw overLimit();
+          usedPatch=false;attempts++;({response,result}=await send(fullBody));
+        }
+        const receivedAt=Date.now(),duration=value=>Number.isFinite(value)?Math.max(0,Math.round(value)):0;
+        // Only durations and numeric transfer metrics, in this tab, for the last save.
+        const trace={bytes:usedPatch?firstBytes:fullBytes,full:fullBytes,patched:usedPatch,status:response.status,attempts,
+          transferBytes:firstBytes+(attempts>1?fullBytes:0),queueMs:duration(leadintelSaveTiming?.queueMs),packMs:duration(leadintelSaveTiming?.packMs),
+          prepareMs:duration(sentAt-startedAt),networkMs:duration(receivedAt-sentAt),archiveMs:null};
+        root.LeadIntelWorkspacePatchState.last=trace;
         if(requestInit.signal?.aborted)throw requestInit.signal.reason||new DOMException('Workspace save canceled','AbortError');
         if(response.ok&&result?.saved!==false&&Number(result?.version)===Number(next.version)+1){
           // The worker kept the restored copy of this save; promoting it there
@@ -491,7 +515,7 @@
         leadintelNetworkReadComplete?.();const persisted=response.ok&&result?.saved!==false;
         if(persisted){if(forceReset){root.sessionStorage?.removeItem(FORCE_RESET_KEY);root.localStorage?.removeItem(RESET_PENDING_KEY);root.setTimeout?.(renderPersistenceStatus,0);}else if(explicitSave||(saveIntent&&isExplicitlySaved())){
           const workspaceId=url.searchParams.get("workspace_id"),version=Number(result.version);
-          await rememberAcknowledgedWrite(workspaceId,version,next.payload,writeAccount,offThread?.ackHash||null);clearAttemptedWrites(workspaceId,version,writeAccount);
+          await rememberAcknowledgedWrite(workspaceId,version,next.payload,writeAccount,offThread?.ackHash||null);assertOwner();clearAttemptedWrites(workspaceId,version,writeAccount);
           // The server has committed this version. The browser recovery copy is a second, local copy: when it cannot be
           // read or written in time (IndexedDB answers late while the page is busy after load, archive_read_timeout),
           // reporting the save as failed made the next save reuse the old version, hit a sync conflict and upload the
@@ -508,6 +532,7 @@
             markExplicitlySaved();dirtySinceSave=!sameWorkspaceContent(currentWorkspaceData(),localDataAtPutStart);
           }
         }}
+        trace.archiveMs=duration(Date.now()-receivedAt);
         // The server acknowledgement is already parsed. Snapshot work can
         // outlast the request deadline and invalidate the original stream.
         return jsonResponse(result,response.status);

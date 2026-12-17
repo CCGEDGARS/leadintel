@@ -53,7 +53,39 @@
     return action('Review and approve Strategy',3,'strategy');
   }
 
-  function stageSteps({companyOutcome,strategyStatus,main={},discovery={},discoveryMeta={},outreach={},delivery={},websiteActivated=false,buyerQualityPassed=false}={}){
+  function buyerReviewAction(candidate,report){
+    // Use fixed instructions so a provider message or old diagnostic cannot
+    // become a command, expose private data or start work from a navigation link.
+    const fallback='Open the buyer quality check and review the first pending item';
+    if(!candidate)return fallback;
+    if(candidate.buyerResearchProgress?.connection==='unavailable')return 'Check the saved research status before restarting';
+    if(candidate.peopleStatus==='loading'||candidate.publicContactStatus==='loading'||['queued','running'].includes(candidate.buyerResearchJob?.status))return 'View buyer research progress';
+    if(!list(candidate.people).length)return 'Find buyers for the selected company';
+    const evidence=candidate.publicResearch?.accountability;
+    if(evidence?.status==='partial'&&report?.researchPassed!==true){
+      switch(evidence.stopReason){
+        case 'time_budget':
+        case 'run_window':return 'Time limit reached. Review saved checks before resuming';
+        case 'credit_limit':return 'Credit limit reached. Review saved results before using more credits';
+        case 'provider_unavailable':return 'Review the provider connection in Setup before retrying';
+        case 'workspace_records_full':return 'Review workspace storage before resuming research';
+        case 'canceled':return 'Research stopped. Review saved checks before resuming';
+      }
+    }
+    const gap=list(report?.requirements).find(row=>row?.passed===false);
+    const actions={
+      buyer_agent:'Recheck the buyer’s current role against the saved evidence',
+      official_contacts:'Check the company’s official team and contact pages',
+      research:'Review the missing contact checks for each buyer',
+      ai_review:'Review identity and role evidence in the AI findings',
+      four_buyers:'Check current roles for four qualified priority buyers',
+      committee:'Review missing buying committee roles',
+      contacts:'Confirm a work email, phone or LinkedIn profile for each priority buyer'
+    };
+    return gap&&Object.hasOwn(actions,gap.id)?actions[gap.id]:fallback;
+  }
+
+  function stageSteps({companyOutcome,strategyStatus,main={},discovery={},discoveryMeta={},outreach={},delivery={},websiteActivated=false,buyerQualityPassed=false,buyerCandidate,buyerReport}={}){
     const answers=main.answers&&typeof main.answers==='object'?main.answers:{};
     const market=main.market&&typeof main.market==='object'?main.market:{};
     const profile=main.profile&&typeof main.profile==='object'?main.profile:null;
@@ -103,7 +135,7 @@
         step('review','Checked companies reviewed',candidates.some(item=>item?.company&&item?.domain),{action:'Review checked companies'}),
         step('pipeline','Companies selected for Buyers',pipeline.length+prospects.length>0,{action:'Select at least one company for Buyers'}),
         step('people','Relevant buyers identified',candidates.some(item=>list(item?.people).length>0)||pipeline.some(item=>list(item?.people).length>0)||prospects.some(item=>list(item?.people).length>0),{action:'Find and qualify buyers for a selected company'}),
-        step('buyer-quality',buyerQualityPassed?'Buyer research quality requirements met':'Buyer research quality needs review',buyerQualityPassed,{action:'Complete the buyer quality check and resolve its unmet requirements'})
+        step('buyer-quality',buyerQualityPassed?'Buyer research quality requirements met':'Buyer research quality needs review',buyerQualityPassed,{action:buyerQualityPassed?'Review buyer quality':buyerReviewAction(buyerCandidate,buyerReport)})
       ],
       6:[
         step('brand','Sender identity configured',main.brandIdentity?.status==='ready',{optional:true,action:'Configure sender identity in Messages'}),

@@ -22,7 +22,8 @@ export function matchEvidence(event, workflow) {
       }
     }
   }
-  const sentences = body.split(/(?<=[.!?。！？])\s+/u);
+  // Keep conditions following abbreviations with the claim they qualify.
+  const sentences = body.split(/(?<=[.!?。！？])(?<!\b\p{L}\.)(?<!\b(?:Inc|Ltd|Corp|Co|Dr|Mr|Ms|St|No|etc)\.)\s+/iu);
   for (const sentence of sentences) {
     if (sentence.length > 360 || !/[.!?。！？]$/u.test(sentence) ||
         /[@<>\[\]{}#]|https?:|www\.|\p{Cf}|(?:\d[ ().+-]*){7}|(?:contact|phone|email|address|defendant|claimant|plaintiff)\s*:/iu.test(sentence)) continue;

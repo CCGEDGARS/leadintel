@@ -63,7 +63,9 @@
      const source=requestContext(c).currentDraft,rich=Rich(),hrefs=html=>[...String(rich?.sanitize(html)||'').matchAll(/href="([^"]*)"/g)].map(match=>rich.safeLink(match[1]));
      const retained=new Set([...hrefs(result.draft.messageHtml),...(result.draft.message.match(/https?:\/\/[^\s<>"\])]+/g)||[]).map(url=>rich?.safeLink(url.replace(/[.,;!?]+$/,'')))]);
      if(hrefs(source?.messageHtml).some(url=>!retained.has(url)))throw Error('Writing Assistant omitted an existing link. Your draft is preserved.');
-     preview=clone({draft:result.draft,provenance:result.provenance,citations:result.citations||[],warnings:result.warnings||[]});
+     const reviewSkills=writingOnly&&Boolean(requestSources.skillRefs?.length);
+     if(reviewSkills&&JSON.stringify((result.provenance.skillRefs||[]).map(r=>[r.id,r.revision]))!==JSON.stringify(requestSources.skillRefs.map(r=>[r.id,r.revision])))throw Error('Selected skills could not be verified. Your draft is unchanged.');
+     preview=clone({...(reviewSkills?{reviewSkills,explanation:result.reply,skillsUsed:(result.skills_used||[]).filter(s=>requestSources.skillRefs.some(r=>r.id===s.id&&r.revision===s.revision))}:{}),draft:result.draft,provenance:result.provenance,citations:result.citations||[],warnings:result.warnings||[]});
     }
     messages.push({role:'user',content:instruction.trim(),sourceKey:sourceKey(requestSources)},{role:'assistant',content:result.reply,sourceKey:sourceKey(requestSources),citations:result.citations||[],warnings:[...(result.warnings||[]),...(result.skills_used?.length?['Skills used: '+result.skills_used.map(s=>s.title).join(', ')]:[])]});messages=messages.slice(-20);return true;
    }catch(cause){if(alive&&token===owner)error=cause.name==='AbortError'?'Writing request timed out or cancelled. Your draft is preserved.':cause.message||'Writing request failed. Your draft is preserved.';return false;}
@@ -72,7 +74,7 @@
   async function applyPreview(){if(!alive||busy||!preview)return false;const c=syncContext();if(!preview||stale||!c?.usable||baseline!==stamp(c))return false;const token=++owner,proposal=clone(preview),applyStamp=stamp(c);busy=true;applying=true;changed();try{if(workbench){await validatePreview(clone(proposal),requestContext(c));if(token!==owner||applyStamp!==stamp(capture())||!capture().usable)throw Error('Context changed. Your draft is preserved.');}const accepted=workbench?(undo.push(workingVersion()),undo=undo.slice(-40),redo=[],working=clone(proposal.draft),workingAssistant=clone({...proposal.provenance,citations:proposal.citations||[],appliedAt:new Date().toISOString()}),true):await apply(clone(proposal));if(token!==owner||accepted===false)return false;preview=null;stale=false;baseline=stamp(capture());error='Revised · Not saved. Review your draft or Undo, then Continue.';return true;}catch(cause){if(token===owner)error=cause.message;return false;}finally{if(token===owner){applying=false;busy=false;changed();}}}
   function previewChanges(value='',options={}){const content=String(value||'').trim();return ask(content||(working?.message?.trim()?'Improve the clarity and structure of this draft. Preserve its meaning.':''),{intent:'preview',preferredLength:options.preferredLength});}
   async function improveDraft(value=''){
-   if(!alive||busy||!workbench)return false;syncContext();
+   if(!alive||busy||!workbench||preview?.reviewSkills)return false;syncContext();
    const content=String(value||'').trim();
    if(!content&&!working?.message?.trim()){error='Describe what you would like to create first.';changed();return false;}
    const key=contextKey();
@@ -80,6 +82,7 @@
    if(!accepted||!alive||key!==contextKey())return false;
    if(!preview)return true;
    if(sameDraft(preview.draft,working)){preview=null;error='No useful changes suggested. Your draft is unchanged.';changed();return true;}
+   if(preview.reviewSkills)return true;
    const applied=await applyPreview();
    if(!applied&&preview){preview=null;changed();}
    return applied;
