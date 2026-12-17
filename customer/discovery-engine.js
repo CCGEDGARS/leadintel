@@ -3685,7 +3685,7 @@
     return companyNameMatches(organization,candidate.company)||employerLabelMatchesDomain(organization,candidate);
   }
   // A role that is over, in the languages the engine reads titles in.
-  const FORMER_ROLE=/(?<![\p{L}\p{N}])(?:left (?:the )?company|stepped down|resigned|departed|ehemalig(?:e[rmns]?)?|bijuš(?:ais|ā|ie|ās)|former|formerly|previous|previously|past|retired|no longer|tidigare|f\.\s*d|före detta|fore detta|pensionerad|tidligere|tidl|forhenværende|fhv|pensioneret)(?![\p{L}\p{N}])|(?:^|[\s(,])ex(?:[-‐‑–—]|\s+)(?=\p{L})|\b(?:19|20)\d{2}\s*(?:[-‐‑–—]|to)\s*(?:19|20)\d{2}\b/iu;
+  const FORMER_ROLE=/(?<![\p{L}\p{N}])(?:left (?:the )?company|stepped down|resigned|departed|ehemalig(?:e[rmns]?)?|bijuš(?:ais|ā|ie|ās)|former|formerly|previous|previously|past|retired|no longer|tidigare|f\.\s*d|före detta|fore detta|pensionerad|tidligere|tidl|forhenværende|fhv|pensioneret)(?![\p{L}\p{N}])|(?:^|[\s(,])ex(?:[-‐‑–—](?=\p{L})|\s+(?:CEO|CFO|COO|CTO|CIO|CMO|CPO|CRO|CHRO)\b)|\b(?:19|20)\d{2}\s*(?:[-‐‑–—]|to)\s*(?:19|20)\d{2}\b/iu;
   // Preserve the published title. Only separate an unambiguous pair of
   // distinct executive roles, so the former role cannot match a buyer filter.
   function currentBuyerTitle(value){
