@@ -47,6 +47,7 @@ for(const lanes of [1,4])test('Denmark specialist searches survive scheduler rel
  await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:1,payload:f.payload});
  f.env.COMPANY_LIST_LANES=lanes;
  f.env.COMPANY_LIST_TEST_SERVICES={...profileServices(),
+  registerDiscovery:async()=>({status:'zero_results',rows:[]}),
   generate:async p=>{assert.equal(p.stage,'plan');return {queries:p.round?[]:['site:dk stålhaller totalentreprise halbyggeri erhvervsbyggeri','industrial projects Denmark']};},
   search:async q=>{searched.push(q);return [];}
  };
