@@ -72,7 +72,7 @@
       return {owner,bridge,workspaceId,userId,key,profile,scanId:options.scanId,legacyScan:options.legacyScan,personIds:options.personIds?.map(String).slice(0,10),localEdits:person=>{const id=String(person.id),prior=expectedPeople.get(id)||{},local=protectedPeople.get(id)||{};for(const key of new Set([...Object.keys(prior),...Object.keys(person)]))if(stable(person[key])!==stable(prior[key]))local[key]=bounded(person[key]);protectedPeople.set(id,local);return local;},current:()=>!options.signal?.aborted&&getBridge()===bridge&&bridge.session?.authenticated&&bridge.workspace?.id===workspaceId&&bridge.session?.user?.id===userId&&companyIdentity(owner)===company&&inputKey(owner,profile)===key&&roster(owner)===expectedRoster&&(!options.isCurrent||options.isCurrent()===true),acceptRoster:()=>{expectedRoster=roster(owner);expectedPeople=new Map((owner.people||[]).map(p=>[String(p.id),bounded(p)]));}};
     }
     async function request(scope,method,body,jobId,controller){
-      if(!scope.current())throw abortError();
+      if(!scope.current()||controller.signal.aborted)throw abortError();
       const transport=new AbortController();let stop,timer;
       let contextTimer;
       const canceled=new Promise((_,reject)=>{stop=()=>{transport.abort();reject(abortError());};contextTimer=setInterval(()=>{if(!scope.current())stop();},100);controller.signal.addEventListener('abort',stop,{once:true});timer=setTimeout(()=>{transport.abort();reject(Object.assign(Error('Buyer research status request timed out. Reopen the company to read saved progress.'),{code:'BUYER_JOB_REQUEST_TIMEOUT'}));},requestTimeoutMs);});
@@ -234,7 +234,19 @@
           return observe(scope,job,options,controller);
         }
         const expectedJobId=options.jobId||(options.resumeExisting?owner.buyerResearchJob?.id:null);
-        let observedJob=await request(scope,'GET',null,options.jobId||null,controller);
+        // Before the first snapshot there is no job for observe() to poll.
+        // Retry only the read-only restore, with its original scope and job id.
+        const readSaved=()=>request(scope,'GET',null,options.jobId||null,controller);
+        let observedJob;
+        try{observedJob=await readSaved();}
+        catch(error){
+          if(!readOnly||error?.code!=='BUYER_JOB_REQUEST_TIMEOUT'||error.status!==undefined)throw error;
+          let delay;
+          try{
+            await waitForTurn(new Promise(resolve=>{delay=setTimeout(resolve,pollMs);}),controller.signal,scope.current);
+          }finally{clearTimeout(delay);}
+          observedJob=await readSaved();
+        }
         const queueStarted=Date.now();
         // Another tab/server observer may own active research. Never replace it
         // merely because this click selected a different person.

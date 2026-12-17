@@ -499,3 +499,47 @@ test('loading never keeps a running Find buyers reference, so a crashed run cann
  assert.equal(out.selectedProspects[0].buyerResearchJob,undefined);assert.equal(out.selectedProspects[0].buyerResearchProgress,undefined);
  assert.equal(out.pipeline[0].buyerResearchJob,undefined);
 });
+
+test('reopen automatically retries a timed-out first read without buying, restarting or duplicating saved evidence',async()=>{
+ const owner=candidate(),job=snapshot(owner,'complete',8),lost=new Promise(()=>{});
+ job.candidate.people[0].publicPhone='+371 23456789';
+ let saves=0;
+ const h=harness((call,n)=>n===1?lost:job,{requestTimeoutMs:15});
+ const pending=h.client.restore(owner,{persist:()=>saves++});
+ const concurrent=h.client.restore(owner);
+ owner.people[0].localNote='keep';
+ const results=await Promise.all([pending,concurrent]);
+ assert.equal(results[0].id,job.id);assert.equal(results[1].revision,8);
+ assert.deepEqual(h.calls.map(c=>c.method),['GET','GET']);
+ assert.ok(h.calls[0].signal.aborted);assert.equal(h.calls[0].url,h.calls[1].url);
+ assert.equal(saves,1);assert.equal(owner.people[0].publicPhone,'+371 23456789');
+ assert.equal(owner.people[0].localNote,'keep');assert.equal(h.client.isObserving(owner),false);
+});
+test('reopen stops after two timed-out reads, releases busy state and preserves the exact saved buyer',async()=>{
+ const owner=candidate(),before=structuredClone(owner),h=harness(()=>new Promise(()=>{}),{requestTimeoutMs:10});
+ await assert.rejects(h.client.restore(owner),{code:'BUYER_JOB_REQUEST_TIMEOUT'});
+ assert.equal(h.calls.length,2);assert.equal(h.client.isObserving(owner),false);assert.deepEqual(owner,before);
+});
+test('reopen cancels before another request if user, company or signal changes during recovery',async()=>{
+ for(const mode of ['user','company','abort']){
+  const owner=candidate(),stop=new AbortController();
+  const h=harness(call=>new Promise(()=>call.signal.addEventListener('abort',()=>{
+   if(mode==='abort')stop.abort();
+   if(mode==='user')h.bridge.session.user.id='other';
+   if(mode==='company')owner.domain='other.example';
+  })),{requestTimeoutMs:10});
+  await assert.rejects(h.client.restore(owner,{signal:stop.signal}),{name:'AbortError'});
+  assert.equal(h.calls.length,1);
+ }
+});
+test('reopen retry never repeats a write or an explicit start preflight, or retries a refusal',async()=>{
+ for(const mode of ['refused','start','write']){
+  const owner=candidate(),h=harness(call=>{
+   if(mode==='refused')throw Object.assign(Error('forbidden'),{status:403,code:'BUYER_JOB_REQUEST_TIMEOUT'});
+   if(mode==='write'&&call.method==='GET')return null;
+   return new Promise(()=>{});
+  },{requestTimeoutMs:10});
+  await assert.rejects(mode==='refused'?h.client.restore(owner):h.client.research(owner));
+  assert.deepEqual(h.calls.map(v=>v.method),mode==='write'?['GET','POST']:['GET']);
+ }
+});
