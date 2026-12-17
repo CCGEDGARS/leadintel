@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-17 — Custom Radar evidence (follow-up to #1350)
+
+A custom event headed “Investment update” matched “production facility” in the body, but the scheduled writing request omitted the sentence and Sweden. The writer received only the title, organization, role, reference and date. Added a generic-headline regression using a personal script, a quiet baseline, a repeated read and an empty delivery queue.
+
 ## 2026-12-17 — Inline the inbox workspace predicate
 
 [Backend scope check](https://github.com/CCGEDGARS/leadintel/actions/runs/50057771220/job/154320339123) could not see the first entry in the dynamically joined filters. Keep workspace_id mandatory in the base SQL and append only optional filters. Same bind order, no allowlist change.

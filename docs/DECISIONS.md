@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-17 — Custom Radar evidence (follow-up to #1350)
+
+For reviewed custom Radar drafts only, include at most one short sentence containing the organization and a configured term. Treat it as untrusted evidence. Reject ambiguous identities and obvious contact details. Count the extra prompt in the existing reserve. No new requests, persistent fields or delivery permissions. Rollback removes this context from future drafts.
+
 ## 2026-12-17 — Radar scheduled writing budget (follow-up to #1349)
 
 A daily request cap alone treats long prompts and short ones equally. Add an optional estimate for scheduled Radar writing, independent of delivery and source limits. The owner supplies the higher input/output rate in euros per million tokens. Reserve UTF-8 bytes plus 256 wrapper and 520 output tokens at that rate before calling. Retain the reservation on failure and hold on model change. No provider billing guarantee.
