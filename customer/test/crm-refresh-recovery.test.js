@@ -145,3 +145,54 @@ test('CRM retries neither an authorization failure nor a late read in another ac
  assert.equal(await next.ctx.refreshCrmState(),false);assert.equal(calls,2);
  assert.equal(next.tasks.list().length,0);assert.equal(next.ctx.crmAvailable,true);
 });
+test('a slow CRM detail cannot hold back other repairs or commit them into a new workspace',async()=>{
+ for(const switchWorkspace of [false,true]){
+  const companies=['one','two','slow'].map(id=>({id,domain:id+'.example',people:[]}));
+  const r=runtime({list:async()=>({ok:true,companies}),hydrate:schedule=>schedule()});
+  const timers=new Set(),saves=[];let release;
+  const slow=new Promise(resolve=>release=resolve);
+  r.bridge.getCrmCompany=async id=>id==='slow'?slow:{ok:true};
+  Object.assign(r.ctx,{
+   discovery:{pipeline:[],selectedProspects:companies},crmCompanyByDomain:domain=>companies.find(c=>c.domain===domain),
+   buyerHydrationScope:()=>true,restoreNewerBuyerResearch:c=>{c.recovered=true;return true;},
+   setTimeout:(fn,delay)=>{assert.equal(delay,250);timers.add(fn);return fn;},clearTimeout:fn=>timers.delete(fn),
+   saveDiscovery:()=>saves.push(companies.filter(c=>c.recovered).map(c=>c.id))
+  });
+  const result=r.ctx.refreshCrmState();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(timers.size,1);assert.equal(saves.length,0);
+  if(switchWorkspace)r.bridge.workspace.id='different';
+  for(const flush of timers)flush();
+  assert.deepEqual(saves,switchWorkspace?[]:[['one','two']]);
+  release({ok:true});assert.equal(await result,!switchWorkspace);
+  assert.deepEqual(saves,switchWorkspace?[]:[['one','two'],['one','two','slow']]);
+  assert.equal(timers.size,0);
+ }
+});
+test('a save acknowledgement leaves the buyer panel intact while sync restrictions still refresh it',()=>{
+ const listeners={},sync={conflict:false,resolvingSync:false};
+ let paints=0;
+ const ctx={window:{addEventListener:(event,fn)=>listeners[event]=fn},bridge:()=>sync,discoveryMounted:true,renderStatus(){},
+  renderAll(){paints++;ctx.renderAll.syncBlocked=Boolean(sync.conflict||sync.resolvingSync);}};
+ ctx.renderAll.syncBlocked=false;
+ vm.runInNewContext(source.slice(source.indexOf("window.addEventListener?.('leadintel:server-conflict'"),source.lastIndexOf("window.addEventListener?.('leadintel:service-settings-changed'")),ctx);
+ for(let i=0;i<5;i++)listeners['leadintel:server-synced']();assert.equal(paints,0);
+ sync.conflict=true;listeners['leadintel:server-conflict']();assert.equal(paints,1);
+ sync.resolvingSync=true;listeners['leadintel:sync-resolving']();
+ sync.conflict=false;listeners['leadintel:server-synced']();assert.equal(paints,1);
+ sync.resolvingSync=false;listeners['leadintel:sync-settled']();assert.equal(paints,2);
+ listeners['leadintel:server-synced']();assert.equal(paints,2);
+});
+test('a later contact read failure still saves the recovered buyer once',async()=>{
+ const candidate={domain:'one.example',people:[]},saves=[];
+ const r=runtime({list:async()=>({ok:true,companies:[candidate]})});
+ r.bridge.getCrmCompany=async()=>({ok:true});
+ Object.assign(r.ctx,{
+  setTimeout,clearTimeout,discovery:{pipeline:[],selectedProspects:[candidate]},
+  crmCompanyByDomain:()=>({id:'one'}),buyerHydrationScope:()=>true,
+  restoreNewerBuyerResearch:c=>{c.people.push({id:'saved-person',kept:true});return true;},
+  buyerHydrationContact:()=>{throw Error('Optional contact read failed');},
+  saveDiscovery:()=>saves.push(structuredClone(candidate.people))
+ });
+ assert.equal(await r.ctx.refreshCrmState(),true);
+ assert.deepEqual(saves,[[{id:'saved-person',kept:true}]]);
+});

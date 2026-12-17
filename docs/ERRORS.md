@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-17 — [Keep the open buyer card during idle startup checks](https://github.com/CCGEDGARS/leadintel/pull/1361)
+
+The previous batching test let seven replies finish together. Six unchanged or missing replies separated by the 250 ms window each rebuilt the page. A signed-in ten-company browser fixture also traced duplicate navigation renders, save acknowledgements replacing the buyer card and two expensive CRM save calls. The delayed save timer did not recheck workspace ownership. Repeat with staggered responses, a recovered buyer, a live job, a slow CRM detail, conflict resolution and an account switch. The remaining production timing must be measured after release.
+
 ## 2026-12-17 — [Hold conflicting Radar drafts across closely related languages](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-language-overlap)
 
 The first language check missed eight of 812 deliberately mismatched pairs in a controlled set of 29 introductions. A second set of short invitations exposed six more mismatches in 812 checks, including Lithuanian accepted as Latvian. Shared words were counted as strong evidence, a Cyrillic letter counted for two languages, and any Han text was accepted for either Chinese writing system.
