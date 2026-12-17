@@ -11,8 +11,13 @@
   let connectionIssues=[];
   let providerStatusError='';
   let checkedWorkspace='';
-  let lastProviderCheck=0;
-  let providerCheckBusy=false;
+  let lastProviderCheck=0,nextPassiveCheck=0;
+  let activeCheck=null,checkedUser='';
+  // Verification can include several sequential checks, including a 20s Treg request.
+  const PASSIVE_DEADLINE_MS=15000,VERIFY_DEADLINE_MS=45000;
+  const language=(en,lv)=>/^lv(?:-|$)/i.test(document.documentElement?.lang||'')?lv:en;
+  const providerUser=()=>String(root.LeadIntelServerBridge?.session?.user?.id||'');
+  const sameProviderScope=()=>Boolean(checkedWorkspace&&checkedWorkspace===root.LeadIntelServerBridge?.workspace?.id&&checkedUser===providerUser()&&root.LeadIntelServerBridge?.session?.authenticated);
   const API_BASE='https://leadintel-api.edgars-7e7.workers.dev';
   const OPENAI_BILLING_URL='https://platform.openai.com/settings/organization/billing/overview';
   const clean=value=>String(value??'').replace(/(?:api[_ -]?key|token|authorization|secret)\s*[=:]\s*\S+/gi,'[protected]').replace(/\s+/g,' ').trim().slice(0,240);
@@ -56,38 +61,120 @@
     // Hide legacy header choices only after their replacement is mounted.
     const top=document.querySelector('.top-actions');if(top)top.dataset.syncReviewReady='1';
   }
-  function syncState(){
+  function syncState(unsaved){
     const bridge=root.LeadIntelServerBridge,persistence=root.LeadIntelWorkspacePersistence;
     const local=document.getElementById('workspace-save-state')?.textContent||'';
     const server=document.getElementById('server-sync-status')?.textContent||'';
-    if(bridge?.conflict||bridge?.status==='error'||/failed|conflict|exceeds sync limit|unavailable/i.test(local))return {issue:true,label:'Sync issue',detail:clean(bridge?.conflict||bridge?.status==='error'?server||'Sync failed · local changes preserved':local||'Sync failed · local changes preserved')};
-    if(bridge?.status==='saving'||/^Saving|Unsaved/i.test(local)||persistence?.hasUnsavedChanges?.())return {issue:false,label:'Saving…',detail:clean(local||server||'Changes are being saved; cloud sync is not yet confirmed.')};
+    if(bridge?.conflict||bridge?.status==='error'||/failed|conflict|exceeds sync limit|transfer limit|unavailable/i.test(local))return {issue:true,label:'Sync issue',detail:clean(bridge?.conflict||bridge?.status==='error'?server||'Sync failed · local changes preserved':local||'Sync failed · local changes preserved')};
+    if(bridge?.status==='saving'||/^Saving|Unsaved/i.test(local)||unsaved)return {issue:false,label:'Saving…',detail:clean(local||server||'Changes are being saved; cloud sync is not yet confirmed.')};
     if(bridge?.session?.authenticated&&bridge?.workspace&&bridge?.status==='synced'&&!/cloud sync pending/i.test(local))return {issue:false,label:'All saved',detail:'Cloud sync confirmed. Workspace saved to LeadIntel.'};
     if(persistence?.isExplicitlySaved?.())return {issue:false,label:'Saved locally',detail:clean(local||'Saved in this browser · cloud sync not confirmed')};
     return {issue:false,label:'Local workspace',detail:clean(local||server||'Sign in to sync this workspace across devices.')};
   }
-  function collect(){const persistence=root.LeadIntelWorkspacePersistence;let state={},researchMeta={},discovery={};try{state=JSON.parse(root.localStorage?.getItem('leadintel_customer_v2_state')||'null')||{};researchMeta=Object.hasOwn(state,'researchMeta')?(state.researchMeta||{}):JSON.parse(root.localStorage?.getItem('leadintel_customer_v2_research_meta_v1')||'null')||{};discovery=JSON.parse(root.localStorage?.getItem('leadintel_customer_v2_discovery')||'null')||{};}catch{}const model=root.LeadIntelAttentionModel;const providerStatusCurrent=checkedWorkspace===root.LeadIntelServerBridge?.workspace?.id&&lastProviderCheck>0;const aiProviderIssue=providerStatusCurrent?null:model?.aiProviderIssueFromResearch?.({state,researchMeta})||null;const scopedProviderIssues=checkedWorkspace===root.LeadIntelServerBridge?.workspace?.id?providerIssues:[];const firecrawlBlocked=[...(discovery.searchFailures||[]),...(discovery.providerFallbacks||[])].some(item=>Number(item.status)===402);const issues=firecrawlBlocked&&!providerStatusCurrent&&!scopedProviderIssues.some(item=>item.provider==='firecrawl')?[...scopedProviderIssues,{provider:'firecrawl',name:'Firecrawl',source:'unknown'}]:scopedProviderIssues;const built=model?.buildAttentionItems?.({model:root.LeadIntelJourney?.getModel?.()||[],tasks:root.LeadIntelTaskCentre?.list?.()||[],workspaceId:root.LeadIntelServerBridge?.ready===true&&root.LeadIntelServerBridge?.session?.authenticated&&root.LeadIntelAccountCache?.current?.()===true&&root.LeadIntelAccountCache?.hasWorkspace?.()===true?root.LeadIntelServerBridge.workspace?.id||'':'',workspaceStarted:Boolean(persistence?.hasMeaningfulWorkspaceData?.()),unsaved:Boolean(persistence?.hasUnsavedChanges?.()),runtimeErrors,syncBudget:persistence?.syncBudget?.()||null,aiProviderIssue,providerIssues:issues,connectionIssues:checkedWorkspace!==root.LeadIntelServerBridge?.workspace?.id?[]:providerStatusError?[...connectionIssues,{id:'provider-status-unavailable',severity:'recommendation',title:'Tool status needs a recheck',detail:providerStatusError,target:{type:'settings'}}]:connectionIssues})||[];return built.concat(root.LeadIntelStorage?.attentionItems?.()||[]);}
+  function collect(tasks,unsaved){
+    const persistence=root.LeadIntelWorkspacePersistence,model=root.LeadIntelAttentionModel;
+    const scoped=sameProviderScope(),issues=scoped?providerIssues.slice():[];
+    let aiProviderIssue=null;
+    // Historical 402s only fill a gap before a current status receipt. Do
+    // not decode megabytes of saved discovery on every keystroke or tick.
+    if(!scoped||!lastProviderCheck){
+      try{
+        const read=key=>JSON.parse(root.localStorage?.getItem(key)||'null')||{};
+        const state=read('leadintel_customer_v2_state');
+        const researchMeta=Object.hasOwn(state,'researchMeta')?(state.researchMeta||{}):read('leadintel_customer_v2_research_meta_v1');
+        aiProviderIssue=model?.aiProviderIssueFromResearch?.({state,researchMeta})||null;
+        const discovery=read('leadintel_customer_v2_discovery');
+        const blocked=[discovery.searchFailures,discovery.providerFallbacks].some(rows=>Array.isArray(rows)&&rows.some(row=>Number(row?.status)===402));
+        if(blocked&&!issues.some(item=>item.provider==='firecrawl'))issues.push({provider:'firecrawl',name:'Firecrawl',source:'unknown'});
+      }catch{} // Storage may still be locked during account recovery.
+    }
+    const built=model?.buildAttentionItems?.({
+      model:root.LeadIntelJourney?.getModel?.()||[],tasks,
+      workspaceId:root.LeadIntelServerBridge?.ready===true&&root.LeadIntelServerBridge?.session?.authenticated&&root.LeadIntelAccountCache?.current?.()===true&&root.LeadIntelAccountCache?.hasWorkspace?.()===true?root.LeadIntelServerBridge.workspace?.id||'':'',
+      workspaceStarted:Boolean(persistence?.hasMeaningfulWorkspaceData?.()),unsaved,runtimeErrors,
+      syncBudget:persistence?.syncBudget?.()||null,aiProviderIssue,providerIssues:issues,
+      connectionIssues:!scoped?[]:providerStatusError?[...connectionIssues,{id:'provider-status-unavailable',severity:'recommendation',title:language('Tool status needs a recheck','Vēlreiz pārbaudi rīku statusu'),detail:providerStatusError,target:{type:'settings'}}]:connectionIssues
+    })||[];
+    return built.concat(root.LeadIntelStorage?.attentionItems?.()||[]);
+  }
+  function clearProviderState(){
+    activeCheck?.cancel();activeCheck=null;
+    providerIssues=[];connectionIssues=[];providerStatusError='';checkedWorkspace='';checkedUser='';lastProviderStatus=null;lastProviderCheck=0;nextPassiveCheck=0;
+    const message=document.querySelector('[data-provider-check-message]');if(message)message.textContent='';
+  }
   async function refreshProviderCredits({force=false}={}){
-    const workspaceId=root.LeadIntelServerBridge?.workspace?.id;
-    if(!workspaceId||!root.LeadIntelServerBridge?.session?.authenticated||!root.fetch){providerIssues=[];connectionIssues=[];providerStatusError='';checkedWorkspace='';lastProviderStatus=null;lastProviderCheck=0;render();return;}
-    if(providerCheckBusy||!force&&checkedWorkspace===workspaceId&&Date.now()-lastProviderCheck<30000)return;
-    if(checkedWorkspace!==workspaceId){lastProviderStatus=null;providerIssues=[];connectionIssues=[];lastProviderCheck=0;}
-    providerCheckBusy=true;checkedWorkspace=workspaceId;providerStatusError='';
-    try{
-      const url=path=>`${API_BASE}${path}?workspace_id=${encodeURIComponent(workspaceId)}`;
-      const [aiResponse,serviceResponse]=await Promise.all([root.fetch(url('/api/integrations/ai/status'),{credentials:'include'}),root.fetch(url('/api/integrations/services/status')+(force?'&verify=1':''),{credentials:'include'})]);
-      if(!aiResponse.ok||!serviceResponse.ok)throw new Error('Provider status unavailable');
-      const [ai,services]=await Promise.all([aiResponse.json(),serviceResponse.json()]);if(root.LeadIntelServerBridge?.workspace?.id!==workspaceId)return;lastProviderStatus={ai,services,workspaceId,checkedAt:Date.now()};try{root.dispatchEvent(new root.CustomEvent('leadintel:provider-status',{detail:lastProviderStatus}));}catch{}
-      if(root.LeadIntelServerBridge?.workspace?.id!==workspaceId)return;
-      providerIssues=root.LeadIntelAttentionModel?.providerCreditIssues?.({ai,services})||[];connectionIssues=root.LeadIntelAttentionModel?.providerConnectionIssues?.({ai,services,requiredProviders:services?.providers?.find(row=>row.provider==='hunter')?.metadata?.additional_verification_enabled===true?['hunter']:[]})||[];lastProviderCheck=Date.now();render();
-    }catch{if(root.LeadIntelServerBridge?.workspace?.id===workspaceId){providerStatusError='Tool status could not be checked. The last confirmed billing alerts are retained.';render();}}
-    finally{providerCheckBusy=false;const message=document.querySelector('[data-provider-check-message]');if(message)message.textContent=providerStatusError||'Tool status checked. Research tasks may still need retrying.';}
+    const bridge=root.LeadIntelServerBridge,workspaceId=bridge?.workspace?.id;
+    if(!workspaceId||!bridge.session?.authenticated||!root.fetch){clearProviderState();render();return;}
+    if(!sameProviderScope())clearProviderState();
+    if(activeCheck){
+      if(!force||activeCheck.force)return activeCheck.pending;
+      activeCheck.cancel();
+    }
+    if(!force&&Date.now()<nextPassiveCheck)return;
+    checkedWorkspace=workspaceId;checkedUser=providerUser();
+    const controller=root.AbortController?new root.AbortController():null;
+    let interrupt;
+    const stopped=new Promise((_,reject)=>{interrupt=()=>{controller?.abort();reject(Error('Status check interrupted'));};});
+    const check={force,cancel:interrupt};activeCheck=check;
+    const current=()=>activeCheck===check&&sameProviderScope()&&bridge===root.LeadIntelServerBridge;
+    const message=document.querySelector('[data-provider-check-message]');
+    if(force&&message)message.textContent=language('Checking tools…','Pārbauda rīkus…');
+    const read=async path=>{
+      const response=await root.fetch(API_BASE+path+'?workspace_id='+encodeURIComponent(workspaceId)+(force&&path.endsWith('/services/status')?'&verify=1':''),{credentials:'include',signal:controller?.signal});
+      if(!response.ok)throw Error('Provider status unavailable');
+      const data=await response.json();
+      if(!Array.isArray(data?.providers))throw Error('Incomplete provider status');
+      return data;
+    };
+    const timer=setTimeout(interrupt,force?VERIFY_DEADLINE_MS:PASSIVE_DEADLINE_MS);
+    check.pending=(async()=>{
+      try{
+        const pair=Promise.all([read('/api/integrations/ai/status'),read('/api/integrations/services/status')]);
+        const [ai,services]=await Promise.race([pair,stopped]);
+        if(!current())return;
+        const model=root.LeadIntelAttentionModel;
+        const credits=model?.providerCreditIssues?.({ai,services})||[];
+        const requiredProviders=services.providers.some(row=>row?.provider==='hunter'&&row.metadata?.additional_verification_enabled===true)?['hunter']:[];
+        const connections=model?.providerConnectionIssues?.({ai,services,requiredProviders})||[];
+        providerIssues=credits;connectionIssues=connections;providerStatusError='';
+        lastProviderCheck=Date.now();lastProviderStatus={ai,services,workspaceId,checkedAt:lastProviderCheck};
+        try{root.dispatchEvent(new root.CustomEvent('leadintel:provider-status',{detail:lastProviderStatus}));}catch{}
+      }catch{
+        controller?.abort();
+        if(current())providerStatusError=language('Tool status could not be checked. The last confirmed billing alerts are retained. Try Recheck tools.','Neizdevās pārbaudīt rīku statusu. Iepriekš apstiprinātie brīdinājumi par maksājumiem ir saglabāti. Pārbaudi rīkus vēlreiz.');
+      }finally{
+        clearTimeout(timer);
+        const publish=current();
+        if(activeCheck===check)activeCheck=null;
+        if(publish){
+          nextPassiveCheck=Date.now()+30000;
+          if(message)message.textContent=providerStatusError||language('Tool status checked. Research tasks may still need retrying.','Rīku statuss pārbaudīts. Nepabeigtie izpētes uzdevumi, iespējams, jāmēģina vēlreiz.');
+          render();
+        }
+      }
+    })();
+    return check.pending;
   }
   function actionLabel(item){if(item.target.type==='stage')return 'Open stage';if(item.target.type==='tasks')return 'Review task';if(item.target.type==='sync-review')return 'Review sync';if(item.target.type==='save')return root.LeadIntelServerBridge?.conflict?'Review sync':'Save workspace';if(item.target.type==='settings')return 'Open AI & Tools';if(item.target.type==='ai-billing')return 'Open OpenAI billing';return 'Reload workspace';}
   function render(){
     const trigger=document.getElementById('workspace-attention');if(!trigger)return;
-    const sync=syncState(),tasks=root.LeadIntelTaskCentre?.list?.()||[],active=tasks.filter(task=>['running','queued'].includes(task.status));
-    lastItems=collect();if(sync.issue){lastItems=lastItems.filter(item=>item.id!=='unsaved-workspace'&&(!root.LeadIntelServerBridge?.conflict||!item.id.startsWith('stage-')));const overLimit=/exceeds sync limit/i.test(sync.detail);const conflictNow=Boolean(root.LeadIntelServerBridge?.conflict);const syncSteps=overLimit?['Open Companies and clear older company search results.','Save the workspace again.']:conflictNow?['Open Sync status below (the Review sync button brings you here).','Choose "Keep my local changes" to keep the work done in this browser — the usual choice.','Choose "Use server version" only to prefer the other session; work that exists only here is then replaced, with a recovery copy downloadable.','Retry the blocked action, for example Find buyers.']:['Click Save workspace (top bar).','If saving keeps failing, download a recovery copy under Sync status, then reload the page.'];lastItems.unshift({id:'workspace-sync',severity:'recommendation',title:'Workspace sync needs attention',detail:overLimit?sync.detail+' Clear older company search results in Companies to bring the workspace under the 500 KB sync limit, then save again.':sync.detail,steps:syncSteps,target:overLimit?{type:'stage',id:4}:conflictNow?{type:'sync-review'}:{type:'save'}});}lastItems.sort((a,b)=>(a.severity==='error'?0:1)-(b.severity==='error'?0:1));const actionableItems=lastItems.filter(item=>item.severity==='error'||item.severity==='recommendation');const count=trigger.querySelector('[data-attention-count]'),summary=trigger.querySelector('[data-attention-summary]');
+    const unsaved=Boolean(root.LeadIntelWorkspacePersistence?.hasUnsavedChanges?.()),sync=syncState(unsaved),tasks=root.LeadIntelTaskCentre?.list?.()||[],active=tasks.filter(task=>['running','queued'].includes(task.status));
+    lastItems=collect(tasks,unsaved);
+    if(sync.issue){
+      lastItems=lastItems.filter(item=>item.id!=='unsaved-workspace'&&(!root.LeadIntelServerBridge?.conflict||!item.id.startsWith('stage-')));
+      const overLimit=/exceeds sync limit|transfer limit/i.test(sync.detail);
+      if(overLimit)lastItems=lastItems.filter(item=>item.id!=='workspace-sync-budget');
+      const conflictNow=Boolean(root.LeadIntelServerBridge?.conflict);
+      const syncSteps=overLimit?[
+        language('Keep this tab open. Download a recovery copy under Sync status if available.','Atstāj šo cilni atvērtu. Ja iespējams, sadaļā “Sinhronizācijas statuss” lejupielādē atkopšanas kopiju.'),
+        language('Review the saved research in Companies before deciding what to keep.','Pārskati sadaļā “Uzņēmumi” saglabāto izpēti un izlem, kuru informāciju paturēt.'),
+        language('Retry Save after resolving the limit.','Kad apjoma ierobežojums novērsts, vēlreiz saglabā izmaiņas.')
+      ]:conflictNow?['Open Sync status below (the Review sync button brings you here).','Choose "Keep my local changes" to keep the work done in this browser — the usual choice.','Choose "Use server version" only to prefer the other session; work that exists only here is then replaced, with a recovery copy downloadable.','Retry the blocked action, for example Find buyers.']:['Click Save workspace (top bar).','If saving keeps failing, download a recovery copy under Sync status, then reload the page.'];
+      lastItems.unshift({id:'workspace-sync',severity:'recommendation',title:'Workspace sync needs attention',detail:overLimit?sync.detail+language(' Preserve edits before reducing its size.',' Pirms datu apjoma samazināšanas saglabā izmaiņu kopiju.'):sync.detail,steps:syncSteps,target:overLimit?{type:'stage',id:4}:conflictNow?{type:'sync-review'}:{type:'save'}});
+    }
+    lastItems.sort((a,b)=>(a.severity==='error'?0:1)-(b.severity==='error'?0:1));
+    const actionableItems=lastItems.filter(item=>item.severity==='error'||item.severity==='recommendation');
+    const count=trigger.querySelector('[data-attention-count]'),summary=trigger.querySelector('[data-attention-summary]');
     const health=root.LeadIntelAttentionModel.healthSummary(actionableItems);trigger.dataset.healthStatus=health.status;
     if(count){const total=actionableItems.length+active.filter(task=>!actionableItems.some(item=>item.id==='task-'+task.id)).length;count.textContent=String(total);count.hidden=!total;}
     trigger.dataset.activityStatus=active.length?'running':'idle';
@@ -119,14 +206,14 @@
     const trigger=document.getElementById('workspace-attention');if(!trigger||trigger.dataset.attentionBound==='1')return;trigger.dataset.attentionBound='1';trigger.addEventListener('click',()=>{const drawer=createDrawer();if(drawer.hidden)open();else close();});
     ['leadintel:storage-status-changed','leadintel:tasks-changed','leadintel:workspace-changed','leadintel:workspace-dirty','leadintel:server-synced','leadintel:server-conflict','leadintel:sync-status-changed','leadintel:sync-resolving','leadintel:sync-settled','leadintel:journey-changed','leadintel:website-activated','leadintel:server-ready','leadintel:company-research-updated'].forEach(name=>root.addEventListener(name,()=>{schedule();if(name==='leadintel:server-ready'||name==='leadintel:tasks-changed'||name==='leadintel:company-research-updated')void refreshProviderCredits();}));
     root.addEventListener('leadintel:research-policy-saved',event=>{
-      if(!lastProviderStatus||event.detail?.workspaceId!==lastProviderStatus.workspaceId)return;
+      if(!sameProviderScope()||!lastProviderStatus||event.detail?.workspaceId!==lastProviderStatus.workspaceId)return;
       lastProviderStatus.ai={...lastProviderStatus.ai,research_settings:event.detail.settings};
       root.dispatchEvent(new root.CustomEvent('leadintel:provider-status',{detail:lastProviderStatus}));
     });
-    root.addEventListener('leadintel:workspace-reset',()=>{runtimeErrors=[];providerIssues=[];connectionIssues=[];providerStatusError='';checkedWorkspace='';lastProviderStatus=null;lastProviderCheck=0;root.LeadIntelJourney?.refresh?.();render();});
+    root.addEventListener('leadintel:workspace-reset',()=>{runtimeErrors=[];clearProviderState();root.LeadIntelJourney?.refresh?.();render();});
     root.addEventListener('storage',schedule);root.addEventListener('error',event=>rememberError(event.error,event.message));root.addEventListener('unhandledrejection',event=>rememberError(event.reason));
     document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!createDrawer().hidden)close();});document.addEventListener('input',schedule);document.addEventListener('change',schedule);
-    render();void refreshProviderCredits();root.setInterval(()=>{render();void refreshProviderCredits();},30000);root.LeadIntelAttention={refresh:render,recheck:()=>refreshProviderCredits({force:true}),list:()=>lastItems.slice(),open,prepareCrmRecovery,providerStatus:()=>lastProviderStatus?.workspaceId===root.LeadIntelServerBridge?.workspace?.id?lastProviderStatus:null};
+    render();void refreshProviderCredits();root.setInterval(()=>{render();void refreshProviderCredits();},30000);root.LeadIntelAttention={refresh:render,recheck:()=>refreshProviderCredits({force:true}),list:()=>lastItems.slice(),open,prepareCrmRecovery,providerStatus:()=>sameProviderScope()?lastProviderStatus:null};
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
 })(typeof window!=='undefined'?window:null);

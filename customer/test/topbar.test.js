@@ -12,7 +12,7 @@ const PAGE=`<div class="page-shell"><header class="topbar"><a class="brand"></a>
   <button id="save-workspace" class="ghost-btn">Save now</button>
   <button id="reset-workspace" class="ghost-btn">Reset workspace</button>
 </div></header>
-<aside class="utility-panel"><button id="workspace-attention"><strong>Workspace status</strong><em data-attention-summary>1 item need attention</em><b data-attention-count>1</b></button><button id="open-settings">Open settings</button></aside></div>`;
+<aside class="utility-panel"><button id="workspace-attention"><strong>Workspace status</strong><em data-attention-summary>1 item needs attention</em><b data-attention-count>1</b></button><button id="open-settings">Open settings</button></aside></div>`;
 
 async function mount({authenticated=true,platformAdmin=false}={}){
   const {JSDOM}=await import('jsdom');
@@ -175,4 +175,17 @@ test('workflow selector is beside CRM, renders names as text, switches manually 
  button.click();menu.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));assert.equal(menu.hidden,true);assert.equal(doc.activeElement,button);
  button.click();doc.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));assert.equal(doc.getElementById('topbar-workflow-menu').hidden,true);
  win.LeadIntelServerBridge.session.authenticated=false;win.LeadIntelTopbar.update();assert.equal(button.hidden,true);assert.equal(doc.getElementById('topbar-workflow-menu').children.length,0);win.close();
+});
+
+test('the visible workspace status button mirrors the drawer state on open and close',async()=>{
+  const {win,doc}=await mount();
+  try{
+    const opener=doc.getElementById('topbar-workspace-status');
+    assert.equal(opener.getAttribute('aria-controls'),'workspace-attention-drawer');
+    for(const state of ['false','true','false']){
+      doc.getElementById('workspace-attention').setAttribute('aria-expanded',state);
+      await Promise.resolve();
+      assert.equal(opener.getAttribute('aria-expanded'),state);
+    }
+  }finally{win.close();}
 });

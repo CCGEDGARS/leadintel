@@ -227,13 +227,17 @@ test('attention warns before the 500 KB sync ceiling and explains the fix when i
   assert.ok(near,'a workspace at 86 % of the ceiling gets a notice');
   assert.equal(near.severity,'recommendation');
   assert.match(near.detail,/430 KB of the 500 KB sync limit/);
-  assert.match(near.detail,/Clear older company search results/);
+  assert.doesNotMatch(near.detail,/Clear older company search results/);
   assert.deepEqual(near.target,{type:'stage',id:4},'Companies is journey stage 4; LeadIntelJourney.open() takes the number');
   assert.equal(Attention.buildAttentionItems({syncBudget:{bytes:100*1024,limit:500*1024,exceeded:false}}).some(item=>item.id==='workspace-sync-budget'),false,'a small workspace gets no notice');
   assert.equal(Attention.buildAttentionItems({}).some(item=>item.id==='workspace-sync-budget'),false,'no measurement, no notice');
   const over=Attention.syncBudgetNotice({bytes:null,limit:500*1024,exceeded:true});
   assert.match(over.title,/over the sync limit/);
-  assert.match(over.detail,/cloud saves fail/);
+  assert.match(over.detail,/Cloud save failed/);
+  assert.doesNotMatch(over.detail,/500 KB|Clear older/);
+  assert.equal(Attention.syncBudgetNotice({bytes:1024*1024}),null);
+  const large=Attention.syncBudgetNotice({bytes:7*1024*1024,limit:8*1024*1024});
+  assert.match(large.detail,/7168 KB of the 8192 KB/);
   assert.equal(Attention.syncBudgetNotice(null),null);
 });
 
@@ -244,7 +248,8 @@ test('workspace persistence measures the compacted sync payload for the attentio
   assert.match(persistence,/handleResetClick,syncBudget(?:,|\})/);
   const centre=fs.readFileSync(path.join(root,'attention-centre.js'),'utf8');
   assert.match(centre,/syncBudget:persistence\?\.syncBudget\?\.\(\)\|\|null/);
-  assert.match(centre,/Clear older company search results in Companies to bring the workspace under the 500 KB sync limit/);
+  assert.doesNotMatch(centre,/bring the workspace under the 500 KB sync limit/);
+  assert.match(centre,/Preserve edits before reducing its size/);
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
   assert.match(html,/attention-centre-model\.js\?v=[^"]*sync-budget=20261019-v2/);
   assert.match(html,/attention-centre\.js\?v=[^"]*sync-budget=20261019-v2/);
