@@ -25,8 +25,11 @@ export async function recordFinding(env,{workspaceId,configRevision,monitorId='l
   // A baseline cannot become an alert just because another check read it.
   if(prior.baseline){assessment.baseline=true;assessment.relevant=false;assessment.meetsThreshold=false;assessment.score=0;assessment.gaps.unshift('Already present when this source was first checked');}
   if(!prior.baseline&&prior.meetsThreshold&&assessment.baseline&&previous.config_revision===configRevision)return {id:previous.id,changed:false};
-  if(prior.draftPreview&&assessment.meetsThreshold&&previous.config_revision===configRevision){
-   assessment.draftPreview=prior.draftPreview;assessment.contactReadiness=prior.contactReadiness;
+  if(assessment.meetsThreshold&&previous.config_revision===configRevision){
+   // Refresh the preview without reauthorizing a delivery. A repeated read
+   // must preserve a missing-field explanation or reflect a removed format.
+   await planRadarMessage(env,{...radar,workspaceId,monitorId},parseMonitoring(previous.event_json),assessment,previous);
+   if(prior.contactReadiness==='owner_rule')assessment.contactReadiness=prior.contactReadiness;
   }
  }
  if(previous?.fingerprint===fingerprint){await env.DB.batch([assertSql(env,guard),messageRowAssertion(env.DB,'monitoring_findings','workspace_id=? AND id=?',[workspaceId,previous.id],previous),env.DB.prepare('UPDATE monitoring_findings SET config_revision=?,assessment_json=? WHERE workspace_id=? AND id=?').bind(configRevision,JSON.stringify(assessment),workspaceId,previous.id)]);return {id:previous.id,changed:false};}

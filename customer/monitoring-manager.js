@@ -42,7 +42,7 @@ function radarRules(w){
 function radarDelivery(w){
  const r=w.radar;if(!r)return '';
  if(w.purpose==='court')return '<p class="mm-warning mm-wide">'+lang('Internal case review only. Outreach to court parties is disabled.','Tikai lietas iekšējai izvērtēšanai. Ziņojumu sūtīšana lietas dalībniekiem ir izslēgta.')+'</p>';
- return '<div class="mm-wide" data-radar-letter><label>'+lang('Optional opening for the personal format','Neobligāts ievads personīgajai veidnei')+
+ return '<div class="mm-wide" data-radar-letter><p data-radar-format class="mm-footnote"></p><label>'+lang('Optional opening for the personal format','Neobligāts ievads personīgajai veidnei')+
  '<textarea name="intro" maxlength="420" rows="2">'+esc(r.intro)+'</textarea></label><small>'+lang('The AI opening stays editable. Only the approved text and named fields are used on future runs.','MI ieteikto ievadu varat rediģēt. Turpmāk izmantosim tikai apstiprināto tekstu un norādītos laukus.')+'</small></div>'+
  (role==='owner'&&['custom','hiring'].includes(w.purpose)?'<div class="radar-plan mm-wide" data-radar-rule><label class="radar-choice"><input type="checkbox" name="auto" '+(r.auto?'checked':'')+'>'+lang('Authorize future matches for one permitted business recipient','Atļaut automātisku nosūtīšanu vienam uzņēmuma adresātam')+'</label>'+
  '<div class="mm-grid" data-radar-recipient><label>'+lang('Exact organization name','Precīzs uzņēmuma nosaukums')+'<input maxlength="150" name="organization" value="'+esc(r.organization)+'"></label><label>'+lang('Authorized mailbox','Atļautā e-pasta adrese')+'<input type="email" name="recipient" value="'+esc(r.recipient)+'"></label><label class="mm-wide">'+lang('Contact source on its domain','Kontakta avots uzņēmuma vietnē')+'<input type="url" name="permissionUrl" value="'+esc(r.permissionUrl)+'"></label><small class="mm-wide">'+lang('Only new referenced events on the organization’s own HTTPS page qualify. The recipient must have requested these messages. A published address alone is insufficient.','Tikai jauni ieraksti ar identifikatoru uzņēmuma HTTPS lapā. Adresātam iepriekš jāpiekrīt šādiem ziņojumiem. Ar publicētu adresi vien nepietiek.')+'</small></div></div>':'');
@@ -53,7 +53,12 @@ function ruleState(){
  if(court){field('messageMode').value='alerts';field('messageMode').disabled=true;field('nextAction').value='case_review';field('nextAction').disabled=true;}
  const mode=field('messageMode').value,rule=dialog.querySelector('[data-radar-rule]');
  const letter=dialog.querySelector('[data-radar-letter]');
- if(letter)letter.hidden=mode==='alerts';
+ if(letter){
+  letter.hidden=mode==='alerts';
+  letter.querySelector('[data-radar-format]').textContent=field('templateId').value?
+   lang('Preview the tailored format in the inbox for each eligible match.','Katras atbilstošās iespējas ziņojuma priekšskatījums būs iesūtnē.'):
+   lang('Choose a saved personal format for automatic draft previews. Without one you can select a format later in the inbox.','Lai automātiski veidotu melnrakstu, izvēlieties personīgo veidni. To varēsiet izvēlēties arī vēlāk iesūtnē.');
+ }
  if(rule)rule.hidden=mode!=='automatic'||field('readMode').value!=='page';
  const target=dialog.querySelector('[data-radar-recipient]');
  if(target)target.hidden=!field('auto').checked;

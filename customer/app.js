@@ -1,5 +1,5 @@
-import './monitoring-manager.js?v=20261111-categories-v1&monitoring-ux=20261117-v1&opportunity-inbox=20261119-v1&radar=20261217-v1';
-import './monitoring-inbox.js?v=20261110-universal-v1&monitoring-categories=20261111-v1&inbox-buttons=20261111-v1&monitoring-filter=20261114-v2&monitoring-ux=20261117-v1&opportunity-inbox=20261119-v1&radar=20261217-v1';
+import './monitoring-manager.js?v=20261111-categories-v1&monitoring-ux=20261117-v1&opportunity-inbox=20261119-v1&radar=20261217-v2';
+import './monitoring-inbox.js?v=20261110-universal-v1&monitoring-categories=20261111-v1&inbox-buttons=20261111-v1&monitoring-filter=20261114-v2&monitoring-ux=20261117-v1&opportunity-inbox=20261119-v1&radar=20261217-v2';
 import './research-reading-language.js';
 import './language-pack-catalogue.js?v=20261027-v1';
 import './language-pack-ui.js?v=20261027-v1&research-reading=20261126-v1';

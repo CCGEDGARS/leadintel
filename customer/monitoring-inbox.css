@@ -82,3 +82,6 @@
 .monitoring-inbox [data-mi-count]>small{flex-basis:100%;font-size:12px}
 .monitoring-inbox article>details details{padding:10px 0;border-bottom:1px solid #d4e3df}
 @media(max-width:640px){.monitoring-inbox .mi-monitor-health dl{grid-template-columns:1fr}.monitoring-inbox .mi-monitor-health dd{margin-bottom:8px}}
+
+.monitoring-inbox article .mi-finding-facts,.monitoring-inbox article .mi-source-url{display:block;overflow-wrap:anywhere;margin:4px 0}
+.monitoring-inbox article.mi-message pre{white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;line-height:1.55}
