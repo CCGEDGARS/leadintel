@@ -25,7 +25,9 @@ test('Vercel builds a safe static artifact instead of exposing the repository ro
   assert.ok(staticBuild, 'Vercel must explicitly allowlist the static build');
   assert.equal(staticBuild.config?.distDir, '.vercel-static');
   assert.match(buildScript, /mkdir -p \.vercel-static\/v2 \.vercel-static\/customer/);
-  assert.match(buildScript, /cp -R customer\/\. \.vercel-static\/customer\//);
+  // The repeated-build fixture exercises both roots and checks what is actually served.
+  assert.doesNotMatch(buildScript, /cp -R customer\/\. \.vercel-static\/customer\//,
+    'do not copy a previous customer-root build into the new artifact');
   assert.match(buildScript, /cp -R v2\/\. \.vercel-static\/v2\//);
   assert.doesNotMatch(buildScript, /cp -R backend|cp backend/);
 });
