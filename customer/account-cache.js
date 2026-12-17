@@ -512,8 +512,7 @@
   }
   function stopWaiting(){if(waitingTimer!==undefined)root.clearTimeout?.(waitingTimer);waitingTimer=undefined;}
   function complete(){stopWaiting();root.document?.documentElement?.removeAttribute('data-account-check');}
-  function failed(cause){
-    stopWaiting();verified=false;
+  function failed(cause){verified=false;stopWaiting();
     if(cause?.code==='workspace_changing'){showRecovery(false);return;}
     const title=root.document?.getElementById?.('account-recovery-title');if(title)title.textContent='We couldn’t load your workspace.';
     root.document?.documentElement?.setAttribute('data-account-check','error');const message=root.document?.getElementById?.('account-recovery-message');if(!message)return;if(cause?.code==='browser_archive_unavailable'||cause?.name==='QuotaExceededError'){const name=ARCHIVE_ERROR_NAMES.has(cause?.name)?cause.name:'Error',phase=ARCHIVE_PHASES.has(cause?.phase)?cause.phase:'archive',category=ARCHIVE_CATEGORIES.has(cause?.category)?cause.category:'unknown';message.textContent='Your browser could not safely preserve the workspace ('+name+' / '+phase+' / '+category+'). Your local data is preserved. Keep your browser data and retry without clearing storage.';return;}const failure=root.LeadIntelServerBridge?.startupFailure;const code=String(failure?.code||cause?.code||'startup_failed').slice(0,80);const phase=String(failure?.phase||cause?.phase||'verification').slice(0,80);const path=String(failure?.requestPath||cause?.requestPath||'').slice(0,120);message.textContent='Startup check failed ('+code+' / '+phase+(path?' / '+path:'')+'). Your local data is preserved. Retry without clearing browser storage.';}
@@ -551,7 +550,7 @@
     const url=new URL(root.location.href);
     if(context.workspaceId||url.searchParams.get('auth')==='success'){
       root.document?.documentElement?.setAttribute('data-account-check','pending');
-      waitingTimer=root.setTimeout?.(()=>{
+      if(root.document?.documentElement?.getAttribute)waitingTimer=root.setTimeout?.(()=>{
         if(root.document?.documentElement?.getAttribute?.('data-account-check')==='pending')showRecovery(true);
       },15000);
       waitingTimer?.unref?.();
