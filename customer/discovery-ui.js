@@ -5589,7 +5589,9 @@ function restoreDiscoveryNavigation(){
 }
 function initDiscoveryWhenReady(attempt=0){if(window.LeadIntelAccountCache&&(window.LeadIntelServerBridge?.ready!==true||!window.LeadIntelAccountCache.current())){window.LeadIntelAccountCache.afterVerification(()=>initDiscoveryWhenReady(attempt));return;}if(!window.LeadIntelDiscovery){if(attempt<400)setTimeout(()=>initDiscoveryWhenReady(attempt+1),25);return;}initDiscovery();}
 // Campaigns reuse the existing lazy workspace without selecting or replacing a buyer draft.
-window.LeadIntelCampaignModuleLoader=async step=>{ensureDiscoveryMounted({refreshCrm:false});await loadOutreachModules();if(Number(step)===7&&!document.getElementById('step-7'))await new Promise((resolve,reject)=>{const observer=new MutationObserver(()=>{if(document.getElementById('step-7')){clearTimeout(timer);observer.disconnect();resolve();}});const timer=setTimeout(()=>{observer.disconnect();reject(Error('Delivery could not load. Your campaign is saved; retry.'));},15000);observer.observe(document.body,{childList:true,subtree:true});if(document.getElementById('step-7')){clearTimeout(timer);observer.disconnect();resolve();}});};
+// Keep the public entry point self-contained. Older cached Messages builds
+// can use an already mounted Delivery page. New builds own loading and retry.
+window.LeadIntelCampaignModuleLoader=async step=>{ensureDiscoveryMounted({refreshCrm:false});await loadOutreachModules();if(Number(step)!==7)return;const ready=window.LeadIntelOutreachUI?.ensureDeliveryReady;if(ready)return ready();if(!document.getElementById('step-7'))throw Error('Delivery could not load. Refresh the page to retry.');};
 window.LeadIntelAdditionalContacts?.register({
   context:()=>discoveryOperationContext(),
   contactOptions:c=>({contactForPerson:person=>enrichmentResults.get(personKey(c,person))?.contact||{},workspaceId:typeof bridge==='function'?bridge()?.workspace?.id:undefined,companyId:c.crmId||(typeof crmCompanyByDomain==='function'?crmCompanyByDomain(c.domain)?.id:undefined),confirmedEmail:person=>verifiedBuyerEmail(c,person,enrichmentResults.get(personKey(c,person))?.contact||{},{channelOnly:true})}),

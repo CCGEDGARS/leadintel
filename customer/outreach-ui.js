@@ -640,25 +640,64 @@ function bindOutreach(){
     renderAll();
   });
 }
-let deliveryModulesReady=null;
+let deliveryModulesReady=null,deliveryRetry=0;
 function loadDeliveryModules(){
  if(window.LeadIntelDeliveryUI?.ready)return Promise.resolve();
  if(deliveryModulesReady)return deliveryModulesReady;
  deliveryModulesReady=new Promise((resolve,reject)=>{
-  let timer;const fail=()=>{clearTimeout(timer);reject(Error('Delivery could not load. Your saved message is preserved; retry Add to flow.'));};
-  timer=setTimeout(fail,20000);
-  const ready=()=>{clearTimeout(timer);if(window.LeadIntelDeliveryUI?.ready)resolve();else fail();};
+  let currentScript=null,settled=false,stopListening=()=>{};
+  const finish=(ok,broken=false)=>{
+   if(settled)return;
+   settled=true;
+   clearTimeout(timer);
+   stopListening();
+   if(ok){resolve();return;}
+   // A previous failed ES module URL can be cached even after removing its tag.
+   // A slow module can still finish, so reuse its URL after a timeout.
+   if(broken&&currentScript?.dataset.deliveryUi)deliveryRetry++;
+   currentScript?.remove();
+   reject(Error('Delivery could not load. Your saved message is preserved; retry Add to flow.'));
+  };
+  const timer=setTimeout(()=>finish(Boolean(window.LeadIntelDeliveryUI?.ready)),20000);
+  const watch=(script,onLoad)=>{
+   stopListening();
+   currentScript=script;
+   const onError=()=>finish(false,true);
+   stopListening=()=>{
+    script.removeEventListener('load',onLoad);
+    script.removeEventListener('error',onError);
+   };
+   script.addEventListener('load',onLoad,{once:true});
+   script.addEventListener('error',onError,{once:true});
+   if(!script.isConnected)document.body.appendChild(script);
+  };
+  const ready=()=>finish(Boolean(window.LeadIntelDeliveryUI?.ready),true);
   const loadUi=()=>{
+   if(window.LeadIntelDeliveryUI?.ready){finish(true);return;}
    let ui=document.querySelector('script[data-delivery-ui]');
-   if(!ui){ui=document.createElement('script');ui.type='module';ui.src=`delivery-ui.js?v=${LANGUAGE_ASSET_VERSION}&delivery-modes=2&message-studio=20261005-v3&page-procedures=20261010-v1&audit-delivery=20261015-v1&test-email=20261015-v1&app-dialogs=20261017-v1&buyer-company-actions=20261021-v2&delivery-handoff=20261022-v2&conversations=20261023-v1&delivery-experience=20261024-v1&delivery-records=20261024-v2&delivery-spacing=20261024-v2&message-usability=20261024-v2&messages-reliability=20261031-v1&delivery-reliability=20261031-v1&step7-delivery=20261102-v1&delivery-setup=20261119-v1&profile-research-preservation=20261119-v1&audit-fixes=20261207-v1&audit-round2=20261207-v1&delivery-noop-save=20261212-v1`;ui.dataset.deliveryUi='true';}
-   ui.addEventListener('load',ready,{once:true});ui.addEventListener('error',()=>{ui.remove();fail();},{once:true});if(!ui.isConnected)document.body.appendChild(ui);
+   if(!ui){ui=document.createElement('script');ui.type='module';ui.src=`delivery-ui.js?v=${LANGUAGE_ASSET_VERSION}&delivery-modes=2&message-studio=20261005-v3&page-procedures=20261010-v1&audit-delivery=20261015-v1&test-email=20261015-v1&app-dialogs=20261017-v1&buyer-company-actions=20261021-v2&delivery-handoff=20261022-v2&conversations=20261023-v1&delivery-experience=20261024-v1&delivery-records=20261024-v2&delivery-spacing=20261024-v2&message-usability=20261024-v2&messages-reliability=20261031-v1&delivery-reliability=20261031-v1&step7-delivery=20261102-v1&delivery-setup=20261119-v1&profile-research-preservation=20261119-v1&audit-fixes=20261207-v1&audit-round2=20261207-v1&delivery-noop-save=20261212-v1`;if(deliveryRetry)ui.src+='&retry='+deliveryRetry;ui.dataset.deliveryUi='true';}
+   watch(ui,ready);
   };
   if(window.LeadIntelDelivery){loadUi();return;}
   let engine=document.querySelector('script[data-delivery-engine]');
   if(!engine){engine=document.createElement('script');engine.src=`delivery-engine.js?v=${LANGUAGE_ASSET_VERSION}&delivery-records=20261024-v2&messages-reliability=20261031-v1&delivery-reliability=20261031-v1&step7-delivery=20261102-v1&audit-fixes=20261207-v1`;engine.dataset.deliveryEngine='true';}
-  engine.addEventListener('load',loadUi,{once:true});engine.addEventListener('error',()=>{engine.remove();fail();},{once:true});if(!engine.isConnected)document.body.appendChild(engine);
+  watch(engine,loadUi);
  });
  const pending=deliveryModulesReady;pending.catch(()=>{if(deliveryModulesReady===pending)deliveryModulesReady=null;});return pending;
+}
+async function ensureDeliveryReady(){
+ try{await loadDeliveryModules();if(window.LeadIntelDeliveryUI?.ready&&document.getElementById('step-7'))return;}
+ catch{/* The action-specific error is reserved for an actual Add to flow request. */}
+ const lv=/^lv(?:-|$)/i.test(document.documentElement?.lang||'');
+ throw Error(lv?'Neizdevās ielādēt sadaļu “Nosūtīšana”. Atver to vēlreiz.':'Delivery could not load. Reopen Delivery to retry.');
+}
+function preloadDelivery(){
+ const restoring=Number(mainState().step)===7;
+ void ensureDeliveryReady().catch(error=>{
+  const active=window.LeadIntelCustomerNavigation?.currentStep?.()||mainState().step;
+  if(restoring&&Number(active)===7)toast(error.message);
+  else console.warn('Delivery preload unavailable. Opening Delivery will retry.');
+ });
 }
 function studioState(snapshot){return withMessageReadSnapshot(()=>LeadIntelMessageStudio.foundation(outreach.messageStudio||{},snapshot||mainState(),snapshot?{}:activeCampaignScenario(),crmBridge()?.session?.user?.name||''));}
 function persistStudio(studio){outreach.messageStudio=LeadIntelMessageStudio.storageState(studio);saveOutreach();}
@@ -1570,7 +1609,7 @@ async function translateMessageLanguage(language){
   session.preview=globalThis.LeadIntelTranslationPreview.create(readDraftEdits(),language,finalDraft,metadata,{workspaceId:workspace});session.previewCurrent=current;messageTranslationError='Translation ready. Apply to edit, or Cancel to keep your current script.';renderMessageWorkspace();
  }catch(error){if(current())messageTranslationError='Original unchanged. '+(error.name==='AbortError'?'Translation timed out; retry.':error.message);}finally{clearTimeout(timeout);if(owner===messageTranslationOwner){messageTranslationBusy=false;messageTranslationController=null;if(workspace===crmBridge()?.workspace?.id)renderMessageWorkspace();}}
 }
-function initOutreach(){injectOutreachUI();installMessageStudio();window.LeadIntelPageQuality?.register('messages',{read:messageQualityContext,prepare:prepareMessagePageQuality});bindOutreach();renderAll();if(mainState().step===6)showOutreachStep();void loadDeliveryModules().catch(error=>toast(error.message));}
+function initOutreach(){injectOutreachUI();installMessageStudio();window.LeadIntelPageQuality?.register('messages',{read:messageQualityContext,prepare:prepareMessagePageQuality});bindOutreach();renderAll();if(mainState().step===6)showOutreachStep();preloadDelivery();}
 initOutreach();
 import './content-variants.js?v=20260929-public-first-email-v1&app-dialogs=20261017-v1';
 
@@ -1717,7 +1756,7 @@ async function openVerifiedBuyerScripts(choice,{navigate=true}={}){
  if(!active()||!bufferCurrent())return false;cancelPendingScriptGeneration();const old=currentItem();if(old)outreach=LeadIntelOutreach.rememberBuyerDraft(outreach,old);outreach.selectedDomain=choice.domain;
  handoffContact={domain:choice.domain,personId:choice.personId,channel:'email',current:active,draftMatchesIdentity,contact};if(saved)upsertItem(saved);saveOutreach();prepareStudioBuyer(candidate,person);if(navigate)showOutreachStep();else renderAll();if(navigate||mainState().step===6)prepareMessageOnOpen();return true;
 }
-window.LeadIntelOutreachUI={openBuyerScripts};window.LeadIntelOutreachUI.openMessageChannel=openMessageChannel;
+window.LeadIntelOutreachUI={openBuyerScripts};window.LeadIntelOutreachUI.ensureDeliveryReady=()=>ensureDeliveryReady();window.LeadIntelOutreachUI.openMessageChannel=openMessageChannel;
 window.addEventListener('leadintel:buyer-for-scripts',event=>{messageChannelNavigationRequest++;messageChannelNavigationBaseline=null;void openBuyerScripts(event.detail).then(opened=>{if(!opened)toast('The selected recipient could not be opened. Check email confirmation and workspace synchronization, then retry.');}).catch(()=>toast('Unable to load the selected CRM contact.'));});
 // Hydration and conflict resolution can finish after the module has loaded.
 // Revalidate the saved selection at that boundary, once per in-flight attempt.
