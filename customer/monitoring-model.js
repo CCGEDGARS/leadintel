@@ -67,23 +67,81 @@
  function extractOne(evidence,workflow,text,index=0){
   const w=normalizeWorkflow(workflow),sourceUrl=publicUrl(evidence.url||evidence.link),sourceRead=evidence.sourceRead===true,restricted=/captcha|access denied|sign in to continue|log in to continue|subscription required/i.test(text),subjects=[];
   const fields={jobRole:line(text,['Job role','Position','Stilling','Vakance']),caseNumber:line(text,['Case number','Case no.','Case ID','Lieta Nr.','Lietas numurs']),tenderId:line(text,['Notice ID','Tender ID','Procurement ID','Iepirkuma numurs']),cpv:line(text,['CPV','CPV code']).match(/\b\d{8}(?:-\d)?\b/)?.[0]||''};
-  const employer=line(text,['Employer','Company','Virksomhed','Darba devējs']),authority=line(text,['Contracting authority','Buyer organization','Pasūtītājs']);
+  const employer=line(text,['Employer','Company','Virksomhed','Darba devējs','Uzņēmums']),authority=line(text,['Contracting authority','Buyer organization','Pasūtītājs']);
   if(w.purpose==='hiring'&&employer)subjects.push(subject(employer,'organization','Employer',text,line(text,['Employer website','Company website'])));
   if(w.purpose==='procurement'&&authority)subjects.push(subject(authority,'organization','Contracting authority',text,line(text,['Authority website','Buyer website'])));
   if(w.purpose==='court')for(const match of text.matchAll(/^\s*(Claimant|Plaintiff|Applicant|Defendant|Respondent|Prasītājs|Atbildētājs)(?:\s*\((individual|person|company|organization)\))?\s*:\s*(.+)$/gim)){const kind=['individual','person'].includes(String(match[2]).toLowerCase())?'person':['company','organization'].includes(String(match[2]).toLowerCase())?'organization':'unresolved';subjects.push(subject(match[3],kind,match[1],text));if(subjects.length===10)break;}
-  if(!subjects.length&&w.purpose==='custom'&&employer)subjects.push(subject(employer,'organization','Mentioned organization',text,line(text,['Company website'])));
+  if(!subjects.length&&(w.purpose==='custom'||w.radar&&w.purpose==='signals')&&employer)subjects.push(subject(employer,'organization','Mentioned organization',text,line(text,['Company website'])));
   const reference=clean(w.purpose==='court'?fields.caseNumber:w.purpose==='procurement'?fields.tenderId:line(text,['Vacancy ID','Job ID','Reference','Event ID']),180),eventDate=date(line(text,['Hearing date','Event date','Published','Publication date','Date','Tiesas sēde'])||evidence.date),deadline=date(line(text,['Deadline','Closing date','Application deadline','Termiņš']));
-  const heading=text.match(/^#{1,3}\s+(.+)$/m)?.[1],title=clean(heading||evidence.title||reference||PURPOSES[w.purpose],300),summary=clean(text,1200),sensitive=w.purpose==='court'&&/\bcriminal|\bpenal|krimināl|криминал|уголов|health record|medical diagnosis|sensitive personal/i.test(text);
+  const heading=text.match(w.radar?/^#{1,6}[ \t]+(.+)$/m:/^#{1,3}\s+(.+)$/m)?.[1],title=clean(heading||evidence.title||reference||PURPOSES[w.purpose],300),summary=clean(text,1200),sensitive=w.purpose==='court'&&/\bcriminal|\bpenal|krimināl|криминал|уголов|health record|medical diagnosis|sensitive personal/i.test(text);
   const scope=publicUrl(evidence.sourceScope)||sourceUrl,eventKey=[w.purpose,scope,reference||sourceUrl+(index?'#entry-'+index:'')].join('|');
   // For labelled notices fingerprint semantic facts, excluding page navigation.
   const semantic=reference?{title,sourceUrl,reference,fields,eventDate,deadline,subjects:subjects.map(s=>({kind:s.kind,name:s.name,role:s.role,website:s.website})),status:line(text,['Status','Decision','Amendment','Stage'])}:{title,summary};
   return {purpose:w.purpose,eventKey,title,summary,bodyText:clean(text,60000),sourceUrl,sourceType:clean(evidence.sourceType,60)||'public',sourceRead,reference,eventDate,publishedAt:w.radar?publication(line(text,['Published','Publication date','Publicēts','Publicēšanas datums','Publicēts datumā','Publicēta'])||evidence.publishedDate):date(line(text,['Published','Publication date'])||evidence.date),deadline,fields,subjects,access:restricted?'restricted':sourceRead?'read':'unread',sensitive,versionMaterial:JSON.stringify({facts:semantic,body:clean(text,60000),access:restricted?'restricted':sourceRead?'read':'unread',sensitive})};
  }
  function extractEvents(evidence={},workflow={}){
-  const text=String(evidence.text||evidence.markdown||evidence.description||'').slice(0,60000),chunks=text.split(/(?=^#{1,3}\s+)/m).filter(s=>s.trim()),w=normalizeWorkflow(workflow),label=w.purpose==='court'?/Case number|Case no\.|Case ID|Lieta Nr\.|Lietas numurs/i:w.purpose==='procurement'?/Notice ID|Tender ID|Procurement ID|Iepirkuma numurs/i:w.radar&&['custom','signals'].includes(w.purpose)?/Event ID|Reference|Company\s*:|Published\s*:|Publicēts\s*:/i:w.purpose==='hiring'?/Employer\s*:|Virksomhed\s*:|Darba devējs\s*:/i:null;
-  const entries=label?chunks.filter(t=>label.test(t)):[];return (entries.length>1?entries:[text]).slice(0,20).map((body,i)=>extractOne(entries.length>1?{...evidence,publishedDate:null}:evidence,w,body,i));
+  const raw=String(evidence.text||evidence.markdown||evidence.description||''),text=raw.slice(0,60000);
+  const w=normalizeWorkflow(workflow),chunks=text.split(w.radar?/(?=^#{1,6}[ \t]+)/m:/(?=^#{1,3}\s+)/m).filter(s=>s.trim()),label=w.purpose==='court'?/Case number|Case no\.|Case ID|Lieta Nr\.|Lietas numurs/i:w.purpose==='procurement'?/Notice ID|Tender ID|Procurement ID|Iepirkuma numurs/i:w.purpose==='hiring'?/Employer\s*:|Virksomhed\s*:|Darba devējs\s*:/i:null;
+  // A subheading is not a notice boundary. Keep status updates and other
+  // sections with their notice, including page dates on a single article.
+  const entries=[];
+  const radarLabel=/^[ \t]*(?:\*\*)?(?:company|employer|virksomhed|darba devējs|uzņēmums|reference|event id|vacancy id|job id)(?:\*\*)?[ \t]*[:：]/im;
+  const start=w.radar&&['custom','signals','hiring'].includes(w.purpose)?radarLabel:label;
+  for(const chunk of chunks){
+   if(start?.test(chunk))entries.push(chunk);
+   else if(w.radar&&entries.length)entries[entries.length-1]+=chunk;
+  }
+  let bodies=entries.length>1?entries:[text];
+  const omitted=w.radar?Math.max(0,bodies.length-20):0;
+  if(omitted){
+   // Sort only when capped, preserving ordinary board order and the read cap.
+   const time=body=>Date.parse(publication(line(body,['Published','Publication date','Publicēts','Publicēšanas datums','Publicēts datumā','Publicēta'])))||0;
+   bodies=bodies.map(body=>({body,time:time(body)})).sort((a,b)=>b.time-a.time).map(x=>x.body);
+  }
+  return bodies.slice(0,20).map((body,i)=>{
+   const event=extractOne(entries.length>1?{...evidence,publishedDate:null}:evidence,w,body,i);
+   if(omitted)event.omittedEntries=omitted;
+   if(w.radar&&(raw.length>60000||evidence.truncated)){
+    event.partialSource=true;
+    if(text.endsWith(body))event.incompleteEntry=true;
+   }
+   return event;
+  });
  }
- function assessEvent(event={},workflow={},now=new Date()){
+ // Also check flattened evidence stored before the current extractor.
+ function radarEvidenceIssue(event,workflow){
+  if(!workflow.radar)return '';
+  if(event.incompleteEntry)return 'Source text was cut off. Review the complete notice';
+  const text=String(event.bodyText||event.summary||'').slice(0,60000);
+  const repeated=pattern=>{const matches=text.matchAll(pattern);return !matches.next().done&&!matches.next().done;};
+  if(repeated(/(?:^|\s)(?:\*\*)?(?:company|employer|virksomhed|darba devējs|uzņēmums)(?:\*\*)?\s*[:：]/giu)||
+     repeated(/(?:^|\s)(?:\*\*)?(?:reference|event id|job id|vacancy id|case number|notice id|tender id)(?:\*\*)?\s*[:：]/giu)||
+     repeated(/(?:^|\s)(?:\*\*)?(?:published|publication date|publicēts(?: datumā)?|publicēta|publicēšanas datums)(?:\*\*)?\s*[:：]/giu))
+    return 'Multiple notices share one block. Review each organization and date separately';
+  if(workflow.purpose==='court')return '';
+  const claim=String(event.title||'')+' '+text;
+  if(/\b(?:cancel(?:led|ed|lation)|withdrawn|withdrew|scrapped|shelved|abandoned|postponed|suspended|denied|rejected|rescinded|on hold|no longer|no plans? (?:to|for)|not (?:yet )?(?:approved|proceeding|planning|going ahead|opening|expanding|hiring)|will not (?:open|build|expand|proceed|hire)|vacancy (?:closed|filled))\b|(?<!\p{L})(?:atcelt\p{L}*|atsaukt\p{L}*|apturēt\p{L}*|noraidīt\p{L}*|neplāno|atlikts|atlikta|inställd\p{L}*|ställts in|avbrut\p{L}*|aflyst\p{L}*|annulleret|avlyst|abgesagt|zurückgezogen|atšaukt\p{L}*)(?!\p{L})/iu.test(claim))
+    return 'Possibly withdrawn, denied or delayed. Verify the current event before outreach';
+  if(['custom','signals'].includes(workflow.purpose)&&!event.subjects?.some(s=>s.kind==='organization'&&s.name))
+    return 'Identify the organization from the source';
+  return '';
+ }
+ function radarCycleHours(config){
+  const r=config.workflow?.radar;
+  if(!r||config.workflow.readMode!=='page')return 0;
+  const interval=r.intervalHours||({daily:24,weekly:168,monthly:744}[config.frequency]||24);
+  const reads=Math.min(config.researchDepth==='deep'?12:4,r.operations);
+  return interval*Math.ceil(config.customSources.length/reads);
+ }
+ function radarPreview(event,config,now=new Date()){
+  const a=assessEvent(event,config.workflow,now);
+  const historical=a.freshnessIssue==='Outside the publication window';
+  const sample=historical?assessEvent(event,config.workflow,now,{allowHistorical:true}):a;
+  const canActivate=sample.relevant&&sample.score>=config.minimumScore;
+  if(sample.relevant&&!canActivate)a.gaps.push('Below the configured minimum score');
+  return {...a,meetsThreshold:a.relevant&&canActivate,canActivate,baselineOnly:historical&&canActivate};
+ }
+ function assessEvent(event={},workflow={},now=new Date(),{allowHistorical=false}={}){
   const w=normalizeWorkflow(workflow),corpus=clean(event.title+' '+(event.bodyText||event.summary),61000).toLowerCase(),matched=w.queryTerms.filter(t=>corpus.includes(t.toLowerCase())),excluded=w.excludeTerms.filter(t=>corpus.includes(t.toLowerCase())),reasons=[],gaps=[];
   if(event.access!=='read'||!event.sourceUrl)gaps.push(event.access==='restricted'?'Source access is restricted':'Read the underlying source before relying on this finding');
   if(excluded.length)reasons.push('Excluded term: '+excluded.join(', '));if(matched.length)reasons.push('Matched criteria: '+matched.join(', '));if(w.queryTerms.length&&!matched.length)gaps.push('No configured matching term was found');
@@ -94,12 +152,16 @@
   const expired=Boolean(event.deadline&&Date.parse(event.deadline+'T23:59:59Z')<new Date(now).getTime());if(expired)gaps.push('The stated deadline has passed');
   if(event.subjects?.some(s=>s.anonymized))gaps.push('An anonymized party must not be deanonymized');if(event.subjects?.some(s=>s.kind==='unresolved'))gaps.push('Confirm party type and identity');if(event.sensitive)gaps.push('Sensitive case context requires specialist review; contact automation is held');
   const stale=freshness(event,w,now);
-  if(stale)gaps.push(stale);
+  if(stale&&!(allowHistorical&&stale==='Outside the publication window'))gaps.push(stale);
+  const issue=radarEvidenceIssue(event,w);
+  if(issue)gaps.push(issue);
+  const target=w.radar?.target.toLowerCase();
+  if(target&&!event.subjects?.some(s=>s.kind==='organization'&&s.name.toLowerCase().includes(target)))gaps.push('Organization does not match your target');
   const age=event.eventDate?(new Date(now).getTime()-Date.parse(event.eventDate))/86400000:null,score=Math.min(100,(event.access==='read'?25:0)+(event.reference?15:0)+(event.subjects?.length?20:0)+(matched.length?25:0)+(age!==null&&age>=0&&age<=90?15:0));
   const relevant=!excluded.length&&!expired&&!gaps.length;
   if(relevant)reasons.push('Source-backed '+PURPOSES[w.purpose].toLowerCase()+' matches the monitoring criteria');
   gaps.push(w.purpose==='procurement'?'Supplier eligibility is unconfirmed':w.purpose==='court'?'Service relevance and contact permission require review':'Buying intent is unconfirmed');
-  return {relevant,...(w.radar?{freshUntil:Number.isFinite(Date.parse(event.publishedAt))?new Date(Date.parse(event.publishedAt)+w.radar.maxAgeHours*3600000).toISOString():'',freshnessIssue:stale}:{}),excluded:Boolean(excluded.length),score,matchedTerms:matched,reasons,gaps,qualification:'not_assessed',contactReadiness:'review_required'};
+  return {relevant,...(w.radar?{freshUntil:Number.isFinite(Date.parse(event.publishedAt))?new Date(Date.parse(event.publishedAt)+w.radar.maxAgeHours*3600000).toISOString():'',freshnessIssue:stale}:{}),excluded:Boolean(excluded.length),score:w.radar&&!relevant?0:score,matchedTerms:matched,reasons,gaps,qualification:'not_assessed',contactReadiness:'review_required'};
  }
  function isOpportunity(finding={}){
   const a=finding.assessment;
@@ -153,5 +215,5 @@
   request_canceled:'The check was interrupted. Refresh status to see what was saved.',
   monitoring_run_failed:'The check could not finish. Saved evidence is retained; refresh status before retrying.'
  })[code]||'';}
- return Object.freeze({freshness,PURPOSES,normalizeWorkflow,publicUrl,buildPlan,extractEvents,assessEvent,renderMessage,messageStudio,runIssue,isOpportunity,eventChanges,displayTime,monitorHealth});
+ return Object.freeze({radarEvidenceIssue,radarPreview,radarCycleHours,freshness,PURPOSES,normalizeWorkflow,publicUrl,buildPlan,extractEvents,assessEvent,renderMessage,messageStudio,runIssue,isOpportunity,eventChanges,displayTime,monitorHealth});
 });

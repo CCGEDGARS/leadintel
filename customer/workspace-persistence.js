@@ -455,6 +455,7 @@
           dirtySinceSave=true;protectLocalChanges();root.setTimeout?.(renderPersistenceStatus,0);
           return jsonResponse(body,response.status);
         }
+        root.LeadIntelServerBridge?.checkHydrationRevision?.(workspaceId,body?.version);
         if(body?.payload?.meta?.persistence?.explicit_saved===true||(Number(body.version)>0&&["main","discovery","outreach","delivery"].some(key=>isObject(body.payload?.[key])&&Object.keys(body.payload[key]).length))){
           const versions=safeJson(root.localStorage?.getItem(VERSION_KEY)||'{}',{});
           const sameRevision=isExplicitlySaved()&&readSnapshot()?.server_synced===true&&Number(versions[workspaceId])===Number(body.version);

@@ -2,6 +2,18 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-17 — [Verify an opportunity before using it](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-evidence-recovery)
+
+On 4b9423af cancelled plans and an unheaded pair of companies could receive full relevance. The test page skipped freshness, threshold and target. A failed batch restarted from the same source. The draft view offered approval even when the server could only store a manual draft.
+
+## 2026-12-17 — [Separate former employees from current executives](https://github.com/CCGEDGARS/leadintel/tree/gem/buyer-current-role)
+
+On 4b9423af the official team page fixture promoted a CEO with a closed 2018–2021 tenure. The former-role pattern missed departure wording, while a blanket former marker excluded a distinct current CEO title.
+
+## 2026-12-17 — [Bound workspace reloads during startup](https://github.com/CCGEDGARS/leadintel/tree/gem/workspace-startup-recovery)
+
+On 4b9423af the clean startup path could reload on each new server revision. Refusing the replacement after GET still advanced the stored baseline and made the next opening see an apparent local edit.
+
 ## 2026-12-17 — Custom Radar evidence (follow-up to #1350)
 
 A custom event headed “Investment update” matched “production facility” in the body, but the scheduled writing request omitted the sentence and Sweden. The writer received only the title, organization, role, reference and date. Added a generic-headline regression using a personal script, a quiet baseline, a repeated read and an empty delivery queue.

@@ -6,7 +6,7 @@ function load(fetchImpl,{withBridge=false,quota=false,recoveryLimit=Infinity,wit
  const values=sharedValues||new Map([[MAIN,JSON.stringify({website:'https://seller.example',answers:{offer:'Local offer'}})],['leadintel_customer_v2_workspace','w1']]);
  const events=[],timers=new Map();let id=0;
  const storage={getItem:key=>values.get(key)??null,setItem(key,value){if(key===RECOVERY&&(quota||Buffer.byteLength(String(value))>recoveryLimit))throw new Error('Quota exceeded');values.set(key,String(value));},removeItem:key=>values.delete(key)};
- const root={console,URL,Request,Response,Headers,FormData,Blob,Date,Promise,localStorage:storage,sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},location:{href:'https://leadintel.ccgroup.lv/customer/',reload(){events.push('reload');}},fetch:fetchImpl,document:{readyState:'loading',getElementById:()=>null,querySelector:()=>null,addEventListener(){}},addEventListener(){},dispatchEvent:e=>events.push(e.type),setTimeout(fn){timers.set(++id,fn);return id;},clearTimeout:id=>timers.delete(id),CustomEvent:class{constructor(type){this.type=type;}}};
+ const root={console,URL,Request,Response,Headers,FormData,Blob,Date,Promise,localStorage:storage,sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},location:{href:'https://leadintel.ccgroup.lv/customer/',reload(){events.push('reload');}},fetch:fetchImpl,document:{readyState:'loading',getElementById:()=>null,querySelector:()=>null,addEventListener(){}},addEventListener(){},dispatchEvent:e=>events.push(e.type),setTimeout(fn,ms){timers.set(++id,Object.assign(fn,{ms}));return id;},clearTimeout:id=>timers.delete(id),CustomEvent:class{constructor(type){this.type=type;}}};
  if(withBudget)root.LeadIntelStateBudget=require('../state-budget.js');
  root.window=root;root.globalThis=root;
  vm.runInNewContext(fs.readFileSync(require.resolve('../workspace-sync.js'),'utf8'),root);
@@ -618,4 +618,34 @@ test('a late PUT response cannot publish a previous account’s revision or brow
  assert.equal(bridge.stateVersion,3);
  assert.equal(JSON.parse(values.get(MAIN)).website,'next.example');
  assert.equal(values.has(root.LeadIntelWorkspacePersistence.SNAPSHOT_KEY),false);
+});
+
+test('a changing workspace cannot spin through automatic reloads or overwrite the last hydrated version',async()=>{
+ const session=new Map(),values=new Map([['leadintel_customer_v2_workspace','w1']]);
+ async function open(version){
+  const payload={main:{website:'https://v'+version+'.example'},discovery:{},outreach:{},delivery:{},meta:{discovery:{}}};
+  const {root,events}=load(async()=>Response.json({version,payload}),{withBridge:true,sharedValues:values});
+  root.sessionStorage={getItem:k=>session.get(k)??null,setItem:(k,v)=>session.set(k,v),removeItem:k=>session.delete(k)};
+  Object.assign(root.LeadIntelServerBridge,{conflict:false,session:{authenticated:true,user:{id:'u1'}}});
+  await root.LeadIntelWorkspacePersistence.ready;
+  return {stay:await root.__hydrate(),events};
+ }
+ assert.equal((await open(4)).stay,false);
+ await assert.rejects(open(5),{code:'workspace_changing'});
+ assert.equal(JSON.parse(values.get(MAIN)).website,'https://v4.example');
+ assert.equal((await open(5)).stay,false,'manual retry may hydrate once');
+ const stable=await open(5);assert.equal(stable.stay,true);assert.ok(!stable.events.includes('reload'));
+ assert.equal(JSON.parse(values.get(MAIN)).website,'https://v5.example');
+});
+
+test('slow workspace verification offers recovery while keeping workspace access locked',()=>{
+ const {root,timers}=load(async()=>Response.json({}));
+ const attrs=new Map(),nodes={};
+ root.document.documentElement={setAttribute:(k,v)=>attrs.set(k,v),getAttribute:k=>attrs.get(k),removeAttribute:k=>attrs.delete(k)};
+ root.document.getElementById=k=>nodes[k]??={};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../account-cache.js'),'utf8'),root);
+ assert.equal(attrs.get('data-account-check'),'pending');
+ const timer=[...timers.values()].find(t=>t.ms===15000);assert.ok(timer);timer();
+ assert.equal(attrs.get('data-account-check'),'error');assert.match(nodes['account-recovery-message'].textContent,/still checking/i);
+ root.LeadIntelAccountCache.complete();assert.equal(attrs.has('data-account-check'),false);
 });

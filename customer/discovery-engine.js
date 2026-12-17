@@ -2139,7 +2139,7 @@
   }
   function isExecutiveBuyer(person={}){
     if(formerBuyerRole(person))return false;
-    const title=clean(person.title);
+    const title=currentBuyerTitle(person.title);
     if(/\b(assistant|associate|advisor|adviser|former|previous|past|tidigare|tidligere|assistent|fhv)\b|forhenværende|assistant to|executive assistant|\b(?:CEO|COO)\s+(?:staff|office|support)\b|chief of staff/i.test(title))return false;
     // Danish company leadership. Every part of the title must itself be a leadership form (or a neutral
     // companion such as "partner"), so "Salgsdirektør", "Sekretær for adm. direktør", "Tidl. adm. direktør",
@@ -2189,7 +2189,7 @@
     return NORDIC_ROLE_ALIAS_CACHE.get(role);
   }
   function roleRelevance(person,roles){
-    const title=clean(person?.title).toLowerCase();if(!title)return null;
+    const title=currentBuyerTitle(person?.title).toLowerCase();if(!title)return null;
     let best=null;
     roles.forEach((role,index)=>{
       if(role==='Executive leadership'&&!isExecutiveBuyer(person))return;
@@ -2539,9 +2539,9 @@
     {const masked=maskedDirectoryMatch(old,person)?(old.identityStatus==='pending'?[old,person]:[person,old]):null;
      if(masked){const [directory,confirmed]=masked;Object.assign(next,{name:confirmed.publicName||confirmed.name,publicName:confirmed.publicName||confirmed.name,identityStatus:'confirmed',nameVerification:confirmed.nameVerification||'confirmed',directoryTitle:clean(directory.title),directorySource:directory.identitySource||'apollo',sourceTitle:clean(confirmed.title)});
       for(const field of ['publicNameUrl','publicLinkedinUrl','companyContactSource','publishedStaffCard'])if(confirmed[field])next[field]=confirmed[field];
-      next.title=FORMER_ROLE.test(clean(directory.title))?clean(directory.title):clean(confirmed.title)||clean(directory.title);}}
+      next.title=historicalBuyerTitle(directory.title)?clean(directory.title):clean(confirmed.title)||clean(directory.title);}}
     // Later merges of the same website card must not restore a role the directory already reports as former.
-    if(FORMER_ROLE.test(clean(next.directoryTitle))&&!FORMER_ROLE.test(clean(next.title)))next.title=clean(next.directoryTitle);
+    if(historicalBuyerTitle(next.directoryTitle)&&!historicalBuyerTitle(next.title))next.title=clean(next.directoryTitle);
     for(const field of ['publicName','publicNameUrl','publicEmail','publicEmailUrl','publicPhone','publicPhoneUrl','publicLinkedinUrl','linkedin_url'])if(!next[field]&&old[field])next[field]=old[field];
     if(!safeLinkedInProfileReview(next.linkedinProfileReview)&&!next.linkedinIdentityEvidence&&old.linkedinIdentityEvidence&&normalizeLinkedInUrl(next.publicLinkedinUrl||next.linkedin_url)===normalizeLinkedInUrl(old.publicLinkedinUrl||old.linkedin_url))next.linkedinIdentityEvidence=old.linkedinIdentityEvidence;
     // Directory checkpoints have no manual review authority. Keep the exact
@@ -2697,7 +2697,7 @@
     const preferredMatch=person=>Boolean(preferred&&roleRelevance(person,[preferred]));
     // Equal scores: the person running the company comes before a founder-only title (EXACO: the General Manager
     // runs it after the acquisition; the founders' roles are unconfirmed).
-    const operating=person=>Number(/\b(?:CEO|chief executive|managing director|general manager|president|owner|COO)\b/i.test(clean(person.title))&&!FORMER_ROLE.test(clean(person.title)));
+    const operating=person=>Number(/\b(?:CEO|chief executive|managing director|general manager|president|owner|COO)\b/i.test(clean(person.title))&&!historicalBuyerTitle(person.title));
     const compare=(a,b)=>Number(preferredMatch(b))-Number(preferredMatch(a))||b.buyerQualification.total-a.buyerQualification.total||operating(b)-operating(a)||b.buyerRelevanceScore-a.buyerRelevanceScore;
     const ranked=eligible.map(person=>{const match=roleRelevance(person,buyerSelectionRoles(profile));return match?{...person,buyerRelevanceScore:Math.max(1,Math.min(100,Math.round(match.score))),matchedBuyerRole:match.role,buyerQualification:qualifyBuyer(person,profile,candidate)}:null;}).filter(Boolean).filter(person=>person.buyerQualification.eligible).sort(compare).filter(person=>{const key=clean(person.publicName||person.name).toLowerCase()+'|'+clean(person.organization).toLowerCase();if(identities.has(key))return false;identities.add(key);return true;});
     const supportedExecutive=person=>isExecutiveBuyer(person)&&(person.identitySource==='apollo'||person.identityEvidenceDate||safeCorporateRoleEvidence(person.corporateRoleEvidence)&&companyNameMatches(person.corporateRoleEvidence.company,candidate.company)||candidate.domain&&companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain));
@@ -3437,7 +3437,7 @@
     if([...(candidate.publicResearch?.conflicts||[]),...(candidate.publicResearch?.aiReview?.conflicts||[])].some(row=>String(row.person_id)===String(person.id)))blocked.push('Identity or employment conflict');
     const now=Date.parse(options.now||new Date().toISOString()),date=Date.parse(person.identityEvidenceDate||''),age=Number.isFinite(date)?(now-date)/86400000:null;
     if(age!==null&&(age<0||age>365))blocked.push('Current role requires review; identity source is stale or future-dated');
-    const executive=isExecutiveBuyer(person),title=clean(person.title),subordinate=/\b(deputy|assistant|associate|vice head|staff|advisor|adviser)\b/i.test(title);
+    const executive=isExecutiveBuyer(person),title=currentBuyerTitle(person.title),subordinate=/\b(deputy|assistant|associate|vice head|staff|advisor|adviser)\b/i.test(title);
     const functionName=buyerFunction(title);
     const head=/head of|avdelningschef|chief|chef|director|direktör/i.test(title);
     const manager=/manager|sourcing|inköpare|projektledare|ansvarig/i.test(title),senior=/senior|lead|principal/i.test(title);
@@ -3685,9 +3685,17 @@
     return companyNameMatches(organization,candidate.company)||employerLabelMatchesDomain(organization,candidate);
   }
   // A role that is over, in the languages the engine reads titles in.
-  const FORMER_ROLE=/(?<![\p{L}\p{N}])(?:former|formerly|previous|previously|past|retired|no longer|tidigare|f\.\s*d|före detta|fore detta|pensionerad|tidligere|tidl|forhenværende|fhv|pensioneret)(?![\p{L}\p{N}])|(?:^|[\s(,])ex[-‐‑–—](?=\p{L})/iu;
+  const FORMER_ROLE=/(?<![\p{L}\p{N}])(?:left (?:the )?company|stepped down|resigned|departed|ehemalig(?:e[rmns]?)?|bijuš(?:ais|ā|ie|ās)|former|formerly|previous|previously|past|retired|no longer|tidigare|f\.\s*d|före detta|fore detta|pensionerad|tidligere|tidl|forhenværende|fhv|pensioneret)(?![\p{L}\p{N}])|(?:^|[\s(,])ex(?:[-‐‑–—](?=\p{L})|\s+(?:CEO|CFO|COO|CTO|CIO|CMO|CPO|CRO|CHRO)\b)|\b(?:19|20)\d{2}\s*(?:[-‐‑–—]|to)\s*(?:19|20)\d{2}\b/iu;
+  // Preserve the published title. Only separate an unambiguous pair of
+  // distinct executive roles, so the former role cannot match a buyer filter.
+  function currentBuyerTitle(value){
+    const title=clean(value);
+    const pair=title.match(/^(CEO|CFO|COO|CTO|CIO|CMO|CPO|CRO|CHRO)\s*,\s*(?:formerly|previously)\s+(CEO|CFO|COO|CTO|CIO|CMO|CPO|CRO|CHRO)$/i);
+    return pair&&pair[1].toLowerCase()!==pair[2].toLowerCase()?pair[1]:title;
+  }
+  function historicalBuyerTitle(value){return FORMER_ROLE.test(currentBuyerTitle(value));}
   function formerBuyerRole(person){
-    return FORMER_ROLE.test(clean(person.title))||FORMER_ROLE.test(clean(person.directoryTitle));
+    return historicalBuyerTitle(person.title)||historicalBuyerTitle(person.directoryTitle);
   }
 
   function isOfficeContactRole(value){return /^(?:head office|headquarters|corporate office)$/i.test(clean(value));}
@@ -4346,14 +4354,14 @@
       // and the final check decides.
       const statedRole=employment?.[1]?clean(employment[1]):'',afterName=value=>clean(value).replace(new RegExp('^'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*[–—|·:,-]\\s*','iu'),'');
       const keepTitleRole=!profile.includeIndexedCompanyContacts&&Boolean(role)&&!publicationRole(afterName(role))&&publicationRole(statedRole)&&!LEFT_OR_RELATED.test(statedRole)&&(explicitCompany||Boolean(titleEmploymentPart));
-      if(keepTitleRole&&FORMER_ROLE.test(statedRole)){reject('companyVerification','Target-company role is explicitly former or previous');continue;}
+      if(keepTitleRole&&historicalBuyerTitle(statedRole)){reject('companyVerification','Target-company role is explicitly former or previous');continue;}
       if(employment?.[1]&&!keepTitleRole&&!(profile.includeIndexedCompanyContacts&&role&&(explicitCompany||titleEmploymentPart))){
         const employmentRole=clean(employment[1]),namedLead=new RegExp('^'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?:\\s*,\\s*|\\s+(?:is|är)\\s+)','iu');
         if(profile.includeIndexedCompanyContacts&&!namedLead.test(employmentRole)&&(hasContactEmploymentSubject(employmentRole)||!linkedIn&&!officialSource)){reject('companyVerification','Employment statement does not establish the parsed person as its subject');continue;}
         role=profile.includeIndexedCompanyContacts?employmentRole.replace(namedLead,''):employmentRole.replace(new RegExp('^'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s+(?:is|är)\\s+','iu'),'');
       }
       role=role.replace(/^.*?\b(?:is currently|currently is|currently)\s+(?:an?\s+)?/iu,'').replace(/[\s,;:]+$/u,'');
-      if(FORMER_ROLE.test(role)){reject('companyVerification','Target-company role is explicitly former or previous');continue;}
+      if(historicalBuyerTitle(role)){reject('companyVerification','Target-company role is explicitly former or previous');continue;}
       diagnostic.parsedCompany=companyText;diagnostic.companyVerification='complete';diagnostic.parsedTitle=role;
       if(malformedBuyerRole(role)){reject('roleMatching','Parsed role contains website navigation or markup');continue;}
       if(publicationRole(afterName(role))){reject('roleMatching','Parsed role describes a publication, not a job');continue;}

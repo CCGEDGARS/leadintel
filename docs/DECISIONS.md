@@ -2,6 +2,18 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-17 — [Verify an opportunity before using it](https://github.com/CCGEDGARS/leadintel/tree/gem/radar-evidence-recovery)
+
+Use shared evidence and target checks for preview, scoring and revalidation. Keep historical samples explicitly separate. Rank capped boards by publication and show partial coverage. Advance only after a fully attempted failed batch. Offer copy controls for manual drafts. Keep all existing delivery and provider permissions.
+
+## 2026-12-17 — [Separate former employees from current executives](https://github.com/CCGEDGARS/leadintel/tree/gem/buyer-current-role)
+
+Keep the full source title and directory holds. Recognize closed year ranges and explicit departure terms. Separate only two clearly distinct executive abbreviations with a former-role qualifier when matching the current role.
+
+## 2026-12-17 — [Bound workspace reloads during startup](https://github.com/CCGEDGARS/leadintel/tree/gem/workspace-startup-recovery)
+
+Consume one account and workspace scoped reload marker. Stop a second moving revision before the GET snapshot and show the existing recovery control. Pending verification offers a retry after 15 seconds while the workspace stays locked. No schema change or reset.
+
 ## 2026-12-17 — Custom Radar evidence (follow-up to #1350)
 
 For reviewed custom Radar drafts only, include at most one short sentence containing the organization and a configured term. Treat it as untrusted evidence. Reject ambiguous identities and obvious contact details. Count the extra prompt in the existing reserve. No new requests, persistent fields or delivery permissions. Rollback removes this context from future drafts.

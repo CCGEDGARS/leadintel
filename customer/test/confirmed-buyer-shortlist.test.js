@@ -88,3 +88,22 @@ test('a current-looking title cannot override a retained explicit former role fr
   assert.deepEqual(D.confirmedBuyerShortlist([active],{decisionMakers:[title]},c,{confirmedContact:()=>true}).priorityIds,[p.id],title);
  }
 });
+
+test('official directory to reopened shortlist separates closed roles from a distinct current title',()=>{
+ for(const [title,eligible] of [['CEO (2018–2021)',false],['CEO (2018 - 2021)',false],['CEO (left company)',false],
+   ['CEO (ehemalig)',false],['Ex CEO',false],['Bijušais CEO',false],['CEO (seit 2021)',true],
+   ['CEO, formerly CFO',true],['CEO (2018–present)',true],['CEO, formerly CEO',false]]){
+  const c=fixture(),rows=[{url:'https://example.com/team',sourceRead:true,extractedAt:new Date().toISOString(),
+    markdown:'### Alex Berg\n'+title+'\nalex@example.com'}];
+  c.people=D.discoverCompanyContacts(rows,c);
+  const reopened=JSON.parse(JSON.stringify(c));
+  const result=D.confirmedBuyerShortlist(reopened.people,{decisionMakers:c.buyerRoles},reopened);
+  assert.equal(result.priorityIds.length,Number(eligible),title);
+  const retained={...fixture().people[0],title};
+  assert.equal(D.qualifyBuyer(retained,{decisionMakers:['CEO']},c).eligible,eligible,title);
+  if(title==='CEO, formerly CFO'){
+   assert.equal(D.qualifyBuyer(retained,{decisionMakers:['CFO']},c).matchedRole,'Executive leadership');
+   assert.equal(reopened.people[0].title,title);
+  }
+ }
+});
