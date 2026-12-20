@@ -1,6 +1,6 @@
 import {allowFullResearch} from './research-strategy.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
-import {reserveReasoning,reserveGroundedSearch,settleGroundedSearch,researchPrompt,routeStageModel} from './company-list-spend.js';
+import {scoutReviewModel,reserveReasoning,reserveGroundedSearch,settleGroundedSearch,researchPrompt,routeStageModel} from './company-list-spend.js';
 import '../../customer/us-market.js';
 import '../../customer/evidence-policy.js';
 import '../../customer/discovery-engine.js';
@@ -484,7 +484,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    else{
     const provider=await productionProvider(env,row.workspace_id);if(!provider)throw error('Connect a reasoning provider.','provider_missing');
     // A streamed answer frees the Worker's outgoing-connection slot as soon as its headers arrive.
-    const [name,selectedModel]=provider.key.split(':');
+    const [name,workspaceModel]=provider.key.split(':');
+    const selectedModel=scoutReviewModel({enabled:scoutEnabled,hasLocalPlan:Boolean(s.scoutFirstQueries?.length),
+     configured:env.SCOUT_DISCOVERY_REVIEW_MODEL,provider:name,stage:prompt.stage,model:workspaceModel});
     // Bulk stages run on the provider's small tier; the final review and any
     // escalated retry use the selected model (owner cost decision, 4 Dec 2026).
     const route=routeStageModel({provider:name,model:selectedModel,stage:prompt.stage});

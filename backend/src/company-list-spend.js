@@ -1,6 +1,9 @@
 // Standard USD per million tokens, matching the workspace model picker. Keep the
 // ledger in millionths of a dollar so concurrent reservations add exactly.
+// Standard and long-context text rates: https://developers.openai.com/api/docs/models/gpt-6.3-astra
+const SCOUT_ASTRA_MODEL = 'gpt-6.3-astra';
 const rates = new Map([
+  [SCOUT_ASTRA_MODEL, [8, 40]],
   ['gpt-6-astra', [10, 50]], ['gpt-6.1-sol', [2, 10]], ['gpt-6-luna', [.1, .5]],
   ['claude-fable-5-1', [10, 50]], ['claude-opus-5-5', [4, 20]],
   ['claude-sonnet-5-5', [2, 10]], ['claude-haiku-5-5', [.1, .5]],
@@ -8,13 +11,24 @@ const rates = new Map([
   ['gemini-2.5-flash-lite', [.1, .4]]
 ]);
 export const spendIncrement = 1000000;
+function tokenRates(model, input) {
+  return model === SCOUT_ASTRA_MODEL && input > 272000 ? [16, 60] : rates.get(model);
+}
+// Only an explicit release setting for the opted-in, locally planned Scout run
+// can change the final reviewer. The runner resolves the same workspace's credential.
+export function scoutReviewModel({enabled, hasLocalPlan, configured, provider, stage, model} = {}) {
+  if (!enabled || !hasLocalPlan || configured !== SCOUT_ASTRA_MODEL || stage !== 'review') return model;
+  if (provider !== 'openai') throw Object.assign(new Error('Scout Astra review requires this workspace’s active OpenAI connection.'), {code:'provider_missing'});
+  return SCOUT_ASTRA_MODEL;
+}
 // Estimated USD for recorded token usage at one model's configured rate, or
 // null when the model has no price. Used for the per-answer cost line in
 // Ask LeadIntel (owner decision, 10 Dec 2026); exact tokens stay in metadata.
 export function usageCostUsd(model, usage = {}) {
-  const rate = rates.get(String(model || '').trim());
+  const input = Number(usage.input_tokens) || 0;
+  const rate = tokenRates(String(model || '').trim(), input);
   if (!rate) return null;
-  const usd = ((Number(usage.input_tokens) || 0) * rate[0] + (Number(usage.output_tokens) || 0) * rate[1]) / 1e6;
+  const usd = (input * rate[0] + (Number(usage.output_tokens) || 0) * rate[1]) / 1e6;
   return Math.round(usd * 10000) / 10000;
 }
 // Bulk research stages (query planning, page extraction) are copy-work: route
@@ -33,7 +47,7 @@ export function routeStageModel({provider, model, stage, escalated = false} = {}
 }
 const pause = message => Object.assign(new Error(message), {code: 'research_spend'});
 function price(model, input, output) {
-  const rate = rates.get(model);
+  const rate = tokenRates(model, input);
   if (!rate) throw Object.assign(new Error('Research paused because the selected model has no configured price. Choose a priced model in Settings.'), {code: 'research_price'});
   return Math.ceil(input * rate[0] + output * rate[1]);
 }

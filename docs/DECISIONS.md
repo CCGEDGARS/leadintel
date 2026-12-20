@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-20 — GPT-6.3 Astra is an opt-in Scout reviewer
+
+The exact Scout workspace may use `SCOUT_DISCOVERY_REVIEW_MODEL=gpt-6.3-astra` only for independent reviews in a run that began with a Scout plan. It uses that workspace's active OpenAI connection, not a shared key. Planning, assessments, fallback search routing and other workspaces do not change. Unset the variable to roll back. Test provider model access and the paid staging comparison under their existing limits before activating. The spending ledger counts both standard and long-context text rates from [OpenAI's model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra).
+
 ## 2026-12-17 — [Keep the open buyer card during idle startup checks](https://github.com/CCGEDGARS/leadintel/pull/1361)
 
 Let navigation own the first draw. Treat a background status GET as passive until it observes live research. A new revision, independently recovered buyer or changed contact still refreshes the UI. Keep synchronization restrictions visible through resolution. Recheck ownership before saving and combine CRM repairs for at most 250 ms while retaining the existing cross-tab writer. Share parsed seller data only inside a synchronous presentation and recheck the storage text. No schema, pricing, research authorization or delivery changes.

@@ -169,3 +169,21 @@ test('parallel calls reserve once per attempt, retaining reservations after fail
  const page={url:'https://example.org',text:'Cited https://example.org/contact',links:['https://example.org/contact','https://example.org/jobs','https://example.org/jobs'],receipt:{providers:['internal']}};
  assert.deepEqual(researchPrompt({pages:[page]}).pages,[{url:page.url,text:page.text,links:['https://example.org/jobs']}]);
 });
+
+test('opted-in Scout Companies sends Astra only for review and records the model, with the original route preserved for other workspaces',async t=>{
+ for(const optedIn of [true,false]){
+  const {f,served}=await setup(t,{answer:priced});
+  Object.assign(f.env,{SCOUT_DISCOVERY_MODE:'scout_first',SCOUT_DISCOVERY_WORKSPACE:optedIn?workspaceId:'unrelated-workspace',SCOUT_DISCOVERY_REVIEW_MODEL:'gpt-6.3-astra'});
+  const list=await finish(f,(await start(f)).id);
+  assert.equal(list.status,'complete',list.progress.reason);
+  assert.equal(list.results.length,1);
+  assert.ok(served.some(x=>x.stage==='assess'));
+  assert.ok(served.some(x=>x.stage==='review'));
+  const selected=optedIn?'gpt-6.3-astra':'gpt-6.1-sol';
+  for(const call of served)assert.equal(call.model,call.stage==='review'?selected:'gpt-6-luna');
+  const state=stateOf(f,list.id);
+  assert.equal(state.receipts.find(r=>r.operation==='evidence_review').model,selected);
+  assert.ok(state.modelUse['openai:'+selected].input>0);
+  assert.equal(Boolean(state.scoutFirstQueries?.length),optedIn);
+ }
+});
