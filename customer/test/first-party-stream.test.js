@@ -10,7 +10,7 @@ const encode=text=>new TextEncoder().encode(text);
 test('the first-party proxy forwards upstream chunks as they arrive instead of buffering the whole body',async()=>{
   let release;const gate=new Promise(resolve=>release=resolve);
   const upstream=new Response(new ReadableStream({async start(controller){controller.enqueue(encode('event: delta\ndata: {"text":"a"}\n\n'));await gate;controller.enqueue(encode('event: result\ndata: {"answer":"a"}\n\n'));controller.close();}}),{status:200,headers:{'Content-Type':'text/event-stream; charset=utf-8'}});
-  let upstreamRequest;const handler=mod.createHandler(async(target,init)=>{upstreamRequest={target:String(target),init};return upstream;});
+  let upstreamRequest;const handler=mod.createHandler(async(target,init)=>{upstreamRequest={target:String(target),init};return upstream;},{VERCEL_ENV:'production'});
   const req=Object.assign(new EventEmitter(),{method:'POST',url:'/api/backend?route=copilot/chat&workspace_id=w1',headers:{accept:'text/event-stream','content-type':'application/json',cookie:'leadintel_session=x'},query:{route:'copilot/chat'},body:'{"message":"hi"}'});
   const res={statusCode:0,headers:{},chunks:[],ended:false,headersSent:false,setHeader(name,value){this.headers[name.toLowerCase()]=value;},write(chunk){this.headersSent=true;this.chunks.push(Buffer.from(chunk).toString());return true;},end(chunk){if(chunk)this.chunks.push(Buffer.from(chunk).toString());this.ended=true;}};
   const finished=handler(req,res);
