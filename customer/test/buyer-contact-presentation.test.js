@@ -228,3 +228,14 @@ test('labels are escaped and scoped to each company without accent folding or id
  ctx.window.document={documentElement:{lang:'lv-LV'}};
  assert.match(ctx.heldBuyerSummary(held),/Jānis Ozols \(2 ieraksti\)/);
 });
+
+test('buyer evidence distinguishes reachability, branch scope and buying authority in the card',()=>{
+ const {ctx,person,candidate}=runtime();candidate.market='Norway';person.country='Norway';
+ let doc=documentFor(ctx.buyerQualificationHtml(candidate,person));
+ assert.match(doc.querySelector('[data-buyer-evidence="contact"]').textContent,/Contact route/);
+ assert.match(doc.querySelector('[data-buyer-evidence="market"]').textContent,/Norway/);
+ assert.match(doc.querySelector('[data-buyer-evidence="authority"]').textContent,/unconfirmed/i);
+ person.country='United Kingdom';doc=documentFor(ctx.buyerQualificationHtml(candidate,person));
+ assert.match(doc.querySelector('[data-buyer-evidence="market"]').textContent,/review/i);
+ assert.match(doc.querySelector('[data-buyer-evidence="authority"]').textContent,/unconfirmed/i);
+});

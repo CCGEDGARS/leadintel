@@ -192,3 +192,10 @@ The stronger Chromium check on feab995 found no template-1 option in the monitor
 ## 17 December 2026 — Radar and the Messages library
 
 The original Radar browser test started with a template already in the earlier library. It missed the personal IDs written by Save as template. The updated browser check creates one through the real Script Library route. The scheduler, preparation and delivery now resolve the same user and workspace record and reject changed revisions.
+
+### 2026-12-20 · Scout private checkout loss
+
+The prior private Scout Git object 56a1fd48 could not be recovered. The customer-uploaded Git bundle was valid but terminated at the August ef426c1 Master CRM checkout and lacked the December Companies search entry point. Never apply the Norway planner patch to that tree. Reconstitute as a new candidate on the verified December base with the saved patches, then preserve a private restore artifact and exercise the real Companies scheduler again.
+
+### 2026-12-20 — Explicit company exclusions could pass two model checks
+The Denmark benchmark retained a named exclusion. The authenticated ordinary and Scout replay confirmed both assessment and review could approve that same kind of exclusion. The private candidate now checks the saved, explicit exclusion after company identity, again before retaining it, and before exporting or handing previously retained companies to Buyers or CRM. A saved assessment is rejected before more provider work. This does not reinterpret category prose or change fit thresholds. See [the Scout handoff note](project-state/2026-12-20-scout-named-exclusion-guard.md).

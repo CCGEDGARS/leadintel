@@ -183,3 +183,10 @@ Use the existing monitor manager, durable scheduler, versioned findings, Monitor
 ## 17 December 2026 — Radar and the Messages library
 
 Personal email templates remain in the Messages Script Library. Radar stores references, pins approved revisions and keeps the rendered draft in the finding. AI personalization defaults to a reviewed opening. Automatic selection is limited to owner-approved opening text. AI originals always require review.
+
+### 2026-12-20 · Reconstitute Scout privately on the verified December base
+
+The owner chose a new private candidate from 75ef14d9, archived Scout changes, localized planner and saved continuation tests. Do not equate this with the missing private revision. Keep both Scout opt-ins default-off, the operational providers and fit rules unchanged, and PR #1362 separate. No public push, live write, paid provider calls or deployment. Record unrecovered experiments and hosted acceptance separately.
+
+### 2026-12-20 — Keep named company exclusions independent of provider verdict
+Run the exact-identity exclusion check at the shared Companies retention and handoff boundaries, not in just one provider prompt or one UI view. Keep the candidate private; do not combine it with #1362's search plan or modify #1318 and #1054. Direct patch checks against the previous and current Scout candidates report the same pre-existing conflicts with those three PRs. Keep protected staging and the paid live benchmark as separate release gates.

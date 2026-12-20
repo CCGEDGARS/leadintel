@@ -9,6 +9,7 @@ export {runCompanyListJobs} from './company-list-research.js';
 import {storageErrorResponse} from './workspace-storage.js';
 import {providerCreditIssue} from './provider-credit-health.js';
 import {upsertCrmCompany} from './crm.js';
+import {namedCompanyExclusion} from './company-list-named-exclusions.js';
 import {marketSizeEstimate} from './market-size.js';
 const M=globalThis.LeadIntelCompanyLists;
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v),parse=(v,f={})=>{try{return JSON.parse(v);}catch{return f;}};
@@ -37,7 +38,7 @@ async function enginePreflight(env,workspaceId){
  }catch{return null;}
 }
 export async function companyListOptions(env,workspaceId){const options=M.options((await getCustomerState(env,workspaceId)).payload?.main||{});return {...options,contextFingerprint:await sha256(JSON.stringify(options)),enginePreflight:await enginePreflight(env,workspaceId)};}
-function publicList(row,s){if(!row)return null;const criteria=parse(row.input_json);return {id:row.id,name:criteria.name,criteria,status:row.status,saved:Boolean(row.saved),revision:row.revision,results:criteria.kind==='search_snapshot'?M.inScoreOrder(s.results||[]):M.ranked(s.results||[]),progress:{registerEstimate:s.registerEstimate||null,reasoningSpend:s.reasoningSpend||null,runToTarget:!criteria.taskId&&Boolean(criteria.runToTarget),mainResearcher:s.mainResearcher||null,run:s.run||null,count:s.resultCount??s.results?.length??0,target:criteria.count,operations:s.operations||0,allowance:s.allowance||criteria.budget,checked:s.checked||0,reason:row.last_error==='storage_full'?'Workspace storage is full. Completed research is retained; free storage before resuming.':s.reason||'',phase:s.phase||'planning',nextAttemptAt:s.nextAttemptAt||0,pending:s.pendingCount??s.pending?.length??0,operationTotals:s.operationTotals||null},failureCode:s.failureCode||row.last_error||'',failureCause:s.failureCause&&s.failureCause.for===s.failureCode?{provider:s.failureCause.provider,kind:s.failureCause.kind,...(s.failureCause.status&&{status:s.failureCause.status}),...(s.failureCause.code&&{code:s.failureCause.code})}:null,receipts:s.receipts||[],incompleteChecks:(s.reviews||[]).filter(r=>r.status!=='resolved'),createdAt:row.created_at,updatedAt:row.updated_at};}
+function publicList(row,s){if(!row)return null;const criteria=parse(row.input_json);return {id:row.id,name:criteria.name,criteria,status:row.status,saved:Boolean(row.saved),revision:row.revision,results:criteria.kind==='search_snapshot'?M.inScoreOrder(s.results||[]):M.ranked(s.results||[]),progress:{registerEstimate:s.registerEstimate||null,reasoningSpend:s.reasoningSpend||null,runToTarget:!criteria.taskId&&Boolean(criteria.runToTarget),mainResearcher:s.mainResearcher||null,run:s.run||null,count:s.resultCount??s.results?.length??0,target:criteria.count,operations:s.operations||0,allowance:s.allowance||criteria.budget,checked:s.checked||0,reason:row.last_error==='storage_full'?'Workspace storage is full. Completed research is retained; free storage before resuming.':s.reason||'',phase:s.phase||'planning',nextAttemptAt:s.nextAttemptAt||0,pending:s.pendingCount??s.pending?.length??0,operationTotals:s.operationTotals||null,...(s.scoutFallback?{scoutFallback:s.scoutFallback}:{})},failureCode:s.failureCode||row.last_error||'',failureCause:s.failureCause&&s.failureCause.for===s.failureCode?{provider:s.failureCause.provider,kind:s.failureCause.kind,...(s.failureCause.status&&{status:s.failureCause.status}),...(s.failureCause.code&&{code:s.failureCause.code})}:null,receipts:s.receipts||[],incompleteChecks:(s.reviews||[]).filter(r=>r.status!=='resolved'),createdAt:row.created_at,updatedAt:row.updated_at};}
 async function loadEvidence(env,row,entries){
  const refs=entries.filter(r=>r.evidenceId);
  if(!refs.length)return entries;
@@ -81,8 +82,22 @@ export async function readCompanyList(env,workspaceId,id){
  for(let attempt=0;;attempt++){
   const row=await sql(env,'SELECT * FROM company_lists WHERE workspace_id=? AND id=?',workspaceId,id).first();if(!row)return null;
   const state=parse(row.state_json);
-  try{state.results=await loadEvidence(env,row,state.results||[]);return await withCrmAvailability(env,workspaceId,publicList(row,state));}
-  catch(cause){if(attempt||cause.code!=='list_revision_changed')throw cause;}
+  try{
+   state.results=await loadEvidence(env,row,state.results||[]);
+   const criteria=parse(row.input_json),blocked=[];
+   state.results=state.results.filter(result=>{
+    if(!namedCompanyExclusion(result,criteria))return true;
+    blocked.push({url:result.website,company:result.company,status:'rejected',check:'named_company_exclusion',reason:'The verified company identity matches an explicit list exclusion.'});
+    return false;
+   });
+   if(blocked.length){
+    // Project the eligible list (including CSV/XLSX) without rewriting old records.
+    state.resultCount=state.results.length;
+    state.reviews=[...(state.reviews||[]),...blocked];
+    if(row.status==='complete'&&state.results.length<criteria.count)state.reason='Previously retained companies matched an explicit exclusion. Start a new list to look for replacements.';
+   }
+   return await withCrmAvailability(env,workspaceId,publicList(row,state));
+  }catch(cause){if(attempt||cause.code!=='list_revision_changed')throw cause;}
  }
 }
 async function saveSearchSnapshot(env,workspaceId,user,body){
@@ -166,7 +181,15 @@ export async function saveRows(env,row,user,domain,cursor=0){
  const parentGuard=user.taskId?" AND EXISTS(SELECT 1 FROM copilot_research_tasks WHERE id=? AND workspace_id=? AND status='running')":'',parentArgs=user.taskId?[user.taskId,row.workspace_id]:[];
  const writeAuthority=()=>({sql:"EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.user_id=? AND m.workspace_id=? AND m.role IN ('owner','researcher','sales')) AND EXISTS(SELECT 1 FROM company_lists WHERE id=? AND workspace_id=? AND revision=?)"+parentGuard,args:[user.hash,user.id,row.workspace_id,row.id,row.workspace_id,row.revision,...parentArgs]});
  const context={workspaceId:row.workspace_id,userId:user.id,role:user.role,guard,writeAuthority};
- const saved=[];for(const r of rows){await guard();const existing=await sql(env,'SELECT id,lifecycle_status,deleted_at FROM crm_companies WHERE workspace_id=? AND normalized_domain=?',row.workspace_id,r.domain).first();
+ const saved=[];for(const r of rows){
+  // Old and resumed lists can already contain a candidate that slipped past
+  // assessment. Recheck its hydrated identity against this list's saved rules
+  // before either a single Buyer handoff or a bulk CRM write.
+  if(namedCompanyExclusion(r,criteria)){
+   if(domain)throw fail('This company is explicitly excluded by the saved list criteria.');
+   continue;
+  }
+  await guard();const existing=await sql(env,'SELECT id,lifecycle_status,deleted_at FROM crm_companies WHERE workspace_id=? AND normalized_domain=?',row.workspace_id,r.domain).first();
   if(existing?.deleted_at||['suppressed','archived'].includes(existing?.lifecycle_status)){if(domain)throw fail('This CRM company is archived or suppressed. Review it in CRM first.');continue;}
   // List membership and its evidence stay in company_lists; existing CRM research,
   // contacts, scores and user edits are never replaced by a list snapshot.

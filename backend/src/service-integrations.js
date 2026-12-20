@@ -1,5 +1,5 @@
 import {allowFullResearch} from './research-strategy.js';
-import {requestFirecrawl,pdfAddress} from './firecrawl-request.js';
+import {requestFirecrawl,pdfAddress,reportedFirecrawlCredits} from './firecrawl-request.js';
 import {apolloWebhookSigningSecret} from './apollo-crm-webhook.js';
 import {exposePublishedEmailHtml} from './published-email-html.js';
 import {loadConfirmationLevel} from './contact-confirmation-policy.js';
@@ -369,7 +369,7 @@ async function extractionFallback(env,url,access,workspaceId,credential,status,s
   await audit(env,{workspaceId,userId:access.user.id,type:'service.firecrawl_scrape',provider:'firecrawl',metadata:{operation_id:operationId,source:direct.data.metadata.source,upstream_source:'customer',upstream_status:status,researchTrace}});
   return {...direct,researchTrace};
 }
-export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortController().signal,totalTimeoutMs=25000,directTimeoutMs=10000,firecrawlTimeoutMs=20000,purpose='buyer_research',preferFirecrawl=false,contactDocument=false,meter}={}){
+export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortController().signal,totalTimeoutMs=25000,directTimeoutMs=10000,firecrawlTimeoutMs=20000,purpose='buyer_research',preferFirecrawl=false,contactDocument=false,meter,respectPublisherRefusal=false}={}){
   if(!publicResearchUrl(url))throw Object.assign(new Error('A valid public research URL is required'),{status:400});
   const totalBudget=Math.max(100,Math.min(55000,Math.floor(Number(totalTimeoutMs)||25000))),deadline=Date.now()+totalBudget;
   const pageSignal=AbortSignal.any([signal,AbortSignal.timeout(totalBudget)]),remaining=()=>Math.max(0,deadline-Date.now());
@@ -379,7 +379,8 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
   const hasScrapling=scraplingConfigured(env),fallback=hasScrapling&&!pdfAddress(url),reserve=fallback?Math.min(6000,Math.floor(totalBudget/3)):0;
   const researchTrace=[],unused=provider=>researchTrace.push({provider,operation:'extract',status:'skipped',results:0,reason:'Earlier extractor succeeded'});
   const check=()=>{if(pageSignal.aborted||remaining()<=0){const timedOut=pageSignal.reason?.name==='TimeoutError'||remaining()<=0;throw Object.assign(new Error(timedOut?'Public extraction deadline exceeded':'Public extraction canceled'),{status:timedOut?504:499,researchTrace});}};
-  const valid=page=>{const text=String(page?.markdown||page?.content||'').trim();return text.length>=40&&!(/just a moment|access denied|verify you are human|cloudflare ray id/i.test(text)&&text.length<1600);};
+  const challenged=page=>{const text=String(page?.markdown||page?.content||'').trim();return text.length<1600&&/just a moment|access denied|verify you are human|cloudflare ray id|\bcaptcha\b/i.test(text);};
+  const valid=page=>{const text=String(page?.markdown||page?.content||'').trim();return text.length>=40&&!((respectPublisherRefusal?challenged(page):/just a moment|access denied|verify you are human|cloudflare ray id/i.test(text)&&text.length<1600));};
   const blocked=()=>Object.assign(new Error('Blocked or empty page'),{failureKind:'blocked_content',code:'PUBLIC_EXTRACTION_BLOCKED_CONTENT'});
   const attemptSignal=ms=>AbortSignal.any([pageSignal,AbortSignal.timeout(Math.max(1,Math.floor(ms)))]);
   const failed=(provider,cause,started,timeoutMs,attempt)=>{
@@ -392,23 +393,28 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
   const direct=async()=>{
     budget=Math.max(1,Math.min(Number(directTimeoutMs)||10000,10000,remaining(),hasScrapling&&!contactDocument?totalBudget*.2:totalBudget));attempt=attemptSignal(budget);started=Date.now();
     try{
-      const result=await fetchDirectPublicPage(url,{signal:attempt,contactDocument});check();if(!valid(result.data))throw blocked();
+      const result=await fetchDirectPublicPage(url,{signal:attempt,contactDocument});check();
+      if(respectPublisherRefusal&&challenged(result.data))throw Object.assign(blocked(),{status:403});
+      if(!valid(result.data))throw blocked();
       researchTrace.push({provider:'direct',operation:'extract',status:'succeeded',results:1});
       if(!preferFirecrawl)unused('firecrawl');unused('scrapling');return {...result,researchTrace};
-    }catch(cause){failed('direct',cause,started,budget,attempt);check();}
+    }catch(cause){failed('direct',cause,started,budget,attempt);
+     if(respectPublisherRefusal&&[401,403,429,451].includes(cause?.status))throw Object.assign(new Error('Publisher refused direct access'),{code:'SCOUT_SOURCE_REFUSED',status:cause.status,researchTrace});
+     check();}
   };
   if(!preferFirecrawl){const result=await direct();if(result)return result;}
   let credential;
   try{credential=await requireWorkspaceServiceCredential(env,workspaceId,'firecrawl');}catch{researchTrace.push({provider:'firecrawl',operation:'extract',status:'skipped',results:0,reason:'Workspace Firecrawl credential unavailable'});}
   if(credential){
+    let sent=false,reportedCredits=null;
     check();budget=Math.max(1,Math.min(Number(firecrawlTimeoutMs)||20000,20000,remaining()-reserve));attempt=attemptSignal(budget);started=Date.now();
     try{
-      const response=await requestFirecrawl(env,workspaceId,'scrape',{credential,payload:{url,formats:['markdown','links'],onlyMainContent:false,waitFor:2000,maxAge:0},signal:attempt,purpose,meter});
-      const payload=await response.json(),data=payload.data||payload;check();attempt.throwIfAborted();if(!response.ok)throw Object.assign(new Error('Extractor HTTP failure'),{httpStatus:response.status,failureKind:[401,403].includes(response.status)?'authentication':'http'});if(payload.success===false||!valid(data))throw blocked();
-      researchTrace.push({provider:'firecrawl',operation:'extract',status:'succeeded',results:1});if(preferFirecrawl)unused('direct');unused('scrapling');
+      const response=await requestFirecrawl(env,workspaceId,'scrape',{credential,payload:{url,formats:['markdown','links'],onlyMainContent:false,waitFor:2000,maxAge:0},signal:attempt,purpose,meter,beforeDispatch:()=>{sent=true;}});
+      const payload=await response.json(),data=payload.data||payload;reportedCredits=reportedFirecrawlCredits(payload);check();attempt.throwIfAborted();if(!response.ok)throw Object.assign(new Error('Extractor HTTP failure'),{httpStatus:response.status,failureKind:[401,403].includes(response.status)?'authentication':'http'});if(payload.success===false||!valid(data))throw blocked();
+      researchTrace.push({provider:'firecrawl',operation:'extract',status:'succeeded',results:1,...(respectPublisherRefusal?{sent,reportedCredits}:{})});if(preferFirecrawl)unused('direct');unused('scrapling');
       if(credential.source==='customer')await env.DB.prepare("UPDATE workspace_service_integrations SET last_used_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND provider='firecrawl'").bind(workspaceId).run();
       return {success:true,data:{...data,metadata:{...data.metadata,source:'firecrawl'}},researchTrace};
-    }catch(cause){if(cause?.code==='CREDIT_LIMIT')throw cause;failed('firecrawl',cause,started,budget,attempt);check();}
+    }catch(cause){if(cause?.code==='CREDIT_LIMIT')throw cause;failed('firecrawl',cause,started,budget,attempt);if(respectPublisherRefusal)Object.assign(researchTrace.at(-1),{sent,reportedCredits});check();}
   }
   check();
   if(preferFirecrawl){const result=await direct();if(result)return result;}

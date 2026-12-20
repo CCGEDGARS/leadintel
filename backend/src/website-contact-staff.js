@@ -23,8 +23,13 @@ function nestedStaffCards(page,input){
  const directory=/(?:^|[\/_.-])(?:contacts?|kontakt|team|staff|medarbejdere|medarbeidere|medarbetare|ansatte|ledelse|ledelsen|styret|styrelse)(?:$|[\/_.-])/i.test(new URL(page.url).pathname);
  const headings=/^(#{2,5})[ \t]+([^\n]+?)[ \t]*\n(?=\s*(#{3,6})[ \t]+([^\n]+))/gm;
  for(const match of body.matchAll(headings)){
-  const [,nameLevel,rawName,roleLevel,rawRole]=match,name=clean(rawName.replace(/[*_]/g,'')),title=clean(rawRole.replace(/[*_]/g,''));
-  if(roleLevel.length<=nameLevel.length||!/^\p{Lu}[\p{L}’'.-]+(?:\s+[\p{L}’'.-]+){1,4}$/u.test(name)||!D.isIndependentContactPerson({name,title})||/^(?:contact|kontakt|our |about |company |general |ledelse|management|team\b)/i.test(name))continue;
+  const [,outerLevel,rawOuter,innerLevel,rawInner]=match;
+  const outer=clean(rawOuter.replace(/[*_]/g,'')),inner=clean(rawInner.replace(/[*_]/g,''));
+  // Some Danish contact grids put the job title above a subordinate name.
+  // Limit this layout to explicit titles on directory pages, not section headings.
+  const roleFirst=directory&&/^(?:indkøbschef|indkøbsleder|tilbudsansvarlig|tilbudsberegner|projektleder|projektchef|produktionschef|værkfører|salgschef|(?:adm\.?\s+)?direktør)$/iu.test(outer);
+  const [name,title]=roleFirst?[inner,outer]:[outer,inner];
+  if(innerLevel.length<=outerLevel.length||!/^\p{Lu}[\p{L}’'.-]+(?:\s+[\p{L}’'.-]+){1,4}$/u.test(name)||!D.isIndependentContactPerson({name,title})||/^(?:contact|kontakt|our |about |company |general |ledelse|management|team\b)/i.test(name))continue;
   const knownRole=/\b(?:manager|president|engineer|director|coordinator|chief|head|founder|officer|CEO|CFO|COO)\b|direktør|direktör|chef\b|sjef\b|leder\b|ansvarlig\b|ansvarig\b|værkfører|verkmester|förman|formann|bogholder|administration|designer/i.test(title);
   if((!directory&&!knownRole)||title.length>120||/[#@:\d]|former|previous|retired|tidigare|privacy|copyright/i.test(title))continue;
   const afterName=body.slice(match.index+match[0].length).trimStart();
@@ -45,10 +50,21 @@ function nestedStaffCards(page,input){
   const workEmails=[...listed].filter(value=>D.validResearchEmail(value,input.domain)&&! /^(info|kontakt|contact|office|sales|reception)@/i.test(value));
   const profiles=[...new Set((details.match(/https?:\/\/(?:[a-z]+\.)?linkedin\.com\/in\/[^\s)\]>]+/gi)||[]).map(D.normalizeProfessionalLinkedInUrl).filter(Boolean))];
   const profile=profiles.length===1?profiles[0]:'';
-  const email=workEmails.length===1?workEmails[0]:'',phone=numbers.size===1?[...numbers.values()][0]:'';
-  if(!email&&!phone&&!profile)continue;
-  people.push({name,publicName:name,title,organization:input.company,publicNameUrl:page.url,identitySource:'public',identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff',
-   ...(profile?{publicLinkedinUrl:profile}:{}),publishedStaffCard:{url:page.url,email,phone,quote:clean(name+' '+title+' '+details).slice(0,700),checkedAt:page.extractedAt}});
+  const email=workEmails.length===1?workEmails[0]:'',number=numbers.size===1?[...numbers.values()][0]:'';
+  const digits=number.replace(/\D/g,'');
+  const sharedNumber=roleFirst&&digits&&body.split(/\r?\n/).filter(line=>/tel(?:efon)?\b|\bphone\b|\bmobil/i.test(line)&&line.match(/\d[\d ().-]{5,23}\d/g)?.some(run=>run.replace(/\D/g,'').endsWith(digits))).length!==1;
+  const phone=sharedNumber?'':number;
+  // A role-first card without a unique named company mailbox stays unconfirmed.
+  if(roleFirst?!email:!email&&!phone&&!profile)continue;
+  const person={name,publicName:name,title,organization:input.company,publicNameUrl:page.url,identitySource:'public',identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff',
+   ...(profile?{publicLinkedinUrl:profile}:{}),publishedStaffCard:{url:page.url,email,phone,quote:clean((roleFirst?title+' '+name:name+' '+title)+' '+details).slice(0,700),checkedAt:page.extractedAt}};
+  // Normalize only this already-bounded card for the shared contact policy.
+  // The actual source order and channel text remain on the staff receipt.
+  if(roleFirst){
+   const markdown='### '+name+'\n#### '+title+'\nE-mail: '+email+(phone?'\nTelefon: '+phone:'');
+   const [confirmed]=D.matchPublicBuyerDetails([{...person,id:'staff:'+input.domain+':'+name.toLowerCase()+':'+title.toLowerCase()}],[{...page,markdown}],input.domain,input.company);
+   if(confirmed?.publicEmail===email)people.push(confirmed);
+  }else people.push(person);
  }
  return people;
 }

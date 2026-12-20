@@ -7,7 +7,7 @@ let DatabaseSync=null;
 try{({DatabaseSync}=await import('node:sqlite'));}catch{}
 import {importAesKey,encryptSecret} from '../src/oauth.js';
 import {sha256} from '../src/security.js';
-import {fetchDirectPublicPage,handleServiceIntegrationRoute,resolveWorkspaceServiceCredential,withWorkspaceServiceCredentials} from '../src/service-integrations.js';
+import {fetchDirectPublicPage,readPublicBuyerPage,handleServiceIntegrationRoute,resolveWorkspaceServiceCredential,withWorkspaceServiceCredentials} from '../src/service-integrations.js';
 
 const __dirname=path.dirname(fileURLToPath(import.meta.url));
 const migration=fs.readFileSync(path.join(__dirname,'..','migrations','0013_workspace_service_integrations.sql'),'utf8');
@@ -672,4 +672,22 @@ sqliteTest('a stalled Setup check times out once and never replaces an existing 
   assert.match(await result.text(),/did not respond in time/);
   assert.deepEqual(snapshot(),before);
  }finally{globalThis.fetch=original;t.mock.timers.reset();DB.raw.close();}
+});
+
+
+sqliteTest('Scout recovers a thin public page with the configured Firecrawl fallback and records reported credits',async()=>{
+ const {env}=await fixture();await connectFirecrawl(env);const old=globalThis.fetch,calls=[],url='https://company.example/factory';
+ globalThis.fetch=async input=>{calls.push(String(input));if(String(input)===url)return new Response('<html><p>Loading</p></html>',{headers:{'Content-Type':'text/html'}});
+  assert.match(String(input),/^https:\/\/api.firecrawl.dev\//u);return Response.json({success:true,creditsUsed:2,data:{markdown:'The machinery manufacturer has a documented public production facility in this market.',metadata:{sourceURL:url}}});};
+ try{const p=await readPublicBuyerPage(env,'w1',url,{respectPublisherRefusal:true});assert.equal(calls.length,2);
+  assert.deepEqual(p.researchTrace.filter(e=>e.provider==='firecrawl'),[{provider:'firecrawl',operation:'extract',status:'succeeded',results:1,sent:true,reportedCredits:2}]);}
+ finally{globalThis.fetch=old;}
+});
+sqliteTest('Scout respects explicit publisher refusals and does not dispatch a fallback',async()=>{
+ const {env}=await fixture();await connectFirecrawl(env);const old=globalThis.fetch,calls=[];
+ const url='https://company.example/factory';
+ try{for(const httpStatus of [401,403,429,451,200]){
+  globalThis.fetch=async input=>{calls.push(String(input));return new Response('Verify you are human',{status:httpStatus,headers:{'Content-Type':'text/plain'}});};
+  await assert.rejects(readPublicBuyerPage(env,'w1',url,{respectPublisherRefusal:true}),{code:'SCOUT_SOURCE_REFUSED'});
+ }assert.deepEqual(calls,Array(5).fill(url));}finally{globalThis.fetch=old;}
 });

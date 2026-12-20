@@ -1051,3 +1051,31 @@ test('the CVR register step follows the scanned company\'s own country, not the 
  assert.equal(S.registerIdentityRequired({website:'https://acme-steel.com/'}),true);
  assert.equal(S.registerMarket({website:'https://acme-steel.com/'},['Norway']),'');
 });
+
+test('opt-in Scout comparison uses the checked row and never saves or requests research',async()=>{
+ const w=runtime();try{
+  const saved=JSON.stringify({websiteScans:{activeId:'scan',items:[{id:'scan',url:'https://alpha.example/',rows:[{id:'alpha',name:'Alpha Tools',website:'https://alpha.example/',identityStatus:'verified',identityUrl:'https://alpha.example/',officialText:'Alpha Tools manufactures industrial parts.'}]}]}});
+  w.localStorage.setItem('leadintel_customer_v2_state',saved);
+  let requests=0,saves=0,comparisons=0;
+  w.fetch=async()=>{requests++;throw Error('Network disabled for Scout');};
+  w.LeadIntelServerBridge.saveCrmCompany=async()=>{saves++;};
+  w.LeadIntelWebsiteScanUI.refresh();
+  assert.equal(w.document.querySelector('[data-scan-action="scout-compare"]'),null);
+  const scout=await import('../../scripts/scout-shadow/app-preview.mjs');
+  w.LeadIntelScoutPreview={compare:async (row,scanner)=>{comparisons++;assert.equal(row.id,'alpha');return scout.compare(row,scanner);}};
+  w.LeadIntelWebsiteScanUI.refresh();
+  const button=w.document.querySelector('[data-scan-action="scout-compare"]');
+  assert.ok(button);button.click();await wait();
+  assert.match(w.document.querySelector('[data-scout-comparison]').textContent,/manufactures industrial parts/);
+  assert.equal(w.document.querySelector('[data-scout-comparison] a').href,'https://alpha.example/');
+  assert.deepEqual([requests,saves,comparisons],[0,0,1]);
+  assert.equal(w.localStorage.getItem('leadintel_customer_v2_state'),saved);
+  let release;
+  w.LeadIntelScoutPreview.compare=async()=>new Promise(resolve=>{release=resolve;});
+  button.click();w.LeadIntelServerBridge.workspace.id='different-workspace';
+  w.localStorage.setItem('leadintel_customer_v2_state','{}');
+  w.dispatchEvent(new w.CustomEvent('leadintel:workspace-changed'));
+  release({quotes:['must not cross workspaces']});await wait();
+  assert.doesNotMatch(w.document.body.textContent,/must not cross workspaces/);
+ }finally{w.close();}
+});

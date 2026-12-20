@@ -20,6 +20,22 @@ for entry in customer/*; do
   customer_files+=("$entry")
 done
 cp -R "${customer_files[@]}" .vercel-static/customer/
+
+# A protected, explicitly enabled preview can compare already-collected
+# evidence. The standard artifact contains no Scout module.
+if [[ "${LEADINTEL_SCOUT_SHADOW_PREVIEW:-}" == "1" ]]; then
+  if [[ "${VERCEL_ENV:-}" != "preview" ]]; then
+    echo "Scout comparison is allowed only in preview builds." >&2
+    exit 1
+  fi
+  preview=.vercel-static/customer/scout-preview
+  mkdir -p "$preview/scout-v011"
+  cp scripts/scout-shadow/app-preview.mjs "$preview/"
+  for f in pilot fit-bridge locale certification norwegian structured evidence-text; do
+    cp "scripts/scout-shadow/scout-v011/$f.mjs" "$preview/scout-v011/"
+  done
+  node -e "const fs=require('node:fs');const f='.vercel-static/customer/index.html';fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('</body>','<script type=\"module\" src=\"scout-preview/app-preview.mjs\"></script>\n</body>'));"
+fi
 cp -R demo/. .vercel-static/demo/
 cp -R admin/. .vercel-static/admin/
 if [[ -f customer/writing-reference-extractor.js ]]; then

@@ -13,9 +13,9 @@ const rowsWithSource=(rows,provider)=>{const values=rows.map(row=>({...row,buyer
 // The short description keeps the length of an ordinary search snippet (readers check it for former/supplier
 // wording near the company); the whole extract is the row's page text.
 const perplexityRows=results=>results.filter(row=>/^https?:\/\//i.test(String(row?.url||''))).map(row=>{const text=String(row.snippet||'');return {url:row.url,title:String(row.title||''),description:text.slice(0,300),markdown:text,...(row.date?{publishedDate:row.date}:{}),...(row.last_updated?{lastUpdated:row.last_updated}:{}),evidenceKind:'search_excerpt'};});
-export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},observe=()=>{},credential=requireWorkspaceServiceCredential,perplexityCredential=requireWorkspaceServiceCredential,grounded=searchWorkspaceWeb,fetchImpl=fetch,signal,scrapeResults=true,primaryTimeoutMs=25000,purpose='buyer_research',meter,beforeGrounded,afterGrounded,preferGrounded=false}={}){
+export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},observe=()=>{},credential=requireWorkspaceServiceCredential,perplexityCredential=requireWorkspaceServiceCredential,grounded=searchWorkspaceWeb,fetchImpl=fetch,signal,scrapeResults=true,primaryTimeoutMs=25000,purpose='buyer_research',meter,beforeGrounded,afterGrounded,preferGrounded=false,scoutGroundedAvailable=async()=>false}={}){
  let unavailable=false,connection,perplexityUnavailable=false,perplexity;
- return async function search(query,{limit=8,diversify=false,signal:requestSignal,websiteLookup=false}={}){
+ return async function search(query,{limit=8,diversify=false,signal:requestSignal,websiteLookup=false,scoutFirst=false}={}){
   const querySignal=requestSignal&&signal?AbortSignal.any([signal,requestSignal]):requestSignal||signal,check=async()=>{if(querySignal?.aborted)throw querySignal.reason||Error('Public source search canceled');await guard();};
   await check();let empty=false,primaryRows=[],primaryProvider='firecrawl',perplexityEmpty=false;
   // Answers with rows to return at once, or nothing when the search goes on (rows kept for a diversified merge, an
@@ -67,7 +67,12 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
   // 28 listed companies (NCC, Elcon, BASE Entreprenør...) were never checked; Firecrawl's first hits for the same
   // names were ncc.com, elcon.dk and base-as.dk. It never falls through to an AI web search, so it spends nothing
   // from the list's AI budget.
-  const groundedFirst=preferGrounded&&!linkedInProfiles&&!websiteLookup;
+  // Only authenticated Companies jobs may opt into the Scout seed route.
+  // It uses an already configured public search index: no default key or standalone index.
+  const scoutRoute=purpose==='company_list'&&scoutFirst&&!linkedInProfiles&&!websiteLookup;
+  if(scoutRoute){const answer=await askPerplexity();if(answer)return answer;}
+  const groundedFirst=scoutRoute?await scoutGroundedAvailable():preferGrounded&&!linkedInProfiles&&!websiteLookup;
+  if(scoutRoute)await check();
   if(groundedFirst){
    const ticket=beforeGrounded?await beforeGrounded():undefined;
    const answer=await askGrounded(ticket);
@@ -77,7 +82,7 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
   // LinkedIn profile searches keep Firecrawl first. Perplexity titles a profile "<name> | LinkedIn" without the role
   // and company that the headline reader needs (live run 26 Nov 2026: 40 such rows, none with a role or company;
   // Firecrawl titles carry "Name - Role - Company"). Perplexity answers them only when Firecrawl cannot.
-  if(!linkedInProfiles&&!websiteLookup){const answer=await askPerplexity();if(answer)return answer;}
+  if(!scoutRoute&&!linkedInProfiles&&!websiteLookup){const answer=await askPerplexity();if(answer)return answer;}
   if(!unavailable&&!primaryRows.length){
    if(!connection)try{connection=await credential(env,workspaceId,'firecrawl');}catch{unavailable=true;observe({provider:'firecrawl',operation:'search',status:'skipped',reason:'Workspace Firecrawl credential unavailable'});}
    await check();
@@ -96,7 +101,7 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
   await check();
   if(websiteLookup)return primaryRows.length?primaryRows:rowsWithSource([],'firecrawl');
   let secondaryTicket;
-  if(!groundedFirst){
+  if(!scoutRoute&&!groundedFirst){
    if(beforeGrounded){
     try{secondaryTicket=await beforeGrounded();}catch(error){if(primaryRows.length)return primaryRows;throw error;}
     await check();

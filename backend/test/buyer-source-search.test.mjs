@@ -42,3 +42,28 @@ test('a website lookup asks only the Firecrawl web index and never an AI web sea
  fail=true;const none=await search('Elcon A/S Denmark',{limit:5,websiteLookup:true});
  assert.equal(none.length,0);assert.equal(grounded,0,'a failed lookup must not spend the AI budget on a web search');
 });
+
+test('Scout company seeds put Firecrawl last without widening LinkedIn or ordinary routing',async()=>{
+ const calls=[];let result='grounded';
+ const search=createBuyerSourceSearch({},'w',{purpose:'company_list',scrapeResults:false,
+  perplexityCredential:async()=>({apiKey:'fixture'}),credential:async()=>({apiKey:'fixture'}),scoutGroundedAvailable:async()=>true,
+  beforeGrounded:async()=>{calls.push('reserve');return 3;},afterGrounded:async(_,ticket)=>{assert.equal(ticket,3);calls.push('settle');},
+  grounded:async()=>{calls.push('grounded');return {status:'complete',provider:'openai',web_search:true,results:result==='grounded'?[{url:'https://manufacturer.example/'}]:[]};},
+  fetchImpl:async url=>{if(String(url).includes('perplexity')){calls.push('perplexity');return Response.json({results:result==='perplexity'?[{url:'https://index.example/'}]:[]});}
+   calls.push('firecrawl');return Response.json({success:true,data:{web:[{url:'https://fallback.example/'}]}});}});
+ assert.equal((await search('Norwegian manufacturers',{scoutFirst:true}))[0].searchProvider,'openai');
+ assert.deepEqual(calls.splice(0),['perplexity','reserve','grounded','settle']);
+ result='perplexity';assert.equal((await search('Norwegian manufacturers',{scoutFirst:true}))[0].searchProvider,'perplexity');assert.deepEqual(calls.splice(0),['perplexity']);
+ result='empty';assert.equal((await search('Norwegian manufacturers',{scoutFirst:true}))[0].searchProvider,'firecrawl');
+ assert.deepEqual(calls.splice(0),['perplexity','reserve','grounded','settle','firecrawl']);
+ assert.equal((await search('Norwegian manufacturers'))[0].searchProvider,'firecrawl');assert.deepEqual(calls.splice(0),['perplexity','firecrawl']);
+ assert.equal((await search('site:linkedin.com/in/ "Example"',{scoutFirst:true}))[0].searchProvider,'firecrawl');assert.deepEqual(calls.splice(0),['firecrawl']);
+});
+
+test('Scout tries no unconfigured grounded route, and does not route around the existing spend stop',async()=>{
+ let configured=false,firecrawl=0;
+ const search=createBuyerSourceSearch({},'w',{purpose:'company_list',scoutGroundedAvailable:async()=>configured,perplexityCredential:async()=>{throw Error('Missing test credential');},credential:async()=>({apiKey:'fixture'}),
+  beforeGrounded:async()=>{throw Error('Search allowance reached');},grounded:async()=>assert.fail('Unapproved provider cannot run'),fetchImpl:async()=>{firecrawl++;return Response.json({success:true,data:{web:[{url:'https://fallback.example/'}]}});}});
+ assert.equal((await search('Scout seed',{scoutFirst:true}))[0].searchProvider,'firecrawl');
+ configured=true;await assert.rejects(search('Scout seed',{scoutFirst:true}),/allowance/);assert.equal(firecrawl,1);
+});

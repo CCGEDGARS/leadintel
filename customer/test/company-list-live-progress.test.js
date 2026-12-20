@@ -185,3 +185,10 @@ test('the progress panel shows the selected researcher and the providers that at
  assert.match(text,/Gemini failed \(0 results\).*Perplexity succeeded \(4 results\)/);
  assert.doesNotMatch(text,/40 \/ 400 research operations|Recent search attempts:[^.]*Firecrawl/);
 });
+
+test('Scout fallback displays recovery, supporting matches and unknown provider charges separately',async t=>{
+ const h=await open(t,list({progress:{scoutFallback:{attempted:3,recovered:2,reportedCredits:2,unreportedAttempts:1,matchesWithRecoveredProof:1}}}),30);
+ const summary=h.find('[data-cl-scout-fallback]');assert.ok(summary);
+ assert.match(summary.textContent,/2\/3 pages recovered/);assert.match(summary.textContent,/1 match cites recovered evidence/);
+ assert.match(summary.textContent,/2 reported credits/);assert.match(summary.textContent,/1 attempt with unknown cost/);
+});
