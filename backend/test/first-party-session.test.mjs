@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {handleSaasRoute} from '../src/saas-routes.js';
 import {proxyRequest} from '../../api/backend.mjs';
+const productionEnv={VERCEL_ENV:'production',VERCEL_TARGET_ENV:'production'};
 test('Worker callback moves to fixed frontend before touching OAuth state',async()=>{
   const env={CUSTOMER_APP_URL:'https://leadintel.ccgroup.lv/customer/',DB:{prepare(){throw new Error('State must not be consumed before bounce');}}};
   for(const provider of ['google','microsoft']){
@@ -15,7 +16,7 @@ test('first-party proxy forwards cookie, query, raw body, CSRF and idempotency w
   const response=await proxyRequest(request,async(url,options)=>{
     assert.equal(String(url),'https://leadintel-api.edgars-7e7.workers.dev/api/customer/state?workspace_id=one');assert.equal(options.redirect,'manual');assert.equal(options.headers.get('cookie'),'leadintel_session=fixture');assert.equal(options.headers.get('x-leadintel-first-party'),'1');assert.equal(options.headers.get('idempotency-key'),'fixture-id');assert.equal(options.headers.get('x-csrf-token'),'fixture-csrf');assert.equal(Buffer.from(options.body).toString(),'{"version":2}');
     return new Response('{"ok":true}',{headers:{'Set-Cookie':'leadintel_session=new-fixture; HttpOnly; Secure; SameSite=None; Path=/'}});
-  });
+  },productionEnv);
   assert.equal(response.headers.get('cache-control'),'no-store');assert.match(response.headers.get('set-cookie'),/HttpOnly/);assert.doesNotMatch(response.headers.get('set-cookie'),/Domain=/);
 });
 test('proxy cannot be turned into an arbitrary upstream or path traversal relay',async()=>{
@@ -24,5 +25,5 @@ test('proxy cannot be turned into an arbitrary upstream or path traversal relay'
   }
 });
 test('proxy passes logout cookie deletion unchanged',async()=>{
-  const response=await proxyRequest(new Request('https://leadintel.ccgroup.lv/api/backend.mjs?route=logout',{method:'POST'}),async()=>new Response('{"ok":true}',{headers:{'Set-Cookie':'leadintel_session=; Max-Age=0; HttpOnly; Secure; Path=/'}}));assert.match(response.headers.get('set-cookie'),/Max-Age=0/);
+  const response=await proxyRequest(new Request('https://leadintel.ccgroup.lv/api/backend.mjs?route=logout',{method:'POST'}),async()=>new Response('{"ok":true}',{headers:{'Set-Cookie':'leadintel_session=; Max-Age=0; HttpOnly; Secure; Path=/'}}),productionEnv);assert.match(response.headers.get('set-cookie'),/Max-Age=0/);
 });
