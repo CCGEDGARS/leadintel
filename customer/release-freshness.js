@@ -13,10 +13,11 @@ function notice(text='Update available. Save any open settings, then update to l
   }
   panel.querySelector('[data-release-message]').textContent=text;return panel;
 }
-async function backendLive(commit){
+async function backendLive(requiredCommit,releaseCommit,compatible){
+  const intermediate=Array.isArray(compatible)&&compatible.length<=64&&compatible.every(valid)?compatible:[];
   try{const url=new URL('/api/health',root.location.href);url.searchParams.set('check',String(Date.now()));
     const response=await root.fetch(url.href,{cache:'no-store',headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(10000)});
-    if(!response.ok)return false;const health=await response.json();return health?.status==='ok'&&health.release_sha===commit;
+    if(!response.ok)return false;const health=await response.json();return health?.status==='ok'&&(health.release_sha===requiredCommit||health.release_sha===releaseCommit||intermediate.includes(health.release_sha));
   }catch{return false;}
 }
 async function check(){
@@ -28,8 +29,10 @@ async function check(){
     if(!response.ok)return false;
     const release=await response.json();if(release.service!=='leadintel-customer'||!valid(release.commit))return false;
     // Offer the new page only once the backend it needs is live: when the manifest names the backend commit,
-    // the Worker must report that exact release (audit 7 Dec 2026, finding 7). Older manifests keep the old rule.
-    if(release.commit!==loaded&&valid(release.backend_commit)&&!await backendLive(release.backend_commit))return false;
+    // the Worker must report that backend source or the exact incoming app SHA (a redeploy can use the full app
+    // revision even if the last backend-changing commit is older), or a compatible intermediate revision
+    // proven by the build's first-parent history. Never accept an unrelated Worker release.
+    if(release.commit!==loaded&&valid(release.backend_commit)&&!await backendLive(release.backend_commit,release.commit,release.compatible_backend_commits))return false;
     available=release.commit===loaded?'':release.commit;
     if(available){notice();}else doc.getElementById('leadintel-release-notice')?.remove();
     return Boolean(available);
