@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-20 — Scout review must distinguish profile fit from buying evidence
+
+Backend CI for PR #1363 caught a missing explicit rule in the independent review prompt. Restore the ordinary-fit instruction without relaxing required project procurement evidence; cover both cases through native Companies review and the controlled Buyers handoff.
+
 ## 2026-12-17 — [Keep the open buyer card during idle startup checks](https://github.com/CCGEDGARS/leadintel/pull/1361)
 
 The previous batching test let seven replies finish together. Six unchanged or missing replies separated by the 250 ms window each rebuilt the page. A signed-in ten-company browser fixture also traced duplicate navigation renders, save acknowledgements replacing the buyer card and two expensive CRM save calls. The delayed save timer did not recheck workspace ownership. Repeat with staggered responses, a recovered buyer, a live job, a slow CRM detail, conflict resolution and an account switch. The remaining production timing must be measured after release.
