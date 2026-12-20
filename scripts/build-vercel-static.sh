@@ -49,9 +49,20 @@ if [[ -n "$backend_paths" ]]; then
     backend_sha="$candidate"; break
   done
 fi
+# A Worker may be redeployed from a later UI-only first-parent commit. Publish
+# compatible intermediate revisions only if the required backend commit is
+# actually reached in a bounded walk of the exact checked-out release.
+compatible_backend_commits=()
+if [[ -n "$backend_sha" && "$release_sha" == "$(git rev-parse HEAD 2>/dev/null || true)" ]]; then
+  intermediate=()
+  while IFS= read -r candidate; do
+    if [[ "$candidate" == "$backend_sha" ]]; then compatible_backend_commits=("${intermediate[@]}"); break; fi
+    if [[ "$candidate" != "$release_sha" ]]; then intermediate+=("$candidate"); fi
+  done < <(git rev-list --first-parent --max-count=65 HEAD 2>/dev/null || true)
+fi
 release_ref="${VERCEL_GIT_COMMIT_REF:-${GITHUB_REF_NAME:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || printf 'unknown')}}"
-node - "$release_sha" "$release_ref" "$backend_sha" > .vercel-static/release.json <<'NODE'
-const [commit, ref, backendCommit] = process.argv.slice(2);
+node - "$release_sha" "$release_ref" "$backend_sha" "${compatible_backend_commits[@]}" > .vercel-static/release.json <<'NODE'
+const [commit, ref, backendCommit, ...compatibleBackendCommits] = process.argv.slice(2);
 const fs = require('node:fs');
 const customerHtml = '.vercel-static/customer/index.html';
 fs.writeFileSync(customerHtml, fs.readFileSync(customerHtml, 'utf8').replace('__LEADINTEL_RELEASE_SHA__', commit));
@@ -61,7 +72,8 @@ const manifest = {
   ref,
   built_at: new Date().toISOString(),
   provenance: 'vercel-git',
-  ...(/^[a-f0-9]{40}$/.test(backendCommit || '') ? { backend_commit: backendCommit } : {})
+  ...(/^[a-f0-9]{40}$/.test(backendCommit || '') ? { backend_commit: backendCommit } : {}),
+  ...(compatibleBackendCommits.length ? { compatible_backend_commits: compatibleBackendCommits } : {})
 };
 process.stdout.write(JSON.stringify(manifest, null, 2) + '\n');
 NODE

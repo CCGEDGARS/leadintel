@@ -83,3 +83,26 @@ test('a sync conflict no longer deadlocks the update: navigation proceeds with l
  h2.context.LeadIntelWorkspacePersistence={hasUnsavedChanges:()=>true,saveWorkspace:async()=>false};
  assert.equal(await h2.api.update(),false);assert.equal(h2.navigation.length,0);
 });
+
+test('the exact incoming frontend commit also satisfies the Worker gate when redeployed after its last backend-changing commit',async t=>{
+ const h=harness();t.after(()=>h.dom.window.close());
+ const BACKEND='3'.repeat(40),UNRELATED='4'.repeat(40);
+ let worker=UNRELATED, status='ok';
+ h.context.fetch=async url=>({ok:true,json:async()=>String(url).includes('/api/health')?{service:'leadintel-api',status,release_sha:worker}:{service:'leadintel-customer',commit:NEW,backend_commit:BACKEND}});
+ assert.equal(await h.api.check(),false,'unrelated releases are not accepted');
+ worker=NEW;status='unavailable';assert.equal(await h.api.check(),false,'health status must still be ok');
+ status='ok';assert.equal(await h.api.check(),true,'the same application SHA is proven on both surfaces');
+ assert.equal(h.navigation.length,0,'the user still confirms reload');
+});
+
+test('the update accepts an intermediate frontend-only SHA explicitly verified by the release build',async t=>{
+ const h=harness();t.after(()=>h.dom.window.close());
+ const required='3'.repeat(40),compatible='4'.repeat(40),unknown='5'.repeat(40);
+ let worker=unknown,safeCommits=[compatible];
+ h.context.fetch=async url=>({ok:true,json:async()=>String(url).includes('/api/health')?{status:'ok',release_sha:worker}:{service:'leadintel-customer',commit:NEW,backend_commit:required,compatible_backend_commits:safeCommits}});
+ assert.equal(await h.api.check(),false,'did not accept another Worker merely because health is ok');
+ worker=compatible;
+ safeCommits=Array(65).fill(compatible);assert.equal(await h.api.check(),false,'malformed manifest provenance cannot authorize an intermediate SHA');
+ safeCommits=[compatible];assert.equal(await h.api.check(),true);
+ assert.equal(h.navigation.length,0);
+});
