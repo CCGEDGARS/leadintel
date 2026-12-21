@@ -1,3 +1,4 @@
+import {directoryRoutes,navigationLabel} from './scout-directory.js';
 import '../../customer/discovery-engine.js';
 import {scoutPublisher} from './scout-primary.js';
 import {scoutBillingHold} from './scout-discovery.js';
@@ -108,6 +109,12 @@ function rosterBody(body,candidate,own){
   if(hasHeading&&/^(?:vd|ceo|produktionschef|projektledare|verkstadschef|inköpschef) /iu.test(label)&&
     fold(label.slice(label.indexOf(' ')+1))===fold(own))return own;
   if(shortName&&fold(label)===fold(own+' AB'))return own;
+  // Publisher explicitly pairs its trading name and registered name.
+  // Never apply that equivalence elsewhere, including other legal headings.
+  if(shortName&&i>=lines.length-12&&/^© \d{4} \| /u.test(label)){
+   const pair=label.slice(9).split(' / ');
+   if(pair.length===2&&fold(pair[0])===fold(own)&&/^[\p{L}-]+(?: [\p{L}-]+){1,5} AB$/u.test(pair[1]))return own;
+  }
   return line;
  }).join('\n');
 }
@@ -119,11 +126,15 @@ function buyerPriority(person,candidate){
  const title=fold(person.title);
  const selected=Array.isArray(candidate.buyerRoles)?candidate.buyerRoles:[];
  const terms=selected.flatMap(role=>{
-  const aliases=D.localBuyerRoleAliases(role,candidate.market);
+  const swedish=/^(?:sweden|sverige)$/i.test(candidate.market||'');
+  const aliases=D.localBuyerRoleAliases(role,swedish?'Sweden':candidate.market);
+  if(swedish&&/workshop manager/i.test(role))aliases.push('Verkstadsansvarig');
+  if(swedish&&/procurement|purchas/i.test(role))aliases.push('Inköpare','Strategisk inköpare');
   if(/installation manager/i.test(role))aliases.push('Montagechef','Montageledare','Projekt- & Montageledning');
   if(/head of procurement/i.test(role))aliases.push('Inköpschef','Inköpsansvarig');
   return aliases;
  });
+ if(terms.some(t=>fold(t)===title)&&/^(?:inköp|procurement|purchasing)/iu.test(title))return -1;
  if(terms.some(t=>fold(t)===title))return 0;
  if(terms.some(t=>fold(t).length>3&&words(title).includes(words(t))))return 1;
  return 2;
@@ -160,6 +171,13 @@ export function scoutAllowedPage(page,candidate,record){
  const reason=page.scoutHold||scoutPageHold(page,candidate);
  if(reason){
   record?.(reason,page.url);
+  if(reason==='employer_conflict'&&!page.scoutHold&&page.sourceRead&&scoutEmployerPage(page.url,candidate.domain)){
+   const links=directoryRoutes(page,url=>scoutEmployerPage(url,candidate.domain));
+   // The official reader requires a nonempty body to traverse navigation.
+   // URL-only rows are never scoutFirstParty or staff/channel evidence.
+   if(links.length)return {url:page.url,sourceRead:false,scoutHold:reason,navigationOnly:true,
+    metadata:{sourceURL:page.url},links};
+  }
   return {url:page.url,sourceRead:false,scoutHold:reason,metadata:{sourceURL:page.url}};
  }
  return {...page,scoutFirstParty:true};
@@ -206,7 +224,7 @@ function linkedDirectory(page,domain){
 
 function publishedIdentity(person,candidate,pages){
  const name=fold(person.publicName||person.name),role=fold(person.title);
- if(name===role||/^(?:ny säljare|kontaktuppgifter|kontakta oss|ledning|medarbetare)$/u.test(role))return false;
+ if(navigationLabel(name)||navigationLabel(role)||name===role||/^(?:ny säljare|kontaktuppgifter|kontakta oss|ledning|medarbetare)$/u.test(role))return false;
  if(!D.hasFullBuyerName(person.publicName||person.name)||!role||historic.test(role)||fold(person.organization)!==fold(candidate.company)||
     name===fold(candidate.company)||person.identityStatus!=='confirmed'||D.buyerMarketEvidenceStatus(person,candidate)==='review')return false;
  const page=pages.get(person.publicNameUrl);
@@ -277,6 +295,16 @@ function publishedChannel(person,pages,field){
 
 // Reapply after every slice, including data supplied by search hits, a dossier
 // or a directory. Only fresh, same-employer pages can establish these fields.
+export function rankScoutStaff(people,candidate){
+ if(!/^(?:sweden|sverige)$/i.test(candidate.market||'')||!candidate.buyerRoles?.length)return people;
+ const scores=new Map(people.map(p=>[p,buyerPriority(p,candidate)]));
+ return [...people].sort((a,b)=>scores.get(a)-scores.get(b));
+}
+export function relevantScoutCount(candidate,reads){
+ const copy={...candidate,buyerDiscovery:null};
+ retainScoutBuyers(copy,reads);
+ return new Set(copy.people.filter(p=>buyerPriority(p,candidate)<2).map(p=>fold(p.publicName||p.name))).size;
+}
 export function retainScoutBuyers(candidate,reads,record){
  const originals=reads.filter(r=>r.scoutFirstParty&&r.sourceRead);
  const pages=new Map(originals.map(r=>[r.url,{...linkedDirectory(D.directoryHeadings(r,candidate.domain),candidate.domain),inactive:inactiveRoster(r.markdown)}]));
@@ -317,16 +345,12 @@ export function retainScoutBuyers(candidate,reads,record){
   }
   // Preserve unfamiliar occupations on a verified personal card. Unsupported
   // adjacent labels in long navigation menus have no such attribution.
-  if(candidate.market==='Sweden'&&!occupation.test(fold(copy.title))&&!copy.publicEmail&&!copy.publicPhone&&buyerPriority(copy,candidate)>0){
+  if(/^(?:sweden|sverige)$/i.test(candidate.market||'')&&!occupation.test(fold(copy.title))&&!copy.publicEmail&&!copy.publicPhone&&buyerPriority(copy,candidate)>0){
    record?.('role_or_employer_unconfirmed',copy.publicNameUrl);return [];
   }
   return [copy];
  });
- candidate.people=checked(candidate.people);
- if(candidate.market==='Sweden'&&candidate.buyerRoles?.length){
-  const scores=new Map(candidate.people.map(p=>[p,buyerPriority(p,candidate)]));
-  candidate.people.sort((a,b)=>scores.get(a)-scores.get(b));
- }
+ candidate.people=rankScoutStaff(checked(candidate.people),candidate);
  const discovery=candidate.buyerDiscovery;
  if(!discovery)return;
  for(const key of ['pool','companyContacts'])if(Array.isArray(discovery[key]))discovery[key]=checked(discovery[key]);
