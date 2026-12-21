@@ -70,3 +70,63 @@ test('company links independently work when the index is unavailable and are rev
  assert.doesNotMatch(ui.render({...saved,company:'New AB'}),/Eva Lind/);
  assert.deepEqual(saved.people,[]);
 });
+import {publicationIndex} from '../src/scout-review-pass.js';
+import {scoutAllowedPage} from '../src/scout-buyer-evidence.js';
+test('unavailable index pauses only this workspace, expires and never serves another result',async()=>{
+ const signal=new AbortController().signal;
+ let calls=0;
+ const index=async q=>{calls++;if(q==='bad')throw Error('Public web index unavailable. Company sources were checked.');return [q]};
+ await assert.rejects(publicationIndex('w','bad',signal,index,100),{code:'SCOUT_INDEX_PAUSED'});
+ await assert.rejects(publicationIndex('w','later',signal,index,200),{code:'SCOUT_INDEX_PAUSED'});
+ assert.deepEqual(await publicationIndex('other','open',signal,index,200),['open']);
+ assert.deepEqual(await publicationIndex('w','fresh',signal,index,120101),['fresh']);
+ assert.equal(calls,3);
+});
+test('domain-backed standalone Danish employer names cannot authorize another subsidiary',()=>{
+ const candidate={domain:'examplesteel.dk',market:'Denmark',company:'Example Steel'};
+ const page={url:'https://examplesteel.dk/kontakt-os/',sourceRead:true,markdown:'Example Steel A/S\n#### Eva Lind\nProjektleder'};
+ assert.equal(scoutAllowedPage(page,candidate).scoutFirstParty,true);
+ for(const heading of ['West Example Steel A/S','Example Steel ApS','Example Steel Service A/S']){
+  assert.equal(scoutAllowedPage({...page,markdown:page.markdown+'\n'+heading},candidate).scoutHold,'employer_conflict');
+ }
+ assert.equal(scoutAllowedPage({...page,url:'https://other.dk/'},{...candidate,domain:'other.dk'}).scoutHold,'employer_conflict');
+});
+test('contact headings format bold Norwegian manager labels after employer checks',()=>{
+ const candidate={domain:'example.no',market:'Norway',company:'Example Steel AS'};
+ const page={url:'https://example.no/kontakt-oss/',sourceRead:true,markdown:'EXAMPLE Steel AS\n**Eva Lind:** Prosjektleder/Ingeniør\neva@example.no'};
+ const accepted=scoutAllowedPage(page,candidate);
+ assert.match(accepted.markdown,/#### Eva Lind\nProsjektleder\/Ingeniør/);
+ assert.ok(page.markdown.includes('**Eva Lind:**'));
+ assert.equal(scoutAllowedPage({...page,markdown:page.markdown+'\nExample Service AS'},candidate).scoutHold,'employer_conflict');
+});
+test('Danish repeated staff require matching printed channels, role and heading',()=>{
+ const candidate={domain:'examplesteel.dk',market:'Denmark',company:'Example Steel A/S'};
+ const card='#### Eva Lind\nProjektleder\n[22 33 44 55](tel:+45%2022%2033%2044%2055)\n[eva@examplesteel.dk](mailto:eva@examplesteel.dk)';
+ const count=other=>scoutAllowedPage({url:'https://examplesteel.dk/kontakt-os/',sourceRead:true,markdown:'Example Steel A/S\n'+card+'\n#'+other},candidate).markdown.match(/Eva Lind/g).length;
+ assert.equal(count(card),1);
+ for(const other of [card.replace('Projektleder','Indkøbschef'),card.replaceAll('eva@','el@'),card.replace('2055','2066'),card+'\n## Tidligere ledelse'])assert.equal(count(other),2);
+});
+import {memberLinks,associationIndex} from '../src/scout-associations.js';
+test('public directory selects only published paths and does not cache buyer-specific results',async()=>{
+ const root=associationIndex('Sweden','steel fabrication'),signal=new AbortController().signal;
+ assert.equal(associationIndex('Sweden','software'),'');
+ assert.equal(associationIndex('Germany','steel'),'');
+ let reads=0;
+ const read=async u=>{reads++;assert.equal(root,u);return {data:{metadata:{sourceURL:root},links:[root+'exempel-ab/',root+'other-brand/',root+'exempel/?session=private',root+'exempel/secret/',root+'exempels/', 'https://other.example/exempel/']}}};
+ assert.deepEqual(await memberLinks(root,c,read,signal,1000),[root+'exempel-ab/']);
+ assert.deepEqual(await memberLinks(root,{company:'Other Brand'},read,signal,2000),[root+'other-brand/']);
+ assert.equal(reads,1);
+ await memberLinks(root,c,read,signal,700000);assert.equal(reads,2);
+});
+test('a failed directory pauses only that public route, expires and ignores user cancellations',async()=>{
+ const root=associationIndex('Denmark','steel');
+ let hits=0;
+ const read=async()=>{hits++;throw Error('unavailable')};
+ const run=(time,signal=new AbortController().signal)=>memberLinks(root,c,read,signal,time);
+ await assert.rejects(run(100,AbortSignal.abort()),/unavailable/);
+ await assert.rejects(run(200),/unavailable/);
+ await assert.rejects(run(300),/temporarily/);
+ assert.equal(hits,2);
+ await assert.rejects(run(120201),/unavailable/);
+ assert.equal(hits,3);
+});

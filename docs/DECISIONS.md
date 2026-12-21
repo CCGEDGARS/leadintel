@@ -194,3 +194,6 @@ Personal email templates remain in the Messages Script Library. Radar stores ref
 
 ## 2026-12-21 — [Scout market and publication review](project-state/2026-12-21-scout-23.md)
 Use the market for search vocabulary and preserve source spelling. Review leads never authorize contacts or sending. Reuse the existing approved recovery allowance, never buy an extra external search. Isolated overlap with the buyer runner, dossier display, aliases and logs approved by Edgars on the Scout 2.3 branch.
+
+### 2026-12-21 • Scout 2.3 Nordic source handling
+Allow tightly scoped first-party formatting variants. Require matching name, role and contact evidence to collapse repeated staff cards. Retain separate-employer gates. Pause blocked publication lookup for 120 seconds per workspace on this worker. For relevant steel and fabrication offers, consult fixed Nordic association indexes within the existing time budget. Cache only public paths for ten minutes. Membership can route a read but cannot establish a buyer relationship. Keep Firecrawl fallback policy unchanged. No schema change. Reverting this follow-up restores the previous gates.

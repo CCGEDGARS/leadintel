@@ -144,10 +144,50 @@ function buyerPriority(person,candidate){
 // A shared domain is not a legal employer. Conservatively hold a roster when
 // the same page also assigns staff to another legal entity. Do not copy that
 // roster into a second parser or a model prompt. The read task keeps the original.
+// Treat a Danish short name as a legal name only for this check, with an
+// exact domain brand and an independently printed, unambiguous legal heading.
+function printedEmployer(body,c){
+ const name=compact(c.company);
+ if(!/^(?:denmark|danmark|dk)$/i.test(c.market)||name.length<6||/\b(?:AS|A\/S|ApS)$/i.test(name))return name;
+ const brand=fold(name).replace(/[ -]/g,'');
+ if(brand+'.dk'!==fold(c.domain))return name;
+ const headings=new Set(body.split(/\r?\n/).map(line=>fold(plainLabel(line))));
+ const matches=[' A/S',' ApS'].map(s=>name+s).filter(n=>headings.has(fold(n)));
+ return matches.length===1?matches[0]:name;
+}
+// Some Danish directories repeat a card in department and company grids.
+// Only collapse complete copies under headings, before verifying any fields.
+function repeatedCards(page,c){
+ if(!/^(?:denmark|danmark|dk)$/i.test(c.market)||!/^\/kontakt(?:-os)?\/?$/i.test(new URL(page.url).pathname))return page;
+ const lines=page.markdown.split(/\r?\n/),seen=new Set(),omit=new Set();
+ if(lines.some(l=>historic.test(plainLabel(l))))return page;
+ for(let i=0;i+3<lines.length;i++){
+  const name=lines[i].match(/^#{2,5}\s+([\p{Lu}][\p{L}’-]+(?: [\p{Lu}][\p{L}’-]+){1,3})\s*$/u)?.[1];
+  if(!name||!D.hasFullBuyerName(name)||!/(?:projektleder|produktionschef|indkøbschef|værkfører)/iu.test(lines[i+1]))continue;
+  const phone=lines[i+2].trim().replace(/%20/g,' ').match(/^\[([+\d ()-]+)\]\(tel:([+\d ()-]+)\)$/);
+  const number=v=>v.replace(/\D/g,'').replace(/^45(?=\d{8}$)/,'');
+  const mail=lines[i+3].trim().match(/^\[([^\s@]+@[^\s@\]]+)\]\(mailto:\1\)$/i);
+  if(!phone||number(phone[1]).length!==8||number(phone[1])!==number(phone[2])||!mail||!D.validResearchEmail(mail[1],c.domain))continue;
+  const id=JSON.stringify([name,lines[i+1],number(phone[1]),fold(mail[1])]);
+  if(seen.has(id))for(let j=i;j<i+4;j++)omit.add(j);
+  seen.add(id);
+ }
+ return omit.size?{...page,markdown:lines.map((l,i)=>omit.has(i)?'#':l).join('\n')}:page;
+}
+
+// Project only the formatting of a bold staff label on published Norwegian
+// contact pages, after the employer gate. Keep the saved source untouched.
+function staffLayout(page,c){
+ if(!/^(?:norway|norge|no)$/i.test(c.market)||!/^\/kontakt(?:-oss)?\/?$/i.test(new URL(page.url).pathname))return page;
+ const markdown=page.markdown.replace(/^\*\*(\p{Lu}[\p{L}’-]+(?: \p{Lu}[\p{L}’-]+){1,3}):\*\*[ \t]*(?:\r?\n[ \t]*)?((?:Prosjektleder|Produksjonsleder|Innkjøpssjef|Verksmester)(?:\s*\/\s*[\p{L}-]+)?)\s*$(?=\s*[^\n]*@)/gmu,
+  (all,name,role)=>D.hasFullBuyerName(name)?'#### '+name+'\n'+role.trim():all);
+ return markdown===page.markdown?page:{...page,markdown};
+}
+
 export function scoutPageHold(page,candidate){
  if(!page?.sourceRead||!page.markdown||!scoutEmployerPage(page.url,candidate.domain))return 'unread_or_external';
  const original=String(page.markdown).slice(0,60000);
- const own=compact(candidate.company);
+ const own=printedEmployer(original,candidate);
  if(!own)return 'unread_or_external';
  const body=rosterBody(original,candidate,own);
  // A legal suffix in a roster heading is meaningful even in lower case.
@@ -163,7 +203,10 @@ export function scoutPageHold(page,candidate){
    if(legalHeading.test(text)&&fold(text)!==fold(own)&&fold(text.replace(rosterCaption,''))!==fold(own))return 'employer_conflict';
   }
  }
- const others=compact(body).replaceAll(own,' ').replaceAll(own.toUpperCase(),' ');
+ // Strip case variants of the same complete legal name only after the
+ // heading checks above. A different subsidiary still invalidates the page.
+ const literal=own.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+ const others=compact(body).replace(new RegExp('(?<![\\p{L}\\d-])'+literal+'(?![\\p{L}\\d-])','giu'),' ');
  const count=(others.match(entity)||[]).length;
  if(count)return 'employer_conflict';
  return '';
@@ -181,7 +224,7 @@ export function scoutAllowedPage(page,candidate,record){
   }
   return {url:page.url,sourceRead:false,scoutHold:reason,metadata:{sourceURL:page.url}};
  }
- return {...page,scoutFirstParty:true};
+ return {...staffLayout(repeatedCards(page,candidate),candidate),scoutFirstParty:true};
 }
 
 // Some contact grids repeat one linked profile in multiple departments

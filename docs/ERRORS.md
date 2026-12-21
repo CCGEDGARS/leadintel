@@ -203,3 +203,10 @@ The original Radar browser test started with a template already in the earlier l
 
 ## 2026-12-21 — [Scout publication discovery](project-state/2026-12-21-scout-23.md)
 The buyer reader intentionally holds off-domain evidence and its directory rescue fell back to English outside Sweden. External evidence could not survive for review. Keep official verification strict and separate publication leads. A staging index refusal is incomplete coverage, never proof that no people exist.
+
+### 2026-12-21 • Scout Nordic recovery and blocked searches
+A public index returned challenge responses for publication discovery. Repeating the query produced no evidence. Track unavailable searches separately from successful reads and pause repeated requests per worker and workspace. Varia staff rows used bold labels and a differently capitalized employer. Randers used a legal suffix and repeated department cards. Regression fixtures cover employer conflicts, repeated cards, deadlines, cache isolation and public route selection. Keep the buyer gap open where a source cannot be read or attributed.
+
+The hosted Companies journey timed out on network idle after load. Opening immediately also raced initialization locally. Bound the settling wait and require the authenticated modules and visible Companies panel. Two consecutive local runs passed including save and reopen.
+
+The first follow-up measured 16 network attempts including redirects to the Danish index and a 73.339 s market run. The positive cache alone did not help a failing route. Pause failed public routes for two minutes and exclude caller cancellations. Test expiry and cancellation independently.

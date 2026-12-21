@@ -516,7 +516,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      const purchasingOnly=input.roles?.length&&input.roles.every(r=>/^(?:Executive leadership|.*(?:procurement|purchasing).*)$/i.test(r));
      if(!evidence.some(p=>p.scoutHold==='publisher_refused')&&relevantScoutCount(candidate,acquiredRows)<(purchasingOnly?1:3)){
       const review=await scoutReviewPass({...candidate,buyerRoles:input.roles?.length?input.roles:candidate.buyerRoles},{
-       task,signal:controller.signal,interrupt:sliceEnds,publicIndex:services.publicIndex,evidence,publications});
+       task,signal:controller.signal,interrupt:sliceEnds,workspaceId:row.workspace_id,offers:input.profile.priorityOffers,publicIndex:services.publicIndex,evidence,publications});
       candidate.buyerDiscovery={...candidate.buyerDiscovery,scoutReview:review};
       if(review.failed&&!diagnostics.some(d=>d.code==='scout_publication_gap'))
        diagnostics.push({phase,code:'scout_publication_gap',reason:'Some public sources were unavailable. Company evidence was retained.',at:new Date().toISOString()});
