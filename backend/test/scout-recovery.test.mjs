@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {recoverCards,recoveryRoute,learnOutcome} from '../src/scout-recovery.js';
+import {scoutAllowedPage,relevantScoutCount} from '../src/scout-buyer-evidence.js';
+import {rememberedRoutes} from '../src/scout-coverage.js';
+import {buyerJobsFixture,workspaceId,foreignWorkspaceId} from './buyer-research-jobs-fixture.mjs';
+const c={company:'Example GmbH',domain:'example.de',market:'Germany',crmId:'abc',buyerRoles:['Head of Procurement','Production Manager'],people:[]};
+const base='https://example.de/',url=base+'de/einkauf',staff=base+'mitarbeiter';
+const body='# Example GmbH\n## Ihre Ansprechpersonen im Einkauf\n**Zentraler Einkauf**\nEva Lind\ninfo@example.de\n**Direktion Süd**\nPer Holm';
+const page=(markdown=body)=>scoutAllowedPage({markdown,url,sourceRead:true},c);
+test('under-target role-first repair keeps only the exact published function and no inherited channel',()=>{
+ const p=page(),people=recoverCards(c,[p]);
+ assert.deepEqual(people.map(x=>[x.name,x.title,x.publicEmail]),[['Eva Lind','Zentraler Einkauf',undefined]]);
+ assert.equal(relevantScoutCount({...c,people},[p]),1);
+ assert.deepEqual(recoverCards({...c,people},[p]),[]);
+ assert.deepEqual(recoverCards({...c,buyerRoles:['Installation Manager']},[p]),[]);
+ const q=page('# Example GmbH\n#### Ansprechpartner\n**Einkauf**\nEva Lind\n**Produktionsleitung**\nJan Berg');
+ assert.equal(recoverCards(c,[q]).length,2);
+});
+test('failed employer, stale, duplicate, job offer, ambiguous or unread cards stay out',()=>{
+ for(const b of [body+'\nOther GmbH',body.replace('## Ihre','## Ehemalige\n## Ihre'),body+'\nEva Lind',body.replace('Eva Lind','Unser Team'),body.replace('Ihre Ansprechpersonen im Einkauf','Stellenangebote')])assert.deepEqual(recoverCards(c,[page(b)]),[]);
+ for(const p of [{...page(),sourceRead:false},{...page(),url:'https://other.de/einkauf'},{...page(),scoutHold:'publisher_refused'}])assert.deepEqual(recoverCards(c,[p]),[]);
+});
+test('recovery uses only published safe routes in remaining slots and demotes failures',()=>{
+ const home={url:base,scoutFirstParty:true,sourceRead:true,links:[staff,url,base+'team?token=1','https://other.de/team']};
+ const run=(tasks=[],memory=new Map())=>recoveryRoute(c,[home],tasks,memory);
+ assert.equal(run(),url);
+ assert.equal(run([base,url]),staff);
+ assert.equal(run([base,url,staff]),undefined);
+ assert.equal(run([],new Map([['procurement',-1]])),staff);
+ assert.equal(recoveryRoute(c,[home,{scoutHold:'publisher_refused'}],[],new Map()),undefined);
+ assert.equal(recoveryRoute(c,[{...home,sourceRead:false}],[],new Map()),undefined);
+});
+test('learn only from scoped, completed evidence on reopening and disregard changed roles',async t=>{
+ const {DB,users}=await buyerJobsFixture(t);
+ const row={workspace_id:workspaceId,id:'next',domain:c.domain};
+ const event={code:'scout_recovery_v1',before:0,after:1,kind:'procurement',read:true};
+ const prior={...c,people:recoverCards(c,[page()])};
+ DB.raw.prepare(`INSERT INTO buyer_research_jobs(id,workspace_id,requested_by,session_hash,domain,context_key,input_json,result_json,status,diagnostic_json)
+ VALUES('old',?,?,?,?,'x',?,?,'needs_review',?)`).run(workspaceId,users.owner.id,users.owner.sessionTokenHash,c.domain,JSON.stringify({candidate:c,scoutCompanyListId:'l'}),JSON.stringify(prior),JSON.stringify([event]));
+ const read=async(r=row,who=c)=>{const m=new Map();await rememberedRoutes(DB,r,who,m);return [...m];};
+ assert.deepEqual(await read(),[]);
+ DB.raw.prepare("INSERT INTO buyer_research_tasks(job_id,task_key,kind,request_value,status,result_json) VALUES('old','k','read',?,'complete',?)").run(url,JSON.stringify({url,sourceRead:true}));
+ assert.deepEqual(await read(),[['procurement',1]]);
+ assert.deepEqual(await read({...row,workspace_id:foreignWorkspaceId}),[]);
+ for(const diff of [{crmId:'other'},{market:'Austria'},{buyerRoles:['Production Manager']}])assert.deepEqual(await read(row,{...c,...diff}),[]);
+ const m=new Map();
+ learnOutcome(m,c,c,[{...event,after:0}],new Set([url]));
+ learnOutcome(m,c,prior,[event],new Set([url]));
+ assert.equal(m.get('procurement'),-1);
+});
+import {learningWindow} from '../src/scout-recovery.js';
+test('prefer learned strategies only while below target, without adding slots',()=>{
+ const pending=[{url:base+'kontakt'},{url:staff},{url}];
+ assert.equal(learningWindow(pending,3,c,new Map()),1);
+ assert.equal(pending[0].url,url);
+ assert.equal(learningWindow(pending,2,c,new Map([['procurement',-1],['staff',1]])),1);
+ assert.equal(pending[0].url,staff);
+ assert.equal(learningWindow(pending,0,c,new Map([['staff',1]])),0);
+ assert.equal(pending.length,3);
+});
+import {finishRecovery} from '../src/scout-recovery.js';
+test('matching localized copies count once, conflicting titles and later rejected identities cannot earn credit',()=>{
+ const first=page(),copy={...first,url:base+'einkauf'};
+ const people=recoverCards(c,[first,copy]);
+ assert.equal(people.length,1);
+ assert.deepEqual(recoverCards(c,[first,{...copy,markdown:body.replace('Zentraler Einkauf','Produktionsleitung')}]),[]);
+ const e={before:0,target:3};
+ finishRecovery(e,{...c,people},[first]);
+ assert.equal(e.after,1);
+ finishRecovery(e,{...c,people},[{...first,scoutFirstParty:false}]);
+ assert.equal(e.after,0);
+ assert.doesNotMatch(JSON.stringify(e),/Eva|example/);
+});
+test('serialized job roles and role lists give the same target and learned ranking',()=>{
+ const job={...c,buyerRoles:'Production Manager; Head of Procurement'};
+ const pages=[page()],people=recoverCards(job,pages);
+ assert.equal(relevantScoutCount({...job,people},pages),1);
+ const memory=new Map();
+ learnOutcome(memory,c,{...job,people},[{code:'scout_recovery_v1',before:0,after:1,kind:'procurement',read:true}],new Set([url]));
+ assert.equal(memory.get('procurement'),1);
+});

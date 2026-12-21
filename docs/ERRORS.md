@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-21 — [Scout below-target recovery](project-state/2026-12-21-scout-recovery.md)
+
+A late retry could never reach procurement once the official reader exhausted its allowance. Locale variants of one roster conflicted on repeat. Saved roles were a semicolon-separated string while the priority check expected a list. Reserve a slot within the existing queue, deduplicate identical verified evidence and test role formats and history isolation.
+
 ## 2026-12-21 — [Norway employer attribution](project-state/2026-12-21-scout-subsidiaries.md)
 
 A mixed directory withheld every staff card even with explicit employer headings. Keep scoped staff in review only. Reject historical and duplicate evidence, mismatched phones and unrelated domains. City matches remain unconfirmed. Regression coverage in scout-subsidiary.test.mjs.

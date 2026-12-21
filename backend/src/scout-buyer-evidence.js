@@ -125,8 +125,14 @@ function rosterBody(body,candidate,own){
 const occupation=/grundare|smed|mekaniker|operatör|rådgivare|revisor|konsulent|samordning|snickare|elektriker|montage|assistent|teknolog|läkare|jurist|strateg|koordinator|planerare|förman|chef|ledare|ledning|ansvarig|inköp|sälj|ingenjör|tekniker|montör|specialist|samordnare|direktör|ekonom|ägare|konstruktör|konsult|administrat|arbetsled|svets|beredare|beräkna|controller|manager|officer|director|engineer|president|founder|owner|sales|purchas|buyer|supervisor|foreman|head of|^(?:vd|ceo|cfo|coo|cto|cio|cpo|hr)$/iu;
 function buyerPriority(person,candidate){
  const title=fold(person.title);
- const selected=Array.isArray(candidate.buyerRoles)?candidate.buyerRoles:[];
+ const selected=Array.isArray(candidate.buyerRoles)?candidate.buyerRoles:
+  /^(germany|deutschland|de)$/i.test(candidate.market)?String(candidate.buyerRoles||'').split(/[;,]/).map(s=>s.trim()).filter(Boolean):[];
  const terms=localRoles(candidate).concat(selected.flatMap(role=>{
+  if(/^(germany|deutschland|de)$/i.test(candidate.market)){
+   const terms=D.localBuyerRoleAliases(role,candidate.market);
+   if(/procure|purchas|einkauf|sourcing/i.test(role))terms.push('Zentraler Einkauf','Einkauf','Einkaufsleitung');
+   return terms.concat(terms.filter(t=>/leiter$/i.test(t)).flatMap(t=>[t+'in',t.slice(0,-2)+'ung']));
+  }
   const swedish=/^(?:sweden|sverige)$/i.test(candidate.market||'');
   const aliases=D.localBuyerRoleAliases(role,swedish?'Sweden':candidate.market);
   if(swedish&&/workshop manager/i.test(role))aliases.push('Verkstadsansvarig');

@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-21 — [Scout below-target recovery](project-state/2026-12-21-scout-recovery.md)
+
+Learn bounded page-category preferences from scoped job receipts. Record misses without changing source criteria, company scores or paid permissions. Keep the three-person operational target distinct from frozen benchmark results.
+
 ## 2026-12-21 — [Norway employer attribution](project-state/2026-12-21-scout-subsidiaries.md)
 
 Retain the original parent-company scoring rules. Present related employers separately with source links. Keep city-based inferences out of outreach and suppress their channels. No paid calls or migration.

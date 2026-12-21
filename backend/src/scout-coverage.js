@@ -1,12 +1,13 @@
+import {learnOutcome} from './scout-recovery.js';
 import {norwegianStaffUrl} from './scout-directory.js';
 import {readBuyerCheckpoint} from './buyer-checkpoint.js';
 import {scoutEmployerPage,retainScoutBuyers} from './scout-buyer-evidence.js';
 
 // Existing job checkpoints own the history. Only return public routes that
 // the same employer previously published and a completed task actually read.
-export async function rememberedRoutes(db,row,candidate){
+export async function rememberedRoutes(db,row,candidate,memory=new Map()){
  if(!candidate.crmId||row.domain!==candidate.domain)return [];
- const previous=await db.prepare(`SELECT id,result_json FROM buyer_research_jobs
+ const previous=await db.prepare(`SELECT id,result_json,diagnostic_json FROM buyer_research_jobs
   WHERE workspace_id=? AND domain=? AND id<>? AND status IN ('complete','needs_review')
   AND updated_at BETWEEN datetime('now','-30 days') AND CURRENT_TIMESTAMP
   AND json_extract(input_json,'$.candidate.crmId')=? AND json_extract(input_json,'$.candidate.company')=?
@@ -24,6 +25,9 @@ export async function rememberedRoutes(db,row,candidate){
    if(t.status==='complete'&&t.ok&&t.url===t.request_value)successful.add(t.url);
    else if(!scores.has(t.request_value))failed.add(t.request_value);
   }
+  let past=[];
+  try{past=JSON.parse(previousJob.diagnostic_json||'[]');}catch{}
+  learnOutcome(memory,candidate,prior,past,successful);
   for(const person of prior.people||[]){
    const url=person.publicNameUrl;
    if(!successful.has(url)||failed.has(url)||!scoutEmployerPage(url,row.domain)||/[?#]/.test(url)||url.length>350)continue;

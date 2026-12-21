@@ -4223,7 +4223,9 @@
         // Navigation serves the contact objective, not an exhaustive site crawl.
         // Targeted searches and retained-person seeds enter independently below.
         const localStaff=scoutWindow&&official(link.url)&&/\/(?:tilsette|medarbeidere|medarbeidarar|kontaktpersoner|kontaktpersonar|(?:vare|vaare)-ansatte)\/?$/i.test(u.pathname);
-        if(!localStaff&&!contactNavigation(link.url,link.label))continue;
+        const localBuying=scoutWindow&&/^(?:germany|deutschland|de)$/i.test(candidate.market)&&official(link.url)&&
+          !u.search&&!u.hash&&/\/(?:einkauf|beschaffung|ansprechpartner|ansprechpersonen|kontakt-neu|mitarbeiter)(?:\.php|\.html?)?\/?$/i.test(u.pathname);
+        if(!localStaff&&!localBuying&&!contactNavigation(link.url,link.label))continue;
         if(official(link.url))add(link.url);
         else if(contactDestination(link.url,link.label))add(link.url,{url:link.url,kind:'company_linked',linkedFrom:row.url,linkQuote:'['+(link.label||'Company-linked document')+']('+link.url+')'});
       }
