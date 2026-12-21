@@ -226,7 +226,7 @@
     primary=button('view','View progress');
     if(!list.taskOwned)more=button('pause','Pause');
    }else{
-    if(!snapshot&&!list.taskOwned){
+    if(!snapshot&&!list.taskOwned&&!list.progress.scoutHold&&!list.progress.scoutExhausted){
      if(count>0&&count<200)primary=button('adjust','Adjust');
      else if(!count&&list.status!=='complete')primary=button('resume','Resume');
     }
@@ -534,6 +534,11 @@
  // When a provider refused, the panel names it, says what happened and what to do. The server keeps who refused and
  // how (`failureCause`); every other stop keeps the server's own sentence.
  function causeText(l,active){
+  if(l.progress.scoutHold){
+   const lv=root.LeadIntelContentLanguage?.workspaceContentLanguage?.()==='lv';
+   if(l.progress.scoutHold==='scout_quota')return lv?'Sasniegts pakalpojuma sniedzēja limits. Saglabātie rezultāti ir pieejami. Pirms jaunas meklēšanas pārbaudiet limitu.':'The provider reported a quota limit. Your matches are retained. Check the limit before starting another search.';
+   return lv?'Nav saņemts izmaksu apstiprinājums. Saglabātie rezultāti ir pieejami. Pirms jaunas meklēšanas pārbaudiet izmaksas.':'The provider charge is unconfirmed. Your matches are retained. Verify the charge before starting another search.';
+  }
   if(l.failureCode==='research_spend')return 'Normal cost checkpoint, not an error: this run has used its approved AI reasoning budget. Approve $5 more to continue; found matches and completed checks are kept.';
   const c=l.failureCause,p=c?.provider;if(!p)return '';
   const diagnostic=[c.status&&'error '+c.status,c.code].filter(Boolean).join(' · ');
@@ -647,6 +652,13 @@
  // criteria, from this list's own checks, and one button that adds the next best-scored leads to the ranking.
  const ADD_STEP=10;
  function poolHtml(l,active){
+  if(l.progress.scoutExhausted){
+   const lv=root.LeadIntelContentLanguage?.workspaceContentLanguage?.()==='lv';
+   return '<p class="people-note" data-cl-scout-incomplete>'+(lv?
+    'Meklēšana ir beigusies. Tirgus pārklājums nav zināms. Lai meklētu vēl, precizējiet kritērijus un sāciet jaunu sarakstu.':
+    'The search ended with incomplete coverage. The size of the market is unknown. Refine the criteria to start a new list.')+'</p>';
+  }
+  if(l.progress.scoutHold)return '';
   const p=M.leadPool?.(l);if(!p)return '';
   const range=p.openEnded?p.low+'+':p.low===p.high?'~'+p.low:'~'+p.low+'–'+p.high;
   const figure=p.state==='early'?'<strong>'+p.found+' found so far</strong> · too early to estimate the pool':p.state==='exhausted'?'<strong>Likely reached the end</strong> · '+p.found+' '+(p.found===1?'lead':'leads')+' found; the search ran out of new sources for these criteria':'<strong>'+range+'</strong> potential leads match these criteria';
@@ -663,7 +675,14 @@
   return '<section class="cl-pool" data-pool-state="'+p.state+'" aria-label="Lead pool estimate"><div class="cl-pool-copy"><span class="eyebrow">Lead pool · estimate</span><p class="cl-pool-figure">'+figure+'</p><p class="cl-pool-basis">'+basis.join(' · ')+'</p><p class="cl-pool-note">'+note+'</p></div>'+action+'</section>';
  }
  function rankedCompanyRow(r,rank,active,fresh){
-  const evidence=r.matches.map(m=>'<p><strong>'+esc((m.kind==='profile'?'Profile: ':m.kind==='signal'?'Buying signal: ':'')+m.name)+'</strong>'+matchScore(m)+'</p><p>'+esc(m.reason)+'</p><blockquote>'+esc(m.quote)+'</blockquote><a href="'+esc(m.url)+'" target="_blank" rel="noopener noreferrer">Source'+(m.date?' · '+esc(m.date):'')+' ↗</a>'+(m.referenceName?'<p>Similar to '+esc(m.referenceName)+': '+esc(m.referenceQuote)+(m.referenceUrl?' <a href="'+esc(m.referenceUrl)+'" target="_blank" rel="noopener noreferrer">Reference source ↗</a>':'')+'</p>':'')).join('')+(r.profileMatches?.some(m=>m.opportunityUrl)?r.profileMatches.filter(m=>m.opportunityUrl).map(m=>'<p>Opportunity: '+esc(m.opportunityTitle)+' <a href="'+esc(m.opportunityUrl)+'" target="_blank" rel="noopener noreferrer">Saved opportunity source ↗</a></p>').join(''):'')+(r.quality?'<p>Evidence review: '+esc(r.quality.reason)+'</p>':'<p>Earlier evidence policy; no separate review was recorded.</p>')+(r.commercialFit?'<p>Commercial fit: '+esc(r.commercialFit.reason)+'</p>':'')+targetHtml(r)+'<p>Checked '+esc(new Date(r.checkedAt).toLocaleString())+'</p>';
+  const translation=match=>{
+   const notes=r.audit?.readingTranslations;
+   const note=Array.isArray(notes)&&notes.find(n=>n?.basis==='display_only'&&n.language==='en'&&n.quote===match.quote&&n.url===match.url);
+   if(!note?.text)return '';
+   const label=root.LeadIntelContentLanguage?.workspaceContentLanguage?.()==='lv'?'Tulkojums angļu valodā':'English translation';
+   return '<p data-cl-translation><small>'+label+'</small> <span lang="en">'+esc(note.text)+'</span></p>';
+  };
+  const evidence=r.matches.map(m=>'<p><strong>'+esc((m.kind==='profile'?'Profile: ':m.kind==='signal'?'Buying signal: ':'')+m.name)+'</strong>'+matchScore(m)+'</p><p>'+esc(m.reason)+'</p><blockquote>'+esc(m.quote)+'</blockquote>'+translation(m)+'<a href="'+esc(m.url)+'" target="_blank" rel="noopener noreferrer">Source'+(m.date?' · '+esc(m.date):'')+' ↗</a>'+(m.referenceName?'<p>Similar to '+esc(m.referenceName)+': '+esc(m.referenceQuote)+(m.referenceUrl?' <a href="'+esc(m.referenceUrl)+'" target="_blank" rel="noopener noreferrer">Reference source ↗</a>':'')+'</p>':'')).join('')+(r.profileMatches?.some(m=>m.opportunityUrl)?r.profileMatches.filter(m=>m.opportunityUrl).map(m=>'<p>Opportunity: '+esc(m.opportunityTitle)+' <a href="'+esc(m.opportunityUrl)+'" target="_blank" rel="noopener noreferrer">Saved opportunity source ↗</a></p>').join(''):'')+(r.quality?'<p>Evidence review: '+esc(r.quality.reason)+'</p>':'<p>Earlier evidence policy; no separate review was recorded.</p>')+(r.commercialFit?'<p>Commercial fit: '+esc(r.commercialFit.reason)+'</p>':'')+targetHtml(r)+'<p>Checked '+esc(new Date(r.checkedAt).toLocaleString())+'</p>';
   const breakdown=r.fitScore===undefined?'':'<p>Profile fit '+esc(r.fitScore)+'/90 · Signal bonus +'+esc(r.signalBonus)+'/10</p>';
   return `<tr>
    <td><div class="cl-ranked-name"><span class="cl-rank" aria-label="Rank ${rank}">${rank}</span><div><strong>${esc(r.company)}</strong>${fresh?'<span class="cl-new" title="Added by the latest search">New</span>':''}<a href="${esc(r.website)}" target="_blank" rel="noopener noreferrer">${esc(r.domain)} ↗</a></div></div></td>
@@ -695,7 +714,7 @@
    else if(root.localStorage.getItem(activeKey())===l.id)root.localStorage.removeItem(activeKey());
   }catch{/* Storage may be disabled. */}
   // A list that used its allowance is paused, not broken: it says what it found and offers to go on.
-  const paused=l.status==='incomplete'&&!l.progress.runToTarget&&l.progress.operations>=l.progress.allowance;
+  const paused=!l.progress.scoutHold&&l.status==='incomplete'&&!l.progress.runToTarget&&l.progress.operations>=l.progress.allowance;
   const rows=[...l.results].sort((a,b)=>{
    const cmp=sort==='score'?a.score-b.score:String(a[sort]||'').localeCompare(String(b[sort]||''));
    return descending?-cmp:cmp;
@@ -706,7 +725,29 @@
   // Leads the latest addition brought in: the run started on a list that already had results.
   const since=l.progress.run?.baseline>0?Number(l.progress.run.startedAt)||0:0;
   const fresh=new Set(since?l.results.filter(r=>utcTime(r.checkedAt)>=since):[]);
-  $('company-list-content').innerHTML='<div class="cl-result-heading"><h4>'+esc(l.name)+'</h4><span>'+esc(statusLabel(l.status))+(l.saved?' · Saved to CRM'+(l.crm?' · '+l.crm.available+' available'+(l.crm.archived?' · '+l.crm.archived+' archived':''):''):l.criteria.crmList?' · Changes to save':' · Draft')+'</span></div>'+poolHtml(l,active)+(active?liveHtml(l):'')+'<p><strong>'+l.results.length+' of '+l.criteria.count+' matching companies</strong> · '+l.progress.checked+' sources assessed · '+l.progress.operations+(l.progress.runToTarget?'':' / '+l.progress.allowance)+' research operations</p><progress max="'+l.criteria.count+'" value="'+l.results.length+'" aria-label="Matching companies"></progress><p role="status" class="'+(paused?'cl-paused':l.status==='incomplete'?'cl-blocker':'')+'">'+esc(paused?'Your operation limit is used: '+l.results.length+' of '+l.criteria.count+' companies found so far, '+l.progress.checked+' page'+(l.progress.checked===1?'':'s')+' checked. Your results are kept.':oldCap?'Resume to continue with the saved criteria and matches.':causeText(l,active)||l.progress.reason)+'</p><details data-detail="criteria"><summary>List criteria and research receipts</summary><p>'+esc(M.criteriaSummary(l.criteria))+' · '+esc(l.criteria.markets.join(', '))+'</p>'+understoodHtml(l.criteria)+'<p>References: '+esc(l.criteria.references.map(r=>r.name).join(', ')||'None')+'</p><p>Importance: '+esc(l.criteria.signals.map(s=>s.name+' '+l.criteria.weights[s.id]).join(', '))+'</p><p>Criteria are frozen when research starts. New lists check selected profiles first; optional verified buying signals add priority or become required filters. Off criteria have no influence. Earlier lists retain their saved policy. Buying intent is unconfirmed.</p><p>'+esc(l.progress.operationTotals?'Measured attempts: '+l.progress.operationTotals.complete+' completed, '+l.progress.operationTotals.failed+' failed, '+l.progress.operationTotals.interrupted+' interrupted. Showing recent receipts; each match retains its own evidence review.':'Earlier accounting retained; detailed receipts were not recorded for every historical operation.')+'</p><ul>'+l.receipts.slice(-20).map(r=>'<li>'+esc([r.provider,r.stage||r.operation,r.status,...searchEvents(r).map(e=>searchNames[e.provider]+' '+e.status+(Number.isFinite(e.results)?' ('+e.results+' results)':'')),r.providerCode,r.http&&'HTTP '+r.http,r.at].filter(Boolean).join(' · '))+'</li>').join('')+'</ul></details><div class="cl-toolbar"><button type="button" class="secondary-btn" data-cl="refresh">Refresh status</button>'+(active?'<button type="button" class="secondary-btn" data-cl="pause">Pause research</button>':l.status!=='complete'&&!(l.failureCode==='search_exhausted'&&l.results.length&&M.leadPool?.(l))?'<button type="button" class="primary-btn" data-cl="resume">'+(l.failureCode==='search_budget'&&l.criteria.taskId?'Approve 3 more AI searches':l.failureCode==='research_spend'?'Approve $5 more and resume':['funds','connection'].includes(l.failureCode)?'Resume research':!l.criteria.taskId&&!l.progress.runToTarget&&l.failureCode==='allowance'?'Add operations and resume':paused?'Keep searching':l.progress.runToTarget||oldCap?'Resume research':'Resume within remaining allowance')+'</button>':'')+'<button type="button" class="primary-btn" data-cl="save" '+(active||!rows.length?'disabled':'')+'>Save</button><button type="button" class="secondary-btn" data-cl="csv" '+(!rows.length?'disabled':'')+'>Download CSV</button><button type="button" class="secondary-btn" data-cl="xlsx" '+(!rows.length?'disabled':'')+'>Download Excel</button><button type="button" class="text-btn" data-cl="delete" '+(active?'disabled':'')+'>Delete</button></div>'+(paused?'<p class="cl-continue-note">Continues toward your target with the saved criteria.</p>':'')+checksHtml(l)+(rows.length?'<h4 class="cl-matches-heading">'+rows.length+' matching '+(rows.length===1?'company':'companies')+'</h4>'+(rows.length>10&&!showAll?'<p>Showing '+firstLabel+' 10</p>':'')+(active?'<p class="cl-buyers-wait" role="note">'+esc(BUYERS_WAIT)+'</p>':'')+(rows.length>10?'<button type="button" class="secondary-btn" data-cl="show-all">'+(showAll?'Show '+firstLabel+' 10':'Show all '+rows.length+' companies')+'</button>':'')+'<div class="cl-table-wrap cl-ranked-list"><table><thead><tr>'+[['company','Company'],['location','Location'],['score','Company fit']].map(([k,v])=>'<th'+(sort===k?' aria-sort="'+(descending?'descending':'ascending')+'"':'')+'><button type="button" data-cl="sort" data-sort="'+k+'">'+v+(sort===k?(descending?' ↓':' ↑'):'')+'</button></th>').join('')+'<th>Next step</th></tr></thead><tbody>'+(showAll?rows:rows.slice(0,10)).map(r=>rankedCompanyRow(r,ranks.get(r),active,fresh.has(r))).join('')+'</tbody></table></div>':'<p>No verified matches yet. Incomplete research does not mean no matching companies exist.</p>');for(const detail of content.querySelectorAll('details'))detail.open=expanded.has(detail.dataset.detail);
+  const route=Array.isArray(l.progress.scoutRoute)?l.progress.scoutRoute:[];
+  const routeHtml=route.length||l.progress.scoutUnavailable?(()=>{
+   const lv=root.LeadIntelContentLanguage?.workspaceContentLanguage?.()==='lv';
+   const labels=lv?{failed:'neizdevās',empty:'nav izmantojamu avotu',pending:'tiek apstrādāts',unknown:'izmaksas nav apstiprinātas'}:
+    {failed:'failed',empty:'no usable sources',pending:'pending',unknown:'cost unconfirmed'};
+   const parts=route.slice(0,9).map(r=>{
+    const fc=r.provider==='firecrawl';
+    const name=fc?(lv?'Firecrawl rezerves meklēšana':'Firecrawl fallback'):'Scout ('+(r.provider==='openai'?'OpenAI':'Perplexity')+')';
+    const outcome=r.status==='succeeded'?(lv?'Atbilstības ':'Qualified ')+r.kept:labels[r.status]||labels.unknown;
+    const credit=Number.isSafeInteger(r.credits)?' · '+r.credits+(lv?' uzrādīti kredīti':' reported credits'):'';
+    return esc(name+' · '+outcome+credit);
+   });
+   if(l.progress.scoutUnavailable)parts.unshift(lv?'Scout meklēšanas pakalpojums nav pieejams':'Scout search index unavailable');
+   return '<p class="people-note" data-cl-scout-route>'+parts.join(' → ')+'</p>';
+  })():'';
+  const fallback=l.progress.scoutFallback;
+  const fallbackHtml=fallback?.attempted>0?(()=>{
+   const lv=root.LeadIntelContentLanguage?.workspaceContentLanguage?.()==='lv',n=key=>Number(fallback[key])||0;
+   const status=lv?`${n('recovered')}/${n('attempted')} lapas atgūtas · ${n('matchesWithRecoveredProof')} atbilstībām izmantots atgūts avots · ${n('reportedCredits')} uzrādīti kredīti${n('unreportedAttempts')?' · '+n('unreportedAttempts')+' pieprasījumiem izmaksas nav zināmas':''}`:
+    `${n('recovered')}/${n('attempted')} pages recovered · ${n('matchesWithRecoveredProof')} ${n('matchesWithRecoveredProof')===1?'match cites':'matches cite'} recovered evidence · ${n('reportedCredits')} reported credits${n('unreportedAttempts')?' · '+n('unreportedAttempts')+(n('unreportedAttempts')===1?' attempt':' attempts')+' with unknown cost':''}`;
+   return '<p class="people-note" data-cl-scout-fallback><strong>Firecrawl</strong> · '+esc(status)+'</p>';
+  })():'';
+  $('company-list-content').innerHTML='<div class="cl-result-heading"><h4>'+esc(l.name)+'</h4><span>'+esc(statusLabel(l.status))+(l.saved?' · Saved to CRM'+(l.crm?' · '+l.crm.available+' available'+(l.crm.archived?' · '+l.crm.archived+' archived':''):''):l.criteria.crmList?' · Changes to save':' · Draft')+'</span></div>'+poolHtml(l,active)+routeHtml+fallbackHtml+(active?liveHtml(l):'')+'<p><strong>'+l.results.length+' of '+l.criteria.count+' matching companies</strong> · '+l.progress.checked+' sources assessed · '+l.progress.operations+(l.progress.runToTarget?'':' / '+l.progress.allowance)+' research operations</p><progress max="'+l.criteria.count+'" value="'+l.results.length+'" aria-label="Matching companies"></progress><p role="status" class="'+(paused?'cl-paused':l.status==='incomplete'?'cl-blocker':'')+'">'+esc(paused?'Your operation limit is used: '+l.results.length+' of '+l.criteria.count+' companies found so far, '+l.progress.checked+' page'+(l.progress.checked===1?'':'s')+' checked. Your results are kept.':oldCap?'Resume to continue with the saved criteria and matches.':causeText(l,active)||l.progress.reason)+'</p><details data-detail="criteria"><summary>List criteria and research receipts</summary><p>'+esc(M.criteriaSummary(l.criteria))+' · '+esc(l.criteria.markets.join(', '))+'</p>'+understoodHtml(l.criteria)+'<p>References: '+esc(l.criteria.references.map(r=>r.name).join(', ')||'None')+'</p><p>Importance: '+esc(l.criteria.signals.map(s=>s.name+' '+l.criteria.weights[s.id]).join(', '))+'</p><p>Criteria are frozen when research starts. New lists check selected profiles first; optional verified buying signals add priority or become required filters. Off criteria have no influence. Earlier lists retain their saved policy. Buying intent is unconfirmed.</p><p>'+esc(l.progress.operationTotals?'Measured attempts: '+l.progress.operationTotals.complete+' completed, '+l.progress.operationTotals.failed+' failed, '+l.progress.operationTotals.interrupted+' interrupted. Showing recent receipts; each match retains its own evidence review.':'Earlier accounting retained; detailed receipts were not recorded for every historical operation.')+'</p><ul>'+l.receipts.slice(-20).map(r=>'<li>'+esc([r.provider,r.stage||r.operation,r.status,...searchEvents(r).map(e=>searchNames[e.provider]+' '+e.status+(Number.isFinite(e.results)?' ('+e.results+' results)':'')),r.providerCode,r.http&&'HTTP '+r.http,r.at].filter(Boolean).join(' · '))+'</li>').join('')+'</ul></details><div class="cl-toolbar"><button type="button" class="secondary-btn" data-cl="refresh">Refresh status</button>'+(active?'<button type="button" class="secondary-btn" data-cl="pause">Pause research</button>':!l.progress.scoutHold&&!l.progress.scoutExhausted&&l.status!=='complete'&&!(l.failureCode==='search_exhausted'&&l.results.length&&M.leadPool?.(l))?'<button type="button" class="primary-btn" data-cl="resume">'+(l.failureCode==='search_budget'&&l.criteria.taskId?'Approve 3 more AI searches':l.failureCode==='research_spend'?'Approve $5 more and resume':['funds','connection'].includes(l.failureCode)?'Resume research':!l.criteria.taskId&&!l.progress.runToTarget&&l.failureCode==='allowance'?'Add operations and resume':paused?'Keep searching':l.progress.runToTarget||oldCap?'Resume research':'Resume within remaining allowance')+'</button>':'')+'<button type="button" class="primary-btn" data-cl="save" '+(active||!rows.length?'disabled':'')+'>Save</button><button type="button" class="secondary-btn" data-cl="csv" '+(!rows.length?'disabled':'')+'>Download CSV</button><button type="button" class="secondary-btn" data-cl="xlsx" '+(!rows.length?'disabled':'')+'>Download Excel</button><button type="button" class="text-btn" data-cl="delete" '+(active?'disabled':'')+'>Delete</button></div>'+(paused?'<p class="cl-continue-note">Continues toward your target with the saved criteria.</p>':'')+checksHtml(l)+(rows.length?'<h4 class="cl-matches-heading">'+rows.length+' matching '+(rows.length===1?'company':'companies')+'</h4>'+(rows.length>10&&!showAll?'<p>Showing '+firstLabel+' 10</p>':'')+(active?'<p class="cl-buyers-wait" role="note">'+esc(BUYERS_WAIT)+'</p>':'')+(rows.length>10?'<button type="button" class="secondary-btn" data-cl="show-all">'+(showAll?'Show '+firstLabel+' 10':'Show all '+rows.length+' companies')+'</button>':'')+'<div class="cl-table-wrap cl-ranked-list"><table><thead><tr>'+[['company','Company'],['location','Location'],['score','Company fit']].map(([k,v])=>'<th'+(sort===k?' aria-sort="'+(descending?'descending':'ascending')+'"':'')+'><button type="button" data-cl="sort" data-sort="'+k+'">'+v+(sort===k?(descending?' ↓':' ↑'):'')+'</button></th>').join('')+'<th>Next step</th></tr></thead><tbody>'+(showAll?rows:rows.slice(0,10)).map(r=>rankedCompanyRow(r,ranks.get(r),active,fresh.has(r))).join('')+'</tbody></table></div>':'<p>No verified matches yet. Incomplete research does not mean no matching companies exist.</p>');for(const detail of content.querySelectorAll('details'))detail.open=expanded.has(detail.dataset.detail);
   if(active){
    const last=l.receipts.slice().reverse().find(r=>r.status==='complete'&&utcTime(r.at)>=(l.progress.run?.startedAt||0));
    if(last){
@@ -716,7 +757,7 @@
    }
   }
   const providers=[...new Set(l.receipts.flatMap(searchEvents).map(event=>searchNames[event.provider]))];
-  if(!l.criteria.taskId){
+  if(!l.criteria.taskId&&!route.length&&!l.progress.scoutUnavailable){
    const routing=document.createElement('p');
    const primary=searchNames[l.progress.mainResearcher];
    routing.textContent=(primary?'Main researcher: '+primary+'.':'Automatic search: Perplexity first when connected, with Firecrawl and AI web search as fallbacks.')+
@@ -732,6 +773,12 @@
   if(l.progress.reasoningSpend){
    const usage=document.createElement('p'),ledger=l.progress.reasoningSpend;
    usage.textContent='Estimated AI reasoning used or reserved: $'+(ledger.used/1000000).toFixed(2)+(ledger.limit?' of the $'+(ledger.limit/1000000).toFixed(2)+(l.criteria.taskId?'':' checkpoint'):'')+'. Search provider charges are separate.';
+   if(route.length){
+    const lv=root.LeadIntelContentLanguage?.workspaceContentLanguage?.()==='lv';
+    const money=n=>'$'+(n/1000000).toFixed(2);
+    usage.textContent=(lv?'Aplēstās vai rezervētās MI un meklēšanas izmaksas · ':'Estimated or reserved AI and search cost · ')+
+     money(ledger.used)+(ledger.limit?' / '+money(ledger.limit):'')+(lv?' · Firecrawl kredīti tiek uzskaitīti atsevišķi.':' · Firecrawl credits are counted separately.');
+   }
    content.querySelector('progress').after(usage);
   }
   if(l.progress.run){
@@ -742,7 +789,10 @@
     content.querySelector('progress').after(summary);
    }
   }
-  if(!active&&rows.length&&!l.criteria.taskId&&rows.length<200){
+  if(l.progress.scoutHold)for(const button of content.querySelectorAll('[data-cl="buyer"]')){
+   button.disabled=true;button.title=causeText(l,false);
+  }
+  if(!active&&!l.progress.scoutHold&&!l.progress.scoutExhausted&&rows.length&&!l.criteria.taskId&&rows.length<200){
    const max=200-rows.length,count=Math.min(10,max);
    content.insertAdjacentHTML('beforeend','<details data-detail="extend"><summary>Adjust</summary><p>Search for more companies with the same criteria. New matches join this ranking.</p><label>Additional companies <input id="cl-extra-count" type="number" min="1" max="'+max+'" value="'+count+'"></label><button type="button" class="primary-btn" data-cl="extend">Start additional research</button></details>');
   }

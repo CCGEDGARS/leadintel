@@ -2,6 +2,14 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-21 — [Check actual first searches and preserve evidence boundaries](project-state/2026-12-18-scout-shadow-integration.md)
+
+A common Firecrawl wrapper hid the first index. A successful reader fixture also missed a group roster, a shared address nested inside a staff card and a billing hold lost on resume. Join the dispatch, list and audit receipts. Refuse uncertain charges and cross-employer contact evidence. Exercise partial and empty searches, access refusals, failed audit writes, rollback and saved Buyer ownership through the signed-in workflow. A second replay found repeated profile links, an old external dossier and a restored result whose review had never finished. Check exact profile cards, the dossier source scope and both completed assessment operations before handoff. The live comparison is still open.
+
+The two-company tests missed a problem at the visible ten-company preset. The eight-row Scout schema forced fallback even with ten available publishers. An empty index or a recovery response repeating previously retained sites left two spaces unfilled. Check a full page and an empty first response, and keep room for repeated domains inside the same recovery request. Never add a loop or exceed the existing two-credit search reservation.
+
+A group listing could assign a person to a parent whose legal name appeared at the end of a subsidiary name. A location heading also hid an earlier or future role. A further holdout exposed an out-of-date title when a directory used an inflected adjective. Check language variants in every supported market. Separate fixtures showed that local directories could consume publisher reads and pass an overly generous review. Freeze the issuer and source boundaries in the [Buyer](../backend/test/scout-buyer-evidence.test.mjs) and [publisher](../backend/test/scout-source-diversity.test.mjs) tests.
+
 ## 2026-12-17 — [Keep the open buyer card during idle startup checks](https://github.com/CCGEDGARS/leadintel/pull/1361)
 
 The previous batching test let seven replies finish together. Six unchanged or missing replies separated by the 250 ms window each rebuilt the page. A signed-in ten-company browser fixture also traced duplicate navigation renders, save acknowledgements replacing the buyer card and two expensive CRM save calls. The delayed save timer did not recheck workspace ownership. Repeat with staggered responses, a recovered buyer, a live job, a slow CRM detail, conflict resolution and an account switch. The remaining production timing must be measured after release.

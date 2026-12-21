@@ -1,5 +1,7 @@
 // Standard USD per million tokens, matching the workspace model picker. Keep the
 // ledger in millionths of a dollar so concurrent reservations add exactly.
+// Standard and long-context text rates: https://developers.openai.com/api/docs/models/gpt-6.3-astra
+const SCOUT_ASTRA_MODEL = 'gpt-6.3-astra';
 const rates = new Map([
   ['gpt-6-astra', [10, 50]], ['gpt-6.1-sol', [2, 10]], ['gpt-6-luna', [.1, .5]],
   ['claude-fable-5-1', [10, 50]], ['claude-opus-5-5', [4, 20]],
@@ -8,13 +10,24 @@ const rates = new Map([
   ['gemini-2.5-flash-lite', [.1, .4]]
 ]);
 export const spendIncrement = 1000000;
+function tokenRates(model, input, scout) {
+  return scout && model === SCOUT_ASTRA_MODEL ? (input > 272000 ? [16, 60] : [8, 40]) : rates.get(model);
+}
+// Only an explicit release setting for the opted-in, locally planned Scout run
+// can change the final reviewer. The runner resolves the same workspace's credential.
+export function scoutReviewModel({enabled, hasLocalPlan, configured, provider, stage, model} = {}) {
+  if (!enabled || !hasLocalPlan || configured !== SCOUT_ASTRA_MODEL || stage !== 'review') return model;
+  if (provider !== 'openai') throw Object.assign(new Error('Scout Astra review requires this workspace’s active OpenAI connection.'), {code:'provider_missing'});
+  return SCOUT_ASTRA_MODEL;
+}
 // Estimated USD for recorded token usage at one model's configured rate, or
 // null when the model has no price. Used for the per-answer cost line in
 // Ask LeadIntel (owner decision, 10 Dec 2026); exact tokens stay in metadata.
-export function usageCostUsd(model, usage = {}) {
-  const rate = rates.get(String(model || '').trim());
+export function usageCostUsd(model, usage = {}, {scout=false}={}) {
+  const input = Number(usage.input_tokens) || 0;
+  const rate = tokenRates(String(model || '').trim(), input, scout);
   if (!rate) return null;
-  const usd = ((Number(usage.input_tokens) || 0) * rate[0] + (Number(usage.output_tokens) || 0) * rate[1]) / 1e6;
+  const usd = (input * rate[0] + (Number(usage.output_tokens) || 0) * rate[1]) / 1e6;
   return Math.round(usd * 10000) / 10000;
 }
 // Bulk research stages (query planning, page extraction) are copy-work: route
@@ -32,8 +45,8 @@ export function routeStageModel({provider, model, stage, escalated = false} = {}
   return {model: bulk, tier: 'bulk'};
 }
 const pause = message => Object.assign(new Error(message), {code: 'research_spend'});
-function price(model, input, output) {
-  const rate = rates.get(model);
+function price(model, input, output, scout=false) {
+  const rate = tokenRates(model, input, scout);
   if (!rate) throw Object.assign(new Error('Research paused because the selected model has no configured price. Choose a priced model in Settings.'), {code: 'research_price'});
   return Math.ceil(input * rate[0] + output * rate[1]);
 }
@@ -60,16 +73,27 @@ export const resumeReasoningStep = 5 * spendIncrement;
 export function defaultReasoningLimit() {
   return resumeReasoningStep;
 }
-export function reserveReasoning(state, model, text, maxOutput, {enforceLimit=true}={}) {
+export function reserveReasoning(state, model, text, maxOutput, {enforceLimit=true,scout=false}={}) {
   if (!enforceLimit && !rates.has(model)) return () => {};
   const ledger = spendLedger(state);
   // One token per UTF-8 byte plus message framing is a conservative input reservation.
-  const reserved = price(model, new TextEncoder().encode(text).length + 256, maxOutput);
+  const bytes = new TextEncoder().encode(text).length + 256;
+  // Stop before crossing the short-context price boundary. For scoped
+  // OpenAI calls the ceiling also covers writes to the prompt cache.
+  if (scout && bytes > 272000) throw pause('The source packet exceeds the reviewed Scout context limit.');
+  // The text adapter reports total input, not a separate cache-write count.
+  // Keep the 25% premium in the upper bound even after settlement.
+  const ceiling = (input,output) => price(model,input,output,scout) +
+    (scout && model.startsWith('gpt-') ? price(model,input * .25,0,true) : 0);
+  const reserved = ceiling(bytes,maxOutput);
   if (enforceLimit && ledger.used + reserved > ledger.limit) throw pause('Research paused before the next AI call would exceed the estimated reasoning budget.');
   ledger.used += reserved;
   return usage => {
     if (usage?.input_tokens > 0 && usage?.output_tokens > 0) {
-      ledger.used += price(model, usage.input_tokens, usage.output_tokens) - reserved;
+      if(scout&&(usage.input_tokens>bytes||usage.output_tokens>maxOutput||
+        !Number.isSafeInteger(usage.input_tokens)||!Number.isSafeInteger(usage.output_tokens)))
+       throw Object.assign(Error('Unconfirmed reasoning usage. Reservation retained.'),{code:'scout_spend_unknown'});
+      ledger.used += ceiling(usage.input_tokens,usage.output_tokens) - reserved;
     }
   };
 }

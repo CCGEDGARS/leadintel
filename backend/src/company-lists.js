@@ -1,3 +1,6 @@
+import {scoutScope,scoutBillingHold} from './scout-discovery.js';
+import {scoutRouteProgress} from './scout-observations.js';
+import {scoutSelectionConfirmed} from './scout-buyer-evidence.js';
 import {allowFullResearch} from './research-strategy.js';
 import {spendLedger,resumeReasoningStep} from './company-list-spend.js';
 import '../../customer/us-market.js';
@@ -9,6 +12,7 @@ export {runCompanyListJobs} from './company-list-research.js';
 import {storageErrorResponse} from './workspace-storage.js';
 import {providerCreditIssue} from './provider-credit-health.js';
 import {upsertCrmCompany} from './crm.js';
+import {namedCompanyExclusion} from './company-list-named-exclusions.js';
 import {marketSizeEstimate} from './market-size.js';
 const M=globalThis.LeadIntelCompanyLists;
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v),parse=(v,f={})=>{try{return JSON.parse(v);}catch{return f;}};
@@ -37,7 +41,7 @@ async function enginePreflight(env,workspaceId){
  }catch{return null;}
 }
 export async function companyListOptions(env,workspaceId){const options=M.options((await getCustomerState(env,workspaceId)).payload?.main||{});return {...options,contextFingerprint:await sha256(JSON.stringify(options)),enginePreflight:await enginePreflight(env,workspaceId)};}
-function publicList(row,s){if(!row)return null;const criteria=parse(row.input_json);return {id:row.id,name:criteria.name,criteria,status:row.status,saved:Boolean(row.saved),revision:row.revision,results:criteria.kind==='search_snapshot'?M.inScoreOrder(s.results||[]):M.ranked(s.results||[]),progress:{registerEstimate:s.registerEstimate||null,reasoningSpend:s.reasoningSpend||null,runToTarget:!criteria.taskId&&Boolean(criteria.runToTarget),mainResearcher:s.mainResearcher||null,run:s.run||null,count:s.resultCount??s.results?.length??0,target:criteria.count,operations:s.operations||0,allowance:s.allowance||criteria.budget,checked:s.checked||0,reason:row.last_error==='storage_full'?'Workspace storage is full. Completed research is retained; free storage before resuming.':s.reason||'',phase:s.phase||'planning',nextAttemptAt:s.nextAttemptAt||0,pending:s.pendingCount??s.pending?.length??0,operationTotals:s.operationTotals||null},failureCode:s.failureCode||row.last_error||'',failureCause:s.failureCause&&s.failureCause.for===s.failureCode?{provider:s.failureCause.provider,kind:s.failureCause.kind,...(s.failureCause.status&&{status:s.failureCause.status}),...(s.failureCause.code&&{code:s.failureCause.code})}:null,receipts:s.receipts||[],incompleteChecks:(s.reviews||[]).filter(r=>r.status!=='resolved'),createdAt:row.created_at,updatedAt:row.updated_at};}
+function publicList(row,s){if(!row)return null;const criteria=parse(row.input_json),hold=!active(row.status)&&scoutBillingHold(s);return {id:row.id,name:criteria.name,criteria,status:row.status,saved:Boolean(row.saved),revision:row.revision,results:criteria.kind==='search_snapshot'?M.inScoreOrder(s.results||[]):M.ranked(s.results||[]),progress:{...scoutRouteProgress(s),...(hold?{scoutHold:hold}:{}),registerEstimate:s.registerEstimate||null,reasoningSpend:s.reasoningSpend||null,runToTarget:!criteria.taskId&&Boolean(criteria.runToTarget),mainResearcher:s.mainResearcher||null,run:s.run||null,count:s.resultCount??s.results?.length??0,target:criteria.count,operations:s.operations||0,allowance:s.allowance||criteria.budget,checked:s.checked||0,reason:row.last_error==='storage_full'?'Workspace storage is full. Completed research is retained; free storage before resuming.':s.reason||'',phase:s.phase||'planning',nextAttemptAt:s.nextAttemptAt||0,pending:s.pendingCount??s.pending?.length??0,operationTotals:s.operationTotals||null,...(s.scoutFallback?{scoutFallback:s.scoutFallback}:{})},failureCode:s.failureCode||row.last_error||'',failureCause:s.failureCause&&s.failureCause.for===s.failureCode?{provider:s.failureCause.provider,kind:s.failureCause.kind,...(s.failureCause.status&&{status:s.failureCause.status}),...(s.failureCause.code&&{code:s.failureCause.code})}:null,receipts:s.receipts||[],incompleteChecks:(s.reviews||[]).filter(r=>r.status!=='resolved'),createdAt:row.created_at,updatedAt:row.updated_at};}
 async function loadEvidence(env,row,entries){
  const refs=entries.filter(r=>r.evidenceId);
  if(!refs.length)return entries;
@@ -81,8 +85,22 @@ export async function readCompanyList(env,workspaceId,id){
  for(let attempt=0;;attempt++){
   const row=await sql(env,'SELECT * FROM company_lists WHERE workspace_id=? AND id=?',workspaceId,id).first();if(!row)return null;
   const state=parse(row.state_json);
-  try{state.results=await loadEvidence(env,row,state.results||[]);return await withCrmAvailability(env,workspaceId,publicList(row,state));}
-  catch(cause){if(attempt||cause.code!=='list_revision_changed')throw cause;}
+  try{
+   state.results=await loadEvidence(env,row,state.results||[]);
+   const criteria=parse(row.input_json),blocked=[];
+   state.results=state.results.filter(result=>{
+    if(!(state.scoutFirstQueries?.length||state.scoutAudit)||!namedCompanyExclusion(result,criteria))return true;
+    blocked.push({url:result.website,company:result.company,status:'rejected',check:'named_company_exclusion',reason:'The verified company identity matches an explicit list exclusion.'});
+    return false;
+   });
+   if(blocked.length){
+    // Project the eligible list (including CSV/XLSX) without rewriting old records.
+    state.resultCount=state.results.length;
+    state.reviews=[...(state.reviews||[]),...blocked];
+    if(row.status==='complete'&&state.results.length<criteria.count)state.reason='Previously retained companies matched an explicit exclusion. Start a new list to look for replacements.';
+   }
+   return await withCrmAvailability(env,workspaceId,publicList(row,state));
+  }catch(cause){if(attempt||cause.code!=='list_revision_changed')throw cause;}
  }
 }
 async function saveSearchSnapshot(env,workspaceId,user,body){
@@ -158,20 +176,34 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
 }
 export async function saveRows(env,row,user,domain,cursor=0){
  const state=parse(row.state_json),criteria=parse(row.input_json);
+ if(domain&&scoutBillingHold(state))throw fail('Resolve the search billing hold before starting Buyers.');
  // The index contains the same score, match count and company used by ranked().
  // Hydrate only the selected company or the current twenty-row save batch.
  const selected=domain?state.results.filter(r=>r.domain===domain):M.ranked(state.results.map(r=>r.evidenceId?{...r,matches:{length:r.matchCount}}:r)).slice(cursor,cursor+20);
  const rows=await loadEvidence(env,row,selected);if(!rows.length)throw fail('No completed company matches to save.',400);
+ const scoped=state.scoutFirstQueries?.length&&scoutScope(env,row.workspace_id);
+ // Confirm the batch before writes. Explicit exclusions are already skipped
+ // below and retain their more precise refusal for a single Buyer selection.
+ if(scoped&&rows.some(r=>!scoutSelectionConfirmed(criteria,r)&&!namedCompanyExclusion(r,criteria)))
+  throw fail('A selected company is missing its completed evidence checks. Reopen the list before saving or starting Buyers.');
  const guard=async()=>{const alive=await sql(env,`SELECT id FROM company_lists WHERE id=? AND workspace_id=? AND revision=? AND EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.user_id=? AND m.workspace_id=? AND m.role IN ('owner','researcher','sales'))`,row.id,row.workspace_id,row.revision,user.hash,user.id,row.workspace_id).first();if(!alive)throw fail('The list changed. Reload before saving.');};
  const parentGuard=user.taskId?" AND EXISTS(SELECT 1 FROM copilot_research_tasks WHERE id=? AND workspace_id=? AND status='running')":'',parentArgs=user.taskId?[user.taskId,row.workspace_id]:[];
  const writeAuthority=()=>({sql:"EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.user_id=? AND m.workspace_id=? AND m.role IN ('owner','researcher','sales')) AND EXISTS(SELECT 1 FROM company_lists WHERE id=? AND workspace_id=? AND revision=?)"+parentGuard,args:[user.hash,user.id,row.workspace_id,row.id,row.workspace_id,row.revision,...parentArgs]});
  const context={workspaceId:row.workspace_id,userId:user.id,role:user.role,guard,writeAuthority};
- const saved=[];for(const r of rows){await guard();const existing=await sql(env,'SELECT id,lifecycle_status,deleted_at FROM crm_companies WHERE workspace_id=? AND normalized_domain=?',row.workspace_id,r.domain).first();
+ const saved=[];for(const r of rows){
+  // Old and resumed lists can already contain a candidate that slipped past
+  // assessment. Recheck its hydrated identity against this list's saved rules
+  // before either a single Buyer handoff or a bulk CRM write.
+  if((state.scoutFirstQueries?.length||state.scoutAudit)&&namedCompanyExclusion(r,criteria)){
+   if(domain)throw fail('This company is explicitly excluded by the saved list criteria.');
+   continue;
+  }
+  await guard();const existing=await sql(env,'SELECT id,lifecycle_status,deleted_at FROM crm_companies WHERE workspace_id=? AND normalized_domain=?',row.workspace_id,r.domain).first();
   if(existing?.deleted_at||['suppressed','archived'].includes(existing?.lifecycle_status)){if(domain)throw fail('This CRM company is archived or suppressed. Review it in CRM first.');continue;}
   // List membership and its evidence stay in company_lists; existing CRM research,
   // contacts, scores and user edits are never replaced by a list snapshot.
   const record=existing||((await upsertCrmCompany(env.DB,context,{company:{company_name:r.company,website:r.website,country:r.market,source:'signal_company_list'},intelligence_scope:'company',intelligence:{research_snapshot:{companyList:{id:row.id,score:r.score,fitScore:r.fitScore,signalScore:r.signalScore,signalBonus:r.signalBonus,matchedProfiles:r.profileMatches,matchedSignals:r.signalMatches||r.matches,criteriaSummary:M.criteriaSummary(criteria),identity:r.identity,locationEvidence:r.locationEvidence,commercialFit:r.commercialFit,quality:r.quality,audit:r.audit,buyingIntent:'unconfirmed'}}}})).company);
-  if(record?.id)saved.push({...r,crmId:record.id});
+  if(record?.id)saved.push({...r,crmId:record.id,...(domain&&scoped?{scoutCompanyListId:row.id}:{})});
  }
  return saved;
 }
@@ -199,7 +231,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
     AND updated_at < datetime('now','-3 minutes')`,workspaceId).run();
    const rows=await sql(env,`SELECT id,status,saved,revision,created_at,updated_at,last_error,
     json_object('name',json_extract(input_json,'$.name'),'markets',json_extract(input_json,'$.markets'),'kind',json_extract(input_json,'$.kind'),'crmList',json_extract(input_json,'$.crmList'),'taskId',json_extract(input_json,'$.taskId'),'runToTarget',json_extract(input_json,'$.runToTarget'),'count',json_extract(input_json,'$.count'),'budget',json_extract(input_json,'$.budget')) AS input_json,
-    json_object('reasoningSpend',json_extract(state_json,'$.reasoningSpend'),'run',json_extract(state_json,'$.run'),'resultCount',json_array_length(state_json,'$.results'),'pendingCount',json_array_length(state_json,'$.pending'),'operations',json_extract(state_json,'$.operations'),'allowance',json_extract(state_json,'$.allowance'),'checked',json_extract(state_json,'$.checked'),'reason',json_extract(state_json,'$.reason'),'phase',json_extract(state_json,'$.phase'),'nextAttemptAt',json_extract(state_json,'$.nextAttemptAt'),'operationTotals',json_extract(state_json,'$.operationTotals')) AS state_json
+    json_object('scoutAudit',json_extract(state_json,'$.scoutAudit'),'scoutReasoningPending',json_extract(state_json,'$.scoutReasoningPending'),'failureCode',json_extract(state_json,'$.failureCode'),'reasoningSpend',json_extract(state_json,'$.reasoningSpend'),'run',json_extract(state_json,'$.run'),'resultCount',json_array_length(state_json,'$.results'),'pendingCount',json_array_length(state_json,'$.pending'),'operations',json_extract(state_json,'$.operations'),'allowance',json_extract(state_json,'$.allowance'),'checked',json_extract(state_json,'$.checked'),'reason',json_extract(state_json,'$.reason'),'phase',json_extract(state_json,'$.phase'),'nextAttemptAt',json_extract(state_json,'$.nextAttemptAt'),'operationTotals',json_extract(state_json,'$.operationTotals')) AS state_json
     FROM company_lists WHERE workspace_id=? ORDER BY created_at DESC,rowid DESC LIMIT 50`,workspaceId).all();return respond({lists:(rows.results||[]).map(row=>{const l=publicList(row,parse(row.state_json));return {id:l.id,name:l.name,markets:l.criteria.markets||[],kind:l.criteria.kind,taskOwned:Boolean(l.criteria.taskId),crmList:Boolean(l.criteria.crmList||l.saved),status:l.status,saved:l.saved,progress:l.progress,updatedAt:l.updatedAt};})});
   }
   if(request.method!=='POST')throw fail('Method not allowed.',405);
@@ -229,6 +261,10 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    if(!['extend','pause','resume','save','delete','buyer'].includes(body.action))throw fail('Unknown list action.',400);
    if(active(row.status)&&['save','delete','buyer'].includes(body.action))throw fail('Pause research before saving, deleting or selecting companies.');
    const s=parse(row.state_json),criteria=parse(row.input_json);
+   if(['resume','extend'].includes(body.action)&&scoutBillingHold(s))
+    throw fail('Resolve the search billing hold before requesting additional research. Saved matches are retained.');
+   if(['resume','extend'].includes(body.action)&&s.scoutAudit&&s.failureCode==='search_exhausted'&&scoutScope(env,workspaceId))
+    throw fail('This search has no unused sources. Start a new list with revised criteria. Saved matches are retained.');
    if(row.saved)criteria.crmList=true; // Preserve membership for lists saved before this flag existed.
    if(body.action==='buyer'){const [candidate]=await saveRows(env,row,user,body.domain);return respond({candidate});}
    if(body.action==='save'){

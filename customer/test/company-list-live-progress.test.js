@@ -185,3 +185,62 @@ test('the progress panel shows the selected researcher and the providers that at
  assert.match(text,/Gemini failed \(0 results\).*Perplexity succeeded \(4 results\)/);
  assert.doesNotMatch(text,/40 \/ 400 research operations|Recent search attempts:[^.]*Firecrawl/);
 });
+
+test('Scout fallback displays recovery, supporting matches and unknown provider charges separately',async t=>{
+ const h=await open(t,list({progress:{scoutFallback:{attempted:3,recovered:2,reportedCredits:2,unreportedAttempts:1,matchesWithRecoveredProof:1}}}),30);
+ const summary=h.find('[data-cl-scout-fallback]');assert.ok(summary);
+ assert.match(summary.textContent,/2\/3 pages recovered/);assert.match(summary.textContent,/1 match cites recovered evidence/);
+ assert.match(summary.textContent,/2 reported credits/);assert.match(summary.textContent,/1 attempt with unknown cost/);
+});
+
+test('a linked display translation keeps the original quote visible and escapes model text',async t=>{
+ const value=list({kept:1});
+ const r=value.results[0],match=r.matches[0];
+ match.quote='Vi tillverkar egna produkter för industrin.';
+ r.audit={readingTranslations:[{url:match.url,quote:match.quote,language:'en',basis:'display_only',text:'Own products <img src=x>'}]};
+ const h=await open(t,value,30);
+ const note=h.find('[data-cl-translation]');
+ assert.equal(note.previousElementSibling.textContent,match.quote);assert.equal(note.querySelector('img'),null);
+ assert.equal(note.querySelector('[lang="en"]').textContent,'Own products <img src=x>');
+});
+
+for(const [hold,text] of [['scout_quota',/quota limit/],['scout_spend_unknown',/charge is unconfirmed/]]){
+ test('a billing hold keeps the saved result and blocks new research including Find buyers: '+hold,async t=>{
+  const h=await open(t,list({status:'incomplete',kept:1,progress:{scoutHold:hold},failureCode:hold}),30);
+  assert.match(h.find('#company-list-content').textContent,text);
+  assert.equal(h.find('[data-cl="buyer"]').disabled,true);
+  assert.equal(h.find('[data-cl="resume"]'),null);assert.equal(h.find('[data-cl="extend"]'),null);
+  assert.equal(h.find('[data-cl="save"]').disabled,false);
+ });
+}
+
+test('a saved list shows the actual Scout index and which provider filled the remaining gap',async t=>{
+ const h=await open(t,list({progress:{scoutRoute:[
+  {provider:'openai',status:'succeeded',remaining:2,kept:1},
+  {provider:'firecrawl',status:'succeeded',remaining:1,kept:1,credits:2}
+ ]}}),30);
+ assert.match(h.find('[data-cl-scout-route]').textContent,/Scout \(OpenAI\) · Qualified 1 → Firecrawl fallback · Qualified 1 · 2 reported credits/);
+});
+test('ordinary lists have no Scout history and an unknown charge is never shown as zero',async t=>{
+ const h=await open(t,list({}),30);
+ assert.equal(h.find('[data-cl-scout-route]'),null);
+ const u=await open(t,list({progress:{scoutRoute:[{provider:'perplexity',status:'unknown',remaining:2,kept:0}]}}),30);
+ assert.equal(u.find('[data-cl-scout-route]').textContent,'Scout (Perplexity) · cost unconfirmed');
+});
+
+test('unavailable primary does not claim that Perplexity was tried first',async t=>{
+ const h=await open(t,list({progress:{scoutUnavailable:true,scoutRoute:[
+  {provider:'firecrawl',status:'empty',remaining:2,kept:0,credits:2}
+ ]}}),30);
+ assert.match(h.find('[data-cl-scout-route]').textContent,/Scout search index unavailable → Firecrawl fallback · no usable sources/);
+ assert.doesNotMatch(h.find('#company-list-content').textContent,/Perplexity first/);
+});
+
+test('an exhausted bounded Scout pass cannot make a market-size claim or suggest another identical search',async t=>{
+ const h=await open(t,list({status:'incomplete',kept:1,failureCode:'search_exhausted',progress:{scoutExhausted:true,scoutRoute:[
+  {provider:'openai',status:'failed',kept:0},{provider:'firecrawl',status:'failed',kept:0}
+ ]}}),30);
+ const text=h.find('#company-list-content').textContent;
+ assert.match(text,/size of the market is unknown/);assert.doesNotMatch(text,/Likely reached the end|likely complete/);
+ for(const action of ['resume','add-best','extend'])assert.equal(h.find('[data-cl="'+action+'"]'),null);
+});

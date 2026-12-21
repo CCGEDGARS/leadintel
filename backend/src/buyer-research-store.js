@@ -1,3 +1,5 @@
+import {scoutScope} from './scout-discovery.js';
+import {scoutHandoff} from './scout-buyer-evidence.js';
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimit,buyerRecordLimitMessage} from './buyer-checkpoint.js';
 import {readPublishedRoster,mergePublishedStaff} from './website-contact-staff.js';
 import {fetchDirectPublicPage} from './service-integrations.js';
@@ -79,7 +81,7 @@ export function normalizeBuyerInput(body,stored={}){
  const personIds=normalized.people.map(p=>String(p.id));
  return {candidate:normalized,profile,roles,personIds,scope:selected.length?'selected_buyers':'all_buyers'};
 }
-export async function buyerInputKey(input){return sha256(JSON.stringify([...(input.websiteScanId?[input.websiteScanId]:[]),...(input.taskId?[input.taskId]:[]),...(input.freeDiscovery?['free-discovery']:[]),input.paidResearch,input.candidate.domain,input.candidate.company,input.profile,input.roles.slice().sort(),input.personIds.slice().sort(),input.candidate.people.map(p=>[p.id,p.publicName||p.name,p.title,p.organization]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))]));}
+export async function buyerInputKey(input){return sha256(JSON.stringify([...(input.scoutCompanyListId?['scout',input.scoutCompanyListId]:[]),...(input.websiteScanId?[input.websiteScanId]:[]),...(input.taskId?[input.taskId]:[]),...(input.freeDiscovery?['free-discovery']:[]),input.paidResearch,input.candidate.domain,input.candidate.company,input.profile,input.roles.slice().sort(),input.personIds.slice().sort(),input.candidate.people.map(p=>[p.id,p.publicName||p.name,p.title,p.organization]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))]));}
 export async function readBuyerJob(env,workspaceId,{id,domain,websiteScanId,legacyScan}={}){
  if(!id&&websiteScanId)return stmt(env,"SELECT * FROM buyer_research_jobs WHERE workspace_id=? AND domain=? AND json_extract(input_json,'$.websiteScanId')=?",workspaceId,D.canonicalDomain(domain),websiteScanId).first();
  if(!id&&legacyScan)return stmt(env,"SELECT * FROM buyer_research_jobs WHERE workspace_id=? AND domain=? AND json_extract(input_json,'$.websiteScanId') IS NULL ORDER BY rowid DESC LIMIT 1",workspaceId,D.canonicalDomain(domain)).first();
@@ -173,8 +175,8 @@ export async function savedBuyerResearchReceipts(env,row){
 }
 export async function publicBuyerJob(env,row,{recoverRetained=false}={}){
  if(!row)return null;const input=parse(row.input_json);let candidate=readBuyerCheckpoint(row.result_json,input.candidate||{});
- if(recoverRetained&&!input.websiteScanId&&!input.sourceShortlistId)candidate=await retainedJobCandidate(env,row,input,candidate);
- await recoverOfficialBuyers(env,row,input,candidate);
+ if(recoverRetained&&!input.scoutCompanyListId&&!input.websiteScanId&&!input.sourceShortlistId)candidate=await retainedJobCandidate(env,row,input,candidate);
+ if(!input.scoutCompanyListId)await recoverOfficialBuyers(env,row,input,candidate);
  candidate=D.reconcileBuyerEvidence(candidate,{trustedAgentSources:true});
  // A person saved before f5036bf8 with the description of a publication as the job title is not handed out.
  if(Array.isArray(candidate.people))candidate.people=candidate.people.filter(person=>!D.publicationRole(person?.title));
@@ -183,7 +185,7 @@ export async function publicBuyerJob(env,row,{recoverRetained=false}={}){
  const activity=activeTask?.kind==='read'?'Reading public contact evidence':activeTask?.kind==='independent'?'Cross-checking contact evidence':activeTask?.kind==='search'?(/gmail|googlemail/i.test(activeTask.request_value)?'Searching public Gmail business-contact listings':/linkedin/i.test(activeTask.request_value)?'Checking LinkedIn identity':'Searching public contact sources'):'';
 
  const {detail,contactOptions}=await loadBuyerContactContext(env,{workspaceId:row.workspace_id},candidate);
- await applySavedEmails(env,row.workspace_id,detail?.company?.id,candidate);
+ if(!input.scoutCompanyListId)await applySavedEmails(env,row.workspace_id,detail?.company?.id,candidate);
  const crm=detail?{company:detail.company,contacts:detail.contacts,contactData:detail.contactData,phoneRequests:detail.phoneRequests}:null;
  const quality=D.buyerQualityAssessment(candidate,{contactOptions});
  const completed=(totals.results||[]).find(r=>r.status==='complete')?.n||0,total=(totals.results||[]).reduce((n,r)=>n+Number(r.n),0);
@@ -231,7 +233,7 @@ export async function publicBuyerJob(env,row,{recoverRetained=false}={}){
 // Only a separate resume command authorizes another execution window.
 function sameFullScope(previous,input){
  const roles=value=>JSON.stringify([...(value.roles||[])].sort());
- return !previous.taskId&&!previous.paidResearch&&previous.scope==='all_buyers'
+ return previous.scoutCompanyListId===input.scoutCompanyListId&&!previous.taskId&&!previous.paidResearch&&previous.scope==='all_buyers'
   &&previous.candidate?.company===input.candidate.company&&previous.workspaceContext===input.workspaceContext&&roles(previous)===roles(input);
 }
 const meteredCompanyResearch=input=>Boolean(input.fullResearch||input.meteredPublicResearchApproved);
@@ -264,6 +266,15 @@ async function reuseFullResearch(env,workspaceId,user,current,input){
 export async function startBuyerJob(env,workspaceId,user,body,trusted=null){
  const stored=await workspaceBuyerContext(env,workspaceId,trusted?.taskId),input=normalizeBuyerInput(body,stored.payload);
  input.peopleFirst=body.peopleFirst===true&&!trusted?.taskId&&input.scope==='all_buyers';
+ if(body.scoutCompanyListId!==undefined){
+  if(trusted||!input.peopleFirst||body.websiteScanId!==undefined||body.paidResearch||body.paidEmailLimit!==undefined||
+     body.candidate?.website&&D.canonicalDomain(body.candidate.website)!==input.candidate.domain||
+     body.fullResearch!==true||body.decisionMakers||body.freeDiscovery||!scoutScope(env,workspaceId))
+   throw Object.assign(Error('Reopen the reviewed company list before finding buyers.'),{status:409});
+  input.scoutCompanyListId=await scoutHandoff(env,workspaceId,input.candidate,body.scoutCompanyListId);
+  // A new scoped job must establish its own official source receipts.
+  input.candidate.people=[];input.personIds=[];
+ }
  input.freeDiscovery=input.peopleFirst&&body.freeDiscovery===true&&body.paidResearch!==true;
  if(body.fullResearch===true){
   if(trusted||!input.peopleFirst||body.freeDiscovery||body.paidResearch||input.scope!=='all_buyers')throw Object.assign(Error('Full research applies to one company and public sources only.'),{status:400});
@@ -324,7 +335,11 @@ export async function startBuyerJob(env,workspaceId,user,body,trusted=null){
  if(input.freeDiscovery&&current){
   const previous=parse(current.input_json);
   // A saved metered run is read-only on the free path, including during upgrades.
-  if(meteredCompanyResearch(previous)&&previous.workspaceContext===stored.hash)return current;
+  if(meteredCompanyResearch(previous)&&previous.workspaceContext===stored.hash){
+   if(previous.scoutCompanyListId!==input.scoutCompanyListId)
+    throw Object.assign(Error('A metered search for another list is on file. Review that search before starting this free pass.'),{status:409});
+   return current;
+  }
  }
  if(current&&!body.force&&!current.last_error&&['needs_review','complete'].includes(current.status)&&input.scope==='all_buyers'&&(input.fullResearch||input.publicContactChecks)){
   const previous=parse(current.input_json);
@@ -377,7 +392,7 @@ export async function startBuyerJob(env,workspaceId,user,body,trusted=null){
   const canceled=await stmt(env,`UPDATE buyer_research_jobs SET status='canceled',lease_token=NULL,lease_until=0,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND revision=? AND status IN ('queued','running') AND ${callerSql}`,current.id,current.revision,...callerArgs(workspaceId,user)).run();if(!canceled.meta.changes)throw Object.assign(Error('Buyer research changed before replacement'),{status:409});
  }
  let initialPhase=input.recheck?'contacts':'official';
- if((body.resumeIncomplete===true||input.fullResearch)&&input.scope==='all_buyers'){
+ if(!input.scoutCompanyListId&&(body.resumeIncomplete===true||input.fullResearch)&&input.scope==='all_buyers'){
   const prior=await stmt(env,`SELECT result_json FROM buyer_research_jobs WHERE workspace_id=? AND domain=? AND updated_at>datetime('now','-30 days') AND json_extract(input_json,'$.workspaceContext')=? AND COALESCE(json_extract(input_json,'$.scope'),'all_buyers')!='selected_buyers' AND COALESCE(json_extract(input_json,'$.roles'),'[]')=? ORDER BY rowid DESC LIMIT 1`,workspaceId,input.candidate.domain,stored.hash,JSON.stringify(input.roles||[])).first();
   if(prior){
    input.candidate=D.reconcileBuyerEvidence(D.mergeRetainedBuyerResearch(readBuyerCheckpoint(prior.result_json,{}),input.candidate,{retainPeople:!input.candidate.people.length}),{trustedAgentSources:true});

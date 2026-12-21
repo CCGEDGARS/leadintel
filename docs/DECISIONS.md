@@ -2,6 +2,14 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-21 — [Scope Scout to one authorized workspace](project-state/2026-12-18-scout-shadow-integration.md)
+
+Proposed successor to [#1363](https://github.com/CCGEDGARS/leadintel/pull/1363). Use a local plan and an independently configured first index, with metered Firecrawl recovery for missing coverage only. Keep the ordinary path as rollback. Keep the first-party dossier scope separate from broader research and request exclusions only on a partial list’s recovery search. This change carries no opt-in. Before publishing, coordinate overlapping Companies code with #1362, #1318 and #1054, Buyers code with #1108 and #1021, and shared logs with #1350 and #1351. Keep their changes separate and recheck main before merge.
+
+Let a scoped request for ten companies use all ten positions in the first search. A remaining gap can use one ordinary Firecrawl page of up to ten results, within the same two-credit reservation. Keep the smaller pilot settings, the ordinary OpenAI ceiling and the independent review intact. Still require approval and exact live receipts.
+
+Keep business registries and social profiles as discovery leads. Before a Buyer card can establish employment, compare complete legal names and check the dates of the enclosing roster section. These checks run only in the scoped route.
+
 ## 2026-12-17 — [Keep the open buyer card during idle startup checks](https://github.com/CCGEDGARS/leadintel/pull/1361)
 
 Let navigation own the first draw. Treat a background status GET as passive until it observes live research. A new revision, independently recovered buyer or changed contact still refreshes the UI. Keep synchronization restrictions visible through resolution. Recheck ownership before saving and combine CRM repairs for at most 250 ms while retaining the existing cross-tab writer. Share parsed seller data only inside a synchronous presentation and recheck the storage text. No schema, pricing, research authorization or delivery changes.
