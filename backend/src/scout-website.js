@@ -1,0 +1,53 @@
+// A supplied URL needs publisher evidence, not a second paid search for its name.
+import {scoutScope} from './scout-discovery.js';
+import {scoutPublisher,scoutIndexSource,scoutPublicCapture,scoutFallbackOutcome,scoutGapLink} from './scout-primary.js';
+import {fetchDirectPublicPage,readPublicBuyerPage} from './service-integrations.js';
+import {contactError} from './website-contact-store.js';
+
+const host=url=>new URL(url).hostname.replace(/^www\./,'');
+const refused=()=>contactError('Use a readable public company page on the same website.',422,'SCOUT_SOURCE_REFUSED');
+
+export function websiteScout(env,{workspaceId,guard},url,metered){
+ if(env.SCOUT_WEBSITE_SCAN!=='on'||!scoutScope(env,workspaceId))return null;
+ // Legacy HTTP and directory scans remain listing inputs, never Scout publisher proof.
+ if(!url.startsWith('https:')||scoutIndexSource(url))return null;
+ if(!scoutPublisher(url))throw refused();
+ const allowed=next=>scoutPublisher(next)&&host(next)===host(url);
+ const read=async(requested,{signal,cached,purpose='website_contacts',directOnly=false})=>{
+  if(!allowed(requested))throw refused();
+  await guard();
+  signal.throwIfAborted();
+  const raw=cached&&scoutPublicCapture(cached.data,requested)?cached:
+   metered&&!directOnly?await readPublicBuyerPage(env,workspaceId,requested,{signal,purpose,respectPublisherRefusal:true,
+    totalTimeoutMs:purpose==='website_scan'?25000:12000}):
+    await fetchDirectPublicPage(requested,{signal:AbortSignal.any([signal,AbortSignal.timeout(10000)]),allowRedirect:allowed});
+  signal.throwIfAborted();
+  await guard();
+  const trace=raw.researchTrace||[];
+  const reader=trace.find(item=>['succeeded','reused'].includes(item.status))?.provider||'direct';
+  if(!raw?.data||!scoutPublicCapture(raw.data,requested,{recovery:reader==='firecrawl'}))throw refused();
+  const p=raw.data;
+  const actual=p.metadata?.finalURL||p.metadata?.finalUrl||p.finalURL||p.finalUrl||p.metadata?.url||p.url||p.metadata?.sourceURL||p.sourceURL;
+  return {...raw,data:{...p,url:actual},scout:{reader,fallback:scoutFallbackOutcome(trace)}};
+ };
+ return {read,allowed};
+}
+
+export function scoutBriefPages(homepage,standard,allowed){
+ const links=[];
+ for(const raw of homepage.links||[]){
+  let link;
+  try{link=new URL(raw?.url||raw,homepage.url);}catch{continue;}
+  if(!allowed(link.href))continue;
+  link.hash='';link.search='';
+  if(!/\.(?:pdf|jpe?g|png|gif|svg|zip)$/i.test(link.pathname))links.push(link.href);
+ }
+ const pages=new Set(standard.filter(u=>allowed(u)&&links.includes(u)&&u!==homepage.url));
+ // Fill empty slots with evidence for the brief's operations and address fields.
+ for(const gap of ['manufacturing','headquarters']){
+  if(pages.size>=3)break;
+  const next=scoutGapLink(homepage.url,[gap],links.filter(u=>!pages.has(u)));
+  if(next)pages.add(next);
+ }
+ return [...pages].slice(0,3);
+}

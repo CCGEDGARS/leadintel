@@ -1,3 +1,4 @@
+import {websiteScout} from './scout-website.js';
 import S from '../../customer/website-scanning.js';
 import {fetchDirectPublicPage,readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider,bulkTierModel} from './copilot-service.js';
@@ -65,9 +66,16 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh}){
  try{await allowFullResearch(env,workspaceId);}catch(error){if(error.code!=='FULL_RESEARCH_DISABLED')throw error;metered=false;}
  await guard();
  const signal=AbortSignal.any([request.signal,AbortSignal.timeout(50000)]);
+ const scout=websiteScout(env,scope,url,metered);
  let raw;
- try{raw=cached||(metered?await readPublicBuyerPage(env,workspaceId,url,{signal,purpose:'website_scan'}):await fetchDirectPublicPage(url,{signal}));}
- catch(error){throw contactError(metered?'The website could not be read. Check the URL or try its official homepage.':'Direct reading failed. Metered web extraction is disabled in Search strategy.',error.status||502);}
+ try{
+  if(scout)raw=await scout.read(url,{signal,cached,purpose:'website_scan'});
+  else raw=cached||(metered?await readPublicBuyerPage(env,workspaceId,url,{signal,purpose:'website_scan'}):await fetchDirectPublicPage(url,{signal}));
+ }
+ catch(error){
+  if(error.code==='SCOUT_SOURCE_REFUSED')throw contactError('Use a readable public company page on the same website.',422,error.code);
+  if(error.code?.startsWith('CONTACT_')||error.status===499)throw error;
+  throw contactError(metered?'The website could not be read. Check the URL or try its official homepage.':'Direct reading failed. Metered web extraction is disabled in Search strategy.',error.status||502);}
  await guard();
  const data=raw.data,actual=S.safeUrl(data.url||data.metadata?.sourceURL||url);
  if(!actual||S.domain(actual)!==domain)throw contactError('The site redirected to another domain. Review its official URL before scanning.');
@@ -93,8 +101,9 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh}){
  }
  const rows=S.parseExtraction(extracted,page);
  const single=!looksLikeDirectory(page)&&extracted.pageType==='company'&&rows.length===1&&S.domain(rows[0].website)===domain&&S.assessIdentity(rows[0],page).verified;
- const notice=S.scanCoverage(page,rows);
- if(!single){await guard();return {url,rows,notice,fitAllowed:metered};}
+ const notice=(scout?'Scout · '+(raw.scout.reader==='firecrawl'?'Firecrawl · ':''):'')+S.scanCoverage(page,rows);
+ const evidence=scout?{scout:raw.scout}:{};
+ if(!single){await guard();return {...evidence,url,rows,notice,fitAllowed:metered};}
  const row=rows[0];
  if(known&&!S.assessIdentity({name:known.company_name},page).verified)throw contactError('This domain is saved under '+known.company_name+'. Review the company identity in CRM.');
  await guard();
@@ -104,7 +113,11 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh}){
  // Step 2 summary: business, model, size, HQ and ownership, each quoted from a checked source. Best effort: a
  // failed brief never blocks the verified company or Find buyers.
  const ai=metered?await productionProvider(env,workspaceId).catch(()=>null):null;
- row.brief=await buildCompanyBrief(env,workspaceId,{company:{name:company.company_name,domain},homepage:{url:actual,text:page.text,links:page.links},metered,ai,signal}).catch(()=>null);
+ row.brief=await buildCompanyBrief(env,workspaceId,{company:{name:company.company_name,domain},homepage:{url:actual,text:page.text,links:page.links},metered,ai,signal,scout}).catch(()=>null);
+ if(scout&&row.brief)row.brief.receipts.unshift(
+  {provider:'scout',operation:'publisher_check',status:'succeeded',results:1},
+  {provider:raw.scout.reader,operation:'extract',status:raw.scout.reader==='saved'?'reused':'succeeded',results:1}
+ );
  await guard();
- return {url,rows,fastResearch:true,notice,fitAllowed:Boolean(ai)};
+ return {...evidence,url,rows,fastResearch:true,notice,fitAllowed:Boolean(ai)};
 }

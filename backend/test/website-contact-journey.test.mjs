@@ -175,6 +175,7 @@ test('Step 2 shows company evidence on scan and preserves it across reopening wi
  const f=await journeyFixture({durableWebsite:true,externalFetch:async input=>{
   if(String(input)===homepage){reads.push(homepage);return new Response('<html><title>North Metal | Home</title><body><h1>North Metal</h1><p>North Metal manufactures equipment for industrial customers.</p></body></html>',{headers:{'Content-Type':'text/html'}});}
  }});
+ Object.assign(f.env,{SCOUT_DISCOVERY_MODE:'scout_first',SCOUT_DISCOVERY_AUDIENCE:'all_workspaces',SCOUT_WEBSITE_SCAN:'on'});
  const browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
  t.after(async()=>{await browser.close();await f.close();});
  const metered=[];let observing=false;
@@ -197,6 +198,7 @@ test('Step 2 shows company evidence on scan and preserves it across reopening wi
  await page.locator('#website-scanning-url').fill(homepage);
  observing=true;await page.locator('[data-scan-action="scan"]').click();
  await page.getByRole('table',{name:'Website scan results'}).waitFor();
+ assert.match(await page.locator('#website-scanning-status').textContent(),/Scout/);
  assert.match(await page.locator('.website-scan-description').innerText(),/North Metal manufactures equipment/);
  assert.equal(await page.getByRole('link',{name:'Listing source'}).getAttribute('href'),homepage);
  assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM website_contact_jobs').get().n,0);
@@ -205,6 +207,7 @@ test('Step 2 shows company evidence on scan and preserves it across reopening wi
  await page.getByText('Saved scan ✓').waitFor();
  await page.evaluate(()=>LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true}));await page.context().close();
  observing=false;const reopened=await open();
+ assert.ok(await reopened.evaluate(()=>LeadIntelWebsiteScanUI.active().rows[0].brief.receipts.some(r=>r.provider==='scout'&&r.operation==='publisher_check'&&r.status==='succeeded')));
  assert.equal(await reopened.locator('#website-scanning-url').inputValue(),homepage);
  observing=true;await reopened.locator('[data-scan-action="scan"]').click();
  await reopened.waitForFunction(()=>document.querySelector('#website-scanning-status')?.textContent.includes('Page scan complete') && document.querySelector('#website-scanning-history')?.options.length===2);
