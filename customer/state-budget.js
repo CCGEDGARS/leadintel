@@ -60,11 +60,30 @@
     return bytes(shared)<bytes(value)?shared:null;
   }
   function compressText(text){
-    const input=new TextEncoder().encode(text),dictionary=new Map(),codes=[];let next=256,word='';
-    for(const byte of input){const char=String.fromCharCode(byte),joined=word+char;if(joined.length===1||dictionary.has(joined)){word=joined;continue;}codes.push(word.length===1?word.charCodeAt(0):dictionary.get(word));if(next<65536)dictionary.set(joined,next++);word=char;}
-    if(word)codes.push(word.length===1?word.charCodeAt(0):dictionary.get(word));
-    let raw='';for(const code of codes)raw+=String.fromCharCode(code>>>8,code&255);
-    return base64Encode(raw);
+    const input=new TextEncoder().encode(text);
+    if(!input.length)return '';
+    // A phrase is uniquely identified by its 16-bit prefix code and next
+    // byte. Avoid allocating and hashing growing strings for every byte.
+    const dictionary=new Map(),chunk=new Uint8Array(8192),parts=[];
+    let next=256,word=input[0],used=0;
+    function emit(code){
+      chunk[used++]=code>>>8;
+      chunk[used++]=code&255;
+      if(used===chunk.length){
+        parts.push(String.fromCharCode(...chunk));
+        used=0;
+      }
+    }
+    for(let i=1;i<input.length;i++){
+      const byte=input[i],key=(word<<8)|byte,found=dictionary.get(key);
+      if(found!==undefined){word=found;continue;}
+      emit(word);
+      if(next<65536)dictionary.set(key,next++);
+      word=byte;
+    }
+    emit(word);
+    if(used)parts.push(String.fromCharCode(...chunk.subarray(0,used)));
+    return base64Encode(parts.join(''));
   }
   function decompressText(value,maxEncodedBytes,maxDecodedBytes){
     const invalid=()=>{throw new Error('Invalid stored compressed workspace');};
