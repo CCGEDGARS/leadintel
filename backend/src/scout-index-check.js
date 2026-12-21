@@ -12,10 +12,15 @@ export async function indexCheck(env,workspaceId,user,arm,execute,guard){
   deny('Workspace owner access required.');
  const key='scout-index-20261221-'+arm;
  const db=env.DB;
+ // A provider call always follows a persisted receipt. Only the original,
+ // expired empty claim is recoverable. Even a reserved receipt stays locked.
+ const recoverable=`status='running' AND deadline_at<=CURRENT_TIMESTAMP AND test=1
+  AND attempts=0 AND response_json='{}' AND requested_by=? AND request_json=?`;
+ const payload=JSON.stringify({query,arm});
  const read=async()=>{
-  const row=await db.prepare('SELECT response_json,status FROM research_runs WHERE workspace_id=? AND idempotency_key=?')
-   .bind(workspaceId,key).first();
-  return {query,arm,status:row?.status||'unused',report:row?JSON.parse(row.response_json):null};
+  const row=await db.prepare(`SELECT response_json,status,(${recoverable}) AS unsent FROM research_runs WHERE workspace_id=? AND idempotency_key=?`)
+   .bind(user.id,payload,workspaceId,key).first();
+  return {query,arm,status:row?.unsent?'unsent':row?.status||'unused',report:row?JSON.parse(row.response_json):null};
  };
  if(!execute)return read();
  if(Date.now()>=cutoff||!scoutScope(env,workspaceId)||env.SCOUT_DISCOVERY_INDEX!=='openai')
@@ -23,11 +28,20 @@ export async function indexCheck(env,workspaceId,user,arm,execute,guard){
  await allowFullResearch(env,workspaceId);
  await guard();
  const id=crypto.randomUUID();
- const write=await db.prepare(`INSERT INTO research_runs(id,workspace_id,idempotency_key,status,test,candidate_budget,request_json,requested_by,deadline_at)
+ // RETURNING excludes writes made by the storage triggers.
+ let write=await db.prepare(`INSERT INTO research_runs(id,workspace_id,idempotency_key,status,test,candidate_budget,request_json,requested_by,deadline_at)
   VALUES (?,?,?,'running',1,10,?,?,datetime('now','+2 minutes'))
-  ON CONFLICT(workspace_id,idempotency_key) DO NOTHING`)
-  .bind(id,workspaceId,key,JSON.stringify({query,arm}),user.id).run();
- if(write.meta.changes!==1)return read();
+  ON CONFLICT(workspace_id,idempotency_key) DO NOTHING RETURNING id`)
+  .bind(id,workspaceId,key,payload,user.id).first();
+ if(!write){
+  // Fence any late original checkpoint by changing the claim ID atomically.
+  write=await db.prepare(`UPDATE research_runs SET id=?,attempts=1,
+   request_json=json_set(request_json,'$.originalClaim',id),
+   updated_at=CURRENT_TIMESTAMP,deadline_at=datetime('now','+2 minutes')
+   WHERE workspace_id=? AND idempotency_key=? AND ${recoverable} RETURNING id`)
+   .bind(id,workspaceId,key,user.id,payload).first();
+ }
+ if(write?.id!==id)return read();
  const scout=arm==='openai';
  const state={results:[],reasoningSpend:{used:0,limit:scout?1400000:0},
   scoutAudit:{version:1,index:'openai',receipts:[],skips:[],webCalls:0,webRequests:0,firecrawl:0,
@@ -36,9 +50,9 @@ export async function indexCheck(env,workspaceId,user,arm,execute,guard){
  const save=async(status)=>{
   const result=await db.prepare(`UPDATE research_runs SET response_json=?,status=?,updated_at=CURRENT_TIMESTAMP,
    completed_at=CASE WHEN ?='running' THEN NULL ELSE CURRENT_TIMESTAMP END
-   WHERE workspace_id=? AND id=? AND status='running'`)
-   .bind(JSON.stringify(report),status,status,workspaceId,id).run();
-  if(result.meta.changes!==1)deny('Comparison was interrupted.',409);
+   WHERE workspace_id=? AND id=? AND status='running' RETURNING id`)
+   .bind(JSON.stringify(report),status,status,workspaceId,id).first();
+  if(result?.id!==id)deny('Comparison was interrupted.',409);
  };
  const checkpoint=async()=>{
   if(report.receipts.length!==1||report.receipts[0].provider!==arm)deny('Unexpected comparison route.');

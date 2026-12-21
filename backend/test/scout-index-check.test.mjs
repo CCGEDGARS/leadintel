@@ -75,3 +75,50 @@ test('owner page uses the authenticated first-party transport for both requests'
  });
  assert.equal(result.status,200);
 });
+
+test('D1 accounting trigger writes do not strand a reservation or interrupt its checkpoints',async t=>{
+ const {DB,run,calls}=await setup(t);
+ const prepare=DB.prepare.bind(DB);
+ const changes=()=>DB.raw.prepare('SELECT total_changes() n').get().n;
+ DB.prepare=sql=>{
+  const statement=prepare(sql);
+  if(/(?:INSERT INTO|UPDATE) research_runs/i.test(sql)){
+   const execute=statement.run;
+   statement.run=async()=>{
+    const before=changes();
+    const result=await execute();
+    result.meta.changes=changes()-before;
+    return result;
+   };
+  }
+  return statement;
+ };
+ for(const arm of ['firecrawl','openai']){
+  const result=await run(arm);
+  assert.equal(result.status,'completed',JSON.stringify({result,requests:calls.length}));
+  assert.deepEqual(await run(arm,'GET'),result);
+ }
+ assert.equal(calls.length,2);
+});
+
+test('only an expired empty original claim can be recovered, once and by its owner',async t=>{
+ const {DB,run,calls}=await setup(t);
+ for(const arm of ['firecrawl','openai']){
+  const {query}=await run(arm,'GET');
+  DB.raw.prepare(`INSERT INTO research_runs(id,workspace_id,idempotency_key,status,test,request_json,requested_by,deadline_at)
+    VALUES (?,'edgars-latvia',?,'running',1,?,'owner-edgars',datetime('now','+2 minutes'))`)
+   .run(arm,'scout-index-20261221-'+arm,JSON.stringify({query,arm}));
+  assert.equal((await run(arm)).status,'running');
+ }
+ DB.raw.exec(`UPDATE research_runs SET deadline_at=datetime('now','-1 minute');
+  UPDATE research_runs SET response_json='{"receipts":[{"billing":"reserved"}]}' WHERE id='openai'`);
+ assert.equal((await run('openai')).status,'running');
+ assert.equal((await run('firecrawl','GET')).status,'unsent');
+ assert.equal(calls.length,0);
+ await Promise.all([run('firecrawl'),run('firecrawl')]);
+ assert.equal((await run('firecrawl')).status,'completed');
+ assert.equal(calls.length,1);
+ const row=DB.raw.prepare('SELECT id,request_json FROM research_runs WHERE attempts=1').get();
+ assert.notEqual(row.id,'firecrawl');
+ assert.equal(JSON.parse(row.request_json).originalClaim,'firecrawl');
+});
