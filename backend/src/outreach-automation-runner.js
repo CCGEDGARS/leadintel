@@ -1,3 +1,4 @@
+import {runStudio} from './studio-delivery.js';
 import {checkFollowupReplies} from './outreach-automation-replies.js';
 import {approvedQueueCurrent} from './queue-approval.js';
 import {outboundEmailStopped,assertOutboundEmailOpen} from './outbound-email.js';
@@ -92,6 +93,10 @@ export async function runOutreachAutomation(env,{now=new Date(),random=Math.rand
   summary.recovered=await recoverAcceptedQueues(env,max);
   const crmRecovered=await recoverAcceptedCrm(env,max,onSent);if(crmRecovered)summary.crmRecovered=crmRecovered;
   if(outboundEmailStopped(env))return {...summary,deliveryStopped:true};
+  if(automaticGmailDeliveryEnabled(env)&&await env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='studio_jobs'").first()){
+    try{const results=await runStudio(env,{now:currentClock()});if(results.length)summary.studio=results;}
+    catch{summary.studio=['unavailable'];}
+  }
   if(!automaticGmailDeliveryEnabled(env)&&env.APPROVED_WORKFLOW_DELIVERY_MODE!=='enabled'){
     const {results:pending=[]}=await env.DB.prepare(`SELECT q.id,q.sequence_id,q.workspace_id FROM outreach_automation_queue q JOIN outreach_automation_sequences s ON s.id=q.sequence_id AND s.workspace_id=q.workspace_id WHERE s.status='active' AND q.status IN ('queued','waiting_window','blocked_limit','failed')`).all();
     if(pending.length){
@@ -168,6 +173,11 @@ export async function runOutreachAutomation(env,{now=new Date(),random=Math.rand
     try{await pushWorkspaceSpacing(env,queue.workspace_id,deliveryPolicy,new Date(sentAt),random);}catch(cause){await audit(env,{workspaceId:queue.workspace_id,userId:sequence.created_by,type:'outreach_automation.spacing_update_failed',entityId:queue.id,metadata:{sequence_id:sequence.id,error:String(cause?.message||cause).slice(0,160)}});}
     await audit(env,{workspaceId:queue.workspace_id,userId:sequence.created_by,type:'outreach_automation.message_sent',entityId:queue.id,metadata:{sequence_id:sequence.id,gmail_message_id:gmail.id,gmail_thread_id:gmail.threadId,step_index:queue.step_index}});
     try{await dispatchGuard({afterAcceptance:true});await onSent({env,sequence,queue:current,sentAt,gmail,crmGuard:()=>dispatchGuard({afterAcceptance:true})});await audit(env,{workspaceId:queue.workspace_id,userId:sequence.created_by,type:'outreach_automation.crm_synced',entityId:queue.id,metadata:{sequence_id:sequence.id}});}catch(cause){await audit(env,{workspaceId:queue.workspace_id,userId:sequence.created_by,type:'outreach_automation.crm_sync_failed_after_send',entityId:queue.id,metadata:{sequence_id:sequence.id,gmail_message_id:gmail.id,error:String(cause?.message||cause).slice(0,160)}});}
-  }catch(cause){summary.failed++;await audit(env,{workspaceId:queue.workspace_id,type:'outreach_automation.item_error',entityId:queue.id,metadata:{error:String(cause?.message||cause).slice(0,160)}});}}
+  }catch(cause){
+    if(/OUTBOUND_DAILY_LIMIT/.test(cause.message)){
+      await queueState(env,queue,'blocked_limit',new Date(currentClock().getTime()+15*60000).toISOString(),'mailbox_daily_limit','Shared sending limit reached');
+      summary.blocked++;continue;
+    }
+    summary.failed++;await audit(env,{workspaceId:queue.workspace_id,type:'outreach_automation.item_error',entityId:queue.id,metadata:{error:String(cause?.message||cause).slice(0,160)}});}}
   return summary;
 }

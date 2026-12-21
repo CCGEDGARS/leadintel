@@ -67,7 +67,7 @@ export async function handleGmailTestSend(request,env,cors,{requireMember,connec
  try{
   const reserved=await env.DB.prepare("INSERT OR IGNORE INTO gmail_test_messages(id,workspace_id,user_id,idempotency_key,request_hash,recipient,subject,status) VALUES(?,?,?,?,?,?,?,'sending')").bind(id,workspaceId,access.user.id,key,fingerprint,recipient,subject).run();
   if(!reserved.meta?.changes)return duplicate(await lookup());
- }catch(e){return storageErrorResponse(e,cors)||failure('Unable to reserve test email',500,cors);}
+ }catch(e){if(/OUTBOUND_DAILY_LIMIT/.test(e.message))return failure('Daily sending limit reached',409,cors);return storageErrorResponse(e,cors)||failure('Unable to reserve test email',500,cors);}
  let submitted=false,confirmed=null;
  try{
   const token=await gmailAccess(env,connection);
@@ -107,7 +107,7 @@ export async function handleGmailTestFollowups(request,env,cors,{requireMember})
  return reply({ok:true,id:body.id,followup:{status:'cancelled'}},200,cors);
 }
 function header(message,name){return String((message?.payload?.headers||[]).find(h=>String(h?.name||'').toLowerCase()===name.toLowerCase())?.value||'');}
-async function productionAccess(env,connection){
+export async function productionAccess(env,connection){
  if(!env.OAUTH_TOKEN_ENCRYPTION_KEY||!env.GOOGLE_OAUTH_CLIENT_ID||!env.GOOGLE_OAUTH_CLIENT_SECRET)throw Error('Gmail credentials are not configured');
  const refresh=await decryptSecret(connection.encrypted_refresh_token,await importAesKey(env.OAUTH_TOKEN_ENCRYPTION_KEY));
  return refreshGoogleAccessToken(refresh,{clientId:env.GOOGLE_OAUTH_CLIENT_ID,clientSecret:env.GOOGLE_OAUTH_CLIENT_SECRET});
@@ -121,7 +121,7 @@ export async function runTestFollowups(env,{now=new Date(),limit=10,fetchImpl=fe
  const {results:due=[]}=await env.DB.prepare("SELECT * FROM gmail_test_messages WHERE followup_status='scheduled' AND followup_due_at<=? AND status='sent' ORDER BY followup_due_at LIMIT ?").bind(clock.toISOString(),Math.max(1,Math.min(50,Number(limit)||10))).all();
  for(const row of due){
   summary.considered++;
-  const claimed=await env.DB.prepare("UPDATE gmail_test_messages SET followup_status='sending' WHERE id=? AND followup_status='scheduled'").bind(row.id).run();
+  const claimed=await env.DB.prepare("UPDATE gmail_test_messages SET followup_status='sending' WHERE id=? AND followup_status='scheduled'").bind(row.id).run().catch(error=>{if(/OUTBOUND_DAILY_LIMIT/.test(error.message))return {};throw error;});
   if(!claimed.meta?.changes)continue;
   const hold=async message=>{await env.DB.prepare("UPDATE gmail_test_messages SET followup_status='held',followup_error=? WHERE id=?").bind(String(message).slice(0,500),row.id).run();summary.held++;};
   let token,mime,connection,submitted=false;
