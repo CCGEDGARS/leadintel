@@ -353,3 +353,18 @@ test('v2 uses a single source-only search, prioritizes distinct hosts and report
  const row=scoutRouteProgress(state).scoutRoute[0];
  assert.equal(row.searchMicros,10500);assert.ok(row.elapsedMs>=0);assert.equal(row.usable,13);
 });
+
+test('small Swedish steel plans combine related seeds only with enough distinct pending sites',async t=>{
+ const f=await fixture(t,{v2:true,api:{openai:publishers}});
+ const seeds=f.state.scoutFirstQueries=[{topic:'build',market:'Sweden',query:'bygg Sverige'},{topic:'workshop',market:'Sweden',query:'verkstad Sverige'}];
+ const hits=await f.search(true,5,seeds[0].query);
+ assert.match(f.calls[0].body.input,/stålhallar .*verkstad/);
+ f.state.pending=hits;
+ assert.deepEqual(await f.search(true,5,seeds[1].query),[]);
+ assert.equal(f.calls.length,1);
+ assert.equal(f.state.scoutAudit.skips.at(-1).reason,'combined_coverage');
+ f.state.pending=Array(10).fill(hits[0]);
+ await f.search(true,5,seeds[1].query);
+ assert.equal(f.calls.length,2);
+ assert.equal(f.calls[1].body.input,seeds[1].query);
+});

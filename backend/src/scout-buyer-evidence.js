@@ -85,14 +85,59 @@ function inactiveRoster(markdown){
 
 const shared=/^(?:info|contact|kontakt|press|post|support|office|sales|reception|jobs|admin|service|general|hr|orders|mail)@/i;
 
+// Attribute a staff card to the publisher, never to the owner of the copyright.
+// Only a standalone Swedish footer with the same distinctive domain brand can
+// be disregarded. Require an independent full legal heading on that page.
+function rosterBody(body,candidate,own){
+ if(!/^(?:sweden|sverige)$/i.test(candidate.market||''))return body;
+ const lines=body.split(/\r?\n/);
+ const labels=lines.map(plainLabel);
+ const brand=fold(own).split(' ')[0];
+ const domain=fold(candidate.domain).replace(/^www\./,'').split('.')[0];
+ const hasHeading=labels.some(x=>fold(x)===fold(own));
+ const footer=hasHeading&&/ AB$/i.test(own)&&brand.length>=5&&brand===domain;
+ const shortName=!/\b(?:AB|AS|Oy|GmbH|Ltd|Inc|LLC)$/i.test(own)&&
+  own.length>=5&&words(own).trim().replace(/ /g,'').normalize('NFD').replace(/\p{M}/gu,'')===domain;
+ return lines.map((line,i)=>{
+  const label=labels[i];
+  if(footer&&i>=lines.length-16){
+   const copyright=label.match(/^(?:©|copyright(?: ©)?) (?:\d{4} )?([\p{L}\d-]+) AB(?: \d{4})?\.?$/iu);
+   if(copyright&&fold(copyright[1])===brand)return '';
+  }
+  // An exact title followed by the full employer is not another entity.
+  if(hasHeading&&/^(?:vd|ceo|produktionschef|projektledare|verkstadschef|inköpschef) /iu.test(label)&&
+    fold(label.slice(label.indexOf(' ')+1))===fold(own))return own;
+  if(shortName&&fold(label)===fold(own+' AB'))return own;
+  return line;
+ }).join('\n');
+}
+
+// Municipality menus on Swedish contact pages can resemble a two-line card.
+// A bare label (even title case) needs role or personal card evidence.
+const occupation=/grundare|smed|mekaniker|operatör|rådgivare|revisor|konsulent|samordning|snickare|elektriker|montage|assistent|teknolog|läkare|jurist|strateg|koordinator|planerare|förman|chef|ledare|ledning|ansvarig|inköp|sälj|ingenjör|tekniker|montör|specialist|samordnare|direktör|ekonom|ägare|konstruktör|konsult|administrat|arbetsled|svets|beredare|beräkna|controller|manager|officer|director|engineer|president|founder|owner|sales|purchas|buyer|supervisor|foreman|head of|^(?:vd|ceo|cfo|coo|cto|cio|cpo|hr)$/iu;
+function buyerPriority(person,candidate){
+ const title=fold(person.title);
+ const selected=Array.isArray(candidate.buyerRoles)?candidate.buyerRoles:[];
+ const terms=selected.flatMap(role=>{
+  const aliases=D.localBuyerRoleAliases(role,candidate.market);
+  if(/installation manager/i.test(role))aliases.push('Montagechef','Montageledare','Projekt- & Montageledning');
+  if(/head of procurement/i.test(role))aliases.push('Inköpschef','Inköpsansvarig');
+  return aliases;
+ });
+ if(terms.some(t=>fold(t)===title))return 0;
+ if(terms.some(t=>fold(t).length>3&&words(title).includes(words(t))))return 1;
+ return 2;
+}
+
 // A shared domain is not a legal employer. Conservatively hold a roster when
 // the same page also assigns staff to another legal entity. Do not copy that
 // roster into a second parser or a model prompt. The read task keeps the original.
 export function scoutPageHold(page,candidate){
  if(!page?.sourceRead||!page.markdown||!scoutEmployerPage(page.url,candidate.domain))return 'unread_or_external';
- const body=String(page.markdown).slice(0,60000);
+ const original=String(page.markdown).slice(0,60000);
  const own=compact(candidate.company);
  if(!own)return 'unread_or_external';
+ const body=rosterBody(original,candidate,own);
  // A legal suffix in a roster heading is meaningful even in lower case.
  // Avoid interpreting prepositions such as "as" in ordinary prose as companies.
  for(const line of body.split(/\r?\n/)){
@@ -161,6 +206,7 @@ function linkedDirectory(page,domain){
 
 function publishedIdentity(person,candidate,pages){
  const name=fold(person.publicName||person.name),role=fold(person.title);
+ if(name===role||/^(?:ny säljare|kontaktuppgifter|kontakta oss|ledning|medarbetare)$/u.test(role))return false;
  if(!D.hasFullBuyerName(person.publicName||person.name)||!role||historic.test(role)||fold(person.organization)!==fold(candidate.company)||
     name===fold(candidate.company)||person.identityStatus!=='confirmed'||D.buyerMarketEvidenceStatus(person,candidate)==='review')return false;
  const page=pages.get(person.publicNameUrl);
@@ -269,9 +315,18 @@ export function retainScoutBuyers(candidate,reads,record){
     card.phone&&String(card.phone).replace(/\D/g,'')!==String(copy.publicPhone||'').replace(/\D/g,''))){
    record?.('work_contact_unconfirmed',card.url);delete copy.publishedStaffCard;
   }
+  // Preserve unfamiliar occupations on a verified personal card. Unsupported
+  // adjacent labels in long navigation menus have no such attribution.
+  if(candidate.market==='Sweden'&&!occupation.test(fold(copy.title))&&!copy.publicEmail&&!copy.publicPhone&&buyerPriority(copy,candidate)>0){
+   record?.('role_or_employer_unconfirmed',copy.publicNameUrl);return [];
+  }
   return [copy];
  });
  candidate.people=checked(candidate.people);
+ if(candidate.market==='Sweden'&&candidate.buyerRoles?.length){
+  const scores=new Map(candidate.people.map(p=>[p,buyerPriority(p,candidate)]));
+  candidate.people.sort((a,b)=>scores.get(a)-scores.get(b));
+ }
  const discovery=candidate.buyerDiscovery;
  if(!discovery)return;
  for(const key of ['pool','companyContacts'])if(Array.isArray(discovery[key]))discovery[key]=checked(discovery[key]);
