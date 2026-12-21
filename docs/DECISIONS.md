@@ -2,6 +2,14 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-21 — [Scout below-target recovery](project-state/2026-12-21-scout-recovery.md)
+
+Learn bounded page-category preferences from scoped job receipts. Record misses without changing source criteria, company scores or paid permissions. Keep the three-person operational target distinct from frozen benchmark results.
+
+## 2026-12-21 — [Norway employer attribution](project-state/2026-12-21-scout-subsidiaries.md)
+
+Retain the original parent-company scoring rules. Present related employers separately with source links. Keep city-based inferences out of outreach and suppress their channels. No paid calls or migration.
+
 ## 2026-12-21 — Norway buyer directories
 
 Prioritize published Norwegian staff links. Keep mixed-employer role categories and links separate from people and channel evidence. Allow one queued employer contact page for a name-only homepage within existing page limits. Preserve a separate numeric-link check and the original score. [PR #1376](https://github.com/CCGEDGARS/leadintel/pull/1376)
@@ -207,3 +215,27 @@ Retain the existing per-company credit authority. Adjust concurrent page reads, 
 
 ### 2026-12-21 • [Scout 2.5 evidence and scoring](project-state/2026-12-21-scout-25.md)
 Keep the original score and fixed list. Add a parallel diagnostic for likely decision roles and influencers. These never verify purchasing authority. Treat alias and legal heading evidence as page-local. Exact subsidiary headings may isolate a roster. Group brands, unrelated labels and ambiguous names still fail closed. Use a second fixed directory per Nordic market within the same six-second publication deadline. No additional paid routes. Scout-only role recognition in the shared staff reader is limited to the card eligibility condition. Isolated branch alongside #1363, with committee terms also overlapping #1021. No schema, contact, outbound or billing changes. Reverting the commit restores the 2.4 behavior.
+
+## 2026-12-21 · Scout cross-market page ranking (#1378)
+
+Use workspace-only aggregate signals from recent completed Scout directory jobs. Transfer role family, page category and URL layout only. Two distinct supporting domains are required and three misses can demote a route. Existing employer memory is stronger. Keep the same read budget, verification gates and provider controls. For ordinary Norwegian directory repeats reuse an eligible exact successful page for less than five minutes from original extraction. Preserve refresh and recheck paths. See [measurements](project-state/2026-12-21-scout-recovery.md).
+
+## 2026-12-21 · German purchasing departments
+
+Only show shared department addresses separately in the company dossier under Purchasing departments. Require a first-party purchasing page, employer evidence, a current purchasing heading, an adjacent named card and same-domain department mailbox. Keep the published label. Do not assign buying authority, count a department as a buyer, send messages or copy its mailbox into personal fields. [German verification](project-state/2026-12-21-scout-germany.md).
+
+## 2026-12-21 · German external search, navigation and offer ranking
+
+For German buyer directory jobs use independent public indexes alongside the existing web index. A successful lookup can yield no matching links. Keep external records separate from employer-confirmed contacts. Search only with public company terms. The EU TED read-only POST contains a winner name and rolling year filter. No credentials, CRM identifiers, personal contact names or offers are submitted. Fixed industry directory paths may be reused. Employer-specific results remain workspace and CRM scoped with a ten-minute expiry from the original lookup. Recheck publication bodies. Show source status and rank department routes by the seller's offer. No migration. [Results](project-state/2026-12-21-scout-de-sources.md).
+
+## 2026-12-21 · Separate profile evidence from employer-confirmed people
+
+On eligible Scout discovery jobs, skip additional identity checks after a relevant buyer is found. Otherwise use public professional search records and one workspace-authorized Apollo People Search page. No enrichment. Treat profile and directory matches as review leads, even if they agree. Neither masked names nor shared mailboxes count. Keep the existing benchmark definition and paid-service gates. [Comparison](project-state/2026-12-21-scout-intelligence.md).
+
+## 2026-12-22 · Independent professional index
+
+Use scoped, short-lived secondary results after a primary index outage or no qualifying profile. A missing batch means unavailable. An executed empty search means zero matches. Keep website evidence and review leads separate. No contact reveals. [Connector constraints and benchmark](project-state/2026-12-22-scout-secondary.md).
+
+## 2026-12-22 · German committee coverage
+
+On German Scout discovery with operational roles and no original match, review explicit operational and management titles in first-party evidence and one bounded legal notice. Label these as additional contacts. They cannot satisfy the original buyer threshold or feed enrichment, addresses or outreach. A mixed-company page requires an explicit employer heading directly attached to the named card. [Five rounds and rollback](project-state/2026-12-22-scout-committee.md).

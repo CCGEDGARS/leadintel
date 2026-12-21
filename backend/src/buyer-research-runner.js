@@ -1,3 +1,9 @@
+import {expandCommittee,scopedCard} from './scout-committee.js';
+import {scoutIntelligence,retainIntelligence} from './scout-buyer-intelligence.js';
+import {germanMarket,directoryMap,recentNavigation} from './scout-german-sources.js';
+import {purchasingDesks} from './scout-purchasing-desks.js';
+import {routeObservations,transferHints} from './scout-transfer.js';
+import {recentDirectory,finishRecovery,learningWindow,recoveryTarget,recoveryRoute,recoverCards,routeKind} from './scout-recovery.js';
 import {rememberedRoutes,coverageWindow,contactWindow,directTimeoutOnly} from './scout-coverage.js';
 import {scoutReviewPass} from './scout-review-pass.js';
 import {nativePath,localQueries} from './scout-local-search.js';
@@ -135,10 +141,18 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const scopedWrite=async(build,checkpoint=false)=>{for(let attempt=0;attempt<3;attempt++){const args=await current(checkpoint),result=await build(args).run();if(result.meta.changes)return result;}throw lost();};
   let fastEvidence=null;
   const inflightTasks=new Map(),contactTasks=new Set();
-  const holds=new Map(),mixedRoutes=new Map();
+  const holds=new Map(),mixedRoutes=new Map(),committeeCards=new Map();
   const hold=(reason,url)=>{if(!holds.has(reason))holds.set(reason,new Set());holds.get(reason).add(url);};
   const sourceProjection=(value,requested)=>D.buyerSourceReadLocation(candidate,requested,value)?{...restoreDirectHeadings(value),sourceRead:true}:{url:value.url,metadata:{sourceURL:value.metadata?.sourceURL,url:value.metadata?.url,statusCode:value.metadata?.statusCode},sourceRead:false};
-  const readProjection=(value,requested)=>scoutBuyer?scoutAllowedPage(value.scoutHold?value:sourceProjection(value,requested),candidate,hold,directoryPass?route=>mixedRoutes.set(route.url,route):null):sourceProjection(value,requested);
+  const readProjection=(value,requested)=>{
+   const source=value.scoutHold&&scoutBuyer?value:sourceProjection(value,requested);
+   if(!scoutBuyer)return source;
+   const projected=scoutAllowedPage(source,candidate,hold,directoryPass?route=>mixedRoutes.set(route.url,route):null);
+   if(directoryPass&&germanMarket(candidate)&&projected.scoutHold==='employer_conflict'&&!source.scoutHold){
+    committeeCards.set(requested,scopedCard(candidate,source));
+   }
+   return projected;
+  };
   // Full research keeps a metered dispatch whose outcome is unknown and never sends it again.
   const retainsDispatch=value=>Boolean(input.fullResearch)&&!value.startsWith('Apollo people search')&&!value.startsWith('Free public index');
   const ownHtmlPage=value=>{try{const url=new URL(String(value));return D.companyIdentityDomain(url.href)===D.companyIdentityDomain(candidate.domain||row.domain)&&!/\.pdf$/i.test(url.pathname);}catch{return false;}};
@@ -227,6 +241,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    }
   };
   let remembered=[];
+  const directMapRoutes=new Set();
   const readTask=async url=>task('read',C.url(url),async()=>{
    if(scoutBuyer&&!scoutEmployerPage(url,row.domain))return {url,sourceRead:false,scoutHold:'unread_or_external'};
    const reuseScout=!remembered.includes(url)&&scoutBuyer&&env.SCOUT_DISCOVERY_V2==='on'&&candidate.crmId&&!input.recheck&&!input.refresh&&!input.paidResearch;
@@ -242,7 +257,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     const page=receipt&&parse(receipt.result_json);
     // A page read by an older reader can carry a format today's parsers no longer match (Vesti 11 Dec: one-link cards → phones unattributed).
     if(page?.sourceRead&&(!scoutBuyer||scoutPublicCapture(page,url))&&page.markdown&&page.readerVersion===PAGE_READER_VERSION&&D.buyerSourceReadLocation(candidate,url,page)){
-     if(revalidating){
+     if(revalidating&&!(page.url===url&&scoutPublicCapture(page,url,{recovery:true})&&recentDirectory(page,input))){
       if(page.url===url&&scoutPublicCapture(page,url,{recovery:true}))previousCapture=page;
      }else{
       observe({provider:'saved',operation:'extract',status:'reused',results:1});
@@ -261,7 +276,8 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    }
    const contactDocument=Boolean(input.shortlistOnly&&D.canonicalDomain(url)===candidate.domain&&/\.pdf$/i.test(new URL(url).pathname));
    const publisher=scoutBuyer?(next=>scoutEmployerPage(next,row.domain)):undefined;
-   let raw;try{raw=await (services.read||(siteOnly&&!scoutBuyer?((url,signal)=>fetchDirectPublicPage(url,{contactDocument,signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readPublicBuyerPage(env,row.workspace_id,url,{signal,totalTimeoutMs:18000,contactDocument,directTimeoutMs:contactDocument?8000:directoryPass?directoryTimeout(url,candidate.market):3000,firecrawlTimeoutMs:12000,preferFirecrawl:!scoutBuyer&&input.fullResearch&&!decisionMakers&&D.canonicalDomain(url)===row.domain,meter:creditMeter,respectPublisherRefusal:scoutBuyer,directPublisher:publisher})))(url,controller.signal);}
+   const directMapRead=directMapRoutes.has(url)?((url,signal)=>fetchDirectPublicPage(url,{allowRedirect:publisher,signal:AbortSignal.any([signal,AbortSignal.timeout(3000)])})):null;
+   let raw;try{raw=await (services.read||directMapRead||(siteOnly&&!scoutBuyer?((url,signal)=>fetchDirectPublicPage(url,{contactDocument,signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readPublicBuyerPage(env,row.workspace_id,url,{signal,totalTimeoutMs:18000,contactDocument,directTimeoutMs:contactDocument?8000:directoryPass?directoryTimeout(url,candidate.market):3000,firecrawlTimeoutMs:12000,preferFirecrawl:!scoutBuyer&&input.fullResearch&&!decisionMakers&&D.canonicalDomain(url)===row.domain,meter:creditMeter,respectPublisherRefusal:scoutBuyer,directPublisher:publisher})))(url,controller.signal);}
    catch(error){
     for(const entry of error.researchTrace||[])observe(entry);
     if(previousCapture&&!controller.signal.aborted&&directTimeoutOnly(error)){
@@ -307,7 +323,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   };
   let acquiredRows=[];
   const parsedBodies=new Map();
-  const acquirePeople=()=>{
+  const acquirePeople=(recovered=[])=>{
    const newPages=acquiredRows.filter(page=>page.markdown&&parsedBodies.get(page.url)!==page.markdown);
    for(const page of newPages)parsedBodies.set(page.url,page.markdown);
    if(newPages.length){candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),companyContacts:D.discoverCompanyContacts(newPages,candidate,candidate.buyerDiscovery?.companyContacts||[])};candidate.people=D.matchPublicBuyerDetails(candidate.people||[],acquiredRows,candidate.domain,candidate.company);}
@@ -316,7 +332,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     discovery.officialStaffRoster=officialStaffRoster(newPages,candidate,discovery.officialStaffRoster,discovery.companyContacts);
    }
    if(input.sourceShortlistId)return;
-   const sources=[...(candidate.buyerDiscovery?.companyContacts||[]),...newPages.filter(r=>r.sourceRead&&typeof r.markdown==='string'&&D.canonicalDomain(r.url)===candidate.domain).flatMap(page=>websiteStaffCards(page,candidate,{includePartial:decisionMakers||input.shortlistOnly}))],dossier=C.buyers(candidate.buyerDiscovery?.companyDossier,candidate.company);
+   const sources=[...recovered,...(candidate.buyerDiscovery?.companyContacts||[]),...newPages.filter(r=>r.sourceRead&&typeof r.markdown==='string'&&D.canonicalDomain(r.url)===candidate.domain).flatMap(page=>websiteStaffCards(page,candidate,{includePartial:decisionMakers||input.shortlistOnly}))],dossier=C.buyers(candidate.buyerDiscovery?.companyDossier,candidate.company);
    const merged=D.mergeBuyerPool([...(candidate.buyerDiscovery?.pool||[]),...(candidate.people||[])],[...sources,...dossier],input.profile);
    const reconciled=D.reconcileBuyerEvidence({...candidate,people:merged},{trustedAgentSources:true});candidate.buyerDiscovery=reconciled.buyerDiscovery;candidate.publicResearch=reconciled.publicResearch;
    reassessRoles(merged);
@@ -447,15 +463,35 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       'Read '+candidate.buyerDiscovery.officialStaffRoster.length+' people from the official website.':staff?'No readable staff cards were found on the official website.':'The official staff directory could not be read.',at:new Date().toISOString()});
     }
    }
+   const identitySearch=payload=>(services.apollo?services.apollo(payload,controller.signal,{workspaceId:row.workspace_id,userId:row.requested_by,guard}):searchWorkspaceApolloPeople(env,row.workspace_id,payload,{userId:row.requested_by,signal:controller.signal,guard,beforeDispatch:()=>{if(windowMs-(clock()-start)<15000)throw Object.assign(Error('Apollo discovery deferred to the next processing slice'),{code:'TIME_BUDGET'});}}));
+   const runIntelligence=async evidence=>{
+    if(apolloIdentityChecked||!directoryPass||input.sourceShortlistId)return;
+     const prior=candidate.buyerDiscovery?.scoutReview;
+     const review=prior?.company===candidate.company&&prior.domain===candidate.domain&&prior.market===candidate.market?prior:
+       {company:candidate.company,domain:candidate.domain,market:candidate.market,items:[],searches:0,reads:0,failed:0};
+     const covered=relevantScoutCount(candidate,evidence)>0;
+     const intel=covered?{checks:{apollo:'covered',profiles:'covered'},profiles:[],masked:0}:
+      await scoutIntelligence(candidate,{task,signal:controller.signal,workspaceId:row.workspace_id,guard,interrupt:sliceEnds,
+       secondary:env.SCOUT_PROFILE_INDEX,freeSource:env.SCOUT_FREE_PROFILE_SOURCE,
+       lookup:services.profileIndex||services.publicIndex,apollo:identitySearch,observed:input.apolloIdentityReceipts,record:observe,rows:evidence});
+     if(intel){
+      candidate.buyerDiscovery={...candidate.buyerDiscovery,scoutReview:{...review,...intel,checks:{...review.checks,...intel.checks}}};
+      diagnostics.push({phase,code:'scout_buyer_intelligence',secondaryReads:intel.secondaryReads||0,profiles:intel.profiles.length,masked:intel.masked,apollo:intel.checks.apollo});
+     }
+     apolloIdentityChecked=true;
+   };
    if(input.scope!=='selected_buyers'&&!apolloIdentityChecked&&['identities','contacts','review','paid'].includes(phase)){
-    const before=new Set((candidate.people||[]).map(person=>person.id));
-    const directory=await discoverApolloBuyerIdentities({candidate,profile:input.profile,task,guard,record:observe,observed:input.apolloIdentityReceipts,savedDirectory:fastEvidence?.directory,
-      search:payload=>(services.apollo?services.apollo(payload,controller.signal,{workspaceId:row.workspace_id,userId:row.requested_by,guard}):searchWorkspaceApolloPeople(env,row.workspace_id,payload,{userId:row.requested_by,signal:controller.signal,guard,beforeDispatch:()=>{if(windowMs-(clock()-start)<15000)throw Object.assign(Error('Apollo discovery deferred to the next processing slice'),{code:'TIME_BUDGET'});}}))});
-    apolloIdentityChecked=true;
-    candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),pool:D.mergeBuyerPool(candidate.buyerDiscovery?.pool||candidate.people||[],directory.people,input.profile),
-      resultDiagnostics:[...(candidate.buyerDiscovery?.resultDiagnostics||[]),...directory.diagnostics].slice(-500),providerStatus:{...(candidate.buyerDiscovery?.providerStatus||{}),identity:{status:directory.status,results:directory.results,accepted:directory.people.length}}};
-    if(directory.people.length)acquirePeople();
-    if(['review','paid'].includes(phase)&&(candidate.people||[]).some(person=>!before.has(person.id))){phase='contacts';phaseMs=0;phaseRuns=0;}
+    if(directoryPass&&!input.sourceShortlistId)await runIntelligence(rows);
+    else{
+     const before=new Set((candidate.people||[]).map(person=>person.id));
+     const directory=await discoverApolloBuyerIdentities({candidate,profile:input.profile,task,guard,record:observe,observed:input.apolloIdentityReceipts,savedDirectory:fastEvidence?.directory,
+       search:identitySearch});
+     apolloIdentityChecked=true;
+     candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),pool:D.mergeBuyerPool(candidate.buyerDiscovery?.pool||candidate.people||[],directory.people,input.profile),
+       resultDiagnostics:[...(candidate.buyerDiscovery?.resultDiagnostics||[]),...directory.diagnostics].slice(-500),providerStatus:{...(candidate.buyerDiscovery?.providerStatus||{}),identity:{status:directory.status,results:directory.results,accepted:directory.people.length}}};
+     if(directory.people.length)acquirePeople();
+     if(['review','paid'].includes(phase)&&(candidate.people||[]).some(person=>!before.has(person.id))){phase='contacts';phaseMs=0;phaseRuns=0;}
+    }
    }
    // The national business register names the registered management: independent company evidence for a
    // leadership role where the website names nobody. It runs once the official pages have been read (a number
@@ -484,6 +520,8 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     }
    }
    if(phase==='official'){
+    const memory=new Map();
+    let hints;
     const gapPlan=()=>{
      const verified={...candidate,buyerDiscovery:null};
      retainScoutBuyers(verified,acquiredRows);
@@ -491,7 +529,9 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      return [...new Set(map.paths.flatMap(path=>path.missing))];
     };
     if(directoryPass){
-     remembered=await rememberedRoutes(env.DB,row,candidate);
+     remembered=await rememberedRoutes(env.DB,row,candidate,memory);
+     try{hints=await transferHints(env.DB,row,candidate);}
+     catch{diagnostics.push({phase,code:'scout_transfer_unavailable',reason:'Using local page priorities.'});}
      if(remembered.length&&!diagnostics.some(d=>d.code==='scout_prior_route'))
       diagnostics.push({phase,code:'scout_prior_route',reason:'Rechecking previously published staff pages.',at:new Date().toISOString()});
     }
@@ -509,24 +549,86 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     let extraContactRead=false;
     await D.runOfficialContactResearch(candidate,{rows,search,readPage:officialRead,
      scoutWindow:directoryPass?pending=>{
-      const size=coverageWindow(pending,relevantScoutCount(candidate,acquiredRows),gapPlan());
-      if(size||extraContactRead)return size;
+      const count=relevantScoutCount(candidate,acquiredRows);
+      const size=count>=recoveryTarget?0:coverageWindow(pending,count,gapPlan());
+      if(size||extraContactRead)return learningWindow(pending,size,candidate,memory,hints);
       extraContactRead=true;
       return contactWindow(candidate,acquiredRows,pending);
      }:null,
      signal:controller.signal,guard,peopleFirst:peopleFirst&&!nativeDirectory,siteOnly:siteOnly||decisionMakers,force:false,...(decisionMakers?{maxPages:8}:{}),maxDurationMs:Math.min(remaining,decisionMakers?35000:180000),seedUrls,onCheckpoint:({rows:checkpointRows})=>{if(checkpointRows.some(r=>r.sourceRead&&r.markdown&&parsedBodies.get(r.url)!==r.markdown)){acquiredRows=checkpointRows.filter(r=>r.sourceRead);acquirePeople();}}});acquiredRows=(await allRows()).filter(r=>r.sourceRead===true);acquirePeople();
     if(directoryPass){
      let evidence=await allRows();
+     // A below-target job gets one local correction. Use the existing read
+     // ledger so a resumed slice cannot buy or repeat an additional route.
+     // A page arrival or a new candidate list invalidates the count.
+     let countedRows,countedPeople,coverage;
+     const retainedCount=()=>{
+      if(countedRows!==acquiredRows||countedPeople!==candidate.people){
+       countedRows=acquiredRows;countedPeople=candidate.people;
+       coverage=relevantScoutCount(candidate,acquiredRows);
+      }
+      return coverage;
+     };
+     const before=retainedCount();
+     const canRepair=()=>before<recoveryTarget&&!input.sourceShortlistId&&!diagnostics.some(d=>d.code==='scout_recovery_v1')&&!evidence.some(p=>p.scoutHold==='publisher_refused');
+     let alternate='';
+     if(canRepair()){
+      const attempted=await stmt(env,"SELECT request_value FROM buyer_research_tasks WHERE job_id=? AND kind='read' LIMIT 3",row.id).all();
+      alternate=recoveryRoute(candidate,evidence,attempted.results.map(t=>t.request_value),memory,hints)||'';
+      if(alternate){
+       await guard();
+       try{await read(alternate);}
+       catch(error){if(sliceEnds(error)||error.code==='UNCERTAIN_DISPATCH')throw error;}
+       evidence=await allRows();acquiredRows=evidence.filter(r=>r.sourceRead);acquirePeople();
+      }
+     }
      // Try one native directory route on supported sites where English defaults
      // failed. No alternative host or paid extraction for a refused publisher.
-     if(nativeDirectory&&!evidence.some(p=>p.scoutHold==='publisher_refused'||readContactDirectory(p))&&
-        relevantScoutCount(candidate,acquiredRows)<3){
+     if(nativeDirectory&&!alternate&&!evidence.some(p=>p.scoutHold==='publisher_refused'||readContactDirectory(p))&&
+        retainedCount()<3){
       const local=new URL(nativeDirectory,C.url(candidate.website)||'https://'+candidate.domain+'/').href;
       try{await read(local);}catch(error){if(sliceEnds(error)||error.code==='UNCERTAIN_DISPATCH')throw error;}
       evidence=await allRows();acquiredRows=evidence.filter(r=>r.sourceRead);acquirePeople();
      }
+     // Check the native fallback before spending a spare slot on a map.
+     if(canRepair()&&!alternate&&germanMarket(candidate)&&!retainedCount()&&!recoverCards(candidate,acquiredRows).length){
+      const attempted=await stmt(env,"SELECT request_value FROM buyer_research_tasks WHERE job_id=? AND kind='read' LIMIT 3",row.id).all();
+      // Only public navigation, never an XML page, enters the reader.
+      if(attempted.results.length<3){
+       const home=evidence.find(p=>(p.scoutFirstParty||p.navigationOnly)&&/^\/(?:de\/|en\/)?$/.test(new URL(p.url).pathname));
+       if(home)try{
+        const map=await task('search','Free public index | DE sitemap | '+home.url,async()=>({
+         links:await directoryMap(candidate,home,services.directoryReader||fetchDirectPublicPage,AbortSignal.any([controller.signal,AbortSignal.timeout(1800)]))
+        }));
+        const navigation={url:home.url,navigationOnly:true,links:map.links};
+        alternate=recoveryRoute(candidate,[...evidence,navigation],attempted.results.map(t=>t.request_value),memory,hints)||'';
+        if(alternate){
+         directMapRoutes.add(alternate);
+         await guard();
+         try{await read(alternate);}catch(error){if(sliceEnds(error)||error.code==='UNCERTAIN_DISPATCH')throw error;}
+         evidence=await allRows();acquiredRows=evidence.filter(r=>r.sourceRead);acquirePeople();
+        }
+        diagnostics.push({phase,code:'scout_sitemap',routes:map.links.length,selected:!!alternate});
+       }catch(error){
+        if(sliceEnds(error)||controller.signal.aborted||error.code==='UNCERTAIN_DISPATCH')throw error;
+        diagnostics.push({phase,code:'scout_sitemap_unavailable'});
+       }
+      }
+     }
+     // A native fallback may redirect to a publisher's current directory.
+     // Parse the final evidence before recording any missed role as a loss.
+     if(canRepair()){
+      const cards=recoverCards(candidate,acquiredRows);
+      if(cards.length)acquirePeople(cards);
+      const after=retainedCount();
+      const source=cards[0]?.publicNameUrl||alternate||(!before&&acquiredRows.find(p=>p.scoutFirstParty&&routeKind(p.url))?.url);
+      const kind=source?routeKind(source):'none';
+      diagnostics.push({phase,code:'scout_recovery_v1',before,after,target:recoveryTarget,kind,
+       read:acquiredRows.some(r=>r.url===source&&r.scoutFirstParty),learned:memory.get(kind)||0,
+       reason:'Published role coverage '+before+' → '+after+' of '+recoveryTarget+'.',at:new Date().toISOString()});
+     }
      let publications=[];
-     if(mayRecover(input,evidence,relevantScoutCount(candidate,acquiredRows))&&!controller.signal.aborted){
+     if(mayRecover(input,evidence,retainedCount())&&!controller.signal.aborted){
       const hasDirectory=acquiredRows.some(p=>p.scoutFirstParty&&/\/(?:kontakt|contact|medarbejder|team|ansatte|ledning)/i.test(p.url));
       const query=hasDirectory?localQueries({...candidate,buyerRoles:input.roles,missingFunctions:gapPlan()})[1]:recoveryQuery(candidate);
       // One durable, search-only Firecrawl request. Search snippets cannot
@@ -550,15 +652,26 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      // The standard profile supplies executive and procurement defaults even
      // for a single purchasing request. Stop once that function is covered.
      const purchasingOnly=input.roles?.length&&input.roles.every(r=>/^(?:Executive leadership|.*(?:procurement|purchasing).*)$/i.test(r));
-     if(!evidence.some(p=>p.scoutHold==='publisher_refused')&&relevantScoutCount(candidate,acquiredRows)<(purchasingOnly?1:3)){
-      const count=relevantScoutCount(candidate,acquiredRows);
+     if(!evidence.some(p=>p.scoutHold==='publisher_refused')&&retainedCount()<(purchasingOnly?1:3)){
+      const count=retainedCount();
+      let recent;
+      if(germanMarket(candidate))try{recent=await recentNavigation(env.DB,row,candidate);}
+      catch{diagnostics.push({phase,code:'scout_navigation_cache_unavailable'});}
       const review=await scoutReviewPass({...candidate,missingFunctions:gapPlan(),readLimit:count===0?3:2,searchLimit:count>=2?1:2,buyerRoles:input.roles?.length?input.roles:candidate.buyerRoles},{
-       task,signal:controller.signal,interrupt:sliceEnds,workspaceId:row.workspace_id,offers:input.profile.priorityOffers,publicIndex:services.publicIndex,evidence,publications});
+       task,recent,awards:services.awards,signal:controller.signal,interrupt:sliceEnds,workspaceId:row.workspace_id,offers:input.profile.priorityOffers,publicIndex:services.publicIndex,evidence,publications});
+      if(germanMarket(candidate)&&!count&&!purchasingOnly&&input.roles?.some(role=>/project|production|installation|workshop|projekt|bauleit|betrieb|operations/i.test(role))){
+       review.committee=await expandCommittee(candidate,{evidence,cards:[...committeeCards.values()].flat(),task,guard,
+        report:status=>{review.checks={...review.checks,committee:status};},signal:controller.signal,interrupt:sliceEnds,fetchPage:services.committeeReader||fetchDirectPublicPage});
+      }
       if(mixedRoutes.size)review.directories=[...mixedRoutes.values()].slice(0,3);
-      candidate.buyerDiscovery={...candidate.buyerDiscovery,scoutReview:review};
+      candidate.buyerDiscovery={...candidate.buyerDiscovery,scoutReview:retainIntelligence(review,originalCandidate.buyerDiscovery?.scoutReview,
+       apolloIdentityChecked&&diagnostics.some(d=>d.code==="scout_buyer_intelligence"))};
       if(review.failed&&!diagnostics.some(d=>d.code==='scout_publication_gap'))
        diagnostics.push({phase,code:'scout_publication_gap',reason:'Some public sources were unavailable. Company evidence was retained.',at:new Date().toISOString()});
      }
+     // Free fallback belongs to the completed official pass. A blocked
+     // later provider must not prevent these receipts being captured.
+     await runIntelligence(evidence);
     }
     if(siteOnly||decisionMakers||D.officialContactCoveragePassed(candidate)||Number(phaseRuns)>=2&&!changed)phase=nextPhase[phase];
    }else if(phase==='dossier'){
@@ -809,6 +922,14 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    if(siteOnly&&status==='queued'&&!allowedFreePhase(phase)){phase='identities';phaseMs=0;phaseRuns=0;}
    if(scoutBuyer){
     retainScoutBuyers(candidate,completedReads,hold);
+    if(directoryPass&&candidate.buyerDiscovery){
+     const desks=purchasingDesks(candidate,completedReads,input.profile.priorityOffers);
+     const review=candidate.buyerDiscovery.scoutReview;
+     if(desks.length)candidate.buyerDiscovery.scoutReview={...(review?.domain===candidate.domain&&review.company===candidate.company&&review.market===candidate.market?review:
+      {company:candidate.company,domain:candidate.domain,market:candidate.market,items:[],searches:0,reads:0,failed:0}),desks};
+     else if(review?.desks)delete review.desks;
+    }
+    if(directoryPass)finishRecovery(diagnostics.find(d=>d.code==='scout_recovery_v1'),candidate,completedReads);
     for(const [cause,urls] of holds){
      const code='scout_'+cause;
      if(!diagnostics.some(d=>d.code===code))diagnostics.push({phase,code,reason:'Evidence held for review · '+cause.replaceAll('_',' '),sources:urls.size,at:new Date().toISOString()});
@@ -824,6 +945,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    // The user may have requested contact checks after this worker loaded the
    // identity-only plan. Compare the saved flags at commit under the same lease.
    const finishedFreePass=siteOnly&&status==='needs_review'&&diagnostics.at(-1)?.code==='free_discovery_finished';
+   if(directoryPass&&['complete','needs_review'].includes(status)){
+    const signals=routeObservations(candidate,completedReads,routeKind);
+    if(signals.length)diagnostics.splice(Math.max(0,diagnostics.length-1),0,{phase,code:'scout_transfer_v1',signals});
+   }
    let updated,checkpointBytes=0;
    const saveCheckpoint=encoded=>scopedWrite(args=>stmt(env,`UPDATE buyer_research_jobs SET input_json=json_set(input_json,'$.freeDiscovery',json(?),'$.peopleFirst',json(?),'$.dossierPassFinished',?,'$.executionContinuationVersion',?,'$.contactSchedulingVersion',?,'$.apolloIdentityVersion',?,'$.apolloIdentityReceipts',json(?),'$.paidResearch',json(?)),status=CASE WHEN ? AND (json_extract(input_json,'$.fullResearch')=1 OR (? AND json_extract(input_json,'$.publicContactChecks')=1)) THEN 'queued' ELSE ? END,phase=?,phase_ms=?,phase_runs=?,result_json=?,diagnostic_json=?,last_error='',lease_token=NULL,lease_until=0,next_at=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token=? AND lease_until>? AND status='running' AND ${authoritySql} AND COALESCE((SELECT version FROM customer_workspace_state WHERE workspace_id=buyer_research_jobs.workspace_id),0)=?${paidContinuation?' AND EXISTS(SELECT 1 FROM crm_intelligence WHERE workspace_id=? AND company_id=? AND research_snapshot_json=? AND evidence_json=?)':''}`,JSON.stringify(Boolean(input.freeDiscovery)),JSON.stringify(input.peopleFirst??null),input.dossierPassFinished?1:0,deferSemanticStamp?Number(input.executionContinuationVersion||0):4,scheduledContactWork?1:Number(input.contactSchedulingVersion||0),apolloIdentityChecked?1:0,JSON.stringify(input.apolloIdentityReceipts),JSON.stringify(input.paidResearch||null),Number(finishedFreePass),Number(!freeContactChecks),status,phase,phaseMs,phaseRuns,encoded,JSON.stringify(diagnostics.slice(-20)),clock()+(fastEvidence?.active&&input.fullResearch?15000:0),...args,...(paidContinuation?[row.workspace_id,input.paidResearch.companyId,paidContinuation.row.research_snapshot_json,paidContinuation.row.evidence_json]:[])),true);
    try{

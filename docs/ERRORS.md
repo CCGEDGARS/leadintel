@@ -2,6 +2,14 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-21 — [Scout below-target recovery](project-state/2026-12-21-scout-recovery.md)
+
+A late retry could never reach procurement once the official reader exhausted its allowance. Locale variants of one roster conflicted on repeat. Saved roles were a semicolon-separated string while the priority check expected a list. Reserve a slot within the existing queue, deduplicate identical verified evidence and test role formats and history isolation.
+
+## 2026-12-21 — [Norway employer attribution](project-state/2026-12-21-scout-subsidiaries.md)
+
+A mixed directory withheld every staff card even with explicit employer headings. Keep scoped staff in review only. Reject historical and duplicate evidence, mismatched phones and unrelated domains. City matches remain unconfirmed. Regression coverage in scout-subsidiary.test.mjs.
+
 ## 2026-12-21 — Norway buyer directories
 
 A general contact link could consume the last read before a Norwegian staff directory. A split linked logo triggered an employer conflict, and an adjacent telephone number could pass as a title. Three relevant names could also end research with no direct channel. The fixed replay independently rejects numeric WordPress links. See the [Norway investigation](project-state/2026-12-21-scout-norway.md) and scout-norway-directory regression tests.
@@ -222,3 +230,27 @@ A regression test caught a change in non-Scout Danish ranking. Gate the wider ra
 
 ### 2026-12-21 • Scout 2.5 attribution
 A separate diagnostic of 64 page routes on the 22 uncovered domains found an employer conflict on at least one route for 16 domains. Map URL parameters, split legal names, website credits and actual different employers produced the same exclusion. A controlled Stålab replay still found no staff after resolving the name because the card reader did not recognize Projektledare. SFM, PTI and Engskov demonstrated additional layout variants. Address these independently, with negative fixtures for parent names, ambiguous sections, historic information, shared addresses and conflicting legal labels. Danpres exposed an unrelated measurement issue. A retained supply chain manager was outside the original title filter.
+
+## 2026-12-21 · Norway contact loss and variable latency (#1378)
+
+Sirevaag retained ten identities but only six personal channels during overlapping contact and About reads. An instrumented replay reproduced the loss. Prioritizing the contact roster alone retained all ten with one fewer page. Varia accounted for 5.156 s of the original 5.784 s repeat regression, despite identical URL paths. A later trace showed variable homepage timeouts. The exact original network cause is unknown. Check directory scheduling, recent receipt eligibility, role counts and channel attribution independently. Regression cases in scout-recovery.test.mjs and [staging evidence](project-state/2026-12-21-scout-recovery.md).
+
+## 2026-12-21 · German directory extraction after redirect
+
+Osterholt was originally described as an unlinked directory. Timed reads showed that the native contact route redirects to the directory but took longer than the original timeout. A second fault meant role extraction and failure recording happened before the native fallback. Wait for the guarded route before judging it. An unrelated archive heading also suppressed current purchasing sections. Scope historical exclusions to the current section and its ancestors. [Evidence and remaining misses](project-state/2026-12-21-scout-germany.md).
+
+## 2026-12-21 · Public search challenge and misleading HTTP success
+
+The primary public index returned a 202 challenge in a staging probe. Its two-minute workspace pause left German jobs without the independent association routes available in Scandinavia. Another search feed returned 200 but unrelated results. Do not retry challenges or count search responses as qualified people. The first independent search read generic press links, so the current implementation filters story context. One intermediate run also lost the slow Osterholt redirect at 5.5 seconds. Check native contact before a map and allow up to 8 seconds for that redirect. The final live contact response took 6.988 seconds. [Tests and open gaps](project-state/2026-12-21-scout-de-sources.md).
+
+## 2026-12-21 · Buyer Intelligence fallback and repeat scan
+
+An unresolved earlier dispatch prevented three German jobs from reaching the identities phase. Run missing-role checks at the end of official discovery. A second publication pass then replaced the saved fallback on seven records. Carry forward only completed same-job checks on the same employer, domain and market. Regression tests cover identity changes and renewal of website evidence. [Rerun and open limitations](project-state/2026-12-21-scout-intelligence.md).
+
+## 2026-12-22 · Secondary search and Apollo benchmark setup
+
+The first connector staging attempt cleared its offline Apollo integration during list cleanup. The second rejected all eight domain responses because the prepared filters omitted the Procurement Director title added by buyerSelectionRoles. Initialize the isolated adapter after cleanup. Generate the request from saved role selection before applying the ten-title limit. Refuse mismatched results. The corrected [Germany benchmark](project-state/2026-12-22-scout-secondary.md) found two additional review leads and no new confirmed buyers.
+
+## 2026-12-22 · Legal notices, multiple officers and unstable site availability
+
+Looking only at saved contact pages missed named management. A legal suffix split over two lines, German GF abbreviations, officer lists and a bilingual roster required different attribution checks. Reject generic representation language. Both Osterholt URLs timed out in round four. The repeat recovered them without relaxing the original scoring rules. Rohde remains unreadable. [Evidence and tests](project-state/2026-12-22-scout-committee.md).

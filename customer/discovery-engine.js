@@ -3706,6 +3706,68 @@
     const covered=new Set(people.flatMap(p=>p.functions));
     return {people,paths:paths.map(([offer,roles])=>({offer,roles,missing:roles.filter(r=>!covered.has(r))}))};
   }
+  function directoryReviewStaff(rows,company){
+    if(!Array.isArray(rows)||!clean(company))return [];
+    const brand=clean(company).toLowerCase().replace(/ as$/,'');
+    if(brand.length<4)return [];
+    return rows.slice(0,24).flatMap(r=>{
+      if(!r||typeof r.location!=='string')return [];
+      const employer=clean(r.employer),name=clean(r.name),title=clean(r.title),location=clean(r.location);
+      if(!employer.toLowerCase().startsWith(brand+' ')||employer.toLowerCase()===clean(company).toLowerCase()||
+         !/^[\p{L}\d .&'-]{4,100} AS$/iu.test(employer)||!hasFullBuyerName(name)||name.length>90||
+         !/^[\p{L} .’'-]+$/u.test(name)||!title||title.length>90||!/^[-\p{L} /]+$/u.test(title)||
+         !/^[\p{L} -]{0,45}$/u.test(location))return [];
+      const phone=clean(r.phone);
+      return [{employer,name,title,location,...(!location&&/^[+\d ()-]{8,22}$/.test(phone)?{phone}:{})}];
+    });
+  }
+  function purchasingReviewRows(rows,domain){
+    return (Array.isArray(rows)?rows:[]).slice(0,24).flatMap(r=>{
+      try{
+        const u=new URL(r.url),desk=clean(r.desk),name=clean(r.name),email=clean(r.email);
+        if(u.protocol!=='https:'||u.port||u.username||u.password||u.search||u.hash||u.href.length>350||canonicalDomain(u.href)!==domain||
+           !/\/(?:einkauf|beschaffung|procurement|purchasing)\/?$/i.test(u.pathname)||
+           !/^(?:Zentraler Einkauf|Direktion [\p{L} -]{2,52})$/u.test(desk)||!hasFullBuyerName(name)||name.length>90||
+           !/^(?:einkauf|beschaffung|procurement)(?:-[a-z0-9-]{1,28})?@[a-z0-9.-]+$/.test(email)||email.split('@')[1]!==domain)return [];
+        return [{url:u.href,desk,name,email}];
+      }catch{return [];}
+    });
+  }
+  function scoutProfileUrl(value){
+    try{
+      const u=new URL(value);
+      if(u.protocol!=='https:'||u.port||u.username||u.password||u.search||u.hash||u.href.length>300)return '';
+      if(/^(?:(?:www|[a-z]{2})\.)?linkedin\.com$/.test(u.hostname)&&/^\/in\/[\w-]{3,160}\/?$/.test(u.pathname)||
+         /^(?:www\.)?xing\.com$/.test(u.hostname)&&/^\/profile\/[\w-]{3,160}\/?$/.test(u.pathname))return u.href;
+    }catch{}
+    return '';
+  }
+  function scoutCommitteeName(name){
+    return typeof name==='string'&&name.length<80&&/^\p{Lu}[\p{L}’'-]+(?: \p{Lu}[\p{L}’'-]+){1,3}$/u.test(name)&&hasFullBuyerName(name)&&
+      !/GmbH|\bAG\b|Impressum|Adresse|Kontakt|Register|Telefon|Ansprechpartner|Steuer|Geschäfts|Leitung|Germany|Deutschland|Rechtliche|Angaben|Information|Haftung|Redaktion|Inhalt|Datenschutz|Team|Sitz der|Legal Notice|Privacy Policy|Commercial Register|Managing Director|Executive Officer|Technical Director|Operations Manager|Steuerberater|\b(?:KG|Ltd|UG|GbR)\b/i.test(name);
+  }
+  function scoutCommitteeRows(rows,domain){
+    const unique=new Map();
+    for(const row of (Array.isArray(rows)?rows:[]).slice(0,30)){
+      try{
+        const u=new URL(row.url),name=clean(row.name),title=clean(row.title);
+        if(u.protocol!=='https:'||u.port||u.username||u.password||u.search||u.hash||u.href.length>350||canonicalDomain(u.href)!==domain||!scoutCommitteeName(name))continue;
+        const kind=/^(?:Technische[r]? Leit(?:er(?:in)?|ung)|Betriebsleit(?:er(?:in)?|ung)|Bauleit(?:er(?:in)?|ung)|Technical Director|Operations Manager|Construction Manager)$/iu.test(title)?'operational':
+          /^(?:Geschäftsführer(?:in)?|Geschäftsführung|Inhaber(?:in)?|Geschäftsführende[r]? Gesellschafter(?:in)?|Managing Director|CEO|Owner[ -]Manager)$/iu.test(title)?'executive':'';
+        const k=name.toLowerCase();
+        if(kind&&(!unique.has(k)||kind==='operational'))unique.set(k,{name,title,kind,url:u.href});
+      }catch{}
+    }
+    return [...unique.values()].slice(0,8);
+  }
+  function scoutProfileRows(rows){
+    return (Array.isArray(rows)?rows:[]).slice(0,10).flatMap(p=>{
+      const name=clean(p?.name),title=clean(p?.title),url=scoutProfileUrl(p?.url);
+      if(!['profile','apollo','both'].includes(p?.source)||(!url&&p.source!=='apollo')||!hasFullBuyerName(name)||
+        !/^[\p{L} ’'-]{4,90}$/u.test(name)||!/^[-\p{L} /&]{3,100}$/u.test(title))return [];
+      return [{name,title,url,source:p.source}];
+    });
+  }
   function publicationReview(value,domain){
     if(!value||!domain||value.domain!==domain||!Array.isArray(value.items))return {};
     const count=n=>Number.isSafeInteger(n)&&n>=0&&n<=5?n:0;
@@ -3725,10 +3787,15 @@
         const u=new URL(row.url);
         if(u.protocol!=='https:'||u.port||u.username||u.password||u.search||u.hash||u.href.length>350||canonicalDomain(u.href)!==domain)return [];
         const functions=['procurement','operations','projects'].filter(k=>Array.isArray(row.functions)&&row.functions.includes(k));
-        return functions.length?[{url:u.href,functions}]:[];
+        const staff=directoryReviewStaff(row.staff,value.company);
+        return functions.length?[{url:u.href,functions,...(staff.length?{staff}:{})}]:[];
       }catch{return [];}
     });
-    return {scoutReview:{...(directories.length?{directories}:{}),company:clean(value.company),domain,market:clean(value.market),searches:count(value.searches),reads:count(value.reads),failed:count(value.failed),items}};
+    const committee=scoutCommitteeRows(value.committee,domain);
+    const profiles=scoutProfileRows(value.profiles);
+    const checks=Object.fromEntries(['committee','profiles','apollo','association','exhibition','tender','press','project','web'].flatMap(k=>['routes','empty','unavailable','paused','disabled','covered'].includes(value.checks?.[k])?[[k,value.checks[k]]]:[]));
+    const desks=purchasingReviewRows(value.desks,domain);
+    return {scoutReview:{...(committee.length?{committee}:{}),...(profiles.length?{profiles}:{}),...(Number.isInteger(value.masked)&&value.masked>0&&value.masked<=10?{masked:value.masked}:{}),...(Object.keys(checks).length?{checks}:{}),...(desks.length?{desks}:{}),...(directories.length?{directories}:{}),company:clean(value.company),domain,market:clean(value.market),searches:count(value.searches),reads:count(value.reads),failed:Number.isSafeInteger(value.failed)&&value.failed>5?5:count(value.failed),items}};
   }
   function normalizeBuyerDiscovery(value={},domain=""){
     // Keep only the providers and fields a run actually recorded. Expanding a short
@@ -4207,7 +4274,9 @@
         // Navigation serves the contact objective, not an exhaustive site crawl.
         // Targeted searches and retained-person seeds enter independently below.
         const localStaff=scoutWindow&&official(link.url)&&/\/(?:tilsette|medarbeidere|medarbeidarar|kontaktpersoner|kontaktpersonar|(?:vare|vaare)-ansatte)\/?$/i.test(u.pathname);
-        if(!localStaff&&!contactNavigation(link.url,link.label))continue;
+        const localBuying=scoutWindow&&/^(?:germany|deutschland|de)$/i.test(candidate.market)&&official(link.url)&&
+          !u.search&&!u.hash&&/\/(?:einkauf|beschaffung|ansprechpartner|ansprechpersonen|kontakt-neu|mitarbeiter)(?:\.php|\.html?)?\/?$/i.test(u.pathname);
+        if(!localStaff&&!localBuying&&!contactNavigation(link.url,link.label))continue;
         if(official(link.url))add(link.url);
         else if(contactDestination(link.url,link.label))add(link.url,{url:link.url,kind:'company_linked',linkedFrom:row.url,linkQuote:'['+(link.label||'Company-linked document')+']('+link.url+')'});
       }
@@ -5068,6 +5137,6 @@
     const q=assessCompanyQualification(candidate,profile,marketState,settings,now);
     return {...q,eligible:q.automaticEligible,gaps:q.automaticGaps};
   }
-  return {scoutCommittee,directoryHeadings,registerEntryUrl,safeCompanyListHandoff,companyNameVariants,probableSurnameQuery,probableBuyerSurname,documentContactLine,normalizeOfficialStaffRoster,withoutInlineData,fitProjectKey,fitEvidenceKey,projectFactRules,projectFactChecks,preferenceMatches,localBusinessQuery,localBusinessHosts,businessRecordHost,compactBusinessRecord,publicationRole,companyVerificationEvidence,sourcedBuyerIdentity,readableOfficialCompanyPage,listedBuyerEmailSource,publicBusinessGmailQueries,buyerResearchRoles,normalizeCompanyResearchAudit,companyResearchAuditSummary,companyEvidencePlan,restoreBuyerResearchReceipts,mandatoryBuyerResearchPriorities,buyerSourceReadLocation,reconcileBuyerEvidence,safeBuyerPaidResearch,mergeOfficialContactInventory,mergeRetainedBuyerResearch,confirmedBuyerContactData,confirmedBuyerShortlist,retainBuyerIdentities,canReassessSavedBuyerRoles,acceptedOfficialBuyerEmail,effectiveBuyerRoles,safeBuyerReviewEvidence,buyerResearchCheckPassed,officialContactResearchQueries,officialContactCoveragePassed,buyerResearchDiagnostic,buyerResearchIdentityKey,buyerResearchQueryPlan,buyerRecheckPlan,buyerPhoneContact,confirmedBuyerPhone,safePhoneEnrichment,phoneLookupState,BUYER_AGENT_VERSION,buyerAgentContext,buyerAgentQueries,assessBuyerAgent,safeBuyerAgent,safeContactData,OFFICIAL_CONTACT_RESEARCH_POLICY,officialCompanyContactInventory,safeOfficialContactInventory,runOfficialContactResearch,BUYER_QUALITY_VERSION,buyerResearchCoveragePassed,buyerReviewSignature,safeBuyerAiReview,buyerQualityAssessment,BUYER_CONTACT_RESEARCH_POLICY,createBuyerResearchAccountability,recordBuyerResearchTool,safeBuyerResearchAccountability,buyerDeepContactQueries,buyerDirectEmailQueries,buyerGmailResearchQueries,gmailResearchMatches,runMandatoryBuyerResearch,isSelectedCompanyContact,discoverCompanyContacts,mergeCompanyContacts,registeredCompanyContacts,searchPlanningVersion:2,searchLocation:market=>marketRule(market)?.searchNames?.[0]||clean(market),prioritizeCompanyMentions,normalizeSearchFeedback,recordSearchFeedback,searchFeedbackForProfile,searchContextKey,buyerSupervisorEvidence,buyerReviewEvidence,buyerEvidenceExcerpt,matchBuyerRoleEvidence,effectiveTargetingProfile,matchBuyerDecisionEvidence,buyerDecisionEvidence,isExecutiveBuyer,buyerSelectionRoles,linkedInVerification,buyerDisplayTitle,confirmedLinkedInBuyer,buyerResearchCandidates,topFourResearchCandidates,gmailGuessCandidates,companyQualificationPresentation,matchBuyerScopeEvidence,rankedEmailGuesses,sourcedBuyerEmails,validResearchEmail,buyerResearchAssessment,buyerMarketEvidenceStatus,qualifyBuyer,retainedBuyerQualification,buyerCoveragePlan,buyerFunction,buyerFitContext,buyerFitPrompt,parseBuyerFit,researchBuyerFit,verifiedBuyerFit,rankCompanyResults,rankQualifiedCompanies,qualificationRules,verifiedReferenceMatch,assessAutomaticQualification,assessAutomaticCompanyQualification,assessCompanyQualification,companyListReview,companyIdentityDomain,evidenceDate,commercialFit,currentSignals,domainMatchesCompany,matchedSignalsForEvidence,dedupeCompanyEvidence,evaluateExclusions,companyFitSummary,companyOperatingEvidence,CRM_STAGES,DEFAULT_DISCOVERY_STATE,DISCOVERY_QUALITY_VERSION,discoveryLimits,estimateDiscoveryCalls,discoveryCallBudget,DISCOVERY_COST_MODEL,companyMentionKey,buyerRolesForTarget,buyerRoleSelectionContext,buildDiscoveryQueries,buildDiscoveryFollowUpQueries,extractCompanyMentions,extractPublicContacts,matchPublicBuyerDetails,matchPublicLinkedInProfiles,parseCompanyExtraction,describeCompanyExtractionOutcome,buildCompanyResolutionQueries,buildCandidateVerificationQueries,buildCandidateNarrative,normalizeCompanySearchResults,attachSourceEvidenceToResolvedCompanies,mergeCompanyCandidates,buildPotentialCompanyCandidates,buildApolloPeopleSearchPayload,normalizeApolloPeople,hasFullBuyerName,selectDecisionMakers,discoverPublicBuyers,tracePublicBuyers,traceIdentityBuyers,opportunityBuyerRoles,localBuyerRoleAliases,buyerOpportunityTerms,buyerResearchPlan,buyerIdentity,resolvePendingBuyerIdentities,mergeBuyerPool,recommendedBuyers,rankedBuyerShortlist,upsertPipelineItem,normalizeDiscoveryState,retainLastSuccessfulDiscoveryCandidates,recoverInterruptedDiscoveryState,discoveryOutcomeStatus,zeroResultGuidance,canonicalDomain,normalizeLinkedInUrl,normalizeProfessionalLinkedInUrl,hasContactEmploymentSubject,isIndependentContactPerson,isBlockedDomain,isLowQualityDiscoveryEvidence,hasActiveSignals,isActionableCandidate,isPotentialBuyerSearchAllowed};
+  return {scoutCommitteeRows,scoutCommitteeName,scoutProfileUrl,scoutProfileRows,purchasingReviewRows,directoryReviewStaff,scoutCommittee,directoryHeadings,registerEntryUrl,safeCompanyListHandoff,companyNameVariants,probableSurnameQuery,probableBuyerSurname,documentContactLine,normalizeOfficialStaffRoster,withoutInlineData,fitProjectKey,fitEvidenceKey,projectFactRules,projectFactChecks,preferenceMatches,localBusinessQuery,localBusinessHosts,businessRecordHost,compactBusinessRecord,publicationRole,companyVerificationEvidence,sourcedBuyerIdentity,readableOfficialCompanyPage,listedBuyerEmailSource,publicBusinessGmailQueries,buyerResearchRoles,normalizeCompanyResearchAudit,companyResearchAuditSummary,companyEvidencePlan,restoreBuyerResearchReceipts,mandatoryBuyerResearchPriorities,buyerSourceReadLocation,reconcileBuyerEvidence,safeBuyerPaidResearch,mergeOfficialContactInventory,mergeRetainedBuyerResearch,confirmedBuyerContactData,confirmedBuyerShortlist,retainBuyerIdentities,canReassessSavedBuyerRoles,acceptedOfficialBuyerEmail,effectiveBuyerRoles,safeBuyerReviewEvidence,buyerResearchCheckPassed,officialContactResearchQueries,officialContactCoveragePassed,buyerResearchDiagnostic,buyerResearchIdentityKey,buyerResearchQueryPlan,buyerRecheckPlan,buyerPhoneContact,confirmedBuyerPhone,safePhoneEnrichment,phoneLookupState,BUYER_AGENT_VERSION,buyerAgentContext,buyerAgentQueries,assessBuyerAgent,safeBuyerAgent,safeContactData,OFFICIAL_CONTACT_RESEARCH_POLICY,officialCompanyContactInventory,safeOfficialContactInventory,runOfficialContactResearch,BUYER_QUALITY_VERSION,buyerResearchCoveragePassed,buyerReviewSignature,safeBuyerAiReview,buyerQualityAssessment,BUYER_CONTACT_RESEARCH_POLICY,createBuyerResearchAccountability,recordBuyerResearchTool,safeBuyerResearchAccountability,buyerDeepContactQueries,buyerDirectEmailQueries,buyerGmailResearchQueries,gmailResearchMatches,runMandatoryBuyerResearch,isSelectedCompanyContact,discoverCompanyContacts,mergeCompanyContacts,registeredCompanyContacts,searchPlanningVersion:2,searchLocation:market=>marketRule(market)?.searchNames?.[0]||clean(market),prioritizeCompanyMentions,normalizeSearchFeedback,recordSearchFeedback,searchFeedbackForProfile,searchContextKey,buyerSupervisorEvidence,buyerReviewEvidence,buyerEvidenceExcerpt,matchBuyerRoleEvidence,effectiveTargetingProfile,matchBuyerDecisionEvidence,buyerDecisionEvidence,isExecutiveBuyer,buyerSelectionRoles,linkedInVerification,buyerDisplayTitle,confirmedLinkedInBuyer,buyerResearchCandidates,topFourResearchCandidates,gmailGuessCandidates,companyQualificationPresentation,matchBuyerScopeEvidence,rankedEmailGuesses,sourcedBuyerEmails,validResearchEmail,buyerResearchAssessment,buyerMarketEvidenceStatus,qualifyBuyer,retainedBuyerQualification,buyerCoveragePlan,buyerFunction,buyerFitContext,buyerFitPrompt,parseBuyerFit,researchBuyerFit,verifiedBuyerFit,rankCompanyResults,rankQualifiedCompanies,qualificationRules,verifiedReferenceMatch,assessAutomaticQualification,assessAutomaticCompanyQualification,assessCompanyQualification,companyListReview,companyIdentityDomain,evidenceDate,commercialFit,currentSignals,domainMatchesCompany,matchedSignalsForEvidence,dedupeCompanyEvidence,evaluateExclusions,companyFitSummary,companyOperatingEvidence,CRM_STAGES,DEFAULT_DISCOVERY_STATE,DISCOVERY_QUALITY_VERSION,discoveryLimits,estimateDiscoveryCalls,discoveryCallBudget,DISCOVERY_COST_MODEL,companyMentionKey,buyerRolesForTarget,buyerRoleSelectionContext,buildDiscoveryQueries,buildDiscoveryFollowUpQueries,extractCompanyMentions,extractPublicContacts,matchPublicBuyerDetails,matchPublicLinkedInProfiles,parseCompanyExtraction,describeCompanyExtractionOutcome,buildCompanyResolutionQueries,buildCandidateVerificationQueries,buildCandidateNarrative,normalizeCompanySearchResults,attachSourceEvidenceToResolvedCompanies,mergeCompanyCandidates,buildPotentialCompanyCandidates,buildApolloPeopleSearchPayload,normalizeApolloPeople,hasFullBuyerName,selectDecisionMakers,discoverPublicBuyers,tracePublicBuyers,traceIdentityBuyers,opportunityBuyerRoles,localBuyerRoleAliases,buyerOpportunityTerms,buyerResearchPlan,buyerIdentity,resolvePendingBuyerIdentities,mergeBuyerPool,recommendedBuyers,rankedBuyerShortlist,upsertPipelineItem,normalizeDiscoveryState,retainLastSuccessfulDiscoveryCandidates,recoverInterruptedDiscoveryState,discoveryOutcomeStatus,zeroResultGuidance,canonicalDomain,normalizeLinkedInUrl,normalizeProfessionalLinkedInUrl,hasContactEmploymentSubject,isIndependentContactPerson,isBlockedDomain,isLowQualityDiscoveryEvidence,hasActiveSignals,isActionableCandidate,isPotentialBuyerSearchAllowed};
 });
 

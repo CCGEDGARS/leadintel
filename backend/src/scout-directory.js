@@ -12,7 +12,7 @@ export function directoryRoutes(page,allowed){
    const url=new URL(typeof link==='string'?link:link.url,page.url);
    url.hash='';
    if(url.search||!allowed(url.href)||url.href===page.url||url.pathname.length>120)continue;
-   if(!(staffPath.test(url.pathname)&&/^\/(?:[a-z0-9-]+\/){0,3}[a-z0-9-]+\/?$/i.test(url.pathname))&&!/^\/(?:[a-z0-9-]{1,30}\/){0,3}(?:kontakt(?:a-oss|-oss|-os|er)?|contact(?:-us)?|om-oss|about-us|medarbetare|team|staff|employees|management|ledning|inkop|procurement|ledelse|ansatte|medarbejdere|mitarbeiter|ansprechpartner|medewerkers|henkilosto|yhteystiedot)\/?$/i.test(url.pathname))continue;
+   if(!(staffPath.test(url.pathname)&&/^\/(?:[a-z0-9-]+\/){0,3}[a-z0-9-]+\/?$/i.test(url.pathname))&&!/^\/(?:[a-z0-9-]{1,30}\/){0,3}(?:kontakt(?:a-oss|-oss|-os|er)?|contact(?:-us)?|om-oss|about-us|medarbetare|team|staff|employees|management|ledning|inkop|innkjop|indkob|inkoop|hankinta|procurement|ledelse|ansatte|medarbejdere|mitarbeiter|ansprechpartner|ansprechpersonen|einkauf|beschaffung|purchasing|kontakt-neu|(?:team|kontakt|mitarbeiter|ansprechpartner)\.(?:php|html?)|medewerkers|henkilosto|yhteystiedot)\/?$/i.test(url.pathname))continue;
    routes.add(url.href);
   }catch{continue;}
  }
@@ -40,6 +40,9 @@ export function mayRecover(input,pages,count){
 // Give high-value Norwegian directories a little more of the existing
 // total deadline before fallback. No extra attempts or change to documents.
 export function directoryTimeout(url,market){
+ // Allow a native path to complete a slow same-employer redirect.
+ if(/^(germany|deutschland|de)$/i.test(market)&&/^\/(?:de\/)?kontakt(?:-neu)?\/?$/i.test(new URL(url).pathname))return 8000;
+ if(/^(germany|deutschland|de)$/i.test(market)&&/^\/(?:de\/)?(?:(?:ansprechpartner|einkauf)\/?)?$/i.test(new URL(url).pathname))return 5500;
  return /^(norway|norge|no)$/i.test(market)&&
   (norwegianStaffUrl(url)||/^\/kontakt(?:-oss)?\/?$/i.test(new URL(url).pathname))?5000:3000;
 }
@@ -47,7 +50,8 @@ export function directoryTimeout(url,market){
 export function readContactDirectory(page){
  if(!page.url)return false;
  const u=new URL(page.url);
- return /\/(?:kontakt(?:a-oss|-oss|-os)?|contact|yhteystiedot)\/?$/i.test(u.pathname)||
+ if(page.scoutFirstParty&&page.sourceRead&&/\/kontakt\.html?$/i.test(u.pathname))return true;
+ return /\/(?:kontakt(?:a-oss|-oss|-os|-neu)?|contact|yhteystiedot)\/?$/i.test(u.pathname)||
   (page.scoutFirstParty&&page.sourceRead&&u.pathname==='/'&&/^\?page_id=[1-9]\d{0,8}$/.test(u.search)&&
    /^#{1,3} (?:kontakt oss|kontaktpersoner|kontaktpersonar)\s*$/im.test(page.markdown));
 }
