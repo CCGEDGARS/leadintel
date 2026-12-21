@@ -234,3 +234,7 @@ A separate diagnostic of 64 page routes on the 22 uncovered domains found an emp
 ## 2026-12-21 · Norway contact loss and variable latency (#1378)
 
 Sirevaag retained ten identities but only six personal channels during overlapping contact and About reads. An instrumented replay reproduced the loss. Prioritizing the contact roster alone retained all ten with one fewer page. Varia accounted for 5.156 s of the original 5.784 s repeat regression, despite identical URL paths. A later trace showed variable homepage timeouts. The exact original network cause is unknown. Check directory scheduling, recent receipt eligibility, role counts and channel attribution independently. Regression cases in scout-recovery.test.mjs and [staging evidence](project-state/2026-12-21-scout-recovery.md).
+
+## 2026-12-21 · German directory extraction after redirect
+
+Osterholt was originally described as an unlinked directory. Timed reads showed that the native contact route redirects to the directory but took longer than the original timeout. A second fault meant role extraction and failure recording happened before the native fallback. Wait for the guarded route before judging it. An unrelated archive heading also suppressed current purchasing sections. Scope historical exclusions to the current section and its ancestors. [Evidence and remaining misses](project-state/2026-12-21-scout-germany.md).

@@ -166,7 +166,12 @@ function render(candidate,context={}){
 
   }catch{return [];}
  }).join('');
- return body+directories+'<details class="company-dossier"><summary>External sources · '+(items?review.items.length+' to review':review.failed?'Incomplete':'No matches')+'</summary>'+
+ const desks=globalThis.LeadIntelDiscovery?.purchasingReviewRows?.(review.desks,candidate.domain)||[];
+ const latvian=/^lv\b/i.test(context.language||globalThis.document?.documentElement?.lang||'');
+ const deskHtml=desks.length?'<details class="company-dossier"><summary>'+(latvian?'Iepirkumu nodaļu kontakti':'Purchasing departments')+' · '+desks.length+'</summary><p>'+
+  (latvian?'Koplietošanas e-pasti. Pirms saziņas pārbaudiet atbildību par iepirkumu.':'Shared mailboxes. Confirm buying authority before contacting anyone.')+'</p><ul>'+
+  desks.map(r=>'<li><a target="_blank" rel="noopener noreferrer" href="'+esc(r.url)+'">'+esc(r.desk)+'</a> · '+esc(r.name)+' · <span style="overflow-wrap:anywhere">'+esc(r.email)+'</span></li>').join('')+'</ul></details>':'';
+ return body+deskHtml+directories+'<details class="company-dossier"><summary>External sources · '+(items?review.items.length+' to review':review.failed?'Incomplete':'No matches')+'</summary>'+
   (review.failed?'<p>Some public sources were unavailable.</p>':'')+
   (items?'<p>Check current employment and responsibility before using these leads. They are excluded from outreach.</p><ul>'+items+'</ul>':'')+'</details>';
 }

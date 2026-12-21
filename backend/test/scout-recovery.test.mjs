@@ -139,3 +139,39 @@ test('Norwegian project directory outcomes reorder German links without importin
  assert.equal(recoveryRoute(target,[local],[],new Map([['staff',1]]),hints),staff);
  assert.equal(recoveryRoute(target,[local],current,new Map(),hints),undefined);
 });
+import {purchasingDesks} from '../src/scout-purchasing-desks.js';
+import {directoryTimeout,readContactDirectory} from '../src/scout-directory.js';
+test('allow slow German contact redirects and retain exact requested functions separately',()=>{
+ assert.equal(directoryTimeout(base+'kontakt/','Germany'),5500);
+ assert.equal(directoryTimeout(base+'about','Germany'),3000);
+ assert.equal(directoryTimeout(base+'kontakt/','Norway'),5000);
+ const current={...page('# Example GmbH\n#### Ansprechpartner\n**Einkauf**\nEva Lind\n**Produktionsleitung**\nJan Berg'),url:base+'kontakt-neu'};
+ assert.ok(readContactDirectory(current));
+ assert.ok(readContactDirectory({...current,url:base+"kontakt.html"}));
+ assert.deepEqual(recoverCards(c,[current]).map(r=>r.title),['Einkauf','Produktionsleitung']);
+});
+const deskBody='# Example GmbH\n## Ihre Ansprechpersonen im Einkauf\n**Direktion Süd**\nEva Lind\n[+49 711 123 0](tel:+497111230)\n[einkauf-sued@example.de](mailto:einkauf-sued@example.de)';
+test('department routes are review only, including after reload',()=>{
+ const p=page(deskBody),desks=purchasingDesks(c,[p,p]);
+ assert.equal(desks.length,1);
+ assert.deepEqual(recoverCards(c,[p]),[]);
+ const D=globalThis.LeadIntelDiscovery;
+ const candidate={...c,website:base,buyerSearchMode:'user_selected_target',buyerDiscovery:{scoutReview:{company:c.company,domain:c.domain,market:c.market,items:[],desks}}};
+ const saved=D.normalizeDiscoveryState(JSON.parse(JSON.stringify({selectedProspects:[candidate]}))).selectedProspects[0];
+ assert.deepEqual(saved.buyerDiscovery.scoutReview.desks,desks);
+ assert.deepEqual(saved.people,[]);
+ assert.deepEqual(D.purchasingReviewRows(desks,'other.de'),[]);
+ assert.deepEqual(D.purchasingReviewRows([{...desks[0],url:'https://example.de.evil.test/einkauf'}],c.domain),[]);
+});
+test('reject mismatched, private, stale and cross-employer department addresses',()=>{
+ for(const bad of [deskBody.replace('mailto:einkauf','mailto:other'),deskBody.replaceAll('einkauf-sued','eva.lind'),deskBody.replaceAll('@example.de','@other.de'),deskBody.replace('Ihre','Ehemalige'),deskBody.replace('Direktion','Vertrieb')])
+  assert.deepEqual(purchasingDesks(c,[page(bad)]),[]);
+ const p=page(deskBody);
+ for(const diff of [{scoutHold:'publisher_refused'},{navigationOnly:true},{sourceRead:false},{scoutFirstParty:false},{url:'https://other.de/einkauf'}])
+  assert.deepEqual(purchasingDesks(c,[{...p,...diff}]),[]);
+ assert.deepEqual(purchasingDesks(c,[p,page(deskBody.replace('Eva Lind','Anna Berg'))]),[]);
+});
+test('a later archive heading cannot suppress a current procurement section, historical parents still block it',()=>{
+ assert.equal(purchasingDesks(c,[page(deskBody+'\n## Pressearchiv')]).length,1);
+ assert.deepEqual(purchasingDesks(c,[page(deskBody.replace('# Example GmbH','# Archiv Example GmbH'))]),[]);
+});

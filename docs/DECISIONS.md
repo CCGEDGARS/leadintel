@@ -219,3 +219,7 @@ Keep the original score and fixed list. Add a parallel diagnostic for likely dec
 ## 2026-12-21 · Scout cross-market page ranking (#1378)
 
 Use workspace-only aggregate signals from recent completed Scout directory jobs. Transfer role family, page category and URL layout only. Two distinct supporting domains are required and three misses can demote a route. Existing employer memory is stronger. Keep the same read budget, verification gates and provider controls. For ordinary Norwegian directory repeats reuse an eligible exact successful page for less than five minutes from original extraction. Preserve refresh and recheck paths. See [measurements](project-state/2026-12-21-scout-recovery.md).
+
+## 2026-12-21 · German purchasing departments
+
+Only show shared department addresses separately in the company dossier under Purchasing departments. Require a first-party purchasing page, employer evidence, a current purchasing heading, an adjacent named card and same-domain department mailbox. Keep the published label. Do not assign buying authority, count a department as a buyer, send messages or copy its mailbox into personal fields. [German verification](project-state/2026-12-21-scout-germany.md).
