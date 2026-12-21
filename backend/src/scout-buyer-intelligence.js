@@ -1,3 +1,4 @@
+import {secondaryProfiles} from './scout-secondary-index.js';
 import '../../customer/discovery-engine.js';
 import {readPublicProfilePeople} from './public-profile-people.js';
 import {publicationIndex} from './scout-review-pass.js';
@@ -88,9 +89,9 @@ export function reviewedProfiles(c,profiles,directory){
   return {...p,source:indexed&&apollo?'both':indexed?'profile':'apollo'};
  }).slice(0,10);
 }
-export async function scoutIntelligence(c,{task,signal,workspaceId,guard,interrupt,lookup=searchManagementIndex,apollo,observed=[],record,rows=[]}){
+export async function scoutIntelligence(c,{task,signal,workspaceId,guard,interrupt,secondary,freeSource,lookup=searchManagementIndex,apollo,observed=[],record,rows=[]}){
  const profiles=currentProfiles(c,rows);
- const checks={};let successful=0,failed=0;
+ const checks={};let successful=0,failed=0,secondaryReads=0;
  const company=clean(c.company).replace(/"/g,'');
  const sites=/^(?:Germany|DE|Deutschland)$/i.test(c.market)?['xing.com/profile','linkedin.com/in']:['linkedin.com/in'];
  const payload=selectivePayload(c);
@@ -100,9 +101,19 @@ export async function scoutIntelligence(c,{task,signal,workspaceId,guard,interru
   try{
    const result=await task('search','Free public index | Professional | '+q,async()=>{
     await guard();
-    const hits=await publicationIndex(workspaceId,q,AbortSignal.any([signal,AbortSignal.timeout(2400)]),lookup);
-    return {profiles:currentProfiles(c,hits)};
+    try{
+     const hits=await publicationIndex(workspaceId,q,AbortSignal.any([signal,AbortSignal.timeout(2400)]),lookup);
+     const found=currentProfiles(c,hits);
+     if(found.length||(!secondary&&!freeSource))return {profiles:found};
+    }catch(error){
+     if((!secondary&&!freeSource)||interrupt(error)||signal.aborted||error.code==='UNCERTAIN_DISPATCH')throw error;
+    }
+    await guard();
+    const indexed=await secondaryProfiles(secondary,workspaceId,c,q,AbortSignal.any([signal,AbortSignal.timeout(1800)]),freeSource);
+    await guard();
+    return {profiles:currentProfiles(c,indexed),secondary:true};
    });
+   if(result.secondary)secondaryReads++;
    successful++;profiles.push(...result.profiles);
   }catch(error){if(interrupt(error)||signal.aborted||error.code==='UNCERTAIN_DISPATCH')throw error;failed++;if(error.code==='SCOUT_INDEX_PAUSED')break;}
  }
@@ -123,7 +134,7 @@ export async function scoutIntelligence(c,{task,signal,workspaceId,guard,interru
   observed.push(key);
  }
  checks.apollo=directory.status==='succeeded'?directory.named.length||directory.masked?'routes':'empty':directory.status==='skipped'?'disabled':'unavailable';
- return {checks,profiles:reviewedProfiles(c,profiles,directory),masked:directory.masked};
+ return {secondaryReads,checks,profiles:reviewedProfiles(c,profiles,directory),masked:directory.masked};
 }
 
 // A second site scan replaces publication results but must keep this job's

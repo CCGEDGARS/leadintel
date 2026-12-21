@@ -246,3 +246,7 @@ The primary public index returned a 202 challenge in a staging probe. Its two-mi
 ## 2026-12-21 · Buyer Intelligence fallback and repeat scan
 
 An unresolved earlier dispatch prevented three German jobs from reaching the identities phase. Run missing-role checks at the end of official discovery. A second publication pass then replaced the saved fallback on seven records. Carry forward only completed same-job checks on the same employer, domain and market. Regression tests cover identity changes and renewal of website evidence. [Rerun and open limitations](project-state/2026-12-21-scout-intelligence.md).
+
+## 2026-12-22 · Secondary search and Apollo benchmark setup
+
+The first connector staging attempt cleared its offline Apollo integration during list cleanup. The second rejected all eight domain responses because the prepared filters omitted the Procurement Director title added by buyerSelectionRoles. Initialize the isolated adapter after cleanup. Generate the request from saved role selection before applying the ten-title limit. Refuse mismatched results. The corrected [Germany benchmark](project-state/2026-12-22-scout-secondary.md) found two additional review leads and no new confirmed buyers.

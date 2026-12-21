@@ -231,3 +231,7 @@ For German buyer directory jobs use independent public indexes alongside the exi
 ## 2026-12-21 · Separate profile evidence from employer-confirmed people
 
 On eligible Scout discovery jobs, skip additional identity checks after a relevant buyer is found. Otherwise use public professional search records and one workspace-authorized Apollo People Search page. No enrichment. Treat profile and directory matches as review leads, even if they agree. Neither masked names nor shared mailboxes count. Keep the existing benchmark definition and paid-service gates. [Comparison](project-state/2026-12-21-scout-intelligence.md).
+
+## 2026-12-22 · Independent professional index
+
+Use scoped, short-lived secondary results after a primary index outage or no qualifying profile. A missing batch means unavailable. An executed empty search means zero matches. Keep website evidence and review leads separate. No contact reveals. [Connector constraints and benchmark](project-state/2026-12-22-scout-secondary.md).
