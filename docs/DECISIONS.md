@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-21 — Norway buyer directories
+
+Prioritize published Norwegian staff links. Keep mixed-employer role categories and links separate from people and channel evidence. Allow one queued employer contact page for a name-only homepage within existing page limits. Preserve a separate numeric-link check and the original score. [PR #1376](https://github.com/CCGEDGARS/leadintel/pull/1376)
+
 ## 2026-12-21 — [Scope Scout to one authorized workspace](project-state/2026-12-18-scout-shadow-integration.md)
 
 Proposed successor to [#1363](https://github.com/CCGEDGARS/leadintel/pull/1363). Use a local plan and an independently configured first index, with metered Firecrawl recovery for missing coverage only. Keep the ordinary path as rollback. Keep the first-party dossier scope separate from broader research and request exclusions only on a partial list’s recovery search. This change carries no opt-in. Before publishing, coordinate overlapping Companies code with #1362, #1318 and #1054, Buyers code with #1108 and #1021, and shared logs with #1350 and #1351. Keep their changes separate and recheck main before merge.
@@ -191,3 +195,15 @@ Use the existing monitor manager, durable scheduler, versioned findings, Monitor
 ## 17 December 2026 — Radar and the Messages library
 
 Personal email templates remain in the Messages Script Library. Radar stores references, pins approved revisions and keeps the rendered draft in the finding. AI personalization defaults to a reviewed opening. Automatic selection is limited to owner-approved opening text. AI originals always require review.
+
+## 2026-12-21 — [Scout market and publication review](project-state/2026-12-21-scout-23.md)
+Use the market for search vocabulary and preserve source spelling. Review leads never authorize contacts or sending. Reuse the existing approved recovery allowance, never buy an extra external search. Isolated overlap with the buyer runner, dossier display, aliases and logs approved by Edgars on the Scout 2.3 branch.
+
+### 2026-12-21 • Scout 2.3 Nordic source handling
+Allow tightly scoped first-party formatting variants. Require matching name, role and contact evidence to collapse repeated staff cards. Retain separate-employer gates. Pause blocked publication lookup for 120 seconds per workspace on this worker. For relevant steel and fabrication offers, consult fixed Nordic association indexes within the existing time budget. Cache only public paths for ten minutes. Membership can route a read but cannot establish a buyer relationship. Keep Firecrawl fallback policy unchanged. No schema change. Reverting this follow-up restores the previous gates.
+
+### 2026-12-21 • [Scout 2.4 buyer coverage](project-state/2026-12-21-scout-24.md)
+Retain the existing per-company credit authority. Adjust concurrent page reads, stop at three relevant people and spend the largest publication allowance on companies with no matches. Use existing scoped receipts and re-read prior staff URLs. No new table, shared contact cache, permission or paid call type. Treat buying committee functions as hypotheses only. A dated non-financial publication may direct the second public query. Invoice records never seed a name search. Keep the existing employer, billing and external review boundaries. Changes confined to the authorized Scout branch. Revert this commit to disable the new planning and presentation without migrating data.
+
+### 2026-12-21 • [Scout 2.5 evidence and scoring](project-state/2026-12-21-scout-25.md)
+Keep the original score and fixed list. Add a parallel diagnostic for likely decision roles and influencers. These never verify purchasing authority. Treat alias and legal heading evidence as page-local. Exact subsidiary headings may isolate a roster. Group brands, unrelated labels and ambiguous names still fail closed. Use a second fixed directory per Nordic market within the same six-second publication deadline. No additional paid routes. Scout-only role recognition in the shared staff reader is limited to the card eligibility condition. Isolated branch alongside #1363, with committee terms also overlapping #1021. No schema, contact, outbound or billing changes. Reverting the commit restores the 2.4 behavior.

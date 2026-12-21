@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-21 — Norway buyer directories
+
+A general contact link could consume the last read before a Norwegian staff directory. A split linked logo triggered an employer conflict, and an adjacent telephone number could pass as a title. Three relevant names could also end research with no direct channel. The fixed replay independently rejects numeric WordPress links. See the [Norway investigation](project-state/2026-12-21-scout-norway.md) and scout-norway-directory regression tests.
+
 ## 2026-12-21 — [Check actual first searches and preserve evidence boundaries](project-state/2026-12-18-scout-shadow-integration.md)
 
 A common Firecrawl wrapper hid the first index. A successful reader fixture also missed a group roster, a shared address nested inside a staff card and a billing hold lost on resume. Join the dispatch, list and audit receipts. Refuse uncertain charges and cross-employer contact evidence. Exercise partial and empty searches, access refusals, failed audit writes, rollback and saved Buyer ownership through the signed-in workflow. A second replay found repeated profile links, an old external dossier and a restored result whose review had never finished. Check exact profile cards, the dossier source scope and both completed assessment operations before handoff. The live comparison is still open.
@@ -200,3 +204,21 @@ The stronger Chromium check on feab995 found no template-1 option in the monitor
 ## 17 December 2026 — Radar and the Messages library
 
 The original Radar browser test started with a template already in the earlier library. It missed the personal IDs written by Save as template. The updated browser check creates one through the real Script Library route. The scheduler, preparation and delivery now resolve the same user and workspace record and reject changed revisions.
+
+## 2026-12-21 — [Scout publication discovery](project-state/2026-12-21-scout-23.md)
+The buyer reader intentionally holds off-domain evidence and its directory rescue fell back to English outside Sweden. External evidence could not survive for review. Keep official verification strict and separate publication leads. A staging index refusal is incomplete coverage, never proof that no people exist.
+
+### 2026-12-21 • Scout Nordic recovery and blocked searches
+A public index returned challenge responses for publication discovery. Repeating the query produced no evidence. Track unavailable searches separately from successful reads and pause repeated requests per worker and workspace. Varia staff rows used bold labels and a differently capitalized employer. Randers used a legal suffix and repeated department cards. Regression fixtures cover employer conflicts, repeated cards, deadlines, cache isolation and public route selection. Keep the buyer gap open where a source cannot be read or attributed.
+
+The hosted Companies journey timed out on network idle after load. Opening immediately also raced initialization locally. Bound the settling wait and require the authenticated modules and visible Companies panel. Two consecutive local runs passed including save and reopen.
+
+The first follow-up measured 16 network attempts including redirects to the Danish index and a 73.339 s market run. The positive cache alone did not help a failing route. Pause failed public routes for two minutes and exclude caller cancellations. Test expiry and cancellation independently.
+
+### 2026-12-21 • Scout 2.4 repeatability
+The same list yielded six to eight covered employers in 2.3. The source cache only answered a URL after its selection. A subsequent run with empty candidate.people had no way to prioritize a prior success. Primab's contact path was attempted without a completed read on the first diagnostic pass. Route order alone cannot resolve every miss.
+
+A regression test caught a change in non-Scout Danish ranking. Gate the wider ranking at Scout directory selection and retain default ordering for ordinary calls. The preceding branch's hosted manual committee test timed out selecting the company details row. Both the normal and initial-read-error cases passed locally on this revision. No change to that test.
+
+### 2026-12-21 • Scout 2.5 attribution
+A separate diagnostic of 64 page routes on the 22 uncovered domains found an employer conflict on at least one route for 16 domains. Map URL parameters, split legal names, website credits and actual different employers produced the same exclusion. A controlled Stålab replay still found no staff after resolving the name because the card reader did not recognize Projektledare. SFM, PTI and Engskov demonstrated additional layout variants. Address these independently, with negative fixtures for parent names, ambiguous sections, historic information, shared addresses and conflicting legal labels. Danpres exposed an unrelated measurement issue. A retained supply chain manager was outside the original title filter.

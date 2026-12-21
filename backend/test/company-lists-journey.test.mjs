@@ -22,8 +22,13 @@ async function openCompanies(browser, fixture, contexts, errors) {
   page.on('pageerror',error=>errors.push(error.stack||error.message));
   await page.goto(fixture.origin+'/customer/');
   await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&window.LeadIntelCompanyListUI&&window.LeadIntelDiscoveryUI);
-  await page.waitForLoadState('networkidle');
+  // The initial hydration may reload the document. Allow it to settle,
+  // but background polling is not evidence that the workspace is still loading.
+  try{await page.waitForLoadState('networkidle',{timeout:5000});}
+  catch(error){if(error.name!=='TimeoutError')throw error;}
+  await page.waitForFunction(()=>window.LeadIntelServerBridge?.session?.authenticated&&window.LeadIntelServerBridge.ready&&window.LeadIntelCompanyListUI&&window.LeadIntelDiscoveryUI);
   await page.evaluate(()=>LeadIntelDiscoveryUI.open({focus:'companies'}));
+  await page.locator('#company-list-panel').waitFor({state:'visible'});
   return page;
 }
 
