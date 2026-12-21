@@ -113,8 +113,8 @@ function rosterBody(body,candidate,own){
 }
 
 // Municipality menus on Swedish contact pages can resemble a two-line card.
-// A bare label (even title case) needs occupational vocabulary or a requested role.
-const occupation=/chef|ledare|ledning|ansvarig|inköp|sälj|ingenjör|tekniker|montör|specialist|samordnare|direktör|ekonom|ägare|konstruktör|konsult|koordinator|administrat|assistent|planerare|arbetsled|svets|förman|beredare|beräkna|rådgivare|controller|manager|officer|director|engineer|president|founder|owner|sales|purchas|buyer|supervisor|foreman|head of|^(?:vd|ceo|cfo|coo|cto|cio|cpo|hr)$/iu;
+// A bare label (even title case) needs role or personal card evidence.
+const occupation=/grundare|smed|mekaniker|operatör|rådgivare|revisor|konsulent|samordning|snickare|elektriker|montage|assistent|teknolog|läkare|jurist|strateg|koordinator|planerare|förman|chef|ledare|ledning|ansvarig|inköp|sälj|ingenjör|tekniker|montör|specialist|samordnare|direktör|ekonom|ägare|konstruktör|konsult|administrat|arbetsled|svets|beredare|beräkna|controller|manager|officer|director|engineer|president|founder|owner|sales|purchas|buyer|supervisor|foreman|head of|^(?:vd|ceo|cfo|coo|cto|cio|cpo|hr)$/iu;
 function buyerPriority(person,candidate){
  const title=fold(person.title);
  const selected=Array.isArray(candidate.buyerRoles)?candidate.buyerRoles:[];
@@ -209,7 +209,6 @@ function publishedIdentity(person,candidate,pages){
  if(name===role||/^(?:ny säljare|kontaktuppgifter|kontakta oss|ledning|medarbetare)$/u.test(role))return false;
  if(!D.hasFullBuyerName(person.publicName||person.name)||!role||historic.test(role)||fold(person.organization)!==fold(candidate.company)||
     name===fold(candidate.company)||person.identityStatus!=='confirmed'||D.buyerMarketEvidenceStatus(person,candidate)==='review')return false;
- if(candidate.market==='Sweden'&&!occupation.test(role)&&buyerPriority(person,candidate)>0)return false;
  const page=pages.get(person.publicNameUrl);
  if(!page||page.blocked?.has(name))return false;
  // A title supplied by a model cannot be a shortened version of a former,
@@ -315,6 +314,11 @@ export function retainScoutBuyers(candidate,reads,record){
   if(card&&(card.email&&fold(card.email)!==fold(copy.publicEmail)||
     card.phone&&String(card.phone).replace(/\D/g,'')!==String(copy.publicPhone||'').replace(/\D/g,''))){
    record?.('work_contact_unconfirmed',card.url);delete copy.publishedStaffCard;
+  }
+  // Preserve unfamiliar occupations on a verified personal card. Unsupported
+  // adjacent labels in long navigation menus have no such attribution.
+  if(candidate.market==='Sweden'&&!occupation.test(fold(copy.title))&&!copy.publicEmail&&!copy.publicPhone&&buyerPriority(copy,candidate)>0){
+   record?.('role_or_employer_unconfirmed',copy.publicNameUrl);return [];
   }
   return [copy];
  });

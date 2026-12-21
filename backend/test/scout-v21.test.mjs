@@ -8,14 +8,14 @@ import {upsertCrmCompany} from '../src/crm.js';
 
 const c={company:'Exempel Stålhallar AB',domain:'exempel.se',market:'Sweden',buyerRoles:['Project Manager','Production Manager']};
 const url='https://exempel.se/kontakt/';
-const text='# Exempel Stålhallar AB\n## Saga Svensson\nEkonom\n## Per Andersson\nProduktionschef\n## Lina Lind\nProjektledare\n## Lilla Edet\nLindesberg\n## Upplands Väsby\nUpplands-Bro\n## NY SÄLJARE\nNY SÄLJARE';
+const text='# Exempel Stålhallar AB\n## Saga Svensson\nEkonom\n## Per Andersson\nProduktionschef\n## Lina Lind\nProjektledare\n## Olof Andersson\nGrundare\n## Alice Lind\nByggnadssmed\n## Lilla Edet\nLindesberg\n## Upplands Väsby\nUpplands-Bro\n## NY SÄLJARE\nNY SÄLJARE';
 const page={url,sourceRead:true,markdown:text+'\nCopyright Exempel AB 2026'};
 test('copyright owner is not a staff employer and the source is unchanged',()=>{
  assert.equal(scoutPageHold(page,c),'');
- const people=[['Saga Svensson','Ekonom'],['Per Andersson','Produktionschef'],['Lina Lind','Projektledare'],['Lilla Edet','Lindesberg'],['Upplands Väsby','Upplands-Bro'],['NY SÄLJARE','NY SÄLJARE']]
+ const people=[['Saga Svensson','Ekonom'],['Per Andersson','Produktionschef'],['Lina Lind','Projektledare'],['Olof Andersson','Grundare'],['Alice Lind','Byggnadssmed'],['Lilla Edet','Lindesberg'],['Upplands Väsby','Upplands-Bro'],['NY SÄLJARE','NY SÄLJARE']]
   .map(([name,title])=>({name,title,organization:c.company,identityStatus:'confirmed',publicNameUrl:url}));
  const result={...c,people};retainScoutBuyers(result,[scoutAllowedPage(page,c)]);
- assert.deepEqual(result.people.map(p=>p.name),['Per Andersson','Lina Lind','Saga Svensson']);
+ assert.deepEqual(result.people.map(p=>p.name),['Per Andersson','Lina Lind','Saga Svensson','Olof Andersson','Alice Lind']);
  assert.equal(page.markdown,text+'\nCopyright Exempel AB 2026');
 });
 test('a different employer, conflicting subsidiary or missing full heading still blocks',()=>{
