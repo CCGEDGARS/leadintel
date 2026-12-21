@@ -235,3 +235,7 @@ On eligible Scout discovery jobs, skip additional identity checks after a releva
 ## 2026-12-22 · Independent professional index
 
 Use scoped, short-lived secondary results after a primary index outage or no qualifying profile. A missing batch means unavailable. An executed empty search means zero matches. Keep website evidence and review leads separate. No contact reveals. [Connector constraints and benchmark](project-state/2026-12-22-scout-secondary.md).
+
+## 2026-12-22 · German committee coverage
+
+On German Scout discovery with operational roles and no original match, review explicit operational and management titles in first-party evidence and one bounded legal notice. Label these as additional contacts. They cannot satisfy the original buyer threshold or feed enrichment, addresses or outreach. A mixed-company page requires an explicit employer heading directly attached to the named card. [Five rounds and rollback](project-state/2026-12-22-scout-committee.md).

@@ -171,17 +171,21 @@ function render(candidate,context={}){
  const deskHtml=desks.length?'<details class="company-dossier"><summary>'+(latvian?'Iepirkumu nodaļu kontakti':'Purchasing departments')+' · '+desks.length+'</summary><p>'+
   (latvian?'Koplietošanas e-pasti. Pirms saziņas pārbaudiet atbildību par iepirkumu.':'Shared mailboxes. Confirm buying authority before contacting anyone.')+'</p><ul>'+
   desks.map(r=>'<li><a target="_blank" rel="noopener noreferrer" href="'+esc(r.url)+'">'+esc(r.desk)+'</a> · '+esc(r.name)+' · <span style="overflow-wrap:anywhere">'+esc(r.email)+'</span></li>').join('')+'</ul></details>':'';
+ const committee=globalThis.LeadIntelDiscovery?.scoutCommitteeRows?.(review.committee,candidate.domain)||[];
+ const additional=committee.length?'<details class="company-dossier"><summary>'+(latvian?'Papildu lēmumu pieņēmēji':'Additional committee contacts')+' · '+committee.length+'</summary><p>'+
+  (latvian?'Amatus publicējis uzņēmums. Iepirkumu pilnvaras nav apstiprinātas.':'Employer-published roles. Confirm purchasing authority before outreach.')+'</p><ul>'+
+  committee.map(r=>'<li><a target="_blank" rel="noopener noreferrer" href="'+esc(r.url)+'">'+esc(r.name)+'</a> · '+esc(r.title)+' · '+(r.kind==='operational'?(latvian?'Darbība':'Operations'):(latvian?'Vadība':'Management'))+'</li>').join('')+'</ul></details>':'';
  const profiles=globalThis.LeadIntelDiscovery?.scoutProfileRows?.(review.profiles)||[];
  const masked=Number.isInteger(review.masked)&&review.masked>0&&review.masked<=10?review.masked:0;
  const profileHtml=profiles.length||masked?'<details class="company-dossier"><summary>Professional profiles · '+profiles.length+' to review</summary><p>Confirm current employment and buying authority. Excluded from outreach.</p>'+
   (masked?'<p>Masked directory matches excluded from named buyers · '+masked+'</p>':'')+
   '<ul>'+profiles.map(p=>'<li>'+(p.url?'<a target="_blank" rel="noopener noreferrer" href="'+esc(p.url)+'">'+esc(p.name)+'</a>':esc(p.name))+' · '+esc(p.title)+' · '+({both:'Profile and Apollo agree',profile:'Public profile',apollo:'Apollo directory'})[p.source]+'</li>').join('')+'</ul></details>':'';
- const checks=Object.entries({profiles:'Professional profiles',apollo:'Apollo people search',association:'Industry directory',exhibition:'Exhibitors',tender:'EU tender awards',project:'Projects',press:'Press',web:'Web search'}).flatMap(([k,label])=>{
+ const checks=Object.entries({committee:latvian?'Uzņēmuma vadība':'Company leadership',profiles:'Professional profiles',apollo:'Apollo people search',association:'Industry directory',exhibition:'Exhibitors',tender:'EU tender awards',project:'Projects',press:'Press',web:'Web search'}).flatMap(([k,label])=>{
   const status=review.checks?.[k];
   if(!['routes','empty','unavailable','paused','disabled','covered'].includes(status))return [];
-  return ['<li>'+label+' · '+({disabled:'Not connected or disabled',covered:'Skipped, relevant buyer already found',routes:['profiles','apollo'].includes(k)?'Matches found':'Links found',empty:['profiles','apollo'].includes(k)?'No matches':'No matching links',unavailable:'Unavailable',paused:'Temporarily paused'})[status]+'</li>'];
+  return ['<li>'+label+' · '+({disabled:'Not connected or disabled',covered:'Skipped, relevant buyer already found',routes:['profiles','apollo','committee'].includes(k)?'Matches found':'Links found',empty:['profiles','apollo','committee'].includes(k)?'No matches':'No matching links',unavailable:'Unavailable',paused:'Temporarily paused'})[status]+'</li>'];
  });
- return body+profileHtml+deskHtml+directories+'<details class="company-dossier"><summary>External sources · '+(items?review.items.length+' to review':review.failed?'Incomplete':'No matches')+'</summary>'+
+ return body+additional+profileHtml+deskHtml+directories+'<details class="company-dossier"><summary>External sources · '+(items?review.items.length+' to review':review.failed?'Incomplete':'No matches')+'</summary>'+
   (checks.length?'<ul>'+checks.join('')+'</ul>':'')+
   (review.failed?'<p>Some public sources were unavailable.</p>':'')+
   (items?'<p>Check current employment and responsibility before using these leads. They are excluded from outreach.</p><ul>'+items+'</ul>':'')+'</details>';

@@ -250,3 +250,7 @@ An unresolved earlier dispatch prevented three German jobs from reaching the ide
 ## 2026-12-22 · Secondary search and Apollo benchmark setup
 
 The first connector staging attempt cleared its offline Apollo integration during list cleanup. The second rejected all eight domain responses because the prepared filters omitted the Procurement Director title added by buyerSelectionRoles. Initialize the isolated adapter after cleanup. Generate the request from saved role selection before applying the ten-title limit. Refuse mismatched results. The corrected [Germany benchmark](project-state/2026-12-22-scout-secondary.md) found two additional review leads and no new confirmed buyers.
+
+## 2026-12-22 · Legal notices, multiple officers and unstable site availability
+
+Looking only at saved contact pages missed named management. A legal suffix split over two lines, German GF abbreviations, officer lists and a bilingual roster required different attribution checks. Reject generic representation language. Both Osterholt URLs timed out in round four. The repeat recovered them without relaxing the original scoring rules. Rohde remains unreadable. [Evidence and tests](project-state/2026-12-22-scout-committee.md).

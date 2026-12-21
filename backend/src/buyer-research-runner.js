@@ -1,3 +1,4 @@
+import {expandCommittee,scopedCard} from './scout-committee.js';
 import {scoutIntelligence,retainIntelligence} from './scout-buyer-intelligence.js';
 import {germanMarket,directoryMap,recentNavigation} from './scout-german-sources.js';
 import {purchasingDesks} from './scout-purchasing-desks.js';
@@ -140,10 +141,18 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const scopedWrite=async(build,checkpoint=false)=>{for(let attempt=0;attempt<3;attempt++){const args=await current(checkpoint),result=await build(args).run();if(result.meta.changes)return result;}throw lost();};
   let fastEvidence=null;
   const inflightTasks=new Map(),contactTasks=new Set();
-  const holds=new Map(),mixedRoutes=new Map();
+  const holds=new Map(),mixedRoutes=new Map(),committeeCards=new Map();
   const hold=(reason,url)=>{if(!holds.has(reason))holds.set(reason,new Set());holds.get(reason).add(url);};
   const sourceProjection=(value,requested)=>D.buyerSourceReadLocation(candidate,requested,value)?{...restoreDirectHeadings(value),sourceRead:true}:{url:value.url,metadata:{sourceURL:value.metadata?.sourceURL,url:value.metadata?.url,statusCode:value.metadata?.statusCode},sourceRead:false};
-  const readProjection=(value,requested)=>scoutBuyer?scoutAllowedPage(value.scoutHold?value:sourceProjection(value,requested),candidate,hold,directoryPass?route=>mixedRoutes.set(route.url,route):null):sourceProjection(value,requested);
+  const readProjection=(value,requested)=>{
+   const source=value.scoutHold&&scoutBuyer?value:sourceProjection(value,requested);
+   if(!scoutBuyer)return source;
+   const projected=scoutAllowedPage(source,candidate,hold,directoryPass?route=>mixedRoutes.set(route.url,route):null);
+   if(directoryPass&&germanMarket(candidate)&&projected.scoutHold==='employer_conflict'&&!source.scoutHold){
+    committeeCards.set(requested,scopedCard(candidate,source));
+   }
+   return projected;
+  };
   // Full research keeps a metered dispatch whose outcome is unknown and never sends it again.
   const retainsDispatch=value=>Boolean(input.fullResearch)&&!value.startsWith('Apollo people search')&&!value.startsWith('Free public index');
   const ownHtmlPage=value=>{try{const url=new URL(String(value));return D.companyIdentityDomain(url.href)===D.companyIdentityDomain(candidate.domain||row.domain)&&!/\.pdf$/i.test(url.pathname);}catch{return false;}};
@@ -650,6 +659,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       catch{diagnostics.push({phase,code:'scout_navigation_cache_unavailable'});}
       const review=await scoutReviewPass({...candidate,missingFunctions:gapPlan(),readLimit:count===0?3:2,searchLimit:count>=2?1:2,buyerRoles:input.roles?.length?input.roles:candidate.buyerRoles},{
        task,recent,awards:services.awards,signal:controller.signal,interrupt:sliceEnds,workspaceId:row.workspace_id,offers:input.profile.priorityOffers,publicIndex:services.publicIndex,evidence,publications});
+      if(germanMarket(candidate)&&!count&&!purchasingOnly&&input.roles?.some(role=>/project|production|installation|workshop|projekt|bauleit|betrieb|operations/i.test(role))){
+       review.committee=await expandCommittee(candidate,{evidence,cards:[...committeeCards.values()].flat(),task,guard,
+        report:status=>{review.checks={...review.checks,committee:status};},signal:controller.signal,interrupt:sliceEnds,fetchPage:services.committeeReader||fetchDirectPublicPage});
+      }
       if(mixedRoutes.size)review.directories=[...mixedRoutes.values()].slice(0,3);
       candidate.buyerDiscovery={...candidate.buyerDiscovery,scoutReview:retainIntelligence(review,originalCandidate.buyerDiscovery?.scoutReview,
        apolloIdentityChecked&&diagnostics.some(d=>d.code==="scout_buyer_intelligence"))};
