@@ -2,7 +2,7 @@ import {scoutEmployerPage} from './scout-buyer-evidence.js';
 
 // Department mailboxes are review-only. Never pass these rows through
 // identity discovery, contact enrichment, scoring or delivery.
-export function purchasingDesks(candidate,pages){
+export function purchasingDesks(candidate,pages,offers){
  if(!/^(germany|deutschland|de)$/i.test(candidate.market)||!/procure|purchas|einkauf|buyer|sourcing/i.test(String(candidate.buyerRoles)))return [];
  const found=new Map(),conflicts=new Set();
  for(const page of pages){
@@ -37,5 +37,13 @@ export function purchasingDesks(candidate,pages){
    else found.set(key,{desk,name,email,url:page.url});
   }
  }
- return [...found].filter(([key])=>!conflicts.has(key)).map(([,row])=>row).slice(0,24);
+ // Rank only against the seller's offer. No title or authority is inferred.
+ const topics=[
+  [/structural steel|stahlbau|metalwork|fabrication|welding|schweiß/i,/stahlbau|metallbau/i],
+  [/workforce|staffing|personal|labou?r/i,/personal|zeitarbeit|montage/i],
+  [/infrastructure|civil engineering|tiefbau/i,/infrastruktur|tiefbau/i],
+  [/building services|hvac|haustechnik/i,/haustechnik|gebäudetechnik|tga/i]
+ ];
+ const priority=r=>topics.some(([want,desk])=>want.test(String(offers||''))&&desk.test(r.desk))?2:Number(/^Zentraler Einkauf$/i.test(r.desk));
+ return [...found].filter(([key])=>!conflicts.has(key)).map(([,row])=>row).sort((a,b)=>priority(b)-priority(a)).slice(0,24);
 }

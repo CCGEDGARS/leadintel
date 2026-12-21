@@ -375,7 +375,30 @@ function mixedDirectory(page,c){
   return {url:page.url,functions,...(staff.length?{staff}:{})};
  }
 }
+// Restore only an exact German legal heading split by presentation markup.
+// A subsidiary, additional suffix or conflicting legal name stays subject
+// to the same whole-page employer checks.
+export function germanLegalHeading(page,c){
+ if(!page?.sourceRead||page.scoutHold||!page.markdown||!scoutEmployerPage(page.url,c.domain)||
+    !/^(?:de|deutschland|germany)$/i.test(c.market)||!/(?: GmbH| AG)$/i.test(c.company))return page;
+ const lines=page.markdown.split(/\r?\n/);
+ let changed=false;
+ for(let i=0;i<lines.length;i++){
+  const a=plainLabel(lines[i]),b=plainLabel(lines[i+1]||'');
+  const label=a.replace(/^(?:Kontakt (?:zu|mit) |Ansprechpartner (?:bei|der) )/i,'');
+  const joined=label.replace(/(\p{L})-\s+(\p{Ll})/gu,'$1$2');
+  if([label,joined].some(v=>fold(v)===fold(c.company))&&a!==lines[i]&&!/!\[/.test(lines[i])){
+   lines[i]=c.company;changed=true;
+  }else if(a&&b&&!legalHeading.test(a)&&!/[!@\[\]]/.test(lines[i]+lines[i+1])&&
+   (/^#{1,6} |^\*\*/.test(lines[i])||/^(GmbH|AG)$/i.test(b)||a.endsWith('-'))&&
+   [a+' '+b,a.endsWith('-')?a.slice(0,-1)+b:''].some(x=>fold(x)===fold(c.company))){
+   lines[i]=c.company;lines[i+1]='';changed=true;
+  }
+ }
+ return changed?{...page,markdown:lines.join('\n')}:page;
+}
 export function scoutAllowedPage(page,candidate,record,onDirectory){
+ page=germanLegalHeading(page,candidate);
  let reason=page.scoutHold||scoutPageHold(page,candidate);
  if(!page.scoutHold&&reason==='employer_conflict'){
   const section=branchSection(page,candidate);

@@ -19,11 +19,21 @@ export function extractReview(c,url,body,now=Date.now()){
  if(!allowed(url,c)||typeof body!=='string')return [];
  const text=body.slice(0,80000).normalize('NFC');
  const roles=new Set(localRoles(c).map(fold));
+ const german=/^(de|deutschland|germany)$/i.test(c.market);
+ if(german){
+  const wanted=String(c.buyerRoles||'');
+  for(const [request,stem] of [[/procure|purchas|einkauf/i,'Einkaufs'],[/project|projekt/i,'Projekt'],[/production|produktion/i,'Produktions'],[/workshop|werkstatt/i,'Werkstatt'],[/montage|installation/i,'Montage']]){
+   if(request.test(wanted))for(const suffix of ['leiter','leiterin','leitung'])roles.add(fold(stem+suffix));
+  }
+ }
  const invoice=billing.test(url+' '+text.slice(0,1000));
  const out=[];
+ let excluded=false;
  for(const raw of text.split('\n')){
+  if(german&&/^#{1,6} /.test(raw))excluded=historical.test(raw)||/archiv|ausgeschieden|stellenanzeige/i.test(raw);
+  if(excluded)continue;
   if(raw.length>320||historical.test(raw))continue;
-  const line=raw.replace(/[*#]/g,'').trim();
+  const line=raw.replace(/[*#]/g,'').trim().replace(german?/^\|\s*|\s*\|$/g:/^$/, '');
   const date=line.match(/\b20\d\d-\d\d-\d\d\b/)?.[0]||'';
   const fields=line.split(/\s*[,|;•–—]\s*|\s+-\s+/).filter(Boolean).map(s=>s.trim());
   const i=fields.findIndex(s=>fold(s)===fold(c.company));

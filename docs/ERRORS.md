@@ -238,3 +238,7 @@ Sirevaag retained ten identities but only six personal channels during overlappi
 ## 2026-12-21 · German directory extraction after redirect
 
 Osterholt was originally described as an unlinked directory. Timed reads showed that the native contact route redirects to the directory but took longer than the original timeout. A second fault meant role extraction and failure recording happened before the native fallback. Wait for the guarded route before judging it. An unrelated archive heading also suppressed current purchasing sections. Scope historical exclusions to the current section and its ancestors. [Evidence and remaining misses](project-state/2026-12-21-scout-germany.md).
+
+## 2026-12-21 · Public search challenge and misleading HTTP success
+
+The primary public index returned a 202 challenge in a staging probe. Its two-minute workspace pause left German jobs without the independent association routes available in Scandinavia. Another search feed returned 200 but unrelated results. Do not retry challenges or count search responses as qualified people. The first independent search read generic press links, so the current implementation filters story context. One intermediate run also lost the slow Osterholt redirect at 5.5 seconds. Check native contact before a map and allow up to 8 seconds for that redirect. The final live contact response took 6.988 seconds. [Tests and open gaps](project-state/2026-12-21-scout-de-sources.md).

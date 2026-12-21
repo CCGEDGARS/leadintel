@@ -40,7 +40,9 @@ export function mayRecover(input,pages,count){
 // Give high-value Norwegian directories a little more of the existing
 // total deadline before fallback. No extra attempts or change to documents.
 export function directoryTimeout(url,market){
- if(/^(germany|deutschland|de)$/i.test(market)&&/^\/(?:de\/)?(?:(?:kontakt(?:-neu)?|ansprechpartner|einkauf)\/?)?$/i.test(new URL(url).pathname))return 5500;
+ // Allow a native path to complete a slow same-employer redirect.
+ if(/^(germany|deutschland|de)$/i.test(market)&&/^\/(?:de\/)?kontakt(?:-neu)?\/?$/i.test(new URL(url).pathname))return 8000;
+ if(/^(germany|deutschland|de)$/i.test(market)&&/^\/(?:de\/)?(?:(?:ansprechpartner|einkauf)\/?)?$/i.test(new URL(url).pathname))return 5500;
  return /^(norway|norge|no)$/i.test(market)&&
   (norwegianStaffUrl(url)||/^\/kontakt(?:-oss)?\/?$/i.test(new URL(url).pathname))?5000:3000;
 }

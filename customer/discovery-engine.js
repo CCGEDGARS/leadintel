@@ -3756,8 +3756,9 @@
         return functions.length?[{url:u.href,functions,...(staff.length?{staff}:{})}]:[];
       }catch{return [];}
     });
+    const checks=Object.fromEntries(['association','exhibition','tender','press','project','web'].flatMap(k=>['routes','empty','unavailable','paused'].includes(value.checks?.[k])?[[k,value.checks[k]]]:[]));
     const desks=purchasingReviewRows(value.desks,domain);
-    return {scoutReview:{...(desks.length?{desks}:{}),...(directories.length?{directories}:{}),company:clean(value.company),domain,market:clean(value.market),searches:count(value.searches),reads:count(value.reads),failed:count(value.failed),items}};
+    return {scoutReview:{...(Object.keys(checks).length?{checks}:{}),...(desks.length?{desks}:{}),...(directories.length?{directories}:{}),company:clean(value.company),domain,market:clean(value.market),searches:count(value.searches),reads:count(value.reads),failed:Number.isSafeInteger(value.failed)&&value.failed>5?5:count(value.failed),items}};
   }
   function normalizeBuyerDiscovery(value={},domain=""){
     // Keep only the providers and fields a run actually recorded. Expanding a short

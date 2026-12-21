@@ -142,7 +142,7 @@ test('Norwegian project directory outcomes reorder German links without importin
 import {purchasingDesks} from '../src/scout-purchasing-desks.js';
 import {directoryTimeout,readContactDirectory} from '../src/scout-directory.js';
 test('allow slow German contact redirects and retain exact requested functions separately',()=>{
- assert.equal(directoryTimeout(base+'kontakt/','Germany'),5500);
+ assert.equal(directoryTimeout(base+'kontakt/','Germany'),8000);
  assert.equal(directoryTimeout(base+'about','Germany'),3000);
  assert.equal(directoryTimeout(base+'kontakt/','Norway'),5000);
  const current={...page('# Example GmbH\n#### Ansprechpartner\n**Einkauf**\nEva Lind\n**Produktionsleitung**\nJan Berg'),url:base+'kontakt-neu'};

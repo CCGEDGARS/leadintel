@@ -171,7 +171,13 @@ function render(candidate,context={}){
  const deskHtml=desks.length?'<details class="company-dossier"><summary>'+(latvian?'Iepirkumu nodaļu kontakti':'Purchasing departments')+' · '+desks.length+'</summary><p>'+
   (latvian?'Koplietošanas e-pasti. Pirms saziņas pārbaudiet atbildību par iepirkumu.':'Shared mailboxes. Confirm buying authority before contacting anyone.')+'</p><ul>'+
   desks.map(r=>'<li><a target="_blank" rel="noopener noreferrer" href="'+esc(r.url)+'">'+esc(r.desk)+'</a> · '+esc(r.name)+' · <span style="overflow-wrap:anywhere">'+esc(r.email)+'</span></li>').join('')+'</ul></details>':'';
+ const checks=Object.entries({association:'Industry directory',exhibition:'Exhibitors',tender:'EU tender awards',project:'Projects',press:'Press',web:'Web search'}).flatMap(([k,label])=>{
+  const status=review.checks?.[k];
+  if(!['routes','empty','unavailable','paused'].includes(status))return [];
+  return ['<li>'+label+' · '+({routes:'Links found',empty:'No matching links',unavailable:'Unavailable',paused:'Temporarily paused'})[status]+'</li>'];
+ });
  return body+deskHtml+directories+'<details class="company-dossier"><summary>External sources · '+(items?review.items.length+' to review':review.failed?'Incomplete':'No matches')+'</summary>'+
+  (checks.length?'<ul>'+checks.join('')+'</ul>':'')+
   (review.failed?'<p>Some public sources were unavailable.</p>':'')+
   (items?'<p>Check current employment and responsibility before using these leads. They are excluded from outreach.</p><ul>'+items+'</ul>':'')+'</details>';
 }

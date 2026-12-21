@@ -223,3 +223,7 @@ Use workspace-only aggregate signals from recent completed Scout directory jobs.
 ## 2026-12-21 · German purchasing departments
 
 Only show shared department addresses separately in the company dossier under Purchasing departments. Require a first-party purchasing page, employer evidence, a current purchasing heading, an adjacent named card and same-domain department mailbox. Keep the published label. Do not assign buying authority, count a department as a buyer, send messages or copy its mailbox into personal fields. [German verification](project-state/2026-12-21-scout-germany.md).
+
+## 2026-12-21 · German external search, navigation and offer ranking
+
+For German buyer directory jobs use independent public indexes alongside the existing web index. A successful lookup can yield no matching links. Keep external records separate from employer-confirmed contacts. Search only with public company terms. The EU TED read-only POST contains a winner name and rolling year filter. No credentials, CRM identifiers, personal contact names or offers are submitted. Fixed industry directory paths may be reused. Employer-specific results remain workspace and CRM scoped with a ten-minute expiry from the original lookup. Recheck publication bodies. Show source status and rank department routes by the seller's offer. No migration. [Results](project-state/2026-12-21-scout-de-sources.md).

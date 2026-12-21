@@ -1,3 +1,4 @@
+import {germanMarket,directoryMap,recentNavigation} from './scout-german-sources.js';
 import {purchasingDesks} from './scout-purchasing-desks.js';
 import {routeObservations,transferHints} from './scout-transfer.js';
 import {recentDirectory,finishRecovery,learningWindow,recoveryTarget,recoveryRoute,recoverCards,routeKind} from './scout-recovery.js';
@@ -230,6 +231,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    }
   };
   let remembered=[];
+  const directMapRoutes=new Set();
   const readTask=async url=>task('read',C.url(url),async()=>{
    if(scoutBuyer&&!scoutEmployerPage(url,row.domain))return {url,sourceRead:false,scoutHold:'unread_or_external'};
    const reuseScout=!remembered.includes(url)&&scoutBuyer&&env.SCOUT_DISCOVERY_V2==='on'&&candidate.crmId&&!input.recheck&&!input.refresh&&!input.paidResearch;
@@ -264,7 +266,8 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    }
    const contactDocument=Boolean(input.shortlistOnly&&D.canonicalDomain(url)===candidate.domain&&/\.pdf$/i.test(new URL(url).pathname));
    const publisher=scoutBuyer?(next=>scoutEmployerPage(next,row.domain)):undefined;
-   let raw;try{raw=await (services.read||(siteOnly&&!scoutBuyer?((url,signal)=>fetchDirectPublicPage(url,{contactDocument,signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readPublicBuyerPage(env,row.workspace_id,url,{signal,totalTimeoutMs:18000,contactDocument,directTimeoutMs:contactDocument?8000:directoryPass?directoryTimeout(url,candidate.market):3000,firecrawlTimeoutMs:12000,preferFirecrawl:!scoutBuyer&&input.fullResearch&&!decisionMakers&&D.canonicalDomain(url)===row.domain,meter:creditMeter,respectPublisherRefusal:scoutBuyer,directPublisher:publisher})))(url,controller.signal);}
+   const directMapRead=directMapRoutes.has(url)?((url,signal)=>fetchDirectPublicPage(url,{allowRedirect:publisher,signal:AbortSignal.any([signal,AbortSignal.timeout(3000)])})):null;
+   let raw;try{raw=await (services.read||directMapRead||(siteOnly&&!scoutBuyer?((url,signal)=>fetchDirectPublicPage(url,{contactDocument,signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readPublicBuyerPage(env,row.workspace_id,url,{signal,totalTimeoutMs:18000,contactDocument,directTimeoutMs:contactDocument?8000:directoryPass?directoryTimeout(url,candidate.market):3000,firecrawlTimeoutMs:12000,preferFirecrawl:!scoutBuyer&&input.fullResearch&&!decisionMakers&&D.canonicalDomain(url)===row.domain,meter:creditMeter,respectPublisherRefusal:scoutBuyer,directPublisher:publisher})))(url,controller.signal);}
    catch(error){
     for(const entry of error.researchTrace||[])observe(entry);
     if(previousCapture&&!controller.signal.aborted&&directTimeoutOnly(error)){
@@ -557,6 +560,31 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       try{await read(local);}catch(error){if(sliceEnds(error)||error.code==='UNCERTAIN_DISPATCH')throw error;}
       evidence=await allRows();acquiredRows=evidence.filter(r=>r.sourceRead);acquirePeople();
      }
+     // Check the native fallback before spending a spare slot on a map.
+     if(canRepair()&&!alternate&&germanMarket(candidate)&&!retainedCount()&&!recoverCards(candidate,acquiredRows).length){
+      const attempted=await stmt(env,"SELECT request_value FROM buyer_research_tasks WHERE job_id=? AND kind='read' LIMIT 3",row.id).all();
+      // Only public navigation, never an XML page, enters the reader.
+      if(attempted.results.length<3){
+       const home=evidence.find(p=>(p.scoutFirstParty||p.navigationOnly)&&/^\/(?:de\/|en\/)?$/.test(new URL(p.url).pathname));
+       if(home)try{
+        const map=await task('search','Free public index | DE sitemap | '+home.url,async()=>({
+         links:await directoryMap(candidate,home,services.directoryReader||fetchDirectPublicPage,AbortSignal.any([controller.signal,AbortSignal.timeout(1800)]))
+        }));
+        const navigation={url:home.url,navigationOnly:true,links:map.links};
+        alternate=recoveryRoute(candidate,[...evidence,navigation],attempted.results.map(t=>t.request_value),memory,hints)||'';
+        if(alternate){
+         directMapRoutes.add(alternate);
+         await guard();
+         try{await read(alternate);}catch(error){if(sliceEnds(error)||error.code==='UNCERTAIN_DISPATCH')throw error;}
+         evidence=await allRows();acquiredRows=evidence.filter(r=>r.sourceRead);acquirePeople();
+        }
+        diagnostics.push({phase,code:'scout_sitemap',routes:map.links.length,selected:!!alternate});
+       }catch(error){
+        if(sliceEnds(error)||controller.signal.aborted||error.code==='UNCERTAIN_DISPATCH')throw error;
+        diagnostics.push({phase,code:'scout_sitemap_unavailable'});
+       }
+      }
+     }
      // A native fallback may redirect to a publisher's current directory.
      // Parse the final evidence before recording any missed role as a loss.
      if(canRepair()){
@@ -596,8 +624,11 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      const purchasingOnly=input.roles?.length&&input.roles.every(r=>/^(?:Executive leadership|.*(?:procurement|purchasing).*)$/i.test(r));
      if(!evidence.some(p=>p.scoutHold==='publisher_refused')&&retainedCount()<(purchasingOnly?1:3)){
       const count=retainedCount();
+      let recent;
+      if(germanMarket(candidate))try{recent=await recentNavigation(env.DB,row,candidate);}
+      catch{diagnostics.push({phase,code:'scout_navigation_cache_unavailable'});}
       const review=await scoutReviewPass({...candidate,missingFunctions:gapPlan(),readLimit:count===0?3:2,searchLimit:count>=2?1:2,buyerRoles:input.roles?.length?input.roles:candidate.buyerRoles},{
-       task,signal:controller.signal,interrupt:sliceEnds,workspaceId:row.workspace_id,offers:input.profile.priorityOffers,publicIndex:services.publicIndex,evidence,publications});
+       task,recent,awards:services.awards,signal:controller.signal,interrupt:sliceEnds,workspaceId:row.workspace_id,offers:input.profile.priorityOffers,publicIndex:services.publicIndex,evidence,publications});
       if(mixedRoutes.size)review.directories=[...mixedRoutes.values()].slice(0,3);
       candidate.buyerDiscovery={...candidate.buyerDiscovery,scoutReview:review};
       if(review.failed&&!diagnostics.some(d=>d.code==='scout_publication_gap'))
@@ -854,7 +885,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    if(scoutBuyer){
     retainScoutBuyers(candidate,completedReads,hold);
     if(directoryPass&&candidate.buyerDiscovery){
-     const desks=purchasingDesks(candidate,completedReads);
+     const desks=purchasingDesks(candidate,completedReads,input.profile.priorityOffers);
      const review=candidate.buyerDiscovery.scoutReview;
      if(desks.length)candidate.buyerDiscovery.scoutReview={...(review?.domain===candidate.domain&&review.company===candidate.company&&review.market===candidate.market?review:
       {company:candidate.company,domain:candidate.domain,market:candidate.market,items:[],searches:0,reads:0,failed:0}),desks};
