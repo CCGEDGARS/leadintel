@@ -67,7 +67,7 @@ function gapPublishers(state){
  }
  return [...kept];
 }
-export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mainResearcher}){
+export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mainResearcher,indexCheckOnly=false}){
  if(!scoutScope(env,workspaceId))return null;
  const connect=async provider=>{
   try{return await requireWorkspaceServiceCredential(env,workspaceId,provider);}
@@ -144,7 +144,7 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
    if(web)a.webRequests++;
    await checkpoint();
    await check(signal);
-   const controller=AbortSignal.timeout(web?12000:6000);
+   const controller=AbortSignal.timeout(indexCheckOnly?45000:web?12000:6000);
    const timeout=signal?AbortSignal.any([controller,signal]):controller;
    let rows=[],micros=0,usage,stopped=false,refused=false;
    const requireReceipt=value=>{usage=value;};

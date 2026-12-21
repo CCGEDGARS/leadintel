@@ -1,3 +1,4 @@
+import {indexCheck} from './scout-index-check.js';
 import {scoutScope,scoutBillingHold} from './scout-discovery.js';
 import {scoutRouteProgress} from './scout-observations.js';
 import {scoutSelectionConfirmed} from './scout-buyer-evidence.js';
@@ -211,6 +212,13 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
  const u=new URL(request.url);if(u.pathname!=='/api/company-lists')return null;
  const respond=(v,status=200)=>Response.json(v,{status,headers:{...cors,'Cache-Control':'no-store'}});
  try{const workspaceId=u.searchParams.get('workspace_id');if(!workspaceId||workspaceId.length>160)throw fail('Workspace required.',400);const user=await access(request,env,workspaceId);
+  if(u.searchParams.has('index_check')){
+   const execute=request.method==='POST';
+   if(execute&&(request.headers.get('Origin')!=='https://leadintel.ccgroup.lv'||request.headers.get('X-LeadIntel-Operation-Id')!=='once'))throw fail('Use the owner comparison page.',403);
+   if(!execute&&request.method!=='GET')throw fail('Method not allowed.',405);
+   const guard=async()=>{const current=await access(request,env,workspaceId);if(current.role!=='owner'||current.id!==user.id)throw fail('Owner authorization changed.',403);await allowFullResearch(env,workspaceId);};
+   return respond(await indexCheck(env,workspaceId,user,u.searchParams.get('index_check'),execute,guard));
+  }
   if(request.method==='GET'){
    if(u.searchParams.has('options'))return respond({options:await companyListOptions(env,workspaceId)});
    // Official market size (owner ask, 11 Dec 2026): the statistics-office count of active
