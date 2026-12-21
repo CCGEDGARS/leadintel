@@ -300,13 +300,13 @@
     <label><input type="checkbox" name="registryOnly">Leave out companies the business register does not hold</label>
 
    </fieldset>`:''}
-   <div class="cl-grid"><label>Optional research operation limit<input type="number" name="budget" min="10" max="5000" placeholder="${options.researchPlan?.mode==='economy'?'Economy limit':'Run toward the target'}" aria-describedby="company-list-allowance-note"><small>${options.researchPlan?.mode==='economy'?'Leave blank for 12 operations per target company, minimum 20.':'Leave blank to continue while the search finds useful leads.'} An explicit operation limit overrides the default.</small></label></div>
+   <div class="cl-grid"><label>Optional research operation limit<input type="number" name="budget" min="10" max="5000" placeholder="Run toward the target" aria-describedby="company-list-allowance-note"><small>Leave blank to continue while the search finds useful leads. Your connected providers bill for their usage; AI reasoning asks for your OK at each $5.</small></label></div>
    <p id="company-list-allowance-note" role="status" hidden></p>
    <p>The same evidence checks apply at every list size. You can close the app while research continues. A target is not a guarantee. Saved lists keep their original criteria; changed profiles or signals apply when you build a new list.</p>
    </details>
    <p class="cl-run-note">Research keeps running if you close the app. Every company still needs a reviewed fit of 80 or more.</p>
-   <p class="cl-run-note" data-cl-spend-terms>${spendTerms()}</p>
-   <button type="button" class="primary-btn" data-cl="find" ${options.researchPlan?.freeOnly?'disabled':''}>Find companies</button> <button type="button" class="secondary-btn" data-cl="review">Review criteria</button></div><div id="company-list-preview"></div>
+   <p class="cl-run-note" data-cl-spend-terms><strong>Spend:</strong> the run pauses at a $5 estimated AI reasoning checkpoint, and you approve each further $5. Search providers (Perplexity, Firecrawl, AI web search) bill your own accounts separately; the checkpoint does not cap those charges.</p>
+   <button type="button" class="primary-btn" data-cl="find">Find companies</button> <button type="button" class="secondary-btn" data-cl="review">Review criteria</button></div><div id="company-list-preview"></div>
    <p id="company-list-form-error" class="cl-blocker" role="alert" tabindex="-1" hidden></p></form>`;fitMarkets($('company-list-form').elements.markets);
   syncCriteriaFields();
   void primeIndustries($('company-list-form'));
@@ -488,7 +488,6 @@
   const parts=[];
   if(!noLookalike)parts.push(refs?'Lookalikes: '+refs+' reference'+(refs===1?'':'s'):'Lookalikes: no reference chosen');
   if($('company-list-target-fields'))parts.push(industries?industries+' industr'+(industries===1?'y':'ies'):'Any industry',f.elements.registryOnly?.checked?'Register companies only':'Register check when needed');
-  if(options?.researchPlan?.mode==='economy'&&!Number.isInteger(budget)&&Number.isInteger(count))budget=Math.max(20,count*12);
   parts.push(Number.isInteger(budget)&&budget>=10?'Limit: '+budget+' operations':'Runs toward '+(Number.isInteger(count)&&count>0?count:'the target'));
   return parts.join(' · ');
  }
@@ -510,7 +509,7 @@
  function formValue(){const f=$('company-list-form'),data=new FormData(f),target=targetValue(data);return {minimumScore:80,name:data.get('name'),count:Number(data.get('preset')==='custom'?data.get('count'):data.get('preset')),markets:String(data.get('markets')).split('\n').map(s=>s.trim()).filter(Boolean),profileIds:data.getAll('profile'),profileMode:data.get('profileMode'),signalMode:data.get('signalMode'),signalIds:data.getAll('signal'),referenceIds:data.getAll('reference'),mode:data.get('mode')||'any',...(data.get('budget')?{budget:Number(data.get('budget'))}:{}),weights:Object.fromEntries((options.buyingSignals||[]).filter(s=>data.has('weight:'+s.id)).map(s=>[s.id,Number(data.get('weight:'+s.id))])),contextFingerprint:options.contextFingerprint,...(target?{target}:{})};}
  function review(){
   invalidateReview();const raw=formValue(),c=M.configuration(raw,options);prepared=raw;$('cl-edit-fields').hidden=true;
-  $('company-list-preview').innerHTML='<div class="cl-preview"><h4 tabindex="-1">'+esc(c.name)+' · '+c.count+' companies</h4><p>'+esc(c.markets.join(', '))+'</p><p>'+esc(M.criteriaSummary(c))+'</p>'+preflightHtml()+understoodHtml(c)+(c.target?.industries?.length?'<details><summary>Selected industries ('+c.target.industries.length+')</summary><ul>'+T.DIVISIONS.filter(d=>c.target.industries.includes(d.code)).map(d=>'<li>'+esc(d.code+' '+d.label)+'</li>').join('')+'</ul></details>':'')+c.profiles.map(p=>'<details><summary>'+esc(p.name)+'</summary><p>'+esc(p.description)+'</p><p>Offer: '+esc(p.offers)+'</p><p>Exclusions: '+esc(p.exclusions||'Workspace exclusions apply')+'</p></details>').join('')+c.references.map(r=>'<details><summary>'+esc(r.name)+'</summary>'+r.evidence.slice(0,4).map(e=>'<blockquote>'+esc(e.quote)+' <a target="_blank" rel="noopener noreferrer" href="'+esc(e.url)+'">Source ↗</a></blockquote>').join('')+'</details>').join('')+(raw.budget||options.researchPlan?.mode==='economy'?'<p><strong>Up to '+(raw.budget||Math.max(20,c.count*12))+' research operations for this run.</strong></p>':'<p>Research continues toward the target while useful searches remain.</p>')+'<p>'+spendTerms()+'</p><p>This search uses your connected AI and web providers and may use credits. Each counted company needs a reviewed score of 80 or higher and evidence for required criteria. Profile fit and signal priority are shown separately. Buying intent remains unconfirmed.</p><button type="button" class="primary-btn" data-cl="start" '+(options.researchPlan?.freeOnly?'disabled':'')+'>Start research for '+c.count+' '+(c.count===1?'company':'companies')+'</button> <button type="button" class="secondary-btn" data-cl="edit">Edit criteria</button></div>';
+  $('company-list-preview').innerHTML='<div class="cl-preview"><h4 tabindex="-1">'+esc(c.name)+' · '+c.count+' companies</h4><p>'+esc(c.markets.join(', '))+'</p><p>'+esc(M.criteriaSummary(c))+'</p>'+preflightHtml()+understoodHtml(c)+(c.target?.industries?.length?'<details><summary>Selected industries ('+c.target.industries.length+')</summary><ul>'+T.DIVISIONS.filter(d=>c.target.industries.includes(d.code)).map(d=>'<li>'+esc(d.code+' '+d.label)+'</li>').join('')+'</ul></details>':'')+c.profiles.map(p=>'<details><summary>'+esc(p.name)+'</summary><p>'+esc(p.description)+'</p><p>Offer: '+esc(p.offers)+'</p><p>Exclusions: '+esc(p.exclusions||'Workspace exclusions apply')+'</p></details>').join('')+c.references.map(r=>'<details><summary>'+esc(r.name)+'</summary>'+r.evidence.slice(0,4).map(e=>'<blockquote>'+esc(e.quote)+' <a target="_blank" rel="noopener noreferrer" href="'+esc(e.url)+'">Source ↗</a></blockquote>').join('')+'</details>').join('')+(raw.budget?'<p><strong>Up to '+c.budget+' research operations for this run.</strong></p>':'<p>Research continues toward the target while useful searches remain.</p>')+'<p>This search uses your connected AI and web providers and may use credits. Each counted company needs a reviewed score of 80 or higher and evidence for required criteria. Profile fit and signal priority are shown separately. Buying intent remains unconfirmed.</p><button type="button" class="primary-btn" data-cl="start">Start research for '+c.count+' '+(c.count===1?'company':'companies')+'</button> <button type="button" class="secondary-btn" data-cl="edit">Edit criteria</button></div>';
   $('company-list-preview').querySelector('h4').focus();
  }
  function change(e){if(e.target.closest('#company-list-form')){invalidateReview();const f=$('company-list-form'),choice=e.target.dataset.industryChoice;
@@ -530,35 +529,6 @@
  // 5 Dec 2026 (Layer-2 process rule): the engine's last known credit state is shown before a run starts and beside a
  // credits pause, instead of being discovered on the first failed call. Advisory only — the Start button stays live,
  // because only the next real call can prove whether credits were added since the last recorded failure.
- function modeLabel(plan){return plan?.mode==='deep'?'Deep Research':plan?.mode==='economy'?'Economy':'Balanced';}
- function spendTerms(){
-  const plan=options?.researchPlan,paused=plan?.paused||[];
-  if(plan?.freeOnly)return '<strong>Free only is on.</strong> Company lists require metered research. Review Search strategy in Settings.';
-  const examples=[];
-  if(!paused.includes('perplexity'))examples.push('Perplexity $0.005 per answered search');
-  if(!paused.includes('firecrawl'))examples.push('Firecrawl estimated 2 credits per 10-result search without extraction');
-  return '<strong>'+modeLabel(plan)+'</strong> · the run pauses at a $'+esc(plan?.initialUsd||5)+' estimated AI reasoning checkpoint. Each further $5 needs approval. Search providers may bill separately. The checkpoint does not cap those charges.'+
-   (examples.length?' If used, '+examples.join(' · ')+'.':'')+
-   (paused.length?' Paused for this list: '+paused.map(p=>esc(searchNames[p])).join(', ')+'.':'')+
-   (plan?.mode==='deep'?' Each match needs two readable company pages.':'');
- }
- function providerUsage(l){
-  const notes=[];
-  for(const [name,v] of Object.entries(l.progress.modelUse||{})){
-   notes.push(name.split(':').join(' · ')+' · '+v.calls+' model calls · '+v.input+' input / '+v.output+' output tokens');
-  }
-  for(const [key,v] of Object.entries(l.progress.searchUsage||{})){
-   const units=key==='firecrawl'?v.credits+' reported credits':'$'+(v.micros/1000000).toFixed(4)+' estimated';
-   notes.push((searchNames[key]||key)+' · '+v.requests+' recorded requests · '+units+(v.unknown?' · '+v.unknown+' charges unknown':''));
-  }
-  if(!notes.length)return;
-  const detail=document.createElement('details'),title=document.createElement('summary');
-  title.textContent='Recorded provider usage · '+modeLabel(l.criteria.researchPlan);
-  detail.append(title);
-  for(const text of notes){const line=document.createElement('p');line.textContent=text;detail.append(line);}
-  const note=document.createElement('small');note.textContent='Provider receipts may be incomplete. Estimates are not invoices. Scout search estimates are already included in the checkpoint.';
-  detail.append(note);return detail;
- }
  function preflightHtml(){const text=M.enginePreflightNotice(options?.enginePreflight);return text?'<p class="cl-paused" role="alert">'+esc(text)+'</p>':'';}
  function alternativesHint(provider){const p=options?.enginePreflight;if(p?.status!=='credits'||!p.alternatives?.length)return '';if(String(p.provider||'').toLowerCase()!==String(provider||'').toLowerCase())return '';const names=p.alternatives.map(v=>({openai:'OpenAI',anthropic:'Anthropic',gemini:'Google Gemini',perplexity:'Perplexity'})[v]||v);return ' '+names.join(' and ')+(names.length===1?' is':' are')+' already connected — you can switch the main engine in AI settings.';}
  // When a provider refused, the panel names it, says what happened and what to do. The server keeps who refused and
@@ -765,10 +735,9 @@
     const name=fc?(lv?'Firecrawl rezerves meklēšana':'Firecrawl fallback'):'Scout ('+(r.provider==='openai'?'OpenAI':'Perplexity')+')';
     const outcome=r.status==='succeeded'?(lv?'Atbilstības ':'Qualified ')+r.kept:labels[r.status]||labels.unknown;
     const credit=Number.isSafeInteger(r.credits)?' · '+r.credits+(lv?' uzrādīti kredīti':' reported credits'):'';
-    const reason=fc?(l.progress.scoutUnavailable?'Scout unavailable':route.some(x=>x.provider!=='firecrawl'&&x.status==='failed')?'Scout search failed':route.some(x=>x.provider!=='firecrawl'&&x.status==='empty')?'No usable Scout sources':'More verified matches needed'):'';
     const elapsed=Number.isSafeInteger(r.elapsedMs)?' · '+(r.elapsedMs/1000).toFixed(2)+' s · '+r.usable+(lv?' avoti':' sources'):'';
     const cost=Number.isSafeInteger(r.searchMicros)?(lv?' · meklēšana ≈ $':' · search ≈ $')+(r.searchMicros/1e6).toFixed(4):'';
-    return esc(name+' · '+outcome+credit+elapsed+cost+(reason&&!lv?' · '+reason:''));
+    return esc(name+' · '+outcome+credit+elapsed+cost);
    });
    if(l.progress.scoutUnavailable)parts.unshift(lv?'Scout meklēšanas pakalpojums nav pieejams':'Scout search index unavailable');
    return '<p class="people-note" data-cl-scout-route>'+parts.join(' → ')+'</p>';
@@ -789,21 +758,12 @@
     content.querySelector('[data-cl-live]').append(completed);
    }
   }
-  const recorded=providerUsage(l);
-  if(recorded)content.querySelector('progress').after(recorded);
   const providers=[...new Set(l.receipts.flatMap(searchEvents).map(event=>searchNames[event.provider]))];
   if(!l.criteria.taskId&&!route.length&&!l.progress.scoutUnavailable){
    const routing=document.createElement('p');
    const primary=searchNames[l.progress.mainResearcher];
-   const paused=l.criteria.researchPlan?.paused||[];
-   routing.textContent=(paused.length?'Paused for this list: '+paused.map(p=>searchNames[p]).join(', ')+'.':primary?'Main researcher: '+primary+'.':'Automatic search: Perplexity first when connected, with Firecrawl and AI web search as fallbacks.')+
+   routing.textContent=(primary?'Main researcher: '+primary+'.':'Automatic search: Perplexity first when connected, with Firecrawl and AI web search as fallbacks.')+
     (providers.length?' Recent search attempts: '+providers.join(', ')+'.':' No search attempts recorded yet.');
-   const fallback=l.receipts.map(searchEvents).reverse().find(events=>events.length>1);
-   if(fallback){
-    const first=fallback[0],last=fallback.at(-1);
-    const why=first.status==='failed'?'failed':first.results===0?'returned no results':'needed another source';
-    routing.textContent+=' '+searchNames[last.provider]+' was tried after '+searchNames[first.provider]+' '+why+'.';
-   }
    content.querySelector('progress').after(routing);
   }
   // The lead pool block names the register total itself; this line remains for lists without a pool estimate.
@@ -859,7 +819,6 @@
   if(fromLibrary)await loadHistory($('cl-history-lists'));else showLists();
  }
  async function startResearch(criteria){
-  if(options?.researchPlan?.freeOnly)throw Error('Free only is on. Review Search strategy in Settings.');
   current=(await api({}, {action:'start',...criteria})).list;if(current)startedHere.set(current.id,Date.now());render();
   const title=$('company-list-content').querySelector('h4');
   if(title){title.tabIndex=-1;title.focus();}
