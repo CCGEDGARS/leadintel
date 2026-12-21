@@ -1,3 +1,4 @@
+import {scoutIntelligence,retainIntelligence} from './scout-buyer-intelligence.js';
 import {germanMarket,directoryMap,recentNavigation} from './scout-german-sources.js';
 import {purchasingDesks} from './scout-purchasing-desks.js';
 import {routeObservations,transferHints} from './scout-transfer.js';
@@ -453,15 +454,34 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       'Read '+candidate.buyerDiscovery.officialStaffRoster.length+' people from the official website.':staff?'No readable staff cards were found on the official website.':'The official staff directory could not be read.',at:new Date().toISOString()});
     }
    }
+   const identitySearch=payload=>(services.apollo?services.apollo(payload,controller.signal,{workspaceId:row.workspace_id,userId:row.requested_by,guard}):searchWorkspaceApolloPeople(env,row.workspace_id,payload,{userId:row.requested_by,signal:controller.signal,guard,beforeDispatch:()=>{if(windowMs-(clock()-start)<15000)throw Object.assign(Error('Apollo discovery deferred to the next processing slice'),{code:'TIME_BUDGET'});}}));
+   const runIntelligence=async evidence=>{
+    if(apolloIdentityChecked||!directoryPass||input.sourceShortlistId)return;
+     const prior=candidate.buyerDiscovery?.scoutReview;
+     const review=prior?.company===candidate.company&&prior.domain===candidate.domain&&prior.market===candidate.market?prior:
+       {company:candidate.company,domain:candidate.domain,market:candidate.market,items:[],searches:0,reads:0,failed:0};
+     const covered=relevantScoutCount(candidate,evidence)>0;
+     const intel=covered?{checks:{apollo:'covered',profiles:'covered'},profiles:[],masked:0}:
+      await scoutIntelligence(candidate,{task,signal:controller.signal,workspaceId:row.workspace_id,guard,interrupt:sliceEnds,
+       lookup:services.profileIndex||services.publicIndex,apollo:identitySearch,observed:input.apolloIdentityReceipts,record:observe,rows:evidence});
+     if(intel){
+      candidate.buyerDiscovery={...candidate.buyerDiscovery,scoutReview:{...review,...intel,checks:{...review.checks,...intel.checks}}};
+      diagnostics.push({phase,code:'scout_buyer_intelligence',profiles:intel.profiles.length,masked:intel.masked,apollo:intel.checks.apollo});
+     }
+     apolloIdentityChecked=true;
+   };
    if(input.scope!=='selected_buyers'&&!apolloIdentityChecked&&['identities','contacts','review','paid'].includes(phase)){
-    const before=new Set((candidate.people||[]).map(person=>person.id));
-    const directory=await discoverApolloBuyerIdentities({candidate,profile:input.profile,task,guard,record:observe,observed:input.apolloIdentityReceipts,savedDirectory:fastEvidence?.directory,
-      search:payload=>(services.apollo?services.apollo(payload,controller.signal,{workspaceId:row.workspace_id,userId:row.requested_by,guard}):searchWorkspaceApolloPeople(env,row.workspace_id,payload,{userId:row.requested_by,signal:controller.signal,guard,beforeDispatch:()=>{if(windowMs-(clock()-start)<15000)throw Object.assign(Error('Apollo discovery deferred to the next processing slice'),{code:'TIME_BUDGET'});}}))});
-    apolloIdentityChecked=true;
-    candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),pool:D.mergeBuyerPool(candidate.buyerDiscovery?.pool||candidate.people||[],directory.people,input.profile),
-      resultDiagnostics:[...(candidate.buyerDiscovery?.resultDiagnostics||[]),...directory.diagnostics].slice(-500),providerStatus:{...(candidate.buyerDiscovery?.providerStatus||{}),identity:{status:directory.status,results:directory.results,accepted:directory.people.length}}};
-    if(directory.people.length)acquirePeople();
-    if(['review','paid'].includes(phase)&&(candidate.people||[]).some(person=>!before.has(person.id))){phase='contacts';phaseMs=0;phaseRuns=0;}
+    if(directoryPass&&!input.sourceShortlistId)await runIntelligence(rows);
+    else{
+     const before=new Set((candidate.people||[]).map(person=>person.id));
+     const directory=await discoverApolloBuyerIdentities({candidate,profile:input.profile,task,guard,record:observe,observed:input.apolloIdentityReceipts,savedDirectory:fastEvidence?.directory,
+       search:identitySearch});
+     apolloIdentityChecked=true;
+     candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),pool:D.mergeBuyerPool(candidate.buyerDiscovery?.pool||candidate.people||[],directory.people,input.profile),
+       resultDiagnostics:[...(candidate.buyerDiscovery?.resultDiagnostics||[]),...directory.diagnostics].slice(-500),providerStatus:{...(candidate.buyerDiscovery?.providerStatus||{}),identity:{status:directory.status,results:directory.results,accepted:directory.people.length}}};
+     if(directory.people.length)acquirePeople();
+     if(['review','paid'].includes(phase)&&(candidate.people||[]).some(person=>!before.has(person.id))){phase='contacts';phaseMs=0;phaseRuns=0;}
+    }
    }
    // The national business register names the registered management: independent company evidence for a
    // leadership role where the website names nobody. It runs once the official pages have been read (a number
@@ -630,10 +650,14 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       const review=await scoutReviewPass({...candidate,missingFunctions:gapPlan(),readLimit:count===0?3:2,searchLimit:count>=2?1:2,buyerRoles:input.roles?.length?input.roles:candidate.buyerRoles},{
        task,recent,awards:services.awards,signal:controller.signal,interrupt:sliceEnds,workspaceId:row.workspace_id,offers:input.profile.priorityOffers,publicIndex:services.publicIndex,evidence,publications});
       if(mixedRoutes.size)review.directories=[...mixedRoutes.values()].slice(0,3);
-      candidate.buyerDiscovery={...candidate.buyerDiscovery,scoutReview:review};
+      candidate.buyerDiscovery={...candidate.buyerDiscovery,scoutReview:retainIntelligence(review,originalCandidate.buyerDiscovery?.scoutReview,
+       apolloIdentityChecked&&diagnostics.some(d=>d.code==="scout_buyer_intelligence"))};
       if(review.failed&&!diagnostics.some(d=>d.code==='scout_publication_gap'))
        diagnostics.push({phase,code:'scout_publication_gap',reason:'Some public sources were unavailable. Company evidence was retained.',at:new Date().toISOString()});
      }
+     // Free fallback belongs to the completed official pass. A blocked
+     // later provider must not prevent these receipts being captured.
+     await runIntelligence(evidence);
     }
     if(siteOnly||decisionMakers||D.officialContactCoveragePassed(candidate)||Number(phaseRuns)>=2&&!changed)phase=nextPhase[phase];
    }else if(phase==='dossier'){

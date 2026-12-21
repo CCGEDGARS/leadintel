@@ -242,3 +242,7 @@ Osterholt was originally described as an unlinked directory. Timed reads showed 
 ## 2026-12-21 · Public search challenge and misleading HTTP success
 
 The primary public index returned a 202 challenge in a staging probe. Its two-minute workspace pause left German jobs without the independent association routes available in Scandinavia. Another search feed returned 200 but unrelated results. Do not retry challenges or count search responses as qualified people. The first independent search read generic press links, so the current implementation filters story context. One intermediate run also lost the slow Osterholt redirect at 5.5 seconds. Check native contact before a map and allow up to 8 seconds for that redirect. The final live contact response took 6.988 seconds. [Tests and open gaps](project-state/2026-12-21-scout-de-sources.md).
+
+## 2026-12-21 · Buyer Intelligence fallback and repeat scan
+
+An unresolved earlier dispatch prevented three German jobs from reaching the identities phase. Run missing-role checks at the end of official discovery. A second publication pass then replaced the saved fallback on seven records. Carry forward only completed same-job checks on the same employer, domain and market. Regression tests cover identity changes and renewal of website evidence. [Rerun and open limitations](project-state/2026-12-21-scout-intelligence.md).

@@ -227,3 +227,7 @@ Only show shared department addresses separately in the company dossier under Pu
 ## 2026-12-21 · German external search, navigation and offer ranking
 
 For German buyer directory jobs use independent public indexes alongside the existing web index. A successful lookup can yield no matching links. Keep external records separate from employer-confirmed contacts. Search only with public company terms. The EU TED read-only POST contains a winner name and rolling year filter. No credentials, CRM identifiers, personal contact names or offers are submitted. Fixed industry directory paths may be reused. Employer-specific results remain workspace and CRM scoped with a ten-minute expiry from the original lookup. Recheck publication bodies. Show source status and rank department routes by the seller's offer. No migration. [Results](project-state/2026-12-21-scout-de-sources.md).
+
+## 2026-12-21 · Separate profile evidence from employer-confirmed people
+
+On eligible Scout discovery jobs, skip additional identity checks after a relevant buyer is found. Otherwise use public professional search records and one workspace-authorized Apollo People Search page. No enrichment. Treat profile and directory matches as review leads, even if they agree. Neither masked names nor shared mailboxes count. Keep the existing benchmark definition and paid-service gates. [Comparison](project-state/2026-12-21-scout-intelligence.md).
