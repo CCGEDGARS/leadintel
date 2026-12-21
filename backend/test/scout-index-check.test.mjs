@@ -60,3 +60,18 @@ test('other workspace, unauthorized origin, expensive index and arbitrary route 
  assert.equal((await run('openai')).report.failure,'budget');
  assert.equal(calls.length,0);
 });
+test('owner page uses the authenticated first-party transport for both requests',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const {proxyRequest}=await import('../../customer/api/backend.mjs');
+ const html=readFileSync(new URL('../../admin/scout-check.html',import.meta.url),'utf8');
+ const path=html.match(/const url='(\/api\/company-lists\?[^']+)'/)[1];
+ const origin='https://leadintel.ccgroup.lv';
+ const result=await proxyRequest(new Request(origin+path+'openai&route=company-lists',{method:'POST',headers:{Origin:origin,Cookie:'leadintel_session=fixture','X-LeadIntel-Operation-Id':'once'}}),async(url,init)=>{
+  assert.equal(new URL(url).searchParams.get('index_check'),'openai');
+  assert.equal(init.headers.get('Cookie'),'leadintel_session=fixture');
+  assert.equal(init.headers.get('Origin'),origin);
+  assert.equal(init.headers.get('X-LeadIntel-Operation-Id'),'once');
+  return Response.json({ok:true});
+ });
+ assert.equal(result.status,200);
+});

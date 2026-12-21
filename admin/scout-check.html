@@ -22,7 +22,7 @@ for(const [arm,name] of [['firecrawl','Firecrawl'],['openai','Scout · OpenAI']]
  const load=async execute=>{
   button.disabled=true;output.textContent=execute?'Running search…':'Checking saved results…';
   try{
-   const url='https://leadintel-api.edgars-7e7.workers.dev/api/company-lists?workspace_id=edgars-latvia&index_check='+arm;
+   const url='/api/company-lists?workspace_id=edgars-latvia&index_check='+arm;
    const res=await fetch(url,{credentials:'include',cache:'no-store',...(execute?{method:'POST',headers:{'X-LeadIntel-Operation-Id':'once'}}:{})});
    const data=await res.json();
    if(!res.ok||data.arm!==arm){output.textContent=data.error||'Comparison unavailable.';return;}
