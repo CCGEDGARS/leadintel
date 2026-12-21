@@ -241,3 +241,6 @@ supplied exclusion confirmed by its own sources. Regression: company-list-stop-r
 before), company-list-caps amended. OPEN: whether the Ercon workspace's saved profile exclusions name
 fabricators as competitors (workspace data, not code); and a live Denmark run showing Tier C companies
 (CPH Steel, Rala Steel, JT Stål, JKL Stålteknik) kept.
+
+### 17 Dec 2026 · Denmark specialist coverage
+The search-share fixture established fair allocation among supplied queries. The December 14 saved list still had 1/7 steel-building contractors and 0/3 workshops, plus one benchmark exclusion. On 75ef14d9 a construction-first eleven-division fixture used mining and basic metals in slots three and four. Replace the tail for eligible Danish profiles and deduplicate the planner output. See company-list-specialist-search.test.mjs and company-list-search-share.test.mjs (HTTP start, scheduler, persisted plan, no evidence means no match). A separate public search surfaced two previously absent target domains within the first ten hits per query. It did not establish LeadIntel qualification. Open: check the actual frozen profile, archive the next authorized execution and scorer output including exclusions, unread sources and cost. No historic lists rewritten.

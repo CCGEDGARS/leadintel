@@ -38,3 +38,26 @@ for(const [lanes,sparse] of [[1,false],[4,false],[8,true]])test('30 places acros
  }else assert.deepEqual(counts,Array(10).fill(3));
  assert.equal((await readCompanyList(f.env,workspaceId,list.id)).results.length,30);
 });
+
+for(const lanes of [1,4])test('Denmark specialist searches survive scheduler reload and duplicate plan text, lanes='+lanes,async t=>{
+ const f=await buyerJobsFixture(t),main=profileMain(),searched=[];
+ main.targetMarkets=['Denmark'];
+ Object.assign(main.market.icps[0],{description:'Construction contractors',offers:'Steel fabrication and installation'});
+ f.payload.main={...f.payload.main,...main};
+ await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:1,payload:f.payload});
+ f.env.COMPANY_LIST_LANES=lanes;
+ f.env.COMPANY_LIST_TEST_SERVICES={...profileServices(),
+  registerDiscovery:async()=>({status:'zero_results',rows:[]}),
+  generate:async p=>{assert.equal(p.stage,'plan');return {queries:p.round?[]:['site:dk stålhaller totalentreprise halbyggeri erhvervsbyggeri','industrial projects Denmark']};},
+  search:async q=>{searched.push(q);return [];}
+ };
+ const fingerprint=(await (await request(f,null,{options:'1'})).json()).options.contextFingerprint,waits=[];
+ const res=await request(f,{action:'start',name:'Specialist coverage',count:30,budget:400,target:{industries:['08','24','25','28','33','35','38','41','42','43','71']},profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Denmark'],contextFingerprint:fingerprint},{},waits);
+ await Promise.all(waits);const started=await res.json();assert.ok(res.ok,JSON.stringify(started));
+ const list=await finish(f,started.list?.id||started.id),state=stateOf(f,list.id);
+ assert.equal(searched.length,5,JSON.stringify(searched));
+ assert.equal(searched.filter(q=>q.includes('stålhaller')).length,1);
+ assert.equal(searched.filter(q=>q.includes('værksted')).length,1);
+ assert.deepEqual([...searched].sort(),[...state.queries].sort());
+ assert.equal(list.results.length,0);
+});
