@@ -21,7 +21,16 @@ export function localRoles(c){
   ['Indkøbsansvarlig','Produktionsleder','Byggeleder','Teknisk chef']
  ][packs.indexOf(pack(c))]||[];
  const families=[groups[0],groups[3],/site|construction|installation/i,/technical|engineering/i];
+ const additional=[
+  ['Projektledning','Montage-Ansvarig','Driftchef'],
+  ['Prosjektledelse','Montasjeansvarlig','Driftsleder'],
+  ['Projekt Manager','Teamleder Montage','Driftsleder']
+ ][packs.indexOf(pack(c))]||[];
+ const related=[groups[2],groups[5],groups[3]];
  return [...new Set([...extra.filter((term,i)=>families[i].test(requested)||requested.toLowerCase().includes(term.toLowerCase())),...words.filter((w,i)=>groups[i].test(requested)||requested.toLowerCase().includes(w.toLowerCase())),
+  ...additional.filter((term,i)=>related[i].test(requested)),
+  ...(groups[0].test(requested)?['Supply Chain Manager']:[]),
+  ...(groups[3].test(requested)?['Operations Manager']:[]),
   ...roles.filter(r=>typeof r==="string").flatMap(r=>globalThis.LeadIntelDiscovery.localBuyerRoleAliases(r.trim(),c.market)).filter(v=>v.length>3&&v.length<55)])];
 }
 export function localQueries(c){

@@ -3686,9 +3686,9 @@
     const workforce=/workforce|staffing|labou?r hire|bemanning|personaleudlejning/i.test(offers);
     const fabrication=/metalwork|steel|fabrication|welding|stål|svets|sveis|svejs/i.test(offers);
     const functions=[
-      ['procurement',/procurement|purchas|sourcing|inköp|innkjøp|indkøb|einkauf|inkoop|hankinta/i,'decision'],
+      ['procurement',/supply chain manager|procurement|purchas|sourcing|inköp|innkjøp|indkøb|einkauf|inkoop|hankinta/i,'decision'],
       ['operations',/operations (manager|director)|production (manager|director)|produktions?(chef|ledare|leder)|produksjons(sjef|leder)|drifts?(chef|sjef|leder)|produktionsleiter/i,'decision'],
-      ['projects',/project manager|projektled|prosjektled|projektleiter|site manager|platschef|byggeleder|anleggsleder|montageled|montasjeled|installation manager/i,'influence'],
+      ['projects',/proje[ck]t manager|montage-ansvarig|teamleder montage|projektled|prosjektled|projektleiter|site manager|platschef|byggeleder|anleggsleder|montageled|montasjeled|installation manager/i,'influence'],
       ['technical',/technical director|engineering manager|workshop manager|teknisk (chef|sjef|leder)|verkstads(chef|ansvarig)|verksmester|værkfører|werkstattleiter/i,'technical'],
       ['workforce',/hr manager|head of hr|personalchef|personalsjef|bemannings(ansvarig|leder)/i,'influence'],
       ['referral',/^(?:vd|ceo|daglig leder|direktør|general manager|managing director|formann .+|foreman)$/i,'referral']

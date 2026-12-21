@@ -144,16 +144,84 @@ function buyerPriority(person,candidate){
 // A shared domain is not a legal employer. Conservatively hold a roster when
 // the same page also assigns staff to another legal entity. Do not copy that
 // roster into a second parser or a model prompt. The read task keeps the original.
-// Treat a Danish short name as a legal name only for this check, with an
-// exact domain brand and an independently printed, unambiguous legal heading.
-function printedEmployer(body,c){
- const name=compact(c.company);
- if(!/^(?:denmark|danmark|dk)$/i.test(c.market)||name.length<6||/\b(?:AS|A\/S|ApS)$/i.test(name))return name;
- const brand=fold(name).replace(/[ -]/g,'');
- if(brand+'.dk'!==fold(c.domain))return name;
- const headings=new Set(body.split(/\r?\n/).map(line=>fold(plainLabel(line))));
- const matches=[' A/S',' ApS'].map(s=>name+s).filter(n=>headings.has(fold(n)));
- return matches.length===1?matches[0]:name;
+// Treat legal names as evidence on this page only. Never merge CRM identities.
+const brandKey=s=>fold(s).normalize('NFD').replace(/\p{M}/gu,'').replace(/[^a-z0-9]/g,'');
+function directoryEmployer(body,c){
+ const name=compact(c.company),labels=body.split(/\r?\n/).map(plainLabel);
+ if(name.length<5||legalHeading.test(name))return name;
+ const key=brandKey(name);
+ if(/^(sweden|sverige|se)$/i.test(c.market)&&key+'.se'===c.domain&&
+    labels.some(l=>fold(l)===fold(name))&&labels.some(l=>fold(l).includes('© '+fold(name)+' '))){
+  const printed=new Set(labels.map(l=>l.match(/^(.+ i [\p{L}-]+ AB) Box \d+\b/iu)?.[1]).filter(x=>x&&fold(x.split(/ i /i)[0])===fold(name)));
+  if(printed.size===1)return [...printed][0];
+ }
+ if(/^(denmark|danmark|dk)$/i.test(c.market)&&name.length>=6){
+  const first=name.split(' ')[0];
+  const brand=key+'.dk'===c.domain;
+  const trade=first.length>=6&&brandKey(first)+'.dk'===c.domain&&
+   fold(labels[0].split('|')[0])==='kontakt '+fold(name)&&labels.some(l=>fold(l)==='om '+fold(name));
+  if(brand||trade){
+   const printed=[' A/S',' ApS'].map(s=>name+s).filter(s=>labels.some(l=>fold(l)===fold(s)));
+   if(printed.length===1)return printed[0];
+  }
+ }
+ return name;
+}
+
+// Check visible labels, never a URL parameter, against the employer. Ignore
+// only a terminal web design credit, keeping the rest of the line intact.
+function employerText(body,own){
+ const lines=body.split(/\r?\n/).map(l=>l.replace(/\[([^\]\n]{1,250})\]\(https?:\/\/[^\s)]+\)/gi,'$1').replace(/\u200b/g,''));
+ const labels=lines.map(plainLabel);
+ const explicit=labels.some(l=>fold(l)===fold(own));
+ for(let i=0;i<lines.length;i++){
+  if(explicit&&/^(?:copyright|©)\s+(?:©\s+)?\d{4}\b/i.test(labels[i])&&!lines[i].includes('@'))
+   lines[i]=lines[i].replace(/\s+[|–—-]\s+(?:website by|webdesign by|utviklet av)\s+[\p{L}\d .'-]{2,65}\s+(?:ApS|AB|AS|A\/S)$/iu,'');
+  // The domain in a site-development credit can itself end in "-AS".
+  if(explicit&&fold(labels[i]).startsWith(fold(own).replace(/ a\/s$/,'-as.dk')+' er udviklet af ')&&
+     /^[a-z0-9-]+-as\.dk er udviklet af [a-z0-9 .-]+\.dk$/i.test(labels[i]))lines[i]='';
+  if(explicit&&/^\s*\*\*A\/S nummer:\*\*\s*\d{4,10}\s*$/i.test(lines[i]))lines[i]='';
+  if(explicit&&i>0&&/^#{1,6}\s/.test(lines[i-1])&&/^\*\*[^*]+\*\*$/.test(lines[i])&&
+     fold(labels[i-1]+' '+labels[i])===fold(own)){
+   lines[i-1]=own;lines[i]='';
+  }
+ }
+ return lines.join('\n');
+}
+
+// Mixed directories only yield an exact legal heading with its own bounded
+// section. No parent-brand fallback, footer grouping, historical or duplicate names.
+function branchSection(page,c){
+ if(!legalHeading.test(c.company)||!page.markdown||!page.sourceRead||!scoutEmployerPage(page.url,c.domain)||
+    !/\/(?:kontakt(?:-oss|-os)?|ansatte|contact|medarbejdere)\/?$/i.test(new URL(page.url).pathname))return;
+ const lines=page.markdown.split(/\r?\n/);
+ const headers=[];
+ for(const [i,l] of lines.entries()){
+  const label=plainLabel(l);
+  if(historic.test(label)||employerLabel.test(label))return;
+  if(/^#{1,3}\s+/.test(l)&&legalHeading.test(label))headers.push({i,label,level:l.match(/^#+/)[0].length});
+ }
+ const matches=headers.filter(h=>fold(h.label)===fold(c.company));
+ if(headers.length<2||matches.length!==1)return;
+ const {i,level}=matches[0];
+ let end=i+1;
+ while(end<lines.length&&!/^#{1,3}\s/.test(lines[end])&&!/^(?:©|copyright)/i.test(plainLabel(lines[end])))end++;
+ if(end===i+1||headers.some(h=>h.i<i&&h.level<level&&fold(c.company).startsWith(fold(h.label))))return;
+ return {...page,markdown:lines.slice(i,end).join('\n'),links:[]};
+}
+
+function inlineStaff(page,c){
+ if(!/\/(?:kontakt(?:-os|-oss)?|contact)\/?$/i.test(new URL(page.url).pathname))return page;
+ const lines=page.markdown.split(/\r?\n/);
+ const inline=/^\*\*([\p{Lu}][\p{L}.’'-]+(?: [\p{Lu}][\p{L}.’'-]+){1,3})(?:\*\*)?\s+[–—-]\s+(VD \/ Projektledning|Montage-Ansvarig|(?:Senior )?Project Manager|Projekt Manager|Supply Chain Manager|Operations Manager|Production Manager)(?:\*\*)?$/iu;
+ for(let i=0;i+1<lines.length;i++){
+  const m=lines[i].match(inline);
+  if(!m||!D.hasFullBuyerName(m[1]))continue;
+  const mail=lines[i+1].match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/ig)||[];
+  if(!mail.length||!mail.every(v=>fold(v)===fold(mail[0]))||shared.test(mail[0])||!D.validResearchEmail(mail[0],c.domain))continue;
+  lines[i]='#### '+m[1]+'\n'+m[2];
+ }
+ return {...page,markdown:lines.join('\n')};
 }
 // Some Danish directories repeat a card in department and company grids.
 // Only collapse complete copies under headings, before verifying any fields.
@@ -187,9 +255,9 @@ function staffLayout(page,c){
 export function scoutPageHold(page,candidate){
  if(!page?.sourceRead||!page.markdown||!scoutEmployerPage(page.url,candidate.domain))return 'unread_or_external';
  const original=String(page.markdown).slice(0,60000);
- const own=printedEmployer(original,candidate);
+ const own=directoryEmployer(original,candidate);
  if(!own)return 'unread_or_external';
- const body=rosterBody(original,candidate,own);
+ const body=rosterBody(employerText(original,own),candidate,own);
  // A legal suffix in a roster heading is meaningful even in lower case.
  // Avoid interpreting prepositions such as "as" in ordinary prose as companies.
  for(const line of body.split(/\r?\n/)){
@@ -212,7 +280,11 @@ export function scoutPageHold(page,candidate){
  return '';
 }
 export function scoutAllowedPage(page,candidate,record){
- const reason=page.scoutHold||scoutPageHold(page,candidate);
+ let reason=page.scoutHold||scoutPageHold(page,candidate);
+ if(!page.scoutHold&&reason==='employer_conflict'){
+  const section=branchSection(page,candidate);
+  if(section&&!scoutPageHold(section,candidate)){page=section;reason='';}
+ }
  if(reason){
   record?.(reason,page.url);
   if(reason==='employer_conflict'&&!page.scoutHold&&page.sourceRead&&scoutEmployerPage(page.url,candidate.domain)){
@@ -224,7 +296,7 @@ export function scoutAllowedPage(page,candidate,record){
   }
   return {url:page.url,sourceRead:false,scoutHold:reason,metadata:{sourceURL:page.url}};
  }
- return {...staffLayout(repeatedCards(page,candidate),candidate),scoutFirstParty:true};
+ return {...inlineStaff(staffLayout(repeatedCards(page,candidate),candidate),candidate),scoutFirstParty:true};
 }
 
 // Some contact grids repeat one linked profile in multiple departments
@@ -278,7 +350,13 @@ function publishedIdentity(person,candidate,pages){
  const lines=String(page.markdown).split(/\r?\n/).map(x=>fold(x).replace(/^#+\s*/,'').replace(/\*{1,2}|_{2}/g,'')).filter(Boolean);
  if(page.inactive?.includes(words(name)))return false;
  const visible=page.markdown.replace(/!\[[^\]]*\]\([^)]*\)/g,' ').replace(/\]\([^)]*\)/g,']').replace(/https?:\/\/\S+/gi,' ');
- if(!words(visible).includes(words(candidate.company)))return false;
+ if(!words(visible).includes(words(candidate.company))){
+  const short=candidate.company.replace(/ AB$/i,'');
+  const labels=visible.split('\n').map(plainLabel);
+  if(short===candidate.company||short.length<10||!candidate.domain.endsWith('.se')||
+    fold(labels[0])!=='kontakt - '+fold(short)||!labels.some(l=>/^(?:&copy;?|©) \d{4} /i.test(l)&&fold(l).endsWith(' '+fold(short)))||
+    !visible.includes('@'+candidate.domain))return false;
+ }
  const i=lines.indexOf(name);
  if(i===-1||i!==lines.lastIndexOf(name))return false;
  return !historic.test(lines.slice(Math.max(0,i-1),i+2).join(' '))&&(lines[i+1]===role||lines[i-1]===role);

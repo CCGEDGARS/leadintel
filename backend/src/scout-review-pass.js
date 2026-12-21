@@ -1,4 +1,4 @@
-import {associationIndex,memberLinks} from './scout-associations.js';
+import {associationIndex,memberLinks,alternativeIndex,independentLinks} from './scout-associations.js';
 import {searchManagementIndex} from './website-management.js';
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {scoutPublisher} from './scout-primary.js';
@@ -26,14 +26,21 @@ export async function scoutReviewPass(candidate,{task,signal,interrupt,workspace
  const links=evidence.flatMap(row=>row.scoutFirstParty&&row.sourceRead?(row.links||[]):[row.url])
   .map(link=>typeof link==='string'?link:link?.url).filter(url=>url&&/exhibitor|conference|utstallare|utstiller|udstiller|messe|association|medlem|speaker|supplier|leverand|faktur|tender|anbud|pressrelease|interview|projekt|prosjekt|project|annual.report|karriere|career|fallstudie|case-study/i.test(url));
  const directory=associationIndex(candidate.market,offers);
- let members=[],directoryFailed=false;
+ const members=[];
+ let directoryFailed=false;
  if(directory){
-  try{
-   members=(await task('search','Free public index | Association | '+directory,async()=>{
+  const sources=[[directory,memberLinks],[alternativeIndex(candidate.market,offers),independentLinks]];
+  const results=await Promise.allSettled(sources.map(([url,lookup])=>
+   task('search','Free public index | Association | '+url,async()=>{
     const signal=AbortSignal.any([deadline,AbortSignal.timeout(2000)]);
-    return {members:await memberLinks(directory,candidate,fetchPage,signal)};
-   })).members;
-  }catch(error){if(interrupt(error))throw error;directoryFailed=true;}
+    return {members:await lookup(url,candidate,fetchPage,signal)};
+   })
+  ));
+  for(const result of results){
+   if(result.status==='fulfilled')members.push(...result.value.members);
+   else if(interrupt(result.reason))throw result.reason;
+   else directoryFailed=true;
+  }
  }
  const report=await researchExternal(candidate,{interrupt,links:[...publications,...links,...members],
   index:async query=>(await task('search','Free public index | Scout review | '+query,async()=>{

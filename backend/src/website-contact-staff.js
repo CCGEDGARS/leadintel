@@ -174,7 +174,8 @@ export function websiteStaffCards(page,input,{includePartial=false}={}){
     identitySource:'public',identityStatus:'pending',nameVerification:'pending',companyContactSource:'official_staff'});
    continue;
   }
-  if(!D.hasFullBuyerName(name)||!role.test(title)||/contact|kontakt|privacy|company|management|leadership|team|group/i.test(name)||/former|previous|retired|tidigare/i.test(title))continue;
+  const localTitle=page.scoutFirstParty===true&&/^(?:projektledare|projektledning|montage-ansvarig|verkstadsansvarig|verkstedleder|montageledare)(?:$|[\s/,-])/iu.test(title);
+  if(!D.hasFullBuyerName(name)||(!role.test(title)&&!localTitle)||/contact|kontakt|privacy|company|management|leadership|team|group/i.test(name)||/former|previous|retired|tidigare/i.test(title))continue;
   const person={name,publicName:name,title,organization:input.company,publicNameUrl:page.url,identitySource:'public',identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff'};
   const named=D.sourcedBuyerEmails(person,input.domain,[page],input.company).some(row=>row.email.endsWith('@'+input.domain));
   if(!named&&!staffPage)continue;
