@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-21 — [Norway employer attribution](project-state/2026-12-21-scout-subsidiaries.md)
+
+Retain the original parent-company scoring rules. Present related employers separately with source links. Keep city-based inferences out of outreach and suppress their channels. No paid calls or migration.
+
 ## 2026-12-21 — Norway buyer directories
 
 Prioritize published Norwegian staff links. Keep mixed-employer role categories and links separate from people and channel evidence. Allow one queued employer contact page for a name-only homepage within existing page limits. Preserve a separate numeric-link check and the original score. [PR #1376](https://github.com/CCGEDGARS/leadintel/pull/1376)

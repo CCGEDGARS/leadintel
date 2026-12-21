@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-21 — [Norway employer attribution](project-state/2026-12-21-scout-subsidiaries.md)
+
+A mixed directory withheld every staff card even with explicit employer headings. Keep scoped staff in review only. Reject historical and duplicate evidence, mismatched phones and unrelated domains. City matches remain unconfirmed. Regression coverage in scout-subsidiary.test.mjs.
+
 ## 2026-12-21 — Norway buyer directories
 
 A general contact link could consume the last read before a Norwegian staff directory. A split linked logo triggered an employer conflict, and an adjacent telephone number could pass as a title. Three relevant names could also end research with no direct channel. The fixed replay independently rejects numeric WordPress links. See the [Norway investigation](project-state/2026-12-21-scout-norway.md) and scout-norway-directory regression tests.

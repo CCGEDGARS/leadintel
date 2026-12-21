@@ -148,7 +148,22 @@ function render(candidate,context={}){
    const u=new URL(row.url);
    if(u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash||!D.url(u.href)||D.domain(u.href)!==candidate.domain)return [];
    const roles=['procurement','operations','projects'].filter(k=>Array.isArray(row.functions)&&row.functions.includes(k));
-   return roles.length?['<p><a target="_blank" rel="noopener noreferrer" href="'+esc(u.href)+'">Review staff directory · '+roles.join(', ')+'</a> · Multiple employers listed. Check the employing company before adding anyone.</p>']:[];
+   if(!roles.length)return [];
+   const staff=globalThis.LeadIntelDiscovery?.directoryReviewStaff?.(row.staff,candidate.company)||[];
+   const lv=/^lv\b/i.test(context.language||globalThis.document?.documentElement?.lang||'');
+   const groups=new Map();
+   for(const p of staff){
+    const key=p.location?(lv?'Iespējamais darba devējs pēc adreses — ':'Possible employer by location — ')+p.employer+' · '+p.location:
+     (lv?'Norādītais darba devējs — ':'Listed employer — ')+p.employer;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push('<li>'+esc(p.name)+' · '+esc(p.title)+(p.phone?' · '+esc(p.phone):'')+'</li>');
+   }
+   const link='<a target="_blank" rel="noopener noreferrer" href="'+esc(u.href)+'">'+(lv?'Skatīt darbinieku sarakstu':'Review staff directory')+' · '+roles.join(', ')+'</a>';
+   if(!groups.size)return ['<p>'+link+' · Multiple employers listed. Check the employing company before adding anyone.</p>'];
+   return ['<details class="company-dossier"><summary>'+(lv?'Saistīto uzņēmumu darbinieki':'Staff at related companies')+' · '+staff.length+'</summary><p>'+link+'</p><p>'+
+    (lv?'Pārbaudiet darba devēju un iepirkuma pilnvaras. Šīs personas nav iekļautas saziņā.':'Check employment and purchasing authority. These people are excluded from outreach.')+'</p>'+
+    [...groups].map(([key,list])=>'<p><strong>'+esc(key)+'</strong></p><ul>'+list.join('')+'</ul>').join('')+'</details>'];
+
   }catch{return [];}
  }).join('');
  return body+directories+'<details class="company-dossier"><summary>External sources · '+(items?review.items.length+' to review':review.failed?'Incomplete':'No matches')+'</summary>'+
