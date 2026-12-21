@@ -73,15 +73,18 @@ export async function fastCompanyPage(env,workspaceId,url,domain,crmId='',compan
   AND json_extract(t.value,'$.status')='complete' AND NOT COALESCE(json_extract(t.value,'$.archived'),0)
   AND (?='' OR (c.id=? AND c.company_name=?)) AND json_extract(t.value,'$.value')=? AND datetime(json_extract(t.value,'$.checkedAt')) BETWEEN datetime('now','-30 days') AND datetime('now')
   ORDER BY j.rowid DESC LIMIT 1`).bind(workspaceId,domain,crmId,crmId,company,url).first();
- if(!receipt?.page){
-  // The buyer runner already checks its own archive and explicit refresh rules.
-  if(!crmId&&env.SCOUT_DISCOVERY_V2==='on'&&scoutScope(env,workspaceId))
-   return previousBuyerPage(env,workspaceId,url,domain);
-  return null;
+ const scoped=env.SCOUT_DISCOVERY_V2==='on'&&scoutScope(env,workspaceId);
+ if(receipt?.page){
+  let page;
+  try{page=JSON.parse(receipt.page);}catch{page=null;}
+  const age=Date.now()-Date.parse(page?.extractedAt);
+  if(age>=0&&age<=30*86400000&&page.sourceRead&&page.markdown&&!page.archived&&
+     (!scoped||(!page.scoutHold&&(!page.readerVersion||page.readerVersion===PAGE_READER_VERSION)&&scoutPublicCapture(page,url))))
+   return {data:page,researchTrace:[{provider:'saved',operation:'extract',status:'reused',results:1}]};
  }
- const page=JSON.parse(receipt.page);
- const age=Date.now()-Date.parse(page.extractedAt);
- return age>=0&&age<=30*86400000&&page.sourceRead&&page.markdown&&!page.archived?{data:page,researchTrace:[{provider:'saved',operation:'extract',status:'reused',results:1}]}:null;
+ // An unusable Step 2 receipt must not hide a valid Step 5 read. The buyer
+ // runner separately checks its own archive, identity and refresh rules.
+ return !crmId&&scoped?previousBuyerPage(env,workspaceId,url,domain):null;
 }
 
 // Recover a failed standalone search from its own completed page reads and

@@ -70,6 +70,15 @@ function gapPublishers(state){
  }
  return [...kept];
 }
+// Company discovery needs a current first-party site. Documents remain
+// available to explicit evidence workflows, never to paid discovery recovery.
+export function discoveryDocument(value){
+ try{
+  const url=new URL(value);
+  return /\.pdf(?:$|[?#/;])/i.test(decodeURIComponent(url.pathname))||
+    [...url.searchParams.values()].some(v=>/^(?:pdf|.*\.pdf)$/i.test(v));
+ }catch{return true;}
+}
 export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mainResearcher,indexCheckOnly=false}){
  if(!scoutScope(env,workspaceId))return null;
  const v2=env.SCOUT_DISCOVERY_V2==='on'&&!indexCheckOnly;
@@ -229,10 +238,11 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
      await checkpoint();throw unconfirmed();
     }
    }
-   const publishers=rows.filter(x=>scoutPublisher(x?.url)&&!state.results.some(y=>y.domain===sameDomain(x.url)));
+   const publishers=rows.filter(x=>scoutPublisher(x?.url)&&(!v2||!discoveryDocument(x.url))&&!state.results.some(y=>y.domain===sameDomain(x.url)));
    const seen=new Set(),usable=[];
    for(const hit of publishers){
     const u=new URL(hit.url);u.hash='';
+    if(v2)for(const key of [...u.searchParams.keys()])if(/^(?:utm_.*|fbclid|gclid)$/i.test(key))u.searchParams.delete(key);
     if(seen.has(u.href))continue;
     seen.add(u.href);
     usable.push({url:u.href,scoutReceiptId:r.id,title:String(hit.title||'').slice(0,200),description:String(hit.description||hit.snippet||'').slice(0,600),searchProvider:provider,evidenceKind:'search_excerpt'});
@@ -267,7 +277,7 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
  async function extract(url,signal,operation){
   await check(signal);
   const a=state.scoutAudit;
-  if(!a?.recoveryConsidered||a.extract||!scoutPublisher(url))return null;
+  if(!a?.recoveryConsidered||a.extract||!scoutPublisher(url)||(v2&&discoveryDocument(url)))return null;
   const connection=await connect('firecrawl');
   if(!connection)return null;
   await check(signal);

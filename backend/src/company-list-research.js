@@ -1,3 +1,5 @@
+import {swedishIdentity,sameSwedishEmployer} from './scout-company-key.js';
+import {discoveryDocument} from './scout-discovery.js';
 import {allowFullResearch} from './research-strategy.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
 import {scoutReviewModel,reserveReasoning,reserveGroundedSearch,settleGroundedSearch,researchPrompt,routeStageModel} from './company-list-spend.js';
@@ -348,13 +350,21 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const index=s.results.findIndex(prior=>prior.domain===result.domain);
    if(index>=0&&s.results[index].score>result.score)return;
    if(index<0&&keptElsewhere(result))return;
+   if(result.market==='Sweden'){
+    const identity=swedishIdentity(result,[...(task.context||[]),task.page].filter(Boolean));
+    if(identity)result.swedishIdentity=identity;
+    if(index<0&&s.results.some(previous=>!(registerKey(result)&&registerKey(previous))&&sameSwedishEmployer(result,previous))){
+     finishTask(task,'The same Swedish employer was already retained under a different domain.','resolved','same_employer');
+     return false;
+    }
+   }
    let entry=result;
    // Larger lists grow one independent row per company. Also spill unusually
    // detailed short lists before the combined D1 owner row reaches 2 MB.
    if(criteria.count>20||s.evidenceCheckpoint||new TextEncoder().encode(JSON.stringify([criteria,s,result])).length>512*1024){
     s.evidenceCheckpoint=crypto.randomUUID();
     const encoded=JSON.stringify(result);
-    entry={evidenceId:s.evidenceCheckpoint,evidenceBytes:new TextEncoder().encode(encoded).byteLength,company:result.company,domain:result.domain,score:result.score,matchCount:result.matches.length,...(registerKey(result)?{registerKey:registerKey(result)}:{})};
+    entry={...(result.swedishIdentity?{swedishIdentity:result.swedishIdentity}:{}),evidenceId:s.evidenceCheckpoint,evidenceBytes:new TextEncoder().encode(encoded).byteLength,company:result.company,domain:result.domain,score:result.score,matchCount:result.matches.length,...(registerKey(result)?{registerKey:registerKey(result)}:{})};
     evidenceWrite=sql(env,`INSERT INTO company_list_evidence(workspace_id,list_id,domain,evidence_id,result_json)
      SELECT workspace_id,id,?,?,? FROM company_lists WHERE id=? AND workspace_id=? AND lease_token=? AND json_extract(state_json,'$.evidenceCheckpoint')=?
      ON CONFLICT(workspace_id,list_id,domain) DO UPDATE SET evidence_id=excluded.evidence_id,result_json=excluded.result_json`,
@@ -479,6 +489,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    s.scoutProofAtPublishers=scoutReadHosts.size;
    (s.scoutProofHosts||=[]).push(M.domain(url));
   }
+   // Do not pay for search-result PDFs in ordinary or Scout discovery.
+   if(discoveryDocument(url))return {data:{url,markdown:''},researchTrace:[]};
    if(scoutEnabled&&!scoutPublisher(url))return {data:{url,markdown:''}};
    if(scoutEnabled){const host=M.domain(url);if(host&&!scoutReadHosts.has(host)){scoutReadHosts.add(host);s.scoutReadHosts=[...scoutReadHosts];}}
    const saved=await fastCompanyPage(env,row.workspace_id,url,M.domain(url));
