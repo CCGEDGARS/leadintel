@@ -296,7 +296,7 @@ async function dispatch(e, job, clock) {
     await db.batch([
       stmt(
         e,
-        "UPDATE studio_jobs SET state=?,reason=? WHERE " + condition,
+        "UPDATE studio_jobs SET state=?,reason=? WHERE workspace_id=? AND id=? AND recipient=? AND step=? AND state='sending'",
         rejected ? "held" : "unknown",
         rejected
           ? "Gmail rejected delivery"
@@ -304,7 +304,7 @@ async function dispatch(e, job, clock) {
         ...key,
       ),
       ...(rejected
-        ? [stmt(e, "UPDATE gmail_messages SET status='failed' WHERE id=?", mid)]
+        ? [stmt(e, "UPDATE gmail_messages SET status='failed' WHERE workspace_id=? AND id=? AND status='sending'", w, mid)]
         : []),
     ]);
     return rejected ? "held" : "unknown";
@@ -381,7 +381,7 @@ export async function runStudio(e, { now = new Date(), limit = 5 } = {}) {
     clock = () => new Date(now.getTime() + Date.now() - start);
   await stmt(
     e,
-    "UPDATE studio_jobs SET state='unknown',reason='Interrupted. Review Gmail Sent.' WHERE state='sending' AND updated_at<datetime('now','-15 minutes')",
+    "UPDATE studio_jobs SET state='unknown',reason='Interrupted. Review Gmail Sent.' WHERE state='sending' AND updated_at<datetime('now','-15 minutes') AND EXISTS (SELECT 1 FROM studio_runs r WHERE r.workspace_id=studio_jobs.workspace_id AND r.id=studio_jobs.id AND r.revision IS NOT NULL)",
   ).run();
   const rows = await all(
     e,
