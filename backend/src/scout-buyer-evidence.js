@@ -1,0 +1,285 @@
+import '../../customer/discovery-engine.js';
+import {scoutPublisher} from './scout-primary.js';
+import {scoutBillingHold} from './scout-discovery.js';
+import {namedCompanyExclusion} from './company-list-named-exclusions.js';
+
+const D=globalThis.LeadIntelDiscovery;
+const compact=value=>String(value||'').normalize('NFKC').replace(/\s+/g,' ').trim();
+const fold=value=>compact(value).toLowerCase();
+const conflict=()=>Object.assign(Error('Reload the reviewed company list before finding buyers.'),{status:409});
+
+// An archived or checkpointed result must retain its original qualification.
+// A review object alone could represent an interrupted operation. The list
+// owns the market and cutoff, including any explicitly selected lower score.
+export function scoutSelectionConfirmed(criteria,result){
+ const {assessment,review,reads}=result?.audit||{};
+ if(result?.quality?.status!=='reviewed'||!Array.isArray(criteria?.markets)||!criteria.markets.includes(result.market)||
+    !Number.isFinite(result.score)||!(result.score>=Number(criteria.minimumScore??0))||
+    assessment?.status!=='complete'||assessment.operation!=='analysis'||!Number.isSafeInteger(assessment.id)||
+    review?.status!=='complete'||review.operation!=='evidence_review'||!Number.isSafeInteger(review.id)||review.id===assessment.id||
+    !Array.isArray(reads)||result.commercialFit?.status!=='supported')return false;
+ const published=new Set(reads.filter(r=>scoutEmployerPage(r?.url,result.domain)).map(r=>r.url));
+ return [result.identity,result.locationEvidence,result.commercialFit].every(p=>published.has(p?.url)&&
+  typeof p.quote==='string'&&p.quote.trim().length>0);
+}
+
+// The browser supplies a pointer, never authority to opt in or to skip company review.
+// Hydrate at most one result, including lists with separately checkpointed evidence.
+export async function scoutHandoff(env,workspaceId,candidate,id){
+ if(typeof id!=='string'||!/^[a-z0-9-]{1,100}$/i.test(id)||!candidate.crmId)throw conflict();
+ const row=await env.DB.prepare(`
+  SELECT l.input_json,l.state_json,e.result_json,e.evidence_id FROM company_lists l
+  JOIN crm_companies c ON c.workspace_id=l.workspace_id AND c.id=? AND c.normalized_domain=?
+  LEFT JOIN company_list_evidence e ON e.workspace_id=l.workspace_id AND e.list_id=l.id AND e.domain=c.normalized_domain
+  WHERE l.workspace_id=? AND l.id=? AND l.status NOT IN ('running','queued')
+   AND c.deleted_at IS NULL AND c.lifecycle_status NOT IN ('archived','suppressed')`)
+  .bind(candidate.crmId,candidate.domain,workspaceId,id).first();
+ if(!row)throw conflict();
+ const state=JSON.parse(row.state_json),criteria=JSON.parse(row.input_json);
+ const item=state.results?.find(x=>x.domain===candidate.domain);
+ const result=item?.evidenceId?(item.evidenceId===row.evidence_id&&JSON.parse(row.result_json)):item;
+ if(!state.scoutFirstQueries?.length||criteria.taskId||scoutBillingHold(state)||
+    !result||result.domain!==candidate.domain||result.company!==candidate.company||result.market!==candidate.market||
+    !scoutSelectionConfirmed(criteria,result)||namedCompanyExclusion(result,criteria))throw conflict();
+ return id;
+}
+
+export const scoutEmployerPage=(url,domain)=>scoutPublisher(url)&&D.canonicalDomain(url)===domain;
+const entity=/\b(?:AS|A\/S|ApS|AB|Oy|Oyj|GmbH|AG|B\.?V|N\.?V|Ltd|Limited|Inc|LLC)\b/g;
+// Roster headings use plurals and case endings, including when each card
+// itself prints the bare current-looking job title. Match full lexical forms
+// in the supported markets and English, with Unicode letter boundaries.
+const intervalTerms=[
+ /retired|former(?:ly)?|previous(?:ly)?|ex[- ]\p{L}+|past|departed|incoming|outgoing|future/u,
+ /tidligere|forhenværende|fratrådte?|sluttet|tiltredelse|tiltr[æe]der|tiltr[æe]dende|kommende|(?:av|på)troppende|afgående|pensjonerte?|pensionere(?:t|de)/u,
+ /tidigare|före detta|tillträder|tillträdande|avgående|kommande|pensionerade?/u,
+ /(?:ehemalig|früher|ausgeschieden|(?:zu)?künftig)\p{L}*/u,
+ /(?:voormalig|toekomstig|aankomend)\p{L}*|(?:vorig|oud)e?|gewezen/u,
+ /entinen|entis\p{L}*|tuleva\p{L}*|aiempi|aiemm\p{L}*|edellinen|edellis\p{L}*|eläkkeellä|aloittava\p{L}*/u
+];
+const historic=new RegExp('(?<!\\p{L})(?:'+intervalTerms.map(v=>v.source).join('|')+')(?!\\p{L})','iu');
+const employerLabel=/^(?:employer|arbeidsgiver|arbejdsgiver|arbetsgivare|arbeitgeber|werkgever|työnantaja)\s*[:–-]\s*(.+)$/iu;
+const legalHeading=/^[\p{L}\d][\p{L}\d '\u2019&+.,/-]{0,135}\s+(?:AS|A\/S|ApS|AB|Oy|Oyj|GmbH|AG|B\.?V|N\.?V|Ltd|Limited|Inc|LLC)\.?$/iu;
+const rosterCaption=/^(?:(?:team|staff|employees|management)(?: (?:of|at))?|(?:ansatte|medarbeidere|medarbejdere)(?: i| hos)?|(?:medarbetare|mitarbeiter)(?: på| bei)?|contact|kontakt|yhteystiedot)\s+/iu;
+const plainLabel=line=>compact(line.replace(/^(?:#+\s*)+/,'').replace(/\*{1,2}|_{2}/g,'').replace(/!\[[^\]]*\]\([^)]*\)/g,' ').replace(/\[([^\]]{1,240})\]\([^)]*\)/g,'$1'));
+const words=x=>' '+fold(x).replace(/[^\p{L}\d]+/gu,' ').trim()+' ';
+
+// Keep the enclosing roster section through subordinate location/role headings.
+// Evaluate the source before collapsing linked cards so a duplicate cannot hide
+// a conflicting date context. None of these labels replace the original quote.
+function inactiveRoster(markdown){
+ let depth=1,inactive=0;
+ const labels=[];
+ for(const line of String(markdown).split(/\r?\n/)){
+  const level=line.match(/^\s*(#{1,6})\s+/)?.[1].length;
+  if(level){
+   depth=level;
+   if(level<=inactive)inactive=0;
+  }
+  const label=plainLabel(line);
+  if(!inactive&&(level||label.length<=90&&!/[.!?]$/.test(label))&&historic.test(label))inactive=depth;
+  if(inactive)labels.push(label);
+ }
+ return words(labels.join(' '));
+}
+
+const shared=/^(?:info|contact|kontakt|press|post|support|office|sales|reception|jobs|admin|service|general|hr|orders|mail)@/i;
+
+// A shared domain is not a legal employer. Conservatively hold a roster when
+// the same page also assigns staff to another legal entity. Do not copy that
+// roster into a second parser or a model prompt. The read task keeps the original.
+export function scoutPageHold(page,candidate){
+ if(!page?.sourceRead||!page.markdown||!scoutEmployerPage(page.url,candidate.domain))return 'unread_or_external';
+ const body=String(page.markdown).slice(0,60000);
+ const own=compact(candidate.company);
+ if(!own)return 'unread_or_external';
+ // A legal suffix in a roster heading is meaningful even in lower case.
+ // Avoid interpreting prepositions such as "as" in ordinary prose as companies.
+ for(const line of body.split(/\r?\n/)){
+  const heading=plainLabel(line);
+  const label=heading.match(employerLabel)?.[1];
+  if(label&&fold(label)!==fold(own))return 'employer_conflict';
+  // A second subsidiary can end with the entire parent name. Compare complete
+  // legal labels, preserving A/S and hyphens inside a company's registered name.
+  for(const segment of heading.split(/\s+[/-]\s+|[·•|–—:]/u)){
+   const text=compact(segment);
+   if(legalHeading.test(text)&&fold(text)!==fold(own)&&fold(text.replace(rosterCaption,''))!==fold(own))return 'employer_conflict';
+  }
+ }
+ const others=compact(body).replaceAll(own,' ').replaceAll(own.toUpperCase(),' ');
+ const count=(others.match(entity)||[]).length;
+ if(count)return 'employer_conflict';
+ return '';
+}
+export function scoutAllowedPage(page,candidate,record){
+ const reason=page.scoutHold||scoutPageHold(page,candidate);
+ if(reason){
+  record?.(reason,page.url);
+  return {url:page.url,sourceRead:false,scoutHold:reason,metadata:{sourceURL:page.url}};
+ }
+ return {...page,scoutFirstParty:true};
+}
+
+// Some contact grids repeat one linked profile in multiple departments
+// or layouts. Work from visible labels only. The name and complete job
+// title must point to the same public employer URL. Collapse only repeated
+// copies with the very same fields. Never rewrite a source or a receipt.
+function linkedDirectory(page,domain){
+ const body=String(page.markdown);
+ if(!body.includes('**](')&&!body.includes('**\\')&&!body.includes('** '))return page;
+ const lines=body.replace(/\\[ \t]*\r?\n[ \t]*(?:\\[ \t]*\r?\n[ \t]*)?/g,' · ').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ const seen=new Map(),profiles=new Map(),blocked=new Set(),visible=[];
+ for(let i=0;i<lines.length;i++){
+  const match=lines[i].match(/^\[(?:!\[[^\]]{0,220}\]\(https:\/\/[^\s()]{1,2048}\))?\*\*([^\[\]*]{2,120})\*\*(?:\s+([^\[\]]{1,130}))?\]\((https:\/\/[^\s()]{1,2048})\)$/);
+  if(!match){visible.push(lines[i]);continue;}
+  const [,label,inline,link]=match,name=fold(label);
+  const next=inline?null:lines[i+1]?.match(/^\[([^\[\]]{1,130})\]\((https:\/\/[^\s()]{1,2048})\)$/);
+  const role=(inline||next?.[1]||'').replace(/^·\s*/,'').trim();
+  if(!role||!D.hasFullBuyerName(label)||historic.test(role)||historic.test(lines[i-1]||'')||
+    !scoutEmployerPage(link,domain)||new URL(link).pathname==='/'||(!inline&&next?.[2]!==link)){
+   blocked.add(name);visible.push(lines[i]);continue;
+  }
+  if(!inline)i++;
+  const fields=[];
+  while(fields.length<3&&/^\[[^\[\]]{1,160}\]\((?:mailto:|tel:)[^()]{1,200}\)$/i.test(lines[i+1]||''))fields.push(lines[++i]);
+  const fingerprint=JSON.stringify([label,role,link,fields]);
+  if(profiles.has(link)&&profiles.get(link)!==name){
+   blocked.add(name);blocked.add(profiles.get(link));
+  }
+  profiles.set(link,name);
+  if(seen.has(name)){
+   if(seen.get(name)!==fingerprint)blocked.add(name);
+  }else{
+   seen.set(name,fingerprint);
+   visible.push(label,role,...fields);
+  }
+  // An unlinked adjacent field or the next card is never part of this one.
+  visible.push('#');
+ }
+ return seen.size||blocked.size?{...page,markdown:visible.join('\n'),blocked}:page;
+}
+
+function publishedIdentity(person,candidate,pages){
+ const name=fold(person.publicName||person.name),role=fold(person.title);
+ if(!D.hasFullBuyerName(person.publicName||person.name)||!role||historic.test(role)||fold(person.organization)!==fold(candidate.company)||
+    name===fold(candidate.company)||person.identityStatus!=='confirmed'||D.buyerMarketEvidenceStatus(person,candidate)==='review')return false;
+ const page=pages.get(person.publicNameUrl);
+ if(!page||page.blocked?.has(name))return false;
+ // A title supplied by a model cannot be a shortened version of a former,
+ // foreign-branch or different title. Require a single complete card.
+ const lines=String(page.markdown).split(/\r?\n/).map(x=>fold(x).replace(/^#+\s*/,'').replace(/\*{1,2}|_{2}/g,'')).filter(Boolean);
+ if(page.inactive?.includes(words(name)))return false;
+ const visible=page.markdown.replace(/!\[[^\]]*\]\([^)]*\)/g,' ').replace(/\]\([^)]*\)/g,']').replace(/https?:\/\/\S+/gi,' ');
+ if(!words(visible).includes(words(candidate.company)))return false;
+ const i=lines.indexOf(name);
+ if(i===-1||i!==lines.lastIndexOf(name))return false;
+ return !historic.test(lines.slice(Math.max(0,i-1),i+2).join(' '))&&(lines[i+1]===role||lines[i-1]===role);
+}
+
+function publishedChannel(person,pages,field){
+ const value=person[field];if(!value)return true;
+ const proof=person[field+'Evidence'],page=pages.get(person[field+'Url']);
+ if(!page||!proof?.sourceRead||proof.sourceKind!=='official'||proof.url!==page.url||proof.url!==person.publicNameUrl)return false;
+ const digits=s=>String(s||'').replace(/\D/g,'');
+ const email=field==='publicEmail';
+ const normalize=email?fold:digits;
+ if(email&&(shared.test(value)||!D.validResearchEmail(value,D.canonicalDomain(page.url)))||
+    !normalize(value)||!normalize(proof.quote).includes(normalize(value)))return false;
+ const text=fold(page.markdown);
+ if(!normalize(text).includes(normalize(value)))return false;
+ const quote=fold(proof.quote);
+ if(!quote.includes(fold(person.publicName||person.name))||!quote.includes(fold(person.title)))return false;
+ // Recheck adjacency on the real page, not a model's concatenated excerpt.
+ const lines=String(page.markdown).split(/\r?\n/).map(fold).filter(Boolean);
+ const name=fold(person.publicName||person.name);
+ const hits=lines.flatMap((line,i)=>line.replace(/^#+\s*/,'')===name?[i]:[]);
+ if(hits.length!==1)return false;
+ const i=hits[0],role=fold(person.title);
+ const follows=lines[i+1]?.replace(/^#+\s*/,'')===role;
+ if(!follows&&lines[i-1]?.replace(/^#+\s*/,'')!==role)return false;
+ const fields=[];
+ for(const line of lines.slice(i+(follows?2:1),i+7)){
+  if(/^#|\b(?:reception|switchboard|hovednummer|footer)\b/i.test(line))break;
+  if(!/[0-9@]/.test(line))break;
+  fields.push(line);
+ }
+ const mailboxes=line=>line.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/ig)||[];
+ const addresses=line=>[...new Set(mailboxes(line))];
+ const numbers=line=>[...new Set((line.match(/\+?\d[\d ().-]{5,23}\d/g)||[]).map(digits))];
+ const channel=normalize(value);
+ if(email){
+  const found=fields.filter(line=>addresses(line).includes(channel));
+  if(found.length!==1||addresses(found[0]).length!==1)return false;
+ }else{
+  const same=n=>n.length>=7&&(n===channel||n.length>channel.length&&n.endsWith(channel)||channel.length>n.length&&channel.endsWith(n));
+  const owns=line=>numbers(line).some(same);
+  const local=fields.find(owns);
+  if(channel.length<7||!local||lines.filter(owns).length!==1)return false;
+  // A phone-like string inside an email address, or a link pointing to
+  // a different subscriber, is insufficient even when the quote repeats it.
+  const printed=local.replace(/\]\([^)]*\)/g,']').replace(/\S+@\S+/g,'');
+  if(!numbers(printed).some(n=>n===channel||n.length>channel.length&&n.endsWith(channel))||
+   [...local.matchAll(/\]\(tel:([^)]+)\)/g)].some(m=>!same(digits(m[1]))))return false;
+ }
+ // One visible address and its own mailto link count as one occurrence.
+ const visible=text.replace(/\[([^\]]*)\]\(mailto:([^)]+)\)/gi,(all,label,target)=>label===target?label:all);
+ if(email&&mailboxes(visible).filter(address=>address===channel).length!==1)return false;
+ if(email&&/mailto:/i.test(text)&&text.includes(']('+'mailto:'+fold(value)+')')&&
+    [...text.matchAll(/\[([^\]]+@[^\]]+)\]\(mailto:([^)]+)\)/ig)].some(m=>m[2]===fold(value)&&m[1]!==m[2]))return false;
+ return true;
+}
+
+// Reapply after every slice, including data supplied by search hits, a dossier
+// or a directory. Only fresh, same-employer pages can establish these fields.
+export function retainScoutBuyers(candidate,reads,record){
+ const originals=reads.filter(r=>r.scoutFirstParty&&r.sourceRead);
+ const pages=new Map(originals.map(r=>[r.url,{...linkedDirectory(r,candidate.domain),inactive:inactiveRoster(r.markdown)}]));
+ const checked=people=>(people||[]).flatMap(person=>{
+  if(!publishedIdentity(person,candidate,pages)){record?.('role_or_employer_unconfirmed',person.publicNameUrl);return [];}
+  const copy={...person};
+  for(const key of ['waterfallEmail','gmailMatches','gmailCandidates','patternFindings','hunterChecks','hunterFound','publicLinkedinUrl','linkedin_url','linkedinConfirmedUrl','linkedinConfirmedAt','email','phone','directPhone','workEmail','mobile'])delete copy[key];
+  // Research outcomes are distinct from a work channel. Keep actually
+  // published Gmail possibilities explicitly unconfirmed. Never turn a
+  // guess, an index excerpt or a conflicting card into a listed address.
+  if(Array.isArray(person.gmailMatches)){
+   const retained=D.gmailResearchMatches(copy,candidate,originals).flatMap(match=>{
+    const prior=person.gmailMatches.find(p=>p?.sourceRead===true&&p.status==='unconfirmed'&&p.companyDomain===candidate.domain&&
+     p.url===match.url&&p.email===match.email&&match.status==='unconfirmed');
+    return prior?[{...match,checkedAt:prior.checkedAt||pages.get(match.url)?.extractedAt}]:[];
+   });
+   if(retained.length)copy.gmailMatches=retained;
+  }
+  for(const field of ['publicEmail','publicPhone']){
+   if(!publishedChannel(copy,pages,field)){
+    record?.('work_contact_unconfirmed',copy[field+'Url']);
+    for(const key of Object.keys(copy))if(key.startsWith(field))delete copy[key];
+    delete copy.publishedStaffCard;
+    delete copy.contactData;delete copy.contactVerification;
+   }
+  }
+  if(copy.publicEmail&&Array.isArray(person.patternFindings)){
+   const verified=person.patternFindings.filter(p=>p?.email===copy.publicEmail&&p.url===copy.publicEmailUrl);
+   if(verified.length)copy.patternFindings=verified.slice(0,1);
+  }
+  // A raw card can contain a shared footer address even if the primary
+  // matcher abstained. Keep it in the source receipt and company inventory
+  // only. Reopening the pool must never turn it into a person's address.
+  const card=copy.publishedStaffCard;
+  if(card&&(card.email&&fold(card.email)!==fold(copy.publicEmail)||
+    card.phone&&String(card.phone).replace(/\D/g,'')!==String(copy.publicPhone||'').replace(/\D/g,''))){
+   record?.('work_contact_unconfirmed',card.url);delete copy.publishedStaffCard;
+  }
+  return [copy];
+ });
+ candidate.people=checked(candidate.people);
+ const discovery=candidate.buyerDiscovery;
+ if(!discovery)return;
+ for(const key of ['pool','companyContacts'])if(Array.isArray(discovery[key]))discovery[key]=checked(discovery[key]);
+ // The source inventory has no identity status or personal fields. Rejoin
+ // only records already verified above, by full name, role and original URL.
+ if(Array.isArray(discovery.officialStaffRoster)){
+  const verified=[...candidate.people,...(discovery.pool||[]),...(discovery.companyContacts||[])];
+  discovery.officialStaffRoster=D.normalizeOfficialStaffRoster(discovery.officialStaffRoster,candidate.domain)
+   .filter(row=>verified.some(p=>p.publicNameUrl===row.url&&fold(p.publicName||p.name)===fold(row.name)&&fold(p.title)===fold(row.title)));
+ }
+}

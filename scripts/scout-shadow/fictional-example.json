@@ -1,0 +1,117 @@
+{
+  "scope": {
+    "workspaceId": "fixture-workspace",
+    "runId": "fixture-run"
+  },
+  "asOf": "2026-12-17",
+  "profiles": [
+    {
+      "key": "profile-a",
+      "data": {
+        "priorityOffers": "Drive systems",
+        "idealCustomer": "Industrial equipment manufacturers"
+      },
+      "scope": {
+        "workspaceId": "fixture-workspace",
+        "runId": "fixture-run"
+      }
+    }
+  ],
+  "rows": [
+    {
+      "id": "row-a",
+      "profileKey": "profile-a",
+      "company": {
+        "domain": "acme.example",
+        "name": "Acme Industrial"
+      },
+      "scan": {
+        "name": "Acme Industrial",
+        "website": "https://acme.example/",
+        "identityStatus": "verified",
+        "identityUrl": "https://acme.example/",
+        "officialText": ""
+      },
+      "fields": [
+        {
+          "id": "fabrication",
+          "terms": [
+            "fabricates"
+          ]
+        }
+      ],
+      "seedUrls": [
+        "https://acme.example/services"
+      ],
+      "baseline": {
+        "decision": "qualified",
+        "companyFit": 82,
+        "people": 1,
+        "directWork": 0,
+        "sharedRoutes": 0
+      },
+      "companyGate": "qualified",
+      "companyPages": [
+        {
+          "url": "https://acme.example/services",
+          "text": "Acme Industrial fabricates heavy process equipment and installs systems at industrial wastewater plants.",
+          "sourceRead": true,
+          "scope": {
+            "workspaceId": "fixture-workspace",
+            "runId": "fixture-run"
+          }
+        }
+      ],
+      "rolePlan": [
+        {
+          "id": "purchasing",
+          "terms": [
+            "Head of Procurement"
+          ]
+        }
+      ],
+      "buyerPages": [
+        {
+          "url": "https://acme.example/contact",
+          "sourceRead": true,
+          "text": "### Ada Analyst\nHead of Procurement\nada@acme.example",
+          "scope": {
+            "workspaceId": "fixture-workspace",
+            "runId": "fixture-run"
+          }
+        }
+      ],
+      "fitReply": {
+        "origin": "simulation",
+        "json": {
+          "companies": [
+            {
+              "domain": "acme.example",
+              "fit": 84,
+              "relationship": "buyer",
+              "needStatus": "inferred",
+              "evidenceStatus": "sufficient",
+              "offerId": "offer-0",
+              "reason": "Drive systems are a plausible input for equipment at industrial plants.",
+              "buyerRole": "Industrial equipment OEM",
+              "evidence": [
+                {
+                  "url": "https://acme.example/services",
+                  "quote": "Acme Industrial fabricates heavy process equipment and installs systems at industrial wastewater plants."
+                }
+              ]
+            }
+          ]
+        },
+        "scope": {
+          "workspaceId": "fixture-workspace",
+          "runId": "fixture-run"
+        }
+      },
+      "scope": {
+        "workspaceId": "fixture-workspace",
+        "runId": "fixture-run"
+      }
+    }
+  ]
+}

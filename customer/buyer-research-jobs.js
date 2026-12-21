@@ -274,6 +274,8 @@
         }else if(!readOnly&&options.fullResearch&&!(scope.scanId&&job)){
           if(scope.bridge.conflict)throw Error('Resolve the workspace sync conflict before starting Full research.');
           const input=requestInput(scope.scanId?{...owner,people:[],buyerDiscovery:undefined}:owner,scope.profile);
+          // A reference only. The server verifies the list, workspace, CRM owner and reviewed result.
+          if(!scope.scanId&&owner.companyListEvidence?.scoutCompanyListId)input.scoutCompanyListId=owner.companyListEvidence.scoutCompanyListId;
           job=await request(scope,'POST',{action:'start',...input,peopleFirst:true,fullResearch:true,allowFreeFallback:true,...(scope.scanId?{websiteScanId:scope.scanId,shortlistOnly:true,preparationMs:Number.isFinite(options.clickedAt)?Math.round(performance.now()-options.clickedAt):0}:{}),...(options.decisionMakers||scope.scanId?{decisionMakers:true}:{}),...(options.force?{force:true}:{}),...(options.resumeExisting?{resumeIncomplete:true}:{})},null,controller);
         }else if(!readOnly&&options.resumeExisting){
           if(scope.bridge.conflict)throw Error('Resolve the workspace synchronization conflict before resuming buyer research.');

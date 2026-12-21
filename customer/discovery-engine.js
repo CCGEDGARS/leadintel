@@ -416,10 +416,39 @@
     const quote=[nameHeading[0],role[0],...lines].join('\n').slice(0,700);
     return {email,phone:overlaps===1?phone:'',conflictingEmail:emails.length>1||emails.some(value=>(value.match(/@/g)||[]).length>1),quote,url:normalizeUrl(row.url||row.metadata?.sourceURL)};
   }
+  // Some official rosters publish a full middle name in the mailbox and
+  // expose only a labelled mailto action. Read the bounded card itself, not
+  // a generated address or the nearest address on the page.
+  function staffFullNameAction(person,row,host){
+    if(row.evidenceKind==='model_summary')return null;
+    const url=normalizeUrl(row.url||row.metadata?.sourceURL);
+    if(!url||!/(?:^|\/)(?:kontakt|contact(?:-us)?|team|ansatte|medarbeidere)(?:\/|$)/i.test(new URL(url).pathname))return null;
+    const name=clean(person.publicName||person.name),title=clean(person.title);
+    const words=name.toLowerCase().replace(/ø/g,'o').replace(/æ/g,'ae').normalize('NFKD').replace(/\p{M}/gu,'').split(/\s+/);
+    if(words.length<3||words.length>5||!words.every(word=>/^[a-z]{2,}$/.test(word)))return null;
+    const body=decodePublishedEmailText(String(row.markdown||row.content||'')).slice(0,60000);
+    const blocks=body.split(/\n(?=#{1,6}[ \t])/);
+    const matches=blocks.map(block=>block.split(/\r?\n/).map(line=>line.trim()).filter(Boolean))
+      .filter(lines=>/^#{2,6}\s/.test(lines[0]||'')&&clean(lines[0].replace(/^#+\s+/,''))===name);
+    if(matches.length!==1)return null;
+    const [heading,role,...actions]=matches[0];
+    if(clean(role)!==title||!staffRoleLabel(title)||actions.length<1||actions.length>3)return null;
+    const emails=[];
+    for(const line of actions){
+      if(/^\[(?:arrow_forward\s+)?\+?[\d ().-]+\]\(tel:\+?[\d ().-]+\)$/i.test(line))continue;
+      const mail=line.match(/^\[(?:arrow_forward\s+)?(?:send mail|send e-?mail|send e-post)\]\(mailto:([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})\)$/i);
+      if(!mail)return null;
+      emails.push(mail[1].toLowerCase());
+    }
+    const [email]=emails;
+    if(emails.length!==1||!validResearchEmail(email,host)||email.split('@')[0]!==words.join('.'))return null;
+    return {email,url,quote:[heading,role,...actions].join('\n').slice(0,700)};
+  }
   function officialStaffEmailClaim(person={},row={},domain=''){
     const host=companyIdentityDomain(domain),name=clean(person.publicName||person.name),title=clean(person.title);
     if(!host||row.sourceRead!==true||!EvidencePolicy.firstParty(row.url||row.metadata?.sourceURL,host)||!hasFullBuyerName(name)||!title)return null;
     const headed=headedStaffContacts(person,row,host);if(headed?.email)return headed;
+    const action=row.scoutFirstParty===true&&staffFullNameAction(person,row,host);if(action)return action;
     const body=unlinkedPortraits(decodePublishedEmailText(String(row.markdown||row.content||''))).replace(/\[([^\]]+)\]\([^)]*\)/g,'$1');
     const at=staffNameStart(body,name);if(at<0)return null;
     const prefix=body.slice(body.lastIndexOf('\n',at)+1,at);
@@ -746,7 +775,7 @@
           // alone proves it again later (acceptedOfficialBuyerEmail).
           const headed=official&&row.sourceRead===true?headedStaffContacts(person,row,domain):null;
           const listed=headed?.conflictingEmail?'':sourcedBuyerEmails({name},domain,[{url,content:contactPassage}])[0]?.email;
-          const staffCard=!listed&&!headed?.conflictingEmail&&official&&row.sourceRead===true?officialStaffEmailClaim({name,title:person.title},{url,markdown:body,sourceRead:true},domain):null;
+          const staffCard=!listed&&!headed?.conflictingEmail&&official&&row.sourceRead===true?officialStaffEmailClaim({name,title:person.title},{url,markdown:body,sourceRead:true,scoutFirstParty:row.scoutFirstParty===true},domain):null;
           const personal=listed||staffCard?.email;
           let passage=headed?.phone?{phone:headed.phone,quote:headed.quote}:directPhonePassage(text,match.index,name,person,personal);
           // Staff cards often put the role and labelled phone in separate
@@ -3415,6 +3444,25 @@
     if(countries.size>1)return 'Named official contact sources have conflicting location evidence; review target-market responsibility';
     return countries.size&&!countries.has(market)?'Named official contact card is listed in another country; responsibility for '+clean(candidate.market)+' requires review.':'';
   }
+  // A published department title and a branch title are not interchangeable.
+  // Use only an exact country label at the end of the official role; a work
+  // phone, language, multi-market remit or acronym like IT is not evidence.
+  function buyerOfficialBranchRoleMarketReason(person={},candidate={}){
+    const market=buyerCountryCode(candidate.market);
+    if(!market||!EvidencePolicy.firstParty(person.publicNameUrl,candidate.domain))return '';
+    const title=clean(person.title),match=title.match(/(?:,\s*|\s+[–—·|]\s+|\s+-\s+)([^,()]{2,45})$|\s*\(([^()]{2,45})\)$/u);
+    const label=clean(match?.[1]||match?.[2]),letters=label.replace(/\./g,'');
+    if(!label||/^Georgia$/i.test(label)||/[\/&+]/u.test(label)||(letters.length<=3&&!/^(?:UK|USA)$/i.test(letters)))return '';
+    const branch=buyerCountryCode(label);
+    return branch&&branch!==market?'Published branch role ('+label+') differs from the target market; responsibility for '+clean(candidate.market)+' requires review.':'';
+  }
+  function buyerMarketEvidenceStatus(person={},candidate={}){
+    const target=buyerCountryCode(candidate.market);
+    if(!target)return 'target_missing';
+    const listed=buyerCountryCode(person.country);
+    if(buyerOfficialBranchRoleMarketReason(person,candidate)||buyerSourceMarketReason(person,candidate)||listed&&listed!==target)return 'review';
+    return listed===target?'listed':'unconfirmed';
+  }
   function qualifyBuyer(person={},profile={},candidate={},options={}){
     const roles=buyerSelectionRoles(profile),match=roleRelevance(person,roles),source=normalizeUrl(person.publicNameUrl)||normalizeLinkedInUrl(person.publicLinkedinUrl||person.linkedin_url),domain=companyIdentityDomain(candidate.domain),full=hasFullBuyerName(person.publicName||person.name),employer=!candidate.company||companyNameMatches(person.organization,candidate.company)||companyBrandMatches(person.organization,candidate.domain)||employerLabelMatchesDomain(person.organization,candidate),directory=person.identitySource==='apollo';
     const blocked=[];
@@ -4944,6 +4992,6 @@
     const q=assessCompanyQualification(candidate,profile,marketState,settings,now);
     return {...q,eligible:q.automaticEligible,gaps:q.automaticGaps};
   }
-  return {registerEntryUrl,safeCompanyListHandoff,companyNameVariants,probableSurnameQuery,probableBuyerSurname,documentContactLine,normalizeOfficialStaffRoster,withoutInlineData,fitProjectKey,fitEvidenceKey,projectFactRules,projectFactChecks,preferenceMatches,localBusinessQuery,localBusinessHosts,businessRecordHost,compactBusinessRecord,publicationRole,companyVerificationEvidence,sourcedBuyerIdentity,readableOfficialCompanyPage,listedBuyerEmailSource,publicBusinessGmailQueries,buyerResearchRoles,normalizeCompanyResearchAudit,companyResearchAuditSummary,companyEvidencePlan,restoreBuyerResearchReceipts,mandatoryBuyerResearchPriorities,buyerSourceReadLocation,reconcileBuyerEvidence,safeBuyerPaidResearch,mergeOfficialContactInventory,mergeRetainedBuyerResearch,confirmedBuyerContactData,confirmedBuyerShortlist,retainBuyerIdentities,canReassessSavedBuyerRoles,acceptedOfficialBuyerEmail,effectiveBuyerRoles,safeBuyerReviewEvidence,buyerResearchCheckPassed,officialContactResearchQueries,officialContactCoveragePassed,buyerResearchDiagnostic,buyerResearchIdentityKey,buyerResearchQueryPlan,buyerRecheckPlan,buyerPhoneContact,confirmedBuyerPhone,safePhoneEnrichment,phoneLookupState,BUYER_AGENT_VERSION,buyerAgentContext,buyerAgentQueries,assessBuyerAgent,safeBuyerAgent,safeContactData,OFFICIAL_CONTACT_RESEARCH_POLICY,officialCompanyContactInventory,safeOfficialContactInventory,runOfficialContactResearch,BUYER_QUALITY_VERSION,buyerResearchCoveragePassed,buyerReviewSignature,safeBuyerAiReview,buyerQualityAssessment,BUYER_CONTACT_RESEARCH_POLICY,createBuyerResearchAccountability,recordBuyerResearchTool,safeBuyerResearchAccountability,buyerDeepContactQueries,buyerDirectEmailQueries,buyerGmailResearchQueries,gmailResearchMatches,runMandatoryBuyerResearch,isSelectedCompanyContact,discoverCompanyContacts,mergeCompanyContacts,registeredCompanyContacts,searchPlanningVersion:2,searchLocation:market=>marketRule(market)?.searchNames?.[0]||clean(market),prioritizeCompanyMentions,normalizeSearchFeedback,recordSearchFeedback,searchFeedbackForProfile,searchContextKey,buyerSupervisorEvidence,buyerReviewEvidence,buyerEvidenceExcerpt,matchBuyerRoleEvidence,effectiveTargetingProfile,matchBuyerDecisionEvidence,buyerDecisionEvidence,isExecutiveBuyer,buyerSelectionRoles,linkedInVerification,buyerDisplayTitle,confirmedLinkedInBuyer,buyerResearchCandidates,topFourResearchCandidates,gmailGuessCandidates,companyQualificationPresentation,matchBuyerScopeEvidence,rankedEmailGuesses,sourcedBuyerEmails,validResearchEmail,buyerResearchAssessment,qualifyBuyer,retainedBuyerQualification,buyerCoveragePlan,buyerFunction,buyerFitContext,buyerFitPrompt,parseBuyerFit,researchBuyerFit,verifiedBuyerFit,rankCompanyResults,rankQualifiedCompanies,qualificationRules,verifiedReferenceMatch,assessAutomaticQualification,assessAutomaticCompanyQualification,assessCompanyQualification,companyListReview,companyIdentityDomain,evidenceDate,commercialFit,currentSignals,domainMatchesCompany,matchedSignalsForEvidence,dedupeCompanyEvidence,evaluateExclusions,companyFitSummary,companyOperatingEvidence,CRM_STAGES,DEFAULT_DISCOVERY_STATE,DISCOVERY_QUALITY_VERSION,discoveryLimits,estimateDiscoveryCalls,discoveryCallBudget,DISCOVERY_COST_MODEL,companyMentionKey,buyerRolesForTarget,buyerRoleSelectionContext,buildDiscoveryQueries,buildDiscoveryFollowUpQueries,extractCompanyMentions,extractPublicContacts,matchPublicBuyerDetails,matchPublicLinkedInProfiles,parseCompanyExtraction,describeCompanyExtractionOutcome,buildCompanyResolutionQueries,buildCandidateVerificationQueries,buildCandidateNarrative,normalizeCompanySearchResults,attachSourceEvidenceToResolvedCompanies,mergeCompanyCandidates,buildPotentialCompanyCandidates,buildApolloPeopleSearchPayload,normalizeApolloPeople,hasFullBuyerName,selectDecisionMakers,discoverPublicBuyers,tracePublicBuyers,traceIdentityBuyers,opportunityBuyerRoles,localBuyerRoleAliases,buyerOpportunityTerms,buyerResearchPlan,buyerIdentity,resolvePendingBuyerIdentities,mergeBuyerPool,recommendedBuyers,rankedBuyerShortlist,upsertPipelineItem,normalizeDiscoveryState,retainLastSuccessfulDiscoveryCandidates,recoverInterruptedDiscoveryState,discoveryOutcomeStatus,zeroResultGuidance,canonicalDomain,normalizeLinkedInUrl,normalizeProfessionalLinkedInUrl,hasContactEmploymentSubject,isIndependentContactPerson,isBlockedDomain,isLowQualityDiscoveryEvidence,hasActiveSignals,isActionableCandidate,isPotentialBuyerSearchAllowed};
+  return {registerEntryUrl,safeCompanyListHandoff,companyNameVariants,probableSurnameQuery,probableBuyerSurname,documentContactLine,normalizeOfficialStaffRoster,withoutInlineData,fitProjectKey,fitEvidenceKey,projectFactRules,projectFactChecks,preferenceMatches,localBusinessQuery,localBusinessHosts,businessRecordHost,compactBusinessRecord,publicationRole,companyVerificationEvidence,sourcedBuyerIdentity,readableOfficialCompanyPage,listedBuyerEmailSource,publicBusinessGmailQueries,buyerResearchRoles,normalizeCompanyResearchAudit,companyResearchAuditSummary,companyEvidencePlan,restoreBuyerResearchReceipts,mandatoryBuyerResearchPriorities,buyerSourceReadLocation,reconcileBuyerEvidence,safeBuyerPaidResearch,mergeOfficialContactInventory,mergeRetainedBuyerResearch,confirmedBuyerContactData,confirmedBuyerShortlist,retainBuyerIdentities,canReassessSavedBuyerRoles,acceptedOfficialBuyerEmail,effectiveBuyerRoles,safeBuyerReviewEvidence,buyerResearchCheckPassed,officialContactResearchQueries,officialContactCoveragePassed,buyerResearchDiagnostic,buyerResearchIdentityKey,buyerResearchQueryPlan,buyerRecheckPlan,buyerPhoneContact,confirmedBuyerPhone,safePhoneEnrichment,phoneLookupState,BUYER_AGENT_VERSION,buyerAgentContext,buyerAgentQueries,assessBuyerAgent,safeBuyerAgent,safeContactData,OFFICIAL_CONTACT_RESEARCH_POLICY,officialCompanyContactInventory,safeOfficialContactInventory,runOfficialContactResearch,BUYER_QUALITY_VERSION,buyerResearchCoveragePassed,buyerReviewSignature,safeBuyerAiReview,buyerQualityAssessment,BUYER_CONTACT_RESEARCH_POLICY,createBuyerResearchAccountability,recordBuyerResearchTool,safeBuyerResearchAccountability,buyerDeepContactQueries,buyerDirectEmailQueries,buyerGmailResearchQueries,gmailResearchMatches,runMandatoryBuyerResearch,isSelectedCompanyContact,discoverCompanyContacts,mergeCompanyContacts,registeredCompanyContacts,searchPlanningVersion:2,searchLocation:market=>marketRule(market)?.searchNames?.[0]||clean(market),prioritizeCompanyMentions,normalizeSearchFeedback,recordSearchFeedback,searchFeedbackForProfile,searchContextKey,buyerSupervisorEvidence,buyerReviewEvidence,buyerEvidenceExcerpt,matchBuyerRoleEvidence,effectiveTargetingProfile,matchBuyerDecisionEvidence,buyerDecisionEvidence,isExecutiveBuyer,buyerSelectionRoles,linkedInVerification,buyerDisplayTitle,confirmedLinkedInBuyer,buyerResearchCandidates,topFourResearchCandidates,gmailGuessCandidates,companyQualificationPresentation,matchBuyerScopeEvidence,rankedEmailGuesses,sourcedBuyerEmails,validResearchEmail,buyerResearchAssessment,buyerMarketEvidenceStatus,qualifyBuyer,retainedBuyerQualification,buyerCoveragePlan,buyerFunction,buyerFitContext,buyerFitPrompt,parseBuyerFit,researchBuyerFit,verifiedBuyerFit,rankCompanyResults,rankQualifiedCompanies,qualificationRules,verifiedReferenceMatch,assessAutomaticQualification,assessAutomaticCompanyQualification,assessCompanyQualification,companyListReview,companyIdentityDomain,evidenceDate,commercialFit,currentSignals,domainMatchesCompany,matchedSignalsForEvidence,dedupeCompanyEvidence,evaluateExclusions,companyFitSummary,companyOperatingEvidence,CRM_STAGES,DEFAULT_DISCOVERY_STATE,DISCOVERY_QUALITY_VERSION,discoveryLimits,estimateDiscoveryCalls,discoveryCallBudget,DISCOVERY_COST_MODEL,companyMentionKey,buyerRolesForTarget,buyerRoleSelectionContext,buildDiscoveryQueries,buildDiscoveryFollowUpQueries,extractCompanyMentions,extractPublicContacts,matchPublicBuyerDetails,matchPublicLinkedInProfiles,parseCompanyExtraction,describeCompanyExtractionOutcome,buildCompanyResolutionQueries,buildCandidateVerificationQueries,buildCandidateNarrative,normalizeCompanySearchResults,attachSourceEvidenceToResolvedCompanies,mergeCompanyCandidates,buildPotentialCompanyCandidates,buildApolloPeopleSearchPayload,normalizeApolloPeople,hasFullBuyerName,selectDecisionMakers,discoverPublicBuyers,tracePublicBuyers,traceIdentityBuyers,opportunityBuyerRoles,localBuyerRoleAliases,buyerOpportunityTerms,buyerResearchPlan,buyerIdentity,resolvePendingBuyerIdentities,mergeBuyerPool,recommendedBuyers,rankedBuyerShortlist,upsertPipelineItem,normalizeDiscoveryState,retainLastSuccessfulDiscoveryCandidates,recoverInterruptedDiscoveryState,discoveryOutcomeStatus,zeroResultGuidance,canonicalDomain,normalizeLinkedInUrl,normalizeProfessionalLinkedInUrl,hasContactEmploymentSubject,isIndependentContactPerson,isBlockedDomain,isLowQualityDiscoveryEvidence,hasActiveSignals,isActionableCandidate,isPotentialBuyerSearchAllowed};
 });
 

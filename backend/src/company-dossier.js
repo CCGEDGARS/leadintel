@@ -110,7 +110,7 @@ export async function runDossierResearch({connections,settings={},company,search
 }
 export function dossierFailureReason(error,phase){const http=String(error?.message||'').match(/(?:failed|unavailable) \((\d{3})\)/i)?.[1];const reason=error?.name==='AbortError'?'deadline reached':http?'provider HTTP '+http:error instanceof SyntaxError?'invalid extraction JSON':/No grounded source/.test(error?.message)?'no grounded sources':/No readable underlying/.test(error?.message)?'no readable sources':'operation failed';return phase+': '+reason;}
 export async function dossierSettings(env,workspaceId){return await env.DB.prepare('SELECT primary_provider,secondary_provider,full_research_policy FROM workspace_research_settings WHERE workspace_id=?').bind(workspaceId).first()||{};}
-export async function researchWorkspaceDossier(env,workspaceId,company,{signal,guard=()=>{},authorization,providerTimeoutMs,writeAuthority,readSource}={}){
+export async function researchWorkspaceDossier(env,workspaceId,company,{signal,guard=()=>{},authorization,providerTimeoutMs,writeAuthority,readSource,employerPage}={}){
  await guard();if(signal?.aborted)throw Object.assign(Error('Dossier canceled'),{status:499});
  const settings=await dossierSettings(env,workspaceId),connections=(await Promise.all(names.map(p=>workspaceCredential(env,workspaceId,p)))).filter(Boolean);
  const active=await env.DB.prepare('SELECT provider FROM workspace_ai_integrations WHERE workspace_id=? AND active=1 LIMIT 1').bind(workspaceId).first();
@@ -118,12 +118,14 @@ export async function researchWorkspaceDossier(env,workspaceId,company,{signal,g
  const credential=await resolveWorkspaceServiceCredential(env,workspaceId,'perplexity');
  if(credential.configured)connections.push({...credential,model:'sonar'});
  const ordered=chooseResearchers(connections,selected);
- const providerSignature=JSON.stringify([D.PLAN_VERSION,ordered.map(c=>[c.provider,c.model])]),contextKey=D.contextKey(company);
+ // Worker-only employer scope. Never reuse a broader dossier as evidence for
+ // an official-page-only investigation, even for the same company and models.
+ const providerSignature=JSON.stringify([D.PLAN_VERSION,ordered.map(c=>[c.provider,c.model]),...(employerPage?['employer-pages-v1']:[])]),contextKey=D.contextKey(company);
  // Reuse earlier checkpoints when the previous resolver chose the same researchers.
  const legacyConnections=connections.filter(c=>c.provider!=='perplexity');
  const legacyPrimary=selected.primary||selected.active||legacyConnections[0]?.provider;
  const legacySecond=selected.secondary||['gemini','anthropic','openai'].find(p=>p!==legacyPrimary&&legacyConnections.some(c=>c.provider===p));
- const legacySignature=ordered[0].provider===legacyPrimary&&ordered[1].provider===legacySecond&&![legacyPrimary,legacySecond].includes('perplexity')
+ const legacySignature=!employerPage&&ordered[0].provider===legacyPrimary&&ordered[1].provider===legacySecond&&![legacyPrimary,legacySecond].includes('perplexity')
   ?JSON.stringify([D.PLAN_VERSION,{primary:selected.primary||selected.active,secondary:selected.secondary},legacyConnections.map(c=>[c.provider,c.model])]):null;
  const saved=await env.DB.prepare('SELECT payload_json,successful_json FROM workspace_company_dossiers WHERE workspace_id=? AND domain=?').bind(workspaceId,D.domain(company.domain)).first();
  let prior;try{const parsed=JSON.parse(saved?.payload_json||'null');if(!company.force&&parsed?.contextKey===contextKey&&(parsed.providerSignature===providerSignature||(legacySignature&&parsed.providerSignature===legacySignature)))prior=parsed;}catch{}
@@ -147,9 +149,26 @@ export async function researchWorkspaceDossier(env,workspaceId,company,{signal,g
      family.kind==='contacts'?'official contact supplier procurement registration media privacy':family.formula
    ].join(' ').slice(0,4000),maxResults:8,purpose:'company_dossier',signal:s})
    :observeSpecialist(env,workspaceId,c,'company_dossier_web_search',()=>searchDossierProvider(c,q,{signal:s}),{guard,signal:s}),
-  read:readSource||((u,s)=>readPublicBuyerPage(env,workspaceId,u,{purpose:'company_dossier',signal:s,directTimeoutMs:3000,firecrawlTimeoutMs:12000,totalTimeoutMs:18000})),
+  read:employerPage?((u,s)=>employerPage(u)?readSource(u,s):{url:u,sourceRead:false}):
+   readSource||((u,s)=>readPublicBuyerPage(env,workspaceId,u,{purpose:'company_dossier',signal:s,directTimeoutMs:3000,firecrawlTimeoutMs:12000,totalTimeoutMs:18000})),
   extract:(c,p,s)=>observeSpecialist(env,workspaceId,c,'company_dossier_extraction',()=>c.provider==='perplexity'?extractPerplexityEvidence({...c,prompt:p,signal:s}):generateText({...c,prompt:p,system:'Extract sourced business facts. No invented facts. Return JSON.',maxOutputTokens:c.provider==='gemini'?6000:3000,responseFormat:c.provider==='gemini'?'json':undefined,signal:s,reasoningEffort:'low'}),{guard,signal:s}).then(r=>r.text)
  });
- if(result.status!=='complete'){try{const previous=D.safe(JSON.parse(saved?.successful_json||'null'),company.domain);if(previous?.contextKey===contextKey)result.previousSuccessful=previous;}catch{}}
+ if(employerPage&&result.continuation){
+  // The provider already finished every required query and will reuse that
+  // same set of URLs. More slices cannot turn a directory into an employer.
+  // Leave unanswered families, readable leads and unused providers eligible.
+  result.continuation=ordered.some(c=>{
+   const pass=result.passes.find(p=>p.provider===c.provider);
+   if(!pass||!D.passCoverageComplete(pass,result.plan))return true;
+   return pass.status!=='complete'&&D.selectedSourceUrls(pass.searchFamilies).some(employerPage);
+  });
+ }
+ if(result.status!=='complete'){
+  try{
+   const stored=JSON.parse(saved?.successful_json||'null');
+   const previous=(!employerPage||stored?.providerSignature===providerSignature)&&D.safe(stored,company.domain);
+   if(previous?.contextKey===contextKey)result.previousSuccessful=previous;
+  }catch{}
+ }
  return result;
 }

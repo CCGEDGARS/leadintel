@@ -1,0 +1,244 @@
+// Companies-only discovery. No default service key, hidden specialist, automatic
+// model retry, contact lookup, or change to the ordinary Buyers search order.
+import {workspaceCredential,observeSpecialist} from './ai-task-routing.js';
+import {searchWeb} from './ai-provider.js';
+import {requireWorkspaceServiceCredential} from './service-integrations.js';
+import {requestFirecrawl} from './firecrawl-request.js';
+import {requestPerplexitySearch,PERPLEXITY_SEARCH_PRICE_USD_MICROS} from './perplexity-request.js';
+import {spendLedger} from './company-list-spend.js';
+import {scoutPublisher,scoutPublicCapture} from './scout-primary.js';
+
+const fail=(code,message)=>Object.assign(Error(message),{code});
+const unconfirmed=()=>fail('scout_spend_unknown','Research stopped. A provider charge or usage receipt is unconfirmed. Reconcile it before continuing.');
+const exhausted=()=>fail('scout_limit','The bounded search allowance is exhausted. Verified matches are retained.');
+const quota=()=>fail('scout_quota','The search provider reported a quota or billing limit. No further search was sent.');
+const whole=n=>Number.isSafeInteger(n)&&n>=0;
+const validId=s=>typeof s==='string'&&/^[A-Za-z0-9._:-]{1,160}$/.test(s);
+const contextLimit=128000,outputLimit=4000,toolFee=10000;
+// USD millionths. Web search is limited to 128K context, below the 272K
+// long-context threshold. Count cached input at full price, reserve a cache
+// write for every input token and allow one web tool call per Response.
+// https://developers.openai.com/api/docs/pricing
+// https://developers.openai.com/api/docs/guides/tools-web-search
+const rates=new Map([['gpt-6.1-sol',[2,10]],['gpt-6-luna',[.1,.5]],['gpt-6.3-astra',[8,40]]]);
+export function scoutWebCost(model,receipt){
+ const rate=rates.get(model);
+ if(!rate)throw fail('research_price','This workspace search model has no reviewed Scout rate.');
+ const [input,output]=rate;
+ const reserve=Math.ceil(contextLimit*input*1.25+outputLimit*output+toolFee);
+ if(receipt===undefined)return reserve;
+ const r=receipt;
+ if(!r||!validId(r.requestId)||r.model!==model||!['completed','incomplete','failed'].includes(r.status)||
+    !whole(r.input)||!r.input||r.input>contextLimit||!whole(r.output)||r.output>outputLimit||
+    !whole(r.cacheWrite)||r.cacheWrite>r.input||!Array.isArray(r.tools)||r.tools.length!==1||
+    r.tools.some(x=>!validId(x?.id)||!['completed','failed'].includes(x.status)))throw unconfirmed();
+ return Math.ceil((r.input+.25*r.cacheWrite)*input+r.output*output+r.tools.length*toolFee);
+}
+
+export function scoutScope(env,workspaceId){
+ return env?.SCOUT_DISCOVERY_MODE==='scout_first'&&typeof workspaceId==='string'&&
+  workspaceId.trim()===workspaceId&&!!workspaceId&&workspaceId!=='*'&&
+  env.SCOUT_DISCOVERY_WORKSPACE===workspaceId&&['auto','openai','perplexity'].includes(env.SCOUT_DISCOVERY_INDEX??'auto');
+}
+export const unresolvedScoutCharge=state=>state.scoutAudit?.stop==='scout_spend_unknown'||
+ state.scoutAudit?.receipts?.some(x=>x.billing==='reserved'||x.billing==='unknown')||
+ state.scoutReasoningPending?.length>0;
+// Applies to the saved list even if a later deployment disables discovery.
+// A persisted reservation is a hold only after the current lease ends.
+export function scoutBillingHold(state){
+ if(unresolvedScoutCharge(state)||state.failureCode==='scout_spend_unknown')return 'scout_spend_unknown';
+ if(state.scoutAudit?.stop==='scout_quota'||state.failureCode==='scout_quota')return 'scout_quota';
+ return '';
+}
+const keyOf=q=>q.normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
+const sameDomain=u=>new URL(u).hostname.toLowerCase().replace(/^www\./,'');
+// Firecrawl applies its hit limit before the client can discard duplicates.
+// Only transmit hostnames for public sites this very list read AND retained.
+// No CRM names or cross-list data, no increase in the search or read budget.
+// https://docs.firecrawl.dev/api-reference/endpoint/search
+const searchPage=10;
+const socialHosts=['linkedin.com','facebook.com','instagram.com','x.com','twitter.com','youtube.com','tiktok.com'];
+function gapPublishers(state){
+ const seen=new Set(state.scoutReadHosts||[]),kept=new Set();
+ for(const {domain} of state.results){
+  if(kept.size>=searchPage)break;
+  if(seen.has(domain)&&typeof domain==='string'&&domain.length<=253&&
+     /^(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z]{2,63}$/.test(domain)&&scoutPublisher('https://'+domain+'/'))kept.add(domain);
+ }
+ return [...kept];
+}
+export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mainResearcher}){
+ if(!scoutScope(env,workspaceId))return null;
+ const connect=async provider=>{
+  try{return await requireWorkspaceServiceCredential(env,workspaceId,provider);}
+  catch(e){if(e.code==='SERVICE_NOT_CONFIGURED'||e.status===400||e.status===409||/connect your own/i.test(e.message))return null;throw e;}
+ };
+ const plan=async()=>{
+  const desired=env.SCOUT_DISCOVERY_INDEX??'auto';
+  const openai=desired==='perplexity'?null:await workspaceCredential(env,workspaceId,'openai');
+  const perplexity=desired==='openai'?null:await connect('perplexity');
+  // Use the independent index first when ordinary discovery already selects
+  // one of these. Never infer successful separation from these settings.
+  const indexes=mainResearcher==='openai'?[perplexity,openai]:[openai,perplexity];
+  return indexes.filter(x=>x?.apiKey&&(x.provider!=='openai'||rates.has(x.model)));
+ };
+ const check=async signal=>{
+  signal?.throwIfAborted();await guard();
+  if(!scoutScope(env,workspaceId))throw fail('scout_disabled','Scout is disabled. Start ordinary search to continue.');
+  if(state.scoutAudit?.stop)throw state.scoutAudit.stop==='scout_quota'?quota():unconfirmed();
+ };
+ async function search(query,{signal,receipt,remaining,primary,observe}){
+  await check(signal);
+  const a=state.scoutAudit??={version:1,tactic:'local-first-v1',index:env.SCOUT_DISCOVERY_INDEX??'auto',receipts:[],skips:[],webCalls:0,webRequests:0,firecrawl:0};
+  if(a.index!==(env.SCOUT_DISCOVERY_INDEX??'auto'))throw fail('scout_settings','Search settings changed. Review the saved results before starting another list.');
+  if(remaining<=0)return [];
+  const indexes=primary?await plan():[];
+  if(primary&&!indexes.length)a.missingIndex=true;
+  const routes=[...indexes,{provider:'firecrawl'}];
+  for(const entry of routes){
+   await check(signal);
+   const provider=entry.provider,web=provider==='openai',fc=provider==='firecrawl';
+   if(!['openai','firecrawl','perplexity'].includes(provider))throw fail('scout_settings','Unsupported search index.');
+   if(fc&&a.recoveryConsidered)break;
+   if(fc)a.recoveryConsidered=true;
+   if(a.receipts.some(x=>x.provider===provider&&x.query===keyOf(query))){
+    a.skips.push({operation:receipt.id,provider,reason:'duplicate_query'});continue;
+   }
+   const connection=fc?await connect(provider):entry;
+   if(!connection){
+    a.skips.push({operation:receipt.id,provider,reason:'not_configured'});
+    observe({provider,operation:'search',status:'skipped',reason:'Workspace search key unavailable'});
+    continue;
+   }
+   const model=connection.model;
+   if(a.receipts.length>=9||(web&&(a.webRequests>=4||a.webCalls>=4)))throw exhausted();
+   const reserved=web?scoutWebCost(model):fc?0:PERPLEXITY_SEARCH_PRICE_USD_MICROS;
+   const spend=spendLedger(state);
+   if(spend.used+reserved>spend.limit)throw fail('research_spend','Research paused before this search could exceed the reasoning allowance.');
+   // The visible default asks for ten. Eight slots forced a paid recovery
+   // even when the first source could fill it. Keep a single web tool and
+   // the existing two-credit page. If a fallback ignores excludeDomains,
+   // leave room for the retained sites within that same page.
+   const kept=fc&&!primary?gapPublishers(state):[];
+   const excludeDomains=kept.length?[...socialHosts,...kept]:[];
+   const limit=Math.min(searchPage,fc?Math.max(3,remaining*3,remaining+kept.length):Math.max(8,remaining));
+   const r={operation:receipt.id,id:crypto.randomUUID(),provider,model,query:keyOf(query),remaining,
+    stage:fc?'firecrawl_recovery':'scout_discovery',limit,reservedMicros:reserved,reservedCredits:fc?2:0,
+    billing:'reserved',status:'started',at:new Date().toISOString()};
+   if(excludeDomains.length)r.excludedHosts=excludeDomains.length;
+   a.receipts.push(r);spend.used+=reserved;
+   if(fc)a.firecrawl++;
+   if(web)a.webRequests++;
+   await checkpoint();
+   await check(signal);
+   const controller=AbortSignal.timeout(web?12000:6000);
+   const timeout=signal?AbortSignal.any([controller,signal]):controller;
+   let rows=[],micros=0,usage,stopped=false,refused=false;
+   const requireReceipt=value=>{usage=value;};
+   try{
+    if(web){
+     const result=await observeSpecialist(env,workspaceId,connection,'scout_company_discovery',
+      ()=>searchWeb({...connection,query,signal:timeout,maxResults:limit,scoutDiscovery:true}),{guard,signal});
+     const data=result.webReceipt;
+     r.tools=Array.isArray(data?.tools)?data.tools.length:null;
+     a.webCalls+=r.tools||0;
+     micros=scoutWebCost(model,data);
+     if(a.receipts.some(x=>x!==r&&(x.requestId===data.requestId||data.tools.some(t=>x.toolIds?.includes(t.id)))))throw unconfirmed();
+     Object.assign(r,{requestId:data.requestId,toolIds:data.tools.map(x=>x.id),inputTokens:data.input,outputTokens:data.output,cacheWrite:data.cacheWrite,cacheWriteEstimated:data.cacheWriteEstimated,toolStatus:data.tools[0].status});
+     refused=!result.web_search||data.status==='failed';
+     rows=refused?[]:result.results;
+    }else{
+     const options={credential:connection,signal:timeout,purpose:'company_list',requireReceipt};
+     const response=fc
+      ?await requestFirecrawl(env,workspaceId,'search',{...options,payload:{query,limit,...(excludeDomains.length?{excludeDomains}:{})}})
+      :await requestPerplexitySearch(env,workspaceId,{...options,query,maxResults:limit});
+     if(!usage||!validId(usage.id))throw unconfirmed();
+     Object.assign(r,{requestId:usage.id,http:response.status,sent:usage.sent});
+     stopped=[402,429].includes(response.status)||usage.outcome==='credits_exhausted';
+     refused=!response.ok||usage.outcome!=='succeeded';
+     if(fc){
+      if(!whole(usage.reportedCredits)&&!(!usage.sent||refused&&response.status>=400&&response.status<500))throw unconfirmed();
+      r.credits=usage.reportedCredits??0;
+      if(r.credits>r.reservedCredits)throw unconfirmed();
+     }else{
+      if(!whole(usage.listPriceUsdMicros)||response.status>=500||response.ok&&refused)throw unconfirmed();
+      micros=usage.listPriceUsdMicros;
+     }
+     if(!refused){
+      const body=await response.json();
+      rows=fc?(Array.isArray(body.data)?body.data:body.data?.web||body.web):body.results;
+      if(!Array.isArray(rows))throw unconfirmed();
+     }
+    }
+   }catch(e){
+    // A transport timeout can occur after billing. Only a documented
+    // rejection or a completed usage record permits another dispatch.
+    const rejected=web&&String(e.message).match(/OpenAI request failed \((400|401|402|403|404|429)\)/);
+    if(rejected){
+     r.http=Number(rejected[1]);stopped=[402,429].includes(r.http)||/quota|billing/.test(e.message);refused=true;
+    }else{
+     r.status='failed';r.billing='unknown';a.stop='scout_spend_unknown';
+     observe({provider,operation:'search',status:'failed',reason:'Spend unconfirmed'});
+     await checkpoint();throw unconfirmed();
+    }
+   }
+   const publishers=rows.filter(x=>scoutPublisher(x?.url)&&!state.results.some(y=>y.domain===sameDomain(x.url)));
+   const seen=new Set(),usable=[];
+   for(const hit of publishers){
+    const u=new URL(hit.url);u.hash='';
+    if(seen.has(u.href))continue;
+    seen.add(u.href);
+    usable.push({url:u.href,scoutReceiptId:r.id,title:String(hit.title||'').slice(0,200),description:String(hit.description||hit.snippet||'').slice(0,600),searchProvider:provider,evidenceKind:'search_excerpt'});
+   }
+   Object.assign(r,{status:refused?'failed':usable.length?'succeeded':'empty',results:rows.length,usable:usable.length,
+    duplicateRows:publishers.length-usable.length,excludedRows:rows.length-publishers.length,
+    billing:'recorded',micros,elapsedMs:Date.now()-Date.parse(r.at)});
+   if(stopped)a.stop='scout_quota';
+   spend.used+=micros-reserved;
+   observe({provider,operation:'search',status:refused?'failed':'succeeded',results:usable.length,...(r.http?{httpStatus:r.http}:{})});
+   try{await checkpoint();}
+   catch{
+    spend.used+=reserved-micros;r.billing='unknown';a.stop='scout_spend_unknown';throw unconfirmed();
+   }
+   if(stopped)throw quota();
+   await check(signal);
+   if(usable.length)return usable.slice(0,limit);
+  }
+  return [];
+ }
+ // An unreadable publisher may be recovered only after direct pages
+ // have left a real gap. Never scrape search hits or a challenge.
+ async function extract(url,signal,operation){
+  await check(signal);
+  const a=state.scoutAudit;
+  if(!a?.recoveryConsidered||a.extract||!scoutPublisher(url))return null;
+  const connection=await connect('firecrawl');
+  if(!connection)return null;
+  await check(signal);
+  const r={id:crypto.randomUUID(),operation,provider:'firecrawl',stage:'recovery_read',
+   status:'started',billing:'reserved',reservedCredits:1,at:new Date().toISOString()};
+  a.receipts.push(r);a.extract=true;
+  await checkpoint();await check(signal);
+  let usage,response,body,valid=false;
+  try{
+   response=await requestFirecrawl(env,workspaceId,'scrape',{
+    credential:connection,purpose:'company_list',signal:AbortSignal.any([signal,AbortSignal.timeout(12000)]),
+    payload:{url,formats:['markdown','links'],onlyMainContent:false,maxAge:0,parsers:[{type:'pdf',maxPages:1}]},
+    requireReceipt:value=>{usage=value;}
+   });
+   body=await response.json();
+   if(!usage||!validId(usage.id)||!whole(usage.reportedCredits)||usage.reportedCredits>1)throw unconfirmed();
+   valid=response.ok&&body.success!==false&&scoutPublicCapture(body.data,url,{recovery:true});
+   Object.assign(r,{requestId:usage.id,http:response.status,credits:usage.reportedCredits,billing:'recorded',status:valid?'succeeded':'failed'});
+   if([402,429].includes(response.status)||usage.outcome==='credits_exhausted')a.stop='scout_quota';
+   await checkpoint();
+  }catch{
+   r.billing='unknown';r.status='failed';a.stop='scout_spend_unknown';await checkpoint();throw unconfirmed();
+  }
+  if(a.stop)throw quota();
+  const data=body.data,actual=data?.metadata?.url||data?.url||data?.metadata?.sourceURL||url;
+  return {data:valid?{...data,url:actual}:{url,markdown:''},researchTrace:[{provider:'firecrawl',operation:'extract',
+   status:valid?'succeeded':'failed',sent:usage.sent,reportedCredits:usage.reportedCredits}]};
+ }
+ return {search,extract};
+}

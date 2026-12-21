@@ -50,7 +50,9 @@ export async function observeSpecialist(env,workspaceId,credential,task,run,{gua
  // Retain the actual execution receipt, while stale/canceled work cannot update projections.
  let stopped;
  try{await guard();cancelled(signal);}catch(e){stopped=e;}
- await env.DB.prepare('INSERT INTO audit_events(id,workspace_id,user_id,event_type,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?,?)').bind(crypto.randomUUID(),workspaceId,null,stopped?'ai.specialist_superseded':'ai.specialist_completed',credential.provider==='perplexity'?'workspace_service_integration':'workspace_ai_integration',credential.provider,JSON.stringify({task,model:credential.model,input_tokens:result.usage?.input_tokens||0,output_tokens:result.usage?.output_tokens||0,...(stopped?{outcome:'completed_after_context_stopped'}:{})})).run();
+ const scout=task==='scout_company_discovery'&&credential.provider==='openai';
+ const audit=await env.DB.prepare('INSERT INTO audit_events(id,workspace_id,user_id,event_type,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?,?)').bind(crypto.randomUUID(),workspaceId,null,stopped?'ai.specialist_superseded':'ai.specialist_completed',credential.provider==='perplexity'?'workspace_service_integration':'workspace_ai_integration',credential.provider,JSON.stringify({task,model:credential.model,input_tokens:result.usage?.input_tokens||0,output_tokens:result.usage?.output_tokens||0,...(scout?{responseId:result.webReceipt?.requestId,tools:result.webReceipt?.tools?.slice(0,8),status:result.webReceipt?.status,cacheWrite:result.webReceipt?.cacheWrite}:{}),...(stopped?{outcome:'completed_after_context_stopped'}:{})})).run();
+ if(scout&&audit?.meta?.changes!==1)throw Object.assign(Error('Missing web usage receipt.'),{code:'scout_spend_unknown'});
  if(stopped)throw stopped;
  const table=credential.provider==='perplexity'?'workspace_service_integrations':'workspace_ai_integrations';
  await env.DB.prepare(`UPDATE ${table} SET last_used_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND provider=?`).bind(workspaceId,credential.provider).run();

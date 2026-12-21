@@ -15,12 +15,19 @@ export const PERPLEXITY_MAX_RESULTS=20;
 // `max_results` covers all of them together (API reference and rate-limit page, read 26 Nov 2026).
 export const PERPLEXITY_MAX_QUERIES=5;
 const RETRY_WAIT_MAX_MS=2000;
-async function receipt(env,workspaceId,value){
+async function receipt(env,workspaceId,value,requireReceipt){
   try{
-    await env.DB.prepare('INSERT INTO audit_events(id,workspace_id,event_type,entity_type,entity_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?)').bind(value.id,workspaceId,PERPLEXITY_RECEIPT_EVENT,'provider_usage','perplexity',JSON.stringify(value),value.at).run();
+    const saved=await env.DB.prepare('INSERT INTO audit_events(id,workspace_id,event_type,entity_type,entity_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?)').bind(value.id,workspaceId,PERPLEXITY_RECEIPT_EVENT,'provider_usage','perplexity',JSON.stringify(value),value.at).run();
+    if(requireReceipt){
+      if(saved?.meta?.changes!==1)throw Error('Missing receipt');
+      requireReceipt(value);
+    }
     // The same bound as the Firecrawl receipts: 30 days and 10,000 rows per workspace, pruned once a minute.
     if(value.prune)await env.DB.prepare("DELETE FROM audit_events WHERE workspace_id=? AND event_type=? AND (created_at<? OR id IN (SELECT id FROM audit_events WHERE workspace_id=? AND event_type=? ORDER BY created_at DESC,rowid DESC LIMIT -1 OFFSET 10000))").bind(workspaceId,PERPLEXITY_RECEIPT_EVENT,new Date(Date.now()-30*86400000).toISOString(),workspaceId,PERPLEXITY_RECEIPT_EVENT).run();
-  }catch{ /* A missing receipt must never be represented as zero billed usage. */ }
+   }catch{
+    if(requireReceipt)throw Object.assign(Error('Search usage could not be recorded.'),{code:'scout_spend_unknown'});
+    // Ordinary usage records remain best effort.
+  }
 }
 const lastPruned=new Map();
 // Retry-After in seconds or as an HTTP date; without one, wait a second. Never longer than two seconds: a search
@@ -31,7 +38,7 @@ function retryWaitMs(response){
   return Math.max(0,Math.min(RETRY_WAIT_MAX_MS,ms));
 }
 const pause=(ms,signal)=>new Promise((resolve,reject)=>{const timer=setTimeout(resolve,ms);signal.addEventListener('abort',()=>{clearTimeout(timer);reject(signal.reason);},{once:true});});
-export async function requestPerplexitySearch(env,workspaceId,{credential,query,maxResults=10,country,signal,fetchImpl=fetch,purpose='interactive_research',sleep=pause}={}){
+export async function requestPerplexitySearch(env,workspaceId,{credential,query,maxResults=10,country,signal,fetchImpl=fetch,purpose='interactive_research',sleep=pause,requireReceipt}={}){
   // A single query is sent as a string, as before; a list is sent as up to five non-blank queries.
   const queries=(Array.isArray(query)?query:[query]).map(value=>String(value??'').trim()).filter(Boolean).slice(0,PERPLEXITY_MAX_QUERIES);
   if(!workspaceId||!credential?.apiKey||!queries.length)throw Error('A workspace Perplexity connection is required');
@@ -43,7 +50,7 @@ export async function requestPerplexitySearch(env,workspaceId,{credential,query,
   for(let attempt=1;;attempt++){
     const started=Date.now(),at=new Date(started).toISOString(),minute=Math.floor(started/60000),prune=lastPruned.get(workspaceId)!==minute;
     if(prune){if(lastPruned.size>=1000)lastPruned.clear();lastPruned.set(workspaceId,minute);}
-    const save=values=>receipt(env,workspaceId,{version:1,id:crypto.randomUUID(),at,purpose:FIRECRAWL_PURPOSES.includes(purpose)?purpose:'interactive_research',fingerprint,requestedResults:payload.max_results,attempt,sent:true,...values,elapsedMs:Math.max(0,Date.now()-started),priceBasis:'perplexity-search-20261126; list price per answered request, not a provider invoice',prune});
+    const save=values=>receipt(env,workspaceId,{version:1,id:crypto.randomUUID(),at,purpose:FIRECRAWL_PURPOSES.includes(purpose)?purpose:'interactive_research',fingerprint,requestedResults:payload.max_results,attempt,sent:true,...values,elapsedMs:Math.max(0,Date.now()-started),priceBasis:'perplexity-search-20261126; list price per answered request, not a provider invoice',prune},requireReceipt);
     let response;
     try{response=await fetchImpl('https://api.perplexity.ai/search',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json',Authorization:`Bearer ${credential.apiKey}`},body:JSON.stringify(payload),signal:requestSignal});}
     catch(cause){await save({outcome:requestSignal.aborted?'interrupted':'network_error',httpStatus:null,results:0,listPriceUsdMicros:0});throw cause;}
@@ -51,7 +58,7 @@ export async function requestPerplexitySearch(env,workspaceId,{credential,query,
     const answered=response.ok&&Array.isArray(result?.results),exhausted=creditFailure(response.status,result?.error?.message||result?.error||result?.message);
     if(exhausted||answered)await recordProviderCredit(env,{workspaceId,provider:'perplexity',kind:exhausted?'failed':'recovered',source:'customer'});
     await save({outcome:answered?'succeeded':exhausted?'credits_exhausted':response.status===429?'rate_limited_upstream':[401,403].includes(response.status)?'rejected_key':'failed',httpStatus:response.status,results:answered?result.results.length:0,listPriceUsdMicros:answered?PERPLEXITY_SEARCH_PRICE_USD_MICROS:0});
-    if(response.status!==429||attempt>1)return response;
+    if(requireReceipt||response.status!==429||attempt>1)return response;
     await sleep(retryWaitMs(response),requestSignal);requestSignal.throwIfAborted();
   }
 }

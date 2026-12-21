@@ -16,13 +16,20 @@ export function firecrawlRequestEstimate(kind,payload={}){
   const limit=Math.max(1,Math.min(100,Math.floor(Number(payload.limit)||4)));
   return 2*Math.ceil(limit/10)+(payload.scrapeOptions?limit:0);
 }
-async function receipt(env,workspaceId,value){
+async function receipt(env,workspaceId,value,requireReceipt){
   // Only this new diagnostic namespace is bounded; existing audit evidence is untouched.
   try{
-    await env.DB.prepare('INSERT INTO audit_events(id,workspace_id,event_type,entity_type,entity_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?)').bind(value.id,workspaceId,FIRECRAWL_RECEIPT_EVENT,'provider_usage','firecrawl',JSON.stringify(value),value.at).run();
+    const saved=await env.DB.prepare('INSERT INTO audit_events(id,workspace_id,event_type,entity_type,entity_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?)').bind(value.id,workspaceId,FIRECRAWL_RECEIPT_EVENT,'provider_usage','firecrawl',JSON.stringify(value),value.at).run();
+    if(requireReceipt){
+      if(saved?.meta?.changes!==1)throw Error('Missing receipt');
+      requireReceipt(value);
+    }
     // One pruning operation per minute, after the first retained receipt in that minute.
     if(value.prune)await env.DB.prepare("DELETE FROM audit_events WHERE workspace_id=? AND event_type=? AND (created_at<? OR id IN (SELECT id FROM audit_events WHERE workspace_id=? AND event_type=? ORDER BY created_at DESC,rowid DESC LIMIT -1 OFFSET 10000))").bind(workspaceId,FIRECRAWL_RECEIPT_EVENT,new Date(Date.now()-30*86400000).toISOString(),workspaceId,FIRECRAWL_RECEIPT_EVENT).run();
-  }catch{ /* A missing receipt must never be represented as zero billed usage. */ }
+   }catch{
+    if(requireReceipt)throw Object.assign(Error('Search usage could not be recorded.'),{code:'scout_spend_unknown'});
+    // Ordinary usage records remain best effort.
+  }
 }
 const lastPruned=new Map();
 // Firecrawl bills a PDF one credit per page and parses every page unless told otherwise, also for pages read
@@ -62,7 +69,7 @@ const unreportedRequestEstimate=(kind,payload)=>kind==='scrape'&&pdfAddress(payl
 // `meter` (optional) is told what each sent request cost: the reported credits, or none with the request's worst
 // case when a request succeeded or was given up on without a reported cost. Firecrawl bills a returned document,
 // so an error answer (also 402 and 429) costs nothing unless it reports a cost; a request never sent costs nothing.
-export async function requestFirecrawl(env,workspaceId,kind,{credential,payload:requested={},signal,fetchImpl=fetch,purpose='interactive_research',waitBudgetMs=0,meter,requestId,beforeDispatch}={}){
+export async function requestFirecrawl(env,workspaceId,kind,{credential,payload:requested={},signal,fetchImpl=fetch,purpose='interactive_research',waitBudgetMs=0,meter,requestId,beforeDispatch,requireReceipt}={}){
   const endpoint=kind==='enrich'?'scrape':kind;
   if((kind!=='enrich'&&!['search','scrape'].includes(kind))||!workspaceId||!credential?.apiKey)throw Error('A workspace Firecrawl connection is required');
   const payload=firecrawlFileLimits(kind,requested);
@@ -73,7 +80,7 @@ export async function requestFirecrawl(env,workspaceId,kind,{credential,payload:
   const started=Date.now(),id=crypto.randomUUID(),at=new Date(started).toISOString();
   const fingerprint=await sha256(JSON.stringify([workspaceId,kind,ordered(payload)]));
   const base={version:1,id,at,kind,purpose:FIRECRAWL_PURPOSES.includes(purpose)?purpose:'interactive_research',fingerprint,requestedResults:kind==='search'?Math.max(1,Math.min(100,Math.floor(Number(payload.limit)||4))):null,scrapeResults:kind==='search'&&Boolean(payload.scrapeOptions),estimateBasis:'standard-search-and-scrape-20261023; estimate only, not a provider invoice'};
-  const save=async values=>{const minute=Math.floor(started/60000),prune=lastPruned.get(workspaceId)!==minute;if(prune){if(lastPruned.size>=1000)lastPruned.clear();lastPruned.set(workspaceId,minute);}await receipt(env,workspaceId,{...base,...values,elapsedMs:Math.max(0,Date.now()-started),prune});};
+  const save=async values=>{const minute=Math.floor(started/60000),prune=lastPruned.get(workspaceId)!==minute;if(prune){if(lastPruned.size>=1000)lastPruned.clear();lastPruned.set(workspaceId,minute);}await receipt(env,workspaceId,{...base,...values,elapsedMs:Math.max(0,Date.now()-started),prune},requireReceipt);};
   {
     const plan=firecrawlPlanFromRow(credential.row),gate=await acquireFirecrawlSlot(env,workspaceId,endpoint,{limit:plan?.[endpoint]??null,signal:requestSignal,deadlineMs:waitBudgetMs});
     requestSignal.throwIfAborted();
