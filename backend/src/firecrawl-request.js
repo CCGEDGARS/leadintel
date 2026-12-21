@@ -20,6 +20,7 @@ async function receipt(env,workspaceId,value,requireReceipt){
   // Only this new diagnostic namespace is bounded; existing audit evidence is untouched.
   try{
     const saved=await env.DB.prepare('INSERT INTO audit_events(id,workspace_id,event_type,entity_type,entity_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?)').bind(value.id,workspaceId,FIRECRAWL_RECEIPT_EVENT,'provider_usage','firecrawl',JSON.stringify(value),value.at).run();
+    if(saved?.meta?.changes===1)env.recordListUsage?.('firecrawl',value);
     if(requireReceipt){
       if(saved?.meta?.changes!==1)throw Error('Missing receipt');
       requireReceipt(value);

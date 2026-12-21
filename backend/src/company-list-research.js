@@ -1,3 +1,4 @@
+import {deepEvidence,listEnvironment} from './research-plan.js';
 import {allowFullResearch} from './research-strategy.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
 import {scoutReviewModel,reserveReasoning,reserveGroundedSearch,settleGroundedSearch,researchPrompt,routeStageModel} from './company-list-spend.js';
@@ -78,9 +79,10 @@ function pageLinks(page,base,text){
  return [...resolved];
 }
 function newQueries(plan,previous){
- const queries=[],seen=new Set(previous.map(q=>clean(q,350).toLowerCase()));
+ const queryKey=q=>clean(q,350).normalize('NFKC').toLowerCase();
+ const queries=[],seen=new Set(previous.map(queryKey));
  for(const raw of Array.isArray(plan.queries)?plan.queries:[]){
-  const query=clean(raw,350),key=query.toLowerCase();
+  const query=clean(raw,350),key=queryKey(query);
   if(!key||seen.has(key))continue;
   queries.push(query);seen.add(key);
   if(queries.length===8)break;
@@ -170,7 +172,7 @@ function seedOrder(divisions,profiles){
 // The seller is named as the seller. Run 6 (13 Dec 2026, c9429f39): with the seller's website and offers inside
 // `profile`, 36 assessments called the prospect whose pages they read "the seller's own site" and refused it
 // (pkj.dk, jkj-d3s.dk, hrs.as...). The application still excludes the seller by its domain (own_or_reference_site).
-const modelCriteria=criteria=>{const {target,...rest}=criteria;const {projectFactRules,website,offers,...profile}=rest.profile||{};return {...rest,seller:{website:website||'',offers:offers||''},profile};};
+const modelCriteria=criteria=>{const {target,researchPlan,...rest}=criteria;const {projectFactRules,website,offers,...profile}=rest.profile||{};return {...rest,seller:{website:website||'',offers:offers||''},profile};};
 const modelCandidate=candidate=>{const {target,projectChecks,preferenceMatches,...rest}=candidate;return rest;};
 // The planner gets industry names, never the numbers or the word
 // "register": a live plan (20 Nov 2026) pasted "CVR ... 25-250 ansatte" into every
@@ -339,6 +341,14 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const keptElsewhere=candidate=>{const key=registerKey(candidate);return Boolean(key)&&s.results.some(prior=>prior.domain!==candidate.domain&&registerKey(prior)===key);};
   const retain=(result,task)=>{
    if(rejectNamed(task,result))return false;
+   if(criteria.researchPlan?.mode==='deep'){
+    const gap=deepEvidence(task,M.domain,comparisonKey);
+    if(gap){
+     followup(task,{followupUrls:gap.followupUrls,reason:'Verify company activity and location'},gap.pages);
+     finishTask(task,'Deep Research needs a second readable page from the company website.','needs_evidence','second_source');
+     return false;
+    }
+   }
    if(scoutEnabled&&scoutProductionConflict(criteria,result,[...(task.context||[]),task.page])){
     finishTask(task,'The cited page also attributes production to an outside supplier. Own production remains unconfirmed.','needs_evidence','contradictory_production');
     return false;
@@ -421,6 +431,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    await checkpoint('incomplete');return [row.id];
   }
   const atAllowance=()=>!criteria.runToTarget&&s.operations>=s.allowance;
+  env=listEnvironment(env,criteria.researchPlan,s);
   const mainResearcher=!services.search&&!criteria.taskId?(await dossierSettings(env,row.workspace_id)).primary_provider:null;
   s.mainResearcher=mainResearcher||null;
   let lastOperation=null,operationEvents=[];

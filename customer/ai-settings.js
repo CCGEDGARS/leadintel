@@ -40,6 +40,8 @@ function workspace(){return bridge()?.workspace||null;}
 function signedIn(){return Boolean(bridge()?.session?.authenticated&&workspace()?.id);}
 function settingsDrawerOpen(){const drawer=document.getElementById('ai-settings-drawer');return Boolean(drawer&&!drawer.hidden);}
 function unmountCredentialControls(){
+  const panel=document.getElementById('company-research-settings');
+  if(panel){delete panel.dataset.draft;panel.replaceChildren();}
   document.getElementById('ai-provider-grid')?.replaceChildren();
   document.querySelectorAll('[data-service-extension="1"]').forEach(node=>node.remove());
 }
@@ -64,7 +66,7 @@ function providerSaveConfirmation({name,model,configured,hasMain}){
 function toast(message){const node=document.getElementById('toast');if(!node)return;node.textContent=message;node.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>node.classList.remove('show'),2800);}
 function injectCss(){
   if(document.querySelector('link[data-leadintel-asset="ai-settings-css"]'))return;
-  const link=document.createElement('link');link.rel='stylesheet';link.href=`ai-settings.css?v=${SETTINGS_VERSION}&tool-links=20261011-v1&alert-colours=20261011-v1&uniform-actions=20261012-v1&account-layout=20261012-v1`;link.dataset.leadintelAsset='ai-settings-css';document.head.appendChild(link);
+  const link=document.createElement('link');link.rel='stylesheet';link.href=`ai-settings.css?research-modes=1&v=${SETTINGS_VERSION}&tool-links=20261011-v1&alert-colours=20261011-v1&uniform-actions=20261012-v1&account-layout=20261012-v1`;link.dataset.leadintelAsset='ai-settings-css';document.head.appendChild(link);
 }
 function injectUi(){
   injectCss();
@@ -280,7 +282,10 @@ function render(){
   const grid=document.getElementById('ai-provider-grid');if(!grid)return;
   if(!settingsDrawerOpen()){unmountCredentialControls();return;}
   renderActiveToolsSummary();
-  const researchHost=document.getElementById('company-research-settings');if(researchHost)researchHost.innerHTML=window.LeadIntelCompanyDossierUi?.settingsHtml([...status.providers,{provider:'perplexity',configured:perplexityResearchReady()}],status.research_settings||{},!signedIn()||!isOwner())||'';
+  const researchHost=document.getElementById('company-research-settings');
+  const draft=researchHost?.dataset.draft===settingsContext()&&isOwner()&&!status.research_settings?.unavailable;
+  if(researchHost&&!draft)researchHost.innerHTML=window.LeadIntelCompanyDossierUi?.settingsHtml([...status.providers,{provider:'perplexity',configured:perplexityResearchReady()}],status.research_settings||{},!statusKnown||!signedIn()||!isOwner())||'';
+  researchNotice();
   // A re-render must not erase a key someone typed or pasted into another card
   // while a save was running: carry unsaved input values across the rebuild.
   const unsavedKeys={};for(const input of grid.querySelectorAll('[data-ai-key]'))if(input.value)unsavedKeys[input.getAttribute('data-ai-key')]=input.value;
@@ -288,11 +293,45 @@ function render(){
   for(const [provider,value] of Object.entries(unsavedKeys)){const input=grid.querySelector(`[data-ai-key="${provider}"]`);if(input)input.value=value;}
   renderIntegrationMonitoring();
 }
+// A recommendation never starts a report or overrides a reviewed choice.
+window.LeadIntelResearchMode=()=>settingsCurrent(observedContext)&&statusKnown?status.research_settings?.researchPlan?.mode:'';
+function researchNotice(){
+ const note=document.getElementById('ri-note');
+ if(!note)return;
+ const economy=document.querySelector('[name="ri-mode"]:checked')?.value==='economy';
+ const amount=document.getElementById('ri-checkpoint')?.value||(economy?1:5);
+ note.textContent=document.getElementById('full-research-policy')?.value==='free_only'
+  ?'Free only is on. Metered scans, company lists and full buyer research remain blocked in every mode.'
+  :'Starting AI checkpoint $'+amount+'. Additional $5 steps need approval. Separate provider charges can apply.';
+}
+document.addEventListener('change',event=>{
+ const host=event.target.closest?.('#company-research-settings');
+ if(host){host.dataset.draft=settingsContext();researchNotice();}
+});
 async function saveDossierSettings(event){
  const button=event.target.closest('#save-dossier-settings');if(!button||button.disabled)return;
  const originContext=settingsContext(),primary=document.getElementById('dossier-main-provider')?.value||'',secondary=document.getElementById('dossier-second-provider')?.value||'';
+ const panel=button.closest('.company-dossier-settings');
+ const researchPlan={mode:panel.querySelector('[name="ri-mode"]:checked').value,
+  checkpoint:Number(panel.querySelector('#ri-checkpoint').value)||null,
+  paused:Array.from(panel.querySelectorAll('[data-ri-source]:not(:checked)'),el=>el.dataset.riSource),
+  revision:panel.dataset.researchRevision};
  if(primary&&primary===secondary){toast('Choose a different second researcher.');return;}button.disabled=true;
- try{const {response,payload}=await api('/api/integrations/ai/research-settings',{method:'PUT',body:JSON.stringify({primary,secondary,fullResearchPolicy:document.getElementById('full-research-policy')?.value||'ask'})});if(!settingsCurrent(originContext))return;if(!response.ok)throw Error(payload.error||'Research settings could not be saved');status.research_settings=payload;render();window.dispatchEvent(new CustomEvent('leadintel:research-policy-saved',{detail:{workspaceId:workspace()?.id,policy:payload.full_research_policy,settings:payload}}));toast('Researcher settings saved');}catch(error){if(settingsCurrent(originContext)){toast(error.message);button.disabled=false;}}
+ panel.inert=true;
+ try{
+  const fullResearchPolicy=panel.querySelector('#full-research-policy').value;
+  const {response,payload}=await api('/api/integrations/ai/research-settings',{method:'PUT',body:JSON.stringify({primary,secondary,researchPlan,fullResearchPolicy})});
+  if(!settingsCurrent(originContext))return;
+  if(!response.ok||!payload?.saved||!payload.researchPlan?.revision)throw Error(payload.error||'Research settings could not be verified. Reopen Settings.');
+  ++aiStatusGeneration;
+  status.research_settings=payload;
+  if(panel.parentElement)delete panel.parentElement.dataset.draft;
+  render();
+  window.dispatchEvent(new CustomEvent('leadintel:research-policy-saved',{detail:{workspaceId:workspace()?.id,policy:payload.full_research_policy,settings:payload}}));
+  toast('Research settings saved');
+ }catch(error){
+  if(settingsCurrent(originContext)){toast(error.message);button.disabled=false;panel.inert=false;}
+ }
 }
 function handleModelModeChange(event){
   // Model choice is a curated list now; nothing to reveal or hide on change.
@@ -513,7 +552,7 @@ async function refreshStatus(){
     if(!response.ok)throw new Error(payload.error||'Unable to load AI settings');
     // An OK response whose body could not be read (interrupted stream) parses to {}. Keep the
     // status shape every renderer relies on instead of crashing on status.providers.find.
-    if(!Array.isArray(payload?.providers))throw new Error('AI settings could not be read. Retry.');status=payload;statusKnown=true;statusUnavailable='';render();return status;
+    if(!Array.isArray(payload?.providers))throw new Error('AI settings could not be read. Retry.');status=payload;statusKnown=true;statusUnavailable='';render();window.dispatchEvent(new CustomEvent('leadintel:research-mode-loaded'));return status;
   }catch(error){if(!settingsCurrent(originContext)||generation!==aiStatusGeneration)return status;statusUnavailable=String(error.message||error);render();toast(error.message);return status;}
 }
 async function checkApolloStatus(){

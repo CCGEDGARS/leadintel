@@ -82,3 +82,39 @@ test('Apollo multistep diagnostics do not continue under another user context',a
 test('unsubmitted service credentials from an old account cannot be saved by a new user',async()=>{
  const f=fixture('service-settings-extension.js','<div data-service-extension="1"><input data-service-key="firecrawl" value="private-old-user-key"></div>');try{await f.w.testSettings.refreshServiceStatus();switchContext(f.w,'user');await f.w.testSettings.saveService('firecrawl');assert.equal(f.calls.filter(c=>c.options.method==='PUT').length,0);}finally{f.close();}
 });
+test('research mode keeps provider roles and free-only policy across an asynchronous refresh, save and reopen',async()=>{
+ const f=fixture('ai-settings.js'),{w}=f;
+ try{
+  w.LeadIntelCompanyDossierUi=require('../company-dossier-ui.js');
+  const drawer=w.document.getElementById('ai-settings-drawer');drawer.hidden=false;
+  const get=selector=>w.document.querySelector(selector);
+  let saved={primary_provider:'perplexity',secondary_provider:'openai',full_research_policy:'free_only'},writes=0;
+  w.fetch=async(url,params={})=>{
+   if(params.method==='PUT'){
+    const v=JSON.parse(params.body);writes++;
+    assert.equal(v.primary,'perplexity');assert.equal(v.secondary,'openai');assert.equal(v.fullResearchPolicy,'free_only');
+    saved={...saved,saved:true,researchPlan:{...v.researchPlan,revision:'r1'}};return reply(saved);
+   }
+   return reply({role:'owner',providers:[{provider:'openai',configured:true}],research_settings:saved});
+  };
+  await w.testSettings.refreshStatus();
+  assert.equal(get('[name="ri-mode"]:checked').value,'balanced');
+  assert.match(get('#ri-note').textContent,/Free only/);
+  get('[value="deep"][name="ri-mode"]').click();
+  get('[data-ri-source="firecrawl"]').click();
+  get('#ri-checkpoint').value='2';
+  await w.testSettings.refreshStatus();
+  assert.equal(get('[name="ri-mode"]:checked').value,'deep');
+  get('#save-dossier-settings').click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(writes,1);
+  assert.deepEqual(saved.researchPlan.paused,['firecrawl']);
+  await w.testSettings.refreshStatus();
+  assert.equal(get('#ri-checkpoint').value,'2');
+  assert.equal(get('#dossier-main-provider').value,'perplexity');
+  assert.equal(get('[name="ri-mode"]:checked').value,'deep');
+  assert.equal(w.LeadIntelResearchMode(),'deep');
+  switchContext(w,'workspace');
+  assert.equal(w.LeadIntelResearchMode(),'');
+ }finally{f.close();}
+});

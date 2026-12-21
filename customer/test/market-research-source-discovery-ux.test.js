@@ -170,3 +170,19 @@ test('saved research websites are visible and individually removable',()=>{
   assert.match(appSource,/function removeSavedResearchWebsite/);
   assert.match(appSource,/Website removed from research\. Manage scheduled websites in monitoring settings/);
 });
+test('workspace recommendation changes without starting a report or changing a selection',()=>{
+ const dom=new JSDOM('<div class="research-actions"><button id="run-market-research"></button><button id="run-detailed-research"></button><button id="run-market-intelligence"></button></div>',{url:'https://example.test/customer/'});
+ const root=dom.window;
+ try{
+  root.MutationObserver=class{observe(){}};
+  let clicks=0;
+  root.document.addEventListener('click',()=>clicks++);
+  ux.install(root);root.document.dispatchEvent(new root.Event('DOMContentLoaded'));
+  for(const [mode,button] of [['economy','run-market-research'],['balanced','run-detailed-research'],['deep','run-market-intelligence']]){
+   root.LeadIntelResearchMode=()=>mode;
+   root.dispatchEvent(new root.Event('leadintel:research-policy-saved'));
+   assert.deepEqual([...root.document.querySelectorAll('.research-mode-badge')].map(e=>e.closest('button').id),[button]);
+  }
+  assert.equal(clicks,0);
+ }finally{root.close();}
+});

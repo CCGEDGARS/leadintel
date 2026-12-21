@@ -219,7 +219,9 @@
       const descriptionMarkup=`<span>${esc(view.description)}</span><span class="research-mode-source-detail">Up to <strong>${esc(view.evidenceLimit)}</strong> evidence sources. ${esc(view.sourceDetail)}</span>`;
       if(desc.innerHTML!==descriptionMarkup)desc.innerHTML=descriptionMarkup;
       if(!/^Researching…$/i.test(clean(button.textContent))){
-        const badge=view.badge?`<span class="research-mode-badge">${esc(view.badge)}</span>`:"";
+        const preferred={economy:'quick',balanced:'deep',deep:'intelligence'}[root.LeadIntelResearchMode?.()];
+        const recommendation=preferred?(mode===preferred?'Recommended':''):view.badge;
+        const badge=recommendation?`<span class="research-mode-badge">${esc(recommendation)}</span>`:"";
         const markup=`<span class="research-mode-title">${esc(view.label)}</span>${badge}`;
         if(button.innerHTML!==markup)button.innerHTML=markup;
       }
@@ -310,6 +312,8 @@
     const refresh=()=>{suppressLegacySuggestions(root);ensureModeChoices(root);updateStrategyFlow(root);cleanPreResearchCards(root);};
     const start=()=>{
       refresh();
+      for(const event of ['leadintel:research-mode-loaded','leadintel:research-policy-saved','leadintel:workspace-changed'])
+        root.addEventListener(event,()=>ensureModeChoices(root));
       const docObserver=new root.MutationObserver(mutations=>{
         const preview=root.document.getElementById("research-run-preview");
         const opened=mutations.some(mutation=>mutation.type==="attributes"&&mutation.attributeName==="hidden"&&mutation.target===preview&&!preview?.hidden);

@@ -322,6 +322,7 @@ export async function apolloCapabilities(env,workspaceId){
 }
 
 export async function requireWorkspaceServiceCredential(env,workspaceId,provider){
+  if(env.pausedListSources?.includes(provider))throw Object.assign(Error('Source paused for company lists.'),{status:409,code:'SERVICE_NOT_CONFIGURED'});
   const credential=await resolveWorkspaceServiceCredential(env,workspaceId,provider);
   if(credential.source!=='customer'||!credential.configured||!credential.apiKey)throw Object.assign(new Error(`Connect your own ${PROVIDER_NAMES[provider]||provider} API key in Settings. Shared provider billing is disabled.`),{status:409,code:'CUSTOMER_SERVICE_KEY_REQUIRED'});
   return credential;
