@@ -36,9 +36,12 @@ export function scoutWebCost(model,receipt){
 }
 
 export function scoutScope(env,workspaceId){
- return env?.SCOUT_DISCOVERY_MODE==='scout_first'&&typeof workspaceId==='string'&&
-  workspaceId.trim()===workspaceId&&!!workspaceId&&workspaceId!=='*'&&
-  env.SCOUT_DISCOVERY_WORKSPACE===workspaceId&&['auto','openai','perplexity'].includes(env.SCOUT_DISCOVERY_INDEX??'auto');
+ if(env?.SCOUT_DISCOVERY_MODE!=='scout_first'||!['auto','openai','perplexity'].includes(env.SCOUT_DISCOVERY_INDEX??'auto'))return false;
+ if(typeof workspaceId!=='string'||!workspaceId||workspaceId.length>160||workspaceId.trim()!==workspaceId||workspaceId==='*')return false;
+ // No wildcard or implicit rollout. A conflicting configuration fails closed.
+ if(env.SCOUT_DISCOVERY_AUDIENCE!==undefined)
+  return env.SCOUT_DISCOVERY_AUDIENCE==='all_workspaces'&&env.SCOUT_DISCOVERY_WORKSPACE===undefined;
+ return env.SCOUT_DISCOVERY_WORKSPACE===workspaceId;
 }
 export const unresolvedScoutCharge=state=>state.scoutAudit?.stop==='scout_spend_unknown'||
  state.scoutAudit?.receipts?.some(x=>x.billing==='reserved'||x.billing==='unknown')||

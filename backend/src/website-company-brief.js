@@ -1,3 +1,4 @@
+import {scoutBriefPages} from './scout-website.js';
 // Step 2 company brief for a single-company website scan (benchmark: docs/benchmarks/exaco-com-2026-11-30.md).
 // Sequence: homepage already read -> up to three official pages (about/history, team/staff, contact) through the
 // shared page reader (direct first, Firecrawl only for a difficult page) -> one exact-name ownership search
@@ -97,12 +98,25 @@ export function validateBrief(parsed,sources,company){
 
 const parseJson=text=>{const raw=String(text||'');const start=raw.indexOf('{'),end=raw.lastIndexOf('}');if(start<0||end<=start)return null;try{return JSON.parse(raw.slice(start,end+1));}catch{return null;}};
 
-export async function buildCompanyBrief(env,workspaceId,{company,homepage,metered,ai,signal,services={}}){
+export async function buildCompanyBrief(env,workspaceId,{company,homepage,metered,ai,signal,scout,services={}}){
  const started=Date.now(),budget=AbortSignal.any([signal,AbortSignal.timeout(services.timeoutMs||32000)]),receipts=[],gaps=[];
- const read=services.read||((url,options)=>metered?readPublicBuyerPage(env,workspaceId,url,{...options,totalTimeoutMs:12000,purpose:'website_contacts'}):fetchDirectPublicPage(url,{signal:options.signal}));
- const urls=briefPageCandidates(homepage.url,homepage.links,company.domain);
+ const read=scout?.read||services.read||((url,options)=>metered?readPublicBuyerPage(env,workspaceId,url,{...options,totalTimeoutMs:12000,purpose:'website_contacts'}):fetchDirectPublicPage(url,{signal:options.signal}));
+ const standard=briefPageCandidates(homepage.url,homepage.links,company.domain);
+ const urls=scout?scoutBriefPages(homepage,standard,scout.allowed):standard;
  const [pages,search]=await Promise.all([
-  Promise.all(urls.map(async url=>{try{const raw=await read(url,{signal:budget});const text=String(raw?.data?.markdown||'');receipts.push({provider:raw?.data?.metadata?.source||'direct',operation:'read',url,status:text.trim().length>=40?'succeeded':'empty',results:text.trim().length>=40?1:0});return text.trim().length>=40?{url,text}:null;}catch{receipts.push({provider:'page_reader',operation:'read',url,status:'failed',results:0});return null;}})),
+  Promise.all(urls.map(async url=>{
+   try{
+    // Extra Scout gap links use only the public reader, never a new paid fallback.
+    const raw=await read(url,{signal:budget,...(scout&&!standard.includes(url)?{directOnly:true}:{})});
+    const text=String(raw?.data?.markdown||''),ok=text.trim().length>=40;
+    const source=scout?raw.data.url:url;
+    receipts.push({provider:raw?.scout?.reader||raw?.data?.metadata?.source||'direct',operation:'read',url:source,status:ok?'succeeded':'empty',results:ok?1:0});
+    return ok?{url:source,text}:null;
+   }catch{
+    receipts.push({provider:'page_reader',operation:'read',url,status:'failed',results:0});
+    return null;
+   }
+  })),
   searchOwnership(env,workspaceId,ownershipSearchName(company,[{url:homepage.url,markdown:homepage.text}]),{signal:budget,metered,services})
  ]);
  receipts.push(...search.receipts);

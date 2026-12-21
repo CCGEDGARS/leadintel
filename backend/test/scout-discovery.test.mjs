@@ -53,7 +53,7 @@ async function fixture(t,{keys=['openai','firecrawl'],index='auto',mainResearche
  return {state,search,env,calls,writes,events,route};
 }
 
-test('Scout requires a single exact workspace, enabled mode and a supported index',()=>{
+test('Scoped pilot configuration still requires the exact workspace and supported index',()=>{
  for(const bad of [{},{...allowed,SCOUT_DISCOVERY_MODE:'off'},{...allowed,SCOUT_DISCOVERY_WORKSPACE:'*'},
   {...allowed,SCOUT_DISCOVERY_WORKSPACE:'storage-w2'},{...allowed,SCOUT_DISCOVERY_INDEX:'other'}]){
   assert.equal(scoutScope(bad,workspaceId),false);
@@ -305,14 +305,30 @@ for(const kind of ['search','scrape'])test('local Firecrawl '+kind+' throttle le
  assert.equal(scoutBillingHold(saved),'');
 });
 
-test('the deployed pilot selects only the owner workspace and explicit OpenAI index',async()=>{
+test('production enables Scout for all concrete workspace IDs with a reversible server switch',async()=>{
  const config=await (await import('node:fs/promises')).readFile(new URL('../wrangler.toml',import.meta.url),'utf8');
- const vars=Object.fromEntries([...config.split('[vars]')[1].split(/^\[/m)[0].matchAll(/^(SCOUT_DISCOVERY_\w+) = "([^"]+)"$/gm)].map(([,k,v])=>[k,v]));
+ const vars=Object.fromEntries([...config.split('[vars]')[1].split(/^\[/m)[0].matchAll(/^(SCOUT_\w+) = "([^"]+)"$/gm)].map(([,k,v])=>[k,v]));
  assert.equal(vars.SCOUT_DISCOVERY_INDEX,'openai');
- assert.equal(vars.SCOUT_DISCOVERY_WORKSPACE,'edgars-latvia');
- assert.ok(['off','scout_first'].includes(vars.SCOUT_DISCOVERY_MODE));
- assert.equal(scoutScope(vars,'edgars-latvia'),vars.SCOUT_DISCOVERY_MODE==='scout_first');
- for(const id of ['edgars-latvia-test','EDGARS-LATVIA','edgars-latvia ','other','*',''])assert.equal(scoutScope(vars,id),false);
+ assert.equal(vars.SCOUT_DISCOVERY_AUDIENCE,'all_workspaces');
+ assert.equal(vars.SCOUT_WEBSITE_SCAN,'on');
+ for(const id of ['edgars-latvia','storage-w2','other']){
+  assert.equal(scoutScope(vars,id),true);
+  assert.equal(scoutScope({...vars,SCOUT_DISCOVERY_MODE:'off'},id),false);
+  assert.equal(scoutScope({...vars,SCOUT_DISCOVERY_AUDIENCE:'typo'},id),false);
+ }
+ for(const id of [null,undefined,'','*',' id','id ','a'.repeat(161)])assert.equal(scoutScope(vars,id),false);
+});
+test('all-workspace Scout cannot borrow another customer’s search keys or spend',async t=>{
+ const f=await fixture(t);
+ delete f.env.SCOUT_DISCOVERY_WORKSPACE;
+ f.env.SCOUT_DISCOVERY_AUDIENCE='all_workspaces';
+ const state={results:[]};
+ const second=createScoutDiscovery({env:f.env,workspaceId:'storage-w2',state,guard:async()=>{},checkpoint:async()=>{}});
+ assert.deepEqual(await second.search(query,{primary:true,remaining:2,receipt:{id:1},observe:()=>{},signal:AbortSignal.timeout(6000)}),[]);
+ assert.deepEqual(f.calls,[]);
+ assert.equal(state.scoutAudit.receipts.length,0);
+ assert.equal((await f.search()).length,1);
+ assert.deepEqual(count(f.calls),['openai']);
 });
 for(const status of [402,429])test('an upstream Firecrawl '+status+' still blocks further dispatch',async t=>{
  const f=await fixture(t,{keys:['firecrawl'],api:{firecrawl:status}});
