@@ -269,7 +269,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    if(input.shortlistOnly&&D.canonicalDomain(actual)===candidate.domain)links=[...new Set([...publishedDirectoryLinks({...page,url:actual},candidate.domain),...links])];
    return sourceProjection({url:actual,markdown:text,links:links.slice(0,100),metadata:{sourceURL:actual,statusCode:200,source:page.metadata?.source||'unknown'},researchTrace:page.researchTrace||raw.researchTrace||[],sourceRead:true,extractedAt:new Date().toISOString(),readerVersion:PAGE_READER_VERSION},url);
   });
-  const read=scoutBuyer?async url=>readProjection(await readTask(url),url):readTask;
+  const read=scoutBuyer?async url=>{
+   const page=await readTask(url);
+   return page.reused&&page.navigationOnly&&page.scoutHold&&page.sourceRead===false?page:readProjection(page,url);
+  }:readTask;
   const officialRead=directoryPass?async url=>officialNavigation(await read(url)):read;
   const allRows=async()=>{
    // Read bodies own factual attribution. A large search index must not evict
@@ -473,7 +476,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       seedUrls.push(...result.value.filter(hit=>D.canonicalDomain(hit.url)===candidate.domain).slice(0,2).map(hit=>hit.url));
      }
     }
-    await D.runOfficialContactResearch(candidate,{rows,search,readPage:officialRead,signal:controller.signal,guard,peopleFirst:peopleFirst&&!nativeDirectory,siteOnly:siteOnly||decisionMakers||directoryPass,force:false,...(decisionMakers?{maxPages:8}:{}),maxDurationMs:Math.min(remaining,decisionMakers?35000:180000),seedUrls,onCheckpoint:({rows:checkpointRows})=>{if(checkpointRows.some(r=>r.sourceRead&&r.markdown&&parsedBodies.get(r.url)!==r.markdown)){acquiredRows=checkpointRows.filter(r=>r.sourceRead);acquirePeople();}}});acquiredRows=(await allRows()).filter(r=>r.sourceRead===true);acquirePeople();
+    await D.runOfficialContactResearch(candidate,{rows,search,readPage:officialRead,signal:controller.signal,guard,peopleFirst:peopleFirst&&!nativeDirectory,siteOnly:siteOnly||decisionMakers,force:false,...(decisionMakers?{maxPages:8}:{}),maxDurationMs:Math.min(remaining,decisionMakers?35000:180000),seedUrls,onCheckpoint:({rows:checkpointRows})=>{if(checkpointRows.some(r=>r.sourceRead&&r.markdown&&parsedBodies.get(r.url)!==r.markdown)){acquiredRows=checkpointRows.filter(r=>r.sourceRead);acquirePeople();}}});acquiredRows=(await allRows()).filter(r=>r.sourceRead===true);acquirePeople();
     if(directoryPass){
      let evidence=await allRows();
      // Try one native directory route on Swedish sites where English defaults
@@ -484,7 +487,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       try{await read(local);}catch(error){if(sliceEnds(error)||error.code==='UNCERTAIN_DISPATCH')throw error;}
       evidence=await allRows();acquiredRows=evidence.filter(r=>r.sourceRead);acquirePeople();
      }
-     if(mayRecover(input,evidence,relevantScoutCount(candidate,acquiredRows))){
+     if(mayRecover(input,evidence,relevantScoutCount(candidate,acquiredRows))&&!controller.signal.aborted){
       const query=recoveryQuery(candidate);
       // One durable, search-only Firecrawl request. Search snippets cannot
       // become identities. Only the two first-party page reads may add facts.
@@ -503,7 +506,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       if(missing.length){acquiredRows=(await allRows()).filter(r=>r.sourceRead);acquirePeople();}
      }
     }
-    if(directoryPass||siteOnly||decisionMakers||D.officialContactCoveragePassed(candidate)||Number(phaseRuns)>=2&&!changed)phase=nextPhase[phase];
+    if(siteOnly||decisionMakers||D.officialContactCoveragePassed(candidate)||Number(phaseRuns)>=2&&!changed)phase=nextPhase[phase];
    }else if(phase==='dossier'){
     if(candidate.buyerDiscovery?.companyDossier?.status==='complete'){phase=nextPhase[phase];}
     else if(phaseMs>=phaseBudget.dossier){diagnostics.push({phase,reason:'Company research time limit reached; continuing buyer checks with saved evidence',at:new Date().toISOString()});phase=nextPhase[phase];}
