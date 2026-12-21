@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-21 — Norway buyer directories
+
+Prioritize published Norwegian staff links. Keep mixed-employer role categories and links separate from people and channel evidence. Allow one queued employer contact page for a name-only homepage within existing page limits. Preserve a separate numeric-link check and the original score. [PR #1376](https://github.com/CCGEDGARS/leadintel/pull/1376)
+
 ## 2026-12-21 — [Scope Scout to one authorized workspace](project-state/2026-12-18-scout-shadow-integration.md)
 
 Proposed successor to [#1363](https://github.com/CCGEDGARS/leadintel/pull/1363). Use a local plan and an independently configured first index, with metered Firecrawl recovery for missing coverage only. Keep the ordinary path as rollback. Keep the first-party dossier scope separate from broader research and request exclusions only on a partial list’s recovery search. This change carries no opt-in. Before publishing, coordinate overlapping Companies code with #1362, #1318 and #1054, Buyers code with #1108 and #1021, and shared logs with #1350 and #1351. Keep their changes separate and recheck main before merge.

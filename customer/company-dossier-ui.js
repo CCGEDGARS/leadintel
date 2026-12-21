@@ -143,7 +143,15 @@ function render(candidate,context={}){
   });
   return sources.length?'<li>'+esc(row.name)+' · '+esc(row.title)+' · '+(row.status==='corroborated'&&sources.length>1?'Corroborated':'Unconfirmed')+'<br>'+sources.join(' · ')+'</li>':'';
  }).join('');
- return body+'<details class="company-dossier"><summary>External sources · '+(items?review.items.length+' to review':review.failed?'Incomplete':'No matches')+'</summary>'+
+ const directories=(Array.isArray(review.directories)?review.directories:[]).slice(0,3).flatMap(row=>{
+  try{
+   const u=new URL(row.url);
+   if(u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash||!D.url(u.href)||D.domain(u.href)!==candidate.domain)return [];
+   const roles=['procurement','operations','projects'].filter(k=>Array.isArray(row.functions)&&row.functions.includes(k));
+   return roles.length?['<p><a target="_blank" rel="noopener noreferrer" href="'+esc(u.href)+'">Review staff directory · '+roles.join(', ')+'</a> · Multiple employers listed. Check the employing company before adding anyone.</p>']:[];
+  }catch{return [];}
+ }).join('');
+ return body+directories+'<details class="company-dossier"><summary>External sources · '+(items?review.items.length+' to review':review.failed?'Incomplete':'No matches')+'</summary>'+
   (review.failed?'<p>Some public sources were unavailable.</p>':'')+
   (items?'<p>Check current employment and responsibility before using these leads. They are excluded from outreach.</p><ul>'+items+'</ul>':'')+'</details>';
 }

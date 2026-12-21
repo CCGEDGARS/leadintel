@@ -3720,7 +3720,15 @@
       });
       return sources.length?[{name:clean(row.name).slice(0,90),title:clean(row.title).slice(0,90),status:row.status==='corroborated'&&sources.length>1?'corroborated':'unconfirmed',sources}]:[];
     });
-    return {scoutReview:{company:clean(value.company),domain,market:clean(value.market),searches:count(value.searches),reads:count(value.reads),failed:count(value.failed),items}};
+    const directories=(Array.isArray(value.directories)?value.directories:[]).slice(0,3).flatMap(row=>{
+      try{
+        const u=new URL(row.url);
+        if(u.protocol!=='https:'||u.port||u.username||u.password||u.search||u.hash||u.href.length>350||canonicalDomain(u.href)!==domain)return [];
+        const functions=['procurement','operations','projects'].filter(k=>Array.isArray(row.functions)&&row.functions.includes(k));
+        return functions.length?[{url:u.href,functions}]:[];
+      }catch{return [];}
+    });
+    return {scoutReview:{...(directories.length?{directories}:{}),company:clean(value.company),domain,market:clean(value.market),searches:count(value.searches),reads:count(value.reads),failed:count(value.failed),items}};
   }
   function normalizeBuyerDiscovery(value={},domain=""){
     // Keep only the providers and fields a run actually recorded. Expanding a short
@@ -4198,7 +4206,8 @@
         const u=new URL(link.url);if(/\.(?:jpg|jpeg|png|svg|zip|mp4|woff2?)(?:$|\?)/i.test(u.pathname)||unsupportedBuyerContactSource(link.url)||/typeform\.com|forms\.monday\.com/.test(u.hostname))continue;
         // Navigation serves the contact objective, not an exhaustive site crawl.
         // Targeted searches and retained-person seeds enter independently below.
-        if(!contactNavigation(link.url,link.label))continue;
+        const localStaff=scoutWindow&&official(link.url)&&/\/(?:tilsette|medarbeidere|medarbeidarar|kontaktpersoner|kontaktpersonar|(?:vare|vaare)-ansatte)\/?$/i.test(u.pathname);
+        if(!localStaff&&!contactNavigation(link.url,link.label))continue;
         if(official(link.url))add(link.url);
         else if(contactDestination(link.url,link.label))add(link.url,{url:link.url,kind:'company_linked',linkedFrom:row.url,linkQuote:'['+(link.label||'Company-linked document')+']('+link.url+')'});
       }

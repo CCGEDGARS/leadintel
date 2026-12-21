@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-21 — Norway buyer directories
+
+A general contact link could consume the last read before a Norwegian staff directory. A split linked logo triggered an employer conflict, and an adjacent telephone number could pass as a title. Three relevant names could also end research with no direct channel. The fixed replay independently rejects numeric WordPress links. See the [Norway investigation](project-state/2026-12-21-scout-norway.md) and scout-norway-directory regression tests.
+
 ## 2026-12-21 — [Check actual first searches and preserve evidence boundaries](project-state/2026-12-18-scout-shadow-integration.md)
 
 A common Firecrawl wrapper hid the first index. A successful reader fixture also missed a group roster, a shared address nested inside a staff card and a billing hold lost on resume. Join the dispatch, list and audit receipts. Refuse uncertain charges and cross-employer contact evidence. Exercise partial and empty searches, access refusals, failed audit writes, rollback and saved Buyer ownership through the signed-in workflow. A second replay found repeated profile links, an old external dossier and a restored result whose review had never finished. Check exact profile cards, the dossier source scope and both completed assessment operations before handoff. The live comparison is still open.

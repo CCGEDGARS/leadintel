@@ -1,9 +1,9 @@
-import {rememberedRoutes,coverageWindow} from './scout-coverage.js';
+import {rememberedRoutes,coverageWindow,contactWindow,directTimeoutOnly} from './scout-coverage.js';
 import {scoutReviewPass} from './scout-review-pass.js';
 import {nativePath,localQueries} from './scout-local-search.js';
 import {scoutPublicCapture} from './scout-primary.js';
 import {scoutScope} from './scout-discovery.js';
-import {directoryRoutes,officialNavigation,mayRecover,recoveryQuery} from './scout-directory.js';
+import {directoryTimeout,readContactDirectory,directoryRoutes,officialNavigation,mayRecover,recoveryQuery} from './scout-directory.js';
 import {rankScoutStaff,relevantScoutCount,scoutEmployerPage,scoutAllowedPage,retainScoutBuyers} from './scout-buyer-evidence.js';
 import {documentReceiptText,reviewShortlistDocuments} from './shortlist-documents.js';
 import {PRUNED_TASK_BODY,TASK_BODY_SQL} from './buyer-task-retention.js';
@@ -135,10 +135,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const scopedWrite=async(build,checkpoint=false)=>{for(let attempt=0;attempt<3;attempt++){const args=await current(checkpoint),result=await build(args).run();if(result.meta.changes)return result;}throw lost();};
   let fastEvidence=null;
   const inflightTasks=new Map(),contactTasks=new Set();
-  const holds=new Map();
+  const holds=new Map(),mixedRoutes=new Map();
   const hold=(reason,url)=>{if(!holds.has(reason))holds.set(reason,new Set());holds.get(reason).add(url);};
   const sourceProjection=(value,requested)=>D.buyerSourceReadLocation(candidate,requested,value)?{...restoreDirectHeadings(value),sourceRead:true}:{url:value.url,metadata:{sourceURL:value.metadata?.sourceURL,url:value.metadata?.url,statusCode:value.metadata?.statusCode},sourceRead:false};
-  const readProjection=(value,requested)=>scoutBuyer?scoutAllowedPage(value.scoutHold?value:sourceProjection(value,requested),candidate,hold):sourceProjection(value,requested);
+  const readProjection=(value,requested)=>scoutBuyer?scoutAllowedPage(value.scoutHold?value:sourceProjection(value,requested),candidate,hold,directoryPass?route=>mixedRoutes.set(route.url,route):null):sourceProjection(value,requested);
   // Full research keeps a metered dispatch whose outcome is unknown and never sends it again.
   const retainsDispatch=value=>Boolean(input.fullResearch)&&!value.startsWith('Apollo people search')&&!value.startsWith('Free public index');
   const ownHtmlPage=value=>{try{const url=new URL(String(value));return D.companyIdentityDomain(url.href)===D.companyIdentityDomain(candidate.domain||row.domain)&&!/\.pdf$/i.test(url.pathname);}catch{return false;}};
@@ -230,7 +230,9 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const readTask=async url=>task('read',C.url(url),async()=>{
    if(scoutBuyer&&!scoutEmployerPage(url,row.domain))return {url,sourceRead:false,scoutHold:'unread_or_external'};
    const reuseScout=!remembered.includes(url)&&scoutBuyer&&env.SCOUT_DISCOVERY_V2==='on'&&candidate.crmId&&!input.recheck&&!input.refresh&&!input.paidResearch;
-   if(input.websiteScanId||reuseScout){
+   const revalidating=directoryPass&&remembered.includes(url)&&/^(norway|norge|no)$/i.test(candidate.market);
+   let previousCapture;
+   if(input.websiteScanId||reuseScout||revalidating){
     // Archive-aware (11 Dec 2026): retention may have moved a still-fresh page into buyer_research_task_archive.
     const receipt=await stmt(env,`SELECT r.result_json FROM (SELECT t.updated_at,${TASK_BODY_SQL} result_json FROM buyer_research_jobs j JOIN buyer_research_tasks t ON t.job_id=j.id
      WHERE j.workspace_id=? AND j.domain=? AND j.id<>? AND json_extract(j.input_json,'$.candidate.crmId')=?
@@ -240,8 +242,12 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     const page=receipt&&parse(receipt.result_json);
     // A page read by an older reader can carry a format today's parsers no longer match (Vesti 11 Dec: one-link cards → phones unattributed).
     if(page?.sourceRead&&(!scoutBuyer||scoutPublicCapture(page,url))&&page.markdown&&page.readerVersion===PAGE_READER_VERSION&&D.buyerSourceReadLocation(candidate,url,page)){
-     observe({provider:'saved',operation:'extract',status:'reused',results:1});
-     return {...page,reused:true,researchTrace:[{provider:'saved',operation:'extract',status:'reused',results:1}]};
+     if(revalidating){
+      if(page.url===url&&scoutPublicCapture(page,url,{recovery:true}))previousCapture=page;
+     }else{
+      observe({provider:'saved',operation:'extract',status:'reused',results:1});
+      return {...page,reused:true,researchTrace:[{provider:'saved',operation:'extract',status:'reused',results:1}]};
+     }
     }
    }
    if(reuseScout){
@@ -255,9 +261,17 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    }
    const contactDocument=Boolean(input.shortlistOnly&&D.canonicalDomain(url)===candidate.domain&&/\.pdf$/i.test(new URL(url).pathname));
    const publisher=scoutBuyer?(next=>scoutEmployerPage(next,row.domain)):undefined;
-   let raw;try{raw=await (services.read||(siteOnly&&!scoutBuyer?((url,signal)=>fetchDirectPublicPage(url,{contactDocument,signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readPublicBuyerPage(env,row.workspace_id,url,{signal,totalTimeoutMs:18000,contactDocument,directTimeoutMs:contactDocument?8000:3000,firecrawlTimeoutMs:12000,preferFirecrawl:!scoutBuyer&&input.fullResearch&&!decisionMakers&&D.canonicalDomain(url)===row.domain,meter:creditMeter,respectPublisherRefusal:scoutBuyer,directPublisher:publisher})))(url,controller.signal);}
+   let raw;try{raw=await (services.read||(siteOnly&&!scoutBuyer?((url,signal)=>fetchDirectPublicPage(url,{contactDocument,signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readPublicBuyerPage(env,row.workspace_id,url,{signal,totalTimeoutMs:18000,contactDocument,directTimeoutMs:contactDocument?8000:directoryPass?directoryTimeout(url,candidate.market):3000,firecrawlTimeoutMs:12000,preferFirecrawl:!scoutBuyer&&input.fullResearch&&!decisionMakers&&D.canonicalDomain(url)===row.domain,meter:creditMeter,respectPublisherRefusal:scoutBuyer,directPublisher:publisher})))(url,controller.signal);}
    catch(error){
     for(const entry of error.researchTrace||[])observe(entry);
+    if(previousCapture&&!controller.signal.aborted&&directTimeoutOnly(error)){
+     await guard();
+     const saved={provider:'saved',operation:'extract',status:'reused',results:1};
+     observe(saved);
+     if(!diagnostics.some(d=>d.code==='scout_prior_timeout'))
+      diagnostics.push({phase,code:'scout_prior_timeout',reason:'Recheck timed out. Retained previously published evidence with its original date.',at:new Date().toISOString()});
+     return {...previousCapture,reused:true,researchTrace:[...(error.researchTrace||[]),saved]};
+    }
     // A direct-only miss is a known outcome. Never turn an ambiguous metered
     // dispatch, lease loss or cancellation into a successful read.
     if(scoutBuyer&&!controller.signal.aborted&&['SCOUT_SOURCE_REFUSED','SCOUT_NO_PAGE'].includes(error.code))
@@ -492,14 +506,20 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       seedUrls.push(...result.value.filter(hit=>D.canonicalDomain(hit.url)===candidate.domain).slice(0,2).map(hit=>hit.url));
      }
     }
+    let extraContactRead=false;
     await D.runOfficialContactResearch(candidate,{rows,search,readPage:officialRead,
-     scoutWindow:directoryPass?pending=>coverageWindow(pending,relevantScoutCount(candidate,acquiredRows),gapPlan()):null,
+     scoutWindow:directoryPass?pending=>{
+      const size=coverageWindow(pending,relevantScoutCount(candidate,acquiredRows),gapPlan());
+      if(size||extraContactRead)return size;
+      extraContactRead=true;
+      return contactWindow(candidate,acquiredRows,pending);
+     }:null,
      signal:controller.signal,guard,peopleFirst:peopleFirst&&!nativeDirectory,siteOnly:siteOnly||decisionMakers,force:false,...(decisionMakers?{maxPages:8}:{}),maxDurationMs:Math.min(remaining,decisionMakers?35000:180000),seedUrls,onCheckpoint:({rows:checkpointRows})=>{if(checkpointRows.some(r=>r.sourceRead&&r.markdown&&parsedBodies.get(r.url)!==r.markdown)){acquiredRows=checkpointRows.filter(r=>r.sourceRead);acquirePeople();}}});acquiredRows=(await allRows()).filter(r=>r.sourceRead===true);acquirePeople();
     if(directoryPass){
      let evidence=await allRows();
      // Try one native directory route on supported sites where English defaults
      // failed. No alternative host or paid extraction for a refused publisher.
-     if(nativeDirectory&&!evidence.some(p=>p.scoutHold==='publisher_refused'||/\/(?:kontakt(?:a-oss|-oss|-os)?|contact|yhteystiedot)\/?$/i.test(p.url||''))&&
+     if(nativeDirectory&&!evidence.some(p=>p.scoutHold==='publisher_refused'||readContactDirectory(p))&&
         relevantScoutCount(candidate,acquiredRows)<3){
       const local=new URL(nativeDirectory,C.url(candidate.website)||'https://'+candidate.domain+'/').href;
       try{await read(local);}catch(error){if(sliceEnds(error)||error.code==='UNCERTAIN_DISPATCH')throw error;}
@@ -534,6 +554,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       const count=relevantScoutCount(candidate,acquiredRows);
       const review=await scoutReviewPass({...candidate,missingFunctions:gapPlan(),readLimit:count===0?3:2,searchLimit:count>=2?1:2,buyerRoles:input.roles?.length?input.roles:candidate.buyerRoles},{
        task,signal:controller.signal,interrupt:sliceEnds,workspaceId:row.workspace_id,offers:input.profile.priorityOffers,publicIndex:services.publicIndex,evidence,publications});
+      if(mixedRoutes.size)review.directories=[...mixedRoutes.values()].slice(0,3);
       candidate.buyerDiscovery={...candidate.buyerDiscovery,scoutReview:review};
       if(review.failed&&!diagnostics.some(d=>d.code==='scout_publication_gap'))
        diagnostics.push({phase,code:'scout_publication_gap',reason:'Some public sources were unavailable. Company evidence was retained.',at:new Date().toISOString()});
