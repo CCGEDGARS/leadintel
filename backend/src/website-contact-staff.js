@@ -27,7 +27,7 @@ function nestedStaffCards(page,input){
   const outer=clean(rawOuter.replace(/[*_]/g,'')),inner=clean(rawInner.replace(/[*_]/g,''));
   // Some Danish contact grids put the job title above a subordinate name.
   // Limit this layout to explicit titles on directory pages, not section headings.
-  const roleFirst=page.scoutFirstParty===true&&directory&&/^(?:indkøbschef|indkøbsleder|tilbudsansvarlig|tilbudsberegner|projektleder|projektchef|produktionschef|værkfører|salgschef|(?:adm\.?\s+)?direktør)$/iu.test(outer);
+  const roleFirst=page.scoutFirstParty===true&&directory&&/^(?:inköpschef|inköpsansvarig|projektledare|verkstadschef|arbetschef|indkøbschef|indkøbsleder|tilbudsansvarlig|tilbudsberegner|projektleder|projektchef|produktionschef|værkfører|salgschef|(?:adm\.?\s+)?direktør)$/iu.test(outer);
   const [name,title]=roleFirst?[inner,outer]:[outer,inner];
   if(innerLevel.length<=outerLevel.length||!/^\p{Lu}[\p{L}’'.-]+(?:\s+[\p{L}’'.-]+){1,4}$/u.test(name)||!D.isIndependentContactPerson({name,title})||/^(?:contact|kontakt|our |about |company |general |ledelse|management|team\b)/i.test(name))continue;
   const knownRole=/\b(?:manager|president|engineer|director|coordinator|chief|head|founder|officer|CEO|CFO|COO)\b|direktør|direktör|chef\b|sjef\b|leder\b|ansvarlig\b|ansvarig\b|værkfører|verkmester|förman|formann|bogholder|administration|designer/i.test(title);

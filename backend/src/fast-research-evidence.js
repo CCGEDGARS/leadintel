@@ -35,7 +35,7 @@ export async function savedFastResearch(env,workspaceId,candidate,now=Date.now()
 
 // Company discovery may only know the domain yet. Reuse an exact official
 // page from a still-current CRM company, then apply the list's own fit checks.
-export async function fastCompanyPage(env,workspaceId,url,domain){
+export async function fastCompanyPage(env,workspaceId,url,domain,crmId='',company=''){
  const receipt=await env.DB.prepare(`SELECT json_extract(t.value,'$.result') AS page
   FROM crm_companies c JOIN website_contact_jobs j ON j.workspace_id=c.workspace_id AND j.company_id=c.id,
   json_each(j.state_json,'$.tasks') t
@@ -43,8 +43,8 @@ export async function fastCompanyPage(env,workspaceId,url,domain){
   AND json_extract(j.input_json,'$.company')=c.company_name AND json_extract(j.input_json,'$.domain')=c.normalized_domain
   AND json_extract(j.input_json,'$.managementLimit')>0 AND json_extract(t.value,'$.kind')='read'
   AND json_extract(t.value,'$.status')='complete' AND NOT COALESCE(json_extract(t.value,'$.archived'),0)
-  AND json_extract(t.value,'$.value')=? AND datetime(json_extract(t.value,'$.checkedAt')) BETWEEN datetime('now','-30 days') AND datetime('now')
-  ORDER BY j.rowid DESC LIMIT 1`).bind(workspaceId,domain,url).first();
+  AND (?='' OR (c.id=? AND c.company_name=?)) AND json_extract(t.value,'$.value')=? AND datetime(json_extract(t.value,'$.checkedAt')) BETWEEN datetime('now','-30 days') AND datetime('now')
+  ORDER BY j.rowid DESC LIMIT 1`).bind(workspaceId,domain,crmId,crmId,company,url).first();
  if(!receipt?.page)return null;
  const page=JSON.parse(receipt.page);
  const age=Date.now()-Date.parse(page.extractedAt);

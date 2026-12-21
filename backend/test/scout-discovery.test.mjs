@@ -10,7 +10,7 @@ const allowed={SCOUT_DISCOVERY_MODE:'scout_first',SCOUT_DISCOVERY_WORKSPACE:work
 const query='tillverkare produktionsutrustning Sverige';
 const direct='https://maker.example/produktion',social='https://www.linkedin.com/company/example';
 const count=items=>items.map(x=>x.provider);
-async function fixture(t,{keys=['openai','firecrawl'],index='auto',mainResearcher,cap=5000000,writeError=false,api={}}={}){
+async function fixture(t,{keys=['openai','firecrawl'],index='auto',mainResearcher,cap=5000000,writeError=false,api={},v2=false}={}){
  const env={DB:storageDb(),...allowed,SCOUT_DISCOVERY_INDEX:index,OAUTH_TOKEN_ENCRYPTION_KEY:Buffer.alloc(32,14).toString('base64')};
  const state={results:[],reasoningSpend:{used:0,limit:cap}},calls=[],events=[],writes=[],before=globalThis.fetch;
  t.after(()=>{globalThis.fetch=before;env.DB.raw.close();});
@@ -48,6 +48,7 @@ async function fixture(t,{keys=['openai','firecrawl'],index='auto',mainResearche
   if(writeError&&state.scoutAudit.receipts.some(x=>x.billing==='recorded'))throw Error('Simulated ledger write failure');
   writes.push(structuredClone(state));
  };
+ if(v2)env.SCOUT_DISCOVERY_V2='on';
  const route=createScoutDiscovery({env,workspaceId,state,guard:async()=>{},checkpoint,mainResearcher});
  const search=(primary=true,remaining=2,q=query)=>route.search(q,{primary,remaining,receipt:{id:state.scoutAudit?.receipts.length+1||1},signal:AbortSignal.timeout(6000),observe:r=>events.push(r)});
  return {state,search,env,calls,writes,events,route};
@@ -335,4 +336,20 @@ for(const status of [402,429])test('an upstream Firecrawl '+status+' still block
  await assert.rejects(f.search(),{code:'scout_quota'});
  assert.equal(scoutBillingHold(f.writes.at(-1)),'scout_quota');
  assert.equal(f.calls.length,1);
+});
+
+test('v2 uses a single source-only search, prioritizes distinct hosts and reports search cost',async t=>{
+ const many=[...publishers.slice(0,1),'https://maker-0.example/team',...publishers.slice(1)];
+ const {search,calls,state}=await fixture(t,{api:{openai:many},v2:true});
+ const hits=await search(true,10);
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].body.max_output_tokens,512);
+ assert.equal(calls[0].body.max_tool_calls,1);
+ assert.equal(calls[0].body.text,undefined);
+ assert.deepEqual(hits.slice(0,12).map(x=>x.url),publishers);
+ assert.equal(hits[12].url,many[1]);
+ assert.equal(state.scoutAudit.receipts[0].distinctHosts,12);
+ const {scoutRouteProgress}=await import('../src/scout-observations.js');
+ const row=scoutRouteProgress(state).scoutRoute[0];
+ assert.equal(row.searchMicros,10500);assert.ok(row.elapsedMs>=0);assert.equal(row.usable,13);
 });

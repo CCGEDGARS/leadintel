@@ -81,3 +81,17 @@ test('revoking membership during a Scout read prevents CRM and result publicatio
  assert.equal(f.DB.raw.prepare("SELECT count(*) n FROM crm_companies WHERE normalized_domain='northmetal.example'").get().n,0);
  assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM website_scan_requests').get().n,0);
 });
+
+test('v2 reads a local contact link and uses configured Scrapling before metered extraction',async t=>{
+ const f=await setup(t,u=>u.href===home?html('Empty'):u.hostname==='reader.example'?
+  Response.json({success:true,data:{markdown:content,links:[home+'kontakta-northmetal/'],metadata:{title:'North Metal',source:'scrapling-fallback',sourceURL:home,statusCode:200}}}):
+  u.pathname==='/kontakta-northmetal/'?html(content):null);
+ Object.assign(f.env,{SCOUT_DISCOVERY_V2:'on',SCRAPLING_SERVICE_URL:'https://reader.example/read'});
+ const r=await f.scan(),data=await r.json();
+ assert.equal(r.status,200,JSON.stringify(data));
+ assert.equal(data.scout.reader,'scrapling');
+ assert.deepEqual(data.rows[0].brief.sources.map(s=>s.url),[home,home+'kontakta-northmetal/']);
+ assert.ok(!f.calls.some(u=>u.includes('api.firecrawl')));
+ assert.deepEqual(await (await f.scan()).json(),data);
+ assert.equal(f.calls.filter(u=>u.includes('reader.example')).length,1);
+});

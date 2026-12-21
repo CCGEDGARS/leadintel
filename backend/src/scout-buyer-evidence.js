@@ -233,7 +233,7 @@ function publishedChannel(person,pages,field){
 // or a directory. Only fresh, same-employer pages can establish these fields.
 export function retainScoutBuyers(candidate,reads,record){
  const originals=reads.filter(r=>r.scoutFirstParty&&r.sourceRead);
- const pages=new Map(originals.map(r=>[r.url,{...linkedDirectory(r,candidate.domain),inactive:inactiveRoster(r.markdown)}]));
+ const pages=new Map(originals.map(r=>[r.url,{...linkedDirectory(D.directoryHeadings(r,candidate.domain),candidate.domain),inactive:inactiveRoster(r.markdown)}]));
  const checked=people=>(people||[]).flatMap(person=>{
   if(!publishedIdentity(person,candidate,pages)){record?.('role_or_employer_unconfirmed',person.publicNameUrl);return [];}
   const copy={...person};

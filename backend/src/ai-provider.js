@@ -140,11 +140,12 @@ async function openAiRequest(options,fetchImpl){
   return {provider:'openai',model:options.model,text,usage:usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens)};
 }
 
-export async function searchWeb({apiKey,model,query,maxResults=5,purpose='general',signal,fetchImpl=fetch,scoutDiscovery=false}){
+export async function searchWeb({apiKey,model,query,maxResults=5,purpose='general',signal,fetchImpl=fetch,scoutDiscovery=false,sourceOnly=false}){
   // Only a scoped Companies discovery can use the full ten-row page.
   // Ordinary searches keep their eight-result ceiling and tool allowance.
   const limit=scoutDiscovery&&Number.isSafeInteger(maxResults)&&maxResults>8?Math.min(10,maxResults):clampResults(maxResults);
   const options=validatedOptions({provider:'openai',apiKey,model,prompt:query,maxOutputTokens:2400});
+  const compact=scoutDiscovery&&sourceOnly;
   const sourceAccessAudit=purpose==='source_access_audit';
   try{
     const response=await fetchImpl('https://api.openai.com/v1/responses',{
@@ -154,9 +155,11 @@ export async function searchWeb({apiKey,model,query,maxResults=5,purpose='genera
       body:JSON.stringify({
         model:options.model,
         max_tool_calls:scoutDiscovery?1:purpose==='general'?2:4,
-        max_output_tokens:4000,
+        max_output_tokens:compact?512:4000,
         ...(/^gpt-[56]/.test(options.model)?{reasoning:{effort:'low'}}:{}),
-        instructions:scoutDiscovery
+        instructions:compact
+          ?'Search once with the exact query. Seek distinct official company websites showing their own operations. No people, contact details, seeded names or restricted pages. Return only the word done. The application reads search sources directly.'
+          :scoutDiscovery
           ?'Discover official company websites for the supplied local-language industrial search. Use the exact query without seeding names. Prefer different publishers and pages describing their own operations, products and locations. Return URLs observed by the web tool. Summaries are leads only. Do not visit restricted pages or look for people or contact information.'
           :sourceAccessAudit
           ?'Audit the named website or data provider using current primary sources. Find the official service/API pages, data-field documentation, pricing or account requirements when published, terms of use, robots or automation restrictions, privacy/copyright limits, and contact or commercial-access instructions. Distinguish public webpage visibility from authenticated database access and authorised API access. Return only sources actually found, use each source URL exactly, prefer the provider own pages, and do not invent capabilities, access, prices, or URLs.'
@@ -167,7 +170,7 @@ export async function searchWeb({apiKey,model,query,maxResults=5,purpose='genera
           :'Search the public web for current, source-backed commercial signals relevant to the query. Return only results supported by sources you actually found. Use each source URL exactly. Prefer recent, company-specific evidence and do not invent URLs.',
         input:options.prompt,
         tools:[{type:'web_search',...(scoutDiscovery?{search_context_size:'low'}:{})}],tool_choice:'required',include:['web_search_call.action.sources'],
-        text:{format:{type:'json_schema',name:'leadintel_web_signal_results',strict:true,schema:webSearchSchema(limit)}},
+        ...(compact?{}:{text:{format:{type:'json_schema',name:'leadintel_web_signal_results',strict:true,schema:webSearchSchema(limit)}}}),
         store:false
       })
     });
@@ -180,6 +183,15 @@ export async function searchWeb({apiKey,model,query,maxResults=5,purpose='genera
       tools:calls.map(x=>({id:x.id,status:x.status})),input:payload.usage?.input_tokens,output:payload.usage?.output_tokens,
       cacheWrite:payload.usage?.input_tokens_details?.cache_write_tokens??payload.usage?.input_tokens,
       cacheWriteEstimated:payload.usage?.input_tokens_details?.cache_write_tokens==null}:null;
+    if(compact){
+      // Only a completed search action can nominate a page. Never promote message citations.
+      const actions=calls.filter(c=>c.status==='completed'&&c.action?.type==='search')
+        .map(({type,action})=>({type,action}));
+      const hits=openAiSearchSources({output:actions}).slice(0,40);
+      return {provider:'openai',model:options.model,webReceipt,web_search:actions.length>0,
+        results:hits.map(({url,title})=>({url,title,description:'',date:''})),sources:hits,
+        usage:usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens)};
+    }
     try{results=parseStructuredWebResults(payload,sources,limit);}
     catch(error){
       if(!scoutDiscovery&&(!sources.length||!['OpenAI returned no text','OpenAI returned invalid structured web search output'].includes(error.message)))throw error;

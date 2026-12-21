@@ -735,7 +735,9 @@
     const name=fc?(lv?'Firecrawl rezerves meklēšana':'Firecrawl fallback'):'Scout ('+(r.provider==='openai'?'OpenAI':'Perplexity')+')';
     const outcome=r.status==='succeeded'?(lv?'Atbilstības ':'Qualified ')+r.kept:labels[r.status]||labels.unknown;
     const credit=Number.isSafeInteger(r.credits)?' · '+r.credits+(lv?' uzrādīti kredīti':' reported credits'):'';
-    return esc(name+' · '+outcome+credit);
+    const elapsed=Number.isSafeInteger(r.elapsedMs)?' · '+(r.elapsedMs/1000).toFixed(2)+' s · '+r.usable+(lv?' avoti':' sources'):'';
+    const cost=Number.isSafeInteger(r.searchMicros)?(lv?' · meklēšana ≈ $':' · search ≈ $')+(r.searchMicros/1e6).toFixed(4):'';
+    return esc(name+' · '+outcome+credit+elapsed+cost);
    });
    if(l.progress.scoutUnavailable)parts.unshift(lv?'Scout meklēšanas pakalpojums nav pieejams':'Scout search index unavailable');
    return '<p class="people-note" data-cl-scout-route>'+parts.join(' → ')+'</p>';

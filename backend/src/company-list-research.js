@@ -311,8 +311,10 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    if(scoutEnabled)return;
    for(const row of outcome.rows.filter(r=>!r.website).slice(0,15)){const query='"'+row.name+'" official website';if(!s.queries.includes(query))s.queries.push(query);}
   };
+  const v2=scoutEnabled&&env.SCOUT_DISCOVERY_V2==='on';
+  const shortSearchWindow=()=>v2&&!services.search&&windowMs>=30000&&windowMs-(clock()-start)<26000;
   const queueHits=(rows,origin,recoveryFirst=false)=>{
-   for(const hit of rows.slice(0,10)){
+   for(const hit of rows.slice(0,v2&&rows[0]?.searchProvider==='openai'?20:10)){
     const url=M.url(hit.url),key=comparisonKey(url);
     if(scoutEnabled&&!scoutPublisher(url))continue;
     if(scoutEnabled&&key){
@@ -467,7 +469,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    if(scoutRun&&s.scoutAudit?.recoveryConsidered&&s.scoutDeferredRead){
     s.pending.push({...s.scoutDeferredRead,scoutExtract:true});delete s.scoutDeferredRead;
    }
-   return scout?rankScoutSources(rows,scout):rows;
+   return scout?rankScoutSources(rows,scout,{expanded:v2&&rows[0]?.searchProvider==='openai'}):rows;
   };
   const proofEligible=task=>scoutEnabled&&task?.scoutPriorityProof===true&&scoutReadHosts.size>=3&&
    scoutReadHosts.size-(s.scoutProofAtPublishers??0)>=2&&!(s.scoutProofHosts||[]).includes(M.domain(task.url));
@@ -526,6 +528,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    if(scoutEnabled&&s.scoutAudit?.stop)throw error('Search usage needs review. No further work was dispatched.',s.scoutAudit.stop);
    if(scoutEnabled&&['assess','review'].includes(prompt.stage)){
     prompt={...prompt,instructions:prompt.instructions+explicitRoleProof+explicitActivityProof+
+     (v2?' In the fit rationale distinguish an end customer, contractor, potential overflow partner, competitor or distributor by their actual activity. A factory, vacancy, or expansion alone does not prove a capacity shortage or purchasing intent. Quote explicit subcontracting or workforce demand when available. Keep plausible use separate from proven demand.':'')+
      ' Use only the supplied first-party pages for company proof. Original-language quotes must be verbatim. Return at most one followupUrls link for the most important unresolved check. A name, social profile, search excerpt, reseller claim, or directory listing is a lead only.'};
    }
    if(scoutEnabled&&prompt.stage==='plan'&&!s.round&&!s.queries.length){
@@ -1146,7 +1149,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     }catch(e){feedFailed(me,e,()=>{});await checkpoint().catch(cause=>halt({fatal:cause}));}
    };
    const refill=()=>{
-    if(stop||drained||feedDown||localFirst()||(recovering&&s.pending.length))return;
+    if(shortSearchWindow()||stop||drained||feedDown||localFirst()||(recovering&&s.pending.length))return;
     const start=work=>{const run=work().catch(cause=>halt({fatal:cause})).finally(()=>{feeders.delete(run);wake();});feeders.add(run);};
     if(recoveryInFlight)return;
     if(recoverySearchReady()){if(!feeders.size)start(feedSearch);return;}
@@ -1286,6 +1289,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       await checkpoint();
      }
     }else if(s.queryIndex<s.queries.length){
+     if(shortSearchWindow())break;
      const q=s.queries[s.queryIndex],rows=await operation('search',q,(signal,receipt)=>searchPlanned(search,q,signal,receipt));
      queueHits(rows,s.queryIndex<s.searchShares?.length?s.queryIndex:undefined,recoveryFirst);
      if(recoveryFirst)delete s.scoutRecoveryQueryIndex;
