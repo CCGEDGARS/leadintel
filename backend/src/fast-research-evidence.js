@@ -1,3 +1,6 @@
+import {PAGE_READER_VERSION} from './service-integrations.js';
+import {scoutPublicCapture} from './scout-primary.js';
+import {scoutScope} from './scout-discovery.js';
 import {websiteIdentitySupport,websiteNameKey} from './website-contact-evidence.js';
 import {websiteStaffCards,officialStaffRoster,restoreDirectHeadings} from './website-contact-staff.js';
 // Step 2 owns these receipts. Step 4 reads them in place, without copying page
@@ -35,6 +38,31 @@ export async function savedFastResearch(env,workspaceId,candidate,now=Date.now()
 
 // Company discovery may only know the domain yet. Reuse an exact official
 // page from a still-current CRM company, then apply the list's own fit checks.
+// Borrow a completed public buyer read only for an active, unchanged CRM
+// identity. Never promote excerpts, redirects, stale pages or archived bodies.
+async function previousBuyerPage(env,workspaceId,url,domain){
+ const row=await env.DB.prepare(`SELECT t.result_json FROM crm_companies c
+  JOIN buyer_research_jobs j ON j.workspace_id=c.workspace_id AND j.domain=c.normalized_domain
+  JOIN buyer_research_tasks t ON t.job_id=j.id
+  WHERE c.workspace_id=? AND c.normalized_domain=? AND c.deleted_at IS NULL
+  AND c.lifecycle_status NOT IN ('suppressed','archived')
+  AND j.status IN ('complete','needs_review')
+  AND json_extract(j.input_json,'$.candidate.crmId')=c.id
+  AND json_extract(j.input_json,'$.candidate.company')=c.company_name
+  AND t.kind='read' AND t.request_value=? AND t.status='complete'
+  AND t.updated_at>=datetime('now','-30 days')
+  ORDER BY t.updated_at DESC LIMIT 1`).bind(workspaceId,domain,url).first();
+ if(!row?.result_json)return null;
+ let page;try{page=JSON.parse(row.result_json);}catch{return null;}
+ const age=Date.now()-Date.parse(page?.extractedAt);
+ if(!page?.sourceRead||page.archived||page.scoutHold||page.readerVersion!==PAGE_READER_VERSION||
+    !(age>=0&&age<=30*86400000)||page.metadata?.source!=='direct-fallback'||
+    page.url!==url||!scoutPublicCapture(page,url,{recovery:true}))return null;
+ const {markdown,links,metadata,extractedAt,readerVersion}=page;
+ return {data:{url,markdown,links,metadata,extractedAt,readerVersion,sourceRead:true},
+  researchTrace:[{provider:'saved',operation:'extract',status:'reused',results:1}]};
+}
+
 export async function fastCompanyPage(env,workspaceId,url,domain,crmId='',company=''){
  const receipt=await env.DB.prepare(`SELECT json_extract(t.value,'$.result') AS page
   FROM crm_companies c JOIN website_contact_jobs j ON j.workspace_id=c.workspace_id AND j.company_id=c.id,
@@ -45,7 +73,12 @@ export async function fastCompanyPage(env,workspaceId,url,domain,crmId='',compan
   AND json_extract(t.value,'$.status')='complete' AND NOT COALESCE(json_extract(t.value,'$.archived'),0)
   AND (?='' OR (c.id=? AND c.company_name=?)) AND json_extract(t.value,'$.value')=? AND datetime(json_extract(t.value,'$.checkedAt')) BETWEEN datetime('now','-30 days') AND datetime('now')
   ORDER BY j.rowid DESC LIMIT 1`).bind(workspaceId,domain,crmId,crmId,company,url).first();
- if(!receipt?.page)return null;
+ if(!receipt?.page){
+  // The buyer runner already checks its own archive and explicit refresh rules.
+  if(!crmId&&env.SCOUT_DISCOVERY_V2==='on'&&scoutScope(env,workspaceId))
+   return previousBuyerPage(env,workspaceId,url,domain);
+  return null;
+ }
  const page=JSON.parse(receipt.page);
  const age=Date.now()-Date.parse(page.extractedAt);
  return age>=0&&age<=30*86400000&&page.sourceRead&&page.markdown&&!page.archived?{data:page,researchTrace:[{provider:'saved',operation:'extract',status:'reused',results:1}]}:null;

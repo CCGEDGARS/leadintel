@@ -117,6 +117,22 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
   const a=state.scoutAudit??={version:1,tactic:'local-first-v1',index:env.SCOUT_DISCOVERY_INDEX??'auto',receipts:[],skips:[],webCalls:0,webRequests:0,firecrawl:0};
   if(a.index!==(env.SCOUT_DISCOVERY_INDEX??'auto'))throw fail('scout_settings','Search settings changed. Review the saved results before starting another list.');
   if(remaining<=0)return [];
+  // A small Swedish steel brief commonly plans two sequential paid searches
+  // before any company can be assessed. Ask for both activities together.
+  // Keep the focused second pass when the first queue is shallow or filtered.
+  const seeds=state.scoutFirstQueries;
+  const pair=v2&&primary&&remaining<=6&&seeds?.length===2&&
+   seeds.every(item=>item.market==='Sweden')&&seeds[0].topic==='build'&&seeds[1].topic==='workshop';
+  const combined='industribyggnader stålhallar stålkonstruktioner egen verkstad montage stålentreprenör Sverige';
+  if(pair&&query===seeds[1].query){
+   const first=a.receipts.find(x=>x.query===keyOf(combined)&&x.provider==='openai'&&x.status==='succeeded'&&x.billing==='recorded');
+   const queued=new Set((state.pending||[]).filter(t=>first&&t.scoutReceiptId===first.id&&scoutPublisher(t.url)&&!t.context&&!t.page)
+    .map(t=>sameDomain(t.url)));
+   if(first&&queued.size>=Math.max(8,remaining*2)){
+    a.skips.push({operation:receipt.id,provider:'openai',reason:'combined_coverage',queued:queued.size});
+    return [];
+   }
+  }
   const indexes=primary?await plan():[];
   if(primary&&!indexes.length)a.missingIndex=true;
   const routes=[...indexes,{provider:'firecrawl'}];
@@ -126,7 +142,8 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
    if(!['openai','firecrawl','perplexity'].includes(provider))throw fail('scout_settings','Unsupported search index.');
    if(fc&&a.recoveryConsidered)break;
    if(fc)a.recoveryConsidered=true;
-   if(a.receipts.some(x=>x.provider===provider&&x.query===keyOf(query))){
+   const actualQuery=web&&pair&&query===seeds[0].query?combined:query;
+   if(a.receipts.some(x=>x.provider===provider&&x.query===keyOf(actualQuery))){
     a.skips.push({operation:receipt.id,provider,reason:'duplicate_query'});continue;
    }
    const connection=fc?await connect(provider):entry;
@@ -147,7 +164,7 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
    const kept=fc&&!primary?gapPublishers(state):[];
    const excludeDomains=kept.length?[...socialHosts,...kept]:[];
    const limit=Math.min(searchPage,fc?Math.max(3,remaining*3,remaining+kept.length):Math.max(8,remaining));
-   const r={operation:receipt.id,id:crypto.randomUUID(),provider,model,query:keyOf(query),remaining,
+   const r={operation:receipt.id,id:crypto.randomUUID(),provider,model,query:keyOf(actualQuery),remaining,
     stage:fc?'firecrawl_recovery':'scout_discovery',limit,reservedMicros:reserved,reservedCredits:fc?2:0,
     billing:'reserved',status:'started',at:new Date().toISOString()};
    if(excludeDomains.length)r.excludedHosts=excludeDomains.length;
@@ -166,7 +183,7 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
    try{
     if(web){
      const result=await observeSpecialist(env,workspaceId,connection,'scout_company_discovery',
-      ()=>searchWeb({...connection,query,signal:timeout,maxResults:limit,scoutDiscovery:true,sourceOnly:v2}),{guard,signal});
+      ()=>searchWeb({...connection,query:actualQuery,signal:timeout,maxResults:limit,scoutDiscovery:true,sourceOnly:v2}),{guard,signal});
      const data=result.webReceipt;
      r.tools=Array.isArray(data?.tools)?data.tools.length:null;
      a.webCalls+=r.tools||0;

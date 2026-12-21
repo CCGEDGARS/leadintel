@@ -34,14 +34,16 @@ async function runArm(t,mode,probe,{sweden=false,lanes=1,spill=false,emptyPrimar
  const original=globalThis.fetch;
  const unexpected=[],assessed=[],reviewed=[],searches=[],providerCalls=[];
  const target='anchor.example';
+ const companiesByDomain=sweden?{...catalog,[target]:'Anchor Contractor AB'}:catalog;
  const emptyRecovery=probe==='empty-recovery';
  const unreadableRecovery=probe==='unreadable-recovery';
  const partialRecovery=probe==='partial-recovery';
  const linkedRecovery=probe==='linked-recovery'||partialRecovery;
  const capped=probe==='capped-recovery'||emptyRecovery||unreadableRecovery||linkedRecovery, runSettings=capped?{...settings,budget:linkedRecovery?30:18}:{...settings,markets:[country]};
  const weakText='This publication covers gardening and does not provide any evidence of industrial construction.';
- const staff='<h1>Anchor Contractor</h1><h3>' + (sweden?'Inköpschef':'Indkøbschef') + '</h3><h4>Robert Lund</h4>'
+ const staff='<h1>'+companiesByDomain[target]+'</h1><h3>' + (sweden?'Inköpschef':'Indkøbschef') + '</h3><h4>Robert Lund</h4>'
   +'<p>E-mail: <a href="mailto:rl@anchor.example">Skriv til Robert</a></p><p>Telefon: <a href="tel:40130001">40 13 00 01</a></p>'
+  +(sweden?'<footer><p>Copyright Anchor AB 2026</p></footer>':'')
   +(probe==='branch'?'<h3>Diana West</h3><h4>Head of Procurement, UK</h4><p>E-mail: diana@anchor.example</p>':'');
  const nativeRoute=probe==='native-provider-route';
  globalThis.fetch=async (input,init)=>{
@@ -65,7 +67,7 @@ async function runArm(t,mode,probe,{sweden=false,lanes=1,spill=false,emptyPrimar
    unexpected.push(u.hostname);
    throw Error('External requests are blocked in this replay');
   }
-  const markup=u.pathname==='/kontakt/'?staff:'<h1>Anchor Contractor</h1><a href="/kontakt/">Kontakt</a>';
+  const markup=u.pathname==='/kontakt/'?staff:'<h1>'+companiesByDomain[target]+'</h1><a href="/kontakt/">Kontakt</a>';
   return new Response('<html><body>'+markup+'</body></html>',{headers:{'Content-Type':'text/html'}});
 
  };
@@ -106,14 +108,14 @@ async function runArm(t,mode,probe,{sweden=false,lanes=1,spill=false,emptyPrimar
       const u=new URL(url),depth=u.pathname.split('/').filter(Boolean).length;
       return {url,markdown:unreadableRecovery?'':weakText,links:linkedRecovery&&depth<3?[new URL(u.pathname+'related/',u).href]:[]};
      }
-     const name=catalog[new URL(url).hostname];
+     const name=companiesByDomain[new URL(url).hostname];
      assert.ok(name,'Company evidence must come from the frozen corpus');
      return {url,markdown:name+' builds and installs industrial steel halls. '+name+' operates in '+city+', '+country+'.',...(probe==='fallback'&&url==='https://anchor.example/'?{researchTrace:[{provider:'direct',operation:'extract',status:'failed'},{provider:'firecrawl',operation:'extract',sent:true,status:'succeeded',reportedCredits:2}]}:{})};
     },
     generate:async p=>{
      if(p.stage==='plan')return {queries:p.round||emptyRecovery&&mode==='scout_first'?[]:[standard]};
      if(p.stage==='review'){reviewed.push(p.candidate.company);return base.generate(p);}
-     const page=p.pages.at(-1),company=catalog[new URL(page.url).hostname];
+     const page=p.pages.at(-1),company=companiesByDomain[new URL(page.url).hostname];
      if(capped&&!company)return {company:'',website:'',gaps:['No industrial construction evidence in this document.'],...(linkedRecovery&&{followupUrls:page.links})};
      assessed.push(company);
      if(company==='Excluded Contractor'&&!['native','resume'].includes(probe)){
