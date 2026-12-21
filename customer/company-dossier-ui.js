@@ -118,9 +118,20 @@ function briefHtml(candidate,context={}){
  const forMessages=checklist('Ready for Messages',(typeof module==='object'&&module.exports?require('./research-brief.js'):globalThis.LeadIntelResearchBrief)?.messageHandoff?.(brief),'Checked before Proceed to messages. Advisory — a missing item never blocks you, it tells you what the message will lack.');
  return `<section class="company-message-brief" aria-label="Message brief"><h5>Message brief</h5>${fromList}<p>${brief.facts.length?'Source-backed company context. Review its relevance before using it in a message.':(candidate.buyerResearchProgress?.executionStatus==='needs_review'&&candidate.buyerResearchProgress?.diagnostics?.at(-1)?.code==='free_discovery_finished'?(candidate.buyerResearchProgress.freeOnly?'The workspace allows free public checks. No metered company research was requested.':'Company facts come from the company research, which runs when you expand web research.'):'Company facts are not ready. Resume source research before creating a new message.')}</p>${facts}${brief.signalSelection?`<details><summary>Why this observation comes first</summary><p>${esc(brief.signalSelection.reason)}</p><p>Evidence priority is not buying intent or confirmed purchasing authority.</p></details>`:''}${brief.buyer?`<p><strong>Selected buyer:</strong> ${esc(brief.buyer.name)} · ${esc(brief.buyer.title.replace(/^As\s+/i,''))} · ${brief.buyer.verified?'Role source verified':'Role needs verification'}</p>`:''}${brief.hypotheses.length?`<p><strong>Commercial relevance · Hypothesis:</strong> ${esc(brief.hypotheses[0].text)}</p>`:''}${brief.gaps.length?`<details><summary>Evidence gaps (${brief.gaps.length})</summary><ul>${brief.gaps.map(row=>`<li>${esc(row)}</li>`).join('')}</ul></details>`:''}${forMessages}</section>`;
 }
+function committeeHtml(candidate,context){
+ if(!candidate.companyListEvidence?.scoutCompanyListId&&!candidate.scoutCompanyListId&&!candidate.buyerDiscovery?.scoutReview)return '';
+ const map=globalThis.LeadIntelDiscovery?.scoutCommittee?.(candidate,context.profile?.priorityOffers);
+ if(!map?.paths.length&&!map?.people.length)return '';
+ const lv=/^lv\b/i.test(context.language||globalThis.document?.documentElement?.lang||'');
+ const labels=lv?{workforce:'Darbaspēka noma',fabrication:'Metālapstrāde',procurement:'iepirkumi',operations:'ražošana',projects:'projekti',technical:'tehniskā izvērtēšana',decision:'iespējamais lēmuma pieņēmējs',influence:'ietekmē lēmumu',referral:'var ieteikt kontaktpersonu'}:
+ {workforce:'Workforce rental',fabrication:'Metalworking',procurement:'procurement',operations:'production',projects:'projects',technical:'technical evaluation',decision:'potential decision-maker',influence:'potential influencer',referral:'possible referral'};
+ const roles=map.paths.map(path=>'<p><strong>'+labels[path.offer]+'</strong> · '+(path.missing.length?(lv?'Jāatrod vēl — ':'Still to find — ')+path.missing.map(k=>k==='workforce'?(lv?'personāls':'staffing'):labels[k]).join(', '):(lv?'Visas funkcijas pārstāvētas':'All functions represented'))+'</p>').join('');
+ const rows=map.people.slice(0,10).map(p=>'<li>'+esc(p.name)+' · '+esc(p.title)+' · '+labels[p.role]+'</li>').join('');
+ return '<details class="company-dossier"><summary>'+(lv?'Iepirkuma dalībnieki':'Buying committee')+' · '+map.people.length+'</summary><p>'+(lv?'Pieņēmumi pēc amata. Lēmumu pieņemšanas tiesības nav apstiprinātas.':'Inferred from titles. Purchasing authority is unconfirmed.')+'</p>'+roles+(rows?'<ul>'+rows+'</ul>':'')+'</details>';
+}
 function render(candidate,context={}){
  const review=candidate.buyerDiscovery?.scoutReview;
- const body=renderCompany(candidate,context);
+ const body=renderCompany(candidate,context)+committeeHtml(candidate,context);
  if(!review||review.company!==candidate.company||review.domain!==candidate.domain||review.market!==candidate.market||!Array.isArray(review.items))return body;
  const items=review.items.slice(0,8).map(row=>{
   const sources=(Array.isArray(row?.sources)?row.sources:[]).slice(0,3).flatMap(s=>{

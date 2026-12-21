@@ -1,3 +1,4 @@
+import {rememberedRoutes,coverageWindow} from './scout-coverage.js';
 import {scoutReviewPass} from './scout-review-pass.js';
 import {nativePath,localQueries} from './scout-local-search.js';
 import {scoutPublicCapture} from './scout-primary.js';
@@ -225,9 +226,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     catch(error){if(error.code==='CANCELED'||controller.signal.aborted)throw error;}
    }
   };
+  let remembered=[];
   const readTask=async url=>task('read',C.url(url),async()=>{
    if(scoutBuyer&&!scoutEmployerPage(url,row.domain))return {url,sourceRead:false,scoutHold:'unread_or_external'};
-   const reuseScout=scoutBuyer&&env.SCOUT_DISCOVERY_V2==='on'&&candidate.crmId&&!input.recheck&&!input.refresh&&!input.paidResearch;
+   const reuseScout=!remembered.includes(url)&&scoutBuyer&&env.SCOUT_DISCOVERY_V2==='on'&&candidate.crmId&&!input.recheck&&!input.refresh&&!input.paidResearch;
    if(input.websiteScanId||reuseScout){
     // Archive-aware (11 Dec 2026): retention may have moved a still-fresh page into buyer_research_task_archive.
     const receipt=await stmt(env,`SELECT r.result_json FROM (SELECT t.updated_at,${TASK_BODY_SQL} result_json FROM buyer_research_jobs j JOIN buyer_research_tasks t ON t.job_id=j.id
@@ -305,7 +307,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    const reconciled=D.reconcileBuyerEvidence({...candidate,people:merged},{trustedAgentSources:true});candidate.buyerDiscovery=reconciled.buyerDiscovery;candidate.publicResearch=reconciled.publicResearch;
    reassessRoles(merged);
    const eligible=D.retainBuyerIdentities(reconciled.people,input.profile,candidate);
-   candidate.people=(directoryPass?rankScoutStaff(eligible,candidate):eligible).filter(person=>input.scope!=='selected_buyers'||input.personIds.includes(String(person.id))).slice(0,10);
+   candidate.people=(directoryPass?rankScoutStaff(eligible,candidate,true):eligible).filter(person=>input.scope!=='selected_buyers'||input.personIds.includes(String(person.id))).slice(0,10);
    candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),pool:reconciled.people.slice(0,30),opportunityRoles:input.roles};confirmNamed();
   };
   const addIdentities=people=>{
@@ -468,7 +470,19 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     }
    }
    if(phase==='official'){
+    const gapPlan=()=>{
+     const verified={...candidate,buyerDiscovery:null};
+     retainScoutBuyers(verified,acquiredRows);
+     const map=D.scoutCommittee(verified,input.profile.priorityOffers);
+     return [...new Set(map.paths.flatMap(path=>path.missing))];
+    };
+    if(directoryPass){
+     remembered=await rememberedRoutes(env.DB,row,candidate);
+     if(remembered.length&&!diagnostics.some(d=>d.code==='scout_prior_route'))
+      diagnostics.push({phase,code:'scout_prior_route',reason:'Rechecking previously published staff pages.',at:new Date().toISOString()});
+    }
     const seedUrls=(candidate.people||[]).flatMap(p=>[p.publicNameUrl,p.publicEmailUrl,p.publicPhoneUrl]).filter(url=>D.canonicalDomain(url)===candidate.domain);
+    seedUrls.unshift(...remembered);
     if(decisionMakers){
      const strategy=await planResearch(D.buyerResearchPlan(candidate,input.profile),rows);
      // At most three independent searches. Wait for every dispatched receipt before releasing the lease.
@@ -478,7 +492,9 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       seedUrls.push(...result.value.filter(hit=>D.canonicalDomain(hit.url)===candidate.domain).slice(0,2).map(hit=>hit.url));
      }
     }
-    await D.runOfficialContactResearch(candidate,{rows,search,readPage:officialRead,signal:controller.signal,guard,peopleFirst:peopleFirst&&!nativeDirectory,siteOnly:siteOnly||decisionMakers,force:false,...(decisionMakers?{maxPages:8}:{}),maxDurationMs:Math.min(remaining,decisionMakers?35000:180000),seedUrls,onCheckpoint:({rows:checkpointRows})=>{if(checkpointRows.some(r=>r.sourceRead&&r.markdown&&parsedBodies.get(r.url)!==r.markdown)){acquiredRows=checkpointRows.filter(r=>r.sourceRead);acquirePeople();}}});acquiredRows=(await allRows()).filter(r=>r.sourceRead===true);acquirePeople();
+    await D.runOfficialContactResearch(candidate,{rows,search,readPage:officialRead,
+     scoutWindow:directoryPass?pending=>coverageWindow(pending,relevantScoutCount(candidate,acquiredRows),gapPlan()):null,
+     signal:controller.signal,guard,peopleFirst:peopleFirst&&!nativeDirectory,siteOnly:siteOnly||decisionMakers,force:false,...(decisionMakers?{maxPages:8}:{}),maxDurationMs:Math.min(remaining,decisionMakers?35000:180000),seedUrls,onCheckpoint:({rows:checkpointRows})=>{if(checkpointRows.some(r=>r.sourceRead&&r.markdown&&parsedBodies.get(r.url)!==r.markdown)){acquiredRows=checkpointRows.filter(r=>r.sourceRead);acquirePeople();}}});acquiredRows=(await allRows()).filter(r=>r.sourceRead===true);acquirePeople();
     if(directoryPass){
      let evidence=await allRows();
      // Try one native directory route on supported sites where English defaults
@@ -492,7 +508,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      let publications=[];
      if(mayRecover(input,evidence,relevantScoutCount(candidate,acquiredRows))&&!controller.signal.aborted){
       const hasDirectory=acquiredRows.some(p=>p.scoutFirstParty&&/\/(?:kontakt|contact|medarbejder|team|ansatte|ledning)/i.test(p.url));
-      const query=hasDirectory?localQueries({...candidate,buyerRoles:input.roles})[0]:recoveryQuery(candidate);
+      const query=hasDirectory?localQueries({...candidate,buyerRoles:input.roles,missingFunctions:gapPlan()})[1]:recoveryQuery(candidate);
       // One durable, search-only Firecrawl request. Search snippets cannot
       // become identities. Only the two first-party page reads may add facts.
       const result=await task('search',query,async()=>{
@@ -515,7 +531,8 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      // for a single purchasing request. Stop once that function is covered.
      const purchasingOnly=input.roles?.length&&input.roles.every(r=>/^(?:Executive leadership|.*(?:procurement|purchasing).*)$/i.test(r));
      if(!evidence.some(p=>p.scoutHold==='publisher_refused')&&relevantScoutCount(candidate,acquiredRows)<(purchasingOnly?1:3)){
-      const review=await scoutReviewPass({...candidate,buyerRoles:input.roles?.length?input.roles:candidate.buyerRoles},{
+      const count=relevantScoutCount(candidate,acquiredRows);
+      const review=await scoutReviewPass({...candidate,missingFunctions:gapPlan(),readLimit:count===0?3:2,searchLimit:count>=2?1:2,buyerRoles:input.roles?.length?input.roles:candidate.buyerRoles},{
        task,signal:controller.signal,interrupt:sliceEnds,workspaceId:row.workspace_id,offers:input.profile.priorityOffers,publicIndex:services.publicIndex,evidence,publications});
       candidate.buyerDiscovery={...candidate.buyerDiscovery,scoutReview:review};
       if(review.failed&&!diagnostics.some(d=>d.code==='scout_publication_gap'))

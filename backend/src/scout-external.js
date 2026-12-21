@@ -1,6 +1,6 @@
 import '../../customer/discovery-engine.js';
 import {scoutPublisher} from './scout-primary.js';
-import {localQueries,localRoles} from './scout-local-search.js';
+import {localQueries,localRoles,reverseQuery} from './scout-local-search.js';
 const D=globalThis.LeadIntelDiscovery;
 const fold=s=>String(s||'').normalize('NFC').trim().replace(/\s+/gu,' ').toLowerCase();
 const publisher=url=>new URL(url).hostname.split('.').slice(/\.(?:co\.uk|com\.au|co\.nz|com\.br)$/.test(new URL(url).hostname)?-3:-2).join('.');
@@ -55,7 +55,12 @@ export function reconcileReview(rows){
 export async function researchExternal(c,{index,page,interrupt,links:existing=[],now=Date.now()}){
  const hosts=new Set(),rows=[];
  let searches=0,reads=0,failed=0;
- for(const query of [null,...localQueries(c)]){
+ const queries=localQueries(c);
+ for(const step of [0,1,2]){
+  if(step>(c.searchLimit??2))break;
+  // Pivot from a read, non-financial publication to an independent publisher.
+  const lead=rows.find(r=>!r.referenceOnly&&r.date);
+  const query=step===2&&lead?reverseQuery(c,lead):queries[step-1];
   let links;
   try{if(query){searches++;links=await index(query);}else links=existing;}
   catch(e){if(interrupt(e))throw e;failed++;break;}
@@ -64,9 +69,9 @@ export async function researchExternal(c,{index,page,interrupt,links:existing=[]
    hosts.add(publisher(url));reads++;
    try{rows.push(...await page(url,now));}
    catch(e){if(interrupt(e))throw e;failed++;}
-   if(reads>=3||rows.length)break;
+   if(reads>=(c.readLimit??3)||rows.length)break;
   }
-  if(reads>=3||reconcileReview(rows).some(r=>r.status==='corroborated'))break;
+  if(reads>=(c.readLimit??3)||reconcileReview(rows).some(r=>r.status==='corroborated'))break;
  }
  return {company:c.company,domain:c.domain,market:c.market,searches,reads,failed,items:reconcileReview(rows)};
 }

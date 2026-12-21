@@ -210,3 +210,8 @@ A public index returned challenge responses for publication discovery. Repeating
 The hosted Companies journey timed out on network idle after load. Opening immediately also raced initialization locally. Bound the settling wait and require the authenticated modules and visible Companies panel. Two consecutive local runs passed including save and reopen.
 
 The first follow-up measured 16 network attempts including redirects to the Danish index and a 73.339 s market run. The positive cache alone did not help a failing route. Pause failed public routes for two minutes and exclude caller cancellations. Test expiry and cancellation independently.
+
+### 2026-12-21 • Scout 2.4 repeatability
+The same list yielded six to eight covered employers in 2.3. The source cache only answered a URL after its selection. A subsequent run with empty candidate.people had no way to prioritize a prior success. Primab's contact path was attempted without a completed read on the first diagnostic pass. Route order alone cannot resolve every miss.
+
+A regression test caught a change in non-Scout Danish ranking. Gate the wider ranking at Scout directory selection and retain default ordering for ordinary calls. The preceding branch's hosted manual committee test timed out selecting the company details row. Both the normal and initial-read-error cases passed locally on this revision. No change to that test.

@@ -15,7 +15,13 @@ export function localRoles(c){
  const words=pack(c)===fallback?[]:pack(c)[2].split(' ');
  const groups=[/procure|purchas|sourcing|buyer/i,/procure|purchas|buyer/i,/project/i,/production|manufactur/i,/workshop/i,/installation|assembly/i];
  const requested=roles.join(' ');
- return [...new Set([...words.filter((w,i)=>groups[i].test(requested)||requested.toLowerCase().includes(w.toLowerCase())),
+ const extra=[
+  ['Inköpsansvarig','Produktionsledare','Platschef','Teknisk chef'],
+  ['Innkjøpsansvarlig','Produksjonsleder','Anleggsleder','Teknisk sjef'],
+  ['Indkøbsansvarlig','Produktionsleder','Byggeleder','Teknisk chef']
+ ][packs.indexOf(pack(c))]||[];
+ const families=[groups[0],groups[3],/site|construction|installation/i,/technical|engineering/i];
+ return [...new Set([...extra.filter((term,i)=>families[i].test(requested)||requested.toLowerCase().includes(term.toLowerCase())),...words.filter((w,i)=>groups[i].test(requested)||requested.toLowerCase().includes(w.toLowerCase())),
   ...roles.filter(r=>typeof r==="string").flatMap(r=>globalThis.LeadIntelDiscovery.localBuyerRoleAliases(r.trim(),c.market)).filter(v=>v.length>3&&v.length<55)])];
 }
 export function localQueries(c){
@@ -23,10 +29,30 @@ export function localQueries(c){
  const group=s=>'('+s.split(' ').join(' OR ')+')';
  const roles=localRoles(c).filter(r=>/^[\p{L} -]+$/u.test(r)).slice(0,4);
  const exact='"'+company+'" ';
+ const gaps=gapTerms(c);
  return [exact+(roles.length?'('+roles.map(v=>'"'+v+'"').join(' OR ')+') ':'')+group(p[3]),
-  exact+group(p[4])+' (contact OR '+p[1].split(' ')[0]+' OR filetype:pdf)'];
+  exact+(gaps?'('+p[4].split(' ').join(' OR ')+' OR '+gaps+')':group(p[4]))+' (contact OR '+p[1].split(' ')[0]+' OR filetype:pdf)'];
 }
 export function nativePath(c){
  const paths=['/kontakt/','/kontakt-oss/','/kontakt/','/kontakt/','/contact/','/yhteystiedot/'];
  return paths[packs.indexOf(pack(c))]||'';
+}
+
+// Responsibility language is a discovery term, never a title assertion.
+const responsibilities=[
+ ['inköpsansvarig|underleverantörer','produktionsledare driftchef','platschef underentreprenörer','teknisk chef','inhyrd personal|bemanning'],
+ ['innkjøpsansvarlig underleverandører','produksjonsleder driftssjef','anleggsleder underentreprenører','teknisk sjef','innleid arbeidskraft|bemanning'],
+ ['indkøbsansvarlig underleverandører','produktionsleder driftschef','byggeleder underentreprenører','teknisk chef','indlejet arbejdskraft|bemanding'],
+ ['Einkauf Lieferanten','Produktionsleitung','Bauleiter','technische Leitung','Leiharbeit'],
+ ['inkoop leveranciers','productieleiding','projectleider','technisch directeur','personeel'],
+ ['hankinta alihankinta','tuotantopäällikkö','työmaapäällikkö','tekninen johtaja','vuokratyö']
+];
+export function gapTerms(c){
+ const terms=responsibilities[packs.indexOf(pack(c))]||['procurement suppliers','production operations','site subcontractors','technical director','agency staff'];
+ const keys=['procurement','operations','projects','technical','workforce'];
+ return [...new Set((c.missingFunctions||[]).map(k=>terms[keys.indexOf(k)]).filter(Boolean))].slice(0,3).flatMap(term=>term.includes('|')?term.split('|'):/^(technical|teknisk|technisch|technische|tekninen|agency) /i.test(term)?[term]:term.split(' ')).map(term=>'"'+term+'"').join(' OR ');
+}
+export function reverseQuery(c,lead){
+ const company=String(c.company).replace(/["\r\n]/g,' ').slice(0,100);
+ return '"'+lead.name+'" "'+company+'" "'+lead.title+'"';
 }

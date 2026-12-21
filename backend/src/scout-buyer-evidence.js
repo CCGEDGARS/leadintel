@@ -339,8 +339,8 @@ function publishedChannel(person,pages,field){
 
 // Reapply after every slice, including data supplied by search hits, a dossier
 // or a directory. Only fresh, same-employer pages can establish these fields.
-export function rankScoutStaff(people,candidate){
- if(!/^(?:sweden|sverige)$/i.test(candidate.market||'')||!candidate.buyerRoles?.length)return people;
+export function rankScoutStaff(people,candidate,localized=false){
+ if((!localized&&!/^(?:sweden|sverige)$/i.test(candidate.market||''))||!candidate.buyerRoles?.length)return people;
  const scores=new Map(people.map(p=>[p,buyerPriority(p,candidate)]));
  return [...people].sort((a,b)=>scores.get(a)-scores.get(b));
 }
