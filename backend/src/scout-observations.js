@@ -58,6 +58,8 @@ export function scoutRouteProgress(state){
   provider:r.provider,remaining:count(r.remaining),kept:count(r.outcomes?.kept),
   status:r.billing==='unknown'||r.billing==='reserved'&&state.failureCode==='scout_spend_unknown'?'unknown':r.billing!=='recorded'?'pending':
    ['succeeded','empty','failed'].includes(r.status)?r.status:'unknown',
+  ...(r.billing==='recorded'&&Number.isSafeInteger(r.elapsedMs)&&r.elapsedMs>=0?
+   {elapsedMs:r.elapsedMs,usable:count(r.usable),...(r.provider!=='firecrawl'&&Number.isSafeInteger(r.micros)&&r.micros>=0?{searchMicros:r.micros}:{})}:{}),
   ...(r.provider==='firecrawl'&&r.billing==='recorded'&&Number.isSafeInteger(r.credits)&&r.credits>=0?{credits:r.credits}:{})
  }))};
 }

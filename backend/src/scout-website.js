@@ -2,12 +2,13 @@
 import {scoutScope} from './scout-discovery.js';
 import {scoutPublisher,scoutIndexSource,scoutPublicCapture,scoutFallbackOutcome,scoutGapLink} from './scout-primary.js';
 import {fetchDirectPublicPage,readPublicBuyerPage} from './service-integrations.js';
+import {fastCompanyPage} from './fast-research-evidence.js';
 import {contactError} from './website-contact-store.js';
 
 const host=url=>new URL(url).hostname.replace(/^www\./,'');
 const refused=()=>contactError('Use a readable public company page on the same website.',422,'SCOUT_SOURCE_REFUSED');
 
-export function websiteScout(env,{workspaceId,guard},url,metered){
+export function websiteScout(env,{workspaceId,guard,fresh},url,metered){
  if(env.SCOUT_WEBSITE_SCAN!=='on'||!scoutScope(env,workspaceId))return null;
  // Legacy HTTP and directory scans remain listing inputs, never Scout publisher proof.
  if(!url.startsWith('https:')||scoutIndexSource(url))return null;
@@ -17,6 +18,8 @@ export function websiteScout(env,{workspaceId,guard},url,metered){
   if(!allowed(requested))throw refused();
   await guard();
   signal.throwIfAborted();
+  if(!fresh&&requested!==url&&env.SCOUT_DISCOVERY_V2==='on')
+   cached=await fastCompanyPage(env,workspaceId,requested,host(requested));
   const raw=cached&&scoutPublicCapture(cached.data,requested)?cached:
    metered&&!directOnly?await readPublicBuyerPage(env,workspaceId,requested,{signal,purpose,respectPublisherRefusal:true,
     totalTimeoutMs:purpose==='website_scan'?25000:12000}):
@@ -30,10 +33,10 @@ export function websiteScout(env,{workspaceId,guard},url,metered){
   const actual=p.metadata?.finalURL||p.metadata?.finalUrl||p.finalURL||p.finalUrl||p.metadata?.url||p.url||p.metadata?.sourceURL||p.sourceURL;
   return {...raw,data:{...p,url:actual},scout:{reader,fallback:scoutFallbackOutcome(trace)}};
  };
- return {read,allowed};
+ return {read,allowed,v2:env.SCOUT_DISCOVERY_V2==='on'};
 }
 
-export function scoutBriefPages(homepage,standard,allowed){
+export function scoutBriefPages(homepage,standard,allowed,v2=false){
  const links=[];
  for(const raw of homepage.links||[]){
   let link;
@@ -44,6 +47,12 @@ export function scoutBriefPages(homepage,standard,allowed){
  }
  const pages=new Set(standard.filter(u=>allowed(u)&&links.includes(u)&&u!==homepage.url));
  // Fill empty slots with evidence for the brief's operations and address fields.
+ if(v2&&pages.size<3){
+  // Local staff and purchasing links can use an empty slot, direct only.
+  const extra=links.find(u=>u!==homepage.url&&!pages.has(u)&&
+   /(?:^|\/)(?:kontakta|kontakt|inkop|inköp|medarbetare|ledning|personal|leverantorer|procurement|our-people|yhteystiedot|mitarbeiter|ansatte)(?:[_.\/-]|$)/iu.test(new URL(u).pathname));
+  if(extra)pages.add(extra);
+ }
  for(const gap of ['manufacturing','headquarters']){
   if(pages.size>=3)break;
   const next=scoutGapLink(homepage.url,[gap],links.filter(u=>!pages.has(u)));

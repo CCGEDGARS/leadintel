@@ -1,3 +1,4 @@
+import {scoutPublicCapture} from './scout-primary.js';
 import {scoutScope} from './scout-discovery.js';
 import {scoutEmployerPage,scoutAllowedPage,retainScoutBuyers} from './scout-buyer-evidence.js';
 import {documentReceiptText,reviewShortlistDocuments} from './shortlist-documents.js';
@@ -5,7 +6,7 @@ import {PRUNED_TASK_BODY,TASK_BODY_SQL} from './buyer-task-retention.js';
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimitMessage} from './buyer-checkpoint.js';
 import {checkFreeEmails} from './firecrawl-buyer-email.js';
 import {websiteStaffCards,officialStaffRoster,restoreDirectHeadings,publishedDirectoryLinks,readPublishedRoster,mergePublishedStaff} from './website-contact-staff.js';
-import {savedFastResearch} from './fast-research-evidence.js';
+import {fastCompanyPage,savedFastResearch} from './fast-research-evidence.js';
 import {planBuyerSearch} from './buyer-search-plan.js';
 import {buyerRunWindow,BUYER_RUN_WINDOW_REASON} from './buyer-research-window.js';
 import {allowFullResearch} from './research-strategy.js';
@@ -219,7 +220,8 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   };
   const readTask=async url=>task('read',C.url(url),async()=>{
    if(scoutBuyer&&!scoutEmployerPage(url,row.domain))return {url,sourceRead:false,scoutHold:'unread_or_external'};
-   if(input.websiteScanId){
+   const reuseScout=scoutBuyer&&env.SCOUT_DISCOVERY_V2==='on'&&candidate.crmId&&!input.recheck&&!input.refresh&&!input.paidResearch;
+   if(input.websiteScanId||reuseScout){
     // Archive-aware (11 Dec 2026): retention may have moved a still-fresh page into buyer_research_task_archive.
     const receipt=await stmt(env,`SELECT r.result_json FROM (SELECT t.updated_at,${TASK_BODY_SQL} result_json FROM buyer_research_jobs j JOIN buyer_research_tasks t ON t.job_id=j.id
      WHERE j.workspace_id=? AND j.domain=? AND j.id<>? AND json_extract(j.input_json,'$.candidate.crmId')=?
@@ -228,9 +230,18 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      ORDER BY r.updated_at DESC LIMIT 1`,row.workspace_id,row.domain,row.id,candidate.crmId||'',candidate.company,await sha256('read|'+C.url(url))).first();
     const page=receipt&&parse(receipt.result_json);
     // A page read by an older reader can carry a format today's parsers no longer match (Vesti 11 Dec: one-link cards → phones unattributed).
-    if(page?.sourceRead&&page.markdown&&page.readerVersion===PAGE_READER_VERSION&&D.buyerSourceReadLocation(candidate,url,page)){
+    if(page?.sourceRead&&(!scoutBuyer||scoutPublicCapture(page,url))&&page.markdown&&page.readerVersion===PAGE_READER_VERSION&&D.buyerSourceReadLocation(candidate,url,page)){
      observe({provider:'saved',operation:'extract',status:'reused',results:1});
      return {...page,reused:true,researchTrace:[{provider:'saved',operation:'extract',status:'reused',results:1}]};
+    }
+   }
+   if(reuseScout){
+    // Only re-read the requested URL from the current workspace and CRM identity.
+    // The usual task checkpoint and employer gate apply to cached pages too.
+    const cached=await fastCompanyPage(env,row.workspace_id,url,row.domain,candidate.crmId,candidate.company);
+    if(cached&&scoutPublicCapture(cached.data,url)&&D.buyerSourceReadLocation(candidate,url,cached.data)){
+     observe(cached.researchTrace[0]);
+     return {...cached.data,reused:true,researchTrace:cached.researchTrace};
     }
    }
    const contactDocument=Boolean(input.shortlistOnly&&D.canonicalDomain(url)===candidate.domain&&/\.pdf$/i.test(new URL(url).pathname));

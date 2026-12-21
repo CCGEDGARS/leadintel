@@ -72,6 +72,7 @@ function gapPublishers(state){
 }
 export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mainResearcher,indexCheckOnly=false}){
  if(!scoutScope(env,workspaceId))return null;
+ const v2=env.SCOUT_DISCOVERY_V2==='on'&&!indexCheckOnly;
  const connect=async provider=>{
   try{return await requireWorkspaceServiceCredential(env,workspaceId,provider);}
   catch(e){if(e.code==='SERVICE_NOT_CONFIGURED'||e.status===400||e.status===409||/connect your own/i.test(e.message))return null;throw e;}
@@ -83,6 +84,14 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
   // Use the independent index first when ordinary discovery already selects
   // one of these. Never infer successful separation from these settings.
   const indexes=mainResearcher==='openai'?[perplexity,openai]:[openai,perplexity];
+  // Adapt only within the configured index policy. Never switch after an unknown charge.
+  if(v2&&desired==='auto'){
+   const penalty=provider=>{
+    const last=state.scoutAudit?.receipts?.findLast(r=>r.provider===provider&&r.billing==='recorded');
+    return !last?0:!last.usable?2:last.elapsedMs>15000?1:0;
+   };
+   indexes.sort((a,b)=>penalty(a?.provider)-penalty(b?.provider));
+  }
   return indexes.filter(x=>x?.apiKey&&(x.provider!=='openai'||rates.has(x.model)));
  };
  const check=async signal=>{
@@ -147,14 +156,17 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
    if(web)a.webRequests++;
    await checkpoint();
    await check(signal);
-   const controller=AbortSignal.timeout(indexCheckOnly?45000:web?12000:6000);
+   // The enclosing list operation has a 25 s maximum. Leave room for durable accounting.
+   const prior=a.receipts.findLast(x=>x.provider===provider&&x.billing==='recorded'&&x.elapsedMs>0);
+   const webBudget=v2?Math.min(22000,Math.max(18000,Math.ceil((prior?.elapsedMs||13000)*1.5))):12000;
+   const controller=AbortSignal.timeout(indexCheckOnly?45000:web?webBudget:6000);
    const timeout=signal?AbortSignal.any([controller,signal]):controller;
    let rows=[],micros=0,usage,stopped=false,refused=false;
    const requireReceipt=value=>{usage=value;};
    try{
     if(web){
      const result=await observeSpecialist(env,workspaceId,connection,'scout_company_discovery',
-      ()=>searchWeb({...connection,query,signal:timeout,maxResults:limit,scoutDiscovery:true}),{guard,signal});
+      ()=>searchWeb({...connection,query,signal:timeout,maxResults:limit,scoutDiscovery:true,sourceOnly:v2}),{guard,signal});
      const data=result.webReceipt;
      r.tools=Array.isArray(data?.tools)?data.tools.length:null;
      a.webCalls+=r.tools||0;
@@ -208,6 +220,15 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
     seen.add(u.href);
     usable.push({url:u.href,scoutReceiptId:r.id,title:String(hit.title||'').slice(0,200),description:String(hit.description||hit.snippet||'').slice(0,600),searchProvider:provider,evidenceKind:'search_excerpt'});
    }
+   if(v2&&web){
+    const hosts=new Set(),first=[],more=[];
+    for(const hit of usable){
+     const host=sameDomain(hit.url);
+     (hosts.has(host)?more:first).push(hit);hosts.add(host);
+    }
+    usable.splice(0,usable.length,...first,...more);
+    r.distinctHosts=hosts.size;
+   }
    Object.assign(r,{status:refused?'failed':usable.length?'succeeded':'empty',results:rows.length,usable:usable.length,
     duplicateRows:publishers.length-usable.length,excludedRows:rows.length-publishers.length,
     billing:'recorded',micros,elapsedMs:Date.now()-Date.parse(r.at)});
@@ -220,7 +241,7 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
    }
    if(stopped)throw quota();
    await check(signal);
-   if(usable.length)return usable.slice(0,limit);
+   if(usable.length)return usable.slice(0,v2&&web?Math.min(20,Math.max(limit,remaining*2)):limit);
   }
   return [];
  }

@@ -17,15 +17,19 @@ const catalog=Object.freeze({
 });
 const settings=Object.freeze({count:2,budget:40,minimumScore:80,
  profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Denmark']});
-const standard='Danish industrial construction contractors';
-const local=/^totalentreprenør .* Danmark$/u;
+const danishQuery='Danish industrial construction contractors';
+const danishLocal=/^totalentreprenør .* Danmark$/u;
 const noop=async()=>({completed:0});
 const unavailableRegistry=async()=>({status:'not_configured',reason:'Offline fixture does not use a company registry'});
 const companionJobs={runWritingReferenceJobs:noop,runWorkspaceSkillJobs:noop,
  runCompanyMaterialJobs:noop,runLanguagePackJobs:noop};
 
-async function runArm(t,mode,probe,{lanes=1,spill=false,emptyPrimary=false,checkScope=false}={}){
+async function runArm(t,mode,probe,{sweden=false,lanes=1,spill=false,emptyPrimary=false,checkScope=false}={}){
  const f=await buyerJobsFixture(t);
+ const country=sweden?'Sweden':'Denmark',city=sweden?'Malmö':'Aalborg';
+ const standard=sweden?'Swedish industrial construction contractors':danishQuery;
+ const local=sweden?/^totalentreprenör .* Sverige$/u:danishLocal;
+ if(sweden)f.env.SCOUT_DISCOVERY_V2='on';
  f.DB.raw.prepare('DELETE FROM workspace_members WHERE workspace_id=? AND user_id=?').run(foreignWorkspaceId,f.users.owner.id);
  const original=globalThis.fetch;
  const unexpected=[],assessed=[],reviewed=[],searches=[],providerCalls=[];
@@ -34,9 +38,9 @@ async function runArm(t,mode,probe,{lanes=1,spill=false,emptyPrimary=false,check
  const unreadableRecovery=probe==='unreadable-recovery';
  const partialRecovery=probe==='partial-recovery';
  const linkedRecovery=probe==='linked-recovery'||partialRecovery;
- const capped=probe==='capped-recovery'||emptyRecovery||unreadableRecovery||linkedRecovery, runSettings=capped?{...settings,budget:linkedRecovery?30:18}:settings;
+ const capped=probe==='capped-recovery'||emptyRecovery||unreadableRecovery||linkedRecovery, runSettings=capped?{...settings,budget:linkedRecovery?30:18}:{...settings,markets:[country]};
  const weakText='This publication covers gardening and does not provide any evidence of industrial construction.';
- const staff='<h1>Anchor Contractor</h1><h3>Indkøbschef</h3><h4>Robert Lund</h4>'
+ const staff='<h1>Anchor Contractor</h1><h3>' + (sweden?'Inköpschef':'Indkøbschef') + '</h3><h4>Robert Lund</h4>'
   +'<p>E-mail: <a href="mailto:rl@anchor.example">Skriv til Robert</a></p><p>Telefon: <a href="tel:40130001">40 13 00 01</a></p>'
   +(probe==='branch'?'<h3>Diana West</h3><h4>Head of Procurement, UK</h4><p>E-mail: diana@anchor.example</p>':'');
  const nativeRoute=probe==='native-provider-route';
@@ -68,11 +72,11 @@ async function runArm(t,mode,probe,{lanes=1,spill=false,emptyPrimary=false,check
  try{
   const main=profileMain(),description='Industrial construction contractors building industrial halls.';
   const offers='Structural steel fabrication and installation, workforce rental';
-  main.targetMarkets=['Denmark'];
+  main.targetMarkets=[country];
   main.answers={...main.answers,priority_offers:offers,ideal_customer:description,exclusions:probe?'Excluded Contractor A/S':'Exclude Excluded Contractor.'};
   main.market={...main.market,icps:[{id:'icp-core',type:'core',name:'Core',active:true,description}]};
   f.payload.main={...f.payload.main,...main,profile:{companyName:'Fixture seller',priorityOffers:offers,
-   idealCustomer:description,decisionMakers:'Head of Procurement',targetMarkets:'Denmark'}};
+   idealCustomer:description,decisionMakers:'Head of Procurement',targetMarkets:country}};
   f.payload.discovery={selectedProspects:[],candidates:[],pipeline:[]};
   await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:1,payload:f.payload});
   const base=profileServices();
@@ -104,7 +108,7 @@ async function runArm(t,mode,probe,{lanes=1,spill=false,emptyPrimary=false,check
      }
      const name=catalog[new URL(url).hostname];
      assert.ok(name,'Company evidence must come from the frozen corpus');
-     return {url,markdown:name+' builds and installs industrial steel halls. '+name+' operates in Aalborg, Denmark.',...(probe==='fallback'&&url==='https://anchor.example/'?{researchTrace:[{provider:'direct',operation:'extract',status:'failed'},{provider:'firecrawl',operation:'extract',sent:true,status:'succeeded',reportedCredits:2}]}:{})};
+     return {url,markdown:name+' builds and installs industrial steel halls. '+name+' operates in '+city+', '+country+'.',...(probe==='fallback'&&url==='https://anchor.example/'?{researchTrace:[{provider:'direct',operation:'extract',status:'failed'},{provider:'firecrawl',operation:'extract',sent:true,status:'succeeded',reportedCredits:2}]}:{})};
     },
     generate:async p=>{
      if(p.stage==='plan')return {queries:p.round||emptyRecovery&&mode==='scout_first'?[]:[standard]};
@@ -118,7 +122,7 @@ async function runArm(t,mode,probe,{lanes=1,spill=false,emptyPrimary=false,check
      }
      const quote=company+' builds and installs industrial steel halls.',proof={url:page.url,quote};
      const proposed={company,website:page.url,identity:proof,
-      location:{market:'Denmark',label:'Aalborg',url:page.url,quote:company+' operates in Aalborg, Denmark.'},
+      location:{market:country,label:city,url:page.url,quote:company+' operates in '+city+', '+country+'.'},
       commercialFit:{...proof,status:'supported',reason:'Official industrial hall installation work fits the structural steel offer.'},
       profileMatches:[{...proof,profileId:'icp-core',strength:90,reason:'Own building and steel installation operations support the core contractor profile.'}],signalMatches:[]};
      return proposed;
@@ -142,7 +146,7 @@ async function runArm(t,mode,probe,{lanes=1,spill=false,emptyPrimary=false,check
   };
   await call('company-lists',null,{workspace_id:foreignWorkspaceId},403);
   const {contextFingerprint}=(await call('company-lists',null,{options:'1'})).options;
-  const {list:{id:listId}}=await call('company-lists',{action:'start',name:'Danish fixture',...runSettings,contextFingerprint},{},200,probe!=='resume');
+  const {list:{id:listId}}=await call('company-lists',{action:'start',name:country+' fixture',...runSettings,contextFingerprint},{},200,probe!=='resume');
   if(probe==='resume'){
    const stored=f.DB.raw.prepare('SELECT input_json,state_json FROM company_lists WHERE id=?').get(listId);
    const criteria=JSON.parse(stored.input_json),state=JSON.parse(stored.state_json),url='https://excluded.example/';
@@ -195,6 +199,12 @@ async function runArm(t,mode,probe,{lanes=1,spill=false,emptyPrimary=false,check
    assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM crm_companies WHERE normalized_domain=?').get(omitted).n,0);
    companies.revision=saved.list.revision;
   }
+  if(sweden){
+   await call('company-lists',{action:'save',id:listId,revision:companies.revision});
+   const reopened=await call('company-lists',null,{id:listId});
+   assert.equal(reopened.list.saved,true);
+   companies.revision=reopened.list.revision;
+  }
   // Research routing proof stops at Companies. Buyer fixtures have no metered keys.
   if(nativeRoute){
    for(const table of ['workspace_ai_integrations','workspace_service_integrations'])
@@ -212,6 +222,7 @@ async function runArm(t,mode,probe,{lanes=1,spill=false,emptyPrimary=false,check
    await tick({runBuyerResearchJobs:(env,opts)=>runBuyerResearchJobs(env,{...opts,jobId:job.id,
     services:{registry:unavailableRegistry,search:async()=>[],read:async url=>({url,markdown:'No additional confirmed staff details.',links:[]})}})});
   }
+  if(sweden)assert.deepEqual((await call('buyers/research',null,{job_id:job.id})).job.candidate.people,buyer.candidate.people);
   assert.equal(buyer.candidate.crmId,candidate.crmId);
   if(checkScope&&candidate.scoutCompanyListId){
    const request={action:'start',candidate:pick,peopleFirst:true,fullResearch:true,allowFreeFallback:true,scoutCompanyListId:listId};

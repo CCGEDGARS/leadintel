@@ -102,7 +102,7 @@ export async function buildCompanyBrief(env,workspaceId,{company,homepage,metere
  const started=Date.now(),budget=AbortSignal.any([signal,AbortSignal.timeout(services.timeoutMs||32000)]),receipts=[],gaps=[];
  const read=scout?.read||services.read||((url,options)=>metered?readPublicBuyerPage(env,workspaceId,url,{...options,totalTimeoutMs:12000,purpose:'website_contacts'}):fetchDirectPublicPage(url,{signal:options.signal}));
  const standard=briefPageCandidates(homepage.url,homepage.links,company.domain);
- const urls=scout?scoutBriefPages(homepage,standard,scout.allowed):standard;
+ const urls=scout?scoutBriefPages(homepage,standard,scout.allowed,scout.v2):standard;
  const [pages,search]=await Promise.all([
   Promise.all(urls.map(async url=>{
    try{
@@ -110,7 +110,7 @@ export async function buildCompanyBrief(env,workspaceId,{company,homepage,metere
     const raw=await read(url,{signal:budget,...(scout&&!standard.includes(url)?{directOnly:true}:{})});
     const text=String(raw?.data?.markdown||''),ok=text.trim().length>=40;
     const source=scout?raw.data.url:url;
-    receipts.push({provider:raw?.scout?.reader||raw?.data?.metadata?.source||'direct',operation:'read',url:source,status:ok?'succeeded':'empty',results:ok?1:0});
+    receipts.push({provider:raw?.scout?.reader||raw?.data?.metadata?.source||'direct',operation:'read',url:source,status:ok?(raw?.scout?.reader==='saved'?'reused':'succeeded'):'empty',results:ok?1:0});
     return ok?{url:source,text}:null;
    }catch{
     receipts.push({provider:'page_reader',operation:'read',url,status:'failed',results:0});

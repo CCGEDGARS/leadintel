@@ -66,7 +66,7 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh}){
  try{await allowFullResearch(env,workspaceId);}catch(error){if(error.code!=='FULL_RESEARCH_DISABLED')throw error;metered=false;}
  await guard();
  const signal=AbortSignal.any([request.signal,AbortSignal.timeout(50000)]);
- const scout=websiteScout(env,scope,url,metered);
+ const scout=websiteScout(env,{...scope,fresh},url,metered);
  let raw;
  try{
   if(scout)raw=await scout.read(url,{signal,cached,purpose:'website_scan'});

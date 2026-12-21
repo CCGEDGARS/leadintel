@@ -16,6 +16,9 @@ const packs=new Map([
   fishPlantBuyer:'norsk fiskeforedling fabrikk filetering pakking landanlegg',
   waterEquipmentMaker:'norske produsenter vannbehandlingsutstyr filtreringsanlegg egen produksjon industri'}],
  ['Sweden',{suffix:'.se',country:'Sverige',
+  steelHall:'stålstommar industrihallar hallbyggare totalentreprenad',
+  installation:'industrimontage svetsentreprenad underentreprenör industriservice',
+  contractProduction:'mekanisk verkstad legotillverkning kontraktstillverkning maskintillverkare',
   build:'totalentreprenör industribyggnader stålhallar referenser',
   workshop:'stålentreprenör egen verkstad stålkonstruktioner montage kapacitet',
   equipment:'tillverkare produktionsutrustning specialmaskiner referenser',plant:'tillverkningsföretag automation produktionslinjer'}],
@@ -77,9 +80,15 @@ function intents(profile,offer,norwegian,market){
      /rental|workforce|overflow|capacity|kapacitet|kapasitet/iu.test(offer))result.push('workshop');
   // An explicitly selected hall-building segment needs its own search.
   // Add it after established intents so smaller plans keep their coverage.
-  if(market==='Denmark'&&result.includes('build')&&
+  if(['Denmark','Sweden'].includes(market)&&result.includes('build')&&
      /(?:industrial|steel)[- ](?:hall|building)|stålhal\p{L}*|halbyggeri/iu.test(text))result.push('steelHall');
  }
+  if(market==='Sweden'&&!/^(?:exclude|excluding|no |not |without |ej |inte )/iu.test(text.trim())){
+   if(/workforce|staffing|labour|labor|bemanning|personaluthyrning/iu.test(offer)&&
+      /industrial (?:installation|maintenance)|industrimontage|svetsentreprenad|installation contractors|industrial contractors/iu.test(text))result.push('installation');
+   if(/fabrication|manufacturing|metalworking|tillverk/iu.test(offer)&&
+      /machine builders?|machinery manufacturers?|contract manufactur|maskintillverk|legotillverk|kontraktstillverk/iu.test(text))result.push('contractProduction');
+  }
  const norwegianOffer=norwegian&&/industri(?:ell)?[ -]*automasjon|produksjons[ -]?utstyr|automasjon (?:for|av) produksjonslinjer/iu.test(offer);
  const machineBuilder=norwegian&&/maskin[ -]?bygg/iu.test(text);
  if(norwegianOffer||/production equipment|industrial automation|produktionsutrustning|produktionsudstyr|produksjonsutstyr/iu.test(offer)){
@@ -146,7 +155,7 @@ function freshwaterMakerRank(hit,task){
  const negative=/\b(?:ikke|not|never|wastewater|avløpsvann|spillvann|sewage|partners?|partnere|leverandører|resell\w*|distribut\w*)\b/iu;
  return text.split(/[\n.!?;]+/u).some(clause=>role.test(clause)&&equipment.test(clause)&&freshwater.test(clause)&&!negative.test(clause))?5:0;
 }
-export function rankScoutSources(rows,task){
+export function rankScoutSources(rows,task,{expanded=false}={}){
  const pack=packs.get(task.market);
  if(!pack)return rows;
  const terms=task.query.toLowerCase().split(' ').slice(0,-1);
@@ -156,10 +165,10 @@ export function rankScoutSources(rows,task){
   if(url.protocol!=='https:'||url.username||url.password||url.port)return -20;
   const path=url.pathname.toLowerCase();
   if(scoutIndexSource(url.href)||/(?:^|[./_-])(?:directory|catalog|marketplace|news|nyheder|jobs|karriere|search|søg)(?:[./_-]|$)/i.test(path))return -10;
-  return Number(url.hostname.endsWith(pack.suffix))*2+Number(path==='/'||/projekt|referen|kompetenc|ydelser|produktion|tjenester|tjänster|produkter/.test(path))+
+  return Number(url.hostname.endsWith(pack.suffix))*2+Number(path==='/'||/projekt|referen|kompetenc|ydelser|produktion|tjenester|tjänster|produkter|verkstad|tillverkning|stalkonstruktion|stalstomm|industrimontage/.test(path))+
    Number(terms.some(t=>path.includes(t.slice(0,6))))+freshwaterMakerRank(hit,task);
  };
- const ranked=rows.slice(0,10).map(hit=>({hit,rank:rank(hit)})).sort((a,b)=>b.rank-a.rank);
+ const ranked=rows.slice(0,expanded?20:10).map(hit=>({hit,rank:rank(hit)})).sort((a,b)=>b.rank-a.rank);
  const seenHosts=new Set(),first=[],additional=[],weak=[];
  for(const {hit,rank:score} of ranked){
   if(score<0){weak.push(hit);continue;}
