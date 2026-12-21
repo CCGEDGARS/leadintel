@@ -26,8 +26,8 @@ for(const [arm,name] of [['firecrawl','Firecrawl'],['openai','Scout · OpenAI']]
    const res=await fetch(url,{credentials:'include',cache:'no-store',...(execute?{method:'POST',headers:{'X-LeadIntel-Operation-Id':'once'}}:{})});
    const data=await res.json();
    if(!res.ok||data.arm!==arm){output.textContent=data.error||'Comparison unavailable.';return;}
-   button.disabled=data.status!=='unused';
-   output.textContent=data.query+'\n'+data.status+'\n'+(data.report?JSON.stringify(data.report,null,2):'');
+   button.disabled=!['unused','unsent'].includes(data.status);
+   output.textContent=data.query+'\n'+(data.status==='unsent'?'Expired before provider dispatch. Ready for one search.':data.status)+'\n'+(data.report?JSON.stringify(data.report,null,2):'');
   }catch{output.textContent='Could not read the result. Reload to check the saved receipt.';}
  };
  button.onclick=()=>load(true);
