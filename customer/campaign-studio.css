@@ -1,0 +1,167 @@
+.studio-entry {
+  margin: 12px 0;
+  max-width: 100%;
+  white-space: normal;
+}
+#campaign-studio {
+  width: min(820px, 96vw);
+  padding: 0;
+  border: 1px solid #d6e0d9;
+  border-radius: 14px;
+  color: #18382c;
+  background: white;
+  font:
+    15px/1.5 "DM Sans",
+    sans-serif;
+  max-height: 92dvh;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+#campaign-studio[open] {
+  display: flex;
+  flex-direction: column;
+}
+#campaign-studio::backdrop {
+  background: #10291e80;
+}
+#campaign-studio :is(header, footer, .line, .item) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#campaign-studio :is(header, footer) {
+  padding: 12px 22px;
+  background: #f4f8f6;
+  position: static;
+  color: inherit;
+  flex: none;
+}
+#campaign-studio :is(header strong, footer span, .item div, h2, .line label) {
+  flex: 1 1 155px;
+  min-width: 0;
+}
+#campaign-studio main {
+  padding: 10px 24px 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: block;
+}
+#campaign-studio :is(.item, section, details, article) {
+  padding: 14px 0;
+  border-top: 1px solid #dae4de;
+}
+#campaign-studio .item[hidden] {
+  display: none;
+}
+#campaign-studio :is(h2, h3) {
+  margin: 8px 0;
+  font-size: 19px;
+  color: inherit;
+}
+#campaign-studio :is(small, p) {
+  display: block;
+  font-size: 14px;
+  color: #455f54;
+  margin: 5px 0;
+  white-space: pre-wrap;
+}
+#campaign-studio aside {
+  padding: 16px;
+  background: #eef6f1;
+  border-radius: 10px;
+  margin: 12px 0;
+}
+#campaign-studio summary {
+  font-weight: 600;
+  cursor: pointer;
+  color: #164e40;
+}
+#campaign-studio button {
+  background: white;
+  border: 1px solid #b1c6b9;
+  border-radius: 9px;
+  padding: 9px 14px;
+  min-height: 42px;
+  font:
+    600 14px/1.35 "DM Sans",
+    sans-serif;
+  color: #164e40;
+  cursor: pointer;
+  white-space: normal;
+}
+#campaign-studio button:hover {
+  background: #e2eee8;
+}
+#campaign-studio button.main {
+  background: #164e40;
+  color: white;
+}
+#campaign-studio .line {
+  align-items: flex-end;
+  margin: 12px 0;
+}
+#campaign-studio label {
+  font-size: 14px;
+  display: block;
+  font-weight: 600;
+  margin-top: 8px;
+}
+#campaign-studio :is(input:not([type="checkbox"]), textarea, select) {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  font:
+    400 16px/1.4 "DM Sans",
+    sans-serif;
+  padding: 10px;
+  color: #18382c;
+  background: white;
+  border: 1px solid #aebfb7;
+  border-radius: 8px;
+  min-width: 0;
+  margin-top: 4px;
+}
+#campaign-studio textarea {
+  resize: vertical;
+}
+#campaign-studio .scroll {
+  max-height: 220px;
+  overflow: auto;
+}
+#campaign-studio .choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+}
+#campaign-studio input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
+#campaign-studio footer span {
+  font-size: 14px;
+  max-height: 72px;
+  overflow: auto;
+}
+#campaign-studio footer span:empty {
+  display: none;
+}
+#campaign-studio footer {
+  justify-content: flex-end;
+}
+@media (max-width: 540px) {
+  #campaign-studio :is(header, main, footer) {
+    padding: 10px 12px;
+  }
+  #campaign-studio header strong {
+    flex-basis: 80px;
+  }
+  #campaign-studio button {
+    padding: 8px 10px;
+  }
+  #campaign-studio .line label {
+    flex-basis: 100%;
+  }
+}

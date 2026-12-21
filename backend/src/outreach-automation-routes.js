@@ -31,7 +31,7 @@ function rowToPolicy(row){if(!row)return defaultAutomationPolicy();return normal
   maxFollowups:Number(row.max_followups),followupDelaysDays:parseJsonArray(row.followup_delays_days_json,[3,7]),replyPollIntervalMinutes:Number(row.reply_poll_interval_minutes)
 },defaultAutomationPolicy());}
 async function policyRow(env,workspaceId){return env.DB.prepare(`SELECT * FROM outreach_automation_policies WHERE workspace_id=?`).bind(workspaceId).first();}
-async function policyFor(env,workspaceId){return rowToPolicy(await policyRow(env,workspaceId));}
+export async function policyFor(env,workspaceId){return rowToPolicy(await policyRow(env,workspaceId));}
 function exposedPolicy(env,policy){const manualOnly=!automaticGmailDeliveryEnabled(env);return {...policy,preferredMode:policy.mode,mode:manualOnly?'manual':policy.mode,enabled:manualOnly?false:policy.enabled,automaticDelivery:manualOnly?'manual_only':'enabled'};}
 async function exposedWorkspacePolicy(env,workspaceId,policy){const exposed=exposedPolicy(env,policy);if(env.APPROVED_WORKFLOW_DELIVERY_MODE==='enabled'){const row=await env.DB.prepare('SELECT status,revision,approved_at FROM approved_workflows WHERE workspace_id=?').bind(workspaceId).first();if(row&&(row.approved_at||row.status==='needs_review'))exposed.approvedWorkflow={status:row.status,revision:row.revision};}return exposed;}
 function safeNow(env){const injected=String(env.OUTREACH_AUTOMATION_TEST_NOW||'').trim();const date=injected?new Date(injected):new Date();return Number.isFinite(date.getTime())?date:new Date();}

@@ -50,7 +50,7 @@ export function inviteRequiredUrl(env,reason='invite-required'){
 async function sendInvitationEmail(env,user,email){
   if(outboundEmailStopped(env))return 'use_draft';
   try{
-    const mailbox=await env.DB.prepare(`SELECT g.encrypted_refresh_token FROM gmail_connections g
+    const mailbox=await env.DB.prepare(`SELECT g.encrypted_refresh_token,g.workspace_id FROM gmail_connections g
       JOIN workspace_members m ON m.workspace_id=g.workspace_id AND m.user_id=g.user_id
       WHERE g.user_id=? AND g.google_email=? COLLATE NOCASE AND g.status='connected'
       ORDER BY g.updated_at DESC LIMIT 1`).bind(user.id,user.email).first();
@@ -61,6 +61,7 @@ async function sendInvitationEmail(env,user,email){
     const link=new URL('/',String(env.CUSTOMER_APP_URL).split(',')[0].trim());
     const message=buildMimeMessage({from:user.email,to:email,subject:'Your LeadIntel invitation',body:`You have been invited to LeadIntel. Open ${link.href} and sign in with Google or Microsoft using ${email}.`});
     if(outboundEmailStopped(env))return 'use_draft';
+    await env.DB.prepare("INSERT INTO outbound_slots(slot,workspace_id,mailbox) VALUES(?,?,?)").bind('invitation:'+crypto.randomUUID(),mailbox.workspace_id,user.email).run();
     await sendGmailMessage(token.accessToken,message);
     return 'submitted';
   }catch{return 'unconfirmed';}
