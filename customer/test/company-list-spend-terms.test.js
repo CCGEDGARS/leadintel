@@ -38,3 +38,15 @@ test('results repeat the usage against the checkpoint',async t=>{
  w.document.querySelector('[data-cl="open"]').click();await settle();
  assert.match(w.document.getElementById('company-list-content').textContent,/\$4\.82 of the \$5\.00 checkpoint\. Search provider charges are separate/);
 });
+test('Economy shows its actual checkpoint, source switches and operation limit before launch',async t=>{
+ const w=await app(t);
+ w.fetch=async()=>({ok:true,json:async()=>({options:{...options,researchPlan:{mode:'economy',initialUsd:2,paused:['perplexity']}}})});
+ w.document.querySelector('[data-cl="new"]').click();await settle();
+ const terms=w.document.querySelector('[data-cl-spend-terms]').textContent;
+ assert.match(terms,/Economy.*\$2 estimated/);
+ assert.match(terms,/Paused for this list: Perplexity/);
+ assert.doesNotMatch(terms,/0\.005/);
+ const form=w.document.querySelector('#company-list-form');
+ const count=Number(form.elements.preset.value);
+ assert.match(w.document.querySelector('#cl-more-summary').textContent,new RegExp(Math.max(20,count*12)+' operations'));
+});

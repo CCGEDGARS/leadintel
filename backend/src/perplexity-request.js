@@ -18,6 +18,7 @@ const RETRY_WAIT_MAX_MS=2000;
 async function receipt(env,workspaceId,value,requireReceipt){
   try{
     const saved=await env.DB.prepare('INSERT INTO audit_events(id,workspace_id,event_type,entity_type,entity_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?)').bind(value.id,workspaceId,PERPLEXITY_RECEIPT_EVENT,'provider_usage','perplexity',JSON.stringify(value),value.at).run();
+    if(saved?.meta?.changes===1)env.recordListUsage?.('perplexity',value);
     if(requireReceipt){
       if(saved?.meta?.changes!==1)throw Error('Missing receipt');
       requireReceipt(value);

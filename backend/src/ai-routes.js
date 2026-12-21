@@ -1,3 +1,4 @@
+import {researchPlan} from './research-plan.js';
 import {allowFullResearch as allowWebsiteFitResearch} from './research-strategy.js';
 import {messageOutputValidator} from './message-ai-validation.js';
 import {contactRequestGuard} from './contact-operation-authority.js';
@@ -184,7 +185,9 @@ export async function handleAiRoute(request,env,cors={}){
       if(request.method==='GET')return json(await dossierSettings(env,workspaceId),200,cors);
       if(request.method!=='PUT')return error('Method not allowed',405,cors);
       const body=await request.json().catch(()=>null);if(!body)return error('Research settings required',400,cors);
-      const primary=body.primary||null,secondary=body.secondary||null;
+      const current=body.researchPlan&&(!Object.hasOwn(body,'primary')||!Object.hasOwn(body,'secondary'))?await dossierSettings(env,workspaceId):{};
+      const primary=(Object.hasOwn(body,'primary')?body.primary:current.primary_provider)||null;
+      const secondary=(Object.hasOwn(body,'secondary')?body.secondary:current.secondary_provider)||null;
       const supported=globalThis.LeadIntelCompanyDossier.PROVIDERS;
       if(primary&&!supported.includes(primary)||secondary&&!supported.includes(secondary)||primary&&primary===secondary)return error('Select two different supported researchers or Automatic.',400,cors);
       if([primary,secondary].includes('perplexity')){
@@ -199,10 +202,21 @@ export async function handleAiRoute(request,env,cors={}){
       }
       const policy=body.fullResearchPolicy??null;
       if(policy!==null&&!['ask','free_only'].includes(policy))return error('Choose a supported full research spending preference.',400,cors);
-      await env.DB.prepare(`INSERT INTO workspace_research_settings(workspace_id,primary_provider,secondary_provider,full_research_policy)
-        VALUES(?,?,?,COALESCE(?,'ask')) ON CONFLICT(workspace_id) DO UPDATE SET primary_provider=excluded.primary_provider,
-        secondary_provider=excluded.secondary_provider,full_research_policy=COALESCE(?,workspace_research_settings.full_research_policy),updated_at=CURRENT_TIMESTAMP`).bind(workspaceId,primary,secondary,policy,policy).run();
-      await audit(env,{workspaceId,userId:access.user.id,type:'ai.research_settings_saved',provider:primary||'automatic',metadata:{secondary:secondary||'automatic',fullResearchPolicy:policy}});
+      const requested=body.researchPlan;
+      if(requested!==undefined&&(!requested||!researchPlan(requested)||typeof requested.revision!=='string'))
+       return error('Choose a valid research mode, checkpoint and sources.',400,cors);
+      const next=requested?JSON.stringify({...researchPlan(requested),revision:crypto.randomUUID()}):null;
+      const previous=requested?.revision||'';
+      if(previous&&!(await env.DB.prepare('SELECT workspace_id FROM workspace_research_settings WHERE workspace_id=?').bind(workspaceId).first()))
+       return error('Research settings changed. Reopen Settings before saving.',409,cors);
+      const write=await env.DB.prepare(`INSERT INTO workspace_research_settings(workspace_id,primary_provider,secondary_provider,full_research_policy,research_plan)
+        VALUES(?,?,?,COALESCE(?,'ask'),?) ON CONFLICT(workspace_id) DO UPDATE SET primary_provider=excluded.primary_provider,
+        secondary_provider=excluded.secondary_provider,full_research_policy=COALESCE(?,workspace_research_settings.full_research_policy),
+        research_plan=COALESCE(excluded.research_plan,json_set(workspace_research_settings.research_plan,'$.revision',?)),updated_at=CURRENT_TIMESTAMP
+        WHERE excluded.research_plan IS NULL OR COALESCE(json_extract(workspace_research_settings.research_plan,'$.revision'),'')=?`)
+        .bind(workspaceId,primary,secondary,policy,next,policy,crypto.randomUUID(),previous).run();
+      if(!write.meta.changes)return error('Research settings changed in another tab. Reopen Settings before saving.',409,cors);
+      await audit(env,{workspaceId,userId:access.user.id,type:'ai.research_settings_saved',provider:primary||'automatic',metadata:{secondary:secondary||'automatic',fullResearchPolicy:policy,...(requested?{plan:researchPlan(requested)}:{})}});
       return json({saved:true,...await dossierSettings(env,workspaceId)},200,cors);
     }catch{return error('Research settings storage unavailable',503,cors);}
   }

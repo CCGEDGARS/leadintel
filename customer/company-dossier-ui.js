@@ -135,7 +135,42 @@ function settingsHtml(providers=[],settings={},disabled=false){
  // The runtime treats a role whose provider stays disconnected as Automatic.
  const connected=p=>providers.some(r=>r.provider===p&&r.configured);
  const choices=selected=>['<option value="">Automatic</option>',...D.PROVIDERS.map(p=>`<option value="${p}" ${p===selected?'selected':''} ${connected(p)?'':'disabled'}>${label(p)}${connected(p)?'':' — not connected'}</option>`)].join('');
- return `<section class="ai-settings-section company-dossier-settings"><h3>Research providers</h3><h4>Search strategy</h4><p><strong>Step 2 · Fast research</strong><br>Scan a website for a summary and project fit. Choose Find contacts to reuse saved evidence, plan missing checks with your AI, search with Perplexity when connected, read sources directly or with Firecrawl, and use Apollo Free for identities. Your AI reviews the evidence. Paid email and phone lookups require separate approval.</p><p><strong>Step 4 · Full research</strong><br>Saved evidence → AI plans missing checks → Perplexity for web discovery when connected → direct page reading or Firecrawl → Apollo Free company identity check (reuses Step 2) → AI reviews the evidence against your priority offers. Search can fall back to Firecrawl or grounded AI search. Apollo Paid email and phone each require a separate approval.</p><p><strong>Find buyers</strong><br>Reuse saved company and person evidence, read the company website with Firecrawl when connected, and fill gaps using public search, the selected AI researchers and Apollo’s free people search when available. Each priority buyer has separate public contact results and paid lookup approvals.</p><label class="ai-settings-field">Metered website scans, company lists and Full buyer research<select id="full-research-policy" ${disabled?'disabled':''}><option value="ask">Ask before starting metered research</option><option value="free_only" ${settings.full_research_policy==='free_only'?'selected':''}>Free research only</option></select></label><p>Choose two different connected providers. The main researcher leads market discovery and researches each company first. The second can take over discovery, review collected market evidence, and cross-check company and buyer research. Market discovery can run with one researcher.</p><label class="ai-settings-field">Main researcher<select id="dossier-main-provider" ${disabled?'disabled':''}>${choices(settings.primary_provider)}</select></label><label class="ai-settings-field">Second researcher<select id="dossier-second-provider" ${disabled?'disabled':''}>${choices(settings.secondary_provider)}</select></label><p>Automatic fills an open role from your connected providers and prefers your main AI engine for the main role when available. Each researcher searches and extracts evidence using its own connection. Another connected provider can cover a failed company check. API usage is billed to your connected accounts.</p><button class="ai-settings-btn" type="button" id="save-dossier-settings" ${disabled?'disabled':''}>Save research settings</button></section>`;
+ const plan=settings.researchPlan||{},mode=plan.mode||'balanced';
+ disabled=disabled||Boolean(settings.unavailable);
+ const lock=disabled?'disabled':'';
+ const modes=[
+  ['economy','Economy','Limit the first pass to 12 operations per company, minimum 20. Suggest Quick Overview.'],
+  ['balanced','Balanced','Continue toward the target while useful leads remain. Suggest Market Research.'],
+  ['deep','Deep Research','Check at least two company pages per match. Suggest Deep Analysis.']
+ ];
+ return `<section class="ai-settings-section company-dossier-settings" data-research-revision="${esc(plan.revision||'')}">
+  <h3>Research mode</h3>
+  <p>Choose how new company lists are built. Every mode reuses saved evidence and keeps your provider order.</p>
+  ${settings.unavailable?'<p role="alert">Settings unavailable. Reopen this panel before making changes.</p>':''}
+  <fieldset class="ri-modes" ${lock}><legend>Search strategy</legend>
+   ${modes.map(([value,name,detail])=>`<label class="ri-choice"><input type="radio" name="ri-mode" value="${value}" ${mode===value?'checked':''}>
+   <span><strong>${name}</strong>${value==='balanced'?'<small>Recommended</small>':''}<span>${detail}</span></span></label>`).join('')}
+  </fieldset>
+  <p class="ri-note" role="status" id="ri-note"></p>
+  <label class="ai-settings-field">Metered website scans, company lists and full buyer research
+   <select id="full-research-policy" ${lock}><option value="ask">Ask before starting metered research</option><option value="free_only" ${settings.full_research_policy==='free_only'?'selected':''}>Free research only</option></select>
+  </label>
+  <details class="ri-advanced"><summary>Advanced settings · providers and spending</summary>
+   <div class="ri-fields">
+    <label class="ai-settings-field">Main researcher<select id="dossier-main-provider" ${lock}>${choices(settings.primary_provider)}</select></label>
+    <label class="ai-settings-field">Second researcher<select id="dossier-second-provider" ${lock}>${choices(settings.secondary_provider)}</select></label>
+   </div>
+   <p>Automatic uses connected researchers. The second researcher can check evidence or cover a failed search. Eligible Scout searches use their existing route.</p>
+   <label class="ai-settings-field">Starting AI checkpoint for new lists<select id="ri-checkpoint" ${lock}><option value="">Use mode default</option>${[1,2,3,4,5].map(n=>`<option value="${n}" ${plan.checkpoint===n?'selected':''}>$${n}</option>`).join('')}</select></label>
+   <fieldset class="ri-sources" ${lock}><legend>Allow these services on new company lists</legend>
+    ${['perplexity','firecrawl'].map(p=>`<label><input type="checkbox" data-ri-source="${p}" ${plan.paused?.includes(p)?'':'checked'}> ${p==='firecrawl'?'Firecrawl':'Perplexity'}</label>`).join('')}
+   </fieldset>
+   <p>Unchecking a source keeps its connection. Other workflows and existing lists keep their settings. Other enabled services may still charge for a search.</p>
+  </details>
+  <p>Market reports and paid contact lookups still require a separate choice.</p>
+  <button class="ai-settings-btn primary" type="button" id="save-dossier-settings" ${lock}>Save research settings</button>
+ </section>`;
+
 }
 return {render,research,evidenceRows,settingsHtml,briefHtml,prepareBrief,likelyEnglish};
 });

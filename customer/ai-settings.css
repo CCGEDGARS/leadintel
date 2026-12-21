@@ -114,3 +114,18 @@ body.ai-settings-opened{overflow:hidden}
 .microsoft-help-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}.microsoft-help-panel details{margin-top:18px}.microsoft-help-panel summary{cursor:pointer;font-weight:600}.microsoft-help-panel summary:focus-visible{outline:2px solid #2967ce;outline-offset:4px}
 
 .microsoft-help-panel textarea{display:block;width:100%;box-sizing:border-box;resize:vertical;min-height:100px;border:1px solid #cbd4df;border-radius:8px;padding:10px;font:inherit;line-height:1.45;background:#f6f8fb;color:inherit;margin:8px 0}.microsoft-help-panel label{font-weight:600}.microsoft-help-panel small{display:block;margin-top:6px}.microsoft-help-panel ol li{margin:7px 0}
+
+/* Workspace research preferences */
+.company-dossier-settings .ri-modes,.company-dossier-settings .ri-sources{border:0;min-width:0;padding:0;margin:16px 0;display:grid;gap:8px}
+.ri-modes legend,.ri-sources legend{font-size:13px;font-weight:700;margin-bottom:8px;padding:0}
+.ri-choice,.ri-sources label{display:flex;gap:12px;align-items:flex-start;cursor:pointer}
+.ri-choice{padding:14px;border:1px solid #d5dfda;border-radius:12px;background:white;color:#16372c}
+.ri-choice:has(:checked){background:#eff9f4;border-color:#11705b;box-shadow:inset 0 0 0 1px #11705b}
+.ri-choice:focus-within{outline:3px solid #8cc9ba;outline-offset:2px}
+.ri-choice input,.ri-sources input{width:18px;height:18px;margin:2px 0 0;accent-color:#116751;flex:none}
+.ri-choice strong{font-size:15px}.ri-choice small{display:inline-block;margin-left:8px;color:#10614c;font-weight:700}
+.ri-choice span span{display:block;color:#465952;line-height:1.55;font-size:13px;margin-top:3px}
+.ri-advanced{margin:18px 0;padding:12px 0;border-block:1px solid #dce5df}
+.ri-advanced summary{font-weight:700;cursor:pointer;font-size:14px}
+.ri-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:10px}
+.ri-fields label{min-width:0}.ri-note{font-weight:600}

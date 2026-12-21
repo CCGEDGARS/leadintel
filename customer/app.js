@@ -2015,7 +2015,7 @@ function strategyHandoffModel(){
       ["Evidence",evidence.length+" saved source"+(evidence.length===1?"":"s")],
       ["Monitoring",monitoring.enabled?(monitoring.frequency+" · minimum score "+monitoring.minimumScore):"Off (optional) · Set up: Step 2 → Profile → Website Scanning → Monitor websites"],
       ["Company search","Approval opens Companies without starting research."],
-      ["Next",searchPlan?`Choose when to search in Companies. Earlier saved search plan: ${searchPlan.targetCount} companies, ${searchPlan.callLimit} research operations. Adjust both before searching; a blank limit runs to the target, pausing only at each $5 of AI reasoning.`:"Choose your search settings in Companies and start when ready."]
+      ["Next",searchPlan?`Choose when to search in Companies. Earlier saved search plan: ${searchPlan.targetCount} companies, ${searchPlan.callLimit} research operations. Review the current mode, operation limit and AI checkpoint in Companies before starting.`:"Choose your search settings in Companies and start when ready."]
     ]
   };
 }
