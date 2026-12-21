@@ -87,6 +87,19 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
   if(!scoutScope(env,workspaceId))throw fail('scout_disabled','Scout is disabled. Start ordinary search to continue.');
   if(state.scoutAudit?.stop)throw state.scoutAudit.stop==='scout_quota'?quota():unconfirmed();
  };
+ // Only a durable, explicitly unsent gate receipt releases a reservation.
+ // Keep it outside the paid attempt and query history so Resume can retry.
+ async function releaseLocalGate(a,r,response,usage){
+  if(response.status!==429||usage?.sent!==false||usage.outcome!=='rate_limited_locally'||
+     !validId(usage.id)||usage.estimatedCredits!==0||!(usage.reportedCredits===null||usage.reportedCredits===0))return false;
+  a.lastLocalRefusal={requestId:usage.id,stage:r.stage,operation:r.operation,http:429,sent:false,credits:0};
+  a.receipts=a.receipts.filter(item=>item!==r);
+  if(r.stage==='recovery_read')a.extract=false;
+  else{a.firecrawl--;a.recoveryConsidered=false;}
+  await checkpoint();
+  return true;
+ }
+ const localThrottle=()=>Object.assign(fail('scout_local_rate_limit','Firecrawl is temporarily rate limited. No request was sent.'),{httpStatus:429});
  async function search(query,{signal,receipt,remaining,primary,observe}){
   await check(signal);
   const a=state.scoutAudit??={version:1,tactic:'local-first-v1',index:env.SCOUT_DISCOVERY_INDEX??'auto',receipts:[],skips:[],webCalls:0,webRequests:0,firecrawl:0};
@@ -152,6 +165,7 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
      const response=fc
       ?await requestFirecrawl(env,workspaceId,'search',{...options,payload:{query,limit,...(excludeDomains.length?{excludeDomains}:{})}})
       :await requestPerplexitySearch(env,workspaceId,{...options,query,maxResults:limit});
+     if(fc&&await releaseLocalGate(a,r,response,usage))throw localThrottle();
      if(!usage||!validId(usage.id))throw unconfirmed();
      Object.assign(r,{requestId:usage.id,http:response.status,sent:usage.sent});
      stopped=[402,429].includes(response.status)||usage.outcome==='credits_exhausted';
@@ -171,6 +185,7 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
      }
     }
    }catch(e){
+    if(e.code==='scout_local_rate_limit'&&a.lastLocalRefusal?.requestId===usage?.id)throw e;
     // A transport timeout can occur after billing. Only a documented
     // rejection or a completed usage record permits another dispatch.
     const rejected=web&&String(e.message).match(/OpenAI request failed \((400|401|402|403|404|429)\)/);
@@ -226,13 +241,15 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
     payload:{url,formats:['markdown','links'],onlyMainContent:false,maxAge:0,parsers:[{type:'pdf',maxPages:1}]},
     requireReceipt:value=>{usage=value;}
    });
+   if(await releaseLocalGate(a,r,response,usage))throw localThrottle();
    body=await response.json();
    if(!usage||!validId(usage.id)||!whole(usage.reportedCredits)||usage.reportedCredits>1)throw unconfirmed();
    valid=response.ok&&body.success!==false&&scoutPublicCapture(body.data,url,{recovery:true});
    Object.assign(r,{requestId:usage.id,http:response.status,credits:usage.reportedCredits,billing:'recorded',status:valid?'succeeded':'failed'});
    if([402,429].includes(response.status)||usage.outcome==='credits_exhausted')a.stop='scout_quota';
    await checkpoint();
-  }catch{
+  }catch(e){
+   if(e.code==='scout_local_rate_limit'&&a.lastLocalRefusal?.requestId===usage?.id)throw e;
    r.billing='unknown';r.status='failed';a.stop='scout_spend_unknown';await checkpoint();throw unconfirmed();
   }
   if(a.stop)throw quota();

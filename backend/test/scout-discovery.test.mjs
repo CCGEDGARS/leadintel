@@ -50,7 +50,7 @@ async function fixture(t,{keys=['openai','firecrawl'],index='auto',mainResearche
  };
  const route=createScoutDiscovery({env,workspaceId,state,guard:async()=>{},checkpoint,mainResearcher});
  const search=(primary=true,remaining=2,q=query)=>route.search(q,{primary,remaining,receipt:{id:state.scoutAudit?.receipts.length+1||1},signal:AbortSignal.timeout(6000),observe:r=>events.push(r)});
- return {state,search,env,calls,writes,events};
+ return {state,search,env,calls,writes,events,route};
 }
 
 test('Scout requires a single exact workspace, enabled mode and a supported index',()=>{
@@ -275,4 +275,48 @@ test('a large preset cannot increase the search page, web tool or Firecrawl cred
  assert.equal(calls[0].body.max_tool_calls,1);
  assert.equal(calls[1].body.limit,10);
  assert.deepEqual(state.scoutAudit.receipts.map(r=>r.reservedCredits),[0,2]);
+});
+
+import {recordFirecrawlRateLimit} from '../src/firecrawl-rate-gate.js';
+import {scoutBillingHold} from '../src/scout-discovery.js';
+for(const kind of ['search','scrape'])test('local Firecrawl '+kind+' throttle leaves no billing hold and reopens without replaying OpenAI',async t=>{
+ const f=await fixture(t,{index:'openai',api:{openai:[]}});
+ if(kind==='scrape')await f.search();
+ await recordFirecrawlRateLimit(f.env,workspaceId,kind,60000);
+ const before=f.calls.length;
+ const invoke=()=>kind==='search'?f.search():f.route.extract(direct,AbortSignal.timeout(6000),2);
+ await assert.rejects(invoke,e=>e.code==='scout_local_rate_limit'&&e.httpStatus===429);
+ const saved=structuredClone(f.writes.at(-1));
+ assert.equal(scoutBillingHold(saved),'');
+ assert.equal(saved.scoutAudit.lastLocalRefusal.sent,false);
+ assert.equal(saved.scoutAudit.lastLocalRefusal.credits,0);
+ assert.equal(f.calls.length,before+(kind==='search'?1:0));
+ f.env.DB.raw.prepare("DELETE FROM firecrawl_rate_gate WHERE workspace_id=? AND kind=?").run(workspaceId,kind);
+ const reopened=createScoutDiscovery({env:f.env,workspaceId,state:saved,guard:async()=>{},checkpoint:async()=>f.writes.push(structuredClone(saved))});
+ if(kind==='search'){
+  const hits=await reopened.search(query,{primary:true,remaining:2,receipt:{id:3},signal:AbortSignal.timeout(6000),observe:()=>{}});
+  assert.equal(hits.length,1);
+ }else{
+  globalThis.fetch=async()=>Response.json({success:true,creditsUsed:1,data:{url:direct,markdown:'Product overview'}});
+  await reopened.extract(direct,AbortSignal.timeout(6000),3);
+  assert.equal(saved.scoutAudit.receipts.at(-1).credits,1);
+ }
+ assert.deepEqual(count(f.calls),['openai','firecrawl']);
+ assert.equal(scoutBillingHold(saved),'');
+});
+
+test('the deployed pilot selects only the owner workspace and explicit OpenAI index',async()=>{
+ const config=await (await import('node:fs/promises')).readFile(new URL('../wrangler.toml',import.meta.url),'utf8');
+ const vars=Object.fromEntries([...config.split('[vars]')[1].split(/^\[/m)[0].matchAll(/^(SCOUT_DISCOVERY_\w+) = "([^"]+)"$/gm)].map(([,k,v])=>[k,v]));
+ assert.equal(vars.SCOUT_DISCOVERY_INDEX,'openai');
+ assert.equal(vars.SCOUT_DISCOVERY_WORKSPACE,'edgars-latvia');
+ assert.ok(['off','scout_first'].includes(vars.SCOUT_DISCOVERY_MODE));
+ assert.equal(scoutScope(vars,'edgars-latvia'),vars.SCOUT_DISCOVERY_MODE==='scout_first');
+ for(const id of ['edgars-latvia-test','EDGARS-LATVIA','edgars-latvia ','other','*',''])assert.equal(scoutScope(vars,id),false);
+});
+for(const status of [402,429])test('an upstream Firecrawl '+status+' still blocks further dispatch',async t=>{
+ const f=await fixture(t,{keys:['firecrawl'],api:{firecrawl:status}});
+ await assert.rejects(f.search(),{code:'scout_quota'});
+ assert.equal(scoutBillingHold(f.writes.at(-1)),'scout_quota');
+ assert.equal(f.calls.length,1);
 });
