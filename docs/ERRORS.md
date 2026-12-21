@@ -200,3 +200,6 @@ The stronger Chromium check on feab995 found no template-1 option in the monitor
 ## 17 December 2026 — Radar and the Messages library
 
 The original Radar browser test started with a template already in the earlier library. It missed the personal IDs written by Save as template. The updated browser check creates one through the real Script Library route. The scheduler, preparation and delivery now resolve the same user and workspace record and reject changed revisions.
+
+## 2026-12-21 — [Scout publication discovery](project-state/2026-12-21-scout-23.md)
+The buyer reader intentionally holds off-domain evidence and its directory rescue fell back to English outside Sweden. External evidence could not survive for review. Keep official verification strict and separate publication leads. A staging index refusal is incomplete coverage, never proof that no people exist.

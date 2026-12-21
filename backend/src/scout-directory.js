@@ -1,3 +1,4 @@
+import {directoryWords} from './scout-local-search.js';
 // A mixed-employer page can point to an official directory. Project only
 // published public routes. No headings, cards, query strings or other text.
 export function directoryRoutes(page,allowed){
@@ -8,7 +9,7 @@ export function directoryRoutes(page,allowed){
    const url=new URL(typeof link==='string'?link:link.url,page.url);
    url.hash='';
    if(url.search||!allowed(url.href)||url.href===page.url||url.pathname.length>120)continue;
-   if(!/^\/(?:[a-z0-9-]{1,30}\/){0,3}(?:kontakt(?:a-oss|er)?|contact(?:-us)?|om-oss|about-us|medarbetare|team|staff|employees|management|ledning|inkop|procurement|ledelse|ansatte|medarbejdere|mitarbeiter|yhteystiedot)\/?$/i.test(url.pathname))continue;
+   if(!/^\/(?:[a-z0-9-]{1,30}\/){0,3}(?:kontakt(?:a-oss|-oss|-os|er)?|contact(?:-us)?|om-oss|about-us|medarbetare|team|staff|employees|management|ledning|inkop|procurement|ledelse|ansatte|medarbejdere|mitarbeiter|ansprechpartner|medewerkers|henkilosto|yhteystiedot)\/?$/i.test(url.pathname))continue;
    routes.add(url.href);
   }catch{continue;}
  }
@@ -24,8 +25,7 @@ export function officialNavigation(page){
 }
 
 export function recoveryQuery(candidate){
- const local=/^(?:sweden|sverige)$/i.test(candidate.market||'');
- return 'site:'+candidate.domain+(local?' kontakt ledning medarbetare inköp projektledare produktionschef':' contact staff team management procurement');
+ return 'site:'+candidate.domain+' '+directoryWords(candidate);
 }
 
 export function mayRecover(input,pages,count){

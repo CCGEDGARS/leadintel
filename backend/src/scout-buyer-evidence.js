@@ -1,3 +1,4 @@
+import {localRoles} from './scout-local-search.js';
 import {directoryRoutes,navigationLabel} from './scout-directory.js';
 import '../../customer/discovery-engine.js';
 import {scoutPublisher} from './scout-primary.js';
@@ -125,7 +126,7 @@ const occupation=/grundare|smed|mekaniker|operatör|rådgivare|revisor|konsulent
 function buyerPriority(person,candidate){
  const title=fold(person.title);
  const selected=Array.isArray(candidate.buyerRoles)?candidate.buyerRoles:[];
- const terms=selected.flatMap(role=>{
+ const terms=localRoles(candidate).concat(selected.flatMap(role=>{
   const swedish=/^(?:sweden|sverige)$/i.test(candidate.market||'');
   const aliases=D.localBuyerRoleAliases(role,swedish?'Sweden':candidate.market);
   if(swedish&&/workshop manager/i.test(role))aliases.push('Verkstadsansvarig');
@@ -133,8 +134,8 @@ function buyerPriority(person,candidate){
   if(/installation manager/i.test(role))aliases.push('Montagechef','Montageledare','Projekt- & Montageledning');
   if(/head of procurement/i.test(role))aliases.push('Inköpschef','Inköpsansvarig');
   return aliases;
- });
- if(terms.some(t=>fold(t)===title)&&/^(?:inköp|procurement|purchasing)/iu.test(title))return -1;
+ }));
+ if(terms.some(t=>fold(t)===title)&&/^(?:inköp|innkjøp|indkøb|einkauf|inkoop|hankinta|procurement|purchasing)/iu.test(title))return -1;
  if(terms.some(t=>fold(t)===title))return 0;
  if(terms.some(t=>fold(t).length>3&&words(title).includes(words(t))))return 1;
  return 2;

@@ -191,3 +191,6 @@ Use the existing monitor manager, durable scheduler, versioned findings, Monitor
 ## 17 December 2026 — Radar and the Messages library
 
 Personal email templates remain in the Messages Script Library. Radar stores references, pins approved revisions and keeps the rendered draft in the finding. AI personalization defaults to a reviewed opening. Automatic selection is limited to owner-approved opening text. AI originals always require review.
+
+## 2026-12-21 — [Scout market and publication review](project-state/2026-12-21-scout-23.md)
+Use the market for search vocabulary and preserve source spelling. Review leads never authorize contacts or sending. Reuse the existing approved recovery allowance, never buy an extra external search. Isolated overlap with the buyer runner, dossier display, aliases and logs approved by Edgars on the Scout 2.3 branch.

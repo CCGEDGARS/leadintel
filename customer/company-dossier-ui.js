@@ -119,6 +119,24 @@ function briefHtml(candidate,context={}){
  return `<section class="company-message-brief" aria-label="Message brief"><h5>Message brief</h5>${fromList}<p>${brief.facts.length?'Source-backed company context. Review its relevance before using it in a message.':(candidate.buyerResearchProgress?.executionStatus==='needs_review'&&candidate.buyerResearchProgress?.diagnostics?.at(-1)?.code==='free_discovery_finished'?(candidate.buyerResearchProgress.freeOnly?'The workspace allows free public checks. No metered company research was requested.':'Company facts come from the company research, which runs when you expand web research.'):'Company facts are not ready. Resume source research before creating a new message.')}</p>${facts}${brief.signalSelection?`<details><summary>Why this observation comes first</summary><p>${esc(brief.signalSelection.reason)}</p><p>Evidence priority is not buying intent or confirmed purchasing authority.</p></details>`:''}${brief.buyer?`<p><strong>Selected buyer:</strong> ${esc(brief.buyer.name)} · ${esc(brief.buyer.title.replace(/^As\s+/i,''))} · ${brief.buyer.verified?'Role source verified':'Role needs verification'}</p>`:''}${brief.hypotheses.length?`<p><strong>Commercial relevance · Hypothesis:</strong> ${esc(brief.hypotheses[0].text)}</p>`:''}${brief.gaps.length?`<details><summary>Evidence gaps (${brief.gaps.length})</summary><ul>${brief.gaps.map(row=>`<li>${esc(row)}</li>`).join('')}</ul></details>`:''}${forMessages}</section>`;
 }
 function render(candidate,context={}){
+ const review=candidate.buyerDiscovery?.scoutReview;
+ const body=renderCompany(candidate,context);
+ if(!review||review.company!==candidate.company||review.domain!==candidate.domain||review.market!==candidate.market||!Array.isArray(review.items))return body;
+ const items=review.items.slice(0,8).map(row=>{
+  const sources=(Array.isArray(row?.sources)?row.sources:[]).slice(0,3).flatMap(s=>{
+   try{
+    const u=new URL(s.url);
+    if(u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash||!D.url(s.url))return [];
+    return ['<a target="_blank" rel="noopener noreferrer" href="'+esc(u.href)+'">'+esc(u.hostname)+' · '+esc(s.date||'Undated')+(s.referenceOnly?' · Reference only':'')+'</a>'];
+   }catch{return [];}
+  });
+  return sources.length?'<li>'+esc(row.name)+' · '+esc(row.title)+' · '+(row.status==='corroborated'&&sources.length>1?'Corroborated':'Unconfirmed')+'<br>'+sources.join(' · ')+'</li>':'';
+ }).join('');
+ return body+'<details class="company-dossier"><summary>External sources · '+(items?review.items.length+' to review':review.failed?'Incomplete':'No matches')+'</summary>'+
+  (review.failed?'<p>Some public sources were unavailable.</p>':'')+
+  (items?'<p>Check current employment and responsibility before using these leads. They are excluded from outreach.</p><ul>'+items+'</ul>':'')+'</details>';
+}
+function renderCompany(candidate,context={}){
  const d=D.safe(candidate.buyerDiscovery?.companyDossier,candidate.domain);
  const progress=candidate.buyerResearchProgress,loading=candidate.peopleStatus==='loading'||candidate.publicContactStatus==='loading';
  const queued=loading&&progress?.jobId&&(progress.phase==='official'||progress.phase==='dossier'&&progress.executionStatus==='queued');

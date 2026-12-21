@@ -1,3 +1,5 @@
+import {scoutReviewPass} from './scout-review-pass.js';
+import {nativePath,localQueries} from './scout-local-search.js';
 import {scoutPublicCapture} from './scout-primary.js';
 import {scoutScope} from './scout-discovery.js';
 import {directoryRoutes,officialNavigation,mayRecover,recoveryQuery} from './scout-directory.js';
@@ -71,9 +73,9 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const input=parse(row.input_json),originalCandidate=readBuyerCheckpoint(row.result_json,input.candidate),reconciledCandidate=D.reconcileBuyerEvidence(originalCandidate,{trustedAgentSources:true});
   const scoutBuyer=Boolean(input.scoutCompanyListId&&scoutScope(env,row.workspace_id));
   const directoryPass=scoutBuyer&&env.SCOUT_DISCOVERY_V2==='on'&&!input.decisionMakers&&!input.shortlistOnly&&!input.recheck&&!input.refresh&&!input.paidResearch&&input.scope!=='selected_buyers';
-  // Read published Swedish links before guessing paths. The shared
+  // Read published local links before guessing paths. The shared
   // people-first fallback otherwise adds English /contact/ and /about-us/.
-  const nativeDirectory=directoryPass&&/^(sweden|sverige)$/i.test(input.candidate.market);
+  const nativeDirectory=directoryPass&&nativePath(input.candidate);
   const adoptLegacyJob=input.peopleFirst==null&&!input.paidResearch&&standaloneBuyerDiscovery(input);
   if(adoptLegacyJob){input.peopleFirst=true;input.freeDiscovery=true;}
   if(input.fullResearch){input.freeDiscovery=false;input.meteredPublicResearchApproved=true;}
@@ -479,31 +481,45 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     await D.runOfficialContactResearch(candidate,{rows,search,readPage:officialRead,signal:controller.signal,guard,peopleFirst:peopleFirst&&!nativeDirectory,siteOnly:siteOnly||decisionMakers,force:false,...(decisionMakers?{maxPages:8}:{}),maxDurationMs:Math.min(remaining,decisionMakers?35000:180000),seedUrls,onCheckpoint:({rows:checkpointRows})=>{if(checkpointRows.some(r=>r.sourceRead&&r.markdown&&parsedBodies.get(r.url)!==r.markdown)){acquiredRows=checkpointRows.filter(r=>r.sourceRead);acquirePeople();}}});acquiredRows=(await allRows()).filter(r=>r.sourceRead===true);acquirePeople();
     if(directoryPass){
      let evidence=await allRows();
-     // Try one native directory route on Swedish sites where English defaults
+     // Try one native directory route on supported sites where English defaults
      // failed. No alternative host or paid extraction for a refused publisher.
-     if(nativeDirectory&&!evidence.some(p=>p.scoutHold==='publisher_refused'||/\/kontakt(?:a-oss)?\/?$/i.test(p.url||''))&&
+     if(nativeDirectory&&!evidence.some(p=>p.scoutHold==='publisher_refused'||/\/(?:kontakt(?:a-oss|-oss|-os)?|contact|yhteystiedot)\/?$/i.test(p.url||''))&&
         relevantScoutCount(candidate,acquiredRows)<3){
-      const local=new URL('/kontakt/',C.url(candidate.website)||'https://'+candidate.domain+'/').href;
+      const local=new URL(nativeDirectory,C.url(candidate.website)||'https://'+candidate.domain+'/').href;
       try{await read(local);}catch(error){if(sliceEnds(error)||error.code==='UNCERTAIN_DISPATCH')throw error;}
       evidence=await allRows();acquiredRows=evidence.filter(r=>r.sourceRead);acquirePeople();
      }
+     let publications=[];
      if(mayRecover(input,evidence,relevantScoutCount(candidate,acquiredRows))&&!controller.signal.aborted){
-      const query=recoveryQuery(candidate);
+      const hasDirectory=acquiredRows.some(p=>p.scoutFirstParty&&/\/(?:kontakt|contact|medarbejder|team|ansatte|ledning)/i.test(p.url));
+      const query=hasDirectory?localQueries({...candidate,buyerRoles:input.roles})[0]:recoveryQuery(candidate);
       // One durable, search-only Firecrawl request. Search snippets cannot
       // become identities. Only the two first-party page reads may add facts.
       const result=await task('search',query,async()=>{
        const lookup=services.search||createBuyerSourceSearch(env,row.workspace_id,{guard,observe,signal:controller.signal,meter:creditMeter,scrapeResults:false,primaryTimeoutMs:8000});
        const hits=await lookup(query,{signal:controller.signal,websiteLookup:true,limit:5});
        const links=directoryRoutes({url:candidate.website,links:hits},u=>scoutEmployerPage(u,candidate.domain));
-       return {rows:[],links,providers:hits.searchProviders||[]};
+       const publications=hits.map(hit=>hit.url).filter(u=>typeof u==='string'&&u.length<=350&&/^https:\/\/[^@?#]+$/.test(u)&&!scoutEmployerPage(u,candidate.domain)).slice(0,5);
+       return {rows:[],links,publications,providers:hits.searchProviders||[]};
       });
+      publications=result.publications||[];
       const missing=(result.links||[]).filter(url=>!evidence.some(p=>p.url===url)).slice(0,2);
       for(const url of missing){
        await guard();
        try{const page=await read(url);if(page.scoutHold==='publisher_refused')break;}
        catch(error){if(sliceEnds(error)||error.code==='UNCERTAIN_DISPATCH')throw error;}
       }
-      if(missing.length){acquiredRows=(await allRows()).filter(r=>r.sourceRead);acquirePeople();}
+      if(missing.length){evidence=await allRows();acquiredRows=evidence.filter(r=>r.sourceRead);acquirePeople();}
+     }
+     // The standard profile supplies executive and procurement defaults even
+     // for a single purchasing request. Stop once that function is covered.
+     const purchasingOnly=input.roles?.length&&input.roles.every(r=>/^(?:Executive leadership|.*(?:procurement|purchasing).*)$/i.test(r));
+     if(!evidence.some(p=>p.scoutHold==='publisher_refused')&&relevantScoutCount(candidate,acquiredRows)<(purchasingOnly?1:3)){
+      const review=await scoutReviewPass({...candidate,buyerRoles:input.roles?.length?input.roles:candidate.buyerRoles},{
+       task,signal:controller.signal,interrupt:sliceEnds,publicIndex:services.publicIndex,evidence,publications});
+      candidate.buyerDiscovery={...candidate.buyerDiscovery,scoutReview:review};
+      if(review.failed&&!diagnostics.some(d=>d.code==='scout_publication_gap'))
+       diagnostics.push({phase,code:'scout_publication_gap',reason:'Some public sources were unavailable. Company evidence was retained.',at:new Date().toISOString()});
      }
     }
     if(siteOnly||decisionMakers||D.officialContactCoveragePassed(candidate)||Number(phaseRuns)>=2&&!changed)phase=nextPhase[phase];
