@@ -1,4 +1,5 @@
-import {finishRecovery,learningWindow,recoveryTarget,recoveryRoute,recoverCards,routeKind} from './scout-recovery.js';
+import {routeObservations,transferHints} from './scout-transfer.js';
+import {recentDirectory,finishRecovery,learningWindow,recoveryTarget,recoveryRoute,recoverCards,routeKind} from './scout-recovery.js';
 import {rememberedRoutes,coverageWindow,contactWindow,directTimeoutOnly} from './scout-coverage.js';
 import {scoutReviewPass} from './scout-review-pass.js';
 import {nativePath,localQueries} from './scout-local-search.js';
@@ -243,7 +244,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     const page=receipt&&parse(receipt.result_json);
     // A page read by an older reader can carry a format today's parsers no longer match (Vesti 11 Dec: one-link cards → phones unattributed).
     if(page?.sourceRead&&(!scoutBuyer||scoutPublicCapture(page,url))&&page.markdown&&page.readerVersion===PAGE_READER_VERSION&&D.buyerSourceReadLocation(candidate,url,page)){
-     if(revalidating){
+     if(revalidating&&!(page.url===url&&scoutPublicCapture(page,url,{recovery:true})&&recentDirectory(page,input))){
       if(page.url===url&&scoutPublicCapture(page,url,{recovery:true}))previousCapture=page;
      }else{
       observe({provider:'saved',operation:'extract',status:'reused',results:1});
@@ -486,6 +487,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    }
    if(phase==='official'){
     const memory=new Map();
+    let hints;
     const gapPlan=()=>{
      const verified={...candidate,buyerDiscovery:null};
      retainScoutBuyers(verified,acquiredRows);
@@ -494,6 +496,8 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     };
     if(directoryPass){
      remembered=await rememberedRoutes(env.DB,row,candidate,memory);
+     try{hints=await transferHints(env.DB,row,candidate);}
+     catch{diagnostics.push({phase,code:'scout_transfer_unavailable',reason:'Using local page priorities.'});}
      if(remembered.length&&!diagnostics.some(d=>d.code==='scout_prior_route'))
       diagnostics.push({phase,code:'scout_prior_route',reason:'Rechecking previously published staff pages.',at:new Date().toISOString()});
     }
@@ -511,8 +515,9 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     let extraContactRead=false;
     await D.runOfficialContactResearch(candidate,{rows,search,readPage:officialRead,
      scoutWindow:directoryPass?pending=>{
-      const size=coverageWindow(pending,relevantScoutCount(candidate,acquiredRows),gapPlan());
-      if(size||extraContactRead)return learningWindow(pending,size,candidate,memory);
+      const count=relevantScoutCount(candidate,acquiredRows);
+      const size=count>=recoveryTarget?0:coverageWindow(pending,count,gapPlan());
+      if(size||extraContactRead)return learningWindow(pending,size,candidate,memory,hints);
       extraContactRead=true;
       return contactWindow(candidate,acquiredRows,pending);
      }:null,
@@ -521,12 +526,21 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      let evidence=await allRows();
      // A below-target job gets one local correction. Use the existing read
      // ledger so a resumed slice cannot buy or repeat an additional route.
-     const before=relevantScoutCount(candidate,acquiredRows);
+     // A page arrival or a new candidate list invalidates the count.
+     let countedRows,countedPeople,coverage;
+     const retainedCount=()=>{
+      if(countedRows!==acquiredRows||countedPeople!==candidate.people){
+       countedRows=acquiredRows;countedPeople=candidate.people;
+       coverage=relevantScoutCount(candidate,acquiredRows);
+      }
+      return coverage;
+     };
+     const before=retainedCount();
      let alternate='';
      if(before<recoveryTarget&&!input.sourceShortlistId&&!diagnostics.some(d=>d.code==='scout_recovery_v1')&&
         !evidence.some(p=>p.scoutHold==='publisher_refused')){
       const attempted=await stmt(env,"SELECT request_value FROM buyer_research_tasks WHERE job_id=? AND kind='read' LIMIT 3",row.id).all();
-      alternate=recoveryRoute(candidate,evidence,attempted.results.map(t=>t.request_value),memory)||'';
+      alternate=recoveryRoute(candidate,evidence,attempted.results.map(t=>t.request_value),memory,hints)||'';
       if(alternate){
        await guard();
        try{await read(alternate);}
@@ -535,7 +549,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       }
       const cards=recoverCards(candidate,acquiredRows);
       if(cards.length)acquirePeople(cards);
-      const after=relevantScoutCount(candidate,acquiredRows);
+      const after=retainedCount();
       const source=cards[0]?.publicNameUrl||alternate||(!before&&acquiredRows.find(p=>p.scoutFirstParty&&routeKind(p.url))?.url);
       const kind=source?routeKind(source):'none';
       diagnostics.push({phase,code:'scout_recovery_v1',before,after,target:recoveryTarget,kind,
@@ -545,13 +559,13 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      // Try one native directory route on supported sites where English defaults
      // failed. No alternative host or paid extraction for a refused publisher.
      if(nativeDirectory&&!alternate&&!evidence.some(p=>p.scoutHold==='publisher_refused'||readContactDirectory(p))&&
-        relevantScoutCount(candidate,acquiredRows)<3){
+        retainedCount()<3){
       const local=new URL(nativeDirectory,C.url(candidate.website)||'https://'+candidate.domain+'/').href;
       try{await read(local);}catch(error){if(sliceEnds(error)||error.code==='UNCERTAIN_DISPATCH')throw error;}
       evidence=await allRows();acquiredRows=evidence.filter(r=>r.sourceRead);acquirePeople();
      }
      let publications=[];
-     if(mayRecover(input,evidence,relevantScoutCount(candidate,acquiredRows))&&!controller.signal.aborted){
+     if(mayRecover(input,evidence,retainedCount())&&!controller.signal.aborted){
       const hasDirectory=acquiredRows.some(p=>p.scoutFirstParty&&/\/(?:kontakt|contact|medarbejder|team|ansatte|ledning)/i.test(p.url));
       const query=hasDirectory?localQueries({...candidate,buyerRoles:input.roles,missingFunctions:gapPlan()})[1]:recoveryQuery(candidate);
       // One durable, search-only Firecrawl request. Search snippets cannot
@@ -575,8 +589,8 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      // The standard profile supplies executive and procurement defaults even
      // for a single purchasing request. Stop once that function is covered.
      const purchasingOnly=input.roles?.length&&input.roles.every(r=>/^(?:Executive leadership|.*(?:procurement|purchasing).*)$/i.test(r));
-     if(!evidence.some(p=>p.scoutHold==='publisher_refused')&&relevantScoutCount(candidate,acquiredRows)<(purchasingOnly?1:3)){
-      const count=relevantScoutCount(candidate,acquiredRows);
+     if(!evidence.some(p=>p.scoutHold==='publisher_refused')&&retainedCount()<(purchasingOnly?1:3)){
+      const count=retainedCount();
       const review=await scoutReviewPass({...candidate,missingFunctions:gapPlan(),readLimit:count===0?3:2,searchLimit:count>=2?1:2,buyerRoles:input.roles?.length?input.roles:candidate.buyerRoles},{
        task,signal:controller.signal,interrupt:sliceEnds,workspaceId:row.workspace_id,offers:input.profile.priorityOffers,publicIndex:services.publicIndex,evidence,publications});
       if(mixedRoutes.size)review.directories=[...mixedRoutes.values()].slice(0,3);
@@ -850,6 +864,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    // The user may have requested contact checks after this worker loaded the
    // identity-only plan. Compare the saved flags at commit under the same lease.
    const finishedFreePass=siteOnly&&status==='needs_review'&&diagnostics.at(-1)?.code==='free_discovery_finished';
+   if(directoryPass&&['complete','needs_review'].includes(status)){
+    const signals=routeObservations(candidate,completedReads,routeKind);
+    if(signals.length)diagnostics.splice(Math.max(0,diagnostics.length-1),0,{phase,code:'scout_transfer_v1',signals});
+   }
    let updated,checkpointBytes=0;
    const saveCheckpoint=encoded=>scopedWrite(args=>stmt(env,`UPDATE buyer_research_jobs SET input_json=json_set(input_json,'$.freeDiscovery',json(?),'$.peopleFirst',json(?),'$.dossierPassFinished',?,'$.executionContinuationVersion',?,'$.contactSchedulingVersion',?,'$.apolloIdentityVersion',?,'$.apolloIdentityReceipts',json(?),'$.paidResearch',json(?)),status=CASE WHEN ? AND (json_extract(input_json,'$.fullResearch')=1 OR (? AND json_extract(input_json,'$.publicContactChecks')=1)) THEN 'queued' ELSE ? END,phase=?,phase_ms=?,phase_runs=?,result_json=?,diagnostic_json=?,last_error='',lease_token=NULL,lease_until=0,next_at=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token=? AND lease_until>? AND status='running' AND ${authoritySql} AND COALESCE((SELECT version FROM customer_workspace_state WHERE workspace_id=buyer_research_jobs.workspace_id),0)=?${paidContinuation?' AND EXISTS(SELECT 1 FROM crm_intelligence WHERE workspace_id=? AND company_id=? AND research_snapshot_json=? AND evidence_json=?)':''}`,JSON.stringify(Boolean(input.freeDiscovery)),JSON.stringify(input.peopleFirst??null),input.dossierPassFinished?1:0,deferSemanticStamp?Number(input.executionContinuationVersion||0):4,scheduledContactWork?1:Number(input.contactSchedulingVersion||0),apolloIdentityChecked?1:0,JSON.stringify(input.apolloIdentityReceipts),JSON.stringify(input.paidResearch||null),Number(finishedFreePass),Number(!freeContactChecks),status,phase,phaseMs,phaseRuns,encoded,JSON.stringify(diagnostics.slice(-20)),clock()+(fastEvidence?.active&&input.fullResearch?15000:0),...args,...(paidContinuation?[row.workspace_id,input.paidResearch.companyId,paidContinuation.row.research_snapshot_json,paidContinuation.row.evidence_json]:[])),true);
    try{

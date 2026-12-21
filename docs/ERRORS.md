@@ -230,3 +230,7 @@ A regression test caught a change in non-Scout Danish ranking. Gate the wider ra
 
 ### 2026-12-21 • Scout 2.5 attribution
 A separate diagnostic of 64 page routes on the 22 uncovered domains found an employer conflict on at least one route for 16 domains. Map URL parameters, split legal names, website credits and actual different employers produced the same exclusion. A controlled Stålab replay still found no staff after resolving the name because the card reader did not recognize Projektledare. SFM, PTI and Engskov demonstrated additional layout variants. Address these independently, with negative fixtures for parent names, ambiguous sections, historic information, shared addresses and conflicting legal labels. Danpres exposed an unrelated measurement issue. A retained supply chain manager was outside the original title filter.
+
+## 2026-12-21 · Norway contact loss and variable latency (#1378)
+
+Sirevaag retained ten identities but only six personal channels during overlapping contact and About reads. An instrumented replay reproduced the loss. Prioritizing the contact roster alone retained all ten with one fewer page. Varia accounted for 5.156 s of the original 5.784 s repeat regression, despite identical URL paths. A later trace showed variable homepage timeouts. The exact original network cause is unknown. Check directory scheduling, recent receipt eligibility, role counts and channel attribution independently. Regression cases in scout-recovery.test.mjs and [staging evidence](project-state/2026-12-21-scout-recovery.md).

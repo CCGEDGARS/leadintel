@@ -1,3 +1,4 @@
+import {transferWeight} from './scout-transfer.js';
 import {scoutEmployerPage,retainScoutBuyers,relevantScoutCount} from './scout-buyer-evidence.js';
 import {directoryRoutes} from './scout-directory.js';
 
@@ -7,9 +8,9 @@ const sameRoles=(a,b)=>roleSet(a).length>0&&JSON.stringify(roleSet(a))===JSON.st
 export const recoveryTarget=3; // Existing coverageWindow stopping point, not a company fit score.
 export function routeKind(url){
  const path=new URL(url).pathname;
- if(/\/(?:einkauf|beschaffung|purchasing|procurement|inkop)\/?$/i.test(path))return 'procurement';
- if(/\/(?:ansprechpartner|ansprechpersonen|team|mitarbeiter|employees|staff|medarbejdere|medarbetare|ansatte)(?:\.php|\.html?)?\/?$/i.test(path))return 'staff';
- if(/\/(?:kontakt(?:-neu|-oss|-os)?|contact(?:-us)?)(?:\.php|\.html?)?\/?$/i.test(path))return 'contact';
+ if(/\/(?:einkauf|beschaffung|purchasing|procurement|inkop|innkjop|indkob|inkoop|hankinta)\/?$/i.test(path))return 'procurement';
+ if(/\/(?:ansprechpartner|ansprechpersonen|team|mitarbeiter|employees|staff|medarbejdere|medarbetare|ansatte|medewerkers|henkilosto|medarbeidere|tilsette|kontaktpersoner|kontaktpersonar)(?:\.php|\.html?)?\/?$/i.test(path))return 'staff';
+ if(/\/(?:yhteystiedot|kontakt(?:-neu|-oss|-os|a-oss)?|contact(?:-us)?)(?:\.php|\.html?)?\/?$/i.test(path))return 'contact';
  return '';
 }
 
@@ -26,28 +27,31 @@ export function learnOutcome(memory,candidate,prior,diagnostics,successful){
  else if(event.after===event.before&&!supported&&event.read===true)memory.set(event.kind,-1);
 }
 
-export function recoveryRoute(candidate,pages,attempted,memory){
+export function recoveryRoute(candidate,pages,attempted,memory,hints){
  if(attempted.length>=3||pages.some(p=>p.scoutHold==='publisher_refused'))return;
  const allowed=u=>scoutEmployerPage(u,candidate.domain)&&!/[?#]/.test(u);
  const seen=new Set([...attempted,...pages.map(p=>p.url)]);
  const routes=pages.flatMap(p=>p.navigationOnly||p.scoutFirstParty&&p.sourceRead?directoryRoutes(p,allowed):[]);
- const purchasing=/procure|purchas|einkauf|innkjøp|inköp|indkøb/i.test(String(candidate.buyerRoles));
- const rank=u=>(memory.get(routeKind(u))||0)*4+({procurement:3,staff:2,contact:1}[routeKind(u)]||0);
+ const purchasing=/procure|purchas|einkauf|innkjøp|inköp|indkøb|inkoop|hankinta|sourcing|buyer/i.test(String(candidate.buyerRoles));
+ const rank=u=>transferWeight(hints,u,routeKind(u))*1.25+(memory.get(routeKind(u))||0)*4+({procurement:3,staff:2,contact:1}[routeKind(u)]||0);
  return [...new Set(routes)].filter(u=>!seen.has(u)&&routeKind(u)&&(purchasing||routeKind(u)!=='procurement')).sort((a,b)=>rank(b)-rank(a))[0];
 }
 
 // Reserve the first slot for a published buying page. Reorder only
 // existing eligible entries and serialize it to avoid a dispatch race.
-export function learningWindow(pending,size,candidate,memory){
+export function learningWindow(pending,size,candidate,memory,hints){
  if(!size||!pending.length)return size;
- if(!memory.size&&!/^(?:germany|deutschland|de)$/i.test(candidate.market))return size;
- const procurement=/procure|purchas|einkauf|innkjøp|inköp|indkøb/i.test(String(candidate.buyerRoles));
+ // Let the official Norwegian contact roster complete before the less
+ // specific about page can overwrite its card attribution in the shared pool.
+ if(/^(norway|norge|noreg|no)$/i.test(candidate.market)&&routeKind(pending[0].url)==='contact')return 1;
+ if(!memory.size&&!hints?.size&&!/^(?:germany|deutschland|de)$/i.test(candidate.market))return size;
+ const procurement=/procure|purchas|einkauf|innkjøp|inköp|indkøb|inkoop|hankinta|sourcing|buyer/i.test(String(candidate.buyerRoles));
  const weight=entry=>{
   const kind=routeKind(entry.url);
-  return (memory.get(kind)||0)*3+Number(procurement&&kind==='procurement');
+  return transferWeight(hints,entry.url,kind)*0.4+(memory.get(kind)||0)*3+Number(procurement&&kind==='procurement');
  };
  pending.sort((a,b)=>weight(b)-weight(a));
- return weight(pending[0])>0?1:size;
+ return weight(pending[0])>0.5?1:size;
 }
 
 // Only literal role-before-name rows in a current first-party directory.
@@ -95,4 +99,13 @@ export function finishRecovery(event,candidate,pages){
  const after=relevantScoutCount(scoped,eligible);
  event.after=after;
  event.reason='Published role coverage '+event.before+' → '+after+' of '+event.target+'.';
+}
+
+// Called only for a matched same-workspace, same-employer, current-reader
+// receipt. Never slide the original extraction time on repeated jobs.
+export function recentDirectory(page,input,now=Date.now()){
+ const age=now-Date.parse(page.extractedAt);
+ return age>=0&&age<300000&&!input.refresh&&!input.recheck&&!input.paidResearch&&
+  !input.websiteScanId&&!input.sourceShortlistId&&!page.scoutHold&&!page.navigationOnly&&
+  page.sourceRead===true&&!!routeKind(page.url);
 }

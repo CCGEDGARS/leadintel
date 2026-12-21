@@ -12,7 +12,7 @@ export function directoryRoutes(page,allowed){
    const url=new URL(typeof link==='string'?link:link.url,page.url);
    url.hash='';
    if(url.search||!allowed(url.href)||url.href===page.url||url.pathname.length>120)continue;
-   if(!(staffPath.test(url.pathname)&&/^\/(?:[a-z0-9-]+\/){0,3}[a-z0-9-]+\/?$/i.test(url.pathname))&&!/^\/(?:[a-z0-9-]{1,30}\/){0,3}(?:kontakt(?:a-oss|-oss|-os|er)?|contact(?:-us)?|om-oss|about-us|medarbetare|team|staff|employees|management|ledning|inkop|procurement|ledelse|ansatte|medarbejdere|mitarbeiter|ansprechpartner|ansprechpersonen|einkauf|beschaffung|purchasing|kontakt-neu|(?:team|kontakt|mitarbeiter|ansprechpartner)\.(?:php|html?)|medewerkers|henkilosto|yhteystiedot)\/?$/i.test(url.pathname))continue;
+   if(!(staffPath.test(url.pathname)&&/^\/(?:[a-z0-9-]+\/){0,3}[a-z0-9-]+\/?$/i.test(url.pathname))&&!/^\/(?:[a-z0-9-]{1,30}\/){0,3}(?:kontakt(?:a-oss|-oss|-os|er)?|contact(?:-us)?|om-oss|about-us|medarbetare|team|staff|employees|management|ledning|inkop|innkjop|indkob|inkoop|hankinta|procurement|ledelse|ansatte|medarbejdere|mitarbeiter|ansprechpartner|ansprechpersonen|einkauf|beschaffung|purchasing|kontakt-neu|(?:team|kontakt|mitarbeiter|ansprechpartner)\.(?:php|html?)|medewerkers|henkilosto|yhteystiedot)\/?$/i.test(url.pathname))continue;
    routes.add(url.href);
   }catch{continue;}
  }

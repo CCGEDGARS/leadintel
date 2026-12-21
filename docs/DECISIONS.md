@@ -215,3 +215,7 @@ Retain the existing per-company credit authority. Adjust concurrent page reads, 
 
 ### 2026-12-21 • [Scout 2.5 evidence and scoring](project-state/2026-12-21-scout-25.md)
 Keep the original score and fixed list. Add a parallel diagnostic for likely decision roles and influencers. These never verify purchasing authority. Treat alias and legal heading evidence as page-local. Exact subsidiary headings may isolate a roster. Group brands, unrelated labels and ambiguous names still fail closed. Use a second fixed directory per Nordic market within the same six-second publication deadline. No additional paid routes. Scout-only role recognition in the shared staff reader is limited to the card eligibility condition. Isolated branch alongside #1363, with committee terms also overlapping #1021. No schema, contact, outbound or billing changes. Reverting the commit restores the 2.4 behavior.
+
+## 2026-12-21 · Scout cross-market page ranking (#1378)
+
+Use workspace-only aggregate signals from recent completed Scout directory jobs. Transfer role family, page category and URL layout only. Two distinct supporting domains are required and three misses can demote a route. Existing employer memory is stronger. Keep the same read budget, verification gates and provider controls. For ordinary Norwegian directory repeats reuse an eligible exact successful page for less than five minutes from original extraction. Preserve refresh and recheck paths. See [measurements](project-state/2026-12-21-scout-recovery.md).
