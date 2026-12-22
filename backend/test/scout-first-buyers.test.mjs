@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {runBuyerResearchJobs} from '../src/buyer-research-runner.js';
+import {startBuyerJob,readBuyerJob} from '../src/buyer-research-store.js';
+import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
+
+// Owner, 22 Dec 2026: Scout is the main search tool and Firecrawl steps in when it fails. Find buyers on any company
+// (not only one from a Scout list) runs a Scout pass over the employer's own pages, then the ordinary search fills the
+// gaps, so today's ordinary result stays the floor.
+const scoutEnv=env=>Object.assign(env,{SCOUT_DISCOVERY_MODE:'scout_first',SCOUT_DISCOVERY_WORKSPACE:workspaceId});
+async function run(f,id,services){
+ let job;
+ for(let i=0;i<40;i++){
+  await runBuyerResearchJobs(f.env,{jobId:id,maxJobs:1,windowMs:60000,services});
+  job=await readBuyerJob(f.env,workspaceId,{id});
+  if(!['queued','running'].includes(job.status))break;
+  f.DB.raw.prepare('UPDATE buyer_research_jobs SET next_at=0,lease_until=0 WHERE id=?').run(id);
+ }
+ return job;
+}
+const page=(url,person='### Robert Lund\nHead of Procurement\nrobert.lund@forge.example')=>({url,markdown:url.includes('/team')?person:'[Team](https://forge.example/team)\nForge Industries builds presses.',metadata:{sourceURL:url}});
+
+test('Scout-first Find buyers reads the employer through Scout, then runs the ordinary search on the same company',async t=>{
+ const f=await buyerJobsFixture(t);scoutEnv(f.env);
+ const started=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,peopleFirst:true,scoutFirst:true});
+ assert.equal(JSON.parse(started.input_json).scoutFirst,true);
+ const reads=[];
+ const job=await run(f,started.id,{search:async()=>[],read:async url=>{reads.push(url);return page(url);}});
+ assert.ok(!['queued','running'].includes(job.status),job.status);
+ const input=JSON.parse(job.input_json),diagnostics=JSON.parse(job.diagnostic_json||'[]');
+ assert.equal(input.scoutPassDone,true);
+ assert.ok(diagnostics.some(d=>d.code==='scout_first_pass'),JSON.stringify(diagnostics.map(d=>d.code||d.reason)));
+ // Both passes keep their own task receipts: the ordinary pass never reuses a Scout hold as its own read.
+ const keys=f.DB.raw.prepare("SELECT count(*) n FROM buyer_research_tasks WHERE job_id=? AND kind='read'").get(started.id).n;
+ assert.ok(keys>=2,String(keys));
+ assert.ok(JSON.parse(job.result_json).people?.some(p=>p.name==='Robert Lund'));
+});
+
+test('the ordinary pass repeats no Scout search or read and reads only what Scout held back',async t=>{
+ const f=await buyerJobsFixture(t);scoutEnv(f.env);
+ const started=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,candidate:{...f.candidate,people:[]},peopleFirst:true,scoutFirst:true});
+ const scoutDone=()=>JSON.parse(f.DB.raw.prepare('SELECT input_json FROM buyer_research_jobs WHERE id=?').get(started.id).input_json).scoutPassDone===true;
+ const external='https://press.example/forge-industries-procurement';
+ const log={S:[],O:[]};
+ const job=await run(f,started.id,{
+  search:async query=>{log[scoutDone()?'O':'S'].push('search '+query);return [{url:external,title:'Forge Industries procurement',description:'Forge Industries Head of Procurement'}];},
+  read:async url=>{log[scoutDone()?'O':'S'].push('read '+url);return page(url);}});
+ assert.ok(!['queued','running'].includes(job.status),job.status);
+ assert.ok(log.S.length>0,'Scout pass ran');
+ const repeated=log.O.filter(entry=>log.S.includes(entry)&&entry!=='read '+external);
+ assert.deepEqual(repeated,[],'No search or page is paid for twice');
+ assert.ok(!log.S.includes('read '+external),'Scout holds pages off the employer site');
+ assert.ok(log.O.includes('read '+external),'The ordinary pass reads what Scout held back: '+JSON.stringify(log.O));
+ assert.ok(JSON.parse(job.result_json).people?.some(p=>p.name==='Robert Lund'),'The Scout pass person is kept');
+});
+
+test('without the switch or the request flag, Find buyers stays ordinary',async t=>{
+ const f=await buyerJobsFixture(t);scoutEnv(f.env);
+ const started=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,peopleFirst:true});
+ assert.equal(JSON.parse(started.input_json).scoutFirst,undefined);
+ const job=await run(f,started.id,{search:async()=>[],read:async url=>page(url)});
+ assert.ok(!JSON.parse(job.diagnostic_json||'[]').some(d=>d.code==='scout_first_pass'));
+});
+
+test('Scout-first is never set outside the Scout workspace scope',async t=>{
+ const f=await buyerJobsFixture(t);
+ const started=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,peopleFirst:true,scoutFirst:true});
+ assert.equal(JSON.parse(started.input_json).scoutFirst,undefined);
+});
