@@ -1,7 +1,7 @@
 import {runStudio} from './studio-delivery.js';
 import {checkFollowupReplies} from './outreach-automation-replies.js';
 import {approvedQueueCurrent} from './queue-approval.js';
-import {outboundEmailStopped,assertOutboundEmailOpen} from './outbound-email.js';
+import {outboundEmailStopped,assertOutboundEmailOpen,assertOutboundRecipientAllowed} from './outbound-email.js';
 import {queuedMessageSourceCurrent,currentMessageSourceAuthority} from './message-source-authority.js';
 import {messageBatch,messageRowAssertion} from './message-operation-authority.js';
 import {deliveryRequestHash,deliveryReservationReceipt,deliveryReplayMatches,recordDeliveryAcceptance,recoverDeliveryAcceptance,deliveryContentHash} from './delivery-idempotency.js';
@@ -144,6 +144,7 @@ export async function runOutreachAutomation(env,{now=new Date(),random=Math.rand
         throw Object.assign(Error('Queued message approval changed before submission.'),{deliveryNotAttempted:true,retryable:false,code:'AUTHORIZATION_CHANGED'});
       }
       assertOutboundEmailOpen(env);
+      assertOutboundRecipientAllowed(env,queue.recipient);
       deliveryPolicy=livePolicy;
     };
     let gmail;

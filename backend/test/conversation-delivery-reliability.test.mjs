@@ -40,3 +40,13 @@ test('global stop retains an approved conversation step until delivery is reopen
   assert.equal((await runConversationPlans(f.env,{now:due})).sent,1);assert.equal(sends(),1);
  });
 });
+
+test('recipient lock stops an approved follow-up to a real contact before any provider call',async()=>{
+ const f=await fixture();await approve(f);
+ await controlled(f,async sends=>{
+  await runConversationPlans({...f.env,OUTBOUND_RECIPIENT_LOCK:'test_only',OUTBOUND_TEST_RECIPIENTS:'inbox@test.example'},{now:due});
+  assert.equal(sends(),0);
+  assert.notEqual(f.DB.raw.prepare('SELECT status FROM conversation_plan_steps').get().status,'sent');
+  assert.equal(f.DB.raw.prepare("SELECT count(*) n FROM gmail_messages WHERE status IN ('sent','sending')").get().n,1);
+ });
+});
