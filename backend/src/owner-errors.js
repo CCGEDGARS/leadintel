@@ -55,6 +55,7 @@ export async function recordPlatformError(env,{workspaceId=null,source='other',c
 
 // Suggested first fix steps per error category. Shown to the platform owner only.
 export const FIX_HINTS=Object.freeze({
+  browser_error:'A customer hit this error in the browser. Note the workspace, time and request path, reproduce that step in the app, add a regression test, deploy the fix.',
   uncaught_exception:'Open Cloudflare Workers Logs for the stack trace at this time, reproduce the route locally, add a regression test, deploy the fix.',
   sync_conflict:'A save used an older workspace revision. Check Workspace status and preserve a recovery copy before resolving competing edits. Check for repeated idle writes.',
   provider_auth:'The customer\u2019s provider key is invalid or revoked. Ask them to re-save the key in Settings \u2192 AI providers / Services, then Test & save.',
