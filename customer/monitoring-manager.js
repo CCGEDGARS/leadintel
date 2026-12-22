@@ -99,8 +99,9 @@ function radarDelivery(w){
  if(w.purpose==='court')return '<p class="mm-warning mm-wide">'+lang('Internal case review only. Outreach to court parties is disabled.','Tikai lietas iekšējai izvērtēšanai. Ziņojumu sūtīšana lietas dalībniekiem ir izslēgta.')+'</p>';
  return writingControls(r)+'<div class="mm-wide" data-radar-letter><p data-radar-format class="mm-footnote"></p><label>'+lang('Optional opening for the personal format','Neobligāts ievads personīgajai veidnei')+
  '<textarea name="intro" maxlength="420" rows="2">'+esc(r.intro)+'</textarea></label><small>'+lang('The AI opening stays editable. Only the approved text and named fields are used on future runs.','MI ieteikto ievadu varat rediģēt. Turpmāk izmantosim tikai apstiprināto tekstu un norādītos laukus.')+'</small></div>'+
+ (['custom','hiring'].includes(w.purpose)?'<label class="mm-wide" data-radar-audience>'+lang('Who receives it','Kam sūtīt')+'<select name="audience">'+opts([['single',lang('One fixed business mailbox','Vienai noteiktai uzņēmuma adresei')],['crm',lang('Each watched company’s confirmed buyer from CRM','Katra uzraudzītā uzņēmuma apstiprinātajam pircējam no CRM')]],r.audience||'single')+'</select><small>'+lang('CRM: every website above must belong to a saved CRM company with a confirmed work email on its own domain. Note: email marketing rules (consent) differ by country. You decide.','CRM: katrai vietnei jāpieder CRM uzņēmumam ar apstiprinātu darba e-pastu tā domēnā. Piezīme: e-pasta mārketinga noteikumi (piekrišana) atšķiras pa valstīm. Jūs izlemjat.')+'</small></label>':'')+
  (role==='owner'&&['custom','hiring'].includes(w.purpose)?'<div class="radar-plan mm-wide" data-radar-rule><button type="button" data-mm="delivery">'+lang('Check or enable workspace delivery','Pārbaudīt vai ieslēgt sūtīšanu darbvietā')+'</button><label class="radar-choice"><input type="checkbox" name="auto" '+(r.auto?'checked':'')+'>'+lang('Authorize automatic sending for future matches','Atļaut automātisku nosūtīšanu nākamajām atbilstībām')+'</label>'+
- '<label data-radar-audience>'+lang('Who receives it','Kam sūtīt')+'<select name="audience">'+opts([['single',lang('One fixed business mailbox','Vienai noteiktai uzņēmuma adresei')],['crm',lang('Each watched company’s confirmed buyer from CRM','Katra uzraudzītā uzņēmuma apstiprinātajam pircējam no CRM')]],r.audience||'single')+'</select><small>'+lang('CRM: every website above must belong to a saved CRM company with a confirmed work email on its own domain. Note: email marketing rules (consent) differ by country. You decide.','CRM: katrai vietnei jāpieder CRM uzņēmumam ar apstiprinātu darba e-pastu tā domēnā. Piezīme: e-pasta mārketinga noteikumi (piekrišana) atšķiras pa valstīm. Jūs izlemjat.')+'</small></label>'+
+
  '<div class="mm-grid" data-radar-recipient><label>'+lang('Exact organization name','Precīzs uzņēmuma nosaukums')+'<input maxlength="150" name="organization" value="'+esc(r.organization)+'"></label><label>'+lang('Authorized mailbox','Atļautā e-pasta adrese')+'<input type="email" name="recipient" value="'+esc(r.recipient)+'"></label><label class="mm-wide">'+lang('Contact source on its domain','Kontakta avots uzņēmuma vietnē')+'<input type="url" name="permissionUrl" value="'+esc(r.permissionUrl)+'"></label><small class="mm-wide">'+lang('Only new referenced events on the organization’s own HTTPS page qualify. The recipient must have requested these messages. A published address alone is insufficient.','Tikai jauni ieraksti ar identifikatoru uzņēmuma HTTPS lapā. Adresātam iepriekš jāpiekrīt šādiem ziņojumiem. Ar publicētu adresi vien nepietiek.')+'</small></div></div>':'');
 }
 function ruleState(){
@@ -139,7 +140,7 @@ function ruleState(){
  const target=dialog.querySelector('[data-radar-recipient]');
  const crm=field('audience')?.value==='crm';
  const audience=dialog.querySelector('[data-radar-audience]');
- if(audience)audience.hidden=!field('auto').checked;
+ if(audience)audience.hidden=mode==='alerts'||field('readMode').value!=='page';
  if(target)target.hidden=!field('auto').checked||crm;
  field('templateId').closest('label').hidden=mode==='alerts'||original;
  if(writing&&mode!=='alerts'&&!original)field('templateId').options[0].textContent=writing==='fixed'?'Choose in the inbox':lang('Select a template','Izvēlieties veidni');
@@ -153,7 +154,7 @@ function readRadar(){
  const auto=!!field('auto')?.checked&&val('messageMode')==='automatic'&&val('readMode')==='page';
  return {radar:{version:1,writing:val('writing')||r.writing,language:val('language'),tone:val('tone'),offer:val('offer'),dailyEuro:val('dailyEuro'),euroRate:val('euroRate'),aiLimit:val('aiLimit')||r.aiLimit,alternatives:val('alternatives'),target:val('target'),brief:val('brief'),maxAgeHours:val('maxAgeHours'),operations:val('operations'),skillRefs,
   intervalHours:val('frequency')==='hourly'?1:val('frequency')==='six'?6:0,intro:val('intro'),auto,
-  audience:auto&&val('audience')==='crm'?'crm':'single',
+  audience:val('messageMode')!=='alerts'&&val('readMode')==='page'&&val('audience')==='crm'?'crm':'single',
   organization:auto?val('organization'):'',recipient:auto?val('recipient'):'',permissionUrl:auto?val('permissionUrl'):''}};
 }
 async function loadSkills(){

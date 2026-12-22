@@ -69,7 +69,11 @@ function draftActions(message,owner){
 }
 function draftReview(assessment){
  const preview=assessment.draftPreview;
- if(preview)return '<article class="mi-message"><h3>Personalized draft preview</h3><h4>'+esc(preview.subject)+'</h4><pre>'+esc(preview.body)+'</pre></article>';
+ const buyer=assessment.suggestedRecipient;
+ // A CRM rule names the company's confirmed buyer. It is a suggestion only:
+ // the reviewer still confirms the recipient and permission below.
+ const suggested=buyer?'<p class="mi-suggested" data-mi-suggested>'+language('Suggested CRM buyer: ','Ieteiktais CRM pircējs: ')+esc([buyer.name,buyer.company].filter(Boolean).join(' · '))+' &lt;'+esc(buyer.email)+'&gt;. '+language('Confirm the recipient below before preparing the message.','Pirms ziņojuma sagatavošanas apstipriniet adresātu zemāk.')+'</p>':'';
+ if(preview)return '<article class="mi-message"><h3>Personalized draft preview</h3>'+suggested+'<h4>'+esc(preview.subject)+'</h4><pre>'+esc(preview.body)+'</pre></article>';
  if(!assessment.writingError)return '';
  if(assessment.writingRetry)return '<p role="status">'+language('One retry was reserved. Reopen to check the result or review the source manually.','Rezervēts viens atkārtots mēģinājums. Atveriet vēlreiz, lai redzētu rezultātu, vai pārbaudiet avotu manuāli.')+'</p>';
  if(!detail.canRetryWriting||inbox.role!=='owner')return '';
