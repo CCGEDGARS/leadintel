@@ -21,7 +21,7 @@ test('the Step 2/5 extraction and planning sites all route through the small tie
  assert.match(read('../src/website-scan.js'),/S\.MAX_COMPANIES\),maxOutputTokens:10000,signal,\.\.\.routed\}/,'page extraction (the 10k-token call) is routed');
  assert.match(read('../src/website-scan.js'),/const routed=bulkTierModel\(ai\);/,'the scan route comes from bulkTierModel');
  assert.match(read('../src/website-company-brief.js'),/maxOutputTokens:2500,signal:budget,\.\.\.override\}/,'the company brief is routed through the attempt helper');
- assert.match(read('../src/buyer-search-plan.js'),/maxOutputTokens:220,signal,\.\.\.bulkTierModel\(engine\)/,'buyer search planning is routed');
+ assert.match(read('../src/buyer-search-plan.js'),/maxOutputTokens:PLAN_OUTPUT_TOKENS,reasoningEffort:'low',thinking:'off',signal,\.\.\.bulkTierModel\(engine\)/,'buyer search planning is routed');
  assert.ok(!read('../src/contact-evidence-review.js').includes('bulkTierModel'),'the contact-evidence review stays on the selected model');
 });
 
