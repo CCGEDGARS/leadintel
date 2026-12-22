@@ -190,9 +190,21 @@
   function open(){const drawer=createDrawer(),trigger=document.getElementById('workspace-attention');if(drawer.hidden)drawerOpener=document.activeElement;render();drawer.hidden=false;trigger?.setAttribute('aria-expanded','true');const syncTitle=root.LeadIntelServerBridge?.conflict?drawer.querySelector('#workspace-sync-title'):null;(syncTitle||drawer.querySelector('.attention-close'))?.focus();syncTitle?.scrollIntoView?.({block:'nearest'});}
   function close(){const drawer=document.getElementById('workspace-attention-drawer'),trigger=document.getElementById('workspace-attention');if(drawer)drawer.hidden=true;trigger?.setAttribute('aria-expanded','false');const focus=drawerOpener?.isConnected&&!drawerOpener.hidden?drawerOpener:document.getElementById('topbar-workspace-status')||trigger;focus?.focus();drawerOpener=null;}
   function activate(item){if(item.target.type==='sync-review'||item.target.type==='save'&&root.LeadIntelServerBridge?.conflict){open();return;}if(item.target.type==='tasks'){open();const cards=Array.from(document.querySelectorAll('[data-task-card]'));const card=cards.find(node=>node.dataset.taskCard===item.id.replace(/^task-/,''));card?.scrollIntoView?.({block:'nearest'});card?.focus();return;}close();if(item.target.type==='stage')root.LeadIntelJourney?.open?.(item.target.id);else if(item.target.type==='save')document.getElementById('save-workspace')?.click();else if(item.target.type==='settings')document.getElementById('open-settings')?.click();else if(item.target.type==='ai-billing')root.open?.(OPENAI_BILLING_URL,'_blank','noopener,noreferrer');else root.location.reload();}
+  const reportedErrors=new Set();
   function rememberError(error,fallback=''){
     const text=clean(error?.message||fallback||error);if(!text)return;
     runtimeErrors=[...runtimeErrors,{id:`${Date.now()}-${++runtimeErrorSequence}`,message:text,workspaceId:error?.workspaceId||root.LeadIntelServerBridge?.workspace?.id||'',bridge:root.LeadIntelServerBridge,code:error?.code||'',requestPath:error?.requestPath||'',transient:error?.transient===true}].slice(-3);schedule();
+    reportError(runtimeErrors[runtimeErrors.length-1]);
+  }
+  // Send each distinct non-transient error once per page load (at most five) to
+  // the owner error log. Only the message, code and app request path travel;
+  // the server sanitises them. A failed report is dropped silently.
+  function reportError(entry){
+    try{
+      if(!entry||entry.transient||!entry.workspaceId||typeof root.fetch!=='function')return;
+      const key=`${entry.code}|${entry.message}`;if(reportedErrors.has(key)||reportedErrors.size>=5)return;reportedErrors.add(key);
+      root.fetch(`/api/client-errors?workspace_id=${encodeURIComponent(entry.workspaceId)}`,{method:'POST',credentials:'include',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({message:String(entry.message).slice(0,600),code:String(entry.code||'').slice(0,64),path:String(entry.requestPath||'').slice(0,200)})}).catch(()=>{});
+    }catch{}
   }
   function prepareCrmRecovery(workspaceId){
     const bridge=root.LeadIntelServerBridge;

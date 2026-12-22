@@ -1,4 +1,5 @@
 import {outboundEmailStopped,assertOutboundEmailOpen} from './outbound-email.js';
+import {handleClientErrorReport} from './client-errors.js';
 import {contactRequestGuard} from './contact-operation-authority.js';
 import {messageBatch,messageRowAssertion} from './message-operation-authority.js';
 import {deliveryRequestHash,deliveryReservationReceipt,deliveryReplayMatches,recordDeliveryAcceptance,recoverDeliveryAcceptance,deliveryCrmActivityId,matchedDeliveryReplay,deliveryContentHash} from './delivery-idempotency.js';
@@ -185,6 +186,7 @@ export async function handleSaasRoute(request,env,corsOverride){
       await env.DB.prepare(`INSERT INTO gmail_connections(workspace_id,user_id,google_email,encrypted_refresh_token,scopes,status,connected_at,updated_at,disconnected_at) VALUES(?,?,?,?,?,'connected',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,NULL) ON CONFLICT(workspace_id) DO UPDATE SET user_id=excluded.user_id,google_email=excluded.google_email,encrypted_refresh_token=excluded.encrypted_refresh_token,scopes=excluded.scopes,status='connected',connected_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,disconnected_at=NULL`).bind(state.workspace_id,state.user_id,identity.email,encrypted,token.scope||GMAIL_SCOPES.join(' ')).run();await audit(env,{workspaceId:state.workspace_id,userId:state.user_id,type:'gmail.connected',entityType:'gmail_connection',entityId:state.workspace_id,metadata:{google_email:identity.email}});return redirect(withResult(state.return_to,{gmail:'connected'}),cors);
     }catch(cause){return redirect(withResult(state.return_to,{gmail:'error',reason:String(cause?.message||'Gmail connection failed').slice(0,160)}),cors);}
   }
+  if(path==='/api/client-errors')return handleClientErrorReport(request,env,cors,{requireMember});
   if(path==='/api/integrations/gmail/test-send')return handleGmailTestSend(request,env,cors,{requireMember,connectedGmail,gmailAccess});
   if(path==='/api/integrations/gmail/test-followups')return handleGmailTestFollowups(request,env,cors,{requireMember});
   if(path==='/api/integrations/gmail/send'&&request.method==='POST'){
