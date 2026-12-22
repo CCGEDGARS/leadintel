@@ -1,5 +1,5 @@
 import {indexCheck} from './scout-index-check.js';
-import {scoutScope,scoutBillingHold} from './scout-discovery.js';
+import {scoutScope,scoutBillingHold,settlePendingReasoning} from './scout-discovery.js';
 import {scoutRouteProgress} from './scout-observations.js';
 import {scoutSelectionConfirmed} from './scout-buyer-evidence.js';
 import {allowFullResearch} from './research-strategy.js';
@@ -269,6 +269,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    if(!['extend','pause','resume','save','delete','buyer'].includes(body.action))throw fail('Unknown list action.',400);
    if(active(row.status)&&['save','delete','buyer'].includes(body.action))throw fail('Pause research before saving, deleting or selecting companies.');
    const s=parse(row.state_json),criteria=parse(row.input_json);
+   if(['resume','extend'].includes(body.action)&&!active(row.status))settlePendingReasoning(s);
    if(['resume','extend'].includes(body.action)&&scoutBillingHold(s))
     throw fail('Resolve the search billing hold before requesting additional research. Saved matches are retained.');
    if(['resume','extend'].includes(body.action)&&s.scoutAudit&&s.failureCode==='search_exhausted'&&scoutScope(env,workspaceId))

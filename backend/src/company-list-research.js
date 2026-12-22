@@ -427,7 +427,6 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // A crashed or cancelled dispatch stays reserved. Changing the workspace
   // switch or pressing Resume must not turn it into another provider call.
   settlePendingReasoning(s);
-  if(s.failureCode==='scout_spend_unknown'&&!scoutBillingHold({...s,failureCode:''}))s.failureCode='';
   const billingHold=scoutBillingHold(s);
   if(billingHold){
    s.failureCode=billingHold;

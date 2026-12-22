@@ -49,6 +49,9 @@ export const unresolvedScoutCharge=state=>state.scoutAudit?.stop==='scout_spend_
 // $5 ledger in the same write that recorded it as pending. That reservation is its charge.
 export function settlePendingReasoning(state){
  if(state.scoutReasoningPending?.length)state.scoutReasoningPending=[];
+ // Lists stopped before this rule kept only the pending ids as their hold. Release that
+ // stop unless a real hold (unconfirmed usage, unsettled search receipt, quota) remains.
+ if(state.failureCode==='scout_spend_unknown'&&!scoutBillingHold({...state,failureCode:''}))state.failureCode='';
 }
 // Applies to the saved list even if a later deployment disables discovery.
 // A persisted reservation is a hold only after the current lease ends.

@@ -55,3 +55,31 @@ test('A stale or repurposed list pointer never silently starts an ordinary job o
  assert.equal(DB.raw.prepare('SELECT count(*) n FROM buyer_research_jobs').get().n,0);
  assert.equal(DB.raw.prepare('SELECT count(*) n FROM additional_contact_attempts').get().n,0);
 });
+
+// Lists stopped before reasoning reservations were kept as charges held only the pending ids.
+for(const [kind,extra,held] of [
+ ['legacy pending reasoning',{},false],
+ ['pending reasoning beside an unsettled search',{scoutAudit:{receipts:[{billing:'reserved'}]}},true],
+]){
+ test('Resume through the route: '+kind+(held?' stays held':' is released'),async t=>{
+  const {DB,env,users:{owner}}=await buyerJobsFixture(t);
+  const id='legacy-list';
+  const saved={...extra,failureCode:'scout_spend_unknown',scoutReasoningPending:[48],queries:[],pending:[],results:[],reviews:[],checked:12,operations:62,allowance:20,reasoningSpend:{used:340318,limit:5000000}};
+  DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json) VALUES(?,?,?,?,'incomplete',?,?)")
+   .run(id,workspaceId,owner.id,owner.sessionTokenHash,JSON.stringify({count:2,name:'Fixture',markets:['Denmark'],budget:20}),JSON.stringify(saved));
+  const call=(query={},body)=>handleCompanyListsRoute(new Request(env.APP_ORIGIN+'/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,...query}),{
+   method:body?'POST':'GET',headers:{Cookie:'leadintel_session='+owner.token,Origin:env.APP_ORIGIN,'Content-Type':'application/json'},
+   ...(body?{body:JSON.stringify(body)}:{})
+  }),env);
+  const {list}=await (await call({id})).json();
+  const attempt=await call({},{id,revision:list.revision,action:'resume'});
+  if(held){assert.equal(attempt.status,409);assert.match((await attempt.json()).error,/billing hold/);return;}
+  assert.equal(attempt.status,200,await attempt.clone().text());
+  const row=DB.raw.prepare('SELECT status,state_json FROM company_lists WHERE id=?').get(id);
+  const state=JSON.parse(row.state_json);
+  assert.notEqual(state.failureCode,'scout_spend_unknown');
+  assert.deepEqual(state.scoutReasoningPending,[]);
+  assert.equal(state.reasoningSpend.used,340318);
+  assert.equal(row.status,'queued');
+ });
+}
