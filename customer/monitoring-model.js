@@ -23,7 +23,10 @@
    brief:clean(r.brief,800),maxAgeHours:integer(r.maxAgeHours,1,2160,48),
    intervalHours:[1,6].includes(Number(r.intervalHours))?Number(r.intervalHours):0,
    operations:integer(r.operations,1,12,4),intro:clean(r.intro,420),skillRefs,
-   organization:clean(r.organization,150),recipient:clean(r.recipient,254).toLowerCase(),permissionUrl:publicUrl(r.permissionUrl),
+   // audience 'crm': every watched page belongs to a CRM company; the rule sends
+   // to that company's confirmed work email instead of one fixed mailbox.
+   ...(r.audience==='crm'?{audience:'crm',organization:'',recipient:'',permissionUrl:''}:
+    {audience:'single',organization:clean(r.organization,150),recipient:clean(r.recipient,254).toLowerCase(),permissionUrl:publicUrl(r.permissionUrl)}),
    auto:r.auto===true}};
  }
  // Calendar dates use UTC midnight. A hearing or deadline is never a publication date.

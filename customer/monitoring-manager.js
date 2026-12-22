@@ -99,7 +99,9 @@ function radarDelivery(w){
  if(w.purpose==='court')return '<p class="mm-warning mm-wide">'+lang('Internal case review only. Outreach to court parties is disabled.','Tikai lietas iekšējai izvērtēšanai. Ziņojumu sūtīšana lietas dalībniekiem ir izslēgta.')+'</p>';
  return writingControls(r)+'<div class="mm-wide" data-radar-letter><p data-radar-format class="mm-footnote"></p><label>'+lang('Optional opening for the personal format','Neobligāts ievads personīgajai veidnei')+
  '<textarea name="intro" maxlength="420" rows="2">'+esc(r.intro)+'</textarea></label><small>'+lang('The AI opening stays editable. Only the approved text and named fields are used on future runs.','MI ieteikto ievadu varat rediģēt. Turpmāk izmantosim tikai apstiprināto tekstu un norādītos laukus.')+'</small></div>'+
- (role==='owner'&&['custom','hiring'].includes(w.purpose)?'<div class="radar-plan mm-wide" data-radar-rule><button type="button" data-mm="delivery">'+lang('Check or enable workspace delivery','Pārbaudīt vai ieslēgt sūtīšanu darbvietā')+'</button><label class="radar-choice"><input type="checkbox" name="auto" '+(r.auto?'checked':'')+'>'+lang('Authorize future matches for one permitted business recipient','Atļaut automātisku nosūtīšanu vienam uzņēmuma adresātam')+'</label>'+
+ (['custom','hiring'].includes(w.purpose)?'<label class="mm-wide" data-radar-audience>'+lang('Who receives it','Kam sūtīt')+'<select name="audience">'+opts([['single',lang('One fixed business mailbox','Vienai noteiktai uzņēmuma adresei')],['crm',lang('Each watched company’s confirmed buyer from CRM','Katra uzraudzītā uzņēmuma apstiprinātajam pircējam no CRM')]],r.audience||'single')+'</select><small>'+lang('CRM: every website above must belong to a saved CRM company with a confirmed work email on its own domain. Note: email marketing rules (consent) differ by country. You decide.','CRM: katrai vietnei jāpieder CRM uzņēmumam ar apstiprinātu darba e-pastu tā domēnā. Piezīme: e-pasta mārketinga noteikumi (piekrišana) atšķiras pa valstīm. Jūs izlemjat.')+'</small></label>':'')+
+ (role==='owner'&&['custom','hiring'].includes(w.purpose)?'<div class="radar-plan mm-wide" data-radar-rule><button type="button" data-mm="delivery">'+lang('Check or enable workspace delivery','Pārbaudīt vai ieslēgt sūtīšanu darbvietā')+'</button><label class="radar-choice"><input type="checkbox" name="auto" '+(r.auto?'checked':'')+'>'+lang('Authorize automatic sending for future matches','Atļaut automātisku nosūtīšanu nākamajām atbilstībām')+'</label>'+
+
  '<div class="mm-grid" data-radar-recipient><label>'+lang('Exact organization name','Precīzs uzņēmuma nosaukums')+'<input maxlength="150" name="organization" value="'+esc(r.organization)+'"></label><label>'+lang('Authorized mailbox','Atļautā e-pasta adrese')+'<input type="email" name="recipient" value="'+esc(r.recipient)+'"></label><label class="mm-wide">'+lang('Contact source on its domain','Kontakta avots uzņēmuma vietnē')+'<input type="url" name="permissionUrl" value="'+esc(r.permissionUrl)+'"></label><small class="mm-wide">'+lang('Only new referenced events on the organization’s own HTTPS page qualify. The recipient must have requested these messages. A published address alone is insufficient.','Tikai jauni ieraksti ar identifikatoru uzņēmuma HTTPS lapā. Adresātam iepriekš jāpiekrīt šādiem ziņojumiem. Ar publicētu adresi vien nepietiek.')+'</small></div></div>':'');
 }
 function ruleState(){
@@ -136,7 +138,10 @@ function ruleState(){
   if(rule.hidden)field('auto').checked=false;
  }
  const target=dialog.querySelector('[data-radar-recipient]');
- if(target)target.hidden=!field('auto').checked;
+ const crm=field('audience')?.value==='crm';
+ const audience=dialog.querySelector('[data-radar-audience]');
+ if(audience)audience.hidden=mode==='alerts'||field('readMode').value!=='page';
+ if(target)target.hidden=!field('auto').checked||crm;
  field('templateId').closest('label').hidden=mode==='alerts'||original;
  if(writing&&mode!=='alerts'&&!original)field('templateId').options[0].textContent=writing==='fixed'?'Choose in the inbox':lang('Select a template','Izvēlieties veidni');
  field('dailyLimit').closest('label').hidden=mode!=='automatic';
@@ -149,6 +154,7 @@ function readRadar(){
  const auto=!!field('auto')?.checked&&val('messageMode')==='automatic'&&val('readMode')==='page';
  return {radar:{version:1,writing:val('writing')||r.writing,language:val('language'),tone:val('tone'),offer:val('offer'),dailyEuro:val('dailyEuro'),euroRate:val('euroRate'),aiLimit:val('aiLimit')||r.aiLimit,alternatives:val('alternatives'),target:val('target'),brief:val('brief'),maxAgeHours:val('maxAgeHours'),operations:val('operations'),skillRefs,
   intervalHours:val('frequency')==='hourly'?1:val('frequency')==='six'?6:0,intro:val('intro'),auto,
+  audience:val('messageMode')!=='alerts'&&val('readMode')==='page'&&val('audience')==='crm'?'crm':'single',
   organization:auto?val('organization'):'',recipient:auto?val('recipient'):'',permissionUrl:auto?val('permissionUrl'):''}};
 }
 async function loadSkills(){
@@ -221,7 +227,7 @@ async function enableMonitor(){
  const ai=r&&r.writing!=='fixed'&&edit.workflow.messageMode!=='alerts';
  if(ai&&r.writing!=='original'&&!t)throw Error('Choose or create a personal template before enabling.');
  const budget=ai?lang(' Scheduled AI requests per UTC day, up to ',' MI pieprasījumi UTC dienā līdz ')+r.aiLimit+(r.dailyEuro?' · €'+r.dailyEuro+lang(' estimated daily at €',' dienā pēc aplēses, €')+r.euroRate+lang('/million tokens',' par miljonu tokenu'):'')+' · '+r.writing+' · '+r.language+' · '+r.tone+' · '+r.offer+'\n':'';
- const review=r?.auto?lang('I confirm permission for automatic delivery to ','Apstiprinu automātiskas sūtīšanas atļauju adresātam ')+r.organization+' · '+r.recipient+'\n'+r.permissionUrl+'\n'+t.subject+'\n'+(ai?r.alternatives:r.intro)+'\n'+t.body:edit.workflow.messageMode==='automatic'?lang('Sending requires an exact approval.','Sūtīšanai vajadzīgs atsevišķs apstiprinājums.'):lang('This monitor will not send email.','Šis monitors nesūtīs e-pastus.');
+ const review=r?.auto?lang('I confirm permission for automatic delivery to ','Apstiprinu automātiskas sūtīšanas atļauju adresātam ')+(r.audience==='crm'?lang('each watched company’s confirmed CRM buyer','katra uzraudzītā uzņēmuma apstiprinātajam CRM pircējam')+'\n'+edit.customSources.join('\n'):r.organization+' · '+r.recipient+'\n'+r.permissionUrl)+'\n'+t.subject+'\n'+(ai?r.alternatives:r.intro)+'\n'+t.body:edit.workflow.messageMode==='automatic'?lang('Sending requires an exact approval.','Sūtīšanai vajadzīgs atsevišķs apstiprinājums.'):lang('This monitor will not send email.','Šis monitors nesūtīs e-pastus.');
  if(!await confirm(lang('Enable monitoring for ','Ieslēgt uzraudzību ')+edit.name+' · '+cadence(edit)+' · '+limit+lang(' Firecrawl operations maximum per check. ',' Firecrawl darbības vienā pārbaudē. ')+budget+review,'Enable monitoring',r?.auto?lang('Authorize and enable','Atļaut un ieslēgt'):'Enable schedule'))return;
  if(dirty||!preview?.canActivate)return;
  await api('/monitors/'+encodeURIComponent(edit.id),'PUT',{...edit,enabled:true,confirmWriting:!!ai,writingRevision:t?.revision,previewId:preview.id,...(r?.auto?{confirmRule:true,reviewSubject:t.subject,reviewBody:t.body}:{})});
