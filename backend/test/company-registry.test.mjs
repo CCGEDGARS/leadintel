@@ -35,7 +35,8 @@ test('one active entity with the same name becomes register facts with its sourc
  const {facts,calls}=await lookup({},{'/search/company/Nordstål':json([dissolved,entity(),holding])});
  assert.deepEqual(facts,{status:'found',registry:'DK-CVR',country:'DK',id:'11111111',name:'NORDSTÅL A/S',city:'Give',active:true,statusLabel:'NORMAL',
   industry:{code:'251100',label:'Fremstilling af metalkonstruktioner og dele heraf'},employees:{count:120},revenue:null,marketingProtected:false,founded:'2008-05-20',
-  source:{name:'CVR (Danish Central Business Register) via apicvr.dk',url:'https://apicvr.dk/api/v1/11111111',checkedAt:'2026-11-20T18:00:00.000Z'}});
+  source:{name:'CVR (Danish Central Business Register) via apicvr.dk',url:'https://apicvr.dk/api/v1/11111111',checkedAt:'2026-11-20T18:00:00.000Z'},
+  ownerConfirmed:false});
  assert.equal(calls.length,1);
  assert.equal(calls[0].url,'https://apicvr.dk/api/v1/search/company/Nordst%C3%A5l');
  assert.match(calls[0].headers['User-Agent'],/^LeadIntel/);
@@ -247,3 +248,14 @@ test('the register’s "ADM. DIR." is the managing director (label recorded 21 N
  assert.deepEqual(D.discoverCompanyContacts([{url,markdown:page.markdown,sourceType:'registry',sourceRead:true,metadata:{sourceURL:url,statusCode:200,source:'registry'}}],{company:'Nordstål A/S',domain:'nordstaal.example',market:'Denmark'},[]).map(person=>[person.name,person.title,person.roleReview.status]),[['Rita Holm Dahl','Administrerende direktør','supported']]);
 });
 
+
+// Codex P2 on #1391: a closed register entry removes a company from a list only when the entry is the company's own.
+test('a printed agency or parent number is never confirmed as the company’s own register entry',async()=>{
+ const bankrupt={status:'UNDER KONKURS',enddate:null};
+ const agency=await lookup({pages:ownPage('Webdesign og hosting: Pixelværk ApS, CVR 22334455')},{'/22334455':json(entity({vat:22334455,name:'PIXELVÆRK ApS',...bankrupt}))});
+ assert.equal(agency.facts.active,false);assert.equal(agency.facts.ownerConfirmed,false);
+ const own=await lookup({pages:ownPage('Nordstål A/S · CVR 11111111')},{'/11111111':json(entity(bankrupt))});
+ assert.equal(own.facts.active,false);assert.equal(own.facts.ownerConfirmed,true);
+ const site=await lookup({pages:ownPage('CVR 11111111')},{'/11111111':json(entity({name:'NS Holding ApS',website:'www.nordstaal.example',...bankrupt}))});
+ assert.equal(site.facts.ownerConfirmed,true);
+});

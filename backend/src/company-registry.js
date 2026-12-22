@@ -33,6 +33,8 @@ function printedNumbers(pages,domain){
 
 // How the lookup settled on an entity; read by the management lookup, which needs a stricter match than facts do.
 const SETTLED_BY=new WeakMap();
+// Mutates, never copies: SETTLED_BY is keyed by the result object.
+const confirm=(result,owned)=>{result.ownerConfirmed=Boolean(owned);return result;};
 const settle=(entity,now,basis)=>{const result=facts(entity,now);SETTLED_BY.set(result,basis);return result;};
 function facts(entity,now){
  const id=String(entity.vat);
@@ -65,11 +67,14 @@ async function denmark({company,website,pages},{fetch,signal,now,baseUrl=DK_BASE
   if(entity===unavailable)return outcome('unavailable');
   if(entity&&entity.vat)byNumber.push(entity);
  }
- if(byNumber.length===1)return settle(byNumber[0],now,'number');
  const wanted=comparable(company);
+ // A printed number can be a web agency's or a parent's (Codex P2 on #1391): it names the company itself only when the
+ // register's legal name or registered website matches. Only then may a closed entry remove a prospect.
+ const owns=entity=>Boolean(wanted)&&comparable(entity.name)===wanted||Boolean(domain)&&host(entity.website)===domain;
+ if(byNumber.length===1)return confirm(settle(byNumber[0],now,'number'),owns(byNumber[0]));
  if(byNumber.length>1){
   const named=byNumber.filter(entity=>comparable(entity.name)===wanted);
-  return named.length===1?settle(named[0],now,'number'):outcome('ambiguous');
+  return named.length===1?confirm(settle(named[0],now,'number'),true):outcome('ambiguous');
  }
 
  const term=withoutLegalForm(company).replace(/\//g,' ').replace(/\s+/g,' ').trim();
@@ -83,10 +88,10 @@ async function denmark({company,website,pages},{fetch,signal,now,baseUrl=DK_BASE
  // it counts only for an entity that reports employees.
  const onDomain=entity=>Boolean(domain)&&(host(entity.website)===domain||Number.isFinite(entity.employees)&&emailHost(entity.email)===domain);
  const sameName=active.filter(entity=>comparable(entity.name)===wanted);
- if(sameName.length===1)return settle(sameName[0],now,onDomain(sameName[0])?'name+domain':'name');
+ if(sameName.length===1)return confirm(settle(sameName[0],now,onDomain(sameName[0])?'name+domain':'name'),onDomain(sameName[0]));
  if(sameName.length>1){
   const located=sameName.filter(onDomain);
-  if(located.length===1)return settle(located[0],now,'name+domain');
+  if(located.length===1)return confirm(settle(located[0],now,'name+domain'),true);
   const staffed=sameName.filter(entity=>Number.isFinite(entity.employees));
   return staffed.length===1?facts(staffed[0],now):outcome('ambiguous');
  }

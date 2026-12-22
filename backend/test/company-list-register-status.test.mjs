@@ -28,16 +28,16 @@ async function run(t,registry,services=danish(registry)){
  for(let i=0;i<30;i++){await runCompanyListJobs(f.env,{jobId:id});list=await readCompanyList(f.env,workspaceId,id);if(!['queued','running'].includes(list.status))break;}
  return {list,state:JSON.parse(f.DB.raw.prepare('SELECT state_json FROM company_lists WHERE id=?').get(id).state_json)};
 }
-const entry=(company,active,matchBasis)=>({status:'found',registry:'DK-CVR',id:'31767024',name:company+' A/S',city:'Aarhus',active,statusLabel:active?'NORMAL':'UNDER KONKURS',matchBasis});
+const entry=(company,active,owned)=>({status:'found',registry:'DK-CVR',id:'31767024',name:company+' A/S',city:'Aarhus',active,statusLabel:active?'NORMAL':'UNDER KONKURS',ownerConfirmed:owned});
 
 test('a Danish company whose own CVR entry is bankrupt is not kept',async t=>{
- const {list,state}=await run(t,async({company})=>entry(company,company!=='Factory0','number'));
+ const {list,state}=await run(t,async({company})=>entry(company,company!=='Factory0',true));
  assert.deepEqual(list.results.map(r=>r.company).sort(),['Factory1','Factory2']);
  const review=state.reviews.find(r=>r.check==='register_inactive');
  assert.match(review?.reason||'',/Factory0 A\/S \(DK-CVR 31767024\) as UNDER KONKURS/);
 });
 test('a name-only or unreachable register answer never removes a company, and the list says what the register said',async t=>{
- const {list}=await run(t,async({company})=>company==='Factory0'?entry(company,false,'name'):company==='Factory1'?{status:'unavailable'}:entry(company,true,'number'));
+ const {list}=await run(t,async({company})=>company==='Factory0'?entry(company,false,false):company==='Factory1'?{status:'unavailable'}:entry(company,true,true));
  assert.deepEqual(list.results.map(r=>r.company).sort(),['Factory0','Factory1','Factory2']);
  const by=Object.fromEntries(list.results.map(r=>[r.company,r.register]));
  assert.equal(by.Factory1.status,'unavailable');
@@ -45,7 +45,7 @@ test('a name-only or unreachable register answer never removes a company, and th
 });
 test('a bare domain whose origin is down is read on its www host',async t=>{
  // Enggaard: https://enggaard.dk/ answered Cloudflare 530 in three Denmark lists; https://www.enggaard.dk/ reads.
- const base=danish(async({company})=>entry(company,true,'number')),asked=[];
+ const base=danish(async({company})=>entry(company,true,true)),asked=[];
  const services={...base,search:async()=>[{url:'https://factory0.example/'}],read:async(url,options)=>{
   asked.push(url);
   if(!new URL(url).hostname.startsWith('www.'))throw Object.assign(new Error('Extractor returned HTTP 530'),{researchTrace:[{provider:'direct',operation:'extract',status:'failed',httpStatus:530,results:0}]});
@@ -55,7 +55,7 @@ test('a bare domain whose origin is down is read on its www host',async t=>{
  assert.deepEqual(list.results.map(r=>r.company),['Factory0']);
 });
 test('a publisher refusal is never retried on the www host',async t=>{
- const base=danish(async({company})=>entry(company,true,'number')),asked=[];
+ const base=danish(async({company})=>entry(company,true,true)),asked=[];
  const services={...base,search:async()=>[{url:'https://factory0.example/'}],read:async url=>{
   asked.push(url);throw Object.assign(new Error('Extractor returned HTTP 403'),{status:403,researchTrace:[{provider:'direct',operation:'extract',status:'failed',httpStatus:403,results:0}]});}};
  const {list}=await run(t,null,services);

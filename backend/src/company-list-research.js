@@ -18,7 +18,7 @@ import {scoutPublisher,scoutPublicCapture,scoutPrimaryPlan,scoutRecoveryQuery,ra
 import {scoutReadingTranslations,scoutProductionConflict,scoutPublisherClaims,scoutPublicationTitle} from './scout-company-evidence.js';
 import {namedCompanyExclusion} from './company-list-named-exclusions.js';
 import {creditFailure} from './provider-credit-health.js';
-import {lookupCompanyFacts,discoverRegisterCompanies,registryMarket,registerMatchBasis} from './company-registry.js';
+import {lookupCompanyFacts,discoverRegisterCompanies,registryMarket} from './company-registry.js';
 
 const M=globalThis.LeadIntelCompanyLists;
 const T=globalThis.LeadIntelTargetCriteria;
@@ -734,9 +734,10 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // A register entry tied to the company by its printed number or its own domain that is no longer active (bankrupt,
   // dissolved, ceased) is not a prospect. Denmark trial 2 (ea978e76, 22 Dec 2026) kept CPH Steel A/S at 82 although
   // the company went bankrupt on 5 Aug 2026: lists without size or industry targets never asked the register.
-  // A name-only match or an unreachable register never removes a company.
+  // Only an entry whose legal name or registered website is the company's own may remove it; a name-only match, a
+  // printed agency or parent number, or an unreachable register never does.
   const closedRegister=facts=>facts?.status==='found'&&facts.active===false&&
-   ['number','name+domain'].includes(registerMatchBasis(facts)||facts.matchBasis)?
+   facts.ownerConfirmed===true?
    'The business register lists '+clean(facts.name||'this company',180)+(facts.id?' ('+clean(facts.registry,40)+' '+clean(facts.id,40)+')':'')+' as '+(clean(facts.statusLabel,80)||'not active')+'.':'';
   // 22 Dec 2026, the owner: checking official registers is mandatory. A list without size or industry targets still
   // shows what the register said for each kept company, and says so plainly when the register could not answer.
