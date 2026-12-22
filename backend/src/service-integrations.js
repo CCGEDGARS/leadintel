@@ -377,7 +377,7 @@ async function extractionFallback(env,url,access,workspaceId,credential,status,s
   await audit(env,{workspaceId,userId:access.user.id,type:'service.firecrawl_scrape',provider:'firecrawl',metadata:{operation_id:operationId,source:direct.data.metadata.source,upstream_source:'customer',upstream_status:status,researchTrace}});
   return {...direct,researchTrace};
 }
-export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortController().signal,totalTimeoutMs=25000,directTimeoutMs=10000,firecrawlTimeoutMs=20000,purpose='buyer_research',preferFirecrawl=false,contactDocument=false,meter,respectPublisherRefusal=false,directPublisher}={}){
+export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortController().signal,totalTimeoutMs=25000,directTimeoutMs=10000,firecrawlTimeoutMs=20000,slowSite=false,purpose='buyer_research',preferFirecrawl=false,contactDocument=false,meter,respectPublisherRefusal=false,directPublisher}={}){
   if(!publicResearchUrl(url))throw Object.assign(new Error('A valid public research URL is required'),{status:400});
   const totalBudget=Math.max(100,Math.min(55000,Math.floor(Number(totalTimeoutMs)||25000))),deadline=Date.now()+totalBudget;
   const pageSignal=AbortSignal.any([signal,AbortSignal.timeout(totalBudget)]),remaining=()=>Math.max(0,deadline-Date.now());
@@ -434,7 +434,7 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
   try{credential=await requireWorkspaceServiceCredential(env,workspaceId,'firecrawl');}catch{researchTrace.push({provider:'firecrawl',operation:'extract',status:'skipped',results:0,reason:'Workspace Firecrawl credential unavailable'});}
   if(credential){
     let sent=false,reportedCredits=null;
-    check();budget=Math.max(1,Math.min(Number(firecrawlTimeoutMs)||20000,20000,remaining()-(early?0:reserve)));attempt=attemptSignal(budget);started=Date.now();
+    check();budget=Math.max(1,Math.min(Number(firecrawlTimeoutMs)||20000,slowSite?30000:20000,remaining()-(early?0:reserve)));attempt=attemptSignal(budget);started=Date.now();
     try{
       const response=await requestFirecrawl(env,workspaceId,'scrape',{credential,payload:{url,formats:['markdown','links'],onlyMainContent:false,waitFor:2000,maxAge:0},signal:attempt,purpose,meter,beforeDispatch:()=>{sent=true;}});
       const payload=await response.json(),data=payload.data||payload;reportedCredits=reportedFirecrawlCredits(payload);check();attempt.throwIfAborted();if(!response.ok)throw Object.assign(new Error('Extractor HTTP failure'),{httpStatus:response.status,failureKind:[401,403].includes(response.status)?'authentication':'http'});if(payload.success===false||!valid(data))throw blocked();

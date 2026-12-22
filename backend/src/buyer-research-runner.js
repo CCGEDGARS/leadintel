@@ -191,7 +191,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    const reserved=await scopedWrite(args=>stmt(env,`INSERT INTO buyer_research_tasks(job_id,task_key,kind,phase,request_value,status,attempts) SELECT ?,?,?,?,?,'running',1 WHERE ${writeGuard} ON CONFLICT(job_id,task_key) DO UPDATE SET attempts=?,status='running',updated_at=CURRENT_TIMESTAMP WHERE (buyer_research_tasks.status='running' OR attempts<2 OR buyer_research_tasks.result_json='${PRUNED_TASK_BODY}') AND ${writeGuard}`,row.id,key,kind,taskPhase,String(value).slice(0,4000),...args,attempts+1,...args));
    if(!reserved.meta.changes)throw lost();
    try{
-    const result=await operation();await guard();if(jsonSize(result)>160000)throw Error('Source task response exceeds bounded storage');
+    const result=await operation({slowRetry:ownPageRetry});await guard();if(jsonSize(result)>160000)throw Error('Source task response exceeds bounded storage');
     const saved=await scopedWrite(args=>stmt(env,`UPDATE buyer_research_tasks SET status='complete',result_json=?,error='',updated_at=CURRENT_TIMESTAMP WHERE job_id=? AND task_key=? AND ${writeGuard}`,JSON.stringify(result),row.id,key,...args));
     if(!saved.meta.changes)throw lost();changed++;return result;
    }catch(error){
@@ -240,9 +240,17 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     catch(error){if(error.code==='CANCELED'||controller.signal.aborted)throw error;}
    }
   };
+  // The second read of the company's own page follows a first read that ran out of time. Some company sites take
+  // 12-15 s to answer (Osterholt, 22 Dec 2026: every own page was cut at the 9 s Firecrawl budget on both attempts),
+  // so the retry gives Firecrawl up to 30 s, within what is left of this slice.
+  const readBudget=slowRetry=>{
+   if(!slowRetry)return {totalTimeoutMs:18000,firecrawlTimeoutMs:12000};
+   const total=Math.max(18000,Math.min(40000,windowMs-(clock()-start)-3000));
+   return {totalTimeoutMs:total,firecrawlTimeoutMs:Math.max(12000,total-10000),slowSite:true};
+  };
   let remembered=[];
   const directMapRoutes=new Set();
-  const readTask=async url=>task('read',C.url(url),async()=>{
+  const readTask=async url=>task('read',C.url(url),async({slowRetry=false}={})=>{
    if(scoutBuyer&&!scoutEmployerPage(url,row.domain))return {url,sourceRead:false,scoutHold:'unread_or_external'};
    const reuseScout=!remembered.includes(url)&&scoutBuyer&&env.SCOUT_DISCOVERY_V2==='on'&&candidate.crmId&&!input.recheck&&!input.refresh&&!input.paidResearch;
    const revalidating=directoryPass&&remembered.includes(url)&&/^(norway|norge|no)$/i.test(candidate.market);
@@ -277,7 +285,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    const contactDocument=Boolean(input.shortlistOnly&&D.canonicalDomain(url)===candidate.domain&&/\.pdf$/i.test(new URL(url).pathname));
    const publisher=scoutBuyer?(next=>scoutEmployerPage(next,row.domain)):undefined;
    const directMapRead=directMapRoutes.has(url)?((url,signal)=>fetchDirectPublicPage(url,{allowRedirect:publisher,signal:AbortSignal.any([signal,AbortSignal.timeout(3000)])})):null;
-   let raw;try{raw=await (services.read||directMapRead||(siteOnly&&!scoutBuyer?((url,signal)=>fetchDirectPublicPage(url,{contactDocument,signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readPublicBuyerPage(env,row.workspace_id,url,{signal,totalTimeoutMs:18000,contactDocument,directTimeoutMs:contactDocument?8000:directoryPass?directoryTimeout(url,candidate.market):3000,firecrawlTimeoutMs:12000,preferFirecrawl:!scoutBuyer&&input.fullResearch&&!decisionMakers&&D.canonicalDomain(url)===row.domain,meter:creditMeter,respectPublisherRefusal:scoutBuyer,directPublisher:publisher})))(url,controller.signal);}
+   let raw;try{raw=await (services.read||directMapRead||(siteOnly&&!scoutBuyer?((url,signal)=>fetchDirectPublicPage(url,{contactDocument,signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readPublicBuyerPage(env,row.workspace_id,url,{signal,...readBudget(slowRetry),contactDocument,directTimeoutMs:contactDocument?8000:directoryPass?directoryTimeout(url,candidate.market):3000,preferFirecrawl:!scoutBuyer&&input.fullResearch&&!decisionMakers&&D.canonicalDomain(url)===row.domain,meter:creditMeter,respectPublisherRefusal:scoutBuyer,directPublisher:publisher})))(url,controller.signal,{slowRetry,...readBudget(slowRetry)});}
    catch(error){
     for(const entry of error.researchTrace||[])observe(entry);
     if(previousCapture&&!controller.signal.aborted&&directTimeoutOnly(error)){

@@ -3915,6 +3915,9 @@
   const SECTION_HEADING_WORD=/(?:^|[\s'’-])(?:about|our|meet|staff|founders|history|welcome|story|mission|values|careers|news|customers|services|products|people|leadership|executives|marketing|support|inventory|accounting)(?=$|[\s'’-])/i;
   // A staff-card role is a short label: not a heading such as "Meet the Founders" and not a sentence such as
   // "As the founder of Exaco, Andrew Cook has made it his mission ...".
+  // German staff cards ("#### **Thilo Herrmann**" / "Geschäftsführer", herrmann-industriemontagen.de/unternehmen, read
+  // live 22 Dec 2026) were skipped because no German role word was known.
+  const GERMAN_STAFF_ROLE=/(?:geschäftsführ\p{L}*|inhaber(?:in)?|prokurist(?:in)?|vorstand\p{L}*|\p{L}*leiter(?:in)?|\p{L}*leitung|einkauf|einkäufer(?:in)?|vertrieb\p{L}*|kalkulat\p{L}*|arbeitsvorbereitung|konstrukteur(?:in)?|techniker(?:in)?|\p{L}*meister(?:in)?|disponent(?:in)?|sachbearbeiter(?:in)?|ingenieur(?:in)?)(?![\p{L}])/iu;
   function staffRoleShape(value){const role=clean(value);return Boolean(role)&&role.split(/\s+/).length<=16&&!/[.!?]$/.test(role)&&!/^(?:meet|about|our|as|the|read|learn|view|see)\b/i.test(role);}
   function namedStaffRole(value){
     const role=clean(value);return Boolean(role&&!isOfficeContactRole(role)&&role.length<=120&&/[\p{L}]/u.test(role)&&(!/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}[\p{L}’'.-]+){1,4}$/u.test(role)||/manager|engineer|director|chief|president|officer|specialist|designer|head|partner|consultant|advisor|accountant|attorney|developer|therapist|nurse|vadītāj|priekšsēdētāj|chef|direktör|administration/i.test(role))&&!/@|https?:|^(?:tel(?:efon)?\.?|phone|e-post|email|contact us|read more)\b|\b(?:former|previous|retired|tidigare)\b/i.test(role));
@@ -4054,6 +4057,45 @@
    }
    return people;
   }
+  // A German legal notice (Impressum) must name the company's legal representatives (§ 5 DDG): "Vertreten durch:" /
+  // "Guido Holtkamp, Geschäftsführer" (holtkamp-stahlkonstruktionen.de) or "Vertretungsberechtigte Geschäftsführer:
+  // Ludger Gerlemann, Anna Gerlemann, Matthias Egbers und Kevin Mannebeck" (lg-industriebau.de), both read live on
+  // 22 Dec 2026 and missed because no staff-card layout matched. Read only on the company's own legal-notice page, only
+  // under a representative label, and only when every listed name is a full personal name; the role is the label's.
+  function legalNoticeRepresentatives(body,url,candidate){
+   let path='';try{path=new URL(url).pathname;}catch{return [];}
+   if(!/^\/(?:[a-z]{2}\/)?(?:impressum|imprint|legal[-_]notice|legal|impressum-datenschutz)(?:\.(?:php|html?))?\/?$/i.test(path))return [];
+   const role=/^(?:(?:die\s+)?vertretungsberechtigte[nr]?\s+|vertreten\s+durch\s+(?:die\s+|den\s+)?)?(geschäftsführer(?:in|innen)?|geschäftsführung|geschäftsführende[rn]?\s+gesellschafter(?:in)?|vorstand|vorstandsvorsitzende[r]?|inhaber(?:in)?|managing\s+directors?|ceo)\b\s*:?\s*(.*)$/iu;
+   const representedBy=/^vertreten\s+durch\b\s*:?\s*(.*)$/iu;
+   const pair=/^(.+?)\s*(?:,|\(|–|-)\s*(geschäftsführer(?:in)?|geschäftsführende[rn]?\s+gesellschafter(?:in)?|inhaber(?:in)?|vorstand(?:svorsitzende[r]?)?|managing director|ceo)\)?\.?$/iu;
+   const person=raw=>{const name=clean(String(raw||'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/\*\*/g,'')).replace(/^(?:herr|frau|mr\.?|mrs\.?|ms\.?)\s+/iu,'').replace(/^(?:(?:dipl\.-(?:ing|kfm|wirt\.-ing|betriebsw)\.?(?:\s*\([^)]*\))?|dr\.(?:-ing\.)?|prof\.|mag\.|ing\.)\s+)+/iu,'').trim();
+    return /^\p{Lu}[\p{L}’'-]+(?:\s+\p{Lu}[\p{L}’'-]+){1,3}$/u.test(name)&&hasFullBuyerName(name)&&!isNonPersonBuyerHeading(name)&&!/\b(?:GmbH|AG|KG|UG|mbH|Holding|Verwaltungs|Gesellschaft|Straße|Strasse|Amtsgericht|Registergericht|Vertrieb|Einkauf|Verkauf|Technik|Abteilung|Bereich|Niederlassung|Standort|Verwaltung|Produktion|Montage|Service|Nord|Süd|Ost|West)\b/iu.test(name)?name:'';};
+   const listOf=value=>{const parts=String(value||'').split(/\s*[,;]\s*|\s+(?:und|and|sowie)\s+|\s+&\s+/iu).map(s=>s.trim()).filter(Boolean);const names=parts.map(person);return parts.length&&parts.length<=6&&names.every(Boolean)?names:[];};
+   const lines=body.split(/\r?\n/).map(line=>clean(line.replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|\*\*/g,''))).filter(Boolean);
+   const people=[],seen=new Set();
+   const add=(name,title,quote)=>{const key=name.toLowerCase();if(seen.has(key))return;seen.add(key);
+    const label=/^geschäftsführung$/i.test(title)?'Geschäftsführer':title.replace(/\s+/g,' ');
+    people.push({name,publicName:name,title:label.charAt(0).toUpperCase()+label.slice(1),roleSourceQuote:quote.slice(0,300),id:'public-'+slug(url+'|'+key),organization:candidate.company,publicNameUrl:url,identitySource:'public',identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff'});};
+   for(let index=0;index<lines.length&&people.length<8;index++){
+    const line=lines[index],next=lines[index+1]||'';
+    const labelled=line.match(role);
+    if(labelled){
+     const value=labelled[2].replace(/^[:\s]+/,'');
+     const names=listOf(value||next);
+     if(names.length){for(const name of names)add(name,labelled[1],value?line:line+' '+next);continue;}
+     const paired=(value||next).match(pair);if(paired&&person(paired[1]))add(person(paired[1]),paired[2],value?line:line+' '+next);
+     continue;
+    }
+    const represented=line.match(representedBy);
+    if(represented){
+     // "Vertreten durch:" names a person only with a role beside the name: "Guido Holtkamp, Geschäftsführer".
+     for(const candidateLine of [represented[1],next,lines[index+2]||''].filter(Boolean).slice(0,2)){
+      const paired=candidateLine.match(pair);if(paired&&person(paired[1])){add(person(paired[1]),paired[2],line+' '+candidateLine);}
+     }
+    }
+   }
+   return people;
+  }
   // Some Swedish sites put a mail icon next to a heading and repeat
   // the named mailbox under the role. Strip only that redundant label,
   // never infer an address or carry a channel across staff cards.
@@ -4079,14 +4121,14 @@
     const nameValid=name=>hasFullBuyerName(name)&&/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}(?![ \t]*$)[\p{L}’'.-]*){0,3}[ \t]+\p{Lu}[\p{L}’'.-]+$/u.test(name)&&!/(?:contact|relations|president|manager|officer|director|group|board|organization|management|team|privacy|sustainability|media|governance|business)/i.test(name)&&!SECTION_HEADING_WORD.test(name);
     // A Nordic role word still needs a role's shape: without the brackets a homepage sentence that ends in
     // "projektering." became a person under its own heading ("VI BYGGER I HELE LANDET", vesti-olsen.dk, live 10 Dec 2026).
-    const roleValid=role=>staffRoleShape(role)&&(namedStaffRole(role)&&/\b(?:CEO|CFO|COO|CTO|CIO|CMO|CHRO)\b|president|officer|manager|director|chief|head|engineer|owner|founder|partner|consultant|specialist|chef|direktör|direktør|værkfører|projektled(?:er|else)|vadītāj/i.test(role)||NORDIC_STAFF_ROLE.test(role));
+    const roleValid=role=>staffRoleShape(role)&&(namedStaffRole(role)&&/\b(?:CEO|CFO|COO|CTO|CIO|CMO|CHRO)\b|president|officer|manager|director|chief|head|engineer|owner|founder|partner|consultant|specialist|chef|direktör|direktør|værkfører|projektled(?:er|else)|vadītāj/i.test(role)||NORDIC_STAFF_ROLE.test(role)||GERMAN_STAFF_ROLE.test(role));
     for(const row of rows){
       const url=normalizeUrl(row.url||row.metadata?.sourceURL);
       const provenance=companyContactSource(row,candidate);if(!provenance)continue;
       sourcePages.push(url);sourceEvidence.push(provenance);
       const body=withoutInlineData(decodePublishedEmailText(String(directoryHeadings(row,domain).markdown||row.content||row.text||''))).slice(0,60000);
       if(provenance.kind==='official'){
-        for(const leader of officialLeadershipInProse(body,url,candidate)){
+        for(const leader of [...officialLeadershipInProse(body,url,candidate),...legalNoticeRepresentatives(body,url,candidate)]){
           const key=leader.name.toLowerCase();
           if(!contacts.has(key))contacts.set(key,leader);
         }
@@ -4172,7 +4214,9 @@
         const block=lines.slice(card.index,end).join('\n').slice(0,1200),emails=[...new Set((block.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(value=>value.toLowerCase()))];
         const companyChannels=emails.map(email=>addChannel(email,card.name,card.name+' '+card.title+' '+block)).filter(Boolean);
         const phoneText=block.split('\n').filter(line=>!/reception|switchboard|general (?:enquiries|contact)|head\s*office/i.test(line)).join('\n');
-        const phoneLink=phoneText.match(/\[([^\]]*)\]\(tel:([+\d][\d(). -]*)\)/i),phone=(phoneLink?.[1]?.replace(/\(0\)/g,'').trim()||phoneLink?.[2]?.replace(/\(0\)/g,'')||phoneText.match(/\+\d[\d ().-]{7,25}/)?.[0]||phoneText.match(/(?:^|\n)\s*Tlf\.?\s*:?\s*(\d{4} \d{4})\s*(?:\n|$)/i)?.[1]||'').trim();
+        const phoneLink=phoneText.match(/\[([^\]]*)\]\(tel:([+\d][\d(). -]*)\)/i),phone=(phoneLink?.[1]?.replace(/\(0\)/g,'').trim()||phoneLink?.[2]?.replace(/\(0\)/g,'')||phoneText.match(/\+\d[\d ().-]{7,25}/)?.[0]||phoneText.match(/(?:^|\n)\s*Tlf\.?\s*:?\s*(\d{4} \d{4})\s*(?:\n|$)/i)?.[1]
+          // A German national number on its own card line, "03596 5099654" (herrmann-industriemontagen.de, 22 Dec 2026).
+          ||phoneText.match(/(?:^|\n)\s*(?:(?:Tel|Telefon|Fon|Mobil|Durchwahl)\.?\s*:?\s*)?(0\d{2,5}(?:[ /-]?\d){5,10})\s*(?:\n|$)/i)?.[1]||'').trim();
         const identity=text=>text.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z]/gi,'').toLowerCase(),nameParts=card.name.split(/\s+/).map(identity);
         const profile=[...block.matchAll(/\[([^\]]*)\]\((https?:\/\/(?:www\.)?linkedin\.com\/in\/[^\s)]+)\)/gi)].filter(match=>{let path;try{path=identity(decodeURIComponent(new URL(match[2]).pathname));}catch{return false;}return identity(match[1]).includes(nameParts[0])||nameParts.every(part=>path.includes(part));}).map(match=>normalizeLinkedInUrl(match[2])).find(Boolean)||'';
         const cardPhone=phone||card.inlinePhone||'';

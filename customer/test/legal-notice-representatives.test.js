@@ -1,0 +1,49 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+global.window=global;require('../discovery-engine.js');const D=global.LeadIntelDiscovery;
+// Live German Find buyers runs, 22 Dec 2026: the legal notice (Impressum) named the managing directors, but no
+// staff-card layout matched, so Holtkamp and LG Industriebau ended with no management contacts.
+const read=(url,markdown)=>({url,markdown,sourceRead:true,metadata:{sourceURL:url,statusCode:200}});
+const inventory=(domain,url,markdown)=>D.officialCompanyContactInventory([read(url,markdown)],{company:'Fixture GmbH',domain,market:'Germany'}).contacts.map(c=>[c.name,c.title]);
+test('a represented-by line with the role beside the name',()=>{
+  assert.deepEqual(inventory('holtkamp-stahlkonstruktionen.de','https://holtkamp-stahlkonstruktionen.de/impressum/',
+    '# Impressum\n**Holtkamp Stahlkonstruktionen** GmbH\nOtto-Hahn-Straße 33\n**Vertreten durch:**\nGuido Holtkamp, Geschäftsführer\n### Kontakt\nTelefon: 02502/94170'),
+    [['Guido Holtkamp','Geschäftsführer']]);
+});
+test('a plural representative label lists every managing director',()=>{
+  assert.deepEqual(inventory('lg-industriebau.de','https://www.lg-industriebau.de/impressum',
+    '# Impressum\nLG Industriebauservice GmbH\nVertretungsberechtigte Geschäftsführer: Ludger Gerlemann, Anna Gerlemann, Matthias Egbers und Kevin Mannebeck\nRegistergericht: Amtsgericht Osnabrück'),
+    ['Ludger Gerlemann','Anna Gerlemann','Matthias Egbers','Kevin Mannebeck'].map(n=>[n,'Geschäftsführer']));
+});
+test('academic prefixes are dropped and a label on its own line takes the next line',()=>{
+  assert.deepEqual(inventory('example.de','https://example.de/impressum','Geschäftsführer:\nDipl.-Ing. Max Mustermann'),[['Max Mustermann','Geschäftsführer']]);
+});
+test('only on the legal notice, only full personal names, never a company or a bare represented-by name',()=>{
+  assert.deepEqual(inventory('example.de','https://example.de/kontakt','Vertretungsberechtigte Geschäftsführer: Ludger Gerlemann, Anna Gerlemann'),[]);
+  assert.deepEqual(inventory('example.de','https://example.de/impressum','Vertreten durch: Muster Verwaltungs GmbH, Geschäftsführer'),[]);
+  assert.deepEqual(inventory('example.de','https://example.de/impressum','Vertreten durch:\nMax Mustermann'),[]);
+  assert.deepEqual(inventory('example.de','https://example.de/impressum','Geschäftsführer: Max Mustermann, Vertrieb Nord'),[]);
+});
+test('the role of an imprint representative is supported by the same page',()=>{
+  const url='https://holtkamp-stahlkonstruktionen.de/impressum/',body='# Impressum\n**Vertreten durch:**\nGuido Holtkamp, Geschäftsführer';
+  const p={name:'Guido Holtkamp',publicName:'Guido Holtkamp',title:'Geschäftsführer',organization:'Holtkamp Stahlkonstruktionen GmbH'};
+  const r=D.matchBuyerRoleEvidence(p,[read(url,body)],{company:'Holtkamp Stahlkonstruktionen GmbH',domain:'holtkamp-stahlkonstruktionen.de',market:'Germany'},{complete:true}).roleReview;
+  assert.equal(r?.status,'supported',JSON.stringify(r));
+});
+// Same day, herrmann-industriemontagen.de/unternehmen: a German staff card ("Geschäftsführer", a national number on its
+// own line, a mailto) was skipped because no German role word was known.
+test('a German staff card keeps its role, e-mail and national phone number',()=>{
+  const url='https://www.herrmann-industriemontagen.de/unternehmen';
+  const md='### Ihre Ansprechpartner\n#### **Thilo Herrmann**\nGeschäftsführer\n03596 5099654\n[thilo.herrmann@herrmann-industriemontagen.de](mailto:thilo.herrmann@herrmann-industriemontagen.de)\n#### **Anja Beispiel**\nEinkaufsleiterin\n03596 5099655';
+  const [first,second]=D.officialCompanyContactInventory([read(url,md)],{company:'Herrmann Industriemontagen GmbH',domain:'herrmann-industriemontagen.de',market:'Germany'}).contacts;
+  assert.deepEqual([first.name,first.title,first.publicPhone],['Thilo Herrmann','Geschäftsführer','03596 5099654']);
+  assert.equal(first.companyChannels[0].value,'thilo.herrmann@herrmann-industriemontagen.de');
+  assert.deepEqual([second.name,second.title,second.publicPhone],['Anja Beispiel','Einkaufsleiterin','03596 5099655']);
+});
+// schreiberstahlbau.de/unternehmen.html, same day: a leadership team under "## Unser Führungsteam".
+test('German leadership headings with role lines below',()=>{
+  const url='https://www.schreiberstahlbau.de/unternehmen.html';
+  const md='## Unser Führungsteam\n### Christian Rüdiger\nGeschäftsführer\n### Corinna Schreiber\nInhaberin, Prokuristin\n### Marcus Hardt\nVertriebsleiter, Prokurist\n## Schreiber Stahlbau';
+  assert.deepEqual(D.officialCompanyContactInventory([read(url,md)],{company:'Schreiber Stahlbau GmbH',domain:'schreiberstahlbau.de',market:'Germany'}).contacts.map(c=>[c.name,c.title]),
+    [['Christian Rüdiger','Geschäftsführer'],['Corinna Schreiber','Inhaberin, Prokuristin'],['Marcus Hardt','Vertriebsleiter, Prokurist']]);
+});
