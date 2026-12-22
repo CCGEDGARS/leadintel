@@ -12,7 +12,7 @@ import {workspaceResearchRoles} from './ai-task-routing.js';
 import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
-import {createScoutDiscovery,scoutScope,scoutBillingHold} from './scout-discovery.js';
+import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch} from './scout-discovery.js';
 import {scoutObservation,scoutGap,summarizeScout} from './scout-observations.js';
 import {scoutPublisher,scoutPublicCapture,scoutPrimaryPlan,scoutRecoveryQuery,rankScoutSources,scoutPublisherOrder,scoutFreshwaterPriority,scoutHasMakerReadSignal,scoutGapLink,scoutPriorityProofLink,scoutFallbackOutcome,scoutFallbackSupportsMatch} from './scout-primary.js';
 import {scoutReadingTranslations,scoutProductionConflict,scoutPublisherClaims,scoutPublicationTitle} from './scout-company-evidence.js';
@@ -318,7 +318,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const queueHits=(rows,origin,recoveryFirst=false)=>{
    for(const hit of rows.slice(0,v2&&rows[0]?.searchProvider==='openai'?20:10)){
     const url=M.url(hit.url),key=comparisonKey(url);
-    if(scoutEnabled&&!scoutPublisher(url))continue;
+    // Ordinary-route rows handed over from Scout keep the ordinary reading rules (listing pages included).
+    if(scoutEnabled&&!hit.scoutHandover&&!scoutPublisher(url))continue;
     if(scoutEnabled&&key){
      if(seenSources.has(key))scoutObservation(s,hit,'duplicateSources');
      else if(s.results.some(r=>r.domain===M.domain(url)))scoutObservation(s,hit,'duplicateCompanies');
@@ -326,7 +327,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     if(!key||seenSources.has(key)||s.seen.length>=4000||siteFull(url)||s.results.some(r=>r.domain===M.domain(url)))continue;
     if(reusedSkip(url))continue;
     if(scoutEnabled)scoutObservation(s,hit,'queued');
-    see(url);s.pending.push({url,origin,...(scoutEnabled&&hit.scoutReceiptId?{scoutReceiptId:hit.scoutReceiptId}:{}),...(recoveryFirst&&{scoutRecoveryFirst:true})});
+    see(url);s.pending.push({url,origin,...(scoutEnabled&&hit.scoutReceiptId?{scoutReceiptId:hit.scoutReceiptId}:{}),...(scoutEnabled&&hit.scoutHandover?{scoutHandover:true}:{}),...(recoveryFirst&&{scoutRecoveryFirst:true})});
    }
   };
   // Older jobs keep their existing accounting. Do not invent past receipts.
@@ -463,9 +464,10 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const scoutDiscovery=scoutEnabled&&!services.search?createScoutDiscovery({env,workspaceId:row.workspace_id,state:s,mainResearcher,guard,checkpoint}):null;
   const makeSearch=observe=>{
    if(services.search)return services.search;
+   const hasScout=Boolean(scoutDiscovery);
    const ordinary=createBuyerSourceSearch(env,row.workspace_id,{purpose:'company_list',guard,observe,beforeGrounded,afterGrounded,preferGrounded:Boolean(mainResearcher&&mainResearcher!=='perplexity'),scrapeResults:false,primaryTimeoutMs:12000});
-   return (query,options)=>options.scoutRun&&scoutDiscovery?
-    scoutDiscovery.search(query,{...options,observe}):ordinary(query,options);
+   if(!hasScout)return ordinary;
+   return scoutFirstSearch({scout:scoutDiscovery,ordinary,state:s,observe});
   };
   const search=makeSearch(observe);
   const searchPlanned=async(lookup,query,signal,receipt)=>{
@@ -491,10 +493,10 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   }
    // Do not pay for search-result PDFs in ordinary or Scout discovery.
    if(discoveryDocument(url))return {data:{url,markdown:''},researchTrace:[]};
-   if(scoutEnabled&&!scoutPublisher(url))return {data:{url,markdown:''}};
+   if(scoutEnabled&&!task?.scoutHandover&&!scoutPublisher(url))return {data:{url,markdown:''}};
    if(scoutEnabled){const host=M.domain(url);if(host&&!scoutReadHosts.has(host)){scoutReadHosts.add(host);s.scoutReadHosts=[...scoutReadHosts];}}
    const saved=await fastCompanyPage(env,row.workspace_id,url,M.domain(url));
-   if(saved&&(!scoutEnabled||scoutPublicCapture(saved.data,url)))return saved;
+   if(saved&&(!scoutEnabled||task?.scoutHandover||scoutPublicCapture(saved.data,url)))return saved;
    const count=trace=>{
     const delta=scoutEnabled&&scoutFallbackOutcome(trace);
     if(delta){const totals=s.scoutFallback||={attempted:0,recovered:0,reportedCredits:0,unreportedAttempts:0,matchesWithRecoveredProof:0};for(const key of Object.keys(delta))totals[key]+=delta[key];}
@@ -504,8 +506,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      const result=await scoutDiscovery.extract(url,signal,s.operations);
      count(result?.researchTrace);return result||{data:{url,markdown:''}};
     }
-    const page=await (services.read?services.read(url,{signal}):readPublicBuyerPage(env,row.workspace_id,url,{purpose:'company_list',signal,totalTimeoutMs:18000,directTimeoutMs:3000,firecrawlTimeoutMs:12000,respectPublisherRefusal:scoutEnabled,
-     ...(scoutEnabled?{directPublisher:next=>scoutPublisher(next)&&M.domain(next)===M.domain(url)}:{})}));
+    const page=await (services.read?services.read(url,{signal}):readPublicBuyerPage(env,row.workspace_id,url,{purpose:'company_list',signal,totalTimeoutMs:18000,directTimeoutMs:3000,firecrawlTimeoutMs:12000,respectPublisherRefusal:scoutEnabled&&!task?.scoutHandover,
+     ...(scoutEnabled&&!task?.scoutHandover?{directPublisher:next=>scoutPublisher(next)&&M.domain(next)===M.domain(url)}:{})}));
     count(page.researchTrace);return page;
     }catch(error){
     count(error.researchTrace);

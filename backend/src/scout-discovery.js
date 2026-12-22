@@ -101,7 +101,7 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
    };
    indexes.sort((a,b)=>penalty(a?.provider)-penalty(b?.provider));
   }
-  return indexes.filter(x=>x?.apiKey&&(x.provider!=='openai'||rates.has(x.model)));
+  return indexes.filter(x=>x?.apiKey&&(x.provider!=='openai'||rates.has(x.model)&&!state.scoutAudit?.webDown));
  };
  const check=async signal=>{
   signal?.throwIfAborted();await guard();
@@ -187,7 +187,7 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
    const webBudget=v2?Math.min(22000,Math.max(18000,Math.ceil((prior?.elapsedMs||13000)*1.5))):12000;
    const controller=AbortSignal.timeout(indexCheckOnly?45000:web?webBudget:6000);
    const timeout=signal?AbortSignal.any([controller,signal]):controller;
-   let rows=[],micros=0,usage,stopped=false,refused=false;
+   let rows=[],micros=0,usage,stopped=false,refused=false,estimated=false;
    const requireReceipt=value=>{usage=value;};
    try{
     if(web){
@@ -230,8 +230,20 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
     // A transport timeout can occur after billing. Only a documented
     // rejection or a completed usage record permits another dispatch.
     const rejected=web&&String(e.message).match(/OpenAI request failed \((400|401|402|403|404|429)\)/);
+    // A web search that timed out or met a server error may still be billed.
+    // Its cost is bounded by the reservation already on the ledger, so keep
+    // that reservation as the estimated charge and hand the search over to
+    // the next index instead of stopping the whole list. Receipt anomalies
+    // (missing usage, extra tools, a failed ledger write) still fail closed.
+    const transport=web&&!rejected&&!signal?.aborted&&(['TimeoutError','AbortError'].includes(e?.name)||
+     /OpenAI request failed \(5\d\d\)|fetch failed|network|timed? ?out/i.test(String(e?.message)));
     if(rejected){
-     r.http=Number(rejected[1]);stopped=[402,429].includes(r.http)||/quota|billing/.test(e.message);refused=true;
+     r.http=Number(rejected[1]);refused=true;
+     // An exhausted OpenAI quota disables only the web index for this list.
+     // Firecrawl and the ordinary route remain available.
+     if([402,429].includes(r.http)||/quota|billing/.test(e.message))a.webDown=true;
+    }else if(transport){
+     refused=true;estimated=true;micros=reserved;
     }else{
      r.status='failed';r.billing='unknown';a.stop='scout_spend_unknown';
      observe({provider,operation:'search',status:'failed',reason:'Spend unconfirmed'});
@@ -258,7 +270,7 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
    }
    Object.assign(r,{status:refused?'failed':usable.length?'succeeded':'empty',results:rows.length,usable:usable.length,
     duplicateRows:publishers.length-usable.length,excludedRows:rows.length-publishers.length,
-    billing:'recorded',micros,elapsedMs:Date.now()-Date.parse(r.at)});
+    billing:estimated?'estimated':'recorded',micros,elapsedMs:Date.now()-Date.parse(r.at)});
    if(stopped)a.stop='scout_quota';
    spend.used+=micros-reserved;
    observe({provider,operation:'search',status:refused?'failed':'succeeded',results:usable.length,...(r.http?{httpStatus:r.http}:{})});
@@ -309,4 +321,37 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
    status:valid?'succeeded':'failed',sent:usage.sent,reportedCredits:usage.reportedCredits}]};
  }
  return {search,extract};
+}
+
+// Scout searches first. An error, a Scout stop, an exhausted Scout allowance or
+// a thin answer hands that search to the ordinary route (Firecrawl and the
+// workspace's other indexes). The reasoning checkpoint, changed settings and a
+// disabled Scout switch still stop the list. Handed-over rows are marked so the
+// list reads them under the ordinary rules, listing pages included.
+const handoverCodes=new Set(['scout_limit','scout_quota','scout_spend_unknown','scout_local_rate_limit']);
+export const SCOUT_THIN_ROWS=3;
+export function scoutFirstSearch({scout,ordinary,state,observe=()=>{}}){
+ return async(query,options={})=>{
+  if(!options.scoutRun||!scout)return ordinary(query,options);
+  let rows=[],reason='';
+  try{rows=await scout.search(query,{...options,observe});}
+  catch(e){
+   if(!handoverCodes.has(e?.code))throw e;
+   reason=e.code;
+  }
+  const remaining=Math.max(1,Number(options.remaining)||1);
+  if(!reason&&rows.length>=Math.min(SCOUT_THIN_ROWS,remaining))return rows;
+  reason||=rows.length?'scout_thin':'scout_empty';
+  const handover=state.scoutHandover||={count:0,reasons:{}};
+  handover.count++;handover.reasons[reason]=(handover.reasons[reason]||0)+1;
+  observe({provider:'scout',operation:'handover',status:'succeeded',reason});
+  options.signal?.throwIfAborted();
+  const found=await ordinary(query,{limit:options.limit,signal:options.signal});
+  const more=(Array.isArray(found)?found:found?.results||[]).filter(x=>x?.url).map(x=>({...x,scoutHandover:reason}));
+  const seen=new Set(rows.map(x=>x.url));
+  const merged=[...rows,...more.filter(x=>!seen.has(x.url))];
+  const providers=[...new Set([...rows.map(x=>x.searchProvider).filter(Boolean),...(found?.searchProviders||found?.results?.searchProviders||[])])];
+  Object.defineProperty(merged,'searchProviders',{value:providers});
+  return merged;
+ };
 }
