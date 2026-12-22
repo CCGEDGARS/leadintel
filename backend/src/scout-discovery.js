@@ -49,6 +49,12 @@ export const unresolvedScoutCharge=state=>state.scoutAudit?.stop==='scout_spend_
 // $5 ledger in the same write that recorded it as pending. That reservation is its charge.
 export function settlePendingReasoning(state){
  if(state.scoutReasoningPending?.length)state.scoutReasoningPending=[];
+ // A Firecrawl receipt left unknown before 22 Dec 2026 (a slow search or page read) cost at most its reserved credits
+ // and no AI money: that reservation is its estimate (Denmark list 7a96f965). A charge above the reservation stays held.
+ const a=state.scoutAudit,receipts=a?.receipts||[];
+ for(const r of receipts)if(r.provider==='firecrawl'&&r.billing==='unknown'&&!(r.reservedMicros>0)&&
+  !(Number(r.credits)>Number(r.reservedCredits))&&Number(r.reservedCredits)>0)Object.assign(r,{billing:'estimated',credits:r.reservedCredits});
+ if(a?.stop==='scout_spend_unknown'&&!state.scoutReasoningHold&&!receipts.some(x=>x.billing==='reserved'||x.billing==='unknown'))delete a.stop;
  // Lists stopped before this rule kept only the pending ids as their hold. Release that
  // stop unless a real hold (unconfirmed usage, unsettled search receipt, quota) remains.
  if(state.failureCode==='scout_spend_unknown'&&!scoutBillingHold({...state,failureCode:''}))state.failureCode='';

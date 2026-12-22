@@ -60,6 +60,12 @@ test('A stale or repurposed list pointer never silently starts an ordinary job o
 for(const [kind,extra,held] of [
  ['legacy pending reasoning',{},false],
  ['pending reasoning beside an unsettled search',{scoutAudit:{receipts:[{billing:'reserved'}]}},true],
+ // Denmark list 7a96f965, 22 Dec 2026: a Firecrawl search cut at 6 s left this receipt and stop behind.
+ ['a slow Firecrawl search left unknown',{scoutAudit:{stop:'scout_spend_unknown',receipts:[{provider:'openai',billing:'recorded'},
+  {provider:'firecrawl',stage:'firecrawl_recovery',reservedMicros:0,reservedCredits:2,billing:'unknown',status:'failed'}]}},false],
+ ['a Firecrawl charge above its reservation',{scoutAudit:{stop:'scout_spend_unknown',receipts:[
+  {provider:'firecrawl',reservedMicros:0,reservedCredits:2,credits:4,billing:'unknown'}]}},true],
+ ['an unknown AI web search',{scoutAudit:{stop:'scout_spend_unknown',receipts:[{provider:'openai',reservedMicros:370000,billing:'unknown'}]}},true],
 ]){
  test('Resume through the route: '+kind+(held?' stays held':' is released'),async t=>{
   const {DB,env,users:{owner}}=await buyerJobsFixture(t);
