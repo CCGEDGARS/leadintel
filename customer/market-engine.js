@@ -625,7 +625,13 @@
     const sources=value.sources.slice(0,6).filter(item=>item&&STATES.has(item.status)).map(item=>({id:clean(item.id).slice(0,20),name:clean(item.name).slice(0,80),url:clean(item.url).slice(0,200),status:item.status,
       ...(Number.isFinite(Number(item.count))&&item.status!=="unreachable"?{count:Math.max(0,Math.floor(Number(item.count)))}:{}),...(item.year?{year:Number(item.year)||null}:{}),
       scope:clean(item.scope).slice(0,160),summary:clean(item.summary).slice(0,240),examples:(Array.isArray(item.examples)?item.examples:[]).slice(0,5).map(row=>({id:clean(row?.id).slice(0,40),date:clean(row?.date).slice(0,10),title:clean(row?.title).slice(0,200),buyer:clean(row?.buyer).slice(0,160)}))}));
-    return sources.length?{market:clean(value.market).slice(0,90),checkedAt:clean(value.checkedAt).slice(0,40),status:clean(value.status).slice(0,20),sources}:null;
+    const status=clean(value.status).slice(0,20);
+    return sources.length||["unsupported","unreachable"].includes(status)?{market:clean(value.market).slice(0,90),checkedAt:clean(value.checkedAt).slice(0,40),status,sources}:null;
+  }
+  // One dated answer per research market (Codex P2, #1393); an older single answer is read as a list of one.
+  function normalizeGovernmentSourceList(value){
+    const rows=(Array.isArray(value)?value:value?[value]:[]).slice(0,4).map(normalizeGovernmentSources).filter(Boolean);
+    return rows.length?rows:null;
   }
   function normalizeMarketState(value={}){
     const input=value&&typeof value==="object"?value:{};
@@ -668,7 +674,7 @@
     const researchErrors=(Array.isArray(input.researchErrors)?input.researchErrors:[]).slice(0,12).map(item=>({provider:clean(item?.provider).slice(0,40),query:clean(item?.query).slice(0,180),message:clean(item?.message).slice(0,240),attempts:Math.max(0,Number(item?.attempts)||0),responseTimeMs:Math.max(0,Number(item?.responseTimeMs)||0),failureReason:clean(item?.failureReason).slice(0,240)})).filter(item=>item.provider||item.message);
     return {
       ...DEFAULT_MARKET_STATE,opportunityAutoActivationRunId:clean(input.opportunityAutoActivationRunId).slice(0,180),strategyApproval:input.strategyApproval?.version===1&&clean(input.strategyApproval.signature)?{version:1,signature:clean(input.strategyApproval.signature).slice(0,120),approvedAt:clean(input.strategyApproval.approvedAt),...(input.strategyApproval.researchBasis==='profile'&&{researchBasis:'profile',profileSignature:clean(input.strategyApproval.profileSignature).slice(0,120)})}:null,icps,signals,deletedSignalIds:[...new Set((Array.isArray(input.deletedSignalIds)?input.deletedSignalIds:[]).map(clean).filter(Boolean))],lastRemovedSignal:input.lastRemovedSignal?.signal?.id?{signal:normalizeSignal(input.lastRemovedSignal.signal),index:Math.max(0,Math.min(19,Number(input.lastRemovedSignal.index)||0))}:null,researchQueries,researchResults,opportunities:opportunities.map(item=>input.researchQuality?.passed===false&&item.confidence==="High"?{...item,confidence:"Medium"}:item),researchSourceStatus,researchVerification,researchProgress,researchErrors,
-      governmentSources:normalizeGovernmentSources(input.governmentSources),
+      governmentSources:normalizeGovernmentSourceList(input.governmentSources),
       researchExecution:normalizeResearchExecution(input.researchExecution),researchExecutionHistory:(Array.isArray(input.researchExecutionHistory)?input.researchExecutionHistory:[]).slice(-10).map(normalizeResearchExecution).filter(Boolean),
       strategyApprovalInvalidated:input.strategyApprovalInvalidated&&typeof input.strategyApprovalInvalidated==="object"?{code:clean(input.strategyApprovalInvalidated.code).slice(0,80),reason:clean(input.strategyApprovalInvalidated.reason).slice(0,400),at:clean(input.strategyApprovalInvalidated.at).slice(0,80)}:null,
       researchProfileLink:input.researchProfileLink&&typeof input.researchProfileLink==="object"?{linkedAt:clean(input.researchProfileLink.linkedAt),evidenceDate:clean(input.researchProfileLink.evidenceDate),sourceCount:Math.max(0,Number(input.researchProfileLink.sourceCount)||0)}:null,
@@ -715,5 +721,5 @@
     return results;
   }
 
-  return {channelProject,companyResearchBrief,marketExample,commercialTerms,strategyActivationRequirement,profilePurposeHeadline,effectiveTargetingProfile,DEFAULT_MARKET_STATE,RESEARCH_MODES,SOURCE_TYPES,researchRuntimePolicy,effectiveResearchMarkets,buildIcpCandidates,normalizeSignals,removeSignal,restoreRemovedSignal,addCustomSignal,filterResearchSourceTypes,buildResearchQueries,buildResearchPlan,buildResearchRecommendations,buildSuggestedSources,normalizeSearchResults,mergeResearchResults,buildMarketOpportunities,revalidateMarketOpportunities,localizeGeneratedState,normalizeMarketState,recoverInterruptedResearch,withTimeout,mapWithConcurrency,normalizeMonitoring,appendResearchHistory,getMarketJourneyState,splitList};
+  return {normalizeGovernmentSourceList,channelProject,companyResearchBrief,marketExample,commercialTerms,strategyActivationRequirement,profilePurposeHeadline,effectiveTargetingProfile,DEFAULT_MARKET_STATE,RESEARCH_MODES,SOURCE_TYPES,researchRuntimePolicy,effectiveResearchMarkets,buildIcpCandidates,normalizeSignals,removeSignal,restoreRemovedSignal,addCustomSignal,filterResearchSourceTypes,buildResearchQueries,buildResearchPlan,buildResearchRecommendations,buildSuggestedSources,normalizeSearchResults,mergeResearchResults,buildMarketOpportunities,revalidateMarketOpportunities,localizeGeneratedState,normalizeMarketState,recoverInterruptedResearch,withTimeout,mapWithConcurrency,normalizeMonitoring,appendResearchHistory,getMarketJourneyState,splitList};
 });
