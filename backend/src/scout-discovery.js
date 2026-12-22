@@ -47,8 +47,18 @@ export const unresolvedScoutCharge=state=>state.scoutAudit?.stop==='scout_spend_
  state.scoutAudit?.receipts?.some(x=>x.billing==='reserved'||x.billing==='unknown');
 // A reasoning call left pending by an ended lease was reserved at its worst case on the
 // $5 ledger in the same write that recorded it as pending. That reservation is its charge.
+// PR 1384 (slow Firecrawl searches settle as estimates) went live after this time.
+const LEGACY_FIRECRAWL_HOLD_BEFORE=Date.parse('2026-12-22T17:00:00Z');
 export function settlePendingReasoning(state){
  if(state.scoutReasoningPending?.length)state.scoutReasoningPending=[];
+ // A Firecrawl search left unknown by the code before PR 1384 (a search cut at 6 s, Denmark list 7a96f965) cost at
+ // most its reserved credits and no AI money: that reservation is its estimate. Only searches written before that
+ // code went live qualify; a page read, a receipt with any reported charge and every later anomaly stay held.
+ const a=state.scoutAudit,receipts=a?.receipts||[];
+ for(const r of receipts)if(r.provider==='firecrawl'&&r.billing==='unknown'&&r.stage!=='recovery_read'&&!(r.reservedMicros>0)&&
+  r.credits==null&&r.reportedCredits==null&&Number(r.reservedCredits)>0&&Date.parse(r.at)<LEGACY_FIRECRAWL_HOLD_BEFORE)
+  Object.assign(r,{billing:'estimated',credits:r.reservedCredits});
+ if(a?.stop==='scout_spend_unknown'&&!state.scoutReasoningHold&&!receipts.some(x=>x.billing==='reserved'||x.billing==='unknown'))delete a.stop;
  // Lists stopped before this rule kept only the pending ids as their hold. Release that
  // stop unless a real hold (unconfirmed usage, unsettled search receipt, quota) remains.
  if(state.failureCode==='scout_spend_unknown'&&!scoutBillingHold({...state,failureCode:''}))state.failureCode='';
@@ -346,7 +356,9 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
     if(signal?.aborted)throw e;
     return null;
    }
-   r.billing='unknown';r.status='failed';a.stop='scout_spend_unknown';await checkpoint();throw unconfirmed();
+   Object.assign(r,{billing:'unknown',status:'failed',...(usage?.id?{requestId:usage.id}:{}),
+    ...(whole(usage?.reportedCredits)?{reportedCredits:usage.reportedCredits}:{})});
+   a.stop='scout_spend_unknown';await checkpoint();throw unconfirmed();
   }
   const data=body.data,actual=data?.metadata?.url||data?.url||data?.metadata?.sourceURL||url;
   return {data:valid?{...data,url:actual}:{url,markdown:''},researchTrace:[{provider:'firecrawl',operation:'extract',
