@@ -41,7 +41,8 @@ test('a name-only or unreachable register answer never removes a company, and th
  assert.deepEqual(list.results.map(r=>r.company).sort(),['Factory0','Factory1','Factory2']);
  const by=Object.fromEntries(list.results.map(r=>[r.company,r.register]));
  assert.equal(by.Factory1.status,'unavailable');
- assert.deepEqual([by.Factory2.status,by.Factory2.id,by.Factory2.statusLabel],['found','31767024','NORMAL']);
+ assert.deepEqual([by.Factory2.status,by.Factory2.id,by.Factory2.statusLabel,by.Factory2.ownerConfirmed],['found','31767024','NORMAL',true]);
+ assert.equal(by.Factory0.ownerConfirmed,false);
 });
 test('a bare domain whose origin is down is read on its www host',async t=>{
  // Enggaard: https://enggaard.dk/ answered Cloudflare 530 in three Denmark lists; https://www.enggaard.dk/ reads.
@@ -53,6 +54,16 @@ test('a bare domain whose origin is down is read on its www host',async t=>{
  const {list}=await run(t,null,services);
  assert.ok(asked.includes('https://www.factory0.example/'),asked.join(' '));
  assert.deepEqual(list.results.map(r=>r.company),['Factory0']);
+});
+test('a www retry that also fails keeps both attempts in the read receipts',async t=>{
+ const base=danish(async({company})=>entry(company,true,true)),asked=[];
+ const services={...base,search:async()=>[{url:'https://factory0.example/'}],read:async url=>{
+  asked.push(url);const www=new URL(url).hostname.startsWith('www.');
+  throw Object.assign(new Error('unreadable'),{researchTrace:[{provider:www?'firecrawl':'direct',operation:'extract',status:'failed',...(www?{reason:'Blocked or unreadable page',sent:true}:{httpStatus:530}),results:0}]});}};
+ const {state}=await run(t,null,services);
+ assert.ok(asked.includes('https://www.factory0.example/'));
+ const read=state.receipts.find(r=>r.operation==='page_read'&&r.target==='https://factory0.example/');
+ assert.deepEqual(read?.providers?.map(p=>p.provider),['direct','firecrawl'],JSON.stringify(read));
 });
 test('a publisher refusal is never retried on the www host',async t=>{
  const base=danish(async({company})=>entry(company,true,true)),asked=[];

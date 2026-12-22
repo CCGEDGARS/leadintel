@@ -557,14 +557,16 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     originDown(failure?failure.researchTrace:page?.researchTrace)&&wwwHost(url);
    if(!alternate){if(failure)throw failure;return page;}
    const earlier=(failure?failure.researchTrace:page?.researchTrace)||[];
-   try{
-    const next=await readCompanyPageOnce(alternate,signal,task);
-    if(pageText(next).length<40){if(failure)throw failure;return page;}
-    return {...next,researchTrace:[...earlier,...(next?.researchTrace||[])]};
-   }catch(error){
-    if(error===failure||signal?.aborted||stopsList(error))throw error;
-    if(failure)throw failure;return page;
+   // Every attempt keeps its receipt, the unsuccessful www retry included (Codex P2 on #1391).
+   const keep=trace=>{const all=[...earlier,...(trace||[])];if(failure){failure.researchTrace=all;throw failure;}return {...page,researchTrace:all};};
+   let next;
+   try{next=await readCompanyPageOnce(alternate,signal,task);}
+   catch(error){
+    if(signal?.aborted||stopsList(error)){error.researchTrace=[...earlier,...(error.researchTrace||[])];throw error;}
+    return keep(error?.researchTrace);
    }
+   if(pageText(next).length<40)return keep(next?.researchTrace);
+   return {...next,researchTrace:[...earlier,...(next?.researchTrace||[])]};
   };
   // A reasoning call the provider refused keeps who refused, the HTTP status and the provider's own code on its receipt.
   const refused=(r,e)=>{const seen=refusal(e);if(!seen.id)return;if(!r.provider)r.provider=seen.id;if(seen.status)r.http=seen.status;if(seen.code)r.providerCode=seen.code;};
@@ -742,7 +744,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // 22 Dec 2026, the owner: checking official registers is mandatory. A list without size or industry targets still
   // shows what the register said for each kept company, and says so plainly when the register could not answer.
   const withRegister=(candidate,facts)=>candidate?.target?candidate:{...candidate,register:facts?.status==='found'?
-   {status:'found',registry:clean(facts.registry,40),id:clean(facts.id,40),name:clean(facts.name,180),city:clean(facts.city,120),statusLabel:clean(facts.statusLabel,80),active:facts.active!==false}:
+   {status:'found',registry:clean(facts.registry,40),id:clean(facts.id,40),name:clean(facts.name,180),city:clean(facts.city,120),statusLabel:clean(facts.statusLabel,80),active:facts.active!==false,ownerConfirmed:facts.ownerConfirmed===true}:
    {status:['not_found','ambiguous'].includes(facts?.status)?facts.status:'unavailable',registry:registryMarket(candidate?.market)==='DK'?'DK-CVR':clean(registryMarket(candidate?.market),40)}};
   const registerDue=task=>task.candidate&&!task.registerChecked&&(criteria.target||registryMarket(task.candidate.market));
   async function registerFacts(candidate,pages,signal){

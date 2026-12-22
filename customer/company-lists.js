@@ -469,8 +469,10 @@
    add('register','Company identity in the business register',reg?.id?'pass':'gap',reg?.id?[reg.registry,reg.id,reg.name].filter(Boolean).join(' · '):'Register identity not confirmed — check the company name before contacting buyers.');
   }else if(row.register&&typeof row.register==='object'){
    // Lists without size or industry targets still carry the register answer (22 Dec 2026: registers are mandatory).
-   const reg=row.register,found=reg.status==='found'&&reg.id;
-   add('register','Company identity in the business register',found?'pass':'gap',found?[reg.registry,reg.id,reg.name,reg.statusLabel].filter(Boolean).join(' · '):
+   // A register entry passes only when it is confirmed as the company's own (an agency's or parent's printed number is not).
+   const reg=row.register,found=reg.status==='found'&&reg.id,own=found&&reg.ownerConfirmed===true;
+   add('register','Company identity in the business register',own?'pass':'gap',own?[reg.registry,reg.id,reg.name,reg.statusLabel].filter(Boolean).join(' · '):
+    found?'Register entry '+[reg.registry,reg.id,reg.name].filter(Boolean).join(' · ')+' is not confirmed as this company’s own — check the company name before contacting buyers.':
     reg.status==='unavailable'?'The business register could not be reached during this search — check the company there before contacting buyers.':
     'Register identity not confirmed — check the company name before contacting buyers.');
   }

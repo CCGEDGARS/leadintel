@@ -40,12 +40,16 @@ test('rows without target criteria are not judged on criteria they never had',()
 test('rows without target criteria still show what the business register said',()=>{
  // 22 Dec 2026, the owner: official registers are checked on every search, and an unreachable register is said plainly.
  const {target,...noTarget}=strong;
- const found=M.companyHandoff({...noTarget,register:{status:'found',registry:'DK-CVR',id:'12345678',name:'Nordisk Stål ApS',statusLabel:'NORMAL'}});
+ const found=M.companyHandoff({...noTarget,register:{status:'found',registry:'DK-CVR',id:'12345678',name:'Nordisk Stål ApS',statusLabel:'NORMAL',ownerConfirmed:true}});
  assert.equal(found.total,6);
  assert.equal(found.items.find(i=>i.key==='register').detail,'DK-CVR · 12345678 · Nordisk Stål ApS · NORMAL');
  const down=M.companyHandoff({...noTarget,register:{status:'unavailable',registry:'DK-CVR'}});
  assert.equal(down.items.find(i=>i.key==='register').status,'gap');
  assert.match(down.items.find(i=>i.key==='register').detail,/could not be reached/);
+ // Codex P2 on #1391: an agency's printed CVR number is found but never certified as the company's identity.
+ const agency=M.companyHandoff({...noTarget,register:{status:'found',registry:'DK-CVR',id:'22334455',name:'PIXELVÆRK ApS',ownerConfirmed:false}});
+ assert.equal(agency.items.find(i=>i.key==='register').status,'gap');
+ assert.match(agency.items.find(i=>i.key==='register').detail,/not confirmed as this company’s own/);
 });
 
 test('unsafe or missing sources never count as fit evidence',()=>{
