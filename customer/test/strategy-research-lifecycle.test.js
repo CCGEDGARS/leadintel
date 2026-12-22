@@ -141,3 +141,13 @@ test('government checks that finished before a deadline stay in the interrupted 
  assert.equal(r.state.market.researchExecution.status,'cancelled');
  assert.deepEqual(JSON.parse(JSON.stringify((r.state.market.governmentSources||[]).map(row=>[row.market,row.checkedAt]))),[['Finland','2026-12-22T21:00:00Z']]);
 });
+test('cancelling research is not held up by a slow government check (Codex P2 on #1393)',{timeout:5000},async()=>{
+ const r=runtime({fetchImpl:async()=>new Response(JSON.stringify({results:[]}))});
+ r.c.LEADINTEL_API='https://api.example';r.c.URLSearchParams=URLSearchParams;r.c.AbortSignal=AbortSignal;
+ let asked;const pending=new Promise(resolve=>asked=resolve);
+ r.c.window.fetch=()=>{asked();return new Promise(()=>{});};
+ const run=r.run();await pending;for(let i=0;i<20;i++)await tick();
+ r.c.activeMarketResearchRun?.controller.abort();
+ await run;
+ assert.notEqual(r.state.market.researchStatus,'running');
+});

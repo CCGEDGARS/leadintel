@@ -1334,7 +1334,8 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
     }
     assertMarketResearchRun(run);state.market.researchSourceStatus.discovery=!queries.length?"idle":!openAiAvailable?"unavailable":openAiFailures?openAiSuccesses?"partial":"error":"complete";
     if(!retryOnly)state.market.researchSourceStatus.firecrawl=firecrawlFailures?firecrawlSuccesses?"partial":"error":"complete";
-    if(officialSources){const answer=await officialSources;assertMarketResearchRun(run);if(answer)state.market.governmentSources=answer;}
+    // Cancel or the run deadline releases this wait at once; an answer already in is kept by the checkpoint above.
+    if(officialSources){const signal=run.controller.signal,aborted=new Promise(resolve=>{if(signal.aborted)resolve(null);else signal.addEventListener("abort",()=>resolve(null),{once:true});});const answer=await Promise.race([officialSources,aborted]);assertMarketResearchRun(run);if(answer)state.market.governmentSources=answer;}
     state.market.researchPhase="building";publish();buildOutcome();
     const incomplete=openAiFailures+firecrawlFailures+state.market.researchErrors.length>0||!openAiAvailable||state.market.researchQuality?.passed===false||(requestsReview&&!["complete","skipped"].includes(state.market.researchVerification?.status));
     state.market.researchStatus=!results.length?(previous.results.length?"partial":"error"):incomplete?"partial":"complete";run.execution.status=state.market.researchStatus;
