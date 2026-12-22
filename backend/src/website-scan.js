@@ -66,14 +66,23 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh}){
  try{await allowFullResearch(env,workspaceId);}catch(error){if(error.code!=='FULL_RESEARCH_DISABLED')throw error;metered=false;}
  await guard();
  const signal=AbortSignal.any([request.signal,AbortSignal.timeout(50000)]);
- const scout=websiteScout(env,{...scope,fresh},url,metered);
+ // Scout reads first. A refused URL or capture (sign-in, token, another
+ // domain, restricted text) stays refused. Any other Scout failure (timeout,
+ // provider or reader error) falls back to the ordinary scanner for the same URL.
+ let scout=websiteScout(env,{...scope,fresh},url,metered),scoutFallback='';
  let raw;
  try{
-  if(scout)raw=await scout.read(url,{signal,cached,purpose:'website_scan'});
-  else raw=cached||(metered?await readPublicBuyerPage(env,workspaceId,url,{signal,purpose:'website_scan'}):await fetchDirectPublicPage(url,{signal}));
+  if(scout){
+   try{raw=await scout.read(url,{signal,cached,purpose:'website_scan'});}
+   catch(error){
+    if(error.code==='SCOUT_SOURCE_REFUSED')throw contactError('Use a readable public company page on the same website.',422,error.code);
+    if(error.status===499||signal.aborted||error.code?.startsWith('CONTACT_'))throw error;
+    scout=null;scoutFallback='failed';
+   }
+  }
+  if(!scout)raw=cached||(metered?await readPublicBuyerPage(env,workspaceId,url,{signal,purpose:'website_scan'}):await fetchDirectPublicPage(url,{signal}));
  }
  catch(error){
-  if(error.code==='SCOUT_SOURCE_REFUSED')throw contactError('Use a readable public company page on the same website.',422,error.code);
   if(error.code?.startsWith('CONTACT_')||error.status===499)throw error;
   throw contactError(metered?'The website could not be read. Check the URL or try its official homepage.':'Direct reading failed. Metered web extraction is disabled in Search strategy.',error.status||502);}
  await guard();
@@ -101,8 +110,8 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh}){
  }
  const rows=S.parseExtraction(extracted,page);
  const single=!looksLikeDirectory(page)&&extracted.pageType==='company'&&rows.length===1&&S.domain(rows[0].website)===domain&&S.assessIdentity(rows[0],page).verified;
- const notice=(scout?'Scout · '+(raw.scout.reader==='firecrawl'?'Firecrawl · ':''):'')+S.scanCoverage(page,rows);
- const evidence=scout?{scout:raw.scout}:{};
+ const notice=(scout?'Scout · '+(raw.scout.reader==='firecrawl'?'Firecrawl · ':''):scoutFallback?'Standard reader · ':'')+S.scanCoverage(page,rows);
+ const evidence=scout?{scout:raw.scout}:scoutFallback?{scoutFallback}:{};
  if(!single){await guard();return {...evidence,url,rows,notice,fitAllowed:metered};}
  const row=rows[0];
  if(known&&!S.assessIdentity({name:known.company_name},page).verified)throw contactError('This domain is saved under '+known.company_name+'. Review the company identity in CRM.');

@@ -122,11 +122,33 @@ test('The spend limit is checked before any dispatch',async t=>{
  const {search,calls}=await fixture(t,{cap:369999});
  await assert.rejects(search(),{code:'research_spend'});assert.deepEqual(calls,[]);
 });
-for(const problem of ['timeout','extra-tool','no-usage',503,'write-error',402,429]){
- test('A quota or ambiguous spend stops before fallback: '+problem,async t=>{
+for(const problem of ['timeout',503]){
+ test('A timed-out or unavailable web search keeps its reservation as the estimate and hands over to Firecrawl: '+problem,async t=>{
+  const {search,calls,state}=await fixture(t,{api:{openai:problem}});
+  assert.equal((await search())[0].url,direct);
+  assert.deepEqual(count(calls),['openai','firecrawl']);
+  const web=state.scoutAudit.receipts[0];
+  assert.equal(web.billing,'estimated');assert.equal(web.status,'failed');assert.equal(web.micros,370000);
+  assert.equal(state.reasoningSpend.used,370000);
+  assert.equal(state.scoutAudit.stop,undefined);assert.equal(unresolvedScoutCharge(state),false);
+ });
+}
+for(const problem of [402,429]){
+ test('An OpenAI quota refusal disables only the web index for this list: '+problem,async t=>{
+  const {search,calls,state}=await fixture(t,{api:{openai:problem}});
+  assert.equal((await search())[0].url,direct);
+  assert.deepEqual(count(calls),['openai','firecrawl']);
+  assert.equal(state.scoutAudit.webDown,true);assert.equal(state.scoutAudit.stop,undefined);
+  assert.equal(unresolvedScoutCharge(state),false);
+  await search(true,2,'another primary query');
+  assert.ok(!count(calls).slice(2).includes('openai'));
+ });
+}
+for(const problem of ['extra-tool','no-usage','write-error']){
+ test('An ambiguous spend receipt stops before fallback: '+problem,async t=>{
   const {search,calls,state}=await fixture(t,{api:{openai:problem},writeError:problem==='write-error'});
-  const quota=[402,429].includes(problem);
-  const code=quota?'scout_quota':'scout_spend_unknown';
+  const quota=false;
+  const code='scout_spend_unknown';
   await assert.rejects(search(),{code});
   await assert.rejects(search(false),{code});
   assert.deepEqual(count(calls),['openai']);assert.equal(state.scoutAudit.stop,code);
@@ -331,10 +353,12 @@ test('all-workspace Scout cannot borrow another customer’s search keys or spen
  assert.equal((await f.search()).length,1);
  assert.deepEqual(count(f.calls),['openai']);
 });
-for(const status of [402,429])test('an upstream Firecrawl '+status+' still blocks further dispatch',async t=>{
+for(const status of [402,429])test('an upstream Firecrawl '+status+' disables Firecrawl for this list without a list-wide hold',async t=>{
  const f=await fixture(t,{keys:['firecrawl'],api:{firecrawl:status}});
- await assert.rejects(f.search(),{code:'scout_quota'});
- assert.equal(scoutBillingHold(f.writes.at(-1)),'scout_quota');
+ assert.deepEqual(await f.search(),[]);
+ assert.equal(scoutBillingHold(f.writes.at(-1)),'');
+ assert.deepEqual(f.state.scoutAudit.down,['firecrawl']);
+ assert.deepEqual(await f.search(true,2,'another query'),[]);
  assert.equal(f.calls.length,1);
 });
 
@@ -367,4 +391,40 @@ test('small Swedish steel plans combine related seeds only with enough distinct 
  await f.search(true,5,seeds[1].query);
  assert.equal(f.calls.length,2);
  assert.equal(f.calls[1].body.input,seeds[1].query);
+});
+
+test('Scout-first search hands a failed, exhausted or thin Scout answer to the ordinary route',async()=>{
+ const {scoutFirstSearch}=await import('../src/scout-discovery.js');
+ const ordinaryRows=Object.assign([{url:'https://listing.example/top-steel'},{url:'https://maker.example/produktion'}],{});
+ Object.defineProperty(ordinaryRows,'searchProviders',{value:['firecrawl']});
+ const run=async(scout,options={})=>{
+  const state={},events=[],ordinaryCalls=[];
+  const search=scoutFirstSearch({scout:{search:scout},ordinary:async(q,o)=>{ordinaryCalls.push([q,o]);return ordinaryRows;},state,observe:e=>events.push(e)});
+  const rows=await search('q',{scoutRun:true,primary:true,remaining:5,limit:10,...options});
+  return {rows,state,events,ordinaryCalls};
+ };
+ const fail=code=>async()=>{throw Object.assign(Error(code),{code});};
+ for(const code of ['scout_limit','scout_quota','scout_local_rate_limit']){
+  const r=await run(fail(code));
+  assert.deepEqual(r.rows.map(x=>x.url),ordinaryRows.map(x=>x.url));
+  assert.ok(r.rows.every(x=>x.scoutHandover===code));
+  assert.deepEqual(r.state.scoutHandover,{count:1,reasons:{[code]:1}});
+  assert.deepEqual(r.rows.searchProviders,['firecrawl']);
+ }
+ // Empty and thin answers are topped up; Scout rows stay first and are not duplicated.
+ const thin=await run(async()=>[{url:'https://maker.example/produktion',searchProvider:'openai'}]);
+ assert.deepEqual(thin.rows.map(x=>x.url),['https://maker.example/produktion','https://listing.example/top-steel']);
+ assert.equal(thin.rows[0].scoutHandover,undefined);assert.equal(thin.state.scoutHandover.reasons.scout_thin,1);
+ assert.equal((await run(async()=>[])).state.scoutHandover.reasons.scout_empty,1);
+ // A full Scout answer never calls the ordinary route.
+ const full=await run(async()=>[1,2,3].map(i=>({url:'https://m'+i+'.example/'})));
+ assert.equal(full.ordinaryCalls.length,0);assert.equal(full.state.scoutHandover,undefined);
+ // One remaining company is satisfied by one Scout row.
+ assert.equal((await run(async()=>[{url:'https://one.example/'}],{remaining:1})).ordinaryCalls.length,0);
+ // The reasoning checkpoint, changed settings and a disabled switch still stop the list.
+ // An unconfirmed charge keeps its hold and is never handed over to another paid route.
+ for(const code of ['research_spend','scout_settings','scout_disabled','scout_spend_unknown'])await assert.rejects(run(fail(code)),{code});
+ // Ordinary (non-Scout) searches never touch Scout.
+ const plain=[];await scoutFirstSearch({scout:{search:async()=>{plain.push('scout');return [];}},ordinary:async()=>{plain.push('ordinary');return [];},state:{}})('q',{});
+ assert.deepEqual(plain,['ordinary']);
 });
