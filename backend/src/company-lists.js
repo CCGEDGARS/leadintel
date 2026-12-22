@@ -15,6 +15,7 @@ import {providerCreditIssue} from './provider-credit-health.js';
 import {upsertCrmCompany} from './crm.js';
 import {namedCompanyExclusion} from './company-list-named-exclusions.js';
 import {marketSizeEstimate} from './market-size.js';
+import {governmentSources} from './government-sources.js';
 const M=globalThis.LeadIntelCompanyLists;
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v),parse=(v,f={})=>{try{return JSON.parse(v);}catch{return f;}};
 const active=s=>['queued','running'].includes(s),fail=(m,status=409)=>Object.assign(Error(m),{status});
@@ -229,6 +230,10 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    // companies in the selected industry divisions, shown before any list is built. Free and
    // read-only; an unreachable source answers 'unavailable', never an invented figure.
    if(u.searchParams.has('market_size'))return respond({marketSize:await marketSizeEstimate({market:clean(u.searchParams.get('market'),90),industries:clean(u.searchParams.get('industries'),300)})});
+   // Market research government sources (owner, 22 Dec 2026): three official sites per market, side by side,
+   // each with its own short deadline. Read-only and free; the browser saves the dated answer with the research.
+   if(u.searchParams.has('government_sources'))return respond({governmentSources:await governmentSources({market:clean(u.searchParams.get('market'),90),
+    industries:clean(u.searchParams.get('industries'),300),keyword:clean(u.searchParams.get('keyword'),80),cpv:clean(u.searchParams.get('cpv'),60)})});
    if(u.searchParams.has('search_snapshot')){const fingerprint=u.searchParams.get('search_snapshot');if(!/^[a-f0-9]{64}$/.test(fingerprint))throw fail('Invalid saved-list reference.',400);return respond({list:await readCompanyList(env,workspaceId,'search_'+await sha256(workspaceId+'\0'+fingerprint))});}
    if(u.searchParams.has('id'))return respond({list:await readCompanyList(env,workspaceId,u.searchParams.get('id'))});
    // Draft hygiene (owner decision, 4 Dec 2026): a dead start — no companies,
