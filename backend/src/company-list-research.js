@@ -520,7 +520,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
        !error.researchTrace?.some(t=>t.httpStatus>=400&&t.httpStatus<500)){
      try{
       const page=await (services.read?services.read(url,{signal,preferFirecrawl:true}):readPublicBuyerPage(env,row.workspace_id,url,{purpose:'company_list',signal,
-       totalTimeoutMs:15000,firecrawlTimeoutMs:12000,preferFirecrawl:true}));
+       totalTimeoutMs:15000,firecrawlTimeoutMs:12000,preferFirecrawl:true,traceUsage:true}));
       count(page?.researchTrace);
       const audit=s.scoutAudit;if(audit)audit.ordinaryPageReads=(audit.ordinaryPageReads||0)+1;
       return {...page,researchTrace:[...(error.researchTrace||[]),...(page?.researchTrace||[])]};
