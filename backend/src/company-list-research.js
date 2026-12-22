@@ -872,10 +872,12 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const seeds=industrySeeds(recovery);
    if(recovery)delete s.scoutStandardPending;
    const unique=newQueries(plan,recovery?[...s.queries,...seeds]:s.queries);
-   // A single publisher-focused recovery, never a second paid directory sweep.
+   // Scout's own queries are spent: the ordinary planner's queries run in full while the list is below target
+   // (Edgars, 22 Dec 2026: Scout first, the ordinary route steps in when Scout runs dry). Denmark list 7a96f965
+   // stopped at 21/30 with $2.57 unspent because this branch kept one query per round and none after recovery.
+   // The paid directory recovery read itself stays single (scoutAudit.recoveryConsidered in scout-discovery.js).
    if(scoutEnabled&&s.scoutFirstQueries?.length){
     const a=s.scoutAudit;
-    if(a?.recoveryConsidered)return [];
     if(a&&recovery){
      const repeated=plan.queries.filter(q=>s.queries.some(old=>clean(old,350).toLowerCase()===clean(q,350).toLowerCase()));
      for(const _ of repeated.slice(0,8))a.skips.push({operation:s.operations,reason:'duplicate_query'});
@@ -885,7 +887,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      if(local.length)a.localRecoveryPlan=true;
      return local;
     }
-    return unique.slice(0,1);
+    return unique;
    }
    return [...seeds,...unique];
   };
