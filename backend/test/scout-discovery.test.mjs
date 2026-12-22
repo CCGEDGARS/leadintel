@@ -133,6 +133,16 @@ for(const problem of ['timeout',503]){
   assert.equal(state.scoutAudit.stop,undefined);assert.equal(unresolvedScoutCharge(state),false);
  });
 }
+// Denmark list 7a96f965 (22 Dec 2026): a Firecrawl recovery search cut at 6 s stopped the whole list with a billing
+// hold, though it can cost at most its two reserved credits and no AI money.
+test('A timed-out Firecrawl search counts its two reserved credits and hands over without stopping the list',async t=>{
+ const {search,calls,state}=await fixture(t,{api:{openai:[],firecrawl:'timeout'}});
+ assert.deepEqual(await search(),[]);
+ assert.deepEqual(count(calls),['openai','firecrawl']);
+ const fc=state.scoutAudit.receipts[1];
+ assert.equal(fc.billing,'estimated');assert.equal(fc.status,'failed');assert.equal(fc.credits,2);
+ assert.equal(state.scoutAudit.stop,undefined);assert.equal(unresolvedScoutCharge(state),false);
+});
 for(const problem of [402,429]){
  test('An OpenAI quota refusal disables only the web index for this list: '+problem,async t=>{
   const {search,calls,state}=await fixture(t,{api:{openai:problem}});

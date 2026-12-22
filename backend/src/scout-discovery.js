@@ -193,7 +193,10 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
    // The enclosing list operation has a 25 s maximum. Leave room for durable accounting.
    const prior=a.receipts.findLast(x=>x.provider===provider&&x.billing==='recorded'&&x.elapsedMs>0);
    const webBudget=v2?Math.min(22000,Math.max(18000,Math.ceil((prior?.elapsedMs||13000)*1.5))):12000;
-   const controller=AbortSignal.timeout(indexCheckOnly?45000:web?webBudget:6000);
+   // Firecrawl search: 56 of 228 successful company-list searches since 15 Dec took over 6 s (22 over 10 s), so
+   // 6 s cut a quarter of them and each cut stopped the list (Denmark list 7a96f965, 22 Dec 2026). 12 s keeps
+   // room for durable accounting inside the 25 s list operation, like the v1 web budget.
+   const controller=AbortSignal.timeout(indexCheckOnly?45000:web?webBudget:fc?12000:6000);
    const timeout=signal?AbortSignal.any([controller,signal]):controller;
    let rows=[],micros=0,usage,stopped=false,refused=false,estimated=false;
    const requireReceipt=value=>{usage=value;};
@@ -243,15 +246,16 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
     // that reservation as the estimated charge and hand the search over to
     // the next index instead of stopping the whole list. Receipt anomalies
     // (missing usage, extra tools, a failed ledger write) still fail closed.
-    const transport=web&&!rejected&&!signal?.aborted&&(['TimeoutError','AbortError'].includes(e?.name)||
-     /OpenAI request failed \(5\d\d\)|fetch failed|network|timed? ?out/i.test(String(e?.message)));
+    const transport=(web||fc)&&!rejected&&!signal?.aborted&&(['TimeoutError','AbortError'].includes(e?.name)||
+     /(?:OpenAI|Firecrawl)[^(]*\(5\d\d\)|fetch failed|network|timed? ?out|interrupted/i.test(String(e?.message)));
     if(rejected){
      r.http=Number(rejected[1]);refused=true;
      // An exhausted OpenAI quota disables only the web index for this list.
      // Firecrawl and the ordinary route remain available.
      if([402,429].includes(r.http)||/quota|billing/.test(e.message))a.webDown=true;
     }else if(transport){
-     refused=true;estimated=true;micros=reserved;
+     // A Firecrawl search is bounded the same way: at most its two reserved credits, no AI money.
+     refused=true;estimated=true;micros=reserved;if(fc)r.credits=r.reservedCredits;
     }else{
      r.status='failed';r.billing='unknown';a.stop='scout_spend_unknown';
      observe({provider,operation:'search',status:'failed',reason:'Spend unconfirmed'});
