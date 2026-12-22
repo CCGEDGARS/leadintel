@@ -27,7 +27,7 @@ export async function messagesHubSummary(env, workspaceId) {
   const followUps = await safe(async () => ({
     presets: await count(env, 'SELECT COUNT(*) n FROM conversation_workflows WHERE workspace_id=? AND active=1 AND deleted_at IS NULL', w),
     activePlans: await count(env, "SELECT COUNT(*) n FROM conversation_plans WHERE workspace_id=? AND status='active'", w),
-    sentEmails: await count(env, 'SELECT COUNT(*) n FROM gmail_messages WHERE workspace_id=?', w),
+    sentEmails: await count(env, "SELECT COUNT(*) n FROM gmail_messages WHERE workspace_id=? AND status='sent'", w),
     replies: await count(env, 'SELECT COUNT(*) n FROM gmail_replies WHERE workspace_id=?', w),
   }));
   const locked = outboundRecipientLocked(env);

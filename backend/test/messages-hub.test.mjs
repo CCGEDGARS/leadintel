@@ -14,7 +14,7 @@ function fixture() {
     CREATE TABLE studio_runs(workspace_id TEXT, id TEXT, status TEXT);
     CREATE TABLE conversation_workflows(id TEXT, workspace_id TEXT, active INTEGER, deleted_at TEXT);
     CREATE TABLE conversation_plans(id TEXT, workspace_id TEXT, status TEXT);
-    CREATE TABLE gmail_messages(id TEXT, workspace_id TEXT);
+    CREATE TABLE gmail_messages(id TEXT, workspace_id TEXT, status TEXT);
     CREATE TABLE gmail_replies(id TEXT, workspace_id TEXT);
   `);
   return DB;
@@ -31,7 +31,7 @@ test('hub summary counts each kind of outreach for one workspace only', async ()
     INSERT INTO studio_runs VALUES('w1','s1','active');
     INSERT INTO conversation_workflows VALUES('p1','w1',1,NULL),('p2','w1',1,'2026-12-01'),('p3','w1',0,NULL);
     INSERT INTO conversation_plans VALUES('pl1','w1','active'),('pl2','w1','stopped');
-    INSERT INTO gmail_messages VALUES('g1','w1'),('g2','w1');
+    INSERT INTO gmail_messages VALUES('g1','w1','sent'),('g2','w1','sent'),('g3','w1','failed'),('g4','w1','sending');
     INSERT INTO gmail_replies VALUES('r1','w1');
   `);
   const env = {DB, AUTOMATIC_GMAIL_DELIVERY_MODE: 'enabled', OUTBOUND_RECIPIENT_LOCK: 'test_only', OUTBOUND_TEST_RECIPIENTS: 'a@test.example, B@test.example'};
