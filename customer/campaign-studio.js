@@ -67,7 +67,6 @@ function mount() {
       "Send to a list · One email or a sequence",
       "campaign",
     ],
-    ["#step-6", "afterbegin", "Message & sequence library", "template"],
     ["#step-7", "afterbegin", "Campaign activity", "campaign"],
   ]) {
     const target = document.querySelector(selector);
@@ -100,6 +99,15 @@ new MutationObserver(() => {
     });
   }
 }).observe(document.body, { childList: true, subtree: true });
+// Step 6 opens the library from the Messages hub (messages-hub.js) instead of its own button.
+window.LeadIntelCampaignStudio = {
+  open(kind = "campaign") {
+    if (dialog.open || busy) return;
+    account = identity();
+    dialog.showModal();
+    perform("home", kind);
+  },
+};
 window.addEventListener("storage", mount);
 window.addEventListener("leadintel:workspace-changed", mount);
 mount();
