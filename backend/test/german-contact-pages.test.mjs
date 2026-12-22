@@ -31,3 +31,8 @@ test('people listed under another company on the same page are not this company\
  const md='## Muttergesellschaft: Holding GmbH\n\n**Geschäftsführer:** Herr Paul Muster\n\n## Beispiel Stahlbau GmbH\n\n**Einkauf:**\n\nFrau Hanna Probe\n\n**SCHWESTER BAU GmbH**\n\n**Leiter Fertigung:** Herr Karl Werk';
  assert.deepEqual(websiteStaffCards(page(md),input).map(p=>p.name),['Hanna Probe']);
 });
+
+test('people under a former-management or history section are not current buyers',()=>{
+ const md='## Ehemalige Geschäftsführung\n\n**Geschäftsführer / CEO:** Herr Paul Muster\n\n## Unser Team\n\n**Einkauf:**\n\nFrau Hanna Probe\n\n**Ehemaliger Leiter Fertigung:** Herr Karl Werk';
+ assert.deepEqual(websiteStaffCards(page(md),input).map(p=>p.name),['Hanna Probe']);
+});

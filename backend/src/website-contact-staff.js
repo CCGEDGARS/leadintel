@@ -169,13 +169,16 @@ export function labelledSalutationContacts(page,input){
  const core=value=>clean(value).toLowerCase().replace(/^[^:]*:/,' ').replace(/(?:^|\s)(?:gmbh|mbh|ag|kg|co\.?|ug|ohg|gbr|e\.k\.|&)(?=\s|$)/gu,' ').replace(/[^\p{L}\p{N} ]/gu,' ').split(/\s+/).filter(word=>word.length>1);
  const sameCompany=(a,b)=>{const x=core(a),y=core(b);return Boolean(x.length&&y.length)&&(x.every(word=>y.includes(word))||y.every(word=>x.includes(word)));};
  const entity=/(?:^|\s)(?:gmbh|mbh|ag|kg|ug|ohg|gbr|e\.k\.)(?:\s*&\s*co\.?\s*kg)?\.?\s*$/iu;
- let employer='';
+ // A section about the past (former management, history, obituaries) names people who no longer hold the
+ // function; a label there must not make them current buyers, and the label alone would drop the "former".
+ const past=/\b(?:ehemalig\w*|früher\w*|vormalig\w*|bisherig\w*|historie|geschichte|chronik|nachruf|in memoriam|former|previous|past|history|tidligere|forhenværende|historik)\b|†/iu;
+ let employer='',historical=false;
  for(let i=0;i<lines.length;i++){
   const heading=lines[i].match(/^#{1,6}\s+(.+)$/u)?.[1]||lines[i].match(/^\*\*([^*]{3,120})\*\*$/u)?.[1]||'';
-  if(/^#{1,6}\s/.test(lines[i]))employer='';
+  if(/^#{1,6}\s/.test(lines[i])){employer='';historical=past.test(heading);}
   if(heading&&entity.test(clean(heading.replace(/\*\*/g,''))))employer=clean(heading.replace(/\*\*/g,''));
   const head=label(lines[i]);if(!head)continue;
-  if(employer&&!sameCompany(employer,input.company))continue;
+  if(historical||past.test(head[1])||employer&&!sameCompany(employer,input.company))continue;
   const title=clean(head[1]);
   const rest=clean(head[2].replace(/\*\*/g,''))||(lines[i+1]&&!label(lines[i+1])?clean(lines[i+1].replace(/\*\*/g,'')):'');
   const name=rest.match(SALUTATION)?.[1];
