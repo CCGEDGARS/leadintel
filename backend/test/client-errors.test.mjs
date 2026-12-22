@@ -45,3 +45,13 @@ test('repeats are collapsed and a noisy browser is capped per hour',async()=>{
   assert.equal(rows(DB).length,CLIENT_ERRORS_PER_HOUR);
  }finally{DB.raw.close();}
 });
+
+test('concurrent reports from several tabs cannot overrun the repeat rule or the hourly cap',async()=>{
+ const DB=storageDb(),env={DB};
+ try{
+  await Promise.all(Array.from({length:40},()=>report(env,{message:'Startup failure',code:'Boot'})));
+  assert.equal(rows(DB).length,1);
+  await Promise.all(Array.from({length:60},(_,i)=>report(env,{message:'Failure '+i,code:'E'+i})));
+  assert.equal(rows(DB).length,CLIENT_ERRORS_PER_HOUR);
+ }finally{DB.raw.close();}
+});
