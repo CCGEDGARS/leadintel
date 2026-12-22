@@ -624,17 +624,18 @@
     const bodyUrls=new Set(rows.filter(row=>row.evidenceKind!=='model_summary'&&(row.markdown||row.content)).map(row=>normalizeUrl(row.url||row.metadata?.sourceURL)));
     return rows.filter(row=>row.evidenceKind!=='model_summary'&&(!readUrls.has(normalizeUrl(row.url||row.metadata?.sourceURL))||row.sourceRead===true)&&(!bodyUrls.has(normalizeUrl(row.url||row.metadata?.sourceURL))||row.markdown||row.content));
   }
+  // A period inside a role ("Adm. direktør") is an abbreviation, not a sentence end: it is followed by a lower-case word.
   function namedBuyerRoleQuote(text,at,name,aliases){
     const allowed=new Set(aliases.join(' ').toLowerCase().split(/[^\p{L}]+/u));
     const others=value=>[...value.matchAll(/(?:^|[^\p{L}])([\p{Lu}][\p{Ll}\p{M}'’-]{1,})[ \t]+([\p{Lu}][\p{Ll}\p{M}'’-]{1,})/gu)].filter(match=>![match[1],match[2]].every(word=>allowed.has(word.toLowerCase())));
-    let before=text.slice(Math.max(0,at-100),at).split(/\n\s*\n|[.!?;]/).at(-1),after=text.slice(at+name.length,at+name.length+180);
+    let before=text.slice(Math.max(0,at-100),at).split(/\n\s*\n|[!?;]|\.(?![ \t]*\p{Ll})/u).at(-1),after=text.slice(at+name.length,at+name.length+180);
     const heading=/^\s*(?:#{1,6}\s*|\*\*)$/.test(text.slice(text.lastIndexOf('\n',at-1)+1,at));
     if(heading&&/^(?:\*\*)?[ \t]*\r?\n[ \t]*\r?\n/.test(after)){
-      const adjacent=after.replace(/^\*\*/,'').replace(/^\s+/,' ').split(/\n\s*\n|[.!?;]/)[0];
+      const adjacent=after.replace(/^\*\*/,'').replace(/^\s+/,' ').split(/\n\s*\n|[!?;]|\.(?![ \t]*\p{Ll})/u)[0];
       // Bridge only a single plain role line directly beneath this named
       // heading. Separators, portraits and subsequent formatted cards are boundaries.
       after=/^\s*[#*_\-[\]<>]|[\r\n]/.test(adjacent)?'':adjacent;
-    }else after=after.split(/\n\s*\n|\n\s*#{1,6}\s|[.!?;]/)[0];
+    }else after=after.split(/\n\s*\n|\n\s*#{1,6}\s|[!?;]|\.(?![ \t]*\p{Ll})/u)[0];
     if(/^\s*#{1,6}\s/.test(after))after='';
     if(others(before).length)before='';
     const next=others(after)[0];if(next)after=after.slice(0,next.index);
