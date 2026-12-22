@@ -875,8 +875,8 @@
         if(!text.includes(company))continue;
         const companyPattern=company.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),description=[row?.description,row?.markdown,row?.content].map(value=>String(value||'').replace(/[ \t]+/g,' ')).join('\n');
         const former=new RegExp(`\\b(?:previously|formerly|former|tidigare)\\b[^.!?\\n]{0,160}\\b${companyPattern}(?=$|[^\\p{L}])`,'iu').test(text);
-        const current=description.match(/\bcurrent employer\s*:\s*([^.!?\n]+)|\b(?:currently|now)\s+(?:at|with|employed by|working (?:at|for))\s+([^.!?\n]+)/i),headlineEmployer=title.split(/\s+[–—|·-]\s*|\s*\|\s*/u).slice(1).map(part=>part.match(/\b(?:at|with|hos|på)\s+(.+)$/i)?.[1]).find(Boolean),employer=clean(current?.[1]||current?.[2]||headlineEmployer);
-        if(former||employer&&!employerNameMatches(employer,companyName)){conflicts.push({url,reason:former?'Public profile describes previous employment at the target company':'Public profile identifies a different current employer'});continue;}
+        const current=description.match(/\bcurrent employer\s*:\s*([^.!?\n]+)|\b(?:currently|now)\s+(?:at|with|employed by|working (?:at|for))\s+([^.!?\n]+)/i),headlineEmployer=title.split(/\s+[–—|·-]\s*|\s*\|\s*/u).slice(1).map(part=>part.match(/\b(?:at|with|hos|på)\s+(.+)$/i)?.[1]).find(Boolean),employer=publicEmployerLabel(current?.[1]||current?.[2]||headlineEmployer);
+        if(former||employer.name&&!employerNameMatches(employer.name,companyName)&&!(employer.truncated&&truncatedEmployerAgrees(employer.name,companyName))){conflicts.push({url,reason:former?'Public profile describes previous employment at the target company':'Public profile identifies a different current employer'});continue;}
         if(!sourcedName||extendsTruncatedName){
           const role=clean(person.title).toLowerCase();
           const roleWords=role.split(/[^\p{L}]+/u).filter(word=>word.length>=4&&!['team','chief','head','vice'].includes(word));
@@ -3807,12 +3807,29 @@
   }
   // LinkedIn headlines often add a generic trading word to the company name ("VP at Exaco Trading", "President,
   // Exaco USA Ltd."). Only these generic words may follow the exact company name; any other word is another employer.
+  // A search title's employer is a label, not a register name: "Vesti Olsen a/s ...", "hos ..." (cut by the
+  // search engine) or "Vesti Olsen a/s (vesti-olsen.dk)". Live Vesti Olsen run, 22 Dec 2026: these read as a
+  // different employer and pushed a co-owner listed on the company's own staff page out of the top ten.
+  function publicEmployerLabel(value){
+    let text=clean(value);const truncated=/(?:\.{3}|…)\s*$/.test(text);
+    text=text.replace(/(?:\.{3}|…)\s*$/,'').replace(/\(\s*(?:https?:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+\/?\s*\)/gi,' ').replace(/\s+/g,' ').trim();
+    return {name:/\p{L}/u.test(text)?text:'',truncated};
+  }
+  function employerWords(value){return clean(value).toLowerCase().replace(/[®™]/g,'').replace(/\ba\/s\b/g,'as').replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(' ').filter(Boolean);}
+  // A cut label agrees when what is visible is the start of the target's name, or the target's name followed by
+  // a legal form; any other visible word still conflicts.
+  function truncatedEmployerAgrees(actual,expected){
+    const a=employerWords(actual),e=employerWords(expected);
+    if(!a.length||!e.length)return false;
+    if(a.length<=e.length)return a.every((word,i)=>e[i]===word||i===a.length-1&&e[i].startsWith(word));
+    return e.every((word,i)=>a[i]===word)&&a.slice(e.length).every(word=>EMPLOYER_LEGAL_FORMS.test(word));
+  }
+  const EMPLOYER_LEGAL_FORMS=/^(?:as|aps|asa|ab|oy|oyj|ag|gmbh|sia|uab|bv|nv|sa|plc|ltd|limited|inc|llc)$/;
   function employerNameMatches(actual,expected){
     if(companyNameMatches(actual,expected))return true;
-    const words=value=>clean(value).toLowerCase().replace(/[®™]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(' ').filter(Boolean);
-    const a=words(actual),e=words(expected);
+    const a=employerWords(actual),e=employerWords(expected);
     if(!e.length||a.length<=e.length||e.some((word,i)=>a[i]!==word))return false;
-    return a.slice(e.length).every(word=>/^(?:trading|co|company|corp|corporation|llc|inc|ltd|limited|opco|usa|us|international|intl)$/.test(word));
+    return a.slice(e.length).every(word=>/^(?:trading|co|company|corp|corporation|llc|inc|ltd|limited|opco|usa|us|international|intl)$/.test(word)||EMPLOYER_LEGAL_FORMS.test(word));
   }
   function companyNameMatches(actual,expected){
     const sourceForm=companyLegalForm(actual),expectedForm=companyLegalForm(expected);
