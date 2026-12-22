@@ -776,20 +776,28 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const proposed=(Array.isArray(raw.followupUrls)?raw.followupUrls:[]).flatMap(value=>{
     try{const url=M.url(new URL(value,task.url).href);return allowed.has(url)?[url]:[];}catch{return [];}
    });
+   // A refused answer that quotes a linked page it was not given (location_page_not_read and the like) names the
+   // page to read next. Denmark list 7a96f965 (22 Dec 2026): NCC, Koncepthal, Saabyg and DS Flexhal stopped on
+   // such quotes with nothing queued.
+   if(raw.excluded!==true)for(const e of [raw.identity,raw.location,raw.commercialFit,...(Array.isArray(raw.matches)?raw.matches:[])]){
+    const cited=M.url(e?.url);
+    if(cited&&allowed.has(cited)&&!pages.some(p=>sourceKey(p.url)===sourceKey(cited))&&!proposed.includes(cited))proposed.push(cited);
+   }
    // An incomplete assessment can omit the next page even when the official
    // homepage links straight to its operations and physical address.
    if(scoutEnabled&&!proposed.length&&!task.depth&&raw.excluded!==true){
     const targeted=scoutGapLink(task.url,[...(Array.isArray(raw.gaps)?raw.gaps:[]),raw.reason],allowed);
     if(targeted)proposed.push(targeted);
    }
-   if(!scoutEnabled&&!proposed.length&&!task.depth&&raw.excluded!==true){
+   // Scout falls back to the same about and contact pages as the ordinary route when it found no targeted link.
+   if(!proposed.length&&!task.depth&&raw.excluded!==true){
     const internal=[...allowed].filter(url=>M.domain(url)===M.domain(task.url)&&!pages.some(p=>sourceKey(p.url)===sourceKey(url)));
     for(const section of [/(?:^|\/)(?:about(?:-us)?|om-os|om-oss|products?|services?|capabilities|leistungen)(?:\/|$)/i,/(?:^|\/)(?:contact(?:-us)?|kontakt(?:-os)?|locations|standorte)(?:\/|$)/i]){
      const link=internal.find(url=>section.test(new URL(url).pathname));
      if(link)proposed.push(link);
     }
    }
-   for(const url of new Set(proposed.slice(0,scoutEnabled?1:3))){
+   for(const url of new Set(proposed.slice(0,scoutEnabled?2:3))){
     const key=comparisonKey(url);
     if(!allowed.has(url)||pages.some(p=>comparisonKey(p.url)===key))continue;
     // A search may already have queued the linked page as a standalone hit.
