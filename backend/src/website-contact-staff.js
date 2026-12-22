@@ -156,6 +156,27 @@ export function mergePublishedStaff(candidate,staff,profile){
  candidate.buyerDiscovery={...discovery,officialStaffRoster:staff.roster,pool};
  candidate.people=D.retainBuyerIdentities(pool,profile,candidate).slice(0,10);
 }
+// German contact pages (Walter Stahlbau, 22 Dec 2026) publish people as a bold function label and a salutation:
+// "**Einkauf:**" over "Frau Heike Lorenzat", or "**Geschäftsführer:** Herr Paul Walter" on one line. The salutation
+// marks a person; the label is the function the company itself gives them. Only the company's own pages count.
+const SALUTATION=/^(?:Herr|Frau|Hr\.|Fr\.)\s+(?:(?:Dr|Prof|Dipl)\.?(?:-[\p{L}]+\.?)?\s+)*(\p{Lu}[\p{L}’'-]+(?:\s+\p{Lu}[\p{L}’'-]+){1,3})\s*$/u;
+export function labelledSalutationContacts(page,input){
+ if(page.sourceRead!==true||D.canonicalDomain(page.url)!==input.domain)return [];
+ const lines=String(page.markdown||'').split(/\r?\n/).map(line=>clean(line)).filter(Boolean),found=[],seen=new Set();
+ const label=line=>line.match(/^\*\*([^*:\n]{2,80}):\*\*\s*(.*)$/u)||line.match(/^\*\*([^*:\n]{2,80})\*\*:\s*(.*)$/u);
+ for(let i=0;i<lines.length;i++){
+  const head=label(lines[i]);if(!head)continue;
+  const title=clean(head[1]);
+  const rest=clean(head[2].replace(/\*\*/g,''))||(lines[i+1]&&!label(lines[i+1])?clean(lines[i+1].replace(/\*\*/g,'')):'');
+  const name=rest.match(SALUTATION)?.[1];
+  if(!name||!title||/^(?:ansprechpartner(?:in)?|kontakt|adresse|anschrift|telefon|tel|fax|e-?mail|öffnungszeiten|geschäftszeiten)$/iu.test(title))continue;
+  const person={name,publicName:name,title,organization:input.company,publicNameUrl:page.url,identitySource:'public',identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff'};
+  if(!D.hasFullBuyerName(name)||!D.isIndependentContactPerson(person)||seen.has(name.toLowerCase()))continue;
+  seen.add(name.toLowerCase());
+  found.push(D.matchPublicBuyerDetails([person],[page],input.domain,input.company)[0]||person);
+ }
+ return found;
+}
 export function websiteStaffCards(page,input,{includePartial=false}={}){
  // Role words include Danish, Norwegian and Swedish titles as published:
  // Indkøbschef, Innkjøpssjef, Daglig leder, Inköpschef, Værkfører.
@@ -181,6 +202,6 @@ export function websiteStaffCards(page,input,{includePartial=false}={}){
   if(!named&&!staffPage)continue;
   found.push(D.matchPublicBuyerDetails([person],[page],input.domain,input.company)[0]);
  }
- return [...found,...nestedStaffCards(page,input)];
+ return [...found,...nestedStaffCards(page,input),...labelledSalutationContacts(page,input)];
 }
 export function websiteOfficialStaff(page,input){if(page.sourceRead!==true||D.canonicalDomain(page.url)!==input.domain)return [];return websiteSourceChunks(page).flatMap(chunk=>[...D.discoverCompanyContacts([chunk],{company:input.company,domain:input.domain},[]),...websiteStaffCards(chunk,input)]);}

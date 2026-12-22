@@ -2109,6 +2109,12 @@
   }
 
   function isNonPersonBuyerHeading(value){
+    // German section headings were saved as people on 22 Dec 2026 ("Ihre Ansprechpartner", "Unser Leistungsportfolio",
+    // "Individuelle Planung", "Beruflicher Werdegang", "Seitz Stahlbau Gmbh"): a heading that opens with a possessive,
+    // names a company form, or contains a German page-section noun is not a person.
+    if(/^(?:unser|unsere|unserer|ihr|ihre|ihren|our|your|vores|vår|våre|våra|jeres)\s/iu.test(clean(value)))return true;
+    if(/(?:^|\s)(?:gmbh|mbh|ag|kg|ug|ohg|gbr|e\.\s?k\.|a\/s|aps|ab|oy|ltd|inc|llc|sp\.?\s?z\s?o\.?o\.?)\.?(?:\s*&\s*co\.?(?:\s*kg)?)?$/iu.test(clean(value)))return true;
+    if(/(?:^|\s)(?:ansprechpartner(?:in|innen)?|leistungsportfolio|leistungen|planung|werdegang|beruflicher|galerie|startseite|impressum|datenschutz|geschäftsführung|geschäftsleitung|referenzen|karriere|aktuelles|standorte?|unternehmen|kontaktformular|öffnungszeiten|anfahrt)(?=\s|$)/iu.test(clean(value)))return true;
     // A contact-page label can appear in the same heading level as staff names.
     if(/^(?:kontakt(?:a)?|contact(?:s)?|contactez)(?=$|[\s:|–—-])/iu.test(clean(value)))return true;
     // A product or department heading ("SORTING SYSTEM", "Conveyor Solutions") sits where staff names do; these words
