@@ -96,7 +96,8 @@ async function denmark({company,website,pages},{fetch,signal,now,baseUrl=DK_BASE
   return staffed.length===1?facts(staffed[0],now):outcome('ambiguous');
  }
  const sameDomain=active.filter(onDomain);
- if(sameDomain.length===1)return facts(sameDomain[0],now);
+ // Its registered website is the company's own claim to the site; a shared e-mail domain is not (Codex P2 on #1391).
+ if(sameDomain.length===1)return confirm(facts(sameDomain[0],now),Boolean(domain)&&host(sameDomain[0].website)===domain);
  // A group or brand name has no legal entity of its own. Its staffed members
  // are named "<name> …"; the largest one is a lower bound of the group's size.
  const members=active.filter(entity=>Number.isFinite(entity.employees)&&comparable(entity.name).startsWith(wanted+' '));

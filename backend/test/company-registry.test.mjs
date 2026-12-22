@@ -58,8 +58,10 @@ test('an unknown printed number falls back to the name search',async()=>{
 test('a registered website or e-mail domain selects the entity when names differ',async()=>{
  const byWebsite=await lookup({company:'Nordstål'},{'/search/company/Nordstål':json([holding,entity({vat:66666666,name:'NS Danmark A/S',website:'www.nordstaal.example'})])});
  assert.equal(byWebsite.facts.id,'66666666');
+ assert.equal(byWebsite.facts.ownerConfirmed,true,'A registered website is the company\'s own claim to the site');
  const byEmail=await lookup({company:'Nordstål'},{'/search/company/Nordstål':json([entity({vat:77777777,name:'NS Danmark A/S',email:'info@nordstaal.example'})])});
  assert.equal(byEmail.facts.id,'77777777');
+ assert.equal(byEmail.facts.ownerConfirmed,false,'A shared e-mail domain alone does not confirm ownership');
 });
 
 test('several active entities with the same name are ambiguous unless exactly one reports employees',async()=>{
