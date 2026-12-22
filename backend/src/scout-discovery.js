@@ -43,9 +43,16 @@ export function scoutScope(env,workspaceId){
   return env.SCOUT_DISCOVERY_AUDIENCE==='all_workspaces'&&env.SCOUT_DISCOVERY_WORKSPACE===undefined;
  return env.SCOUT_DISCOVERY_WORKSPACE===workspaceId;
 }
-export const unresolvedScoutCharge=state=>state.scoutAudit?.stop==='scout_spend_unknown'||
- state.scoutAudit?.receipts?.some(x=>x.billing==='reserved'||x.billing==='unknown')||
- state.scoutReasoningPending?.length>0;
+export const unresolvedScoutCharge=state=>state.scoutAudit?.stop==='scout_spend_unknown'||Boolean(state.scoutReasoningHold)||
+ state.scoutAudit?.receipts?.some(x=>x.billing==='reserved'||x.billing==='unknown');
+// A reasoning call left pending by an ended lease was reserved at its worst case on the
+// $5 ledger in the same write that recorded it as pending. That reservation is its charge.
+export function settlePendingReasoning(state){
+ if(state.scoutReasoningPending?.length)state.scoutReasoningPending=[];
+ // Lists stopped before this rule kept only the pending ids as their hold. Release that
+ // stop unless a real hold (unconfirmed usage, unsettled search receipt, quota) remains.
+ if(state.failureCode==='scout_spend_unknown'&&!scoutBillingHold({...state,failureCode:''}))state.failureCode='';
+}
 // Applies to the saved list even if a later deployment disables discovery.
 // A persisted reservation is a hold only after the current lease ends.
 export function scoutBillingHold(state){
