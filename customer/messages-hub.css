@@ -1,0 +1,13 @@
+#messages-hub{margin:0 0 24px;padding:20px;border:1px solid var(--border,#d9dee7);border-radius:14px;background:var(--surface,#fff)}
+#messages-hub header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px;align-items:flex-end;margin-bottom:14px}
+#messages-hub h2{margin:2px 0 0;font-size:1.25rem}
+#messages-hub .mh-delivery{margin:0;font-size:.85rem;color:var(--muted,#5b6577)}
+#messages-hub .mh-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+#messages-hub .mh-card{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--border,#d9dee7);border-radius:12px}
+#messages-hub .mh-card h3{margin:0;font-size:1rem}
+#messages-hub .mh-card p{margin:0;font-size:.88rem;line-height:1.4}
+#messages-hub .mh-status{color:var(--muted,#5b6577);font-size:.8rem!important}
+#messages-hub .mh-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto}
+#messages-hub .mh-note{margin-top:12px;font-size:.82rem;color:var(--muted,#5b6577)}
+#messages-hub .mh-note p{margin:6px 0 0}
+#messages-hub .mh-error{margin:10px 0 0;color:#b42318;font-size:.85rem}

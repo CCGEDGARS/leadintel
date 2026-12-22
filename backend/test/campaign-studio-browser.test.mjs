@@ -131,7 +131,7 @@ test(
           .locator(
             n === 2
               ? "#email-campaign-panel .studio-entry"
-              : "#step-6 .studio-entry",
+              : '#messages-hub [data-mh="studio-templates"]',
           )
           .click();
       };
