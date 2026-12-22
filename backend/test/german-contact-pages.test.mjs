@@ -36,3 +36,11 @@ test('people under a former-management or history section are not current buyers
  const md='## Ehemalige Geschäftsführung\n\n**Geschäftsführer / CEO:** Herr Paul Muster\n\n## Unser Team\n\n**Einkauf:**\n\nFrau Hanna Probe\n\n**Ehemaliger Leiter Fertigung:** Herr Karl Werk';
  assert.deepEqual(websiteStaffCards(page(md),input).map(p=>p.name),['Hanna Probe']);
 });
+
+test('one person under several functions keeps every function, whatever the page order',()=>{
+ for(const md of ['**Vertrieb:** Frau Hanna Probe\n\n**CEO:** Frau Hanna Probe','**CEO:** Frau Hanna Probe\n\n**Vertrieb:** Frau Hanna Probe']){
+  const people=websiteStaffCards(page(md),input);
+  assert.equal(people.length,1);
+  assert.match(people[0].title,/CEO/);assert.match(people[0].title,/Vertrieb/);
+ }
+});

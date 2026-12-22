@@ -162,7 +162,7 @@ export function mergePublishedStaff(candidate,staff,profile){
 const SALUTATION=/^(?:Herr|Frau|Hr\.|Fr\.)\s+(?:(?:Dr|Prof|Dipl)\.?(?:-[\p{L}]+\.?)?\s+)*(\p{Lu}[\p{L}’'-]+(?:\s+\p{Lu}[\p{L}’'-]+){1,3})\s*$/u;
 export function labelledSalutationContacts(page,input){
  if(page.sourceRead!==true||D.canonicalDomain(page.url)!==input.domain)return [];
- const lines=String(page.markdown||'').split(/\r?\n/).map(line=>clean(line)).filter(Boolean),found=[],seen=new Set();
+ const lines=String(page.markdown||'').split(/\r?\n/).map(line=>clean(line)).filter(Boolean),found=[],people=[],seen=new Map();
  const label=line=>line.match(/^\*\*([^*:\n]{2,80}):\*\*\s*(.*)$/u)||line.match(/^\*\*([^*:\n]{2,80})\*\*:\s*(.*)$/u);
  // A page can list a parent or sister company's people too ("## Muttergesellschaft: Holding GmbH"). The latest heading
  // or bold line that names a legal entity sets whose people follow; another entity's people are not this company's.
@@ -184,10 +184,13 @@ export function labelledSalutationContacts(page,input){
   const name=rest.match(SALUTATION)?.[1];
   if(!name||!title||/^(?:ansprechpartner(?:in)?|kontakt|adresse|anschrift|telefon|tel|fax|e-?mail|öffnungszeiten|geschäftszeiten)$/iu.test(title))continue;
   const person={name,publicName:name,title,organization:input.company,publicNameUrl:page.url,identitySource:'public',identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff'};
-  if(!D.hasFullBuyerName(name)||!D.isIndependentContactPerson(person)||seen.has(name.toLowerCase()))continue;
-  seen.add(name.toLowerCase());
-  found.push(D.matchPublicBuyerDetails([person],[page],input.domain,input.company)[0]||person);
+  if(!D.hasFullBuyerName(name)||!D.isIndependentContactPerson(person))continue;
+  // One person under several functions keeps every published function, so page order never hides a manager.
+  const earlier=seen.get(name.toLowerCase());
+  if(earlier){if(!earlier.title.toLowerCase().split(' / ').includes(title.toLowerCase()))earlier.title+=' / '+title;continue;}
+  seen.set(name.toLowerCase(),person);people.push(person);
  }
+ for(const person of people)found.push(D.matchPublicBuyerDetails([person],[page],input.domain,input.company)[0]||person);
  return found;
 }
 export function websiteStaffCards(page,input,{includePartial=false}={}){
