@@ -628,6 +628,14 @@
   function namedBuyerRoleQuote(text,at,name,aliases){
     const allowed=new Set(aliases.join(' ').toLowerCase().split(/[^\p{L}]+/u));
     const others=value=>[...value.matchAll(/(?:^|[^\p{L}])([\p{Lu}][\p{Ll}\p{M}'’-]{1,})[ \t]+([\p{Lu}][\p{Ll}\p{M}'’-]{1,})/gu)].filter(match=>![match[1],match[2]].every(word=>allowed.has(word.toLowerCase())));
+    // A labelled list on one line, "Vertretungsberechtigte Geschäftsführer: Ludger Gerlemann, Anna Gerlemann … und
+    // Kevin Mannebeck" (lg-industriebau.de/impressum, 22 Dec 2026): the label is every listed person's role.
+    const lineStart=text.lastIndexOf('\n',at-1)+1,lineEnd=text.indexOf('\n',at)<0?text.length:text.indexOf('\n',at),line=text.slice(lineStart,lineEnd);
+    const listed=line.match(/^\s*([^:\n]{2,70}):\s*(.+)$/u);
+    if(listed&&at-lineStart>listed[1].length&&!/[,;]/.test(listed[1])&&listed[1].trim().split(/\s+/).length<=4){
+      const members=listed[2].replace(/\*\*/g,'').split(/\s*[,;]\s*|\s+(?:und|and|og|och|sowie)\s+|\s+&\s+/u).map(s=>s.trim().replace(/\.$/,''));
+      if(members.length>1&&members.length<=6&&members.includes(name)&&members.every(m=>/^\p{Lu}[\p{L}’'-]+(?:\s+\p{Lu}[\p{L}’'-]+){1,3}$/u.test(m)))return clean(listed[1].replace(/\*\*/g,'')+': '+name);
+    }
     let before=text.slice(Math.max(0,at-100),at).split(/\n\s*\n|[!?;]|\.(?![ \t]*\p{Ll})/u).at(-1),after=text.slice(at+name.length,at+name.length+180);
     const heading=/^\s*(?:#{1,6}\s*|\*\*)$/.test(text.slice(text.lastIndexOf('\n',at-1)+1,at));
     if(heading&&/^(?:\*\*)?[ \t]*\r?\n[ \t]*\r?\n/.test(after)){
@@ -635,7 +643,13 @@
       // Bridge only a single plain role line directly beneath this named
       // heading. Separators, portraits and subsequent formatted cards are boundaries.
       after=/^\s*[#*_\-[\]<>]|[\r\n]/.test(adjacent)?'':adjacent;
-    }else after=after.split(/\n\s*\n|\n\s*#{1,6}\s|[!?;]|\.(?![ \t]*\p{Ll})/u)[0];
+    }else{
+      // A named heading with its role as the next, deeper heading: "#### Markus Ungebauer" / "##### CEO"
+      // (enitec.gmbh/en/yourcontact.php, live 22 Dec 2026). Only that one short line is bridged.
+      const level=(text.slice(text.lastIndexOf('\n',at-1)+1,at).match(/#+/)||[''])[0].length;
+      const sub=heading&&level?after.match(/^(?:\*\*)?[ \t]*\r?\n[ \t]*(#{1,6})[ \t]+([^\n#*]{2,80}?)[ \t]*(?:\r?\n|$)/):null;
+      after=sub&&sub[1].length>level?' '+sub[2]:after.split(/\n\s*\n|\n\s*#{1,6}\s|[!?;]|\.(?![ \t]*\p{Ll})/u)[0];
+    }
     if(/^\s*#{1,6}\s/.test(after))after='';
     if(others(before).length)before='';
     const next=others(after)[0];if(next)after=after.slice(0,next.index);
@@ -4082,7 +4096,14 @@
     if(labelled){
      const value=labelled[2].replace(/^[:\s]+/,'');
      const names=listOf(value||next);
-     if(names.length){for(const name of names)add(name,labelled[1],value?line:line+' '+next);continue;}
+     if(names.length){
+      for(const name of names)add(name,labelled[1],value?line:line+' '+next);
+      // A plural label ("Vertreten durch die Geschäftsführer Andreas Pinkert" / "Tobias Lindner" / "Kontakt …",
+      // imsberlin.com/impressum, 22 Dec 2026) continues on the next line only when a contact line closes the list.
+      if(value&&/\bdie\s+\p{L}+/iu.test(line.slice(0,line.length-value.length))&&person(next)&&/^(?:kontakt|telefon|tel\.?|e-mail|telefax|fax|registergericht|handelsregister|anschrift)\b/i.test(lines[index+2]||''))
+       add(person(next),labelled[1],line+' '+next);
+      continue;
+     }
      const paired=(value||next).match(pair);if(paired&&person(paired[1]))add(person(paired[1]),paired[2],value?line:line+' '+next);
      continue;
     }

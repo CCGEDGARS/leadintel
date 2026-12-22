@@ -47,3 +47,21 @@ test('German leadership headings with role lines below',()=>{
   assert.deepEqual(D.officialCompanyContactInventory([read(url,md)],{company:'Schreiber Stahlbau GmbH',domain:'schreiberstahlbau.de',market:'Germany'}).contacts.map(c=>[c.name,c.title]),
     [['Christian Rüdiger','Geschäftsführer'],['Corinna Schreiber','Inhaberin, Prokuristin'],['Marcus Hardt','Vertriebsleiter, Prokurist']]);
 });
+// A person found on the page must also keep a supported role, or the card is hidden as "unconfirmed".
+const support=(name,title,url,md,company,domain)=>D.matchBuyerRoleEvidence({name,publicName:name,title,organization:company},[read(url,md)],{company,domain,market:'Germany'},{complete:true}).roleReview?.status;
+test('a role on the next, deeper heading supports the named heading above it (enitec.gmbh, 22 Dec 2026)',()=>{
+  assert.equal(support('Markus Ungebauer','CEO','https://www.enitec.gmbh/en/yourcontact.php','### Your personal contact to ENITEC GmbH\n#### Markus Ungebauer\n##### CEO\n** +49 (0) 2323 - 94 62 550**','ENITEC GmbH','enitec.gmbh'),'supported');
+  // A sibling heading at the same level is another card, never a role.
+  assert.notEqual(support('Markus Ungebauer','CEO','https://www.enitec.gmbh/en/yourcontact.php','#### Markus Ungebauer\n#### CEO Statement','ENITEC GmbH','enitec.gmbh'),'supported');
+});
+test('a labelled list supports every listed person, and only them',()=>{
+  const url='https://www.lg-industriebau.de/impressum',md='Vertretungsberechtigte Geschäftsführer: Ludger Gerlemann, Anna Gerlemann, Matthias Egbers und Kevin Mannebeck\nRegistergericht: Amtsgericht Osnabrück';
+  for(const name of ['Ludger Gerlemann','Kevin Mannebeck'])assert.equal(support(name,'Geschäftsführer',url,md,'LG Industriebauservice GmbH','lg-industriebau.de'),'supported');
+  assert.notEqual(support('Max Mustermann','Geschäftsführer',url,md+'\nKontakt: Max Mustermann','LG Industriebauservice GmbH','lg-industriebau.de'),'supported');
+});
+test('a plural label continues on the next line only up to a contact line (imsberlin.com, 22 Dec 2026)',()=>{
+  const url='https://www.imsberlin.com/impressum';
+  assert.deepEqual(inventory('imsberlin.com',url,'# Impressum.\nAnbieter IMS Industriemontage &\nSchweißtechnik GmbH\nVertreten durch die Geschäftsführer Andreas Pinkert\nTobias Lindner\nKontakt Telefon +49 30 826000-0'),
+    [['Andreas Pinkert','Geschäftsführer'],['Tobias Lindner','Geschäftsführer']]);
+  assert.deepEqual(inventory('imsberlin.com',url,'Vertreten durch die Geschäftsführer Andreas Pinkert\nTobias Lindner\nUnser Team wächst'),[['Andreas Pinkert','Geschäftsführer']]);
+});
