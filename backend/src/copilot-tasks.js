@@ -66,15 +66,17 @@ async function prepared(env,w,raw){
 }
 // 22 Dec 2026 (Alberts, 15 Dec): "give me 5 companies with score more than 80" got only an offer of new paid
 // research, while his list from that morning already held 10 companies at 80-85. Companies this workspace's
-// recent lists already hold are named first; new research stays the next step. A request for a named market
-// is not answered from saved lists, because list rows do not carry a verified market to filter on.
+// recent lists already hold are named first; new research stays the next step. A request with any targeting
+// (market, Flow, profile, signal, lookalike, buyers) is not answered from lists: rows carry no proof of it.
 export const SAVED_LIST_LOOKBACK=5;
 export function requestedMinScore(text){
  const m=String(text||'').match(/\bscor\w*\s*(?:of\s*)?(?:more than|above|over|greater than|at least|>=?|from)\s*(\d{1,3})\b/i)||String(text||'').match(/\b(\d{1,3})\s*\+?\s*(?:or more|and above|or higher)\b/i)||String(text||'').match(/\b(?:above|over)\s*(\d{1,3})\s*(?:score|points?)\b/i);
- if(!m)return null;const n=Number(m[1]),strict=/more than|above|over|greater than|>(?!=)/i.test(m[0]);return n>=0&&n<=100?{value:n,strict}:null;
+ if(!m)return null;const n=Number(m[1]),phrase=m[0],strict=!/and above|or (?:more|higher|above)|at least|>=|\bfrom\b|\+/i.test(phrase)&&/more than|above|over|greater than|>/i.test(phrase);return n>=0&&n<=100?{value:n,strict}:null;
 }
 export async function savedListAnswer(env,w,message,extracted={}){
- if(extracted.markets?.length)return '';
+ // Only a plain request (how many, how good) is answered from lists. Any targeting the task would apply
+ // (market, Flow, named profiles or signals, lookalikes, buyers, budget) cannot be checked against list rows.
+ if(Object.keys(extracted).some(key=>!['count','format','paidMode'].includes(key)))return '';
  const min=requestedMinScore(message),wanted=Number.isInteger(extracted.count)&&extracted.count>0?extracted.count:null;
  const {results:rows=[]}=await sql(env,"SELECT id FROM company_lists WHERE workspace_id=? AND status IN ('complete','incomplete') ORDER BY created_at DESC,rowid DESC LIMIT ?",w,SAVED_LIST_LOOKBACK).all();
  const seen=new Set(),found=[];
@@ -110,7 +112,7 @@ export async function planResearchTask(env,{workspaceId:w,conversationId,userId,
  const data=await prepared(env,w,{...raw,sourceText:message});if(extracted.flowQuery&&!raw.flowId)data.state.blocker=T.issue({code:'context',message:`No unique saved Flow named “${extracted.flowQuery}” was found. Choose the intended Flow.`});
  if((await sql(env,'SELECT COUNT(*) n FROM copilot_research_tasks WHERE workspace_id=?',w).first()).n>=50)throw fail('Keep up to 50 research tasks. Delete an unused conversation first.');
  const id=crypto.randomUUID();await sql(env,`INSERT INTO copilot_research_tasks(id,workspace_id,conversation_id,requested_by,session_hash,input_json,state_json,status) VALUES(?,?,?,?,?,?,?,?)`,id,w,conversationId,userId,sessionHash,JSON.stringify(data.input),JSON.stringify(data.state),data.status).run();
- const saved=await savedListAnswer(env,w,message,extracted).catch(()=>'');
+ const saved=await savedListAnswer(env,w,message,namedCriteria({...extracted},o,message)).catch(()=>'');
  const answer=(saved?saved+'\n\n':'')+'Review this research task'+(saved?' if you want more companies':'')+' and answer the questions below. Research starts only when you select Run reviewed task. Public web services may use subscription credits; paid contact research follows your saved permissions and limits.';
  await sql(env,`INSERT INTO copilot_messages(id,workspace_id,conversation_id,role,content,metadata_json) VALUES(?,?,?,'assistant',?,?)`,crypto.randomUUID(),w,conversationId,answer,JSON.stringify({research_task:{id}})).run();
  await sql(env,'UPDATE copilot_conversations SET updated_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND id=?',w,conversationId).run();

@@ -25,6 +25,9 @@ async function ask(f,message){
 test('the minimum score is read from the request',()=>{
  assert.deepEqual(requestedMinScore('give me 5 companies with score more than 80'),{value:80,strict:true});
  assert.deepEqual(requestedMinScore('companies scoring at least 75'),{value:75,strict:false});
+ assert.deepEqual(requestedMinScore('give me 5 companies scoring 80 and above'),{value:80,strict:false});
+ assert.deepEqual(requestedMinScore('companies with score above 80'),{value:80,strict:true});
+ assert.deepEqual(requestedMinScore('10 companies 80 or higher'),{value:80,strict:false});
  assert.equal(requestedMinScore('give me 5 companies'),null);
 });
 
@@ -51,6 +54,8 @@ test('fewer saved matches than asked says so; no matches keeps the old reply; a 
  assert.match(v.answer,/have 1 company scoring at least 80, fewer than the 5 you asked for/);
  v=await ask(f,'give me 5 companies with score more than 95');
  assert.match(v.answer,/^Review this research task and answer/);
- v=await ask(f,'find 5 companies in Sweden with score more than 80');
- assert.match(v.answer,/^Review this research task and answer/);
+ for(const targeted of ['find 5 companies in Sweden with score more than 80','find 5 lookalike companies with score more than 80','find 5 companies with score more than 80 using Flow 1','find 5 companies with score more than 80 and 2 decision makers each']){
+  v=await ask(f,targeted);
+  assert.match(v.answer,/^Review this research task and answer/,targeted);
+ }
 });
