@@ -69,7 +69,8 @@ test('native Scout seed response carries scoped search routing through scheduler
  assert.ok(scout.companies.receipts.some(r=>r.scout?.stage==='primary_search'));
  assert.ok(!ordinary.companies.receipts.some(r=>r.scout?.stage==='primary_search'));
  for(const a of [ordinary,scout]){
-  assert.equal(a.companies.progress.operations,10);
+  // 10 until 22 Dec 2026, plus one Danish register status check per assessed company (CPH Steel kept while bankrupt).
+  assert.equal(a.companies.progress.operations,12);
   assert.equal(a.buyer.candidate.domain,'anchor.example');
   assert.deepEqual(a.paidOrDelivery,[0,0,0]);
   assert.deepEqual(a.unexpectedRequests,[]);

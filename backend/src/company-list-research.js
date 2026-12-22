@@ -18,7 +18,7 @@ import {scoutPublisher,scoutPublicCapture,scoutPrimaryPlan,scoutRecoveryQuery,ra
 import {scoutReadingTranslations,scoutProductionConflict,scoutPublisherClaims,scoutPublicationTitle} from './scout-company-evidence.js';
 import {namedCompanyExclusion} from './company-list-named-exclusions.js';
 import {creditFailure} from './provider-credit-health.js';
-import {lookupCompanyFacts,discoverRegisterCompanies,registryMarket} from './company-registry.js';
+import {lookupCompanyFacts,discoverRegisterCompanies,registryMarket,registerMatchBasis} from './company-registry.js';
 
 const M=globalThis.LeadIntelCompanyLists;
 const T=globalThis.LeadIntelTargetCriteria;
@@ -704,6 +704,14 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    if(prompt.stage==='review'&&!['pass','needs_evidence','reject'].includes(value.decision))throw unusable('review_without_decision');
    return value;
   };
+  // A register entry tied to the company by its printed number or its own domain that is no longer active (bankrupt,
+  // dissolved, ceased) is not a prospect. Denmark trial 2 (ea978e76, 22 Dec 2026) kept CPH Steel A/S at 82 although
+  // the company went bankrupt on 5 Aug 2026: lists without size or industry targets never asked the register.
+  // A name-only match or an unreachable register never removes a company.
+  const closedRegister=facts=>facts?.status==='found'&&facts.active===false&&
+   ['number','name+domain'].includes(registerMatchBasis(facts)||facts.matchBasis)?
+   'The business register lists '+clean(facts.name||'this company',180)+(facts.id?' ('+clean(facts.registry,40)+' '+clean(facts.id,40)+')':'')+' as '+(clean(facts.statusLabel,80)||'not active')+'.':'';
+  const registerDue=task=>task.candidate&&!task.registerChecked&&(criteria.target||registryMarket(task.candidate.market));
   async function registerFacts(candidate,pages,signal){
    let facts;
    try{facts=await (services.registry||lookupCompanyFacts)({market:candidate.market,company:candidate.company,website:candidate.website,pages:pages.map(p=>({url:p.url,text:p.text}))},{signal});}
@@ -1057,11 +1065,12 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     }
     const pages=[...(task.context||[]),task.page];
     if(task.candidate&&rejectNamed(task,task.candidate)){save();return;}
-    if(task.candidate&&criteria.target&&!task.registerChecked){
+    if(registerDue(task)){
      const candidate=task.candidate;
      const facts=await laneOperation(lane,'register_check',candidate.company,signal=>registerFacts(candidate,pages,signal));
-     const outcome=M.targetOutcome(candidate,facts,criteria);
-     if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence');
+     const outcome=M.targetOutcome(candidate,facts,criteria),closed=closedRegister(facts);
+     if(closed)finishTask(task,closed,'rejected','register_inactive');
+     else if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence');
      else if(outcome.excluded)finishTask(task,outcome.reason,'rejected');
      else if(keptElsewhere(outcome.candidate))finishTask(task,'The register names a company this list already holds.','resolved','same_register_entry');
      else{task.candidate=outcome.candidate;task.registerChecked=true;}
@@ -1296,13 +1305,14 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       // pretend page by concatenating model-selected quotes or invented dates.
       const pages=[...(task.context||[]),task.page];
       if(task.candidate&&rejectNamed(task,task.candidate)){await checkpoint();continue;}
-      if(task.candidate&&strict&&criteria.target&&!task.registerChecked){
+      if(strict&&registerDue(task)){
        // One register check per assessed company, before the paid evidence review.
        // An unreachable register keeps the company with every check unknown.
        const candidate=task.candidate;
        const facts=await operation('register_check',candidate.company,signal=>registerFacts(candidate,pages,signal));
-       const outcome=M.targetOutcome(candidate,facts,criteria);
-       if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence');
+       const outcome=M.targetOutcome(candidate,facts,criteria),closed=closedRegister(facts);
+       if(closed)finishTask(task,closed,'rejected','register_inactive');
+       else if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence');
      else if(outcome.excluded)finishTask(task,outcome.reason,'rejected');
        else if(keptElsewhere(outcome.candidate))finishTask(task,'The register names a company this list already holds.','resolved','same_register_entry');
        else{task.candidate=outcome.candidate;task.registerChecked=true;s.reason='Reviewing source evidence before counting a match';}
