@@ -64,6 +64,37 @@ async function prepared(env,w,raw){
  const plan=defaults(raw,o),q=questions(plan,o);
  return {input:{plan,flowName:o.flowName,fingerprint:o.fingerprint,paidPolicy:o.policy,main:o.main},state:{questions:q,options:{flows:o.flows,...o.available,policy:o.policy},phase:'review',blocker:q.length?T.issue({code:'context',message:q.map(v=>v.title).join(' ')}):null},status:q.length?'draft':'ready'};
 }
+// 22 Dec 2026 (Alberts, 15 Dec): "give me 5 companies with score more than 80" got only an offer of new paid
+// research, while his list from that morning already held 10 companies at 80-85. Companies this workspace's
+// recent lists already hold are named first; new research stays the next step. A request with any targeting
+// (market, Flow, profile, signal, lookalike, buyers) is not answered from lists: rows carry no proof of it.
+export const SAVED_LIST_LOOKBACK=5;
+export function requestedMinScore(text){
+ const m=String(text||'').match(/\bscor\w*\s*(?:of\s*)?(?:more than|above|over|greater than|at least|>=?|from)\s*(\d{1,3})\b/i)||String(text||'').match(/\b(\d{1,3})\s*\+?\s*(?:or more|and above|or higher)\b/i)||String(text||'').match(/\b(?:above|over)\s*(\d{1,3})\s*(?:score|points?)\b/i);
+ if(!m)return null;const n=Number(m[1]),phrase=m[0],strict=!/and above|or (?:more|higher|above)|at least|>=|\bfrom\b|\+/i.test(phrase)&&/more than|above|over|greater than|>/i.test(phrase);return n>=0&&n<=100?{value:n,strict}:null;
+}
+export async function savedListAnswer(env,w,message,extracted={}){
+ // Only a plain request (how many, how good) is answered from lists. Any targeting the task would apply
+ // (market, Flow, named profiles or signals, lookalikes, buyers, budget) cannot be checked against list rows.
+ if(Object.keys(extracted).some(key=>!['count','format','paidMode'].includes(key)))return '';
+ const min=requestedMinScore(message),wanted=Number.isInteger(extracted.count)&&extracted.count>0?extracted.count:null;
+ const {results:rows=[]}=await sql(env,"SELECT id FROM company_lists WHERE workspace_id=? AND status IN ('complete','incomplete') ORDER BY created_at DESC,rowid DESC LIMIT ?",w,SAVED_LIST_LOOKBACK).all();
+ const seen=new Set(),found=[];
+ for(const row of rows){
+  const list=await readCompanyList(env,w,row.id);
+  for(const r of list?.results||[]){
+   const score=Number(r.score);if(!Number.isFinite(score))continue;
+   if(min&&(min.strict?score<=min.value:score<min.value))continue;
+   const key=String(r.domain||r.website||r.company||'').toLowerCase().replace(/^https?:\/\/(www\.)?/,'').replace(/\/.*$/,'');if(!key||seen.has(key))continue;
+   seen.add(key);found.push({name:String(r.company||r.name||key).slice(0,120),score,list:String(list.name||'Company list').slice(0,80)});
+  }
+ }
+ if(!found.length)return '';
+ found.sort((a,b)=>b.score-a.score);
+ const shown=found.slice(0,wanted||10),lists=[...new Set(shown.map(f=>f.list))];
+ const head=(wanted&&found.length>=wanted?'Your company lists already have '+found.length+' compan'+(found.length===1?'y':'ies'):'Your company lists have '+found.length+' compan'+(found.length===1?'y':'ies'))+(min?' scoring '+(min.strict?'more than ':'at least ')+min.value:'')+(wanted&&found.length<wanted?', fewer than the '+wanted+' you asked for':'')+'. '+(wanted&&found.length>wanted?'Top '+shown.length+':':'They are:');
+ return head+'\n'+shown.map(f=>'- '+f.name+' ('+f.score+')').join('\n')+'\nOpen them in Companies ('+lists.join(', ')+').';
+}
 export async function planResearchTask(env,{workspaceId:w,conversationId,userId,sessionHash,message,canFollowUp=false}){
  const isNew=T.requested(message);if(!isNew&&!canFollowUp)return null;
  const o=await taskOptions(env,w),extracted=T.extract(message,countries),matches=extracted.flowQuery?o.flows.filter(f=>f.name.toLowerCase()===extracted.flowQuery.toLowerCase()):[];
@@ -81,7 +112,8 @@ export async function planResearchTask(env,{workspaceId:w,conversationId,userId,
  const data=await prepared(env,w,{...raw,sourceText:message});if(extracted.flowQuery&&!raw.flowId)data.state.blocker=T.issue({code:'context',message:`No unique saved Flow named “${extracted.flowQuery}” was found. Choose the intended Flow.`});
  if((await sql(env,'SELECT COUNT(*) n FROM copilot_research_tasks WHERE workspace_id=?',w).first()).n>=50)throw fail('Keep up to 50 research tasks. Delete an unused conversation first.');
  const id=crypto.randomUUID();await sql(env,`INSERT INTO copilot_research_tasks(id,workspace_id,conversation_id,requested_by,session_hash,input_json,state_json,status) VALUES(?,?,?,?,?,?,?,?)`,id,w,conversationId,userId,sessionHash,JSON.stringify(data.input),JSON.stringify(data.state),data.status).run();
- const answer='Review this research task and answer the questions below. Research starts only when you select Run reviewed task. Public web services may use subscription credits; paid contact research follows your saved permissions and limits.';
+ const saved=await savedListAnswer(env,w,message,namedCriteria({...extracted},o,message)).catch(()=>'');
+ const answer=(saved?saved+'\n\n':'')+'Review this research task'+(saved?' if you want more companies':'')+' and answer the questions below. Research starts only when you select Run reviewed task. Public web services may use subscription credits; paid contact research follows your saved permissions and limits.';
  await sql(env,`INSERT INTO copilot_messages(id,workspace_id,conversation_id,role,content,metadata_json) VALUES(?,?,?,'assistant',?,?)`,crypto.randomUUID(),w,conversationId,answer,JSON.stringify({research_task:{id}})).run();
  await sql(env,'UPDATE copilot_conversations SET updated_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND id=?',w,conversationId).run();
  return {conversation_id:conversationId,answer,research_task:await readResearchTask(env,w,id),sources:[]};
