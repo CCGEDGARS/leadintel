@@ -43,3 +43,40 @@ test('a Scout list below target searches every query the ordinary planner return
  assert.ok(plans>=2,'the planner ran only '+plans+' time(s)');
  assert.equal(list.failureCode,'search_exhausted');
 });
+
+test('a Scout page the direct reader cannot open is read by the ordinary reader',async t=>{
+ const [{default:app},{buyerJobsFixture,workspaceId},{putCustomerState},{readCompanyList,runCompanyListJobs}]=await Promise.all([
+  import('../src/app.js'),import('./buyer-research-jobs-fixture.mjs'),import('../src/customer-state.js'),import('../src/company-lists.js')
+ ]);
+ const f=await buyerJobsFixture(t);
+ const base=f.payload.main,searched=[],reads=[];let plans=0;
+ f.payload.main={...base,targetMarkets:['Denmark'],
+  answers:{...base.answers,priority_offers:offer,ideal_customer:description},
+  profile:{...base.profile,priorityOffers:offer,idealCustomer:description},
+  market:{...base.market,icps:[{id:'icp-core',active:true,type:'core',description}]}};
+ await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:1,payload:f.payload});
+ Object.assign(f.env,{SCOUT_DISCOVERY_MODE:'scout_first',SCOUT_DISCOVERY_WORKSPACE:workspaceId,COMPANY_LIST_LANES:1,
+  COMPANY_LIST_TEST_SERVICES:{
+   registerDiscovery:async()=>({status:'found',rows:[]}),
+   search:async q=>{searched.push(q);return q.startsWith('gap')?[]:[{url:'https://halbyg-example.dk/',title:'Halbyg Eksempel A/S totalentreprise stålhaller',description:'Totalentreprenør for stålhaller og lagerhaller i Danmark.'}];},
+   generate:async p=>{plans++;return p.stage==='plan'?{queries:[]}:{};},
+   read:async(url,o={})=>{reads.push([url,!!o.preferFirecrawl]);
+    if(!o.preferFirecrawl)throw Object.assign(new Error('No readable first-party evidence'),{code:'SCOUT_NO_PAGE',researchTrace:[{provider:'direct',operation:'extract',status:'failed',httpStatus:530,results:0}]});
+    return {data:{url,markdown:'# Halbyg Eksempel A/S\nTotalentreprenør for stålhaller og lagerhaller i Danmark. Adresse: Industrivej 1, 8600 Silkeborg.'},researchTrace:[{provider:'firecrawl',operation:'extract',status:'succeeded',results:1}]};}
+  }});
+ const url=f.env.APP_ORIGIN+'/api/company-lists?workspace_id='+workspaceId;
+ const headers={Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN,'Content-Type':'application/json'};
+ const {options}=await (await app.fetch(new Request(url+'&options=1',{headers}),f.env,{})).json();
+ const resp=await app.fetch(new Request(url,{method:'POST',headers,body:JSON.stringify({action:'start',name:'Danish gap plan',
+  count:30,budget:20,minimumScore:80,profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Denmark'],
+  contextFingerprint:options.contextFingerprint})}),f.env,{});
+ assert.equal(resp.status,200,await resp.clone().text());
+ const {list:{id}}=await resp.json();let list;
+ for(let i=0;i<40;i++){
+  await runCompanyListJobs(f.env,{jobId:id});
+  list=await readCompanyList(f.env,workspaceId,id);
+  if(!['queued','running'].includes(list.status))break;
+ }
+ assert.ok(reads.some(([u,fc])=>u==='https://halbyg-example.dk/'&&fc),JSON.stringify(reads));
+ assert.ok(!list.incompleteChecks?.some(c=>/halbyg-example/.test(c.url||'')&&/no readable evidence/.test(c.reason||'')),JSON.stringify(list.incompleteChecks));
+});

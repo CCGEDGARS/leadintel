@@ -512,6 +512,24 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     count(page.researchTrace);return page;
     }catch(error){
     count(error.researchTrace);
+    // A first-party page the direct reader could not open (5xx such as Cloudflare 530, or its 3 s deadline) is read
+    // by the ordinary reader. Denmark list 7a96f965 (22 Dec 2026) lost Enggaard, Pihl, HNA and Saabyg this way: one
+    // deferred Firecrawl read per list, every later miss saved as "no readable evidence". A publisher's 4xx refusal
+    // stays respected and is never sent to another reader.
+    if(scoutEnabled&&error.code==='SCOUT_NO_PAGE'&&!task?.scoutExtract&&!signal?.aborted&&
+       !error.researchTrace?.some(t=>t.httpStatus>=400&&t.httpStatus<500)){
+     try{
+      const page=await (services.read?services.read(url,{signal,preferFirecrawl:true}):readPublicBuyerPage(env,row.workspace_id,url,{purpose:'company_list',signal,
+       totalTimeoutMs:15000,firecrawlTimeoutMs:12000,preferFirecrawl:true}));
+      count(page?.researchTrace);
+      const audit=s.scoutAudit;if(audit)audit.ordinaryPageReads=(audit.ordinaryPageReads||0)+1;
+      return {...page,researchTrace:[...(error.researchTrace||[]),...(page?.researchTrace||[])]};
+     }catch(cause){
+      if(cause?.code==='CREDIT_LIMIT'||signal?.aborted)throw cause;
+      count(cause?.researchTrace);
+      error.researchTrace=[...(error.researchTrace||[]),...(cause?.researchTrace||[])];
+     }
+    }
     if(scoutEnabled&&['SCOUT_SOURCE_REFUSED','SCOUT_NO_PAGE'].includes(error.code)){
      if(error.code==='SCOUT_NO_PAGE'&&!s.scoutAudit?.recoveryConsidered&&!s.scoutDeferredRead&&
         !error.researchTrace?.some(t=>t.httpStatus>=400&&t.httpStatus<500))s.scoutDeferredRead={url,origin:task?.origin,scoutReceiptId:task?.scoutReceiptId};
