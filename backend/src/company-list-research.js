@@ -486,7 +486,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   };
   const proofEligible=task=>scoutEnabled&&task?.scoutPriorityProof===true&&scoutReadHosts.size>=3&&
    scoutReadHosts.size-(s.scoutProofAtPublishers??0)>=2&&!(s.scoutProofHosts||[]).includes(M.domain(task.url));
-  const readCompanyPage=async(url,signal,task)=>{
+  const readCompanyPageOnce=async(url,signal,task)=>{
    if(scoutEnabled){scoutObservation(s,task,'reads');if(task?.depth)scoutObservation(s,task,'linkedReads');}
    if(proofEligible(task)){
    s.scoutProofAtPublishers=scoutReadHosts.size;
@@ -537,6 +537,33 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      return {data:{url,markdown:''},researchTrace:error.researchTrace};
     }
     throw error;
+   }
+  };
+  // A bare company domain whose origin is down while its www host serves the site. Denmark lists f7cb4b50 (14 Dec),
+  // 7a96f965 and ea978e76 (22 Dec) read https://enggaard.dk/ and hna-entreprise.dk: Cloudflare 530 from the direct
+  // reader, an error page from Firecrawl, every run. The same day's old-route list read https://www.enggaard.dk/ at the
+  // first try. One retry on the www host, only after an origin error (520-530) or a network failure and no success;
+  // a publisher's 4xx refusal is never retried elsewhere.
+  const originDown=trace=>Array.isArray(trace)&&!trace.some(t=>t?.status==='succeeded')&&
+   !trace.some(t=>t?.httpStatus>=400&&t?.httpStatus<500)&&trace.some(t=>t?.httpStatus>=520&&t?.httpStatus<=530||t?.failureKind==='network');
+  const wwwHost=url=>{try{const u=new URL(url);if(/^www\./i.test(u.hostname)||u.hostname.split('.').length!==2)return '';u.hostname='www.'+u.hostname;return u.href;}catch{return '';}};
+  const pageText=raw=>{const p=raw?.data||raw;return String(p?.markdown||p?.text||p?.content||'').trim();};
+  const stopsList=error=>!!error&&(error.code==='CREDIT_LIMIT'||['funds','connection'].includes(classify(error,[],'page_read').code));
+  const readCompanyPage=async(url,signal,task)=>{
+   let page,failure;
+   try{page=await readCompanyPageOnce(url,signal,task);}catch(error){failure=error;}
+   const empty=failure||pageText(page).length<40;
+   const alternate=empty&&!signal?.aborted&&!stopsList(failure)&&!discoveryDocument(url)&&
+    originDown(failure?failure.researchTrace:page?.researchTrace)&&wwwHost(url);
+   if(!alternate){if(failure)throw failure;return page;}
+   const earlier=(failure?failure.researchTrace:page?.researchTrace)||[];
+   try{
+    const next=await readCompanyPageOnce(alternate,signal,task);
+    if(pageText(next).length<40){if(failure)throw failure;return page;}
+    return {...next,researchTrace:[...earlier,...(next?.researchTrace||[])]};
+   }catch(error){
+    if(error===failure||signal?.aborted||stopsList(error))throw error;
+    if(failure)throw failure;return page;
    }
   };
   // A reasoning call the provider refused keeps who refused, the HTTP status and the provider's own code on its receipt.
@@ -711,6 +738,11 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const closedRegister=facts=>facts?.status==='found'&&facts.active===false&&
    ['number','name+domain'].includes(registerMatchBasis(facts)||facts.matchBasis)?
    'The business register lists '+clean(facts.name||'this company',180)+(facts.id?' ('+clean(facts.registry,40)+' '+clean(facts.id,40)+')':'')+' as '+(clean(facts.statusLabel,80)||'not active')+'.':'';
+  // 22 Dec 2026, the owner: checking official registers is mandatory. A list without size or industry targets still
+  // shows what the register said for each kept company, and says so plainly when the register could not answer.
+  const withRegister=(candidate,facts)=>candidate?.target?candidate:{...candidate,register:facts?.status==='found'?
+   {status:'found',registry:clean(facts.registry,40),id:clean(facts.id,40),name:clean(facts.name,180),city:clean(facts.city,120),statusLabel:clean(facts.statusLabel,80),active:facts.active!==false}:
+   {status:['not_found','ambiguous'].includes(facts?.status)?facts.status:'unavailable',registry:registryMarket(candidate?.market)==='DK'?'DK-CVR':clean(registryMarket(candidate?.market),40)}};
   const registerDue=task=>task.candidate&&!task.registerChecked&&(criteria.target||registryMarket(task.candidate.market));
   async function registerFacts(candidate,pages,signal){
    let facts;
@@ -1073,7 +1105,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      else if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence');
      else if(outcome.excluded)finishTask(task,outcome.reason,'rejected');
      else if(keptElsewhere(outcome.candidate))finishTask(task,'The register names a company this list already holds.','resolved','same_register_entry');
-     else{task.candidate=outcome.candidate;task.registerChecked=true;}
+     else{task.candidate=withRegister(outcome.candidate,facts);task.registerChecked=true;}
     }else if(task.candidate&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
      await checkProjectFacts(task,pages,(kind,target,fn)=>laneOperation(lane,kind,target,fn));
     }else if(task.candidate){
@@ -1315,7 +1347,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
        else if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence');
      else if(outcome.excluded)finishTask(task,outcome.reason,'rejected');
        else if(keptElsewhere(outcome.candidate))finishTask(task,'The register names a company this list already holds.','resolved','same_register_entry');
-       else{task.candidate=outcome.candidate;task.registerChecked=true;s.reason='Reviewing source evidence before counting a match';}
+       else{task.candidate=withRegister(outcome.candidate,facts);task.registerChecked=true;s.reason='Reviewing source evidence before counting a match';}
       }else if(task.candidate&&strict&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
        await checkProjectFacts(task,pages,operation);
       }else if(task.candidate&&strict){

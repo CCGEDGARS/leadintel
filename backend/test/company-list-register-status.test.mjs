@@ -16,10 +16,10 @@ function danish(registry){
   read:async url=>{const page=await base.read(url);return {...page,markdown:dk(page.markdown)};},
   generate:async p=>{const out=await base.generate(p);return JSON.parse(dk(JSON.stringify(out)));}};
 }
-async function run(t,registry){
+async function run(t,registry,services=danish(registry)){
  const f=await buyerJobsFixture(t);f.payload.main={...f.payload.main,...profileMain()};
  await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:1,payload:f.payload});
- f.env.COMPANY_LIST_TEST_SERVICES=danish(registry);
+ f.env.COMPANY_LIST_TEST_SERVICES=services;
  const req=(body,params={})=>app.fetch(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,...params}),{method:body?'POST':'GET',headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),f.env,{});
  const fingerprint=(await (await req(null,{options:'1'})).json()).options.contextFingerprint;
  const r=await req({action:'start',name:'Register status',count:3,budget:300,profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Denmark'],contextFingerprint:fingerprint});
@@ -36,7 +36,29 @@ test('a Danish company whose own CVR entry is bankrupt is not kept',async t=>{
  const review=state.reviews.find(r=>r.check==='register_inactive');
  assert.match(review?.reason||'',/Factory0 A\/S \(DK-CVR 31767024\) as UNDER KONKURS/);
 });
-test('a name-only or unreachable register answer never removes a company',async t=>{
+test('a name-only or unreachable register answer never removes a company, and the list says what the register said',async t=>{
  const {list}=await run(t,async({company})=>company==='Factory0'?entry(company,false,'name'):company==='Factory1'?{status:'unavailable'}:entry(company,true,'number'));
  assert.deepEqual(list.results.map(r=>r.company).sort(),['Factory0','Factory1','Factory2']);
+ const by=Object.fromEntries(list.results.map(r=>[r.company,r.register]));
+ assert.equal(by.Factory1.status,'unavailable');
+ assert.deepEqual([by.Factory2.status,by.Factory2.id,by.Factory2.statusLabel],['found','31767024','NORMAL']);
+});
+test('a bare domain whose origin is down is read on its www host',async t=>{
+ // Enggaard: https://enggaard.dk/ answered Cloudflare 530 in three Denmark lists; https://www.enggaard.dk/ reads.
+ const base=danish(async({company})=>entry(company,true,'number')),asked=[];
+ const services={...base,search:async()=>[{url:'https://factory0.example/'}],read:async(url,options)=>{
+  asked.push(url);
+  if(!new URL(url).hostname.startsWith('www.'))throw Object.assign(new Error('Extractor returned HTTP 530'),{researchTrace:[{provider:'direct',operation:'extract',status:'failed',httpStatus:530,results:0}]});
+  return base.read(url.replace('://www.','://'),options);}};
+ const {list}=await run(t,null,services);
+ assert.ok(asked.includes('https://www.factory0.example/'),asked.join(' '));
+ assert.deepEqual(list.results.map(r=>r.company),['Factory0']);
+});
+test('a publisher refusal is never retried on the www host',async t=>{
+ const base=danish(async({company})=>entry(company,true,'number')),asked=[];
+ const services={...base,search:async()=>[{url:'https://factory0.example/'}],read:async url=>{
+  asked.push(url);throw Object.assign(new Error('Extractor returned HTTP 403'),{status:403,researchTrace:[{provider:'direct',operation:'extract',status:'failed',httpStatus:403,results:0}]});}};
+ const {list}=await run(t,null,services);
+ assert.ok(!asked.some(u=>u.includes('://www.')),asked.join(' '));
+ assert.equal(list.results.length,0);
 });
