@@ -4901,7 +4901,7 @@ function renderSelectedProspects(prospects,{websitePanel=false}={}){
         const byId=new Map();
         for(const person of [...recommendedPeople,...people,...(candidate.buyerDiscovery?.pool||[])]){
           if(!person.id||byId.has(person.id)||conflicts.has(String(person.id)))continue;
-          if(!priorities.has(person.id)&&!LeadIntelDiscovery.selectDecisionMakers([person],prioritiesProfile,1).length&&!/manager|director|chief|head of|president|founder|controller|partner|owner/i.test(person.title||''))continue;
+          if(!priorities.has(person.id)&&!LeadIntelDiscovery.selectDecisionMakers([person],prioritiesProfile,1).length&&!LeadIntelDiscovery.managementTitle(person.title))continue;
           byId.set(person.id,person);
         }
         const current=[],review=[],formerPeople=[];
