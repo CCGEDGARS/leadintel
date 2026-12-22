@@ -4076,10 +4076,11 @@
   // Ludger Gerlemann, Anna Gerlemann, Matthias Egbers und Kevin Mannebeck" (lg-industriebau.de), both read live on
   // 22 Dec 2026 and missed because no staff-card layout matched. Read only on the company's own legal-notice page, only
   // under a representative label, and only when every listed name is a full personal name; the role is the label's.
+  function legalNoticePath(path){return /^\/(?:[a-z]{2}\/)?(?:impressum|imprint|legal[-_]notice|legal|impressum-datenschutz)(?:\.(?:php|html?))?\/?$/i.test(String(path||''));}
   function legalNoticeRepresentatives(body,url,candidate){
    let path='';try{path=new URL(url).pathname;}catch{return [];}
-   if(!/^\/(?:[a-z]{2}\/)?(?:impressum|imprint|legal[-_]notice|legal|impressum-datenschutz)(?:\.(?:php|html?))?\/?$/i.test(path))return [];
-   const role=/^(?:(?:die\s+)?vertretungsberechtigte[nr]?\s+|vertreten\s+durch\s+(?:die\s+|den\s+)?)?(geschäftsführer(?:in|innen)?|geschäftsführung|geschäftsführende[rn]?\s+gesellschafter(?:in)?|vorstand|vorstandsvorsitzende[r]?|inhaber(?:in)?|managing\s+directors?|ceo)\b\s*:?\s*(.*)$/iu;
+   if(!legalNoticePath(path))return [];
+   const role=/^(?:(?:die\s+)?vertretungsberechtigte[nr]?\s+|vertreten\s+durch\s+(?:die\s+|den\s+)?)?(geschäftsführer(?:in|innen)?|geschäftsführung|gf|geschäftsführende[rn]?\s+gesellschafter(?:in)?|vorstand|vorstandsvorsitzende[r]?|inhaber(?:in)?|managing\s+directors?|ceo)\b\s*:?\s*(.*)$/iu;
    const representedBy=/^vertreten\s+durch\b\s*:?\s*(.*)$/iu;
    const pair=/^(.+?)\s*(?:,|\(|–|-)\s*(geschäftsführer(?:in)?|geschäftsführende[rn]?\s+gesellschafter(?:in)?|inhaber(?:in)?|vorstand(?:svorsitzende[r]?)?|managing director|ceo)\)?\.?$/iu;
    const person=raw=>{const name=clean(String(raw||'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/\*\*/g,'')).replace(/^(?:herr|frau|mr\.?|mrs\.?|ms\.?)\s+/iu,'').replace(/^(?:(?:dipl\.-(?:ing|kfm|wirt\.-ing|betriebsw)\.?(?:\s*\([^)]*\))?|dr\.(?:-ing\.)?|prof\.|mag\.|ing\.)\s+)+/iu,'').trim();
@@ -4088,7 +4089,8 @@
    const lines=body.split(/\r?\n/).map(line=>clean(line.replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|\*\*/g,''))).filter(Boolean);
    const people=[],seen=new Set();
    const add=(name,title,quote)=>{const key=name.toLowerCase();if(seen.has(key))return;seen.add(key);
-    const label=/^geschäftsführung$/i.test(title)?'Geschäftsführer':title.replace(/\s+/g,' ');
+    // "GF" is the German short form for Geschäftsführer (ista-maschinenbau.de/impressum, 22 Dec 2026).
+    const label=/^(?:geschäftsführung|gf)$/i.test(title)?'Geschäftsführer':title.replace(/\s+/g,' ');
     people.push({name,publicName:name,title:label.charAt(0).toUpperCase()+label.slice(1),roleSourceQuote:quote.slice(0,300),id:'public-'+slug(url+'|'+key),organization:candidate.company,publicNameUrl:url,identitySource:'public',identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff'});};
    for(let index=0;index<lines.length&&people.length<8;index++){
     const line=lines[index],next=lines[index+1]||'';
@@ -4344,7 +4346,7 @@
     // Reach actionable company channels before spending the bounded pass on policy documents.
     // A staff directory is also linked as "Organization", "Employees" or "Administration" (seen live on 1 Dec 2026).
     const directoryRoute=url=>/(?:^|[\/_-])(?:staff|team|people|leadership|ledelse|medarbejdere?|employees?|ansatte|personale)(?:[/.#?_-]|$)/i.test(new URL(url).pathname);
-    const priority=url=>peopleFirst&&official(url)&&directoryRoute(url)?-2:peopleFirst&&(/kontakt|contact|team|ledelse|medarbejder|management|leadership|employees?|ansatte|personale|organi[sz]ation|administration/i.test(url)||/\/(?:about(?:-us)?|om-oss?)\/?$/i.test(new URL(url).pathname))?-1:/invoice|invoicing|payment|accounting|\/finance\//i.test(url)?0:/\.pdf(?:$|\?)/i.test(url)?4:/contact|kontakt|get-in-touch|supplier|procurement|privacy/i.test(url)?1:companyPublicationUrl(url,candidate)?2:/management|leadership|team|investor/i.test(url)?3:5;
+    const priority=url=>peopleFirst&&official(url)&&directoryRoute(url)?-2:peopleFirst&&official(url)&&legalNoticePath(new URL(url).pathname)?-1:peopleFirst&&(/kontakt|contact|team|ledelse|medarbejder|management|leadership|employees?|ansatte|personale|organi[sz]ation|administration/i.test(url)||/\/(?:about(?:-us)?|om-oss?)\/?$/i.test(new URL(url).pathname))?-1:/invoice|invoicing|payment|accounting|\/finance\//i.test(url)?0:/\.pdf(?:$|\?)/i.test(url)?4:/contact|kontakt|get-in-touch|supplier|procurement|privacy/i.test(url)?1:companyPublicationUrl(url,candidate)?2:/management|leadership|team|investor/i.test(url)?3:5;
     const legacyArchive=previous?.research&&previous.research.status!=='complete'&&previous.research.discoveryScope!==policy.scopeVersion;
     const financialArchive=(url,label='')=>{const u=new URL(url);return (/annual[-_ ]?report|interim[-_ ]?report|quarterly[-_ ]?report|financial[-_ ]?report|year[-_ ]?end[-_ ]?report|årsredovisning|arsredovisning|%c3%a5rsredovisning|del[aå]rsrapport|kvartalsrapport|q[1-4][-_ ]*20\d{2}|20\d{2}[-_ ]*q[1-4]/i.test(u.pathname+' '+label)||u.searchParams.has('year')||u.searchParams.has('y')||/investor|financial|report/i.test(u.pathname)&&/reports?(?:[-/]|$)/i.test(u.pathname))&&!/contact|kontakt|supplier|procurement|invoice|e-mail|email|phone|e-post/i.test(label);};
     const contactIntent=/\b(?:contacts?|kontakt(?:er)?|get[- ]in[- ]touch|teams?|people|staff|management|leadership|ledning|ledelse|medarbejdere?|employees?|ansatte|personale|organi[sz]ation(?:en)?|administration(?:en)?|direktion|suppliers?|procurement|inkop|privacy|invoices?|invoicing|payments?|accounting|e-mails?|emails?|phones?|e-post)\b/i;
@@ -4378,7 +4380,10 @@
         const localStaff=scoutWindow&&official(link.url)&&/\/(?:tilsette|medarbeidere|medarbeidarar|kontaktpersoner|kontaktpersonar|(?:vare|vaare)-ansatte)\/?$/i.test(u.pathname);
         const localBuying=scoutWindow&&/^(?:germany|deutschland|de)$/i.test(candidate.market)&&official(link.url)&&
           !u.search&&!u.hash&&/\/(?:einkauf|beschaffung|ansprechpartner|ansprechpersonen|kontakt-neu|mitarbeiter)(?:\.php|\.html?)?\/?$/i.test(u.pathname);
-        if(!localStaff&&!localBuying&&!contactNavigation(link.url,link.label))continue;
+        // A German legal notice must name the managing directors (§ 5 DDG). ISTA's (ista-maschinenbau.de, 22 Dec 2026)
+        // was never read because no contact route covered it.
+        const legalNotice=official(link.url)&&!u.search&&legalNoticePath(u.pathname);
+        if(!localStaff&&!localBuying&&!legalNotice&&!contactNavigation(link.url,link.label))continue;
         if(official(link.url))add(link.url);
         else if(contactDestination(link.url,link.label))add(link.url,{url:link.url,kind:'company_linked',linkedFrom:row.url,linkQuote:'['+(link.label||'Company-linked document')+']('+link.url+')'});
       }
@@ -4418,7 +4423,8 @@
         const home=new URL(candidate.website||'https://'+domain+'/'),locale=/^\/([a-z]{2})\//i.exec(home.pathname)?.[1]?.toLowerCase();
         const danish=locale==='da'||!locale&&(domain.endsWith('.dk')||/^(Denmark|Danmark)$/i.test(candidate.market));
         const prefix=locale?'/'+locale+'/':'/';
-        for(const path of danish?['kontakt/','om-os/']:['contact/','about-us/'])add(new URL(prefix+path,home).href);
+        const german=locale==='de'||!locale&&(/\.(?:de|at)$/.test(domain)||/^(Germany|Deutschland|Austria|Österreich)$/i.test(candidate.market));
+        for(const path of danish?['kontakt/','om-os/']:german?['kontakt','impressum']:['contact/','about-us/'])add(new URL(prefix+path,home).href);
       }
       if(peopleFirst){
         const peoplePages=[...queue.values()].filter(entry=>entry.priority<0&&!attempted.has(canonicalBuyerSource(entry.url))).sort((a,b)=>a.priority-b.priority).slice(0,policy.concurrency);

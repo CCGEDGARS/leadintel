@@ -65,3 +65,13 @@ test('a plural label continues on the next line only up to a contact line (imsbe
     [['Andreas Pinkert','Geschäftsführer'],['Tobias Lindner','Geschäftsführer']]);
   assert.deepEqual(inventory('imsberlin.com',url,'Vertreten durch die Geschäftsführer Andreas Pinkert\nTobias Lindner\nUnser Team wächst'),[['Andreas Pinkert','Geschäftsführer']]);
 });
+// ista-maschinenbau.de, 22 Dec 2026: home and /kontakt were read, the Impressum (the page that names the managing
+// director) never was. A linked legal notice is a people page; with no staff route, a German site also tries /impressum.
+for(const [label,homeMarkdown] of [['linked from the footer','# ISTA\n[Kontakt](https://www.ista-fixture.de/kontakt)\n[Impressum](https://www.ista-fixture.de/impressum)\n[Datenschutz](https://www.ista-fixture.de/datenschutz)'],['not linked','# ISTA\nWartung und Instandhaltung']])
+  test('a German legal notice is read and its managing director kept: '+label,async()=>{
+    const home='https://www.ista-fixture.de/',c={company:'ISTA Fixture GmbH',domain:'ista-fixture.de',website:home,market:'Germany',people:[]},events=[];
+    await D.runOfficialContactResearch(c,{peopleFirst:true,search:async()=>{events.push('search');return [];},readPage:async url=>{events.push(url);
+      return {url,markdown:url===home?homeMarkdown:/\/impressum$/.test(url)?'# Impressum\nISTA Fixture GmbH\nGF: Max Mustermann\nAmtsgericht Fixture':'# Kontakt\nTelefon 0123 456789'};}});
+    assert.ok(events.includes(home+'impressum'),JSON.stringify(events));
+    assert.deepEqual(c.buyerDiscovery.officialContactInventory.contacts.map(p=>[p.name,p.title]),[['Max Mustermann','Geschäftsführer']]);
+  });
