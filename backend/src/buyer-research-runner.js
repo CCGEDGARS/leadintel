@@ -78,7 +78,11 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   if(!row&&await recoverInterruptedContactJob(env,{jobId}))row=await claim();
   if(!row)break;
   const input=parse(row.input_json),originalCandidate=readBuyerCheckpoint(row.result_json,input.candidate),reconciledCandidate=D.reconcileBuyerEvidence(originalCandidate,{trustedAgentSources:true});
-  const scoutBuyer=Boolean(input.scoutCompanyListId&&scoutScope(env,row.workspace_id));
+  // A Scout-first job (any company, not from a Scout list) runs one Scout pass over the employer's own pages, then the
+  // ordinary search over the same candidate, which fills only the gaps Scout left.
+  const scoutFirstPass=Boolean(input.scoutFirst&&!input.scoutPassDone&&!input.scoutCompanyListId&&scoutScope(env,row.workspace_id));
+  const scoutBuyer=Boolean(input.scoutCompanyListId&&scoutScope(env,row.workspace_id))||scoutFirstPass;
+  const scoutFirstFill=Boolean(input.scoutFirst&&input.scoutPassDone&&!input.scoutCompanyListId);
   const directoryPass=scoutBuyer&&env.SCOUT_DISCOVERY_V2==='on'&&!input.decisionMakers&&!input.shortlistOnly&&!input.recheck&&!input.refresh&&!input.paidResearch&&input.scope!=='selected_buyers';
   // Read published local links before guessing paths. The shared
   // people-first fallback otherwise adds English /contact/ and /about-us/.
@@ -157,7 +161,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const retainsDispatch=value=>Boolean(input.fullResearch)&&!value.startsWith('Apollo people search')&&!value.startsWith('Free public index');
   const ownHtmlPage=value=>{try{const url=new URL(String(value));return D.companyIdentityDomain(url.href)===D.companyIdentityDomain(candidate.domain||row.domain)&&!/\.pdf$/i.test(url.pathname);}catch{return false;}};
   const executeTaskBody=async(kind,value,operation,{phase:taskPhase=phase}={})=>{
-   await guard();const key=await sha256(kind+'|'+value),prior=await stmt(env,'SELECT * FROM buyer_research_tasks WHERE job_id=? AND task_key=?',row.id,key).first();
+   await guard();const key=await sha256(kind+'|'+value);let prior=await stmt(env,'SELECT * FROM buyer_research_tasks WHERE job_id=? AND task_key=?',row.id,key).first();
+   // Scout-first (owner, 22 Dec 2026: "make sure it won't impact speed"): the ordinary pass reuses every search and page the
+   // Scout pass already finished, and runs only what Scout held back (pages off the employer's site, refused reads).
+   if(scoutFirstFill&&kind==='read'&&prior?.status==='complete'&&Number(prior.attempts||0)<2&&parse(prior.result_json)?.scoutHold)prior={...prior,status:'pruned',attempts:0};
    if(taskPhase==='contacts')contactTasks.add(key);
    // Retention may have archived a body of a finished run that is now resumed:
    // restore it from the archive, or redo the task when the archive expired.
@@ -944,6 +951,12 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     }
    }
    if(status==='queued'&&phase==='done')await settleQuality();
+   if(scoutFirstPass&&phase==='done'&&['complete','needs_review'].includes(status)&&
+      !['run_window','credit_limit','provider_unavailable','workspace_records_full'].includes(report.stopReason)){
+    const found=(candidate.people||[]).length;
+    input.scoutPassDone=true;phase='official';phaseMs=0;phaseRuns=0;status='queued';
+    diagnostics.push({phase:'done',code:'scout_first_pass',people:found,reason:'Scout read the company’s own pages first ('+found+' '+(found===1?'person':'people')+'). The ordinary search now fills the gaps.',at:new Date().toISOString()});
+   }
    // One identity record is saved once, however many copies earlier slices or the browser's list carried in.
    candidate.people=collapseSameRecords(candidate.people);
    if(Array.isArray(candidate.buyerDiscovery?.pool))candidate.buyerDiscovery={...candidate.buyerDiscovery,pool:collapseSameRecords(candidate.buyerDiscovery.pool)};
@@ -958,7 +971,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     if(signals.length)diagnostics.splice(Math.max(0,diagnostics.length-1),0,{phase,code:'scout_transfer_v1',signals});
    }
    let updated,checkpointBytes=0;
-   const saveCheckpoint=encoded=>scopedWrite(args=>stmt(env,`UPDATE buyer_research_jobs SET input_json=json_set(input_json,'$.freeDiscovery',json(?),'$.peopleFirst',json(?),'$.dossierPassFinished',?,'$.executionContinuationVersion',?,'$.contactSchedulingVersion',?,'$.apolloIdentityVersion',?,'$.apolloIdentityReceipts',json(?),'$.paidResearch',json(?)),status=CASE WHEN ? AND (json_extract(input_json,'$.fullResearch')=1 OR (? AND json_extract(input_json,'$.publicContactChecks')=1)) THEN 'queued' ELSE ? END,phase=?,phase_ms=?,phase_runs=?,result_json=?,diagnostic_json=?,last_error='',lease_token=NULL,lease_until=0,next_at=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token=? AND lease_until>? AND status='running' AND ${authoritySql} AND COALESCE((SELECT version FROM customer_workspace_state WHERE workspace_id=buyer_research_jobs.workspace_id),0)=?${paidContinuation?' AND EXISTS(SELECT 1 FROM crm_intelligence WHERE workspace_id=? AND company_id=? AND research_snapshot_json=? AND evidence_json=?)':''}`,JSON.stringify(Boolean(input.freeDiscovery)),JSON.stringify(input.peopleFirst??null),input.dossierPassFinished?1:0,deferSemanticStamp?Number(input.executionContinuationVersion||0):4,scheduledContactWork?1:Number(input.contactSchedulingVersion||0),apolloIdentityChecked?1:0,JSON.stringify(input.apolloIdentityReceipts),JSON.stringify(input.paidResearch||null),Number(finishedFreePass),Number(!freeContactChecks),status,phase,phaseMs,phaseRuns,encoded,JSON.stringify(diagnostics.slice(-20)),clock()+(fastEvidence?.active&&input.fullResearch?15000:0),...args,...(paidContinuation?[row.workspace_id,input.paidResearch.companyId,paidContinuation.row.research_snapshot_json,paidContinuation.row.evidence_json]:[])),true);
+   const saveCheckpoint=encoded=>scopedWrite(args=>stmt(env,`UPDATE buyer_research_jobs SET input_json=json_set(input_json,'$.freeDiscovery',json(?),'$.peopleFirst',json(?),'$.dossierPassFinished',?,'$.executionContinuationVersion',?,'$.contactSchedulingVersion',?,'$.apolloIdentityVersion',?,'$.apolloIdentityReceipts',json(?),'$.paidResearch',json(?),'$.scoutPassDone',json(?)),status=CASE WHEN ? AND (json_extract(input_json,'$.fullResearch')=1 OR (? AND json_extract(input_json,'$.publicContactChecks')=1)) THEN 'queued' ELSE ? END,phase=?,phase_ms=?,phase_runs=?,result_json=?,diagnostic_json=?,last_error='',lease_token=NULL,lease_until=0,next_at=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token=? AND lease_until>? AND status='running' AND ${authoritySql} AND COALESCE((SELECT version FROM customer_workspace_state WHERE workspace_id=buyer_research_jobs.workspace_id),0)=?${paidContinuation?' AND EXISTS(SELECT 1 FROM crm_intelligence WHERE workspace_id=? AND company_id=? AND research_snapshot_json=? AND evidence_json=?)':''}`,JSON.stringify(Boolean(input.freeDiscovery)),JSON.stringify(input.peopleFirst??null),input.dossierPassFinished?1:0,deferSemanticStamp?Number(input.executionContinuationVersion||0):4,scheduledContactWork?1:Number(input.contactSchedulingVersion||0),apolloIdentityChecked?1:0,JSON.stringify(input.apolloIdentityReceipts),JSON.stringify(input.paidResearch||null),JSON.stringify(Boolean(input.scoutPassDone)),Number(finishedFreePass),Number(!freeContactChecks),status,phase,phaseMs,phaseRuns,encoded,JSON.stringify(diagnostics.slice(-20)),clock()+(fastEvidence?.active&&input.fullResearch?15000:0),...args,...(paidContinuation?[row.workspace_id,input.paidResearch.companyId,paidContinuation.row.research_snapshot_json,paidContinuation.row.evidence_json]:[])),true);
    try{
     const raw=JSON.stringify(candidate);
     const encoded=row.result_json.startsWith('{"format":"buyer-checkpoint-v1"')?compactBuyerCheckpoint(raw):raw;
