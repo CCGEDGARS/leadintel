@@ -1267,7 +1267,8 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
     if(!queries.length&&!customSources.length){showToast(retryOnly?"No failed discovery queries are available to retry":"Choose research sources or add a valid public URL");return;}
     sizingScope=mode==='deep'&&!retryOnly?customerSizingScope():null;
     if(sizingScope)run.collectSizingEvidence=rows=>{sizingReads=[...sizingReads,...(Array.isArray(rows)?rows:[])].slice(0,240);};
-    totalJobs=queries.length+customSources.length;started=true;taskId=`market-research:${run.id}`;
+    totalJobs=queries.length+customSources.length;started=true;
+    const officialSources=retryOnly?null:governmentSourcesRequest(profile).catch(()=>null);taskId=`market-research:${run.id}`;
     taskCentre?.start({id:taskId,type:'market-research',title:'Market research',stage:'Searching public sources',total:totalJobs,completed:0,canRetry:true,canCancel:true});
     taskCentre?.registerActions(taskId,{retry:()=>runMarketResearch(mode),cancel:()=>{if(marketResearchScopeCurrent(run)){run.stopReason="Market research cancelled by user";run.controller.abort();}}});closeResearchPreview();
     if(state.market.researchExecution)state.market.researchExecutionHistory=[...(state.market.researchExecutionHistory||[]),state.market.researchExecution].slice(-10);
@@ -1332,6 +1333,7 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
     }
     assertMarketResearchRun(run);state.market.researchSourceStatus.discovery=!queries.length?"idle":!openAiAvailable?"unavailable":openAiFailures?openAiSuccesses?"partial":"error":"complete";
     if(!retryOnly)state.market.researchSourceStatus.firecrawl=firecrawlFailures?firecrawlSuccesses?"partial":"error":"complete";
+    if(officialSources){const answer=await officialSources;assertMarketResearchRun(run);if(answer)state.market.governmentSources=answer;}
     state.market.researchPhase="building";publish();buildOutcome();
     const incomplete=openAiFailures+firecrawlFailures+state.market.researchErrors.length>0||!openAiAvailable||state.market.researchQuality?.passed===false||(requestsReview&&!["complete","skipped"].includes(state.market.researchVerification?.status));
     state.market.researchStatus=!results.length?(previous.results.length?"partial":"error"):incomplete?"partial":"complete";run.execution.status=state.market.researchStatus;
@@ -1618,6 +1620,31 @@ function marketReportOutcome(){
   const m=state.market;
   return LeadIntelResearchReport.outcome(m.researchStatus,m.researchResults.length,m.researchContextStale,m.researchExecution?.status);
 }
+// Government sources for market research (owner, 22 Dec 2026): three official sites per market, checked once per
+// research run, side by side with the web research, and saved with their date for later searches. The industries come
+// from the Companies step's saved selection for this workspace; an unselected scope is reported, never guessed.
+function governmentSourceScope(){
+  // Industry divisions (DB07) → CPV division and a Danish trade word for the register search.
+  const GOVERNMENT_TRADE=[[["41","42","43"],"45","entreprenør"],[["24","25"],"44","stål"],[["28"],"42","maskin"],[["33"],"50","reparation"],[["71"],"71","rådgivende ingeniør"],[["49","52"],"60","transport"]];
+  let industries=[];try{const saved=JSON.parse(localStorage.getItem("leadintel.companyListIndustries."+(window.LeadIntelServerBridge?.workspace?.id||""))||"null");industries=Array.isArray(saved?.industries)?saved.industries.filter(code=>/^\d{2}$/.test(code)).slice(0,40):[];}catch{}
+  const trades=GOVERNMENT_TRADE.filter(([codes])=>codes.some(code=>industries.includes(code)));
+  return {industries,cpv:[...new Set(trades.map(row=>row[1]))].slice(0,8),keyword:trades[0]?.[2]||""};
+}
+async function governmentSourcesRequest(profile){
+  const bridge=window.LeadIntelServerBridge,market=(LeadIntelMarket.effectiveResearchMarkets?.(profile)||[])[0]||"";
+  if(!bridge?.session?.authenticated||!bridge.workspace?.id||!market)return null;
+  const scope=governmentSourceScope();
+  const query=new URLSearchParams({workspace_id:bridge.workspace.id,government_sources:"1",market,industries:scope.industries.join(","),keyword:scope.keyword,cpv:scope.cpv.join(",")});
+  const response=await window.fetch(LEADINTEL_API+"/api/company-lists?"+query,{signal:AbortSignal.timeout(15000),credentials:"include"});
+  const data=await response.json().catch(()=>null);
+  return response.ok&&data?.governmentSources?.checkedAt?data.governmentSources:null;
+}
+function governmentSourcesLine(saved){
+  if(!saved||!Array.isArray(saved.sources)||!saved.sources.length)return "";
+  const label={checked:"",no_record:"no record",unreachable:"unreachable",not_run:"not checked"};
+  const parts=saved.sources.map(source=>esc(String(source.name||source.id).split(/[,(]/)[0].trim())+": "+(source.status==="checked"?esc(String(source.count)):esc(label[source.status]||source.status)));
+  return '<small data-government-sources title="'+esc(saved.sources.map(source=>source.summary||"").join(" "))+'">Government sources ('+esc(String(saved.checkedAt).slice(0,10))+'): '+parts.join(" · ")+'</small>';
+}
 function renderResearchStatus(){
   const resultStatus=$('profile-market-result-status');if(resultStatus&&window.LeadIntelProfileMarket?.resultsMessage)resultStatus.textContent=window.LeadIntelProfileMarket.resultsMessage(state);
   const status=state.market.researchStatus,count=state.market.researchResults.length;
@@ -1638,8 +1665,9 @@ function renderResearchStatus(){
       const title=outcome==="ready"?modeLabel+" report ready":outcome==="stale"?"Earlier market research available":"Market research stopped";
       const sizing=globalThis.LeadIntelMarketCustomerEstimate,estimate=sizing?.forRun(state.market);
       const matching=estimate?.status==='insufficient'||sizing?.scopeKey(estimate?.scope)===sizing?.scopeKey(customerSizingScope());
+      const governmentLine=governmentSourcesLine(state.market.governmentSources);
       const sizeLine=outcome==='ready'&&estimate&&matching?'<small data-market-size-summary>Estimated potential customers: '+esc(sizing.label(estimate))+'</small>':'';
-      statusNode.innerHTML=`<span class="research-status-icon" aria-hidden="true">${outcome==="ready"?"✓":"·"}</span><span class="research-status-copy"><strong>${esc(title)} · ${count} source${count===1?"":"s"} ${outcome==="ready"?"saved":"available"}</strong>${sizeLine}</span><button type="button" class="secondary-btn research-report-action" data-research-view-report>View report</button>`;
+      statusNode.innerHTML=`<span class="research-status-icon" aria-hidden="true">${outcome==="ready"?"✓":"·"}</span><span class="research-status-copy"><strong>${esc(title)} · ${count} source${count===1?"":"s"} ${outcome==="ready"?"saved":"available"}</strong>${sizeLine}${governmentLine}</span><button type="button" class="secondary-btn research-report-action" data-research-view-report>View report</button>`;
       statusNode.querySelector("[data-research-view-report]")?.addEventListener("click",()=>researchReportUi?.openLatest());
     }else{
       statusNode.textContent=["partial","error","complete"].includes(status)?"No usable market evidence was saved. Review the run details and try again.":"Target market selected · live market research can increase confidence.";
