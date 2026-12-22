@@ -270,14 +270,15 @@ export async function fetchDirectPublicPage(value,{signal=AbortSignal.timeout(10
     const response=await fetch(current.href,{method:'GET',headers:{Accept:'text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.1','User-Agent':'LeadIntel/1.0 (+https://leadintel.ccgroup.lv)'},redirect:'manual',signal});
     if(response.status>=300&&response.status<400){
       const location=response.headers.get('location');
-      if(allowRedirect&&(!location||redirects===MAX_DIRECT_REDIRECTS))throw Object.assign(Error('Unresolved publisher redirect'),{status:403});
+      if(allowRedirect&&(!location||redirects===MAX_DIRECT_REDIRECTS))throw Object.assign(Error('Unresolved publisher redirect'),{status:403,publisher:true});
       if(!location)throw new Error(`Website redirect failed (${response.status})`);
       const next=publicResearchUrl(location,current.href);
-      if(allowRedirect&&(!next||!allowRedirect(next.href)))throw Object.assign(Error('Publisher redirect outside the approved site'),{status:403});
+      if(allowRedirect&&(!next||!allowRedirect(next.href)))throw Object.assign(Error('Publisher redirect outside the approved site'),{status:403,publisher:true});
       if(!next)throw new Error('Website redirected to a non-public URL');
       current=next;continue;
     }
-    if(!response.ok)throw Object.assign(new Error(`Website returned ${response.status}`),{status:response.status});
+    // The website's own HTTP status: a refusal here is the publisher's, never a research provider key failure.
+    if(!response.ok)throw Object.assign(new Error(`Website returned ${response.status}`),{status:response.status,publisher:true});
     const contentType=(response.headers.get('content-type')||'').toLowerCase();
     if(contentType.includes('application/pdf')||/\.pdf$/i.test(current.pathname)&&contentType.includes('application/octet-stream'))return publicPdfText(response,current.href,signal,contactDocument&&current.hostname===new URL(value).hostname);
     const sitemap=/\/(?:[^/]*sitemap[^/]*)\.xml$/i.test(current.pathname)&&/xml/i.test(contentType);
@@ -286,7 +287,7 @@ export async function fetchDirectPublicPage(value,{signal=AbortSignal.timeout(10
     const raw=await boundedPageText(response,signal);
     if(allowRedirect&&/<input\b[^>]*?\btype\s*=\s*['"]?password\b/i.test(raw)&&
        /<(?:title|h1)\b[^>]*>\s*(?:log\s*in|sign\s*in|anmelden|logg inn|log ind|logga in|inloggen|kirjaudu)/i.test(raw))
-     throw Object.assign(Error('Publisher requires authentication'),{status:403});
+     throw Object.assign(Error('Publisher requires authentication'),{status:403,publisher:true});
     // A document's relative links resolve against its base address when it declares one (<base href>), as in a browser.
     const baseHref=sitemap?'':raw.match(/<base\b[^>]*\bhref\s*=\s*["']([^"']+)["']/i)?.[1]||'',base=baseHref&&publicResearchUrl(decodeHtmlEntities(baseHref),current.href)?.href||current.href;
     const links=[...raw.matchAll(sitemap?/<loc>\s*([^<]+)\s*<\/loc>/gi:/<a\b[^>]*href=["']([^"']+)["']/gi)].map(match=>publicResearchUrl(decodeHtmlEntities(match[1]),base)?.href).filter(Boolean).slice(0,500);
@@ -402,7 +403,7 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
     budget=Math.max(1,Math.min(Number(directTimeoutMs)||10000,10000,remaining(),hasScrapling&&!contactDocument?totalBudget*.2:totalBudget));attempt=attemptSignal(budget);started=Date.now();
     try{
       const result=await fetchDirectPublicPage(url,{signal:attempt,contactDocument,allowRedirect:directPublisher});check();
-      if(respectPublisherRefusal&&challenged(result.data))throw Object.assign(blocked(),{status:403});
+      if(respectPublisherRefusal&&challenged(result.data))throw Object.assign(blocked(),{status:403,publisher:true});
       if(!valid(result.data))throw blocked();
       researchTrace.push({provider:'direct',operation:'extract',status:'succeeded',results:1});
       if(!preferFirecrawl)unused('firecrawl');unused('scrapling');return {...result,researchTrace};
@@ -420,13 +421,13 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
       const result=await fetchWithScrapling(env,url,{signal:attempt,timeoutMs:budget});
       check();attempt.throwIfAborted();
       if(challenged(result.data)||!scoutPublicCapture(result.data,url,{recovery:true}))
-        throw Object.assign(blocked(),{status:403});
+        throw Object.assign(blocked(),{status:403,publisher:true});
       researchTrace.push({provider:'scrapling',operation:'extract',status:'succeeded',results:1});
       unused('firecrawl');return {...result,researchTrace};
     }catch(cause){
       failed('scrapling',cause,started,budget,attempt);check();
       if(cause.status===403||cause.failureKind==='blocked_content')
-        throw Object.assign(Error('Publisher content refused'),{code:'SCOUT_SOURCE_REFUSED',status:403,researchTrace});
+        throw Object.assign(Error('Publisher content refused'),{code:'SCOUT_SOURCE_REFUSED',status:403,publisher:true,researchTrace});
     }
   }
   if(directPublisher)throw Object.assign(Error('No readable first-party evidence'),{code:'SCOUT_NO_PAGE',researchTrace});

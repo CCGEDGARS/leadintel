@@ -48,3 +48,18 @@ test('one transient refusal does not pause the run',async t=>{
  const diagnostics=parse(saved.diagnostic_json,[]);
  assert.equal(diagnostics.some(d=>d.code==='provider_unavailable'),false,JSON.stringify(diagnostics));
 });
+
+test('websites that refuse reads never pause the run as a provider key failure (Scout-first Kaj Bech, 22 Dec)',async t=>{
+ const f=await buyerJobsFixture(t),job=await startBuyerJob(f.env,workspaceId,f.users.owner,f.body);
+ // Two association directories answered 403 in one slice; the run stopped and asked to reconnect a provider that was fine.
+ const siteRefusal=()=>Object.assign(Error('Website returned 403'),{status:403,publisher:true});
+ const services={
+  search:async()=>[],
+  read:async()=>{throw siteRefusal();},
+  independent:async()=>({status:'not_configured',results:[]})
+ };
+ const saved=await runScheduled(f,job,services);
+ const diagnostics=parse(saved.diagnostic_json,[]);
+ assert.equal(diagnostics.some(d=>d.code==='provider_unavailable'),false,'a website refusal is not a provider outage: '+JSON.stringify(diagnostics));
+ assert.equal(diagnostics.some(d=>/authorization changed/.test(d.reason||'')),false,'the reason names the website, not authorization');
+});
