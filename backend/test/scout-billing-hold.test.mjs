@@ -72,6 +72,11 @@ for(const [kind,extra,held] of [
    ...(body?{body:JSON.stringify(body)}:{})
   }),env);
   const {list}=await (await call({id})).json();
+  // The customer UI hides Resume while progress.scoutHold is set, so the projection must agree with the route.
+  const library=(await (await call()).json()).lists[0];
+  assert.equal(list.progress.scoutHold,held?'scout_spend_unknown':undefined);
+  assert.equal(library.progress.scoutHold,held?'scout_spend_unknown':undefined);
+  if(!held)assert.equal(list.failureCode,'');
   const attempt=await call({},{id,revision:list.revision,action:'resume'});
   if(held){assert.equal(attempt.status,409);assert.match((await attempt.json()).error,/billing hold/);return;}
   assert.equal(attempt.status,200,await attempt.clone().text());
