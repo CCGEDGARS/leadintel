@@ -207,3 +207,15 @@ for(const scenario of ['late reply','unreadable reply','missing original','mailb
   }
  });
 }
+
+test('recipient lock blocks automatic sequences to real contacts and allows a listed test inbox',async()=>{
+ for(const listed of [false,true]){
+  const f=await fixture();
+  try{
+   const log=[],env={...f.env,OUTBOUND_RECIPIENT_LOCK:'test_only',OUTBOUND_TEST_RECIPIENTS:listed?'buyer@buyer.example':'inbox@test.example'};
+   await runOutreachAutomation(env,{now,sendMessage:async({queue})=>{log.push(queue.body);return {id:'provider-'+listed,threadId:'thread'};}});
+   assert.equal(log.length,listed?1:0);
+   assert.equal(f.DB.raw.prepare("SELECT COUNT(*) n FROM gmail_messages WHERE status='sent'").get().n,listed?1:0);
+  }finally{f.DB.raw.close();}
+ }
+});

@@ -56,3 +56,16 @@ test('global stop leaves an approved monitoring message pending',async()=>{
   assert.equal(f.DB.raw.prepare('SELECT status FROM monitoring_messages').get().status,'approved');
  }finally{f.DB.raw.close();}
 });
+
+test('recipient lock holds Radar delivery to anyone but a listed test inbox',async()=>{
+ for(const listed of [false,true]){
+  const f=await approvedMessage();
+  try{
+   let calls=0;
+   const env={...f.env,OUTBOUND_RECIPIENT_LOCK:'test_only',OUTBOUND_TEST_RECIPIENTS:listed?'alex@example.test':'inbox@test.example'};
+   await runMonitoringDeliveries(env,{sendMessage:async({dispatchGuard})=>{await dispatchGuard();calls++;return {id:'lock-'+listed,threadId:'lock-'+listed};}});
+   assert.equal(calls,listed?1:0);
+   assert.equal(f.DB.raw.prepare('SELECT status FROM monitoring_messages').get().status,listed?'sent':'held');
+  }finally{f.DB.raw.close();}
+ }
+});

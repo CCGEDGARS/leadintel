@@ -29,6 +29,10 @@ WRITING_REFERENCES_ALLOWED_WORKSPACES = "edgars-latvia"
 PLATFORM_ADMIN_EMAILS = "edgars@ccgroup.lv,montesuntzu@gmail.com"
 AUTOMATIC_GMAIL_DELIVERY_MODE = "manual_only"
 APPROVED_WORKFLOW_DELIVERY_MODE = "enabled"
+# Test-only recipient lock (fail-closed). Automatic delivery may only reach these
+# addresses until OUTBOUND_RECIPIENT_LOCK is set to exactly "off" on purpose.
+OUTBOUND_RECIPIENT_LOCK = "test_only"
+OUTBOUND_TEST_RECIPIENTS = "euntals@gmail.com"
 APP_ORIGIN = "https://ccgedgars.github.io,https://leadintel.ccgroup.lv,https://leadintel-api.edgars-7e7.workers.dev"
 SESSION_TTL_HOURS = "168"
 CUSTOMER_APP_URL = "https://leadintel.ccgroup.lv/customer/"

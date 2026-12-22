@@ -299,3 +299,14 @@ test("confirmed CRM selection dispatches once and keeps its contact identity", a
   assert.equal(jobs[0].reason, null);
   assert.equal(jobs[0].state, "sent");
 });
+
+test("recipient lock keeps Studio jobs queued until the address is a listed test inbox", async (t) => {
+  const f = await setup(t);
+  await f.start();
+  const locked = { ...f.env, OUTBOUND_RECIPIENT_LOCK: "test_only", OUTBOUND_TEST_RECIPIENTS: "inbox@test.example" };
+  await runStudio(locked, { now: first });
+  assert.equal(f.providerRequests.length, 0);
+  assert.equal(f.DB.raw.prepare("SELECT state FROM studio_jobs").get().state, "queued");
+  await runStudio({ ...locked, OUTBOUND_TEST_RECIPIENTS: "lisa@sample.example" }, { now: first });
+  assert.equal(f.providerRequests.length, 1);
+});
