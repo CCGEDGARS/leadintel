@@ -222,18 +222,23 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
      Object.assign(r,{requestId:usage.id,http:response.status,sent:usage.sent});
      stopped=[402,429].includes(response.status)||usage.outcome==='credits_exhausted';
      refused=!response.ok||usage.outcome!=='succeeded';
+     // A sent request without a usage figure (a 5xx, or an answer with no credit count) costs at most what was
+     // reserved for it: two Firecrawl credits, or the Perplexity list price. Keep that as the estimate and go on.
+     // Stopping the whole list on it (Denmark list 7a96f965, 22 Dec 2026) spent the run's money to find one gap
+     // at a time. A charge above the reservation and duplicate receipts still stop.
      if(fc){
-      if(!whole(usage.reportedCredits)&&!(!usage.sent||refused&&response.status>=400&&response.status<500))throw unconfirmed();
-      r.credits=usage.reportedCredits??0;
+      if(!whole(usage.reportedCredits)&&!(!usage.sent||refused&&response.status>=400&&response.status<500)){
+       estimated=true;r.credits=r.reservedCredits;if(response.status>=500)refused=true;
+      }else r.credits=usage.reportedCredits??0;
       if(r.credits>r.reservedCredits)throw unconfirmed();
      }else{
-      if(!whole(usage.listPriceUsdMicros)||response.status>=500||response.ok&&refused)throw unconfirmed();
-      micros=usage.listPriceUsdMicros;
+      if(!whole(usage.listPriceUsdMicros)||response.status>=500||response.ok&&refused){estimated=true;refused=true;micros=reserved;}
+      else micros=usage.listPriceUsdMicros;
      }
      if(!refused){
-      const body=await response.json();
+      const body=await response.json().catch(()=>({}));
       rows=fc?(Array.isArray(body.data)?body.data:body.data?.web||body.web):body.results;
-      if(!Array.isArray(rows))throw unconfirmed();
+      if(!Array.isArray(rows))rows=[];
      }
     }
    }catch(e){
@@ -246,7 +251,9 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
     // that reservation as the estimated charge and hand the search over to
     // the next index instead of stopping the whole list. Receipt anomalies
     // (missing usage, extra tools, a failed ledger write) still fail closed.
-    const transport=(web||fc)&&!rejected&&!signal?.aborted&&(['TimeoutError','AbortError'].includes(e?.name)||
+    // The list operation's deadline ending mid-search is bounded the same way: estimate, then end the operation.
+    const deadline=!rejected&&signal?.aborted&&e?.code!=='scout_spend_unknown';
+    const transport=deadline||(web||fc)&&!rejected&&!signal?.aborted&&(['TimeoutError','AbortError'].includes(e?.name)||
      /(?:OpenAI|Firecrawl)[^(]*\(5\d\d\)|fetch failed|network|timed? ?out|interrupted/i.test(String(e?.message)));
     if(rejected){
      r.http=Number(rejected[1]);refused=true;
@@ -320,13 +327,25 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
    });
    if(await releaseLocalGate(a,r,response,usage))throw localThrottle();
    body=await response.json();
-   if(!usage||!validId(usage.id)||!whole(usage.reportedCredits)||usage.reportedCredits>1)throw unconfirmed();
+   if(!usage||!validId(usage.id)||whole(usage.reportedCredits)&&usage.reportedCredits>1)throw unconfirmed();
    valid=response.ok&&body.success!==false&&scoutPublicCapture(body.data,url,{recovery:true});
-   Object.assign(r,{requestId:usage.id,http:response.status,credits:usage.reportedCredits,billing:'recorded',status:valid?'succeeded':'failed'});
+   // No credit count: the read costs at most its one reserved credit (see search above).
+   const counted=whole(usage.reportedCredits);
+   Object.assign(r,{requestId:usage.id,http:response.status,credits:counted?usage.reportedCredits:1,billing:counted?'recorded':'estimated',status:valid?'succeeded':'failed'});
    if([402,429].includes(response.status)||usage.outcome==='credits_exhausted')(a.down||=[]).includes('firecrawl')||a.down.push('firecrawl');
    await checkpoint();
   }catch(e){
    if(e.code==='scout_local_rate_limit'&&a.lastLocalRefusal?.requestId===usage?.id)throw e;
+   // A read that timed out, met a server error or sent an unreadable answer costs at most its one reserved
+   // credit. Keep that as the estimate and let the ordinary reader take the page; only an anomaly (no request
+   // id, more than one credit, a failed ledger write) stops the list.
+   // The list operation's own deadline ending mid-read is the same bounded case; the abort still ends the operation.
+   if(e.code!=='scout_spend_unknown'&&r.billing!=='recorded'&&r.billing!=='estimated'){
+    Object.assign(r,{billing:'estimated',credits:1,status:'failed'});
+    try{await checkpoint();}catch{r.billing='unknown';a.stop='scout_spend_unknown';throw unconfirmed();}
+    if(signal?.aborted)throw e;
+    return null;
+   }
    r.billing='unknown';r.status='failed';a.stop='scout_spend_unknown';await checkpoint();throw unconfirmed();
   }
   const data=body.data,actual=data?.metadata?.url||data?.url||data?.metadata?.sourceURL||url;
