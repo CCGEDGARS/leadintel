@@ -1,3 +1,4 @@
+import {crmRecipient} from './radar-audience.js';
 import {emailScripts,writeMatch,originalFormat} from './opportunity-radar.js';
 import {findingCounts,monitorStatuses,opportunitySql,reviewSql} from './monitoring-status.js';
 import {readMonitor,monitorScope,categoryAuthority,categoryAssertion} from './monitoring-store.js';
@@ -96,8 +97,10 @@ export async function currentMonitoringAuthority(env,message){
   if(workflow.purpose==='court'||workflow.messageMode==='alerts'||!Model.isOpportunity({assessment:parseMonitoring(finding.assessment_json)}))fail('This finding is for internal review only.');
   if(review.ownerRule){
    const grant=await radarBinding(env,workspaceId,workflow,owned,config.created_by);
+   const target=workflow.radar.audience==='crm'?await crmRecipient(env,workspaceId,event.sourceUrl):null;
+   if(target&&target.recipient!==message.recipient)fail('The CRM buyer for this company changed. Review the finding.');
    if(workflow.radar.writing==='personalized'&&!workflow.radar.alternatives.split('\n').includes(parseMonitoring(finding.assessment_json).writing?.intro))fail('Opening is no longer authorized.');
-   if(!workflow.radar.auto||grant.pin!==parseMonitoring(config.workflow_json).radarPin||!allowedMatch(event,workflow)||workflow.radar.recipient!==message.recipient||message.template_id!==workflow.templateId)fail('The automatic rule changed. Review the finding.');
+   if(!workflow.radar.auto||grant.pin!==parseMonitoring(config.workflow_json).radarPin||!allowedMatch(event,workflow,target)||(!target&&workflow.radar.recipient!==message.recipient)||message.template_id!==workflow.templateId)fail('The automatic rule changed. Review the finding.');
   }
  }
  if(!template||await sha256(JSON.stringify(template))!==message.template_hash)fail('The saved format changed. Prepare a new message.');
@@ -186,6 +189,7 @@ export async function handleMonitoringInbox(request,env,scope,cors={}){
 // The server pins the sender and template at activation. A changed pin fails
 // closed. No auto approval for people, case parties, tenders or indexed pages.
 function allowedBusiness(r){
+ if(r.audience==='crm')return true;
  if(!r.organization||!r.permissionUrl||!r.permissionUrl.startsWith('https://')||!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(r.recipient))return false;
  return sameDomain(r.permissionUrl,r.recipient);
 }
@@ -202,14 +206,16 @@ export async function radarBinding(env,workspaceId,workflow,owned,userId){
  if(!automaticGmailDeliveryEnabled(env))fail('Automatic Gmail delivery is unavailable. Use reviewed drafts.');
  const connection=await env.DB.prepare("SELECT * FROM gmail_connections WHERE workspace_id=? AND status='connected'").bind(workspaceId).first();
  if(!connection||connection.user_id!==userId)fail('Connect the owner’s Gmail account before enabling this rule.');
- const pin=await sha256(JSON.stringify([userId,template,senderFacts(owned),await monitoringConnectionHash(connection),...(template.id.startsWith('personal-')||r.writing!=='fixed'?[Model.messageStudio(owned.payload).essentials,owned.payload.main?.website,r.alternatives,r.offer]:[])]));
+ const pin=await sha256(JSON.stringify([userId,template,senderFacts(owned),await monitoringConnectionHash(connection),...(r.audience==='crm'?['audience:crm']:[]),...(template.id.startsWith('personal-')||r.writing!=='fixed'?[Model.messageStudio(owned.payload).essentials,owned.payload.main?.website,r.alternatives,r.offer]:[])]));
  return {pin,connection,template};
 }
-function allowedMatch(event,workflow){
- const r=workflow.radar,org=event.subjects[0];
+// target: the CRM recipient resolved for an audience 'crm' rule. The page,
+// the organization's website and the recipient must all share one domain.
+function allowedMatch(event,workflow,target=null){
+ const r=workflow.radar,org=event.subjects[0],crm=r.audience==='crm',recipient=crm?target?.recipient||'':r.recipient;
  return !Model.radarEvidenceIssue(event,workflow)&&event.access==='read'&&event.reference&&event.subjects.length===1&&org.kind==='organization'&&!org.anonymized&&
-  org.name.toLowerCase()===r.organization.toLowerCase()&&sameDomain(event.sourceUrl,r.recipient)&&
-  event.sourceUrl.startsWith('https://')&&(!org.website||sameDomain(org.website,r.recipient))&&
+  (crm?Boolean(recipient):org.name.toLowerCase()===r.organization.toLowerCase())&&sameDomain(event.sourceUrl,recipient)&&
+  event.sourceUrl.startsWith('https://')&&(!org.website||sameDomain(org.website,recipient))&&
   !event.fields.caseNumber&&!event.fields.tenderId&&!event.sensitive&&
   !/claimant|defendant|respondent|court notice|court hearing|prasītājs|atbildētājs|tiesas sēde|krimināl|plaintiff/i.test(event.bodyText)&&
   [event.title,event.reference,event.fields.jobRole].every(v=>!/(?:https?:|www\.|@|[<>{}\r\n]|\p{Cf})/iu.test(v||''));
@@ -339,7 +345,13 @@ async function planRadarMessage(env,context,event,assessment,previous){
  const rendered=renderMonitoringTemplate(template,owned,subject,event,workflow,assessment.writing);
  if(rendered.missingFields.length){assessment.gaps.push('Missing template fields: '+rendered.missingFields.join(', '));return null;}
  assessment.draftPreview={subject:rendered.subject,body:rendered.body};
- if(!rule.auto||!enabled||!scheduled||previous||!allowedMatch(event,workflow)){
+ let target=null;
+ if(rule.audience==='crm'){
+  target=await crmRecipient(env,context.workspaceId,event.sourceUrl);
+  if(!target.recipient){assessment.gaps.push(target.gap);return null;}
+  assessment.suggestedRecipient={email:target.recipient,name:target.contact.name||'',company:target.company.company_name,source:'crm'};
+ }
+ if(!rule.auto||!enabled||!scheduled||previous||!allowedMatch(event,workflow,target)){
   assessment.gaps.push('Review the draft and contact permission before delivery');return null;
  }
  const {workspaceId,monitorId}=context;
@@ -350,5 +362,5 @@ async function planRadarMessage(env,context,event,assessment,previous){
  catch{assessment.gaps.push('Review the automatic rule and mailbox');return null;}
  if(!pin||authority.pin!==pin||JSON.stringify(authority.template)!==JSON.stringify(template)){assessment.gaps.push('Format, mailbox or sender changed. Reapprove the monitor.');return null;}
  assessment.contactReadiness='owner_rule';
- return {...authority,rendered,recipient:rule.recipient,permissionUrl:rule.permissionUrl};
+ return {...authority,rendered,recipient:target?target.recipient:rule.recipient,permissionUrl:target?event.sourceUrl:rule.permissionUrl};
 }

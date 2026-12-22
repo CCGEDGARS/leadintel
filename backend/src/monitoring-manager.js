@@ -1,3 +1,4 @@
+import {crmRecipient} from './radar-audience.js';
 import {radarLanguage} from './radar-language.js';
 import {automaticGmailDeliveryEnabled} from './outreach-automation.js';
 import {suggestRadar,operations,emailScripts,radarWriter} from './opportunity-radar.js';
@@ -111,7 +112,11 @@ export async function handleMonitoringManager(request,env,scope,cors,services){
    if(radar.auto){
     if(role!=='owner')fail('Only the owner can authorize a rule.',403);
     if(config.enabled){
-     if(body.confirmRule!==true||!config.customSources.some(url=>new URL(url).hostname.replace(/^www\./,'')===radar.recipient.split('@')[1]))fail('Confirm the exact organization, mailbox, permission and sending rule.');
+     if(radar.audience==='crm'){
+      // Every watched page must belong to a CRM company with a confirmed buyer.
+      if(body.confirmRule!==true||!config.customSources.length)fail('Confirm the list-wide sending rule.');
+      for(const url of config.customSources){const t=await crmRecipient(env,workspaceId,url);if(!t.recipient)fail(t.gap);}
+     }else if(body.confirmRule!==true||!config.customSources.some(url=>new URL(url).hostname.replace(/^www\./,'')===radar.recipient.split('@')[1]))fail('Confirm the exact organization, mailbox, permission and sending rule.');
      const binding=await radarBinding(env,workspaceId,config.workflow,state,userId);
      if(body.reviewSubject!==binding.template.subject||body.reviewBody!==binding.template.body)fail('The personal format changed. Reopen and review it.');
      config.workflow.radarPin=binding.pin;
