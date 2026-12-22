@@ -43,3 +43,22 @@ test('Anthropic planning on Haiku 5.5 turns thinking off with room for the answe
 });
 
 test('the allowance is the exported constant',()=>{assert.ok(PLAN_OUTPUT_TOKENS>=1000);});
+
+// Live, 22 Dec 2026 21:09 UTC (Kaj Bech, job 961b3092, after the token fix): "Search plan · rules · 3 targeted queries"
+// with no cause. An answer the plan could not read fell back silently. Every fallback now names why.
+const haikuText=text=>()=>json(200,{content:[{type:'text',text}],usage:{input_tokens:400,output_tokens:30}});
+test('a plan answer with a sentence around the JSON is still used',async t=>{
+ const f=await setup(t,'anthropic','claude-sonnet-5-5',haikuText('Here is the plan:\n{"indices":[3],"findMorePeople":true}\nThese cover the missing roles.'));
+ const plan=await planBuyerSearch(f.env,workspaceId,input(f));
+ assert.equal(plan.provider,'anthropic');assert.deepEqual(plan.queries,['d']);assert.equal(plan.unavailable,undefined);
+});
+test('an unreadable plan answer falls back to rules and says so',async t=>{
+ const f=await setup(t,'anthropic','claude-sonnet-5-5',haikuText('I would search for the production manager first.'));
+ const plan=await planBuyerSearch(f.env,workspaceId,input(f));
+ assert.equal(plan.provider,'rules');assert.equal(plan.unavailable,'answer unreadable');
+});
+test('a plan answer without the required fields falls back to rules and says so',async t=>{
+ const f=await setup(t,'anthropic','claude-sonnet-5-5',haikuText('{"queries":[1]}'));
+ const plan=await planBuyerSearch(f.env,workspaceId,input(f));
+ assert.equal(plan.provider,'rules');assert.equal(plan.unavailable,'answer incomplete');
+});
