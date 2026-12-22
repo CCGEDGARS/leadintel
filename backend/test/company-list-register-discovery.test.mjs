@@ -25,6 +25,44 @@ test('the gateway parser accepts known shape variants, rejects everything else, 
  assert.equal((await discoverRegisterCompanies({market:'Sweden',text:'stål'},{fetch:async()=>assert.fail('never called')})).status,'unsupported');
 });
 
+test('the register search uses the contract the public search page uses, and counts only active firms',async()=>{
+ // Shape captured from datacvr.virk.dk's own search call on 22 Dec 2026 (names here are made up).
+ const answer={enheder:[
+  {cvr:'38808109',senesteNavn:'Eksempel Entreprenør ApS',status:'NORMAL',enhedstype:'virksomhed',hovedbranche:'439900 Andre specialiserede byggeaktiviteter'},
+  {cvr:'31380944',senesteNavn:'Prøve Entreprenør',status:'AKTIV',enhedstype:'virksomhed'},
+  {cvr:'11112222',senesteNavn:'Lukket Entreprenør ApS',status:'OPHØRT',enhedstype:'virksomhed'},
+  {cvr:'33334444',senesteNavn:'Produktionsenhed',status:'NORMAL',enhedstype:'produktionsenhed'}],
+  virksomhedTotal:1858,pEnhedTotal:5270,personTotal:5,total:10293};
+ const sent=[];
+ const fetch=async(url,init={})=>{sent.push({url:String(url),init});return new Response(JSON.stringify(answer),{status:200,headers:{'Content-Type':'application/json'}});};
+ const found=await discoverRegisterCompanies({market:'Denmark',text:'entreprenør',size:10},{fetch});
+ assert.equal(sent.length,1);
+ assert.equal(sent[0].url,'https://datacvr.virk.dk/gateway/soeg/fritekst');
+ assert.equal(sent[0].init.method,'POST');
+ const command=JSON.parse(sent[0].init.body).fritekstCommand;
+ assert.equal(command.soegOrd,'entreprenør');
+ assert.equal(command.enhedstype,'virksomhed');
+ assert.deepEqual(command.virksomhedsstatus,['aktiv','normal'],'active sole traders and active companies, as the page filters them');
+ assert.equal(found.status,'found');
+ assert.equal(found.total,1858,'the company total, not the all-units total');
+ assert.deepEqual(found.rows,[{name:'Eksempel Entreprenør ApS',cvr:'38808109'},{name:'Prøve Entreprenør',cvr:'31380944'}],'closed firms and production units are left out');
+});
+
+test('a refused register search is retried once with the session cookie the register hands out',async()=>{
+ const calls=[];
+ const fetch=async(url,init={})=>{
+  calls.push({url:String(url),cookie:init.headers?.Cookie||''});
+  if(String(url)==='https://datacvr.virk.dk/')return new Response('<html></html>',{status:200,headers:{'Set-Cookie':'S9SESSIONID=abc123; Path=/; HttpOnly'}});
+  return init.headers?.Cookie==='S9SESSIONID=abc123'
+   ?new Response(JSON.stringify({enheder:[{cvr:'12345678',senesteNavn:'Cookie ApS',status:'NORMAL',enhedstype:'virksomhed'}],virksomhedTotal:1}),{status:200,headers:{'Content-Type':'application/json'}})
+   :new Response('{}',{status:403,headers:{'Content-Type':'application/json'}});
+ };
+ const found=await discoverRegisterCompanies({market:'Denmark',text:'stål'},{fetch});
+ assert.deepEqual(calls.map(call=>[call.url,call.cookie]),[['https://datacvr.virk.dk/gateway/soeg/fritekst',''],['https://datacvr.virk.dk/',''],['https://datacvr.virk.dk/gateway/soeg/fritekst','S9SESSIONID=abc123']]);
+ assert.equal(found.status,'found');
+ assert.equal(found.rows[0].name,'Cookie ApS');
+});
+
 async function setup(t,services){
  const f=await buyerJobsFixture(t);f.payload.main={...f.payload.main,...profileMain()};f.version=1;
  await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:f.version++,payload:f.payload});

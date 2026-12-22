@@ -114,11 +114,28 @@ async function denmark({company,website,pages},{fetch,signal,now,baseUrl=DK_BASE
 
 // Register-first discovery (owner cost decision, 4 Dec 2026; built 5 Dec): ask
 // the Danish register itself for active companies before paid web searching.
-// The gateway contract is taken from the public datacvr.virk.dk search UI and
-// is NOT verifiable from the development environment (its egress is blocked),
-// so the parser is tolerant and ANY unexpected shape degrades to 'unavailable'
-// — the run then proceeds exactly as before; it never degrades to wrong data.
-const DK_DISCOVERY_URL='https://datacvr.virk.dk/gateway/virksomhed/soegVirksomhed';
+// Contract measured 22 Dec 2026 from the public datacvr.virk.dk search page (its own browser calls): POST
+// /gateway/soeg/fritekst with {fritekstCommand:{soegOrd,enhedstype,virksomhedsstatus,...}} answers
+// {enheder:[{cvr,senesteNavn,status,enhedstype,...}],virksomhedTotal,...}. Status values 'aktiv' (sole
+// traders) and 'normal' (companies) together are the register's active firms (1,858 for "entreprenør" on
+// 22 Dec vs 5,018 in all statuses). The page returns 10 rows. The earlier soegVirksomhed path was a guess
+// that never answered, so register-first discovery and the market-research CVR count were silently off
+// until then. The parser stays tolerant: ANY unexpected shape degrades to 'unavailable', never wrong data.
+const DK_DISCOVERY_URL='https://datacvr.virk.dk/gateway/soeg/fritekst';
+const DK_ACTIVE_STATUSES=['aktiv','normal'];
+function discoveryBody(term){
+ return JSON.stringify({fritekstCommand:{enhedstype:'virksomhed',soegOrd:term,antalAnsatte:[],branchekode:'',kommune:[],ophoersdatoFra:'',ophoersdatoTil:'',
+  personrolle:[],region:[],sortering:'',startdatoFra:'',startdatoTil:'',virksomhedsform:[],virksomhedsmarkering:[],virksomhedsstatus:DK_ACTIVE_STATUSES}});
+}
+// The search page sets a session cookie before its first search. A refused search gets one retry with the
+// cookie the register's own front page hands out; nothing else is sent.
+async function registerSessionCookie(url,fetch,signal){
+ try{
+  const response=await fetch(new URL('/',url).href,{headers:{Accept:'text/html','User-Agent':'LeadIntel register discovery'},redirect:'follow',signal});
+  const raw=typeof response.headers.getSetCookie==='function'?response.headers.getSetCookie():[response.headers.get('set-cookie')||''];
+  return raw.flatMap(line=>String(line||'').split(/,(?=\s*[A-Za-z0-9_-]+=)/)).map(line=>line.split(';')[0].trim()).filter(pair=>/^[A-Za-z0-9_-]+=/.test(pair)).join('; ');
+ }catch(cause){if(signal?.aborted)throw cause;return '';}
+}
 export async function discoverRegisterCompanies({market,text,size=30}={},{fetch=globalThis.fetch,signal,url=DK_DISCOVERY_URL}={}){
  if(registryMarket(market)!=='DK')return {status:'unsupported'};
  const term=String(text||'').replace(/["\n]/g,' ').replace(/\s+/g,' ').trim().slice(0,200);
@@ -126,26 +143,32 @@ export async function discoverRegisterCompanies({market,text,size=30}={},{fetch=
  let response;
  try{
   const timeout=AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json','User-Agent':'LeadIntel register discovery'},body:JSON.stringify({fritekst:term,sideIndex:0,size:Math.max(1,Math.min(50,size)),virksomhedsstatus:['aktiv']}),signal:signal?AbortSignal.any([signal,timeout]):timeout});
+  const bounded=signal?AbortSignal.any([signal,timeout]):timeout;
+  const search=cookie=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/plain, */*','User-Agent':'LeadIntel register discovery',
+   Origin:new URL(url).origin,Referer:new URL('/soegeresultater',url).href,'X-Requested-With':'XMLHttpRequest',...(cookie?{Cookie:cookie}:{})},body:discoveryBody(term),signal:bounded});
+  response=await search('');
+  if([401,403,419].includes(response.status)){const cookie=await registerSessionCookie(url,fetch,bounded);if(cookie)response=await search(cookie);}
  }catch(cause){if(signal?.aborted)throw signal.reason;return {status:'unavailable',registry:'DK-CVR'};}
  if(!response.ok)return {status:'unavailable',registry:'DK-CVR'};
  let payload;try{payload=await response.json();}catch{return {status:'unavailable',registry:'DK-CVR'};}
- const list=[payload?.enhedsliste,payload?.hits,payload?.virksomheder,payload?.enheder,payload?.soegeresultater,Array.isArray(payload)?payload:null].find(Array.isArray);
+ const list=[payload?.enheder,payload?.enhedsliste,payload?.hits,payload?.virksomheder,payload?.soegeresultater,Array.isArray(payload)?payload:null].find(Array.isArray);
  if(!list)return {status:'unavailable',registry:'DK-CVR'};
- // The register's own total is the "approximate picture of the niche" the
- // owner asked for on 3 Dec 2026; tolerated keys, else the page's own length.
- const totalRaw=[payload?.antalResultater,payload?.antalAnsatteTotal,payload?.total,payload?.totalHits,payload?.hitsTotal,payload?.antal].map(Number).find(n=>Number.isFinite(n)&&n>=0);
+ // The register's own total is the "approximate picture of the niche" the owner asked for on 3 Dec 2026.
+ const totalRaw=[payload?.virksomhedTotal,payload?.antalResultater,payload?.total,payload?.totalHits,payload?.hitsTotal,payload?.antal].map(Number).find(n=>Number.isFinite(n)&&n>=0);
  const rows=[],seen=new Set();
  for(const item of list.slice(0,60)){
-  const name=String(item?.virksomhedsnavn||item?.navn||item?.name||'').replace(/\s+/g,' ').trim().slice(0,180);
-  const cvr=String(item?.cvrnummer||item?.cvrNummer||item?.cvr||'').replace(/\D/g,'');
+  // Production units, people and closed firms are not companies to approach.
+  if(item?.enhedstype&&String(item.enhedstype).toLowerCase()!=='virksomhed')continue;
+  if(item?.status&&!DK_ACTIVE_STATUSES.includes(String(item.status).trim().toLowerCase()))continue;
+  const name=String(item?.senesteNavn||item?.virksomhedsnavn||item?.navn||item?.name||'').replace(/\s+/g,' ').trim().slice(0,180);
+  const cvr=String(item?.cvr||item?.cvrnummer||item?.cvrNummer||'').replace(/\D/g,'');
   if(!name||!/^\d{8}$/.test(cvr)||seen.has(cvr))continue;
   seen.add(cvr);
   const website=(()=>{const raw=String(item?.hjemmeside||item?.website||'').trim();if(!raw)return '';try{const u=new URL(/^https?:/i.test(raw)?raw:'https://'+raw);return u.protocol==='https:'||u.protocol==='http:'?u.href:'';}catch{return '';}})();
   rows.push({name,cvr,...(website?{website}:{})});
  }
  const total=Number.isFinite(totalRaw)?Math.max(totalRaw,rows.length):rows.length;
- return rows.length?{status:'found',registry:'DK-CVR',rows:rows.slice(0,50),total}:{status:'zero_results',registry:'DK-CVR',total:Number.isFinite(totalRaw)?totalRaw:0};
+ return rows.length?{status:'found',registry:'DK-CVR',rows:rows.slice(0,Math.max(1,Math.min(50,size))),total}:{status:'zero_results',registry:'DK-CVR',total:Number.isFinite(totalRaw)?totalRaw:0};
 }
 // How a found entity was tied to the company: 'number' (a CVR number printed on its own pages), 'name+domain'
 // (its legal name plus the register's website or e-mail on the company's domain), 'name' (legal name only),
