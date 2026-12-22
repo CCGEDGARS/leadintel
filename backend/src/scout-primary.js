@@ -74,7 +74,7 @@ function intents(profile,offer,norwegian,market){
  const niche=transferIntent(text,market);if(niche)return [niche];
  offer=briefText(offer);
  const result=[];
- if(/structural[- ]steel|steel (?:fabrication|structures?)|stålkonstruk(?:t|s)ion|stålkonstruksjon/iu.test(offer)){
+ if(/structural[- ]steel|steel (?:fabrication|structures?|manufacturing)|stålkonstruk(?:t|s)ion|stålkonstruksjon/iu.test(offer)){
   if(/contractor|construction compan|entrepren[øö]r|byggföretag/iu.test(text))result.push('build');
   if(/workshop|fabricator|værksted|verkstad|verksted/iu.test(text)&&
      /rental|workforce|overflow|capacity|kapacitet|kapasitet/iu.test(offer))result.push('workshop');
@@ -115,7 +115,10 @@ export function scoutPrimaryPlan(criteria){
  if(!profiles.length||!markets.length||markets.some(m=>!packs.has(m)))return [];
  if(markets.length>1&&markets.some(m=>!packs.get(m).build))return [];
  const selections=profiles.map(p=>intents(p,p.offers||profile.offers||'',markets.includes('Norway'),markets.length===1?markets[0]:''));
- if(selections.some(group=>!group.length))return [];
+ // A supporting profile with no segment of its own (for example "past customer traits") has no
+ // Scout route. It must not switch Scout off for the profiles that do: the ordinary
+ // route still serves it after the first plan. With no routed profile at all, ordinary plans.
+ if(!selections.some(group=>group.length))return [];
  const topics=[...new Set(selections.flat())];
  const limit=Math.min(4,Math.max(markets.length,Math.ceil(count/3)));
  if(markets.length>limit)return [];
