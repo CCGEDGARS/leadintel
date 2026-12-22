@@ -5565,11 +5565,14 @@ function openWebsiteBuyers(rows,host,isCurrent,{restoreOnly=false,clickedAt,scan
     const domain=canonicalDomain(row.website);
     if(!domain||!row.crmId||!row.name)throw Error('Save and verify the selected company before finding buyers.');
     const existing=discovery.selectedProspects.find(item=>canonicalDomain(item.domain)===domain);
-    if(existing?.crmId&&(existing.crmId!==row.crmId||existing.company!==row.name))throw Error('The saved company identity changed. Review this website before finding buyers.');
+    // A different CRM record behind the same website is a changed identity. The same record under a corrected name is
+    // not: a rescan now saves the legal name ("Holtkamp Stahlkonstruktionen GmbH") over a page-title slogan, and the
+    // block then stopped Find buyers on every rescanned company (live 22 Dec 2026). The selected copy takes the new name.
+    if(existing?.crmId&&existing.crmId!==row.crmId)throw Error('The saved company identity changed. Review this website before finding buyers.');
   }
   for(const row of rows){
     const domain=canonicalDomain(row.website),existing=discovery.selectedProspects.find(item=>canonicalDomain(item.domain)===domain);
-    if(existing){existing.crmId=row.crmId;continue;}
+    if(existing){existing.crmId=row.crmId;if(row.name)existing.company=row.name;continue;}
     const saved=(discovery.candidates||[]).find(item=>canonicalDomain(item.domain)===domain&&(!item.crmId||item.crmId===row.crmId));
     const candidate={...saved,company:row.name,domain,website:row.website,crmId:row.crmId,people:saved?.people||[],peopleStatus:saved?.peopleStatus||'idle',buyerSearchMode:saved?.qualified?'user_selected_qualified':'user_selected_target',qualified:saved?.qualified===true,evidence:saved?.evidence||[{url:row.sourceUrl,excerpt:row.quote,sourceRead:true}]};
     candidate.buyerRoles ||= LeadIntelDiscovery.buyerRolesForTarget(mainState(),candidate);
