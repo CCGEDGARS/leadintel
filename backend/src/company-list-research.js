@@ -525,7 +525,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       const audit=s.scoutAudit;if(audit)audit.ordinaryPageReads=(audit.ordinaryPageReads||0)+1;
       return {...page,researchTrace:[...(error.researchTrace||[]),...(page?.researchTrace||[])]};
      }catch(cause){
-      if(cause?.code==='CREDIT_LIMIT'||signal?.aborted)throw cause;
+      // Missing funds or a broken key stop the list like any ordinary read (Codex P2 on #1387); an unreadable page does not.
+      if(cause?.code==='CREDIT_LIMIT'||signal?.aborted||['funds','connection'].includes(classify(cause,[],'page_read').code))throw cause;
       count(cause?.researchTrace);
       error.researchTrace=[...(error.researchTrace||[]),...(cause?.researchTrace||[])];
      }
