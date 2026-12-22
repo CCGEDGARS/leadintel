@@ -1268,7 +1268,8 @@ async function runMarketResearch(modeOverride="",{retryOnly=false,previewDraft=n
     sizingScope=mode==='deep'&&!retryOnly?customerSizingScope():null;
     if(sizingScope)run.collectSizingEvidence=rows=>{sizingReads=[...sizingReads,...(Array.isArray(rows)?rows:[])].slice(0,240);};
     totalJobs=queries.length+customSources.length;started=true;
-    const officialSources=retryOnly?null:governmentSourcesRequest(profile).catch(()=>null);taskId=`market-research:${run.id}`;
+    // Checkpoint the answer as soon as it arrives, under the run's ownership guard, so an interrupted run's partial report keeps the checks it actually made.
+    const officialSources=retryOnly?null:governmentSourcesRequest(profile).catch(()=>null).then(answer=>{if(answer&&marketResearchScopeCurrent(run))state.market.governmentSources=answer;return answer;});taskId=`market-research:${run.id}`;
     taskCentre?.start({id:taskId,type:'market-research',title:'Market research',stage:'Searching public sources',total:totalJobs,completed:0,canRetry:true,canCancel:true});
     taskCentre?.registerActions(taskId,{retry:()=>runMarketResearch(mode),cancel:()=>{if(marketResearchScopeCurrent(run)){run.stopReason="Market research cancelled by user";run.controller.abort();}}});closeResearchPreview();
     if(state.market.researchExecution)state.market.researchExecutionHistory=[...(state.market.researchExecutionHistory||[]),state.market.researchExecution].slice(-10);

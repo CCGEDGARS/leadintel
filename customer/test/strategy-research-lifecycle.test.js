@@ -132,3 +132,12 @@ test('retrying evidence review sends only unchecked saved passages to the review
  assert.equal(market.researchResults[1].verification.provider,'perplexity');assert.equal(market.researchVerification.coverage.reviewed,2);
  assert.deepEqual(market.researchExecution.receipts.map(row=>row.provider),['anthropic','perplexity']);
 });
+test('government checks that finished before a deadline stay in the interrupted run (Codex P2 on #1393)',{timeout:5000},async()=>{
+ let entered;const started=new Promise(resolve=>entered=resolve),r=runtime({timeout:60000,fetchImpl:()=>{if(r.calls.length===2)entered();return new Promise(()=>{});}}),timers=new Map();let next=0,deadline;
+ r.c.LEADINTEL_API='https://api.example';r.c.URLSearchParams=URLSearchParams;r.c.AbortSignal=AbortSignal;
+ r.c.window.fetch=async()=>({ok:true,json:async()=>({governmentSources:{market:'Finland',checkedAt:'2026-12-22T21:00:00Z',status:'unsupported',sources:[]}})});
+ r.c.setTimeout=(callback,delay)=>{const id=++next;timers.set(id,callback);if(!deadline){deadline={callback,delay};}return id;};r.c.clearTimeout=id=>timers.delete(id);
+ const run=r.run();await started;await tick();deadline.callback();await run;
+ assert.equal(r.state.market.researchExecution.status,'cancelled');
+ assert.deepEqual(JSON.parse(JSON.stringify((r.state.market.governmentSources||[]).map(row=>[row.market,row.checkedAt]))),[['Finland','2026-12-22T21:00:00Z']]);
+});
