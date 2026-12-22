@@ -7,7 +7,7 @@ import {scoutBillingHold} from '../src/scout-discovery.js';
 for(const [kind,state] of [
  ['quota',{scoutAudit:{stop:'scout_quota',receipts:[{billing:'recorded'}]}}],
  ['search',{scoutAudit:{receipts:[{billing:'reserved'}]}}],
- ['reasoning',{scoutReasoningPending:[3]}],
+ ['reasoning',{scoutReasoningHold:true}],
  ['missing receipt',{scoutAudit:{receipts:[{billing:'unknown'}]}}],
 ]){
  test('A retained '+kind+' hold blocks new dispatch after a rollback and stays visible on reload',async t=>{

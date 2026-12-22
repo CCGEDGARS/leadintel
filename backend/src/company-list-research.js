@@ -12,7 +12,7 @@ import {workspaceResearchRoles} from './ai-task-routing.js';
 import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
-import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch} from './scout-discovery.js';
+import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch,settlePendingReasoning} from './scout-discovery.js';
 import {scoutObservation,scoutGap,summarizeScout} from './scout-observations.js';
 import {scoutPublisher,scoutPublicCapture,scoutPrimaryPlan,scoutRecoveryQuery,rankScoutSources,scoutPublisherOrder,scoutFreshwaterPriority,scoutHasMakerReadSignal,scoutGapLink,scoutPriorityProofLink,scoutFallbackOutcome,scoutFallbackSupportsMatch} from './scout-primary.js';
 import {scoutReadingTranslations,scoutProductionConflict,scoutPublisherClaims,scoutPublicationTitle} from './scout-company-evidence.js';
@@ -426,6 +426,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   }
   // A crashed or cancelled dispatch stays reserved. Changing the workspace
   // switch or pressing Resume must not turn it into another provider call.
+  settlePendingReasoning(s);
+  if(s.failureCode==='scout_spend_unknown'&&!scoutBillingHold({...s,failureCode:''}))s.failureCode='';
   const billingHold=scoutBillingHold(s);
   if(billingHold){
    s.failureCode=billingHold;
@@ -607,7 +609,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     if(s.results.length>baseline.matches)s.yieldBaseline={checked:s.checked,matches:s.results.length};
     const payload=JSON.stringify(prompt);
     const holdUsage=()=>{
-     if(s.scoutAudit)s.scoutAudit.stop='scout_spend_unknown';
+     if(s.scoutAudit)s.scoutAudit.stop='scout_spend_unknown';else s.scoutReasoningHold=true;
      return error('Reasoning usage was not confirmed. The reservation has been retained.','scout_spend_unknown');
     };
     const reserve=model=>{
@@ -616,12 +618,20 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      if(!scoutEnabled)return settle;
      (s.scoutReasoningPending??=[]).push(receipt.id);
      return usage=>{
+      // No usable usage report: the worst-case reservation already on the ledger is the charge.
       if(!Number.isSafeInteger(usage?.input_tokens)||usage.input_tokens<=0||
-         !Number.isSafeInteger(usage?.output_tokens)||usage.output_tokens<=0||usage.output_tokens>3500)
-       throw holdUsage();
+         !Number.isSafeInteger(usage?.output_tokens)||usage.output_tokens<=0)return keepReservation();
+      // Usage above the reservation is the one real anomaly: the ceiling would not cover it.
+      if(usage.output_tokens>3500)throw holdUsage();
       try{settle(usage);}catch{throw holdUsage();}
       s.scoutReasoningPending=s.scoutReasoningPending.filter(id=>id!==receipt.id);
      };
+    };
+    // A failed, aborted or unreported call keeps its worst-case reservation on the $5 ledger and the
+    // list goes on. Live 22 Dec 2026: one interrupted review stopped a Scout list after 12 checks.
+    const keepReservation=()=>{
+     receipt.billing='estimated';
+     if(s.scoutReasoningPending)s.scoutReasoningPending=s.scoutReasoningPending.filter(id=>id!==receipt.id);
     };
     const settleSpend=reserve(model);
     await checkpoint();
@@ -634,7 +644,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      // like an answer that does not parse: retried once on the selected model below, not reported as an outage.
      if(route.tier==='bulk'&&emptyAnswer(cause)&&!signal.aborted)result={provider:name,model,text:'',usage:cause.usage||{}};
      else{
-      if(scoutEnabled)throw holdUsage();
+      if(scoutEnabled)keepReservation();
       if(stream&&name==='openai'&&failure(cause,[],receipt.operation).code==='provider_temporary')s.openAiJsonModel=model;
       throw cause;
      }
@@ -656,7 +666,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       if(scoutEnabled)await checkpoint();
       signal.throwIfAborted();
       try{result=await provider.generate({system,prompt:payload,maxOutputTokens:3500,reasoningEffort:'low',signal,model,...(stream?{onDelta(){}}:{})});}
-      catch(cause){if(scoutEnabled)throw holdUsage();throw cause;}
+      catch(cause){if(scoutEnabled)keepReservation();throw cause;}
       settleRetry(result.usage);
      }
     }
