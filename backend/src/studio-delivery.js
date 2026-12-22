@@ -15,7 +15,10 @@ import {
   isWithinSendWindow,
 } from "./outreach-automation.js";
 import { policyFor } from "./outreach-automation-routes.js";
-import { outboundEmailStopped } from "./outbound-email.js";
+import {
+  outboundEmailStopped,
+  outboundRecipientAllowed,
+} from "./outbound-email.js";
 import {
   buildMimeMessage,
   fetchGmailThread,
@@ -199,6 +202,8 @@ async function dispatch(e, job, clock) {
     !isWithinSendWindow(p, clock())
   )
     return "waiting";
+  // Test-only recipient lock: the job stays queued and resumes once the lock is off.
+  if (!outboundRecipientAllowed(e, recipient)) return "waiting";
   const recipientCheck = await checkPeople(e, w, [person]);
   const checks = [
     recipientCheck,

@@ -13,6 +13,7 @@ Written 8 December 2026 (operating manual §10, step 3). Update it when access c
 | AI provider keys (OpenAI, Anthropic, Gemini) | Each workspace's own keys | in-app Settings | **no capped test key for agents**: blocks the Denmark benchmark, CVR live check and per-buyer AI field prep |
 | Firecrawl, Perplexity, Apollo, Treg | Each workspace's own keys | in-app Settings | no capped test keys for agents |
 | Test inboxes for Delivery | Edgars | sender Gmail `edgars@ccgroup.lv`, test inbox `euntals@gmail.com` (9 Dec 2026), via *Send test email* → *Also send one test follow-up* | test inbox must differ from the sending Gmail and must not be in CRM. Real-mail run done 14 Dec 2026 on main 8460fb3: follow-up fired on time in the same thread (12:29/12:33 UTC), and a reply before the due time stopped the second follow-up (`stopped_reply`). |
+| Test-only recipient lock | Edgars | `OUTBOUND_RECIPIENT_LOCK = "test_only"` + `OUTBOUND_TEST_RECIPIENTS = "euntals@gmail.com"` in `backend/wrangler.toml` (22 Dec 2026) | Campaign Studio, Radar, automatic sequences and approved follow-up plans may only send to the listed addresses. Only the exact value `off` lifts it, and only on purpose, by Edgars. Manual one-click Send and *Send test email* are not covered. |
 
 ## Production watch
 
