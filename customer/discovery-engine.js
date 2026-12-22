@@ -628,6 +628,14 @@
   function namedBuyerRoleQuote(text,at,name,aliases){
     const allowed=new Set(aliases.join(' ').toLowerCase().split(/[^\p{L}]+/u));
     const others=value=>[...value.matchAll(/(?:^|[^\p{L}])([\p{Lu}][\p{Ll}\p{M}'’-]{1,})[ \t]+([\p{Lu}][\p{Ll}\p{M}'’-]{1,})/gu)].filter(match=>![match[1],match[2]].every(word=>allowed.has(word.toLowerCase())));
+    // A labelled list on one line, "Vertretungsberechtigte Geschäftsführer: Ludger Gerlemann, Anna Gerlemann … und
+    // Kevin Mannebeck" (lg-industriebau.de/impressum, 22 Dec 2026): the label is every listed person's role.
+    const lineStart=text.lastIndexOf('\n',at-1)+1,lineEnd=text.indexOf('\n',at)<0?text.length:text.indexOf('\n',at),line=text.slice(lineStart,lineEnd);
+    const listed=line.match(/^\s*([^:\n]{2,70}):\s*(.+)$/u);
+    if(listed&&at-lineStart>listed[1].length&&!/[,;]/.test(listed[1])&&listed[1].trim().split(/\s+/).length<=4){
+      const members=listed[2].replace(/\*\*/g,'').split(/\s*[,;]\s*|\s+(?:und|and|og|och|sowie)\s+|\s+&\s+/u).map(s=>s.trim().replace(/\.$/,''));
+      if(members.length>1&&members.length<=6&&members.includes(name)&&members.every(m=>/^\p{Lu}[\p{L}’'-]+(?:\s+\p{Lu}[\p{L}’'-]+){1,3}$/u.test(m)))return clean(listed[1].replace(/\*\*/g,'')+': '+name);
+    }
     let before=text.slice(Math.max(0,at-100),at).split(/\n\s*\n|[!?;]|\.(?![ \t]*\p{Ll})/u).at(-1),after=text.slice(at+name.length,at+name.length+180);
     const heading=/^\s*(?:#{1,6}\s*|\*\*)$/.test(text.slice(text.lastIndexOf('\n',at-1)+1,at));
     if(heading&&/^(?:\*\*)?[ \t]*\r?\n[ \t]*\r?\n/.test(after)){
@@ -635,7 +643,13 @@
       // Bridge only a single plain role line directly beneath this named
       // heading. Separators, portraits and subsequent formatted cards are boundaries.
       after=/^\s*[#*_\-[\]<>]|[\r\n]/.test(adjacent)?'':adjacent;
-    }else after=after.split(/\n\s*\n|\n\s*#{1,6}\s|[!?;]|\.(?![ \t]*\p{Ll})/u)[0];
+    }else{
+      // A named heading with its role as the next, deeper heading: "#### Markus Ungebauer" / "##### CEO"
+      // (enitec.gmbh/en/yourcontact.php, live 22 Dec 2026). Only that one short line is bridged.
+      const level=(text.slice(text.lastIndexOf('\n',at-1)+1,at).match(/#+/)||[''])[0].length;
+      const sub=heading&&level?after.match(/^(?:\*\*)?[ \t]*\r?\n[ \t]*(#{1,6})[ \t]+([^\n#*]{2,80}?)[ \t]*(?:\r?\n|$)/):null;
+      after=sub&&sub[1].length>level?' '+sub[2]:after.split(/\n\s*\n|\n\s*#{1,6}\s|[!?;]|\.(?![ \t]*\p{Ll})/u)[0];
+    }
     if(/^\s*#{1,6}\s/.test(after))after='';
     if(others(before).length)before='';
     const next=others(after)[0];if(next)after=after.slice(0,next.index);
@@ -3915,6 +3929,9 @@
   const SECTION_HEADING_WORD=/(?:^|[\s'’-])(?:about|our|meet|staff|founders|history|welcome|story|mission|values|careers|news|customers|services|products|people|leadership|executives|marketing|support|inventory|accounting)(?=$|[\s'’-])/i;
   // A staff-card role is a short label: not a heading such as "Meet the Founders" and not a sentence such as
   // "As the founder of Exaco, Andrew Cook has made it his mission ...".
+  // German staff cards ("#### **Thilo Herrmann**" / "Geschäftsführer", herrmann-industriemontagen.de/unternehmen, read
+  // live 22 Dec 2026) were skipped because no German role word was known.
+  const GERMAN_STAFF_ROLE=/(?:geschäftsführ\p{L}*|inhaber(?:in)?|prokurist(?:in)?|vorstand\p{L}*|\p{L}*leiter(?:in)?|\p{L}*leitung|einkauf|einkäufer(?:in)?|vertrieb\p{L}*|kalkulat\p{L}*|arbeitsvorbereitung|konstrukteur(?:in)?|techniker(?:in)?|\p{L}*meister(?:in)?|disponent(?:in)?|sachbearbeiter(?:in)?|ingenieur(?:in)?)(?![\p{L}])/iu;
   function staffRoleShape(value){const role=clean(value);return Boolean(role)&&role.split(/\s+/).length<=16&&!/[.!?]$/.test(role)&&!/^(?:meet|about|our|as|the|read|learn|view|see)\b/i.test(role);}
   function namedStaffRole(value){
     const role=clean(value);return Boolean(role&&!isOfficeContactRole(role)&&role.length<=120&&/[\p{L}]/u.test(role)&&(!/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}[\p{L}’'.-]+){1,4}$/u.test(role)||/manager|engineer|director|chief|president|officer|specialist|designer|head|partner|consultant|advisor|accountant|attorney|developer|therapist|nurse|vadītāj|priekšsēdētāj|chef|direktör|administration/i.test(role))&&!/@|https?:|^(?:tel(?:efon)?\.?|phone|e-post|email|contact us|read more)\b|\b(?:former|previous|retired|tidigare)\b/i.test(role));
@@ -4054,6 +4071,54 @@
    }
    return people;
   }
+  // A German legal notice (Impressum) must name the company's legal representatives (§ 5 DDG): "Vertreten durch:" /
+  // "Guido Holtkamp, Geschäftsführer" (holtkamp-stahlkonstruktionen.de) or "Vertretungsberechtigte Geschäftsführer:
+  // Ludger Gerlemann, Anna Gerlemann, Matthias Egbers und Kevin Mannebeck" (lg-industriebau.de), both read live on
+  // 22 Dec 2026 and missed because no staff-card layout matched. Read only on the company's own legal-notice page, only
+  // under a representative label, and only when every listed name is a full personal name; the role is the label's.
+  function legalNoticePath(path){return /^\/(?:[a-z]{2}\/)?(?:impressum|imprint|legal[-_]notice|legal|impressum-datenschutz)(?:\.(?:php|html?))?\/?$/i.test(String(path||''));}
+  function legalNoticeRepresentatives(body,url,candidate){
+   let path='';try{path=new URL(url).pathname;}catch{return [];}
+   if(!legalNoticePath(path))return [];
+   const role=/^(?:(?:die\s+)?vertretungsberechtigte[nr]?\s+|vertreten\s+durch\s+(?:die\s+|den\s+)?)?(geschäftsführer(?:in|innen)?|geschäftsführung|gf|geschäftsführende[rn]?\s+gesellschafter(?:in)?|vorstand|vorstandsvorsitzende[r]?|inhaber(?:in)?|managing\s+directors?|ceo)\b\s*:?\s*(.*)$/iu;
+   const representedBy=/^vertreten\s+durch\b\s*:?\s*(.*)$/iu;
+   const pair=/^(.+?)\s*(?:,|\(|–|-)\s*(geschäftsführer(?:in)?|geschäftsführende[rn]?\s+gesellschafter(?:in)?|inhaber(?:in)?|vorstand(?:svorsitzende[r]?)?|managing director|ceo)\)?\.?$/iu;
+   const person=raw=>{const name=clean(String(raw||'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/\*\*/g,'')).replace(/^(?:herr|frau|mr\.?|mrs\.?|ms\.?)\s+/iu,'').replace(/^(?:(?:dipl\.-(?:ing|kfm|wirt\.-ing|betriebsw)\.?(?:\s*\([^)]*\))?|dr\.(?:-ing\.)?|prof\.|mag\.|ing\.)\s+)+/iu,'').trim();
+    return /^\p{Lu}[\p{L}’'-]+(?:\s+\p{Lu}[\p{L}’'-]+){1,3}$/u.test(name)&&hasFullBuyerName(name)&&!isNonPersonBuyerHeading(name)&&!/\b(?:GmbH|AG|KG|UG|mbH|Holding|Verwaltungs|Gesellschaft|Straße|Strasse|Amtsgericht|Registergericht|Vertrieb|Einkauf|Verkauf|Technik|Abteilung|Bereich|Niederlassung|Standort|Verwaltung|Produktion|Montage|Service|Nord|Süd|Ost|West)\b/iu.test(name)?name:'';};
+   const listOf=value=>{const parts=String(value||'').split(/\s*[,;]\s*|\s+(?:und|and|sowie)\s+|\s+&\s+/iu).map(s=>s.trim()).filter(Boolean);const names=parts.map(person);return parts.length&&parts.length<=6&&names.every(Boolean)?names:[];};
+   const lines=body.split(/\r?\n/).map(line=>clean(line.replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|\*\*/g,''))).filter(Boolean);
+   const people=[],seen=new Set();
+   const add=(name,title,quote)=>{const key=name.toLowerCase();if(seen.has(key))return;seen.add(key);
+    // "GF" is the German short form for Geschäftsführer (ista-maschinenbau.de/impressum, 22 Dec 2026).
+    const label=/^(?:geschäftsführung|gf)$/i.test(title)?'Geschäftsführer':title.replace(/\s+/g,' ');
+    people.push({name,publicName:name,title:label.charAt(0).toUpperCase()+label.slice(1),roleSourceQuote:quote.slice(0,300),id:'public-'+slug(url+'|'+key),organization:candidate.company,publicNameUrl:url,identitySource:'public',identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff'});};
+   for(let index=0;index<lines.length&&people.length<8;index++){
+    const line=lines[index],next=lines[index+1]||'';
+    const labelled=line.match(role);
+    if(labelled){
+     const value=labelled[2].replace(/^[:\s]+/,'');
+     const names=listOf(value||next);
+     if(names.length){
+      for(const name of names)add(name,labelled[1],value?line:line+' '+next);
+      // A plural label ("Vertreten durch die Geschäftsführer Andreas Pinkert" / "Tobias Lindner" / "Kontakt …",
+      // imsberlin.com/impressum, 22 Dec 2026) continues on the next line only when a contact line closes the list.
+      if(value&&/\bdie\s+\p{L}+/iu.test(line.slice(0,line.length-value.length))&&person(next)&&/^(?:kontakt|telefon|tel\.?|e-mail|telefax|fax|registergericht|handelsregister|anschrift)\b/i.test(lines[index+2]||''))
+       add(person(next),labelled[1],line+' '+next);
+      continue;
+     }
+     const paired=(value||next).match(pair);if(paired&&person(paired[1]))add(person(paired[1]),paired[2],value?line:line+' '+next);
+     continue;
+    }
+    const represented=line.match(representedBy);
+    if(represented){
+     // "Vertreten durch:" names a person only with a role beside the name: "Guido Holtkamp, Geschäftsführer".
+     for(const candidateLine of [represented[1],next,lines[index+2]||''].filter(Boolean).slice(0,2)){
+      const paired=candidateLine.match(pair);if(paired&&person(paired[1])){add(person(paired[1]),paired[2],line+' '+candidateLine);}
+     }
+    }
+   }
+   return people;
+  }
   // Some Swedish sites put a mail icon next to a heading and repeat
   // the named mailbox under the role. Strip only that redundant label,
   // never infer an address or carry a channel across staff cards.
@@ -4079,14 +4144,14 @@
     const nameValid=name=>hasFullBuyerName(name)&&/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}(?![ \t]*$)[\p{L}’'.-]*){0,3}[ \t]+\p{Lu}[\p{L}’'.-]+$/u.test(name)&&!/(?:contact|relations|president|manager|officer|director|group|board|organization|management|team|privacy|sustainability|media|governance|business)/i.test(name)&&!SECTION_HEADING_WORD.test(name);
     // A Nordic role word still needs a role's shape: without the brackets a homepage sentence that ends in
     // "projektering." became a person under its own heading ("VI BYGGER I HELE LANDET", vesti-olsen.dk, live 10 Dec 2026).
-    const roleValid=role=>staffRoleShape(role)&&(namedStaffRole(role)&&/\b(?:CEO|CFO|COO|CTO|CIO|CMO|CHRO)\b|president|officer|manager|director|chief|head|engineer|owner|founder|partner|consultant|specialist|chef|direktör|direktør|værkfører|projektled(?:er|else)|vadītāj/i.test(role)||NORDIC_STAFF_ROLE.test(role));
+    const roleValid=role=>staffRoleShape(role)&&(namedStaffRole(role)&&/\b(?:CEO|CFO|COO|CTO|CIO|CMO|CHRO)\b|president|officer|manager|director|chief|head|engineer|owner|founder|partner|consultant|specialist|chef|direktör|direktør|værkfører|projektled(?:er|else)|vadītāj/i.test(role)||NORDIC_STAFF_ROLE.test(role)||GERMAN_STAFF_ROLE.test(role));
     for(const row of rows){
       const url=normalizeUrl(row.url||row.metadata?.sourceURL);
       const provenance=companyContactSource(row,candidate);if(!provenance)continue;
       sourcePages.push(url);sourceEvidence.push(provenance);
       const body=withoutInlineData(decodePublishedEmailText(String(directoryHeadings(row,domain).markdown||row.content||row.text||''))).slice(0,60000);
       if(provenance.kind==='official'){
-        for(const leader of officialLeadershipInProse(body,url,candidate)){
+        for(const leader of [...officialLeadershipInProse(body,url,candidate),...legalNoticeRepresentatives(body,url,candidate)]){
           const key=leader.name.toLowerCase();
           if(!contacts.has(key))contacts.set(key,leader);
         }
@@ -4172,7 +4237,9 @@
         const block=lines.slice(card.index,end).join('\n').slice(0,1200),emails=[...new Set((block.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(value=>value.toLowerCase()))];
         const companyChannels=emails.map(email=>addChannel(email,card.name,card.name+' '+card.title+' '+block)).filter(Boolean);
         const phoneText=block.split('\n').filter(line=>!/reception|switchboard|general (?:enquiries|contact)|head\s*office/i.test(line)).join('\n');
-        const phoneLink=phoneText.match(/\[([^\]]*)\]\(tel:([+\d][\d(). -]*)\)/i),phone=(phoneLink?.[1]?.replace(/\(0\)/g,'').trim()||phoneLink?.[2]?.replace(/\(0\)/g,'')||phoneText.match(/\+\d[\d ().-]{7,25}/)?.[0]||phoneText.match(/(?:^|\n)\s*Tlf\.?\s*:?\s*(\d{4} \d{4})\s*(?:\n|$)/i)?.[1]||'').trim();
+        const phoneLink=phoneText.match(/\[([^\]]*)\]\(tel:([+\d][\d(). -]*)\)/i),phone=(phoneLink?.[1]?.replace(/\(0\)/g,'').trim()||phoneLink?.[2]?.replace(/\(0\)/g,'')||phoneText.match(/\+\d[\d ().-]{7,25}/)?.[0]||phoneText.match(/(?:^|\n)\s*Tlf\.?\s*:?\s*(\d{4} \d{4})\s*(?:\n|$)/i)?.[1]
+          // A German national number on its own card line, "03596 5099654" (herrmann-industriemontagen.de, 22 Dec 2026).
+          ||phoneText.match(/(?:^|\n)\s*(?:(?:Tel|Telefon|Fon|Mobil|Durchwahl)\.?\s*:?\s*)?(0\d{2,5}(?:[ /-]?\d){5,10})\s*(?:\n|$)/i)?.[1]||'').trim();
         const identity=text=>text.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z]/gi,'').toLowerCase(),nameParts=card.name.split(/\s+/).map(identity);
         const profile=[...block.matchAll(/\[([^\]]*)\]\((https?:\/\/(?:www\.)?linkedin\.com\/in\/[^\s)]+)\)/gi)].filter(match=>{let path;try{path=identity(decodeURIComponent(new URL(match[2]).pathname));}catch{return false;}return identity(match[1]).includes(nameParts[0])||nameParts.every(part=>path.includes(part));}).map(match=>normalizeLinkedInUrl(match[2])).find(Boolean)||'';
         const cardPhone=phone||card.inlinePhone||'';
@@ -4279,7 +4346,7 @@
     // Reach actionable company channels before spending the bounded pass on policy documents.
     // A staff directory is also linked as "Organization", "Employees" or "Administration" (seen live on 1 Dec 2026).
     const directoryRoute=url=>/(?:^|[\/_-])(?:staff|team|people|leadership|ledelse|medarbejdere?|employees?|ansatte|personale)(?:[/.#?_-]|$)/i.test(new URL(url).pathname);
-    const priority=url=>peopleFirst&&official(url)&&directoryRoute(url)?-2:peopleFirst&&(/kontakt|contact|team|ledelse|medarbejder|management|leadership|employees?|ansatte|personale|organi[sz]ation|administration/i.test(url)||/\/(?:about(?:-us)?|om-oss?)\/?$/i.test(new URL(url).pathname))?-1:/invoice|invoicing|payment|accounting|\/finance\//i.test(url)?0:/\.pdf(?:$|\?)/i.test(url)?4:/contact|kontakt|get-in-touch|supplier|procurement|privacy/i.test(url)?1:companyPublicationUrl(url,candidate)?2:/management|leadership|team|investor/i.test(url)?3:5;
+    const priority=url=>peopleFirst&&official(url)&&directoryRoute(url)?-2:peopleFirst&&official(url)&&legalNoticePath(new URL(url).pathname)?-1:peopleFirst&&(/kontakt|contact|team|ledelse|medarbejder|management|leadership|employees?|ansatte|personale|organi[sz]ation|administration/i.test(url)||/\/(?:about(?:-us)?|om-oss?)\/?$/i.test(new URL(url).pathname))?-1:/invoice|invoicing|payment|accounting|\/finance\//i.test(url)?0:/\.pdf(?:$|\?)/i.test(url)?4:/contact|kontakt|get-in-touch|supplier|procurement|privacy/i.test(url)?1:companyPublicationUrl(url,candidate)?2:/management|leadership|team|investor/i.test(url)?3:5;
     const legacyArchive=previous?.research&&previous.research.status!=='complete'&&previous.research.discoveryScope!==policy.scopeVersion;
     const financialArchive=(url,label='')=>{const u=new URL(url);return (/annual[-_ ]?report|interim[-_ ]?report|quarterly[-_ ]?report|financial[-_ ]?report|year[-_ ]?end[-_ ]?report|årsredovisning|arsredovisning|%c3%a5rsredovisning|del[aå]rsrapport|kvartalsrapport|q[1-4][-_ ]*20\d{2}|20\d{2}[-_ ]*q[1-4]/i.test(u.pathname+' '+label)||u.searchParams.has('year')||u.searchParams.has('y')||/investor|financial|report/i.test(u.pathname)&&/reports?(?:[-/]|$)/i.test(u.pathname))&&!/contact|kontakt|supplier|procurement|invoice|e-mail|email|phone|e-post/i.test(label);};
     const contactIntent=/\b(?:contacts?|kontakt(?:er)?|get[- ]in[- ]touch|teams?|people|staff|management|leadership|ledning|ledelse|medarbejdere?|employees?|ansatte|personale|organi[sz]ation(?:en)?|administration(?:en)?|direktion|suppliers?|procurement|inkop|privacy|invoices?|invoicing|payments?|accounting|e-mails?|emails?|phones?|e-post)\b/i;
@@ -4313,7 +4380,10 @@
         const localStaff=scoutWindow&&official(link.url)&&/\/(?:tilsette|medarbeidere|medarbeidarar|kontaktpersoner|kontaktpersonar|(?:vare|vaare)-ansatte)\/?$/i.test(u.pathname);
         const localBuying=scoutWindow&&/^(?:germany|deutschland|de)$/i.test(candidate.market)&&official(link.url)&&
           !u.search&&!u.hash&&/\/(?:einkauf|beschaffung|ansprechpartner|ansprechpersonen|kontakt-neu|mitarbeiter)(?:\.php|\.html?)?\/?$/i.test(u.pathname);
-        if(!localStaff&&!localBuying&&!contactNavigation(link.url,link.label))continue;
+        // A German legal notice must name the managing directors (§ 5 DDG). ISTA's (ista-maschinenbau.de, 22 Dec 2026)
+        // was never read because no contact route covered it.
+        const legalNotice=official(link.url)&&!u.search&&legalNoticePath(u.pathname);
+        if(!localStaff&&!localBuying&&!legalNotice&&!contactNavigation(link.url,link.label))continue;
         if(official(link.url))add(link.url);
         else if(contactDestination(link.url,link.label))add(link.url,{url:link.url,kind:'company_linked',linkedFrom:row.url,linkQuote:'['+(link.label||'Company-linked document')+']('+link.url+')'});
       }
@@ -4353,7 +4423,8 @@
         const home=new URL(candidate.website||'https://'+domain+'/'),locale=/^\/([a-z]{2})\//i.exec(home.pathname)?.[1]?.toLowerCase();
         const danish=locale==='da'||!locale&&(domain.endsWith('.dk')||/^(Denmark|Danmark)$/i.test(candidate.market));
         const prefix=locale?'/'+locale+'/':'/';
-        for(const path of danish?['kontakt/','om-os/']:['contact/','about-us/'])add(new URL(prefix+path,home).href);
+        const german=locale==='de'||!locale&&(/\.(?:de|at)$/.test(domain)||/^(Germany|Deutschland|Austria|Österreich)$/i.test(candidate.market));
+        for(const path of danish?['kontakt/','om-os/']:german?['kontakt','impressum']:['contact/','about-us/'])add(new URL(prefix+path,home).href);
       }
       if(peopleFirst){
         const peoplePages=[...queue.values()].filter(entry=>entry.priority<0&&!attempted.has(canonicalBuyerSource(entry.url))).sort((a,b)=>a.priority-b.priority).slice(0,policy.concurrency);

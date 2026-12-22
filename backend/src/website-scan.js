@@ -25,6 +25,40 @@ function groundedHomepage(page){
  return null;
 }
 
+// A homepage title is often a slogan ("Industriebau & Stahlbau vom Profi", lg-industriebau.de) or a name with a
+// tagline ("Holtkamp Stahlkonstruktionen: Stahlbau, Hallenbau und Spezialbau"); both became the CRM company name
+// on 22 Dec 2026 and every later name search (Apollo, LinkedIn) used it. The legal name the page itself publishes
+// ("Holtkamp Stahlkonstruktionen GmbH") is preferred when its words match the site's own domain.
+const LEGAL_SUFFIX=String.raw`(?:GmbH\s*&\s*Co\.\s*KG|GmbH|gGmbH|AG|SE|KGaA|KG|OHG|UG(?:\s*\(haftungsbeschränkt\))?|A\/S|ApS|AB|ASA|AS|Oy|Oyj|Ltd\.?|Limited|SIA|UAB|OÜ|B\.V\.|N\.V\.|S\.A\.|Sp\. z o\.o\.)`;
+export function legalCompanyName(text,domain){
+ const label=String(domain||'').toLowerCase().replace(/^www\./,'').split('.')[0];
+ const compact=s=>s.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+ // The domain's first word is its distinguishing name ("mueller" in mueller-stahlbau.de); a shared trade word
+ // ("stahlbau") would admit a partner such as "Schmidt Stahlbau GmbH" named on the same page (Codex, PR 1384).
+ const site=compact(label),lead=compact(label.split('-')[0]);
+ if(!site)return '';
+ // A name stays on one line: navigation above it ("Home\nKontakt\nHoltkamp …") is not part of it (Codex, PR 1384).
+ const pattern=new RegExp(String.raw`((?:[\p{Lu}0-9][\p{L}0-9&.'’-]*-?[ \t]+){1,5})(${LEGAL_SUFFIX})(?=[\s,.;)\]*]|$)`,'gu');
+ const plain=String(text||'').slice(0,40000).replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/\*\*/g,' ').replace(/(\p{Ll})-\s+(\p{Ll})/gu,'$1$2').replace(/[ \t]+/g,' ');
+ const counts=new Map();
+ for(const match of plain.matchAll(pattern)){
+  let words=match[1].trim().split(/\s+/);
+  // A sentence ends before the name: "… und Montage. LG Industriebauservice GmbH". A short abbreviation ("Ed.") does not end one.
+  const cut=words.findLastIndex(w=>/[.:;!?]$/.test(w)&&w.replace(/[^\p{L}]/gu,'').length>3);
+  if(cut>=0)words=words.slice(cut+1);
+  // Drop leading words until the rest matches the domain ("Seit 1974 bietet die Holtkamp …" keeps "Holtkamp …").
+  for(let i=0;i<words.length;i++){
+   const base=words.slice(i).join(' ');
+   if(base.length<2||/^\d/.test(words[i])||/^(?:Die|Der|Das|The|Copyright|Alle|All|Von|By|Firma)$/i.test(words[i]))continue;
+   const key=compact(base);
+   if(!(key===site||key.startsWith(site)||site.startsWith(key)&&key.length>=4||lead.length>=3&&key.includes(lead)))continue;
+   const name=(base+' '+match[2]).replace(/\s+/g,' ').trim();
+   counts.set(name,(counts.get(name)||0)+1);break;
+  }
+ }
+ return [...counts].sort((a,b)=>b[1]-a[1]||a[0].length-b[0].length)[0]?.[0]||'';
+}
+
 export async function scanWebsite(request,env,context,body){
  const url=S.safeUrl(body.url),domain=S.domain(url);
  if(!url)throw contactError('Enter a public website URL.',400);
@@ -114,9 +148,15 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh}){
  const evidence=scout?{scout:raw.scout}:scoutFallback?{scoutFallback}:{};
  if(!single){await guard();return {...evidence,url,rows,notice,fitAllowed:metered};}
  const row=rows[0];
- if(known&&!S.assessIdentity({name:known.company_name},page).verified)throw contactError('This domain is saved under '+known.company_name+'. Review the company identity in CRM.');
+ const legal=legalCompanyName(page.text,domain);
+ // A name taken from the page title gives way to the legal name the same page publishes. A CRM record that an
+ // earlier scan named after this title is renamed the same way; a name someone typed or saved elsewhere is kept.
+ const titled=name=>Boolean(name)&&page.title.toLowerCase().includes(String(name).toLowerCase())&&!/\b(?:GmbH|AG|A\/S|ApS|AB|AS|Ltd|SIA|Oy)\b/.test(name);
+ if(legal&&titled(row.name))row.name=legal;
+ const renameKnown=known&&legal&&known.source==='website_scan'&&titled(known.company_name)&&known.company_name!==legal;
+ if(known&&!renameKnown&&!S.assessIdentity({name:known.company_name},page).verified)throw contactError('This domain is saved under '+known.company_name+'. Review the company identity in CRM.');
  await guard();
- const company=known||(await upsertCrmCompany(env.DB,scope,{company_name:row.name,website:actual,domain,source:'website_scan'})).company;
+ const company=(!renameKnown&&known)||(await upsertCrmCompany(env.DB,scope,{company_name:row.name,website:actual,domain,source:'website_scan'})).company;
  if(['suppressed','archived'].includes(company.lifecycle_status))throw contactError('Review the company’s CRM status before starting contact research.');
  Object.assign(row,{officialText:page.text.slice(0,4500),name:company.company_name,crmId:company.id,website:actual,identityUrl:actual,identityEvidence:page.title,identityStatus:'verified'});
  // Step 2 summary: business, model, size, HQ and ownership, each quoted from a checked source. Best effort: a

@@ -95,3 +95,29 @@ test('v2 reads a local contact link and uses configured Scrapling before metered
  assert.deepEqual(await (await f.scan()).json(),data);
  assert.equal(f.calls.filter(u=>u.includes('reader.example')).length,1);
 });
+// Live, 22 Dec 2026: lg-industriebau.de was saved as "Industriebau & Stahlbau vom Profi" and
+// holtkamp-stahlkonstruktionen.de as "Holtkamp Stahlkonstruktionen: Stahlbau, …" (page titles), and every later
+// Apollo/LinkedIn name search used them. The legal name the page publishes wins over a title, and a CRM record an
+// earlier scan named after that title is renamed; a name someone saved by hand is kept.
+test('a scan names the company by the legal name its page publishes, not by a title slogan',async t=>{
+ const site='https://www.lg-industriebau.de/';
+ const page=()=>new Response('<html><title>Industriebau & Stahlbau vom Profi</title><body><p>Industriebau & Stahlbau vom Profi: Hallen, Stahlbau und Montage.</p><p><b>LG Industrie- bauservice GmbH</b><br>Mendelstr. 4</p></body></html>',{headers:{'content-type':'text/html'}});
+ const f=await setup(t,u=>u.hostname==='www.lg-industriebau.de'?page():null);
+ const name=()=>f.DB.raw.prepare("SELECT company_name FROM crm_companies WHERE normalized_domain='lg-industriebau.de'").get()?.company_name;
+ const first=await (await f.scan(workspaceId,site,'scan-a')).json();
+ assert.equal(first.rows[0].name,'LG Industriebauservice GmbH',JSON.stringify(first).slice(0,400));
+ assert.equal(name(),'LG Industriebauservice GmbH');
+ f.DB.raw.prepare("UPDATE crm_companies SET company_name='Industriebau & Stahlbau vom Profi' WHERE normalized_domain='lg-industriebau.de'").run();
+ assert.equal((await (await f.scan(workspaceId,site,'scan-b')).json()).rows[0].name,'LG Industriebauservice GmbH');
+ assert.equal(name(),'LG Industriebauservice GmbH','a title name from an earlier scan is replaced');
+ f.DB.raw.prepare("UPDATE crm_companies SET company_name='Industriebau & Stahlbau vom Profi',source='manual' WHERE normalized_domain='lg-industriebau.de'").run();
+ await f.scan(workspaceId,site,'scan-c');
+ assert.equal(name(),'Industriebau & Stahlbau vom Profi','a name saved by hand is never renamed');
+});
+// Codex review of PR 1384: a partner sharing a trade word, and navigation lines above the name, never become the name.
+test('the legal name needs the domain’s own name and stays on one line',async()=>{
+ const {legalCompanyName}=await import('../src/website-scan.js');
+ assert.equal(legalCompanyName('Müller Stahlbau GmbH\nunser Partner: Schmidt Stahlbau GmbH\nmehr über Schmidt Stahlbau GmbH','mueller-stahlbau.de'),'Müller Stahlbau GmbH');
+ assert.equal(legalCompanyName('Home\nKontakt\nHoltkamp Stahlkonstruktionen GmbH','holtkamp-stahlkonstruktionen.de'),'Holtkamp Stahlkonstruktionen GmbH');
+ assert.equal(legalCompanyName('Impressum\nEd. Züblin AG\nAlbstadtweg 3','zueblin.de'),'Ed. Züblin AG');
+});

@@ -20,11 +20,12 @@ async function fullResearch(t,{ownHangs,thirdPartyHangs=0}){
  f.payload.discovery.selectedProspects=[candidate];
  await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:1,payload:f.payload});
  const page=url=>({url,title:candidate.company,markdown:'# '+candidate.company+'\n'+candidate.company+' designs and manufactures industrial products.\n'+NAMES.map(n=>'## '+n+'\nHead of Procurement').join('\n'),links:[],metadata:{title:candidate.company,sourceURL:url,statusCode:200}});
- const calls=new Map();let thirdParty=0;
+ const calls=new Map(),budgets=[];let thirdParty=0;
  const hang=signal=>new Promise((_,reject)=>{const stop=()=>reject(Object.assign(Error('This operation was aborted'),{name:'AbortError'}));if(signal?.aborted)stop();else signal?.addEventListener('abort',stop,{once:true});});
  const services={
-  read:async(url,signal)=>{
+  read:async(url,signal,budget)=>{
    const n=(calls.get(url)||0)+1;calls.set(url,n);
+   if(url===team)budgets.push(budget);
    // The company's own team page does not answer in its first `ownHangs` dispatches: each ends only when its slice stops.
    if(url===team&&n<=ownHangs)await hang(signal);
    if(!url.includes(candidate.domain)&&++thirdParty<=thirdPartyHangs)await hang(signal);
@@ -47,11 +48,15 @@ async function fullResearch(t,{ownHangs,thirdPartyHangs=0}){
  }
  const own=q("SELECT status,attempts FROM buyer_research_tasks WHERE job_id=? AND kind='read' AND request_value=?").get(id,team);
  const retainedThirdParty=Number(q("SELECT count(*) AS n FROM buyer_research_tasks WHERE job_id=? AND kind='read' AND status='running' AND request_value NOT LIKE ?").get(id,'https://'+candidate.domain+'%').n);
- return {last,own,ownCalls:calls.get(team)||0,retainedThirdParty};
+ return {last,own,ownCalls:calls.get(team)||0,retainedThirdParty,budgets};
 }
 
 test('a read of the company\'s own page that a slice cut off is sent once more and completes',async t=>{
  const run=await fullResearch(t,{ownHangs:1});
+ // Live, 22 Dec 2026: Osterholt's pages answer in 12-15 s; both reads were cut at the same 9 s Firecrawl budget.
+ // The second read is the slow-site read: Firecrawl may wait up to 30 s within what is left of the slice.
+ assert.deepEqual(run.budgets.map(b=>b?.slowRetry),[false,true]);
+ assert.equal(run.budgets[1].slowSite,true);
  assert.equal(run.ownCalls,2,'sent again exactly once');
  assert.deepEqual({...run.own},{status:'complete',attempts:2});
  assert.equal(run.last.phase,'done',JSON.stringify(run.last));

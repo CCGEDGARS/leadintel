@@ -133,6 +133,16 @@ for(const problem of ['timeout',503]){
   assert.equal(state.scoutAudit.stop,undefined);assert.equal(unresolvedScoutCharge(state),false);
  });
 }
+// Denmark list 7a96f965 (22 Dec 2026): a Firecrawl recovery search cut at 6 s stopped the whole list with a billing
+// hold, though it can cost at most its two reserved credits and no AI money.
+test('A timed-out Firecrawl search counts its two reserved credits and hands over without stopping the list',async t=>{
+ const {search,calls,state}=await fixture(t,{api:{openai:[],firecrawl:'timeout'}});
+ assert.deepEqual(await search(),[]);
+ assert.deepEqual(count(calls),['openai','firecrawl']);
+ const fc=state.scoutAudit.receipts[1];
+ assert.equal(fc.billing,'estimated');assert.equal(fc.status,'failed');assert.equal(fc.credits,2);
+ assert.equal(state.scoutAudit.stop,undefined);assert.equal(unresolvedScoutCharge(state),false);
+});
 for(const problem of [402,429]){
  test('An OpenAI quota refusal disables only the web index for this list: '+problem,async t=>{
   const {search,calls,state}=await fixture(t,{api:{openai:problem}});
@@ -164,10 +174,31 @@ for(const provider of ['firecrawl','perplexity']){
   assert.equal(state.scoutAudit.stop,'scout_spend_unknown');assert.deepEqual(count(calls),[provider]);
  });
 }
-test('Firecrawl success without the charged credit count remains unknown',async t=>{
- const {search,calls}=await fixture(t,{api:{openai:[],firecrawl:'no-credits'}});
- await assert.rejects(search(),{code:'scout_spend_unknown'});
+// 22 Dec 2026: a bounded charge no longer stops the list. The two reserved credits are the estimate.
+test('Firecrawl success without the charged credit count keeps its two reserved credits as the estimate',async t=>{
+ const {search,calls,state}=await fixture(t,{api:{openai:[],firecrawl:'no-credits'}});
+ assert.equal((await search())[0].url,direct);
  assert.deepEqual(count(calls),['openai','firecrawl']);
+ const fc=state.scoutAudit.receipts[1];
+ assert.equal(fc.billing,'estimated');assert.equal(fc.credits,2);
+ assert.equal(state.scoutAudit.stop,undefined);assert.equal(unresolvedScoutCharge(state),false);
+});
+test('A Perplexity server error keeps its reserved price as the estimate and does not stop the list',async t=>{
+ const {search,calls,state}=await fixture(t,{keys:['perplexity'],api:{perplexity:503}});
+ assert.deepEqual(await search(),[]);
+ assert.deepEqual(count(calls),['perplexity']);
+ assert.equal(state.scoutAudit.receipts[0].billing,'estimated');
+ assert.equal(state.scoutAudit.stop,undefined);assert.equal(unresolvedScoutCharge(state),false);
+});
+test('A Firecrawl page read that times out counts its one credit and hands the page back',async t=>{
+ const f=await fixture(t,{index:'openai',api:{openai:[]}});
+ await f.search();
+ f.state.scoutAudit.recoveryConsidered=true;
+ globalThis.fetch=async()=>{throw new DOMException('Simulated network timeout','TimeoutError');};
+ assert.equal(await f.route.extract(direct,AbortSignal.timeout(6000),2),null);
+ const read=f.state.scoutAudit.receipts.at(-1);
+ assert.equal(read.stage,'recovery_read');assert.equal(read.billing,'estimated');assert.equal(read.credits,1);
+ assert.equal(f.state.scoutAudit.stop,undefined);assert.equal(scoutBillingHold(f.state),'');
 });
 
 test('Reading translations are display-only and require the exact accepted source and original quote',async()=>{
