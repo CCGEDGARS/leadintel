@@ -106,3 +106,12 @@ test('an unavailable register degrades silently: the run proceeds on the plain p
  assert.ok(state.queries.length,'the planned queries still run');
  assert.ok(!['failed'].includes(state.phase),'no failure from register unavailability');
 });
+
+test('a register that refuses says how, so the market report names the refusal instead of guessing',async()=>{
+ const html=async()=>new Response('<html>blocked</html>',{status:200,headers:{'Content-Type':'text/html; charset=utf-8'}});
+ const refused=async()=>new Response('',{status:503});
+ const down=async()=>{throw new TypeError('fetch failed');};
+ assert.equal((await discoverRegisterCompanies({market:'Denmark',text:'entreprenør'},{fetch:html})).reason,'not JSON (text/html)');
+ assert.equal((await discoverRegisterCompanies({market:'Denmark',text:'entreprenør'},{fetch:refused})).reason,'HTTP 503');
+ assert.equal((await discoverRegisterCompanies({market:'Denmark',text:'entreprenør'},{fetch:down})).reason,'connection failed');
+});
