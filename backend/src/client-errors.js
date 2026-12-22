@@ -35,7 +35,7 @@ export async function handleClientErrorReport(request,env,cors,{requireMember}){
       WHERE (SELECT COUNT(*) FROM platform_errors WHERE workspace_id=? AND source='client' AND datetime(created_at)>=datetime('now','-1 hour'))<?
         AND NOT EXISTS(SELECT 1 FROM platform_errors WHERE workspace_id=? AND source='client' AND error_code=? AND message=? AND datetime(created_at)>=datetime('now',?))`)
       .bind(crypto.randomUUID(),workspaceId,code,stored,sanitizeRoutePath(route),new Date().toISOString(),workspaceId,CLIENT_ERRORS_PER_HOUR,workspaceId,code,stored,window).run();
-    await env.DB.prepare("DELETE FROM platform_errors WHERE source='client' AND datetime(created_at)<datetime('now','-30 days')").run();
+    await env.DB.prepare("DELETE FROM platform_errors WHERE workspace_id=? AND source='client' AND datetime(created_at)<datetime('now','-30 days')").bind(workspaceId).run();
   }catch{}
   return new Response(null,{status:204,headers});
 }
