@@ -26,3 +26,8 @@ test('German section headings, possessive headings and company names are not peo
  for(const name of ['Heike Lorenzat','Paul Walter','Katharina Metzner','Jan Eichholz','Jasmin Eichholz','Agata Planck','Erik Ek'])
   assert.equal(D.hasFullBuyerName(name),true,name);
 });
+
+test('people listed under another company on the same page are not this company\'s people',()=>{
+ const md='## Muttergesellschaft: Holding GmbH\n\n**Geschäftsführer:** Herr Paul Muster\n\n## Beispiel Stahlbau GmbH\n\n**Einkauf:**\n\nFrau Hanna Probe\n\n**SCHWESTER BAU GmbH**\n\n**Leiter Fertigung:** Herr Karl Werk';
+ assert.deepEqual(websiteStaffCards(page(md),input).map(p=>p.name),['Hanna Probe']);
+});

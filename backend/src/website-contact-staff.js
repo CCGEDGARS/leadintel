@@ -164,8 +164,18 @@ export function labelledSalutationContacts(page,input){
  if(page.sourceRead!==true||D.canonicalDomain(page.url)!==input.domain)return [];
  const lines=String(page.markdown||'').split(/\r?\n/).map(line=>clean(line)).filter(Boolean),found=[],seen=new Set();
  const label=line=>line.match(/^\*\*([^*:\n]{2,80}):\*\*\s*(.*)$/u)||line.match(/^\*\*([^*:\n]{2,80})\*\*:\s*(.*)$/u);
+ // A page can list a parent or sister company's people too ("## Muttergesellschaft: Holding GmbH"). The latest heading
+ // or bold line that names a legal entity sets whose people follow; another entity's people are not this company's.
+ const core=value=>clean(value).toLowerCase().replace(/^[^:]*:/,' ').replace(/(?:^|\s)(?:gmbh|mbh|ag|kg|co\.?|ug|ohg|gbr|e\.k\.|&)(?=\s|$)/gu,' ').replace(/[^\p{L}\p{N} ]/gu,' ').split(/\s+/).filter(word=>word.length>1);
+ const sameCompany=(a,b)=>{const x=core(a),y=core(b);return Boolean(x.length&&y.length)&&(x.every(word=>y.includes(word))||y.every(word=>x.includes(word)));};
+ const entity=/(?:^|\s)(?:gmbh|mbh|ag|kg|ug|ohg|gbr|e\.k\.)(?:\s*&\s*co\.?\s*kg)?\.?\s*$/iu;
+ let employer='';
  for(let i=0;i<lines.length;i++){
+  const heading=lines[i].match(/^#{1,6}\s+(.+)$/u)?.[1]||lines[i].match(/^\*\*([^*]{3,120})\*\*$/u)?.[1]||'';
+  if(/^#{1,6}\s/.test(lines[i]))employer='';
+  if(heading&&entity.test(clean(heading.replace(/\*\*/g,''))))employer=clean(heading.replace(/\*\*/g,''));
   const head=label(lines[i]);if(!head)continue;
+  if(employer&&!sameCompany(employer,input.company))continue;
   const title=clean(head[1]);
   const rest=clean(head[2].replace(/\*\*/g,''))||(lines[i+1]&&!label(lines[i+1])?clean(lines[i+1].replace(/\*\*/g,'')):'');
   const name=rest.match(SALUTATION)?.[1];
