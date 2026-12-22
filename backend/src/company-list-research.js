@@ -512,6 +512,25 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     count(page.researchTrace);return page;
     }catch(error){
     count(error.researchTrace);
+    // A first-party page the direct reader could not open (5xx such as Cloudflare 530, or its 3 s deadline) is read
+    // by the ordinary reader. Denmark list 7a96f965 (22 Dec 2026) lost Enggaard, Pihl, HNA and Saabyg this way: one
+    // deferred Firecrawl read per list, every later miss saved as "no readable evidence". A publisher's 4xx refusal
+    // stays respected and is never sent to another reader.
+    if(scoutEnabled&&error.code==='SCOUT_NO_PAGE'&&!task?.scoutExtract&&!signal?.aborted&&
+       !error.researchTrace?.some(t=>t.httpStatus>=400&&t.httpStatus<500)){
+     try{
+      const page=await (services.read?services.read(url,{signal,preferFirecrawl:true}):readPublicBuyerPage(env,row.workspace_id,url,{purpose:'company_list',signal,
+       totalTimeoutMs:15000,firecrawlTimeoutMs:12000,preferFirecrawl:true,traceUsage:true}));
+      count(page?.researchTrace);
+      const audit=s.scoutAudit;if(audit)audit.ordinaryPageReads=(audit.ordinaryPageReads||0)+1;
+      return {...page,researchTrace:[...(error.researchTrace||[]),...(page?.researchTrace||[])]};
+     }catch(cause){
+      // Missing funds or a broken key stop the list like any ordinary read (Codex P2 on #1387); an unreadable page does not.
+      if(cause?.code==='CREDIT_LIMIT'||signal?.aborted||['funds','connection'].includes(classify(cause,[],'page_read').code))throw cause;
+      count(cause?.researchTrace);
+      error.researchTrace=[...(error.researchTrace||[]),...(cause?.researchTrace||[])];
+     }
+    }
     if(scoutEnabled&&['SCOUT_SOURCE_REFUSED','SCOUT_NO_PAGE'].includes(error.code)){
      if(error.code==='SCOUT_NO_PAGE'&&!s.scoutAudit?.recoveryConsidered&&!s.scoutDeferredRead&&
         !error.researchTrace?.some(t=>t.httpStatus>=400&&t.httpStatus<500))s.scoutDeferredRead={url,origin:task?.origin,scoutReceiptId:task?.scoutReceiptId};
@@ -758,20 +777,28 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const proposed=(Array.isArray(raw.followupUrls)?raw.followupUrls:[]).flatMap(value=>{
     try{const url=M.url(new URL(value,task.url).href);return allowed.has(url)?[url]:[];}catch{return [];}
    });
+   // A refused answer that quotes a linked page it was not given (location_page_not_read and the like) names the
+   // page to read next. Denmark list 7a96f965 (22 Dec 2026): NCC, Koncepthal, Saabyg and DS Flexhal stopped on
+   // such quotes with nothing queued.
+   if(raw.excluded!==true)for(const e of [raw.identity,raw.location,raw.commercialFit,...(Array.isArray(raw.matches)?raw.matches:[])]){
+    const cited=M.url(e?.url);
+    if(cited&&allowed.has(cited)&&!pages.some(p=>sourceKey(p.url)===sourceKey(cited))&&!proposed.includes(cited))proposed.push(cited);
+   }
    // An incomplete assessment can omit the next page even when the official
    // homepage links straight to its operations and physical address.
    if(scoutEnabled&&!proposed.length&&!task.depth&&raw.excluded!==true){
     const targeted=scoutGapLink(task.url,[...(Array.isArray(raw.gaps)?raw.gaps:[]),raw.reason],allowed);
     if(targeted)proposed.push(targeted);
    }
-   if(!scoutEnabled&&!proposed.length&&!task.depth&&raw.excluded!==true){
+   // Scout falls back to the same about and contact pages as the ordinary route when it found no targeted link.
+   if(!proposed.length&&!task.depth&&raw.excluded!==true){
     const internal=[...allowed].filter(url=>M.domain(url)===M.domain(task.url)&&!pages.some(p=>sourceKey(p.url)===sourceKey(url)));
     for(const section of [/(?:^|\/)(?:about(?:-us)?|om-os|om-oss|products?|services?|capabilities|leistungen)(?:\/|$)/i,/(?:^|\/)(?:contact(?:-us)?|kontakt(?:-os)?|locations|standorte)(?:\/|$)/i]){
      const link=internal.find(url=>section.test(new URL(url).pathname));
      if(link)proposed.push(link);
     }
    }
-   for(const url of new Set(proposed.slice(0,scoutEnabled?1:3))){
+   for(const url of new Set(proposed.slice(0,scoutEnabled?2:3))){
     const key=comparisonKey(url);
     if(!allowed.has(url)||pages.some(p=>comparisonKey(p.url)===key))continue;
     // A search may already have queued the linked page as a standalone hit.
@@ -872,10 +899,12 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const seeds=industrySeeds(recovery);
    if(recovery)delete s.scoutStandardPending;
    const unique=newQueries(plan,recovery?[...s.queries,...seeds]:s.queries);
-   // A single publisher-focused recovery, never a second paid directory sweep.
+   // Scout's own queries are spent: the ordinary planner's queries run in full while the list is below target
+   // (Edgars, 22 Dec 2026: Scout first, the ordinary route steps in when Scout runs dry). Denmark list 7a96f965
+   // stopped at 21/30 with $2.57 unspent because this branch kept one query per round and none after recovery.
+   // The paid directory recovery read itself stays single (scoutAudit.recoveryConsidered in scout-discovery.js).
    if(scoutEnabled&&s.scoutFirstQueries?.length){
     const a=s.scoutAudit;
-    if(a?.recoveryConsidered)return [];
     if(a&&recovery){
      const repeated=plan.queries.filter(q=>s.queries.some(old=>clean(old,350).toLowerCase()===clean(q,350).toLowerCase()));
      for(const _ of repeated.slice(0,8))a.skips.push({operation:s.operations,reason:'duplicate_query'});
@@ -885,7 +914,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      if(local.length)a.localRecoveryPlan=true;
      return local;
     }
-    return unique.slice(0,1);
+    return unique;
    }
    return [...seeds,...unique];
   };

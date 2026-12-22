@@ -683,6 +683,14 @@ sqliteTest('Scout recovers a thin public page with the configured Firecrawl fall
   assert.deepEqual(p.researchTrace.filter(e=>e.provider==='firecrawl'),[{provider:'firecrawl',operation:'extract',status:'succeeded',results:1,sent:true,reportedCredits:2}]);}
  finally{globalThis.fetch=old;}
 });
+// Codex P2 on #1387: a Scout list's ordinary fallback read keeps its dispatch and credits in the trace.
+sqliteTest('an ordinary Firecrawl read asked to trace usage records dispatch and reported credits',async()=>{
+ const {env}=await fixture();await connectFirecrawl(env);const old=globalThis.fetch,url='https://company.example/kontakt';
+ globalThis.fetch=async input=>{assert.match(String(input),/^https:\/\/api.firecrawl.dev\//u);return Response.json({success:true,creditsUsed:1,data:{markdown:'The steel hall contractor publishes its address and contact people on this page.',metadata:{sourceURL:url}}});};
+ try{const p=await readPublicBuyerPage(env,'w1',url,{preferFirecrawl:true,traceUsage:true});
+  assert.deepEqual(p.researchTrace.filter(e=>e.provider==='firecrawl'),[{provider:'firecrawl',operation:'extract',status:'succeeded',results:1,sent:true,reportedCredits:1}]);}
+ finally{globalThis.fetch=old;}
+});
 sqliteTest('Scout respects explicit publisher refusals and does not dispatch a fallback',async()=>{
  const {env}=await fixture();await connectFirecrawl(env);const old=globalThis.fetch,calls=[];
  const url='https://company.example/factory';
