@@ -486,7 +486,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   };
   const proofEligible=task=>scoutEnabled&&task?.scoutPriorityProof===true&&scoutReadHosts.size>=3&&
    scoutReadHosts.size-(s.scoutProofAtPublishers??0)>=2&&!(s.scoutProofHosts||[]).includes(M.domain(task.url));
-  const readCompanyPage=async(url,signal,task)=>{
+  const readCompanyPageOnce=async(url,signal,task)=>{
    if(scoutEnabled){scoutObservation(s,task,'reads');if(task?.depth)scoutObservation(s,task,'linkedReads');}
    if(proofEligible(task)){
    s.scoutProofAtPublishers=scoutReadHosts.size;
@@ -538,6 +538,35 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     }
     throw error;
    }
+  };
+  // A bare company domain whose origin is down while its www host serves the site. Denmark lists f7cb4b50 (14 Dec),
+  // 7a96f965 and ea978e76 (22 Dec) read https://enggaard.dk/ and hna-entreprise.dk: Cloudflare 530 from the direct
+  // reader, an error page from Firecrawl, every run. The same day's old-route list read https://www.enggaard.dk/ at the
+  // first try. One retry on the www host, only after an origin error (520-530) or a network failure and no success;
+  // a publisher's 4xx refusal is never retried elsewhere.
+  const originDown=trace=>Array.isArray(trace)&&!trace.some(t=>t?.status==='succeeded')&&
+   !trace.some(t=>t?.httpStatus>=400&&t?.httpStatus<500)&&trace.some(t=>t?.httpStatus>=520&&t?.httpStatus<=530||t?.failureKind==='network');
+  const wwwHost=url=>{try{const u=new URL(url);if(/^www\./i.test(u.hostname)||u.hostname.split('.').length!==2)return '';u.hostname='www.'+u.hostname;return u.href;}catch{return '';}};
+  const pageText=raw=>{const p=raw?.data||raw;return String(p?.markdown||p?.text||p?.content||'').trim();};
+  const stopsList=error=>!!error&&(error.code==='CREDIT_LIMIT'||['funds','connection'].includes(classify(error,[],'page_read').code));
+  const readCompanyPage=async(url,signal,task)=>{
+   let page,failure;
+   try{page=await readCompanyPageOnce(url,signal,task);}catch(error){failure=error;}
+   const empty=failure||pageText(page).length<40;
+   const alternate=empty&&!signal?.aborted&&!stopsList(failure)&&!discoveryDocument(url)&&
+    originDown(failure?failure.researchTrace:page?.researchTrace)&&wwwHost(url);
+   if(!alternate){if(failure)throw failure;return page;}
+   const earlier=(failure?failure.researchTrace:page?.researchTrace)||[];
+   // Every attempt keeps its receipt, the unsuccessful www retry included (Codex P2 on #1391).
+   const keep=trace=>{const all=[...earlier,...(trace||[])];if(failure){failure.researchTrace=all;throw failure;}return {...page,researchTrace:all};};
+   let next;
+   try{next=await readCompanyPageOnce(alternate,signal,task);}
+   catch(error){
+    if(signal?.aborted||stopsList(error)){error.researchTrace=[...earlier,...(error.researchTrace||[])];throw error;}
+    return keep(error?.researchTrace);
+   }
+   if(pageText(next).length<40)return keep(next?.researchTrace);
+   return {...next,researchTrace:[...earlier,...(next?.researchTrace||[])]};
   };
   // A reasoning call the provider refused keeps who refused, the HTTP status and the provider's own code on its receipt.
   const refused=(r,e)=>{const seen=refusal(e);if(!seen.id)return;if(!r.provider)r.provider=seen.id;if(seen.status)r.http=seen.status;if(seen.code)r.providerCode=seen.code;};
@@ -704,6 +733,20 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    if(prompt.stage==='review'&&!['pass','needs_evidence','reject'].includes(value.decision))throw unusable('review_without_decision');
    return value;
   };
+  // A register entry tied to the company by its printed number or its own domain that is no longer active (bankrupt,
+  // dissolved, ceased) is not a prospect. Denmark trial 2 (ea978e76, 22 Dec 2026) kept CPH Steel A/S at 82 although
+  // the company went bankrupt on 5 Aug 2026: lists without size or industry targets never asked the register.
+  // Only an entry whose legal name or registered website is the company's own may remove it; a name-only match, a
+  // printed agency or parent number, or an unreachable register never does.
+  const closedRegister=facts=>facts?.status==='found'&&facts.active===false&&
+   facts.ownerConfirmed===true?
+   'The business register lists '+clean(facts.name||'this company',180)+(facts.id?' ('+clean(facts.registry,40)+' '+clean(facts.id,40)+')':'')+' as '+(clean(facts.statusLabel,80)||'not active')+'.':'';
+  // 22 Dec 2026, the owner: checking official registers is mandatory. A list without size or industry targets still
+  // shows what the register said for each kept company, and says so plainly when the register could not answer.
+  const withRegister=(candidate,facts)=>candidate?.target?candidate:{...candidate,register:facts?.status==='found'?
+   {status:'found',registry:clean(facts.registry,40),id:clean(facts.id,40),name:clean(facts.name,180),city:clean(facts.city,120),statusLabel:clean(facts.statusLabel,80),active:facts.active!==false,ownerConfirmed:facts.ownerConfirmed===true}:
+   {status:['not_found','ambiguous'].includes(facts?.status)?facts.status:'unavailable',registry:registryMarket(candidate?.market)==='DK'?'DK-CVR':clean(registryMarket(candidate?.market),40)}};
+  const registerDue=task=>task.candidate&&!task.registerChecked&&(criteria.target||registryMarket(task.candidate.market));
   async function registerFacts(candidate,pages,signal){
    let facts;
    try{facts=await (services.registry||lookupCompanyFacts)({market:candidate.market,company:candidate.company,website:candidate.website,pages:pages.map(p=>({url:p.url,text:p.text}))},{signal});}
@@ -1057,14 +1100,15 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     }
     const pages=[...(task.context||[]),task.page];
     if(task.candidate&&rejectNamed(task,task.candidate)){save();return;}
-    if(task.candidate&&criteria.target&&!task.registerChecked){
+    if(registerDue(task)){
      const candidate=task.candidate;
      const facts=await laneOperation(lane,'register_check',candidate.company,signal=>registerFacts(candidate,pages,signal));
-     const outcome=M.targetOutcome(candidate,facts,criteria);
-     if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence');
+     const outcome=M.targetOutcome(candidate,facts,criteria),closed=closedRegister(facts);
+     if(closed)finishTask(task,closed,'rejected','register_inactive');
+     else if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence');
      else if(outcome.excluded)finishTask(task,outcome.reason,'rejected');
      else if(keptElsewhere(outcome.candidate))finishTask(task,'The register names a company this list already holds.','resolved','same_register_entry');
-     else{task.candidate=outcome.candidate;task.registerChecked=true;}
+     else{task.candidate=withRegister(outcome.candidate,facts);task.registerChecked=true;}
     }else if(task.candidate&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
      await checkProjectFacts(task,pages,(kind,target,fn)=>laneOperation(lane,kind,target,fn));
     }else if(task.candidate){
@@ -1296,16 +1340,17 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       // pretend page by concatenating model-selected quotes or invented dates.
       const pages=[...(task.context||[]),task.page];
       if(task.candidate&&rejectNamed(task,task.candidate)){await checkpoint();continue;}
-      if(task.candidate&&strict&&criteria.target&&!task.registerChecked){
+      if(strict&&registerDue(task)){
        // One register check per assessed company, before the paid evidence review.
        // An unreachable register keeps the company with every check unknown.
        const candidate=task.candidate;
        const facts=await operation('register_check',candidate.company,signal=>registerFacts(candidate,pages,signal));
-       const outcome=M.targetOutcome(candidate,facts,criteria);
-       if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence');
+       const outcome=M.targetOutcome(candidate,facts,criteria),closed=closedRegister(facts);
+       if(closed)finishTask(task,closed,'rejected','register_inactive');
+       else if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence');
      else if(outcome.excluded)finishTask(task,outcome.reason,'rejected');
        else if(keptElsewhere(outcome.candidate))finishTask(task,'The register names a company this list already holds.','resolved','same_register_entry');
-       else{task.candidate=outcome.candidate;task.registerChecked=true;s.reason='Reviewing source evidence before counting a match';}
+       else{task.candidate=withRegister(outcome.candidate,facts);task.registerChecked=true;s.reason='Reviewing source evidence before counting a match';}
       }else if(task.candidate&&strict&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
        await checkProjectFacts(task,pages,operation);
       }else if(task.candidate&&strict){

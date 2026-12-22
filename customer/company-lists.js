@@ -467,6 +467,14 @@
    add('criteria','Your size, turnover and industry criteria checked',open.length?'gap':'pass',open.length?'Not confirmed: '+open.map(c=>(TARGET_LABELS[c.key]||c.key)+' — '+clean(c.detail,120)).join('; '):'All criteria confirmed from the register or the company’s own figures.');
    const reg=row.target.register;
    add('register','Company identity in the business register',reg?.id?'pass':'gap',reg?.id?[reg.registry,reg.id,reg.name].filter(Boolean).join(' · '):'Register identity not confirmed — check the company name before contacting buyers.');
+  }else if(row.register&&typeof row.register==='object'){
+   // Lists without size or industry targets still carry the register answer (22 Dec 2026: registers are mandatory).
+   // A register entry passes only when it is confirmed as the company's own (an agency's or parent's printed number is not).
+   const reg=row.register,found=reg.status==='found'&&reg.id,own=found&&reg.ownerConfirmed===true;
+   add('register','Company identity in the business register',own?'pass':'gap',own?[reg.registry,reg.id,reg.name,reg.statusLabel].filter(Boolean).join(' · '):
+    found?'Register entry '+[reg.registry,reg.id,reg.name].filter(Boolean).join(' · ')+' is not confirmed as this company’s own — check the company name before contacting buyers.':
+    reg.status==='unavailable'?'The business register could not be reached during this search — check the company there before contacting buyers.':
+    'Register identity not confirmed — check the company name before contacting buyers.');
   }
   const passed=items.filter(i=>i.status==='pass').length,missing=items.filter(i=>i.status==='gap');
   return {version:HANDOFF_VERSION,items,passed,total:items.length,status:missing.length?'thin':'complete',summary:missing.length?passed+' of '+items.length+' brief checks pass · missing '+missing.map(i=>HANDOFF_SHORT[i.key]).join(', '):'Complete brief · all '+items.length+' checks pass'};
