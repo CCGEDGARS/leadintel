@@ -14,6 +14,15 @@ function failureCause(error){
 // before any JSON. The answer is ~20 tokens; reasoning is kept low/off and the allowance leaves room for it.
 export const PLAN_OUTPUT_TOKENS=1200;
 
+// The answer is one JSON object; models sometimes wrap it in a code fence or a sentence.
+export function planAnswer(result){
+ const text=String(result?.text||result?.output_text||'').replace(/```(?:json)?/gi,'').trim();
+ try{return JSON.parse(text);}catch{}
+ const start=text.indexOf('{'),end=text.lastIndexOf('}');
+ if(start<0||end<=start)return null;
+ try{return JSON.parse(text.slice(start,end+1));}catch{return null;}
+}
+
 // The reasoning engine selects from the job's own company-scoped questions. It
 // cannot grant contact permissions, call providers or supply a verified fact.
 export async function planBuyerSearch(env,workspaceId,{candidate,profile,queries,pages,signal}){
@@ -21,7 +30,7 @@ export async function planBuyerSearch(env,workspaceId,{candidate,profile,queries
  const shortlist=globalThis.LeadIntelDiscovery.rankedBuyerShortlist(candidate.people||[],profile,candidate);
  const shortfall=shortlist.priorityIds.length<4;
  const fallback={queries:queries.slice(0,3),findMorePeople:shortfall,provider:'rules'};
- if(!engine)return fallback;
+ if(!engine)return {...fallback,unavailable:'no AI engine connected'};
  const brief={...(profile.campaignRequirements?{campaignRequirements:profile.campaignRequirements}:{}),company:candidate.company,domain:candidate.domain,offer:profile.priorityOffers,roles:profile.decisionMakers,
   priorityPlacesRemaining:Math.max(0,4-shortlist.priorityIds.length),people:(candidate.people||[]).map(p=>({name:p.publicName||p.name,role:p.title,hasEmail:Boolean(p.publicEmail),hasPhone:Boolean(p.publicPhone)})),
   pages:pages.filter(p=>p.sourceRead).slice(0,15).map(p=>p.url),queries};
@@ -34,8 +43,11 @@ export async function planBuyerSearch(env,workspaceId,{candidate,profile,queries
   if(signal?.aborted)throw error;
   return {...fallback,unavailable:failureCause(error)};
  }
- let answer;try{answer=JSON.parse(String(result.text||result.output_text||'').replace(/^```(?:json)?\s*|\s*```$/gi,''));}catch{return fallback;}
- if(!Array.isArray(answer?.indices)||typeof answer.findMorePeople!=='boolean')return fallback;
+ // 22 Dec 2026: after the token fix the plan still fell back to rules on the Kaj Bech run with no cause shown.
+ // Every fallback now names its cause, and an answer with a sentence around the JSON object is still read.
+ const answer=planAnswer(result);
+ if(!answer)return {...fallback,unavailable:'answer unreadable'};
+ if(!Array.isArray(answer.indices)||typeof answer.findMorePeople!=='boolean')return {...fallback,unavailable:'answer incomplete'};
  const indices=[...new Set(answer.indices)].filter(i=>Number.isInteger(i)&&i>=0&&i<queries.length).slice(0,3);
  return {queries:indices.map(i=>queries[i]),findMorePeople:shortfall||answer.findMorePeople,provider:engine.key.split(':')[0]};
 }
