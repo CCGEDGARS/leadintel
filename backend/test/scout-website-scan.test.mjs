@@ -114,3 +114,10 @@ test('a scan names the company by the legal name its page publishes, not by a ti
  await f.scan(workspaceId,site,'scan-c');
  assert.equal(name(),'Industriebau & Stahlbau vom Profi','a name saved by hand is never renamed');
 });
+// Codex review of PR 1384: a partner sharing a trade word, and navigation lines above the name, never become the name.
+test('the legal name needs the domain’s own name and stays on one line',async()=>{
+ const {legalCompanyName}=await import('../src/website-scan.js');
+ assert.equal(legalCompanyName('Müller Stahlbau GmbH\nunser Partner: Schmidt Stahlbau GmbH\nmehr über Schmidt Stahlbau GmbH','mueller-stahlbau.de'),'Müller Stahlbau GmbH');
+ assert.equal(legalCompanyName('Home\nKontakt\nHoltkamp Stahlkonstruktionen GmbH','holtkamp-stahlkonstruktionen.de'),'Holtkamp Stahlkonstruktionen GmbH');
+ assert.equal(legalCompanyName('Impressum\nEd. Züblin AG\nAlbstadtweg 3','zueblin.de'),'Ed. Züblin AG');
+});

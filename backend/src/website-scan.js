@@ -33,9 +33,12 @@ const LEGAL_SUFFIX=String.raw`(?:GmbH\s*&\s*Co\.\s*KG|GmbH|gGmbH|AG|SE|KGaA|KG|O
 export function legalCompanyName(text,domain){
  const label=String(domain||'').toLowerCase().replace(/^www\./,'').split('.')[0];
  const compact=s=>s.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
- const site=compact(label),siteWords=label.split('-').map(compact).filter(w=>w.length>=5);
+ // The domain's first word is its distinguishing name ("mueller" in mueller-stahlbau.de); a shared trade word
+ // ("stahlbau") would admit a partner such as "Schmidt Stahlbau GmbH" named on the same page (Codex, PR 1384).
+ const site=compact(label),lead=compact(label.split('-')[0]);
  if(!site)return '';
- const pattern=new RegExp(String.raw`((?:[\p{Lu}0-9][\p{L}0-9&.'’-]*-?\s+){1,5})(${LEGAL_SUFFIX})(?=[\s,.;)\]*]|$)`,'gu');
+ // A name stays on one line: navigation above it ("Home\nKontakt\nHoltkamp …") is not part of it (Codex, PR 1384).
+ const pattern=new RegExp(String.raw`((?:[\p{Lu}0-9][\p{L}0-9&.'’-]*-?[ \t]+){1,5})(${LEGAL_SUFFIX})(?=[\s,.;)\]*]|$)`,'gu');
  const plain=String(text||'').slice(0,40000).replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/\*\*/g,' ').replace(/(\p{Ll})-\s+(\p{Ll})/gu,'$1$2').replace(/[ \t]+/g,' ');
  const counts=new Map();
  for(const match of plain.matchAll(pattern)){
@@ -48,7 +51,7 @@ export function legalCompanyName(text,domain){
    const base=words.slice(i).join(' ');
    if(base.length<2||/^\d/.test(words[i])||/^(?:Die|Der|Das|The|Copyright|Alle|All|Von|By|Firma)$/i.test(words[i]))continue;
    const key=compact(base);
-   if(!(key===site||key.startsWith(site)||site.startsWith(key)&&key.length>=4||siteWords.some(w=>key.includes(w))))continue;
+   if(!(key===site||key.startsWith(site)||site.startsWith(key)&&key.length>=4||lead.length>=3&&key.includes(lead)))continue;
    const name=(base+' '+match[2]).replace(/\s+/g,' ').trim();
    counts.set(name,(counts.get(name)||0)+1);break;
   }
