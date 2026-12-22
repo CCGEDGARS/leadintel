@@ -1012,8 +1012,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       const value=await readCompanyPage(task.url,signal,task);
       for(const trace of value.researchTrace||[])events.push(safeEvent(trace));return value;
      });
-     const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=String(scoutEnabled?p.markdown||p.text||'':p.markdown||p.description||p.text||'').slice(0,16000);
-     if(scoutEnabled&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){recordGap(task,'Source redirected to another domain or returned no readable evidence.');drop(task);save();return;}
+     const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=String(scoutEnabled&&!task.scoutHandover?p.markdown||p.text||'':p.markdown||p.description||p.text||'').slice(0,16000);
+     if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){recordGap(task,'Source redirected to another domain or returned no readable evidence.');drop(task);save();return;}
      task.page={url:actual,text,...(scoutEnabled?scoutPublicationTitle(p,task.url,actual):{}),links:pageLinks(p,actual,text),readAt:p.extractedAt||new Date().toISOString(),receipt:{...lane.last}};
      s.phase='checking';save();return;
     }
@@ -1249,8 +1249,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
        const value=await readCompanyPage(task.url,signal,task);
        for(const trace of value.researchTrace||[])observe(trace);return value;
       });
-      const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=String(scoutEnabled?p.markdown||p.text||'':p.markdown||p.description||p.text||'').slice(0,16000);
-      if(scoutEnabled&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){recordGap(task,'Source redirected to another domain or returned no readable evidence.');s.pending.shift();await checkpoint();continue;}
+      const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=String(scoutEnabled&&!task.scoutHandover?p.markdown||p.text||'':p.markdown||p.description||p.text||'').slice(0,16000);
+      if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){recordGap(task,'Source redirected to another domain or returned no readable evidence.');s.pending.shift();await checkpoint();continue;}
       task.page={url:actual,text,...(scoutEnabled?scoutPublicationTitle(p,task.url,actual):{}),links:pageLinks(p,actual,text),readAt:p.extractedAt||new Date().toISOString(),receipt:{...lastOperation}};
       s.phase='checking';s.reason=profilePolicy?'Checking company identity, market and selected profiles':'Checking company identity, market and selected signals';await checkpoint();
      }else{

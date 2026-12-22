@@ -353,10 +353,12 @@ test('all-workspace Scout cannot borrow another customer’s search keys or spen
  assert.equal((await f.search()).length,1);
  assert.deepEqual(count(f.calls),['openai']);
 });
-for(const status of [402,429])test('an upstream Firecrawl '+status+' still blocks further dispatch',async t=>{
+for(const status of [402,429])test('an upstream Firecrawl '+status+' disables Firecrawl for this list without a list-wide hold',async t=>{
  const f=await fixture(t,{keys:['firecrawl'],api:{firecrawl:status}});
- await assert.rejects(f.search(),{code:'scout_quota'});
- assert.equal(scoutBillingHold(f.writes.at(-1)),'scout_quota');
+ assert.deepEqual(await f.search(),[]);
+ assert.equal(scoutBillingHold(f.writes.at(-1)),'');
+ assert.deepEqual(f.state.scoutAudit.down,['firecrawl']);
+ assert.deepEqual(await f.search(true,2,'another query'),[]);
  assert.equal(f.calls.length,1);
 });
 
@@ -402,7 +404,7 @@ test('Scout-first search hands a failed, exhausted or thin Scout answer to the o
   return {rows,state,events,ordinaryCalls};
  };
  const fail=code=>async()=>{throw Object.assign(Error(code),{code});};
- for(const code of ['scout_limit','scout_quota','scout_spend_unknown','scout_local_rate_limit']){
+ for(const code of ['scout_limit','scout_quota','scout_local_rate_limit']){
   const r=await run(fail(code));
   assert.deepEqual(r.rows.map(x=>x.url),ordinaryRows.map(x=>x.url));
   assert.ok(r.rows.every(x=>x.scoutHandover===code));
@@ -420,7 +422,8 @@ test('Scout-first search hands a failed, exhausted or thin Scout answer to the o
  // One remaining company is satisfied by one Scout row.
  assert.equal((await run(async()=>[{url:'https://one.example/'}],{remaining:1})).ordinaryCalls.length,0);
  // The reasoning checkpoint, changed settings and a disabled switch still stop the list.
- for(const code of ['research_spend','scout_settings','scout_disabled'])await assert.rejects(run(fail(code)),{code});
+ // An unconfirmed charge keeps its hold and is never handed over to another paid route.
+ for(const code of ['research_spend','scout_settings','scout_disabled','scout_spend_unknown'])await assert.rejects(run(fail(code)),{code});
  // Ordinary (non-Scout) searches never touch Scout.
  const plain=[];await scoutFirstSearch({scout:{search:async()=>{plain.push('scout');return [];}},ordinary:async()=>{plain.push('ordinary');return [];},state:{}})('q',{});
  assert.deepEqual(plain,['ordinary']);

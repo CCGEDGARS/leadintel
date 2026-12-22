@@ -149,6 +149,7 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
    await check(signal);
    const provider=entry.provider,web=provider==='openai',fc=provider==='firecrawl';
    if(!['openai','firecrawl','perplexity'].includes(provider))throw fail('scout_settings','Unsupported search index.');
+   if(a.down?.includes(provider)){a.skips.push({operation:receipt.id,provider,reason:'quota'});continue;}
    if(fc&&a.recoveryConsidered)break;
    if(fc)a.recoveryConsidered=true;
    const actualQuery=web&&pair&&query===seeds[0].query?combined:query;
@@ -271,14 +272,16 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
    Object.assign(r,{status:refused?'failed':usable.length?'succeeded':'empty',results:rows.length,usable:usable.length,
     duplicateRows:publishers.length-usable.length,excludedRows:rows.length-publishers.length,
     billing:estimated?'estimated':'recorded',micros,elapsedMs:Date.now()-Date.parse(r.at)});
-   if(stopped)a.stop='scout_quota';
+   // A quota refusal disables that index for this list only. The search goes on
+   // to the next index and the list hands over to the ordinary route; no
+   // list-wide stop or billing hold.
+   if(stopped)(a.down||=[]).includes(provider)||a.down.push(provider);
    spend.used+=micros-reserved;
    observe({provider,operation:'search',status:refused?'failed':'succeeded',results:usable.length,...(r.http?{httpStatus:r.http}:{})});
    try{await checkpoint();}
    catch{
     spend.used+=reserved-micros;r.billing='unknown';a.stop='scout_spend_unknown';throw unconfirmed();
    }
-   if(stopped)throw quota();
    await check(signal);
    if(usable.length)return usable.slice(0,v2&&web?Math.min(20,Math.max(limit,remaining*2)):limit);
   }
@@ -289,7 +292,7 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
  async function extract(url,signal,operation){
   await check(signal);
   const a=state.scoutAudit;
-  if(!a?.recoveryConsidered||a.extract||!scoutPublisher(url)||(v2&&discoveryDocument(url)))return null;
+  if(!a?.recoveryConsidered||a.extract||a.down?.includes('firecrawl')||!scoutPublisher(url)||(v2&&discoveryDocument(url)))return null;
   const connection=await connect('firecrawl');
   if(!connection)return null;
   await check(signal);
@@ -309,13 +312,12 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
    if(!usage||!validId(usage.id)||!whole(usage.reportedCredits)||usage.reportedCredits>1)throw unconfirmed();
    valid=response.ok&&body.success!==false&&scoutPublicCapture(body.data,url,{recovery:true});
    Object.assign(r,{requestId:usage.id,http:response.status,credits:usage.reportedCredits,billing:'recorded',status:valid?'succeeded':'failed'});
-   if([402,429].includes(response.status)||usage.outcome==='credits_exhausted')a.stop='scout_quota';
+   if([402,429].includes(response.status)||usage.outcome==='credits_exhausted')(a.down||=[]).includes('firecrawl')||a.down.push('firecrawl');
    await checkpoint();
   }catch(e){
    if(e.code==='scout_local_rate_limit'&&a.lastLocalRefusal?.requestId===usage?.id)throw e;
    r.billing='unknown';r.status='failed';a.stop='scout_spend_unknown';await checkpoint();throw unconfirmed();
   }
-  if(a.stop)throw quota();
   const data=body.data,actual=data?.metadata?.url||data?.url||data?.metadata?.sourceURL||url;
   return {data:valid?{...data,url:actual}:{url,markdown:''},researchTrace:[{provider:'firecrawl',operation:'extract',
    status:valid?'succeeded':'failed',sent:usage.sent,reportedCredits:usage.reportedCredits}]};
@@ -328,7 +330,8 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
 // workspace's other indexes). The reasoning checkpoint, changed settings and a
 // disabled Scout switch still stop the list. Handed-over rows are marked so the
 // list reads them under the ordinary rules, listing pages included.
-const handoverCodes=new Set(['scout_limit','scout_quota','scout_spend_unknown','scout_local_rate_limit']);
+// An unconfirmed charge is not a handover: it keeps its billing hold and stops the list.
+const handoverCodes=new Set(['scout_limit','scout_quota','scout_local_rate_limit']);
 export const SCOUT_THIN_ROWS=3;
 export function scoutFirstSearch({scout,ordinary,state,observe=()=>{}}){
  return async(query,options={})=>{
