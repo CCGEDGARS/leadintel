@@ -17,10 +17,10 @@ async function setup(t,services){
  f.env.COMPANY_LIST_TEST_SERVICES=services;
  return f;
 }
-function insertPriorList(f,{markets=['Sweden'],results=[],reviews=[]}={}){
+function insertPriorList(f,{markets=['Sweden'],results=[],reviews=[],profiles}={}){
  const state={phase:'complete',results,reviews,pending:[],seen:[],queries:[],checked:40,operations:120,allowance:200,receipts:[]};
  f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json) VALUES(?,?,?,?,'complete',?,?)")
-  .run(crypto.randomUUID(),workspaceId,f.users.owner.id,'fixture-session-hash',JSON.stringify({name:'Earlier list',count:10,markets,profileIds:['icp-core'],profileMode:'any',signalMode:'off'}),JSON.stringify(state));
+  .run(crypto.randomUUID(),workspaceId,f.users.owner.id,'fixture-session-hash',JSON.stringify({name:'Earlier list',count:10,markets,profileIds:['icp-core'],...(profiles?{profiles}:{}),profileMode:'any',signalMode:'off'}),JSON.stringify(state));
 }
 async function request(f,body,params={},waits=[]){return app.fetch(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,...params}),{method:body?'POST':'GET',headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),f.env,{waitUntil:p=>waits.push(p)});}
 const input={action:'start',name:'Reuse list',count:2,budget:100,profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Sweden']};
@@ -117,4 +117,37 @@ test('a fruitless page skips only that exact URL in a shared market, never other
  for(const url of ['https://portal.example/de/verzeichnis','https://portal.example/se/drift','https://shared.example/sv/foretag'])assert.ok(reads.includes(url),url+' must be read');
  const skips=stateOf(f,id).reviews.filter(r=>r.check==='reused_list_page');
  assert.deepEqual(skips.map(r=>r.url),['https://shared.example/members'],'the receipt names only the page actually skipped');
+});
+
+// Never pay twice (owner goal, 23 Dec 2026): Denmark run 5 read and graded 24 companies again that earlier
+// lists already held and returned 6 new ones. A company an earlier list kept for the same market and profile
+// is left out unread, and its places go to new companies.
+test('a repeat list for the same market and profile returns only new companies, and reads none it already holds',async t=>{
+ const reads=[];
+ const services=profileServices({count:4});
+ const read=services.read;services.read=async url=>{reads.push(url);return read(url);};
+ const f=await setup(t,services);
+ insertPriorList(f,{markets:['Sweden'],profiles:[{id:'icp-core'}],results:[{domain:'factory0.example',website:'https://factory0.example/',company:'Factory0'},{domain:'factory1.example',website:'https://factory1.example/',company:'Factory1'}]});
+ const {id}=await start(f,list=>{
+  const state=stateOf(f,list.id);
+  assert.deepEqual(state.pending,[],'nothing the workspace already holds is queued');
+  assert.deepEqual(state.knownDomains.sort(),['factory0.example','factory1.example']);
+  assert.match(state.receipts[0].target,/2 companies already in earlier lists are not checked again/);
+ });
+ const list=await finish(f,id);
+ assert.equal(list.status,'complete',list.progress.reason);
+ assert.deepEqual(list.results.map(r=>r.domain).sort(),['factory2.example','factory3.example'],'both places went to new companies');
+ assert.ok(!reads.some(u=>/factory[01]\.example/.test(u)),'no page of a company already held was read');
+ assert.equal(list.progress.knownLeftOut,2,'the list says how many were left out');
+});
+
+test('a list asked to include known companies starts from them as before',async t=>{
+ const f=await setup(t,profileServices({count:4}));
+ insertPriorList(f,{markets:['Sweden'],profiles:[{id:'icp-core'}],results:[{domain:'factory0.example',website:'https://factory0.example/',company:'Factory0'}]});
+ const fingerprint=(await (await request(f,null,{options:'1'})).json()).options.contextFingerprint,waits=[];
+ const r=await request(f,{...input,includeKnown:true,contextFingerprint:fingerprint},{},waits);assert.equal(r.status,200,await r.clone().text());
+ const created=(await r.json()).list,state=stateOf(f,created.id);
+ assert.ok(!state.knownDomains,'nothing is left out');
+ assert.ok(state.seen.includes('https://factory0.example/'),'the earlier match is a candidate again');
+ await Promise.all(waits);
 });

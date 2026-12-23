@@ -10,7 +10,7 @@ once learned, is never lost again.
 ## What is in it
 
 - `cases.json`: one case per word or word group. Each case gives the language, the kind (`title`, `staff-page`,
-  `contact-page`), a few examples, what the product must read them as, when and where the gap was seen, and the
+  `contact-page`, `management` for a word that marks a person as management on a staff page), a few examples, what the product must read them as, when and where the gap was seen, and the
   mistake it caused.
 - `customer/test/word-library.test.js`: runs every case through the same ranking and page-address checks the
   product uses. It runs in CI on every change.
@@ -25,6 +25,8 @@ The words themselves stay where the product reads them: `LOCAL_TITLE_WORDS`, `LO
 - `live`: the product reads every example correctly. The test fails if that stops being true.
 - `waiting`: a measured miss that is not fixed yet. The test fails the day it starts to read correctly, and asks for
   the case to be marked `live` with the change that fixed it, so the register never claims a fix that is not there.
+- `roles` (optional): the buyer roles of the seller the case is about, when the word only counts for some sellers
+  ("Category Manager" for a producer looking for distributors). Such a case expects `any` or `none`.
 - `expect: "none"` is a guard: these examples must never get a role or count as a staff page (trades, juniors, sales,
   product pages). Add to a guard whenever a new word could reach too far.
 

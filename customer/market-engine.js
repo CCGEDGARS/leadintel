@@ -275,6 +275,38 @@
     const kinds=route==='direct'?[]:[...new Set((Array.isArray(input.partnerKinds)?input.partnerKinds:[]).filter(kind=>Object.hasOwn(PARTNER_KINDS,kind)))];
     return {salesRoute:route,...(kinds.length?{partnerKinds:kinds}:{})};
   }
+  // Step 1 seller type (owner rule 23 Dec 2026: any tailored setup starts in the first step). Unset keeps
+  // today's behaviour. It feeds no research by itself; it only lets Step 1 propose a route the user accepts.
+  const SELLER_TYPES=Object.freeze({producer:'Producer or manufacturer of goods',service:'Service firm (law, finance, consulting, IT and similar)',project:'Project supplier or contractor'});
+  function sellerTypeSetting(input={}){return Object.hasOwn(SELLER_TYPES,input.sellerType)?{sellerType:input.sellerType}:{};}
+  function salesRouteSuggestion(input={}){
+    if(salesRouteSetting(input).salesRoute)return null;
+    const type=sellerTypeSetting(input).sellerType;
+    if(type==='producer')return {salesRoute:'both',partnerKinds:['distributor','wholesaler'],reason:'Producers entering a new market usually reach it through importers, distributors or wholesalers as well as direct customers.'};
+    if(type==='service')return {salesRoute:'direct',reason:'Service firms usually sell to the client directly.'};
+    if(type==='project')return {salesRoute:'direct',reason:'Project suppliers usually sell to the project owner or main contractor directly.'};
+    return null;
+  }
+  // Public pages the user wants watched for new prospects: court lists, procurement notices, job boards. Chosen in
+  // Setup (Project brief) and handed to a monitor. It never changes research, scoring or the Strategy approval.
+  const SIGNAL_SOURCE_KINDS=Object.freeze({court:'Court cases',procurement:'Public procurement',hiring:'Hiring',custom:'Other public pages'});
+  function signalSourcePage(value){
+    const text=String(value||'').trim();
+    if(!text||text.length>2000||/\s/.test(text))return '';
+    try{
+      const url=new URL(/^[a-z][a-z0-9+.-]*:/i.test(text)?text:'https://'+text);
+      return url.protocol==='https:'&&!url.username&&!url.password&&url.hostname.includes('.')?url.href:'';
+    }catch{return '';}
+  }
+  function signalSourcesSetting(input={}){
+    const sources=[];
+    for(const item of Array.isArray(input.signalSources)?input.signalSources:[]){
+      if(!item||!Object.hasOwn(SIGNAL_SOURCE_KINDS,item.kind)||sources.some(source=>source.kind===item.kind))continue;
+      const urls=[...new Set((Array.isArray(item.urls)?item.urls:String(item.urls||'').split(/\n/)).map(signalSourcePage).filter(Boolean))].slice(0,20);
+      if(urls.length)sources.push({kind:item.kind,urls});
+    }
+    return sources.length?{signalSources:sources}:{};
+  }
   function channelProject(profile){
     if(profile.salesRoute==='partners'||profile.salesRoute==='both')return true;
     if(profile.salesRoute==='direct')return false;
@@ -694,7 +726,7 @@
       ...(input.researchCustomerEstimate?{researchCustomerEstimate:(typeof module==='object'&&module.exports?require('./market-customer-estimate.js'):globalThis.LeadIntelMarketCustomerEstimate)?.normalize(input.researchCustomerEstimate)||null}:{}),
       researchReportsInitialized:input.researchReportsInitialized===true,
       researchReports:typeof globalThis.LeadIntelResearchReport?.normalize==='function'?globalThis.LeadIntelResearchReport.normalize(input.researchReports):(Array.isArray(input.researchReports)?input.researchReports:[]).slice(0,10),
-      researchStatus:allowed.has(input.researchStatus)?input.researchStatus:"idle",researchMode,researchSourceTypes:researchSourceTypes.length||input.researchSourceTypesCustomized===true?researchSourceTypes:defaultResearchSources,researchSourceTypesCustomized:input.researchSourceTypesCustomized===true,researchCustomSources,researchInstructions,...(clean(input.priorityBuyerRole)?{priorityBuyerRole:clean(input.priorityBuyerRole).slice(0,120)}:{}),...(typeof input.campaignRequirements==="string"&&input.campaignRequirements?{campaignRequirements:input.campaignRequirements.slice(0,4000)}:{}),...salesRouteSetting(input),
+      researchStatus:allowed.has(input.researchStatus)?input.researchStatus:"idle",researchMode,researchSourceTypes:researchSourceTypes.length||input.researchSourceTypesCustomized===true?researchSourceTypes:defaultResearchSources,researchSourceTypesCustomized:input.researchSourceTypesCustomized===true,researchCustomSources,researchInstructions,...(clean(input.priorityBuyerRole)?{priorityBuyerRole:clean(input.priorityBuyerRole).slice(0,120)}:{}),...(typeof input.campaignRequirements==="string"&&input.campaignRequirements?{campaignRequirements:input.campaignRequirements.slice(0,4000)}:{}),...salesRouteSetting(input),...signalSourcesSetting(input),...sellerTypeSetting(input),
       researchHistory:(Array.isArray(input.researchHistory)?input.researchHistory:[]).slice(0,20).map(item=>({id:clean(item?.id),mode:RESEARCH_MODES[item?.mode]?item.mode:"quick",status:clean(item?.status),sourceCount:Math.max(0,Number(item?.sourceCount)||0),queryCount:Math.max(0,Number(item?.queryCount)||0),completedAt:clean(item?.completedAt)})).filter(item=>item.id),monitoring:normalizeMonitoring(input.monitoring),
       researchStartedAt:Math.max(0,Number(input.researchStartedAt)||0),researchPhase:clean(input.researchPhase),openAiRetryProgress:input.openAiRetryProgress&&typeof input.openAiRetryProgress==="object"?{...input.openAiRetryProgress}:null,researchContextFingerprint:String(input.researchContextFingerprint||"").slice(0,20000),lastResearchAt:clean(input.lastResearchAt),marketConditions:input.marketConditions&&typeof input.marketConditions==="object"?input.marketConditions:null,researchQuality:input.researchQuality&&typeof input.researchQuality==="object"?input.researchQuality:null,researchContextStale:input.researchContextStale===true,researchSignalGaps:[...new Set((Array.isArray(input.researchSignalGaps)?input.researchSignalGaps:[]).map(item=>clean(item)).filter(Boolean))].slice(0,20),strategyApproved:Boolean(input.strategyApproved),strategyApprovedAt:clean(input.strategyApprovedAt),contentLanguage:['en','lv'].includes(input.contentLanguage)?input.contentLanguage:'',contentVariants:input.contentVariants&&typeof input.contentVariants==='object'?input.contentVariants:{}
     };
@@ -734,5 +766,5 @@
     return results;
   }
 
-  return {normalizeGovernmentSourceList,channelProject,salesRouteSetting,SALES_ROUTES,PARTNER_KINDS,companyResearchBrief,marketExample,commercialTerms,strategyActivationRequirement,profilePurposeHeadline,effectiveTargetingProfile,DEFAULT_MARKET_STATE,RESEARCH_MODES,SOURCE_TYPES,researchRuntimePolicy,effectiveResearchMarkets,buildIcpCandidates,normalizeSignals,removeSignal,restoreRemovedSignal,addCustomSignal,filterResearchSourceTypes,buildResearchQueries,buildResearchPlan,buildResearchRecommendations,buildSuggestedSources,normalizeSearchResults,mergeResearchResults,buildMarketOpportunities,revalidateMarketOpportunities,localizeGeneratedState,normalizeMarketState,recoverInterruptedResearch,withTimeout,mapWithConcurrency,normalizeMonitoring,appendResearchHistory,getMarketJourneyState,splitList};
+  return {normalizeGovernmentSourceList,channelProject,salesRouteSetting,SALES_ROUTES,PARTNER_KINDS,SELLER_TYPES,sellerTypeSetting,salesRouteSuggestion,signalSourcesSetting,SIGNAL_SOURCE_KINDS,companyResearchBrief,marketExample,commercialTerms,strategyActivationRequirement,profilePurposeHeadline,effectiveTargetingProfile,DEFAULT_MARKET_STATE,RESEARCH_MODES,SOURCE_TYPES,researchRuntimePolicy,effectiveResearchMarkets,buildIcpCandidates,normalizeSignals,removeSignal,restoreRemovedSignal,addCustomSignal,filterResearchSourceTypes,buildResearchQueries,buildResearchPlan,buildResearchRecommendations,buildSuggestedSources,normalizeSearchResults,mergeResearchResults,buildMarketOpportunities,revalidateMarketOpportunities,localizeGeneratedState,normalizeMarketState,recoverInterruptedResearch,withTimeout,mapWithConcurrency,normalizeMonitoring,appendResearchHistory,getMarketJourneyState,splitList};
 });
