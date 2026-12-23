@@ -730,7 +730,10 @@
   function phoneOnOwnCard(person={},row={}){
     const name=clean(person.publicName||person.name),digits=clean(person.publicPhone).replace(/\D/g,'');
     if(!name||digits.length<8||normalizeUrl(row.url||row.metadata?.sourceURL)!==normalizeUrl(person.publicPhoneUrl))return false;
-    const body=withoutInlineData(String(row.markdown||row.content||'')),at=body.indexOf(name);if(at<0)return false;
+    const body=withoutInlineData(String(row.markdown||row.content||'')),first=body.indexOf(name);if(first<0)return false;
+    // The card may be printed twice, with the number under the second copy of the name.
+    const second=body.indexOf(name,first+name.length),copies=second>=0&&second-first<400?[first,second]:[first];
+    const proofAt=at=>{
     // The title may be printed as a heading directly under the name ("Name / #### Einkaufsleitung / number", rsb-stahl.de
     // 22 Dec 2026): that first heading is the card's title line, not the start of the next card.
     let card=body.slice(at+name.length,at+name.length+700).replace(/^([^\S\n]*\n\s*)#{1,6}[ \t]+(?=[^\n]+\n)/,'$1').split(/\n\s*(?:#{1,6}\s|\[?!\[)/)[0];
@@ -749,6 +752,9 @@
     const quote=clean(name+' '+card.replace(/^\*{0,2}\]\([^)\s]*\)/,'').replace(/\[([^\]]*)\]\((?:tel|mailto):[^)]*\)/gi,'$1').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_]/g,'')).slice(0,700);
     // The proof must print the number as saved, which is how confirmedBuyerPhone reads it back.
     return quote.includes(clean(person.publicPhone))?{version:2,url:normalizeUrl(person.publicPhoneUrl),quote,sourceKind:EvidencePolicy.firstParty(person.publicPhoneUrl,canonicalDomain(row.url||row.metadata?.sourceURL))?'official':'public_listing',sourceRead:row.sourceRead===true,checkedAt:Number.isFinite(Date.parse(row.extractedAt))?row.extractedAt:new Date().toISOString()}:null;
+      };
+    for(const at of copies){const proof=proofAt(at);if(proof)return proof;}
+    return null;
   }
   // Attach a card's own number with its proof, or keep the person as they were.
   function withOwnCardPhone(person,results){
@@ -4260,6 +4266,14 @@
      });
     return markdown===row.markdown?row:{...row,markdown};
   }
+  // Some staff pages print each card twice: a tile (name, title), then a "contact" heading and the same name again with
+  // the phone and address beneath (hallenbau-merkl.de/buero/, 22 Dec 2026). A heading directly followed by the card's own
+  // name continues that card.
+  function repeatsCardName(lines,at,name){
+    if(!/^\s*#{1,6}\s+/.test(lines[at]||''))return false;
+    for(let next=at+1;next<lines.length&&next<at+4;next++){const text=String(lines[next]||'').replace(/\*\*/g,'').trim();if(!text)continue;return text.toLowerCase()===String(name||'').toLowerCase();}
+    return false;
+  }
   function officialCompanyContactInventory(rows=[],candidate={}){
     const domain=companyIdentityDomain(candidate.domain),contacts=new Map(),channels=new Map(),routes=new Map(),sourcePages=[],sourceEvidence=[];
     const shared=/^(?:ir|media|sustainability|info|sales|support|contact|office|hello|team|press|procurement|purchasing|reception|enquiries|inquiries|accounts|accounting|invoice|invoices|web)(?:[._+-]|$)/i;
@@ -4375,7 +4389,7 @@
       for(let i=0;i<cards.length;i++){
         const card=cards[i],next=cards[i+1];
         let end=next?(roleBefore?next.roleIndex:next.index):lines.length;
-        for(let at=card.index+1;at<end;at++)if(at!==card.roleIndex&&((/^\s*\[\s*$/.test(lines[at])&&/^\s*\]\(https?:\/\/[^/]+\/(?:[a-z]{2}\/?)?\)/i.test(lines[at+1]||''))||/^\s*(?:#{1,6}\s+|!\[)/.test(lines[at])||at>card.roleIndex&&nameValid(plain(lines[at]))&&plain(lines[at]).toLowerCase()!==String(card.name||'').toLowerCase()&&!/\]\(https?:\/\/(?:[\w-]+\.)?linkedin\.com\//i.test(lines[at])||/^(?:footer|contact reception|switchboard|general enquiries|privacy policy)\b/i.test(plain(lines[at])))){end=at;break;}
+        for(let at=card.index+1;at<end;at++)if(at!==card.roleIndex&&((/^\s*\[\s*$/.test(lines[at])&&/^\s*\]\(https?:\/\/[^/]+\/(?:[a-z]{2}\/?)?\)/i.test(lines[at+1]||''))||/^\s*(?:#{1,6}\s+|!\[)/.test(lines[at])&&!repeatsCardName(lines,at,card.name)||at>card.roleIndex&&nameValid(plain(lines[at]))&&plain(lines[at]).toLowerCase()!==String(card.name||'').toLowerCase()&&!/\]\(https?:\/\/(?:[\w-]+\.)?linkedin\.com\//i.test(lines[at])||/^(?:footer|contact reception|switchboard|general enquiries|privacy policy)\b/i.test(plain(lines[at])))){end=at;break;}
         const block=lines.slice(card.index,end).join('\n').slice(0,1200),emails=[...new Set((block.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(value=>value.toLowerCase()))];
         const companyChannels=emails.map(email=>addChannel(email,card.name,card.name+' '+card.title+' '+block)).filter(Boolean);
         const phoneText=block.split('\n').filter(line=>!/reception|switchboard|general (?:enquiries|contact)|head\s*office/i.test(line)).join('\n');
@@ -4402,12 +4416,18 @@
       if(/contact|kontakt|investor|sustainability|media|support/i.test(url+' '+body.slice(0,120)))for(const match of body.matchAll(/\[([^\]]+)\]\(mailto:([^?)\s]+)(?:[^)]*)\)/gi))if(shared.test(match[2]))addChannel(match[2],'',body.slice(Math.max(0,match.index-100),match.index+250));
       const route=(kind,value,purpose,quote='')=>{value=clean(value);const key=companyContactRouteKey(kind,value);if(!routes.has(key))routes.set(key,{kind,value,url,purpose,status:'published_listing',sourceKind:provenance.kind,quote:clean(quote).slice(0,700)});};
       for(const match of body.matchAll(/\+\d[\d(). \u00a0-]{6,24}\d/g)){
-        const value=match[0].trim(),start=body.lastIndexOf('\n\n',match.index)+2,next=body.indexOf('\n\n',match.index),paragraph=body.slice(Math.max(0,start),next<0?body.length:next);
+        const value=match[0].trim().replace(/^(\+\d{1,3})\)/,'$1'),start=body.lastIndexOf('\n\n',match.index)+2,next=body.indexOf('\n\n',match.index),paragraph=body.slice(Math.max(0,start),next<0?body.length:next);
         if(provenance.kind==='company_publication'){
           const emails=[...paragraph.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)].sort((a,b)=>Math.abs(start+a.index-match.index)-Math.abs(start+b.index-match.index));
           if(emails.length?companyIdentityDomain(emails[0][0].split('@')[1])!==domain:!paragraph.toLowerCase().includes(clean(candidate.company).toLowerCase()))continue;
         }
         if(value.replace(/\D/g,'').length<=15)route('phone',value,provenance.kind==='company_publication'?'press':'company_contact',body.slice(Math.max(0,match.index-100),match.index+180));
+      }
+      // A company's own line printed in national form: the switchboard extension, or the page's only labelled number.
+      if(provenance.kind!=='company_publication'){
+        const national=[...body.matchAll(/(?:^|\n)[^\S\n]*(?:\*\*)?(?:(Tel(?:efon)?|Tlf|Fon|Phone|Zentrale)\.?[^\S\n]*:?[^\S\n]*)?((?:00\d{2} ?(?:\(0\) ?)?|0)\d[\d ()\/\u00a0-]{5,20}\d)(?:\*\*)?[^\S\n]*(?=\n|$)/gi)].filter(match=>{const digits=match[2].replace(/\D/g,'');return digits.length>=7&&digits.length<=15;});
+        const labelled=new Set(national.filter(match=>match[1]).map(match=>match[2].replace(/\D/g,'')));
+        for(const match of national)if(/-0$/.test(match[2])||match[1]&&labelled.size===1)route('phone',match[2],'company_contact',body.slice(Math.max(0,match.index-100),match.index+180));
       }
       for(const link of companyContactLinks(row)){
         const u=new URL(link.url);

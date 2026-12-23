@@ -48,3 +48,9 @@ test('a title printed as a heading under the name keeps the card\'s own number; 
   const b = D.discoverCompanyContacts([{ url: 'https://stahl.example/team', markdown: team, sourceRead: true }], cand, []);
   assert.deepEqual(b.map(p => p.publicPhone).sort(), ['04941 - 6044944', '04941-6044940']);
 });
+
+test('a card printed twice, with the number under the second copy of the name, keeps that number', () => {
+  const md = '# Büro\n\nA.M.\n\nAnna Muster\n\nEinkauf\n\n###### Kontaktmöglichkeit\n\nAnna Muster\n\nEinkauf\n\n0961 39163-41\n\n[einkauf@stahl.example](mailto:einkauf@stahl.example)\n\nP.W.\n\nPeter Werk\n\nBauleitung\n\n###### Kontaktmöglichkeit\n\nPeter Werk\n\nBauleitung\n\n0961 39163-40\n\n[bauleitung@stahl.example](mailto:bauleitung@stahl.example)\n';
+  const found = D.discoverCompanyContacts([{ url: 'https://stahl.example/buero/', markdown: md, sourceRead: true }], { company: 'Beispiel Stahl GmbH', domain: 'stahl.example' }, []);
+  assert.deepEqual(found.map(p => [p.name, p.publicPhone]).sort(), [['Anna Muster', '0961 39163-41'], ['Peter Werk', '0961 39163-40']]);
+});
