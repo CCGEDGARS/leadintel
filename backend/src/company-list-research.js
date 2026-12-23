@@ -26,6 +26,7 @@ const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v);
 const parse=v=>JSON.parse(v);
 const clean=(v,n=500)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n);
 const localPlan=Symbol('local Scout plan');
+const profilePlanOnly=Symbol('profile planner without the local Scout plan');
 // A company the review passes but grades under the list minimum is rejected. Keep the reviewer's own words with it:
 // live Ercon Denmark run 34c104f6 (12 Dec 2026) rejected 25 companies at 55-76 with only the score recorded, so nobody
 // could tell which evidence kept contractors under 80.
@@ -608,14 +609,14 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    }catch(e){r.status='failed';if(e.code)r.failure=clean(e.code,40);if(e.detail)r.detail=clean(e.detail,80);refused(r,e);s.operationTotals.failed++;for(const trace of e.researchTrace||[])observe(trace);throw e;}
    finally{signal.removeEventListener('abort',abort);if(operationEvents.length)r.providers=operationEvents.slice(0,10);s.inFlight=null;}
   };
-  const ask=async(prompt,signal,receipt,streamed=false)=>{
+  const askOnce=async(prompt,signal,receipt,streamed=false)=>{
    if(scoutEnabled&&s.scoutAudit?.stop)throw error('Search usage needs review. No further work was dispatched.',s.scoutAudit.stop);
    if(scoutEnabled&&['assess','review'].includes(prompt.stage)){
     prompt={...prompt,instructions:prompt.instructions+explicitRoleProof+explicitActivityProof+
      (v2?' In the fit rationale distinguish an end customer, contractor, potential overflow partner, competitor or distributor by their actual activity. A factory, vacancy, or expansion alone does not prove a capacity shortage or purchasing intent. Quote explicit subcontracting or workforce demand when available. Keep plausible use separate from proven demand.':'')+
      ' Use only the supplied first-party pages for company proof. Original-language quotes must be verbatim. Return at most one followupUrls link for the most important unresolved check. A name, social profile, search excerpt, reseller claim, or directory listing is a lead only.'};
    }
-   if(scoutEnabled&&prompt.stage==='plan'&&!s.round&&!s.queries.length){
+   if(scoutEnabled&&prompt.stage==='plan'&&!s.round&&!s.queries.length&&!prompt[profilePlanOnly]){
     const intents=scoutPrimaryPlan(criteria);
     if(intents.length){
      // The first local plan needs no model call. An actual matching job
@@ -753,6 +754,25 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    if(prompt.stage==='plan'&&!Array.isArray(value.queries))throw unusable('plan_without_queries');
    if(prompt.stage==='review'&&!['pass','needs_evidence','reject'].includes(value.decision))throw unusable('review_without_decision');
    return value;
+  };
+  // Scout's local first plan is a fixed phrase per market and segment, four at most. Denmark trial 3 (d59d2b10,
+  // 23 Dec 2026) ran three steel-hall phrases and one more, filled its 30 companies from them and never searched the
+  // main and civil contractors the Core profile names first (NCC, Aarsleff, Pihl and Enggaard were never seen): the
+  // profile planner only ran when Scout's own queries left the list short. The first plan now holds Scout's phrases
+  // first and then the planner's searches for the selected profiles, so every kind of company the profiles describe
+  // is searched before the list is cut. A planner that fails leaves Scout's own plan as it was.
+  const ask=async(prompt,signal,receipt,streamed=false)=>{
+   const first=await askOnce(prompt,signal,receipt,streamed);
+   const local=first?.[localPlan];
+   // A small fixed allowance keeps Scout's short plan: the extra searches would spend it before any company is graded.
+   if(!local||!profilePolicy||prompt.stage!=='plan'||!(criteria.runToTarget||criteria.budget>=100))return first;
+   let planned=[];
+   try{planned=(await askOnce({...prompt,[profilePlanOnly]:true},signal,receipt,streamed)).queries;}
+   catch(e){
+    if(signal?.aborted||e?.code!=='invalid_response')throw e;
+   }
+   receipt.scout={stage:'primary_plan',queries:local.length,local:true,planned:planned.length};
+   return {queries:[...first.queries,...planned],[localPlan]:local};
   };
   // A register entry tied to the company by its printed number or its own domain that is no longer active (bankrupt,
   // dissolved, ceased) is not a prospect. Denmark trial 2 (ea978e76, 22 Dec 2026) kept CPH Steel A/S at 82 although
