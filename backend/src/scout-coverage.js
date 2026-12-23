@@ -5,14 +5,16 @@ import {scoutEmployerPage,retainScoutBuyers} from './scout-buyer-evidence.js';
 
 // Existing job checkpoints own the history. Only return public routes that
 // the same employer previously published and a completed task actually read.
-export async function rememberedRoutes(db,row,candidate,memory=new Map()){
+// anyJob: an ordinary Find buyers search also learns from, and teaches, every earlier search of the same company in
+// the same workspace (Scout-list searches keep their own stricter history).
+export async function rememberedRoutes(db,row,candidate,memory=new Map(),{anyJob=false}={}){
  if(!candidate.crmId||row.domain!==candidate.domain)return [];
  const previous=await db.prepare(`SELECT id,result_json,diagnostic_json FROM buyer_research_jobs
   WHERE workspace_id=? AND domain=? AND id<>? AND status IN ('complete','needs_review')
   AND updated_at BETWEEN datetime('now','-30 days') AND CURRENT_TIMESTAMP
   AND json_extract(input_json,'$.candidate.crmId')=? AND json_extract(input_json,'$.candidate.company')=?
-  AND json_extract(input_json,'$.candidate.market')=? AND json_extract(input_json,'$.scoutCompanyListId') IS NOT NULL
-  ORDER BY updated_at DESC,id DESC LIMIT 3`).bind(row.workspace_id,row.domain,row.id,candidate.crmId,candidate.company,candidate.market).all();
+  AND json_extract(input_json,'$.candidate.market')=? AND (?=1 OR json_extract(input_json,'$.scoutCompanyListId') IS NOT NULL)
+  ORDER BY updated_at DESC,id DESC LIMIT 3`).bind(row.workspace_id,row.domain,row.id,candidate.crmId,candidate.company,candidate.market,anyJob?1:0).all();
  const scores=new Map(),failed=new Set();
  for(const previousJob of previous.results){
   const prior=readBuyerCheckpoint(previousJob.result_json);
