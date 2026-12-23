@@ -4447,6 +4447,10 @@
         const national=[...body.matchAll(/(?:^|\n)[^\S\n]*(?:\*\*)?(?:(Tel(?:efon)?|Tlf|Fon|Phone|Zentrale)\.?[^\S\n]*:?[^\S\n]*)?((?:00\d{2} ?(?:\(0\) ?)?|0)\d[\d ()\/\u00a0-]{5,20}\d)(?:\*\*)?[^\S\n]*(?=\n|$)/gi)].filter(match=>{const digits=match[2].replace(/\D/g,'');return digits.length>=7&&digits.length<=15;});
         const labelled=new Set(national.filter(match=>match[1]).map(match=>match[2].replace(/\D/g,'')));
         for(const match of national)if(/-0$/.test(match[2])||match[1]&&labelled.size===1)route('phone',match[2],'company_contact',body.slice(Math.max(0,match.index-100),match.index+180));
+        // "Call us on 0371-340 00" inside a sentence: the company's own invitation to ring that number. Counted only
+        // when the page invites callers to one number, so a branch or a person's line is never taken for the main line.
+        const invited=[...body.matchAll(/(?:ringa? (?:till )?oss på|ring (?:til )?os på|ring (?:til )?oss på|rufen sie uns (?:einfach )?an(?: unter)?|erreichen sie uns (?:telefonisch )?unter|call us (?:on|at)|bel ons op|soita meille numeroon)[^\S\n]{1,3}(?:(?:tel(?:efon)?|tlf|phone)\.?:?[^\S\n]{0,2})?(?:\*\*)?((?:\+\d{1,3} ?(?:\(0\) ?)?|00\d{2} ?(?:\(0\) ?)?)?\d[\d ()\/\u00a0-]{5,20}\d)/gi)].filter(match=>{const digits=match[1].replace(/\D/g,'');return digits.length>=7&&digits.length<=15;});
+        if(new Set(invited.map(match=>match[1].replace(/\D/g,''))).size===1)route('phone',invited[0][1],'company_contact',body.slice(Math.max(0,invited[0].index-100),invited[0].index+180));
       }
       for(const link of companyContactLinks(row)){
         const u=new URL(link.url);

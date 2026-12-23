@@ -28,3 +28,18 @@ test('a country code printed in brackets keeps a clean number',()=>{
   assert.ok(found.some(route=>route.value==='+45 59 00 00 22'),JSON.stringify(found.map(route=>route.value)));
   assert.ok(!found.some(route=>/^\+45\)/.test(route.value)));
 });
+
+// Layout of a Swedish hall builder's contact page (read 23 Dec 2026), fictional company and number.
+test('a number the page invites callers to ring is the company line, in a sentence and in bold',()=>{
+  const swedish=phones('# Kontakta oss\n\nOm du är osäker på vem du ska kontakta är du alltid välkommen att ringa oss på **0399-340 00** eller skicka ett mail till **[info@muster-stahlbau.example](mailto:info@muster-stahlbau.example)**.\n','/kontakt/');
+  assert.deepEqual(swedish.map(route=>route.value),['0399-340 00']);
+  assert.equal(swedish[0].purpose,'company_contact');
+  assert.match(swedish[0].quote,/ringa oss på/);
+  for(const sentence of ['Ring til os på 99 18 00 22 hvis du har spørgsmål.','Rufen Sie uns an unter 03999 800433.','Call us on 0399 340 00 for a quote.'])
+    assert.equal(phones('# Kontakt\n\n'+sentence+'\n','/kontakt/').length,1,sentence);
+});
+
+test('two different invited numbers, or a number with no invitation, name no company line',()=>{
+  assert.deepEqual(phones('# Kontakt\n\nRinga oss på 0399-340 00 i Stockholm.\n\nRinga oss på 0399-551 10 i Malmö.\n','/kontakt/'),[]);
+  assert.deepEqual(phones('# Kontakt\n\nVårt organisationsnummer är 0399-340 00 och vi svarar gärna.\n','/kontakt/'),[]);
+});
