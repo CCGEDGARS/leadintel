@@ -89,5 +89,50 @@
  }
  function restoreBusinessDraft(item){const next=copy(item),info=next.messageStudioDraft||{},saved=info.businessDraftSnapshot;if(!saved)return null;Object.assign(next,copy(saved));next.messageStudioDraft={...next.messageStudioDraft,eventWritingDrafts:copy(info.eventWritingDrafts||[])};return next;}
  function validateDraft(c,d,e={},channel='email'){c=validate(c);if(typeof d.message!=='string'||!d.message.trim()||d.message.length>(channel==='linkedin'?3000:12000)||/\{\{|\}\}|\[(?:Calendly|reference link)/i.test(d.message))throw Error('Complete the event invitation before approval');if(channel!=='linkedin'&&(!d.subject?.trim()||Array.from(d.subject).length>60||/[\r\n]|https?:\/\/|<[^>]*>|^[\[{]|^(?:subject|error|exception|undefined|null|traceback)(?:\s*[:{]|\s*$)/i.test(d.subject)))throw Error('Use a clean subject of at most 60 characters');for(const required of [c.name,c.location,c.role==='exhibitor'?c.stand:c.meetingPoint,e.sender])if(required&&!d.message.includes(required))throw Error('Invitation must retain the event, dates, meeting location and sender');if(!d.message.includes(eventDates(c))&&!(d.message.includes(c.startDate)&&d.message.includes(c.endDate)))throw Error('Invitation must retain the event, dates, meeting location and sender');if(/(?:I (?:see|know) you(?:’|'| a)re attending|your attendance is confirmed|you will be attending|look forward to seeing you at)/i.test(d.message))throw Error('The recipient’s attendance is not confirmed; use a conditional invitation');return d;}
- return Object.freeze({styles,stages,eventDates,fieldLabels,fieldLabel,invitationGaps,researchContext,fields,websiteSuggestions,normalizeCampaign,normalize,active,validate,save,activate,archive,queries,normalizeSearchContext,quickSearchQueries,attendance,deriveAttendance,validateResearch,draft,stageDraft,restoreBusinessDraft,validateDraft});
+ // Trade-fair exhibitor directories as a company source (owner request 23 Dec 2026, after reading a national export
+ // agency's stand pages: its exporters meet buyers at fairs, and the fair's own exhibitor list is where those companies
+ // are printed). Measured the same day on two fairs run on one organiser's site software: with a country code in the
+ // address, one page read returns that country's exhibitors, twenty to a page, each as a link to the fair's own page
+ // for the exhibitor. Nothing here knows a fair by name or an industry: the directory address is the participant link
+ // the seller saved on the event, and the country is the event's own country field.
+ const DIRECTORY_PATH=/^\/[a-z0-9-]+-(?:exhibitors\/list-of-exhibitors|aussteller\/ausstellerverzeichnis)\/?$/i,EXHIBITOR_PATH=/^\/(?:exhibitor|aussteller)\/[^/]+\/?$/i,DIRECTORY_PAGE_SIZE=20;
+ const httpsUrl=value=>{try{const parsed=new URL(String(value||''));return parsed.protocol==='https:'&&!parsed.username&&!parsed.password?parsed:null;}catch{return null;}};
+ let regionCodes=null;
+ // Two-letter country code for a country written in English (the form the market fields use), or '' when unknown.
+ function countryCode(name){
+  const value=String(name||'').trim();if(/^[A-Za-z]{2}$/.test(value))return value.toUpperCase()==='UK'?'GB':value.toUpperCase();
+  if(!value||typeof Intl!=='object'||typeof Intl.DisplayNames!=='function')return '';
+  if(!regionCodes){regionCodes=new Map();const names=new Intl.DisplayNames(['en'],{type:'region'});for(let a=65;a<=90;a++)for(let b=65;b<=90;b++){const code=String.fromCharCode(a,b);let label='';try{label=Intl.getCanonicalLocales('und-'+code)[0]==='und-'+code?names.of(code)||'':'';}catch{label='';}if(label&&label!==code&&!/^unknown region$/i.test(label)&&!regionCodes.has(label.toLowerCase()))regionCodes.set(label.toLowerCase(),code);}}
+  return regionCodes.get(value.toLowerCase())||'';
+ }
+ // A directory that can be filtered by country, or '' when the address has another shape (then the caller keeps its
+ // ordinary search and says the directory was not read, never an empty participant list presented as complete).
+ function fairDirectoryCountryUrl(directoryUrl,code,start=0){
+  const parsed=httpsUrl(directoryUrl),country=String(code||'').trim().toUpperCase();
+  if(!parsed||!DIRECTORY_PATH.test(parsed.pathname)||!/^[A-Z]{2}$/.test(country)||!Number.isInteger(start)||start<0||start%DIRECTORY_PAGE_SIZE)return '';
+  return parsed.origin+parsed.pathname.replace(/\/?$/,'/')+'?route=aussteller/blaettern&&start='+start+'&paginatevalues='+encodeURIComponent(JSON.stringify({stichwort:'',suchart:'alle',land:country}));
+ }
+ // Links printed in a page's text, as {url,text}. The app's page reader returns text, so names come from there.
+ function fairDirectoryPageLinks(markdown){const links=[];for(const match of String(markdown||'').matchAll(/\[((?:\\.|[^\]\\])+)\]\((https:\/\/[^\s)]+)(?:\s+"[^"]*")?\)/g))links.push({url:match[2],text:match[1].replace(/\\([^\n])/g,'$1').replace(/\\$/gm,'')});return links;}
+ // Exhibitors printed on one directory page: the fair's own exhibitor pages only, each once, named as the fair names it.
+ // `more` says a full page came back, so the next page may hold more; it is never a claim that the list is complete.
+ function fairDirectoryExhibitors(pageUrl,links){
+  const page=httpsUrl(pageUrl),found=[],seen=new Set();
+  if(!page||!Array.isArray(links))return {exhibitors:found,more:false,nextStart:0};
+  for(const link of links){
+   const target=httpsUrl(link?.url),name=String(link?.text||'').split(/\r?\n/).map(line=>line.replace(/\s+/g,' ').replace(/^[*_\s]+|[*_\s]+$/g,'')).find(Boolean)||'';
+   if(!target||target.origin!==page.origin||!EXHIBITOR_PATH.test(target.pathname)||target.search||seen.has(target.pathname))continue;
+   if(name.length<2||name.length>160||!/\p{L}/u.test(name)||/^(?:details?|more|mehr|weiter|read more|zum aussteller)$/i.test(name))continue;
+   seen.add(target.pathname);found.push({name,sourceUrl:target.origin+target.pathname});
+  }
+  return {exhibitors:found,more:found.length>=DIRECTORY_PAGE_SIZE,nextStart:(Number(page.searchParams.get('start'))||0)+DIRECTORY_PAGE_SIZE};
+ }
+ // The event's participant links that are such directories, with the first page address for the event's country.
+ function participantDirectories(input,limit=2){
+  const c=normalizeCampaign(input),code=countryCode(c.country),seen=new Set(),found=[];
+  if(c.audienceMode==='outside'||!code)return found;
+  for(const raw of [c.exhibitorUrl,...String(c.sourceUrls||'').split(/\n/)]){const directoryUrl=String(raw||'').trim(),pageUrl=fairDirectoryCountryUrl(directoryUrl,code);if(!pageUrl||seen.has(pageUrl))continue;seen.add(pageUrl);found.push({directoryUrl,countryCode:code,pageUrl});if(found.length>=limit)break;}
+  return found;
+ }
+ return Object.freeze({countryCode,fairDirectoryCountryUrl,fairDirectoryPageLinks,fairDirectoryExhibitors,participantDirectories,styles,stages,eventDates,fieldLabels,fieldLabel,invitationGaps,researchContext,fields,websiteSuggestions,normalizeCampaign,normalize,active,validate,save,activate,archive,queries,normalizeSearchContext,quickSearchQueries,attendance,deriveAttendance,validateResearch,draft,stageDraft,restoreBusinessDraft,validateDraft});
 });
