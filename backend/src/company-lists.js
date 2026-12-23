@@ -1,4 +1,5 @@
 import {indexCheck} from './scout-index-check.js';
+import {braveProbe} from './brave-request.js';
 import {scoutScope,scoutBillingHold,settlePendingReasoning} from './scout-discovery.js';
 import {scoutRouteProgress} from './scout-observations.js';
 import {scoutSelectionConfirmed} from './scout-buyer-evidence.js';
@@ -223,6 +224,13 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    if(!execute&&request.method!=='GET')throw fail('Method not allowed.',405);
    const guard=async()=>{const current=await access(request,env,workspaceId);if(current.role!=='owner'||current.id!==user.id)throw fail('Owner authorization changed.',403);await allowFullResearch(env,workspaceId);};
    return respond(await indexCheck(env,workspaceId,user,u.searchParams.get('index_check'),execute,guard));
+  }
+  if(u.searchParams.has('second_index_probe')){
+   // What the second search index returns for up to eight queries. Owner only; each query is one paid request.
+   if(request.method!=='POST'||user.role!=='owner')throw fail('Workspace owner access required.',403);
+   const body=await request.json().catch(()=>({}));
+   await allowFullResearch(env,workspaceId);
+   return respond(await braveProbe(env,workspaceId,{queries:body.queries,market:body.market}));
   }
   if(request.method==='GET'){
    if(u.searchParams.has('options'))return respond({options:await companyListOptions(env,workspaceId)});

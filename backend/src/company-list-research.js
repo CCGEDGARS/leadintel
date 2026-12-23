@@ -2,7 +2,7 @@ import {swedishIdentity,sameSwedishEmployer} from './scout-company-key.js';
 import {discoveryDocument} from './scout-discovery.js';
 import {allowFullResearch} from './research-strategy.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
-import {scoutReviewModel,reserveReasoning,reserveGroundedSearch,settleGroundedSearch,researchPrompt,routeStageModel} from './company-list-spend.js';
+import {spendLedger,scoutReviewModel,reserveReasoning,reserveGroundedSearch,settleGroundedSearch,researchPrompt,routeStageModel} from './company-list-spend.js';
 import '../../customer/us-market.js';
 import '../../customer/evidence-policy.js';
 import '../../customer/discovery-engine.js';
@@ -12,6 +12,7 @@ import {workspaceResearchRoles} from './ai-task-routing.js';
 import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
+import {withBraveSearch} from './brave-request.js';
 import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch,settlePendingReasoning} from './scout-discovery.js';
 import {scoutObservation,scoutGap,summarizeScout} from './scout-observations.js';
 import {scoutPublisher,scoutPublicCapture,scoutPrimaryPlan,scoutRecoveryQuery,rankScoutSources,scoutPublisherOrder,scoutFreshwaterPriority,scoutHasMakerReadSignal,scoutGapLink,scoutPriorityProofLink,scoutFallbackOutcome,scoutFallbackSupportsMatch} from './scout-primary.js';
@@ -485,7 +486,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   };
   const afterGrounded=async(attempts,ticket)=>{if(!ticket)return;settleGroundedSearch(s,ticket,attempts);await checkpoint();};
   const scoutDiscovery=scoutEnabled&&!services.search?createScoutDiscovery({env,workspaceId:row.workspace_id,state:s,mainResearcher,guard,checkpoint}):null;
-  const makeSearch=observe=>{
+  const makeSearch=observe=>services.search||!scoutEnabled?firstIndexSearch(observe):withBraveSearch(firstIndexSearch(observe),{env,workspaceId:row.workspace_id,state:s,market:(criteria.markets||[])[0],spend:spendLedger,observe});
+  const firstIndexSearch=observe=>{
    if(services.search)return services.search;
    const hasScout=Boolean(scoutDiscovery);
    const ordinary=createBuyerSourceSearch(env,row.workspace_id,{purpose:'company_list',guard,observe,beforeGrounded,afterGrounded,preferGrounded:Boolean(mainResearcher&&mainResearcher!=='perplexity'),scrapeResults:false,primaryTimeoutMs:12000});
