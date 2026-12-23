@@ -125,3 +125,28 @@ test('Danish contractors can pass the actual evidence gate with no buying date o
   assert.equal(M.reviewResult(candidate,review,{...config,signalMode:'require'}),null);
  }
 });
+
+// Denmark trial 3, 23 Dec 2026: gap wordings as the reviewer wrote them for companies it had found and read. The
+// criteria are the ones every Ercon list uses: core, lookalike and trigger-led profiles in "any" mode, signals boost.
+test('a list that also selects a trigger-led profile rechecks a core grade refused over an optional signal',async()=>{
+ const {eventGradeConflict}=await import('../src/company-list-research.js');
+ const criteria={signalMode:'boost',profileMode:'any',profiles:[{type:'core',id:'core'},{type:'lookalike',id:'look'},{type:'trigger-led',id:'trig'}],minimumScore:80};
+ const refused=gaps=>({decision:'needs_evidence',gaps});
+ for(const gaps of [
+  ['Headcount and turnover unverified (reference only)','No verified dated buying signal tied to steel or workforce demand'],
+  ['No dated buying signals found; buying intent unconfirmed','Headcount and turnover unverified (reference only)'],
+  ['No dated buying signal found (reference only; optional in boost mode).','Company size and turnover not stated on read pages (reference only, not scored).'],
+  ['Trigger-led match requires a signal matching the saved hall definition; the only dated event found is a bridge renovation contract.'],
+  ["Commercial application to seller's steel fabrication/workforce rental offer not evidenced (no subcontracting or staffing demand shown).",'No dated buying event within the past year found on the read pages.'],
+ ])assert.equal(eventGradeConflict(refused(gaps),criteria),true,gaps[0]);
+ for(const gaps of [
+  ['No dated buying signal or explicit subcontracting demand was evidenced.','Role as contractor versus pure metalworking subcontractor is unclear.'],
+  ['Headcount and turnover unverified (reference only)'],
+  ['No dated buying signal and no Danish operations shown'],
+  ['Identity, market, selected signal or commercial-fit evidence is incomplete.'],
+ ])assert.equal(eventGradeConflict(refused(gaps),criteria),false,gaps[0]);
+ assert.equal(eventGradeConflict(refused(['No dated buying signal found.']),{...criteria,profileMode:'all'}),false);
+ assert.equal(eventGradeConflict(refused(['No dated buying signal found.']),{...criteria,signalMode:'require'}),false);
+ assert.equal(eventGradeConflict(refused(['No dated buying signal found.']),{...criteria,profiles:[{type:'core'},{type:'opportunity-led'}]}),false);
+ assert.equal(eventGradeConflict({...refused(['No dated buying signal found.']),identityConfirmed:false},criteria),false);
+});

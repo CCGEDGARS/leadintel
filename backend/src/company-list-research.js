@@ -36,19 +36,40 @@ function belowMinimum(result,review,minimum){
 // A reviewer may apply the separate event bonus as a prerequisite. Only
 // reconsider explicit event-only reasons. Never infer a score or grant a pass.
 const missingEvent=value=>typeof value==='string'&&/^(?:band \d{1,2}[-–]\d{1,2}:\s*)?(?:(?:needs?|requires?|missing|no|without|lacks?|absence of)\s+(?:a |an |any )?(?:verified |published |specific )?dated (?:buying |purchase |demand )?(?:event|signal|trigger)s?(?: (?:found|shown|provided|documented|on the (?:site|pages)))?|(?:a )?dated (?:buying |purchase |demand )?(?:event|signal|trigger)s? (?:is |are )?(?:missing|required|not (?:found|shown|documented)))[.!]?$/i.test(value.trim());
+// Denmark trial 3 (23 Dec 2026): the recheck below fired 0 times in 77 reviews while 9 companies were refused over a
+// missing dated signal (MT Højgaard, JKL Stålteknik, Koncepthal among them). Two causes. Every Ercon list also selects a
+// trigger-led profile, and one such profile switched the recheck off although, in profile "any" mode, a company may
+// pass on its core profile alone. And reviewers word the gap freely and add notes they mark as not scored. A gap of
+// one of these kinds is not a mandatory gap; anything else in the list still blocks the recheck.
+const optionalGap=value=>{
+ if(missingEvent(value))return true;
+ if(typeof value!=='string')return false;
+ const text=value.trim();
+ if(/^no (?:verified |published |specific )?dated (?:buying |purchase |demand )?(?:event|signal|trigger)s?\b/i.test(text))
+  return !/identit|market|operat|locat|exclu|countr|address|website|profile fit|company type/i.test(text);
+ if(/^(?:headcount|employee count|employees|company size|size|turnover|revenue)\b[^.]*\b(?:reference only|not scored|not needed)\b/i.test(text))return true;
+ if(/^trigger-led (?:match|profile) requires\b/i.test(text))return true;
+ // "a missing published need for the offer is never a gap" (review instructions).
+ return /^no (?:published |first-party |verified )*evidence of (?:a |any )?(?:specific )?[^.]*\b(?:purchase|subcontract\w*|rental|staffing)\b/i.test(text)||
+  /^commercial application to (?:the )?seller(?:'s|’s)? [^.]*\boffer not evidenced\b/i.test(text);
+};
+const eventOptional=criteria=>{
+ const fit=p=>['core','lookalike'].includes(p.type);
+ return criteria.profiles.every(fit)||criteria.profileMode==='any'&&criteria.profiles.some(fit)&&criteria.profiles.every(p=>fit(p)||p.type==='trigger-led');
+};
 export function eventGradeConflict(review,criteria){
  if(!['off','boost'].includes(criteria.signalMode)||!criteria.profiles?.length||
-    !criteria.profiles.every(p=>['core','lookalike'].includes(p.type))||
+    !eventOptional(criteria)||
     !['pass','needs_evidence'].includes(review?.decision))return false;
  if([review.identityConfirmed,review.marketConfirmed,review.exclusionsChecked].includes(false))return false;
  if(review.gaps!==undefined&&!Array.isArray(review.gaps))return false;
- if(review.gaps?.length)return review.gaps.every(missingEvent);
+ if(review.gaps?.length)return review.gaps.every(optionalGap)&&review.gaps.some(gap=>missingEvent(gap)||/dated|signal|trigger|purchase|subcontract|offer not evidenced/i.test(gap));
  if(review.decision==='needs_evidence')return missingEvent(review.reason);
  return criteria.minimumScore>0&&Array.isArray(review.supportedProfileIds)&&Array.isArray(review.profileStrengths)&&review.profileStrengths.some(
   grade=>grade?.strength>0&&grade.strength<criteria.minimumScore&&missingEvent(grade.reason)&&
    criteria.profiles.some(p=>p.id===grade.profileId)&&review.supportedProfileIds.includes(grade.profileId));
 }
-const correction=' Correct the optional-event grading error. Recheck the supplied sources independently. Grade the profile on its definition and documented operations. Report any genuine evidence gaps. Leave buying intent unconfirmed without evidence.';
+const correction=' Correct the optional-event grading error. Recheck the supplied sources independently. Grade the profile on its definition and documented operations. Report any genuine evidence gaps. Leave buying intent unconfirmed without evidence. A selected profile that needs a signal may stay unsupported when another selected profile is verified. Notes marked reference only or not scored, and a missing published need for the offer, are not gaps.';
 
 // Comparison keys only. Read and cite the original URL, keeping content-selecting
 // parameters, path case and hash routes distinct.
