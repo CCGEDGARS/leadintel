@@ -4447,6 +4447,14 @@
         const national=[...body.matchAll(/(?:^|\n)[^\S\n]*(?:\*\*)?(?:(Tel(?:efon)?|Tlf|Fon|Phone|Zentrale)\.?[^\S\n]*:?[^\S\n]*)?((?:00\d{2} ?(?:\(0\) ?)?|0)\d[\d ()\/\u00a0-]{5,20}\d)(?:\*\*)?[^\S\n]*(?=\n|$)/gi)].filter(match=>{const digits=match[2].replace(/\D/g,'');return digits.length>=7&&digits.length<=15;});
         const labelled=new Set(national.filter(match=>match[1]).map(match=>match[2].replace(/\D/g,'')));
         for(const match of national)if(/-0$/.test(match[2])||match[1]&&labelled.size===1)route('phone',match[2],'company_contact',body.slice(Math.max(0,match.index-100),match.index+180));
+        // The page's only telephone link, printed beside the company's general mailbox ("[04101 38790](tel:…)" above
+        // "info@…"): the company line. A person's number sits beside that person's own address, never the general one.
+        const dialled=[...body.matchAll(/\[([^\]\n]*)\]\(tel:([+\d][\d(). \/-]*?)(?:\s+"[^"]*")?\)/gi)];
+        if(new Set(dialled.map(match=>match[2].replace(/\D/g,''))).size===1){
+          const link=dialled[0],digits=link[2].replace(/\D/g,''),printed=clean(link[1]).replace(/^(?:Telefon|Tel|Tlf|Phone|Fon)\.?\s*:?\s*/i,''),value=printed.replace(/\D/g,'').length>=7?printed:link[2];
+          const near=body.slice(Math.max(0,link.index-220),link.index+link[0].length+220),general=[...near.matchAll(/\b(?:info|kontakt|contact|mail|post|office|kontor|zentrale)@([A-Z0-9.-]+\.[A-Z]{2,})/gi)].some(match=>companyIdentityDomain(match[1])===domain);
+          if(general&&digits.length>=7&&digits.length<=15)route('phone',value,'company_contact',near);
+        }
         // "Call us on 0371-340 00" inside a sentence: the company's own invitation to ring that number. Counted only
         // when the page invites callers to one number, so a branch or a person's line is never taken for the main line.
         const invited=[...body.matchAll(/(?:ringa? (?:till )?oss på|ring (?:til )?os på|ring (?:til )?oss på|rufen sie uns (?:einfach )?an(?: unter)?|erreichen sie uns (?:telefonisch )?unter|call us (?:on|at)|bel ons op|soita meille numeroon)[^\S\n]{1,3}(?:(?:tel(?:efon)?|tlf|phone)\.?:?[^\S\n]{0,2})?(?:\*\*)?((?:\+\d{1,3} ?(?:\(0\) ?)?|00\d{2} ?(?:\(0\) ?)?)?\d[\d ()\/\u00a0-]{5,20}\d)/gi)].filter(match=>{const digits=match[1].replace(/\D/g,'');return digits.length>=7&&digits.length<=15;});

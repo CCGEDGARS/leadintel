@@ -43,3 +43,16 @@ test('two different invited numbers, or a number with no invitation, name no com
   assert.deepEqual(phones('# Kontakt\n\nRinga oss på 0399-340 00 i Stockholm.\n\nRinga oss på 0399-551 10 i Malmö.\n','/kontakt/'),[]);
   assert.deepEqual(phones('# Kontakt\n\nVårt organisationsnummer är 0399-340 00 och vi svarar gärna.\n','/kontakt/'),[]);
 });
+
+// Layout of a German steel builder's contact page (read 23 Dec 2026), fictional company and number.
+test('the only telephone link beside the general mailbox is the company line',()=>{
+  const found=phones('# Wir sind für Sie da\n\nKontaktieren Sie uns gerne telefonisch oder per E-Mail.\n\n\n[03999 38790](tel:0399938790)\n\n[info@muster-stahlbau.example](mailto:info@muster-stahlbau.example)\n\nName\n\nTelefon\n','/kontakt/');
+  assert.deepEqual(found.map(route=>route.value),['03999 38790']);
+  assert.equal(found[0].purpose,'company_contact');
+});
+
+test('a telephone link beside a person\'s own address, or one of several, is not the company line',()=>{
+  assert.deepEqual(phones('# Kontakt\n\n### Rita Rechner\n\nEinkauf\n\n[0171 5550123](tel:01715550123)\n\n[rita.rechner@muster-stahlbau.example](mailto:rita.rechner@muster-stahlbau.example)\n','/kontakt/'),[]);
+  assert.deepEqual(phones('# Kontakt\n\n[03999 38790](tel:0399938790)\n\n[info@muster-stahlbau.example](mailto:info@muster-stahlbau.example)\n\n[03999 38791](tel:0399938791)\n','/kontakt/'),[]);
+  assert.deepEqual(phones('# Kontakt\n\n[03999 38790](tel:0399938790)\n\n[info@other-company.example](mailto:info@other-company.example)\n','/kontakt/'),[]);
+});
