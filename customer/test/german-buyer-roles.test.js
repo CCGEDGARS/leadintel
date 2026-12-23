@@ -38,3 +38,13 @@ test('an academic degree in brackets after a plain name is not part of the name'
   const found = D.discoverCompanyContacts([{ url: 'https://stahl.example/ansprechpartner/', markdown: md, sourceRead: true }], { company: 'Beispiel Stahl GmbH', domain: 'stahl.example' }, []);
   assert.deepEqual(found.map(p => p.name).sort(), ['Anna Muster', 'Jonas Beispiel', 'Karl Probe', 'Peter Werk']);
 });
+
+test('a title printed as a heading under the name keeps the card\'s own number; a label inside the phone link is not part of the number', () => {
+  const rsb = '# Ansprechpartner\n\n![](https://stahl.example/a.jpg)Anna Muster\n\n#### Einkaufsleitung\n\n[03 69 69 – 536 707](tel:004936969536707)\n\n03 69 69 – 536 770\n\n[a.muster@stahl.example](mailto:a.muster@stahl.example)\n\n![](https://stahl.example/b.jpg)Peter Werk\n\n#### Fertigungsleitung\n\n[03 69 69 – 536 711](tel:004936969536711)\n\n[p.werk@stahl.example](mailto:p.werk@stahl.example)\n';
+  const cand = { company: 'Beispiel Stahl GmbH', domain: 'stahl.example' };
+  const a = D.discoverCompanyContacts([{ url: 'https://stahl.example/kontakt/ansprechpartner/', markdown: rsb, sourceRead: true }], cand, []);
+  assert.deepEqual(a.map(p => [p.name, p.publicPhone]), [['Anna Muster', '03 69 69 – 536 707'], ['Peter Werk', '03 69 69 – 536 711']]);
+  const team = '## Unser Team\n### Karl Probe\n**Technischer Leiter**\n[Telefon: 04941 - 6044944](tel:04941-6044944)\n[E-Mail: k.probe@stahl.example](mailto:k.probe@stahl.example)\nMehr\n### Jonas Beispiel\n**Geschäftsführer**\n[Telefon: 04941-6044940](tel:04941-6044940)\nMehr\n';
+  const b = D.discoverCompanyContacts([{ url: 'https://stahl.example/team', markdown: team, sourceRead: true }], cand, []);
+  assert.deepEqual(b.map(p => p.publicPhone).sort(), ['04941 - 6044944', '04941-6044940']);
+});
