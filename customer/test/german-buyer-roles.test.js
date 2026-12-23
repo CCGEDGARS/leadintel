@@ -32,3 +32,9 @@ test('an office page with initials, a plain name and a plain role line is read a
   // The same lines on a product page about office buildings are not a staff page.
   assert.equal(shortlist(office,'https://www.muster-hallen.example/buerogebaeude/').length,0);
 });
+
+test('an academic degree in brackets after a plain name is not part of the name', () => {
+  const md = '# Ansprechpartner\nWir sind für Sie da\nJonas Beispiel (MBA)\ngeschäftsführender Gesellschafter\n05922 90460\nAnna Muster (Dipl.-Ing.)\nProkurist | Einkauf / Controlling\n05922 9046-27\nKarl Probe (Dipl.-Ing. SFI)\nVertrieb / Projektleitung\n05922 9046-30\nPeter Werk\nFertigungsleitung\n05922 9046-43\n';
+  const found = D.discoverCompanyContacts([{ url: 'https://stahl.example/ansprechpartner/', markdown: md, sourceRead: true }], { company: 'Beispiel Stahl GmbH', domain: 'stahl.example' }, []);
+  assert.deepEqual(found.map(p => p.name).sort(), ['Anna Muster', 'Jonas Beispiel', 'Karl Probe', 'Peter Werk']);
+});
