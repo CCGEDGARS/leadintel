@@ -594,7 +594,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      const canRepair=()=>before<recoveryTarget&&!input.sourceShortlistId&&!diagnostics.some(d=>d.code==='scout_recovery_v1')&&!evidence.some(p=>p.scoutHold==='publisher_refused');
      let alternate='';
      if(canRepair()){
-      const attempted=await stmt(env,"SELECT request_value FROM buyer_research_tasks WHERE job_id=? AND kind='read' LIMIT 3",row.id).all();
+      const attempted=await stmt(env,"SELECT request_value FROM buyer_research_tasks WHERE job_id=? AND kind='read' LIMIT 40",row.id).all();
       alternate=recoveryRoute(candidate,evidence,attempted.results.map(t=>t.request_value),memory,hints)||'';
       if(alternate){
        await guard();
@@ -613,9 +613,9 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      }
      // Check the native fallback before spending a spare slot on a map.
      if(canRepair()&&!alternate&&germanMarket(candidate)&&!retainedCount()&&!recoverCards(candidate,acquiredRows).length){
-      const attempted=await stmt(env,"SELECT request_value FROM buyer_research_tasks WHERE job_id=? AND kind='read' LIMIT 3",row.id).all();
+      const attempted=await stmt(env,"SELECT request_value FROM buyer_research_tasks WHERE job_id=? AND kind='read' LIMIT 40",row.id).all();
       // Only public navigation, never an XML page, enters the reader.
-      if(attempted.results.length<3){
+      if(attempted.results.filter(t=>{try{return scoutEmployerPage(t.request_value,row.domain);}catch{return false;}}).length<3){
        const home=evidence.find(p=>(p.scoutFirstParty||p.navigationOnly)&&/^\/(?:de\/|en\/)?$/.test(new URL(p.url).pathname));
        if(home)try{
         const map=await task('search','Free public index | DE sitemap | '+home.url,async()=>({
