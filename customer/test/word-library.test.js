@@ -5,11 +5,13 @@ const test=require('node:test'),assert=require('node:assert/strict'),path=requir
 // word is added this test asks for the case to be marked live (and the register never claims a fix that is not there).
 const library=require('../../docs/word-library/cases.json');
 const profile={decisionMakers:library.profileRoles};
-const role=title=>D.selectDecisionMakers([{id:'p',name:'Anna Eksempel',title}],profile,20)[0]?.matchedBuyerRole||'';
+// A case may bring its own buyer roles ("roles"): a title such as "Category Manager" only counts for a seller whose profile
+// asks for it. Such a case expects "any" (the title fills one of those roles) or "none".
+const role=(title,roles)=>D.selectDecisionMakers([{id:'p',name:'Anna Eksempel',title}],roles?{decisionMakers:roles}:profile,20)[0]?.matchedBuyerRole||'';
 const families={Executive:/Executive leadership/,Procurement:/Procurement/,Operations:/Operations|Production|Workshop/,Project:/Project|Site|Installation/,Technical:/Technical/};
 const page={'staff-page':pathname=>D.localStaffPath(pathname)?'staff':'none','contact-page':pathname=>D.localContactPath(pathname)?'contact':'none'};
 const reads=(entry,example)=>{
-  if(entry.kind==='title'){const got=role(example);return entry.expect==='none'?!got:families[entry.expect].test(got);}
+  if(entry.kind==='title'){const got=role(example,entry.roles);return entry.expect==='none'?!got:entry.expect==='any'?Boolean(got)&&got!=='Executive leadership':families[entry.expect].test(got);}
   return page[entry.kind](example)===entry.expect;
 };
 
@@ -19,7 +21,7 @@ test('every case in the word library is complete and names no person or contact'
     assert.match(entry.id||'',/^[a-z0-9-]{3,60}$/,'id: '+entry.id);assert.ok(!ids.has(entry.id),'duplicate id '+entry.id);ids.add(entry.id);
     assert.ok(['title','staff-page','contact-page'].includes(entry.kind),entry.id+': kind');
     assert.ok(['live','waiting'].includes(entry.status),entry.id+': status');
-    assert.ok(entry.kind==='title'?entry.expect==='none'||families[entry.expect]:['staff','contact','none'].includes(entry.expect),entry.id+': expect');
+    assert.ok(entry.kind==='title'?entry.expect==='none'||(entry.roles?entry.expect==='any':Boolean(families[entry.expect])):['staff','contact','none'].includes(entry.expect),entry.id+': expect');
     assert.ok(Array.isArray(entry.examples)&&entry.examples.length,entry.id+': examples');
     for(const field of ['language','seen','mistake'])assert.ok(String(entry[field]||'').trim(),entry.id+': '+field);
     if(entry.status==='live')assert.ok(String(entry.fixedIn||'').trim(),entry.id+': a live case names the change that fixed it');
@@ -35,4 +37,17 @@ for(const entry of library.cases.filter(item=>item.status==='live'))test('word l
 for(const entry of library.cases.filter(item=>item.status==='waiting'))test('word library, waiting: '+entry.id,()=>{
   const fixed=entry.examples.filter(example=>reads(entry,example));
   assert.equal(fixed.length<entry.examples.length,true,'case '+entry.id+' now reads correctly: set its status to "live" and name the change in "fixedIn" (docs/word-library/cases.json)');
+});
+
+// Search and ranking must know the same words. Scout asks the web for local titles (backend/src/scout-local-search.js);
+// on 23 Dec 2026 eight of them ("Supply Chain Manager" in every market, "Projekt Manager", "Korjaamopäällikkö" ...)
+// got no role from the ranking, so a person found under that title was dropped again.
+test('every title Scout searches for gets a buyer role from the ranking',async()=>{
+  globalThis.LeadIntelDiscovery=D;
+  const search=await import(require('node:url').pathToFileURL(path.join(__dirname,'../../backend/src/scout-local-search.js')).href);
+  const buyerRoles=library.profileRoles.split(/;\s*/);
+  for(const market of ['Denmark','Germany','Sweden','Norway','Netherlands','Finland']){
+    const unranked=search.localRoles({market,buyerRoles}).filter(title=>!role(title));
+    assert.deepEqual(unranked,[],market+': searched but not ranked');
+  }
 });

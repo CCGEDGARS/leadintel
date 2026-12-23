@@ -25,6 +25,8 @@ The words themselves stay where the product reads them: `LOCAL_TITLE_WORDS`, `LO
 - `live`: the product reads every example correctly. The test fails if that stops being true.
 - `waiting`: a measured miss that is not fixed yet. The test fails the day it starts to read correctly, and asks for
   the case to be marked `live` with the change that fixed it, so the register never claims a fix that is not there.
+- `roles` (optional): the buyer roles of the seller the case is about, when the word only counts for some sellers
+  ("Category Manager" for a producer looking for distributors). Such a case expects `any` or `none`.
 - `expect: "none"` is a guard: these examples must never get a role or count as a staff page (trades, juniors, sales,
   product pages). Add to a guard whenever a new word could reach too far.
 
