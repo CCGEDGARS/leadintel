@@ -84,8 +84,11 @@ export function officialStaffRoster(pages,candidate,previous=[],contacts=[]){
   // Contact pages carry the staff directory on many Danish sites (kajbech.dk/kontakt, cphsteel.dk/kontakt-os). Such a
   // page counts when at least two people were read from it with a work address, phone or profile of their own (9 Dec 2026).
   const reachable=contacts.filter(p=>p.publicNameUrl===page.url&&D.isIndependentContactPerson(p)&&(p.publicEmail||p.publicLinkedinUrl||p.publicPhone||(p.companyChannels||[]).some(c=>c.type==='named_work_listing')));
-  const directoryPage=staffPath.test(new URL(page.url).pathname)||staffHeading.test(page.markdown);
-  if(!directoryPage&&!(contactPath.test(new URL(page.url).pathname)&&reachable.length>=2))continue;
+  // The roster keeps its own narrower address words on purpose. With the shared words it read section headings as
+  // people on German pages (replay 23 Dec 2026: Merkl /buero/ 0 -> 5 rows "Kontaktmöglichkeit", Seitz /ansprechpartner/
+  // 5 headings among 17). The card readers already return those pages' people; widen this only with a heading guard.
+  const directoryPage=staffPathOwn.test(new URL(page.url).pathname)||staffHeading.test(page.markdown);
+  if(!directoryPage&&!(contactPathOwn.test(new URL(page.url).pathname)&&reachable.length>=2))continue;
   // Alternate layouts can expose a named work address or professional profile.
   // A pair of navigation labels on the same page does not establish a staff card.
   // A title joined from a card's line breaks ("Projektleder · Byggeri") is checked by its first part.
