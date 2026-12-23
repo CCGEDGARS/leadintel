@@ -82,3 +82,22 @@ test('a private person on a court list stays unresolved and is never a company p
  assert.ok(api('assessEvent')(event,{purpose:'court'},new Date('2026-12-23T12:00:00Z')).gaps.includes('Confirm party type and identity'));
  for(const name of ['Asja Kalna','Jānis Paraugs','AS'])assert.notEqual(api('extractEvents')({url:'https://court.example/c',sourceRead:true,text:'Lietas nr.:C-1\nPrasītājs:'+name+'\nAtbildētāja:Banka Paraugs, AS'},{purpose:'court'})[0].subjects[0].partyType,'company',name);
 });
+// Text captured 23 Dec 2026 from a Latvian procurement notice
+// (eformsb.pvs.iub.gov.lv/show/2e5b26a9-e4d8-44c5-9c0e-45a118ad6a90) through the Firecrawl page read, shortened.
+const latvianProcurementNotice=['# Paziņojums par līgumu','','Publicēts:','','05/11/2026','','','Nosūtīts publicēšanai ESOV:','','04/11/2026','','','## Vieglās elektroautomašīnas piegāde','','**Pasūtītājs:**','SIA “ZAAO”','','(44103015509)','','','**Iepirkuma ID:**','ZAAO 2026/58/l','','','**Procedūras tips:**','Atklāts konkurss','','','**Iesniegšanas termiņš:**','07/12/2026','','','## Pasūtītājs','','###### Nosaukums','','SIA “ZAAO”','','###### Interneta adrese','','https://www.zaao.lv','','## Procedūra','','###### Iepirkuma identifikācijas Nr.','','ZAAO 2026/58/l','','###### CPV kods','','34110000-1','','###### Piedāvājumu iesniegšanas termiņš','','07/12/2026 10:00'].join('\n');
+test('a Latvian procurement notice gives its buyer, number, deadline, publication date and CPV',()=>{
+ for(const workflow of [{purpose:'procurement',readMode:'page'},{purpose:'procurement',readMode:'page',radar:{operations:4}}]){
+  const events=api('extractEvents')({url:'https://eformsb.pvs.iub.gov.lv/show/2e5b26a9-e4d8-44c5-9c0e-45a118ad6a90',sourceRead:true,text:latvianProcurementNotice},workflow),e=events[0];
+  assert.equal(events.length,1);assert.equal(e.reference,'ZAAO 2026/58/l');assert.equal(e.deadline,'2026-12-07');assert.equal(e.publishedAt,'2026-11-05');assert.equal(e.fields.cpv,'34110000-1');
+  assert.deepEqual(e.subjects.map(s=>[s.name,s.kind,s.role]),[['SIA “ZAAO”','organization','Contracting authority']]);
+  assert.deepEqual(api('assessEvent')(e,workflow,new Date('2026-11-06T12:00:00Z')).gaps,['Supplier eligibility is unconfirmed']);
+ }
+});
+test('a label with its value on the next line is read, and a slash date is day-first only on a European site',()=>{
+ const read=(url,text)=>api('extractEvents')({url,sourceRead:true,text},{purpose:'procurement'})[0];
+ assert.equal(read('https://sam.gov/notice/1','Notice ID: A1\nDeadline: 07/12/2026').deadline,'');
+ assert.equal(read('https://tenders.example.lv/1','Notice ID: A1\nDeadline: 07/12/2026').deadline,'2026-12-07');
+ assert.equal(read('https://tenders.example.lv/1','Notice ID: A1\nDeadline: 2026-12-07').deadline,'2026-12-07');
+ const next=read('https://tenders.example.lv/1','Notice ID:\n\nA7\n\n## Next section\n\nDeadline:\n\n## Contact');
+ assert.equal(next.reference,'A7');assert.equal(next.deadline,'','a heading is never taken as a value');
+});

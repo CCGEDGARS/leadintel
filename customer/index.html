@@ -258,6 +258,22 @@
             </select>
             <fieldset id="setup-partner-kinds" class="partner-kinds" hidden><legend class="field-label">Which partners?</legend></fieldset>
             <span id="sales-route-status" role="status"></span>
+            <label class="field-label" for="setup-signal-kind">Pages to watch for new prospects</label>
+            <select id="setup-signal-kind" class="sales-route-select">
+              <option value="">None</option>
+              <option value="court">Court cases</option>
+              <option value="procurement">Public procurement</option>
+              <option value="hiring">Hiring</option>
+              <option value="custom">Other public pages</option>
+            </select>
+            <div id="setup-signal-fields" hidden>
+              <label class="field-label" for="setup-signal-pages">Page addresses, one per line (up to 20)</label>
+              <textarea id="setup-signal-pages" rows="3" maxlength="8000" placeholder="https://at.gov.lv/lv/tiesvediba/tiesas-sezu-kalendars"></textarea>
+              <p class="field-help" id="setup-signal-help"></p>
+              <button class="secondary-btn" id="save-signal-pages" type="button">Save pages</button>
+              <button class="secondary-btn" id="open-signal-monitor" type="button" hidden>Set up the monitor</button>
+            </div>
+            <span id="signal-pages-status" role="status"></span>
             <label class="field-label" for="setup-project-brief">What should LeadIntel look for in this project?</label>
             <textarea id="setup-project-brief" rows="5" maxlength="4000" placeholder="For example, prioritise manufacturers with 30–250 employees. Include strong matches whose headcount is unknown."></textarea>
             <button class="secondary-btn" id="save-project-brief" type="button">Save project brief</button>
