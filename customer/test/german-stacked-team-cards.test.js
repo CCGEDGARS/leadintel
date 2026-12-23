@@ -202,3 +202,8 @@ test('a slogan above the first role heading is no person',()=>{
  const names=D.officialCompanyContactInventory([{url:'https://probe-silo.example/de/unternehmen/ansprechpartner',markdown:page2,sourceRead:true}],{company:'Probe Silo GmbH',domain:'probe-silo.example'}).contacts.map(p=>p.name);
  assert.deepEqual(names,['Jan Probe']);
 });
+test('German production-control and procurement functions count as roles',()=>{
+ const page3=`## Fertigung\n\n![](https://probe-stahl.example/b.jpg)Bea Steuer\n\n#### Fertigungssteuerung\n\n[03 1111 – 460](tel:0049311111460)\n\n[b.steuer@probe-stahl.example](mailto:b.steuer@probe-stahl.example)\n\n![](https://probe-stahl.example/c.jpg)Carl Lager\n\n#### Materialwirtschaft\n\n[03 1111 – 461](tel:0049311111461)\n\n[c.lager@probe-stahl.example](mailto:c.lager@probe-stahl.example)\n`;
+ const people=new Map(D.officialCompanyContactInventory([{url:'https://probe-stahl.example/kontakt/ansprechpartner/',markdown:page3,sourceRead:true}],{company:'Probe Stahl GmbH',domain:'probe-stahl.example'}).contacts.map(p=>[p.name,p.title]));
+ assert.equal(people.get('Bea Steuer'),'Fertigungssteuerung');assert.equal(people.get('Carl Lager'),'Materialwirtschaft');
+});
