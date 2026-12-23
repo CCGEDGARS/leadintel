@@ -2199,6 +2199,12 @@
     // "Direktør, Europa" and "Kunde / Ejer" are not read as leading the company.
     const danishParts=title.split(/\s+(?:og|and|&)\s+|\s*[\/,()]\s*/iu).map(part=>part.trim()).filter(Boolean),danishLeader=/^(?:direktør|adm\.?\s*direktør|adm\.?\s*dir\.?|administrerende direktør|ejer|medejer|indehaver|medindehaver)$/iu;
     if(danishParts.some(part=>danishLeader.test(part))&&danishParts.every(part=>danishLeader.test(part)||/^(?:partner|stifter|founder|ceo|owner)$/iu.test(part)))return true;
+    // German company leadership ("Geschäftsführer", "Geschäftsleitung / Vertrieb - Nord", "Inhaber"). One part of the
+    // title must be the leadership form itself, so "Ass. Geschäftsführung", "Assistenz der Geschäftsführung" and
+    // "Sekretariat / Geschäftsführung" are not read as leading the company. No German title matched any role before
+    // (elf-hallen.de and hallenbau-merkl.de, live 22 Dec 2026: both managing directors unranked).
+    const germanParts=title.split(/\s*[\/,()|+–—]\s*|\s+-\s+|\s+(?:und|and|&)\s+/iu).map(part=>part.trim()).filter(Boolean),germanLeader=/^(?:(?:allein|haupt|mit)?geschäftsführer(?:in)?|geschäftsführende[rn]?(?:\s+gesellschafter(?:in)?)?|geschäftsführung|geschäftsleitung|inhaber(?:in)?|firmeninhaber(?:in)?|vorstand|vorstandsvorsitzende[rn]?)$/iu;
+    if(germanParts.some(part=>germanLeader.test(part))&&!/sekretariat|assistenz|\bass\.|büro|office|stellv/iu.test(title))return true;
     const authority=(person.decisionEvidence||[]).some(row=>companyIdentityDomain(row.url)===companyIdentityDomain(person.publicNameUrl)&&clean(row.quote).toLowerCase().includes(clean(person.publicName||person.name).toLowerCase())&&/full authority/i.test(row.quote)&&/report(?:s|ing)? directly to (?:the )?CEO/i.test(row.quote)&&/delivery area|project/i.test(row.quote));
     if(/\b(?:area|delivery) director\b/i.test(title)&&authority)return true;
     return /\b(?:CEO|COO|chief executive officer|chief operating officer|managing director|division head|divisional director|head of (?:a |the )?(?:division|business area)|business area (?:head|director)|senior vice president,? business area|direktör,? affärsområde|verkställande direktör|koncernchef|affärsområdeschef)\b/i.test(title)||/^(?:owner|business owner|managing partner|founder\s*(?:&|and)\s*(?:owner|CEO))$/i.test(title)
@@ -2261,10 +2267,23 @@
       // projektchef) run the same projects and hire subcontract capacity for them. Live Vesti Olsen and CPH Steel
       // runs (10 Dec 2026) left them out of the top 10 while their own Projektledere were kept.
       const nordicProjectHead=/(?<!\p{L})(?:projekt|prosjekt)(?:chef|direktør|direktör|direktor|sjef)(?!\p{L})/iu;
+      // German function titles. A German staff page names the department as the role ("Einkauf", "Produktion",
+      // "Arbeitsvorbereitung", elf-hallen.de 22 Dec 2026) or its head ("Leitung Materialwirtschaft", "Betriebsleiter",
+      // "Bauleitung"); none of these shared a word with an English role, so thirty-one staff were ranked in page order
+      // and ten sales reps filled the list. A worker, trainee or assistant in the department is not its buyer.
+      const germanJunior=/mitarbeiter|helfer|azubi|auszubildende|assisten|sachbearbeit|praktikant|werkstudent/iu.test(title);
+      const germanBuying=/(?<!\p{L})(?:einkauf(?!\p{L})|einkaufs?leit\p{L}*|einkäufer(?:in)?|\p{L}*einkäufer(?:in)?|beschaffung(?!\p{L})|beschaffungsleit\p{L}*|materialwirtschaft)/iu;
+      const germanOperations=/(?<!\p{L})(?:produktion(?!\p{L})|produktionsleit\p{L}*|fertigung(?!\p{L})|fertigungsleit\p{L}*|fertigungssteuerung|produktionsplanung|arbeitsvorbereitung|betriebsleit\p{L}*|werks?leit\p{L}*|werkstattleit\p{L}*)/iu;
+      const germanProject=/(?<!\p{L})(?:projektleit\p{L}*|bauleit\p{L}*|montageleit\p{L}*|oberbauleit\p{L}*)/iu;
+      const germanTechnical=/(?<!\p{L})(?:technische[rn]?\s+(?:leit\p{L}*|betriebsleit\p{L}*|direktor(?:in)?)|leit\p{L}*\s+technik|technikleit\p{L}*|technische\s+leitung)/iu;
+      const germanExact=!germanJunior&&((/procure|purchas|sourcing/.test(normalizedRole)&&germanBuying.test(title))
+        ||(/operations|plant|production|workshop|factory/.test(normalizedRole)&&germanOperations.test(title))
+        ||(/project|site manager|construction|installation/.test(normalizedRole)&&germanProject.test(title))
+        ||(/technical|engineering/.test(normalizedRole)&&germanTechnical.test(title)));
       const functionalExact=(/procure|purchas|sourcing/.test(normalizedRole)&&nordicBuying.test(title))
         ||(/project|operations|plant|production|site manager/.test(normalizedRole)&&nordicDepartmentHead.test(title)&&!backOffice.test(title))
         ||(/project/.test(normalizedRole)&&nordicProjectHead.test(title));
-      const exact=role==='Executive leadership'&&isExecutiveBuyer(person)||aliases.some(alias=>title===alias||title.includes(alias))||roleAliasMatch(title,role)||functionalExact;
+      const exact=role==='Executive leadership'&&isExecutiveBuyer(person)||aliases.some(alias=>title===alias||title.includes(alias))||roleAliasMatch(title,role)||functionalExact||germanExact;
       const wanted=new Set(roleSpecificTokens(role));const actual=new Set(roleSpecificTokens(title));
       const overlap=[...wanted].filter(token=>actual.has(token)).length;
       if(!exact&&!overlap)return;
@@ -4181,7 +4200,7 @@
           continue;
         }
         if(!/^\s*(?:#{2,6}\s+|\*\*)/.test(lines[index])){
-          const pathname=new URL(url).pathname,staffPage=/medarbejdere|ledelse|team|staff|ansprechpartner|mitarbeiter|contact-person/i.test(pathname),contactPage=!staffPage&&/kontakt|contact|yhteys/i.test(pathname);
+          const pathname=new URL(url).pathname,staffPage=/medarbejdere|ledelse|team|staff|ansprechpartner|mitarbeiter|contact-person|(?:^|\/)b(?:ü|ue)ro(?:\/|$)/i.test(pathname),contactPage=!staffPage&&/kontakt|contact|yhteys/i.test(pathname);
           // Inside a card that already has its name as a heading, a later plain line is the card's own text: a two-word
           // qualification ("Metallbauer Konstruktionstechnik") or the employer ("Seitz Stahlbau GmbH") is no second person.
           const insideNamedCard=()=>{for(let at=index-1,seen=0;at>=0&&seen<4;at--){if(!lines[at].trim())continue;seen++;if(/^\s*#{1,6}\s/.test(lines[at])){const text=plain(lines[at]);return nameValid(text)&&!roleValid(text);}}return false;};
