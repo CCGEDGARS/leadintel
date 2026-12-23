@@ -32,3 +32,19 @@ test('prose that mentions a number after a label word is still no number line',(
  const people=D.discoverCompanyContacts([{url:'https://www.musterwerk.example/kontakt/',markdown:page,sourceRead:true}],candidate,[]);
  assert.deepEqual(people.map(person=>[person.name,person.publicPhone||'']),[['Nora Lindqvist','']]);
 });
+
+// Two one-line card layouts read on Danish staff pages on 23 Dec 2026 (fictional people here).
+const staffUrl='https://www.musterwerk.example/medarbejdere/',portrait=slug=>'[![](https://www.musterwerk.example/m/'+slug+'.jpg)]('+staffUrl+slug+'/)';
+const staff=markdown=>D.discoverCompanyContacts([{url:staffUrl,markdown,sourceRead:true}],candidate,[]).map(person=>[person.name,person.title,person.publicPhone||'']);
+test('a profile link whose label is the name, a line break and the title is one person with that title and the direct number',()=>{
+ const page=[portrait('nora'),'','[Nora Lindqvist\\','\\','Indkøbschef]('+staffUrl+'nora/)','','D: [+45 8700 0001](tel:+45 8700 0001)','','M: [+45 2800 0001](tel:+45 2800 0001)','','E: [nl@musterwerk.example](mailto:nl@musterwerk.example)','',portrait('tobias'),'','[Tobias Wikander\\','\\','Produktionschef]('+staffUrl+'tobias/)','','D: [+45 8700 0002](tel:+45 8700 0002)'].join('\n');
+ assert.deepEqual(staff(page),[['Nora Lindqvist','Indkøbschef','+45 8700 0001'],['Tobias Wikander','Produktionschef','+45 8700 0002']]);
+});
+test('a heading that prints the name, two spaces and the title is one person with that title',()=>{
+ const page=[portrait('nora'),'','###### Nora Lindqvist  Indkøbschef, Randers','','[nl@musterwerk.example](mailto:nl@musterwerk.example)','',portrait('karl'),'','###### Karl Berg  Produktionschef, Randers','','[kb@musterwerk.example](mailto:kb@musterwerk.example)'].join('\n');
+ assert.deepEqual(staff(page).map(row=>row.slice(0,2)),[['Nora Lindqvist','Indkøbschef, Randers'],['Karl Berg','Produktionschef, Randers']]);
+});
+test('a link or heading whose first part is no person stays as it was',()=>{
+ const page=['###### Stål og Montage  Indkøbschef søges','','[Ledige Stillinger\\','\\','Produktionschef]('+staffUrl+'job/)','','[job@musterwerk.example](mailto:job@musterwerk.example)'].join('\n');
+ assert.deepEqual(staff(page),[]);
+});

@@ -747,8 +747,9 @@
     // card's address) within the first four lines; prose ("For interviews, contact the press office on …") never counts.
     const lines=card.replace(/^\*{0,2}\]\([^)\s]*\)/,'').split(/\r?\n/).map(line=>clean(line.replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_]/g,''))).filter(Boolean).slice(0,4)
       // Two labelled numbers on one line ("Tel: 08-684 … mobil: 070-…", a Swedish contact page read 23 Dec 2026) are two number lines.
-      .flatMap(line=>line.split(/\s+(?=(?:tel(?:efon)?|tlf|phone|mobil|mob|direkte|direct)\.?\s*:\s*\+?\d)/i));
-    const contactLine=/^(?:(?:tel(?:efon)?|tlf|phone|mobil|mob|direkte|direct|[tm])\.?\s*:?\s*)?\+?\d[\d ().\u00a0\u2013-]{6,24}\d(?:\s+[\w.%+-]+@[\w.-]+\.[a-z]{2,})?$/i;
+      // So are "t. 70 300 500 _ m. 91 356 710" (a Danish staff page, same day), with or without a mark between them.
+      .flatMap(line=>line.split(/\s+(?:\\?[_|·/]\s+)?(?=(?:(?:tel(?:efon)?|tlf|phone|mobil|mob|direkte|direct)\.?\s*:|[tmd][.:])\s*\+?\d)/i));
+    const contactLine=/^(?:(?:tel(?:efon)?|tlf|phone|mobil|mob|direkte|direct|[tmd])\.?\s*:?\s*)?\+?\d[\d ().\u00a0\u2013-]{6,24}\d(?:\s+[\w.%+-]+@[\w.-]+\.[a-z]{2,})?$/i;
     const printed=lines.some(line=>contactLine.test(line)&&(()=>{const found=line.replace(/[\w.%+-]+@[\w.-]+\.[a-z]{2,}/gi,'').replace(/\D/g,'');return found===digits||found.endsWith(digits)||digits.endsWith(found)&&found.length>=8;})());
     if(!printed)return null;
     const quote=clean(name+' '+card.replace(/^\*{0,2}\]\([^)\s]*\)/,'').replace(/\[([^\]]*)\]\((?:tel|mailto):[^)]*\)/gi,'$1').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_]/g,'')).slice(0,700);
@@ -4293,7 +4294,15 @@
           if(!contacts.has(key))contacts.set(key,leader);
         }
       }
-      const lines=body.replace(/^([ \t]*#{1,6})[ \t]*\n+[ \t]*([^\n]+)/gm,'$1 $2').split(/\r?\n/),plain=line=>line.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|\*\*/g,'').trim().replace(/^_+(.*?)_+$/,'$1').replace(/^(\p{Lu}[\p{L}'’.-]+(?: [\p{L}'’.-]+){1,3}) \((?:MBA|LL\.?M\.?|(?:Dipl|Dr|Prof|B|M)\.[\p{L}. ()-]{0,30}|[BM]\.? ?(?:Sc|Eng|A)\.?)\)$/u,'$1');
+      // Two card layouts read on Danish staff pages on 23 Dec 2026 print the name and the title as one line: a heading
+      // "###### Name  Title, City" (two spaces where the page breaks the line) and a profile link whose label is the
+      // name, a line break and the title ("[Name · Title](…/medarbejdere/name/)" once its breaks are joined). Both
+      // become a name line with the title on its own line below. The first part must be a person's name, and the link
+      // must be that person's own profile (its address carries part of the name).
+      const folded=text=>String(text||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase(),profileNamed=(href,name)=>{let path='';try{path=folded(decodeURIComponent(new URL(href).pathname));}catch{return false;}return name.trim().split(/\s+/).map(folded).some(part=>part.length>2&&path.includes(part));};
+      const splitCards=body.replace(/^([ \t]*#{1,6}[ \t]+)(\p{Lu}[^\n]*?\S)[ \t]{2,}(\S[^\n]*)$/gmu,(whole,mark,name,title)=>nameValid(name.trim())&&!nameValid(title.trim())?mark+name+'\n\n'+title:whole)
+        .replace(/^[ \t]*\[(\p{Lu}[^\]\n·]*?) · ([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)[ \t]*$/gmu,(whole,name,title,href)=>nameValid(name.trim())&&!nameValid(title.split(' · ')[0].trim())&&profileNamed(href,name)?'### ['+name.trim()+']('+href+')\n\n'+title:whole);
+      const lines=splitCards.replace(/^([ \t]*#{1,6})[ \t]*\n+[ \t]*([^\n]+)/gm,'$1 $2').split(/\r?\n/),plain=line=>line.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|\*\*/g,'').trim().replace(/^_+(.*?)_+$/,'$1').replace(/^(\p{Lu}[\p{L}'’.-]+(?: [\p{L}'’.-]+){1,3}) \((?:MBA|LL\.?M\.?|(?:Dipl|Dr|Prof|B|M)\.[\p{L}. ()-]{0,30}|[BM]\.? ?(?:Sc|Eng|A)\.?)\)$/u,'$1');
       const roleStart=/\b(?:Senior(?: Executive)? (?:Vice )?President|Vice President|President|Chief|CEO|CFO|COO|CTO|CIO|CMO|CHRO|General Counsel|Head of|Managing Director|Director|Manager)\b/i;
       const headings=[];
       for(let index=0;index<lines.length;index++){
