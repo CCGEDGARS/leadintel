@@ -148,3 +148,12 @@ test('a repeat list says how many companies were left out because earlier lists 
  await plain.click('new');await plain.click('find');
  assert.equal(plain.find('.cl-known-left-out'),null,'a list that left nothing out shows no note');
 });
+
+// Owner request, 23 Dec 2026: the list form offers how strong a match to keep: 60, 70 or 80, default 80.
+test('the build form offers a minimum match of 60, 70 or 80 and defaults to 80',()=>{
+ const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'..','company-lists-ui.js'),'utf8');
+ const select=source.match(/<select name="minimumScore"[^>]*>(.*?)<\/select>/s);
+ assert.ok(select,'the choice is on the form');
+ assert.deepEqual([...select[1].matchAll(/<option value="(\d+)"( selected)?>/g)].map(m=>[Number(m[1]),Boolean(m[2])]),[[80,true],[70,false],[60,false]]);
+ assert.match(source,/minimumScore:\[60,70\]\.includes\(Number\(data\.get\('minimumScore'\)\)\)\?Number\(data\.get\('minimumScore'\)\):80/,'anything else is sent as 80');
+});
