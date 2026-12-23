@@ -207,7 +207,19 @@
    referenceIds,references,opportunities:profiles.some(p=>p.type==='opportunity-led')?(available.opportunities||[]):[],markets,budget,
    profile:{...(base.campaignRequirements?{campaignRequirements:base.campaignRequirements}:{}),...(base.projectFactRules?.length?{projectFactRules:base.projectFactRules}:{}),website:base.website||'',offers:join(profiles.map(p=>p.offers))||base.offers||'',idealCustomer:join(profiles.map(p=>p.description)),exclusions:join([base.exclusions,...profiles.map(p=>p.exclusions)])},...(target?{target}:{})};
  }
- function sourceProof(pages,e){const page=pages.find(p=>p.url===url(e?.url));return page&&contains(page.text,e.quote)?{url:page.url,quote:clean(e.quote,1000),readAt:page.readAt,date:clean(e.date,40)}:null;}
+ // A proof is a quote found word for word on a page that was read. Graders often attach a true quote to the wrong
+ // page of the same site (Denmark trials 2 and 3, 22-23 Dec 2026: identity/location "page not read" and "quote not on
+ // page" refused 8 and more answers, JKL Stålteknik among them). When the named page was not read or does not hold the
+ // quote, the proof moves to the read page of that same site that does hold it; the quote itself is never changed,
+ // and a quote found on no read page of the site is still no proof.
+ function sourceProof(pages,e){
+  const cited=url(e?.url);let page=pages.find(p=>p.url===cited),moved=false;
+  if(!(page&&contains(page.text,e.quote))){
+   const site=domain(cited);
+   page=site?pages.find(p=>p.url!==cited&&domain(p.url)===site&&contains(p.text,e?.quote)):null;moved=Boolean(page);
+  }
+  return page?{url:page.url,quote:clean(e.quote,1000),readAt:page.readAt,date:clean(e.date,40),...(moved?{citedUrl:cited}:{})}:null;
+ }
  function datedProof(pages,e,now){
   const proof=sourceProof(pages,e);
   if(!proof||!proof.date)return null;
