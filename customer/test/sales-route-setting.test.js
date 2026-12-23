@@ -54,3 +54,11 @@ test('Setup shows the choice above the project brief',()=>{
   assert.match(app,/\$\("setup-sales-route"\)\?\.addEventListener\("change"/);
   assert.match(app,/\.\.\.LeadIntelMarket\.salesRouteSetting\(state\.market\)/);
 });
+
+test('the partner kinds stay hidden until partners are chosen',()=>{
+  // Live on 23 Dec 2026: "Which partners?" showed under Automatic, because the box's own display:grid rule
+  // was stronger than the page's hidden rule. The box now carries its own hidden rule.
+  const css=fs.readFileSync(path.join(__dirname,'../styles.css'),'utf8'),html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+  assert.match(html,/<fieldset id="setup-partner-kinds" class="partner-kinds" hidden>/);
+  assert.ok(css.includes('.partner-kinds[hidden]{display:none}'));
+});
