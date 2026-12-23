@@ -2736,7 +2736,7 @@
   // "Afdelingsleder"; Swedish "Inköpschef"). A trade or floor title ("Smed", "klejnsmed") is not one.
   function managementTitle(title){
     const text=clean(title);
-    return Boolean(text)&&!historicalBuyerTitle(text)&&/manager|director|chief|head of|president|founder|controller|partner|owner|chef\b|direkt(?:ø|o|ö)r|leder\b|ledare\b|ansvarlig\b|ansvarig\b|indehaver|ejer\b|ägare|johtaja|päällikkö/i.test(text);
+    return Boolean(text)&&!historicalBuyerTitle(text)&&/manager|director|chief|head of|president|founder|controller|partner|owner|chef\b|direkt(?:ø|o|ö)r|leder\b|ledare\b|ansvarlig\b|ansvarig\b|indehaver|ejer\b|ägare|johtaja|päällikkö|geschäftsführ|inhaber|prokurist|vorstand|leiter\b|leiterin\b|leitung\b/i.test(text);
   }
   function retainBuyerIdentities(pool=[],profile={},candidate={}){
     const ranked=rankedBuyerShortlist(pool,profile,candidate).people,ids=new Set(ranked.map(buyerIdentity));
@@ -2746,7 +2746,9 @@
     // "Salgs- og marketingchef", live 22 Dec 2026). The rest now go managers first, then people the company
     // itself publishes, each group keeping its arrival order.
     const relevant=selectDecisionMakers(known,profile,20),rest=known.filter(person=>!relevant.some(row=>buyerIdentity(row)===buyerIdentity(person)));
-    const restRank=person=>(managementTitle(person.title)?0:2)+(companyIdentityDomain(person.publicNameUrl)&&companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain)?0:1);
+    // A buying role on the company's own page ranks with the managers: "Operativer Einkauf" and "Leitung
+    // Materialwirtschaft" fell behind quality and sales staff in page order at DENA Stahlform (live 22 Dec 2026).
+    const restRank=person=>(managementTitle(person.title)||/einkauf|einkäufer|beschaffung|materialwirtschaft|purchas|procure|indkøb|inköp/i.test(clean(person.title))?0:2)+(companyIdentityDomain(person.publicNameUrl)&&companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain)?0:1);
     const ordered=[...relevant,...rest.map((person,index)=>({person,index})).sort((a,b)=>restRank(a.person)-restRank(b.person)||a.index-b.index).map(row=>row.person)];
     return [...ranked,...ordered.filter(person=>!ids.has(buyerIdentity(person)))].slice(0,10).map(person=>{
       const previous=pool.filter(row=>clean(row.id)&&String(row.id)===String(person.id)&&buyerIdentity(row)===buyerIdentity(person)&&clean(row.organization)===clean(person.organization));
@@ -3937,7 +3939,7 @@
   // "As the founder of Exaco, Andrew Cook has made it his mission ...".
   // German staff cards ("#### **Thilo Herrmann**" / "Geschäftsführer", herrmann-industriemontagen.de/unternehmen, read
   // live 22 Dec 2026) were skipped because no German role word was known.
-  const GERMAN_STAFF_ROLE=/(?:geschäftsführ\p{L}*|inhaber(?:in)?|prokurist(?:in)?|vorstand\p{L}*|\p{L}*leiter(?:in)?|\p{L}*leitung|einkauf|einkäufer(?:in)?|vertrieb\p{L}*|kalkulat\p{L}*|arbeitsvorbereitung|konstrukteur(?:in)?|techniker(?:in)?|\p{L}*meister(?:in)?|disponent(?:in)?|sachbearbeiter(?:in)?|ingenieur(?:in)?)(?![\p{L}])/iu;
+  const GERMAN_STAFF_ROLE=/(?:geschäftsführ\p{L}*|inhaber(?:in)?|prokurist(?:in)?|vorstand\p{L}*|\p{L}*leiter(?:in)?|\p{L}*leitung|einkauf|einkäufer(?:in)?|beschaffung|materialwirtschaft|fertigungssteuerung|produktionsplanung|produktionssteuerung|vertrieb\p{L}*|kalkulat\p{L}*|arbeitsvorbereitung|konstrukteur(?:in)?|techniker(?:in)?|\p{L}*meister(?:in)?|disponent(?:in)?|sachbearbeiter(?:in)?|ingenieur(?:in)?)(?![\p{L}])/iu;
   function staffRoleShape(value){const role=clean(value);return Boolean(role)&&role.split(/\s+/).length<=16&&!/[.!?]$/.test(role)&&!/^(?:meet|about|our|as|the|read|learn|view|see)\b/i.test(role);}
   function namedStaffRole(value){
     const role=clean(value);return Boolean(role&&!isOfficeContactRole(role)&&role.length<=120&&/[\p{L}]/u.test(role)&&(!/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}[\p{L}’'.-]+){1,4}$/u.test(role)||/manager|engineer|director|chief|president|officer|specialist|designer|head|partner|consultant|advisor|accountant|attorney|developer|therapist|nurse|vadītāj|priekšsēdētāj|chef|direktör|administration/i.test(role))&&!/@|https?:|^(?:tel(?:efon)?\.?|phone|e-post|email|contact us|read more)\b|\b(?:former|previous|retired|tidigare)\b/i.test(role));
@@ -4179,13 +4181,19 @@
           continue;
         }
         if(!/^\s*(?:#{2,6}\s+|\*\*)/.test(lines[index])){
-          const pathname=new URL(url).pathname,staffPage=/medarbejdere|ledelse|team|staff/i.test(pathname),contactPage=!staffPage&&/kontakt|contact|yhteys/i.test(pathname);
-          if(provenance.kind==='official'&&(staffPage||contactPage)&&nameValid(plain(lines[index]))){
+          const pathname=new URL(url).pathname,staffPage=/medarbejdere|ledelse|team|staff|ansprechpartner|mitarbeiter|contact-person/i.test(pathname),contactPage=!staffPage&&/kontakt|contact|yhteys/i.test(pathname);
+          // Inside a card that already has its name as a heading, a later plain line is the card's own text: a two-word
+          // qualification ("Metallbauer Konstruktionstechnik") or the employer ("Seitz Stahlbau GmbH") is no second person.
+          const insideNamedCard=()=>{for(let at=index-1,seen=0;at>=0&&seen<4;at--){if(!lines[at].trim())continue;seen++;if(/^\s*#{1,6}\s/.test(lines[at])){const text=plain(lines[at]);return nameValid(text)&&!roleValid(text);}}return false;};
+          if(provenance.kind==='official'&&(staffPage||contactPage)&&nameValid(plain(lines[index]))&&!/\b(?:GmbH|AG|KG|SE|UG|A\/S|ApS|AB|Oy|Ltd|Inc|LLC)\b/.test(plain(lines[index]))&&!/[.!?]\s*$/.test(plain(lines[index]))&&!insideNamedCard()){
             let next=index+1;
             while(next<lines.length&&!lines[next].trim())next++;
             // Contact pages also carry testimonials and addresses: a plain name and role become a person only with a phone or e-mail in the card.
             const reachable=()=>{for(let at=next+1,seen=0;at<lines.length&&seen<4;at++){if(!lines[at].trim())continue;seen++;if(/\]\((?:tel|mailto):/i.test(lines[at])||/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.test(lines[at])||/^(?:tlf|tel|telefon|phone|mobil|mob|direct)\.?\s*:?\s*\+?\d/i.test(plain(lines[at])))return true;}return false;};
             if(roleValid(plain(lines[next]||''))&&(staffPage||reachable()))headings.push({index,endIndex:index,name:plain(lines[index])});
+            // A leader may carry no role line of their own, only the section heading right above the name and a phone below:
+            // "## Geschäftsführung / Timo Böttcher / Telefon: …" (dena-stahlform.de, read 22 Dec 2026). The heading is the title.
+            else if(staffPage&&/^\s*#{2,6}\s/.test(lines.slice(0,index).reverse().find(line=>line.trim())||'')&&roleValid(plain(lines.slice(0,index).reverse().find(line=>line.trim())))&&/^(?:tel|telefon|phone|mobil|tlf)\b/i.test(plain(lines[next]||''))){next=index-1;while(next>=0&&!lines[next].trim())next--;headings.push({index,endIndex:index,name:plain(lines[index]),inlineTitle:plain(lines[next])});}
           }
           continue;
         }
@@ -4204,6 +4212,9 @@
         }
         if(nameValid(name))headings.push({index,endIndex,name});
       }
+      // An obituary names a person who can no longer buy anything: "### Nachruf / Jürgen Seitz / † 04.03.2024" stood above
+      // his own staff card (seitz-stahlbau.de, read 22 Dec 2026). A name followed by a cross and a date is left out.
+      const deceased=new Set();for(let at=0;at<lines.length;at++){if(!/^\s*†/.test(plain(lines[at])))continue;for(let back=at-1,seen=0;back>=0&&seen<2;back--){const text=plain(lines[back]);if(!text)continue;seen++;if(nameValid(text)){deceased.add(text.toLowerCase());break;}}}
       const adjacent=(index,direction)=>{for(let at=index+direction;at>=0&&at<lines.length;at+=direction)if(plain(lines[at]))return {text:plain(lines[at]),index:at};return {text:'',index:-1};};
       const first=headings[0],headingAt=new Set(headings.map(item=>item.index));
       // A role line directly above the first name only sets the page layout when most cards agree. A role heading over the
@@ -4230,7 +4241,16 @@
         }
         return true;
       };
-      const cards=headings.map(item=>{const before=adjacent(item.index,-1),after=adjacent(item.endIndex,1),role=roleBefore?before:after;return {...item,title:item.inlineTitle||(roleValid(role.text)?role.text:''),roleIndex:item.inlineTitle?item.index:role.index};}).filter(item=>item.title&&!testimonialSignature(item));
+      // A German team card stacks its lines under the name: qualification, function, sometimes a second function, then
+      // the employer ("### Ralf Kaspari / Groß- und Außenhandelskaufmann / Einkauf / Seitz Stahlbau GmbH",
+      // seitz-stahlbau.de, read 22 Dec 2026). Reading only the first line dropped every card whose qualification is no
+      // role word and titled the managing directors by their degree. The card's lines are read up to the employer, a
+      // contact line, a picture or the next card, and the most decisive role line is the title; it stays one line of
+      // the page, so every check that finds the title in the card's text still holds.
+      const cardLines=item=>{const found=[];for(let at=item.endIndex+1;at<lines.length&&found.length<4;at++){const text=plain(lines[at]);if(!text)continue;if(/^\s*(?:#{1,6}\s|!\[)/.test(lines[at])||headingAt.has(at)||contactLine.test(text)||/\b(?:GmbH|AG|KG|SE|e\.\s?K\.|UG|A\/S|ApS|AB|AS|Oy|Ltd|Inc|LLC)\b\.?$/.test(text)||text.length>100||/:$|\d/.test(text))break;found.push({text,index:at});}return found;};
+      const roleRank=text=>!/assist/i.test(text)&&/geschäftsführ|inhaber|vorstand|prokurist|managing director|\bceo\b|direktør|direktör/iu.test(text)?0:/einkauf|einkäufer|beschaffung|materialwirtschaft|purchas|procure|indkøb/iu.test(text)?1:/leiter|leitung|head of|manager/iu.test(text)?2:3;
+      const roleAfter=item=>{const after=adjacent(item.endIndex,1);if(!/[äöüß]|leitung|leiter|einkauf|meister|ingenieur|führ/iu.test(cardLines(item).map(line=>line.text).join(' ')))return after;const roles=cardLines(item).filter(line=>roleValid(line.text));return roles.length?roles.reduce((best,line)=>roleRank(line.text)<roleRank(best.text)?line:best):after;};
+      const cards=headings.map(item=>{const before=adjacent(item.index,-1),role=roleBefore?before:roleAfter(item);return {...item,title:item.inlineTitle||(roleValid(role.text)?role.text:''),roleIndex:item.inlineTitle?item.index:role.index};}).filter(item=>item.title&&!testimonialSignature(item)&&!deceased.has(String(item.name).toLowerCase()));
       const addChannel=(value,personName='',quote='')=>{
         value=value.toLowerCase();if(!emailValid(value))return null;
         const channel={kind:'email',value,url,status:'published_listing',type:shared.test(value)?'shared_department':personName?'named_work_listing':'company_channel',purpose:/^invoices?[._@]/i.test(value)?'invoices':/^account(?:ing|s)?[._@]/i.test(value)?'finance':/^press[._@]/i.test(value)?'press':/^web[._@]/i.test(value)?'website_privacy':'company_contact',sourceKind:provenance.kind,emailDomain:value.split('@')[1],quote:clean(quote).slice(0,700)};
