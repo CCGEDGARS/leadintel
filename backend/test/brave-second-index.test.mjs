@@ -26,7 +26,7 @@ test('one search sends the key in the header, the country code, and records one 
  const found=await searchBrave(env,'workspace-a',{query:'steel halls',country:'Denmark',fetchImpl:answer(['https://alpha.example/','http://plain.example/'])});
  assert.equal(found.status,'succeeded');assert.equal(found.micros,BRAVE_SEARCH_PRICE_USD_MICROS);
  assert.deepEqual(found.results.map(r=>r.url),['https://alpha.example/']);
- assert.equal(found.results[0].title,'Name');
+ assert.deepEqual(found.results[0],{url:'https://alpha.example/',searchProvider:'brave'},'no Brave title or description is kept');
  const call=new URL(answer.calls[0].url);
  assert.equal(call.searchParams.get('country'),'DK');assert.equal(call.searchParams.get('q'),'steel halls');
  assert.equal(answer.calls[0].token,'test-key');assert.ok(!answer.calls[0].url.includes('test-key'));

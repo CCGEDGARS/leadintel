@@ -5,8 +5,8 @@ import {sha256} from './security.js';
 // GET https://api.search.brave.com/res/v1/web/search with q, country (two letters), count (at most 20) and
 // offset; the key goes in X-Subscription-Token. List price 5 USD per 1,000 requests, 50 requests a second
 // (Brave Search API documentation and pricing pages, read 23 Dec 2026). The receipts below are the usage record:
-// one per request sent, with the list price only for an answered request. Only result URLs, titles and the
-// short description are kept, as for every other search provider.
+// one per request sent, with the list price only for an answered request. Only the website address of a result is passed on; Brave's
+// own titles and descriptions are never kept (its terms forbid storing search results).
 export const BRAVE_RECEIPT_EVENT='service.brave_search';
 export const BRAVE_SEARCH_PRICE_USD_MICROS=5000;
 export const BRAVE_MAX_RESULTS=20;
@@ -49,7 +49,9 @@ export async function searchBrave(env,workspaceId,{query,country,maxResults=BRAV
  const micros=rows?BRAVE_SEARCH_PRICE_USD_MICROS:0;
  await save({outcome:rows?'succeeded':response.status===429?'rate_limited_upstream':[401,403].includes(response.status)?'rejected_key':'failed',httpStatus:response.status,results:rows?rows.length:0,listPriceUsdMicros:micros});
  if(!rows)return {status:'failed',httpStatus:response.status,results:[],micros};
- const results=rows.flatMap(row=>/^https:\/\//i.test(String(row?.url||''))?[{url:row.url,title:String(row.title||'').replace(/<[^>]+>/g,'').slice(0,200),description:String(row.description||'').replace(/<[^>]+>/g,'').slice(0,300),searchProvider:'brave',evidenceKind:'search_excerpt'}]:[]);
+ // Brave's terms (section on use restrictions, read 23 Dec 2026) forbid storing or caching its search results beyond
+ // transient use, so only the website address is passed on as a candidate to read; Brave's title and description are dropped here.
+ const results=rows.flatMap(row=>/^https:\/\//i.test(String(row?.url||''))?[{url:row.url,searchProvider:'brave'}]:[]).slice(0,BRAVE_MAX_RESULTS);
  return {status:'succeeded',httpStatus:response.status,results,micros};
 }
 // Adds the second index to a list's search: the same query goes to both, the first index's rows come first and
