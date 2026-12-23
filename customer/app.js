@@ -230,7 +230,41 @@ function renderProjectBriefButton(){
   button.disabled=active||button.dataset.saving==="true";
   return active;
 }
+// Who the project is aimed at: direct customers, business partners or both. An empty choice keeps the earlier
+// behaviour, where partner research is switched on by English channel words in the profile text.
+function renderSalesRoute(){
+  const select=$("setup-sales-route"),kinds=$("setup-partner-kinds");
+  if(!select||!kinds)return;
+  const setting=LeadIntelMarket.salesRouteSetting(state.market||{});
+  select.value=setting.salesRoute||"";
+  if(!kinds.dataset.built){
+    for(const [id,label] of Object.entries(LeadIntelMarket.PARTNER_KINDS)){
+      const row=document.createElement("label"),box=document.createElement("input");
+      box.type="checkbox";box.value=id;row.append(box," "+label);kinds.append(row);
+    }
+    kinds.dataset.built="true";
+  }
+  kinds.hidden=!["partners","both"].includes(select.value);
+  for(const box of kinds.querySelectorAll("input"))box.checked=(setting.partnerKinds||[]).includes(box.value);
+}
+async function saveSalesRoute(){
+  const select=$("setup-sales-route"),kinds=$("setup-partner-kinds"),status=$("sales-route-status");
+  const context=profileApprovalContext(),flow=state.myFlow?.id,website=state.website;
+  const current=()=>profileApprovalCurrent(context)&&state.myFlow?.id===flow&&state.website===website;
+  const next=LeadIntelMarket.salesRouteSetting({salesRoute:select.value,partnerKinds:[...kinds.querySelectorAll("input:checked")].map(box=>box.value)});
+  const before=JSON.stringify(LeadIntelMarket.salesRouteSetting(state.market||{}));
+  if(!current()||before===JSON.stringify(next)){renderSalesRoute();return;}
+  delete state.market.salesRoute;delete state.market.partnerKinds;Object.assign(state.market,next);state.market.strategyApproved=false;
+  renderSalesRoute();status.textContent="Saving…";
+  try{
+    if(saveState()!==true)throw Error();
+    const ack=await window.LeadIntelServerBridge?.saveNow?.({saveIntent:true,explicitSave:true});
+    if(current())status.textContent=ack?.saved===true?"Used for new research in this workflow.":"Check the workspace save status and save your latest changes.";
+    if(current())renderMarketStrategy();
+  }catch{if(current())status.textContent="Save incomplete. Choose again to retry.";}
+}
 function syncInputsFromState(){
+  renderSalesRoute();
   const brief=$("setup-project-brief");
   if(brief){
     const owner=JSON.stringify([profileApprovalContext(),state.myFlow?.id||'',state.website||'']);
@@ -1143,7 +1177,7 @@ function syncResearchContextStale(){
 function returnToProfileResearch(){closeStrategyHandoff();void window.LeadIntelProfileMarket?.open?.();}
 function researchProfile(){
   const profile=state.market.icps.some(item=>item.active!==false)?LeadIntelMarket.effectiveTargetingProfile(state.profile,state.market):state.profile;
-  return {...profile,campaignRequirements:state.market.campaignRequirements||profile.campaignRequirements||"",researchMarkets:LeadIntelProfile.expandTargetMarkets(profile.targetMarkets)};
+  return {...profile,...LeadIntelMarket.salesRouteSetting(state.market),campaignRequirements:state.market.campaignRequirements||profile.campaignRequirements||"",researchMarkets:LeadIntelProfile.expandTargetMarkets(profile.targetMarkets)};
 }
 function closeResearchPreview(){
   pendingResearchMode="";pendingResearchDraft=null;
@@ -2335,6 +2369,8 @@ function bind(){
     }catch{if(current())status.textContent="Save incomplete. Your text is available to retry.";}
     finally{delete button.dataset.saving;renderProjectBriefButton();}
   });
+  $("setup-sales-route")?.addEventListener("change",()=>{void saveSalesRoute();});
+  $("setup-partner-kinds")?.addEventListener("change",()=>{void saveSalesRoute();});
   $("setup-project-brief")?.addEventListener("input",event=>{
     const dirty=event.target.value!==(state.market?.campaignRequirements||"");
     event.target.dataset.dirty=String(dirty);$("project-brief-status").textContent=dirty?"Unsaved changes":"";renderProjectBriefButton();
