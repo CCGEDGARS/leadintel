@@ -67,7 +67,7 @@ const jsonSize=value=>new TextEncoder().encode(JSON.stringify(value)).byteLength
 const resultRows=result=>Array.isArray(result)?result:result?.results||[];
 const searchRows=(rows,limit=8)=>rows.slice(0,limit).map(r=>({url:C.url(r.url),title:String(r.title||'').slice(0,400),description:String(r.description||r.text||'').slice(0,1800),markdown:String(r.markdown||r.content||'').slice(0,6000),evidenceKind:r.evidenceKind||'search_excerpt',buyerSource:r.buyerSource,searchProvider:r.searchProvider,...(r.sourceRead===true?{sourceRead:true,extractedAt:r.extractedAt||new Date().toISOString()}:{}),...(r.metadata?{metadata:{sourceURL:r.metadata.sourceURL,url:r.metadata.url,statusCode:r.metadata.statusCode}}:{})})).filter(r=>r.url);
 function restoreSearch(value){const rows=value.rows||[];Object.defineProperty(rows,'searchProviders',{value:value.providers||[]});if(value.researchTrace)Object.defineProperty(rows,'researchTrace',{value:value.researchTrace});return rows;}
-export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowMs=50000,services={},clock=Date.now,jobId}={}){
+export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowMs=50000,services={},clock=Date.now,jobId,recover=true}={}){
  const results=[];
  for(let n=0;n<maxJobs;n++){
   let continuation;
@@ -77,7 +77,8 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const start=clock(),lease=crypto.randomUUID(),until=start+Math.max(90000,windowMs+45000);
   const claim=()=>stmt(env,`UPDATE buyer_research_jobs SET status='running',lease_token=?,lease_until=?,updated_at=CURRENT_TIMESTAMP WHERE id=(SELECT id FROM buyer_research_jobs WHERE status IN ('queued','running') AND lease_until<? AND next_at<=? ${jobId?'AND id=?':''} ORDER BY next_at,created_at LIMIT 1) AND lease_until<? RETURNING *`,lease,until,now,now,...(jobId?[jobId]:[]),now).first();
   let row=await claim();
-  if(!row&&await recoverInterruptedContactJob(env,{jobId}))row=await claim();
+  // Only one lane of a minute repairs interrupted jobs: two at once could requeue the same saved request twice.
+  if(!row&&recover&&await recoverInterruptedContactJob(env,{jobId}))row=await claim();
   if(!row)break;
   const input=parse(row.input_json),originalCandidate=readBuyerCheckpoint(row.result_json,input.candidate),reconciledCandidate=D.reconcileBuyerEvidence(originalCandidate,{trustedAgentSources:true});
   // A Scout-first job (any company, not from a Scout list) runs one Scout pass over the employer's own pages, then the
