@@ -102,6 +102,23 @@ function pageLinks(page,base,text){
  }
  return [...resolved];
 }
+const namedInstruction=' Also return namedCompanies:[strings]: the company names that a selected profile description itself prints as examples of its target, copied exactly; an empty list when it prints none. Never add a name from your own knowledge.';
+// A name the planner points at counts only when a selected, active profile's own description prints it as a whole
+// word. Names never come from a benchmark, a reference list or the model's knowledge.
+function profileNamedCompanies(names,criteria){
+ const text=' '+(criteria.profiles||[]).filter(p=>p?.active!==false).map(p=>clean(p.description,4000)).join(' \n ')+' ',out=[],seen=new Set();
+ for(const raw of Array.isArray(names)?names:[]){
+  const name=clean(raw,60),key=name.toLowerCase();
+  if(name.length<3||seen.has(key)||!/\p{L}/u.test(name))continue;
+  const at=text.toLowerCase().indexOf(key);
+  if(at<0||/[\p{L}\p{N}]/u.test(text[at-1])||/[\p{L}\p{N}]/u.test(text[at+key.length]))continue;
+  // The profile must print it as a name: capitalised or in capitals in the profile's own text.
+  if(!/^[\p{Lu}\p{N}]/u.test(text.substr(at,key.length)))continue;
+  seen.add(key);out.push(text.substr(at,key.length));
+  if(out.length===5)break;
+ }
+ return out;
+}
 function newQueries(plan,previous){
  const queries=[],seen=new Set(previous.map(q=>clean(q,350).toLowerCase()));
  for(const raw of Array.isArray(plan.queries)?plan.queries:[]){
@@ -770,12 +787,17 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    // A small fixed allowance keeps Scout's short plan: the extra searches would spend it before any company is graded.
    if(!local||!profilePolicy||prompt.stage!=='plan'||!(criteria.runToTarget||criteria.budget>=100))return first;
    let planned=[];
-   try{planned=(await askOnce({...prompt,[profilePlanOnly]:true},signal,receipt,streamed)).queries;}
+   let namedByPlanner=[];
+   try{const answer=await askOnce({...prompt,instructions:prompt.instructions+namedInstruction,[profilePlanOnly]:true},signal,receipt,streamed);planned=answer.queries;namedByPlanner=answer.namedCompanies;}
    catch(e){
     if(signal?.aborted||e?.code!=='invalid_response')throw e;
    }
-   receipt.scout={stage:'primary_plan',queries:local.length,local:true,planned:planned.length};
-   return {queries:[...first.queries,...planned],[localPlan]:local};
+   // Denmark run 5 (23 Dec 2026): the Core profile printed "such as NCC, Aarsleff and MT Højgaard" and none of the
+   // eight planned searches named one of them, although the plan instructions asked for it. Code now makes these
+   // searches: the planner only points at names, and a name counts only when a selected profile prints it.
+   const named=profileNamedCompanies(namedByPlanner,criteria);
+   receipt.scout={stage:'primary_plan',queries:local.length,local:true,planned:planned.length,...(named.length?{named:named.length}:{})};
+   return {queries:[...first.queries,...named.flatMap(name=>criteria.markets.slice(0,2).map(market=>'"'+name+'" '+market)),...planned],[localPlan]:local};
   };
   // A register entry tied to the company by its printed number or its own domain that is no longer active (bankrupt,
   // dissolved, ceased) is not a prospect. Denmark trial 2 (ea978e76, 22 Dec 2026) kept CPH Steel A/S at 82 although
