@@ -4555,6 +4555,7 @@
     // The file type may stand in the path or in a parameter ("/f/thumb?src=%2Fblog%2Fa.jpg&w=370").
     const picture=url=>{try{const u=new URL(url),type=/\.(?:jpe?g|png|gif|webp|svg|avif|bmp|ico)(?:$|[&#])/i;return type.test(u.pathname)||type.test(u.search);}catch{return false;}};
     const add=(url,source=null,first=false)=>{url=contactResearchUrl(url);if(!url||picture(url)||!(official(url)||url.startsWith('https:')&&(savedCompanyContactSource(source,candidate)||companyPublicationUrl(url,candidate))))return;const key=canonicalBuyerSource(url);if(!planned.has(key)){if(planned.size>=120){sourceLimit=true;return;}planned.set(key,url);}if(readKeys.has(key)||completedKeys.has(key)||queue.has(key))return;queue.set(key,{url,source,priority:(first?Math.min(-1,priority(url)):priority(url))+(previous?.research?.reads?.some(row=>row.url===url&&row.status==='failed')?20:0)});};
+    const policyPage=text=>/privacy|cookie|gdpr|privatliv|persondata|datenschutz|integritet|personvern|tietosuoja|data[-_ ]?(?:policy|protection)/i.test(navigationPath(text));
     const links=row=>{
       if(!official(row.url))return;
       for(const link of companyContactLinks(row)){
@@ -4569,6 +4570,10 @@
         const legalNotice=official(link.url)&&!u.search&&legalNoticePath(u.pathname);
         if(!localStaff&&!localBuying&&!legalNotice&&!contactNavigation(link.url,link.label))continue;
         if(official(link.url))add(link.url);
+        // A policy page lists the outside services it uses, each with a link to that service's own privacy statement
+        // (nordisk-staal.dk, 23 Dec 2026: five such pages were read before the contact page, and a cookie tool's
+        // company became a buyer). Another host's privacy or cookie statement is that host's document.
+        else if(policyPage(new URL(row.url).pathname)||policyPage(u.pathname+' '+link.label)&&!/contact|kontakt|supplier|procurement|invoice|invoicing|accounting|payment/i.test(u.pathname+' '+link.label))continue;
         else if(contactDestination(link.url,link.label))add(link.url,{url:link.url,kind:'company_linked',linkedFrom:row.url,linkQuote:'['+(link.label||'Company-linked document')+']('+link.url+')'});
       }
     };
