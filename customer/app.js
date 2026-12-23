@@ -246,6 +246,47 @@ function renderSalesRoute(){
   }
   kinds.hidden=!["partners","both"].includes(select.value);
   for(const box of kinds.querySelectorAll("input"))box.checked=(setting.partnerKinds||[]).includes(box.value);
+  renderSellerType();
+}
+// Step 1 seller type. It changes no research by itself: it lets this step propose a route, which is used
+// only after the user presses "Use this".
+function renderSellerType(){
+  const select=$("setup-seller-type"),box=$("sales-route-suggestion");
+  if(!select)return;
+  if(!select.dataset.built){
+    for(const [id,label] of Object.entries(LeadIntelMarket.SELLER_TYPES)){const option=document.createElement("option");option.value=id;option.textContent=label;select.append(option);}
+    select.dataset.built="true";
+  }
+  select.value=LeadIntelMarket.sellerTypeSetting(state.market||{}).sellerType||"";
+  if(!box)return;
+  const suggestion=LeadIntelMarket.salesRouteSuggestion(state.market||{});
+  box.hidden=!suggestion;
+  if(suggestion){
+    const route=$("setup-sales-route")?.querySelector(`option[value="${suggestion.salesRoute}"]`)?.textContent||suggestion.salesRoute;
+    const kinds=(suggestion.partnerKinds||[]).map(kind=>LeadIntelMarket.PARTNER_KINDS[kind]).join(", ");
+    box.querySelector("span").textContent=`Suggestion: ${route}${kinds?` (${kinds})`:""}. ${suggestion.reason} Nothing changes until you choose.`;
+  }
+}
+async function saveSellerType(){
+  const select=$("setup-seller-type"),status=$("sales-route-status");
+  const context=profileApprovalContext(),flow=state.myFlow?.id,website=state.website;
+  const current=()=>profileApprovalCurrent(context)&&state.myFlow?.id===flow&&state.website===website;
+  const next=LeadIntelMarket.sellerTypeSetting({sellerType:select.value});
+  if(!current()||!state.market||(state.market.sellerType||"")===(next.sellerType||"")){renderSellerType();return;}
+  delete state.market.sellerType;Object.assign(state.market,next);
+  renderSellerType();status.textContent="Saving…";
+  try{
+    if(saveState()!==true)throw Error();
+    const ack=await window.LeadIntelServerBridge?.saveNow?.({saveIntent:true,explicitSave:true});
+    if(current())status.textContent=ack?.saved===true?"Saved.":"Check the workspace save status and save your latest changes.";
+  }catch{if(current())status.textContent="Save incomplete. Choose again to retry.";}
+}
+function useSalesRouteSuggestion(){
+  const suggestion=LeadIntelMarket.salesRouteSuggestion(state.market||{}),select=$("setup-sales-route"),kinds=$("setup-partner-kinds");
+  if(!suggestion||!select||!kinds)return;
+  select.value=suggestion.salesRoute;
+  for(const box of kinds.querySelectorAll("input"))box.checked=(suggestion.partnerKinds||[]).includes(box.value);
+  void saveSalesRoute();
 }
 async function saveSalesRoute(){
   const select=$("setup-sales-route"),kinds=$("setup-partner-kinds"),status=$("sales-route-status");
@@ -2370,6 +2411,8 @@ function bind(){
     finally{delete button.dataset.saving;renderProjectBriefButton();}
   });
   $("setup-sales-route")?.addEventListener("change",()=>{void saveSalesRoute();});
+  $("setup-seller-type")?.addEventListener("change",()=>{void saveSellerType();});
+  $("use-sales-route-suggestion")?.addEventListener("click",useSalesRouteSuggestion);
   $("setup-partner-kinds")?.addEventListener("change",()=>{void saveSalesRoute();});
   $("setup-project-brief")?.addEventListener("input",event=>{
     const dirty=event.target.value!==(state.market?.campaignRequirements||"");
