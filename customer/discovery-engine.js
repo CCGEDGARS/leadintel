@@ -2201,14 +2201,35 @@
     buying:['hankin','osto','ostaja','inkoop','inkoper','inkopers','zakup','achats','acheteu','approvisionnement','iepirkum','pirkim','ostujuht','hankejuht','compras','comprador','acquisti'],
     operations:['værkfører','værksted','smedemester','produktionsplanl','verksmester','verksted','produksjon','verkstadschef','verkmästare','verkstadsansvarig','tuotanto','tuotannon','tehdaspäällik','tehtaanjoht','työnjohtaja','työpäällik','konepaja','productie','bedrijfsleider','werkplaats','fabrieks','werkvoorbereid','produkcji','operacyjn','opérations','atelier','usine','ražošanas','gamybos','tootmis','tehase juh','producción','produzione','stabilimento'],
     project:['byggeleder','entrepriseleder','entreprisechef','pladsleder','montagechef','montageleder','anleggsleder','montasjeleder','prosjektleder','arbetsledare','byggledare','montageledare','projektipäällik','projektijoht','työmaapäällik','asennuspäällik','projectleider','projectmanager','projectdirecteur','uitvoerder','montageleider','kierownik projekt','kierownik budowy','kierownik kontraktu','chef de projet','conducteur de travaux','directeur de travaux','directrice de travaux',"chargé d'affaires",'projektu vadītāj','būvdarbu vadītāj','projektų vadov','statybos vadov','projektijuht','objektijuht','jefe de proyecto','jefe de obra','capo progetto','capocantiere'],
-    technical:['teknisk chef','teknisk direktør','teknisk leder','teknisk sjef','teknisk direktör','teknikchef','konstruktionschef','konstruksjonssjef','tekninen johtaja','tekninen päällikkö','teknologiajohtaja','technisch directeur','technisch manager','technisch leider','hoofd engineering','hoofd techniek','dyrektor techniczny','kierownik techniczny','directeur technique','directrice technique','responsable technique','tehniskais direktors','tehniskā direktore','technikos direktor','tehnikajuht','tehnikadirektor','director técnico','direttore tecnico']
+    technical:['teknisk chef','teknisk direktør','teknisk leder','teknisk sjef','teknisk direktör','teknikchef','konstruktionschef','konstruksjonssjef','tekninen johtaja','tekninen päällikkö','teknologiajohtaja','technisch directeur','technisch manager','technisch leider','hoofd engineering','hoofd techniek','dyrektor techniczny','kierownik techniczny','directeur technique','directrice technique','responsable technique','tehniskais direktors','tehniskā direktore','technikos direktor','tehnikajuht','tehnikadirektor','director técnico','direttore tecnico'],
+    // Functions outside production and construction (owner request 23 Dec 2026: the product must serve sellers in any
+    // industry, for example a law firm whose buyers are the General Counsel, CFO or HR head). On a 23 Dec 2026 check
+    // of ten such titles per language, Danish kept 2, German 1 and Swedish 1 while industrial titles kept 9, 10 and 8.
+    // These families only fill a role the profile itself asks for (LOCAL_FAMILY_ROLES); an industrial profile still
+    // reads a bookkeeper or a marketing head as no buyer. An entry ending in "=" is a whole word ("hr=", "cio=").
+    legal:['general counsel','legal','chief legal','jurid','juríd','jurist','chefjurist','chefsjurist','bolagsjurist','koncernjurist','leiter recht=','leiterin recht=','leitung recht=','rechtsabteilung','syndikus','justiziar','bedrijfsjurist','lakiasiain','lakimies','päälakimies','dyrektor prawny','radca prawny','teisės','õigus','asesor jurídico','ufficio legale'],
+    finance:['cfo=','chief financial','financ','finans','finanš','finants','finanz','økonomichef','økonomidirektør','økonomisjef','økonomileder','økonomiansvarlig','ekonomichef','ekonomidirektör','ekonomiansvarig','kaufmännisch','talousjoht','talouspäällik','dyrektor finansowy','główny księgow','daf=','treasurer','head of accounting','regnskabschef','regnskapssjef','redovisningschef'],
+    people:['hr=','human resources','head of people','people director','chief people','people & culture','people and culture','personalechef','personaledirektør','personalchef','personaldirektör','personalsjef','personaldirektør','personalleit','leiter personal','leiterin personal','leitung personal','henkilöstöjoht','henkilöstöpäällik','personeelszaken','hoofd p&o','directeur rh=','directrice rh=','responsable rh=','drh=','ressources humaines','dyrektor personalny','dyrektor kadr','personāla vadītāj','personāla direktor','personalo vadov','personalijuht','recursos humanos','risorse umane','direttore del personale'],
+    it:['it-chef','it chef','it-direktør','it direktør','it-direktör','it-sjef','it-leder','it-ansvarlig','it-ansvarig','it manager','it-manager','it director','head of it=','director of it=','it-leiter','it-leitung','leiter it=','leiterin it=','leitung it=','cio=','cto=','chief information','chief technology','chief digital','information technology','digitaliseringschef','digitalchef','it-päällik','it-johtaja','tietohallinto','hoofd ict','hoofd it=','ict-manager','ict manager','directeur informatique','directrice informatique','responsable informatique','dsi=','dyrektor it=','kierownik it=','it direktor','it vadītāj','it vadov','it-juht','director de sistemas','responsabile it=','direttore it='],
+    marketing:['marketing','mārketing','markedsføring','markedschef','markedsdirektør','markedssjef','marknadschef','marknadsdirektör','marknadsföring','markkinointi','rinkodar','turundus','cmo=','kommunikationschef','kommunikationsdirektør','kommunikasjonssjef','kommunikationsdirektör','head of communications','communications director','head of brand','brand director'],
+    compliance:['compliance','chief risk','head of risk','risk manager','risikochef','riskchef','data protection','dpo=','databeskyttelse','datenschutz','dataskydd','personvernombud','tietosuoja','privacy officer','conformité','zgodności','atbilstības','atitikties','cumplimiento','conformità']
   };
+  // The profile role that each of the newer families answers, read from the role as the user wrote it (English or local).
+  const LOCAL_FAMILY_ROLES={legal:/general counsel|legal|counsel(?!l)|lawyer|attorney|solicitor/i,finance:/\bcfo\b|financ|treasur|accounting/i,people:/\bhr\b|human resources|people|personnel|\bchro\b/i,
+    it:/\b(?:it|ict|cio|cto)\b|information technology|chief information|chief technology|digital/i,marketing:/marketing|\bcmo\b|brand|communications?\b/i,compliance:/compliance|\brisk\b|data protection|\bdpo\b|privacy/i};
+  // A specialist, coordinator or support technician works in the function without choosing its suppliers.
+  const LOCAL_FAMILY_STAFF=/coordinator|koordinator|specialist|spezialist|supporter|technician|tekniker|techniker|konsulent|consultant|referent|controller(?!\p{L})|bogholder|boekhouder|buchhalter|kirjanpitäjä/iu;
   // A trainee, assistant or shop-floor worker in the department is not its buyer.
   const LOCAL_TITLE_JUNIOR=/assisten|assistant|(?<!\p{L})elev(?!\p{L})|lærling|lärling|trainee|praktikant|student|harjoittelija|stagiair|medewerker|asystent|stażyst|apprenti|medarbejder|medarbeider|medarbetare|työntekijä|operatør|operatör|operator(?!\p{L})/iu;
-  const LOCAL_TITLE_PATTERNS=Object.fromEntries(Object.entries(LOCAL_TITLE_WORDS).map(([family,words])=>[family,new RegExp('(?<!\\p{L})(?:'+words.map(word=>word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/ /g,'\\s+')).join('|')+')','iu')]));
+  const LOCAL_TITLE_PATTERNS=Object.fromEntries(Object.entries(LOCAL_TITLE_WORDS).map(([family,words])=>[family,new RegExp('(?<!\\p{L})(?:'+words.map(word=>word.replace(/=$/,'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/ /g,'\\s+')+(word.endsWith('=')?'(?!\\p{L})':'')).join('|')+')','iu')]));
   function localTitleFamily(title=''){
     if(LOCAL_TITLE_JUNIOR.test(title))return '';
-    return Object.keys(LOCAL_TITLE_PATTERNS).find(family=>LOCAL_TITLE_PATTERNS[family].test(title))||'';
+    return ['buying','operations','project','technical'].find(family=>LOCAL_TITLE_PATTERNS[family].test(title))||'';
+  }
+  // A title can sit in two of the newer functions ("Head of Legal & Compliance"), so each is asked for by name.
+  function localFunctionTitle(title='',role=''){
+    if(LOCAL_TITLE_JUNIOR.test(title)||LOCAL_FAMILY_STAFF.test(title))return false;
+    return Object.keys(LOCAL_FAMILY_ROLES).some(family=>(LOCAL_FAMILY_ROLES[family].test(role)||LOCAL_TITLE_PATTERNS[family].test(role))&&LOCAL_TITLE_PATTERNS[family].test(title));
   }
   // Company leadership in the local language. As for Danish, every part of the title must itself be a leadership
   // form (or a neutral companion such as "partner"), so "Commercieel directeur", "Directeur, Benelux" and
@@ -2313,7 +2334,8 @@
       const localExact=(localFamily==='buying'&&/procure|purchas|sourcing/.test(normalizedRole))
         ||(localFamily==='operations'&&/operations|plant|production|workshop|factory/.test(normalizedRole))
         ||(localFamily==='project'&&/project|site manager|construction|installation/.test(normalizedRole))
-        ||(localFamily==='technical'&&/technical|engineering/.test(normalizedRole));
+        ||(localFamily==='technical'&&/technical|engineering/.test(normalizedRole))
+        ||localFunctionTitle(title,normalizedRole);
       const functionalExact=(/procure|purchas|sourcing/.test(normalizedRole)&&nordicBuying.test(title))
         ||(/project|operations|plant|production|site manager/.test(normalizedRole)&&nordicDepartmentHead.test(title)&&!backOffice.test(title))
         ||(/project/.test(normalizedRole)&&nordicProjectHead.test(title));
@@ -2383,6 +2405,17 @@
       [/^(Netherlands|Nederland|NL)$/i,['Inkoopmanager','Projectleider','Productiemanager','Werkplaatschef','Montageleider']],
       [/^(Finland|Suomi|FI)$/i,['Hankintapäällikkö','Projektipäällikkö','Tuotantopäällikkö','Korjaamopäällikkö','Asennuspäällikkö']]
     ])if(country.test(clean(market)))aliases.push(terms[family]);
+    // Local search titles for the functions outside production and construction, so a search for a "General Counsel"
+    // in Denmark also asks for "Chefjurist". One row per market, in the order of LOCAL_FAMILY_ROLES.
+    const functionFamily=Object.keys(LOCAL_FAMILY_ROLES).findIndex(key=>LOCAL_FAMILY_ROLES[key].test(value));
+    if(functionFamily>=0)for(const [country,terms] of [
+      [/^(Denmark|Danmark|DK)$/i,[['Chefjurist','Juridisk direktør'],['Økonomidirektør','Økonomichef'],['HR-chef','Personalechef'],['IT-chef','IT-direktør'],['Marketingchef','Marketingdirektør'],['Compliancechef']]],
+      [/^(Norway|Norge|NO)$/i,[['Juridisk direktør','Advokat'],['Økonomidirektør','Økonomisjef'],['HR-sjef','Personalsjef'],['IT-sjef','IT-direktør'],['Markedssjef','Markedsdirektør'],['Compliance-sjef']]],
+      [/^(Sweden|Sverige|SE)$/i,[['Chefsjurist','Bolagsjurist'],['Ekonomichef','Finansdirektör'],['HR-chef','Personalchef'],['IT-chef','IT-direktör'],['Marknadschef','Marknadsdirektör'],['Compliancechef']]],
+      [/^(Germany|Deutschland|DE)$/i,[['Leiter Recht','Syndikusrechtsanwalt'],['Kaufmännischer Leiter','Leiter Finanzen'],['Personalleiter','Leiter Personal'],['IT-Leiter','Leiter IT'],['Marketingleiter','Leiter Marketing'],['Leiter Compliance']]],
+      [/^(Netherlands|Nederland|NL)$/i,[['Bedrijfsjurist','Hoofd Juridische Zaken'],['Financieel directeur','Hoofd Financiën'],['HR-manager','Hoofd P&O'],['IT-manager','Hoofd ICT'],['Marketingmanager','Hoofd Marketing'],['Compliance Officer']]],
+      [/^(Finland|Suomi|FI)$/i,[['Lakiasiainjohtaja','Päälakimies'],['Talousjohtaja','Talouspäällikkö'],['Henkilöstöjohtaja','Henkilöstöpäällikkö'],['Tietohallintojohtaja','IT-päällikkö'],['Markkinointijohtaja','Markkinointipäällikkö'],['Compliance-päällikkö']]]
+    ])if(country.test(clean(market)))aliases.push(...terms[functionFamily]);
     return [...new Set(aliases)].slice(0,8);
   }
   function buyerOpportunityTerms(candidate={}){
