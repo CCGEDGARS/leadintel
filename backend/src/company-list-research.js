@@ -1050,6 +1050,17 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     review.gaps?.[0]||(Array.isArray(review.profileStrengths)&&review.profileStrengths.find(g=>missingEvent(g?.reason))?.reason)||review.reason);
    return true;
   };
+  // Denmark runs 3 to 5 (23 Dec 2026): a search hit deep inside a company's site (.../lagerhaller) could not be read,
+  // and the company was dropped without another of its pages being tried, three runs in a row. An inner page that
+  // comes back empty or redirected now queues the same site's home page once. A site that refuses the reader
+  // (a 4xx) does not come this way and is still not retried.
+  const unreadable=task=>{
+   let home='';
+   try{const u=new URL(task.url);if(u.pathname.replace(/\/+$/,'')&&!task.depth&&!task.context&&!task.homeRetry)home=M.url(u.origin+'/');}catch{}
+   const retry=home&&!seenSources.has(comparisonKey(home))&&s.seen.length<4000&&!siteFull(home)&&(!scoutEnabled||scoutPublisher(home));
+   recordGap(task,'Source redirected to another domain or returned no readable evidence.'+(retry?' The home page of the same site is read next.':''),retry?'resolved':'needs_evidence',retry?'unreadable_page_home_next':'unreadable_page');
+   if(retry){see(home);s.pending.push({url:home,origin:task.origin,homeRetry:true,...(task.scoutReceiptId?{scoutReceiptId:task.scoutReceiptId}:{}),...(task.scoutHandover?{scoutHandover:true}:{})});}
+  };
   const finishTask=(task,reason,status,check,answer)=>{if(reason)recordGap(task,reason,status,check,answer);s.checked++;drop(task);s.reason=`${s.results.length} of ${criteria.count} companies matched`;};
   const rejectNamed=(task,candidate)=>{
    if(!scoutEnabled&&!s.scoutAudit||!namedCompanyExclusion(candidate,criteria))return false;
@@ -1166,7 +1177,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       for(const trace of value.researchTrace||[])events.push(safeEvent(trace));return value;
      });
      const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=String(scoutEnabled&&!task.scoutHandover?p.markdown||p.text||'':p.markdown||p.description||p.text||'').slice(0,16000);
-     if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){recordGap(task,'Source redirected to another domain or returned no readable evidence.');drop(task);save();return;}
+     if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){unreadable(task);drop(task);save();return;}
      secondIndexRead(s,actual);
      task.page={url:actual,text,...(scoutEnabled?scoutPublicationTitle(p,task.url,actual):{}),links:pageLinks(p,actual,text),readAt:p.extractedAt||new Date().toISOString(),receipt:{...lane.last}};
      s.phase='checking';save();return;
@@ -1406,7 +1417,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
        for(const trace of value.researchTrace||[])observe(trace);return value;
       });
       const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=String(scoutEnabled&&!task.scoutHandover?p.markdown||p.text||'':p.markdown||p.description||p.text||'').slice(0,16000);
-      if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){recordGap(task,'Source redirected to another domain or returned no readable evidence.');s.pending.shift();await checkpoint();continue;}
+      if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){unreadable(task);s.pending.shift();await checkpoint();continue;}
       secondIndexRead(s,actual);
       task.page={url:actual,text,...(scoutEnabled?scoutPublicationTitle(p,task.url,actual):{}),links:pageLinks(p,actual,text),readAt:p.extractedAt||new Date().toISOString(),receipt:{...lastOperation}};
       s.phase='checking';s.reason=profilePolicy?'Checking company identity, market and selected profiles':'Checking company identity, market and selected signals';await checkpoint();
