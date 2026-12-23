@@ -4310,7 +4310,12 @@
     const nameValid=name=>hasFullBuyerName(name)&&/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}(?![ \t]*$)[\p{L}’'.-]*){0,3}[ \t]+\p{Lu}[\p{L}’'.-]+$/u.test(name)&&!/(?:contact|relations|president|manager|officer|director|group|board|organization|management|team|privacy|sustainability|media|governance|business)/i.test(name)&&!SECTION_HEADING_WORD.test(name);
     // A Nordic role word still needs a role's shape: without the brackets a homepage sentence that ends in
     // "projektering." became a person under its own heading ("VI BYGGER I HELE LANDET", vesti-olsen.dk, live 10 Dec 2026).
-    const roleValid=role=>staffRoleShape(role)&&(namedStaffRole(role)&&/\b(?:CEO|CFO|COO|CTO|CIO|CMO|CHRO)\b|president|officer|manager|director|chief|head|engineer|owner|founder|partner|consultant|specialist|chef|direktör|direktør|værkfører|projektled(?:er|else)|vadītāj/i.test(role)||NORDIC_STAFF_ROLE.test(role)||GERMAN_STAFF_ROLE.test(role));
+    // The reader kept its own list of role words, so a title the ranking knows from the shared word table was not a
+    // role here: on 23 Dec 2026 a fixed check read 0 of 11 Finnish, 0 of 10 French, 0 of 10 Polish and 4 of 11 Dutch
+    // titles, industrial ones included ("Tuotantopäällikkö", "Directeur des achats", "Kierownik produkcji"). A short
+    // title that the shared table or the local company-leader list knows is a role on a staff page too.
+    const tableStaffRole=role=>{const text=clean(role);return text.split(/\s+/).length<=6&&!LOCAL_TITLE_JUNIOR.test(text)&&(isLocalCompanyLeader(text)||Object.values(LOCAL_TITLE_PATTERNS).some(pattern=>pattern.test(text)));};
+    const roleValid=role=>staffRoleShape(role)&&(namedStaffRole(role)&&/\b(?:CEO|CFO|COO|CTO|CIO|CMO|CHRO)\b|president|officer|manager|director|chief|head|engineer|owner|founder|partner|consultant|specialist|chef|direktör|direktør|værkfører|projektled(?:er|else)|vadītāj/i.test(role)||NORDIC_STAFF_ROLE.test(role)||GERMAN_STAFF_ROLE.test(role)||tableStaffRole(role));
     for(const row of rows){
       const url=normalizeUrl(row.url||row.metadata?.sourceURL);
       const provenance=companyContactSource(row,candidate);if(!provenance)continue;
