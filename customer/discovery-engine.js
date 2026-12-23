@@ -4372,7 +4372,7 @@
       if(/contact|kontakt|investor|sustainability|media|support/i.test(url+' '+body.slice(0,120)))for(const match of body.matchAll(/\[([^\]]+)\]\(mailto:([^?)\s]+)(?:[^)]*)\)/gi))if(shared.test(match[2]))addChannel(match[2],'',body.slice(Math.max(0,match.index-100),match.index+250));
       const route=(kind,value,purpose,quote='')=>{value=clean(value);const key=companyContactRouteKey(kind,value);if(!routes.has(key))routes.set(key,{kind,value,url,purpose,status:'published_listing',sourceKind:provenance.kind,quote:clean(quote).slice(0,700)});};
       for(const match of body.matchAll(/\+\d[\d(). \u00a0-]{6,24}\d/g)){
-        const value=match[0].trim(),start=body.lastIndexOf('\n\n',match.index)+2,next=body.indexOf('\n\n',match.index),paragraph=body.slice(Math.max(0,start),next<0?body.length:next);
+        const value=match[0].trim().replace(/^(\+\d{1,3})\)/,'$1'),start=body.lastIndexOf('\n\n',match.index)+2,next=body.indexOf('\n\n',match.index),paragraph=body.slice(Math.max(0,start),next<0?body.length:next);
         if(provenance.kind==='company_publication'){
           const emails=[...paragraph.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)].sort((a,b)=>Math.abs(start+a.index-match.index)-Math.abs(start+b.index-match.index));
           if(emails.length?companyIdentityDomain(emails[0][0].split('@')[1])!==domain:!paragraph.toLowerCase().includes(clean(candidate.company).toLowerCase()))continue;

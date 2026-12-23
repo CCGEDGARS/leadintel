@@ -22,3 +22,9 @@ test('on a staff page only the switchboard extension is the company line, not th
 test('postcodes, dates and unlabelled direct numbers never become a company line',()=>{
   assert.deepEqual(phones('# Kontakt\n\n39999 Musterstadt\n\n0160 80 60 000\n\n01 02 2026\n\nTel.: 03999 800433\n\nTel.: 03999 800499\n','/kontakt/'),[]);
 });
+
+test('a country code printed in brackets keeps a clean number',()=>{
+  const found=phones('# Kontakt\n\n### Kontakt os\n\n[(+45) 59 00 00 22](tel:+4559000022)\n\ninfo@muster-stahlbau.example\n','/kontakt/');
+  assert.ok(found.some(route=>route.value==='+45 59 00 00 22'),JSON.stringify(found.map(route=>route.value)));
+  assert.ok(!found.some(route=>/^\+45\)/.test(route.value)));
+});
