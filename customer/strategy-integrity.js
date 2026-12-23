@@ -21,7 +21,7 @@
   const profile=state.profile||{},market=state.market||{},portfolio=state.referenceCustomerPortfolio;
   const references=Array.isArray(portfolio?.lists)?portfolio.lists.filter(item=>item.active===true).map(item=>({id:item.id,model:referenceModel(item.reference)})).filter(item=>item.model).sort((a,b)=>String(a.id).localeCompare(String(b.id))):{legacy:referenceModel(state.referenceCustomers)};
   const fields=Object.fromEntries(Object.entries(profile.canonical?.fields||{}).map(([key,value])=>[key,{...pick(value,['value','status','provenance']),sourceIds:list(value.sourceIds)}]));
-  return {version:VERSION,...(market.priorityBuyerRole?{priorityBuyerRole:market.priorityBuyerRole}:{}),...(market.campaignRequirements?{campaignRequirements:market.campaignRequirements}:{}),...(state.sellerDescription?{sellerDescription:state.sellerDescription}:{}),...(state.targetMarkets?.includes('United States')&&state.usStates?.length?{usStates:[...state.usStates].sort()}:{}),website:clean(state.website||profile.website),targetMarkets:list(state.targetMarkets?.length?state.targetMarkets:profile.targetMarkets),answers:state.answers||{},answerStatus:state.answerStatus||{},goals:state.workspaceGoals||{},profile:pick(profile,['companyName','companyOverview','priorityOffers','idealCustomer','customerPainPoints','decisionMakers','currentMarkets','targetMarkets','valueProposition','differentiation','proofPoints','buyingTriggers','commonObjections','exclusions','buyingOutcomes','commercialObjective','opportunityValue','marketFocus','lookalikeCustomers','researchMarkets','companyClassification','companyClaims','companyDomain','companyWebsite','website','referenceDomains','referenceSimilarityModel','collectAllCompanyContacts','discoveryPriority','searchFeedback','customerPainPointsStatus','customerPainPointsLanguage']),fields,sources:evidence(state.scrapedSources),documents:rows(state.documents).map(item=>({id:item.id||'',name:item.name||'',body:digest(String(item.text||'')),claims:item.claims||null})),references,icps:rows(market.icps).map(item=>({...pick(item,['id','type','name','description','targetMarkets','buyerRoles','offers','value','exclusions']),active:item.active!==false})).sort((a,b)=>String(a.id).localeCompare(String(b.id))),signals:rows(market.signals).map(item=>({...pick(item,['id','name','keywords','priority','source','description']),active:item.active!==false,weight:Number(item.weight??5)})).sort((a,b)=>String(a.id).localeCompare(String(b.id))),...(!researchOnly&&{opportunities:rows(market.opportunities).map(item=>({id:item.id,active:item.active!==false,market:item.market,evidence:evidence(item.evidence)}))}),researchMode:market.researchMode||'quick',sourceTypes:list(market.researchSourceTypes),sourceTypesCustomized:market.researchSourceTypesCustomized===true,customSources:list(market.researchCustomSources),instructions:clean(market.researchInstructions),...(!researchOnly&&{evidence:evidence(market.researchResults)})};
+  return {version:VERSION,...(market.priorityBuyerRole?{priorityBuyerRole:market.priorityBuyerRole}:{}),...(market.campaignRequirements?{campaignRequirements:market.campaignRequirements}:{}),...(market.salesRoute?{salesRoute:market.salesRoute,...(market.partnerKinds?.length?{partnerKinds:[...market.partnerKinds].sort()}:{})}:{}),...(state.sellerDescription?{sellerDescription:state.sellerDescription}:{}),...(state.targetMarkets?.includes('United States')&&state.usStates?.length?{usStates:[...state.usStates].sort()}:{}),website:clean(state.website||profile.website),targetMarkets:list(state.targetMarkets?.length?state.targetMarkets:profile.targetMarkets),answers:state.answers||{},answerStatus:state.answerStatus||{},goals:state.workspaceGoals||{},profile:pick(profile,['companyName','companyOverview','priorityOffers','idealCustomer','customerPainPoints','decisionMakers','currentMarkets','targetMarkets','valueProposition','differentiation','proofPoints','buyingTriggers','commonObjections','exclusions','buyingOutcomes','commercialObjective','opportunityValue','marketFocus','lookalikeCustomers','researchMarkets','companyClassification','companyClaims','companyDomain','companyWebsite','website','referenceDomains','referenceSimilarityModel','collectAllCompanyContacts','discoveryPriority','searchFeedback','customerPainPointsStatus','customerPainPointsLanguage']),fields,sources:evidence(state.scrapedSources),documents:rows(state.documents).map(item=>({id:item.id||'',name:item.name||'',body:digest(String(item.text||'')),claims:item.claims||null})),references,icps:rows(market.icps).map(item=>({...pick(item,['id','type','name','description','targetMarkets','buyerRoles','offers','value','exclusions']),active:item.active!==false})).sort((a,b)=>String(a.id).localeCompare(String(b.id))),signals:rows(market.signals).map(item=>({...pick(item,['id','name','keywords','priority','source','description']),active:item.active!==false,weight:Number(item.weight??5)})).sort((a,b)=>String(a.id).localeCompare(String(b.id))),...(!researchOnly&&{opportunities:rows(market.opportunities).map(item=>({id:item.id,active:item.active!==false,market:item.market,evidence:evidence(item.evidence)}))}),researchMode:market.researchMode||'quick',sourceTypes:list(market.researchSourceTypes),sourceTypesCustomized:market.researchSourceTypesCustomized===true,customSources:list(market.researchCustomSources),instructions:clean(market.researchInstructions),...(!researchOnly&&{evidence:evidence(market.researchResults)})};
  }
  // Profile approval, seller research and targeting confirmation use two names
  // for reviewed answers. Canonical provenance, evidence and drafts stay material.
@@ -32,7 +32,41 @@
   return next;
  }
  function hasNoActiveReferences(references){return Array.isArray(references)?references.length===0:references?.legacy===null;}
- function normalizedScope(scope){
+ // The same twelve answers are held in two shapes. A workspace state as first saved lists only the answered
+ // questions; the Profile answer migration (step2-brief-schema.js migrateState, applied on every local save) lists
+ // all twelve with '' and status 'missing' for the unanswered ones and drops retired answer ids. Hashing the raw
+ // object gave two signatures for identical answers, so a reload could withdraw an approval and hide
+ // "Select for Buyers" on saved companies (CI record 23 Dec 2026). The digest is taken over one shape only.
+ const ANSWER_IDS=['priority_offers','ideal_customer','buyer_roles','exclusions','buying_outcomes','buying_triggers','value_proposition','differentiation','proof_points','objections','delivery_approach','meeting_value'];
+ const ANSWER_STATUSES=['user','accepted','draft','evidence_draft','hypothesis_draft'];
+ function migratedAnswers(scope){
+  const source=scope.answers&&typeof scope.answers==='object'?scope.answers:{},statuses=scope.answerStatus&&typeof scope.answerStatus==='object'?scope.answerStatus:{},answers={},answerStatus={};
+  for(const id of ANSWER_IDS){
+   answers[id]=clean(source[id]);
+   const status=clean(statuses[id]).toLowerCase();
+   answerStatus[id]=!answers[id]?'missing':ANSWER_STATUSES.includes(status)?status:'user';
+  }
+  // The migration also moves the retired success_outcome answer into the workspace goal and always writes that key.
+  const goals=scope.goals&&typeof scope.goals==='object'?scope.goals:{};
+  return {...scope,answers,answerStatus,goals:{...goals,successOutcome:clean(goals.successOutcome||source.success_outcome)}};
+ }
+ function answeredOnly(scope){
+  const source=scope.answers&&typeof scope.answers==='object'?scope.answers:{},statuses=scope.answerStatus&&typeof scope.answerStatus==='object'?scope.answerStatus:{};
+  const ids=Object.keys(source).filter(id=>clean(source[id]));
+  const goals=scope.goals&&typeof scope.goals==='object'?{...scope.goals}:{};if(!clean(goals.successOutcome))delete goals.successOutcome;
+  return {...scope,goals,answers:Object.fromEntries(ids.map(id=>[id,source[id]])),answerStatus:Object.fromEntries(ids.filter(id=>Object.hasOwn(statuses,id)).map(id=>[id,statuses[id]]))};
+ }
+ const stableAnswers=scope=>answeredOnly(migratedAnswers(scope));
+ // Digests saved before the single shape existed were taken over whichever shape the state had at that moment.
+ function historicalAnswerShapes(scope){
+  const seen=new Set(),shapes=[];
+  for(const shape of [scope,migratedAnswers(scope),answeredOnly(scope),stableAnswers(scope)]){
+   const key=JSON.stringify([shape.answers,shape.answerStatus,shape.goals]);if(seen.has(key))continue;seen.add(key);shapes.push(shape);
+  }
+  return shapes;
+ }
+ function normalizedScope(input){
+  const scope=stableAnswers(input);
   return {...scope,answerStatus:reviewedStatuses(scope.answerStatus,'user'),references:hasNoActiveReferences(scope.references)?{legacy:null}:scope.references};
  }
  function scopeDigest(scope,research=false,legacy=false){
@@ -55,13 +89,15 @@
   if(!saved.startsWith(VERSION+(research?':research:':':')))return false;
   // Accept historical digests only by reproducing their complete preimage.
   const references=historicalReferences(scope.references);
-  const statuses=[scope.answerStatus,reviewedStatuses(scope.answerStatus,'user'),reviewedStatuses(scope.answerStatus,'accepted'),
-   reviewedStatuses(scope.answerStatus,'user',targetingFields),reviewedStatuses(scope.answerStatus,'accepted',targetingFields)];
-  const tried=new Set();
-  for(const answerStatus of statuses){
-   const key=JSON.stringify(answerStatus);if(tried.has(key))continue;tried.add(key);
-   for(const reference of references){
-    if(saved===scopeDigest({...scope,answerStatus,references:reference},research,legacy))return true;
+  for(const shape of historicalAnswerShapes(scope)){
+   const statuses=[shape.answerStatus,reviewedStatuses(shape.answerStatus,'user'),reviewedStatuses(shape.answerStatus,'accepted'),
+    reviewedStatuses(shape.answerStatus,'user',targetingFields),reviewedStatuses(shape.answerStatus,'accepted',targetingFields)];
+   const tried=new Set();
+   for(const answerStatus of statuses){
+    const key=JSON.stringify(answerStatus);if(tried.has(key))continue;tried.add(key);
+    for(const reference of references){
+     if(saved===scopeDigest({...shape,answerStatus,references:reference},research,legacy))return true;
+    }
    }
   }
   return false;

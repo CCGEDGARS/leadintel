@@ -5,6 +5,7 @@
 // page-read reuse prefers the newest copy. Those bodies filled ~46 MB of a
 // 63 MB workspace quota. This job copies each body to an archive (recoverable
 // for 30 days, not counted in the quota) and leaves a small marker.
+import {compactBuyerCheckpoint} from './buyer-checkpoint.js';
 export const PRUNED_TASK_BODY='{"pruned":"superseded_run"}';
 export const ARCHIVE_DAYS=30;
 // Cross-job reuse readers select this instead of t.result_json, so a page trimmed
@@ -42,7 +43,37 @@ export async function pruneSupersededBuyerTasks(env,{limit=300}={}){
     pruned++;
   }
   await env.DB.prepare(`DELETE FROM buyer_research_task_archive WHERE datetime(archived_at)<datetime('now','-${ARCHIVE_DAYS} days')`).run();
-  return {pruned};
+  let packed={packed:0,freed:0};
+  try{packed=await packFinishedBuyerResults(env);}catch(cause){console.error('Buyer result packing failed',cause);}
+  return {pruned,...packed};
+}
+// 23 Dec audit: the saved result of every Find buyers run stayed at full size
+// for ever (109 runs = 25.9 MB of one 70.6 MB workspace) because the lossless
+// packer ran only after the allowance was already full and the owner pressed
+// Resume. Finished runs idle for a day are packed here instead. Nothing is
+// removed: compactBuyerCheckpoint verifies the packed form restores to the
+// exact saved text, every reader goes through readBuyerCheckpoint, and a
+// resumed run keeps the packed form (buyer-research-runner saveCheckpoint).
+// Random order so one result that cannot shrink never blocks the rest.
+export const PACK_IDLE_DAYS=1;
+export async function packFinishedBuyerResults(env,{limit=10}={}){
+  const batch=Math.max(1,Math.min(50,Number(limit)||10));
+  const {results=[]}=await env.DB.prepare(`SELECT id,workspace_id,revision FROM buyer_research_jobs WHERE status IN ('complete','needs_review','canceled','failed')
+   AND datetime(updated_at)<datetime('now','-${PACK_IDLE_DAYS} days') AND length(result_json)>=32768 AND json_extract(result_json,'$.format') IS NULL
+   ORDER BY random() LIMIT ${batch}`).all();
+  let packed=0,freed=0;
+  for(const item of results){
+    const row=await env.DB.prepare('SELECT result_json FROM buyer_research_jobs WHERE workspace_id=? AND id=? AND revision=?').bind(item.workspace_id,item.id,item.revision).first();
+    if(!row)continue;
+    let compact;
+    try{compact=compactBuyerCheckpoint(row.result_json);}catch{continue;}
+    if(compact===row.result_json)continue;
+    // Same revision, same status set and the same saved text: a run resumed or
+    // rewritten since the read is left alone.
+    const saved=await env.DB.prepare(`UPDATE buyer_research_jobs SET result_json=? WHERE workspace_id=? AND id=? AND revision=? AND status IN ('complete','needs_review','canceled','failed') AND result_json=?`).bind(compact,item.workspace_id,item.id,item.revision,row.result_json).run();
+    if(saved?.meta?.changes){packed++;freed+=new TextEncoder().encode(row.result_json).length-new TextEncoder().encode(compact).length;}
+  }
+  return {packed,freed};
 }
 // Undo for one workspace (owner request or a bug): restores archived bodies.
 export async function restoreArchivedBuyerTasks(env,workspaceId){

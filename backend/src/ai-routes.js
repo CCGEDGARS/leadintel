@@ -199,10 +199,13 @@ export async function handleAiRoute(request,env,cors={}){
       }
       const policy=body.fullResearchPolicy??null;
       if(policy!==null&&!['ask','free_only'].includes(policy))return error('Choose a supported full research spending preference.',400,cors);
-      await env.DB.prepare(`INSERT INTO workspace_research_settings(workspace_id,primary_provider,secondary_provider,full_research_policy)
-        VALUES(?,?,?,COALESCE(?,'ask')) ON CONFLICT(workspace_id) DO UPDATE SET primary_provider=excluded.primary_provider,
-        secondary_provider=excluded.secondary_provider,full_research_policy=COALESCE(?,workspace_research_settings.full_research_policy),updated_at=CURRENT_TIMESTAMP`).bind(workspaceId,primary,secondary,policy,policy).run();
-      await audit(env,{workspaceId,userId:access.user.id,type:'ai.research_settings_saved',provider:primary||'automatic',metadata:{secondary:secondary||'automatic',fullResearchPolicy:policy}});
+      // Absent keeps the saved choice; a new workspace starts with LinkedIn profile search on.
+      const linkedin=typeof body.linkedinBuyerSearch==='boolean'?(body.linkedinBuyerSearch?1:0):null;
+      await env.DB.prepare(`INSERT INTO workspace_research_settings(workspace_id,primary_provider,secondary_provider,full_research_policy,linkedin_buyer_search)
+        VALUES(?,?,?,COALESCE(?,'ask'),COALESCE(?,1)) ON CONFLICT(workspace_id) DO UPDATE SET primary_provider=excluded.primary_provider,
+        secondary_provider=excluded.secondary_provider,full_research_policy=COALESCE(?,workspace_research_settings.full_research_policy),
+        linkedin_buyer_search=COALESCE(?,workspace_research_settings.linkedin_buyer_search),updated_at=CURRENT_TIMESTAMP`).bind(workspaceId,primary,secondary,policy,linkedin,policy,linkedin).run();
+      await audit(env,{workspaceId,userId:access.user.id,type:'ai.research_settings_saved',provider:primary||'automatic',metadata:{secondary:secondary||'automatic',fullResearchPolicy:policy,linkedinBuyerSearch:linkedin}});
       return json({saved:true,...await dossierSettings(env,workspaceId)},200,cors);
     }catch{return error('Research settings storage unavailable',503,cors);}
   }

@@ -41,8 +41,10 @@ test('cancel during an actual source read prevents late source and candidate wri
  const work=run(f.env,{jobId:job.id,services:services({read:async url=>{started.resolve();await held.promise;return page(url,'Robert Lund — Head of Procurement — Forge Industries\nrobert@forge.example');}})});
  try{
   await Promise.race([started.promise,work.then(()=>{throw Error('Official runner ended before its source read');})]);
+  // The LinkedIn profile search finishes before the held read; nothing may be saved after the cancel.
+  const before=f.DB.raw.prepare("SELECT count(*) n FROM buyer_research_tasks WHERE job_id=? AND status='complete'").get(job.id).n;
   const current=await readBuyerJob(f.env,workspaceId,{id:job.id}),canceled=await commandBuyerJob(f.env,workspaceId,f.users.owner,{action:'cancel',jobId:job.id,expectedRevision:current.revision});held.resolve();await work;
-  const saved=await readBuyerJob(f.env,workspaceId,{id:job.id});assert.equal(saved.status,'canceled');assert.equal(saved.revision,canceled.revision);assert.equal(saved.result_json,original);assert.equal(f.DB.raw.prepare("SELECT count(*) n FROM buyer_research_tasks WHERE job_id=? AND status='complete'").get(job.id).n,0);
+  const saved=await readBuyerJob(f.env,workspaceId,{id:job.id});assert.equal(saved.status,'canceled');assert.equal(saved.revision,canceled.revision);assert.equal(saved.result_json,original);assert.equal(f.DB.raw.prepare("SELECT count(*) n FROM buyer_research_tasks WHERE job_id=? AND status='complete'").get(job.id).n,before);
   assert.deepEqual(await run(f.env,{jobId:job.id,services:services({search:async()=>assert.fail('Canceled jobs cannot restart providers')})}),[]);
  }finally{held.resolve();await work;}
 });
@@ -51,8 +53,8 @@ test('revoked membership during source work blocks late receipts and retains the
  const f=await buyerJobsFixture(t),job=await startBuyerJob(f.env,workspaceId,f.users.owner,f.body),started=deferred(),held=deferred(),original=job.result_json;
  const work=run(f.env,{jobId:job.id,services:services({read:async url=>{started.resolve();await held.promise;return page(url,'Robert Lund — Head of Procurement — Forge Industries\nrobert@forge.example');}})});
  try{
-  await Promise.race([started.promise,work.then(()=>{throw Error('Official runner ended before its source read');})]);f.DB.raw.prepare("UPDATE workspace_members SET role='viewer' WHERE workspace_id=? AND user_id=?").run(workspaceId,f.users.owner.id);held.resolve();await work;
-  const saved=await readBuyerJob(f.env,workspaceId,{id:job.id});assert.equal(saved.status,'canceled');assert.equal(saved.result_json,original);assert.equal(saved.lease_token,null);assert.equal(f.DB.raw.prepare("SELECT count(*) n FROM buyer_research_tasks WHERE job_id=? AND status='complete'").get(job.id).n,0);
+  await Promise.race([started.promise,work.then(()=>{throw Error('Official runner ended before its source read');})]);const before=f.DB.raw.prepare("SELECT count(*) n FROM buyer_research_tasks WHERE job_id=? AND status='complete'").get(job.id).n;f.DB.raw.prepare("UPDATE workspace_members SET role='viewer' WHERE workspace_id=? AND user_id=?").run(workspaceId,f.users.owner.id);held.resolve();await work;
+  const saved=await readBuyerJob(f.env,workspaceId,{id:job.id});assert.equal(saved.status,'canceled');assert.equal(saved.result_json,original);assert.equal(saved.lease_token,null);assert.equal(f.DB.raw.prepare("SELECT count(*) n FROM buyer_research_tasks WHERE job_id=? AND status='complete'").get(job.id).n,before);
  }finally{held.resolve();await work;}
 });
 

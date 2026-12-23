@@ -45,6 +45,29 @@ let discoveryWebsiteChecks=new Map();
 let discoveryWebsiteReadFailures=new Map();
 let discoveryRequestCache=new Map(),discoveryRequestPending=new Map(),discoveryOperationSequence=0,discoveryBudgetSequence=0,discoveryIdentifiedKeys=new Set();
 function discoveryOpaqueKey(value){let a=2166136261,b=5381;for(const c of String(value)){a=Math.imul(a^c.charCodeAt(0),16777619);b=Math.imul(b,33)^c.charCodeAt(0);}return (a>>>0).toString(16)+(b>>>0).toString(16);}
+// Companies printed in a trade fair's exhibitor directory for the event's country. One page read per twenty names, two
+// pages per directory at most. A directory that cannot be read is recorded and the event searches carry on alone.
+async function eventDirectoryMentions(eventCampaign,market,limit,runSignal){
+  const events=window.LeadIntelEventCampaigns,mentions=[];
+  for(const directory of events?.participantDirectories?.(eventCampaign)||[]){
+    let pageUrl=directory.pageUrl;
+    for(let page=0;page<2&&pageUrl&&mentions.length<limit;page++){
+      let status=0;
+      try{
+        const response=await withDiscoveryDeadline(signal=>fetchDiscoveryResource(`${INTELLIGENCE_PROXY}/firecrawl-scrape`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:pageUrl,formats:['markdown'],onlyMainContent:false,timeout:25000}),signal},{operation:'page',phase:'market',domain:new URL(pageUrl).hostname,signal:runSignal}),runSignal,DISCOVERY_REQUEST_TIMEOUT_MS);
+        const payload=await response.json().catch(()=>({})),data=payload.data||payload;status=Number(response.status)||0;
+        if(!response.ok||payload.success===false)throw Object.assign(new Error('Exhibitor directory could not be read'),{status});
+        const read=events.fairDirectoryExhibitors(pageUrl,events.fairDirectoryPageLinks(data.markdown||data.content||''));
+        for(const item of read.exhibitors)mentions.push({company:item.name,market,sourceUrl:item.sourceUrl});
+        pageUrl=read.more?events.fairDirectoryCountryUrl(directory.directoryUrl,directory.countryCode,read.nextStart):'';
+      }catch(error){
+        if(runSignal?.aborted||error?.name==='AbortError')throw error;
+        discovery.providerFallbacks.push({queryId:'event-directory',status:Number(error?.status)||status||0});break;
+      }
+    }
+  }
+  return mentions.slice(0,limit);
+}
 async function fetchDiscoveryResource(url,init,{operation='search',phase='market',domain='',signal}={}){
   throwIfDiscoveryRunAborted(signal);
   if(signal?.leadIntelSavedEvidenceOnly)throw Object.assign(new Error('Saved-evidence review cannot make web requests'),{code:'SAVED_EVIDENCE_ONLY'});
@@ -375,7 +398,10 @@ function discoveryOperationContext(){
   const ordered=value=>Array.isArray(value)?value.map(ordered):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,ordered(value[key])])):value;
   return JSON.stringify([discoveryAccountContext(),JSON.stringify(ordered(JSON.parse(fingerprint())))]);
 }
-function sameStrategyFingerprint(previous,current){try{const a=JSON.parse(previous),b=JSON.parse(current);a.website=canonicalDomain(a.website);b.website=canonicalDomain(b.website);delete a.approved;delete b.approved;const sameSignedStrategy=typeof a.strategySignature==='string'&&/^20261030-strategy-v1:[a-f0-9]{64}$/.test(a.strategySignature)&&a.strategySignature===b.strategySignature;if(sameSignedStrategy)for(const value of [a,b])if(Array.isArray(value.opps))value.opps=value.opps.map(row=>Array.isArray(row)&&row.length===3?row.slice(0,2):row);const event=typeof window==='object'&&window.LeadIntelEventCampaigns;if(event?.researchContext){a.eventCampaign=event.researchContext(a.eventCampaign);b.eventCampaign=event.researchContext(b.eventCampaign);}const ordered=value=>Array.isArray(value)?value.map(ordered):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,ordered(value[key])])):value;return JSON.stringify(ordered(a))===JSON.stringify(ordered(b));}catch{return false;}}
+// A company's stamp holds the Profile answers as they were stored when it was checked. The same answers are stored
+// in two forms (answered questions only, or all twelve with blanks after the Profile answer migration), so the raw
+// objects differ although nothing changed. The comparison reads what was answered, not how it was stored.
+function sameStrategyFingerprint(previous,current){try{const a=JSON.parse(previous),b=JSON.parse(current);a.website=canonicalDomain(a.website);b.website=canonicalDomain(b.website);delete a.approved;delete b.approved;const answerIds=typeof window==='object'&&window.LeadIntelStep2Brief?.FIELD_IDS,answered=answers=>{const source=answers&&typeof answers==='object'&&!Array.isArray(answers)?answers:{};return Object.fromEntries((answerIds?.length?[...answerIds]:Object.keys(source)).map(id=>[id,String(source[id]??'').replace(/\s+/g,' ').trim()]).filter(row=>row[1]));};a.answers=answered(a.answers);b.answers=answered(b.answers);const sameSignedStrategy=typeof a.strategySignature==='string'&&/^20261030-strategy-v1:[a-f0-9]{64}$/.test(a.strategySignature)&&a.strategySignature===b.strategySignature;if(sameSignedStrategy)for(const value of [a,b])if(Array.isArray(value.opps))value.opps=value.opps.map(row=>Array.isArray(row)&&row.length===3?row.slice(0,2):row);const event=typeof window==='object'&&window.LeadIntelEventCampaigns;if(event?.researchContext){a.eventCampaign=event.researchContext(a.eventCampaign);b.eventCampaign=event.researchContext(b.eventCampaign);}const ordered=value=>Array.isArray(value)?value.map(ordered):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,ordered(value[key])])):value;return JSON.stringify(ordered(a))===JSON.stringify(ordered(b));}catch{return false;}}
 // Defaults are applied on read, never written at boot: a boot-time write marks
 // the workspace dirty and uploads the whole workspace for no user change. Every
 // saveMeta spreads loadMeta(), so the defaults persist with the next real edit.
@@ -1349,6 +1375,9 @@ async function runCompanyDiscovery({targetOnly=false,savingMode=false,targetDoma
         return source||targetOnly&&query.domain?[{company:query.company,market:query.market,sourceUrl:source?.url||''}]:[];
       });
       rememberMentions(targetMentions);
+      // The fair's own exhibitor list, when the event links one this app can filter by country, comes before names
+      // taken from search snippets: it is the organiser's record of who exhibits.
+      if(eventCampaign&&!targetOnly&&!savingMode)rememberMentions(await eventDirectoryMentions(eventCampaign,targetMarket,Math.min(Math.max(targetCount*3,10),20),runController.signal));
       rememberMentions(prioritizedFirstMentions);
       let linkedEvidence=await collectResolutionAndVerification(companyMentions,savingMode?SAVING_COMPANY_CHECK_LIMIT:MAX_DISCOVERY_COMPANY_CHECKS);
       runCandidates=mergeWorkflowCompanies(LeadIntelDiscovery.mergeCompanyCandidates([...linkedEvidence,...allVerified],profile,market,MAX_DISCOVERY_COMPANY_CHECKS),runCandidates);

@@ -60,3 +60,44 @@ test('monitoring reads the Messages owner and preserves empty or deleted librari
  assert.deepEqual(M.messageStudio({main:{messageStudio:legacy},outreach:{messageStudio:{myTemplates:{}}}}),{myTemplates:{}});
  assert.equal(M.messageStudio({main:{messageStudio:legacy}}),legacy);
 });
+// Text captured 23 Dec 2026 from the Supreme Court calendar
+// (at.gov.lv/lv/tiesvediba/tiesas-sezu-kalendars) through the Firecrawl page
+// read. The third case is made up to cover a private person.
+const latvianCourtCalendar=['# Tiesas sēžu kalendārs','','### Kancelejas tālrunis 67020339','','Lietas nr.:SKA-3/2026','','Izskatīšanas datums:23.12.2026','','Procesa veids:Rakstveida process','','Iepriekšējā instance:Administratīvā apgabaltiesa','','Pieteicējs:JELGAVAS AUTOBUSU PARKS, SIA','','Atbildētājs:Sabiedrisko pakalpojumu regulēšanas komisija','','Būtība:Pieteikums par SPRK 04.11.2021. lēmuma Nr.123 (prot. Nr.44, 5.p) un labvēlīga administratīvā akta izdošanu. Kasācijas kārtībā','','Lietas nr.:SKA-32/2026','','Izskatīšanas datums:23.12.2026','','Procesa veids:Rakstveida process','','Pieteicējs:KORO BŪVE, Sabiedrība ar ierobežotu atbildību','','Atbildētājs:Konkurences padome','','Būtība:Pieteikums pa Konkurences padomes 04.08.2022.lēmuma Nr.13 (prot.Nr.38, 2.§) atcelšanu daļā pret pieteicēju Kasācijas kārtībā','','Lietas nr.:SKA-999/2026','','Izskatīšanas datums:24.12.2026','','Pieteicēja:Paraugs Piemērs','','Atbildētājs:Valsts ieņēmumu dienests','','### Kancelejas tālrunis 67020364'].join('\n');
+test('a Latvian court calendar gives one finding per case with its number, date and company',()=>{
+ for(const workflow of [{purpose:'court',readMode:'page'},{purpose:'court',readMode:'page',radar:{operations:4}}]){
+  const events=api('extractEvents')({url:'https://at.gov.lv/lv/tiesvediba/tiesas-sezu-kalendars',title:'Tiesas sēžu kalendārs',sourceRead:true,text:latvianCourtCalendar},workflow);
+  assert.deepEqual(events.map(e=>e.reference),['SKA-3/2026','SKA-32/2026','SKA-999/2026']);
+  assert.deepEqual(events.map(e=>e.eventDate),['2026-12-23','2026-12-23','2026-12-24']);
+  assert.equal(new Set(events.map(e=>e.eventKey)).size,3);
+  assert.deepEqual(events.slice(0,2).map(e=>e.subjects.filter(s=>s.partyType==='company').map(s=>s.name)),[['JELGAVAS AUTOBUSU PARKS, SIA'],['KORO BŪVE, Sabiedrība ar ierobežotu atbildību']]);
+  assert.ok(events[0].subjects.every(s=>s.kind==='organization'));
+  assert.equal(events[0].subjects[1].partyType,'public_body');
+  assert.ok(!events[0].bodyText.includes('SKA-32/2026'),'a case does not carry the next case');
+ }
+});
+test('a private person on a court list stays unresolved and is never a company prospect',()=>{
+ const event=api('extractEvents')({url:'https://at.gov.lv/lv/tiesvediba/tiesas-sezu-kalendars',sourceRead:true,text:latvianCourtCalendar},{purpose:'court',readMode:'page'})[2],person=event.subjects[0];
+ assert.equal(person.name,'Paraugs Piemērs');assert.equal(person.kind,'unresolved');assert.equal(person.partyType,undefined);
+ assert.ok(api('assessEvent')(event,{purpose:'court'},new Date('2026-12-23T12:00:00Z')).gaps.includes('Confirm party type and identity'));
+ for(const name of ['Asja Kalna','Jānis Paraugs','AS'])assert.notEqual(api('extractEvents')({url:'https://court.example/c',sourceRead:true,text:'Lietas nr.:C-1\nPrasītājs:'+name+'\nAtbildētāja:Banka Paraugs, AS'},{purpose:'court'})[0].subjects[0].partyType,'company',name);
+});
+// Text captured 23 Dec 2026 from a Latvian procurement notice
+// (eformsb.pvs.iub.gov.lv/show/2e5b26a9-e4d8-44c5-9c0e-45a118ad6a90) through the Firecrawl page read, shortened.
+const latvianProcurementNotice=['# Paziņojums par līgumu','','Publicēts:','','05/11/2026','','','Nosūtīts publicēšanai ESOV:','','04/11/2026','','','## Vieglās elektroautomašīnas piegāde','','**Pasūtītājs:**','SIA “ZAAO”','','(44103015509)','','','**Iepirkuma ID:**','ZAAO 2026/58/l','','','**Procedūras tips:**','Atklāts konkurss','','','**Iesniegšanas termiņš:**','07/12/2026','','','## Pasūtītājs','','###### Nosaukums','','SIA “ZAAO”','','###### Interneta adrese','','https://www.zaao.lv','','## Procedūra','','###### Iepirkuma identifikācijas Nr.','','ZAAO 2026/58/l','','###### CPV kods','','34110000-1','','###### Piedāvājumu iesniegšanas termiņš','','07/12/2026 10:00'].join('\n');
+test('a Latvian procurement notice gives its buyer, number, deadline, publication date and CPV',()=>{
+ for(const workflow of [{purpose:'procurement',readMode:'page'},{purpose:'procurement',readMode:'page',radar:{operations:4}}]){
+  const events=api('extractEvents')({url:'https://eformsb.pvs.iub.gov.lv/show/2e5b26a9-e4d8-44c5-9c0e-45a118ad6a90',sourceRead:true,text:latvianProcurementNotice},workflow),e=events[0];
+  assert.equal(events.length,1);assert.equal(e.reference,'ZAAO 2026/58/l');assert.equal(e.deadline,'2026-12-07');assert.equal(e.publishedAt,'2026-11-05');assert.equal(e.fields.cpv,'34110000-1');
+  assert.deepEqual(e.subjects.map(s=>[s.name,s.kind,s.role]),[['SIA “ZAAO”','organization','Contracting authority']]);
+  assert.deepEqual(api('assessEvent')(e,workflow,new Date('2026-11-06T12:00:00Z')).gaps,['Supplier eligibility is unconfirmed']);
+ }
+});
+test('a label with its value on the next line is read, and a slash date is day-first only on a European site',()=>{
+ const read=(url,text)=>api('extractEvents')({url,sourceRead:true,text},{purpose:'procurement'})[0];
+ assert.equal(read('https://sam.gov/notice/1','Notice ID: A1\nDeadline: 07/12/2026').deadline,'');
+ assert.equal(read('https://tenders.example.lv/1','Notice ID: A1\nDeadline: 07/12/2026').deadline,'2026-12-07');
+ assert.equal(read('https://tenders.example.lv/1','Notice ID: A1\nDeadline: 2026-12-07').deadline,'2026-12-07');
+ const next=read('https://tenders.example.lv/1','Notice ID:\n\nA7\n\n## Next section\n\nDeadline:\n\n## Contact');
+ assert.equal(next.reference,'A7');assert.equal(next.deadline,'','a heading is never taken as a value');
+});
