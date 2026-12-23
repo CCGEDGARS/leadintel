@@ -587,6 +587,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       return coverage;
      };
      const before=retainedCount();
+     // A Scout search or read that a slice cut off has no confirmed outcome. It is never sent again (it may have been
+     // billed), but it is one unavailable source, not the end of the research: BSH Stahl, 22 Dec 2026, stopped after
+     // 2 minutes with 0 people on one such search (the plan step had the same stop on 27 Nov 2026).
+     const retainedNote=error=>{if(!['UNCERTAIN_DISPATCH','TASK_LIMIT'].includes(error?.code))return;if(!diagnostics.some(d=>d.code==='scout_source_retained'))diagnostics.push({phase,code:'scout_source_retained',reason:'A Scout source cut off by an earlier slice was skipped; it is not sent twice.',at:new Date().toISOString()});};
      const canRepair=()=>before<recoveryTarget&&!input.sourceShortlistId&&!diagnostics.some(d=>d.code==='scout_recovery_v1')&&!evidence.some(p=>p.scoutHold==='publisher_refused');
      let alternate='';
      if(canRepair()){
@@ -595,7 +599,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       if(alternate){
        await guard();
        try{await read(alternate);}
-       catch(error){if(sliceEnds(error)||error.code==='UNCERTAIN_DISPATCH')throw error;}
+       catch(error){if(sliceEnds(error))throw error;retainedNote(error);}
        evidence=await allRows();acquiredRows=evidence.filter(r=>r.sourceRead);acquirePeople();
       }
      }
@@ -604,7 +608,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      if(nativeDirectory&&!alternate&&!evidence.some(p=>p.scoutHold==='publisher_refused'||readContactDirectory(p))&&
         retainedCount()<3){
       const local=new URL(nativeDirectory,C.url(candidate.website)||'https://'+candidate.domain+'/').href;
-      try{await read(local);}catch(error){if(sliceEnds(error)||error.code==='UNCERTAIN_DISPATCH')throw error;}
+      try{await read(local);}catch(error){if(sliceEnds(error))throw error;retainedNote(error);}
       evidence=await allRows();acquiredRows=evidence.filter(r=>r.sourceRead);acquirePeople();
      }
      // Check the native fallback before spending a spare slot on a map.
@@ -622,12 +626,12 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
         if(alternate){
          directMapRoutes.add(alternate);
          await guard();
-         try{await read(alternate);}catch(error){if(sliceEnds(error)||error.code==='UNCERTAIN_DISPATCH')throw error;}
+         try{await read(alternate);}catch(error){if(sliceEnds(error))throw error;retainedNote(error);}
          evidence=await allRows();acquiredRows=evidence.filter(r=>r.sourceRead);acquirePeople();
         }
         diagnostics.push({phase,code:'scout_sitemap',routes:map.links.length,selected:!!alternate});
        }catch(error){
-        if(sliceEnds(error)||controller.signal.aborted||error.code==='UNCERTAIN_DISPATCH')throw error;
+        if(sliceEnds(error)||controller.signal.aborted)throw error;retainedNote(error);
         diagnostics.push({phase,code:'scout_sitemap_unavailable'});
        }
       }
@@ -650,19 +654,19 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
       const query=hasDirectory?localQueries({...candidate,buyerRoles:input.roles,missingFunctions:gapPlan()})[1]:recoveryQuery(candidate);
       // One durable, search-only Firecrawl request. Search snippets cannot
       // become identities. Only the two first-party page reads may add facts.
-      const result=await task('search',query,async()=>{
+      let result;try{result=await task('search',query,async()=>{
        const lookup=services.search||createBuyerSourceSearch(env,row.workspace_id,{guard,observe,signal:controller.signal,meter:creditMeter,scrapeResults:false,primaryTimeoutMs:8000});
        const hits=await lookup(query,{signal:controller.signal,websiteLookup:true,limit:5});
        const links=directoryRoutes({url:candidate.website,links:hits},u=>scoutEmployerPage(u,candidate.domain));
        const publications=hits.map(hit=>hit.url).filter(u=>typeof u==='string'&&u.length<=350&&/^https:\/\/[^@?#]+$/.test(u)&&!scoutEmployerPage(u,candidate.domain)).slice(0,5);
        return {rows:[],links,publications,providers:hits.searchProviders||[]};
-      });
+      });}catch(error){if(sliceEnds(error)||controller.signal.aborted||!['UNCERTAIN_DISPATCH','TASK_LIMIT'].includes(error.code))throw error;retainedNote(error);result={links:[],publications:[]};}
       publications=result.publications||[];
       const missing=(result.links||[]).filter(url=>!evidence.some(p=>p.url===url)).slice(0,2);
       for(const url of missing){
        await guard();
        try{const page=await read(url);if(page.scoutHold==='publisher_refused')break;}
-       catch(error){if(sliceEnds(error)||error.code==='UNCERTAIN_DISPATCH')throw error;}
+       catch(error){if(sliceEnds(error))throw error;retainedNote(error);}
       }
       if(missing.length){evidence=await allRows();acquiredRows=evidence.filter(r=>r.sourceRead);acquirePeople();}
      }
