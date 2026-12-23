@@ -238,13 +238,27 @@
     ["Food production",/\bfood (?:production|processing|manufacturing)\b/i],["Logistics",/\blogistics?\b/i],["Construction",/\bconstruction\b/i],
     ["Automotive",/\bautomotive\b/i],["Energy",/\benergy\b|\bpower generation\b/i],["Pharmaceutical",/\bpharma(?:ceutical)?s?\b/i],
     ["Healthcare",/\bhealthcare\b|\bhospitals?\b/i],["Retail",/\bretail(?:er|ers)?\b/i],["Real estate",/\breal estate\b|\bproperty developers?\b/i],
-    ["Hospitality",/\bhospitality\b|\bhotels?\b/i],["Agriculture",/\bagricultur(?:e|al)\b/i]
+    ["Hospitality",/\bhospitality\b|\bhotels?\b/i],["Agriculture",/\bagricultur(?:e|al)\b/i],
+    // Sectors outside production and construction (owner request 23 Dec 2026: sellers in any industry, for example a
+    // law firm). Each needs the sector named as a customer group, not a stray word: "legal notice" is not "law firms".
+    // They follow the older labels, so a site that already fills the five places reads as before.
+    ["Professional services",/\bprofessional services\b/i],["Legal services",/\blaw firms?\b|\blegal services\b/i],
+    ["Financial services",/\bfinancial services\b|\bbanking\b|\binsurance compan(?:y|ies)\b|\binsurers\b/i],
+    ["Technology and software",/\bsoftware compan(?:y|ies)\b|\bSaaS\b|\btechnology compan(?:y|ies)\b|\bIT compan(?:y|ies)\b/i],
+    ["Telecommunications",/\btelecom(?:munications?|s)?\b/i],["Education",/\buniversit(?:y|ies)\b|\beducation sector\b|\bschools\b/i],
+    ["Public sector",/\bpublic sector\b|\bmunicipalit(?:y|ies)\b|\bgovernment agenc(?:y|ies)\b/i],
+    ["Transport",/\btransport(?:ation)? compan(?:y|ies)\b|\bshipping compan(?:y|ies)\b|\bairlines?\b/i],
+    ["Media and marketing",/\bmedia compan(?:y|ies)\b|\b(?:marketing|advertising) agenc(?:y|ies)\b/i],["Non-profit",/\bnon-?profits?\b|\bNGOs?\b|\bcharit(?:y|ies)\b/i]
   ];
   const ROLES=[
     ["CEO",/\bCEO\b|chief executive officer/i],["Procurement Director",/procurement director/i],["Procurement Manager",/procurement manager/i],
     ["Production Director",/production director/i],["Production Manager",/production manager/i],["Facility Manager",/facilit(?:y|ies) manager/i],
     ["Technical Director",/technical director/i],["Operations Director",/operations director/i],["Operations Manager",/operations manager/i],
-    ["Purchasing Manager",/purchasing manager/i],["HR Director",/HR director|human resources director/i],["Managing Director",/managing director/i]
+    ["Purchasing Manager",/purchasing manager/i],["HR Director",/HR director|human resources director/i],["Managing Director",/managing director/i],
+    ["General Counsel",/general counsel|head of legal|chief legal officer/i],["CFO",/\bCFO\b|chief financial officer|finance director/i],
+    ["IT Director",/\bCIO\b|chief information officer|\bIT director\b|\bhead of IT\b/i],["CTO",/\bCTO\b|chief technology officer/i],
+    ["Marketing Director",/\bCMO\b|chief marketing officer|marketing director|head of marketing/i],
+    ["Compliance Officer",/compliance officer|head of compliance|data protection officer/i],["Sales Director",/sales director|head of sales/i]
   ];
   const DIFFERENTIATORS=[
     ["Custom solutions",/custom(?:ized|ised|ization|isation)? solutions?|tailor(?:ed| made)/i],["Certified",/\bcertified\b|certification/i],
@@ -260,6 +274,8 @@
     ["Product or service launch",/new product|product launch|new service|service launch/i]
   ];
   const LV_TAXONOMY=Object.freeze({
+    "Professional services":"Profesionālie pakalpojumi","Legal services":"Juridiskie pakalpojumi","Financial services":"Finanšu pakalpojumi","Technology and software":"Tehnoloģijas un programmatūra","Telecommunications":"Telekomunikācijas","Education":"Izglītība","Public sector":"Publiskais sektors","Transport":"Transports","Media and marketing":"Mediji un mārketings","Non-profit":"Nevalstiskās organizācijas",
+    "General Counsel":"Juridiskie direktori","CFO":"Finanšu direktori","IT Director":"IT direktori","CTO":"Tehnoloģiju direktori","Marketing Director":"Mārketinga direktori","Compliance Officer":"Atbilstības vadītāji","Sales Director":"Pārdošanas direktori",
     "Factories":"Ražotnes","Manufacturing":"Ražošanas uzņēmumi","Warehouses":"Noliktavas","Food production":"Pārtikas ražošana","Logistics":"Loģistika","Construction":"Būvniecība","Automotive":"Autobūve","Energy":"Enerģētika","Pharmaceutical":"Farmācija","Healthcare":"Veselības aprūpe","Retail":"Mazumtirdzniecība","Real estate":"Nekustamais īpašums","Hospitality":"Viesmīlība","Agriculture":"Lauksaimniecība",
     "CEO":"Uzņēmumu vadītāji","Procurement Director":"Iepirkumu direktori","Procurement Manager":"Iepirkumu vadītāji","Production Director":"Ražošanas direktori","Production Manager":"Ražošanas vadītāji","Facility Manager":"Ēku un saimniecības vadītāji","Technical Director":"Tehniskie direktori","Operations Director":"Darbības direktori","Operations Manager":"Darbības vadītāji","Purchasing Manager":"Sagādes vadītāji","HR Director":"Personāla direktori","Managing Director":"Rīkotājdirektori",
     "Custom solutions":"Pielāgoti risinājumi","Certified":"Sertificēts piedāvājums","ISO certified":"ISO sertifikācija","Fast delivery":"Ātra piegāde","Reliable delivery":"Uzticama piegāde","In-house capability":"Pašu uzņēmuma kompetence","Turnkey delivery":"Pilna cikla piegāde","Patented technology":"Patentēta tehnoloģija","Specialist expertise":"Specializēta kompetence",

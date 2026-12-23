@@ -1,4 +1,6 @@
 import {directoryWords} from './scout-local-search.js';
+import '../../customer/discovery-engine.js';
+const D=globalThis.LeadIntelDiscovery;
 // A mixed-employer page can point to an official directory. Project only
 // published public routes. No headings, cards, query strings or other text.
 const staffPath=/\/(?:ansatte|tilsette|medarbeidere|medarbeidarar|kontaktpersoner|kontaktpersonar|(?:vare|vaare)-ansatte)\/?$/i;
@@ -12,7 +14,7 @@ export function directoryRoutes(page,allowed){
    const url=new URL(typeof link==='string'?link:link.url,page.url);
    url.hash='';
    if(url.search||!allowed(url.href)||url.href===page.url||url.pathname.length>120)continue;
-   if(!(staffPath.test(url.pathname)&&/^\/(?:[a-z0-9-]+\/){0,3}[a-z0-9-]+\/?$/i.test(url.pathname))&&!/^\/(?:[a-z0-9-]{1,30}\/){0,3}(?:kontakt(?:a-oss|-oss|-os|er)?|contact(?:-us)?|om-oss|about-us|medarbetare|team|staff|employees|management|ledning|inkop|innkjop|indkob|inkoop|hankinta|procurement|ledelse|ansatte|medarbejdere|mitarbeiter|ansprechpartner|ansprechpersonen|einkauf|beschaffung|purchasing|kontakt-neu|(?:team|kontakt|mitarbeiter|ansprechpartner)\.(?:php|html?)|medewerkers|henkilosto|yhteystiedot)\/?$/i.test(url.pathname))continue;
+   if(!(staffPath.test(url.pathname)&&/^\/(?:[a-z0-9-]+\/){0,3}[a-z0-9-]+\/?$/i.test(url.pathname))&&!/^\/(?:[a-z0-9-]{1,30}\/){0,3}(?:kontakt(?:a-oss|-oss|-os|er)?|contact(?:-us)?|om-oss|about-us|medarbetare|team|staff|employees|management|ledning|inkop|innkjop|indkob|inkoop|hankinta|procurement|ledelse|ansatte|medarbejdere|mitarbeiter|ansprechpartner|ansprechpersonen|einkauf|beschaffung|purchasing|kontakt-neu|(?:team|kontakt|mitarbeiter|ansprechpartner)\.(?:php|html?)|medewerkers|henkilosto|yhteystiedot)\/?$/i.test(url.pathname)&&!(/^\/(?:[a-z0-9-]{1,30}\/){0,3}[a-z0-9.-]{1,40}\/?$/i.test(url.pathname)&&(D.localStaffPath(url.pathname,{last:true})||D.localContactPath(url.pathname,{last:true}))))continue;
    routes.add(url.href);
   }catch{continue;}
  }
