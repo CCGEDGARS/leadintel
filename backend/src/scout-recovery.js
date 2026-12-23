@@ -9,7 +9,7 @@ export const recoveryTarget=3; // Existing coverageWindow stopping point, not a 
 export function routeKind(url){
  const path=new URL(url).pathname;
  if(/\/(?:einkauf|beschaffung|purchasing|procurement|inkop|innkjop|indkob|inkoop|hankinta)\/?$/i.test(path))return 'procurement';
- if(/\/(?:ansprechpartner|ansprechpersonen|team|mitarbeiter|employees|staff|medarbejdere|medarbetare|ansatte|medewerkers|henkilosto|medarbeidere|tilsette|kontaktpersoner|kontaktpersonar)(?:\.php|\.html?)?\/?$/i.test(path))return 'staff';
+ if(/\/(?:ansprechpartner|ansprechpersonen|team(?:-[a-zäöü]+)?|unser-team|b(?:ü|ue)ro|contact-persons?|mitarbeiter|employees|staff|medarbejdere|medarbetare|ansatte|medewerkers|henkilosto|medarbeidere|tilsette|kontaktpersoner|kontaktpersonar)(?:\.php|\.html?)?\/?$/i.test(path))return 'staff';
  if(/\/(?:yhteystiedot|kontakt(?:-neu|-oss|-os|a-oss)?|contact(?:-us)?)(?:\.php|\.html?)?\/?$/i.test(path))return 'contact';
  return '';
 }

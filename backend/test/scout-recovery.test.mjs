@@ -181,3 +181,9 @@ test('reads of other hosts do not use up the recovery slots',()=>{
  assert.equal(recoveryRoute(c,[home],['https://policies.google.com/privacy','https://policies.google.com/privacy?hl=de',base],new Map()),staff);
  assert.equal(recoveryRoute(c,[home],[base,base+'impressum',base+'leistungen'],new Map()),undefined);
 });
+test('German office and team-section pages are staff routes',async()=>{
+ const {routeKind}=await import('../src/scout-recovery.js');
+ // Expected buyers 22 Dec 2026: hallenbau-merkl.de/buero/ (Einkauf), dena-stahlform.de/contact_group/team-verwaltung/.
+ for(const u of ['https://example.de/buero/','https://example.de/contact_group/team-verwaltung/','https://example.de/unser-team/','https://example.de/company/contact-person/'])assert.equal(routeKind(u),'staff',u);
+ assert.equal(routeKind('https://example.de/leistungen/'),'');
+});
