@@ -745,8 +745,11 @@
     card=card.replace(/^\*{0,2}[ \t]+([^\]\n]*?)[ \t]+(\+?\d[\d \u00a0]{6,18}\d)\]\([^)\s]*\)/u,(all,role,phone)=>`\n${role}\n${phone}`);
     // A card is the name, its title and contact lines. The number must stand on a line of its own (optionally with the
     // card's address) within the first four lines; prose ("For interviews, contact the press office on …") never counts.
-    const lines=card.replace(/^\*{0,2}\]\([^)\s]*\)/,'').split(/\r?\n/).map(line=>clean(line.replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_]/g,''))).filter(Boolean).slice(0,4);
-    const contactLine=/^(?:(?:tel(?:efon)?|tlf|phone|mobil|mob|direkte|direct|[tm])\.?\s*:?\s*)?\+?\d[\d ().\u00a0\u2013-]{6,24}\d(?:\s+[\w.%+-]+@[\w.-]+\.[a-z]{2,})?$/i;
+    const lines=card.replace(/^\*{0,2}\]\([^)\s]*\)/,'').split(/\r?\n/).map(line=>clean(line.replace(/^\s*[-•]\s+(?=\[[^\]]*\]\((?:tel|mailto):)/,'').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_]/g,''))).filter(Boolean).slice(0,4)
+      // Two labelled numbers on one line ("Tel: 08-684 … mobil: 070-…", a Swedish contact page read 23 Dec 2026) are two number lines.
+      // So are "t. 70 300 500 _ m. 91 356 710" (a Danish staff page, same day), with or without a mark between them.
+      .flatMap(line=>line.split(/\s+(?:\\?[_|·/]\s+)?(?=(?:(?:tel(?:efon)?|tlf|phone|mobil|mob|direkte|direct)\.?\s*:|[tmd][.:])\s*\+?\d)/i));
+    const contactLine=/^(?:(?:tel(?:efon)?|tlf|phone|mobil|mob|direkte|direct|[tmd])\.?\s*:?\s*)?\+?\d[\d ().\u00a0\u2013-]{6,24}\d(?:\s+[\w.%+-]+@[\w.-]+\.[a-z]{2,})?$/i;
     const printed=lines.some(line=>contactLine.test(line)&&(()=>{const found=line.replace(/[\w.%+-]+@[\w.-]+\.[a-z]{2,}/gi,'').replace(/\D/g,'');return found===digits||found.endsWith(digits)||digits.endsWith(found)&&found.length>=8;})());
     if(!printed)return null;
     const quote=clean(name+' '+card.replace(/^\*{0,2}\]\([^)\s]*\)/,'').replace(/\[([^\]]*)\]\((?:tel|mailto):[^)]*\)/gi,'$1').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_]/g,'')).slice(0,700);
@@ -4089,7 +4092,7 @@
   const GERMAN_STAFF_ROLE=/(?:geschäftsführ\p{L}*|inhaber(?:in)?|prokurist(?:in)?|vorstand\p{L}*|\p{L}*leiter(?:in)?|\p{L}*leitung|einkauf|einkäufer(?:in)?|beschaffung|materialwirtschaft|fertigungssteuerung|produktionsplanung|produktionssteuerung|vertrieb\p{L}*|kalkulat\p{L}*|arbeitsvorbereitung|konstrukteur(?:in)?|techniker(?:in)?|\p{L}*meister(?:in)?|disponent(?:in)?|sachbearbeiter(?:in)?|ingenieur(?:in)?)(?![\p{L}])/iu;
   function staffRoleShape(value){const role=clean(value);return Boolean(role)&&role.split(/\s+/).length<=16&&!/[.!?]$/.test(role)&&!/^(?:meet|about|our|as|the|read|learn|view|see)\b/i.test(role);}
   function namedStaffRole(value){
-    const role=clean(value);return Boolean(role&&!isOfficeContactRole(role)&&role.length<=120&&/[\p{L}]/u.test(role)&&(!/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}[\p{L}’'.-]+){1,4}$/u.test(role)||/manager|engineer|director|chief|president|officer|specialist|designer|head|partner|consultant|advisor|accountant|attorney|developer|therapist|nurse|vadītāj|priekšsēdētāj|chef|direktör|administration/i.test(role))&&!/@|https?:|^(?:tel(?:efon)?\.?|phone|e-post|email|contact us|read more)\b|\b(?:former|previous|retired|tidigare)\b/i.test(role));
+    const role=clean(value);return Boolean(role&&!isOfficeContactRole(role)&&role.length<=120&&/[\p{L}]/u.test(role)&&(!/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}[\p{L}’'.-]+){1,4}$/u.test(role)||/manager|engineer|director|chief|president|officer|specialist|designer|head|partner|consultant|advisor|accountant|attorney|developer|therapist|nurse|vadītāj|priekšsēdētāj|chef|direktör|administration/i.test(role)||managementTitle(role))&&!/@|https?:|^(?:tel(?:efon)?\.?|phone|e-post|email|contact us|read more)\b|\b(?:former|previous|retired|tidigare)\b/i.test(role));
   }
   function hasContactEmploymentSubject(value){
     const role=clean(value),prefix=role.match(/^([^,]{2,100}),/u)?.[1];
@@ -4319,7 +4322,15 @@
           if(!contacts.has(key))contacts.set(key,leader);
         }
       }
-      const lines=body.replace(/^([ \t]*#{1,6})[ \t]*\n+[ \t]*([^\n]+)/gm,'$1 $2').split(/\r?\n/),plain=line=>line.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|\*\*/g,'').trim().replace(/^_+(.*?)_+$/,'$1').replace(/^(\p{Lu}[\p{L}'’.-]+(?: [\p{L}'’.-]+){1,3}) \((?:MBA|LL\.?M\.?|(?:Dipl|Dr|Prof|B|M)\.[\p{L}. ()-]{0,30}|[BM]\.? ?(?:Sc|Eng|A)\.?)\)$/u,'$1');
+      // Two card layouts read on Danish staff pages on 23 Dec 2026 print the name and the title as one line: a heading
+      // "###### Name  Title, City" (two spaces where the page breaks the line) and a profile link whose label is the
+      // name, a line break and the title ("[Name · Title](…/medarbejdere/name/)" once its breaks are joined). Both
+      // become a name line with the title on its own line below. The first part must be a person's name, and the link
+      // must be that person's own profile (its address carries part of the name).
+      const folded=text=>String(text||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase(),profileNamed=(href,name)=>{let path='';try{path=folded(decodeURIComponent(new URL(href).pathname));}catch{return false;}return name.trim().split(/\s+/).map(folded).some(part=>part.length>2&&path.includes(part));};
+      const splitCards=body.replace(/^([ \t]*#{1,6}[ \t]+)(\p{Lu}[^\n]*?\S)[ \t]{2,}(\S[^\n]*)$/gmu,(whole,mark,name,title)=>nameValid(name.trim())&&!nameValid(title.trim())?mark+name+'\n\n'+title:whole)
+        .replace(/^[ \t]*\[(\p{Lu}[^\]\n·]*?) · ([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)[ \t]*$/gmu,(whole,name,title,href)=>nameValid(name.trim())&&!nameValid(title.split(' · ')[0].trim())&&profileNamed(href,name)?'### ['+name.trim()+']('+href+')\n\n'+title:whole);
+      const lines=splitCards.replace(/^([ \t]*#{1,6})[ \t]*\n+[ \t]*([^\n]+)/gm,'$1 $2').split(/\r?\n/),plain=line=>line.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|\*\*/g,'').trim().replace(/^_+(.*?)_+$/,'$1').replace(/^(\p{Lu}[\p{L}'’.-]+(?: [\p{L}'’.-]+){1,3}) \((?:MBA|LL\.?M\.?|(?:Dipl|Dr|Prof|B|M)\.[\p{L}. ()-]{0,30}|[BM]\.? ?(?:Sc|Eng|A)\.?)\)$/u,'$1');
       const roleStart=/\b(?:Senior(?: Executive)? (?:Vice )?President|Vice President|President|Chief|CEO|CFO|COO|CTO|CIO|CMO|CHRO|General Counsel|Head of|Managing Director|Director|Manager)\b/i;
       const headings=[];
       for(let index=0;index<lines.length;index++){
@@ -4349,6 +4360,13 @@
             // A leader may carry no role line of their own, only the section heading right above the name and a phone below:
             // "## Geschäftsführung / Timo Böttcher / Telefon: …" (dena-stahlform.de, read 22 Dec 2026). The heading is the title.
             else if(staffPage&&/^\s*#{2,6}\s/.test(lines.slice(0,index).reverse().find(line=>line.trim())||'')&&roleValid(plain(lines.slice(0,index).reverse().find(line=>line.trim())))&&/^(?:tel|telefon|phone|mobil|tlf)\b/i.test(plain(lines[next]||''))){next=index-1;while(next>=0&&!lines[next].trim())next--;headings.push({index,endIndex:index,name:plain(lines[index]),inlineTitle:plain(lines[next])});}
+            // The role may be printed in bold above a plain name, with the person's phone or mail link right below:
+            // "**Værkfører** / Name / [Mobil: …](tel:…)" (a Danish staff page read 23 Dec 2026). One or two bold lines are the title.
+            else if(/\]\((?:tel|mailto):/i.test(lines[next]||'')){
+              const above=[];for(let at=index-1;at>=0&&above.length<2;at--){if(!lines[at].trim())continue;const bold=lines[at].match(/^\s*\*\*([^*]{2,80})\*\*\s*$/);if(!bold)break;above.unshift(clean(bold[1]));}
+              const title=above.join(/^&/.test(above[1]||'')?' ':' · ');
+              if(above.length&&roleValid(above[0])&&(!nameValid(above[0])||managementTitle(above[0])))headings.push({index,endIndex:index,name:plain(lines[index]),inlineTitle:title});
+            }
           }
           continue;
         }
@@ -4405,7 +4423,26 @@
       const cardLines=item=>{const found=[];for(let at=item.endIndex+1;at<lines.length&&found.length<4;at++){const text=plain(lines[at]);if(!text)continue;if(/^\s*(?:#{1,6}\s|!\[)/.test(lines[at])||headingAt.has(at)||contactLine.test(text)||/\b(?:GmbH|AG|KG|SE|e\.\s?K\.|UG|A\/S|ApS|AB|AS|Oy|Ltd|Inc|LLC)\b\.?$/.test(text)||text.length>100||/:$|\d/.test(text))break;found.push({text,index:at});}return found;};
       const roleRank=text=>!/assist/i.test(text)&&/geschäftsführ|inhaber|vorstand|prokurist|managing director|\bceo\b|direktør|direktör/iu.test(text)?0:/einkauf|einkäufer|beschaffung|materialwirtschaft|purchas|procure|indkøb/iu.test(text)?1:/leiter|leitung|head of|manager/iu.test(text)?2:3;
       const roleAfter=item=>{const after=adjacent(item.endIndex,1);if(!/[äöüß]|leitung|leiter|einkauf|meister|ingenieur|führ/iu.test(cardLines(item).map(line=>line.text).join(' ')))return after;const roles=cardLines(item).filter(line=>roleValid(line.text));return roles.length?roles.reduce((best,line)=>roleRank(line.text)<roleRank(best.text)?line:best):after;};
-      const cards=headings.map(item=>{const before=adjacent(item.index,-1),role=roleBefore?before:roleAfter(item);return {...item,title:item.inlineTitle||(roleValid(role.text)?role.text:''),roleIndex:item.inlineTitle?item.index:role.index};}).filter(item=>item.title&&!testimonialSignature(item)&&!deceased.has(String(item.name).toLowerCase()));
+      // A department section may list several people under one heading, each with only contact lines of their own:
+      // "### Einkauf / Name / address / phone / . / Name / address / phone", or "## Projektledning / **Name** / Tel: … /
+      // **Name** / Tel: …" (two company pages never read before, 23 Dec 2026: 3 of 7 and 6 of 9 people were lost, among
+      // them a second managing director). Such a name takes the section heading as its title when its own next line is
+      // a contact line and nothing but earlier names, contact lines and separators stand between it and the heading. A list
+      // heading ("Ihre Ansprechpartner") names no function and gives no title. A name
+      // that is itself a heading is left alone: on the saved pages those were sub-headings and cards of another layout.
+      const contactLink=/\]\((?:tel|mailto):/i,bareAddress=/^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/;
+      const sectionRole=item=>{
+        const below=adjacent(item.endIndex,1);
+        if(item.inlineTitle||/^\s*#/.test(lines[item.index])||below.index<0||!(contactLine.test(below.text)||contactLink.test(lines[below.index])||bareAddress.test(below.text)))return null;
+        for(let at=item.index-1;at>=0;at--){
+          const raw=lines[at],text=plain(raw);if(!text)continue;
+          if(/^\s*#{2,6}\s/.test(raw)&&!headingAt.has(at))return roleValid(text)&&!nameValid(text)&&!/ansprechpartner|kontaktperson|contacts?\b|kontakt|team|medarbejder|mitarbeiter|medarbetare|ansatte|personal\b/i.test(text)?{text,index:at}:null;
+          if(headingAt.has(at)||/^[.·•–-]$/.test(text)||contactLine.test(text)||contactLink.test(raw)||bareAddress.test(text)||/^\s*\*\*[^*]{3,60}\*\*\s*$/.test(raw))continue;
+          return null;
+        }
+        return null;
+      };
+      const cards=headings.map(item=>{const before=adjacent(item.index,-1),own=roleBefore?before:roleAfter(item),section=roleValid(own.text)?null:sectionRole(item),role=section||own;return {...item,title:item.inlineTitle||(roleValid(role.text)?role.text:''),roleIndex:item.inlineTitle||section?item.index:role.index};}).filter(item=>item.title&&!testimonialSignature(item)&&!deceased.has(String(item.name).toLowerCase()));
       const addChannel=(value,personName='',quote='')=>{
         value=value.toLowerCase();if(!emailValid(value))return null;
         const channel={kind:'email',value,url,status:'published_listing',type:shared.test(value)?'shared_department':personName?'named_work_listing':'company_channel',purpose:/^invoices?[._@]/i.test(value)?'invoices':/^account(?:ing|s)?[._@]/i.test(value)?'finance':/^press[._@]/i.test(value)?'press':/^web[._@]/i.test(value)?'website_privacy':'company_contact',sourceKind:provenance.kind,emailDomain:value.split('@')[1],quote:clean(quote).slice(0,700)};
@@ -4418,7 +4455,7 @@
         const block=lines.slice(card.index,end).join('\n').slice(0,1200),emails=[...new Set((block.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(value=>value.toLowerCase()))];
         const companyChannels=emails.map(email=>addChannel(email,card.name,card.name+' '+card.title+' '+block)).filter(Boolean);
         const phoneText=block.split('\n').filter(line=>!/reception|switchboard|general (?:enquiries|contact)|head\s*office/i.test(line)).join('\n');
-        const phoneLink=phoneText.match(/\[([^\]]*)\]\(tel:([+\d][\d(). -]*)\)/i),phone=(phoneLink?.[1]?.replace(/\(0\)/g,'').replace(/^(?:Telefon|Tel|Tlf|Phone|Fon|Mobil|Mobile|Durchwahl)\.?\s*:\s*/i,'').trim()||phoneLink?.[2]?.replace(/\(0\)/g,'')||phoneText.match(/\+\d[\d ().-]{7,25}/)?.[0]||phoneText.match(/(?:^|\n)\s*Tlf\.?\s*:?\s*(\d{4} \d{4})\s*(?:\n|$)/i)?.[1]
+        const phoneLink=phoneText.match(/\[([^\]]*)\]\(tel:([+\d][\d(). -]*?)(?:\s+"[^"]*")?\)/i),phone=(phoneLink?.[1]?.replace(/\(0\)/g,'').replace(/^(?:Telefon|Tel|Tlf|Phone|Fon|Mobil|Mobile|Durchwahl)\.?\s*:\s*/i,'').trim()||phoneLink?.[2]?.replace(/\(0\)/g,'')||phoneText.match(/\+\d[\d ().-]{7,25}/)?.[0]||phoneText.match(/(?:^|\n)\s*Tlf\.?\s*:?\s*(\d{4} \d{4})\s*(?:\n|$)/i)?.[1]
           // A German national number on its own card line, "03596 5099654" (herrmann-industriemontagen.de, 22 Dec 2026).
           ||phoneText.match(/(?:^|\n)\s*(?:(?:Tel|Telefon|Fon|Mobil|Durchwahl)\.?\s*:?\s*)?(0\d{2,5}(?:[ /-]?\d){5,10})\s*(?:\n|$)/i)?.[1]||'').trim();
         const identity=text=>text.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z]/gi,'').toLowerCase(),nameParts=card.name.split(/\s+/).map(identity);
