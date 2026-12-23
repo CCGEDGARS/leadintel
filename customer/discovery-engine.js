@@ -2220,11 +2220,23 @@
     people:['hr=','human resources','head of people','people director','chief people','people & culture','people and culture','personalechef','personaledirektør','personalchef','personaldirektör','personalsjef','personaldirektør','personalleit','leiter personal','leiterin personal','leitung personal','henkilöstöjoht','henkilöstöpäällik','personeelszaken','hoofd p&o','directeur rh=','directrice rh=','responsable rh=','drh=','ressources humaines','dyrektor personalny','dyrektor kadr','personāla vadītāj','personāla direktor','personalo vadov','personalijuht','recursos humanos','risorse umane','direttore del personale'],
     it:['it-chef','it chef','it-direktør','it direktør','it-direktör','it-sjef','it-leder','it-ansvarlig','it-ansvarig','it manager','it-manager','it director','head of it=','director of it=','it-leiter','it-leitung','leiter it=','leiterin it=','leitung it=','cio=','cto=','chief information','chief technology','chief digital','information technology','digitaliseringschef','digitalchef','it-päällik','it-johtaja','tietohallinto','hoofd ict','hoofd it=','ict-manager','ict manager','directeur informatique','directrice informatique','responsable informatique','dsi=','dyrektor it=','kierownik it=','it direktor','it vadītāj','it vadov','it-juht','director de sistemas','responsabile it=','direttore it='],
     marketing:['marketing','mārketing','markedsføring','markedschef','markedsdirektør','markedssjef','marknadschef','marknadsdirektör','marknadsföring','markkinointi','rinkodar','turundus','cmo=','kommunikationschef','kommunikationsdirektør','kommunikasjonssjef','kommunikationsdirektör','head of communications','communications director','head of brand','brand director'],
-    compliance:['compliance','chief risk','head of risk','risk manager','risikochef','riskchef','data protection','dpo=','databeskyttelse','datenschutz','dataskydd','personvernombud','tietosuoja','privacy officer','conformité','zgodności','atbilstības','atitikties','cumplimiento','conformità']
+    compliance:['compliance','chief risk','head of risk','risk manager','risikochef','riskchef','data protection','dpo=','databeskyttelse','datenschutz','dataskydd','personvernombud','tietosuoja','privacy officer','conformité','zgodności','atbilstības','atitikties','cumplimiento','conformità'],
+    // People who take on a new brand at a distributor, importer, wholesaler or dealer (owner request 23 Dec 2026: a
+    // producer entering an export market looks for business partners, not only end customers). On a 23 Dec 2026 check
+    // of ten such titles per language English kept 9 while Danish kept 4, German 6, Swedish, Norwegian and Finnish 3,
+    // Dutch and Polish 4. As above, a family only fills a role the profile itself asks for (PARTNER_FAMILY_ROLES).
+    range:['category manager','category director','head of category','kategorichef','kategoriansvarlig','kategorisjef','kategoriansvarig','kategoriapäällik','categoriemanager','category-manager','warengruppenmanager','warengruppenleit','kierownik kategorii','chef de catégorie','responsable catégorie','kategoriju vadītāj','kategorijos vadov','kategooriajuht','jefe de categoría','assortment','sortimentschef','sortimentsansvarlig','sortimentssjef','sortimentsansvarig','sortimentsmanager','sortimentsleit','valikoimapäällik','valikoimajoht','assortimentsmanager','kierownik asortymentu','sortimenta vadītāj','asortimento vadov','product manager','head of product management','produktchef','produktsjef','produktansvarlig','produktansvarig','produktmanager','produktleiter','leiter produktmanagement','tuotepäällik','productmanager','kierownik produktu','chef de produit','produktu vadītāj','produkto vadov','tootejuht','jefe de producto','merchandis'],
+    importing:['import manager','head of import','import director','importchef','importsjef','importleder','importansvarlig','importansvarig','importleiter','leiter import=','leiterin import=','leitung import=','tuontipäällik','tuontijoht','importmanager','hoofd import','kierownik importu','dyrektor importu','responsable import','importa vadītāj','importo vadov','impordijuht','jefe de importación','responsabile import'],
+    sales:['sales director','head of sales','chief sales','chief commercial','commercial director','business development','business developer','salgsdirektør','salgschef','salgssjef','salgsleder','kommerciel direktør','kommersiell direktør','försäljningschef','försäljningsdirektör','kommersiell chef','vertriebsleit','leiter vertrieb=','leiterin vertrieb=','leitung vertrieb=','vertriebsdirektor','verkaufsleit','myyntijoht','myyntipäällik','kaupallinen joht','verkoopdirecteur','verkoopleider','salesmanager','commercieel directeur','commercieel manager','dyrektor sprzedaży','dyrektor handlowy','kierownik sprzedaży','directeur commercial','directrice commerciale','directeur des ventes','pārdošanas vadītāj','pārdošanas direktor','komercdirektor','pardavimų vadov','pardavimų direktor','komercijos direktor','müügijuht','müügidirektor','director comercial','directora comercial','director de ventas','direttore commerciale','direttore vendite','forretningsudvikl','forretningsutvikl','affärsutveckl','geschäftsentwicklung','liiketoiminnan kehit','rozwoju biznesu','biznesa attīstības','verslo plėtros','äriarendus'],
+    brand:['brand manager','brand director','head of brand','varumærkechef','varumärkeschef','varumärkesansvarig','merkevaresjef','merkevareansvarlig','markenmanager','markenleit','brändipäällik','brändijoht','merkmanager','kierownik marki','chef de marque','zīmola vadītāj','prekės ženklo vadov','brändijuht','jefe de marca']
   };
   // The profile role that each of the newer families answers, read from the role as the user wrote it (English or local).
   const LOCAL_FAMILY_ROLES={legal:/general counsel|legal|counsel(?!l)|lawyer|attorney|solicitor/i,finance:/\bcfo\b|financ|treasur|accounting/i,people:/\bhr\b|human resources|people|personnel|\bchro\b/i,
     it:/\b(?:it|ict|cio|cto)\b|information technology|chief information|chief technology|digital/i,marketing:/marketing|\bcmo\b|brand|communications?\b/i,compliance:/compliance|\brisk\b|data protection|\bdpo\b|privacy/i};
+  // The partner-side functions, kept apart from the list above so that the rule which leaves purchasing out of a
+  // services-only buyer list reads exactly the roles it read before.
+  const PARTNER_FAMILY_ROLES={range:/categor|assortment|product (?:manager|director|lead)|merchandis/i,importing:/\bimport/i,sales:/\bsales\b|commercial (?:director|manager)|business develop/i,brand:/\bbrand (?:manager|director)|head of brand/i};
+  const FUNCTION_FAMILY_ROLES={...LOCAL_FAMILY_ROLES,...PARTNER_FAMILY_ROLES};
   // Roles that buy goods, capacity or site work: with one of these named, purchasing stays in the buyer search.
   const INDUSTRIAL_BUYER_ROLE=/procure|purchas|sourc|supply chain|buyer|categor|merchandis|production|operations|plant|factory|workshop|maintenance|project|site manager|construction|installation|technical|engineer|quality|logistic|warehouse|facilit|capex|investment/i;
   // A specialist, coordinator or support technician works in the function without choosing its suppliers.
@@ -2256,7 +2268,7 @@
   // A title can sit in two of the newer functions ("Head of Legal & Compliance"), so each is asked for by name.
   function localFunctionTitle(title='',role=''){
     if(LOCAL_TITLE_JUNIOR.test(title)||LOCAL_FAMILY_STAFF.test(title))return false;
-    return Object.keys(LOCAL_FAMILY_ROLES).some(family=>(LOCAL_FAMILY_ROLES[family].test(role)||LOCAL_TITLE_PATTERNS[family].test(role))&&LOCAL_TITLE_PATTERNS[family].test(title));
+    return Object.keys(FUNCTION_FAMILY_ROLES).some(family=>(FUNCTION_FAMILY_ROLES[family].test(role)||LOCAL_TITLE_PATTERNS[family].test(role))&&LOCAL_TITLE_PATTERNS[family].test(title));
   }
   // Company leadership in the local language. As for Danish, every part of the title must itself be a leadership
   // form (or a neutral companion such as "partner"), so "Commercieel directeur", "Directeur, Benelux" and
@@ -2301,7 +2313,7 @@
   const PROSE_ROLE_TITLES=[[/\bowners?\b/i,'Owner'],[/\bceo\b|chief executive/i,'CEO'],[/\bmanaging director\b/i,'Managing Director'],[/\bgeneral manager\b/i,'General Manager'],
     [/\bpresident\b/i,'President'],[/\bfounders?\b/i,'Founder'],[/\b(?:vp|vice president)[ ,]+(?:of )?sales\b/i,'VP Sales'],[/\bsales director\b|head of sales/i,'Sales Director'],
     [/\bhead of sourcing\b|\bsourcing\b/i,'Head of Sourcing'],[/product development/i,'Head of Product Development'],[/\bpurchasing\b/i,'Purchasing Manager'],
-    [/\bprocurement\b/i,'Procurement Manager'],[/\bcategory manager\b|\bcategory\b/i,'Category Manager'],[/\bmerchandis\w*/i,'Merchandise Manager'],[/\bbuyers?\b/i,'Buyer'],
+    [/\bprocurement\b/i,'Procurement Manager'],[/\bcategory manager\b|\bcategory\b/i,'Category Manager'],[/\bproduct managers?\b/i,'Product Manager'],[/\bimport managers?\b|head of import/i,'Import Manager'],[/\bbrand managers?\b/i,'Brand Manager'],[/business development/i,'Business Development Manager'],[/\bmerchandis\w*/i,'Merchandise Manager'],[/\bbuyers?\b/i,'Buyer'],
     [/\bcfo\b|\bfinance\b|chief financial/i,'CFO'],[/\bquality\b/i,'Quality Manager'],[/\btechnical (?:lead|director|manager)\b|\btechnical\b/i,'Technical Lead'],[/\boperations?\b/i,'Operations Manager'],[/\bcoo\b|chief operating/i,'COO']];
   function buyerRoleTitles(value){
     const out=[];
@@ -2449,6 +2461,16 @@
       [/^(Netherlands|Nederland|NL)$/i,[['Bedrijfsjurist','Hoofd Juridische Zaken'],['Financieel directeur','Hoofd Financiën'],['HR-manager','Hoofd P&O'],['IT-manager','Hoofd ICT'],['Marketingmanager','Hoofd Marketing'],['Compliance Officer']]],
       [/^(Finland|Suomi|FI)$/i,[['Lakiasiainjohtaja','Päälakimies'],['Talousjohtaja','Talouspäällikkö'],['Henkilöstöjohtaja','Henkilöstöpäällikkö'],['Tietohallintojohtaja','IT-päällikkö'],['Markkinointijohtaja','Markkinointipäällikkö'],['Compliance-päällikkö']]]
     ])if(country.test(clean(market)))aliases.push(...terms[functionFamily]);
+    // The same for the partner-side functions, in the order of PARTNER_FAMILY_ROLES.
+    const partnerFamily=Object.keys(PARTNER_FAMILY_ROLES).findIndex(key=>PARTNER_FAMILY_ROLES[key].test(value));
+    if(partnerFamily>=0)for(const [country,terms] of [
+      [/^(Denmark|Danmark|DK)$/i,[['Kategorichef','Produktchef','Sortimentschef'],['Importchef'],['Salgsdirektør','Salgschef'],['Brand Manager']]],
+      [/^(Norway|Norge|NO)$/i,[['Kategorisjef','Produktsjef','Sortimentssjef'],['Importsjef'],['Salgsdirektør','Salgssjef'],['Merkevaresjef']]],
+      [/^(Sweden|Sverige|SE)$/i,[['Kategorichef','Produktchef','Sortimentschef'],['Importchef'],['Försäljningschef','Försäljningsdirektör'],['Varumärkeschef']]],
+      [/^(Germany|Deutschland|DE)$/i,[['Category Manager','Produktmanager','Sortimentsmanager'],['Leiter Import'],['Vertriebsleiter','Leiter Vertrieb'],['Markenmanager']]],
+      [/^(Netherlands|Nederland|NL)$/i,[['Categoriemanager','Productmanager','Assortimentsmanager'],['Importmanager'],['Verkoopdirecteur','Commercieel directeur'],['Merkmanager']]],
+      [/^(Finland|Suomi|FI)$/i,[['Kategoriapäällikkö','Tuotepäällikkö','Valikoimapäällikkö'],['Tuontipäällikkö'],['Myyntijohtaja','Myyntipäällikkö'],['Brändipäällikkö']]]
+    ])if(country.test(clean(market)))aliases.push(...terms[partnerFamily]);
     return [...new Set(aliases)].slice(0,8);
   }
   function buyerOpportunityTerms(candidate={}){
