@@ -54,6 +54,28 @@ real buyers; nothing is added automatically, because a wrong word spoils every s
 Also check that search and ranking agree: every title `localRoles` in `backend/src/scout-local-search.js` searches for
 must get a role from the ranking. On 23 December 2026 eight searched titles did not (they are `waiting` cases).
 
+## Search words and page phrases
+
+`search-words.json` is the one list of words the product may search with or look for on a page, per language:
+what a partner calls itself (`partner-name`), page names (`partner-page`: "Bliv forhandler", "Händlersuche"), signal
+wording (`partner-signal`), words of the deal (`deal-term`), words a seller uses in its own profile (`profile-term`),
+buyer types by sector (`buyer-type`), event words (`event-term`) and guards (`guard`: words that must never switch
+partner search on, such as "distribution board"). `partnerKind` uses the same keys as the Setup step
+(`PARTNER_KINDS` in `customer/market-engine.js`), so a word can be switched on by the user's own choice of partner.
+
+Status of an entry:
+
+- `draft`: written from language knowledge. Never read by the product.
+- `sourced`: printed on a real page; the source is described (kind and number of pages, never a person). Still not
+  read by the product until someone has opened the page and a reader exists.
+- `live`: the product reads it. The entry names the reader (`readBy`) and the change (`fixedIn`), and the test proves
+  it. The test also fails the day a waiting partner word starts to be read, and asks for it to be marked live.
+
+Rules: a local form must come from a page in that language, never from translating an English phrase. A reader
+(market research, Scout, the page readers) takes its words from the `live` entries of this list and keeps no private
+list. On 23 December 2026 the only live entries are the English words the product already read; everything else
+waits.
+
 ## Rules
 
 - General words only. Never a person's name, an e-mail address, a phone number, or a customer's own wording. Where a
