@@ -9,6 +9,8 @@ SCOUT_DISCOVERY_AUDIENCE = "all_workspaces"
 SCOUT_WEBSITE_SCAN = "on"
 SCOUT_DISCOVERY_V2 = "on"
 SCOUT_DISCOVERY_INDEX = "openai"
+# Second search index for Scout company lists. Does nothing until the secret BRAVE_SEARCH_API_KEY is set.
+SCOUT_SECOND_INDEX = "brave"
 # Server-side PIN verifier; creator access still requires the platform owner session.
 CREATOR_LIBRARY_PIN_SHA256 = "4fc779c823fd37ed61f66a6ae37c9dffed06bb295f3902d2fa9d485aa741a724"
 WORKSPACE_STORAGE_ENABLED = "true"

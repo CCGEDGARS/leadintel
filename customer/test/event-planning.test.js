@@ -50,3 +50,19 @@ test('CRM restore uses the same semantic event comparison and retains real resea
  const CRM=require('../crm-engine.js'),source=require('node:fs').readFileSync(require.resolve('../discovery-ui.js'),'utf8'),code=source.match(/function sameStrategyFingerprint\(previous,current\)\{[^\n]+\}/)[0],scope={window:{LeadIntelEventCampaigns:M},canonicalDomain:x=>x};require('node:vm').runInNewContext(code,scope);const previous=JSON.stringify({eventCampaign:event}),detail={company:{id:'co',workspace_id:'w',normalized_domain:'buyer.test'},intelligence:{research_snapshot:{companyResearch:{version:1,domain:'buyer.test',strategyFingerprint:previous,needsRecheck:false}}}},options={workspaceId:'w',sameStrategyFingerprint:scope.sameStrategyFingerprint};
  const restored=CRM.restoreCompanyResearch({domain:'buyer.test'},detail,{...options,strategyFingerprint:JSON.stringify({eventCampaign:M.researchContext({...event,invitationStyle:'friendly',revision:8})})});assert.equal(restored.needsRecheck,false);assert.equal(CRM.restoreCompanyResearch({domain:'buyer.test'},detail,{...options,strategyFingerprint:JSON.stringify({eventCampaign:M.researchContext({...event,roles:'CFO'})})}).needsRecheck,true);assert.equal(CRM.restoreCompanyResearch({domain:'buyer.test'},detail,{...options,workspaceId:'other'}),null);
 });
+
+test('website analysis reads a written edition range, its city and the short event name as a real fair page prints them',()=>{
+ // Reduced copy of bau-muenchen.com/en/ as read on 23 Dec 2026 (markdown, main content): slogan as page title, other editions and a news date below.
+ const page="# BAU — World's Leading Trade Fair for Architecture, Materials, Systems\n\n## January 11–15, 2027 in Munich\n\n[Stand & ParticipationFor exhibitors](https://bau-muenchen.com/en/trade-fair/exhibitors/overview/)\n\nNovember 3–5, 2027 Shanghai\n\nBAU China 2027\n\nApril 24–26, 2028 Cologne\n\nDECEMBER 9, 2026\n\nFrom January 11 to 15, the global construction industry will gather in Munich";
+ const s=M.websiteSuggestions('https://bau-muenchen.com/en/',{data:{markdown:page,metadata:{title:"World's Leading Trade Fair for Architecture, Materials"}}},'2026-12-23');
+ assert.equal(s.name,'BAU');assert.equal(s.startDate,'2027-01-11');assert.equal(s.endDate,'2027-01-15');assert.equal(s.location,'Munich');
+ assert.deepEqual(M.invitationGaps({...s,role:'exhibitor'}),['visitValue']);
+ const two=M.websiteSuggestions('https://fair.test',{markdown:'# Fair\n## 31 January – 3 February 2027 in Cologne'},'2026-12-23');assert.equal(two.startDate,'2027-01-31');assert.equal(two.endDate,'2027-02-03');assert.equal(two.location,'Cologne');
+ assert.equal(M.websiteSuggestions('https://fair.test',{markdown:'# Fair\n11–15 January 2027'},'2026-12-23').endDate,'2027-01-15');
+});
+test('written dates stay for manual review when the page does not single out one future edition',()=>{
+ const none=md=>{const s=M.websiteSuggestions('https://fair.test',{markdown:md},'2026-12-23');assert.equal(s.startDate,undefined,md);assert.equal(s.endDate,undefined,md);assert.equal(s.location,undefined,md);};
+ none('# Fair\n## January 11–15, 2026 in Munich');none('# Fair\nJune 2nd, 2027\nNews 5 July 2027');none('# Fair\n## 11–15 January 2027\n## 3–5 November 2027');none('# Fair\n31 February 2027');
+ const labelled=M.websiteSuggestions('https://fair.test',{markdown:'# Fair\nCity: Riga\nEvent date: 2099-01-01\n## 11–15 January 2027 in Munich'},'2026-12-23');assert.equal(labelled.startDate,'2099-01-01');assert.equal(labelled.location,'Riga');
+ assert.equal(M.websiteSuggestions('https://fair.test',{markdown:'# Partner Forum — Riga edition',metadata:{title:'Partner Forum — Riga edition'}}).name,'Partner Forum — Riga edition');
+});

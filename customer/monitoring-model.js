@@ -30,8 +30,8 @@
    auto:r.auto===true}};
  }
  // Calendar dates use UTC midnight. A hearing or deadline is never a publication date.
- function publication(raw){
-  const day=date(raw);
+ function publication(raw,dayFirst=false){
+  const day=date(raw,dayFirst);
   if(!day)return '';
   if(/^\d{4}-\d{2}-\d{2}T/.test(raw)){
    if(!/(?:Z|[+-]\d\d:\d\d)$/i.test(raw)||!Number.isFinite(Date.parse(raw)))return '';
@@ -61,8 +61,12 @@
   for(let n=0;n<count;n++){const index=nextCursor.workflowCombination++%combinations,url=urls[index%sourceCount]||'',term=terms[Math.floor(index/sourceCount)%termCount]||'',market=markets[Math.floor(index/(sourceCount*termCount))%marketCount]||'',u=url?new URL(url):null,query=[u?'site:'+u.hostname+(u.pathname==='/'?'':u.pathname):'',term,market].filter(Boolean).join(' ');if(!query||seen.has(query))continue;seen.add(query);queries.push({operation:'search',query,customSource:url,sourceType:w.purpose==='hiring'?'jobs':w.purpose==='court'?'court':w.purpose==='procurement'?'tenders':'custom'});}
   return {queries,nextCursor};
  }
- function date(value){const text=clean(value,100),iso=text.match(/\b(\d{4}-\d{2}-\d{2})(?:T[^\s]+)?/);if(iso&&Number.isFinite(Date.parse(iso[1]))&&new Date(iso[1]).toISOString().startsWith(iso[1]))return iso[1];const eu=text.match(/\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/);if(eu){const candidate=eu[3]+'-'+eu[2].padStart(2,'0')+'-'+eu[1].padStart(2,'0');if(Number.isFinite(Date.parse(candidate))&&new Date(candidate).toISOString().startsWith(candidate))return candidate;}return '';}
- function line(text,names){const escaped=names.map(n=>n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|');const match=String(text).match(new RegExp('^[ \\t]*(?:\\*\\*)?(?:'+escaped+')(?:\\*\\*)?[ \\t]*[:：][ \\t]*(.+)$','im'));return match?clean(match[1].replace(/\*\*/g,''),600):'';}
+ // 07/12/2026 is 7 December on a European official site and July 12 on an American one.
+ const DAY_FIRST_HOST=/\.(?:lv|lt|ee|dk|se|no|fi|is|de|at|ch|nl|be|lu|fr|es|pt|it|pl|cz|sk|hu|ro|bg|hr|si|gr|ie|uk|eu)$/i;
+ function date(value,dayFirst=false){const text=clean(value,100),iso=text.match(/\b(\d{4}-\d{2}-\d{2})(?:T[^\s]+)?/);if(iso&&Number.isFinite(Date.parse(iso[1]))&&new Date(iso[1]).toISOString().startsWith(iso[1]))return iso[1];const eu=text.match(/\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/)||dayFirst&&text.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/);if(eu){const candidate=eu[3]+'-'+eu[2].padStart(2,'0')+'-'+eu[1].padStart(2,'0');if(Number.isFinite(Date.parse(candidate))&&new Date(candidate).toISOString().startsWith(candidate))return candidate;}return '';}
+ function line(text,names){const escaped=names.map(n=>n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|');const match=String(text).match(new RegExp('^[ \\t]*(?:\\*\\*)?(?:'+escaped+')(?:\\*\\*)?[ \\t]*[:：][ \\t]*(.+)$','im')),same=match?clean(match[1].replace(/\*\*/g,''),600):'';if(same)return same;
+  // Official notice pages print the label on its own line (a heading, bold text or "Label:") and the value below it.
+  const below=String(text).match(new RegExp('^[ \\t]*(?:#{1,6}[ \\t]+(?:'+escaped+')[ \\t]*[:：]?|\\*\\*(?:'+escaped+')[ \\t]*[:：]?\\*\\*[ \\t]*[:：]?|(?:'+escaped+')[ \\t]*[:：])[ \\t]*\\n(?:[ \\t]*\\n){0,2}[ \\t]*([^\\n#*|\\[][^\\n]*)$','im'));return below?clean(below[1].replace(/\*\*/g,''),600):'';}
  // Court lists name parties without saying what they are. A legal form or a
  // public-body word is the only safe sign of an organization; anything else
  // stays unresolved so a private person is never treated as a prospect.
@@ -80,18 +84,19 @@
  }
  function extractOne(evidence,workflow,text,index=0){
   const w=normalizeWorkflow(workflow),sourceUrl=publicUrl(evidence.url||evidence.link),sourceRead=evidence.sourceRead===true,restricted=/captcha|access denied|sign in to continue|log in to continue|subscription required/i.test(text),subjects=[];
-  const fields={jobRole:line(text,['Job role','Position','Stilling','Vakance']),caseNumber:line(text,COURT_CASE_LABELS),tenderId:line(text,['Notice ID','Tender ID','Procurement ID','Iepirkuma numurs']),cpv:line(text,['CPV','CPV code']).match(/\b\d{8}(?:-\d)?\b/)?.[0]||''};
+  const dayFirst=DAY_FIRST_HOST.test((()=>{try{return new URL(sourceUrl).hostname;}catch{return '';}})());
+  const fields={jobRole:line(text,['Job role','Position','Stilling','Vakance']),caseNumber:line(text,COURT_CASE_LABELS),tenderId:line(text,['Notice ID','Tender ID','Procurement ID','Iepirkuma numurs','Iepirkuma ID','Iepirkuma identifikācijas Nr.']),cpv:line(text,['CPV','CPV code','CPV kods']).match(/\b\d{8}(?:-\d)?\b/)?.[0]||''};
   const employer=line(text,['Employer','Company','Virksomhed','Darba devējs','Uzņēmums']),authority=line(text,['Contracting authority','Buyer organization','Pasūtītājs']);
   if(w.purpose==='hiring'&&employer)subjects.push(subject(employer,'organization','Employer',text,line(text,['Employer website','Company website'])));
   if(w.purpose==='procurement'&&authority)subjects.push(subject(authority,'organization','Contracting authority',text,line(text,['Authority website','Buyer website'])));
   if(w.purpose==='court')for(const match of text.matchAll(/^\s*(Claimant|Plaintiff|Applicant|Defendant|Respondent|Prasītāj[sa]|Atbildētāj[sa]|Pieteicēj[sa])(?:\s*\((individual|person|company|organization)\))?\s*:\s*(.+)$/gim)){const partyType=courtPartyType(match[3]),kind=['individual','person'].includes(String(match[2]).toLowerCase())?'person':['company','organization'].includes(String(match[2]).toLowerCase())||partyType?'organization':'unresolved';subjects.push({...subject(match[3],kind,match[1],text),...(partyType?{partyType}:{})});if(subjects.length===10)break;}
   if(!subjects.length&&(w.purpose==='custom'||w.radar&&w.purpose==='signals')&&employer)subjects.push(subject(employer,'organization','Mentioned organization',text,line(text,['Company website'])));
-  const reference=clean(w.purpose==='court'?fields.caseNumber:w.purpose==='procurement'?fields.tenderId:line(text,['Vacancy ID','Job ID','Reference','Event ID']),180),eventDate=date(line(text,['Hearing date','Event date','Published','Publication date','Date','Tiesas sēde','Tiesas sēdes datums','Izskatīšanas datums'])||evidence.date),deadline=date(line(text,['Deadline','Closing date','Application deadline','Termiņš']));
+  const reference=clean(w.purpose==='court'?fields.caseNumber:w.purpose==='procurement'?fields.tenderId:line(text,['Vacancy ID','Job ID','Reference','Event ID']),180),eventDate=date(line(text,['Hearing date','Event date','Published','Publication date','Date','Tiesas sēde','Tiesas sēdes datums','Izskatīšanas datums','Publicēts'])||evidence.date,dayFirst),deadline=date(line(text,['Deadline','Closing date','Application deadline','Termiņš','Iesniegšanas termiņš','Piedāvājumu iesniegšanas termiņš']),dayFirst);
   const heading=text.match(w.radar?/^#{1,6}[ \t]+(.+)$/m:/^#{1,3}\s+(.+)$/m)?.[1],title=clean(heading||evidence.title||reference||PURPOSES[w.purpose],300),summary=clean(text,1200),sensitive=w.purpose==='court'&&/\bcriminal|\bpenal|krimināl|криминал|уголов|health record|medical diagnosis|sensitive personal/i.test(text);
   const scope=publicUrl(evidence.sourceScope)||sourceUrl,eventKey=[w.purpose,scope,reference||sourceUrl+(index?'#entry-'+index:'')].join('|');
   // For labelled notices fingerprint semantic facts, excluding page navigation.
   const semantic=reference?{title,sourceUrl,reference,fields,eventDate,deadline,subjects:subjects.map(s=>({kind:s.kind,name:s.name,role:s.role,website:s.website})),status:line(text,['Status','Decision','Amendment','Stage'])}:{title,summary};
-  return {purpose:w.purpose,eventKey,title,summary,bodyText:clean(text,60000),sourceUrl,sourceType:clean(evidence.sourceType,60)||'public',sourceRead,reference,eventDate,publishedAt:w.radar?publication(line(text,['Published','Publication date','Publicēts','Publicēšanas datums','Publicēts datumā','Publicēta'])||evidence.publishedDate):date(line(text,['Published','Publication date'])||evidence.date),deadline,fields,subjects,access:restricted?'restricted':sourceRead?'read':'unread',sensitive,versionMaterial:JSON.stringify({facts:semantic,body:clean(text,60000),access:restricted?'restricted':sourceRead?'read':'unread',sensitive})};
+  return {purpose:w.purpose,eventKey,title,summary,bodyText:clean(text,60000),sourceUrl,sourceType:clean(evidence.sourceType,60)||'public',sourceRead,reference,eventDate,publishedAt:w.radar?publication(line(text,['Published','Publication date','Publicēts','Publicēšanas datums','Publicēts datumā','Publicēta'])||evidence.publishedDate,dayFirst):date(line(text,['Published','Publication date','Publicēts'])||evidence.date,dayFirst),deadline,fields,subjects,access:restricted?'restricted':sourceRead?'read':'unread',sensitive,versionMaterial:JSON.stringify({facts:semantic,body:clean(text,60000),access:restricted?'restricted':sourceRead?'read':'unread',sensitive})};
  }
  function extractEvents(evidence={},workflow={}){
   const raw=String(evidence.text||evidence.markdown||evidence.description||''),text=raw.slice(0,60000);
