@@ -24,6 +24,20 @@
  function archive(state,id){const s=normalize(state);return {...s,activeId:s.activeId===id?'':s.activeId,campaigns:s.campaigns.map(c=>c.id===id?{...c,archived:true}:c)};}
  function normalizeSearchContext(input={}){input=input&&typeof input==='object'?input:{};const name=text(input.name,120),website=url(text(input.website,2048)),year=text(input.year,4);if(input.website&&!website)throw Error('Use a valid HTTPS event website');if(!name&&!website)throw Error('Add an event name or official event website');if(year&&!/^\d{4}$/.test(year))throw Error('Enter the event edition as a four-digit year');return {name,website,year};}
  function quickSearchQueries(input,profile={}){const c=normalizeSearchContext(input),host=c.website?new URL(c.website).hostname:'',eventName=(c.name||host).replace(/["\r\n]/g,' ').trim(),edition=c.year?' '+c.year:'',fit=text(profile.idealCustomer||profile.targetIndustries||profile.priorityOffers,180),market=text(profile.targetMarkets||profile.market,120),roles=text(profile.buyerRoles||profile.decisionMakers,120).replace(/["\r\n]/g,' '),q=[];if(host)q.push({market,query:'site:'+host+' '+(c.name?'"'+eventName+'" ':'')+edition+' exhibitors sponsors participants companies '+fit,audience:'participants',eventSearchContext:true,sourceUrl:c.website});q.push({market,query:'"'+eventName+'"'+edition+' exhibitors sponsors companies '+fit,audience:'participants',eventSearchContext:true,...(c.website?{sourceUrl:c.website}:{})});q.push({market,query:'"'+eventName+'"'+edition+' speakers participants attendees companies '+roles+' '+fit,audience:'people',eventSearchContext:true,...(c.website?{sourceUrl:c.website}:{})});return q;}
+ const MONTHS=['january','february','march','april','may','june','july','august','september','october','november','december'];
+ // Written same-month ranges or single days in English, either order: "January 11–15, 2027", "11–15 January 2027", "11 January 2027".
+ function writtenDateRanges(body){const month='('+MONTHS.join('|')+')',day='(\\d{1,2})(?:st|nd|rd|th)?',to='(?:\\s*(?:[–—-]|to)\\s*'+day+')?',place='(?:\\s+in\\s+(\\p{Lu}[\\p{L}.\\-]+(?:\\s\\p{Lu}[\\p{L}.\\-]+){0,2}))?\\s*$',out=[];
+  const iso=(y,m,d)=>{const v=y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');return Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v?v:'';};
+  const add=(line,heading,m,from,to)=>{const start=iso(from[2],MONTHS.indexOf(from[0].toLowerCase())+1,from[1]),end=iso(to[2],MONTHS.indexOf(to[0].toLowerCase())+1,to[1]);if(!start||!end||end<start)return;
+   out.push({start,end,heading,city:heading?line.slice(m.index+m[0].length).match(new RegExp('^'+place,'u'))?.[1]||'':''});};
+  const sep='\\s*(?:[–—-]|to)\\s*',year='(\\d{4})\\b';
+  for(const raw of body.split(/\r?\n/)){const heading=/^\s*#{1,3}\s/.test(raw);let line=raw;
+   // Ranges across two months first ("31 January – 3 February 2027"); their text is then blanked so the end day is not read again as a one-day event.
+   for(const [pattern,pick] of [[new RegExp('\\b'+day+'\\s+'+month+sep+day+'\\s+'+month+',?\\s+'+year,'giu'),m=>[[m[2],m[1],m[5]],[m[4],m[3],m[5]]]],[new RegExp('\\b'+month+'\\s+'+day+sep+month+'\\s+'+day+',?\\s+'+year,'giu'),m=>[[m[1],m[2],m[5]],[m[3],m[4],m[5]]]],
+    [new RegExp('\\b'+month+'\\s+'+day+to+',?\\s+'+year,'giu'),m=>[[m[1],m[2],m[4]],[m[1],m[3]||m[2],m[4]]]],[new RegExp('\\b'+day+to+'\\s+'+month+',?\\s+'+year,'giu'),m=>[[m[3],m[1],m[4]],[m[3],m[2]||m[1],m[4]]]]]){
+    for(const m of [...line.matchAll(pattern)]){add(line,heading,m,...pick(m));}
+    line=line.replace(pattern,x=>' '.repeat(x.length));}}
+  return out;}
  function websiteSuggestions(sourceUrl,payload={},today=new Date().toISOString().slice(0,10)){
   const source=url(sourceUrl);if(!source)throw Error('Use a valid HTTPS event website');
   const data=payload.data||payload,body=text(data.markdown||data.content,60000);if(!body)throw Error('No readable event content. Add event details manually or try a participant page.');
@@ -35,6 +49,13 @@
 
   // Multiple dates may describe news or earlier editions: require manual review.
   if(dates.length===1&&dates[0]>=today&&new RegExp('^(?:event date|date)\\s*:\\s*'+dates[0]+'\\s*$','im').test(body))suggestions.startDate=suggestions.endDate=dates[0];
+  // Fair sites print the edition as a written range ("January 11–15, 2027 in Munich"). Suggest it only when exactly one
+  // future range stands in a heading, or exactly one in the whole page; other editions and news dates stay for manual review.
+  if(!suggestions.startDate){const all=writtenDateRanges(body).filter(r=>r.start>=today),inHeadings=all.filter(r=>r.heading),key=r=>r.start+'/'+r.end,one=list=>new Set(list.map(key)).size===1?list[0]:null,range=one(inHeadings)||(inHeadings.length?null:one(all));
+   if(range){suggestions.startDate=range.start;suggestions.endDate=range.end;if(!suggestions.location&&range.city)suggestions.location=text(range.city,160);}}
+  // A page title that only repeats the slogan loses the event's own name: "# BAU — World's Leading Trade Fair …".
+  const heading=body.match(/^#\s+(.+)$/m)?.[1]||'',split=heading.match(/^(.{2,40}?)\s+[—–|]\s+(.+)$/);
+  if(split&&title&&!title.toLowerCase().includes(split[1].trim().toLowerCase())&&split[2].toLowerCase().startsWith(title.toLowerCase().replace(/[.…]+$/,'')))suggestions.name=text(split[1],120);
   return {...suggestions,websiteEvidence:('Source: '+source+'\nChecked: '+new Date().toISOString()+'\nExtracted page text (attendance unverified):\n'+body).slice(0,12000)};
  }
  function attendance(c,buyer={},evidence={}){
