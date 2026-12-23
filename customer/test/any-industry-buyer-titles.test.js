@@ -44,3 +44,26 @@ test('a search for a services buyer asks for the local title too',()=>{
   assert.ok(D.localBuyerRoleAliases('IT Director','Finland').includes('Tietohallintojohtaja'));
   assert.deepEqual(D.localBuyerRoleAliases('Procurement Manager','Denmark'),['Procurement Manager','Indkøbschef','Indkøber','Indkøbsansvarlig']);
 });
+
+// A purchasing lead is searched for by default. A seller whose own buyer list names only functions outside
+// production and construction does not get one added; any industrial role, or no role at all, keeps it.
+test('a purchasing role is added unless the profile names only non-industrial buyers',()=>{
+  assert.deepEqual(D.buyerSelectionRoles(services),['Executive leadership','General Counsel','Chief Financial Officer','HR Director','IT Director','Marketing Director','Head of Compliance']);
+  for(const decisionMakers of ['','CEO; Owner','Procurement Manager; HR Director','Production Manager; Project Manager; HR Director','Marketing Director; Facility Manager',
+    'Small dealers: the owner decides. Retailers: the purchasing, merchandise or category manager selects.',['Executive leadership','Procurement Director','HR Director']])
+    assert.ok(D.buyerSelectionRoles({decisionMakers}).includes('Procurement Director'),JSON.stringify(decisionMakers));
+  // The list a run saved is read back unchanged.
+  const saved=D.buyerSelectionRoles(services);assert.deepEqual(D.buyerSelectionRoles({decisionMakers:saved}),saved);
+});
+
+test('the website scan fallback names service sectors and roles, and reads an industrial site as before',()=>{
+  const engine=require('../company-research-engine.js');
+  const law=engine.buildEvidenceDraft({sources:[{id:'S1',type:'website',url:'https://example-law.example/',title:'Example Law | Employment and corporate law',
+    text:'We advise banking and insurance companies, software companies and municipalities. Our clients are the General Counsel, the CFO and the HR director.'}],targetMarkets:['Denmark']});
+  assert.match(law.ideal_customer.value,/Financial services/);assert.match(law.ideal_customer.value,/Technology and software/);assert.match(law.ideal_customer.value,/Public sector/);
+  assert.match(law.buyer_roles.value,/General Counsel/);assert.match(law.buyer_roles.value,/CFO/);assert.match(law.buyer_roles.value,/HR Director/);
+  const steel=engine.buildEvidenceDraft({sources:[{id:'S1',type:'website',url:'https://acme-industrial.example/',title:'Acme Industrial | Industrial flooring and concrete repair',
+    text:'Industrial flooring systems for factories, warehouses and food production facilities. Legal notice. Contact our production manager or procurement manager.'}],targetMarkets:['Sweden']});
+  assert.equal(steel.ideal_customer.value,'Factories; Warehouses; Food production');
+  assert.equal(steel.buyer_roles.value,'Procurement Manager; Production Manager');
+});
