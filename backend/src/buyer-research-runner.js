@@ -194,6 +194,13 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    const websitePlan=decisionMakers&&value==='Full research query plan';
    const independentWindow=services.independent?Number(services.independentMinimumMs)||0:websitePlan?12000:30000;
    if(kind==='independent'&&windowMs-(clock()-start)<independentWindow)throw Object.assign(Error('Independent check deferred to the next processing slice'),{code:'TIME_BUDGET'});
+   // German hold-out, 22 Dec 2026: 41 of 138 own-website page reads in ten Full research runs were dispatched in the
+   // last seconds of a 50 s slice, cut by the slice timer, retained as metered and never sent again (Bergheimer's team
+   // page, Merkl's, Seitz's and Stabo's contact pages). A metered read or search that has too little of the slice left
+   // goes to the start of the next slice instead. The bound is a quarter of the window (12.5 s of 50 s: most reads
+   // answer in 3-10 s), and half of it for the slow-site second read of an own page, so a fresh slice always dispatches.
+   const dispatchWindow=ownPageRetry?Math.min(21000,windowMs/2):Math.min(kind==='read'?20000:kind==='search'?14000:0,windowMs/4);
+   if(potentiallyMetered&&(kind==='read'||kind==='search')&&windowMs-(clock()-start)<dispatchWindow)throw Object.assign(Error('Source request deferred to the next processing slice'),{code:'TIME_BUDGET'});
    // Each finite phase owns its task allowance. Retained official/dossier
    // receipts are reusable evidence, not admissions against the contact plan.
    const count=await stmt(env,'SELECT count(*) n FROM buyer_research_tasks WHERE job_id=? AND phase=?',row.id,taskPhase).first();if(!prior&&Number(count?.n)>=384)throw Object.assign(Error('Research task budget reached'),{code:'TASK_LIMIT'});
