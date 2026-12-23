@@ -4377,7 +4377,26 @@
       const cardLines=item=>{const found=[];for(let at=item.endIndex+1;at<lines.length&&found.length<4;at++){const text=plain(lines[at]);if(!text)continue;if(/^\s*(?:#{1,6}\s|!\[)/.test(lines[at])||headingAt.has(at)||contactLine.test(text)||/\b(?:GmbH|AG|KG|SE|e\.\s?K\.|UG|A\/S|ApS|AB|AS|Oy|Ltd|Inc|LLC)\b\.?$/.test(text)||text.length>100||/:$|\d/.test(text))break;found.push({text,index:at});}return found;};
       const roleRank=text=>!/assist/i.test(text)&&/geschäftsführ|inhaber|vorstand|prokurist|managing director|\bceo\b|direktør|direktör/iu.test(text)?0:/einkauf|einkäufer|beschaffung|materialwirtschaft|purchas|procure|indkøb/iu.test(text)?1:/leiter|leitung|head of|manager/iu.test(text)?2:3;
       const roleAfter=item=>{const after=adjacent(item.endIndex,1);if(!/[äöüß]|leitung|leiter|einkauf|meister|ingenieur|führ/iu.test(cardLines(item).map(line=>line.text).join(' ')))return after;const roles=cardLines(item).filter(line=>roleValid(line.text));return roles.length?roles.reduce((best,line)=>roleRank(line.text)<roleRank(best.text)?line:best):after;};
-      const cards=headings.map(item=>{const before=adjacent(item.index,-1),role=roleBefore?before:roleAfter(item);return {...item,title:item.inlineTitle||(roleValid(role.text)?role.text:''),roleIndex:item.inlineTitle?item.index:role.index};}).filter(item=>item.title&&!testimonialSignature(item)&&!deceased.has(String(item.name).toLowerCase()));
+      // A department section may list several people under one heading, each with only contact lines of their own:
+      // "### Einkauf / Name / address / phone / . / Name / address / phone", or "## Projektledning / **Name** / Tel: … /
+      // **Name** / Tel: …" (two company pages never read before, 23 Dec 2026: 3 of 7 and 6 of 9 people were lost, among
+      // them a second managing director). Such a name takes the section heading as its title when its own next line is
+      // a contact line and nothing but earlier names, contact lines and separators stand between it and the heading. A list
+      // heading ("Ihre Ansprechpartner") names no function and gives no title. A name
+      // that is itself a heading is left alone: on the saved pages those were sub-headings and cards of another layout.
+      const contactLink=/\]\((?:tel|mailto):/i,bareAddress=/^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/;
+      const sectionRole=item=>{
+        const below=adjacent(item.endIndex,1);
+        if(item.inlineTitle||/^\s*#/.test(lines[item.index])||below.index<0||!(contactLine.test(below.text)||contactLink.test(lines[below.index])||bareAddress.test(below.text)))return null;
+        for(let at=item.index-1;at>=0;at--){
+          const raw=lines[at],text=plain(raw);if(!text)continue;
+          if(/^\s*#{2,6}\s/.test(raw)&&!headingAt.has(at))return roleValid(text)&&!nameValid(text)&&!/ansprechpartner|kontaktperson|contacts?\b|kontakt|team|medarbejder|mitarbeiter|medarbetare|ansatte|personal\b/i.test(text)?{text,index:at}:null;
+          if(headingAt.has(at)||/^[.·•–-]$/.test(text)||contactLine.test(text)||contactLink.test(raw)||bareAddress.test(text)||/^\s*\*\*[^*]{3,60}\*\*\s*$/.test(raw))continue;
+          return null;
+        }
+        return null;
+      };
+      const cards=headings.map(item=>{const before=adjacent(item.index,-1),own=roleBefore?before:roleAfter(item),section=roleValid(own.text)?null:sectionRole(item),role=section||own;return {...item,title:item.inlineTitle||(roleValid(role.text)?role.text:''),roleIndex:item.inlineTitle||section?item.index:role.index};}).filter(item=>item.title&&!testimonialSignature(item)&&!deceased.has(String(item.name).toLowerCase()));
       const addChannel=(value,personName='',quote='')=>{
         value=value.toLowerCase();if(!emailValid(value))return null;
         const channel={kind:'email',value,url,status:'published_listing',type:shared.test(value)?'shared_department':personName?'named_work_listing':'company_channel',purpose:/^invoices?[._@]/i.test(value)?'invoices':/^account(?:ing|s)?[._@]/i.test(value)?'finance':/^press[._@]/i.test(value)?'press':/^web[._@]/i.test(value)?'website_privacy':'company_contact',sourceKind:provenance.kind,emailDomain:value.split('@')[1],quote:clean(quote).slice(0,700)};
