@@ -197,3 +197,8 @@ test('a two-word role heading ending the card above does not hide the next perso
  assert.equal(people.get('Rolf Werk'),'Leiter Produktion');
  assert.equal(people.get('Kai Wartung'),'Leiter Instandhaltung');
 });
+test('a slogan above the first role heading is no person',()=>{
+ const page2=`# Ansprechpartner\n\nPersönlich. Kompetent. Verlässlich.\n\n## Geschäftsleitung\n\n![](https://probe-silo.example/a.jpg)\n\n#### Jan Probe\n\nGeschäftsführer\n`;
+ const names=D.officialCompanyContactInventory([{url:'https://probe-silo.example/de/unternehmen/ansprechpartner',markdown:page2,sourceRead:true}],{company:'Probe Silo GmbH',domain:'probe-silo.example'}).contacts.map(p=>p.name);
+ assert.deepEqual(names,['Jan Probe']);
+});
