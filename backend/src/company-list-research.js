@@ -13,6 +13,7 @@ import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
 import {withBraveSearch,secondIndexRead,dropUnreadSecondIndex,purgeSecondIndex} from './brave-request.js';
+import {recordMarketMap,backfillMarketMap} from './company-market-map.js';
 import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch,settlePendingReasoning} from './scout-discovery.js';
 import {scoutObservation,scoutGap,summarizeScout} from './scout-observations.js';
 import {scoutPublisher,scoutPublicCapture,scoutPrimaryPlan,scoutRecoveryQuery,rankScoutSources,scoutPublisherOrder,scoutFreshwaterPriority,scoutHasMakerReadSignal,scoutGapLink,scoutPriorityProofLink,scoutFallbackOutcome,scoutFallbackSupportsMatch} from './scout-primary.js';
@@ -443,6 +444,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     if(!r.meta.changes)throw error('Research context changed.','authority',403);
    }catch(cause){if(evidenceWrite)broken=cause;throw cause;}
    evidenceWrite=null;
+   // A list that stops (finished, paused or failed) hands what it learned to the workspace's market map.
+   // The first time, the map is filled from the workspace's earlier lists. Neither step can fail the list.
+   if(status!=='running'&&status!=='queued'){await backfillMarketMap(env,row.workspace_id);await recordMarketMap(env,row.workspace_id,row.id,criteria,s);}
    // How long the writes of this slice took: stored with the next write, read when a list is slow.
    if(s.slice){const ms=Date.now()-began;s.slice.writes++;s.slice.writeMs+=ms;s.slice.slowestWriteMs=Math.max(s.slice.slowestWriteMs,ms);}
   };
