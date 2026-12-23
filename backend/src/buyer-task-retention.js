@@ -58,19 +58,19 @@ export async function pruneSupersededBuyerTasks(env,{limit=300}={}){
 export const PACK_IDLE_DAYS=1;
 export async function packFinishedBuyerResults(env,{limit=10}={}){
   const batch=Math.max(1,Math.min(50,Number(limit)||10));
-  const {results=[]}=await env.DB.prepare(`SELECT id,revision FROM buyer_research_jobs WHERE status IN ('complete','needs_review','canceled','failed')
+  const {results=[]}=await env.DB.prepare(`SELECT id,workspace_id,revision FROM buyer_research_jobs WHERE status IN ('complete','needs_review','canceled','failed')
    AND datetime(updated_at)<datetime('now','-${PACK_IDLE_DAYS} days') AND length(result_json)>=32768 AND json_extract(result_json,'$.format') IS NULL
    ORDER BY random() LIMIT ${batch}`).all();
   let packed=0,freed=0;
   for(const item of results){
-    const row=await env.DB.prepare('SELECT result_json FROM buyer_research_jobs WHERE id=? AND revision=?').bind(item.id,item.revision).first();
+    const row=await env.DB.prepare('SELECT result_json FROM buyer_research_jobs WHERE workspace_id=? AND id=? AND revision=?').bind(item.workspace_id,item.id,item.revision).first();
     if(!row)continue;
     let compact;
     try{compact=compactBuyerCheckpoint(row.result_json);}catch{continue;}
     if(compact===row.result_json)continue;
     // Same revision, same status set and the same saved text: a run resumed or
     // rewritten since the read is left alone.
-    const saved=await env.DB.prepare(`UPDATE buyer_research_jobs SET result_json=? WHERE id=? AND revision=? AND status IN ('complete','needs_review','canceled','failed') AND result_json=?`).bind(compact,item.id,item.revision,row.result_json).run();
+    const saved=await env.DB.prepare(`UPDATE buyer_research_jobs SET result_json=? WHERE workspace_id=? AND id=? AND revision=? AND status IN ('complete','needs_review','canceled','failed') AND result_json=?`).bind(compact,item.workspace_id,item.id,item.revision,row.result_json).run();
     if(saved?.meta?.changes){packed++;freed+=new TextEncoder().encode(row.result_json).length-new TextEncoder().encode(compact).length;}
   }
   return {packed,freed};
