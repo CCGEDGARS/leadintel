@@ -328,6 +328,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // of the domain, company pages included (audit 13 Dec 2026, finding 01). Bare
   // domains saved by older lists are ignored, so at worst a page is read once more.
   const knownListPages=new Set((s.knownListPages||[]).filter(key=>/^https?:\/\//i.test(key)).map(sourceKey).filter(Boolean)),reuseNoted=new Set((s.reviews||[]).filter(r=>r.check==='reused_list_page').map(r=>sourceKey(r.url)));
+  // Companies an earlier list of this workspace already holds are left out unread (see priorListKnowledge).
+  const knownDomains=new Set(s.knownDomains||[]),knownNoted=new Set(s.knownSkipped||[]);
+  const knownSkip=url=>{const d=M.domain(url);if(knownNoted.has(d))return;knownNoted.add(d);s.knownSkipped=[...knownNoted].slice(0,2000);};
   const reusedSkip=url=>{
    const key=sourceKey(url);
    if(!key||!knownListPages.has(key))return false;
@@ -365,6 +368,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      else if(s.results.some(r=>r.domain===M.domain(url)))scoutObservation(s,hit,'duplicateCompanies');
     }
     if(!key||seenSources.has(key)||s.seen.length>=4000||siteFull(url)||s.results.some(r=>r.domain===M.domain(url)))continue;
+    if(knownDomains.has(M.domain(url))){knownSkip(url);continue;}
     if(reusedSkip(url))continue;
     if(scoutEnabled)scoutObservation(s,hit,'queued');
     see(url);s.pending.push({url,origin,...(scoutEnabled&&hit.scoutReceiptId?{scoutReceiptId:hit.scoutReceiptId}:{}),...(scoutEnabled&&hit.scoutHandover?{scoutHandover:true}:{}),...(recoveryFirst&&{scoutRecoveryFirst:true})});
@@ -1182,6 +1186,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const step=async(lane,task)=>{
     if(task.find){await findListed(task,(kind,target,fn)=>laneOperation(lane,kind,target,fn));save();return;}
     if(s.results.some(r=>r.domain===M.domain(task.url))){drop(task);save();return;}
+    if(!task.reused&&knownDomains.has(M.domain(task.url))){knownSkip(task.url);drop(task);save();return;}
     if(!task.page){
      const raw=await laneOperation(lane,'page_read',task.url,async(signal,receipt,events)=>{
       const value=await readCompanyPage(task.url,signal,task);
@@ -1422,6 +1427,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      const task=s.pending[0];
      if(task.find){await findListed(task,operation);await checkpoint();continue;}
      if(s.results.some(r=>r.domain===M.domain(task.url))){s.pending.shift();await checkpoint();continue;}
+     if(!task.reused&&knownDomains.has(M.domain(task.url))){knownSkip(task.url);s.pending.shift();await checkpoint();continue;}
      if(!task.page){
       const raw=await operation('page_read',task.url,async signal=>{
        const value=await readCompanyPage(task.url,signal,task);
