@@ -731,7 +731,9 @@
     const name=clean(person.publicName||person.name),digits=clean(person.publicPhone).replace(/\D/g,'');
     if(!name||digits.length<8||normalizeUrl(row.url||row.metadata?.sourceURL)!==normalizeUrl(person.publicPhoneUrl))return false;
     const body=withoutInlineData(String(row.markdown||row.content||'')),at=body.indexOf(name);if(at<0)return false;
-    let card=body.slice(at+name.length,at+name.length+700).split(/\n\s*(?:#{1,6}\s|\[?!\[)/)[0];
+    // The title may be printed as a heading directly under the name ("Name / #### Einkaufsleitung / number", rsb-stahl.de
+    // 22 Dec 2026): that first heading is the card's title line, not the start of the next card.
+    let card=body.slice(at+name.length,at+name.length+700).replace(/^([^\S\n]*\n\s*)#{1,6}[ \t]+(?=[^\n]+\n)/,'$1').split(/\n\s*(?:#{1,6}\s|\[?!\[)/)[0];
     // A number printed only as a link with an empty label ("[](tel:4540562118)", cphsteel.dk 22 Dec 2026) is the card's
     // own number line: the link's target is all that is shown.
     card=card.replace(/\[\s*\]\(tel:([+\d][\d(). %-]*)\)/gi,(all,number)=>{let value=number;try{value=decodeURIComponent(number);}catch{}return '\n'+value+'\n';});
@@ -741,7 +743,7 @@
     // A card is the name, its title and contact lines. The number must stand on a line of its own (optionally with the
     // card's address) within the first four lines; prose ("For interviews, contact the press office on …") never counts.
     const lines=card.replace(/^\*{0,2}\]\([^)\s]*\)/,'').split(/\r?\n/).map(line=>clean(line.replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_]/g,''))).filter(Boolean).slice(0,4);
-    const contactLine=/^(?:(?:tel(?:efon)?|tlf|phone|mobil|mob|direkte|direct|[tm])\.?\s*:?\s*)?\+?\d[\d ().\u00a0-]{6,24}\d(?:\s+[\w.%+-]+@[\w.-]+\.[a-z]{2,})?$/i;
+    const contactLine=/^(?:(?:tel(?:efon)?|tlf|phone|mobil|mob|direkte|direct|[tm])\.?\s*:?\s*)?\+?\d[\d ().\u00a0\u2013-]{6,24}\d(?:\s+[\w.%+-]+@[\w.-]+\.[a-z]{2,})?$/i;
     const printed=lines.some(line=>contactLine.test(line)&&(()=>{const found=line.replace(/[\w.%+-]+@[\w.-]+\.[a-z]{2,}/gi,'').replace(/\D/g,'');return found===digits||found.endsWith(digits)||digits.endsWith(found)&&found.length>=8;})());
     if(!printed)return null;
     const quote=clean(name+' '+card.replace(/^\*{0,2}\]\([^)\s]*\)/,'').replace(/\[([^\]]*)\]\((?:tel|mailto):[^)]*\)/gi,'$1').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_]/g,'')).slice(0,700);
@@ -4316,7 +4318,7 @@
         const block=lines.slice(card.index,end).join('\n').slice(0,1200),emails=[...new Set((block.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(value=>value.toLowerCase()))];
         const companyChannels=emails.map(email=>addChannel(email,card.name,card.name+' '+card.title+' '+block)).filter(Boolean);
         const phoneText=block.split('\n').filter(line=>!/reception|switchboard|general (?:enquiries|contact)|head\s*office/i.test(line)).join('\n');
-        const phoneLink=phoneText.match(/\[([^\]]*)\]\(tel:([+\d][\d(). -]*)\)/i),phone=(phoneLink?.[1]?.replace(/\(0\)/g,'').trim()||phoneLink?.[2]?.replace(/\(0\)/g,'')||phoneText.match(/\+\d[\d ().-]{7,25}/)?.[0]||phoneText.match(/(?:^|\n)\s*Tlf\.?\s*:?\s*(\d{4} \d{4})\s*(?:\n|$)/i)?.[1]
+        const phoneLink=phoneText.match(/\[([^\]]*)\]\(tel:([+\d][\d(). -]*)\)/i),phone=(phoneLink?.[1]?.replace(/\(0\)/g,'').replace(/^(?:Telefon|Tel|Tlf|Phone|Fon|Mobil|Mobile|Durchwahl)\.?\s*:\s*/i,'').trim()||phoneLink?.[2]?.replace(/\(0\)/g,'')||phoneText.match(/\+\d[\d ().-]{7,25}/)?.[0]||phoneText.match(/(?:^|\n)\s*Tlf\.?\s*:?\s*(\d{4} \d{4})\s*(?:\n|$)/i)?.[1]
           // A German national number on its own card line, "03596 5099654" (herrmann-industriemontagen.de, 22 Dec 2026).
           ||phoneText.match(/(?:^|\n)\s*(?:(?:Tel|Telefon|Fon|Mobil|Durchwahl)\.?\s*:?\s*)?(0\d{2,5}(?:[ /-]?\d){5,10})\s*(?:\n|$)/i)?.[1]||'').trim();
         const identity=text=>text.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z]/gi,'').toLowerCase(),nameParts=card.name.split(/\s+/).map(identity);
