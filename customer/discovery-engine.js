@@ -4178,7 +4178,7 @@
           const pathname=new URL(url).pathname,staffPage=/medarbejdere|ledelse|team|staff|ansprechpartner|mitarbeiter|contact-person/i.test(pathname),contactPage=!staffPage&&/kontakt|contact|yhteys/i.test(pathname);
           // Inside a card that already has its name as a heading, a later plain line is the card's own text: a two-word
           // qualification ("Metallbauer Konstruktionstechnik") or the employer ("Seitz Stahlbau GmbH") is no second person.
-          const insideNamedCard=()=>{for(let at=index-1,seen=0;at>=0&&seen<4;at--){if(!lines[at].trim())continue;seen++;if(/^\s*#{1,6}\s/.test(lines[at]))return nameValid(plain(lines[at]));}return false;};
+          const insideNamedCard=()=>{for(let at=index-1,seen=0;at>=0&&seen<4;at--){if(!lines[at].trim())continue;seen++;if(/^\s*#{1,6}\s/.test(lines[at])){const text=plain(lines[at]);return nameValid(text)&&!roleValid(text);}}return false;};
           if(provenance.kind==='official'&&(staffPage||contactPage)&&nameValid(plain(lines[index]))&&!/\b(?:GmbH|AG|KG|SE|UG|A\/S|ApS|AB|Oy|Ltd|Inc|LLC)\b/.test(plain(lines[index]))&&!insideNamedCard()){
             let next=index+1;
             while(next<lines.length&&!lines[next].trim())next++;

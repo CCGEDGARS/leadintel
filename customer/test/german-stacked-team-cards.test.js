@@ -151,3 +151,49 @@ test('the employer line and a two-word qualification inside a named card are no 
  const names=D.discoverCompanyContacts([{url:'https://muster-stahlbau.example/ansprechpartner/',markdown:page.replace('Schweißfachmann','Metallbauer Konstruktionstechnik'),sourceRead:true}],{company:'Muster Stahlbau GmbH',domain:'muster-stahlbau.example'},[]).map(p=>p.name);
  assert.equal(names.includes('Metallbauer Konstruktionstechnik'),false);assert.equal(names.some(n=>/GmbH/i.test(n)),false);
 });
+// Image-then-name cards whose role heading is two capitalised words (rsb-stahl.de layout, read 22 Dec 2026, fictional people).
+const imageCards=`# Unser Team
+
+## Arbeitsvorbereitung
+
+![](https://probe-stahl.example/uploads/Anna-Plan.jpg)Anna Plan
+
+#### Leitung Arbeitsvorbereitung
+
+[03 1111 – 430](tel:0049311111430)
+
+[a.plan@probe-stahl.example](mailto:a.plan@probe-stahl.example)
+
+![](https://probe-stahl.example/uploads/Udo-Vorbereit.jpg)Udo Vorbereit
+
+#### Arbeitsvorbereitung
+
+[03 1111 – 421](tel:0049311111421)
+
+[u.vorbereit@probe-stahl.example](mailto:u.vorbereit@probe-stahl.example)
+
+## Technik
+
+![](https://probe-stahl.example/uploads/Rolf-Werk.jpg)Rolf Werk
+
+#### Leiter Produktion
+
+[03 1111 – 700](tel:0049311111700)
+
+[r.werk@probe-stahl.example](mailto:r.werk@probe-stahl.example)
+
+![](https://probe-stahl.example/uploads/Kai-Wartung.jpg)Kai Wartung
+
+#### Leiter Instandhaltung
+
+[03 1111 – 454](tel:0049311111454)
+
+[k.wartung@probe-stahl.example](mailto:k.wartung@probe-stahl.example)
+`;
+test('a two-word role heading ending the card above does not hide the next person',()=>{
+ const people=new Map(D.officialCompanyContactInventory([{url:'https://probe-stahl.example/kontakt/ansprechpartner/',markdown:imageCards,sourceRead:true}],{company:'Probe Stahl GmbH',domain:'probe-stahl.example'}).contacts.map(p=>[p.name,p.title]));
+ assert.equal(people.get('Anna Plan'),'Leitung Arbeitsvorbereitung');
+ assert.equal(people.get('Udo Vorbereit'),'Arbeitsvorbereitung');
+ assert.equal(people.get('Rolf Werk'),'Leiter Produktion');
+ assert.equal(people.get('Kai Wartung'),'Leiter Instandhaltung');
+});
