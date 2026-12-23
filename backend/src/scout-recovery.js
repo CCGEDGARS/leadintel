@@ -1,6 +1,8 @@
 import {transferWeight} from './scout-transfer.js';
 import {scoutEmployerPage,retainScoutBuyers,relevantScoutCount} from './scout-buyer-evidence.js';
 import {directoryRoutes} from './scout-directory.js';
+import '../../customer/discovery-engine.js';
+const D=globalThis.LeadIntelDiscovery;
 
 const key=s=>String(s||'').trim().normalize('NFKC').toLowerCase();
 const roleSet=value=>[...new Set((Array.isArray(value)?value:typeof value==='string'?value.split(/[;,]/):[]).map(key).filter(Boolean))].sort();
@@ -9,8 +11,8 @@ export const recoveryTarget=3; // Existing coverageWindow stopping point, not a 
 export function routeKind(url){
  const path=new URL(url).pathname;
  if(/\/(?:einkauf|beschaffung|purchasing|procurement|inkop|innkjop|indkob|inkoop|hankinta)\/?$/i.test(path))return 'procurement';
- if(/\/(?:ansprechpartner|ansprechpersonen|team(?:-[a-zäöü]+)?|unser-team|b(?:ü|ue)ro|contact-persons?|mitarbeiter|employees|staff|medarbejdere|medarbetare|ansatte|medewerkers|henkilosto|medarbeidere|tilsette|kontaktpersoner|kontaktpersonar)(?:\.php|\.html?)?\/?$/i.test(path))return 'staff';
- if(/\/(?:yhteystiedot|kontakt(?:-neu|-oss|-os|a-oss)?|contact(?:-us)?)(?:\.php|\.html?)?\/?$/i.test(path))return 'contact';
+ if(/\/(?:ansprechpartner|ansprechpersonen|team(?:-[a-zäöü]+)?|unser-team|b(?:ü|ue)ro|contact-persons?|mitarbeiter|employees|staff|medarbejdere|medarbetare|ansatte|medewerkers|henkilosto|medarbeidere|tilsette|kontaktpersoner|kontaktpersonar)(?:\.php|\.html?)?\/?$/i.test(path)||D.localStaffPath(path,{last:true}))return 'staff';
+ if(/\/(?:yhteystiedot|kontakt(?:-neu|-oss|-os|a-oss)?|contact(?:-us)?)(?:\.php|\.html?)?\/?$/i.test(path)||D.localContactPath(path,{last:true}))return 'contact';
  return '';
 }
 

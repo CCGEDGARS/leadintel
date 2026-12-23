@@ -20,7 +20,7 @@ export function websiteSourceChunks(page){
 function nestedStaffCards(page,input){
  if(!page.sourceRead||D.canonicalDomain(page.url)!==input.domain)return [];
  const people=[],body=page.markdown;
- const directory=/(?:^|[\/_.-])(?:contacts?|kontakt|team|staff|medarbejdere|medarbeidere|medarbetare|ansatte|ledelse|ledelsen|styret|styrelse)(?:$|[\/_.-])/i.test(new URL(page.url).pathname);
+ const directory=/(?:^|[\/_.-])(?:contacts?|kontakt|team|staff|medarbejdere|medarbeidere|medarbetare|ansatte|ledelse|ledelsen|styret|styrelse)(?:$|[\/_.-])/i.test(new URL(page.url).pathname)||D.localStaffPath(new URL(page.url).pathname)||D.localContactPath(new URL(page.url).pathname);
  const headings=/^(#{2,5})[ \t]+([^\n]+?)[ \t]*\n(?=\s*(#{3,6})[ \t]+([^\n]+))/gm;
  for(const match of body.matchAll(headings)){
   const [,outerLevel,rawOuter,innerLevel,rawInner]=match;
@@ -68,8 +68,10 @@ function nestedStaffCards(page,input){
  }
  return people;
 }
-const staffPath=/(?:^|[\/_-])(?:staff|team|management|leadership|ledelse|medarbejdere|medarbeidere|medarbetare|ansatte|personal|bestyrelse|styret|styrelse|ledning|ledelsen|vadiba|komanda)(?=$|[\/_.-])/i;
-const contactPath=/(?:^|[\/_-])(?:contacts?|kontakt|kontakta|kontakt-os|kontakt-oss|contact-us|yhteystiedot)(?=$|[\/_.-])/i;
+const staffPathOwn=/(?:^|[\/_-])(?:staff|team|management|leadership|ledelse|medarbejdere|medarbeidere|medarbetare|ansatte|personal|bestyrelse|styret|styrelse|ledning|ledelsen|vadiba|komanda)(?=$|[\/_.-])/i;
+const contactPathOwn=/(?:^|[\/_-])(?:contacts?|kontakt|kontakta|kontakt-os|kontakt-oss|contact-us|yhteystiedot)(?=$|[\/_.-])/i;
+// Each reader keeps its own pattern and also accepts the shared address words (D.localStaffPath, discovery-engine.js).
+const staffPath={test:pathname=>staffPathOwn.test(pathname)||D.localStaffPath(pathname)},contactPath={test:pathname=>contactPathOwn.test(pathname)||D.localContactPath(pathname)};
 const staffHeading=/^#{1,4}\s*(?:(?:meet\s+)?(?:our|the)\s+)?(?:team|staff|founders|ledelse|medarbejdere|ledning|komanda)\s*$/imu;
 
 // This is a source inventory. A first name and a staff role can be published
@@ -82,8 +84,11 @@ export function officialStaffRoster(pages,candidate,previous=[],contacts=[]){
   // Contact pages carry the staff directory on many Danish sites (kajbech.dk/kontakt, cphsteel.dk/kontakt-os). Such a
   // page counts when at least two people were read from it with a work address, phone or profile of their own (9 Dec 2026).
   const reachable=contacts.filter(p=>p.publicNameUrl===page.url&&D.isIndependentContactPerson(p)&&(p.publicEmail||p.publicLinkedinUrl||p.publicPhone||(p.companyChannels||[]).some(c=>c.type==='named_work_listing')));
-  const directoryPage=staffPath.test(new URL(page.url).pathname)||staffHeading.test(page.markdown);
-  if(!directoryPage&&!(contactPath.test(new URL(page.url).pathname)&&reachable.length>=2))continue;
+  // The roster keeps its own narrower address words on purpose. With the shared words it read section headings as
+  // people on German pages (replay 23 Dec 2026: Merkl /buero/ 0 -> 5 rows "Kontaktmöglichkeit", Seitz /ansprechpartner/
+  // 5 headings among 17). The card readers already return those pages' people; widen this only with a heading guard.
+  const directoryPage=staffPathOwn.test(new URL(page.url).pathname)||staffHeading.test(page.markdown);
+  if(!directoryPage&&!(contactPathOwn.test(new URL(page.url).pathname)&&reachable.length>=2))continue;
   // Alternate layouts can expose a named work address or professional profile.
   // A pair of navigation labels on the same page does not establish a staff card.
   // A title joined from a card's line breaks ("Projektleder · Byggeri") is checked by its first part.
