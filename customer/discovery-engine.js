@@ -2287,7 +2287,7 @@
     if(isLocalCompanyLeader(title))return true;
     const authority=(person.decisionEvidence||[]).some(row=>companyIdentityDomain(row.url)===companyIdentityDomain(person.publicNameUrl)&&clean(row.quote).toLowerCase().includes(clean(person.publicName||person.name).toLowerCase())&&/full authority/i.test(row.quote)&&/report(?:s|ing)? directly to (?:the )?CEO/i.test(row.quote)&&/delivery area|project/i.test(row.quote));
     if(/\b(?:area|delivery) director\b/i.test(title)&&authority)return true;
-    return /\b(?:CEO|COO|chief executive officer|chief operating officer|managing director|division head|divisional director|head of (?:a |the )?(?:division|business area)|business area (?:head|director)|senior vice president,? business area|direktör,? affärsområde|verkställande direktör|koncernchef|affärsområdeschef)\b/i.test(title)||/^(?:owner|business owner|managing partner|founder\s*(?:&|and)\s*(?:owner|CEO))$/i.test(title)
+    return /\b(?:CEO|COO|chief executive officer|chief operating officer|managing director|division head|divisional director|head of (?:a |the )?(?:division|business area)|business area (?:head|director)|senior vice president,? business area|direktör,? affärsområde|verkställande direktör|koncernchef|affärsområdeschef|affärschef)\b/i.test(title)||/^(?:owner|business owner|managing partner|founder\s*(?:&|and)\s*(?:owner|CEO))$/i.test(title)
       // A small company's General Manager or founder leads it (EXACO benchmark: Scott Richey, Andrew Cook).
       ||/^(?:general manager|gm|co-?founder|founder(?:\s*(?:&|and|\/|,)\s*(?:owner|ceo|president|chairman|director))?|proprietor)(?:\s*[,–-]\s*[\p{L}.&' ]{2,40})?$/iu.test(title)||/^(?:group |company )?president(?:\s*(?:&|and)\s*CEO)?$/i.test(title);
   }
