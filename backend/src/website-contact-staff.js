@@ -20,7 +20,7 @@ export function websiteSourceChunks(page){
 function nestedStaffCards(page,input){
  if(!page.sourceRead||D.canonicalDomain(page.url)!==input.domain)return [];
  const people=[],body=page.markdown;
- const directory=/(?:^|[\/_.-])(?:contacts?|kontakt|team|staff|medarbejdere|medarbeidere|medarbetare|ansatte|ledelse|ledelsen|styret|styrelse)(?:$|[\/_.-])/i.test(new URL(page.url).pathname);
+ const directory=/(?:^|[\/_.-])(?:contacts?|kontakt|team|staff|medarbejdere|medarbeidere|medarbetare|ansatte|ledelse|ledelsen|styret|styrelse)(?:$|[\/_.-])/i.test(new URL(page.url).pathname)||D.localStaffPath(new URL(page.url).pathname)||D.localContactPath(new URL(page.url).pathname);
  const headings=/^(#{2,5})[ \t]+([^\n]+?)[ \t]*\n(?=\s*(#{3,6})[ \t]+([^\n]+))/gm;
  for(const match of body.matchAll(headings)){
   const [,outerLevel,rawOuter,innerLevel,rawInner]=match;
@@ -68,8 +68,10 @@ function nestedStaffCards(page,input){
  }
  return people;
 }
-const staffPath=/(?:^|[\/_-])(?:staff|team|management|leadership|ledelse|medarbejdere|medarbeidere|medarbetare|ansatte|personal|bestyrelse|styret|styrelse|ledning|ledelsen|vadiba|komanda)(?=$|[\/_.-])/i;
-const contactPath=/(?:^|[\/_-])(?:contacts?|kontakt|kontakta|kontakt-os|kontakt-oss|contact-us|yhteystiedot)(?=$|[\/_.-])/i;
+const staffPathOwn=/(?:^|[\/_-])(?:staff|team|management|leadership|ledelse|medarbejdere|medarbeidere|medarbetare|ansatte|personal|bestyrelse|styret|styrelse|ledning|ledelsen|vadiba|komanda)(?=$|[\/_.-])/i;
+const contactPathOwn=/(?:^|[\/_-])(?:contacts?|kontakt|kontakta|kontakt-os|kontakt-oss|contact-us|yhteystiedot)(?=$|[\/_.-])/i;
+// Each reader keeps its own pattern and also accepts the shared address words (D.localStaffPath, discovery-engine.js).
+const staffPath={test:pathname=>staffPathOwn.test(pathname)||D.localStaffPath(pathname)},contactPath={test:pathname=>contactPathOwn.test(pathname)||D.localContactPath(pathname)};
 const staffHeading=/^#{1,4}\s*(?:(?:meet\s+)?(?:our|the)\s+)?(?:team|staff|founders|ledelse|medarbejdere|ledning|komanda)\s*$/imu;
 
 // This is a source inventory. A first name and a staff role can be published
