@@ -773,6 +773,12 @@
    picture.textContent='Official register picture: ~'+estimate.total+' active companies match this niche ('+(estimate.registry||'register')+').';
    content.querySelector('progress').after(picture);
   }
+  if(Number(l.progress.knownLeftOut)>0){
+   const known=document.createElement('p'),n=Number(l.progress.knownLeftOut);
+   known.className='cl-known-left-out';
+   known.textContent=n+(n===1?' company was':' companies were')+' left out because '+(n===1?'it is':'they are')+' already in your earlier lists. Open those lists to see them. Nothing was read or charged for them again.';
+   content.querySelector('progress').after(known);
+  }
   if(l.progress.reasoningSpend){
    const usage=document.createElement('p'),ledger=l.progress.reasoningSpend;
    usage.textContent='Estimated AI reasoning used or reserved: $'+(ledger.used/1000000).toFixed(2)+(ledger.limit?' of the $'+(ledger.limit/1000000).toFixed(2)+(l.criteria.taskId?'':' checkpoint'):'')+'. Search provider charges are separate.';
