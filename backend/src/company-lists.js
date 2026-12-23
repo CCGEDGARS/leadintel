@@ -1,4 +1,5 @@
 import {indexCheck} from './scout-index-check.js';
+import {braveProbe,purgeSecondIndex} from './brave-request.js';
 import {scoutScope,scoutBillingHold,settlePendingReasoning} from './scout-discovery.js';
 import {scoutRouteProgress} from './scout-observations.js';
 import {scoutSelectionConfirmed} from './scout-buyer-evidence.js';
@@ -165,6 +166,8 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  if(!trusted&&Object.hasOwn(raw,'profileIds')&&raw.contextFingerprint!==options.contextFingerprint)throw fail('Strategy profiles, signals or references changed. Reopen Build company list and review the current criteria.');
  if(!trusted&&options.profileConfigurationPresent&&!Object.hasOwn(raw,'profileIds'))throw fail('Reload Build company list to choose the active targeting profiles and buying signals.');
  const criteria=M.configuration(raw,options);if(raw.minimumScore===80)criteria.minimumScore=80;
+ // The second search index is asked for one list at a time, by the workspace owner, until its storage terms are settled.
+ if(!trusted&&raw.secondIndex==='brave'&&user?.role==='owner')criteria.secondIndex='brave';
  if(trusted?.taskId)criteria.taskId=trusted.taskId;
  // Owner decision, 4 Dec 2026: a blank operation limit runs to the target —
  // the $5 reasoning checkpoint is the brake, the allowance only a gauge. An
@@ -224,6 +227,13 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    const guard=async()=>{const current=await access(request,env,workspaceId);if(current.role!=='owner'||current.id!==user.id)throw fail('Owner authorization changed.',403);await allowFullResearch(env,workspaceId);};
    return respond(await indexCheck(env,workspaceId,user,u.searchParams.get('index_check'),execute,guard));
   }
+  if(u.searchParams.has('second_index_probe')){
+   // What the second search index returns for up to eight queries. Owner only; each query is one paid request.
+   if(request.method!=='POST'||user.role!=='owner')throw fail('Workspace owner access required.',403);
+   const body=await request.json().catch(()=>({}));
+   await allowFullResearch(env,workspaceId);
+   return respond(await braveProbe(env,workspaceId,{queries:body.queries,market:body.market}));
+  }
   if(request.method==='GET'){
    if(u.searchParams.has('options'))return respond({options:await companyListOptions(env,workspaceId)});
    // Official market size (owner ask, 11 Dec 2026): the statistics-office count of active
@@ -271,6 +281,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    if(body.action==='pause'){
     if(!active(row.status))return respond({list:await readCompanyList(env,workspaceId,row.id),nextCursor:null});
     const paused=await sql(env,`UPDATE company_lists SET last_error=NULL,status='canceled',state_json=json_set(state_json,'$.reason','Paused by you; completed research is retained','$.inFlight',json('null'),'$.nextAttemptAt',0),lease_token=NULL,lease_until=0,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND workspace_id=? AND status IN ('queued','running') AND EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.user_id=? AND m.workspace_id=? AND m.role IN ('owner','researcher','sales'))`,String(body.id||''),workspaceId,user.hash,user.id,workspaceId).run();
+    await purgeSecondIndex(env,workspaceId,row.id);
     void paused; // A list that stopped by itself in the race is already paused: either way, success.
     return respond({list:await readCompanyList(env,workspaceId,row.id),nextCursor:null});
    }
