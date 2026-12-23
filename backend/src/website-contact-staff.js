@@ -223,6 +223,31 @@ export function listedContactCards(page,input){
  }
  return found;
 }
+// German portrait pages (Hallenbau Merkl, 23 Dec 2026) print each leader on one line, "Name • Geschäftsleitung / Vertrieb"
+// or "Surname, First (Geschäftsführer)", with no card around it. The line counts only on the company's own read page,
+// when the whole line is a full name and a management title; a footer such as "Copyright 2025 • Company A/S" is neither.
+export function inlineNameRoleLines(page,input){
+ if(page.sourceRead!==true||D.canonicalDomain(page.url)!==input.domain)return [];
+ const word="\\p{Lu}[\\p{L}’'-]+",past=/\b(?:ehemalig\w*|früher\w*|vormalig\w*|bisherig\w*|historie|geschichte|chronik|nachruf|in memoriam|former|previous|past|history|retired|tidligere|forhenværende|historik|tidigare)\b|†/iu;
+ const inline=new RegExp('^('+word+'(?:\\s+'+word+'){1,3})\\s+[•·|–—]\\s+(\\S.{1,99})$','u'),reversed=new RegExp('^('+word+'(?:\\s+'+word+')?),\\s+('+word+'(?:\\s+'+word+')?)\\s+\\(([^()]{2,80})\\)$','u');
+ const people=[],seen=new Map();let historical=false;
+ for(const raw of String(page.markdown||'').split(/\r?\n/)){
+  const heading=raw.match(/^\s*#{1,6}\s+(.+)$/u);if(heading){historical=past.test(heading[1]);continue;}
+  const line=clean(raw.replace(/\*\*/g,'').replace(/\\\|/g,'|'));if(!line||historical)continue;
+  const a=line.match(inline),b=a?null:line.match(reversed);if(!a&&!b)continue;
+  const name=a?a[1]:b[2]+' '+b[1],title=clean(a?a[2]:b[3]);
+  if(/[\[\]@\d]|https?:/i.test(title)||past.test(title)||!D.managementTitle(title))continue;
+  const person={name,publicName:name,title,organization:input.company,publicNameUrl:page.url,identitySource:'public',identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff'};
+  if(!D.hasFullBuyerName(name)||!D.isIndependentContactPerson(person))continue;
+  const earlier=seen.get(name.toLowerCase());
+  if(earlier){if(b)earlier.inlineOnly=false;if(!earlier.title.toLowerCase().split(' / ').includes(title.toLowerCase()))earlier.title+=' / '+title;continue;}
+  person.inlineOnly=!b;seen.set(name.toLowerCase(),person);people.push(person);
+ }
+ // One "Words • Title" line can be a menu or a headline ("Neue Halle – Leiter gesucht"). The separator form counts when
+ // the page prints at least two such people, or prints the same person again as "Surname, First (Title)".
+ const separated=people.filter(person=>person.inlineOnly).length;
+ return people.filter(person=>!person.inlineOnly||separated>=2).map(({inlineOnly,...person})=>D.matchPublicBuyerDetails([person],[page],input.domain,input.company)[0]||person);
+}
 export function websiteStaffCards(page,input,{includePartial=false}={}){
  // Role words include Danish, Norwegian and Swedish titles as published:
  // Indkøbschef, Innkjøpssjef, Daglig leder, Inköpschef, Værkfører.
@@ -248,6 +273,6 @@ export function websiteStaffCards(page,input,{includePartial=false}={}){
   if(!named&&!staffPage)continue;
   found.push(D.matchPublicBuyerDetails([person],[page],input.domain,input.company)[0]);
  }
- return [...found,...nestedStaffCards(page,input),...labelledSalutationContacts(page,input),...listedContactCards(page,input)];
+ return [...found,...nestedStaffCards(page,input),...labelledSalutationContacts(page,input),...listedContactCards(page,input),...inlineNameRoleLines(page,input)];
 }
 export function websiteOfficialStaff(page,input){if(page.sourceRead!==true||D.canonicalDomain(page.url)!==input.domain)return [];return websiteSourceChunks(page).flatMap(chunk=>[...D.discoverCompanyContacts([chunk],{company:input.company,domain:input.domain},[]),...websiteStaffCards(chunk,input)]);}
