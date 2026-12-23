@@ -2217,6 +2217,8 @@
   // The profile role that each of the newer families answers, read from the role as the user wrote it (English or local).
   const LOCAL_FAMILY_ROLES={legal:/general counsel|legal|counsel(?!l)|lawyer|attorney|solicitor/i,finance:/\bcfo\b|financ|treasur|accounting/i,people:/\bhr\b|human resources|people|personnel|\bchro\b/i,
     it:/\b(?:it|ict|cio|cto)\b|information technology|chief information|chief technology|digital/i,marketing:/marketing|\bcmo\b|brand|communications?\b/i,compliance:/compliance|\brisk\b|data protection|\bdpo\b|privacy/i};
+  // Roles that buy goods, capacity or site work: with one of these named, purchasing stays in the buyer search.
+  const INDUSTRIAL_BUYER_ROLE=/procure|purchas|sourc|supply chain|buyer|categor|merchandis|production|operations|plant|factory|workshop|maintenance|project|site manager|construction|installation|technical|engineer|quality|logistic|warehouse|facilit|capex|investment/i;
   // A specialist, coordinator or support technician works in the function without choosing its suppliers.
   const LOCAL_FAMILY_STAFF=/coordinator|koordinator|specialist|spezialist|supporter|technician|tekniker|techniker|konsulent|consultant|referent|controller(?!\p{L})|bogholder|boekhouder|buchhalter|kirjanpitäjä/iu;
   // A trainee, assistant or shop-floor worker in the department is not its buyer.
@@ -2305,7 +2307,13 @@
     return out;
   }
   function buyerSelectionRoles(profile={}){
-    return [...new Set(['Executive leadership','Procurement Director',...buyerRoleTitles(profile.decisionMakers)])].slice(0,16);
+    const named=buyerRoleTitles(profile.decisionMakers);
+    // A purchasing lead is searched for by default because a seller of goods, capacity or site work is bought by
+    // purchasing. A seller whose own buyer list names only functions outside production and construction (a law firm:
+    // "General Counsel; CFO; HR Director") is not: the added role spent a search title and ranked a purchaser beside
+    // the people the profile asked for. It stays whenever the profile names no role or any industrial one.
+    const servicesOnly=named.some(role=>Object.values(LOCAL_FAMILY_ROLES).some(rx=>rx.test(role)))&&!named.some(role=>INDUSTRIAL_BUYER_ROLE.test(role));
+    return [...new Set(['Executive leadership',...(servicesOnly?[]:['Procurement Director']),...named])].slice(0,16);
   }
   const NORDIC_ROLE_ALIAS_CACHE=new Map();
   function nordicRoleAliasesLower(role){
