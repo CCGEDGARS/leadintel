@@ -2190,6 +2190,34 @@
   function roleSpecificTokens(value){
     return clean(value).toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu," ").split(/\s+/).filter(token=>token.length>=3&&!ROLE_GENERIC_WORDS.has(token));
   }
+  // Local buyer titles, one table for every language the product sells into. A staff page names people by their
+  // local title ("Hankintapäällikkö", "Hoofd inkoop", "Kierownik zakupów", "Værkstedsleder"); none of these shares a
+  // word with an English profile role, so before this table only Danish, Norwegian and Swedish purchasing titles and
+  // (from 23 Dec 2026) German titles were ranked at all: on a 23 Dec 2026 title check Finnish matched 4 of 24, Dutch
+  // 2 of 23, Polish 1 of 14 and "VD" (Swedish for CEO) was not read as leadership. Each entry is the start of a
+  // title word; a compound may continue it ("tuotanto" reads Tuotantopäällikkö and Tuotantojohtaja). Add a language
+  // here, never as another branch in roleRelevance. Generic language rule, never a per-customer case.
+  const LOCAL_TITLE_WORDS={
+    buying:['hankin','osto','ostaja','inkoop','inkoper','inkopers','zakup','achats','acheteu','approvisionnement','iepirkum','pirkim','ostujuht','hankejuht','compras','comprador','acquisti'],
+    operations:['værkfører','værksted','smedemester','produktionsplanl','verksmester','verksted','produksjon','verkstadschef','verkmästare','verkstadsansvarig','tuotanto','tuotannon','tehdaspäällik','tehtaanjoht','työnjohtaja','työpäällik','konepaja','productie','bedrijfsleider','werkplaats','fabrieks','werkvoorbereid','produkcji','operacyjn','opérations','atelier','usine','ražošanas','gamybos','tootmis','tehase juh','producción','produzione','stabilimento'],
+    project:['byggeleder','entrepriseleder','entreprisechef','pladsleder','montagechef','montageleder','anleggsleder','montasjeleder','prosjektleder','arbetsledare','byggledare','montageledare','projektipäällik','projektijoht','työmaapäällik','asennuspäällik','projectleider','projectmanager','projectdirecteur','uitvoerder','montageleider','kierownik projekt','kierownik budowy','kierownik kontraktu','chef de projet','conducteur de travaux','directeur de travaux','directrice de travaux',"chargé d'affaires",'projektu vadītāj','būvdarbu vadītāj','projektų vadov','statybos vadov','projektijuht','objektijuht','jefe de proyecto','jefe de obra','capo progetto','capocantiere'],
+    technical:['teknisk chef','teknisk direktør','teknisk leder','teknisk sjef','teknisk direktör','teknikchef','konstruktionschef','konstruksjonssjef','tekninen johtaja','tekninen päällikkö','teknologiajohtaja','technisch directeur','technisch manager','technisch leider','hoofd engineering','hoofd techniek','dyrektor techniczny','kierownik techniczny','directeur technique','directrice technique','responsable technique','tehniskais direktors','tehniskā direktore','technikos direktor','tehnikajuht','tehnikadirektor','director técnico','direttore tecnico']
+  };
+  // A trainee, assistant or shop-floor worker in the department is not its buyer.
+  const LOCAL_TITLE_JUNIOR=/assisten|assistant|(?<!\p{L})elev(?!\p{L})|lærling|lärling|trainee|praktikant|student|harjoittelija|stagiair|medewerker|asystent|stażyst|apprenti|medarbejder|medarbeider|medarbetare|työntekijä|operatør|operatör|operator(?!\p{L})/iu;
+  const LOCAL_TITLE_PATTERNS=Object.fromEntries(Object.entries(LOCAL_TITLE_WORDS).map(([family,words])=>[family,new RegExp('(?<!\\p{L})(?:'+words.map(word=>word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/ /g,'\\s+')).join('|')+')','iu')]));
+  function localTitleFamily(title=''){
+    if(LOCAL_TITLE_JUNIOR.test(title))return '';
+    return Object.keys(LOCAL_TITLE_PATTERNS).find(family=>LOCAL_TITLE_PATTERNS[family].test(title))||'';
+  }
+  // Company leadership in the local language. As for Danish, every part of the title must itself be a leadership
+  // form (or a neutral companion such as "partner"), so "Commercieel directeur", "Directeur, Benelux" and
+  // "Myyntijohtaja" are not read as leading the company.
+  const LOCAL_LEADER=/^(?:vd|ägare|delägare|daglig leder|administrerende direktør|adm\.?\s*dir\.?|styreleder|eier|medeier|innehaver|toimitusjohtaja|omistaja|yrittäjä|hallituksen puheenjohtaja|directeur|algemeen directeur|directeur-eigenaar|eigenaar|mede-eigenaar|dga|prezes(?: zarządu)?|dyrektor generalny|właściciel(?:ka)?|współwłaściciel(?:ka)?|directeur général|directrice générale|gérante?|présidente?|pdg|président-directeur général|dirigeante?|valdes priekšsēdētāj[sa]|valdes loceklis|valdes locekle|īpašnie(?:ks|ce)|direktor[se]|ģenerāldirektor[se]|generalinis direktorius|generalinė direktorė|direktorius|direktorė|savinink(?:as|ė)|tegevjuht|juhataja|juhatuse liige|juhatuse esimees|omanik|director general|directora general|gerente|propietari[oa]|consejer[oa] delegad[oa]|amministratore delegato|amministratrice delegata|titolare|direttore generale|direttrice generale)$/iu;
+  function isLocalCompanyLeader(title=''){
+    const parts=String(title).split(/\s*[\/,()|+–—]\s*|\s+-\s+|\s+(?:og|och|and|und|en|et|ja|i|un|ir|y|e|&)\s+/iu).map(part=>part.trim()).filter(Boolean);
+    return parts.some(part=>LOCAL_LEADER.test(part))&&parts.every(part=>LOCAL_LEADER.test(part)||/^(?:partner|stifter|founder|co-founder|grundare|gründer|perustaja|oprichter|ceo|owner)$/iu.test(part));
+  }
   function isExecutiveBuyer(person={}){
     if(formerBuyerRole(person))return false;
     const title=currentBuyerTitle(person.title);
@@ -2205,6 +2233,7 @@
     // (elf-hallen.de and hallenbau-merkl.de, live 22 Dec 2026: both managing directors unranked).
     const germanParts=title.split(/\s*[\/,()|+–—]\s*|\s+-\s+|\s+(?:und|and|&)\s+/iu).map(part=>part.trim()).filter(Boolean),germanLeader=/^(?:(?:allein|haupt|mit)?geschäftsführer(?:in)?|geschäftsführende[rn]?(?:\s+gesellschafter(?:in)?)?|geschäftsführung|geschäftsleitung|inhaber(?:in)?|firmeninhaber(?:in)?|vorstand|vorstandsvorsitzende[rn]?)$/iu;
     if(germanParts.some(part=>germanLeader.test(part))&&!/sekretariat|assistenz|\bass\.|büro|office|stellv/iu.test(title))return true;
+    if(isLocalCompanyLeader(title))return true;
     const authority=(person.decisionEvidence||[]).some(row=>companyIdentityDomain(row.url)===companyIdentityDomain(person.publicNameUrl)&&clean(row.quote).toLowerCase().includes(clean(person.publicName||person.name).toLowerCase())&&/full authority/i.test(row.quote)&&/report(?:s|ing)? directly to (?:the )?CEO/i.test(row.quote)&&/delivery area|project/i.test(row.quote));
     if(/\b(?:area|delivery) director\b/i.test(title)&&authority)return true;
     return /\b(?:CEO|COO|chief executive officer|chief operating officer|managing director|division head|divisional director|head of (?:a |the )?(?:division|business area)|business area (?:head|director)|senior vice president,? business area|direktör,? affärsområde|verkställande direktör|koncernchef|affärsområdeschef)\b/i.test(title)||/^(?:owner|business owner|managing partner|founder\s*(?:&|and)\s*(?:owner|CEO))$/i.test(title)
@@ -2280,10 +2309,15 @@
         ||(/operations|plant|production|workshop|factory/.test(normalizedRole)&&germanOperations.test(title))
         ||(/project|site manager|construction|installation/.test(normalizedRole)&&germanProject.test(title))
         ||(/technical|engineering/.test(normalizedRole)&&germanTechnical.test(title)));
+      const localFamily=localTitleFamily(title);
+      const localExact=(localFamily==='buying'&&/procure|purchas|sourcing/.test(normalizedRole))
+        ||(localFamily==='operations'&&/operations|plant|production|workshop|factory/.test(normalizedRole))
+        ||(localFamily==='project'&&/project|site manager|construction|installation/.test(normalizedRole))
+        ||(localFamily==='technical'&&/technical|engineering/.test(normalizedRole));
       const functionalExact=(/procure|purchas|sourcing/.test(normalizedRole)&&nordicBuying.test(title))
         ||(/project|operations|plant|production|site manager/.test(normalizedRole)&&nordicDepartmentHead.test(title)&&!backOffice.test(title))
         ||(/project/.test(normalizedRole)&&nordicProjectHead.test(title));
-      const exact=role==='Executive leadership'&&isExecutiveBuyer(person)||aliases.some(alias=>title===alias||title.includes(alias))||roleAliasMatch(title,role)||functionalExact||germanExact;
+      const exact=role==='Executive leadership'&&isExecutiveBuyer(person)||aliases.some(alias=>title===alias||title.includes(alias))||roleAliasMatch(title,role)||functionalExact||germanExact||localExact;
       const wanted=new Set(roleSpecificTokens(role));const actual=new Set(roleSpecificTokens(title));
       const overlap=[...wanted].filter(token=>actual.has(token)).length;
       if(!exact&&!overlap)return;
