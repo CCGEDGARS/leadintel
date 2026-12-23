@@ -77,3 +77,26 @@ test('cross-job reuse readers still see an archived page body',async()=>{
  const kept=DB.raw.prepare(`SELECT ${TASK_BODY_SQL} result_json FROM buyer_research_tasks t WHERE t.job_id='new' AND t.task_key='r1'`).get();
  assert.match(kept.result_json,/extractedAt/);
 });
+
+test('finished runs idle for a day are packed without losing a byte; active, fresh and small runs are left alone',async()=>{
+ const {packFinishedBuyerResults}=await import('../src/buyer-task-retention.js');
+ const {readBuyerCheckpoint}=await import('../src/buyer-checkpoint.js');
+ const DB=storageDb();
+ const big=name=>JSON.stringify({domain:'a.dk',company:'A',people:[{id:'p1',name:name,title:'Indkøbschef',workEmail:'paid@a.dk',contactResearch:{policyVersion:3,identityKey:'k'}}],
+  evidence:[{url:'https://a.dk/om-os',quote:'Kilde'}],buyerDiscovery:{companyDossier:{facts:Array.from({length:300},(_,i)=>({quote:'Stålkonstruktioner og montage. '.repeat(20),sourceUrl:'https://a.dk/om-os',page:i}))}}});
+ const job=(id,status,result,age)=>{DB.raw.prepare("INSERT INTO buyer_research_jobs(id,workspace_id,requested_by,session_hash,domain,context_key,input_json,result_json,status,phase) VALUES(?,?,?,?,?,?,?,?,?,?)").run(id,'storage-w1','storage-owner','h','a.dk',id,'{}',result,status,'done');
+  DB.raw.prepare("UPDATE buyer_research_jobs SET updated_at=datetime('now',?) WHERE id=?").run(age,id);};
+ job('done-old','complete',big('Kept Person'),'-2 days');job('review-old','needs_review',big('Review Person'),'-3 days');
+ job('running','running',big('Running Person'),'-2 days');job('fresh','complete',big('Fresh Person'),'-2 hours');job('small','complete',JSON.stringify({people:[{id:'s'}]}),'-2 days');
+ const text=id=>DB.raw.prepare('SELECT result_json,revision FROM buyer_research_jobs WHERE id=?').get(id);
+ const original={old:text('done-old'),running:text('running').result_json,fresh:text('fresh').result_json,small:text('small').result_json},before=used(DB);
+ const result=await packFinishedBuyerResults({DB});
+ assert.equal(result.packed,2);
+ const packed=text('done-old');
+ assert.match(packed.result_json,/^\{"format":"buyer-checkpoint-v1"/);assert.equal(packed.revision,original.old.revision,'revision untouched');
+ assert.equal(JSON.stringify(readBuyerCheckpoint(packed.result_json)),original.old.result_json,'people, sources and paid contact restore exactly');
+ assert.ok(packed.result_json.length<original.old.result_json.length/2,'at least halved');
+ assert.equal(used(DB),before-result.freed,'the meter drops by exactly what was freed');
+ assert.equal(text('running').result_json,original.running);assert.equal(text('fresh').result_json,original.fresh);assert.equal(text('small').result_json,original.small);
+ assert.deepEqual(await packFinishedBuyerResults({DB}),{packed:0,freed:0},'idempotent');
+});
