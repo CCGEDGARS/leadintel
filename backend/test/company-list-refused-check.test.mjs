@@ -21,8 +21,9 @@ test('a full answer the evidence check refuses is saved with the name of the che
  const f=await setup(t),plans=[],base=profileServices({count:3,observe:p=>{if(p.stage==='plan')plans.push(p);}});
  f.env.COMPANY_LIST_TEST_SERVICES={...base,generate:async p=>{
   const answer=await base.generate(p);
-  // Factory0's answer is complete, but its identity quote is a line of the page that does not name the company.
-  return p.stage==='assess'&&answer.company==='Factory0'?{...answer,identity:{url:answer.website,quote:'builds automated production equipment.'}}:answer;
+  // Factory0's answer is complete, but it names the group's holding company, and its identity quote is a line of
+  // the page that does not name that company. (A quote on factory0.example for "Factory0" itself identifies it.)
+  return p.stage==='assess'&&answer.company==='Factory0'?{...answer,company:'Factory0 Holding',identity:{url:answer.website,quote:'builds automated production equipment.'}}:answer;
  }};
  const list=await finish(f,(await start(f)).id),state=stateOf(f,list.id);
  assert.deepEqual(state.results.map(r=>r.company),['Factory1','Factory2']);
@@ -32,7 +33,7 @@ test('a full answer the evidence check refuses is saved with the name of the che
  assert.equal(refused.check,'identity_not_named');
  // 6 Dec 2026 (Codex review on #1203): the lead pool counts checked companies, so an assessment-stage gap names
  // the assessed company and its stage — it is a checked non-match, not a directory page and not a close call.
- assert.equal(refused.company,'Factory0');
+ assert.equal(refused.company,'Factory0 Holding');
  assert.equal(refused.stage,'assessment');
  const later=plans.filter(p=>(p.gaps||[]).length);
  assert.ok(later.length,'a later planning request carries the reviews');

@@ -241,6 +241,28 @@
  // Only a legal form at the end of the name may be missing, and what is left is a name of at least three characters.
  // Figures of a legal entity (revenue, headcount) and quotes on other sites keep the full name.
  const LEGAL_FORM=/[\s,]+(?:a\/s|aps|as|asa|ab|oy|oyj|gmbh|ag|kg|se|plc|ltd\.?|limited|llc|inc\.?|b\.?v\.?|n\.?v\.?|s\.?a\.?|s\.?r\.?l\.?|sia|uab|oü|i\/s|k\/s|p\/s|ivs)$/i;
+ // The website's own name is the company's name: nordstern.dk for "Nordstern", hph-totalbyg.dk for "HPH Totalbyg A/S",
+ // roesgaardbyg.dk for "Roesgaard Byg / Rønn Entreprenør". Denmark runs 3 to 5 (23 Dec 2026): 23 of 71 refusals were
+ // identity_not_named, each with a real quote on the company's own site that did not repeat the name. The quote must
+ // still be on a read page of that site; this only settles whose site it is. The site's name has to equal the first
+ // words of the company's name written together, or its short form in brackets, so a sister firm on a parent's site,
+ // a directory, or another company with a similar name stays refused.
+ function ownDomainName(host,name){
+  const label=String(host||'').split('.')[0].replace(/[^a-z0-9]/g,'');
+  if(label.length<3)return false;
+  const fold=(text,long)=>text.toLowerCase().replace(/æ/g,'ae').replace(/[øö]/g,long?'oe':'o').replace(/å/g,long?'aa':'a').replace(/ä/g,long?'ae':'a').replace(/ü/g,long?'ue':'u').replace(/ß/g,'ss').normalize('NFKD').replace(/\p{M}/gu,'');
+  const full=clean(name,180);
+  for(const long of [true,false]){
+   for(const short of full.matchAll(/\(([^)]{3,20})\)/g))if(fold(short[1],long).replace(/[^a-z0-9]/g,'')===label)return 'part';
+   const words=fold(full.replace(/\(.*?\)/g,' ').replace(LEGAL_FORM,''),long).split(/[^a-z0-9]+/).filter(Boolean);
+   // The site's name may be only the first part of the company's name (danpro for "Danpro Steel Construction A/S"):
+   // then a read page of the site has to print the company's name too, and a single first word must be at least six
+   // characters ("byg" is nobody's name). A holding or sister firm the site never names stays refused.
+   let joined='',used=0;
+   for(const word of words){joined+=word;used++;if(joined===label)return used===words.length?'whole':used>1||label.length>=6?'part':false;if(joined.length>label.length)break;}
+  }
+  return false;
+ }
  function namedOnOwnPage(quote,name){
   if(namedIdentity(quote,name))return true;
   const full=clean(name,180),bare=full.replace(LEGAL_FORM,'').trim();
@@ -315,7 +337,10 @@
   const identity=sourceProof(pages,raw.identity),location=attributed(raw.location),commercial=attributed(raw.commercialFit);
   if(!identity)return refuse('identity_'+proofGap(pages,raw.identity));
   if(domain(identity.url)!==host)return refuse('identity_other_domain');
-  if(!namedOnOwnPage(identity.quote,company))return refuse('identity_not_named');
+  if(!namedOnOwnPage(identity.quote,company)){
+   const tie=ownDomainName(host,company);
+   if(!tie||tie==='part'&&!pages.some(p=>domain(p.url)===host&&namedOnOwnPage(String(p.text||''),company)))return refuse('identity_not_named');
+  }
   if(!location)return refuse('location_'+proofGap(pages,raw.location));
   if(!c.markets.includes(raw.location?.market))return refuse('market_not_selected');
   if(!clean(raw.location?.label))return refuse('location_label_missing');
