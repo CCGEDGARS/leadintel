@@ -4379,6 +4379,12 @@
         }
         if(value.replace(/\D/g,'').length<=15)route('phone',value,provenance.kind==='company_publication'?'press':'company_contact',body.slice(Math.max(0,match.index-100),match.index+180));
       }
+      // A company's own line printed in national form: the switchboard extension, or the page's only labelled number.
+      if(provenance.kind!=='company_publication'){
+        const national=[...body.matchAll(/(?:^|\n)[^\S\n]*(?:\*\*)?(?:(Tel(?:efon)?|Tlf|Fon|Phone|Zentrale)\.?[^\S\n]*:?[^\S\n]*)?((?:00\d{2} ?(?:\(0\) ?)?|0)\d[\d ()\/\u00a0-]{5,20}\d)(?:\*\*)?[^\S\n]*(?=\n|$)/gi)].filter(match=>{const digits=match[2].replace(/\D/g,'');return digits.length>=7&&digits.length<=15;});
+        const labelled=new Set(national.filter(match=>match[1]).map(match=>match[2].replace(/\D/g,'')));
+        for(const match of national)if(/-0$/.test(match[2])||match[1]&&labelled.size===1)route('phone',match[2],'company_contact',body.slice(Math.max(0,match.index-100),match.index+180));
+      }
       for(const link of companyContactLinks(row)){
         const u=new URL(link.url);
         if(provenance.kind!=='company_publication'&&(/(?:^|\.)typeform\.com$/.test(u.hostname)&&/^\/to\//.test(u.pathname)||u.hostname==='forms.monday.com'&&/^\/forms\//.test(u.pathname))){
