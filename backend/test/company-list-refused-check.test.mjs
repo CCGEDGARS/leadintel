@@ -34,6 +34,12 @@ test('a full answer the evidence check refuses is saved with the name of the che
  // 6 Dec 2026 (Codex review on #1203): the lead pool counts checked companies, so an assessment-stage gap names
  // the assessed company and its stage — it is a checked non-match, not a directory page and not a close call.
  assert.equal(refused.company,'Factory0 Holding');
+ // 23 Dec 2026: the refused answer keeps what it claimed, so a saved run can be graded again; the planner does not get it.
+ assert.equal(refused.claimed.company,'Factory0 Holding');
+ assert.equal(refused.claimed.identity.quote,'builds automated production equipment.');
+ assert.equal(new URL(refused.claimed.identity.url).hostname,'factory0.example');
+ assert.ok(JSON.stringify(refused.claimed).length<2500);
+ assert.ok(plans.every(p=>(p.gaps||[]).every(g=>!('claimed' in g)&&!('check' in g))),'planning requests carry neither field');
  assert.equal(refused.stage,'assessment');
  const later=plans.filter(p=>(p.gaps||[]).length);
  assert.ok(later.length,'a later planning request carries the reviews');
