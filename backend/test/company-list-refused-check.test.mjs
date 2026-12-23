@@ -75,3 +75,18 @@ for(const lanes of ['','8'])test('a company\'s own page answered as an empty lis
  assert.ok(state.results.some(r=>r.company==='Factory0'),'the company is assessed and kept on its own pages');
  assert.equal(state.reviews.find(r=>new URL(r.url).hostname==='factory0.example'&&r.answer),undefined);
 });
+
+test('a company\'s own page refused with a gap ("no prospect page was supplied") is assessed once more as that company\'s page',async t=>{
+ // Scout trial 2 (22 Dec 2026, ea978e76): 20 of 58 checks answered company:"" with a gap such as "No prospect company
+ // pages were supplied; the read pages are NCC's own website". ncc.dk and koncepthal.dk were never assessed.
+ const f=await setup(t),retries=[],base=profileServices({count:3});
+ f.env.COMPANY_LIST_TEST_SERVICES={...base,generate:async p=>{
+  const answer=await base.generate(p);
+  if(p.stage!=='assess'||answer.company!=='Factory0')return answer;
+  if(String(p.instructions).includes('These pages are not a list of companies')){retries.push(p);return answer;}
+  return {company:'',website:'',listed:[],gaps:['No prospect company pages were supplied; the read pages are Factory0\'s own website.']};
+ }};
+ const list=await finish(f,(await start(f)).id),state=stateOf(f,list.id);
+ assert.equal(retries.length,1,'one more assessment, once');
+ assert.ok(state.results.some(r=>r.company==='Factory0'),'the company is assessed and kept on its own pages');
+});

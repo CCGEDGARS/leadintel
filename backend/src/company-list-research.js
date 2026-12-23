@@ -144,7 +144,7 @@ const profilePlanning='Return {queries:[strings]}. Plan at most eight distinct s
 // lists of a trade association and a suppliers' directory were assessed as one company each and refused; seven of the
 // 25 companies a hand search had found are linked from those pages.
 const listedCompanies=' When the supplied page is not one company\'s own page but a list of several companies, such as a member list, a supplier directory or a register extract, return company:"" and website:"" and add listed:[{company,website}]: at most '+LISTED_PER_PAGE+' of the listed companies that could fit the selected profiles and markets, each name copied exactly as the page writes it, and website only when the page itself links that company\'s own site. Never return as listed the customers, partners or suppliers named on a company\'s own page. A company\'s own website (its home, about, services, expertise, projects, contact or careers pages) is never a list page, even when it names projects, subsidiaries, customers or partners: assess the company that owns the site.';
-const ownSitePage=' The previous answer named no company for these pages, listed none and gave no gap. These pages are not a list of companies: return the company whose own website they are, with its evidence, or the exact gaps that stop it.';
+const ownSitePage=' The previous answer named no company for these pages and listed none. These pages are not a list of companies and the company is not the seller: they are one company\'s own website. Return that company as the prospect, with its evidence, or the exact gaps that stop it.';
 // Structured target criteria are decided by business-register facts, not by the
 // model, so no prompt carries them or the register outcome: a live assessment that
 // saw "25-250 employees, register only" (20 Nov 2026) asked every company website
@@ -965,7 +965,17 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // An answer that names no company, lists none and gives no gap on an ordinary page is the list-page branch taken on
   // a company's own site. Run 7 (13 Dec 2026, dfde3f97): 29 refusals had this shape, aarsleff.com/about among them, so
   // Per Aarsleff was never assessed. Such a page is assessed once more as that company's own page.
-  const ownSiteMisread=(task,raw,check)=>check==='company_or_website_missing'&&raw.excluded!==true&&!task.ownSiteRetry&&!task.listed&&!clean(raw?.company,180)&&!(raw.gaps||[]).some(g=>clean(g))&&!(Array.isArray(raw.listed)&&raw.listed.length);
+  // Scout trial 2 (22 Dec 2026, ea978e76): 20 of 58 checks came back company:"" with a gap such as "no prospect company
+  // pages were supplied; the read pages are NCC's own website", so ncc.dk, koncepthal.dk, kgh.dk and eebyg.dk were never
+  // assessed. When every read page is on one website and the gap says the pages are a company's own site rather than
+  // a prospect, it is the same misreading. A gap about missing evidence on such a page is left alone.
+  const oneSite=pages=>{const hosts=new Set((pages||[]).map(page=>M.domain(page?.url)).filter(Boolean));return hosts.size===1;};
+  const ownSiteGap=/\bown (?:web)?site|first-party|no (?:prospect|company-specific)\b|not a prospect|reference customer|non-seller|assessment (?:was )?not returned/i;
+  const ownSiteMisread=(task,raw,check,pages)=>{
+   if(check!=='company_or_website_missing'||raw.excluded===true||task.ownSiteRetry||task.listed||clean(raw?.company,180)||(Array.isArray(raw.listed)&&raw.listed.length))return false;
+   const gaps=(raw.gaps||[]).map(g=>clean(g)).filter(Boolean);
+   return !gaps.length||oneSite(pages)&&gaps.some(g=>ownSiteGap.test(g));
+  };
   const refusedAssessment=(task,raw,pages,check)=>{
    const list=check==='company_or_website_missing'&&raw.excluded!==true?queueListed(task,raw,pages):0;
    if(list){finishTask(task,'This page lists companies; '+list.queued+' of the '+list.named+' it names are queued for their own check.','resolved','listed_companies');return;}
@@ -1135,7 +1145,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     }else{
      const instructions=profileAssessment+listedCompanies+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:'');
      let raw=await laneAsk(lane,{stage:'assess',criteria:modelCriteria(criteria),pages,instructions},task),result=M.assess(raw,criteria,pages);
-     if(!result&&ownSiteMisread(task,raw,M.refusedCheck(raw,criteria,pages))){
+     if(!result&&ownSiteMisread(task,raw,M.refusedCheck(raw,criteria,pages),pages)){
       task.ownSiteRetry=true;
       raw=await laneAsk(lane,{stage:'assess',criteria:modelCriteria(criteria),pages,instructions:instructions+ownSitePage},task);result=M.assess(raw,criteria,pages);
      }
@@ -1369,7 +1379,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       }else{
        const instructions=profilePolicy?profileAssessment+listedCompanies+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:''):assessmentInstructions+tradeInstructions;
        let raw=await generate({stage:'assess',criteria:modelCriteria(criteria),pages,instructions}),match=M.assess(raw,profilePolicy?criteria:{...criteria,mode:'any'},pages);
-       if(!match&&profilePolicy&&ownSiteMisread(task,raw,M.refusedCheck(raw,criteria,pages))){
+       if(!match&&profilePolicy&&ownSiteMisread(task,raw,M.refusedCheck(raw,criteria,pages),pages)){
         task.ownSiteRetry=true;
         raw=await generate({stage:'assess',criteria:modelCriteria(criteria),pages,instructions:instructions+ownSitePage});match=M.assess(raw,criteria,pages);
        }
