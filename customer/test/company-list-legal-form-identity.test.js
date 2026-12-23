@@ -23,7 +23,10 @@ test('the quote must still hold the whole name, and only the legal form may be m
  assert.equal(M.assess(answer('Eksempel Industries Holding A/S'),config(),[page],now),null,'a longer name');
  assert.equal(M.assess(answer('Eksempel A/S'),config(),[{...page,text:page.text.replaceAll('Eksempel Industries','Eksempelindustrier')}],now),null,'the name only as part of a word');
  assert.equal(M.assess(answer('A/S'),config(),[page],now),null,'a legal form is no name');
- assert.equal(M.assess(answer('Eksempel Industries A/S',{identity:{url,quote:'We produce complex steel structures.'}}),config(),[page],now),null,'a line that does not name the company');
+ // 23 Dec 2026: on a website named like the company (eksempel-industries for "Eksempel Industries A/S") a real line
+ // of the site identifies it without repeating the name; see identity-own-domain.test.js. Another company does not pass.
+ assert.ok(M.assess(answer('Eksempel Industries A/S',{identity:{url,quote:'We produce complex steel structures.'}}),config(),[page],now),'a real line on the website named like the company');
+ assert.equal(M.assess(answer('Andet Firma A/S',{identity:{url,quote:'We produce complex steel structures.'}}),config(),[page],now),null,'a line that does not name the company');
 });
 
 test('on another site the quote still has to name the company as the answer names it',()=>{
