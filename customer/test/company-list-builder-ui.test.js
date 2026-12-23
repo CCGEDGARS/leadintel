@@ -137,3 +137,12 @@ test('optional settings start folded under one line that states what they will d
  h.change('budget','');h.change('preset','20');
  assert.equal(h.find('#cl-more-summary').textContent,'Runs toward 20');
 });
+
+// Owner request, 23 Dec 2026: the list form offers how strong a match to keep: 60, 70 or 80, default 80.
+test('the build form offers a minimum match of 60, 70 or 80 and defaults to 80',()=>{
+ const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'..','company-lists-ui.js'),'utf8');
+ const select=source.match(/<select name="minimumScore"[^>]*>(.*?)<\/select>/s);
+ assert.ok(select,'the choice is on the form');
+ assert.deepEqual([...select[1].matchAll(/<option value="(\d+)"( selected)?>/g)].map(m=>[Number(m[1]),Boolean(m[2])]),[[80,true],[70,false],[60,false]]);
+ assert.match(source,/minimumScore:\[60,70\]\.includes\(Number\(data\.get\('minimumScore'\)\)\)\?Number\(data\.get\('minimumScore'\)\):80/,'anything else is sent as 80');
+});

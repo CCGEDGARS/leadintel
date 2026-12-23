@@ -165,7 +165,11 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  const options=trusted?.options||await companyListOptions(env,workspaceId);
  if(!trusted&&Object.hasOwn(raw,'profileIds')&&raw.contextFingerprint!==options.contextFingerprint)throw fail('Strategy profiles, signals or references changed. Reopen Build company list and review the current criteria.');
  if(!trusted&&options.profileConfigurationPresent&&!Object.hasOwn(raw,'profileIds'))throw fail('Reload Build company list to choose the active targeting profiles and buying signals.');
- const criteria=M.configuration(raw,options);if(raw.minimumScore===80)criteria.minimumScore=80;
+ const criteria=M.configuration(raw,options);
+ // Owner request, 23 Dec 2026: the user picks how strong a match the list keeps: 60, 70 or 80 out of 100.
+ // 80 is the strongest choice and the form's default, so a list started as before behaves as before. Every
+ // company keeps its real score; one under 80 is shown as a weaker match, never as a strong fit.
+ if([60,70,80].includes(raw.minimumScore))criteria.minimumScore=raw.minimumScore;
  // The second search index is asked for one list at a time, by the workspace owner, until its storage terms are settled.
  if(!trusted&&raw.secondIndex==='brave'&&user?.role==='owner')criteria.secondIndex='brave';
  if(trusted?.taskId)criteria.taskId=trusted.taskId;
