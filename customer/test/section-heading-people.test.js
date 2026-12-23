@@ -48,3 +48,15 @@ test('a link or heading whose first part is no person stays as it was',()=>{
  const page=['###### Stål og Montage  Indkøbschef søges','','[Ledige Stillinger\\','\\','Produktionschef]('+staffUrl+'job/)','','[job@musterwerk.example](mailto:job@musterwerk.example)'].join('\n');
  assert.deepEqual(staff(page),[]);
 });
+
+// Two more Danish staff page layouts read on 23 Dec 2026 (fictional people).
+test('a bold role above a plain name with the person\'s own phone link below is one person; two bold lines are one title',()=>{
+ const card=(roles,name,phone,mail)=>[...roles.flatMap(role=>['**'+role+'**','']),name,'','[Mobil: '+phone+'](tel:+45'+phone.replace(/ /g,'')+')','','[Mail: '+mail+'@musterwerk.example](mailto:'+mail+'@musterwerk.example)',''];
+ const page=['# Kontakt os','','### PRODUKTION','',...card(['Produktionschef'],'Karl Berg','28 00 43 85','kb'),...card(['Værkfører'],'Malte Klintberg','40 00 90 73','mk'),'### LEDELSE','',...card(['Adm. Direktør','Bestyrelsesmedlem'],'Jonas Holm','40 00 66 01','jh'),...card(['Bygningskonstruktør','& kvalitetssikring'],'Mia Krogh','93 00 23 88','mik'),...card(['Åbningstider'],'Mandag Fredag','75 00 00 00','info')].join('\n');
+ assert.deepEqual(staff(page),[['Karl Berg','Produktionschef','28 00 43 85'],['Malte Klintberg','Værkfører','40 00 90 73'],['Jonas Holm','Adm. Direktør · Bestyrelsesmedlem','40 00 66 01'],['Mia Krogh','Bygningskonstruktør & kvalitetssikring','93 00 23 88']]);
+});
+test('a phone printed as a list item whose link carries a title is the person\'s number',()=>{
+ const card=(name,role,mail,phone)=>['### '+name,'',role,'','Musterwerk','','- ['+mail+'@musterwerk.example](mailto:'+mail+'@musterwerk.example "'+mail+'@musterwerk.example")','','- ['+phone+'](tel:+45'+phone.replace(/ /g,'')+' "'+phone+'")','',''];
+ const page=['# Medarbejdere','',...card('Nora Lindqvist','Direktør','nl','23 00 19 59'),...card('Tobias Wikander','Projektleder','tw','21 00 10 80')].join('\n');
+ assert.deepEqual(staff(page),[['Nora Lindqvist','Direktør','23 00 19 59'],['Tobias Wikander','Projektleder','21 00 10 80']]);
+});
