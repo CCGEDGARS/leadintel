@@ -28,3 +28,15 @@ test('a junior title, a sentence and a long line are still not a role',()=>{
 test('the person next to the new title is read as before',()=>{
   assert.deepEqual(people(card('Talousjohtaja')).filter(person=>person.name==='Bo Testsen').map(person=>person.title),['Produktionschef']);
 });
+
+// Replay of saved pages, 23 Dec 2026 (DENA Stahlform): the newly read data protection officer stood before the quality
+// assurance contact in page order and took his place among the ten kept people of an industrial seller.
+test('staff of a function the profile does not ask for go last among people without a matched role',()=>{
+  const industrial={decisionMakers:'Executive leadership; Procurement Director; Production Manager; Project Manager; Technical Manager'};
+  const rows=[['Sandra Kötter','Managementbeauftragte / Datenschutzbeauftragte'],['Dirk Dennig','Qualitätssicherung'],['Tom Berger','Einkauf'],['Max Braun','Geschäftsführer']];
+  const markdown='# Team\n\n'+rows.map(([name,title],index)=>'### '+name+'\n\n'+title+'\n\nTel: +49 961 1234 '+(10+index)+'\n').join('\n');
+  const order=profile=>D.retainBuyerIdentities(D.mergeBuyerPool([],D.discoverCompanyContacts([{url:'https://acme.example/team',markdown,sourceRead:true}],candidate,[]),profile),profile,candidate).map(person=>person.name);
+  assert.deepEqual(order(industrial),['Max Braun','Tom Berger','Dirk Dennig','Sandra Kötter']);
+  const services={decisionMakers:'General Counsel; Head of Compliance'},kept=order(services);
+  assert.ok(kept.indexOf('Sandra Kötter')<kept.indexOf('Dirk Dennig'),kept.join(';'));
+});

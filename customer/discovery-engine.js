@@ -2898,7 +2898,11 @@
     const relevant=selectDecisionMakers(known,profile,20),rest=known.filter(person=>!relevant.some(row=>buyerIdentity(row)===buyerIdentity(person)));
     // A buying role on the company's own page ranks with the managers: "Operativer Einkauf" and "Leitung
     // Materialwirtschaft" fell behind quality and sales staff in page order at DENA Stahlform (live 22 Dec 2026).
-    const restRank=person=>(managementTitle(person.title)||/einkauf|einkäufer|beschaffung|materialwirtschaft|purchas|procure|indkøb|inköp/i.test(clean(person.title))?0:2)+(companyIdentityDomain(person.publicNameUrl)&&companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain)?0:1);
+    // Staff of a function the profile does not ask for go last among the people without a matched role: once the reader
+    // took "Managementbeauftragte / Datenschutzbeauftragte" at DENA Stahlform, page order put her ahead of the quality
+    // assurance contact and he lost the tenth place (replay of saved pages, 23 Dec 2026). Managers keep their place.
+    const askedRoles=buyerSelectionRoles(profile),unaskedFunction=title=>{const families=Object.keys(FUNCTION_FAMILY_ROLES).filter(family=>LOCAL_TITLE_PATTERNS[family].test(clean(title)));return families.length>0&&!families.some(family=>askedRoles.some(role=>FUNCTION_FAMILY_ROLES[family].test(role)||LOCAL_TITLE_PATTERNS[family].test(role)));};
+    const restRank=person=>{const lead=managementTitle(person.title)||/einkauf|einkäufer|beschaffung|materialwirtschaft|purchas|procure|indkøb|inköp/i.test(clean(person.title));return (lead?0:2)+(companyIdentityDomain(person.publicNameUrl)&&companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain)?0:1)+(!lead&&unaskedFunction(person.title)?4:0);};
     const ordered=[...relevant,...rest.map((person,index)=>({person,index})).sort((a,b)=>restRank(a.person)-restRank(b.person)||a.index-b.index).map(row=>row.person)];
     return [...ranked,...ordered.filter(person=>!ids.has(buyerIdentity(person)))].slice(0,10).map(person=>{
       const previous=pool.filter(row=>clean(row.id)&&String(row.id)===String(person.id)&&buyerIdentity(row)===buyerIdentity(person)&&clean(row.organization)===clean(person.organization));
