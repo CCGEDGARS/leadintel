@@ -268,7 +268,7 @@
   // Who the seller wants to reach in this project. The user's own choice (Setup, Project brief) decides; only when
   // none was made is it read from English words in the profile text, as before the setting existed.
   const SALES_ROUTES=Object.freeze(['direct','partners','both']);
-  const PARTNER_KINDS=Object.freeze({distributor:'Importer or distributor',wholesaler:'Wholesaler',dealer:'Dealer or reseller',retail:'Retail chain',agent:'Sales agent',private_label:'Private label buyer',installer:'Installer or service partner'});
+  const PARTNER_KINDS=Object.freeze({distributor:'Importer or distributor',wholesaler:'Wholesaler',dealer:'Dealer or reseller',retail:'Retail chain',agent:'Sales agent or representative',private_label:'Private label buyer',installer:'Installer or service partner',specifier:'Specifier (architect, developer, consultant)'});
   function salesRouteSetting(input={}){
     const route=SALES_ROUTES.includes(input.salesRoute)?input.salesRoute:'';
     if(!route)return {};

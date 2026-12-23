@@ -23,7 +23,7 @@ test('only known routes and partner kinds are kept',()=>{
   assert.deepEqual(M.salesRouteSetting({salesRoute:'everyone',partnerKinds:['dealer']}),{});
   assert.deepEqual(M.salesRouteSetting({salesRoute:'partners',partnerKinds:['dealer','dealer','franchise','agent']}),{salesRoute:'partners',partnerKinds:['dealer','agent']});
   assert.deepEqual(M.salesRouteSetting({salesRoute:'direct',partnerKinds:['dealer']}),{salesRoute:'direct'});
-  assert.deepEqual(Object.keys(M.PARTNER_KINDS),['distributor','wholesaler','dealer','retail','agent','private_label','installer']);
+  assert.deepEqual(Object.keys(M.PARTNER_KINDS),['distributor','wholesaler','dealer','retail','agent','private_label','installer','specifier']);
 });
 
 test('the choice survives a reload and reaches the working profile',()=>{
