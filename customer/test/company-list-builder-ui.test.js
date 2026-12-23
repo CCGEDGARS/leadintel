@@ -137,3 +137,14 @@ test('optional settings start folded under one line that states what they will d
  h.change('budget','');h.change('preset','20');
  assert.equal(h.find('#cl-more-summary').textContent,'Runs toward 20');
 });
+
+test('a repeat list says how many companies were left out because earlier lists hold them',async t=>{
+ const h=setup(t,()=>{const l=list();l.progress.knownLeftOut=12;return {list:l};});
+ await h.click('new');await h.click('find');
+ const note=h.find('.cl-known-left-out');
+ assert.ok(note,'the left-out count is shown on the list');
+ assert.match(note.textContent,/^12 companies were left out because they are already in your earlier lists\./);
+ const plain=setup(t,()=>({list:list()}));
+ await plain.click('new');await plain.click('find');
+ assert.equal(plain.find('.cl-known-left-out'),null,'a list that left nothing out shows no note');
+});
