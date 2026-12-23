@@ -745,7 +745,9 @@
     card=card.replace(/^\*{0,2}[ \t]+([^\]\n]*?)[ \t]+(\+?\d[\d \u00a0]{6,18}\d)\]\([^)\s]*\)/u,(all,role,phone)=>`\n${role}\n${phone}`);
     // A card is the name, its title and contact lines. The number must stand on a line of its own (optionally with the
     // card's address) within the first four lines; prose ("For interviews, contact the press office on …") never counts.
-    const lines=card.replace(/^\*{0,2}\]\([^)\s]*\)/,'').split(/\r?\n/).map(line=>clean(line.replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_]/g,''))).filter(Boolean).slice(0,4);
+    const lines=card.replace(/^\*{0,2}\]\([^)\s]*\)/,'').split(/\r?\n/).map(line=>clean(line.replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_]/g,''))).filter(Boolean).slice(0,4)
+      // Two labelled numbers on one line ("Tel: 08-684 … mobil: 070-…", a Swedish contact page read 23 Dec 2026) are two number lines.
+      .flatMap(line=>line.split(/\s+(?=(?:tel(?:efon)?|tlf|phone|mobil|mob|direkte|direct)\.?\s*:\s*\+?\d)/i));
     const contactLine=/^(?:(?:tel(?:efon)?|tlf|phone|mobil|mob|direkte|direct|[tm])\.?\s*:?\s*)?\+?\d[\d ().\u00a0\u2013-]{6,24}\d(?:\s+[\w.%+-]+@[\w.-]+\.[a-z]{2,})?$/i;
     const printed=lines.some(line=>contactLine.test(line)&&(()=>{const found=line.replace(/[\w.%+-]+@[\w.-]+\.[a-z]{2,}/gi,'').replace(/\D/g,'');return found===digits||found.endsWith(digits)||digits.endsWith(found)&&found.length>=8;})());
     if(!printed)return null;

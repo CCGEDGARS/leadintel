@@ -21,3 +21,14 @@ test('a heading that is no role gives no title',()=>{
  const page=['## **Öppettider**','','**Nora Lindqvist**','','Tel: [08-555 010 15](tel:08-555 010 15)','','**Tobias Wikander**','','Tel: [08-555 010 26](tel:08-555 010 26)'].join('\n');
  assert.deepEqual(read('https://www.musterwerk.example/kontakt/',page),[]);
 });
+
+test('a card line with a landline and a mobile, each labelled, keeps the person\'s number',()=>{
+ const page=['## **Affärschef**','','**Nora Lindqvist**','','Tel: [08-555 010 15](tel:08-555 010 15) mobil: [070-555 01 93](tel:070-555 01 93)','','**Tobias Wikander**','','Tel.: [08-555 010 26](tel:08-555 010 26) Mobil: [0739 555 011](tel:0739 555 011)'].join('\n');
+ const people=D.discoverCompanyContacts([{url:'https://www.musterwerk.example/kontakt/',markdown:page,sourceRead:true}],candidate,[]);
+ assert.deepEqual(people.map(person=>[person.name,person.publicPhone]),[['Nora Lindqvist','08-555 010 15'],['Tobias Wikander','08-555 010 26']]);
+});
+test('prose that mentions a number after a label word is still no number line',()=>{
+ const page=['## **Affärschef**','','**Nora Lindqvist**','','Ring gärna växeln, numret är 08-555 010 00, så hjälper vi dig vidare.','','e-post: [nora@musterwerk.example](mailto:nora@musterwerk.example)'].join('\n');
+ const people=D.discoverCompanyContacts([{url:'https://www.musterwerk.example/kontakt/',markdown:page,sourceRead:true}],candidate,[]);
+ assert.deepEqual(people.map(person=>[person.name,person.publicPhone||'']),[['Nora Lindqvist','']]);
+});
