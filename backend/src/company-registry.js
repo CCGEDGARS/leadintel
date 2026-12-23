@@ -148,11 +148,13 @@ export async function discoverRegisterCompanies({market,text,size=30}={},{fetch=
    Origin:new URL(url).origin,Referer:new URL('/soegeresultater',url).href,'X-Requested-With':'XMLHttpRequest',...(cookie?{Cookie:cookie}:{})},body:discoveryBody(term),signal:bounded});
   response=await search('');
   if([401,403,419].includes(response.status)){const cookie=await registerSessionCookie(url,fetch,bounded);if(cookie)response=await search(cookie);}
- }catch(cause){if(signal?.aborted)throw signal.reason;return {status:'unavailable',registry:'DK-CVR'};}
- if(!response.ok)return {status:'unavailable',registry:'DK-CVR'};
- let payload;try{payload=await response.json();}catch{return {status:'unavailable',registry:'DK-CVR'};}
+ }catch(cause){if(signal?.aborted)throw signal.reason;return {status:'unavailable',registry:'DK-CVR',reason:cause?.name==='TimeoutError'?'no answer in time':'connection failed'};}
+ // The reason travels with the outcome so a refusal is named on screen, never guessed (22 Dec 2026: the live register
+ // still refused the Worker after the contract fix, and nothing said how).
+ if(!response.ok)return {status:'unavailable',registry:'DK-CVR',reason:'HTTP '+response.status};
+ let payload;try{payload=await response.json();}catch{return {status:'unavailable',registry:'DK-CVR',reason:'not JSON ('+String(response.headers.get('content-type')||'no type').split(';')[0].slice(0,40)+')'};}
  const list=[payload?.enheder,payload?.enhedsliste,payload?.hits,payload?.virksomheder,payload?.soegeresultater,Array.isArray(payload)?payload:null].find(Array.isArray);
- if(!list)return {status:'unavailable',registry:'DK-CVR'};
+ if(!list)return {status:'unavailable',registry:'DK-CVR',reason:'unexpected answer'};
  // The register's own total is the "approximate picture of the niche" the owner asked for on 3 Dec 2026.
  const totalRaw=[payload?.virksomhedTotal,payload?.antalResultater,payload?.total,payload?.totalHits,payload?.hitsTotal,payload?.antal].map(Number).find(n=>Number.isFinite(n)&&n>=0);
  const rows=[],seen=new Set();

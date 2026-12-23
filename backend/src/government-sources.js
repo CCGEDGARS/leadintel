@@ -79,7 +79,7 @@ async function register(market,keyword,options){
  if(found.status==='found')return {...base,status:'checked',count:found.total,scope:'active companies matching "'+term+'"',summary:found.total+' active companies match "'+term+'".',
   examples:found.rows.slice(0,5).map(row=>({id:row.cvr,title:row.name}))};
  if(found.status==='zero_results')return {...base,status:'no_record',count:0,scope:'active companies matching "'+term+'"',summary:'No active company matches "'+term+'".'};
- return {...base,status:'unreachable',summary:'The register did not give a usable answer.'};
+ return {...base,status:'unreachable',summary:'The register did not give a usable answer'+(found?.reason?' ('+String(found.reason).slice(0,60)+')':'')+'.'};
 }
 
 export async function governmentSources({market,industries,keyword,cpv}={},{fetch=globalThis.fetch,signal,now=Date.now(),urls={}}={}){
