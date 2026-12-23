@@ -239,7 +239,7 @@ function fresh(radar=false){return {name:'',enabled:false,frequency:'daily',rese
 // page and switches it on here. Court cases stay alerts for review; no message is prepared from them.
 function prefilled(setup){
  if(!['owner','researcher'].includes(role)){say('Only the workspace owner or a researcher can add a monitor.');return;}
- const pages=setup.pages.slice(0,20),existing=monitors.find(m=>(m.workflow?.purpose||'')===setup.purpose&&pages.every(page=>(m.customSources||[]).includes(page)));
+ const pages=setup.pages.slice(0,20),existing=monitors.find(m=>!m.archived&&(m.workflow?.purpose||'')===setup.purpose&&pages.every(page=>(m.customSources||[]).includes(page)));
  if(existing){editor(JSON.parse(JSON.stringify(existing)));say(pages.length?'A monitor for these pages already exists. Review it below.':'You already have a monitor of this kind. Review it below.');return;}
  const radar=setup.purpose!=='court',draft=fresh(radar),defaults=model().normalizeWorkflow({purpose:setup.purpose});
  draft.name=model().PURPOSES[setup.purpose];draft.customSources=pages;

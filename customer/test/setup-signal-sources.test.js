@@ -105,3 +105,12 @@ test('a kind chosen in question 6 opens an empty paused draft, or the monitor of
     assert.match(g.d.querySelector('[data-mm-notice]').textContent,/already have a monitor of this kind/);
   }finally{g.dom.window.close();}
 });
+
+test('an archived monitor of the kind is never reopened from question 6',async()=>{
+  const f=manager('owner',[{id:'MN-8',name:'Old court list',archived:true,enabled:false,frequency:'daily',researchDepth:'quick',minimumScore:70,customSources:[court],workflow:{version:1,purpose:'court',readMode:'page',queryTerms:[],excludeTerms:[],nextAction:'case_review',messageMode:'alerts',templateId:'',dailyLimit:5},revision:3}]);
+  try{
+    await f.w.LeadIntelMonitoringManager.open({purpose:'court',pages:[]});await tick();
+    assert.equal(f.d.querySelector('h2').textContent,'Add monitor');
+    assert.equal(f.d.querySelector('[name="customSources"]').value,'');
+  }finally{f.dom.window.close();}
+});
