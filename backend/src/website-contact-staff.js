@@ -156,6 +156,68 @@ export function mergePublishedStaff(candidate,staff,profile){
  candidate.buyerDiscovery={...discovery,officialStaffRoster:staff.roster,pool};
  candidate.people=D.retainBuyerIdentities(pool,profile,candidate).slice(0,10);
 }
+// German contact pages (Walter Stahlbau, 22 Dec 2026) publish people as a bold function label and a salutation:
+// "**Einkauf:**" over "Frau Heike Lorenzat", or "**Geschäftsführer:** Herr Paul Walter" on one line. The salutation
+// marks a person; the label is the function the company itself gives them. Only the company's own pages count.
+const SALUTATION=/^(?:Herr|Frau|Hr\.|Fr\.)\s+(?:(?:Dr|Prof|Dipl)\.?(?:-[\p{L}]+\.?)?\s+)*(\p{Lu}[\p{L}’'-]+(?:\s+\p{Lu}[\p{L}’'-]+){1,3})\s*$/u;
+export function labelledSalutationContacts(page,input){
+ if(page.sourceRead!==true||D.canonicalDomain(page.url)!==input.domain)return [];
+ const lines=String(page.markdown||'').split(/\r?\n/).map(line=>clean(line)).filter(Boolean),found=[],people=[],seen=new Map();
+ const label=line=>line.match(/^\*\*([^*:\n]{2,80}):\*\*\s*(.*)$/u)||line.match(/^\*\*([^*:\n]{2,80})\*\*:\s*(.*)$/u);
+ // A page can list a parent or sister company's people too ("## Muttergesellschaft: Holding GmbH"). The latest heading
+ // or bold line that names a legal entity sets whose people follow; another entity's people are not this company's.
+ const core=value=>clean(value).toLowerCase().replace(/^[^:]*:/,' ').replace(/(?:^|\s)(?:gmbh|mbh|ag|kg|co\.?|ug|ohg|gbr|e\.k\.|&)(?=\s|$)/gu,' ').replace(/[^\p{L}\p{N} ]/gu,' ').split(/\s+/).filter(word=>word.length>1);
+ const sameCompany=(a,b)=>{const x=core(a),y=core(b);return Boolean(x.length&&y.length)&&(x.every(word=>y.includes(word))||y.every(word=>x.includes(word)));};
+ const entity=/(?:^|\s)(?:gmbh|mbh|ag|kg|ug|ohg|gbr|e\.k\.)(?:\s*&\s*co\.?\s*kg)?\.?\s*$/iu;
+ // A section about the past (former management, history, obituaries) names people who no longer hold the
+ // function; a label there must not make them current buyers, and the label alone would drop the "former".
+ const past=/\b(?:ehemalig\w*|früher\w*|vormalig\w*|bisherig\w*|historie|geschichte|chronik|nachruf|in memoriam|former|previous|past|history|tidligere|forhenværende|historik)\b|†/iu;
+ let employer='',historical=false;
+ for(let i=0;i<lines.length;i++){
+  const heading=lines[i].match(/^#{1,6}\s+(.+)$/u)?.[1]||lines[i].match(/^\*\*([^*]{3,120})\*\*$/u)?.[1]||'';
+  if(/^#{1,6}\s/.test(lines[i])){employer='';historical=past.test(heading);}
+  if(heading&&entity.test(clean(heading.replace(/\*\*/g,''))))employer=clean(heading.replace(/\*\*/g,''));
+  const head=label(lines[i]);if(!head)continue;
+  if(historical||past.test(head[1])||employer&&!sameCompany(employer,input.company))continue;
+  const title=clean(head[1]);
+  const rest=clean(head[2].replace(/\*\*/g,''))||(lines[i+1]&&!label(lines[i+1])?clean(lines[i+1].replace(/\*\*/g,'')):'');
+  const name=rest.match(SALUTATION)?.[1];
+  if(!name||!title||/^(?:ansprechpartner(?:in)?|kontakt|adresse|anschrift|telefon|tel|fax|e-?mail|öffnungszeiten|geschäftszeiten)$/iu.test(title))continue;
+  const person={name,publicName:name,title,organization:input.company,publicNameUrl:page.url,identitySource:'public',identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff'};
+  if(!D.hasFullBuyerName(name)||!D.isIndependentContactPerson(person))continue;
+  // One person under several functions keeps every published function, so page order never hides a manager.
+  const earlier=seen.get(name.toLowerCase());
+  if(earlier){if(!earlier.title.toLowerCase().split(' / ').includes(title.toLowerCase()))earlier.title+=' / '+title;continue;}
+  seen.set(name.toLowerCase(),person);people.push(person);
+ }
+ for(const person of people)found.push(D.matchPublicBuyerDetails([person],[page],input.domain,input.company)[0]||person);
+ return found;
+}
+export function listedContactCards(page,input){
+ // German hold-out, 23 Dec 2026: BSH publishes its people as one bulleted card each,
+ // "- Name (degree)" / "- Function" / "- phone" / "- email", so its buyer ("Prokurist | Einkauf / Controlling")
+ // and its production heads were never read. A card counts only on the company's own read page, with the
+ // name first, a plain function second and a published phone or company email of its own after them.
+ if(page.sourceRead!==true||D.canonicalDomain(page.url)!==input.domain)return [];
+ const found=[],seen=new Set();
+ const blocks=String(page.markdown||'').split(/\n[ \t]*\n/).map(block=>block.split(/\r?\n/).map(line=>line.trim()));
+ for(const block of blocks){
+  if(block.length<3||block.length>8||!block.every(line=>/^[-*•]\s+\S/.test(line)))continue;
+  const items=block.map(line=>clean(line.replace(/^[-*•]\s+/,'').replace(/\\\|/g,'|')));
+  const name=items[0].replace(/\s*\([^)]{1,40}\)\s*$/,'').trim(),title=items[1];
+  if(/[\[\]()@:\d]/.test(name)||!/^\p{Lu}[\p{L}’'.-]+(?:\s+\p{Lu}[\p{L}’'.-]+){1,3}$/u.test(name))continue;
+  if(title.length>100||/[\[\]@\d]|https?:/i.test(title)||/\b(?:ehemalig\w*|former|previous|retired)\b/iu.test(title))continue;
+  const rest=items.slice(2).join(' ');
+  const phone=/(?:^|\s)\+?\d[\d ()\/-]{5,22}\d(?:\s|$)/.test(' '+rest+' ');
+  const ownEmail=(rest.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi)||[]).some(email=>email.toLowerCase().endsWith('@'+input.domain));
+  if(!phone&&!ownEmail)continue;
+  const person={name,publicName:name,title,organization:input.company,publicNameUrl:page.url,identitySource:'public',identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff'};
+  if(!D.hasFullBuyerName(name)||!D.isIndependentContactPerson(person)||seen.has(name.toLowerCase()))continue;
+  seen.add(name.toLowerCase());
+  found.push(D.matchPublicBuyerDetails([person],[page],input.domain,input.company)[0]||person);
+ }
+ return found;
+}
 export function websiteStaffCards(page,input,{includePartial=false}={}){
  // Role words include Danish, Norwegian and Swedish titles as published:
  // Indkøbschef, Innkjøpssjef, Daglig leder, Inköpschef, Værkfører.
@@ -181,6 +243,6 @@ export function websiteStaffCards(page,input,{includePartial=false}={}){
   if(!named&&!staffPage)continue;
   found.push(D.matchPublicBuyerDetails([person],[page],input.domain,input.company)[0]);
  }
- return [...found,...nestedStaffCards(page,input)];
+ return [...found,...nestedStaffCards(page,input),...labelledSalutationContacts(page,input),...listedContactCards(page,input)];
 }
 export function websiteOfficialStaff(page,input){if(page.sourceRead!==true||D.canonicalDomain(page.url)!==input.domain)return [];return websiteSourceChunks(page).flatMap(chunk=>[...D.discoverCompanyContacts([chunk],{company:input.company,domain:input.domain},[]),...websiteStaffCards(chunk,input)]);}
