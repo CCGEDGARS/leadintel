@@ -44,3 +44,20 @@ test('other markets are unsupported and CPV input is bounded',async()=>{
  assert.equal((await governmentSources({market:'Germany'},{fetch:async()=>{throw Error('no');}})).status,'unsupported');
  assert.deepEqual(cpvDivisions('45, 44,x,00,451'),['44','45']);
 });
+
+test('when the register refuses us, CVR is read through apicvr.dk, labelled so and counted as a lower bound',async()=>{
+ const names=Array.from({length:100},(_,i)=>({vat:10000000+i,name:'Stål '+i+' ApS',status:i<30?'NORMAL':'OPLØSTEFTERKONKURS',enddate:i<30?null:'2020-01-01',bankrupt:i>=30}));
+ const r=routes({'statbank':json(statbank),'datacvr':json({},403),'apicvr.dk/api/v1/search/company/st%C3%A5l':json(names),'ted.europa.eu':json({totalNoticeCount:1,notices:[]})});
+ const out=await governmentSources({market:'Denmark',industries:'25',keyword:'stål',cpv:'45'},{fetch:r.fetch,now});
+ const cvr=out.sources.find(s=>s.id==='cvr');
+ assert.equal(cvr.status,'checked');assert.equal(cvr.count,30);assert.equal(cvr.lowerBound,true);assert.equal(cvr.via,'apicvr.dk');
+ assert.match(cvr.name,/via apicvr\.dk/);assert.match(cvr.summary,/^At least 30 active companies have "stål" in their name \(CVR via apicvr\.dk; the register itself refused us \(HTTP 403\)\)\.$/);
+ assert.equal(cvr.checkedAt,'2026-12-22T20:00:00.000Z');assert.equal(cvr.examples.length,5);
+ assert.equal(r.calls.some(c=>/datacvr/.test(c.url)&&/apicvr/.test(c.url)),false);
+});
+test('when apicvr.dk does not answer either, CVR stays unreachable with both reasons and no figure',async()=>{
+ const r=routes({'statbank':json(statbank),'datacvr':json({},403),'apicvr.dk':json({},502),'ted.europa.eu':json({totalNoticeCount:1,notices:[]})});
+ const cvr=(await governmentSources({market:'Denmark',industries:'25',keyword:'stål',cpv:'45'},{fetch:r.fetch,now})).sources.find(s=>s.id==='cvr');
+ assert.equal(cvr.status,'unreachable');assert.equal(cvr.count,undefined);
+ assert.equal(cvr.summary,'The register did not give a usable answer (HTTP 403), and apicvr.dk did not either (HTTP 502).');
+});

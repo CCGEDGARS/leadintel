@@ -172,6 +172,35 @@ export async function discoverRegisterCompanies({market,text,size=30}={},{fetch=
  const total=Number.isFinite(totalRaw)?Math.max(totalRaw,rows.length):rows.length;
  return rows.length?{status:'found',registry:'DK-CVR',rows:rows.slice(0,Math.max(1,Math.min(50,size))),total}:{status:'zero_results',registry:'DK-CVR',total:Number.isFinite(totalRaw)?totalRaw:0};
 }
+// The register's own search refuses our cloud server (HTTP 403 from datacvr.virk.dk to the Worker, measured live on
+// 23 Dec 2026 after the contract fix and the cookie retry). Market research then reads CVR through apicvr.dk, the
+// third-party mirror the company facts already use; the block itself is never worked around. apicvr.dk searches
+// company NAMES only and returns at most 100 matches, so its count is a lower bound of the active firms whose name
+// carries the word, never the register's total for the trade.
+const DK_NAME_SEARCH_CAP=100;
+export async function searchRegisterByName({market,text}={},{fetch=globalThis.fetch,signal,now=Date.now(),baseUrl=DK_BASE}={}){
+ if(registryMarket(market)!=='DK')return {status:'unsupported'};
+ const term=String(text||'').replace(/[\/"\n]/g,' ').replace(/\s+/g,' ').trim().slice(0,120);
+ const via={via:'apicvr.dk',url:'https://apicvr.dk/',checkedAt:new Date(now).toISOString()};
+ if(!term)return {status:'zero_results',registry:'DK-CVR',...via};
+ let response;
+ try{
+  const timeout=AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  response=await fetch(baseUrl+'/search/company/'+encodeURIComponent(term),{headers:{Accept:'application/json','User-Agent':'LeadIntel market research'},signal:signal?AbortSignal.any([signal,timeout]):timeout});
+ }catch(cause){if(signal?.aborted)throw signal.reason;return {status:'unavailable',registry:'DK-CVR',...via,reason:cause?.name==='TimeoutError'?'no answer in time':'connection failed'};}
+ if(response.status===404)return {status:'zero_results',registry:'DK-CVR',...via,total:0};
+ if(!response.ok)return {status:'unavailable',registry:'DK-CVR',...via,reason:'HTTP '+response.status};
+ let list;try{list=await response.json();}catch{return {status:'unavailable',registry:'DK-CVR',...via,reason:'not JSON'};}
+ if(!Array.isArray(list))return {status:'unavailable',registry:'DK-CVR',...via,reason:'unexpected answer'};
+ const rows=[],seen=new Set();
+ for(const entity of list){
+  const cvr=String(entity?.vat??'').replace(/\D/g,''),name=String(entity?.name||'').replace(/\s+/g,' ').trim().slice(0,180);
+  if(!/^\d{8}$/.test(cvr)||!name||seen.has(cvr)||!isActive(entity))continue;
+  seen.add(cvr);rows.push({name,cvr});
+ }
+ const capped=list.length>=DK_NAME_SEARCH_CAP;
+ return rows.length?{status:'found',registry:'DK-CVR',...via,rows,total:rows.length,lowerBound:capped,matchedOn:'name'}:{status:'zero_results',registry:'DK-CVR',...via,total:0,lowerBound:capped,matchedOn:'name'};
+}
 // How a found entity was tied to the company: 'number' (a CVR number printed on its own pages), 'name+domain'
 // (its legal name plus the register's website or e-mail on the company's domain), 'name' (legal name only),
 // or '' (a domain-only or group match). A company whose country is not established needs one of the first two.

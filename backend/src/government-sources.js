@@ -16,7 +16,7 @@
 //   2. CVR (datacvr.virk.dk search): active companies the business register finds for the offer's trade word.
 //   3. TED (EU public procurement, api.ted.europa.eu): public contract notices with a Danish buyer in the offer's
 //      CPV divisions over the last 12 months. The Search API is public and needs no authentication.
-import {registryMarket,discoverRegisterCompanies} from './company-registry.js';
+import {registryMarket,discoverRegisterCompanies,searchRegisterByName} from './company-registry.js';
 import {marketSizeEstimate} from './market-size.js';
 
 const TED_SEARCH='https://api.ted.europa.eu/v3/notices/search';
@@ -79,7 +79,17 @@ async function register(market,keyword,options){
  if(found.status==='found')return {...base,status:'checked',count:found.total,scope:'active companies matching "'+term+'"',summary:found.total+' active companies match "'+term+'".',
   examples:found.rows.slice(0,5).map(row=>({id:row.cvr,title:row.name}))};
  if(found.status==='zero_results')return {...base,status:'no_record',count:0,scope:'active companies matching "'+term+'"',summary:'No active company matches "'+term+'".'};
- return {...base,status:'unreachable',summary:'The register did not give a usable answer'+(found?.reason?' ('+String(found.reason).slice(0,60)+')':'')+'.'};
+ // The register refuses our server: CVR is read through apicvr.dk instead and labelled so (coordinator decision,
+ // 23 Dec 2026). Its search matches names only, so the count is a lower bound, said as such.
+ const direct=found?.reason?' ('+String(found.reason).slice(0,60)+')':'';
+ let mirror;try{mirror=await searchRegisterByName({market,text:term},options);}catch(cause){if(options.signal?.aborted)throw cause;mirror={status:'unavailable'};}
+ const viaBase={...base,name:'CVR, the Danish business register (via apicvr.dk)',url:'https://apicvr.dk/',via:'apicvr.dk',directStatus:'unreachable'+direct,...(mirror.checkedAt?{checkedAt:mirror.checkedAt}:{})};
+ const scope='active companies with "'+term+'" in their name (apicvr.dk name search'+(mirror.lowerBound?', first 100 matches':'')+')';
+ if(mirror.status==='found')return {...viaBase,status:'checked',count:mirror.total,lowerBound:mirror.lowerBound===true,scope,
+  summary:(mirror.lowerBound?'At least ':'')+mirror.total+' active companies have "'+term+'" in their name (CVR via apicvr.dk; the register itself refused us'+direct+').',
+  examples:mirror.rows.slice(0,5).map(row=>({id:row.cvr,title:row.name}))};
+ if(mirror.status==='zero_results')return {...viaBase,status:'no_record',count:0,scope,summary:'No active company has "'+term+'" in its name (CVR via apicvr.dk).'};
+ return {...base,status:'unreachable',summary:'The register did not give a usable answer'+direct+', and apicvr.dk did not either'+(mirror?.reason?' ('+String(mirror.reason).slice(0,60)+')':'')+'.'};
 }
 
 export async function governmentSources({market,industries,keyword,cpv}={},{fetch=globalThis.fetch,signal,now=Date.now(),urls={}}={}){
@@ -88,7 +98,7 @@ export async function governmentSources({market,industries,keyword,cpv}={},{fetc
  if(country!=='DK')return {status:'unsupported',market:clean(market,90),checkedAt,sources:[]};
  const sources=await Promise.all([
   statistics(market,industries,{fetch,signal,baseUrl:urls.statbank}),
-  register(market,keyword,{fetch,signal,...(urls.cvr?{url:urls.cvr}:{})}),
+  register(market,keyword,{fetch,signal,now,...(urls.cvr?{url:urls.cvr}:{})}),
   tedNotices({country:'DNK',cpv,now},{fetch,signal,...(urls.ted?{url:urls.ted}:{})})
  ]);
  const reached=sources.filter(source=>['checked','no_record'].includes(source.status)).length;
