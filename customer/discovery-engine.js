@@ -4217,7 +4217,7 @@
           if(!contacts.has(key))contacts.set(key,leader);
         }
       }
-      const lines=body.replace(/^([ \t]*#{1,6})[ \t]*\n+[ \t]*([^\n]+)/gm,'$1 $2').split(/\r?\n/),plain=line=>line.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|\*\*/g,'').trim().replace(/^_+(.*?)_+$/,'$1');
+      const lines=body.replace(/^([ \t]*#{1,6})[ \t]*\n+[ \t]*([^\n]+)/gm,'$1 $2').split(/\r?\n/),plain=line=>line.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|\*\*/g,'').trim().replace(/^_+(.*?)_+$/,'$1').replace(/^(\p{Lu}[\p{L}'’.-]+(?: [\p{L}'’.-]+){1,3}) \((?:MBA|LL\.?M\.?|(?:Dipl|Dr|Prof|B|M)\.[\p{L}. ()-]{0,30}|[BM]\.? ?(?:Sc|Eng|A)\.?)\)$/u,'$1');
       const roleStart=/\b(?:Senior(?: Executive)? (?:Vice )?President|Vice President|President|Chief|CEO|CFO|COO|CTO|CIO|CMO|CHRO|General Counsel|Head of|Managing Director|Director|Manager)\b/i;
       const headings=[];
       for(let index=0;index<lines.length;index++){
