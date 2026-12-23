@@ -980,6 +980,14 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      s.scoutFirstQueries=local.filter(item=>queries.includes(item.query));
      s.scoutStandardPending=true;
     }
+    // Denmark, seven saved runs (23 Dec 2026): the ordinary route kept the large contractors (NCC, MT Højgaard,
+    // Aarsleff, Pihl, Enggaard) through the size lists of the profile's own industries, and Scout runs 3 to 5 never
+    // saw one of them, because these lists waited for a second round that a list filled in round one never reaches.
+    // A broad Scout run searches them in its first round, after its own phrases and the planner's searches.
+    if(queries.length&&(criteria.runToTarget||criteria.budget>=100)){
+     const known=new Set(queries.map(q=>clean(q,350).toLowerCase()));
+     queries.push(...industrySeeds().filter(q=>!known.has(clean(q,350).toLowerCase())));
+    }
     return queries;
    }
    const recovery=s.scoutStandardPending===true;
