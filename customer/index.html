@@ -249,6 +249,15 @@
 
           <section class="panel source-panel" id="project-brief-panel" aria-labelledby="project-brief-heading">
             <div class="panel-head"><div><span class="panel-number">04</span><h3 id="project-brief-heading">Project brief &amp; requirements</h3></div><span class="optional-pill">Optional</span></div>
+            <label class="field-label" for="setup-sales-route">Who do you want to reach in this project?</label>
+            <select id="setup-sales-route" class="sales-route-select">
+              <option value="">Automatic (read from your profile text)</option>
+              <option value="direct">Direct customers</option>
+              <option value="partners">Business partners (distributors, importers, dealers, agents)</option>
+              <option value="both">Both</option>
+            </select>
+            <fieldset id="setup-partner-kinds" class="partner-kinds" hidden><legend class="field-label">Which partners?</legend></fieldset>
+            <span id="sales-route-status" role="status"></span>
             <label class="field-label" for="setup-project-brief">What should LeadIntel look for in this project?</label>
             <textarea id="setup-project-brief" rows="5" maxlength="4000" placeholder="For example, prioritise manufacturers with 30–250 employees. Include strong matches whose headcount is unknown."></textarea>
             <button class="secondary-btn" id="save-project-brief" type="button">Save project brief</button>

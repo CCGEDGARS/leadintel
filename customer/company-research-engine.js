@@ -248,7 +248,16 @@
     ["Telecommunications",/\btelecom(?:munications?|s)?\b/i],["Education",/\buniversit(?:y|ies)\b|\beducation sector\b|\bschools\b/i],
     ["Public sector",/\bpublic sector\b|\bmunicipalit(?:y|ies)\b|\bgovernment agenc(?:y|ies)\b/i],
     ["Transport",/\btransport(?:ation)? compan(?:y|ies)\b|\bshipping compan(?:y|ies)\b|\bairlines?\b/i],
-    ["Media and marketing",/\bmedia compan(?:y|ies)\b|\b(?:marketing|advertising) agenc(?:y|ies)\b/i],["Non-profit",/\bnon-?profits?\b|\bNGOs?\b|\bcharit(?:y|ies)\b/i]
+    ["Media and marketing",/\bmedia compan(?:y|ies)\b|\b(?:marketing|advertising) agenc(?:y|ies)\b/i],["Non-profit",/\bnon-?profits?\b|\bNGOs?\b|\bcharit(?:y|ies)\b/i],
+    // Customer groups of export producers (owner request 23 Dec 2026, read from who Latvian exporters ask to meet on
+    // national trade fair stands): the trade channel, food service, pharmacies, beauty, medical technology, defence,
+    // aerospace, architects, travel and publishing. Appended last, so a site that fills the five places reads as before.
+    ["Wholesale and distribution",/\bwholesalers?\b|\bdistributors?\b|\bimporters?\b/i],["Grocery and retail chains",/\bsupermarkets?\b|\bgrocery (?:chains?|retailers?|stores?)\b|\bretail chains?\b/i],
+    ["Food service",/\bfood ?service\b|\bHoReCa\b|\brestaurants?\b|\bcatering compan(?:y|ies)\b/i],["Pharmacies",/\bpharmac(?:y|ies)\b/i],
+    ["Beauty and cosmetics",/\bbeauty salons?\b|\bcosmetics (?:retailers?|brands?|stores?)\b|\bspas\b/i],["Medical technology",/\bmedical devices?\b|\bmedtech\b|\bclinics\b|\blaborator(?:y|ies)\b/i],
+    ["Defence and security",/\bdefen[cs]e\b|\barmed forces\b|\bmilitary\b/i],["Aerospace",/\baerospace\b|\bspace (?:industry|sector|agenc(?:y|ies))\b/i],
+    ["Architects and designers",/\barchitects?\b|\binterior designers?\b/i],["Tourism and travel",/\btour operators?\b|\btravel agenc(?:y|ies)\b|\btourism\b/i],
+    ["Printing and publishing",/\bpublishers?\b|\bprinting (?:houses?|compan(?:y|ies))\b/i]
   ];
   const ROLES=[
     ["CEO",/\bCEO\b|chief executive officer/i],["Procurement Director",/procurement director/i],["Procurement Manager",/procurement manager/i],
@@ -275,6 +284,7 @@
   ];
   const LV_TAXONOMY=Object.freeze({
     "Professional services":"Profesionālie pakalpojumi","Legal services":"Juridiskie pakalpojumi","Financial services":"Finanšu pakalpojumi","Technology and software":"Tehnoloģijas un programmatūra","Telecommunications":"Telekomunikācijas","Education":"Izglītība","Public sector":"Publiskais sektors","Transport":"Transports","Media and marketing":"Mediji un mārketings","Non-profit":"Nevalstiskās organizācijas",
+    "Wholesale and distribution":"Vairumtirdzniecība un izplatīšana","Grocery and retail chains":"Pārtikas un mazumtirdzniecības ķēdes","Food service":"Ēdināšana","Pharmacies":"Aptiekas","Beauty and cosmetics":"Skaistumkopšana un kosmētika","Medical technology":"Medicīnas tehnoloģijas","Defence and security":"Aizsardzība un drošība","Aerospace":"Aviācija un kosmoss","Architects and designers":"Arhitekti un dizaineri","Tourism and travel":"Tūrisms un ceļojumi","Printing and publishing":"Poligrāfija un izdevniecība",
     "General Counsel":"Juridiskie direktori","CFO":"Finanšu direktori","IT Director":"IT direktori","CTO":"Tehnoloģiju direktori","Marketing Director":"Mārketinga direktori","Compliance Officer":"Atbilstības vadītāji","Sales Director":"Pārdošanas direktori",
     "Factories":"Ražotnes","Manufacturing":"Ražošanas uzņēmumi","Warehouses":"Noliktavas","Food production":"Pārtikas ražošana","Logistics":"Loģistika","Construction":"Būvniecība","Automotive":"Autobūve","Energy":"Enerģētika","Pharmaceutical":"Farmācija","Healthcare":"Veselības aprūpe","Retail":"Mazumtirdzniecība","Real estate":"Nekustamais īpašums","Hospitality":"Viesmīlība","Agriculture":"Lauksaimniecība",
     "CEO":"Uzņēmumu vadītāji","Procurement Director":"Iepirkumu direktori","Procurement Manager":"Iepirkumu vadītāji","Production Director":"Ražošanas direktori","Production Manager":"Ražošanas vadītāji","Facility Manager":"Ēku un saimniecības vadītāji","Technical Director":"Tehniskie direktori","Operations Director":"Darbības direktori","Operations Manager":"Darbības vadītāji","Purchasing Manager":"Sagādes vadītāji","HR Director":"Personāla direktori","Managing Director":"Rīkotājdirektori",
