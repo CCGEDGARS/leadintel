@@ -102,10 +102,10 @@ test('Perplexity research selection saves, reloads, searches and falls back usin
   assert.equal((await save()).status,200);
   const selection={primary_provider:'perplexity',secondary_provider:'openai'};
   const reload=async()=> (await fetch(endpoint,{headers})).json();
-  assert.deepEqual(await reload(),{...selection,full_research_policy:'ask'});
+  assert.deepEqual(await reload(),{...selection,full_research_policy:'ask',linkedin_buyer_search:1});
   assert.equal((await save('free_only')).status,200);
   assert.equal((await save()).status,200);
-  assert.deepEqual(await reload(),{...selection,full_research_policy:'free_only'});
+  assert.deepEqual(await reload(),{...selection,full_research_policy:'free_only',linkedin_buyer_search:1});
   assert.equal((await save('ask')).status,200);
   const response=await search(f),result=await response.json();
   assert.equal(response.status,200);
