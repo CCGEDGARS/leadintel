@@ -175,3 +175,15 @@ test('a later archive heading cannot suppress a current procurement section, his
  assert.equal(purchasingDesks(c,[page(deskBody+'\n## Pressearchiv')]).length,1);
  assert.deepEqual(purchasingDesks(c,[page(deskBody.replace('# Example GmbH','# Archiv Example GmbH'))]),[]);
 });
+test('reads of other hosts do not use up the recovery slots',()=>{
+ // Live 23 Dec 2026 (rsb-stahl.de): two policies.google.com reads from a cookie banner took two of three slots.
+ const home={url:base,scoutFirstParty:true,sourceRead:true,links:[staff]};
+ assert.equal(recoveryRoute(c,[home],['https://policies.google.com/privacy','https://policies.google.com/privacy?hl=de',base],new Map()),staff);
+ assert.equal(recoveryRoute(c,[home],[base,base+'impressum',base+'leistungen'],new Map()),undefined);
+});
+test('German office and team-section pages are staff routes',async()=>{
+ const {routeKind}=await import('../src/scout-recovery.js');
+ // Expected buyers 22 Dec 2026: hallenbau-merkl.de/buero/ (Einkauf), dena-stahlform.de/contact_group/team-verwaltung/.
+ for(const u of ['https://example.de/buero/','https://example.de/contact_group/team-verwaltung/','https://example.de/unser-team/','https://example.de/company/contact-person/'])assert.equal(routeKind(u),'staff',u);
+ assert.equal(routeKind('https://example.de/leistungen/'),'');
+});

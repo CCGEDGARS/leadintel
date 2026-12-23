@@ -9,7 +9,7 @@ export const recoveryTarget=3; // Existing coverageWindow stopping point, not a 
 export function routeKind(url){
  const path=new URL(url).pathname;
  if(/\/(?:einkauf|beschaffung|purchasing|procurement|inkop|innkjop|indkob|inkoop|hankinta)\/?$/i.test(path))return 'procurement';
- if(/\/(?:ansprechpartner|ansprechpersonen|team|mitarbeiter|employees|staff|medarbejdere|medarbetare|ansatte|medewerkers|henkilosto|medarbeidere|tilsette|kontaktpersoner|kontaktpersonar)(?:\.php|\.html?)?\/?$/i.test(path))return 'staff';
+ if(/\/(?:ansprechpartner|ansprechpersonen|team(?:-[a-zäöü]+)?|unser-team|b(?:ü|ue)ro|contact-persons?|mitarbeiter|employees|staff|medarbejdere|medarbetare|ansatte|medewerkers|henkilosto|medarbeidere|tilsette|kontaktpersoner|kontaktpersonar)(?:\.php|\.html?)?\/?$/i.test(path))return 'staff';
  if(/\/(?:yhteystiedot|kontakt(?:-neu|-oss|-os|a-oss)?|contact(?:-us)?)(?:\.php|\.html?)?\/?$/i.test(path))return 'contact';
  return '';
 }
@@ -28,7 +28,10 @@ export function learnOutcome(memory,candidate,prior,diagnostics,successful){
 }
 
 export function recoveryRoute(candidate,pages,attempted,memory,hints){
- if(attempted.length>=3||pages.some(p=>p.scoutHold==='publisher_refused'))return;
+ // A read slot is a first-party page read. Live 23 Dec 2026 (rsb-stahl.de): two policies.google.com links from a
+ // cookie banner took two of the three slots, so the linked /kontakt/ansprechpartner/ page was never read.
+ const ownReads=attempted.filter(u=>{try{return scoutEmployerPage(u,candidate.domain);}catch{return false;}});
+ if(ownReads.length>=3||pages.some(p=>p.scoutHold==='publisher_refused'))return;
  const allowed=u=>scoutEmployerPage(u,candidate.domain)&&!/[?#]/.test(u);
  const seen=new Set([...attempted,...pages.map(p=>p.url)]);
  const routes=pages.flatMap(p=>p.navigationOnly||p.scoutFirstParty&&p.sourceRead?directoryRoutes(p,allowed):[]);
