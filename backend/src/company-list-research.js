@@ -2,7 +2,7 @@ import {swedishIdentity,sameSwedishEmployer} from './scout-company-key.js';
 import {discoveryDocument} from './scout-discovery.js';
 import {allowFullResearch} from './research-strategy.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
-import {scoutReviewModel,reserveReasoning,reserveGroundedSearch,settleGroundedSearch,researchPrompt,routeStageModel} from './company-list-spend.js';
+import {spendLedger,scoutReviewModel,reserveReasoning,reserveGroundedSearch,settleGroundedSearch,researchPrompt,routeStageModel} from './company-list-spend.js';
 import '../../customer/us-market.js';
 import '../../customer/evidence-policy.js';
 import '../../customer/discovery-engine.js';
@@ -12,6 +12,7 @@ import {workspaceResearchRoles} from './ai-task-routing.js';
 import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
+import {withBraveSearch,secondIndexRead,dropUnreadSecondIndex,purgeSecondIndex} from './brave-request.js';
 import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch,settlePendingReasoning} from './scout-discovery.js';
 import {scoutObservation,scoutGap,summarizeScout} from './scout-observations.js';
 import {scoutPublisher,scoutPublicCapture,scoutPrimaryPlan,scoutRecoveryQuery,rankScoutSources,scoutPublisherOrder,scoutFreshwaterPriority,scoutHasMakerReadSignal,scoutGapLink,scoutPriorityProofLink,scoutFallbackOutcome,scoutFallbackSupportsMatch} from './scout-primary.js';
@@ -26,6 +27,7 @@ const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v);
 const parse=v=>JSON.parse(v);
 const clean=(v,n=500)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,n);
 const localPlan=Symbol('local Scout plan');
+const profilePlanOnly=Symbol('profile planner without the local Scout plan');
 // A company the review passes but grades under the list minimum is rejected. Keep the reviewer's own words with it:
 // live Ercon Denmark run 34c104f6 (12 Dec 2026) rejected 25 companies at 55-76 with only the score recorded, so nobody
 // could tell which evidence kept contractors under 80.
@@ -36,19 +38,40 @@ function belowMinimum(result,review,minimum){
 // A reviewer may apply the separate event bonus as a prerequisite. Only
 // reconsider explicit event-only reasons. Never infer a score or grant a pass.
 const missingEvent=value=>typeof value==='string'&&/^(?:band \d{1,2}[-–]\d{1,2}:\s*)?(?:(?:needs?|requires?|missing|no|without|lacks?|absence of)\s+(?:a |an |any )?(?:verified |published |specific )?dated (?:buying |purchase |demand )?(?:event|signal|trigger)s?(?: (?:found|shown|provided|documented|on the (?:site|pages)))?|(?:a )?dated (?:buying |purchase |demand )?(?:event|signal|trigger)s? (?:is |are )?(?:missing|required|not (?:found|shown|documented)))[.!]?$/i.test(value.trim());
+// Denmark trial 3 (23 Dec 2026): the recheck below fired 0 times in 77 reviews while 9 companies were refused over a
+// missing dated signal (MT Højgaard, JKL Stålteknik, Koncepthal among them). Two causes. Every Ercon list also selects a
+// trigger-led profile, and one such profile switched the recheck off although, in profile "any" mode, a company may
+// pass on its core profile alone. And reviewers word the gap freely and add notes they mark as not scored. A gap of
+// one of these kinds is not a mandatory gap; anything else in the list still blocks the recheck.
+const optionalGap=value=>{
+ if(missingEvent(value))return true;
+ if(typeof value!=='string')return false;
+ const text=value.trim();
+ if(/^no (?:verified |published |specific )?dated (?:buying |purchase |demand )?(?:event|signal|trigger)s?\b/i.test(text))
+  return !/identit|market|operat|locat|exclu|countr|address|website|profile fit|company type/i.test(text);
+ if(/^(?:headcount|employee count|employees|company size|size|turnover|revenue)\b[^.]*\b(?:reference only|not scored|not needed)\b/i.test(text))return true;
+ if(/^trigger-led (?:match|profile) requires\b/i.test(text))return true;
+ // "a missing published need for the offer is never a gap" (review instructions).
+ return /^no (?:published |first-party |verified )*evidence of (?:a |any )?(?:specific )?[^.]*\b(?:purchase|subcontract\w*|rental|staffing)\b/i.test(text)||
+  /^commercial application to (?:the )?seller(?:'s|’s)? [^.]*\boffer not evidenced\b/i.test(text);
+};
+const eventOptional=criteria=>{
+ const fit=p=>['core','lookalike'].includes(p.type);
+ return criteria.profiles.every(fit)||criteria.profileMode==='any'&&criteria.profiles.some(fit)&&criteria.profiles.every(p=>fit(p)||p.type==='trigger-led');
+};
 export function eventGradeConflict(review,criteria){
  if(!['off','boost'].includes(criteria.signalMode)||!criteria.profiles?.length||
-    !criteria.profiles.every(p=>['core','lookalike'].includes(p.type))||
+    !eventOptional(criteria)||
     !['pass','needs_evidence'].includes(review?.decision))return false;
  if([review.identityConfirmed,review.marketConfirmed,review.exclusionsChecked].includes(false))return false;
  if(review.gaps!==undefined&&!Array.isArray(review.gaps))return false;
- if(review.gaps?.length)return review.gaps.every(missingEvent);
+ if(review.gaps?.length)return review.gaps.every(optionalGap)&&review.gaps.some(gap=>missingEvent(gap)||/dated|signal|trigger|purchase|subcontract|offer not evidenced/i.test(gap));
  if(review.decision==='needs_evidence')return missingEvent(review.reason);
  return criteria.minimumScore>0&&Array.isArray(review.supportedProfileIds)&&Array.isArray(review.profileStrengths)&&review.profileStrengths.some(
   grade=>grade?.strength>0&&grade.strength<criteria.minimumScore&&missingEvent(grade.reason)&&
    criteria.profiles.some(p=>p.id===grade.profileId)&&review.supportedProfileIds.includes(grade.profileId));
 }
-const correction=' Correct the optional-event grading error. Recheck the supplied sources independently. Grade the profile on its definition and documented operations. Report any genuine evidence gaps. Leave buying intent unconfirmed without evidence.';
+const correction=' Correct the optional-event grading error. Recheck the supplied sources independently. Grade the profile on its definition and documented operations. Report any genuine evidence gaps. Leave buying intent unconfirmed without evidence. A selected profile that needs a signal may stay unsupported when another selected profile is verified. Notes marked reference only or not scored, and a missing published need for the offer, are not gaps.';
 
 // Comparison keys only. Read and cite the original URL, keeping content-selecting
 // parameters, path case and hash routes distinct.
@@ -78,6 +101,23 @@ function pageLinks(page,base,text){
   if(resolved.size===100)break;
  }
  return [...resolved];
+}
+const namedInstruction=' Also return namedCompanies:[strings]: the company names that a selected profile description itself prints as examples of its target, copied exactly; an empty list when it prints none. Never add a name from your own knowledge.';
+// A name the planner points at counts only when a selected, active profile's own description prints it as a whole
+// word. Names never come from a benchmark, a reference list or the model's knowledge.
+function profileNamedCompanies(names,criteria){
+ const text=' '+(criteria.profiles||[]).filter(p=>p?.active!==false).map(p=>clean(p.description,4000)).join(' \n ')+' ',out=[],seen=new Set();
+ for(const raw of Array.isArray(names)?names:[]){
+  const name=clean(raw,60),key=name.toLowerCase();
+  if(name.length<3||seen.has(key)||!/\p{L}/u.test(name))continue;
+  const at=text.toLowerCase().indexOf(key);
+  if(at<0||/[\p{L}\p{N}]/u.test(text[at-1])||/[\p{L}\p{N}]/u.test(text[at+key.length]))continue;
+  // The profile must print it as a name: capitalised or in capitals in the profile's own text.
+  if(!/^[\p{Lu}\p{N}]/u.test(text.substr(at,key.length)))continue;
+  seen.add(key);out.push(text.substr(at,key.length));
+  if(out.length===5)break;
+ }
+ return out;
 }
 function newQueries(plan,previous){
  const queries=[],seen=new Set(previous.map(q=>clean(q,350).toLowerCase()));
@@ -139,7 +179,7 @@ const profileScoring = [
 ].join(' ');
 const profileAssessment='Return {company,website,excluded,identity:{url,quote},location:{market,label,url,quote},commercialFit:{status:"supported|unknown",url,quote,reason},profileMatches:[{profileId,url,quote,date,strength,reason,referenceId,referenceQuote,opportunityId,opportunityQuote}],signalMatches:[{signalId,url,quote,date,strength,reason}],gaps:[],followupUrls:[]}. Every quote must occur in the supplied read pages and belong to this company. On external pages quote the sentence naming the prospect or a passage under a heading naming that company. For unattributed claims find the official page. Copy each quote exactly as it is written on the page, at least 12 characters long. Identity must name the company on its official domain; the identity quote is a phrase or line that contains the company name, never the name alone. location.label is a place name copied exactly as it is written inside location.quote, for example the town from the address; add no country or other words to it. Commercial fit needs a sourced operation/application relevant to the selected offers: it is supported when a quoted operation shows the company is the kind of customer a selected profile\'s definition names and does the work that definition describes. The company never has to publish that it buys, subcontracts, hires or needs the selected offer; a missing published need, dated event, headcount or turnover never makes commercial fit unknown. Check all exclusions. For missing required evidence suggest up to three URLs from the supplied pages/links. Return excluded:true for a confirmed exclusion. '+profileRules+' '+profileScoring;
 const profileReview='Independently audit the candidate against the read pages, selected profiles, references and opportunities; do not trust its assessment. Return {decision:"pass|needs_evidence|reject",identityConfirmed:boolean,marketConfirmed:boolean,commercialFitConfirmed:boolean,exclusionsChecked:boolean,supportedProfileIds:[],profileStrengths:[{profileId,strength,reason}],supportedSignalIds:[],reason,gaps:[],followupUrls:[]}. Grade every supported profile yourself in profileStrengths, on the profile strength scale below and from the read pages alone; the candidate\'s own strength is not evidence. Give each grade a one-sentence reason naming its band and, below 80, what evidence the next band would need. Pass only supported company identity, operating market, commercial application, profile matches and required signals with resolved exclusions. The commercial application is confirmed when the read pages show the company does the work a selected profile\'s definition describes; a missing published need for the offer is never a gap. Verify the meaning and attribution of every quote and business comparison. In profile any mode, unsupported optional profiles may be omitted from supportedProfileIds if another selected profile is verified. In profile all mode, every selected profile is mandatory. Unsupported optional signals may be omitted from supportedSignalIds without rejecting valid profile matches; mandatory gaps require needs_evidence. Wrong identity or confirmed exclusion means reject. Missing optional events are not mandatory gaps. Only supplied links can be proposed. Check each retained match against its unadjusted strength when present. For earlier candidates with only a calculated score, audit the source evidence and account for its source and recency adjustments. '+profileRules+' '+profileScoring;
-const profilePlanning='Return {queries:[strings]}. Plan at most eight distinct searches for the selected profiles and list countries. Use Core definitions, selected reference traits for Lookalike, selected buying events for Trigger-led, and source-backed saved opportunity themes for Opportunity-led. Respect profile any/all and signal off/boost/require. In boost mode discover profile fits broadly as well as candidates with selected events. In require mode seek both. Do not add inactive or unselected profiles/signals, or require events for a profiles-only Lookalike search. Use local business language and English; diversify official websites, industry associations and specialist sources. Avoid previous queries and matched companies. Resolve the supplied evidence gaps. Do not invent names or URLs. Return no queries only when no useful research remains. '+profileRules;
+const profilePlanning='Return {queries:[strings]}. Plan at most eight distinct searches for the selected profiles and list countries. Use Core definitions, selected reference traits for Lookalike, selected buying events for Trigger-led, and source-backed saved opportunity themes for Opportunity-led. Respect profile any/all and signal off/boost/require. In boost mode discover profile fits broadly as well as candidates with selected events. In require mode seek both. Do not add inactive or unselected profiles/signals, or require events for a profiles-only Lookalike search. Use local business language and English; diversify official websites, industry associations and specialist sources. When a selected profile itself names companies as examples of its target, spend one search on each such company by name and country before the broader searches; take names only from the supplied profiles. Avoid previous queries and matched companies. Resolve the supplied evidence gaps. Do not invent names or URLs. Return no queries only when no useful research remains. '+profileRules;
 // A page that lists companies is a source of companies, not a company. Live list of 2 Dec 2026 (4bfce1b5): the member
 // lists of a trade association and a suppliers' directory were assessed as one company each and refused; seven of the
 // 25 companies a hand search had found are linked from those pages.
@@ -288,6 +328,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // of the domain, company pages included (audit 13 Dec 2026, finding 01). Bare
   // domains saved by older lists are ignored, so at worst a page is read once more.
   const knownListPages=new Set((s.knownListPages||[]).filter(key=>/^https?:\/\//i.test(key)).map(sourceKey).filter(Boolean)),reuseNoted=new Set((s.reviews||[]).filter(r=>r.check==='reused_list_page').map(r=>sourceKey(r.url)));
+  // Companies an earlier list of this workspace already holds are left out unread (see priorListKnowledge).
+  const knownDomains=new Set(s.knownDomains||[]),knownNoted=new Set(s.knownSkipped||[]);
+  const knownSkip=url=>{const d=M.domain(url);if(knownNoted.has(d))return;knownNoted.add(d);s.knownSkipped=[...knownNoted].slice(0,2000);};
   const reusedSkip=url=>{
    const key=sourceKey(url);
    if(!key||!knownListPages.has(key))return false;
@@ -325,6 +368,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      else if(s.results.some(r=>r.domain===M.domain(url)))scoutObservation(s,hit,'duplicateCompanies');
     }
     if(!key||seenSources.has(key)||s.seen.length>=4000||siteFull(url)||s.results.some(r=>r.domain===M.domain(url)))continue;
+    if(knownDomains.has(M.domain(url))){knownSkip(url);continue;}
     if(reusedSkip(url))continue;
     if(scoutEnabled)scoutObservation(s,hit,'queued');
     see(url);s.pending.push({url,origin,...(scoutEnabled&&hit.scoutReceiptId?{scoutReceiptId:hit.scoutReceiptId}:{}),...(scoutEnabled&&hit.scoutHandover?{scoutHandover:true}:{}),...(recoveryFirst&&{scoutRecoveryFirst:true})});
@@ -391,6 +435,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const write=async(status='running')=>{
    if(broken)throw broken;
    const began=Date.now();
+   if(status!=='running'&&status!=='queued')dropUnreadSecondIndex(s);
    if(scoutEnabled&&s.scoutAudit)summarizeScout(s,criteria.count);
    const update=sql(env,`UPDATE company_lists SET state_json=?,status=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token=? AND status='running' AND ${authority}`,JSON.stringify(packing?pack(s):s),status,row.id,token);
    try{
@@ -463,7 +508,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   };
   const afterGrounded=async(attempts,ticket)=>{if(!ticket)return;settleGroundedSearch(s,ticket,attempts);await checkpoint();};
   const scoutDiscovery=scoutEnabled&&!services.search?createScoutDiscovery({env,workspaceId:row.workspace_id,state:s,mainResearcher,guard,checkpoint}):null;
-  const makeSearch=observe=>{
+  const makeSearch=observe=>services.search||!scoutEnabled||criteria.secondIndex!=='brave'?firstIndexSearch(observe):withBraveSearch(firstIndexSearch(observe),{env,workspaceId:row.workspace_id,state:s,market:(criteria.markets||[])[0],spend:spendLedger,observe});
+  const firstIndexSearch=observe=>{
    if(services.search)return services.search;
    const hasScout=Boolean(scoutDiscovery);
    const ordinary=createBuyerSourceSearch(env,row.workspace_id,{purpose:'company_list',guard,observe,beforeGrounded,afterGrounded,preferGrounded:Boolean(mainResearcher&&mainResearcher!=='perplexity'),scrapeResults:false,primaryTimeoutMs:12000});
@@ -587,14 +633,14 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    }catch(e){r.status='failed';if(e.code)r.failure=clean(e.code,40);if(e.detail)r.detail=clean(e.detail,80);refused(r,e);s.operationTotals.failed++;for(const trace of e.researchTrace||[])observe(trace);throw e;}
    finally{signal.removeEventListener('abort',abort);if(operationEvents.length)r.providers=operationEvents.slice(0,10);s.inFlight=null;}
   };
-  const ask=async(prompt,signal,receipt,streamed=false)=>{
+  const askOnce=async(prompt,signal,receipt,streamed=false)=>{
    if(scoutEnabled&&s.scoutAudit?.stop)throw error('Search usage needs review. No further work was dispatched.',s.scoutAudit.stop);
    if(scoutEnabled&&['assess','review'].includes(prompt.stage)){
     prompt={...prompt,instructions:prompt.instructions+explicitRoleProof+explicitActivityProof+
      (v2?' In the fit rationale distinguish an end customer, contractor, potential overflow partner, competitor or distributor by their actual activity. A factory, vacancy, or expansion alone does not prove a capacity shortage or purchasing intent. Quote explicit subcontracting or workforce demand when available. Keep plausible use separate from proven demand.':'')+
      ' Use only the supplied first-party pages for company proof. Original-language quotes must be verbatim. Return at most one followupUrls link for the most important unresolved check. A name, social profile, search excerpt, reseller claim, or directory listing is a lead only.'};
    }
-   if(scoutEnabled&&prompt.stage==='plan'&&!s.round&&!s.queries.length){
+   if(scoutEnabled&&prompt.stage==='plan'&&!s.round&&!s.queries.length&&!prompt[profilePlanOnly]){
     const intents=scoutPrimaryPlan(criteria);
     if(intents.length){
      // The first local plan needs no model call. An actual matching job
@@ -733,6 +779,30 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    if(prompt.stage==='review'&&!['pass','needs_evidence','reject'].includes(value.decision))throw unusable('review_without_decision');
    return value;
   };
+  // Scout's local first plan is a fixed phrase per market and segment, four at most. Denmark trial 3 (d59d2b10,
+  // 23 Dec 2026) ran three steel-hall phrases and one more, filled its 30 companies from them and never searched the
+  // main and civil contractors the Core profile names first (NCC, Aarsleff, Pihl and Enggaard were never seen): the
+  // profile planner only ran when Scout's own queries left the list short. The first plan now holds Scout's phrases
+  // first and then the planner's searches for the selected profiles, so every kind of company the profiles describe
+  // is searched before the list is cut. A planner that fails leaves Scout's own plan as it was.
+  const ask=async(prompt,signal,receipt,streamed=false)=>{
+   const first=await askOnce(prompt,signal,receipt,streamed);
+   const local=first?.[localPlan];
+   // A small fixed allowance keeps Scout's short plan: the extra searches would spend it before any company is graded.
+   if(!local||!profilePolicy||prompt.stage!=='plan'||!(criteria.runToTarget||criteria.budget>=100))return first;
+   let planned=[];
+   let namedByPlanner=[];
+   try{const answer=await askOnce({...prompt,instructions:prompt.instructions+namedInstruction,[profilePlanOnly]:true},signal,receipt,streamed);planned=answer.queries;namedByPlanner=answer.namedCompanies;}
+   catch(e){
+    if(signal?.aborted||e?.code!=='invalid_response')throw e;
+   }
+   // Denmark run 5 (23 Dec 2026): the Core profile printed "such as NCC, Aarsleff and MT Højgaard" and none of the
+   // eight planned searches named one of them, although the plan instructions asked for it. Code now makes these
+   // searches: the planner only points at names, and a name counts only when a selected profile prints it.
+   const named=profileNamedCompanies(namedByPlanner,criteria);
+   receipt.scout={stage:'primary_plan',queries:local.length,local:true,planned:planned.length,...(named.length?{named:named.length}:{})};
+   return {queries:[...first.queries,...named.flatMap(name=>criteria.markets.slice(0,2).map(market=>'"'+name+'" '+market)),...planned],[localPlan]:local};
+  };
   // A register entry tied to the company by its printed number or its own domain that is no longer active (bankrupt,
   // dissolved, ceased) is not a prospect. Denmark trial 2 (ea978e76, 22 Dec 2026) kept CPH Steel A/S at 82 although
   // the company went bankrupt on 5 Aug 2026: lists without size or industry targets never asked the register.
@@ -811,7 +881,18 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   };
   const generate=async prompt=>operation(prompt.stage==='review'?'evidence_review':'analysis',prompt.stage==='plan'?'search plan':s.pending[0]?.url||prompt.stage,(signal,receipt)=>ask(prompt,signal,receipt));
   // `check` names the evidence check that refused a full answer of the model (M.refusedCheck); the list shows `reason`.
-  const recordGap=(task,reason,status='needs_evidence',check='',answer='')=>{if(scoutEnabled)scoutGap(s,task,status,check);s.reviews.push({url:task.url,company:clean(task.candidate?.company||task.assessedCompany,180),...(!task.candidate&&task.assessedCompany?{stage:'assessment'}:{}),status,reason:clean(reason,700),...(check?{check:clean(check,60)}:{}),...(answer?{answer:clean(answer,120)}:{}),at:new Date().toISOString()});s.reviews=s.reviews.slice(-500);s.lastGaps=clean(reason,700);};
+  // 23 Dec 2026: three rounds of fixes followed the saved reason text, which is the model's own gap list, while the
+  // check that refused was another one; no saved run could be graded again because the answer was gone. A refused
+  // assessment now keeps what it claimed: names, addresses and the quoted lines, never the pages. The newest 60 per
+  // list keep it (each at most about 1.5 KB), older ones drop it.
+  const proofPart=e=>e&&typeof e==='object'?{...(M.url(e.url)?{url:M.url(e.url)}:{}),...(clean(e.quote,10)?{quote:clean(e.quote,280)}:{})}:undefined;
+  const claimed=raw=>{
+   if(!raw||typeof raw!=='object')return null;
+   const matches=(Array.isArray(raw.profileMatches)?raw.profileMatches:Array.isArray(raw.matches)?raw.matches:[]).slice(0,3).map(m=>({...(clean(m?.profileId||m?.id,60)?{id:clean(m.profileId||m.id,60)}:{}),...proofPart(m),...(Number.isFinite(Number(m?.strength))?{strength:Number(m.strength)}:{})}));
+   const out={company:clean(raw.company,180),website:M.url(raw.website)||'',identity:proofPart(raw.identity),location:raw.location&&typeof raw.location==='object'?{market:clean(raw.location.market,60),label:clean(raw.location.label,80),...proofPart(raw.location)}:undefined,commercialFit:raw.commercialFit&&typeof raw.commercialFit==='object'?{status:clean(raw.commercialFit.status,30),...proofPart(raw.commercialFit)}:undefined,...(matches.length?{matches}:{})};
+   return JSON.stringify(out).length<=2400?out:{company:out.company,website:out.website,identity:out.identity};
+  };
+  const recordGap=(task,reason,status='needs_evidence',check='',answer='',raw=null)=>{if(scoutEnabled)scoutGap(s,task,status,check);const kept=check&&raw?claimed(raw):null;if(kept){let n=0;for(let i=s.reviews.length-1;i>=0;i--)if(s.reviews[i].claimed&&++n>=60)delete s.reviews[i].claimed;}s.reviews.push({...(kept?{claimed:kept}:{}),url:task.url,company:clean(task.candidate?.company||task.assessedCompany,180),...(!task.candidate&&task.assessedCompany?{stage:'assessment'}:{}),status,reason:clean(reason,700),...(check?{check:clean(check,60)}:{}),...(answer?{answer:clean(answer,120)}:{}),at:new Date().toISOString()});s.reviews=s.reviews.slice(-500);s.lastGaps=clean(reason,700);};
   const followup=(task,raw,pages)=>{
    if((task.depth||0)>=3)return false;
    const allowed=new Set(pages.flatMap(p=>[...(p.links||[]),...(p.text.match(/https?:\/\/[^\s<>"\]\)]+/g)||[])]).map(M.url).filter(Boolean));
@@ -936,6 +1017,14 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      s.scoutFirstQueries=local.filter(item=>queries.includes(item.query));
      s.scoutStandardPending=true;
     }
+    // Denmark, seven saved runs (23 Dec 2026): the ordinary route kept the large contractors (NCC, MT Højgaard,
+    // Aarsleff, Pihl, Enggaard) through the size lists of the profile's own industries, and Scout runs 3 to 5 never
+    // saw one of them, because these lists waited for a second round that a list filled in round one never reaches.
+    // A broad Scout run searches them in its first round, after its own phrases and the planner's searches.
+    if(queries.length&&(criteria.runToTarget||criteria.budget>=100)){
+     const known=new Set(queries.map(q=>clean(q,350).toLowerCase()));
+     queries.push(...industrySeeds().filter(q=>!known.has(clean(q,350).toLowerCase())));
+    }
     return queries;
    }
    const recovery=s.scoutStandardPending===true;
@@ -987,7 +1076,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    // The shown sentence stays; the record keeps the answer's shape so the next run's data names the cause.
    const gaps=(raw.gaps||[]).map(g=>clean(g)).join(' · ');
    const answer=gaps||raw.excluded?'':(clean(raw?.company,180)?'company named':'no company')+(M.url(raw?.website)?'':', no website')+(Array.isArray(raw?.listed)?', '+raw.listed.length+' listed':'')+', no gaps';
-   finishTask(task,gaps||(raw.excluded?'Company excluded':'Identity, market, selected signal or commercial-fit evidence is incomplete.'),raw.excluded?'rejected':'needs_evidence',check,answer);
+   finishTask(task,gaps||(raw.excluded?'Company excluded':'Identity, market, selected signal or commercial-fit evidence is incomplete.'),raw.excluded?'rejected':'needs_evidence',check,answer,raw);
   };
   const drop=task=>{const at=s.pending.indexOf(task);if(at>=0)s.pending.splice(at,1);};
   const retryEventGrade=(task,review,result)=>{
@@ -998,7 +1087,18 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     review.gaps?.[0]||(Array.isArray(review.profileStrengths)&&review.profileStrengths.find(g=>missingEvent(g?.reason))?.reason)||review.reason);
    return true;
   };
-  const finishTask=(task,reason,status,check,answer)=>{if(reason)recordGap(task,reason,status,check,answer);s.checked++;drop(task);s.reason=`${s.results.length} of ${criteria.count} companies matched`;};
+  // Denmark runs 3 to 5 (23 Dec 2026): a search hit deep inside a company's site (.../lagerhaller) could not be read,
+  // and the company was dropped without another of its pages being tried, three runs in a row. An inner page that
+  // comes back empty or redirected now queues the same site's home page once. A site that refuses the reader
+  // (a 4xx) does not come this way and is still not retried.
+  const unreadable=task=>{
+   let home='';
+   try{const u=new URL(task.url);if(u.pathname.replace(/\/+$/,'')&&!task.depth&&!task.context&&!task.homeRetry)home=M.url(u.origin+'/');}catch{}
+   const retry=home&&!seenSources.has(comparisonKey(home))&&s.seen.length<4000&&!siteFull(home)&&(!scoutEnabled||scoutPublisher(home));
+   recordGap(task,'Source redirected to another domain or returned no readable evidence.'+(retry?' The home page of the same site is read next.':''),retry?'resolved':'needs_evidence',retry?'unreadable_page_home_next':'unreadable_page');
+   if(retry){see(home);s.pending.push({url:home,origin:task.origin,homeRetry:true,...(task.scoutReceiptId?{scoutReceiptId:task.scoutReceiptId}:{}),...(task.scoutHandover?{scoutHandover:true}:{})});}
+  };
+  const finishTask=(task,reason,status,check,answer,raw)=>{if(reason)recordGap(task,reason,status,check,answer,raw);s.checked++;drop(task);s.reason=`${s.results.length} of ${criteria.count} companies matched`;};
   const rejectNamed=(task,candidate)=>{
    if(!scoutEnabled&&!s.scoutAudit||!namedCompanyExclusion(candidate,criteria))return false;
    task.assessedCompany=candidate.company;
@@ -1011,7 +1111,16 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // nothing is left to claim. Model answers are streamed, which frees the Worker's connection slot after about a second.
   // Discover the bounded first plan before a directory can fill the list.
   // Register extras and retries still follow the ordinary demand-based refill.
-  const localFirst=()=>scoutEnabled&&s.scoutFirstQueries?.length&&s.queryIndex===0&&s.pending.length>0;
+  // Matches of earlier lists are queued before the first plan (company-lists.js priorListKnowledge). They cost no
+  // search either, but they are not a reason to hold the first searches back: Denmark trial 4 (list 24989041,
+  // 23 Dec 2026) kept 17 of its 30 companies from them before its first search ran, so repeat lists returned the
+  // same companies and new discovery competed for the places left. Only fresh local finds hold the searches;
+  // saved matches are checked after the first round's finds, as on the ordinary route, where they rank last.
+  const localFirst=()=>scoutEnabled&&s.scoutFirstQueries?.length&&s.queryIndex===0&&s.pending.some(task=>!task.reused);
+  // A repeat list plans and runs its first searches before it checks the saved matches: with only saved matches
+  // waiting, the first plan used to start once fewer of them were left than there are lanes.
+  const searchBeforeSaved=()=>scoutEnabled&&profilePolicy&&!s.round&&!s.queries.length&&(criteria.runToTarget||criteria.budget>=100)&&
+   s.pending.length>0&&s.pending.every(task=>task.reused);
   const collecting=()=>!localFirst()&&s.queryIndex<s.searchShares?.length;
   // A capped Scout run needs room for at least one ordinary query and its
   // evidence checks. Probe early only when Scout has not filled the
@@ -1045,6 +1154,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     const remaining=criteria.count-s.results.length;
     if(held.size>=remaining||recoveryInFlight||(!recovering&&!feedDown&&!drained&&(earlyScoutRecovery()||recoverySearchReady())))return null;
     if(!recovering&&!feedDown&&s.searchShares&&(collecting()||feeders.size&&s.queryIndex<=s.searchShares.length))return null;
+    if(!recovering&&!feedDown&&searchBeforeSaved())return null;
     let selected=null,best=-1;
     for(const task of shareOrder()){
      if(held.has(task)||cooled.has(task)||busy.has(M.domain(task.url)))continue;
@@ -1098,13 +1208,15 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const step=async(lane,task)=>{
     if(task.find){await findListed(task,(kind,target,fn)=>laneOperation(lane,kind,target,fn));save();return;}
     if(s.results.some(r=>r.domain===M.domain(task.url))){drop(task);save();return;}
+    if(!task.reused&&knownDomains.has(M.domain(task.url))){knownSkip(task.url);drop(task);save();return;}
     if(!task.page){
      const raw=await laneOperation(lane,'page_read',task.url,async(signal,receipt,events)=>{
       const value=await readCompanyPage(task.url,signal,task);
       for(const trace of value.researchTrace||[])events.push(safeEvent(trace));return value;
      });
      const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=String(scoutEnabled&&!task.scoutHandover?p.markdown||p.text||'':p.markdown||p.description||p.text||'').slice(0,16000);
-     if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){recordGap(task,'Source redirected to another domain or returned no readable evidence.');drop(task);save();return;}
+     if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){unreadable(task);drop(task);save();return;}
+     secondIndexRead(s,actual);
      task.page={url:actual,text,...(scoutEnabled?scoutPublicationTitle(p,task.url,actual):{}),links:pageLinks(p,actual,text),readAt:p.extractedAt||new Date().toISOString(),receipt:{...lane.last}};
      s.phase='checking';save();return;
     }
@@ -1242,7 +1354,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     const maxRounds=Math.max(10,Math.ceil(criteria.count/5));
     if((!criteria.runToTarget&&s.round>=maxRounds)||s.noProgressRounds>=3||s.seen.length>=4000){drained={end:'incomplete',code:'search_exhausted',phase:'exhausted',reason:'The search ran out of useful new queries below the target. Saved matches passed their checks; no weaker matches were added to fill the list.'};return;}
     try{
-     const prompt={stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,...review})=>review),round:s.round,instructions:profilePlanning+targetPlanning(criteria)};
+     const prompt={stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,claimed,...review})=>review),round:s.round,instructions:profilePlanning+targetPlanning(criteria)};
      const plan=await laneOperation(me,'analysis','search plan',(signal,receipt)=>ask(prompt,signal,receipt,true)).catch(recoverInitialPlan);
      const queries=plannedQueries(plan);
      if(early&&queries.length)s.scoutRecoveryQueryIndex=s.queries.length;
@@ -1258,6 +1370,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     if(shortSearchWindow()||stop||drained||feedDown||localFirst()||(recovering&&s.pending.length))return;
     const start=work=>{const run=work().catch(cause=>halt({fatal:cause})).finally(()=>{feeders.delete(run);wake();});feeders.add(run);};
     if(recoveryInFlight)return;
+    if(searchBeforeSaved()){if(!feeders.size)start(feedPlan);return;}
     if(recoverySearchReady()){if(!feeders.size)start(feedSearch);return;}
     if(earlyScoutRecovery()){
      if(!feeders.size&&!held.size)start(async()=>{recoveryInFlight=true;try{await feedPlan(true);}finally{recoveryInFlight=false;}});
@@ -1336,13 +1449,15 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      const task=s.pending[0];
      if(task.find){await findListed(task,operation);await checkpoint();continue;}
      if(s.results.some(r=>r.domain===M.domain(task.url))){s.pending.shift();await checkpoint();continue;}
+     if(!task.reused&&knownDomains.has(M.domain(task.url))){knownSkip(task.url);s.pending.shift();await checkpoint();continue;}
      if(!task.page){
       const raw=await operation('page_read',task.url,async signal=>{
        const value=await readCompanyPage(task.url,signal,task);
        for(const trace of value.researchTrace||[])observe(trace);return value;
       });
       const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=String(scoutEnabled&&!task.scoutHandover?p.markdown||p.text||'':p.markdown||p.description||p.text||'').slice(0,16000);
-      if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){recordGap(task,'Source redirected to another domain or returned no readable evidence.');s.pending.shift();await checkpoint();continue;}
+      if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){unreadable(task);s.pending.shift();await checkpoint();continue;}
+      secondIndexRead(s,actual);
       task.page={url:actual,text,...(scoutEnabled?scoutPublicationTitle(p,task.url,actual):{}),links:pageLinks(p,actual,text),readAt:p.extractedAt||new Date().toISOString(),receipt:{...lastOperation}};
       s.phase='checking';s.reason=profilePolicy?'Checking company identity, market and selected profiles':'Checking company identity, market and selected signals';await checkpoint();
      }else{
@@ -1405,7 +1520,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      if(s.roundStart){s.noProgressRounds=(s.seen.length===s.roundStart.seen&&s.results.length===s.roundStart.matches)?(s.noProgressRounds||0)+1:0;s.roundStart=null;}
      const maxRounds=Math.max(10,Math.ceil(criteria.count/5));
      if((!criteria.runToTarget&&s.round>=maxRounds)||s.noProgressRounds>=3||s.seen.length>=4000){s.failureCode='search_exhausted';s.phase='exhausted';s.reason='The search ran out of useful new queries below the target. Saved matches passed their checks; no weaker matches were added to fill the list.';await checkpoint('incomplete');return [row.id];}
-     const plan=await generate({stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,...review})=>review),round:s.round,instructions:profilePolicy?profilePlanning+targetPlanning(criteria):'Return {queries:[strings]}. Plan at most eight distinct company searches for ONLY selected signals and target markets. For Lookalike, use selected reference source-backed operations, products and relevant purchasing applications; no unrelated hiring, investment or tender requirement. Reference countries are not target markets. Use local business language and English. Diversify relevant industry subsegments and official company sites, trade associations and specialist sources. Avoid previous queries and matched companies. Resolve the supplied evidence gaps where useful. Never invent company names. Empty queries only when no further useful research is justified.'}).catch(recoverInitialPlan);
+     const plan=await generate({stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,claimed,...review})=>review),round:s.round,instructions:profilePolicy?profilePlanning+targetPlanning(criteria):'Return {queries:[strings]}. Plan at most eight distinct company searches for ONLY selected signals and target markets. For Lookalike, use selected reference source-backed operations, products and relevant purchasing applications; no unrelated hiring, investment or tender requirement. Reference countries are not target markets. Use local business language and English. Diversify relevant industry subsegments and official company sites, trade associations and specialist sources. Avoid previous queries and matched companies. Resolve the supplied evidence gaps where useful. Never invent company names. Empty queries only when no further useful research is justified.'}).catch(recoverInitialPlan);
      const queries=plannedQueries(plan);
      if(earlyRecovery&&queries.length)s.scoutRecoveryQueryIndex=s.queries.length;
      if(profilePolicy&&!s.round&&queries.length>1&&criteria.count>=queries.length)s.searchShares=Array(queries.length).fill(0);
@@ -1419,7 +1534,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    await checkpoint('queued');
   }catch(e){
    const live=await sql(env,`SELECT id FROM company_lists WHERE id=? AND lease_token=? AND status='running' AND ${authority}`,row.id,token).first();
-   if(!live){await sql(env,"UPDATE company_lists SET status='incomplete',state_json=json_set(state_json,'$.reason','Research permission changed; sign in and resume.'),revision=revision+1 WHERE id=? AND lease_token=? AND status='running'",row.id,token).run();}
+   if(!live){await sql(env,"UPDATE company_lists SET status='incomplete',state_json=json_set(state_json,'$.reason','Research permission changed; sign in and resume.'),revision=revision+1 WHERE id=? AND lease_token=? AND status='running'",row.id,token).run();await purgeSecondIndex(env,row.workspace_id,row.id);}
    else if(evidenceWrite||/WORKSPACE_STORAGE_FULL/.test(String(e.message)))throw e;
    else if(e.code==='slice_finished'){await checkpoint('queued');}
    else{
@@ -1445,6 +1560,6 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   }
   return [row.id];
  }catch(cause){
-  if(row){await sql(env,"UPDATE company_lists SET status='incomplete',last_error=?,revision=revision+1 WHERE id=? AND lease_token=? AND status IN ('queued','running')",/WORKSPACE_STORAGE_FULL/.test(String(cause?.message))?'storage_full':'processing_failed',row.id,token).run();return [{id:row.id,status:'partial'}];}throw cause;
+  if(row){await sql(env,"UPDATE company_lists SET status='incomplete',last_error=?,revision=revision+1 WHERE id=? AND lease_token=? AND status IN ('queued','running')",/WORKSPACE_STORAGE_FULL/.test(String(cause?.message))?'storage_full':'processing_failed',row.id,token).run();await purgeSecondIndex(env,row.workspace_id,row.id);return [{id:row.id,status:'partial'}];}throw cause;
  }finally{clearTimeout(timer);if(row)await sql(env,'UPDATE company_lists SET lease_token=NULL,lease_until=0 WHERE id=? AND lease_token=?',row.id,token).run();budget?.release(90);}
 }

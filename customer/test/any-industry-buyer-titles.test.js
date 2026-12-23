@@ -67,3 +67,12 @@ test('the website scan fallback names service sectors and roles, and reads an in
   assert.equal(steel.ideal_customer.value,'Factories; Warehouses; Food production');
   assert.equal(steel.buyer_roles.value,'Procurement Manager; Production Manager');
 });
+
+test('the website scan fallback names the customer groups of export producers',()=>{
+  const engine=require('../company-research-engine.js');
+  const draft=text=>engine.buildEvidenceDraft({sources:[{id:'S1',type:'website',url:'https://example-maker.example/',title:'Example Maker',text}],targetMarkets:['Germany']}).ideal_customer.value;
+  assert.equal(draft('Handmade truffles for importers and wholesalers, supermarkets, restaurants and pharmacies.'),'Wholesale and distribution; Grocery and retail chains; Food service; Pharmacies');
+  assert.equal(draft('Timber frame houses for architects, tour operators and publishers. Components for the defence and aerospace sectors, medical devices and beauty salons.'),'Beauty and cosmetics; Medical technology; Defence and security; Aerospace; Architects and designers');
+  // The older labels still come first and the five places are not exceeded.
+  assert.equal(draft('We supply factories, warehouses, logistics, construction and energy companies, and distributors.'),'Factories; Warehouses; Logistics; Construction; Energy');
+});

@@ -23,12 +23,12 @@ test('the check that refuses an answer names itself',()=>{
   company_or_website_missing:{company:''},
   own_or_reference_site:{website:'https://seller.example/'},
   excluded:{excluded:true},
-  identity_page_not_read:{identity:{url:'https://eksempel-industries.example/om-os',quote:sentence}},
+  identity_page_not_read:{identity:{url:'https://eksempel-industries.example/om-os',quote:'Eksempel Industries was founded in Hobro in 1962.'}},
   identity_quote_too_short:{identity:{url,quote:'Eksempel'}},
   identity_quote_not_on_page:{identity:{url,quote:'Eksempel Industries is a Danish steel company.'}},
   identity_other_domain:{identity:{url:listing.url,quote:'A fabricator has its works in Hobro, Denmark.'}},
-  identity_not_named:{identity:{url,quote:'We produce complex steel structures.'}},
-  location_page_not_read:{location:{market:'Denmark',label:'Hobro',url:'https://eksempel-industries.example/kontakt',quote:'DK-9500 Hobro'}},
+  identity_not_named:{company:'Eksempel Holding',identity:{url,quote:'We produce complex steel structures.'}},
+  location_page_not_read:{location:{market:'Denmark',label:'Hobro',url:'https://eksempel-industries.example/kontakt',quote:'Visit the works at Hobro harbour.'}},
   location_quote_too_short:{location:{market:'Denmark',label:'Hobro',url,quote:'Hobro'}},
   location_quote_not_on_page:{location:{market:'Denmark',label:'Hobro',url,quote:'The works are in Hobro, Denmark.'}},
   location_not_attributed:{location:{market:'Denmark',label:'Hobro',url:listing.url,quote:'A fabricator has its works in Hobro, Denmark.'}},
@@ -51,8 +51,20 @@ test('the check that refuses an answer names itself',()=>{
 });
 
 test('naming the check changes no verdict and leaves the answer as it was',()=>{
- const raw=answer({identity:{url,quote:'We produce complex steel structures.'}}),before=JSON.stringify(raw);
+ const raw=answer({company:'Eksempel Holding',identity:{url,quote:'We produce complex steel structures.'}}),before=JSON.stringify(raw);
  assert.equal(M.refusedCheck(raw,config(),[page],now),'identity_not_named');
  assert.equal(JSON.stringify(raw),before);
  assert.equal(M.refusedCheck(null,config(),[page],now),'company_or_website_missing','no answer at all');
+});
+
+// Denmark trials 2 and 3 (22-23 Dec 2026): the grader attached a true quote to another page of the same site, and the
+// answer was refused as "page not read" or "quote not on page". The proof moves to the read page that holds the quote.
+test('a true quote attached to the wrong page of the same site counts on the page that holds it',()=>{
+ const moved=M.assess(answer({identity:{url:'https://eksempel-industries.example/om-os',quote:sentence},location:{market:'Denmark',label:'Hobro',url:'https://eksempel-industries.example/kontakt',quote:'DK-9500 Hobro'}}),config(),[page,listing],now);
+ assert.ok(moved);assert.equal(moved.identity.url,url);assert.equal(moved.identity.quote,sentence);
+ const about={url:'https://eksempel-industries.example/om-os',text:'About us. Founded in 1962.',readAt:page.readAt};
+ assert.ok(M.assess(answer({identity:{url:about.url,quote:sentence}}),config(),[about,page],now),'quote not on the cited read page, on another read page of the site');
+ // A quote that only another site's page holds does not move to the company, and no read page means no proof.
+ assert.equal(check({identity:{url:'https://eksempel-industries.example/om-os',quote:'A fabricator has its works in Hobro, Denmark.'}}),'identity_page_not_read');
+ assert.equal(check({location:{market:'Denmark',label:'Hobro',url:'https://other.example/x',quote:'DK-9500 Hobro'}}),'location_page_not_read');
 });
