@@ -19,6 +19,8 @@ jobs:
     if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      deployed: ${{ steps.order.outputs.deploy }}
     defaults:
       run:
         working-directory: backend
@@ -30,35 +32,52 @@ jobs:
         uses: actions/checkout@v6
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      # Backend CI runs can finish out of order (23 Dec 2026: an older commit's run finished after a newer
+      # one and its deploy put the older backend back). A commit production already contains is not deployed.
+      - name: Skip a verified commit that production already contains
+        id: order
+        working-directory: .
+        run: node scripts/backend-deploy-order.mjs https://leadintel-api.edgars-7e7.workers.dev/api/health "$VERIFIED_SHA" >> "$GITHUB_OUTPUT"
+        env:
+          VERIFIED_SHA: ${{ github.event.workflow_run.head_sha }}
       - name: Use Node.js
+        if: steps.order.outputs.deploy == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Verify Cloudflare deployment credentials
+        if: steps.order.outputs.deploy == 'true'
         run: |
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
       - name: Install backend dependencies
+        if: steps.order.outputs.deploy == 'true'
         run: npm ci
       - name: Apply production D1 migrations
+        if: steps.order.outputs.deploy == 'true'
         run: npm run db:remote
       - name: Deploy production Worker
+        if: steps.order.outputs.deploy == 'true'
         run: npm run deploy -- --var "BACKEND_RELEASE_SHA:${{ github.event.workflow_run.head_sha }}"
       - name: Disable legacy proxy platform billing
+        if: steps.order.outputs.deploy == 'true'
         run: npx wrangler deploy --config proxy.wrangler.toml --var "BACKEND_RELEASE_SHA:${{ github.event.workflow_run.head_sha }}"
       - name: Verify legacy proxy customer-only billing
+        if: steps.order.outputs.deploy == 'true'
         run: |
           node ../scripts/verify-worker-propagation.mjs https://apollo-proxy.edgars-7e7.workers.dev/api/health "$EXPECTED_SHA"
         env:
           EXPECTED_SHA: ${{ github.event.workflow_run.head_sha }}
       - name: Verify production health
+        if: steps.order.outputs.deploy == 'true'
         run: node ../scripts/verify-worker-propagation.mjs https://leadintel-api.edgars-7e7.workers.dev/api/health "$EXPECTED_SHA" --backend
         env:
           EXPECTED_SHA: ${{ github.event.workflow_run.head_sha }}
 
   inspect-buyer-recovery:
     needs: deploy
-    if: ${{ needs.deploy.result == 'success' && contains(github.event.workflow_run.head_commit.message, '[buyer-recovery-inspection]') }}
+    if: ${{ needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true' && contains(github.event.workflow_run.head_commit.message, '[buyer-recovery-inspection]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 13
     continue-on-error: true
