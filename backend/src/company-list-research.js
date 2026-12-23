@@ -12,7 +12,7 @@ import {workspaceResearchRoles} from './ai-task-routing.js';
 import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
-import {withBraveSearch} from './brave-request.js';
+import {withBraveSearch,secondIndexRead,dropUnreadSecondIndex,purgeSecondIndex} from './brave-request.js';
 import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch,settlePendingReasoning} from './scout-discovery.js';
 import {scoutObservation,scoutGap,summarizeScout} from './scout-observations.js';
 import {scoutPublisher,scoutPublicCapture,scoutPrimaryPlan,scoutRecoveryQuery,rankScoutSources,scoutPublisherOrder,scoutFreshwaterPriority,scoutHasMakerReadSignal,scoutGapLink,scoutPriorityProofLink,scoutFallbackOutcome,scoutFallbackSupportsMatch} from './scout-primary.js';
@@ -414,6 +414,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const write=async(status='running')=>{
    if(broken)throw broken;
    const began=Date.now();
+   if(status!=='running'&&status!=='queued')dropUnreadSecondIndex(s);
    if(scoutEnabled&&s.scoutAudit)summarizeScout(s,criteria.count);
    const update=sql(env,`UPDATE company_lists SET state_json=?,status=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token=? AND status='running' AND ${authority}`,JSON.stringify(packing?pack(s):s),status,row.id,token);
    try{
@@ -486,7 +487,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   };
   const afterGrounded=async(attempts,ticket)=>{if(!ticket)return;settleGroundedSearch(s,ticket,attempts);await checkpoint();};
   const scoutDiscovery=scoutEnabled&&!services.search?createScoutDiscovery({env,workspaceId:row.workspace_id,state:s,mainResearcher,guard,checkpoint}):null;
-  const makeSearch=observe=>services.search||!scoutEnabled?firstIndexSearch(observe):withBraveSearch(firstIndexSearch(observe),{env,workspaceId:row.workspace_id,state:s,market:(criteria.markets||[])[0],spend:spendLedger,observe});
+  const makeSearch=observe=>services.search||!scoutEnabled||criteria.secondIndex!=='brave'?firstIndexSearch(observe):withBraveSearch(firstIndexSearch(observe),{env,workspaceId:row.workspace_id,state:s,market:(criteria.markets||[])[0],spend:spendLedger,observe});
   const firstIndexSearch=observe=>{
    if(services.search)return services.search;
    const hasScout=Boolean(scoutDiscovery);
@@ -1148,6 +1149,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      });
      const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=String(scoutEnabled&&!task.scoutHandover?p.markdown||p.text||'':p.markdown||p.description||p.text||'').slice(0,16000);
      if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){recordGap(task,'Source redirected to another domain or returned no readable evidence.');drop(task);save();return;}
+     secondIndexRead(s,actual);
      task.page={url:actual,text,...(scoutEnabled?scoutPublicationTitle(p,task.url,actual):{}),links:pageLinks(p,actual,text),readAt:p.extractedAt||new Date().toISOString(),receipt:{...lane.last}};
      s.phase='checking';save();return;
     }
@@ -1386,6 +1388,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       });
       const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=String(scoutEnabled&&!task.scoutHandover?p.markdown||p.text||'':p.markdown||p.description||p.text||'').slice(0,16000);
       if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){recordGap(task,'Source redirected to another domain or returned no readable evidence.');s.pending.shift();await checkpoint();continue;}
+      secondIndexRead(s,actual);
       task.page={url:actual,text,...(scoutEnabled?scoutPublicationTitle(p,task.url,actual):{}),links:pageLinks(p,actual,text),readAt:p.extractedAt||new Date().toISOString(),receipt:{...lastOperation}};
       s.phase='checking';s.reason=profilePolicy?'Checking company identity, market and selected profiles':'Checking company identity, market and selected signals';await checkpoint();
      }else{
@@ -1462,7 +1465,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    await checkpoint('queued');
   }catch(e){
    const live=await sql(env,`SELECT id FROM company_lists WHERE id=? AND lease_token=? AND status='running' AND ${authority}`,row.id,token).first();
-   if(!live){await sql(env,"UPDATE company_lists SET status='incomplete',state_json=json_set(state_json,'$.reason','Research permission changed; sign in and resume.'),revision=revision+1 WHERE id=? AND lease_token=? AND status='running'",row.id,token).run();}
+   if(!live){await sql(env,"UPDATE company_lists SET status='incomplete',state_json=json_set(state_json,'$.reason','Research permission changed; sign in and resume.'),revision=revision+1 WHERE id=? AND lease_token=? AND status='running'",row.id,token).run();await purgeSecondIndex(env,row.workspace_id,row.id);}
    else if(evidenceWrite||/WORKSPACE_STORAGE_FULL/.test(String(e.message)))throw e;
    else if(e.code==='slice_finished'){await checkpoint('queued');}
    else{
@@ -1488,6 +1491,6 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   }
   return [row.id];
  }catch(cause){
-  if(row){await sql(env,"UPDATE company_lists SET status='incomplete',last_error=?,revision=revision+1 WHERE id=? AND lease_token=? AND status IN ('queued','running')",/WORKSPACE_STORAGE_FULL/.test(String(cause?.message))?'storage_full':'processing_failed',row.id,token).run();return [{id:row.id,status:'partial'}];}throw cause;
+  if(row){await sql(env,"UPDATE company_lists SET status='incomplete',last_error=?,revision=revision+1 WHERE id=? AND lease_token=? AND status IN ('queued','running')",/WORKSPACE_STORAGE_FULL/.test(String(cause?.message))?'storage_full':'processing_failed',row.id,token).run();await purgeSecondIndex(env,row.workspace_id,row.id);return [{id:row.id,status:'partial'}];}throw cause;
  }finally{clearTimeout(timer);if(row)await sql(env,'UPDATE company_lists SET lease_token=NULL,lease_until=0 WHERE id=? AND lease_token=?',row.id,token).run();budget?.release(90);}
 }

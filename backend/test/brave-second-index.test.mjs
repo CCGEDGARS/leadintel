@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {braveCountry,braveSearchOn,searchBrave,withBraveSearch,BRAVE_LIST_CAP,BRAVE_SEARCH_PRICE_USD_MICROS} from '../src/brave-request.js';
+import {secondIndexRead,dropUnreadSecondIndex,braveCountry,braveSearchOn,searchBrave,withBraveSearch,BRAVE_LIST_CAP,BRAVE_SEARCH_PRICE_USD_MICROS} from '../src/brave-request.js';
 
 const db=()=>{const rows=[];return {rows,prepare:()=>({bind:(...values)=>({run:async()=>{rows.push(values);return {meta:{changes:1}};}})})};};
 const on=()=>({SCOUT_SECOND_INDEX:'brave',BRAVE_SEARCH_API_KEY:'test-key',DB:db()});
@@ -51,7 +51,7 @@ test('a list search keeps the first index rows first, adds new websites, counts 
  assert.deepEqual(rows.map(r=>r.url),['https://www.alpha.example/about','https://beta.example/']);
  assert.deepEqual(rows.searchProviders,['openai','brave']);
  assert.equal(ledger.used,BRAVE_SEARCH_PRICE_USD_MICROS);
- assert.deepEqual(state.secondIndex,{provider:'brave',calls:1,micros:BRAVE_SEARCH_PRICE_USD_MICROS,added:1});
+ assert.deepEqual(state.secondIndex,{provider:'brave',calls:1,micros:BRAVE_SEARCH_PRICE_USD_MICROS,added:1,hosts:['beta.example']});
  answer.calls=[];
  assert.deepEqual((await search('"Alpha A/S" Denmark (site:datacvr.virk.dk OR site:proff.dk) employees')).map(r=>r.url),['https://www.alpha.example/about']);
  assert.equal(answer.calls.length,0,'register lookups stay on the first index');
@@ -65,4 +65,19 @@ test('a failing second index leaves the first result untouched',async()=>{
  const env=on(),result=Object.assign([{url:'https://alpha.example/'}],{marker:true});
  const search=withBraveSearch(async()=>result,{env,workspaceId:'w',state:{},fetchImpl:async()=>{throw Error('down');}});
  assert.equal(await search('q'),result);
+});
+
+test('when a list ends, addresses only Brave supplied and nobody read are removed; a read company stays',()=>{
+ const state={secondIndex:{provider:'brave',calls:2,micros:10000,added:3,hosts:['beta.example','gamma.example','delta.example']},
+  pending:[{url:'https://www.beta.example/'},{url:'https://own.example/'}],
+  seen:['https://beta.example/','https://www.gamma.example/about','https://delta.example/','https://own.example/'],
+  reviews:[{url:'https://gamma.example/about',reason:'could not be read'},{url:'https://delta.example/',reason:'refused'}]};
+ secondIndexRead(state,'https://www.delta.example/company');
+ assert.equal(dropUnreadSecondIndex(state),4);
+ assert.deepEqual(state.pending,[{url:'https://own.example/'}]);
+ assert.deepEqual(state.seen,['https://delta.example/','https://own.example/']);
+ assert.deepEqual(state.reviews,[{url:'https://delta.example/',reason:'refused'}]);
+ assert.equal(state.secondIndex.hosts,undefined);assert.equal(state.secondIndex.removed,4);
+ assert.ok(!JSON.stringify(state).includes('beta.example')&&!JSON.stringify(state).includes('gamma.example'));
+ assert.equal(dropUnreadSecondIndex(state),0);assert.equal(dropUnreadSecondIndex({}),0);
 });

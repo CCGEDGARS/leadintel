@@ -57,6 +57,31 @@ export async function searchBrave(env,workspaceId,{query,country,maxResults=BRAV
 // Adds the second index to a list's search: the same query goes to both, the first index's rows come first and
 // Brave's new websites follow. Register and size lookups (queries with site:) and everything past the list's cap
 // go to the first index only. A Brave failure changes nothing.
+const host=value=>{try{return new URL(/^https?:/i.test(String(value))?value:'https://'+value).hostname.toLowerCase().replace(/^www\./,'');}catch{return '';}};
+// A page of this website was read by LeadIntel itself: from here on the company's own site is the source.
+export function secondIndexRead(state,url){const use=state?.secondIndex;if(!use?.hosts?.length)return;const h=host(url);if(h)use.hosts=use.hosts.filter(value=>value!==h);}
+// Brave's terms forbid keeping its search results. When a list finishes, stops or fails, every address that only
+// Brave supplied and LeadIntel never read is removed from the queue, the already-seen list and the notes.
+export function dropUnreadSecondIndex(state){
+ const use=state?.secondIndex;if(!use||!Array.isArray(use.hosts))return 0;
+ const gone=new Set(use.hosts),mine=value=>gone.has(host(value));let removed=0;
+ if(gone.size)for(const [key,url] of [['pending',task=>task?.url],['seen',value=>value],['reviews',row=>row?.url]]){
+  if(!Array.isArray(state[key]))continue;
+  const kept=state[key].filter(item=>!mine(url(item)));removed+=state[key].length-kept.length;state[key]=kept;
+ }
+ delete use.hosts;use.removed=(use.removed||0)+removed;
+ return removed;
+}
+// The same cleanup for a list that was stopped outside its own run (paused, permission changed, run failed).
+export async function purgeSecondIndex(env,workspaceId,listId){
+ try{
+  const row=await env.DB.prepare("SELECT state_json FROM company_lists WHERE id=? AND workspace_id=? AND status NOT IN ('queued','running') AND json_type(state_json,'$.secondIndex.hosts')='array'").bind(listId,workspaceId).first();
+  if(!row)return 0;
+  const state=JSON.parse(row.state_json),removed=dropUnreadSecondIndex(state);
+  await env.DB.prepare("UPDATE company_lists SET state_json=? WHERE id=? AND workspace_id=? AND status NOT IN ('queued','running')").bind(JSON.stringify(state),listId,workspaceId).run();
+  return removed;
+ }catch{return 0;}
+}
 export function withBraveSearch(search,{env,workspaceId,state,market,spend,observe=()=>{},fetchImpl}={}){
  if(!braveSearchOn(env))return search;
  return async(query,options={})=>{
@@ -66,10 +91,11 @@ export function withBraveSearch(search,{env,workspaceId,state,market,spend,obser
   use.calls++;
   const [first,second]=await Promise.all([search(query,options),searchBrave(env,workspaceId,{query,country:market,signal:options.signal,fetchImpl}).catch(()=>({status:'failed',results:[],micros:0}))]);
   const rows=(Array.isArray(first)?first:first?.results||[]).filter(row=>row?.url);
-  const host=value=>{try{return new URL(value).hostname.toLowerCase().replace(/^www\./,'');}catch{return '';}};
   const seen=new Set(rows.map(row=>host(row.url))),extra=[];
   for(const row of second.results){const h=host(row.url);if(!h||seen.has(h))continue;seen.add(h);extra.push(row);}
   use.micros+=second.micros;use.added+=extra.length;
+  // Remembered only while the list runs, so the addresses Brave alone supplied can be removed if LeadIntel never reads them.
+  use.hosts=[...new Set([...(use.hosts||[]),...extra.map(row=>host(row.url))])].slice(0,400);
   if(second.micros&&spend)spend(state).used+=second.micros;
   observe({provider:'brave',operation:'search',status:second.status==='succeeded'?'succeeded':'failed',results:extra.length,...(second.httpStatus?{httpStatus:second.httpStatus}:{})});
   if(!extra.length)return first;
