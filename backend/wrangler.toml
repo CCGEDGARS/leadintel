@@ -12,6 +12,9 @@ SCOUT_DISCOVERY_INDEX = "openai"
 # Server-side PIN verifier; creator access still requires the platform owner session.
 CREATOR_LIBRARY_PIN_SHA256 = "4fc779c823fd37ed61f66a6ae37c9dffed06bb295f3902d2fa9d485aa741a724"
 WORKSPACE_STORAGE_ENABLED = "true"
+# Language source research (src/language-packs.js) is off: it never produced a tested pack. Messages use the built-in
+# writing guidance. Delete this line to switch the research step back on; stored packs and receipts are kept.
+LANGUAGE_PACK_RESEARCH = "off"
 # Company lists: how many companies one research slice works on at once (see runLanes in
 # src/company-list-research.js). "1" is one operation at a time, the behaviour before 23 Nov 2026; at most 8.
 COMPANY_LIST_LANES = "8"

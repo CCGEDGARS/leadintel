@@ -8,11 +8,18 @@ const MAX_ATTEMPTS=3,RETRY_COOLDOWN=15*60*1000,LEASE_MS=60000;
 const topics=new Set(['register','greetings','grammar','punctuation','terminology','business_style','known_errors']);
 const baselineRules=Object.freeze([{topic:'business_style',guidance:'Preserve the English meaning, facts, names, numbers, links and paragraph boundaries. Use professional language. Local-language guidance is not yet source-tested.',sourceIds:[],quote:''}]);
 const parse=value=>JSON.parse(String(value||'{}').replace(/^```(?:json)?\s*|\s*```$/g,''));
+// Source research is switched off in production with LANGUAGE_PACK_RESEARCH="off" (wrangler.toml). From October to
+// 23 Dec 2026 it never produced a tested pack in any of seven languages: the seed sources are dictionary and
+// authority landing pages, and the reviewer is told to reject navigation pages as evidence. While it is off no job is
+// queued or run and no AI call is made; translation uses the built-in guidance in customer/message-translations.js.
+// Stored packs, jobs and source receipts are kept. Remove the setting to bring the step back.
+export const languageResearchOff=env=>String(env?.LANGUAGE_PACK_RESEARCH||'').trim().toLowerCase()==='off';
 function languageCode(value){const code=languagePackCatalogue.normalizeLanguage(value);if(!code)throw Object.assign(Error('Unsupported language'),{status:400});return code;}
 function publicPack(row,language){return {language,status:row?.status||'baseline',revision:row?.revision||0,rules:row?parse(row.rules_json):baselineRules,sources:row?parse(row.sources_json):[],checks:{...(row?parse(row.checks_json):{}),nativeReviewed:false},error:row?.error||''};}
-export async function getLanguagePack(env,value){const language=languageCode(value),row=await env.DB.prepare('SELECT * FROM language_packs WHERE language=?').bind(language).first();const pack=publicPack(row,language);if(!pack.rules.length)pack.rules=baselineRules;return pack;}
+export async function getLanguagePack(env,value){const language=languageCode(value),row=await env.DB.prepare('SELECT * FROM language_packs WHERE language=?').bind(language).first();const pack=publicPack(row,language);if(!pack.rules.length)pack.rules=baselineRules;if(languageResearchOff(env)&&pack.status!=='ai_tested')return {...pack,status:'builtin',error:''};return pack;}
 export async function queueLanguagePack(env,{workspaceId,userId,language:input,now=Date.now()}){
  const language=languageCode(input);
+ if(languageResearchOff(env))return getLanguagePack(env,language);
  await env.DB.prepare("INSERT INTO language_packs(language) VALUES(?) ON CONFLICT(language) DO NOTHING").bind(language).run();
  // One shared job prevents country changes and other workspaces paying for repeated preparation.
  // A terminal failure has a cooldown; selecting a country repeatedly cannot reset bounded retries.
@@ -37,6 +44,7 @@ async function defaultCredential(env,workspaceId){for(const provider of ['gemini
 // Source and candidate-rule checkpoints allow cron to continue after request termination.
 export async function runLanguagePackJobs(env,{now=Date.now(),limit=1,read=fetchDirectPublicPage,generate=generateText,credential=defaultCredential,search=searchWorkspaceResearch}={}){
  const outcomes=[];
+ if(languageResearchOff(env))return outcomes;
  // Reconcile publication before cleanup if the prior worker was interrupted.
  await env.DB.prepare("UPDATE language_pack_jobs SET status='done',lease_id='',lease_until=0,source_text_json='[]',candidate_rules_json='' WHERE status<>'done' AND EXISTS(SELECT 1 FROM language_packs p WHERE p.language=language_pack_jobs.language AND p.status='ai_tested')").run();
  for(let index=0;index<Math.min(3,Math.max(0,limit));index++){
