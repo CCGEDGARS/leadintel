@@ -27,7 +27,7 @@ test('the check that refuses an answer names itself',()=>{
   identity_quote_too_short:{identity:{url,quote:'Eksempel'}},
   identity_quote_not_on_page:{identity:{url,quote:'Eksempel Industries is a Danish steel company.'}},
   identity_other_domain:{identity:{url:listing.url,quote:'A fabricator has its works in Hobro, Denmark.'}},
-  identity_not_named:{identity:{url,quote:'We produce complex steel structures.'}},
+  identity_not_named:{company:'Eksempel Holding',identity:{url,quote:'We produce complex steel structures.'}},
   location_page_not_read:{location:{market:'Denmark',label:'Hobro',url:'https://eksempel-industries.example/kontakt',quote:'Visit the works at Hobro harbour.'}},
   location_quote_too_short:{location:{market:'Denmark',label:'Hobro',url,quote:'Hobro'}},
   location_quote_not_on_page:{location:{market:'Denmark',label:'Hobro',url,quote:'The works are in Hobro, Denmark.'}},
@@ -51,7 +51,7 @@ test('the check that refuses an answer names itself',()=>{
 });
 
 test('naming the check changes no verdict and leaves the answer as it was',()=>{
- const raw=answer({identity:{url,quote:'We produce complex steel structures.'}}),before=JSON.stringify(raw);
+ const raw=answer({company:'Eksempel Holding',identity:{url,quote:'We produce complex steel structures.'}}),before=JSON.stringify(raw);
  assert.equal(M.refusedCheck(raw,config(),[page],now),'identity_not_named');
  assert.equal(JSON.stringify(raw),before);
  assert.equal(M.refusedCheck(null,config(),[page],now),'company_or_website_missing','no answer at all');
