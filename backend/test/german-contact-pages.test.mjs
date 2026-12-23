@@ -44,3 +44,16 @@ test('one person under several functions keeps every function, whatever the page
   assert.match(people[0].title,/CEO/);assert.match(people[0].title,/Vertrieb/);
  }
 });
+
+test('a bulleted contact card (name, function, phone, email) names the person and the function',()=>{
+ const md='# Ansprechpartner\n\n![](https://stahlbau.example/img/a.jpg)\n\n- Paul Muster (MBA)\n- geschäftsführender Gesellschafter\n- 05922 90460\n- [muster@holding.example](mailto:muster@holding.example)\n\n'+
+  '- Hanna Probe (Dipl.-Ing.)\n- Prokurist \\| Einkauf / Controlling\n- 05922 9046-27\n- [probe@stahlbau.example](mailto:probe@stahlbau.example)\n\n'+
+  '- Karl Werk\n- Fertigungsleitung\n- 05922 9046-39\n\n'+
+  '- [Startseite](https://stahlbau.example/)\n- [Kontakt](https://stahlbau.example/kontakt/)\n- [Impressum](https://stahlbau.example/impressum/)\n\n'+
+  '- Beispiel Stahlbau GmbH\n- Industriestraße 1\n- 48455 Musterstadt\n\n'+
+  '- Erika Ohne\n- Vertrieb\n- [Mehr erfahren](https://stahlbau.example/team/)\n\n'+
+  '- Otto Alt\n- Ehemaliger Geschäftsführer\n- 05922 90461';
+ assert.deepEqual(websiteStaffCards(page(md),input).map(p=>[p.name,p.title]),[
+  ['Paul Muster','geschäftsführender Gesellschafter'],['Hanna Probe','Prokurist | Einkauf / Controlling'],['Karl Werk','Fertigungsleitung']]);
+ assert.deepEqual(websiteStaffCards({...page(md),url:'https://other.example/Kontakt/'},input),[]);
+});

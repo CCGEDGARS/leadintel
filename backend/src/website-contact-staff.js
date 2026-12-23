@@ -193,6 +193,31 @@ export function labelledSalutationContacts(page,input){
  for(const person of people)found.push(D.matchPublicBuyerDetails([person],[page],input.domain,input.company)[0]||person);
  return found;
 }
+export function listedContactCards(page,input){
+ // German hold-out, 23 Dec 2026: BSH publishes its people as one bulleted card each,
+ // "- Name (degree)" / "- Function" / "- phone" / "- email", so its buyer ("Prokurist | Einkauf / Controlling")
+ // and its production heads were never read. A card counts only on the company's own read page, with the
+ // name first, a plain function second and a published phone or company email of its own after them.
+ if(page.sourceRead!==true||D.canonicalDomain(page.url)!==input.domain)return [];
+ const found=[],seen=new Set();
+ const blocks=String(page.markdown||'').split(/\n[ \t]*\n/).map(block=>block.split(/\r?\n/).map(line=>line.trim()));
+ for(const block of blocks){
+  if(block.length<3||block.length>8||!block.every(line=>/^[-*•]\s+\S/.test(line)))continue;
+  const items=block.map(line=>clean(line.replace(/^[-*•]\s+/,'').replace(/\\\|/g,'|')));
+  const name=items[0].replace(/\s*\([^)]{1,40}\)\s*$/,'').trim(),title=items[1];
+  if(/[\[\]()@:\d]/.test(name)||!/^\p{Lu}[\p{L}’'.-]+(?:\s+\p{Lu}[\p{L}’'.-]+){1,3}$/u.test(name))continue;
+  if(title.length>100||/[\[\]@\d]|https?:/i.test(title)||/\b(?:ehemalig\w*|former|previous|retired)\b/iu.test(title))continue;
+  const rest=items.slice(2).join(' ');
+  const phone=/(?:^|\s)\+?\d[\d ()\/-]{5,22}\d(?:\s|$)/.test(' '+rest+' ');
+  const ownEmail=(rest.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi)||[]).some(email=>email.toLowerCase().endsWith('@'+input.domain));
+  if(!phone&&!ownEmail)continue;
+  const person={name,publicName:name,title,organization:input.company,publicNameUrl:page.url,identitySource:'public',identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff'};
+  if(!D.hasFullBuyerName(name)||!D.isIndependentContactPerson(person)||seen.has(name.toLowerCase()))continue;
+  seen.add(name.toLowerCase());
+  found.push(D.matchPublicBuyerDetails([person],[page],input.domain,input.company)[0]||person);
+ }
+ return found;
+}
 export function websiteStaffCards(page,input,{includePartial=false}={}){
  // Role words include Danish, Norwegian and Swedish titles as published:
  // Indkøbschef, Innkjøpssjef, Daglig leder, Inköpschef, Værkfører.
@@ -218,6 +243,6 @@ export function websiteStaffCards(page,input,{includePartial=false}={}){
   if(!named&&!staffPage)continue;
   found.push(D.matchPublicBuyerDetails([person],[page],input.domain,input.company)[0]);
  }
- return [...found,...nestedStaffCards(page,input),...labelledSalutationContacts(page,input)];
+ return [...found,...nestedStaffCards(page,input),...labelledSalutationContacts(page,input),...listedContactCards(page,input)];
 }
 export function websiteOfficialStaff(page,input){if(page.sourceRead!==true||D.canonicalDomain(page.url)!==input.domain)return [];return websiteSourceChunks(page).flatMap(chunk=>[...D.discoverCompanyContacts([chunk],{company:input.company,domain:input.domain},[]),...websiteStaffCards(chunk,input)]);}
