@@ -249,6 +249,10 @@
 
           <section class="panel source-panel" id="project-brief-panel" aria-labelledby="project-brief-heading">
             <div class="panel-head"><div><span class="panel-number">04</span><h3 id="project-brief-heading">Project brief &amp; requirements</h3></div><span class="optional-pill">Optional</span></div>
+            <label class="field-label" for="setup-seller-type">What kind of seller is your company?</label>
+            <select id="setup-seller-type" class="sales-route-select">
+              <option value="">Not set</option>
+            </select>
             <label class="field-label" for="setup-sales-route">Who do you want to reach in this project?</label>
             <select id="setup-sales-route" class="sales-route-select">
               <option value="">Automatic (read from your profile text)</option>
@@ -258,6 +262,7 @@
             </select>
             <fieldset id="setup-partner-kinds" class="partner-kinds" hidden><legend class="field-label">Which partners?</legend></fieldset>
             <span id="sales-route-status" role="status"></span>
+            <p id="sales-route-suggestion" class="sales-route-suggestion" hidden><span></span> <button class="secondary-btn small" id="use-sales-route-suggestion" type="button">Use this</button></p>
             <label class="field-label" for="setup-signal-kind">Pages to watch for new prospects</label>
             <select id="setup-signal-kind" class="sales-route-select">
               <option value="">None</option>
