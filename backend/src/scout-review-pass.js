@@ -44,7 +44,7 @@ export async function scoutReviewPass(candidate,{task,signal,interrupt,workspace
    else directoryFailed=true;
   }
  }
- const report=await researchExternal(candidate,{interrupt,links:[...publications,...(regional?.links||[]),...links,...members],
+ const report=await researchExternal({...candidate,offers},{interrupt,links:[...publications,...(regional?.links||[]),...links,...members],
   index:async query=>(await task('search','Free public index | Scout review | '+query,async()=>{
    deadline.throwIfAborted();
    let hits;

@@ -39,8 +39,12 @@ export function localQueries(c){
  const roles=localRoles(c).filter(r=>/^[\p{L} -]+$/u.test(r)).slice(0,4);
  const exact='"'+company+'" ';
  const gaps=gapTerms(c);
+ // The project word in the tender pack is a construction term. Keep it only for an offer that sells into building or metalwork.
+ const offers=Array.isArray(c.offers)?c.offers.join(' '):String(c.offers||'');
+ const building=!offers.trim()||/steel|metal|weld|construct|build|install|fabricat|stål|staal|stahl|svets|svejs|sveis|bygg|byg|bau|bouw|rakenn/i.test(offers);
+ const tender=building?p[4]:p[4].split(' ').filter(w=>!/^(?:byggprojekt|byggeprosjekt|byggeprojekt|Bauprojekt|bouwproject|rakennushanke|construction)$/.test(w)).join(' ');
  return [exact+(roles.length?'('+roles.map(v=>'"'+v+'"').join(' OR ')+') ':'')+group(p[3]),
-  exact+(gaps?'('+p[4].split(' ').join(' OR ')+' OR '+gaps+')':group(p[4]))+' (contact OR '+p[1].split(' ')[0]+' OR filetype:pdf)'];
+  exact+(gaps?'('+tender.split(' ').join(' OR ')+' OR '+gaps+')':group(tender))+' (contact OR '+p[1].split(' ')[0]+' OR filetype:pdf)'];
 }
 export function nativePath(c){
  const paths=['/kontakt/','/kontakt-oss/','/kontakt/','/kontakt/','/contact/','/yhteystiedot/'];
