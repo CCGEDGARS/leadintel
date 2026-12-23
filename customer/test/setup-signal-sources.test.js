@@ -1,8 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{JSDOM}=require('jsdom');
 const M=require('../market-engine.js'),I=require('../strategy-integrity.js');
-// Owner rule 23 Dec 2026: any setup tailored to a kind of customer starts in Step 1. First case: a law firm that
-// watches court pages, and other clients that watch public procurement. The pages are chosen in Setup and handed to
-// the existing monitor, which stays the only thing that watches.
+// First case: a law firm that watches court pages, and other clients that watch public procurement. The existing
+// monitor stays the only thing that watches, and (owner, 23 Dec 2026 18:20 UTC) the only place pages are typed.
 const court='https://at.gov.lv/lv/tiesvediba/tiesas-sezu-kalendars';
 
 test('only known kinds and public https pages are kept, at most 20 per kind',()=>{
@@ -24,15 +23,20 @@ test('the pages survive a reload and change neither research nor the Strategy ap
   assert.equal(I.signature(watched),I.signature(state()));
 });
 
-test('Setup shows the pages control between the route choice and the project brief',()=>{
+// Owner decisions 23 Dec 2026: 18:15 UTC the control sits inside Profile question 6, not as an extra box in Setup;
+// 18:20 UTC public pages are asked in one place only (Monitor websites), so question 6 holds no page box of its own.
+test('question 6 offers a one-tap way into Monitor websites and no second page box',()=>{
   const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8'),app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
-  const panel=html.indexOf('id="project-brief-panel"'),route=html.indexOf('id="sales-route-status"',panel),kind=html.indexOf('id="setup-signal-kind"',panel),brief=html.indexOf('id="setup-project-brief"',panel);
-  assert.ok(panel>0&&route>panel&&kind>route&&brief>kind);
-  for(const value of ['court','procurement','hiring','custom'])assert.ok(html.slice(kind,brief).includes('<option value="'+value+'"'),value);
-  assert.match(app,/\$\("save-signal-pages"\)\?\.addEventListener\("click"/);
-  assert.match(app,/LeadIntelMonitoringManager\?\.open\(\{purpose:source\.kind,pages:source\.urls\}\)/);
-  const save=app.slice(app.indexOf('async function saveSignalSources'),app.indexOf('function openSignalMonitor'));
-  assert.ok(!save.includes('strategyApproved'),'saving pages never withdraws the Strategy approval');
+  const at=html.indexOf('data-question="buying_triggers"'),card=html.slice(html.lastIndexOf('<article class="question-card',at),html.indexOf('</article>',at));
+  const setup=html.slice(html.indexOf('id="step-1"'),html.indexOf('id="step-2"'));
+  for(const id of ['setup-signal-kind','open-signal-monitor']){assert.ok(card.includes('id="'+id+'"'),id);assert.ok(!setup.includes('id="'+id+'"'),id+' left Setup');}
+  for(const id of ['setup-signal-fields','setup-signal-pages','save-signal-pages','signal-pages-status'])assert.ok(!html.includes('id="'+id+'"'),id+' is gone');
+  assert.equal((card.match(/<textarea/g)||[]).length,1,'the only text box in the card is the answer itself');
+  for(const value of ['court','procurement','hiring','custom'])assert.ok(card.includes('<option value="'+value+'"'),value);
+  const open=app.slice(app.indexOf('function openSignalMonitor'),app.indexOf('function syncInputsFromState'));
+  assert.match(open,/LeadIntelMonitoringManager\?\.open\(\{purpose:kind,pages:saved\?\.urls\|\|\[\]\}\)/);
+  for(const word of ['strategyApproved','saveState','state.market.','state.answers'])assert.ok(!open.includes(word),'opening the monitor setup changes nothing: '+word);
+  assert.ok(!app.includes('saveSignalSources'));
 });
 
 const tick=()=>new Promise(resolve=>setTimeout(resolve,15));
@@ -82,4 +86,22 @@ test('an existing monitor for the same pages is opened instead of a second one, 
 test('opening the monitor window from its own button still shows the list',async()=>{
   const f=manager();
   try{f.d.querySelector('#monitoring-manage').click();await tick();assert.equal(f.d.querySelector('[name="customSources"]'),null);assert.ok(f.d.querySelector('[data-mm="add"]'));}finally{f.dom.window.close();}
+});
+
+test('a kind chosen in question 6 opens an empty paused draft, or the monitor of that kind that already exists',async()=>{
+  const f=manager();
+  try{
+    await f.w.LeadIntelMonitoringManager.open({purpose:'court',pages:[]});await tick();
+    assert.equal(f.d.querySelector('[name="purpose"]').value,'court');
+    assert.equal(f.d.querySelector('[name="customSources"]').value,'');
+    assert.equal(f.d.querySelector('[name="messageMode"]').value,'alerts');
+    assert.match(f.d.querySelector('[data-mm-notice]').textContent,/Add the page addresses/);
+    assert.equal(f.requests.filter(r=>r.opts.method&&r.opts.method!=='GET').length,0);
+  }finally{f.dom.window.close();}
+  const g=manager('owner',[{id:'MN-9',name:'Court cases',enabled:true,frequency:'daily',researchDepth:'quick',minimumScore:70,customSources:[court],workflow:{version:1,purpose:'court',readMode:'page',queryTerms:[],excludeTerms:[],nextAction:'case_review',messageMode:'alerts',templateId:'',dailyLimit:5},revision:3}]);
+  try{
+    await g.w.LeadIntelMonitoringManager.open({purpose:'court',pages:[]});await tick();
+    assert.equal(g.d.querySelector('h2').textContent,'Edit monitor');
+    assert.match(g.d.querySelector('[data-mm-notice]').textContent,/already have a monitor of this kind/);
+  }finally{g.dom.window.close();}
 });
