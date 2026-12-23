@@ -239,3 +239,7 @@ Use scoped, short-lived secondary results after a primary index outage or no qua
 ## 2026-12-22 · German committee coverage
 
 On German Scout discovery with operational roles and no original match, review explicit operational and management titles in first-party evidence and one bounded legal notice. Label these as additional contacts. They cannot satisfy the original buyer threshold or feed enrichment, addresses or outreach. A mixed-company page requires an explicit employer heading directly attached to the named card. [Five rounds and rollback](project-state/2026-12-22-scout-committee.md).
+
+## 2026-12-23 · Foreign word library
+
+Owner request: keep an internal library of foreign words and update it each time a missing word causes a mistake. Each such word is a case in `docs/word-library/cases.json` and is run through the real ranking and page-address checks in CI. A measured miss waits as a case until it is checked, added to the product's word table and replayed on the saved pages. General words only, never names or contacts. Words stay in the repository, reviewed and tested, not in a live table: a wrong word spoils every search. [How it works](word-library/README.md).

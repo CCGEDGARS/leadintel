@@ -560,6 +560,13 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      if(remembered.length&&!diagnostics.some(d=>d.code==='scout_prior_route'))
       diagnostics.push({phase,code:'scout_prior_route',reason:'Rechecking previously published staff pages.',at:new Date().toISOString()});
     }
+    else if(!input.shortlistOnly&&!input.recheck&&!input.refresh&&!input.paidResearch&&input.scope!=='selected_buyers'){
+     // Every Find buyers search starts with the pages where this workspace last found this company's people (last 30
+     // days). The pages are read again, never reused; a memory failure changes nothing.
+     try{remembered=await rememberedRoutes(env.DB,row,candidate,new Map(),{anyJob:true});}catch{remembered=[];}
+     if(remembered.length&&!diagnostics.some(d=>d.code==='buyer_prior_route'))
+      diagnostics.push({phase,code:'buyer_prior_route',reason:'Reading first the pages where this company\'s people were found before.',count:remembered.length,at:new Date().toISOString()});
+    }
     const seedUrls=(candidate.people||[]).flatMap(p=>[p.publicNameUrl,p.publicEmailUrl,p.publicPhoneUrl]).filter(url=>D.canonicalDomain(url)===candidate.domain);
     seedUrls.unshift(...remembered);
     if(decisionMakers){
