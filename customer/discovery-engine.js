@@ -2261,7 +2261,7 @@
   // Company leadership in the local language. As for Danish, every part of the title must itself be a leadership
   // form (or a neutral companion such as "partner"), so "Commercieel directeur", "Directeur, Benelux" and
   // "Myyntijohtaja" are not read as leading the company.
-  const LOCAL_LEADER=/^(?:vd|ägare|delägare|daglig leder|administrerende direktør|adm\.?\s*dir\.?|styreleder|eier|medeier|innehaver|toimitusjohtaja|omistaja|yrittäjä|hallituksen puheenjohtaja|directeur|algemeen directeur|directeur-eigenaar|eigenaar|mede-eigenaar|dga|prezes(?: zarządu)?|dyrektor generalny|właściciel(?:ka)?|współwłaściciel(?:ka)?|directeur général|directrice générale|gérante?|présidente?|pdg|président-directeur général|dirigeante?|valdes priekšsēdētāj[sa]|valdes loceklis|valdes locekle|īpašnie(?:ks|ce)|direktor[se]|ģenerāldirektor[se]|generalinis direktorius|generalinė direktorė|direktorius|direktorė|savinink(?:as|ė)|tegevjuht|juhataja|juhatuse liige|juhatuse esimees|omanik|director general|directora general|gerente|propietari[oa]|consejer[oa] delegad[oa]|amministratore delegato|amministratrice delegata|titolare|direttore generale|direttrice generale)$/iu;
+  const LOCAL_LEADER=/^(?:vd|vvd|vice vd|vice verkställande direktör|ägare|delägare|daglig leder|administrerende direktør|adm\.?\s*dir\.?|styreleder|eier|medeier|innehaver|toimitusjohtaja|omistaja|yrittäjä|hallituksen puheenjohtaja|directeur|algemeen directeur|directeur-eigenaar|eigenaar|mede-eigenaar|dga|prezes(?: zarządu)?|dyrektor generalny|właściciel(?:ka)?|współwłaściciel(?:ka)?|directeur général|directrice générale|gérante?|présidente?|pdg|président-directeur général|dirigeante?|valdes priekšsēdētāj[sa]|valdes loceklis|valdes locekle|īpašnie(?:ks|ce)|direktor[se]|ģenerāldirektor[se]|generalinis direktorius|generalinė direktorė|direktorius|direktorė|savinink(?:as|ė)|tegevjuht|juhataja|juhatuse liige|juhatuse esimees|omanik|director general|directora general|gerente|propietari[oa]|consejer[oa] delegad[oa]|amministratore delegato|amministratrice delegata|titolare|direttore generale|direttrice generale)$/iu;
   function isLocalCompanyLeader(title=''){
     const parts=String(title).split(/\s*[\/,()|+–—]\s*|\s+-\s+|\s+(?:og|och|and|und|en|et|ja|i|un|ir|y|e|&)\s+/iu).map(part=>part.trim()).filter(Boolean);
     return parts.some(part=>LOCAL_LEADER.test(part))&&parts.every(part=>LOCAL_LEADER.test(part)||/^(?:partner|stifter|founder|co-founder|grundare|gründer|perustaja|oprichter|ceo|owner)$/iu.test(part));
@@ -2274,7 +2274,7 @@
     // companion such as "partner"), so "Salgsdirektør", "Sekretær for adm. direktør", "Tidl. adm. direktør",
     // "Direktør, Europa" and "Kunde / Ejer" are not read as leading the company.
     const danishParts=title.split(/\s+(?:og|and|&)\s+|\s*[\/,()]\s*/iu).map(part=>part.trim()).filter(Boolean),danishLeader=/^(?:direktør|adm\.?\s*direktør|adm\.?\s*dir\.?|administrerende direktør|ejer|medejer|indehaver|medindehaver)$/iu;
-    if(danishParts.some(part=>danishLeader.test(part))&&danishParts.every(part=>danishLeader.test(part)||/^(?:partner|stifter|founder|ceo|owner)$/iu.test(part)))return true;
+    if(danishParts.some(part=>danishLeader.test(part))&&danishParts.every(part=>danishLeader.test(part)||/^(?:partner|stifter|founder|ceo|owner|leder)$/iu.test(part)))return true;
     // German company leadership ("Geschäftsführer", "Geschäftsleitung / Vertrieb - Nord", "Inhaber"). One part of the
     // title must be the leadership form itself, so "Ass. Geschäftsführung", "Assistenz der Geschäftsführung" and
     // "Sekretariat / Geschäftsführung" are not read as leading the company. No German title matched any role before
@@ -2858,7 +2858,10 @@
   // "Afdelingsleder"; Swedish "Inköpschef"). A trade or floor title ("Smed", "klejnsmed") is not one.
   function managementTitle(title){
     const text=clean(title);
-    return Boolean(text)&&!historicalBuyerTitle(text)&&/manager|director|chief|head of|president|founder|controller|partner|owner|chef\b|direkt(?:ø|o|ö)r|leder\b|ledare\b|ansvarlig\b|ansvarig\b|indehaver|ejer\b|ägare|johtaja|päällikkö|geschäftsführ|inhaber|prokurist|vorstand|leiter\b|leiterin\b|leitung\b/i.test(text);
+    return Boolean(text)&&!historicalBuyerTitle(text)&&(/manager|director|chief|head of|president|founder|controller|partner|owner|chef\b|direkt(?:ø|o|ö)r|leder\b|ledare\b|ansvarlig\b|ansvarig\b|indehaver|ejer\b|ägare|johtaja|päällikkö|geschäftsführ|inhaber|prokurist|vorstand|leiter\b|leiterin\b|leitung\b/i.test(text)
+      // Company leaders in the local language are management too: "VD" printed as a heading on a Swedish contact page was
+      // not read as a role, so the CEO was skipped (word library case sv-vd-heading, 23 Dec 2026).
+      ||isLocalCompanyLeader(text));
   }
   function retainBuyerIdentities(pool=[],profile={},candidate={}){
     const ranked=rankedBuyerShortlist(pool,profile,candidate).people,ids=new Set(ranked.map(buyerIdentity));
