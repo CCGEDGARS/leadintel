@@ -136,6 +136,7 @@
     const result={...profile};
     if(market.priorityBuyerRole)result.priorityBuyerRole=market.priorityBuyerRole;
     if(market.campaignRequirements)result.campaignRequirements=market.campaignRequirements;
+    Object.assign(result,salesRouteSetting(market));
     if(configured){
       for(const [field,key] of Object.entries({idealCustomer:'description',targetMarkets:'targetMarkets',decisionMakers:'buyerRoles',priorityOffers:'offers',opportunityValue:'value'})){
         result[field]=active.length?(merge(key)||profile[field]||''):'';
@@ -264,7 +265,19 @@
   }
   // Search context is never company qualification. Geography and commercial evidence
   // must be present on the page itself before it can guide another company's search.
+  // Who the seller wants to reach in this project. The user's own choice (Setup, Project brief) decides; only when
+  // none was made is it read from English words in the profile text, as before the setting existed.
+  const SALES_ROUTES=Object.freeze(['direct','partners','both']);
+  const PARTNER_KINDS=Object.freeze({distributor:'Importer or distributor',wholesaler:'Wholesaler',dealer:'Dealer or reseller',retail:'Retail chain',agent:'Sales agent',private_label:'Private label buyer',installer:'Installer or service partner'});
+  function salesRouteSetting(input={}){
+    const route=SALES_ROUTES.includes(input.salesRoute)?input.salesRoute:'';
+    if(!route)return {};
+    const kinds=route==='direct'?[]:[...new Set((Array.isArray(input.partnerKinds)?input.partnerKinds:[]).filter(kind=>Object.hasOwn(PARTNER_KINDS,kind)))];
+    return {salesRoute:route,...(kinds.length?{partnerKinds:kinds}:{})};
+  }
   function channelProject(profile){
+    if(profile.salesRoute==='partners'||profile.salesRoute==='both')return true;
+    if(profile.salesRoute==='direct')return false;
     return /\b(resell(?:s|er|ers)?|resale|distributors?|importers?|wholesalers?|dealers?|retailers?|private[- ]label)\b/i.test([profile.idealCustomer,profile.campaignRequirements].filter(Boolean).join(' '));
   }
   function normalizeMarketAdvice(advice={}){
@@ -681,7 +694,7 @@
       ...(input.researchCustomerEstimate?{researchCustomerEstimate:(typeof module==='object'&&module.exports?require('./market-customer-estimate.js'):globalThis.LeadIntelMarketCustomerEstimate)?.normalize(input.researchCustomerEstimate)||null}:{}),
       researchReportsInitialized:input.researchReportsInitialized===true,
       researchReports:typeof globalThis.LeadIntelResearchReport?.normalize==='function'?globalThis.LeadIntelResearchReport.normalize(input.researchReports):(Array.isArray(input.researchReports)?input.researchReports:[]).slice(0,10),
-      researchStatus:allowed.has(input.researchStatus)?input.researchStatus:"idle",researchMode,researchSourceTypes:researchSourceTypes.length||input.researchSourceTypesCustomized===true?researchSourceTypes:defaultResearchSources,researchSourceTypesCustomized:input.researchSourceTypesCustomized===true,researchCustomSources,researchInstructions,...(clean(input.priorityBuyerRole)?{priorityBuyerRole:clean(input.priorityBuyerRole).slice(0,120)}:{}),...(typeof input.campaignRequirements==="string"&&input.campaignRequirements?{campaignRequirements:input.campaignRequirements.slice(0,4000)}:{}),
+      researchStatus:allowed.has(input.researchStatus)?input.researchStatus:"idle",researchMode,researchSourceTypes:researchSourceTypes.length||input.researchSourceTypesCustomized===true?researchSourceTypes:defaultResearchSources,researchSourceTypesCustomized:input.researchSourceTypesCustomized===true,researchCustomSources,researchInstructions,...(clean(input.priorityBuyerRole)?{priorityBuyerRole:clean(input.priorityBuyerRole).slice(0,120)}:{}),...(typeof input.campaignRequirements==="string"&&input.campaignRequirements?{campaignRequirements:input.campaignRequirements.slice(0,4000)}:{}),...salesRouteSetting(input),
       researchHistory:(Array.isArray(input.researchHistory)?input.researchHistory:[]).slice(0,20).map(item=>({id:clean(item?.id),mode:RESEARCH_MODES[item?.mode]?item.mode:"quick",status:clean(item?.status),sourceCount:Math.max(0,Number(item?.sourceCount)||0),queryCount:Math.max(0,Number(item?.queryCount)||0),completedAt:clean(item?.completedAt)})).filter(item=>item.id),monitoring:normalizeMonitoring(input.monitoring),
       researchStartedAt:Math.max(0,Number(input.researchStartedAt)||0),researchPhase:clean(input.researchPhase),openAiRetryProgress:input.openAiRetryProgress&&typeof input.openAiRetryProgress==="object"?{...input.openAiRetryProgress}:null,researchContextFingerprint:String(input.researchContextFingerprint||"").slice(0,20000),lastResearchAt:clean(input.lastResearchAt),marketConditions:input.marketConditions&&typeof input.marketConditions==="object"?input.marketConditions:null,researchQuality:input.researchQuality&&typeof input.researchQuality==="object"?input.researchQuality:null,researchContextStale:input.researchContextStale===true,researchSignalGaps:[...new Set((Array.isArray(input.researchSignalGaps)?input.researchSignalGaps:[]).map(item=>clean(item)).filter(Boolean))].slice(0,20),strategyApproved:Boolean(input.strategyApproved),strategyApprovedAt:clean(input.strategyApprovedAt),contentLanguage:['en','lv'].includes(input.contentLanguage)?input.contentLanguage:'',contentVariants:input.contentVariants&&typeof input.contentVariants==='object'?input.contentVariants:{}
     };
@@ -721,5 +734,5 @@
     return results;
   }
 
-  return {normalizeGovernmentSourceList,channelProject,companyResearchBrief,marketExample,commercialTerms,strategyActivationRequirement,profilePurposeHeadline,effectiveTargetingProfile,DEFAULT_MARKET_STATE,RESEARCH_MODES,SOURCE_TYPES,researchRuntimePolicy,effectiveResearchMarkets,buildIcpCandidates,normalizeSignals,removeSignal,restoreRemovedSignal,addCustomSignal,filterResearchSourceTypes,buildResearchQueries,buildResearchPlan,buildResearchRecommendations,buildSuggestedSources,normalizeSearchResults,mergeResearchResults,buildMarketOpportunities,revalidateMarketOpportunities,localizeGeneratedState,normalizeMarketState,recoverInterruptedResearch,withTimeout,mapWithConcurrency,normalizeMonitoring,appendResearchHistory,getMarketJourneyState,splitList};
+  return {normalizeGovernmentSourceList,channelProject,salesRouteSetting,SALES_ROUTES,PARTNER_KINDS,companyResearchBrief,marketExample,commercialTerms,strategyActivationRequirement,profilePurposeHeadline,effectiveTargetingProfile,DEFAULT_MARKET_STATE,RESEARCH_MODES,SOURCE_TYPES,researchRuntimePolicy,effectiveResearchMarkets,buildIcpCandidates,normalizeSignals,removeSignal,restoreRemovedSignal,addCustomSignal,filterResearchSourceTypes,buildResearchQueries,buildResearchPlan,buildResearchRecommendations,buildSuggestedSources,normalizeSearchResults,mergeResearchResults,buildMarketOpportunities,revalidateMarketOpportunities,localizeGeneratedState,normalizeMarketState,recoverInterruptedResearch,withTimeout,mapWithConcurrency,normalizeMonitoring,appendResearchHistory,getMarketJourneyState,splitList};
 });
