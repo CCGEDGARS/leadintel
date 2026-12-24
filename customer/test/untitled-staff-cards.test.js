@@ -46,3 +46,9 @@ test('no guess: two people who fit, another letter, another role, no contact, an
   };
   for(const [name,rows] of Object.entries(cases))assert.equal((await run(hint('Jonas','K.'),rows)).identityStatus,'pending',name);
 });
+test('one person with two identical profiles is one person; a two-part name twice is not',async()=>{
+  const row=(name,slug,title='Production Manager')=>({url:'https://dk.linkedin.com/in/'+slug,title:name+' - '+title+' hos Eksempel Staal A/S | LinkedIn',description:title+' hos Eksempel Staal A/S'});
+  const same=await run(hint('Jonas','K.'),[row('Jonas Bruun Kjær','jonas-bruun-kjaer-1'),row('Jonas Bruun Kjær','jonas-bruun-kjaer-2')]);
+  assert.equal(same.identityStatus,'confirmed');assert.equal(same.name,'Jonas Bruun Kjær');assert.match(same.publicNameUrl,/jonas-bruun-kjaer-[12]$/);
+  assert.equal((await run(hint('Jonas','K.'),[row('Jonas Kjær','jonas-kjaer-1'),row('Jonas Kjær','jonas-kjaer-2')])).identityStatus,'pending');
+});
