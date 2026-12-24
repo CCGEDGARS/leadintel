@@ -2,6 +2,14 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-24 — German staff pages: people lost, and one page read one person off
+
+On the own pages of 40 German builders four layouts lost people. (1) "Section heading / portrait / name / title" cards: a portrait between a title and the next name was skipped, so every title went to the next person. (2) Given name and surname on two plain lines: nobody was read on a contact page with 60 people. (3) People on "Über uns" and "Unternehmen" pages: the pages were not opened and not read. (4) A page with more than sixty people was cut in page order, and the purchasing head stood sixtieth, behind estimators.
+
+The first version of the fix for (3) also read five customers' directors from the praise on a builder's page as its own managers. It was found by checking every new name against its page, not by a test; a section headed by a company, or running text above the portrait, is now no staff card.
+
+Rule: every name a reader change adds is checked against the page it came from, including whose company the person works for. A cap on a list keeps the people the search is for, never page order.
+
 ## 2026-12-24 — Company lists: a company's own website answered without a company name
 
 In the first full list for Germany, 60 of about 210 checks came back with no company name. Most were portals, but the sites of eight right-kind firms were among them, four of the country's largest contractors included. This was the third sighting (13 and 22 December): the second question told the model that the page is one company's own site, not which company, and it left the name empty again. Code now reads the owner's name from the pages (`backend/src/list-site-owner.js`: a name with a legal form, or words that spell the address) and the second question names it. A first page with such a name is asked about once more whatever gap the first answer gave. The name is a hint only: every quote, place, industry and exclusion check stays, and an answer that still leaves it out is refused. On the 14 refused company sites the owner is found on 13. Not yet proven with a real model answer.
