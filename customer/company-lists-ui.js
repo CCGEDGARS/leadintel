@@ -526,7 +526,7 @@
   if(epoch!==freshDataEpoch||owner!==identity()||!form.isConnected)return;
   if(!response.ok||!found?.changes?.length){box.hidden=true;box.replaceChildren();return;}
   const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text)node.textContent=text;if(cls)node.className=cls;return node;};
-  const says={company_closed:c=>'the register lists it as '+(c.label?'"'+c.label+'"':'closed')+'. It left the ranked list.',proof_changed:()=>'some of the text it was chosen for is no longer on its page. Look before you call.',
+  const says={company_closed:c=>'The register lists it as '+(c.label?'"'+c.label+'"':'closed')+'. It left the ranked list.',proof_changed:()=>'Some of the text it was chosen for is no longer on its page. Look before you call.',
    person_gone:c=>c.person+(c.title?' ('+c.title+')':'')+' is no longer named on the page where we found them. Check before you write.',title_changed:c=>c.person+' is now "'+c.now+'" on the company page, saved as "'+c.title+'".'};
   const list=el('ul');
   for(const c of found.changes){

@@ -140,7 +140,7 @@ test('what the free re-checks found is told per company, with the page and the d
  assert.match(lines[0].textContent,/^Asger Fiktivsen \(Indkøbschef\) is no longer named on the page where we found them\. Check before you write\. Seen .*2026\. page$/);
  assert.match(lines[1].textContent,/^Birthe Opdigtet is now "<i>Direktør<\/i>" on the company page, saved as "Produktionschef"\./);
  assert.equal(lines[1].querySelector('a'),null,'an address that is not a web page is no link');
- assert.match(lines[2].textContent,/the register lists it as "Under konkurs"/);
+ assert.match(lines[2].textContent,/The register lists it as "Under konkurs"/);
  assert.match(box.lastElementChild.textContent,/^Checked in the last 30 days: 31 of 40 companies, and 9 saved people .* 7 still there as saved\. Nothing saved was changed\.$/);
  reply={freshData:{...reply.freshData,changes:[]}};
  const field=h.find('#company-list-form [name="minimumScore"]');field.value='70';field.dispatchEvent(new h.w.Event('change',{bubbles:true}));await h.flush();
