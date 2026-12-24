@@ -18,8 +18,10 @@ function signalPriority(row={},profile={},person=null,now=Date.now()){
  // never proves budget, pain, urgency, purchasing authority or demand.
  const text=clean(row.quote||row.text),stop=new Set(['their','there','these','those','with','from','your','company','services','solutions','director','manager','chief','head','officer','provide','providing','and','for','the']);
  const terms=value=>[...new Set(clean(value).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(t=>t.length>3&&!stop.has(t)))];
- const matches=terms(profile.priorityOffers).filter(t=>terms(text).includes(t));
- const roleMatches=terms(person?.title).filter(t=>terms(text).includes(t));
+ // The words of the source text are the same for every offer and title word: split it once, not once per word.
+ const textTerms=new Set(terms(text));
+ const matches=terms(profile.priorityOffers).filter(t=>textTerms.has(t));
+ const roleMatches=terms(person?.title).filter(t=>textTerms.has(t));
  const parsed=/^\d{4}-\d{2}-\d{2}$/.test(row.date||'')?Date.parse(row.date):NaN,date=Number.isFinite(parsed)&&new Date(parsed).toISOString().slice(0,10)===row.date?parsed:NaN,clock=new Date(now).getTime(),age=clock-date;
  const future=Number.isFinite(date)&&age<0,stale=Number.isFinite(date)&&age>365*86400000;
  const qualifiedText=text.replace(/\b(?:in|during|since|from|through|until|by)\s+May\b|\bMay\s+(?:\d{1,2}(?:st|nd|rd|th)?\b|20\d{2}\b)|\b\d{1,2}\s+May\b/gi,'[calendar date]');
@@ -46,7 +48,23 @@ function namedOfficialRole(person,target){
  if([...context.matchAll(/\b(20\d{2})\b/g)].some(row=>Number(row[1])>year)||[...context.matchAll(/\b(20\d{2}-\d{2}-\d{2})\b/g)].some(row=>row[1]>today))return null;
  return {sourceUrl:url,quote};
 }
+// The summary is a pure function of these inputs and the clock (source age limits of 30, 90 and 365 days). Messages
+// asks for it again on every state read with freshly parsed copies of the same saved data: 82 builds of one company
+// during a page load, about 300 ms each with 2.9 MB of saved page text (measured 24 Dec 2026), which froze the page
+// while it started. Answer a repeated question from the last answers; a changed input or 30 seconds make a new build.
+const BUILD_MEMORY_MS=30000,BUILD_MEMORY_SIZE=6,buildMemory=new Map();
+const duplicate=value=>typeof structuredClone==='function'?structuredClone(value):copy(value);
 function build(candidate={},profile={},person=null,prior=null){
+ let key;
+ try{key=JSON.stringify([candidate.domain,candidate.website,candidate.company,candidate.buyerDiscovery?.companyDossier,candidate.evidence,[profile.companyName,profile.priorityOffers,profile.valueProposition,profile.differentiation,profile.commercialObjective],person,prior]);}catch{return compute(candidate,profile,person,prior);}
+ const now=Date.now(),known=buildMemory.get(key);
+ if(known&&now>=known.at&&now-known.at<BUILD_MEMORY_MS)return duplicate(known.value);
+ const value=compute(candidate,profile,person,prior);
+ buildMemory.delete(key);buildMemory.set(key,{at:now,value:duplicate(value)});
+ while(buildMemory.size>BUILD_MEMORY_SIZE)buildMemory.delete(buildMemory.keys().next().value);
+ return value;
+}
+function compute(candidate={},profile={},person=null,prior=null){
  const target=D.domain(candidate.domain||candidate.website),d=D.safe(candidate.buyerDiscovery?.companyDossier,target),previous=safe(prior,target),facts=[];
  // An explicit read outcome owns its URL; a legacy extraction label cannot
  // promote a failed/pending read into verified source evidence.
