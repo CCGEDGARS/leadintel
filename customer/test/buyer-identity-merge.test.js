@@ -180,3 +180,17 @@ test('the official page beats a social profile host as the merged identity sourc
   assert.equal(merged[0].publicNameUrl,'https://www.viscaria.example/en/investors/governance/executive-management-team/');
  }
 });
+
+// Live, 24 Dec 2026 (a Danish contractor): the register printed one more given name than the website, so the managing
+// director took two of the ten places and the project director was cut. Invented people.
+test('the register form with one more middle name is the same managing director',()=>{
+ const merged=D.mergeBuyerPool([],[at('site','Bent Vestergaard Mørk','Adm. direktør'),at('register','Bent Vestergaard Juul Mørk','Administrerende direktør')],{});
+ assert.deepEqual(merged.map(p=>p.name).length,1);
+ assert.equal(D.mergeBuyerPool([],[at('a','Bent V. Mørk','Direktør'),at('b','Bent Juul Vestergaard Mørk','Direktør')],{}).length,1,'an initial stands for a middle name in the longer form');
+ assert.equal(D.mergeBuyerPool([],[at('a','Bent Vestergaard Mørk','Direktør'),at('b','Bent Juul Holm Mørk','Direktør')],{}).length,2,'another middle name stays another person');
+ assert.equal(D.mergeBuyerPool([],[at('a','Bent Vestergaard Juul Mørk','Salgschef'),at('b','Bent Vestergaard Mørk','Lagermedarbejder')],{}).length,2,'unrelated roles stay apart');
+});
+
+test('an invitation heading on an employee page is not a person and leaves a saved list',()=>{
+ assert.deepEqual(D.mergeBuyerPool([at('old','Mød Bent','Bent er projektchef og partner i virksomheden.')],[at('b','Bent Mørk','Projektchef')],{}).map(p=>p.name),['Bent Mørk']);
+});
