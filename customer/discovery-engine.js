@@ -2151,6 +2151,27 @@
     const mask=clean(value).toLowerCase();
     return /^[\p{L}]{1,12}\*{2,10}[\p{L}]{1,12}$/u.test(mask)?mask:'';
   }
+  // The directory's free search now prints the surname as one letter ("K."). The letter confirms nothing by
+  // itself; it only rules out a found person whose surname starts with another letter.
+  function surnameInitial(value){
+    const match=clean(value).match(/^(\p{L})\p{L}*(?:\.|\*+\p{L}*)$/u);
+    return match?match[1].toLowerCase():'';
+  }
+  // The directory prints "Jorgen" and "Rene" for people whose own pages say "Jørgen" and "René".
+  function foldName(value){
+    return clean(value).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ø/g,'o').replace(/æ/g,'ae').replace(/ß/g,'ss').replace(/ł/g,'l').replace(/đ|ð/g,'d');
+  }
+  function matchesSurnameInitial(name,initial){
+    return !initial||foldName(foldName(name).split(/\s+/).at(-1)).startsWith(foldName(initial));
+  }
+  // "Rasmus Knudsen" on a profile and "Rasmus Hybert Knudsen" on the company's own page are one person: same
+  // first and last name, and every name of the shorter form is in the longer one.
+  function sameNameVariant(a,b){
+    const x=foldName(a).split(/\s+/),y=foldName(b).split(/\s+/);
+    if(x.length<2||y.length<2||x[0]!==y[0]||x.at(-1)!==y.at(-1))return false;
+    const [short,long]=x.length<=y.length?[x,y]:[y,x];
+    return short.every(part=>long.includes(part));
+  }
   function matchesSurnameMask(name,mask){
     if(!mask)return true;
     const surname=clean(name).toLowerCase().split(/\s+/).at(-1),[start,end]=mask.split(/\*+/);
@@ -2189,7 +2210,7 @@
       const name=clean(person?.name)||clean(`${person?.first_name||""} ${person?.last_name||""}`);
       return {
         id:clean(person?.id)||`person-${slug(name)}-${Math.random().toString(36).slice(2,7)}`,
-        name:name||"Unknown person",surnameMask:surnameMask(person?.last_name_obfuscated),firstName:clean(person?.first_name||name.split(/\s+/)[0]),identityStatus:hasFullBuyerName(name)?"confirmed":"pending",nameVerification:hasFullBuyerName(name)?"confirmed":"pending",title:clean(person?.title)||"Role not provided",seniority:clean(person?.seniority),
+        name:name||"Unknown person",surnameMask:surnameMask(person?.last_name_obfuscated),surnameInitial:surnameInitial(person?.last_name_obfuscated),firstName:clean(person?.first_name||name.split(/\s+/)[0]),identityStatus:hasFullBuyerName(name)?"confirmed":"pending",nameVerification:hasFullBuyerName(name)?"confirmed":"pending",title:clean(person?.title)||"Role not provided",seniority:clean(person?.seniority),
         organization:clean(person?.organization?.name||person?.organization_name),city:clean(person?.city),country:clean(person?.country),
         linkedin_url:normalizeLinkedInUrl(person?.linkedin_url||person?.linkedin_profile_url||person?.linkedin)
       };
@@ -2692,8 +2713,15 @@
           official.push({url,title:detail.publicName+' | '+actualRole+' | '+candidate.company,description:nearby});
         }
         const trace=tracePublicBuyers([...rows,...official],candidate.company,{...profile,decisionMakers:role});
-        const possible=[...rosterMatches(rows,person,candidate),...trace.people].filter(item=>clean(item.name).split(/\s+/)[0].toLowerCase()===first.toLowerCase()&&matchesSurnameMask(item.name,surnameMask(person.surnameMask)));
-        const matches=new Map(possible.map(item=>[clean(item.name).toLowerCase(),item]));
+        const possible=[...rosterMatches(rows,person,candidate),...trace.people].filter(item=>foldName(clean(item.name).split(/\s+/)[0])===foldName(first)&&matchesSurnameMask(item.name,surnameMask(person.surnameMask))&&matchesSurnameInitial(item.name,/^\p{L}$/u.test(person.surnameInitial||'')?person.surnameInitial.toLowerCase():''));
+        // One person printed with and without a middle name counts once; the company's own page is kept first.
+        const matches=new Map(),ownSite=item=>companyIdentityDomain(normalizeUrl(item.publicNameUrl))===companyIdentityDomain(candidate.domain);
+        const sourceRank=item=>ownSite(item)?2:normalizeLinkedInUrl(item.publicNameUrl)?1:0;
+        for(const item of [...possible].sort((a,b)=>sourceRank(b)-sourceRank(a))){
+          const key=clean(item.name).toLowerCase(),known=[...matches.keys()].find(name=>sameNameVariant(name,key));
+          if(!known)matches.set(key,item);
+          else if(!matches.get(known).publicLinkedinUrl&&item.publicLinkedinUrl)matches.set(known,{...matches.get(known),publicLinkedinUrl:item.publicLinkedinUrl});
+        }
         const profiles=new Set(possible.map(item=>normalizeLinkedInUrl(item.publicLinkedinUrl||item.linkedin_url)).filter(Boolean));
         const match=matches.size===1&&profiles.size<=1&&!failures.length?[...matches.values()][0]:null;
         return {person,match,reason:failures.length?'Identity search incomplete':matches.size>1||profiles.size>1?'Ambiguous full-name matches':!match?'No supported current employer and role match':''};
@@ -4823,11 +4851,16 @@
     for(const match of String(text||'').matchAll(pattern))forms.add(match[1].toLowerCase().replace(/[\s.]/g,''));
     return forms;
   }
+  // The label a profile snippet prints before the current employer, per language (word library: profile-experience-label).
+  const PROFILE_EXPERIENCE_LABELS='Experience|Erfarenhet|Erfaring|Berufserfahrung|Ervaring|Kokemus|Expérience|Experiencia|Doświadczenie';
+  const NETWORK_LINE=/can introduce you|kan introducere dig|kan introducera dig|kan introdusere deg|kann sie .{0,40}vorstellen|\d+\+?\s+(?:people|personer|personen|connections|forbindelser|kontakter)\b/iu;
+  // The word a profile prints for "until now" in a job entry, per language (word library: profile-current-job).
+  const CURRENT_JOB_WORDS='present|nu|i dag|nå|heute|nykyinen|heden|obecnie|aujourd’hui|actualidad';
   function tracePublicBuyers(rows=[],company='',profile={}){
     const people=[],diagnostics=[],seen=new Set(),companyText=clean(company);
     const escaped=companyText.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
     const companyPattern=new RegExp('(?:^|[^\\p{L}\\p{N}])'+escaped+'(?=$|[^\\p{L}\\p{N}])','iu');
-    const employmentPattern=new RegExp('([^.!?\\n|]{2,160}?)\\s+(?:at|hos|på)\\s+'+escaped+'(?=\\s*(?:$|[,.|–—]))','iu');
+    const employmentPattern=new RegExp('([^.!?\\n|]{2,160}?)\\s+(?:at|hos|på)\\s+'+escaped+'(?=\\s*(?:$|[,.|·–—]))','iu');
     // Employer evidence inside a title part: the phrase after the last employment preposition or separator
     // must be the target company by exact name or by registered-domain brand. A bare suffix match is only
     // trusted for multi-word company names, where it cannot be the tail of a different employer.
@@ -4937,14 +4970,21 @@
     // keeps its first-party-only scope; recipient/paid gates remain separate.
     for(const [index,row] of (profile.collectAllCompanyContacts&&!profile.includeIndexedCompanyContacts?officialClaims:[...officialClaims,...rows]).entries()){
       const rawUrl=normalizeUrl(row.url||row.metadata?.sourceURL),linkedIn=(profile.includeIndexedCompanyContacts?normalizeProfessionalLinkedInUrl:normalizeLinkedInUrl)(rawUrl),title=clean(row.title);
-      const parts=title.split(/\s+[–—|·-]\s*|\s*\|\s*/u),description=clean(row.description||row.markdown||row.content,3000),name=clean(parts[0]).replace(/\s+(?:Email(?:\s*&\s*Phone Number)?|Phone Number|Contact (?:Info|Information|Details))(?:\s*\.{3})?$/iu,'').trim();
+      const parts=title.split(/\s+[–—|·-]\s*|\s*\|\s*/u),description=clean(row.description||row.markdown||row.content,3000),name=clean(clean(parts[0]).replace(/\s+(?:Email(?:\s*&\s*Phone Number)?|Phone Number|Contact (?:Info|Information|Details))(?:\s*\.{3})?$/iu,'').replace(/\s*\(\s*[\p{L}'’. -]{1,30}\s*\)\s*/gu,' '));
       const diagnostic={index,source:['firecrawl','grounded'].includes(row.buyerSource)?row.buyerSource:'public',url:rawUrl,title,parsedName:name,parsedTitle:'',parsedCompany:'',parsing:'pending',companyVerification:'pending',roleMatching:'pending',accepted:false,rejectionReason:''};diagnostics.push(diagnostic);
       const reject=(stage,reason)=>{diagnostic[stage]='rejected';diagnostic.rejectionReason=reason;};
       if(profile.includeIndexedCompanyContacts&&((/(?:^|\.)linkedin\.com$/i.test((()=>{try{return new URL(rawUrl).hostname;}catch{return '';}})())&&!linkedIn)||/['’]s\s+(?:post|activity|article|profile|comment)\b|\bon\s+(?:linkedin|facebook|instagram)\s*$/i.test(name))){reject('parsing','Publication results are not professional profile identity evidence');continue;}
       if(!hasFullBuyerName(name)||name.split(/\s+/).length>5||!/^[\p{L}'’. -]+$/u.test(name)||companyPattern.test(name)){reject('parsing','No full person name could be parsed from the result title');continue;}
       diagnostic.parsing='complete';
       const context=[parts.slice(1).join(' | '),description].join('\n');
-      const employment=employmentPattern.exec(context);
+      // "Mike can introduce you to 2 people at Munck" is the profile page's own network line, not a job.
+      const stated=employmentPattern.exec(context),employment=stated&&NETWORK_LINE.test(stated[1])?null:stated;
+      // A profile snippet that prints the current job entry: "Foreman. Eksempel A/S. feb. 2021 – nu".
+      const jobEntry=linkedIn?description.match(new RegExp('(?:^|[.…]\\s+)([^.|\\n]{2,80})\\.\\s+'+escaped+'\\.\\s+\\p{L}{3,9}\\.?\\s+(?:19|20)\\d{2}\\s*[–—-]\\s*(?:'+CURRENT_JOB_WORDS+')(?![\\p{L}\\p{N}])','iu')):null;
+      // The profile's own top card: "Name. Headline. Current employer, last school. Place". The headline is the
+      // one the result title prints; it is the current job only when it names no other employer.
+      const cardHead=linkedIn&&!jobEntry?description.match(new RegExp('^'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\.\\s+([^.|\\n]{2,80})\\.\\s+'+escaped+'(?=\\s+\\p{Lu}|\\s*\\.)','iu')):null;
+      const currentEntry=jobEntry||(cardHead&&staffRoleWord(cardHead[1])&&!FORMER_ROLE.test(cardHead[1])&&!/\s(?:at|hos|på|ved|i|bei|for)\s/iu.test(cardHead[1])?cardHead:null);
       const headline=linkedIn&&!profile.collectAllCompanyContacts&&!profile.includeIndexedCompanyContacts?headlineEmployment(parts.slice(1),description):null;
       const titleEvidence=headline||parts.slice(1).map(part=>{
         const text=clean(part);if(/(?:supplier|customer|partner|client|leverantör)/i.test(text))return null;
@@ -4957,19 +4997,19 @@
         return null;
       }).find(Boolean);
       const titleEmploymentPart=titleEvidence?.part||'';
-      const snippetEmployer=linkedIn&&new RegExp('(?:Erfarenhet|Experience):\\s*'+escaped+'(?=\\s*[·|]|\\s*Utbildning:|$)','iu').test(description)&&!/(?:\s(?:at|hos|på)\s|@)/i.test(parts[1]||'');
+      const snippetEmployer=linkedIn&&new RegExp('(?:'+PROFILE_EXPERIENCE_LABELS+'):\\s*'+escaped+'(?=\\s*[·|]|\\s*\\p{L}+:|$)','iu').test(description)&&!/(?:\s(?:at|hos|på)\s|@)/i.test(parts[1]||'');
       const explicitCompanyPart=parts.slice(1).find(part=>supportedEmployer(part));
       const explicitCompany=Boolean(explicitCompanyPart);
       const evidencedEmployer=titleEvidence?.employer||(explicitCompanyPart&&!companyNameMatches(explicitCompanyPart,companyText)?clean(explicitCompanyPart):'');
       const officialSource=companyIdentityDomain(rawUrl)===companyIdentityDomain(profile.companyDomain||'');
       if(officialForms.size&&!officialSource){const forms=brandLegalForms([row.title,row.description,String(row.markdown||row.content||'').slice(0,4000)].join('\n').replace(/[*_]/g,' '),brand);
         if(forms.size&&![...forms].some(form=>officialForms.has(form))){reject('companyVerification','Namesake: the source names the brand with a legal form the company website does not use');continue;}}
-      if(!companyText||!(companyPattern.test(context)||headline)||(!employment&&!explicitCompany&&!officialSource&&!titleEmploymentPart&&!snippetEmployer)){reject('companyVerification','Result has no exact target-company employment evidence');continue;}
+      if(!companyText||!(companyPattern.test(context)||headline)||(!employment&&!explicitCompany&&!officialSource&&!titleEmploymentPart&&!snippetEmployer&&!currentEntry)){reject('companyVerification','Result has no exact target-company employment evidence');continue;}
       // A past job elsewhere must not invalidate an explicitly current target role.
       const formerPattern=new RegExp('(?:former|previous|past|ex-|formerly|worked at|tidigare)[^.!?\\n|]{0,100}'+escaped,'iu');
       if(formerPattern.test(parts.slice(1).join(' | '))||(!companyPattern.test(parts.slice(1).join(' | '))&&formerPattern.test(description))){reject('companyVerification','Target-company role is explicitly former or previous');continue;}
       let role=clean((profile.includeIndexedCompanyContacts?parts.slice(1):parts).find(part=>part!==name&&!supportedEmployer(part)&&!/^LinkedIn$/i.test(part))||'');
-      if(titleEvidence?.role)role=titleEvidence.role;else if(titleEmploymentPart)role=clean(titleEmploymentPart.replace(new RegExp('(?:'+employmentLead+'|\\s+)'+evidencedEmployer.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*$','iu'),''));
+      if(titleEvidence?.role)role=titleEvidence.role;else if(currentEntry&&!employment&&!titleEmploymentPart)role=clean(currentEntry[1].replace(new RegExp('\\s+'+companyText.split(/\s+/)[0].replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\p{L}\\p{N}]).*$','iu'),''));else if(titleEmploymentPart)role=clean(titleEmploymentPart.replace(new RegExp('(?:'+employmentLead+'|\\s+)'+evidencedEmployer.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*$','iu'),''));
       // In Buyers a "role at company" sentence that begins as the description of a publication does not replace a
       // role the title already holds, provided the title itself names the employer and the sentence says nothing
       // of leaving or of another relation; "former" in it rejects. In every other case the row is read as before
@@ -4983,6 +5023,9 @@
         role=profile.includeIndexedCompanyContacts?employmentRole.replace(namedLead,''):employmentRole.replace(new RegExp('^'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s+(?:is|är)\\s+','iu'),'');
       }
       role=role.replace(/^.*?\b(?:is currently|currently is|currently)\s+(?:an?\s+)?/iu,'').replace(/[\s,;:]+$/u,'');
+      // Leftovers around the job: the person's own name before it, "serving as", a cut title's dots.
+      role=clean(afterName(role).replace(/^(?:serving|working)\s+as\s+(?:an?\s+)?/iu,'').replace(/\s*(?:\.{3}|…)$/u,''));
+      if(!/\p{L}{2}/u.test(role))role='';
       if(historicalBuyerTitle(role)){reject('companyVerification','Target-company role is explicitly former or previous');continue;}
       diagnostic.parsedCompany=companyText;diagnostic.companyVerification='complete';diagnostic.parsedTitle=role;
       if(malformedBuyerRole(role)){reject('roleMatching','Parsed role contains website navigation or markup');continue;}
