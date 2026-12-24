@@ -440,6 +440,16 @@
    item.append(el('b',c.score==null?'–':String(c.score),'cl-market-map-score'),name);
    if(site)item.append(el('small',site,'cl-market-map-site'));
    item.append(el('span',(mapDay(c.proofAt)?'proof read '+mapDay(c.proofAt)+' · ':'')+(c.recheck?'rechecked '+mapDay(c.recheck.at)+': '+(RECHECK[verdict]||'not confirmed'):'not rechecked since')+(c.otherProfiles?' · scored with other profiles':''),'cl-market-map-proof'+(verdict?' is-'+verdict.replace(/[^a-z_]/g,''):'')));
+   // The reason to contact, in the company's own words, with the page it stands on. Only what was saved as proof.
+   const reason=(label,part)=>{
+    if(!part?.quote||!/^https:\/\//i.test(part.url||''))return;
+    const line=el('p','','cl-market-map-why'),source=el('a','source');
+    source.href=part.url;source.target='_blank';source.rel='noopener noreferrer';
+    line.append(el('b',label),el('q',part.quote),document.createTextNode(' '),source);
+    item.append(line);
+   };
+   reason('Why: ',c.why);
+   reason((c.signal?.name||'Buying signal')+(c.signal?.date?' ('+c.signal.date+')':'')+': ',c.signal);
    list.append(item);
   }
   box.replaceChildren(head,list);
