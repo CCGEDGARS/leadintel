@@ -243,3 +243,7 @@ On German Scout discovery with operational roles and no original match, review e
 ## 2026-12-23 · Foreign word library
 
 Owner request: keep an internal library of foreign words and update it each time a missing word causes a mistake. Each such word is a case in `docs/word-library/cases.json` and is run through the real ranking and page-address checks in CI. A measured miss waits as a case until it is checked, added to the product's word table and replayed on the saved pages. General words only, never names or contacts. Words stay in the repository, reviewed and tested, not in a live table: a wrong word spoils every search. [How it works](word-library/README.md).
+
+## 2026-12-23 · One list of search words and page phrases
+
+Partner names, page names, signals and deal terms per language live in `docs/word-library/search-words.json`, keyed by the partner kinds of the Setup step. A word is `draft`, `sourced` or `live`; the product may read only `live` words, and a reader keeps no private list. Local forms come from pages in that language, never from translation. [Word library](word-library/README.md)

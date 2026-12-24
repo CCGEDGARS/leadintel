@@ -745,8 +745,11 @@
     card=card.replace(/^\*{0,2}[ \t]+([^\]\n]*?)[ \t]+(\+?\d[\d \u00a0]{6,18}\d)\]\([^)\s]*\)/u,(all,role,phone)=>`\n${role}\n${phone}`);
     // A card is the name, its title and contact lines. The number must stand on a line of its own (optionally with the
     // card's address) within the first four lines; prose ("For interviews, contact the press office on …") never counts.
-    const lines=card.replace(/^\*{0,2}\]\([^)\s]*\)/,'').split(/\r?\n/).map(line=>clean(line.replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_]/g,''))).filter(Boolean).slice(0,4);
-    const contactLine=/^(?:(?:tel(?:efon)?|tlf|phone|mobil|mob|direkte|direct|[tm])\.?\s*:?\s*)?\+?\d[\d ().\u00a0\u2013-]{6,24}\d(?:\s+[\w.%+-]+@[\w.-]+\.[a-z]{2,})?$/i;
+    const lines=card.replace(/^\*{0,2}\]\([^)\s]*\)/,'').split(/\r?\n/).map(line=>clean(line.replace(/^\s*[-•]\s+(?=\[[^\]]*\]\((?:tel|mailto):)/,'').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_]/g,''))).filter(Boolean).slice(0,4)
+      // Two labelled numbers on one line ("Tel: 08-684 … mobil: 070-…", a Swedish contact page read 23 Dec 2026) are two number lines.
+      // So are "t. 70 300 500 _ m. 91 356 710" (a Danish staff page, same day), with or without a mark between them.
+      .flatMap(line=>line.split(/\s+(?:\\?[_|·/]\s+)?(?=(?:(?:tel(?:efon)?|tlf|phone|mobil|mob|direkte|direct)\.?\s*:|[tmd][.:])\s*\+?\d)/i));
+    const contactLine=/^(?:(?:tel(?:efon)?|tlf|phone|mobil|mob|direkte|direct|[tmd])\.?\s*:?\s*)?\+?\d[\d ().\u00a0\u2013-]{6,24}\d(?:\s+[\w.%+-]+@[\w.-]+\.[a-z]{2,})?$/i;
     const printed=lines.some(line=>contactLine.test(line)&&(()=>{const found=line.replace(/[\w.%+-]+@[\w.-]+\.[a-z]{2,}/gi,'').replace(/\D/g,'');return found===digits||found.endsWith(digits)||digits.endsWith(found)&&found.length>=8;})());
     if(!printed)return null;
     const quote=clean(name+' '+card.replace(/^\*{0,2}\]\([^)\s]*\)/,'').replace(/\[([^\]]*)\]\((?:tel|mailto):[^)]*\)/gi,'$1').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_]/g,'')).slice(0,700);
@@ -2135,6 +2138,9 @@
     if(/^(?:investor relations(?: contacts?)?|corporate governance|capital markets day|about us|for suppliers|head office)$/i.test(clean(value)))return true;if(/^(?:chief of [\p{L} &,-]+|(?:executive|group) management team|board of directors|verkställande direktör|chief (?:executive|operating|financial|technology|technical|information|commercial|marketing|people|strategy|human resources)(?: [\p{L}&,-]+)? officer|(?:head|director) of [\p{L} &,-]+|(?:senior |executive )?vice president|(?:managing|executive|procurement|operations|engineering|technical|financial|production|project|sales|marketing|human resources) (?:director|manager)|board member)$/iu.test(clean(value)))return true;return /^(?:(?:cookie|privacy|consent|preference) (?:consent|policy|notice|settings|preferences|manager|center|centre)|(?:district|regional|territory|area|global|national|group|inside|outside) (?:sales|marketing|operations|support|service)(?: (?:team|department|office|manager|director))?)$/i.test(clean(value));}
   function hasFullBuyerName(value){
     const name=clean(value);if(/\*{2,}/.test(name)||/^Meet\s/i.test(name)||isNonPersonBuyerHeading(name)||/^(?:projektledare|arbetschef|verkstadschef|projektchef|produktionschef|inköpschef|projektledning|montageledning|arbetsledare)(?:\s|$)/iu.test(name)||/^(?:new on site|read more|latest news|contact us|investor relations|job (?:description|title|summary|details)|(?:key|main|your) responsibilities|(?:warehouse|production|retail|sales) associate|product owner)$/i.test(name))return false;
+    // A legal entity is not a person: "Complianz B.V." (a cookie tool's privacy statement, read 23 Dec 2026 during a
+    // Danish buyer search) was kept as a buyer. The legal form is the last word of a company name.
+    if(/(?:^|\s)(?:B\.?V\.?|N\.?V\.?|GmbH|mbH|AG|KG|UG|SE|A\/S|ApS|P\/S|I\/S|AB|ASA?|Oyj?|Ltd\.?|Limited|Inc\.?|LLC|LLP|PLC|plc|S\.A\.|S\.A\.S\.|SAS|S\.?r\.?l\.?|S\.p\.A\.|SIA|O\u00dc|UAB|s\.r\.o\.|Sp\. z o\.o\.|Holding)$/.test(name))return false;
     const parts=name.split(/\s+/);
     // Initials can be middle names, but cannot stand in for either the first
     // name or surname. Keep partial identities out of contact generation.
@@ -4089,7 +4095,7 @@
   const GERMAN_STAFF_ROLE=/(?:geschäftsführ\p{L}*|inhaber(?:in)?|prokurist(?:in)?|vorstand\p{L}*|\p{L}*leiter(?:in)?|\p{L}*leitung|einkauf|einkäufer(?:in)?|beschaffung|materialwirtschaft|fertigungssteuerung|produktionsplanung|produktionssteuerung|vertrieb\p{L}*|kalkulat\p{L}*|arbeitsvorbereitung|konstrukteur(?:in)?|techniker(?:in)?|\p{L}*meister(?:in)?|disponent(?:in)?|sachbearbeiter(?:in)?|ingenieur(?:in)?)(?![\p{L}])/iu;
   function staffRoleShape(value){const role=clean(value);return Boolean(role)&&role.split(/\s+/).length<=16&&!/[.!?]$/.test(role)&&!/^(?:meet|about|our|as|the|read|learn|view|see)\b/i.test(role);}
   function namedStaffRole(value){
-    const role=clean(value);return Boolean(role&&!isOfficeContactRole(role)&&role.length<=120&&/[\p{L}]/u.test(role)&&(!/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}[\p{L}’'.-]+){1,4}$/u.test(role)||/manager|engineer|director|chief|president|officer|specialist|designer|head|partner|consultant|advisor|accountant|attorney|developer|therapist|nurse|vadītāj|priekšsēdētāj|chef|direktör|administration/i.test(role))&&!/@|https?:|^(?:tel(?:efon)?\.?|phone|e-post|email|contact us|read more)\b|\b(?:former|previous|retired|tidigare)\b/i.test(role));
+    const role=clean(value);return Boolean(role&&!isOfficeContactRole(role)&&role.length<=120&&/[\p{L}]/u.test(role)&&(!/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}[\p{L}’'.-]+){1,4}$/u.test(role)||/manager|engineer|director|chief|president|officer|specialist|designer|head|partner|consultant|advisor|accountant|attorney|developer|therapist|nurse|vadītāj|priekšsēdētāj|chef|direktör|administration/i.test(role)||managementTitle(role))&&!/@|https?:|^(?:tel(?:efon)?\.?|phone|e-post|email|contact us|read more)\b|\b(?:former|previous|retired|tidigare)\b/i.test(role));
   }
   function hasContactEmploymentSubject(value){
     const role=clean(value),prefix=role.match(/^([^,]{2,100}),/u)?.[1];
@@ -4319,7 +4325,15 @@
           if(!contacts.has(key))contacts.set(key,leader);
         }
       }
-      const lines=body.replace(/^([ \t]*#{1,6})[ \t]*\n+[ \t]*([^\n]+)/gm,'$1 $2').split(/\r?\n/),plain=line=>line.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|\*\*/g,'').trim().replace(/^_+(.*?)_+$/,'$1').replace(/^(\p{Lu}[\p{L}'’.-]+(?: [\p{L}'’.-]+){1,3}) \((?:MBA|LL\.?M\.?|(?:Dipl|Dr|Prof|B|M)\.[\p{L}. ()-]{0,30}|[BM]\.? ?(?:Sc|Eng|A)\.?)\)$/u,'$1');
+      // Two card layouts read on Danish staff pages on 23 Dec 2026 print the name and the title as one line: a heading
+      // "###### Name  Title, City" (two spaces where the page breaks the line) and a profile link whose label is the
+      // name, a line break and the title ("[Name · Title](…/medarbejdere/name/)" once its breaks are joined). Both
+      // become a name line with the title on its own line below. The first part must be a person's name, and the link
+      // must be that person's own profile (its address carries part of the name).
+      const folded=text=>String(text||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase(),profileNamed=(href,name)=>{let path='';try{path=folded(decodeURIComponent(new URL(href).pathname));}catch{return false;}return name.trim().split(/\s+/).map(folded).some(part=>part.length>2&&path.includes(part));};
+      const splitCards=body.replace(/^([ \t]*#{1,6}[ \t]+)(\p{Lu}[^\n]*?\S)[ \t]{2,}(\S[^\n]*)$/gmu,(whole,mark,name,title)=>nameValid(name.trim())&&!nameValid(title.trim())?mark+name+'\n\n'+title:whole)
+        .replace(/^[ \t]*\[(\p{Lu}[^\]\n·]*?) · ([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)[ \t]*$/gmu,(whole,name,title,href)=>nameValid(name.trim())&&!nameValid(title.split(' · ')[0].trim())&&profileNamed(href,name)?'### ['+name.trim()+']('+href+')\n\n'+title:whole);
+      const lines=splitCards.replace(/^([ \t]*#{1,6})[ \t]*\n+[ \t]*([^\n]+)/gm,'$1 $2').split(/\r?\n/),plain=line=>line.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|\*\*/g,'').trim().replace(/^_+(.*?)_+$/,'$1').replace(/^(\p{Lu}[\p{L}'’.-]+(?: [\p{L}'’.-]+){1,3}) \((?:MBA|LL\.?M\.?|(?:Dipl|Dr|Prof|B|M)\.[\p{L}. ()-]{0,30}|[BM]\.? ?(?:Sc|Eng|A)\.?)\)$/u,'$1');
       const roleStart=/\b(?:Senior(?: Executive)? (?:Vice )?President|Vice President|President|Chief|CEO|CFO|COO|CTO|CIO|CMO|CHRO|General Counsel|Head of|Managing Director|Director|Manager)\b/i;
       const headings=[];
       for(let index=0;index<lines.length;index++){
@@ -4349,6 +4363,13 @@
             // A leader may carry no role line of their own, only the section heading right above the name and a phone below:
             // "## Geschäftsführung / Timo Böttcher / Telefon: …" (dena-stahlform.de, read 22 Dec 2026). The heading is the title.
             else if(staffPage&&/^\s*#{2,6}\s/.test(lines.slice(0,index).reverse().find(line=>line.trim())||'')&&roleValid(plain(lines.slice(0,index).reverse().find(line=>line.trim())))&&/^(?:tel|telefon|phone|mobil|tlf)\b/i.test(plain(lines[next]||''))){next=index-1;while(next>=0&&!lines[next].trim())next--;headings.push({index,endIndex:index,name:plain(lines[index]),inlineTitle:plain(lines[next])});}
+            // The role may be printed in bold above a plain name, with the person's phone or mail link right below:
+            // "**Værkfører** / Name / [Mobil: …](tel:…)" (a Danish staff page read 23 Dec 2026). One or two bold lines are the title.
+            else if(/\]\((?:tel|mailto):/i.test(lines[next]||'')){
+              const above=[];for(let at=index-1;at>=0&&above.length<2;at--){if(!lines[at].trim())continue;const bold=lines[at].match(/^\s*\*\*([^*]{2,80})\*\*\s*$/);if(!bold)break;above.unshift(clean(bold[1]));}
+              const title=above.join(/^&/.test(above[1]||'')?' ':' · ');
+              if(above.length&&roleValid(above[0])&&(!nameValid(above[0])||managementTitle(above[0])))headings.push({index,endIndex:index,name:plain(lines[index]),inlineTitle:title});
+            }
           }
           continue;
         }
@@ -4405,7 +4426,26 @@
       const cardLines=item=>{const found=[];for(let at=item.endIndex+1;at<lines.length&&found.length<4;at++){const text=plain(lines[at]);if(!text)continue;if(/^\s*(?:#{1,6}\s|!\[)/.test(lines[at])||headingAt.has(at)||contactLine.test(text)||/\b(?:GmbH|AG|KG|SE|e\.\s?K\.|UG|A\/S|ApS|AB|AS|Oy|Ltd|Inc|LLC)\b\.?$/.test(text)||text.length>100||/:$|\d/.test(text))break;found.push({text,index:at});}return found;};
       const roleRank=text=>!/assist/i.test(text)&&/geschäftsführ|inhaber|vorstand|prokurist|managing director|\bceo\b|direktør|direktör/iu.test(text)?0:/einkauf|einkäufer|beschaffung|materialwirtschaft|purchas|procure|indkøb/iu.test(text)?1:/leiter|leitung|head of|manager/iu.test(text)?2:3;
       const roleAfter=item=>{const after=adjacent(item.endIndex,1);if(!/[äöüß]|leitung|leiter|einkauf|meister|ingenieur|führ/iu.test(cardLines(item).map(line=>line.text).join(' ')))return after;const roles=cardLines(item).filter(line=>roleValid(line.text));return roles.length?roles.reduce((best,line)=>roleRank(line.text)<roleRank(best.text)?line:best):after;};
-      const cards=headings.map(item=>{const before=adjacent(item.index,-1),role=roleBefore?before:roleAfter(item);return {...item,title:item.inlineTitle||(roleValid(role.text)?role.text:''),roleIndex:item.inlineTitle?item.index:role.index};}).filter(item=>item.title&&!testimonialSignature(item)&&!deceased.has(String(item.name).toLowerCase()));
+      // A department section may list several people under one heading, each with only contact lines of their own:
+      // "### Einkauf / Name / address / phone / . / Name / address / phone", or "## Projektledning / **Name** / Tel: … /
+      // **Name** / Tel: …" (two company pages never read before, 23 Dec 2026: 3 of 7 and 6 of 9 people were lost, among
+      // them a second managing director). Such a name takes the section heading as its title when its own next line is
+      // a contact line and nothing but earlier names, contact lines and separators stand between it and the heading. A list
+      // heading ("Ihre Ansprechpartner") names no function and gives no title. A name
+      // that is itself a heading is left alone: on the saved pages those were sub-headings and cards of another layout.
+      const contactLink=/\]\((?:tel|mailto):/i,bareAddress=/^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/;
+      const sectionRole=item=>{
+        const below=adjacent(item.endIndex,1);
+        if(item.inlineTitle||/^\s*#/.test(lines[item.index])||below.index<0||!(contactLine.test(below.text)||contactLink.test(lines[below.index])||bareAddress.test(below.text)))return null;
+        for(let at=item.index-1;at>=0;at--){
+          const raw=lines[at],text=plain(raw);if(!text)continue;
+          if(/^\s*#{2,6}\s/.test(raw)&&!headingAt.has(at))return roleValid(text)&&!nameValid(text)&&!/ansprechpartner|kontaktperson|contacts?\b|kontakt|team|medarbejder|mitarbeiter|medarbetare|ansatte|personal\b/i.test(text)?{text,index:at}:null;
+          if(headingAt.has(at)||/^[.·•–-]$/.test(text)||contactLine.test(text)||contactLink.test(raw)||bareAddress.test(text)||/^\s*\*\*[^*]{3,60}\*\*\s*$/.test(raw))continue;
+          return null;
+        }
+        return null;
+      };
+      const cards=headings.map(item=>{const before=adjacent(item.index,-1),own=roleBefore?before:roleAfter(item),section=roleValid(own.text)?null:sectionRole(item),role=section||own;return {...item,title:item.inlineTitle||(roleValid(role.text)?role.text:''),roleIndex:item.inlineTitle||section?item.index:role.index};}).filter(item=>item.title&&!testimonialSignature(item)&&!deceased.has(String(item.name).toLowerCase()));
       const addChannel=(value,personName='',quote='')=>{
         value=value.toLowerCase();if(!emailValid(value))return null;
         const channel={kind:'email',value,url,status:'published_listing',type:shared.test(value)?'shared_department':personName?'named_work_listing':'company_channel',purpose:/^invoices?[._@]/i.test(value)?'invoices':/^account(?:ing|s)?[._@]/i.test(value)?'finance':/^press[._@]/i.test(value)?'press':/^web[._@]/i.test(value)?'website_privacy':'company_contact',sourceKind:provenance.kind,emailDomain:value.split('@')[1],quote:clean(quote).slice(0,700)};
@@ -4418,7 +4458,7 @@
         const block=lines.slice(card.index,end).join('\n').slice(0,1200),emails=[...new Set((block.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(value=>value.toLowerCase()))];
         const companyChannels=emails.map(email=>addChannel(email,card.name,card.name+' '+card.title+' '+block)).filter(Boolean);
         const phoneText=block.split('\n').filter(line=>!/reception|switchboard|general (?:enquiries|contact)|head\s*office/i.test(line)).join('\n');
-        const phoneLink=phoneText.match(/\[([^\]]*)\]\(tel:([+\d][\d(). -]*)\)/i),phone=(phoneLink?.[1]?.replace(/\(0\)/g,'').replace(/^(?:Telefon|Tel|Tlf|Phone|Fon|Mobil|Mobile|Durchwahl)\.?\s*:\s*/i,'').trim()||phoneLink?.[2]?.replace(/\(0\)/g,'')||phoneText.match(/\+\d[\d ().-]{7,25}/)?.[0]||phoneText.match(/(?:^|\n)\s*Tlf\.?\s*:?\s*(\d{4} \d{4})\s*(?:\n|$)/i)?.[1]
+        const phoneLink=phoneText.match(/\[([^\]]*)\]\(tel:([+\d][\d(). -]*?)(?:\s+"[^"]*")?\)/i),phone=(phoneLink?.[1]?.replace(/\(0\)/g,'').replace(/^(?:Telefon|Tel|Tlf|Phone|Fon|Mobil|Mobile|Durchwahl)\.?\s*:\s*/i,'').trim()||phoneLink?.[2]?.replace(/\(0\)/g,'')||phoneText.match(/\+\d[\d ().-]{7,25}/)?.[0]||phoneText.match(/(?:^|\n)\s*Tlf\.?\s*:?\s*(\d{4} \d{4})\s*(?:\n|$)/i)?.[1]
           // A German national number on its own card line, "03596 5099654" (herrmann-industriemontagen.de, 22 Dec 2026).
           ||phoneText.match(/(?:^|\n)\s*(?:(?:Tel|Telefon|Fon|Mobil|Durchwahl)\.?\s*:?\s*)?(0\d{2,5}(?:[ /-]?\d){5,10})\s*(?:\n|$)/i)?.[1]||'').trim();
         const identity=text=>text.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z]/gi,'').toLowerCase(),nameParts=card.name.split(/\s+/).map(identity);
@@ -4453,6 +4493,18 @@
         const national=[...body.matchAll(/(?:^|\n)[^\S\n]*(?:\*\*)?(?:(Tel(?:efon)?|Tlf|Fon|Phone|Zentrale)\.?[^\S\n]*:?[^\S\n]*)?((?:00\d{2} ?(?:\(0\) ?)?|0)\d[\d ()\/\u00a0-]{5,20}\d)(?:\*\*)?[^\S\n]*(?=\n|$)/gi)].filter(match=>{const digits=match[2].replace(/\D/g,'');return digits.length>=7&&digits.length<=15;});
         const labelled=new Set(national.filter(match=>match[1]).map(match=>match[2].replace(/\D/g,'')));
         for(const match of national)if(/-0$/.test(match[2])||match[1]&&labelled.size===1)route('phone',match[2],'company_contact',body.slice(Math.max(0,match.index-100),match.index+180));
+        // The page's only telephone link, printed beside the company's general mailbox ("[04101 38790](tel:…)" above
+        // "info@…"): the company line. A person's number sits beside that person's own address, never the general one.
+        const dialled=[...body.matchAll(/\[([^\]\n]*)\]\(tel:([+\d][\d(). \/-]*?)(?:\s+"[^"]*")?\)/gi)];
+        if(new Set(dialled.map(match=>match[2].replace(/\D/g,''))).size===1){
+          const link=dialled[0],digits=link[2].replace(/\D/g,''),printed=clean(link[1]).replace(/^(?:Telefon|Tel|Tlf|Phone|Fon)\.?\s*:?\s*/i,''),value=printed.replace(/\D/g,'').length>=7?printed:link[2];
+          const near=body.slice(Math.max(0,link.index-220),link.index+link[0].length+220),general=[...near.matchAll(/\b(?:info|kontakt|contact|mail|post|office|kontor|zentrale)@([A-Z0-9.-]+\.[A-Z]{2,})/gi)].some(match=>companyIdentityDomain(match[1])===domain);
+          if(general&&digits.length>=7&&digits.length<=15)route('phone',value,'company_contact',near);
+        }
+        // "Call us on 0371-340 00" inside a sentence: the company's own invitation to ring that number. Counted only
+        // when the page invites callers to one number, so a branch or a person's line is never taken for the main line.
+        const invited=[...body.matchAll(/(?:ringa? (?:till )?oss på|ring (?:til )?os på|ring (?:til )?oss på|rufen sie uns (?:einfach )?an(?: unter)?|erreichen sie uns (?:telefonisch )?unter|call us (?:on|at)|bel ons op|soita meille numeroon)[^\S\n]{1,3}(?:(?:tel(?:efon)?|tlf|phone)\.?:?[^\S\n]{0,2})?(?:\*\*)?((?:\+\d{1,3} ?(?:\(0\) ?)?|00\d{2} ?(?:\(0\) ?)?)?\d[\d ()\/\u00a0-]{5,20}\d)/gi)].filter(match=>{const digits=match[1].replace(/\D/g,'');return digits.length>=7&&digits.length<=15;});
+        if(new Set(invited.map(match=>match[1].replace(/\D/g,''))).size===1)route('phone',invited[0][1],'company_contact',body.slice(Math.max(0,invited[0].index-100),invited[0].index+180));
       }
       for(const link of companyContactLinks(row)){
         const u=new URL(link.url);
@@ -4558,6 +4610,7 @@
     // The file type may stand in the path or in a parameter ("/f/thumb?src=%2Fblog%2Fa.jpg&w=370").
     const picture=url=>{try{const u=new URL(url),type=/\.(?:jpe?g|png|gif|webp|svg|avif|bmp|ico)(?:$|[&#])/i;return type.test(u.pathname)||type.test(u.search);}catch{return false;}};
     const add=(url,source=null,first=false)=>{url=contactResearchUrl(url);if(!url||picture(url)||!(official(url)||url.startsWith('https:')&&(savedCompanyContactSource(source,candidate)||companyPublicationUrl(url,candidate))))return;const key=canonicalBuyerSource(url);if(!planned.has(key)){if(planned.size>=120){sourceLimit=true;return;}planned.set(key,url);}if(readKeys.has(key)||completedKeys.has(key)||queue.has(key))return;queue.set(key,{url,source,priority:(first?Math.min(-1,priority(url)):priority(url))+(previous?.research?.reads?.some(row=>row.url===url&&row.status==='failed')?20:0)});};
+    const policyPage=text=>/privacy|cookie|gdpr|privatliv|persondata|datenschutz|integritet|personvern|tietosuoja|data[-_ ]?(?:policy|protection)/i.test(navigationPath(text));
     const links=row=>{
       if(!official(row.url))return;
       for(const link of companyContactLinks(row)){
@@ -4572,6 +4625,10 @@
         const legalNotice=official(link.url)&&!u.search&&legalNoticePath(u.pathname);
         if(!localStaff&&!localBuying&&!legalNotice&&!contactNavigation(link.url,link.label))continue;
         if(official(link.url))add(link.url);
+        // A policy page lists the outside services it uses, each with a link to that service's own privacy statement
+        // (nordisk-staal.dk, 23 Dec 2026: five such pages were read before the contact page, and a cookie tool's
+        // company became a buyer). Another host's privacy or cookie statement is that host's document.
+        else if(policyPage(new URL(row.url).pathname)||policyPage(u.pathname+' '+link.label)&&!/contact|kontakt|supplier|procurement|invoice|invoicing|accounting|payment/i.test(u.pathname+' '+link.label))continue;
         else if(contactDestination(link.url,link.label))add(link.url,{url:link.url,kind:'company_linked',linkedFrom:row.url,linkQuote:'['+(link.label||'Company-linked document')+']('+link.url+')'});
       }
     };
