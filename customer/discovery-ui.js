@@ -265,7 +265,8 @@ function canonicalDiscovery(value){
   // Same order as before this form existed: normalise and recover first, merge the saved pool last.
   // Normalising after the merge would strip identity sources that only the pool or an accepted
   // diagnostic supports (Codex P1 on #1314), so the merge result is the loaded form.
-  const normalized=LeadIntelDiscovery.normalizeDiscoveryState(value),state=LeadIntelDiscovery.recoverInterruptedDiscoveryState?LeadIntelDiscovery.recoverInterruptedDiscoveryState(normalized):normalized;
+  // Recovering normalises first, so the section is normalised once, not twice (the second pass never changed anything).
+  const state=(LeadIntelDiscovery.recoverInterruptedDiscoveryState||LeadIntelDiscovery.normalizeDiscoveryState)(value);
   for(const candidate of state.selectedProspects||[]){
       const roles=LeadIntelDiscovery.buyerRolesForTarget(mainState(),candidate);
       const selectionKey=value=>LeadIntelDiscovery.buyerSelectionRoles({decisionMakers:value}).map(role=>role.toLowerCase()).sort().join(';');
