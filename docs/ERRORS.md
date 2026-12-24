@@ -343,6 +343,6 @@ Vesti Olsen took 26 min 46 s. The job worked in 50-second slices, one a minute. 
 
 A full search now works in slices of up to 170 seconds and goes on to its next step in the same slice. The list of finished checks is read once per slice. The permission check and the seller-context check are one statement. Until the first people are saved the slices stay short, so names still show early.
 
-In a simulated search with eight people the time fell from 28.6 to 18.5 minutes and the database statements from 5,148 to 1,968. A live search has not been measured yet.
+In a simulated search with eight people and the database delay measured live (250 ms) the time fell from 27.6 to 15.4 minutes and the database statements from 5,613 to 2,153. A live search has not been measured yet.
 
 Rule: when a background job is slow, first divide each minute into work, set-up and waiting, before making any single request faster.
