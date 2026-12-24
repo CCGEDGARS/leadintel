@@ -14,7 +14,7 @@ import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
 import {placeQueries,searchForm} from './search-places.js';
-import {withBraveSearch,secondIndexRead,dropUnreadSecondIndex,purgeSecondIndex} from './brave-request.js';
+import {withBraveSearch,listSearchCountry,secondIndexRead,dropUnreadSecondIndex,purgeSecondIndex} from './brave-request.js';
 import {recordMarketMap,backfillMarketMap} from './company-market-map.js';
 import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch,settlePendingReasoning} from './scout-discovery.js';
 import {scoutObservation,scoutGap,summarizeScout} from './scout-observations.js';
@@ -315,8 +315,13 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   delete s.slice;   // the figures of the last slice with several lanes; a new such slice writes its own
   timer=setTimeout(()=>controller.abort(),windowMs);
   s.receipts||=[];s.reviews||=[];s.seen||=[];s.pending||=[];
+  // Scout runs every new profile list. Until 24 Dec 2026 it ran only where scout-primary.js holds a ready phrase for the
+  // market and brief: for the same steel brief Denmark had two, Norway one and Sweden three, but Germany, the
+  // Netherlands, Finland, Austria and Poland none, so those lists lost Scout, its second index and its first-round
+  // searches without a word. Where no phrase fits, the profile planner now writes Scout's first searches (see ask).
+  // The saved first searches keep Scout on in later slices; a list already past its first plan keeps the way it started.
   const scoutEnabled=profilePolicy&&!criteria.taskId&&scoutScope(env,row.workspace_id)&&
-   Boolean(s.scoutFirstQueries?.length||!s.round&&!s.queries.length&&scoutPrimaryPlan(criteria).length);
+   Boolean(s.scoutFirstQueries?.length||!s.round&&!s.queries.length);
   // Disable on the next lease without erasing collected evidence or resetting
   // operation accounting. Keep dispatched indices/origins intact for saved pages.
   if(!scoutEnabled&&s.scoutFirstQueries?.length){
@@ -566,12 +571,13 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    return ticket;
   };
   const afterGrounded=async(attempts,ticket)=>{if(!ticket)return;settleGroundedSearch(s,ticket,attempts);await checkpoint();};
-  const scoutDiscovery=scoutEnabled&&!services.search?createScoutDiscovery({env,workspaceId:row.workspace_id,state:s,mainResearcher,guard,checkpoint}):null;
+  const countryOf=query=>listSearchCountry(criteria.markets||[],query);
+  const scoutDiscovery=scoutEnabled&&!services.search?createScoutDiscovery({env,workspaceId:row.workspace_id,state:s,mainResearcher,guard,checkpoint,countryOf}):null;
   const makeSearch=observe=>services.search||!scoutEnabled||criteria.secondIndex!=='brave'?firstIndexSearch(observe):withBraveSearch(firstIndexSearch(observe),{env,workspaceId:row.workspace_id,state:s,market:(criteria.markets||[])[0],spend:spendLedger,observe});
   const firstIndexSearch=observe=>{
    if(services.search)return services.search;
    const hasScout=Boolean(scoutDiscovery);
-   const ordinary=createBuyerSourceSearch(env,row.workspace_id,{purpose:'company_list',guard,observe,beforeGrounded,afterGrounded,preferGrounded:Boolean(mainResearcher&&mainResearcher!=='perplexity'),scrapeResults:false,primaryTimeoutMs:12000});
+   const ordinary=createBuyerSourceSearch(env,row.workspace_id,{purpose:'company_list',countryOf,guard,observe,beforeGrounded,afterGrounded,preferGrounded:Boolean(mainResearcher&&mainResearcher!=='perplexity'),scrapeResults:false,primaryTimeoutMs:12000});
    if(!hasScout)return ordinary;
    return scoutFirstSearch({scout:scoutDiscovery,ordinary,state:s,observe});
   };
@@ -860,6 +866,18 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // first and then the planner's searches for the selected profiles, so every kind of company the profiles describe
   // is searched before the list is cut. A planner that fails leaves Scout's own plan as it was.
   const ask=async(prompt,signal,receipt,streamed=false)=>{
+   // A market or brief without a ready phrase: the planner's own first searches, one per kind of company the selected
+   // profiles describe and in the local language, take the place of Scout's phrases. The rest follow in the same round.
+   if(scoutEnabled&&prompt.stage==='plan'&&!s.round&&!s.queries.length&&!scoutPrimaryPlan(criteria).length){
+    const broad=criteria.runToTarget||criteria.budget>=100;
+    const answer=await askOnce(broad?{...prompt,instructions:prompt.instructions+namedInstruction}:prompt,signal,receipt,streamed);
+    const queries=newQueries(answer,s.searchMemory?.none||[]),market=criteria.markets?.length===1?criteria.markets[0]:'';
+    const local=queries.slice(0,Math.min(4,Math.max(1,Math.ceil(criteria.count/3)))).map(query=>({market,topic:'profile',query}));
+    if(!local.length)return answer;
+    const named=broad?profileNamedCompanies(answer.namedCompanies,criteria):[];
+    receipt.scout={stage:'primary_plan',queries:local.length,local:false,planned:queries.length-local.length,...(named.length?{named:named.length}:{})};
+    return {queries:[...local.map(item=>item.query),...named.flatMap(name=>criteria.markets.slice(0,2).map(market=>'"'+name+'" '+market)),...queries.slice(local.length)],[localPlan]:local};
+   }
    const first=await askOnce(prompt,signal,receipt,streamed);
    const local=first?.[localPlan];
    // A small fixed allowance keeps Scout's short plan: the extra searches would spend it before any company is graded.
@@ -1128,16 +1146,19 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const everyQuery=plan=>{
    const local=plan[localPlan];
    if(local){
+    const plannerLed=local.every(item=>item.topic==='profile');
     const wanted=newQueries(plan,[...s.queries,...(s.searchMemory?.none||[])]),queries=placed(wanted);
     if(queries.length){
      s.scoutFirstQueries=local.filter(item=>wanted.includes(item.query)).map(item=>({...item,query:queries[wanted.indexOf(item.query)]}));
-     s.scoutStandardPending=true;
+     // The profile planner already answered when it wrote Scout's first searches: the next plan is an ordinary one that
+     // sees them, not the same question again.
+     if(!plannerLed)s.scoutStandardPending=true;
     }
     // Denmark, seven saved runs (23 Dec 2026): the ordinary route kept the large contractors (NCC, MT Højgaard,
     // Aarsleff, Pihl, Enggaard) through the size lists of the profile's own industries, and Scout runs 3 to 5 never
     // saw one of them, because these lists waited for a second round that a list filled in round one never reaches.
     // A broad Scout run searches them in its first round, after its own phrases and the planner's searches.
-    if(queries.length&&(criteria.runToTarget||criteria.budget>=100)){
+    if(queries.length&&(plannerLed||criteria.runToTarget||criteria.budget>=100)){
      const known=new Set(queries.map(q=>clean(q,350).toLowerCase()));
      queries.push(...industrySeeds().filter(q=>!known.has(clean(q,350).toLowerCase())));
     }

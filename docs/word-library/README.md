@@ -10,7 +10,7 @@ once learned, is never lost again.
 ## What is in it
 
 - `cases.json`: one case per word or word group. Each case gives the language, the kind (`title`, `staff-page`,
-  `contact-page`, `management` for a word that marks a person as management on a staff page), a few examples, what the product must read them as, when and where the gap was seen, and the
+  `contact-page`, `management` for a word that marks a person as management on a staff page, `heading` for a page heading that is not a name), a few examples, what the product must read them as, when and where the gap was seen, and the
   mistake it caused.
 - `customer/test/word-library.test.js`: runs every case through the same ranking and page-address checks the
   product uses. It runs in CI on every change.
