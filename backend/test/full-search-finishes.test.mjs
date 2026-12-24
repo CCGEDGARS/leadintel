@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {startBuyerJob} from '../src/buyer-research-store.js';
-import {runBuyerResearchJobs} from '../src/buyer-research-runner.js';
+import {runBuyerResearchJobs,FULL_SLICE_MS} from '../src/buyer-research-runner.js';
 
 // Measured on live jobs, 22-24 Dec 2026: of 30 full buyer searches none completed and 26 were cut off. Two that ran alone spent 9 minutes on the
 // company background and over 12 on searches for contacts the company's own page had printed in the first ten seconds.
@@ -53,4 +53,39 @@ test('a search cut off while the website is still being read keeps the people it
  assert.equal(run.row.status,'needs_review');assert.ok(run.diagnostics.some(row=>row.code==='run_window'),JSON.stringify(run.diagnostics));
  assert.deepEqual(run.events,['official']);
  assert.deepEqual((run.result.people||[]).map(p=>p.name).sort(),[...NAMES].sort());
+});
+
+// Vesti Olsen, 24 Dec 2026: 26 min 46 s, under half of it work. Each step waited for the next minute.
+async function oneMinute(t,options){
+ const f=await buyerJobsFixture(t),candidate={...f.candidate,people:[]},phases=[];let now=Date.now();
+ const page=url=>({url,title:candidate.company,sourceRead:true,markdown:'# '+candidate.company+'\n'+candidate.company+' designs and manufactures industrial products.\n'+NAMES.map(name=>'## '+name+'\nHead of Procurement').join('\n'),links:[],metadata:{title:candidate.company,sourceURL:url,statusCode:200}});
+ const services={read:async url=>page(url),search:async()=>{now+=1000;return [];},peopleSearch:async()=>[],apollo:async()=>({people:[]}),registry:async()=>({status:'unavailable'}),plan:async()=>({queries:[],findMorePeople:false,provider:'fixture'}),independent:async()=>({status:'not_configured'}),dossier:async()=>({version:1,domain:candidate.domain,status:'complete',checkedAt:new Date().toISOString(),continuation:false,passes:[],conflicts:[],people:[]}),review:async()=>({supervisor:{status:'complete'},provider:'fixture'})};
+ const job=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,candidate,peopleFirst:true,...options.body});
+ f.DB.raw.exec("CREATE TEMP TABLE leases(phase TEXT,until INTEGER);CREATE TEMP TRIGGER claims AFTER UPDATE OF lease_token ON buyer_research_jobs WHEN NEW.lease_token IS NOT NULL BEGIN INSERT INTO leases VALUES(NEW.phase,NEW.lease_until); END");
+ const start=now;await runBuyerResearchJobs(f.env,{jobId:job.id,maxJobs:1,services,clock:()=>now,...options.run});
+ return {leases:f.DB.raw.prepare('SELECT phase,until-? held FROM leases').all(start),row:f.DB.raw.prepare('SELECT * FROM buyer_research_jobs WHERE id=?').get(job.id)};
+}
+
+test('a full search goes on to its next step in the same slice',async t=>{
+ const {leases,row}=await oneMinute(t,{body:{fullResearch:true},run:{fullWindowMs:FULL_SLICE_MS}});
+ assert.ok(leases.length>1,JSON.stringify(leases));assert.equal(new Set(leases.map(l=>l.phase)).size>1,true);
+ assert.ok(leases[0].held>=FULL_SLICE_MS+45000,'the job stays reserved for longer than the slice');
+ assert.notEqual(row.phase,'official');assert.equal(row.lease_token,null);
+});
+
+test('the short search and a full search started from a page visit keep the short slice',async t=>{
+ const short=await oneMinute(t,{body:{shortlistOnly:true},run:{fullWindowMs:FULL_SLICE_MS}});
+ assert.equal(short.leases.length,1);assert.equal(short.leases[0].held,95000);
+ const visit=await oneMinute(t,{body:{fullResearch:true},run:{windowMs:18000}});
+ assert.equal(visit.leases.length,1);assert.equal(visit.leases[0].held,90000);
+});
+
+test('a new search costs few database statements (28 each before, now 12)',async t=>{
+ const f=await buyerJobsFixture(t);let statements=0,searches=0;const prepare=f.DB.prepare.bind(f.DB);
+ const job=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,peopleFirst:true,fullResearch:true});
+ f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='contacts' WHERE id=?").run(job.id);
+ f.DB.prepare=sql=>{statements++;return prepare(sql);};
+ const services={search:async()=>{searches++;return [];},read:async url=>({url,markdown:'x',metadata:{sourceURL:url}}),independent:async()=>({status:'not_configured'}),apollo:async()=>({people:[]}),registry:async()=>({status:'unavailable'}),plan:async()=>({queries:[],findMorePeople:false,provider:'fixture'})};
+ await runBuyerResearchJobs(f.env,{jobId:job.id,maxJobs:1,services});
+ assert.ok(searches>=5,String(searches));assert.ok(statements/searches<=14,statements+' statements for '+searches+' searches');
 });
