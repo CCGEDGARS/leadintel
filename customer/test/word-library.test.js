@@ -68,7 +68,7 @@ test('every search-word entry is complete, uses a known partner kind and names n
   for(const entry of searchWords.entries){
     assert.match(entry.id||'',/^[a-z0-9-]{3,80}$/,'id: '+entry.id);assert.ok(!ids.has(entry.id),'duplicate id '+entry.id);ids.add(entry.id);
     assert.match(entry.language||'',/^[a-z]{2}$/,entry.id+': language');
-    assert.ok(['partner-name','partner-page','partner-signal','deal-term','profile-term','buyer-type','event-term','guard'].includes(entry.use),entry.id+': use');
+    assert.ok(['partner-name','partner-page','partner-signal','deal-term','profile-term','buyer-type','event-term','call-us','guard'].includes(entry.use),entry.id+': use');
     if(entry.partnerKind)assert.ok(Object.hasOwn(Market.PARTNER_KINDS,entry.partnerKind),entry.id+': partner kind must be one the Setup step offers');
     assert.ok(['draft','sourced','live'].includes(entry.status),entry.id+': status');
     assert.ok(String(entry.source||'').trim(),entry.id+': source');
@@ -97,4 +97,25 @@ test('live profile words switch partner search on, guards do not, and waiting wo
   for(const entry of searchWords.entries.filter(entry=>entry.status!=='live'&&['partner-name','profile-term'].includes(entry.use)))
     for(const word of entry.words)if(![...liveWords].some(known=>word.toLowerCase().includes(known)))
       assert.equal(partnerProfile(word),false,entry.id+': "'+word+'" is read by the product now; mark it live with readBy and fixedIn');
+});
+
+// Until 24 Dec 2026 a title could be known to the ranking and still be skipped on the page, because the staff page reader
+// kept its own list of role words (Swedish "VD" as a heading). Every live title must be read on both common cards.
+const staffPeople=markdown=>D.officialCompanyContactInventory([{url:'https://eksempel.example/kontakt/medarbejdere',sourceRead:true,markdown}],{company:'Eksempel',domain:'eksempel.example'}).contacts;
+const cards={'title under the name':title=>'### Anna Eksempel\n\n'+title,'title as the heading above the name':title=>'### '+title+'\n\nAnna Eksempel'};
+for(const [layout,card] of Object.entries(cards))test('the staff page reader reads every live title: '+layout,()=>{
+  const missed=[];let checked=0;
+  for(const entry of library.cases.filter(entry=>entry.status==='live'&&['title','management'].includes(entry.kind)&&entry.expect!=='none'))for(const title of entry.examples){
+    checked++;const page='# Kontakt\n\n'+card(title)+'\n\nTel: +45 12 34 56 78\n\n'+card('Produktionschef').replace('Anna Eksempel','Bo Testsen')+'\n\nTel: +45 12 34 56 79\n';
+    if(!staffPeople(page).some(person=>person.name==='Anna Eksempel'&&person.title===title))missed.push(entry.id+': '+title);
+  }
+  assert.ok(checked>50,'the live titles were checked');assert.deepEqual(missed,[]);
+});
+
+test('every live call-us phrase makes the number after it the company line, and other phrases do not',()=>{
+  const lines=text=>D.officialCompanyContactInventory([{url:'https://eksempel.example/kontakt/',sourceRead:true,markdown:'# Kontakt\n\n'+text+' 0399 340 00.\n'}],{company:'Eksempel',domain:'eksempel.example'}).routes.filter(route=>route.kind==='phone').length;
+  const phrases=searchWords.entries.filter(entry=>entry.use==='call-us'&&entry.status==='live').flatMap(entry=>entry.words);
+  assert.ok(phrases.length);
+  for(const phrase of phrases)assert.equal(lines(phrase[0].toUpperCase()+phrase.slice(1)),1,phrase);
+  for(const other of ['Fax','Besøg os på','Kundennummer'])assert.equal(lines(other),0,other);
 });
