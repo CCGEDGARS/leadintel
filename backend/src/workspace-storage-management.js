@@ -19,7 +19,7 @@ const groupNames={
  customer_workspace_state:'Current workspace',customer_project_state:'Saved project data',
  workspace_storage_objects:'Uploaded files and skill packages',customer_brand_asset_chunks:'Brand files',
  writing_reference_sources:'Books',writing_reference_chunks:'Book analysis',content_materials:'Content library',
- copilot_conversations:'Ask LeadIntel conversations',company_lists:'Company lists and scans',company_market_map:'Market map: companies already checked',company_buying_events:'Buying events of saved companies',
+ copilot_conversations:'Ask LeadIntel conversations',company_lists:'Company lists and scans',company_market_map:'Market map: companies already checked',company_buying_events:'Buying events of saved companies',company_own_pages:'Job and news pages of saved companies',
  crm_companies:'CRM companies',saved_flow_versions:'Saved workflow versions'
 };
 function label(key){return groupNames[key]||key.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());}

@@ -501,7 +501,7 @@
      // The published value belongs to the whole notice. Several winners share it, and a framework is a ceiling, not an order.
      const value=e.value?` · ${new Intl.NumberFormat('en-GB').format(Math.round(e.value))} ${e.currency||''}`.trimEnd()+(e.winners>1?` for all ${e.winners} winners together`:' in total'):e.winners>1?` · one of ${e.winners} winners`:'';
      line.append(el('b',(e.framework?'Won a place on a public framework':'Won a public contract')+' ('+mapDay(e.date)+'): '),document.createTextNode(e.title+' · '+e.buyer+value+(e.match==='name'?' · matched by company name':'')+' '),source);
-    }else line.append(el('b',(e.name||'Buying signal')+' ('+mapDay(e.date)+'): '),el('q',e.quote),document.createTextNode(' '),source);
+    }else line.append(el('b',(e.name||'Buying signal')+' ('+(e.seen?(e.date===e.seen?'open on ':'open since at least ')+mapDay(e.date):mapDay(e.date))+'): '),el('q',e.quote),document.createTextNode(' '),source);
     item.append(line);
    }
    list.append(item);
@@ -509,6 +509,7 @@
   box.replaceChildren(head,...(shown?[list]:[]));
   if(missed)box.append(el('p','The EU tender site did not answer fully'+(found.contracts.checkedAt?', last read '+mapDay(found.contracts.checkedAt):'')+', so contract wins may be missing here.','cl-market-map-proof'));
   if(contracts)box.append(el('p','Dates are publication dates. Contract data: © European Union, ted.europa.eu. Smaller contracts are not published there.','cl-market-map-proof'));
+  if(Number.isInteger(found.pagesChecked)&&found.pagesChecked<found.kept)box.append(el('p',`The companies' own job and news pages are checked once a week. Checked so far: ${found.pagesChecked} of ${found.kept} companies.`,'cl-market-map-proof'));
   box.hidden=false;
  }
  // A read-only side request: it must not go through api(), whose synchronize() takes over the

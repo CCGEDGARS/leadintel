@@ -8,6 +8,7 @@
 // company itself: the same register number, or the same full name in the same country where no number can be compared.
 import '../../customer/evidence-policy.js';
 import {countryDomain,keptCompanies} from './company-market-map.js';
+import {ownPageEvents} from './company-own-pages.js';
 
 const TED_SEARCH='https://api.ted.europa.eu/v3/notices/search';
 const FIELDS=['publication-number','publication-date','notice-title','buyer-name','winner-name','winner-identifier','winner-country','total-value','total-value-cur','framework-agreement-lot'];
@@ -124,6 +125,10 @@ export async function buyingNow(env,workspaceId,market,{minimumScore=80,signals=
    list.push({kind:'signal:'+id,name:clean(m.name||wanted.get(id).name,120),date,quote,url:link,strength:Number(m.score)||0});
   }
  }
+ // What the companies say on their own job and news pages, read once a week by the hourly run.
+ const pages=companies.length?(await sql(env,`SELECT domain,row_json FROM company_own_pages WHERE workspace_id=? AND domain IN (SELECT value FROM json_each(?))`,workspaceId,JSON.stringify(companies.map(c=>c.domain))).all()).results||[]:[];
+ const names=new Map(companies.map(c=>[c.domain,c.company]));
+ for(const p of pages){const list=events.get(p.domain);for(const e of ownPageEvents(parse(p.row_json),signals,names.get(p.domain)))if(!list.some(old=>old.quote===e.quote))list.push(e);}
  const from=new Date(now-EVENT_DAYS*DAY).toISOString().slice(0,10),today=new Date(now).toISOString().slice(0,10),rows=[],taken=new Set();
  for(const c of companies){
   const list=events.get(c.domain).filter(e=>e.date>=from&&e.date<=today).sort((a,b)=>b.date.localeCompare(a.date));
@@ -133,5 +138,5 @@ export async function buyingNow(env,workspaceId,market,{minimumScore=80,signals=
   rows.push({domain:c.domain,company:c.company||c.domain,score:c.score,heat:heat(list,now),events:list.slice(0,3).map(({strength,...e})=>e)});
  }
  rows.sort((a,b)=>b.heat-a.heat||b.events[0].date.localeCompare(a.events[0].date)||b.score-a.score||a.domain.localeCompare(b.domain));
- return {market:key,days:EVENT_DAYS,kept:companies.length,withEvent:rows.length,contracts:{status:contracts.status,...(contracts.checkedAt?{checkedAt:contracts.checkedAt}:{})},companies:rows.slice(0,10)};
+ return {market:key,days:EVENT_DAYS,kept:companies.length,withEvent:rows.length,pagesChecked:pages.length,contracts:{status:contracts.status,...(contracts.checkedAt?{checkedAt:contracts.checkedAt}:{})},companies:rows.slice(0,10)};
 }
