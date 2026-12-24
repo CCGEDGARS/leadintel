@@ -118,7 +118,9 @@ test('a refused Scout answer that quotes an unread linked page reads that page n
  assert.ok(reads.some(([u])=>u==='https://halbyg-example.dk/kontakt'),JSON.stringify({reads,stages}));
 });
 
-test('a fallback read that finds Firecrawl out of credits stops the list as missing funds',async t=>{
+// Firecrawl's plan ends on 3 Jan 2027. A site that is down for every reader then also gets a 402 from the backup reader;
+// until 24 Dec 2026 that stopped the whole Scout list as "missing funds" at the first such site.
+test('a Scout list goes on when the paid backup reader is out of credits; the page is saved as unreadable',async t=>{
  const [{default:app},{buyerJobsFixture,workspaceId},{putCustomerState},{readCompanyList,runCompanyListJobs}]=await Promise.all([
   import('../src/app.js'),import('./buyer-research-jobs-fixture.mjs'),import('../src/customer-state.js'),import('../src/company-lists.js')
  ]);
@@ -152,6 +154,16 @@ test('a fallback read that finds Firecrawl out of credits stops the list as miss
   if(!['queued','running'].includes(list.status))break;
  }
  assert.ok(reads.some(([u,fc])=>u==='https://halbyg-example.dk/'&&fc),JSON.stringify(reads));
- assert.equal(list.failureCode,'funds',JSON.stringify({status:list.status,failureCode:list.failureCode}));
+ assert.notEqual(list.failureCode,'funds',JSON.stringify({status:list.status,failureCode:list.failureCode}));
+ const state=JSON.parse(f.DB.raw.prepare('SELECT state_json FROM company_lists WHERE id=?').get(id).state_json);
+ const note=state.reviews.find(r=>/halbyg-example\.dk/.test(r.url||''));
+ assert.equal(note?.check,'unreadable_page',JSON.stringify(state.reviews));
+ assert.equal(note?.cause,'site_down','the saved cause is the site\'s own fault, not the backup reader\'s billing');
+ assert.equal(note?.backupReader,'no_credits','the review says the backup reader never tried');
+ assert.equal(list.progress.backupReaderNoCredits,state.backupReaderNoCredits,'the list screen gets the count');
+ const feed=f.DB.raw.prepare("SELECT error_code,message FROM platform_errors WHERE error_code='backup_reader_no_credits'").all();
+ assert.equal(feed.length,1,'the owner sees one line for the list, not one per page');
+ assert.ok(state.backupReaderNoCredits>=1,'the list counts reads the backup reader could not pay for');
+ assert.ok(searched.some(q=>q.startsWith('gap'))||plans>0,'the list kept working after the page');
 });
 
