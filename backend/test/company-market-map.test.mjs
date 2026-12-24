@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
-import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,marketMapSummary,retryWorthy,proofParts,recheckProof} from '../src/company-market-map.js';
+import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,marketMapSummary,retryWorthy,proofParts,recheckProof,marketMapPage} from '../src/company-market-map.js';
 import app from '../src/app.js';
 import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 
@@ -167,4 +167,23 @@ test('the recheck call fills the map from saved lists, rechecks a few kept compa
  assert.deepEqual(summary.marketMap,{seen:0,read:0,graded:1,refused:1});
  const again=(await (await call({action:'recheck_map',market:'Denmark'})).json()).rechecked;
  assert.deepEqual(again.map(x=>x.domain),['hal.example'],'a company taken out is not rechecked as kept again');
+});
+
+test('the ranked view gives companies at or above the chosen score first, then the rest, ten at a time',async t=>{
+ const f=await fixture(t);
+ const results=Array.from({length:14},(_,i)=>({domain:`firm${String(i).padStart(2,'0')}.example`,company:'Firm '+i,score:60+i*2,checkedAt:'2026-12-20T10:00:00Z'}));
+ insertList(f,criteria,state({results,seen:['https://seen.example/'],reviews:[{url:'https://again.example/',company:'Again',check:'identity_not_named',at:'2026-12-20T10:00:00Z'},{url:'https://no.example/',company:'No',check:'commercial_not_supported',at:'2026-12-20T10:00:00Z'}]}),'2026-12-20 10:00:00');
+ await backfillMarketMap(f.env,workspaceId);
+ const first=await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:80,profiles:'icp-core+icp-trigger-led'});
+ assert.deepEqual(first.totals,{atOrAbove:4,below:10,retry:1,refused:1,unchecked:1});
+ assert.deepEqual(first.companies.map(c=>c.score),[86,84,82,80,78,76,74,72,70,68]);
+ assert.deepEqual(first.companies.map(c=>c.meetsScore),[true,true,true,true,false,false,false,false,false,false]);
+ assert.deepEqual([first.next,first.companies[0].proofAt,first.companies[0].recheck,first.companies[0].otherProfiles],[10,'2026-12-20T10:00:00Z',null,undefined]);
+ const second=await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:80,offset:first.next});
+ assert.deepEqual([second.companies.map(c=>c.score),second.next],[[66,64,62,60],null]);
+ const lower=await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:60,profiles:'icp-core'});
+ assert.deepEqual([lower.totals.atOrAbove,lower.totals.below,lower.companies[0].otherProfiles],[14,0,true],'a score given under other profiles is marked');
+ assert.deepEqual((await marketMapPage(f.env,workspaceId,'Sweden')).companies,[]);
+ const r=await app.fetch(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,market_map:'Denmark',page:'0',minimum_score:'70'}),{headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN}}),f.env,{waitUntil(){}});
+ assert.equal(r.status,200);assert.equal((await r.json()).marketMapPage.totals.atOrAbove,9);
 });

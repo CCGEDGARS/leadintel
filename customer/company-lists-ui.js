@@ -259,6 +259,7 @@
     <label>Minimum match<select name="minimumScore" aria-describedby="company-list-match-note"><option value="80" selected>80 of 100 · strong matches only</option><option value="70">70 of 100 · also good matches</option><option value="60">60 of 100 · also possible matches</option></select><small id="company-list-match-note">Every company keeps its real score. One under 80 is shown as a weaker match.</small></label>
     <label>Target countries or markets<textarea name="markets" class="cl-markets" rows="1" required>${esc(options.markets.join('\n'))}</textarea><small>One per line. These countries apply to this list; references may be elsewhere.</small></label></div>
    <p id="cl-market-size" class="cl-market-size" role="status" hidden></p>
+   <div id="cl-market-map" class="cl-market-map" hidden></div>
    <details class="cl-strategy-summary" id="company-list-strategy-details"><summary><strong>Targeting</strong> · Using your approved Strategy: ${esc(profiles.filter(p=>p.active&&p.ready).map(p=>p.name).join(' · ')||'no active profiles')} · Signals: ${trigger?'prioritized':'profiles only'} <span class="cl-strategy-adjust">Adjust</span></summary>
    <fieldset><legend>Targeting profiles</legend><p>Choose one or combine active profiles. Manage their definitions and switches in Strategy. Off profiles have no influence on this list.</p>
     <div class="cl-choices cl-profiles">${profiles.map(p=>`<label><input type="checkbox" name="profile" value="${esc(p.id)}" ${p.active&&p.ready?'checked':'disabled'}><strong>${esc(p.name)}</strong><small>${esc(p.status)}</small><span>${esc(p.description)}</span></label>`).join('')}</div>
@@ -409,7 +410,37 @@
    if(!marketSizeObserver&&typeof IntersectionObserver==='function'){marketSizeObserver=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting)){marketSizeObserver.disconnect();marketSizeObserver=null;scheduleMarketSize();}});marketSizeObserver.observe(form);}
    return;
   }
-  marketSizeTimer=setTimeout(()=>{refreshMarketSize().catch(()=>{});},400);
+  marketSizeTimer=setTimeout(()=>{refreshMarketSize().catch(()=>{});refreshMarketMap(0).catch(()=>{});},400);
+ }
+ // What the workspace already knows about this country (owner's design, 23 Dec 2026): companies at or above the
+ // chosen match first, then the rest by score, ten at a time. Read only; nothing is searched or graded for it.
+ let marketMapEpoch=0;
+ const mapDay=value=>{const d=new Date(value);return value&&!isNaN(d)?d.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):'';};
+ const RECHECK={proven:'proof still on the page',changed:'the page has changed, needs a new check',unread:'the page could not be opened again',closed:'the register lists it as closed',no_proof:'no saved proof'};
+ async function refreshMarketMap(offset){
+  const form=$('company-list-form'),box=$('cl-market-map'),bridge=root.LeadIntelServerBridge;
+  if(!form||!box)return;
+  const data=new FormData(form),market=String(data.get('markets')||'').split('\n').map(value=>value.trim()).filter(Boolean),min=[60,70].includes(Number(data.get('minimumScore')))?Number(data.get('minimumScore')):80;
+  const epoch=++marketMapEpoch,owner=identity();
+  if(market.length!==1||!bridge?.session?.authenticated||!bridge.workspace?.id){box.hidden=true;box.replaceChildren();return;}
+  const query=new URLSearchParams({workspace_id:bridge.workspace.id,market_map:market[0],page:String(offset||0),minimum_score:String(min)});
+  const response=await fetch('https://leadintel-api.edgars-7e7.workers.dev/api/company-lists?'+query,{signal:AbortSignal.timeout(15000),credentials:'include'});
+  const page=(await response.json().catch(()=>null))?.marketMapPage;
+  if(epoch!==marketMapEpoch||owner!==identity()||!form.isConnected)return;
+  const t=page?.totals,known=response.ok&&t?t.atOrAbove+t.below:0;
+  if(!known&&!(t?.retry>0)){box.hidden=true;box.replaceChildren();return;}
+  const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text)node.textContent=text;if(cls)node.className=cls;return node;},n=(count,one,many)=>count+' '+(count===1?one:many);
+  const head=el('p',`Already checked in ${market[0]}: ${n(t.atOrAbove,'company','companies')} at ${min} of 100 or above, ${t.below} below.`+(t.retry?` ${n(t.retry,'refused company','refused companies')} can be tried again.`:'')+' A new list leaves these out and looks for new ones.','cl-market-map-summary');
+  const list=el('ol');list.start=page.offset+1;
+  for(const c of page.companies){
+   const item=el('li','',c.meetsScore?'':'cl-market-map-below');
+   item.append(el('strong',c.company),el('span',` · ${c.score??'no score'} of 100`+(mapDay(c.proofAt)?' · proof read '+mapDay(c.proofAt):'')+' · '+(c.recheck?'rechecked '+mapDay(c.recheck.at)+': '+(RECHECK[c.recheck.verdict]||'not confirmed'):'not rechecked since')+(c.otherProfiles?' · scored with other profiles':'')));
+   list.append(item);
+  }
+  box.replaceChildren(head,list);
+  if(page.next!==null){const more=el('button','Show next 10','ghost');more.type='button';more.addEventListener('click',()=>{refreshMarketMap(page.next).catch(()=>{});});box.append(more);}
+  if(page.offset>0){const back=el('button','Back to the first 10','ghost');back.type='button';back.addEventListener('click',()=>{refreshMarketMap(0).catch(()=>{});});box.append(back);}
+  box.hidden=false;
  }
  // A read-only side request: it must not go through api(), whose synchronize() takes over the
  // panel's workspace-scope transition (CI, 11 Dec 2026: an early market-size call at boot left
