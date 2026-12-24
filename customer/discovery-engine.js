@@ -94,7 +94,19 @@
     return withEvent(!stored||stored===profileRoles||unrelated?coreRoles:stored);
   }
   function slug(value){const text=clean(value).toLowerCase();return text.replace(/\p{Script=Cyrillic}/u.test(text)?/[^\p{L}\p{N}]+/gu:/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"item";}
-  function normalizeUrl(value){try{const u=new URL(clean(value));return ["http:","https:"].includes(u.protocol)?u.href:"";}catch{return "";}}
+  // Answers of a pure text function, kept by input. Loading, saving and ranking one workspace ask about the same few
+  // thousand addresses and terms hundreds of thousands of times (371,096 address checks in one page load, 24 Dec 2026).
+  // Long inputs are not kept and a full store starts over, so it stays small in the browser and in the Worker.
+  function remembered(compute,limit=4000,maxLength=400){
+    const answers=new Map();
+    return text=>{
+      if(text.length>maxLength)return compute(text);
+      const known=answers.get(text);if(known!==undefined)return known;
+      const answer=compute(text);if(answers.size>=limit)answers.clear();answers.set(text,answer);return answer;
+    };
+  }
+  const normalizeUrlText=remembered(text=>{try{const u=new URL(clean(text));return ["http:","https:"].includes(u.protocol)?u.href:"";}catch{return "";}});
+  function normalizeUrl(value){return normalizeUrlText(String(value??""));}
   // One LinkedIn profile is one identity whatever host or letter case a source printed
   // (dk.linkedin.com/in/x and www.linkedin.com/in/X are the same profile). Used to compare, never to display.
   function linkedInProfileKey(value){const url=normalizeLinkedInUrl(value);return url?url.replace(/^https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\//i,'https://www.linkedin.com/').toLowerCase():"";}
@@ -931,11 +943,12 @@
       return {...person,...(person.opportunityScope?.reason?.startsWith('Public profile employer conflict: ')?{opportunityScope:null}:{}),organization:person.organization||(!sourcedName?clean(companyName):''),identityStatus:'confirmed',nameVerification:'confirmed',publicName:matchedName,publicNameUrl:sourcedName&&nameKey(matchedName)===nameKey(name)?person.publicNameUrl:url,publicLinkedinUrl:url,...(person.linkedin_url?{linkedin_url:url}:{}),linkedinProfileReview:null,linkedinIdentityEvidence:{url,name:matchedName,organization:clean(companyName),checkedAt:new Date().toISOString()}};
     });
   }
-  function canonicalDomain(value){
-    const url=normalizeUrl(value)||normalizeUrl(`https://${clean(value).replace(/^www\./i,"")}`);
+  const canonicalDomainText=remembered(text=>{
+    const url=normalizeUrl(text)||normalizeUrl(`https://${clean(text).replace(/^www\./i,"")}`);
     if(!url)return "";
     return new URL(url).hostname.toLowerCase().replace(/^www\./,"");
-  }
+  });
+  function canonicalDomain(value){return canonicalDomainText(String(value??""));}
   function companyIdentityDomain(value){return EvidencePolicy.companyDomain(value);}
   function isBlockedDomain(domain){
     const d=clean(domain).toLowerCase();
@@ -998,8 +1011,12 @@
   }
   function marketSearchNames(market){const rule=marketRule(market);return rule?rule.searchNames.join(" "):clean(market);}
   function evidenceTokens(value){return clean(value).normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];}
+  let lastEvidenceText={text:null,words:[]};
+  const evidenceTermTokens=remembered(evidenceTokens,2000,200);
   function evidenceContainsTerm(haystack,term){
-    const words=evidenceTokens(haystack);const wanted=evidenceTokens(term);
+    // One sentence is checked against many terms in a row: read its words once.
+    const text=String(haystack??""),words=text===lastEvidenceText.text?lastEvidenceText.words:evidenceTokens(text),wanted=evidenceTermTokens(String(term??""));
+    if(text!==lastEvidenceText.text)lastEvidenceText={text,words};
     if(!words.length||!wanted.length||wanted.length>words.length)return false;
     for(let start=0;start<=words.length-wanted.length;start++){
       if(wanted.every((word,index)=>words[start+index]===word))return true;

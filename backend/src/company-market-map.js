@@ -9,6 +9,7 @@ const RANK={seen:0,read:1,graded:3,refused:2};
 // when the code that reads or checks improves. A refusal about the company itself (closed, wrong kind, duplicate) is not.
 const RETRY=/(?:_page_not_read|_quote_not_on_page|_not_in_quote|_label_missing|_quote_too_short)$|^(?:identity_not_named|company_or_website_missing|unreadable_page)/;
 const UNREAD=/no readable evidence|could not be read|unreadable/i;
+const UNDER=/^Reviewed score (\d{1,3}) is below the required (\d{1,3})\./;
 export const retryWorthy=review=>review?.check?RETRY.test(review.check):UNREAD.test(String(review?.reason||''));
 export const profileKey=criteria=>(criteria?.profiles||[]).map(p=>p?.id).filter(Boolean).sort().join('+');
 
@@ -22,10 +23,17 @@ export function marketMapRows(listId,criteria,state){
  // the company itself" counted as newer than the keep, in whatever list it stood: on 24 Dec 2026 the map showed 53
  // kept companies where the lists held 72, Nordstern (kept by eight lists) among the refused. A keep is as new as its list's last check.
  const listAt=(state?.reviews||[]).reduce((max,r)=>String(r?.at||'')>max?String(r.at):max,String(state?.slice?.at||''));
- const put=(domain,row)=>{if(!domain)return;const old=rows.get(domain);if(!old||RANK[row.state]>RANK[old.state]||(RANK[row.state]===RANK[old.state]&&String(row.at||'')>=String(old.at||'')))rows.set(domain,{...row,domain,market});};
+ const rank=row=>RANK[row.state]-(row.below?0.5:0);
+ const put=(domain,row)=>{if(!domain)return;const old=rows.get(domain);if(!old||rank(row)>rank(old)||(rank(row)===rank(old)&&String(row.at||'')>=String(old.at||'')))rows.set(domain,{...row,domain,market});};
  for(const url of state?.seen||[])put(host(url),{state:'seen',at:''});
  for(const review of state?.reviews||[]){
   if(!review?.url||review.status==='resolved'||review.check==='reused_list_page'||review.check==='listed_companies')continue;
+  // A company that passed every proof check and the review, and was graded under the list's minimum, was only
+  // written down as rejected: 230 times in the Danish lists by 24 Dec 2026 (LPM Production 78, VL Staal 78,
+  // Munck 79). It is a checked company with a score, and the ranked view shows it after those at the minimum.
+  // Its proof was not kept with the list, so the row says so (`below` holds the minimum it was measured against).
+  const under=!review.check&&review.status==='rejected'&&UNDER.exec(String(review.reason||''));
+  if(under&&Number(under[1])<=100){put(host(review.url),{state:'graded',at:review.at||'',score:Number(under[1]),below:Number(under[2]),company:String(review.company||'').slice(0,160),profiles,listId});continue;}
   put(host(review.url),{state:'refused',at:review.at||'',company:String(review.company||'').slice(0,160),check:String(review.check||'').slice(0,60),retry:retryWorthy(review),profiles,listId});
  }
  for(const result of state?.results||[]){
@@ -41,6 +49,8 @@ export function marketMapRows(listId,criteria,state){
 export function strongerRow(old,next){
  if(!old)return next;
  const hard=row=>row.state==='refused'&&!row.retry,newer=String(next.at||'')>=String(old.at||'');
+ // A kept company stands over a later grade under some list's minimum: the keep has its proof, the other has none.
+ if(old.state==='graded'&&next.state==='graded'&&Boolean(old.below)!==Boolean(next.below))return old.below?next:old;
  if(old.state==='graded'&&hard(next))return newer?next:old;
  if(next.state==='graded'&&hard(old))return newer?next:old;
  if(RANK[next.state]!==RANK[old.state])return RANK[next.state]>RANK[old.state]?next:old;
@@ -94,7 +104,8 @@ export async function recordMarketMap(env,workspaceId,listId,criteria,state,{his
 export async function backfillMarketMap(env,workspaceId,{page=4,limit=60}={}){
  try{
   // Version 2 (24 Dec 2026): maps filled before kept companies carried their list's time are filled once more.
-  const done=await sql(env,"SELECT 1 one FROM company_market_map WHERE workspace_id=? AND json_extract(row_json,'$.v')>=2 LIMIT 1",workspaceId).first();
+  // Version 3 (24 Dec 2026): once more, for the companies graded under a list's minimum.
+  const done=await sql(env,"SELECT 1 one FROM company_market_map WHERE workspace_id=? AND json_extract(row_json,'$.v')>=3 LIMIT 1",workspaceId).first();
   if(done)return {lists:0,rows:0,skipped:true};
   let lists=0,rows=0;
   for(let offset=0;offset<limit;offset+=page){
@@ -103,7 +114,7 @@ export async function backfillMarketMap(env,workspaceId,{page=4,limit=60}={}){
    for(const r of found){lists++;rows+=await recordMarketMap(env,workspaceId,r.id,parse(r.input_json),parse(r.state_json),{history:true});}
    if(found.length<page)break;
   }
-  await sql(env,"UPDATE company_market_map SET row_json=json_set(row_json,'$.v',2) WHERE rowid=(SELECT rowid FROM company_market_map WHERE workspace_id=? ORDER BY domain LIMIT 1)",workspaceId).run();
+  await sql(env,"UPDATE company_market_map SET row_json=json_set(row_json,'$.v',3) WHERE rowid=(SELECT rowid FROM company_market_map WHERE workspace_id=? ORDER BY domain LIMIT 1)",workspaceId).run();
   return {lists,rows,skipped:false};
  }catch(error){
   console.warn('[market-map] backfill failed',String(error?.message||error).slice(0,200));
@@ -147,7 +158,7 @@ export async function recheckProof(evidence,{read,registry,contains,market='',no
 // says so, so a list can grade it again instead of showing old proof as current.
 export async function recheckMarketMap(env,workspaceId,market,{limit=3,read,registry,contains,now}={}){
  const key=String(market||'').trim().toLowerCase(),max=Math.max(1,Math.min(5,Number(limit)||3));
- const due=await sql(env,`SELECT domain,state,score,row_json FROM company_market_map WHERE workspace_id=? AND market=? AND state='graded'
+ const due=await sql(env,`SELECT domain,state,score,row_json FROM company_market_map WHERE workspace_id=? AND market=? AND state='graded' AND json_extract(row_json,'$.below') IS NULL
   ORDER BY COALESCE(json_extract(row_json,'$.recheck.at'),'') ASC,domain ASC LIMIT ?`,workspaceId,key,max).all();
  const out=[];
  for(const r of due.results||[]){
@@ -174,7 +185,7 @@ export async function marketMapPage(env,workspaceId,market,{minimumScore=80,offs
  const found=await sql(env,`SELECT domain,market,state,score,row_json FROM company_market_map WHERE workspace_id=?1 AND market=?3 AND state='graded'
   ORDER BY (COALESCE(score,0)>=?2) DESC,COALESCE(score,0) DESC,domain ASC LIMIT 10 OFFSET ?4`,workspaceId,min,key,from).all();
  const companies=(found.results||[]).map(r=>{const row=restore(r);return {domain:row.domain,company:row.company||row.domain,score:row.score??null,meetsScore:Number(row.score)>=min,
-  proofAt:row.at||'',listId:row.listId||'',...(row.register?{register:row.register}:{}),
+  proofAt:row.at||'',listId:row.listId||'',...(row.below?{proofKept:false,measuredAgainst:row.below}:{}),...(row.register?{register:row.register}:{}),
   recheck:row.recheck?{at:row.recheck.at,verdict:row.recheck.verdict,register:row.recheck.register}:null,
   ...(profiles&&row.profiles&&row.profiles!==profiles?{otherProfiles:true}:{})};});
  // Why each company is on the list, in its own words (owner, 24 Dec 2026: "a clear reason to contact each firm, with its

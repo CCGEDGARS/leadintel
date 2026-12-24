@@ -43,15 +43,16 @@ test('the list form shows what is already checked in the country, strongest firs
   asked.push([params.get('market_map'),params.get('page'),params.get('minimum_score')]);
   const offset=Number(params.get('page'));
   return {marketMapPage:{market:'denmark',minimumScore:80,offset,next:offset?null:10,totals:{atOrAbove:2,below:10,retry:1,refused:3,unchecked:4},
-   companies:offset?[company(11,62),company(12,60)]:[company(1,88,{recheck:{at:'2026-12-24T01:00:00Z',verdict:'proven',register:'active'},why:{quote:'We build steel halls.',url:'https://firm1.example/om',note:'x'},signal:{name:'New project',quote:'A new hall starts in May.',url:'https://firm1.example/nyt',date:'01-12-2026'}}),company(2,84,{otherProfiles:true}),...Array.from({length:8},(_,i)=>company(i+3,78-i))]}};
+   companies:offset?[company(11,62),company(12,60)]:[company(1,88,{recheck:{at:'2026-12-24T01:00:00Z',verdict:'proven',register:'active'},why:{quote:'We build steel halls.',url:'https://firm1.example/om',note:'x'},signal:{name:'New project',quote:'A new hall starts in May.',url:'https://firm1.example/nyt',date:'01-12-2026'}}),company(2,84,{otherProfiles:true}),company(3,78,{proofKept:false,measuredAgainst:80}),...Array.from({length:7},(_,i)=>company(i+4,77-i))]}};
  });
  await h.click('new');await h.flush();
  const box=h.find('#cl-market-map');
  assert.equal(box.hidden,false);
  assert.deepEqual(asked,[['Denmark','0','80']]);
- assert.match(box.querySelector('.cl-market-map-summary').textContent,/^Already checked in Denmark: 2 companies at 80 of 100 or above, 10 below\. 1 refused company can be tried again\. A new list leaves these out and looks for new ones\.$/);
+ assert.match(box.querySelector('.cl-market-map-summary').textContent,/^Already checked in Denmark: 2 companies at 80 of 100 or above, 10 below\. 1 refused company can be tried again\. A new list leaves out the companies your lists already hold and looks for new ones\.$/);
  const rows=[...box.querySelectorAll('li')];
  assert.equal(rows.length,10);
+ assert.match(rows[2].querySelector('.cl-market-map-proof').textContent,/passed the proof checks, scored under the 80 asked then · its proof was not kept, a new list checks it again$/,'a company graded under an earlier minimum says its proof was not kept');
  assert.equal(rows[0].querySelector('.cl-market-map-score').textContent,'88');
  const link=rows[0].querySelector('a.cl-market-map-name');
  assert.equal(link.textContent,'Firm 1');
