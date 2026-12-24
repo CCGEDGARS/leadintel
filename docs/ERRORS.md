@@ -342,3 +342,13 @@ The second look also started at the home page and not at the page the grade was 
 An unfinished recheck is no longer recorded, a second look without a decision keeps the grade, and a "pass" with optional notes only stands.
 
 Rule: a step that writes over a stored result is tested with every way the step can end: kept, rejected, undecided, and stopped halfway.
+
+## 2026-12-24 · A full buyer search spent more than half of its 27 minutes waiting
+
+Vesti Olsen took 26 min 46 s. The job worked in 50-second slices, one a minute. About ten seconds of each went to reopening the job, where every finished check was looked up again one by one; the last twelve take no new request; the rest of the minute was idle, and a step that ended early still waited for the next minute. A search service answered in one second, but the check took four to six, because a dozen database statements ran around it one after another.
+
+A full search now works in slices of up to 170 seconds and goes on to its next step in the same slice. The list of finished checks is read once per slice. The permission check and the seller-context check are one statement. Until the first people are saved the slices stay short, so names still show early.
+
+In a simulated search with eight people and the database delay measured live (250 ms) the time fell from 27.6 to 15.4 minutes and the database statements from 5,613 to 2,153. A live search has not been measured yet.
+
+Rule: when a background job is slow, first divide each minute into work, set-up and waiting, before making any single request faster.

@@ -4,7 +4,7 @@ import {handleCompanyListsRoute,runCompanyListJobs} from './company-lists.js';
 import {runMonitoringDeliveries,pollMonitoringReplies} from './monitoring-delivery.js';
 import {runCopilotResearchJobs} from './copilot-research-jobs.js';
 import {handleBuyerResearchRoute} from './buyer-research-routes.js';
-import {runBuyerResearchJobs} from './buyer-research-runner.js';
+import {runBuyerResearchJobs,FULL_SLICE_MS} from './buyer-research-runner.js';
 import {pruneSupersededBuyerTasks} from './buyer-task-retention.js';
 import {purgeCleanupArchive} from './workspace-health.js';
 import {runWebsiteContactJobs} from './website-contact-runner.js';
@@ -72,7 +72,7 @@ const COMPANY_LIST_MINUTE_WINDOW_MS=54000;
 // reserves its statements from the shared invocation budget, so a lane that finds no room simply does nothing.
 const BUYER_RESEARCH_LANES=2;
 async function runBuyerResearchLanes(jobs,env,now){
-  const settled=await Promise.allSettled(Array.from({length:BUYER_RESEARCH_LANES},(_,lane)=>jobs.runBuyerResearchJobs(env,lane?{now,recover:false}:{now})));
+  const settled=await Promise.allSettled(Array.from({length:BUYER_RESEARCH_LANES},(_,lane)=>jobs.runBuyerResearchJobs(env,{now,fullWindowMs:FULL_SLICE_MS,...(lane?{recover:false}:{})})));
   const failed=settled.find(lane=>lane.status==='rejected');
   if(failed&&settled.every(lane=>lane.status==='rejected'))throw failed.reason;
   return settled.flatMap(lane=>lane.status==='fulfilled'?lane.value||[]:[{status:'failed'}]);
