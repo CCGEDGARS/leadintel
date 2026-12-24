@@ -353,6 +353,18 @@ In a simulated search with eight people and the database delay measured live (25
 
 Rule: when a background job is slow, first divide each minute into work, set-up and waiting, before making any single request faster.
 
+## 2026-12-24 · A production head found on a public page was read and then thrown away
+
+A person found on a public page is kept only when the title contains a word for a job. That list held whole words ("chef", "leder", "Leiter"), and Danish, German, Swedish, Norwegian, Dutch and Finnish write the job as one word. "Produktionschef", "Driftschef", "Fabrikschef", "Produktionsleiter" and "Inkoper" were therefore no job: 31 of 49 ordinary titles. The ranking knew them, the search asked for them, and the reader found them; the last step dropped them without a trace.
+
+The step now also accepts the shared local title words and any word that ends in a word for head, manager or buyer. A test runs every purchasing, production and project title in the word library through it. Two excerpt forms are read as well ("Name. Produktionschef ved Firma ApS." and "is currently a Produktionschef at Firma A/S"), and a full search that knows nobody in purchasing or production asks one plain question over all public pages.
+
+Rule: when a new title word is added, it is checked in every step that can drop a person: search, reading, merging and ranking. The word library is the shared list for that check.
+
+## 2026-12-24 · The manager named in a firm's own job advert was never read
+
+All five Danish firms with an open job named the manager who hires, with a direct number or address ("Spørgsmål til Driftschef … – telefon …"). The readers know staff cards and lists, not a person inside a sentence, and no search opened the adverts. A full search that knows nobody in purchasing or production now opens the company's own list of jobs and up to three adverts, and reads a person only with a printed job title beside a number or an address on the company's domain. Adverts on job portals are not read.
+
 ## 2026-12-24 · Buyer searches taught the next search only failures
 
 Each buyer search should leave which kind of page gave a purchasing or production person, so the next company's best pages are read first. The record was written only while a search was still in Scout's own pass. A search that went on to the ordinary steps, and every search started without that pass, left nothing: 5 of 47 searches in 30 days had a record, all five were cut off early, and none held a success. A "Værkfører" or "Driftsleder" also did not count as a production person, and a page address with a slash at the end never matched the person read from it.

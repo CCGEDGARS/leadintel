@@ -62,6 +62,38 @@ test('a page-title identity without any job word is not a person',()=>{
  assert.deepEqual(pool.map(p=>p.name),['Jane Holm','Ola Berg']);
 });
 
+// 24 Dec 2026: Danish, German and other titles written as one word were "no job", so people found on public pages were dropped.
+test('a job written as one word counts as a job for a person found on a public page',()=>{
+ const base={companyContactSource:'public_identity',organization:'Fjordhal A/S',publicNameUrl:'https://directory.example/person',identityStatus:'confirmed'};
+ const titles=['Produktionschef','Produktionsdirektør','Produktionsleder','Driftschef','Værkfører','Fabrikschef','Afdelingschef','Entreprisechef','Produktionsleiter','Betriebsleiter','Strategischer Einkäufer','Fertigungsleiter','Platschef','Innkjøpssjef','Driftssjef','Hankintapäällikkö','Inkoper','Kupiec','Medejer'];
+ for(const title of titles)assert.equal(D.mergeBuyerPool([],[{...base,id:'p',name:'Mads Holm',publicName:'Mads Holm',title}],{}).length,1,title);
+ // The same list the ranking is checked against, so a new word cannot be known in one place and unknown here.
+ const library=JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname,'../../docs/word-library/cases.json'),'utf8')).cases.filter(row=>row.kind==='title'&&row.status==='live'&&/^(?:Procurement|Operations|Project)$/.test(row.expect));
+ assert.ok(library.length>5);
+ const lost=library.flatMap(row=>row.examples).filter(title=>!D.mergeBuyerPool([],[{...base,id:'p',name:'Mads Holm',publicName:'Mads Holm',title}],{}).length);
+ assert.deepEqual(lost,[]);
+ for(const title of ['Water Harvesting Products and Accessories','Steel Halls and Roofs','Our projects 2026','Kontakt','YouTube Disclaimer'])assert.equal(D.mergeBuyerPool([],[{...base,id:'p',name:'Mads Holm',publicName:'Mads Holm',title}],{}).length,0,title);
+});
+
+test('public result excerpts that name the job at the company in a sentence are read',()=>{
+ const profile={decisionMakers:'Executive leadership; Procurement Manager; Production Manager',companyDomain:'fjordhal.dk'};
+ const read=row=>D.tracePublicBuyers([row],'Fjordhal',profile).people.map(p=>[p.name,p.title]);
+ assert.deepEqual(read({url:'https://dk.linkedin.com/in/mads-holm-1',title:'Mads Holm - Fjordhal',description:'Mads Holm. Produktionschef ved Fjordhal ApS. Fjordhal Eksempel College. Aarhus, Danmark.'}),[['Mads Holm','Produktionschef']]);
+ assert.deepEqual(read({url:'https://directory.example/mads-holm',title:'Mads Holm Email & Phone Number | Fjordhal A ...',description:'Mads Holm, based in Roskilde, DK, is currently a Produktionschef at Fjordhal A/S. Mads Holm brings experience from previous roles at Gravmand.'}),[['Mads Holm','Produktionschef']]);
+ assert.deepEqual(read({url:'https://dk.linkedin.com/in/mads-holm-1',title:'Mads Holm - Fjordhal',description:'Mads Holm. Tidligere produktionschef ved Fjordhal ApS. Aarhus, Danmark.'}),[],'a former job');
+ assert.deepEqual(read({url:'https://dk.linkedin.com/in/mads-holm-1',title:'Mads Holm - Andet Firma',description:'Mads Holm. Produktionschef ved Fjordhal Montage ApS. Aarhus, Danmark.'}),[],'another company');
+});
+
+test('one plain question names purchasing and production in the local language, and only when nobody there is known',()=>{
+ const profile={decisionMakers:'Executive leadership; Procurement Director; Operations Director; Production Manager; Procurement Manager'};
+ const query=(market,people=[],own=profile)=>D.missingBuyerQuery({company:'Fjordhal A/S',market,people},own);
+ assert.match(query('Denmark'),/^"Fjordhal" .*Indkøbschef.* OR .*Produktionschef/);
+ assert.match(query('Germany'),/^"Fjordhal" .*Einkaufsleiter.* OR .*Produktionsleiter/);
+ assert.match(query('Denmark',[{title:'Direktør'}]),/Indkøbschef/);
+ assert.equal(query('Denmark',[{title:'Produktionschef'}]),'');
+ assert.equal(query('Denmark',[],{decisionMakers:'General Counsel; CFO'}),'','a seller who asks for lawyers gets no factory question');
+});
+
 // Live run on 35acadc: a LinkedIn search row for "Exaco Sp. z o.o." still entered through the indexed-contacts path.
 test('indexed profiles that name the brand with another legal form than the official pages are namesakes',()=>{
  const official={url:'https://exaco.com/contact-us/',sourceRead:true,markdown:'EXACO Trading Co. 16001 Impact Way, Pflugerville'};
