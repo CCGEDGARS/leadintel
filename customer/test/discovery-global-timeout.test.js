@@ -571,7 +571,7 @@ test('a first-name-only buyer triggers one public source check and renders a sou
   assert.ok(publicSearches<=16,'identity resolution and the two-query deep wave must avoid redundant profile lookups');
   const checks=context.__discoveryState().selectedProspects[0].people[0].contactResearch.checks;
   assert.equal(checks.deep.queryLog.length,2,'An unread email in a search snippet must not skip deeper public research');
-  for(const [key,count] of [['direct_email',2],['gmail',3],['linkedin',1],['buyer_agent',2]]){
+  for(const [key,count] of [['direct_email',2],['linkedin',1],['buyer_agent',2]]){
     assert.equal(checks[key].status,'complete');assert.equal(checks[key].queryLog.length,count);
     for(const receipt of checks[key].queryLog){assert.equal(receipt.status,'complete');assert.ok(publicQueries.includes(receipt.query));}
   }
@@ -685,7 +685,7 @@ test('grounded follow-up extracts an official person email and keeps company pho
   assert.equal(person.publicEmailUrl,'https://sodra.com/team');
   assert.equal(person.phone_number,undefined);
   assert.ok(candidate.publicContacts.some(row=>row.kind==='phone'&&row.value.includes('+46')));
-  assert.ok(candidate.publicResearch.accountability.tools.find(row=>row.provider==='grounded').succeeded>0);assert.ok(person.contactResearch.checks.direct_email.queryLog.some(row=>row.status==='complete'&&row.providers?.includes('grounded')));
+  assert.ok(candidate.publicResearch.accountability.tools.find(row=>row.provider==='grounded').succeeded>0);assert.ok(Object.values(person.contactResearch.checks).flatMap(check=>check.queryLog||[]).some(row=>row.status==='complete'&&row.providers?.includes('grounded')));
   assert.equal(candidate.publicResearch.gemini,'complete');
   assert.ok(openAiCalls>=1);assert.equal(scrapes,3);assert.equal(new Set(readSources).size,3);assert.ok(readSources.includes('https://sodra.com/team'));assert.equal(geminiCalls,1);assert.equal(apolloCalls,0);
 });
@@ -1313,7 +1313,7 @@ test('a failed personal phone query keeps the overall contact pass incomplete de
  }});
  context.__setDiscovery({selectedProspects:[{company:'Example',domain:'example.com',buyerSearchMode:'user_selected_target',people:[{id:'anna',name:'Anna Buyer',title:'Head of Procurement',organization:'Example',publicName:'Anna Buyer',publicNameUrl:'https://example.com/team',publicLinkedinUrl:'https://linkedin.com/in/anna'}]}]});
  await context.__findPublicProspectContacts('example.com');
- const c=context.__discoveryState().selectedProspects[0];assert.equal(c.people[0].publicEmail,'anna.buyer@example.com');assert.equal(c.people[0].contactResearch.channels.gmail.status,'complete');assert.equal(c.publicContactStatus,'error');
+ const c=context.__discoveryState().selectedProspects[0];assert.equal(c.people[0].publicEmail,'anna.buyer@example.com');assert.equal(c.people[0].contactResearch.channels.gmail.status,'not_needed');assert.equal(c.publicContactStatus,'error');
 });
 
 test('completed public evidence is synced to CRM when an optional grounded follow-up times out',async()=>{
@@ -1480,7 +1480,7 @@ test('default contact research attempts all ten, retains four recommendations an
  let c=context.__discoveryState().selectedProspects[0];assert.equal(c.people.length,10);assert.equal(c.people.filter(p=>p.emailResearch.status==='complete').length,10);
  assert.ok(queries.some(q=>/Juliet/.test(q)));assert.equal(Discovery.rankedBuyerShortlist(c.people,{decisionMakers:'Procurement Director; Procurement Manager'},c).recommendedIds.length,4);
  assert.equal(savedSnapshots.at(-1).intelligence.research_snapshot.buyerResearch.buyers.length,10);
- const roundtrip=Discovery.normalizeDiscoveryState(JSON.parse(context.localStorage.getItem('leadintel_customer_v2_discovery'))).selectedProspects[0];assert.equal(roundtrip.publicResearch.researchedPersonIds.length,10);assert.equal(roundtrip.people[0].gmailCandidates.length,3);
+ const roundtrip=Discovery.normalizeDiscoveryState(JSON.parse(context.localStorage.getItem('leadintel_customer_v2_discovery'))).selectedProspects[0];assert.equal(roundtrip.publicResearch.researchedPersonIds.length,10);assert.equal(roundtrip.people[0].gmailCandidates,undefined);
  queries.length=0;assert.equal(await context.__findPublicProspectContacts('example.com',{personIds:['p7'],force:true}),true);
  c=context.__discoveryState().selectedProspects[0];assert.equal(c.people.filter(p=>p.emailResearch.status==='complete').length,10);assert.ok(queries.some(q=>q.includes('Anna Hotel')));assert.ok(!queries.some(q=>/Alpha|Bravo|Charlie|Delta|Echo|Foxtrot|Golf|India|Juliet/.test(q)));
  const before=queries.length;context.__scheduleSavedBuyerPublicChecks();await new Promise(r=>setTimeout(r,5));assert.equal(queries.length,before,'entry must reuse saved person and company research without new provider calls');

@@ -38,7 +38,7 @@ test('HTTP and registered scheduler complete the visible four before hidden work
   assert.equal(row().phase,'contacts');assert.equal(row().status,'queued');
   const partial=JSON.parse(row().result_json),receipts=new Map();
   assert.equal(partial.publicResearch.accountability.status,'partial');
-  for(const id of ['p4','p5','p6','p7']){const p=partial.people.find(p=>p.id===id);for(const key of D.BUYER_CONTACT_RESEARCH_POLICY.requiredChecks)assert.equal(D.buyerResearchCheckPassed(partial,p,key),true,id+' '+key);assert.equal(p.contactResearch.checks.gmail.queryLog.length,3);assert.equal(p.contactResearch.checks.deep.status,'complete');receipts.set(id,completedChecks(p));}
+  for(const id of ['p4','p5','p6','p7']){const p=partial.people.find(p=>p.id===id);for(const key of D.BUYER_CONTACT_RESEARCH_POLICY.requiredChecks)assert.equal(D.buyerResearchCheckPassed(partial,p,key),true,id+' '+key);assert.equal(p.contactResearch.checks.direct_email.queryLog.length,2);assert.equal(p.contactResearch.checks.deep.status,'complete');receipts.set(id,completedChecks(p));}
   for(let i=0;i<10&&['queued','running'].includes(row().status);i++)await tick();assert.equal(row().phase,'done');
   const reopened=await fetch(f.origin+'/api/buyers/research?workspace_id='+workspaceId+'&job_id='+id,{headers:{Cookie:'leadintel_session='+sessionToken}});assert.equal(reopened.status,200);const job=(await reopened.json()).job;
   for(const [id,checks]of receipts)assert.deepEqual(completedChecks(job.candidate.people.find(p=>p.id===id)),checks,'scheduler continuation preserves original completed receipts');
@@ -46,14 +46,14 @@ test('HTTP and registered scheduler complete the visible four before hidden work
   for(const width of [1440,390]){
    const context=await browser.newContext({viewport:{width,height:1100}});await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.continue():route.abort());await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
    const page=await context.newPage();page.setDefaultTimeout(15000);page.on('pageerror',error=>errors.push(error.message));await page.goto(f.origin+'/customer/');await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready);await page.locator('[data-workflow-stage="5"] strong').click();await page.locator('#step-5.active').waitFor();
-   await page.waitForFunction(()=>{const c=discovery.selectedProspects.find(c=>c.domain==='forge.example');return ['p4','p5','p6','p7'].every(id=>c?.people.find(p=>p.id===id)?.contactResearch?.checks?.gmail?.status==='complete');});
+   await page.waitForFunction(()=>{const c=discovery.selectedProspects.find(c=>c.domain==='forge.example');return ['p4','p5','p6','p7'].every(id=>c?.people.find(p=>p.id===id)?.contactResearch?.checks?.direct_email?.status==='complete');});
    const cards=await verifyDisplayedRolePriorities(page,job.candidate);
-   for(const id of ['p4','p5','p6','p7']){const card=cards.filter({has:page.locator('[data-recheck-buyer][data-person-id="'+id+'"]')});for(const channel of ['company','phone','gmail'])assert.equal(await card.locator('[data-contact-channel="'+channel+'"]').getAttribute('data-contact-status'),'not_found',id+' '+channel+' reflects completed no-match checks');assert.equal(await card.locator('[data-keep-buyer]').isDisabled(),true,'completed research does not invent an email recipient');}
+   for(const id of ['p4','p5','p6','p7']){const card=cards.filter({has:page.locator('[data-recheck-buyer][data-person-id="'+id+'"]')});for(const channel of ['company','phone'])assert.equal(await card.locator('[data-contact-channel="'+channel+'"]').getAttribute('data-contact-status'),'not_found',id+' '+channel+' reflects completed no-match checks');assert.equal(await card.locator('[data-keep-buyer]').isDisabled(),true,'completed research does not invent an email recipient');}
    assert.equal(await page.locator('.buyer-other-contacts').getAttribute('open'),null);assert.equal(await page.evaluate(()=>LeadIntelWorkspacePersistence.saveWorkspace()),true);await context.close();
   }
   const saved=(await f.getState()).payload.discovery.selectedProspects.find(c=>c.domain==='forge.example');for(const [id,checks]of receipts)assert.deepEqual(completedChecks(saved.people.find(p=>p.id===id)),checks);
   for(const table of ['gmail_messages','crm_enrichment_requests','outreach_automation_queue'])assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM '+table).get().n,0);assert.deepEqual(errors,[]);assert.ok(f.DB.raw.prepare("SELECT count(*) n FROM audit_events WHERE event_type='operations.scheduler' AND entity_type='buyer_research'").get().n>=3);
-  t.diagnostic(JSON.stringify({httpStart:true,registeredScheduler:true,visibleFourBeforeHiddenWork:true,threeGmailQueriesEach:true,receiptsPreserved:true,desktopAndMobileReopen:true,paidLookups:0,outboundMessages:0}));
+  t.diagnostic(JSON.stringify({httpStart:true,registeredScheduler:true,visibleFourBeforeHiddenWork:true,emailQueriesEach:true,receiptsPreserved:true,desktopAndMobileReopen:true,paidLookups:0,outboundMessages:0}));
  }finally{await browser.close();await f.close();}
 });
 
@@ -82,14 +82,14 @@ test('saved provider-only contacts retain free priority through authenticated fo
   const calls=[],lookup=await controlledLookup(f,calls);
   for(const p of f.candidate.people.slice(4))await lookup(f.env,context,companyId,{person_id:p.id,provider:'treg',approved:true,email_lookup:true,data_lookup:true,phone_approved:true});
   const detail=await getCrmCompany(f.env.DB,context,companyId);assert.equal(detail.contacts.filter(p=>globalThis.LeadIntelContactPolicy.accepted(p,candidate.domain,'provider_verified')).length,4);
-  const unchecked=structuredClone(f.candidate);unchecked.people[4].contactResearch.checks.gmail.status='partial';unchecked.people[4].emailResearch.status='partial';
+  const unchecked=structuredClone(f.candidate);unchecked.people[4].contactResearch.checks.direct_email.status='partial';unchecked.people[4].emailResearch.status='partial';
   await upsertCrmIntelligence(f.env.DB,context,companyId,Crm.mapDiscoveryCandidateToCrm(unchecked).intelligence);
   await assert.rejects(lookup(f.env,context,companyId,{person_id:'p0',provider:'treg',automatic:true,email_lookup:true}),error=>error.code==='ADDITIONAL_CONTACT_PRIORITY_RESEARCH_REQUIRED','automatic paid dispatch must use the displayed CRM cohort');
   const id=await f.start();let now=Date.now(),blocked=false;
   f.services.search=async query=>{if(!blocked&&query==='site:forge.example "Alex Smith"'){blocked=true;now+=50001;throw Object.assign(Error('Controlled hidden-source interruption'),{code:'TIME_BUDGET'});}return [];};
   for(let i=0;i<10&&!blocked;i++)await f.tick(id,{clock:()=>now});assert.equal(blocked,true);
   const partial=JSON.parse(f.row(id).result_json),before=new Map();assert.equal(f.row(id).phase,'contacts');
-  for(const id of ['p4','p5','p6','p7']){const p=partial.people.find(p=>p.id===id);assert.equal(p.contactResearch?.checks.gmail?.status,'complete',id+' gets actual free Gmail checks before hidden work');assert.equal(p.contactResearch.checks.gmail.queryLog.length,3);assert.equal(p.contactResearch.checks.deep.status,'complete');before.set(id,completedChecks(p));}
+  for(const id of ['p4','p5','p6','p7']){const p=partial.people.find(p=>p.id===id);assert.equal(p.contactResearch?.checks.direct_email?.status,'complete',id+' gets actual free email checks before hidden work');assert.equal(p.contactResearch.checks.direct_email.queryLog.length,2);assert.equal(p.contactResearch.checks.deep.status,'complete');before.set(id,completedChecks(p));}
   const response=await fetch(f.origin+'/api/buyers/research?workspace_id='+workspaceId+'&job_id='+id,{headers:{Cookie:'leadintel_session='+sessionToken}}),job=(await response.json()).job;
   assert.equal(job.quality.confirmedPriorityContacts,4);assert.equal(job.resumePhase,'contacts');assert.equal(job.crm.contacts.length,4,'free-only job observation carries the actual accepted CRM records');
   for(let i=0;i<10&&['queued','running'].includes(f.row(id).status);i++)await f.tick(id,{clock:()=>now});
@@ -101,7 +101,7 @@ test('saved provider-only contacts retain free priority through authenticated fo
    try{
     const context=await browser.newContext({viewport:{width:1440,height:1100}});await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.continue():route.abort());await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
     const page=await context.newPage();page.setDefaultTimeout(15000);await page.goto(f.origin+'/customer/');await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready);await page.locator('[data-workflow-stage="5"] strong').click();await page.locator('#step-5.active').waitFor();
-    await page.waitForFunction(()=>{const c=discovery.selectedProspects.find(c=>c.domain==='forge.example');return ['p4','p5','p6','p7'].every(id=>c?.people.find(p=>p.id===id)?.contactResearch?.checks?.gmail?.status==='complete');});
+    await page.waitForFunction(()=>{const c=discovery.selectedProspects.find(c=>c.domain==='forge.example');return ['p4','p5','p6','p7'].every(id=>c?.people.find(p=>p.id===id)?.contactResearch?.checks?.direct_email?.status==='complete');});
     const cards=await verifyDisplayedRolePriorities(page,final);
     for(const id of ['p4','p5','p6','p7']){const card=cards.filter({has:page.locator('[data-recheck-buyer][data-person-id="'+id+'"]')});assert.equal(await card.count(),1,id+' retains a card for its saved CRM receipt');await page.waitForFunction(id=>{const b=document.querySelector('[data-keep-buyer][data-person-id=\"'+id+'\"]');return b&&!b.disabled;},id).catch(error=>{throw Error(id+' Proceed did not settle: '+error.message);});assert.equal(await card.locator('[data-keep-buyer]').isDisabled(),false);}
     await context.close();

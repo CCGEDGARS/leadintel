@@ -41,12 +41,15 @@ const D=globalThis.LeadIntelDiscovery,C=globalThis.LeadIntelCompanyDossier;
 const phaseBudget={official:180000,dossier:360000,identities:90000,contacts:180000,review:45000,paid:360000};
 // The public engine's 180s deadline bounds one pass. Scheduler slices resume
 // that same finite task plan; their accumulated wall time is not completion.
-const phaseExhausted=(phase,ms,runs)=>runs>=18||(!['official','contacts'].includes(phase)&&ms>=phaseBudget[phase]);
+const phaseExhausted=(phase,ms,runs,budget=phaseBudget[phase])=>runs>=18||(!['official','contacts'].includes(phase)&&ms>=budget);
 // Website Find buyers (owner, 2 Dec 2026: "make sure it is not going to stick on 8 min again"): the contact stage
 // gets its own budget. Names, the Firecrawl e-mail lookup and the company pattern run first; when this budget is
 // spent, or less than 2 minutes of the eight-minute window is left, the search finishes with what it has instead of
 // repeating per-person deep checks until the window cuts it off.
 export const SHORTLIST_CONTACTS_MS=150000,SHORTLIST_FINISH_MARGIN_MS=120000;
+// The full search keeps its last three minutes for the evidence review, so a slow company ends with reviewed results
+// and named gaps instead of being cut off by the 30-minute window (0 of 30 full searches finished, 22-24 Dec 2026).
+export const FULL_FINISH_MARGIN_MS=180000,FULL_DOSSIER_MS=180000;
 const standardPhaseOrder={official:'dossier',dossier:'identities',identities:'contacts',contacts:'review',review:'paid',paid:'done'};
 // A provider that rejects its key or refuses for billing will reject every retry
 // in this run. Retrying it for the rest of the 30-minute window burns scheduler
@@ -105,7 +108,11 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const decisionMakers=input.decisionMakers===true&&input.fullResearch===true;
   // Step 2 Find buyers (owner spec, 2 Dec 2026): official pages -> people (Apollo Free, Perplexity/Firecrawl search)
   // -> public contact details for the listed managers -> done. Paid lookups stay per person, after Proceed.
-  const nextPhase=input.shortlistOnly?{official:'identities',identities:'contacts',contacts:'done'}:decisionMakers?{...standardPhaseOrder,official:'identities',identities:'contacts',dossier:'contacts',contacts:'review',review:'done'}:input.fullResearch?{...standardPhaseOrder,official:'identities',identities:'dossier',dossier:'contacts',review:'done'}:peopleFirst?{...standardPhaseOrder,official:'identities',identities:'contacts',contacts:input.dossierPassFinished?'review':'dossier',dossier:'review'}:standardPhaseOrder;
+  const nextPhase=input.shortlistOnly?{official:'identities',identities:'contacts',contacts:'done'}:decisionMakers?{...standardPhaseOrder,official:'identities',identities:'contacts',dossier:'contacts',contacts:'review',review:'done'}:input.fullResearch?{...standardPhaseOrder,official:'identities',identities:peopleFirst?'contacts':'dossier',contacts:peopleFirst&&!input.dossierPassFinished?'dossier':'review',dossier:peopleFirst?'review':'contacts',review:'done'}:peopleFirst?{...standardPhaseOrder,official:'identities',identities:'contacts',contacts:input.dossierPassFinished?'review':'dossier',dossier:'review'}:standardPhaseOrder;
+  // Full search: names and contacts come first, the company background after them and for at most three minutes of work.
+  // It used to run before the contacts for six, and finished in 1 of 11 companies (22-23 Dec 2026) while the contacts,
+  // which the person is waiting for, ran into the 30-minute limit.
+  const fullSearch=Boolean(input.fullResearch&&peopleFirst&&!decisionMakers&&!input.shortlistOnly&&!input.recheck),dossierBudget=fullSearch?FULL_DOSSIER_MS:phaseBudget.dossier;
   const {contactOptions}=await loadBuyerContactContext(env,{workspaceId:row.workspace_id},reconciledCandidate);
   // A stale legacy paid slice first settles through the existing paid evidence
   // gate. Keep it eligible for terminal recovery, which captures its original
@@ -116,7 +123,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const rescopeOfficial=sourceScopeChanged&&!deferSemanticStamp&&!input.recheck;
   if(adoptLegacyJob||siteOnly&&!allowedFreePhase(phase)){phase=row.phase='official';phaseMs=0;phaseRuns=0;}
   if(rescopeOfficial){phase=row.phase='official';phaseMs=0;phaseRuns=0;}
-  const runWindow=buyerRunWindow(row,input,clock()),shortlistContactsDone=()=>Boolean(input.shortlistOnly&&!input.sourceShortlistId&&phase==='contacts'&&(phaseMs>=SHORTLIST_CONTACTS_MS||runWindow.remainingMs-(clock()-start)<SHORTLIST_FINISH_MARGIN_MS)),windowPause=()=>Object.assign(Error(input.shortlistOnly?'The eight-minute buyer search window ended. Available contacts are saved.':BUYER_RUN_WINDOW_REASON),{code:'RUN_WINDOW'});
+  const runWindow=buyerRunWindow(row,input,clock()),shortlistContactsDone=()=>Boolean(input.shortlistOnly&&!input.sourceShortlistId&&phase==='contacts'&&(phaseMs>=SHORTLIST_CONTACTS_MS||runWindow.remainingMs-(clock()-start)<SHORTLIST_FINISH_MARGIN_MS)),fullFinishDue=()=>fullSearch&&['contacts','dossier'].includes(phase)&&runWindow.remainingMs-(clock()-start)<FULL_FINISH_MARGIN_MS,windowPause=()=>Object.assign(Error(input.shortlistOnly?'The eight-minute buyer search window ended. Available contacts are saved.':BUYER_RUN_WINDOW_REASON),{code:'RUN_WINDOW'});
   const timer=setTimeout(()=>controller.abort(runWindow.remainingMs<=windowMs?windowPause():Object.assign(Error('Job processing slice ended'),{code:'TIME_BUDGET'})),Math.max(1,Math.min(windowMs,runWindow.remainingMs)));
   // Two sticky refusals of the same kind in one slice mean every later retry
   // will fail the same way: pause for the user instead of grinding the window.
@@ -235,7 +242,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   };
   const task=(kind,value,operation,options)=>{const key=kind+'|'+value;if(inflightTasks.has(key))return inflightTasks.get(key);const pending=withTaskBudget(()=>executeTaskBody(kind,value,operation,options));inflightTasks.set(key,pending);pending.finally(()=>{if(inflightTasks.get(key)===pending)inflightTasks.delete(key);}).catch(()=>{});return pending;};
   const search=async query=>!linkedinOn&&linkedinTarget(query)?restoreSearch({rows:[]}):restoreSearch(await task('search',query,async()=>{
-   let rows;try{rows=await nativeSearch(query,{signal:controller.signal,diversify:Boolean(input.recheck&&Object.values(input.recheck.plans).some(plan=>plan.queries.includes(query))||input.recheck&&candidate.people.some(person=>D.buyerGmailResearchQueries(candidate,person).includes(query)))});}catch(error){if(services.search)for(const entry of error.researchTrace||[])observe(entry);throw error;}
+   let rows;try{rows=await nativeSearch(query,{signal:controller.signal,diversify:Boolean(input.recheck&&Object.values(input.recheck.plans).some(plan=>plan.queries.includes(query)))});}catch(error){if(services.search)for(const entry of error.researchTrace||[])observe(entry);throw error;}
    if(!Array.isArray(rows))throw Error('Search response is invalid');
    if(services.search){const trace=rows.researchTrace||[];if(trace.length)trace.forEach(observe);else for(const provider of new Set([...(rows.searchProviders||[]),...rows.map(r=>r.searchProvider||r.buyerSource)].filter(Boolean)))observe({provider,operation:'search',status:'succeeded',results:rows.length});}
    const normalized=searchRows(rows);
@@ -729,7 +736,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     if(siteOnly||decisionMakers||D.officialContactCoveragePassed(candidate)||Number(phaseRuns)>=2&&!changed)phase=nextPhase[phase];
    }else if(phase==='dossier'){
     if(candidate.buyerDiscovery?.companyDossier?.status==='complete'){phase=nextPhase[phase];}
-    else if(phaseMs>=phaseBudget.dossier){diagnostics.push({phase,reason:'Company research time limit reached; continuing buyer checks with saved evidence',at:new Date().toISOString()});phase=nextPhase[phase];}
+    else if(phaseMs>=dossierBudget){diagnostics.push({phase,reason:'Company research time limit reached; continuing buyer checks with saved evidence',at:new Date().toISOString()});phase=nextPhase[phase];}
     else try{
      const plan=D.buyerResearchPlan(candidate,input.profile);
      const result=await (services.dossier||researchWorkspaceDossier)(env,row.workspace_id,{company:candidate.company,domain:row.domain,seller:parse(D.buyerFitContext(input.profile)),roles:input.roles,formulas:plan.dossierFormulas,opportunity:candidate.buyerFit?.purchase||candidate.fitDescription||'',incremental:true},{signal:controller.signal,guard,readSource:read,
@@ -925,7 +932,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    if(status==='queued'&&phase===row.phase&&shortlistContactsDone()){
     diagnostics.push({phase,code:'shortlist_contacts_finished',reason:'Contact checks finished within the search time; deeper per-person searches were skipped',at:new Date().toISOString()});phase=nextPhase[phase];
    }
-   else if(status==='queued'&&phase===row.phase&&(phaseExhausted(phase,phaseMs,phaseRuns)||input.recheck&&phase==='contacts'&&phaseMs>=input.recheck.maxActiveMs)){
+   else if(status==='queued'&&fullFinishDue()){
+    diagnostics.push({phase,code:'full_search_finishing',reason:'Search time is nearly used; reviewing the saved contacts now. Unfinished checks stay listed.',at:new Date().toISOString()});phase='review';
+   }
+   else if(status==='queued'&&phase===row.phase&&(phaseExhausted(phase,phaseMs,phaseRuns,phase==='dossier'?dossierBudget:undefined)||input.recheck&&phase==='contacts'&&phaseMs>=input.recheck.maxActiveMs)){
     diagnostics.push({phase,reason:'Phase work budget reached; completed evidence retained',at:new Date().toISOString()});phase=nextPhase[phase];
    }
    if(phase!==row.phase){phaseMs=0;phaseRuns=0;}
@@ -950,7 +960,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     status='needs_review';diagnostics.push({phase,code:error.code,reason:error.message,at:new Date().toISOString()});
    }else if(error.code==='CANCELED'||error.code==='CONTEXT_CHANGED')status='canceled';
    else if(error.code==='LEASE_EXPIRED'||error.code==='PHASE_DEFERRED')status='queued';
-   else if(controller.signal.aborted||error.code==='TIME_BUDGET'){status='queued';if(!phaseAdvanced){phaseMs+=Math.max(1,clock()-start);phaseRuns=phase==='contacts'&&changed>0?0:phaseRuns+1;if(shortlistContactsDone()){diagnostics.push({phase,code:'shortlist_contacts_finished',reason:'Contact checks finished within the search time; deeper per-person searches were skipped',at:new Date().toISOString()});phase=nextPhase[phase]||'done';phaseMs=0;phaseRuns=0;}else if((phaseExhausted(phase,phaseMs,phaseRuns)||input.recheck&&phase==='contacts'&&phaseMs>=input.recheck.maxActiveMs)){diagnostics.push({phase,reason:'Phase time budget reached; saved work retained',at:new Date().toISOString()});phase=nextPhase[phase]||'done';phaseMs=0;phaseRuns=0;}}}
+   else if(controller.signal.aborted||error.code==='TIME_BUDGET'){status='queued';if(!phaseAdvanced){phaseMs+=Math.max(1,clock()-start);phaseRuns=phase==='contacts'&&changed>0?0:phaseRuns+1;if(shortlistContactsDone()){diagnostics.push({phase,code:'shortlist_contacts_finished',reason:'Contact checks finished within the search time; deeper per-person searches were skipped',at:new Date().toISOString()});phase=nextPhase[phase]||'done';phaseMs=0;phaseRuns=0;}else if(fullFinishDue()){diagnostics.push({phase,code:'full_search_finishing',reason:'Search time is nearly used; reviewing the saved contacts now. Unfinished checks stay listed.',at:new Date().toISOString()});phase='review';phaseMs=0;phaseRuns=0;}else if((phaseExhausted(phase,phaseMs,phaseRuns,phase==='dossier'?dossierBudget:undefined)||input.recheck&&phase==='contacts'&&phaseMs>=input.recheck.maxActiveMs)){diagnostics.push({phase,reason:'Phase time budget reached; saved work retained',at:new Date().toISOString()});phase=nextPhase[phase]||'done';phaseMs=0;phaseRuns=0;}}}
    else{status='needs_review';diagnostics.push({phase,reason:['TASK_REQUIRED_CHECK','UNCERTAIN_DISPATCH'].includes(error.code)?error.message:errorReason(error,phase),at:new Date().toISOString()});}
   }finally{
    accepting=false;clearTimeout(timer);controller.abort();await creditMeter.flush();
@@ -963,8 +973,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    if(peopleFirst&&row.phase==='dossier'&&phase==='review'){
     input.dossierPassFinished=true;
     // A dossier can supply another named manager. Reuse completed checks when researching that person.
+    // A full search that was already past its names when the order changed still owes everybody their contact checks.
+    const uncheckedPerson=person=>!Object.values(person.contactResearch?.checks||{}).some(check=>check?.queryLog?.length);
     const before=new Set((originalCandidate.people||[]).map(D.buyerIdentity));
-    if((candidate.people||[]).some(person=>!before.has(D.buyerIdentity(person))))phase='contacts';
+    if((candidate.people||[]).some(person=>!before.has(D.buyerIdentity(person))||fullSearch&&uncheckedPerson(person))&&!(fullSearch&&runWindow.remainingMs-(clock()-start)<FULL_FINISH_MARGIN_MS))phase='contacts';
    }
    if(input.taskId&&status!=='canceled'&&phase!==row.phase){
     const requiredGap=row.phase==='official'&&!D.officialContactCoveragePassed(candidate)?'Official website checks are incomplete':row.phase==='dossier'&&candidate.buyerDiscovery?.companyDossier?.status!=='complete'?'Required company dossier is incomplete':row.phase==='identities'&&!candidate.people?.length?'No supported decision-maker identities were found':row.phase==='contacts'&&!D.buyerResearchCoveragePassed(candidate,{contactOptions})?'Mandatory contact checks are incomplete':row.phase==='review'&&candidate.publicResearch?.aiReview?.status!=='complete'?'AI evidence review is incomplete':'';

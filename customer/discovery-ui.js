@@ -1801,16 +1801,14 @@ function buyerContactRows(person={},candidate={},result={}){
   const addresses=[...new Set([providerEmail,contact.work_email,person.hunterFound,...found.map(row=>row.email)].filter(email=>email&&String(email).toLowerCase().endsWith('@'+workDomain)))].filter(email=>person.hunterChecks?.[email]?.deliverability!=='undeliverable'&&person.hunterChecks?.[email]?.status!=='invalid');
   const workEmailStatus=addresses.length||published?'found':bound&&evidence.status==='incomplete'?'incomplete':channelStatus('company');
   const renderEmails=type=>{
-    const guesses=type==='company'?emailPatternCandidates(person,candidate.domain,[...(candidate.people||[]),...(candidate.buyerDiscovery?.companyContacts||[])]):LeadIntelDiscovery.gmailGuessCandidates?.(person)||[];
+    const guesses=type==='company'?emailPatternCandidates(person,candidate.domain,[...(candidate.people||[]),...(candidate.buyerDiscovery?.companyContacts||[])]):[];
     if(type==='gmail'){
       const matches=[...new Map((person.gmailMatches||[]).filter(row=>/@(?:gmail|googlemail)\.com$/i.test(row.email)&&source(row.url)).map(row=>[row.email,row])).values()];
       const listings=matches.map(row=>`<span class="buyer-email-result">${esc(row.email)} · Possible match · Unconfirmed${row.matchBasis?`<small>${esc(row.matchBasis)}</small>`:''}${source(row.url)}<small>Mailbox unverified</small></span>`);
       const earlier=found.filter(row=>source(row.url)&&/@(?:gmail|googlemail)\.com$/i.test(row.email)&&!matches.some(match=>match.email===row.email)).map(row=>`<span class="buyer-email-result">${esc(row.email)} · Saved listing · Unconfirmed · Source recheck required${source(row.url)}<small>Mailbox unverified</small></span>`).join('');
-      const patterns=guesses.filter(row=>!matches.some(match=>match.email===row.email));
-      const patternHtml=patterns.length?`<details class="buyer-email-patterns"><summary>Name-based Gmail patterns (${patterns.length}) · Unconfirmed</summary><p>Search hypotheses only. No public ownership match; mailbox existence is unknown.</p>${patterns.map(row=>`<span class="buyer-email-result">${esc(row.email)} · Name pattern · Unconfirmed</span>`).join('')}</details>`:'';
       const logs=state('gmail').queryLog||[],checked=logs.filter(row=>row.status==='complete').length;
       const receipt=logs.length?`<details class="buyer-email-patterns"><summary>Gmail research · ${checked}/${logs.length} searches · ${matches.length} possible matches</summary>${logs.map(row=>`<small>${esc(row.query||'Gmail source search')} · ${esc(row.status)} · ${Number(row.resultCount)||0} results${row.reason?' · '+esc(row.reason):''}</small>`).join('')}</details>`:'';
-      return (listings.length?listings.join(''):earlier||emptyChannel(type))+patternHtml+receipt;
+      return (listings.length?listings.join(''):earlier)+receipt;
     }
     const receipt=bound&&evidence.status!=='found'?'<small>Firecrawl email finder · '+esc(evidence.reason||'Check incomplete')+'</small>':'';
     const patterns=guesses.filter(row=>!addresses.includes(row.email)&&person.hunterChecks?.[row.email]?.deliverability!=='undeliverable'&&person.hunterChecks?.[row.email]?.status!=='invalid');
@@ -1842,7 +1840,7 @@ function buyerContactRows(person={},candidate={},result={}){
   const review=reviewable?`<button class="secondary-btn small" type="button" data-review-linkedin="${esc(candidate.domain)}" data-person-index="${reviewIndex}" data-person-id="${esc(person.id)}" data-person-identity="${esc(buyerActionIdentity(candidate,person,true))}" data-buyer-context="${esc(JSON.stringify([bridge()?.workspace?.id||'',bridge()?.session?.user?.id||'',bridge()?.workspace?.role||'',bridge()?.session?.authenticated===true]))}" aria-haspopup="dialog" ${reviewDisabled?'disabled':''}>Review profile</button>`:'';
   const linkedin=profile?`<a class="buyer-contact-value" href="${esc(profile)}" target="_blank" rel="noopener noreferrer">View profile ↗</a><small>${esc(linkedInLabel)}</small>${review}`:emptyChannel('linkedin');
   const hasGmail=[...(person.gmailMatches||[]),...found].some(row=>source(row.url)&&/@(?:gmail|googlemail)\.com$/i.test(row.email));
-  return `<div class="buyer-contact-fields" aria-label="Contact details"><div data-contact-channel="linkedin" data-contact-status="${profile?'found':channelStatus('linkedin')}"><strong>LinkedIn</strong><span>${linkedin}</span></div><div data-contact-channel="phone" data-contact-status="${contact.phone_number||savedPhone||person.publicPhone&&phoneEvidence||staff?.publicPhone&&staff.publicPhoneUrl===staff.publicNameUrl?'found':person.publicPhone?'incomplete':channelStatus('phone')}"><strong>Direct work phone</strong><span>${phone}</span></div><div data-contact-channel="company" data-contact-status="${workEmailStatus}"><strong>Work email</strong><span>${renderEmails('company')}</span></div><div data-contact-channel="gmail" data-contact-status="${hasGmail?'possible_match':channelStatus('gmail')}"><strong>Public business Gmail</strong><span>${renderEmails('gmail')}</span></div></div>`;
+  return `<div class="buyer-contact-fields" aria-label="Contact details"><div data-contact-channel="linkedin" data-contact-status="${profile?'found':channelStatus('linkedin')}"><strong>LinkedIn</strong><span>${linkedin}</span></div><div data-contact-channel="phone" data-contact-status="${contact.phone_number||savedPhone||person.publicPhone&&phoneEvidence||staff?.publicPhone&&staff.publicPhoneUrl===staff.publicNameUrl?'found':person.publicPhone?'incomplete':channelStatus('phone')}"><strong>Direct work phone</strong><span>${phone}</span></div><div data-contact-channel="company" data-contact-status="${workEmailStatus}"><strong>Work email</strong><span>${renderEmails('company')}</span></div>${hasGmail?`<div data-contact-channel="gmail" data-contact-status="possible_match"><strong>Public business Gmail</strong><span>${renderEmails('gmail')}</span></div>`:''}</div>`;
 }
 function emailPatternCandidates(person={},domain='',people=[]){
   return LeadIntelDiscovery.rankedEmailGuesses(person,domain,people);
@@ -3857,7 +3855,7 @@ async function recheckBuyerContact(domain,index,{personId}={}){
     const completed=await findPublicProspectContacts(candidate.domain,{personIds:[String(person.id)],force:true,manualContact:true,researchOwner:candidate});
     if(completed&&current()){
       const saved=buyerActionPerson(candidate,0,person.id),status=candidate.buyerResearchJob?.status;
-      if(saved){const email=verifiedBuyerEmail(candidate,saved,enrichmentResults.get(key)?.contact||{}),gmailDone=LeadIntelDiscovery.buyerResearchCheckPassed(candidate,saved,'gmail'),matches=saved.gmailMatches?.length||0,complete=LeadIntelDiscovery.buyerResearchCoveragePassed(candidate,{researchPeople:[saved],allowPartialRoster:true,contactOptions:{contactForPerson:p=>enrichmentResults.get(personKey(candidate,p))?.contact||{},workspaceId:bridge()?.workspace?.id,companyId:candidate.crmId}});const message=status==='canceled'?'Recheck stopped. Saved contact details retained.':`${complete?'Recheck finished · Free research complete':'Free research incomplete · Completed evidence saved; use Recheck to continue missing checks'} · ${email?'confirmed email available':'no confirmed email found'}. Gmail: ${gmailDone?(matches?`${matches} source-backed possible match${matches===1?'':'es'}; review required`:'no public match found'):'checks incomplete; retry available'}.`;buyerRecheckOutcomes.set(saved,{ok:status!=='canceled'&&complete,message});showToast(message);}
+      if(saved){const email=verifiedBuyerEmail(candidate,saved,enrichmentResults.get(key)?.contact||{}),matches=saved.gmailMatches?.length||0,complete=LeadIntelDiscovery.buyerResearchCoveragePassed(candidate,{researchPeople:[saved],allowPartialRoster:true,contactOptions:{contactForPerson:p=>enrichmentResults.get(personKey(candidate,p))?.contact||{},workspaceId:bridge()?.workspace?.id,companyId:candidate.crmId}});const message=status==='canceled'?'Recheck stopped. Saved contact details retained.':`${complete?'Recheck finished · Free research complete':'Free research incomplete · Completed evidence saved; use Recheck to continue missing checks'} · ${email?'confirmed email available':'no confirmed email found'}.${matches?` Gmail: ${matches} source-backed possible match${matches===1?'':'es'}; review required.`:''}`;buyerRecheckOutcomes.set(saved,{ok:status!=='canceled'&&complete,message});showToast(message);}
     }
     if(!completed&&current())buyerRecheckOutcomes.set(person,{ok:false,message:'Recheck could not finish. Saved details retained; retry available.'});
     return completed;
@@ -4007,7 +4005,7 @@ async function searchBuyerEmailPatterns(candidate,existingRows,signal,{force=fal
     const research=!force&&recent&&prior.identityKey===identityKey&&prior.evidenceVersion===2?prior:{version:1,evidenceVersion:2,identityKey,checks:{},channels:{}};
     person.contactResearch=research;
     let sourceRechecks=person.emailResearch?.sourceRechecks||[];
-    const channelKeys={company:['sources','official','public','pages','patterns','focused','grounded'],gmail:['gmail'],phone:['official','public','pages','phone'],linkedin:['linkedin']};
+    const channelKeys={company:['sources','official','public','pages','patterns','focused','grounded'],phone:['official','public','pages','phone'],linkedin:['linkedin']};
     const update=()=>{
       const checkedAt=new Date().toISOString();
       for(const [channel,keys] of Object.entries(channelKeys)){
@@ -4038,14 +4036,13 @@ async function searchBuyerEmailPatterns(candidate,existingRows,signal,{force=fal
     try{
       collect(existingRows);
       if(person.patternFindings?.length||person.publicEmailUrl){await run('sources',async()=>{sourceRechecks=await recheckBuyerEmailSources(person,candidate,signal,sourceCache,collect);const unavailable=sourceRechecks.find(row=>row.status==='unavailable');if(unavailable)throw new Error('Published email source could not be rechecked'+(unavailable.reason?' · '+unavailable.reason:''));return [];});}else notNeeded('sources');
-      const patterns=emailPatternCandidates(person,candidate.domain,people);person.gmailCandidates=LeadIntelDiscovery.gmailGuessCandidates(person);
-      if(!patterns.length){for(const key of ['official','public','pages','patterns','focused','grounded','gmail','phone','linkedin'])notNeeded(key);return;}
+      const patterns=emailPatternCandidates(person,candidate.domain,people);
+      if(!patterns.length){for(const key of ['official','public','pages','patterns','focused','grounded','phone','linkedin'])notNeeded(key);return;}
       collect(await run('official',()=>searchBuyerPublicPages(`site:${canonicalDomain(candidate.domain)} "${name}"`,5,signal)));
       const identityRows=await run('linkedin',()=>searchBuyerPublicPages(`site:linkedin.com/in/ "${name}" "${candidate.company}"`,5,signal));
       collect(identityRows);if(LeadIntelDiscovery.matchBuyerScopeEvidence)Object.assign(person,LeadIntelDiscovery.matchBuyerScopeEvidence(person,identityRows,candidate));
       collect(await run('public',()=>searchBuyerPublicPages(`"${name}" "${candidate.company}" (contact OR email OR phone OR kontakt)`,5,signal)));
       if(person.publicEmail&&person.publicEmailUrl)notNeeded('patterns');else collect(await run('patterns',()=>searchBuyerPublicPages(patterns.map(row=>`"${row.email}"`).join(' OR '),5,signal)));
-      if(person.publicEmail&&person.publicEmailUrl&&!person.publicEmail.endsWith('@gmail.com'))notNeeded('gmail');else collect(await run('gmail',()=>searchBuyerPublicPages(`"${name}" "${candidate.company}" ("@gmail.com" OR ${person.gmailCandidates.map(row=>`"${row.email}"`).join(' OR ')})`,5,signal)));
       collect(await run('phone',()=>searchBuyerPublicPages(`site:${canonicalDomain(candidate.domain)} "${name}" (phone OR telephone OR tel OR telefon OR mobil)`,5,signal)));
       if(!person.patternFindings.some(row=>row.email.endsWith('@'+canonicalDomain(candidate.domain)))){
         const email=patterns[0].email,query=`"${email}" "${name}"`;
@@ -4790,7 +4787,7 @@ function buyerResearchProgressHtml(candidate,{companyActionVisible=false}={}){
     ["identity","Verify identities"],
     ["contacts","Contact evidence"]
   ];
-  if(!progress.decisionMakers&&progress.jobId&&progress.peopleFirst)phases.splice(progress.fullResearch?2:3,0,phases.splice(1,1)[0]);
+  if(!progress.decisionMakers&&progress.jobId&&progress.peopleFirst)phases.splice(3,0,phases.splice(1,1)[0]);
   const active=Math.max(1,Math.min(phases.length,Number(progress.step)||1));
   const terminal=['complete','error'].includes(progress.phase),complete=progress.phase==='complete'&&!candidate.buyerDiscovery?.researchIncomplete&&candidate.publicContactStatus!=='error';
   const stageDone=(key,index)=>progress.stages

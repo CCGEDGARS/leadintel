@@ -6,7 +6,7 @@ async function researched(count=1){
  assert.equal(D.buyerResearchCoveragePassed(c),true,'executed bounded plan is valid');return c;
 }
 test('coverage rejects substituted mandatory query plans through normalization and CRM projection',async()=>{
- for(const key of ['direct_email','gmail','phone','official','public','linkedin','deep']){
+ for(const key of ['direct_email','phone','official','public','linkedin','deep']){
   const c=await researched();c.people[0].contactResearch.checks[key].queryLog[0].query='unrelated query';
   for(const row of [c,D.normalizeDiscoveryState({selectedProspects:[c]}).selectedProspects[0]])assert.equal(D.buyerResearchCoveragePassed(row),false,key+' must require its actual plan');
   const snapshot=require('../crm-engine.js').mapDiscoveryCandidateToCrm(c).intelligence.research_snapshot.buyerResearch;
@@ -25,7 +25,7 @@ test('coverage rejects an unresolved full-name buyer and an unperformed executio
  assert.equal(c.people[0].contactResearch.checks.deep.status,'complete');delete c.people[0].contactResearch.checks.deep;assert.equal(D.buyerResearchCoveragePassed(c),false);
 });
 test('AI review invalidates when mandatory execution receipts, role conflicts or later source evidence change',async()=>{
- for(const mutate of [c=>c.people[0].contactResearch.checks.gmail.queryLog[0].status='partial',c=>c.people[0].roleReview={status:'conflict',reason:'Former employee'},c=>c.people[0].linkedinProfileReview={status:'review_required',urls:['https://linkedin.com/in/other-person'],checkedAt:new Date().toISOString(),reason:'Ambiguous identity'},c=>c.evidence[5].text='Anna Andersson no longer works at Example.']){
+ for(const mutate of [c=>c.people[0].contactResearch.checks.direct_email.queryLog[0].status='partial',c=>c.people[0].roleReview={status:'conflict',reason:'Former employee'},c=>c.people[0].linkedinProfileReview={status:'review_required',urls:['https://linkedin.com/in/other-person'],checkedAt:new Date().toISOString(),reason:'Ambiguous identity'},c=>c.evidence[5].text='Anna Andersson no longer works at Example.']){
   const c=await researched();c.evidence=Array.from({length:6},(_,i)=>({url:'https://example.com/source-'+i,text:'Anna Andersson Procurement Director Example evidence '+i}));
   c.publicResearch.aiReview={status:'complete',checkedAt:new Date().toISOString(),inputSignature:D.buyerReviewSignature(c),reviewedPersonIds:['anna']};mutate(c);
   assert.equal(D.buyerQualityAssessment(c).aiReviewStatus,'stale');
@@ -42,7 +42,7 @@ test('official inventory coverage requires all six actual discovery receipts and
 });
 test('mandatory people checked report excludes wrong-plan receipts and another identity',async()=>{
  const B=require('../buyer-outcome-benchmark.js');
- for(const mutate of [c=>c.people[0].contactResearch.checks.gmail.queryLog[0].query='Other person',c=>c.people[0].contactResearch.identityKey='wrong person']){
+ for(const mutate of [c=>c.people[0].contactResearch.checks.direct_email.queryLog[0].query='Other person',c=>c.people[0].contactResearch.identityKey='wrong person']){
   const c=await researched();assert.equal(B.evaluate(c).coverage.mandatoryPeopleChecked,1);mutate(c);assert.equal(B.evaluate(c).coverage.mandatoryPeopleChecked,0);
  }
 });
@@ -56,7 +56,7 @@ test('automatic Treg requires selected-person AI review after all four free plan
  reviewed();c.people[0].roleReview={status:'unconfirmed',reason:'Changed role evidence'};assert.equal(P.readiness(c,p,{provider:'treg',automatic:true}).eligible,false);
 });
 test('resume retries stale individual receipts even when the aggregate check timestamp is fresh',async()=>{
- const c=await researched(),log=c.people[0].contactResearch.checks.gmail.queryLog,query=log[0].query;log[0].checkedAt='2020-01-01T00:00:00Z';const calls=[];
+ const c=await researched(),log=c.people[0].contactResearch.checks.direct_email.queryLog,query=log[0].query;log[0].checkedAt='2020-01-01T00:00:00Z';const calls=[];
  await D.runMandatoryBuyerResearch(c,{search:async q=>{calls.push(q);return [];}});
  assert.deepEqual(calls,[query]);assert.equal(D.buyerResearchCoveragePassed(c),true);
 });

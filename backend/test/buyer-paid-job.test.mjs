@@ -147,7 +147,7 @@ for(const [started,current] of [[1,4],[4,1]])test(`saved job respects its initia
 });
 
  test('automatic paid lookup cannot bypass an unchecked fourth priority buyer',async t=>{
- const f=await paidFixture(t);f.c.people[3].contactResearch.checks.gmail.status='partial';f.c.people[3].emailResearch.status='partial';
+ const f=await paidFixture(t);f.c.people[3].contactResearch.checks.direct_email.status='partial';f.c.people[3].emailResearch.status='partial';
  f.c.publicResearch.aiReview.inputSignature=D.buyerReviewSignature(f.c);
  await upsertCrmIntelligence(f.env.DB,f.context,f.c.crmId,Crm.mapDiscoveryCandidateToCrm(f.c).intelligence);
  const {buyerPaidIntent,runWorkflowPaidResearch}=await import('../src/buyer-paid-research.js'),guard=async()=>{};guard.writeAuthority=()=>({sql:'1',args:[]});

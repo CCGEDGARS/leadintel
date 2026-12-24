@@ -18,12 +18,12 @@ test('saved email and partial phone receipts cannot be hidden by a stale not-sea
  const doc=documentFor(ctx.buyerContactRows(person,candidate));
  for(const channel of ['company','phone']){const field=doc.querySelector(`[data-contact-channel="${channel}"]`);assert.equal(field.dataset.contactStatus,'incomplete');assert.match(visibleText(field),/Check incomplete/);assert.doesNotMatch(visibleText(field),/Not checked|Not found/);}
  assert.match(doc.querySelector('[data-contact-channel="company"] details').textContent,/4 .*searches recorded/);
- assert.equal(doc.querySelector('[data-contact-channel="gmail"]').dataset.contactStatus,'not_searched','LinkedIn and work-email queries never impersonate Gmail execution');
+ assert.equal(doc.querySelector('[data-contact-channel="gmail"]'),null,'private Gmail is not searched for, so there is no unfinished Gmail field');
 });
 test('LinkedIn-only research leaves genuinely unstarted email and phone fields unchecked',()=>{
  const {ctx,person,candidate}=runtime();person.contactResearch={checks:{linkedin:{status:'complete',queryLog:[{status:'complete',query:'LinkedIn match'}]}},channels:{company:{status:'not_searched'},phone:{status:'not_searched'}}};
  const doc=documentFor(ctx.buyerContactRows(person,candidate));
- for(const channel of ['company','phone','gmail']){const field=doc.querySelector(`[data-contact-channel="${channel}"]`);assert.equal(field.dataset.contactStatus,'not_searched');assert.match(visibleText(field),/Check incomplete/);}
+ for(const channel of ['company','phone']){const field=doc.querySelector(`[data-contact-channel="${channel}"]`);assert.equal(field.dataset.contactStatus,'not_searched');assert.match(visibleText(field),/Check incomplete/);}
 });
 test('a completed current phone receipt repairs its summary while a different identity remains incomplete',()=>{
  const {ctx,person,candidate}=runtime(),stamp=new Date().toISOString(),query=D.buyerResearchQueryPlan(candidate,person).phone[0];
@@ -35,15 +35,15 @@ test('contact fields expose concise found, not-found and incomplete states with 
  const {ctx,person,candidate}=runtime(),doc=documentFor(ctx.buyerContactRows(person,candidate));
  const linkedin=doc.querySelector('[data-contact-channel="linkedin"]');assert.ok(linkedin,'LinkedIn is a labelled channel');assert.equal(linkedin.dataset.contactStatus,'found');
  assert.equal(linkedin.querySelector('a').href,'https://linkedin.com/in/anna-smith');assert.match(linkedin.querySelector('a').textContent,/View profile/);
- for(const channel of ['company','gmail']){const field=doc.querySelector(`[data-contact-channel="${channel}"]`);assert.equal(field.dataset.contactStatus,'incomplete');assert.match(visibleText(field),/Check incomplete/,'an aggregate flag cannot substitute for current receipts');}
+ for(const channel of ['company']){const field=doc.querySelector(`[data-contact-channel="${channel}"]`);assert.equal(field.dataset.contactStatus,'incomplete');assert.match(visibleText(field),/Check incomplete/,'an aggregate flag cannot substitute for current receipts');}
  const phone=doc.querySelector('[data-contact-channel="phone"]');assert.equal(phone.dataset.contactStatus,'incomplete');assert.match(visibleText(phone),/Check incomplete/);assert.doesNotMatch(visibleText(phone),/Phone request timed out/);assert.match(phone.querySelector('details').textContent,/Phone request timed out/);
- assert.equal(doc.querySelectorAll('.buyer-contact-fields > div').length,4);
+ assert.equal(doc.querySelectorAll('.buyer-contact-fields > div').length,3);
 });
 test('unsearched and running channels cannot be mistaken for a completed not-found result',()=>{
- const {ctx,person,candidate}=runtime();person.contactResearch={checks:{gmail:{status:'running'}},channels:{company:{status:'not_searched'},phone:{status:'running'}}};person.publicLinkedinUrl='';
+ const {ctx,person,candidate}=runtime();person.contactResearch={checks:{phone:{status:'running'}},channels:{company:{status:'not_searched'},phone:{status:'running'}}};person.publicLinkedinUrl='';
  const doc=documentFor(ctx.buyerContactRows(person,candidate));
  assert.equal(doc.querySelector('[data-contact-channel="company"]').dataset.contactStatus,'not_searched');assert.match(visibleText(doc.querySelector('[data-contact-channel="company"]')),/Check incomplete/);
- for(const key of ['gmail','phone']){const field=doc.querySelector(`[data-contact-channel="${key}"]`);assert.equal(field.dataset.contactStatus,'running');assert.match(visibleText(field),/Check incomplete/);}
+ for(const key of ['phone']){const field=doc.querySelector(`[data-contact-channel="${key}"]`);assert.equal(field.dataset.contactStatus,'running');assert.match(visibleText(field),/Check incomplete/);}
  assert.equal(doc.querySelector('[data-contact-channel="linkedin"]').querySelector('a'),null);assert.equal(doc.querySelector('[data-contact-channel="linkedin"]').dataset.contactStatus,'not_searched');
 });
 test('qualification keeps priority and research status compact while role and authority evidence start collapsed',()=>{
