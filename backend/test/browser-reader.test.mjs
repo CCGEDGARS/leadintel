@@ -134,3 +134,21 @@ test('a page whose address cannot be confirmed is not used',async()=>{
   const env=envWith(browser(()=>answer(RENDERED)));
   await assert.rejects(fetchWithBrowser(env,'https://nordhal-byg.example/',{timeoutMs:8000}),error=>error.code==='BROWSER_READER_UNCONFIRMED');
 });
+
+test('a failed browser read says which error it was, without the page address',async()=>{
+  for(const [body,status,reason] of [
+    ['{"success":false,"errors":[{"code":6003,"message":"net::ERR_CERT_COMMON_NAME_INVALID at https://broken.example/secret"}]}',422,'Browser service answered 422 ERR_CERT_COMMON_NAME_INVALID'],
+    ['{"success":false,"errors":[{"code":2001,"message":"Rate limit exceeded for https://broken.example/secret"}]}',429,'Browser service answered 429 error 2001'],
+    ['not json',500,'Browser service answered 500']]){
+    const env=envWith(browser(()=>new Response(body,{status})));
+    await assert.rejects(withFetch(shellSite,()=>readPublicBuyerPage(env,'w1','https://broken.example/secret',{purpose:'company_list',totalTimeoutMs:8000})),error=>{
+      const step=error.researchTrace.find(entry=>entry.provider==='browser');
+      assert.equal(step.reason,reason);assert.equal(step.httpStatus,undefined,'the status of the service is never taken for the website');return true;});
+  }
+});
+
+test('the browser\'s own error page is never taken for the website',async()=>{
+  const page='<html><body><p>Your connection is not private. Attackers might be trying to steal your information from this site.</p></body></html>';
+  const env=envWith(browser(()=>answer(marked(page,'chrome-error://chromewebdata/',0))));
+  await assert.rejects(fetchWithBrowser(env,'https://broken.example/'),{code:'BROWSER_READER_UNCONFIRMED'});
+});

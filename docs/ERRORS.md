@@ -265,6 +265,14 @@ An unreadable page was saved with one sentence for every cause. The review now c
 
 Rule: a fallback is counted by how often it succeeds, not by being configured. When a second tool hides the failure of the first, the first tool's success rate still needs a reader.
 
+## 2026-12-24 · A company handed over from a list page was read by Firecrawl after its site refused us
+
+Company list b65057c5 asked saint-gobain.dk, got a 403, and sent the address on to Firecrawl, which read it. Companies named on list pages (#1465) are read with `respectPublisherRefusal` off, because that switch also changes the reading order, and with it went the rule that a refusal ends the read. The new switch `stopOnRefusal` does only that: 401, 403, 429 and 451 from the site end the read for every Scout list task; a slow or broken site is still sent on.
+
+LeadIntel's own readers are now checked once a day on our own sign-in page (`page_reader_checks`). The backup reader had failed 24 of 24 times unseen, and the browser reader is only asked when Firecrawl fails.
+
+Rule: one switch, one meaning. When a switch is turned off for one of its effects, list the others it takes along.
+
 ## 2026-12-24 · Two Danish lists the same day: $0.10, then $0.22 per new company
 
 Test 7 brought 28 new companies for $2.66, test 8 brought 15 for $3.37. Most of the difference is the pool: of the sites found earlier but never read, 30 of 71 were kept in test 7 and 9 of 57 in test 8. The rest was ours. Portals left over from earlier lists were read as lists of companies, and 29 companies they advertise were looked up with none kept. 54 sites refused before as "no company" were read again with none kept. Two searches went out word for word as before and brought nothing, and no saved figure showed it. Now only a page the list's own search found hands companies on, a site refused as "no company" has a second try when its address is worded like the companies kept, and every search records the unseen sites and kept companies it brought; one that brought none is not sent again in any word order.
