@@ -53,7 +53,7 @@ export const FULL_FINISH_MARGIN_MS=180000,FULL_DOSSIER_MS=180000;
 // A full search works in long slices. In a 50-second slice about ten seconds went to reopening the job and the last twelve
 // take no new request, so under half of each minute was work (Vesti Olsen, 24 Dec 2026: 26 min 46 s). A step that ends
 // early hands the rest of the slice to the next step; FULL_STEP_MIN_MS is what a step needs to be worth starting.
-export const FULL_SLICE_MS=170000,FULL_STEP_MIN_MS=50000;
+export const FULL_SLICE_MS=170000,FULL_STEP_MIN_MS=50000,BACKGROUND_MIN_MS=90000;
 const fullSliceSql="json_extract(input_json,'$.fullResearch')=1 AND COALESCE(json_extract(input_json,'$.shortlistOnly'),0)=0 AND COALESCE(json_extract(input_json,'$.decisionMakers'),0)=0 AND json_extract(input_json,'$.recheck') IS NULL";
 const standardPhaseOrder={official:'dossier',dossier:'identities',identities:'contacts',contacts:'review',review:'paid',paid:'done'};
 // A provider that rejects its key or refuses for billing will reject every retry
@@ -146,18 +146,33 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    const count=(providerFailures.get(kind)||0)+1;providerFailures.set(kind,count);
    if(count>=2&&accepting&&!controller.signal.aborted)controller.abort(Object.assign(Error(kind==='authorization'?'A connected research provider rejected its key or authorization, so this run cannot continue. Reconnect the provider in Settings → AI & Tools, then resume buyer research; completed checks are saved.':'A connected research provider refused for billing or quota, so this run cannot continue. Check the provider account, then resume buyer research; completed checks are saved.'),{code:'PROVIDER_UNAVAILABLE'}));
   };
-  const guard=async({checkpoint=false}={})=>{
-   if(!checkpoint&&!activeTaskReservations&&invocationBudget&&!invocationBudget.hasRoom(32)){invocationExhausted=true;throw Object.assign(Error('Shared invocation query budget reached; saved work will continue'),{code:'TIME_BUDGET'});}
-   if(!checkpoint&&(runWindow.expired||clock()>=Date.parse(runWindow.deadlineAt)))throw windowPause();
-   if(!checkpoint&&(!accepting||controller.signal.aborted))throw Object.assign(Error('Processing slice stopped'),{code:'TIME_BUDGET'});
+  // One proof that the job is still ours (lease, permission, seller context) serves the steps that follow it directly.
+  // It ends with the next provider answer, a refused write or one second. Three of four database statements of a full
+  // search asked this same question again. Every write still carries the whole check itself, so nothing is saved, and no
+  // request is sent, on a proof that no longer holds.
+  let provenAt=null,provenLease=0,proving=null,proofRound=0;
+  const unproven=()=>{provenAt=null;proofRound++;},proven=()=>provenAt!==null&&clock()-provenAt<1000&&provenLease>clock();
+  const prove=async()=>{
+   const round=proofRound,asked=clock();
    const live=await stmt(env,`SELECT status,lease_token,lease_until,CASE WHEN ${authoritySql} THEN 1 ELSE 0 END authorized,(SELECT version FROM customer_workspace_state WHERE workspace_id=buyer_research_jobs.workspace_id) context_version FROM buyer_research_jobs WHERE id=?`,row.id).first();
    if(!live||live.status!=='running'||live.lease_token!==lease||!live.authorized)throw lost();
    if(live.lease_until<=clock())throw Object.assign(Error('Processing lease expired'),{code:'LEASE_EXPIRED'});
    const version=Number(live.context_version)||0;
    if(contextVersion!==version){const context=await workspaceBuyerContext(env,row.workspace_id,input.taskId);if(context.hash!==input.workspaceContext)throw Object.assign(Error('The seller context changed'),{code:'CONTEXT_CHANGED'});contextVersion=context.version;}
+   if(round===proofRound){provenAt=asked;provenLease=Number(live.lease_until);}
+  };
+  const stopCheck=checkpoint=>{
+   if(!checkpoint&&!activeTaskReservations&&invocationBudget&&!invocationBudget.hasRoom(32)){invocationExhausted=true;throw Object.assign(Error('Shared invocation query budget reached; saved work will continue'),{code:'TIME_BUDGET'});}
+   if(!checkpoint&&(runWindow.expired||clock()>=Date.parse(runWindow.deadlineAt)))throw windowPause();
+   if(!checkpoint&&(!accepting||controller.signal.aborted))throw Object.assign(Error('Processing slice stopped'),{code:'TIME_BUDGET'});
+  };
+  const guard=async({checkpoint=false}={})=>{
+   stopCheck(checkpoint);if(proven())return;
+   // A question asked before the last provider answer does not cover this step.
+   if(!proving||proving.round!==proofRound){const own={round:proofRound,done:prove()};proving=own;own.done.catch(()=>{}).then(()=>{if(proving===own)proving=null;});}
+   await proving.done;
   };
   const writeGuard=`EXISTS(SELECT 1 FROM buyer_research_jobs WHERE id=? AND lease_token=? AND status='running' AND lease_until>? AND ${authoritySql} AND COALESCE((SELECT version FROM customer_workspace_state WHERE workspace_id=buyer_research_jobs.workspace_id),0)=?)`;
-  const current=async(checkpoint=false)=>{await guard({checkpoint});return [row.id,lease,clock(),contextVersion];};
   let scheduledContactWork=false,paidContinuation=null,apolloIdentityChecked=Number(input.apolloIdentityVersion||0)>=1;
   input.apolloIdentityReceipts=Array.isArray(input.apolloIdentityReceipts)?input.apolloIdentityReceipts.slice(0,4):[];
   let report=candidate.publicResearch?.accountability||D.createBuyerResearchAccountability();candidate.publicResearch={...(candidate.publicResearch||{}),accountability:report,researchScope:input.scope,researchedPersonIds:input.personIds};
@@ -169,7 +184,15 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   try{creditSpent=(await readBuyerCredits(env,row.id,creditWindow)).window.counted;}catch{ /* counting never stops a job */ }
   const creditMeter=createBuyerCreditMeter(env,row.id,creditWindow,{spent:creditSpent,limit:()=>buyerCreditLimitFor(env,row.workspace_id,input.scope==='selected_buyers'?(input.personIds||[]).length:(candidate.people||[]).length),onLimit:error=>controller.abort(error)});
   const nativeSearch=freeContactChecks?((query,{signal})=>(services.publicIndex||searchManagementIndex)(query,AbortSignal.any([signal,AbortSignal.timeout(6000)]),fetchDirectPublicPage)):services.search||createBuyerSourceSearch(env,row.workspace_id,{guard,observe,signal:controller.signal,meter:creditMeter});
-  const scopedWrite=async(build,checkpoint=false)=>{for(let attempt=0;attempt<3;attempt++){const args=await current(checkpoint),result=await build(args).run();if(result.meta.changes)return result;}throw lost();};
+  const scopedWrite=async(build,checkpoint=false)=>{
+   for(let attempt=0;attempt<3;attempt++){
+    if(contextVersion<0||attempt)await guard({checkpoint});else stopCheck(checkpoint);
+    const round=proofRound,asked=clock(),result=await build([row.id,lease,clock(),contextVersion]).run();
+    if(result.meta.changes){if(round===proofRound)provenAt=asked;return result;}
+    unproven();
+   }
+   throw lost();
+  };
   let fastEvidence=null;
   const inflightTasks=new Map(),contactTasks=new Set();
   const holds=new Map(),mixedRoutes=new Map(),committeeCards=new Map();
@@ -240,7 +263,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    if(!reserved.meta.changes)throw lost();
    const receipt={task_key:key,phase:known.get(key)?.phase||taskPhase,status:'running',attempts:known.has(key)?attempts+1:1,error:known.get(key)?.error||''};known.set(key,receipt);
    try{
-    const result=await operation({slowRetry:ownPageRetry});if(jsonSize(result)>160000)throw Error('Source task response exceeds bounded storage');
+    const result=await operation({slowRetry:ownPageRetry}).finally(unproven);if(jsonSize(result)>160000)throw Error('Source task response exceeds bounded storage');
     const saved=await scopedWrite(args=>stmt(env,`UPDATE buyer_research_tasks SET status='complete',result_json=?,error='',updated_at=CURRENT_TIMESTAMP WHERE job_id=? AND task_key=? AND ${writeGuard}`,JSON.stringify(result),row.id,key,...args));
     if(!saved.meta.changes)throw lost();Object.assign(receipt,{status:'complete',error:''});changed++;return result;
    }catch(error){
@@ -255,11 +278,11 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   // Reserve a bounded task before dispatch. Its guards still enforce time,
   // lease and identity while the reserved query room permits receipt saving.
   const withTaskBudget=async operation=>{
-   if(invocationBudget&&!invocationBudget.admit(64)){invocationExhausted=true;throw Object.assign(Error('Shared invocation query budget reached; saved work will continue'),{code:'TIME_BUDGET'});}
+   if(invocationBudget&&!invocationBudget.admit(32)){invocationExhausted=true;throw Object.assign(Error('Shared invocation query budget reached; saved work will continue'),{code:'TIME_BUDGET'});}
    activeTaskReservations++;
    try{return await operation();}
    catch(error){if(storageFailure(error)&&!controller.signal.aborted)controller.abort(error);throw error;}
-   finally{activeTaskReservations--;invocationBudget?.release(64);}
+   finally{activeTaskReservations--;invocationBudget?.release(32);}
   };
   const task=(kind,value,operation,options)=>{const key=kind+'|'+value;if(inflightTasks.has(key))return inflightTasks.get(key);const pending=withTaskBudget(()=>executeTaskBody(kind,value,operation,options));inflightTasks.set(key,pending);pending.finally(()=>{if(inflightTasks.get(key)===pending)inflightTasks.delete(key);}).catch(()=>{});return pending;};
   const search=async query=>!linkedinOn&&linkedinTarget(query)?restoreSearch({rows:[]}):restoreSearch(await task('search',query,async()=>{
@@ -299,7 +322,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   };
   let remembered=[];
   const directMapRoutes=new Set();
-  const readTask=async url=>task('read',C.url(url),async({slowRetry=false}={})=>{
+  const readTask=async(url,options)=>task('read',C.url(url),async({slowRetry=false}={})=>{
    if(scoutBuyer&&!scoutEmployerPage(url,row.domain))return {url,sourceRead:false,scoutHold:'unread_or_external'};
    const reuseScout=!remembered.includes(url)&&scoutBuyer&&env.SCOUT_DISCOVERY_V2==='on'&&candidate.crmId&&!input.recheck&&!input.refresh&&!input.paidResearch;
    const revalidating=directoryPass&&remembered.includes(url)&&/^(norway|norge|no)$/i.test(candidate.market);
@@ -359,9 +382,9 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    let links=Array.isArray(page.links)?page.links:[];
    if(input.shortlistOnly&&D.canonicalDomain(actual)===candidate.domain)links=[...new Set([...publishedDirectoryLinks({...page,url:actual},candidate.domain),...links])];
    return sourceProjection({url:actual,markdown:text,links:links.slice(0,100),metadata:{sourceURL:actual,statusCode:200,source:page.metadata?.source||'unknown'},researchTrace:page.researchTrace||raw.researchTrace||[],sourceRead:true,extractedAt:new Date().toISOString(),readerVersion:PAGE_READER_VERSION},url);
-  });
-  const read=scoutBuyer?async url=>{
-   const page=await readTask(url);
+  },options?.phase?{phase:options.phase}:undefined);
+  const read=scoutBuyer?async(url,options)=>{
+   const page=await readTask(url,options);
    return page.reused&&page.navigationOnly&&page.scoutHold&&page.sourceRead===false?page:readProjection(page,url);
   }:readTask;
   const officialRead=directoryPass?async url=>officialNavigation(await read(url)):read;
@@ -377,6 +400,17 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const confirmNamed=()=>{
    reassessRoles();
    for(const person of candidate.people||[]){const email=D.acceptedOfficialBuyerEmail(candidate,person);if(email)person.publicEmailSourceCheck={version:2,status:'confirmed',email,url:person.publicEmailUrl,checkedAt:person.publicEmailEvidence.checkedAt};}
+  };
+  const companyBackground=()=>{
+   const plan=D.buyerResearchPlan(candidate,input.profile);
+   return (services.dossier||researchWorkspaceDossier)(env,row.workspace_id,{company:candidate.company,domain:row.domain,seller:parse(D.buyerFitContext(input.profile)),roles:input.roles,formulas:plan.dossierFormulas,opportunity:candidate.buyerFit?.purchase||candidate.fitDescription||'',incremental:true},{signal:controller.signal,guard,readSource:url=>read(url,{phase:'dossier'}),
+    ...(scoutBuyer?{employerPage:url=>{
+     const allowed=scoutEmployerPage(url,row.domain);
+     if(!allowed)hold('unread_or_external',url);
+     return allowed;
+    }}:{}),authorization:{userId:row.requested_by,sessionTokenHash:row.session_hash},writeAuthority:()=>({sql:writeGuard,args:[row.id,lease,clock(),contextVersion]}),providerTimeoutMs:Math.max(1000,Math.min(windowMs-(clock()-start)-500,180000)),
+    // Workspace tasks still ask for two sources; the full search needs one, and its report names the missing second.
+    ...(fullSearch&&!input.taskId?{passesNeeded:1}:{})});
   };
   let acquiredRows=[];
   const parsedBodies=new Map();
@@ -756,18 +790,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     }
     if(siteOnly||decisionMakers||D.officialContactCoveragePassed(candidate)||Number(phaseRuns)>=2&&!changed)phase=nextPhase[phase];
    }else if(phase==='dossier'){
-    if(candidate.buyerDiscovery?.companyDossier?.status==='complete'){phase=nextPhase[phase];}
+    if(candidate.buyerDiscovery?.companyDossier?.status==='complete'||candidate.buyerDiscovery?.companyDossier?.finishedBy===row.id){phase=nextPhase[phase];}
     else if(phaseMs>=dossierBudget){diagnostics.push({phase,reason:'Company research time limit reached; continuing buyer checks with saved evidence',at:new Date().toISOString()});phase=nextPhase[phase];}
     else try{
-     const plan=D.buyerResearchPlan(candidate,input.profile);
-     const result=await (services.dossier||researchWorkspaceDossier)(env,row.workspace_id,{company:candidate.company,domain:row.domain,seller:parse(D.buyerFitContext(input.profile)),roles:input.roles,formulas:plan.dossierFormulas,opportunity:candidate.buyerFit?.purchase||candidate.fitDescription||'',incremental:true},{signal:controller.signal,guard,readSource:read,
-      ...(scoutBuyer?{employerPage:url=>{
-       const allowed=scoutEmployerPage(url,row.domain);
-       if(!allowed)hold('unread_or_external',url);
-       return allowed;
-      }}:{}),authorization:{userId:row.requested_by,sessionTokenHash:row.session_hash},writeAuthority:()=>({sql:writeGuard,args:[row.id,lease,clock(),contextVersion]}),providerTimeoutMs:Math.min(remaining,180000),
-      // Workspace tasks still ask for two sources; the full search needs one, and its report names the missing second.
-      ...(fullSearch&&!input.taskId?{passesNeeded:1}:{})});
+     const result=await companyBackground();
      candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),companyDossier:result};acquirePeople();
      if(result.status==='complete'||result.continuation===false){if(result.status!=='complete')diagnostics.push({phase,reason:fullSearch&&!input.taskId?'Company background read from one research source; continuing with its evidence gaps retained':'Bounded dossier attempt incomplete; continuing contact research with its evidence gaps retained',at:new Date().toISOString()});phase=nextPhase[phase];}
     }catch(error){if(error.code==='CANCELED'||error.code==='CONTEXT_CHANGED'||controller.signal.aborted)throw error;diagnostics.push({phase,reason:errorReason(error,phase),at:new Date().toISOString()});phase=nextPhase[phase];}
@@ -885,6 +911,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      if(!verified){status='needs_review';report.status='partial';}
     }
     if(status==='queued'&&candidate.people?.length){
+     // The company background needs nothing from the contact checks and is saved as it goes, so a full search reads it
+     // beside them. What is left when the contacts are done is finished in the background step that follows.
+     const background=fullSearch&&!input.dossierPassFinished&&candidate.buyerDiscovery?.companyDossier?.status!=='complete'&&candidate.buyerDiscovery?.companyDossier?.finishedBy!==row.id&&windowMs-(clock()-start)>=BACKGROUND_MIN_MS?
+      companyBackground().then(result=>({result}),error=>({error})):null;
      const checkedEmailOwners=new Set();
      const checkPriorityEmails=async()=>{
       if(scoutBuyer||!input.emailWaterfallVersion||!(input.fullResearch||input.sourceShortlistId||freeContactChecks||input.recheck))return;
@@ -916,6 +946,11 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      scheduledContactWork=true;report=contactBudgetSpent?report:await D.runMandatoryBuyerResearch(candidate,{search,readPage:read,rows,guard,signal:controller.signal,contactOptions,rankedPriorities:input.fullResearch===true||freeContactChecks,recheckPlans:input.recheck?.plans,maxDurationMs:Math.min(remaining,input.recheck?Math.max(1,input.recheck.maxActiveMs-phaseMs):180000),observeTools:false,buyerAgentContext:D.buyerAgentContext(candidate,input.profile),accountability:report,crossCheck:freeContactChecks?undefined:async person=>task('independent',JSON.stringify([person.id,person.name,person.title,...(services.independent?[]:['grounded-low-v1'])]),async()=>{let result;try{result=await (services.independent?services.independent(person,controller.signal):searchWorkspaceBuyerContact(env,row.workspace_id,{company:candidate.company,domain:row.domain,person,signal:controller.signal}));}catch(error){observe({provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw error;}if(result.status==='not_configured'||result.status==='unavailable'&&/not configured/i.test(result.reason||'')){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'skipped',reason:'Independent provider not configured'});return {...result,status:'not_configured'};}if(result.status!=='complete'||result.web_search===false){observe({provider:result.provider&&result.provider!=='none'?result.provider:'grounded',operation:'search',status:'failed',reason:'Independent research unavailable'});throw Error('Independent research unavailable');}observe({provider:result.provider||'grounded',operation:'search',status:'succeeded',results:result.results?.length||0});return result;})});
      confirmNamed();
      await checkPriorityEmails();
+     if(background){
+      const {result,error}=await background;
+      if(error)diagnostics.push({phase:'dossier',reason:errorReason(error,'dossier'),at:new Date().toISOString()});
+      else{candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),companyDossier:{...result,...(result.status==='complete'||result.continuation===false?{finishedBy:row.id}:{})}};acquirePeople();}
+     }
      // A retained dispatch is not sent again, so it is not work this phase can still retry.
      const retryable=report.status!=='complete'&&!changed&&report.stopReason!=='time_budget'?(await stmt(env,"SELECT task_key,status,request_value FROM buyer_research_tasks WHERE job_id=? AND phase='contacts' AND status<>'complete' AND (status='running' OR attempts<2)",row.id).all()).results.filter(task=>contactTasks.has(task.task_key)&&!(task.status==='running'&&retainsDispatch(task.request_value))).length:0;
      if(contactBudgetSpent||report.status==='complete'||!changed&&report.stopReason!=='time_budget'&&!retryable){
@@ -939,7 +974,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      diagnostics.push({phase,reason:'Holding the original paid scope until guarded recovery completes the current free source plan',at:new Date().toISOString()});phase='done';
     }else{
     const member=await stmt(env,'SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=?',row.workspace_id,row.requested_by).first();
-    const paidGuard=async()=>guard();paidGuard.writeAuthority=()=>({sql:writeGuard,args:[row.id,lease,clock(),contextVersion]});
+    const paidGuard=async()=>{unproven();await guard();};paidGuard.writeAuthority=()=>({sql:writeGuard,args:[row.id,lease,clock(),contextVersion]});
     const finished=await runBuyerPaidResearch(env,{workspaceId:row.workspace_id,userId:row.requested_by,role:member?.role,firecrawlMeter:{charge:cost=>creditMeter.charge(cost)}},candidate,{intent:input.paidResearch,jobId:row.id,guard:paidGuard,signal:controller.signal,lookup:services.paidLookup,onContinuation:scope=>{paidContinuation=scope;}});
     if(!finished&&candidate.publicResearch.paidResearch.code===PAID_PRIORITY_RESEARCH_REQUIRED){phase='contacts';diagnostics.push({phase,reason:'Completing the newly displayed buyer’s deeper public checks before resuming the saved paid attempt',at:new Date().toISOString()});}
     else if(finished)phase='done';
@@ -1078,7 +1113,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     const minimum={identities:16000,contacts:31000,review:46000}[phase];
     if(minimum&&timeLeft>=minimum)continuation={jobId:row.id,windowMs:timeLeft};
    }
-   else if(longSlice&&fullWindowMs>sliceMs&&updated.meta.changes&&status==='queued'&&(phase!==row.phase||firstNames)&&!invocationExhausted){
+   else if(longSlice&&fullWindowMs>sliceMs&&updated.meta.changes&&status==='queued'&&(phase!==row.phase||firstNames||phase==='contacts'&&changed>0)&&!invocationExhausted){
     const timeLeft=fullWindowMs-(clock()-start);
     if(timeLeft>=FULL_STEP_MIN_MS)continuation={jobId:row.id,windowMs:Math.min(sliceMs,timeLeft),fullWindowMs:timeLeft};
    }
