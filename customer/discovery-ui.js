@@ -208,6 +208,20 @@ function loadDiscovery(){try{const stored=localStorage.getItem(DISCOVERY_STORAGE
       // A buyer search persisted as "loading" with no run in flight (page reload or a crash) must not block the stage forever.
       if(candidate.peopleStatus==="loading"){candidate.peopleStatus=candidate.people?.length?"complete":"idle";delete candidate.buyerResearchProgress;}
     }return recovered;}catch{return LeadIntelDiscovery.normalizeDiscoveryState({});}}
+// The page checks for Companies and Buyers are registered before the section is mounted, and each asked for the
+// saved section: three full reads and normalisations of the same text while the module started (measured live
+// 24 Dec 2026 on a 6 MB section: 1.1 to 1.4 s each, 3.7 s of an 8.7 s start). One read answers all three while
+// the saved texts it was made from are unchanged; mounting takes it over, and any later load reads afresh.
+let unmountedDiscoveryRead=null;
+function loadDiscoveryForStartup(adopt=false){
+  const stored=localStorage.getItem(DISCOVERY_STORAGE_KEY),main=localStorage.getItem(MAIN_STORAGE_KEY),workspace=localStorage.getItem('leadintel_customer_v2_workspace'),known=unmountedDiscoveryRead;
+  if(known&&known.stored===stored&&known.main===main&&known.workspace===workspace&&canonicalDiscoveryCache.stored===stored&&canonicalDiscoveryCache.storedForm===known.storedForm){
+    if(adopt)unmountedDiscoveryRead=null;recoveredInterruptedRun=known.interrupted;return known.value;
+  }
+  const value=loadDiscovery();
+  unmountedDiscoveryRead=adopt?null:{stored,main,workspace,value,interrupted:recoveredInterruptedRun,storedForm:canonicalDiscoveryCache.storedForm};
+  return value;
+}
 function registerCompanySaveRetry(taskId,run){
   if(!taskId||run?.persistence!=='failed')return;
   try{saveMeta({...loadMeta(),lastCompanyRun:{...run,saveRetryTaskId:taskId}});}catch{}
@@ -3145,7 +3159,7 @@ function discoveryQualityMainRevision(){
  return qualityMainRevision;
 }
 function discoveryQualityContext(page){
- const Q=window.LeadIntelPageQuality,make=Q.check,main=mainState(),market=main.market||{},state=discovery||loadDiscovery(),meta=loadMeta(),selected=buyerSelectionRows(),missing=window.LeadIntelStep2Brief?.confirmationMissing?.(main,'research');
+ const Q=window.LeadIntelPageQuality,make=Q.check,main=mainState(),market=main.market||{},state=discovery||loadDiscoveryForStartup(),meta=loadMeta(),selected=buyerSelectionRows(),missing=window.LeadIntelStep2Brief?.confirmationMissing?.(main,'research');
  const checks=[
   make('seller-reviewed','Seller targeting and signals reviewed',Array.isArray(missing)&&!missing.length,'Review and confirm questions 1–6 in Profile.',{actions:['research','target-research','advance'],target:{step:2,selector:'[data-question]'}}),
   make('targeting-confirmed','Targeting confirmed',window.LeadIntelTargeting?.isConfirmed?.(main)===true,'Confirm targeting in Profile.',{actions:['research','target-research','advance'],target:{step:2,id:'confirm-targeting'}})
@@ -5678,7 +5692,7 @@ for(const event of ['leadintel:sync-resolving','leadintel:sync-settled','leadint
 }
 window.addEventListener?.('leadintel:service-settings-changed',()=>{if(discoveryMounted)renderAll();});
 window.addEventListener?.('leadintel:qualification-settings-changed',()=>{if(discoveryMounted){syncStrategyFingerprint();renderAll();}});
-function ensureDiscoveryMounted({refreshCrm=true,preloadMessages=true,render=true}={}){if(discoveryMounted)return;window.LeadIntelStartupTrace?.("discovery restore:start");discovery=loadDiscovery();window.LeadIntelStartupTrace?.("discovery restore:complete");discoveryMounted=true;restoreCompanySaveRetry();syncStrategyFingerprint();window.LeadIntelStartupTrace?.("discovery context:complete");if(render)renderAll();if(recoveredInterruptedRun){saveDiscovery();setTimeout(()=>showToast("Previous company search was interrupted. You can run it again."),0);}if(refreshCrm&&crmAuthenticated())refreshCrmState();if(preloadMessages)void loadOutreachModules().catch(()=>{});}
+function ensureDiscoveryMounted({refreshCrm=true,preloadMessages=true,render=true}={}){if(discoveryMounted)return;window.LeadIntelStartupTrace?.("discovery restore:start");discovery=loadDiscoveryForStartup(true);window.LeadIntelStartupTrace?.("discovery restore:complete");discoveryMounted=true;restoreCompanySaveRetry();syncStrategyFingerprint();window.LeadIntelStartupTrace?.("discovery context:complete");if(render)renderAll();if(recoveredInterruptedRun){saveDiscovery();setTimeout(()=>showToast("Previous company search was interrupted. You can run it again."),0);}if(refreshCrm&&crmAuthenticated())refreshCrmState();if(preloadMessages)void loadOutreachModules().catch(()=>{});}
 async function openCampaignResearch(companies,{focus='companies'}={}){
  if(!moduleReady())return false;const main=mainState();if(!window.LeadIntelTargeting?.isConfirmed(main)||window.LeadIntelStep2Brief?.confirmationMissing(main,'research').length){window.LeadIntelTargeting?.focusRequired?.(window,main);return false;}
  ensureDiscoveryMounted();if(focus==='buyers')for(const c of companies){const known=(discovery.candidates||[]).find(r=>canonicalDomain(r.domain)===c.domain)||(discovery.potentialMatches||[]).find(r=>canonicalDomain(r.domain)===c.domain);const existing=(discovery.selectedProspects||[]).find(r=>canonicalDomain(r.domain)===c.domain);rememberSelectedProspect(existing||{...known,company:c.company,domain:c.domain,website:c.website||`https://${c.domain}/`,buyerSearchMode:known?.qualification?.eligible?'user_selected_qualified':'user_selected_target',people:known?.people||[],peopleStatus:known?.peopleStatus||'idle',evidence:known?.evidence||[]});}
