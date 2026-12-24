@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
-import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,recheckMarketMap,marketMapSummary,retryWorthy,proofParts,recheckProof,marketMapPage,retryCandidates,restingRefusals,countryDomain} from '../src/company-market-map.js';
+import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,recheckMarketMap,marketMapSummary,retryWorthy,proofParts,recheckProof,marketMapPage,retryCandidates,restingRefusals,keptRegisters,countryDomain} from '../src/company-market-map.js';
 import app from '../src/app.js';
 import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 
@@ -292,4 +292,30 @@ test('a company graded under the list minimum is a checked company with a score,
  const rechecked=await recheckMarketMap(f.env,workspaceId,'Denmark',{limit:5,read:async()=>({text:''}),registry:async()=>({status:'unavailable'}),contains:()=>false,now:()=>'2026-12-24T12:00:00.000Z'});
  assert.ok(!rechecked.some(r=>r.domain==='under.example'),'nothing is re-read for a company whose proof was not kept');
  assert.deepEqual(await retryCandidates(f.env,workspaceId,criteria,{}),[],'and it is not queued as a refused company');
+});
+
+// Lists before 24 Dec 2026 kept three Danish companies twice, each under two web addresses with one register entry.
+test('a company saved under two web addresses is shown and counted once; another company with the same number stays',async t=>{
+ const f=await fixture(t),row=(domain,company,score,registerKey)=>({domain,company,score,checkedAt:'2026-12-22T10:00:00Z',...(registerKey?{registerKey}:{})});
+ await recordMarketMap(f.env,workspaceId,'l1',criteria,state({seen:['https://seen.example/'],results:[row('firm.example','Firm',88,'DK-CVR:1'),row('firm-second.example','Firm',84,'DK-CVR:1'),row('sister.example','Sister',82,'DK-CVR:1'),row('one.example','Same Name',81),row('two.example','Same Name',80)]}));
+ const page=await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:80});
+ assert.deepEqual(page.companies.map(c=>c.domain),['firm.example','sister.example','one.example','two.example']);
+ assert.deepEqual(page.totals,{atOrAbove:4,below:0,retry:0,refused:0,unchecked:1});
+});
+
+test('a company kept without its register entry gets it once from its own saved proof',async t=>{
+ const f=await fixture(t),list=insertList(f,criteria,state({results:['own','parent','none'].map((n,i)=>({domain:n+'.example',company:n,score:90-i,checkedAt:'2026-12-23T10:00:00Z'}))}),'2026-12-23T10:00:00Z');
+ const proof=(domain,value)=>f.DB.raw.prepare('INSERT INTO company_list_evidence(workspace_id,list_id,domain,evidence_id,result_json) VALUES(?,?,?,?,?)').run(workspaceId,list,domain,'e-'+domain,JSON.stringify({checkedAt:'2026-12-23T10:00:00Z',...value}));
+ proof('own.example',{register:{status:'found',registry:'DK-CVR',id:'1',ownerConfirmed:true}});
+ proof('parent.example',{register:{status:'found',registry:'DK-CVR',id:'2',ownerConfirmed:false}});
+ await backfillMarketMap(f.env,workspaceId);
+ const register=domain=>JSON.parse(f.DB.raw.prepare('SELECT row_json FROM company_market_map WHERE domain=?').get(domain).row_json).register;
+ assert.deepEqual(['own.example','parent.example','none.example'].map(register),['DK-CVR:1',undefined,undefined]);
+ assert.deepEqual(await keptRegisters(f.env,workspaceId,criteria),['DK-CVR:1']);
+ // A map that was filled before this step existed gets it on the next call, and only once.
+ f.DB.raw.prepare("UPDATE company_market_map SET row_json=json_remove(row_json,'$.register')").run();
+ f.DB.raw.prepare("UPDATE company_market_map SET row_json=json_set(row_json,'$.v',4) WHERE json_extract(row_json,'$.v') IS NOT NULL").run();
+ assert.equal((await backfillMarketMap(f.env,workspaceId)).skipped,true);assert.equal(register('own.example'),'DK-CVR:1');
+ f.DB.raw.prepare("UPDATE company_market_map SET row_json=json_remove(row_json,'$.register')").run();
+ await backfillMarketMap(f.env,workspaceId);assert.equal(register('own.example'),undefined);
 });

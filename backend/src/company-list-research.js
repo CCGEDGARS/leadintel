@@ -400,8 +400,17 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // One register entry is one company, whatever address the search found it under (1 Dec 2026: a company was kept
   // under its own site and again under a hosted careers page, both rows with the same register entry). The row kept
   // first stays; a company the register did not name has no key and is never taken for another.
-  const registerKey=r=>r?.registerKey||(r?.target?.register?.id?`${r.target.register.registry}:${r.target.register.id}`:'');
+  // A list without size or industry targets carries the entry as `register` (withRegister), and its key was lost: 40 of
+  // 119 kept Danish companies had none on 24 Dec 2026. There only an entry that is the company's own makes a key.
+  const registerKey=r=>r?.registerKey||(r?.target?.register?.id?`${r.target.register.registry}:${r.target.register.id}`:'')
+   ||(r?.register?.id&&r.register.ownerConfirmed===true?`${r.register.registry}:${r.register.id}`:'');
   const keptElsewhere=candidate=>{const key=registerKey(candidate);return Boolean(key)&&s.results.some(prior=>prior.domain!==candidate.domain&&registerKey(prior)===key);};
+  // The same across lists. A new list knew the companies of earlier lists by web address only: Denmark test 8 (b65057c5,
+  // 24 Dec 2026) kept Per Aarsleff and Aarsleff Rail once more as aarsleff.dk and aarsleffrail.dk. Only an entry whose
+  // legal name or registered website is the company's own counts: a printed number can be a parent's or a web agency's,
+  // and a sister company has a number of its own. A company brought back from an earlier list on purpose is not asked.
+  const knownRegisters=new Set(s.knownRegisters||[]);
+  const heldByEarlierList=(task,facts)=>!task.reused&&facts?.status==='found'&&facts.ownerConfirmed===true&&Boolean(facts.id)&&knownRegisters.has(`${facts.registry}:${facts.id}`);
   const retain=(result,task)=>{
    if(rejectNamed(task,result))return false;
    if(scoutEnabled&&scoutProductionConflict(criteria,result,[...(task.context||[]),task.page])){
@@ -1323,6 +1332,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      else if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence',silent?'register_unavailable':'register_industry_unknown');
      else if(outcome.excluded)finishTask(task,outcome.reason,'rejected');
      else if(keptElsewhere(outcome.candidate))finishTask(task,'The register names a company this list already holds.','resolved','same_register_entry');
+     else if(heldByEarlierList(task,facts)){knownSkip(task.url);finishTask(task,'The register names a company an earlier list already holds under another web address.','resolved','known_register_entry');}
      else{task.candidate=withRegister(outcome.candidate,facts);task.registerChecked=true;}
     }else if(task.candidate&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
      await checkProjectFacts(task,pages,(kind,target,fn)=>laneOperation(lane,kind,target,fn));
@@ -1597,6 +1607,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
        else if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence',silent?'register_unavailable':'register_industry_unknown');
        else if(outcome.excluded)finishTask(task,outcome.reason,'rejected');
        else if(keptElsewhere(outcome.candidate))finishTask(task,'The register names a company this list already holds.','resolved','same_register_entry');
+       else if(heldByEarlierList(task,facts)){knownSkip(task.url);finishTask(task,'The register names a company an earlier list already holds under another web address.','resolved','known_register_entry');}
        else{task.candidate=withRegister(outcome.candidate,facts);task.registerChecked=true;s.reason='Reviewing source evidence before counting a match';}
       }else if(task.candidate&&strict&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
        await checkProjectFacts(task,pages,operation);

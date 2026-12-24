@@ -17,7 +17,7 @@ import {upsertCrmCompany} from './crm.js';
 import {namedCompanyExclusion} from './company-list-named-exclusions.js';
 import {marketSizeEstimate} from './market-size.js';
 import {scoutPublisher} from './scout-primary.js';
-import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,retryCandidates,restingRefusals,keptDomains} from './company-market-map.js';
+import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,retryCandidates,restingRefusals,keptDomains,keptRegisters} from './company-market-map.js';
 import {lookupCompanyFacts} from './company-registry.js';
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {governmentSources} from './government-sources.js';
@@ -220,6 +220,7 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
   const held=new Set(reuse.knownDomains);
   for(const d of await keptDomains(env,workspaceId,criteria))held.add(d);
   if(held.size>reuse.knownDomains.length){reuse.knownDomains=[...held];reuse.candidates=reuse.candidates.filter(c=>!held.has(M.domain(c.url)));}
+  reuse.knownRegisters=await keptRegisters(env,workspaceId,criteria);
  }
  // Before any new search a list reads what earlier lists already paid to find: companies refused over the proof or
  // an unread page (one second try) and sites a search found that no list read (company-market-map.js
@@ -236,7 +237,7 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
   const queued=new Set(reuse.candidates.map(c=>M.domain(c.url)));
   reuse.resting=(await restingRefusals(env,workspaceId,criteria)).filter(d=>!queued.has(d)&&!reuse.knownDomains.includes(d));
  }
- const id=trusted?.id||crypto.randomUUID(),state={sizeEvidenceRecoveryApplied:true,registerRecoveryApplied:true,run:{startedAt:Date.now(),baseline:0,milestones:{}},phase:'planning',results:[],partial:{},queries:[],queryIndex:0,round:0,pending:reuse.candidates,seen:reuse.candidates.map(c=>c.url),...(reuse.knownDomains.length?{knownDomains:reuse.knownDomains}:{}),...(reuse.resting?.length?{restingDomains:reuse.resting}:{}),...(reuse.searchMemory?{searchMemory:reuse.searchMemory}:{}),...(reuse.topUp?{topUp:reuse.topUp}:{}),checked:0,operations:0,allowance:criteria.budget,receipts:reuse.candidates.length||reuse.exhaustedListPages.length||reuse.knownDomains.length?[{id:crypto.randomUUID(),provider:'leadintel',operation:'knowledge_reuse',status:'complete',target:reuse.candidates.length+' earlier matches queued first, '+(reuse.knownDomains.length?reuse.knownDomains.length+' companies already in earlier lists are not checked again, ':'')+reuse.exhaustedListPages.length+' fruitless list pages skipped',at:new Date().toISOString()}]:[],...(reuse.exhaustedListPages.length?{knownListPages:reuse.exhaustedListPages}:{}),reason:'Preparing the selected criteria'};
+ const id=trusted?.id||crypto.randomUUID(),state={sizeEvidenceRecoveryApplied:true,registerRecoveryApplied:true,run:{startedAt:Date.now(),baseline:0,milestones:{}},phase:'planning',results:[],partial:{},queries:[],queryIndex:0,round:0,pending:reuse.candidates,seen:reuse.candidates.map(c=>c.url),...(reuse.knownDomains.length?{knownDomains:reuse.knownDomains}:{}),...(reuse.knownRegisters?.length?{knownRegisters:reuse.knownRegisters}:{}),...(reuse.resting?.length?{restingDomains:reuse.resting}:{}),...(reuse.searchMemory?{searchMemory:reuse.searchMemory}:{}),...(reuse.topUp?{topUp:reuse.topUp}:{}),checked:0,operations:0,allowance:criteria.budget,receipts:reuse.candidates.length||reuse.exhaustedListPages.length||reuse.knownDomains.length?[{id:crypto.randomUUID(),provider:'leadintel',operation:'knowledge_reuse',status:'complete',target:reuse.candidates.length+' earlier matches queued first, '+(reuse.knownDomains.length?reuse.knownDomains.length+' companies already in earlier lists are not checked again, ':'')+reuse.exhaustedListPages.length+' fruitless list pages skipped',at:new Date().toISOString()}]:[],...(reuse.exhaustedListPages.length?{knownListPages:reuse.exhaustedListPages}:{}),reason:'Preparing the selected criteria'};
  await sql(env,`INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,input_json,state_json) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.user_id=? AND m.workspace_id=? AND m.role IN ('owner','researcher','sales'))`,id,workspaceId,user.id,user.hash,JSON.stringify(criteria),JSON.stringify(state),user.hash,user.id,workspaceId).run();
  const saved=await readCompanyList(env,workspaceId,id);if(!saved)throw fail('Research authorization changed.',403);return saved;
 }

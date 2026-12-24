@@ -327,6 +327,31 @@
   const page=pages.find(p=>p.url===url(e?.url));
   return !page?'page_not_read':clean(e.quote,3000).length<12?'quote_too_short':!contains(page.text,e.quote)?'quote_not_on_page':'not_attributed';
  }
+ // A quote that holds nothing but the company's name and its contact details says who and where, not what it does.
+ // Denmark test 8 (24 Dec 2026) kept a company on "<its name> A/S ⋅ Tolderlundsvej 106 ⋅ 5000 Odense C".
+ // Every part must be a contact detail, and a street and a postal town, or a labelled number or address, must be
+ // among them; one part that is anything else ("Hovedentreprenør", "Stålkonstruktioner") leaves the quote as it is.
+ const CONTACT_LABEL=/^(?:telefon|telephone|tel|tlf|phone|mobiltelefon|mobile|mobil|e-?mail|mail|fax|web|cvr(?:[-. ]*(?:nummer|number|nr|no))?|org(?:anisation)?[-. ]*(?:nummer|nr|no)|vat(?:[-. ]*(?:id|no|nr))?|ust-?id(?:nr)?|reg(?:istration)?[-. ]*(?:number|nr|no)|adresse|address|adress|anschrift)(?!\p{L})\s*[:.]*\s*/iu;
+ const STREET=/^(?:\p{L}[\p{L}.'’\- ]{2,40}\s\d{1,3}\s?[a-z]?|\d{1,3}\s?[a-z]?\s\p{L}[\p{L}.'’\- ]{2,40})$/iu;
+ const POSTAL=/^(?:[a-z]{1,2}-)?(?:\d{4,5}|\d{3}\s\d{2}|\d{2}-\d{3})\s\p{L}[\p{L}.'’\- ]{1,30}$/iu;
+ function contactOnly(quote,company,places=[]){
+  const fold=v=>clean(v,3000).toLowerCase(),names=[...new Set([fold(company),fold(clean(company,180).replace(LEGAL_FORM,''))])].filter(n=>n.length>=3);
+  const known=new Set(places.map(fold).filter(Boolean)),found=new Set();
+  let text=fold(quote).replace(/\S+@\S+\.\w+|(?:https?:\/\/|www\.)\S+/g,()=>{found.add('label');return ' | ';});
+  for(const name of names)text=text.split(name).join(' | ');
+  // "Tolderlundsvej 106 5000 Odense C" prints street and town without a mark between them.
+  text=text.replace(/(\s\d{1,3}\s?[a-z]?)\s+((?:[a-z]{1,2}-)?\d{4,5}\s\p{L})/giu,'$1 | $2');
+  for(let part of text.split(/[|⋅·•,;\n]+|\s[–—-]\s/)){
+   part=part.replace(/^[\s.:()–—-]+|[\s.:()–—-]+$/g,'');
+   if(!part||known.has(part)||LEGAL_FORM.test(' '+part)&&part.length<=7)continue;
+   const bare=part.replace(CONTACT_LABEL,''),digits=bare.replace(/\D/g,'').length;
+   if(!bare||/^\+?[a-z]{0,2}[\d\s().\/-]+$/i.test(bare)&&(bare!==part||digits>=7)){found.add('label');continue;}
+   if(POSTAL.test(bare)){found.add('town');continue;}
+   if(STREET.test(bare)){found.add('street');continue;}
+   return false;
+  }
+  return found.has('label')||found.has('town')&&found.has('street');
+ }
  function assessProfiles(raw,c,pages,now,trace){
   const refuse=check=>{if(trace)trace.check=check;return null;};
   const website=url(raw.website),host=domain(website),company=clean(raw.company,180);
@@ -334,7 +359,9 @@
   if(host===domain(c.profile.website)||c.references.some(r=>domain(r.website)===host))return refuse('own_or_reference_site');
   if(raw.excluded===true)return refuse('excluded');
   const attributed=e=>attributedProof(sourceProof(pages,e),pages,host,company);
-  const identity=sourceProof(pages,raw.identity),location=attributed(raw.location),commercial=attributed(raw.commercialFit);
+  const identity=sourceProof(pages,raw.identity),location=attributed(raw.location);
+  let commercial=attributed(raw.commercialFit);
+  const contact=e=>contactOnly(e.quote,company,[raw.location?.label,raw.location?.market]);
   if(!identity)return refuse('identity_'+proofGap(pages,raw.identity));
   if(domain(identity.url)!==host)return refuse('identity_other_domain');
   if(!namedOnOwnPage(identity.quote,company)){
@@ -348,6 +375,12 @@
   if(!commercial)return refuse('commercial_'+proofGap(pages,raw.commercialFit));
   if(raw.commercialFit?.status!=='supported')return refuse('commercial_not_supported');
   if(!clean(raw.commercialFit.reason))return refuse('commercial_reason_missing');
+  // The same answer often quotes the activity elsewhere, for a profile or for the industry. That quote was checked
+  // against the read page like any other and is the proof then; without one the page has to be read again.
+  if(contact(commercial)){
+   commercial=[...(raw.profileMatches||[]),raw.industry].map(e=>e&&attributed(e)).find(e=>e&&!contact(e));
+   if(!commercial)return refuse('commercial_contact_only');
+  }
   const signalMatches=[];
   if(c.signalMode!=='off')for(const s of c.signals){
    const m=(raw.signalMatches||[]).find(m=>m?.signalId===s.id);
@@ -363,6 +396,7 @@
    const m=(raw.profileMatches||[]).find(m=>m?.profileId===p.id);
    const e=m&&attributed(m),strength=matchStrength(m?.strength);
    if(!e||!clean(m.reason)||!strength){miss(!m?'profile_no_answer':!e?'profile_'+proofGap(pages,m):!clean(m.reason)?'profile_reason_missing':'profile_strength_invalid');continue;}
+   if(contact(e)){miss('profile_contact_only');continue;}
    const extra={};
    if(p.type==='lookalike'){
     const ref=c.references.find(r=>r.id===m.referenceId),evidence=ref?.evidence.find(e=>contains(e.quote,m.referenceQuote));if(!evidence){miss('profile_reference_quote');continue;}
