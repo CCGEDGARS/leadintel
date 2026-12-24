@@ -125,3 +125,24 @@ test('the companies with a fresh buying event stand above the ranked view, with 
  field.value='80';field.dispatchEvent(new h.w.Event('change',{bubbles:true}));await h.flush();
  assert.equal(box.hidden,true);
 });
+
+test('what the free re-checks found is told per company, with the page and the day, and nothing is shown when nothing changed',async t=>{
+ const at='2026-12-24T10:00:00Z';
+ let reply={freshData:{market:'denmark',companies:{total:40,checked:31},people:{checked:9,there:7},more:0,changes:[
+  {kind:'person_gone',domain:'hal.example',company:'Hal A/S',person:'Asger Fiktivsen',title:'Indkøbschef',at,url:'https://hal.example/medarbejdere/'},
+  {kind:'title_changed',domain:'hal.example',company:'Hal A/S',person:'Birthe Opdigtet',title:'Produktionschef',now:'<i>Direktør</i>',at,url:'javascript:alert(1)'},
+  {kind:'company_closed',domain:'berg.example',company:'Berg',label:'Under konkurs',at},{kind:'proof_changed',domain:'dal.example',company:'Dal',at},{kind:'something_new',domain:'x.example',company:'X',at}]}};
+ const h=setup(t,params=>params.has('fresh_data')?reply:{});
+ await h.click('new');await h.flush();
+ const box=h.find('#cl-fresh-data'),lines=[...box.querySelectorAll('.cl-market-map-why')];
+ assert.equal(box.hidden,false);
+ assert.equal(lines.length,4);
+ assert.match(lines[0].textContent,/^Asger Fiktivsen \(Indkøbschef\) is no longer named on the page where we found them\. Check before you write\. Seen .*2026\. page$/);
+ assert.match(lines[1].textContent,/^Birthe Opdigtet is now "<i>Direktør<\/i>" on the company page, saved as "Produktionschef"\./);
+ assert.equal(lines[1].querySelector('a'),null,'an address that is not a web page is no link');
+ assert.match(lines[2].textContent,/The register lists it as "Under konkurs"/);
+ assert.match(box.lastElementChild.textContent,/^Checked in the last 30 days: 31 of 40 companies, and 9 saved people .* 7 still there as saved\. Nothing saved was changed\.$/);
+ reply={freshData:{...reply.freshData,changes:[]}};
+ const field=h.find('#company-list-form [name="minimumScore"]');field.value='70';field.dispatchEvent(new h.w.Event('change',{bubbles:true}));await h.flush();
+ assert.equal(box.hidden,true);
+});

@@ -267,6 +267,7 @@
     <label>Target countries or markets<textarea name="markets" class="cl-markets" rows="1" required>${esc(options.markets.join('\n'))}</textarea><small>One per line. These countries apply to this list; references may be elsewhere.</small></label></div>
    <p id="cl-market-size" class="cl-market-size" role="status" hidden></p>
    <div id="cl-buying-now" class="cl-market-map cl-buying-now" hidden></div>
+   <div id="cl-fresh-data" class="cl-market-map cl-fresh-data" hidden></div>
    <div id="cl-market-map" class="cl-market-map" hidden></div>
    <details class="cl-strategy-summary" id="company-list-strategy-details"><summary><strong>Targeting</strong> · Using your approved Strategy: ${esc(profiles.filter(p=>p.active&&p.ready).map(p=>p.name).join(' · ')||'no active profiles')} · Signals: ${trigger?'prioritized':'profiles only'} <span class="cl-strategy-adjust">Adjust</span></summary>
    <fieldset><legend>Targeting profiles</legend><p>Choose one or combine active profiles. Manage their definitions and switches in Strategy. Off profiles have no influence on this list.</p>
@@ -418,7 +419,7 @@
    if(!marketSizeObserver&&typeof IntersectionObserver==='function'){marketSizeObserver=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting)){marketSizeObserver.disconnect();marketSizeObserver=null;scheduleMarketSize();}});marketSizeObserver.observe(form);}
    return;
   }
-  marketSizeTimer=setTimeout(()=>{refreshMarketSize().catch(()=>{});refreshMarketMap(0).catch(()=>{});refreshBuyingNow().catch(()=>{});},400);
+  marketSizeTimer=setTimeout(()=>{refreshMarketSize().catch(()=>{});refreshMarketMap(0).catch(()=>{});refreshBuyingNow().catch(()=>{});refreshFreshData().catch(()=>{});},400);
  }
  // What the workspace already knows about this country (owner's design, 23 Dec 2026): companies at or above the
  // chosen match first, then the rest by score, ten at a time. Read only; nothing is searched or graded for it.
@@ -510,6 +511,34 @@
   if(missed)box.append(el('p','The EU tender site did not answer fully'+(found.contracts.checkedAt?', last read '+mapDay(found.contracts.checkedAt):'')+', so contract wins may be missing here.','cl-market-map-proof'));
   if(contracts)box.append(el('p','Dates are publication dates. Contract data: © European Union, ted.europa.eu. Smaller contracts are not published there.','cl-market-map-proof'));
   if(Number.isInteger(found.pagesChecked)&&found.pagesChecked<found.kept)box.append(el('p',`The companies' own job and news pages are checked once a week. Checked so far: ${found.pagesChecked} of ${found.kept} companies.`,'cl-market-map-proof'));
+  box.hidden=false;
+ }
+ // What changed at saved companies and people since they were found (Scout program, 24 Dec 2026). The checks are free and
+ // run on their own; nothing saved is altered by them, so each line says what was seen, where and when.
+ let freshDataEpoch=0;
+ async function refreshFreshData(){
+  const form=$('company-list-form'),box=$('cl-fresh-data'),bridge=root.LeadIntelServerBridge;
+  if(!form||!box)return;
+  const market=String(new FormData(form).get('markets')||'').split('\n').map(value=>value.trim()).filter(Boolean),epoch=++freshDataEpoch,owner=identity();
+  if(market.length!==1||!bridge?.session?.authenticated||!bridge.workspace?.id){box.hidden=true;box.replaceChildren();return;}
+  const response=await fetch('https://leadintel-api.edgars-7e7.workers.dev/api/company-lists?'+new URLSearchParams({workspace_id:bridge.workspace.id,fresh_data:market[0]}),{signal:AbortSignal.timeout(15000),credentials:'include'});
+  const found=(await response.json().catch(()=>null))?.freshData;
+  if(epoch!==freshDataEpoch||owner!==identity()||!form.isConnected)return;
+  if(!response.ok||!found?.changes?.length){box.hidden=true;box.replaceChildren();return;}
+  const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text)node.textContent=text;if(cls)node.className=cls;return node;};
+  const says={company_closed:c=>'The register lists it as '+(c.label?'"'+c.label+'"':'closed')+'. It left the ranked list.',proof_changed:()=>'Some of the text it was chosen for is no longer on its page. Look before you call.',
+   person_gone:c=>c.person+(c.title?' ('+c.title+')':'')+' is no longer named on the page where we found them. Check before you write.',title_changed:c=>c.person+' is now "'+c.now+'" on the company page, saved as "'+c.title+'".'};
+  const list=el('ul');
+  for(const c of found.changes){
+   if(!says[c.kind])continue;
+   const item=el('li'),site=/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(c.domain||'')?c.domain:'',name=site?el('a',c.company||site,'cl-market-map-name'):el('strong',c.company,'cl-market-map-name'),line=el('p',says[c.kind](c)+' Seen '+mapDay(c.at)+'. ','cl-market-map-why');
+   if(site){name.href='https://'+site+'/';name.target='_blank';name.rel='noopener noreferrer';}
+   if(/^https?:\/\//i.test(c.url||'')){const source=el('a','page');source.href=c.url;source.target='_blank';source.rel='noopener noreferrer';line.append(source);}
+   item.append(name,line);list.append(item);
+  }
+  const total=found.companies||{},people=found.people||{};
+  box.replaceChildren(el('p','What changed at your saved companies in '+market[0]+(found.more?', the latest '+found.changes.length:''),'cl-market-map-summary'),list,
+   el('p',`Checked in the last 30 days: ${total.checked||0} of ${total.total||0} companies`+(people.checked?`, and ${people.checked} saved people on their company's own page, ${people.there} still there as saved.`:'.')+' Nothing saved was changed.','cl-market-map-proof'));
   box.hidden=false;
  }
  // A read-only side request: it must not go through api(), whose synchronize() takes over the
