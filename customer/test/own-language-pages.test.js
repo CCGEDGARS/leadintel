@@ -38,3 +38,11 @@ test('an underscore inside an address is kept',()=>{
   const found=people('**Tore Testesen**\n\nProduktionschef\n\nMail: [tore_testesen@eksempelstaal.dk](mailto:tore_testesen@eksempelstaal.dk)\n');
   assert.equal(found[0]?.publicEmail,'tore_testesen@eksempelstaal.dk');
 });
+test('a page with long encoded pictures is read quickly, and a spelled-out address is still decoded',()=>{
+  const icons=Array.from({length:12},(_,i)=>'![](https://maps.eksempel.dk/i'+i+'?svg='+'g%3E%3Cpath%20fill%3D'.repeat(140)+')').join('\n\n');
+  const cards=Array.from({length:25},(_,i)=>'**Tore Testesen'+'abcdefghijklmnopqrstuvwxy'[i]+'**\n\nProjektleder\n\nMail: [t'+i+'@eksempelstaal.dk](mailto:t'+i+'@eksempelstaal.dk)').join('\n\n');
+  const started=process.cpuUsage(),found=people(icons+'\n\n**Mette Lund**\n\nProduktionschef\n\nMail: ml (at) eksempelstaal (dot) dk\n\n'+cards);
+  const used=process.cpuUsage(started),seconds=(used.user+used.system)/1e6;
+  assert.ok(seconds<5,'took '+seconds+' s');
+  assert.ok(found.some(person=>person.name==='Mette Lund'&&person.publicEmail==='ml@eksempelstaal.dk'),JSON.stringify(found.find(person=>person.name==='Mette Lund')));
+});

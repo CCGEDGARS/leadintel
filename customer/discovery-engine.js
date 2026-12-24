@@ -150,7 +150,10 @@
   }
   function decodePublishedEmailText(value){
     // Decode only an explicitly printed address. This never generates an alias.
-    return String(value||'').replace(/([a-z0-9._%+-]+)\s*(?:\(\s*at\s*\)|\[\s*at\s*\])\s*([a-z0-9-]+(?:\s*(?:\(\s*dot\s*\)|\[\s*dot\s*\]|\.)\s*[a-z0-9-]+)+)/gi,(_,local,host)=>local+'@'+host.replace(/\s*(?:\(\s*dot\s*\)|\[\s*dot\s*\]|\.)\s*/gi,'.'));
+    // The address starts where its run of characters starts. Without that the search began again at every character of
+    // a long run: map icons on one contact page (hph-totalbyg.dk, read 24 Dec 2026) took 64 seconds of computing.
+    const text=String(value||'');if(!/[(\[]\s*at\s*[)\]]/i.test(text))return text;
+    return text.replace(/(?<![a-z0-9._%+-])([a-z0-9._%+-]+)\s*(?:\(\s*at\s*\)|\[\s*at\s*\])\s*([a-z0-9-]+(?:\s*(?:\(\s*dot\s*\)|\[\s*dot\s*\]|\.)\s*[a-z0-9-]+)+)/gi,(_,local,host)=>local+'@'+host.replace(/\s*(?:\(\s*dot\s*\)|\[\s*dot\s*\]|\.)\s*/gi,'.'));
   }
   function publicPageText(row){
     const text=decodePublishedEmailText([row?.title,row?.description,row?.markdown,row?.content].map(clean).join(" "));
@@ -2787,8 +2790,11 @@
           else if(!matches.get(known).publicLinkedinUrl&&item.publicLinkedinUrl)matches.set(known,{...matches.get(known),publicLinkedinUrl:item.publicLinkedinUrl});
         }
         const profiles=new Set(possible.map(item=>normalizeLinkedInUrl(item.publicLinkedinUrl||item.linkedin_url)).filter(Boolean));
-        const match=matches.size===1&&profiles.size<=1&&!failures.length?[...matches.values()][0]:null;
-        return {person,match,reason:failures.length?'Identity search incomplete':matches.size>1||profiles.size>1?'Ambiguous full-name matches':!match?'No supported current employer and role match':''};
+        // One person can keep two profiles, both current at the company (read 24 Dec 2026). They are one person only when
+        // a name with a middle part and the job title are the same on each; "Lars Jensen" twice may be two people.
+        const onePerson=profiles.size>1&&new Set(possible.map(item=>foldName(item.name)+'|'+foldName(item.title))).size===1&&foldName(possible[0].name).split(/\s+/).length>2&&Boolean(clean(possible[0].title));
+        const match=matches.size===1&&(profiles.size<=1||onePerson)&&!failures.length?[...matches.values()][0]:null;
+        return {person,match,reason:failures.length?'Identity search incomplete':matches.size>1||profiles.size>1&&!onePerson?'Ambiguous full-name matches':!match?'No supported current employer and role match':''};
       }));decisions.push(...outcomes);
     }
     const claims=new Map();for(const decision of decisions)if(decision.match){const key=clean(decision.match.name).toLowerCase();claims.set(key,(claims.get(key)||0)+1);}
