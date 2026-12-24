@@ -2154,7 +2154,7 @@
   // The directory's free search now prints the surname as one letter ("K."). The letter confirms nothing by
   // itself; it only rules out a found person whose surname starts with another letter.
   function surnameInitial(value){
-    const match=clean(value).match(/^(\p{L})(?:\.|\*+\p{L}*)?$/u);
+    const match=clean(value).match(/^(\p{L})\p{L}*(?:\.|\*+\p{L}*)$/u);
     return match?match[1].toLowerCase():'';
   }
   function matchesSurnameInitial(name,initial){
@@ -2709,7 +2709,7 @@
           official.push({url,title:detail.publicName+' | '+actualRole+' | '+candidate.company,description:nearby});
         }
         const trace=tracePublicBuyers([...rows,...official],candidate.company,{...profile,decisionMakers:role});
-        const possible=[...rosterMatches(rows,person,candidate),...trace.people].filter(item=>clean(item.name).split(/\s+/)[0].toLowerCase()===first.toLowerCase()&&matchesSurnameMask(item.name,surnameMask(person.surnameMask))&&matchesSurnameInitial(item.name,surnameInitial(person.surnameInitial)));
+        const possible=[...rosterMatches(rows,person,candidate),...trace.people].filter(item=>clean(item.name).split(/\s+/)[0].toLowerCase()===first.toLowerCase()&&matchesSurnameMask(item.name,surnameMask(person.surnameMask))&&matchesSurnameInitial(item.name,/^\p{L}$/u.test(person.surnameInitial||'')?person.surnameInitial.toLowerCase():''));
         // One person printed with and without a middle name counts once; the company's own page is kept first.
         const matches=new Map(),ownSite=item=>companyIdentityDomain(normalizeUrl(item.publicNameUrl))===companyIdentityDomain(candidate.domain);
         const sourceRank=item=>ownSite(item)?2:normalizeLinkedInUrl(item.publicNameUrl)?1:0;
@@ -5015,6 +5015,7 @@
         role=profile.includeIndexedCompanyContacts?employmentRole.replace(namedLead,''):employmentRole.replace(new RegExp('^'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s+(?:is|är)\\s+','iu'),'');
       }
       role=role.replace(/^.*?\b(?:is currently|currently is|currently)\s+(?:an?\s+)?/iu,'').replace(/[\s,;:]+$/u,'');
+      if(!/\p{L}{2}/u.test(role))role='';
       if(historicalBuyerTitle(role)){reject('companyVerification','Target-company role is explicitly former or previous');continue;}
       diagnostic.parsedCompany=companyText;diagnostic.companyVerification='complete';diagnostic.parsedTitle=role;
       if(malformedBuyerRole(role)){reject('roleMatching','Parsed role contains website navigation or markup');continue;}
