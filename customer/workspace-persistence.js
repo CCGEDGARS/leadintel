@@ -244,6 +244,25 @@
     if(rawMarker&&(!isObject(marker)||marker.workspace_id!==workspaceId||Number(marker.base_version)!==snapshot.server_version))return false;
     dirtySinceSave=false;clearUnchangedDirtyMarker();return true;
   }
+  // Some screens read only one section of the saved workspace from the server (the company list
+  // form reads Profile and Strategy, nothing else). They must not wait for a save of an unrelated
+  // section: on 24 Dec the list form waited 25-40 s for a 6 MB Companies save that the page itself
+  // had caused on load. True only when the server has acknowledged these sections exactly as the
+  // browser holds them now; anything uncertain answers false and the caller saves first, as before.
+  function sectionsAcknowledged(keys,workspaceId=root.LeadIntelServerBridge?.workspace?.id){
+    const bridge=root.LeadIntelServerBridge,snapshot=readSnapshot();
+    if(!Array.isArray(keys)||!keys.length||keys.some(key=>!WORKSPACE_DATA_KEYS.includes(key)))return false;
+    if(saveError||!bridge?.ready||!bridge.session?.authenticated||bridge.conflict||bridge.resolvingSync||!workspaceId||bridge.workspace?.id!==workspaceId||acknowledgementScope(workspaceId)===null||!isExplicitlySaved()||!knownAcknowledgedSnapshot(snapshot)||snapshot.workspace_id!==workspaceId||root.localStorage?.getItem(RESET_PENDING_KEY)||root.sessionStorage?.getItem(FORCE_RESET_KEY))return false;
+    const current=currentWorkspaceData(),pick=data=>Object.fromEntries(keys.map(key=>[key,data?.[key]]));
+    // A save on its way may carry an older edit of these sections (edit, save starts, edit undone):
+    // the server will hold that copy when it lands, so it has to match as well. A save in flight
+    // that never reported what it carries is unknown and counts as not acknowledged.
+    if(bridge.isWorkspaceSaving?.()===true&&!savesInFlight.size)return false;
+    for(const entry of savesInFlight)if(!sameWorkspaceContent(pick(current),pick(entry.data)))return false;
+    return sameWorkspaceContent(pick(current),pick(snapshot.data));
+  }
+  const savesInFlight=new Set();
+  function trackSaveData(data){const entry={data:isObject(data)?data:{}};savesInFlight.add(entry);return ()=>{savesInFlight.delete(entry);};}
   function saveInFlight(){return saveBusy||root.LeadIntelServerBridge?.isWorkspaceSaving?.()===true;}
   function protectLocalChanges(){
     const workspaceId=String(root.localStorage?.getItem(WORKSPACE_KEY)||"");
@@ -656,5 +675,5 @@
 
   const ready=loadStoredSnapshot().then(()=>{if(prepareForLoad())root.location?.reload?.();}).catch(cause=>{root.LeadIntelLocalRecoveryWarning={code:'snapshot_read_failed',message:String(cause?.message||cause)};root.console?.warn?.('LeadIntel recovery snapshot is unavailable; continuing authenticated server verification without modifying the stored recovery pointer.',cause);});
   function syncBudget(){return lastSyncBudget;}
-  root.LeadIntelWorkspacePersistence={ready,EXPLICIT_SAVE_KEY,SNAPSHOT_KEY,FORCE_RESET_KEY,SERVER_RESET_PENDING_KEY,RESET_PENDING_KEY,WORKSPACE_DATA_KEYS,isExplicitlySaved,hasUnsavedChanges,markExplicitlySaved,clearExplicitSave,currentWorkspaceData,hasMeaningfulWorkspaceData,captureWorkspaceSnapshot,restoreSavedSnapshot,clearWorkspaceData,prepareForLoad,snapshotFromServerPayload,isAcknowledgedBaseline,syncedBase,syncedProjectBrief,syncedProfileAnswer,matchesAcknowledgedWrite,matchesAttemptedWrite,reuseAcknowledgedSave,saveWorkspace,renderPersistenceStatus,handleResetClick,syncBudget,prepareSyncPayload,encodeRecoveryRecord};
+  root.LeadIntelWorkspacePersistence={ready,EXPLICIT_SAVE_KEY,SNAPSHOT_KEY,FORCE_RESET_KEY,SERVER_RESET_PENDING_KEY,RESET_PENDING_KEY,WORKSPACE_DATA_KEYS,isExplicitlySaved,hasUnsavedChanges,markExplicitlySaved,clearExplicitSave,currentWorkspaceData,hasMeaningfulWorkspaceData,captureWorkspaceSnapshot,restoreSavedSnapshot,clearWorkspaceData,prepareForLoad,snapshotFromServerPayload,isAcknowledgedBaseline,syncedBase,syncedProjectBrief,syncedProfileAnswer,matchesAcknowledgedWrite,matchesAttemptedWrite,reuseAcknowledgedSave,sectionsAcknowledged,trackSaveData,saveWorkspace,renderPersistenceStatus,handleResetClick,syncBudget,prepareSyncPayload,encodeRecoveryRecord};
 })(typeof globalThis!=="undefined"?globalThis:this);

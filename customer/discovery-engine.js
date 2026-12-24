@@ -2583,7 +2583,7 @@
   function safeBuyerResearchReference(candidate={}){
     const job=candidate.buyerResearchJob;
     if(!job||typeof job!=='object'||typeof job.id!=='string'||!job.id||!TERMINAL_BUYER_JOB.has(job.status))return {};
-    const ref={id:job.id.slice(0,200),shortlistSaved:job.shortlistSaved===true,personIds:Array.isArray(job.personIds)?job.personIds.slice(0,10).map(value=>String(value).slice(0,200)):null,contextKey:typeof job.contextKey==='string'?job.contextKey.slice(0,2000):'',revision:Number(job.revision)||0,status:job.status,updatedAt:typeof job.updatedAt==='string'?job.updatedAt.slice(0,40):'',startedAt:typeof job.startedAt==='string'?job.startedAt.slice(0,40):null};
+    const ref={id:job.id.slice(0,200),...(typeof job.resultKey==='string'&&job.resultKey?{resultKey:job.resultKey.slice(0,60)}:{}),shortlistSaved:job.shortlistSaved===true,personIds:Array.isArray(job.personIds)?job.personIds.slice(0,10).map(value=>String(value).slice(0,200)):null,contextKey:typeof job.contextKey==='string'?job.contextKey.slice(0,2000):'',revision:Number(job.revision)||0,status:job.status,updatedAt:typeof job.updatedAt==='string'?job.updatedAt.slice(0,40):'',startedAt:typeof job.startedAt==='string'?job.startedAt.slice(0,40):null};
     const progress=candidate.buyerResearchProgress;let kept=null;
     if(progress&&typeof progress==='object'&&!Array.isArray(progress)){try{const text=JSON.stringify(progress);if(text.length<=32768)kept=JSON.parse(text);}catch{}}
     return kept?{buyerResearchJob:ref,buyerResearchProgress:kept}:{buyerResearchJob:ref};

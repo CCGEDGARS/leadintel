@@ -109,6 +109,13 @@
       if(!timing?.runWindow)return timing||{};
       const {expired,remainingMs,...window}=timing.runWindow;return {...timing,runWindow:window};
     }
+    // Short key of a run's result as the server sent it (two 32-bit FNV-1a passes over its text).
+    function candidateKey(candidate){
+      let text='';try{text=JSON.stringify(candidate??null)||'';}catch{return '';}
+      let a=0x811c9dc5,b=0x01000193;
+      for(let i=0;i<text.length;i++){const c=text.charCodeAt(i);a=Math.imul(a^c,0x01000193);b=Math.imul(b^c,0x811c9dc5)+a|0;}
+      return text.length.toString(36)+'-'+(a>>>0).toString(36)+'-'+(b>>>0).toString(36);
+    }
     function apply(scope,job,options){
       if(!scope.current()||!matching(scope,job))return false;
       const previous=references.get(scope.owner);if(previous?.id===job.id&&Number(job.revision)<Number(previous.revision))return false;
@@ -117,7 +124,15 @@
       // id/revision/status was already merged before the save that stored it,
       // so reopening the page must not repeat the merge, redraw or save.
       const stored=!previous&&TERMINAL.has(job.status)?scope.owner.buyerResearchJob:null;
-      const unchanged=!job.retainedEvidenceRecovered&&(previous?.id===job.id&&Number(job.revision)===Number(previous.revision)&&previous.status===job.status||Boolean(stored&&stored.id===job.id&&Number(job.revision)===Number(stored.revision)&&stored.status===job.status));
+      // A read by company (every page reopen) comes back with earlier runs' evidence merged in by the
+      // server and is flagged retainedEvidenceRecovered on every such read, changed or not. Treating the
+      // flag as "changed" merged and saved every finished run on every page load (24 Dec: two 6 MB
+      // Companies writes and one upload per load, with no edit). The company keeps a key of the result
+      // it last merged; the same run with the same key has nothing new to merge.
+      const known=previous?.id===job.id?previous:stored?.id===job.id?stored:null;
+      const sameRun=Boolean(known&&Number(job.revision)===Number(known.revision)&&known.status===job.status);
+      const resultKey=job.retainedEvidenceRecovered?candidateKey(job.candidate):sameRun?known.resultKey||'':'';
+      const unchanged=sameRun&&(!job.retainedEvidenceRecovered||Boolean(resultKey)&&known.resultKey===resultKey);
       // Even at the same revision, independent CRM/receipt data may repair a
       // retained buyer. Report those changes separately from the job merge.
       let recovered=false;
@@ -182,7 +197,7 @@
       const running=ACTIVE.has(job.status);owner.peopleStatus=running?'loading':owner.people?.length?'complete':job.status==='complete'?'empty':'error';
       owner.publicContactStatus=job.input?.shortlistOnly?'idle':running?'loading':job.status==='complete'?'complete':'error';
       if(!selected){owner.buyerDiscovery={...(owner.buyerDiscovery||{}),researchIncomplete:job.status!=='complete'};const error=owner.buyerDiscovery.lastError;if(error?.phase==='start'||/^BUYER_JOB_.*MISMATCH$/.test(error?.name||''))delete owner.buyerDiscovery.lastError;}
-      const ref={id:job.id,shortlistSaved:job.shortlistSaved===true,personIds:selectedIds?selectedIds.map(String):null,contextKey:job.contextKey||'',revision:Number(job.revision)||0,status:job.status,updatedAt:job.updatedAt||'',startedAt:job.createdAt||(previous?.id===job.id?previous.startedAt:null)||(stored?.id===job.id?stored.startedAt:null)||new Date().toISOString()};references.set(owner,ref);owner.buyerResearchJob=ref;
+      const ref={id:job.id,...(resultKey?{resultKey}:{}),shortlistSaved:job.shortlistSaved===true,personIds:selectedIds?selectedIds.map(String):null,contextKey:job.contextKey||'',revision:Number(job.revision)||0,status:job.status,updatedAt:job.updatedAt||'',startedAt:job.createdAt||(previous?.id===job.id?previous.startedAt:null)||(stored?.id===job.id?stored.startedAt:null)||new Date().toISOString()};references.set(owner,ref);owner.buyerResearchJob=ref;
       // This progress is kept on the company, and the company list is saved with the workspace. For a job that no
       // longer runs it must not depend on when the job is read, or every reading makes an untouched workspace count
       // as changed and sends it to the server again: so how long the job ran, not how long ago it started.
