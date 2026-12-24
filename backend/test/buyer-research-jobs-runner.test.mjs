@@ -23,15 +23,15 @@ test('fresh official role evidence clears a saved role hold before an incomplete
 test('completed search and page receipts survive a processing slice and are reused on the next contacts pass',async t=>{
  const f=await buyerJobsFixture(t),job=await startBuyerJob(f.env,workspaceId,f.users.owner,f.body),started=deferred(),held=deferred(),queries=[],reads=[];let interrupted=false;
  f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='contacts' WHERE id=?").run(job.id);
- const controlled=services({search:async query=>{queries.push(query);if(!interrupted&&query.includes('"robert.lund@gmail.com"')){interrupted=true;started.resolve();await held.promise;}return emptySearch();},read:async url=>{reads.push(url);return page(url);}});
+ const controlled=services({search:async query=>{queries.push(query);if(!interrupted&&query.includes('robert.lund@')){interrupted=true;started.resolve();await held.promise;}return emptySearch();},read:async url=>{reads.push(url);return page(url);}});
  const first=run(f.env,{jobId:job.id,windowMs:2000,services:controlled});
  try{
-  await Promise.race([started.promise,first.then(()=>{throw Error('Contact runner ended before the controlled Gmail query');})]);await first;
+  await Promise.race([started.promise,first.then(()=>{throw Error('Contact runner ended before the controlled public query');})]);await first;
   const partial=await readBuyerJob(f.env,workspaceId,{id:job.id});assert.equal(partial.status,'queued');assert.equal(partial.phase,'contacts');
   const complete=f.DB.raw.prepare("SELECT task_key,result_json FROM buyer_research_tasks WHERE job_id=? AND kind='search' AND status='complete'").all(job.id);assert.ok(complete.length>=5,'actual earlier mandatory searches were durably saved');
   const oldQueries=queries.slice(0,-1),oldReads=reads.slice(),next=await run(f.env,{jobId:job.id,services:controlled});assert.equal(next[0].phase,'review');
   for(const query of oldQueries)assert.equal(queries.filter(value=>value===query).length,1,'successful query was reused: '+query);assert.deepEqual(reads,oldReads,'the fully read official body is restored from the task ledger');
-  const saved=await readBuyerJob(f.env,workspaceId,{id:job.id}),candidate=JSON.parse(saved.result_json);assert.equal(candidate.people[0].contactResearch.checks.gmail.status,'complete');assert.deepEqual(candidate.people[0].contactResearch.checks.gmail.queryLog[0].providers,['grounded']);assert.equal(candidate.publicResearch.accountability.tools.find(row=>row.provider==='grounded').succeeded,new Set(queries).size);assert.equal(candidate.publicResearch.accountability.tools.find(row=>row.provider==='direct').succeeded,1);
+  const saved=await readBuyerJob(f.env,workspaceId,{id:job.id}),candidate=JSON.parse(saved.result_json);assert.equal(candidate.people[0].contactResearch.checks.direct_email.status,'complete');assert.deepEqual(candidate.people[0].contactResearch.checks.direct_email.queryLog[0].providers,['grounded']);assert.equal(candidate.publicResearch.accountability.tools.find(row=>row.provider==='grounded').succeeded,new Set(queries).size);assert.equal(candidate.publicResearch.accountability.tools.find(row=>row.provider==='direct').succeeded,1);
   const beforeLate=f.DB.raw.prepare('SELECT * FROM buyer_research_tasks WHERE job_id=? ORDER BY task_key').all(job.id);held.resolve();await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(f.DB.raw.prepare('SELECT * FROM buyer_research_tasks WHERE job_id=? ORDER BY task_key').all(job.id),beforeLate,'expired first-slice results cannot overwrite resumed receipts');
  }finally{held.resolve();await first;}
 });
@@ -228,10 +228,10 @@ for(const archived of [true,false])test('a resumed run whose page body was trimm
  const {PRUNED_TASK_BODY}=await import('../src/buyer-task-retention.js');
  const f=await buyerJobsFixture(t),job=await startBuyerJob(f.env,workspaceId,f.users.owner,f.body),started=deferred(),held=deferred(),reads=[];let interrupted=false;
  f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='contacts' WHERE id=?").run(job.id);
- const controlled=services({search:async query=>{if(!interrupted&&query.includes('"robert.lund@gmail.com"')){interrupted=true;started.resolve();await held.promise;}return emptySearch();},read:async url=>{reads.push(url);return page(url);}});
+ const controlled=services({search:async query=>{if(!interrupted&&query.includes('robert.lund@')){interrupted=true;started.resolve();await held.promise;}return emptySearch();},read:async url=>{reads.push(url);return page(url);}});
  const first=run(f.env,{jobId:job.id,windowMs:2000,services:controlled});
  try{
-  await Promise.race([started.promise,first.then(()=>{throw Error('Contact runner ended before the controlled Gmail query');})]);await first;
+  await Promise.race([started.promise,first.then(()=>{throw Error('Contact runner ended before the controlled public query');})]);await first;
   const tasks=f.DB.raw.prepare("SELECT task_key,request_value,result_json FROM buyer_research_tasks WHERE job_id=? AND kind='read' AND status='complete'").all(job.id);
   assert.ok(tasks.length>0,'first slice stored page reads');
   for(const task of tasks){

@@ -18,9 +18,6 @@ test('adaptive contact retrieval is company-independent and excludes untrusted s
  assert.equal(out.inventory.channels.filter(x=>x.kind==='email').length,10);assert.ok(out.inventory.channels.every(x=>!x.url.includes('stegra.com')));
  const forged=D.officialCompanyContactInventory([{url:bad,markdown:'Email press@northworks.example',sourceRead:true,sourceEvidence:{kind:'company_linked',linkedFrom:'https://northworks.example/',linkQuote:'unrelated text'}}],f.candidate);assert.equal(forged.channels.length,0);
 });
-test('valid Gmail candidates normalize compound names and the exact generated query is required for reuse',()=>{
- const person={name:'Anna-Maria Smith-Jones'};const variants=D.gmailGuessCandidates(person);assert.ok(variants.length>=3);assert.ok(variants.every(x=>/^[a-z0-9.]+@gmail\.com$/.test(x.email)));assert.ok(variants.every(x=>x.status==='guessed'));const plan=D.buyerGmailResearchQueries({company:'North Works',domain:'northworks.example'},person);assert.equal(plan.length,3);for(const row of variants)assert.ok(plan[1].includes('"'+row.email+'"'));
-});
 test('actual Stegra source reference recovers the ten published organizational email channels with their purposes',async()=>{
  const fixture=require('./fixtures/stegra-public-contacts-20261030.json'),pages=new Map(fixture.pages.map(row=>[row.url,row])),candidate={company:'Stegra',domain:'stegra.com',website:'https://stegra.com/en',people:[],buyerSearchMode:'user_selected_target'},release=fixture.pages.find(row=>row.url.includes('news.cision.com')).url;
  const out=await D.runOfficialContactResearch(candidate,{search:async q=>q.includes('news.cision.com')?[{url:release}]:[],readPage:async url=>{const original=pages.get(url)||pages.get(url.replace('/en/supplier-info','/supplier-info'))||pages.get(url.replace('/en/privacy','/privacy'));return original?{...original,url}: {url,markdown:''};}});
@@ -50,9 +47,6 @@ test('more than one pass of sources finishes without re-reading completed URLs a
 test('a joint company publication never attributes the partner press phone to the target company',()=>{
  const row={url:'https://news.cision.com/acme/r/partnership,c123',sourceRead:true,markdown:'# Acme announces partnership\n\nAcme media: press@acme.example +46 70 123 4567\n\nPartner media: media@partner.example +49 123 456 7890\n\n[Acme website](https://acme.example/)'};
  const inventory=D.officialCompanyContactInventory([row],{company:'Acme',domain:'acme.example'});assert.deepEqual(inventory.routes.filter(x=>x.kind==='phone').map(x=>x.value),['+46 70 123 4567']);
-});
-test('generated Gmail candidates respect username length and never use hyphens',()=>{
- for(const name of ['Al Li','Alexanderthegreatestnameinthehistory Longestfamilynameeverrecorded'])assert.deepEqual(D.gmailGuessCandidates({name}),[]);
 });
 test('published routes render with purpose and an inspectable official linking page',()=>{
  const fs=require('node:fs'),vm=require('node:vm'),source=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8'),ctx={LeadIntelDiscovery:D,esc:String};vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('function companyContactDossierHtml('),source.indexOf('function buyerOutcomeEvidenceHtml(')),ctx);

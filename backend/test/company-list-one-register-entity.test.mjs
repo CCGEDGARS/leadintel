@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
+import {recordMarketMap} from '../src/company-market-map.js';
 import app from '../src/app.js';
 import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 
@@ -33,4 +34,42 @@ test('companies the register could not name are never taken for one another',asy
  f.env.COMPANY_LIST_TEST_SERVICES={...profileServices({count:3}),registry:async()=>({status:'unavailable',registry:'SE-TEST',country:'SE'})};
  const list=await finish(f,(await start(f,{target:{employees:{min:25,max:250},industries:['28'],registryOnly:true},count:2})).id),state=stateOf(f,list.id);
  assert.deepEqual(state.results.map(r=>r.company),['Factory0','Factory1']);
+});
+
+// Denmark test 8 (24 Dec 2026): a "new companies only" list kept two companies of earlier lists again, each found under
+// a second web address with the same register entry.
+const earlier=(f,register)=>recordMarketMap(f.env,workspaceId,'earlier',{markets:['Sweden'],profiles:[{id:'icp-core'}]},{seen:[],reviews:[],results:[{domain:'first-address.example',website:'https://first-address.example/',company:'Factory0',score:85,registerKey:register}]});
+const mapRow=(f,domain)=>{const r=f.DB.raw.prepare("SELECT state,row_json FROM company_market_map WHERE domain=?").get(domain);return r&&{state:r.state,...JSON.parse(r.row_json)};};
+test('a company an earlier list holds is not kept again under a second web address, in this list or the next',async t=>{
+ const f=await setup(t),asked=[];await earlier(f,'SE-TEST:55000000');
+ const services=profileServices({count:3}),read=services.read;
+ f.env.COMPANY_LIST_TEST_SERVICES={...services,read:async(...a)=>{asked.push(String(a[0]));return read(...a);},registry:async query=>({...found(query.company,80),ownerConfirmed:true})};
+ const list=await finish(f,(await start(f,{target,count:2})).id),state=stateOf(f,list.id);
+ assert.deepEqual(state.knownRegisters,['SE-TEST:55000000']);
+ assert.deepEqual(state.results.map(r=>r.company),['Factory1','Factory2']);
+ assert.equal(state.reviews.find(r=>/factory0/.test(r.url)).check,'known_register_entry');
+ assert.deepEqual(state.knownSkipped,['factory0.example'],'counted with the companies left out');
+ assert.deepEqual([mapRow(f,'factory0.example').state,mapRow(f,'factory0.example').retry],['refused',false],'not left as a site nobody read');
+ assert.equal(mapRow(f,'first-address.example').state,'graded','the company held stays');
+ asked.length=0;
+ const next=stateOf(f,(await start(f,{target,count:2,name:'Next list'})).id);
+ assert.ok(next.knownDomains.includes('factory0.example'),'the second address is known to the next list');
+});
+
+test('an entry the register does not tie to the company itself removes nothing',async t=>{
+ const f=await setup(t);await earlier(f,'SE-TEST:55000000');
+ f.env.COMPANY_LIST_TEST_SERVICES={...profileServices({count:3}),registry:async query=>({...found(query.company,80),ownerConfirmed:false})};
+ const list=await finish(f,(await start(f,{target,count:2})).id);
+ assert.deepEqual(stateOf(f,list.id).results.map(r=>r.company),['Factory0','Factory1'],'a printed number can be a parent company\'s');
+});
+
+test('pausing a list writes what it found to the market map, so the next list knows it',async t=>{
+ const f=await setup(t),services=profileServices({count:3});let stop;const reached=new Promise(r=>{stop=r;}),gate=[];
+ f.env.COMPANY_LIST_TEST_SERVICES={...services,read:async(...a)=>{if(/factory1/.test(String(a[0]))){stop();await new Promise(r=>gate.push(r));}return services.read(...a);},registry:async query=>({...found(query.company,80),ownerConfirmed:true})};
+ const {id}=await start(f,{target,count:3}).then(list=>list);
+ const running=(async()=>{for(let i=0;i<6;i++)await tick(f);})();await reached;
+ assert.equal((await request(f,{action:'pause',id,revision:0})).status,200);
+ const kept=stateOf(f,id).results.map(r=>r.domain);
+ assert.deepEqual(kept,['factory0.example']);assert.equal(mapRow(f,'factory0.example')?.state,'graded');
+ for(const open of gate)open();await running;
 });

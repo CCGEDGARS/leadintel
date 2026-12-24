@@ -4354,8 +4354,9 @@
       "url": "/customer/discovery-engine.js",
       "status": 200,
       "contains": [
-        "requiredChecks:Object.freeze(['official','public','direct_email','phone','linkedin','gmail'])",
-        "gmail:channel('gmail')"
+        "requiredChecks:Object.freeze(['official','public','direct_email','phone','linkedin'])",
+        "function ownPageAnswers(",
+        "Private addresses are not searched for"
       ]
     },
     {
@@ -4383,7 +4384,6 @@
       "status": 200,
       "contains": [
         "function buyerDirectEmailQueries(",
-        "function buyerGmailResearchQueries(",
         "function gmailResearchMatches(",
         "gmailMatches:safeGmailMatches(person,domain)"
       ]
@@ -4395,7 +4395,6 @@
       "status": 200,
       "contains": [
         "Possible match \u00b7 Unconfirmed",
-        "Name-based Gmail patterns",
         "Gmail research \u00b7"
       ]
     },

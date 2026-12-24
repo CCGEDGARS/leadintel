@@ -8,7 +8,7 @@ test('Treg automatic research requires all four free plans before selecting one 
  const ready=P.readiness(candidate,person,{automatic:true,provider:'treg'});assert.equal(ready.eligible,false);assert.equal(ready.code,'ADDITIONAL_CONTACT_PRIORITY_RESEARCH_REQUIRED');
  candidate.people=[person,...['Bo Svensson','Cecilia Berg','David Lind'].map((name,i)=>({...structuredClone(person),id:'p'+(i+2),name}))];require('./helpers/buyer-research-receipts.cjs')(candidate,now);candidate.publicResearch.aiReview.inputSignature=D.buyerReviewSignature(candidate);
  assert.equal(P.readiness(candidate,person,{automatic:true,provider:'treg'}).eligible,true);
- person.contactResearch.checks.gmail.status='partial';assert.equal(P.readiness(candidate,person,{automatic:true,provider:'treg'}).eligible,false);
+ person.contactResearch.checks.direct_email.status='partial';assert.equal(P.readiness(candidate,person,{automatic:true,provider:'treg'}).eligible,false);
 });
 test('Workflow settings mounts the paid toggle beside Save and removes the additional research accordion',async()=>{
  const html=fs.readFileSync(require.resolve('../index.html'),'utf8');assert.doesNotMatch(html,/Additional email research/);

@@ -192,7 +192,6 @@ export async function managementChannels(input,person,pages,{index,read}){
  const channels=[
   ['direct_email',()=>card.email||person.publicEmail,plan.direct_email.slice(0,2)],
   ['phone',()=>card.phone||person.publicPhone,plan.phone],
-  ['gmail',()=>person.gmailMatches.length,plan.gmail],
   ['linkedin',()=>person.publicLinkedinUrl||person.linkedin_url,plan.linkedin]
  ];
  for(const [key,found,queries] of channels){
