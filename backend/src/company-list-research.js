@@ -4,6 +4,7 @@ import {siteOwner} from './list-site-owner.js';
 import {discoveryDocument} from './scout-discovery.js';
 import {allowFullResearch} from './research-strategy.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
+import {readModelJson} from './model-json.js';
 import {spendLedger,scoutReviewModel,reserveReasoning,reserveGroundedSearch,settleGroundedSearch,researchPrompt,sharedResearchPrefix,routeStageModel} from './company-list-spend.js';
 import '../../customer/us-market.js';
 import '../../customer/evidence-policy.js';
@@ -852,14 +853,14 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     // A bulk-tier answer that does not parse is retried once on the selected
     // model inside the same operation, with both attempts on the ledger.
     if(route.tier==='bulk'){
-     let parsed;try{parsed=JSON.parse(String(result.text||'').replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,''));}catch{}
+     const {value:parsed,shape}=readModelJson(result.text);
      if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)){
       // The unusable bulk attempt was still paid for: count it per model and
       // keep its tokens on the receipt beside the escalated attempt's.
       {const used=result.usage||{},spent={input:Number(used.input_tokens)||0,output:Number(used.output_tokens)||0};
        const total=(s.modelUse||={})[clean(result.provider,40)+':'+clean(result.model,100)]||={calls:0,input:0,output:0};
        total.calls++;total.input+=spent.input;total.output+=spent.output;
-       receipt.bulkInput=spent.input;receipt.bulkOutput=spent.output;}
+       receipt.bulkInput=spent.input;receipt.bulkOutput=spent.output;receipt.bulkAnswer=shape==='json'?'not_an_object':shape;}
       model=selectedModel;receipt.model=model;receipt.routing='escalated';
       const settleRetry=reserve(model);
       if(scoutEnabled)await checkpoint();
@@ -876,7 +877,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      ...(Number(used.cache_write_tokens)>0?{cacheWrite:Number(used.cache_write_tokens)}:{}),...(Number(used.cache_read_tokens)>0?{cacheRead:Number(used.cache_read_tokens)}:{})};
     const total=(s.modelUse||={})[receipt.provider+':'+receipt.model]||={calls:0,input:0,output:0};
     Object.assign(receipt,spent);total.calls++;for(const key of Object.keys(spent))total[key]=(total[key]||0)+spent[key];
-    try{value=JSON.parse(String(result.text||'').replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,''));}catch{throw unusable(String(result.text||'').trim()?'not_json':'empty_answer');}
+    const reading=readModelJson(result.text);
+    if(!('value' in reading)){if(reading.shape!=='empty_answer')receipt.answer=reading.shape;throw unusable(reading.shape==='empty_answer'?'empty_answer':'not_json');}
+    value=reading.value;
    }
    if(Array.isArray(value))throw unusable('top_level_list');
    if(!value||typeof value!=='object')throw unusable('not_an_object');

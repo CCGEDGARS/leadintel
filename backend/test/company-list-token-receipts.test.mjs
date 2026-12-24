@@ -90,7 +90,7 @@ test('an answer that cannot be used was still paid for and is counted; a call th
  const escalated=state.receipts.filter(r=>r.routing==='escalated');
  assert.equal(escalated.length,1,'the unusable bulk answer escalated once');
  assert.equal(escalated[0].bulkInput,9000);assert.equal(escalated[0].bulkOutput,25);
- assert.equal(escalated[0].model,'gpt-6.1-sol');
+ assert.equal(escalated[0].model,'gpt-6.1-sol');assert.equal(escalated[0].bulkAnswer,'no_json');
  const failed=state.receipts.filter(r=>r.status==='failed'&&r.operation==='analysis');
  assert.equal(failed.filter(r=>!Object.hasOwn(r,'input')).length,1,'the refused call has none');
 });
@@ -206,4 +206,11 @@ test('the company checks of a list mark the customer brief as shared, and the re
  assert.deepEqual(review,{calls:reviews,input:3000*reviews,output:150*reviews,cacheRead:reused*reviews});
  const receipt=state.receipts.find(r=>r.operation==='evidence_review');
  assert.equal(receipt.input,3000);assert.equal(receipt.cacheRead,reused);
+});
+
+test('an answer with a remark around it is read from the small model, without a second paid call',async t=>{
+ const {f}=await setup(t,{answer:async(prompt,fixture)=>{const call=await priced(prompt,fixture);return prompt.stage==='assess'?{...call,text:'The page names one company.\n'+call.text+'\nNo date was found.'}:call;}});
+ const list=await finish(f,(await start(f)).id),state=stateOf(f,list.id);
+ assert.equal(list.status,'complete',list.progress.reason);
+ assert.equal(state.receipts.some(r=>r.routing==='escalated'),false);
 });
