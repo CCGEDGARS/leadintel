@@ -51,3 +51,45 @@ test('every title Scout searches for gets a buyer role from the ranking',async()
     assert.deepEqual(unranked,[],market+': searched but not ranked');
   }
 });
+
+// Search words and page phrases (docs/word-library/search-words.json): partner names, page names, signals and deal
+// terms per language. Only "live" words may be read by the product; "draft" and "sourced" words wait for a checked
+// source and a reader. The same honesty rule as for titles: a live word must be read, a waiting word must not be.
+const searchWords=require('../../docs/word-library/search-words.json');
+const Market=require('../market-engine.js');
+const partnerProfile=text=>Market.channelProject({idealCustomer:text});
+test('every search-word entry is complete, uses a known partner kind and names no company, person or contact',()=>{
+  const ids=new Set();
+  for(const entry of searchWords.entries){
+    assert.match(entry.id||'',/^[a-z0-9-]{3,80}$/,'id: '+entry.id);assert.ok(!ids.has(entry.id),'duplicate id '+entry.id);ids.add(entry.id);
+    assert.match(entry.language||'',/^[a-z]{2}$/,entry.id+': language');
+    assert.ok(['partner-name','partner-page','partner-signal','deal-term','profile-term','buyer-type','event-term','guard'].includes(entry.use),entry.id+': use');
+    if(entry.partnerKind)assert.ok(Object.hasOwn(Market.PARTNER_KINDS,entry.partnerKind),entry.id+': partner kind must be one the Setup step offers');
+    assert.ok(['draft','sourced','live'].includes(entry.status),entry.id+': status');
+    assert.ok(String(entry.source||'').trim(),entry.id+': source');
+    if(entry.status==='live')for(const field of ['readBy','fixedIn'])assert.ok(String(entry[field]||'').trim(),entry.id+': a live entry names '+field);
+    assert.ok(Array.isArray(entry.words)&&entry.words.length,entry.id+': words');
+    for(const word of entry.words)assert.doesNotMatch(word,/@|\d{4,}|https?:|www\.|\.[a-z]{2,3}\b/i,entry.id+': '+word);
+  }
+});
+test('a word is filed once per language and use, and never both as a guard and as a search word',()=>{
+  const seen=new Map();
+  for(const entry of searchWords.entries)for(const word of entry.words){
+    const key=entry.language+'|'+word.toLowerCase(),before=seen.get(key)||[];
+    for(const other of before){
+      assert.ok(other.use!==entry.use,word+' is filed twice as '+entry.use+' ('+other.id+', '+entry.id+')');
+      assert.ok((other.use==='guard')===(entry.use==='guard'),word+' is both a guard and a search word ('+other.id+', '+entry.id+')');
+    }
+    seen.set(key,[...before,entry]);
+  }
+});
+test('live profile words switch partner search on, guards do not, and waiting words are not read yet',()=>{
+  const live=searchWords.entries.filter(entry=>entry.status==='live'&&/channelProject/.test(entry.readBy));
+  const liveWords=new Set(live.filter(entry=>entry.use!=='guard').flatMap(entry=>entry.words.map(word=>word.toLowerCase())));
+  assert.ok(liveWords.size,'the words the product already reads are registered');
+  for(const entry of live)for(const word of entry.words)assert.equal(partnerProfile('We sell to '+word+' in Denmark'),entry.use!=='guard',entry.id+': '+word);
+  // A waiting word that the product starts to read must be marked live with its source and the change, like a title.
+  for(const entry of searchWords.entries.filter(entry=>entry.status!=='live'&&['partner-name','profile-term'].includes(entry.use)))
+    for(const word of entry.words)if(![...liveWords].some(known=>word.toLowerCase().includes(known)))
+      assert.equal(partnerProfile(word),false,entry.id+': "'+word+'" is read by the product now; mark it live with readBy and fixedIn');
+});

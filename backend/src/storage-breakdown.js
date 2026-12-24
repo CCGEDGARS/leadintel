@@ -5,7 +5,7 @@ import {storageBreakdown} from './workspace-storage-management.js';
 const len=column=>`COALESCE(length(CAST(${column} AS BLOB)),0)`;
 const AREAS=[
  ['find_buyers','Find buyers runs',/^buyer_research_/],
- ['company_lists','Company lists',/^company_list/],
+ ['company_lists','Company lists',/^company_(?:list|market_map)/],
  ['website_scans','Website scans',/^website_/],
  ['workspace','Saved workspace',/^(customer_workspace_state|workspace_payload_records|snapshots|saved_flow)/],
  ['crm','CRM and research',/^(crm_|companies|contacts|evidence_items|signals|opportunit|intelligence_|research_runs|run_events)/]

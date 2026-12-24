@@ -1,6 +1,10 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.LeadIntelMonitoringModel=api;})(typeof globalThis==='object'?globalThis:this,function(){
  'use strict';
  const PURPOSES=Object.freeze({signals:'Buying signals',hiring:'Hiring',court:'Court cases',procurement:'Procurement',custom:'Custom events'});
+ // A party named in a court case is only a watch-list entry. A message may be
+ // prepared for it only when the owner states one of these links to the firm.
+ const COURT_CONTACT_BASES=Object.freeze({client:'Existing client',requested:'Asked to hear from us'});
+ const courtContactAllowed=(subject={},review={})=>subject.kind==='organization'&&Object.hasOwn(COURT_CONTACT_BASES,review.contactBasis||'');
  const clean=(v,max=2000)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,max);
  const list=v=>[...new Set((Array.isArray(v)?v:String(v??'').split(/[;\n|]/)).map(x=>clean(x,160)).filter(Boolean))].slice(0,30);
  const integer=(v,min,max,fallback)=>Number.isFinite(Number(v))?Math.max(min,Math.min(max,Math.floor(Number(v)))):fallback;
@@ -236,5 +240,5 @@
   request_canceled:'The check was interrupted. Refresh status to see what was saved.',
   monitoring_run_failed:'The check could not finish. Saved evidence is retained; refresh status before retrying.'
  })[code]||'';}
- return Object.freeze({radarEvidenceIssue,radarPreview,radarCycleHours,freshness,PURPOSES,normalizeWorkflow,publicUrl,buildPlan,extractEvents,assessEvent,renderMessage,messageStudio,runIssue,isOpportunity,eventChanges,displayTime,monitorHealth});
+ return Object.freeze({radarEvidenceIssue,radarPreview,radarCycleHours,freshness,PURPOSES,COURT_CONTACT_BASES,courtContactAllowed,normalizeWorkflow,publicUrl,buildPlan,extractEvents,assessEvent,renderMessage,messageStudio,runIssue,isOpportunity,eventChanges,displayTime,monitorHealth});
 });
