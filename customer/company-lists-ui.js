@@ -42,7 +42,7 @@
  function paintSearch(){
   const save=$('save-company-search-list'),exp=$('export-company-search-list');if(!save||!exp)return;
   const view=searchState,signedIn=root.LeadIntelServerBridge?.session?.authenticated,allowed=['owner','researcher','sales'].includes(root.LeadIntelServerBridge?.workspace?.role);
-  save.disabled=searchBusy||view.busy||!view.snapshot||!signedIn||!allowed;
+  save.disabled=searchBusy||view.busy||view.checking||!view.snapshot||!signedIn||!allowed;
   save.textContent=searchBusy==='save'?'Saving list…':'Save list';
   const target=exportTarget(),previousCopy=target&&!savedSearch;
   exp.disabled=searchBusy||!target||!signedIn||!allowed;
@@ -54,7 +54,8 @@
   else if(previousCopy){
    const count=target.results.length;
    status.textContent='The current results have changed. Export the saved copy ('+count+' '+(count===1?'company':'companies')+'), or save again to include the changes.';
-  }else if(savedSearch)status.textContent='Saved · '+savedSearch.results.length+' companies. Available in CRM → Company lists.';
+  }else if(view.checking&&!view.busy)status.textContent='Checking saved company evidence…';
+  else if(savedSearch)status.textContent='Saved · '+savedSearch.results.length+' companies. Available in CRM → Company lists.';
   else if(view.busy)status.textContent='Wait for the search to finish before saving the list.';
   else if(view.snapshot)status.textContent='Save all '+view.snapshot.rows.length+' companies before exporting. The download includes rank, company, website and fit score.';
   else status.textContent='Run a company search to save a list.';
@@ -67,6 +68,8 @@
  }
  async function refreshSearch(){
   synchronize();const view=searchState=searchView(),key=view.snapshot?JSON.stringify(view.snapshot):'';paintSearch();
+  // Scores are being worked out off the page's main thread; the finished check draws Companies again and asks here again.
+  if(view.checking)return;
   if(key===searchKey)return;searchKey=key;searchEpoch++;savedSearch=null;searchMessage='';paintSearch();
   if(!key||!root.LeadIntelServerBridge?.session?.authenticated)return;const owner=scope,epoch=searchEpoch,revision=searchScopeRevision;
   try{const fingerprint=await digest(key);if(owner!==identity()||key!==searchKey)return;
@@ -81,7 +84,7 @@
   synchronize();
   const owner=scope,revision=searchScopeRevision,key=searchKey,target=exportTarget(),format=$('company-search-list-format').value;
   const stillHere=()=>owner===identity()&&revision===searchScopeRevision;
-  if(command==='save'?(!key||searchState.busy):!target)return;
+  if(command==='save'?(!key||searchState.busy||searchState.checking):!target)return;
   searchBusy=command;searchMessage='';paintSearch();
   try{
    if(command==='save'){

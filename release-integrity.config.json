@@ -4210,7 +4210,7 @@
       "contains": [
         "qualification-worker.js?v=20261020-v1",
         "if(generation!==current)return;",
-        "function read(active,candidate,settings)"
+        "function read(active,candidate,settings,source=null)"
       ]
     },
     {
