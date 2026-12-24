@@ -304,53 +304,16 @@ async function saveSalesRoute(){
     if(current())renderMarketStrategy();
   }catch{if(current())status.textContent="Save incomplete. Choose again to retry.";}
 }
-// Pages to watch for new prospects (court lists, procurement notices, job boards). The setting lives here in Setup;
-// the watching itself is done by a monitor, which the user reviews, tests and switches on in the monitor window.
-const SIGNAL_HELP={
-  court:"Each new case becomes a finding with its number, date and parties. Only companies are marked as prospects; private persons are never contacted. Findings are for review and no message is sent.",
-  procurement:"Each new notice becomes a finding with its buyer, number and deadline. Check that you may bid before acting.",
-  hiring:"Each new job ad becomes a finding with the employer and role.",
-  custom:"Each new entry becomes a finding for review."
-};
-function renderSignalSources(){
-  const select=$("setup-signal-kind"),fields=$("setup-signal-fields"),pages=$("setup-signal-pages");
-  if(!select||!fields||!pages)return;
-  const saved=LeadIntelMarket.signalSourcesSetting(state.market||{}).signalSources||[];
-  if(select.dataset.flow!==String(state.myFlow?.id||"")){select.dataset.flow=String(state.myFlow?.id||"");select.value=saved[0]?.kind||"";}
-  const source=saved.find(item=>item.kind===select.value);
-  fields.hidden=!select.value;
-  if(globalThis.document.activeElement!==pages)pages.value=(source?.urls||[]).join("\n");
-  $("setup-signal-help").textContent=SIGNAL_HELP[select.value]||"";
-  $("open-signal-monitor").hidden=!source;
-  for(const option of select.options)if(option.value)option.textContent=LeadIntelMarket.SIGNAL_SOURCE_KINDS[option.value]+(saved.some(item=>item.kind===option.value)?" · saved":"");
-}
-async function saveSignalSources(){
-  const select=$("setup-signal-kind"),pages=$("setup-signal-pages"),status=$("signal-pages-status"),kind=select.value;
-  if(!kind)return;
-  const context=profileApprovalContext(),flow=state.myFlow?.id,website=state.website;
-  const current=()=>profileApprovalCurrent(context)&&state.myFlow?.id===flow&&state.website===website;
-  const typed=pages.value.split("\n").map(line=>line.trim()).filter(Boolean);
-  const others=(LeadIntelMarket.signalSourcesSetting(state.market||{}).signalSources||[]).filter(item=>item.kind!==kind);
-  const next=LeadIntelMarket.signalSourcesSetting({signalSources:[...others,{kind,urls:typed}]});
-  const kept=next.signalSources?.find(item=>item.kind===kind)?.urls||[];
-  if(JSON.stringify(next)===JSON.stringify(LeadIntelMarket.signalSourcesSetting(state.market||{}))){renderSignalSources();status.textContent=typed.length>kept.length?"Some lines were not kept. Use full https page addresses, up to 20.":"";return;}
-  delete state.market.signalSources;Object.assign(state.market,next);
-  pages.blur();renderSignalSources();status.textContent="Saving…";
-  try{
-    if(saveState()!==true)throw Error();
-    const ack=await window.LeadIntelServerBridge?.saveNow?.({saveIntent:true,explicitSave:true});
-    if(!current())return;
-    const dropped=typed.length-kept.length;
-    status.textContent=ack?.saved!==true?"Check the workspace save status and save your latest changes.":(kept.length?kept.length+(kept.length===1?" page saved. ":" pages saved. ")+"Nothing is watched until you set up and switch on the monitor.":"Pages removed.")+(dropped>0?" "+dropped+(dropped===1?" line was":" lines were")+" not kept: use full https page addresses, up to 20.":"");
-  }catch{if(current())status.textContent="Save incomplete. Press Save pages to retry.";}
-}
+// Pages to watch (court lists, procurement notices, job boards) are asked in one place only: the Monitor websites
+// setup. Profile question 6 offers a one-tap way into it for the chosen kind; nothing is typed or saved here.
+// Pages saved by the short-lived Setup box (23 Dec 2026) are handed over so nobody has to type them again.
 function openSignalMonitor(){
-  const kind=$("setup-signal-kind").value,source=(LeadIntelMarket.signalSourcesSetting(state.market||{}).signalSources||[]).find(item=>item.kind===kind);
-  if(source)void window.LeadIntelMonitoringManager?.open({purpose:source.kind,pages:source.urls});
+  const kind=$("setup-signal-kind")?.value;if(!kind)return;
+  const saved=(LeadIntelMarket.signalSourcesSetting(state.market||{}).signalSources||[]).find(item=>item.kind===kind);
+  void window.LeadIntelMonitoringManager?.open({purpose:kind,pages:saved?.urls||[]});
 }
 function syncInputsFromState(){
   renderSalesRoute();
-  renderSignalSources();
   const brief=$("setup-project-brief");
   if(brief){
     const owner=JSON.stringify([profileApprovalContext(),state.myFlow?.id||'',state.website||'']);
@@ -2459,8 +2422,6 @@ function bind(){
   $("setup-seller-type")?.addEventListener("change",()=>{void saveSellerType();});
   $("use-sales-route-suggestion")?.addEventListener("click",useSalesRouteSuggestion);
   $("setup-partner-kinds")?.addEventListener("change",()=>{void saveSalesRoute();});
-  $("setup-signal-kind")?.addEventListener("change",()=>{$("signal-pages-status").textContent="";$("setup-signal-pages").blur();renderSignalSources();});
-  $("save-signal-pages")?.addEventListener("click",()=>{void saveSignalSources();});
   $("open-signal-monitor")?.addEventListener("click",openSignalMonitor);
   $("setup-project-brief")?.addEventListener("input",event=>{
     const dirty=event.target.value!==(state.market?.campaignRequirements||"");

@@ -2901,7 +2901,11 @@
     const relevant=selectDecisionMakers(known,profile,20),rest=known.filter(person=>!relevant.some(row=>buyerIdentity(row)===buyerIdentity(person)));
     // A buying role on the company's own page ranks with the managers: "Operativer Einkauf" and "Leitung
     // Materialwirtschaft" fell behind quality and sales staff in page order at DENA Stahlform (live 22 Dec 2026).
-    const restRank=person=>(managementTitle(person.title)||/einkauf|einkäufer|beschaffung|materialwirtschaft|purchas|procure|indkøb|inköp/i.test(clean(person.title))?0:2)+(companyIdentityDomain(person.publicNameUrl)&&companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain)?0:1);
+    // Staff of a function the profile does not ask for go last among the people without a matched role: once the reader
+    // took "Managementbeauftragte / Datenschutzbeauftragte" at DENA Stahlform, page order put her ahead of the quality
+    // assurance contact and he lost the tenth place (replay of saved pages, 23 Dec 2026). Managers keep their place.
+    const askedRoles=buyerSelectionRoles(profile),unaskedFunction=title=>{const families=Object.keys(FUNCTION_FAMILY_ROLES).filter(family=>LOCAL_TITLE_PATTERNS[family].test(clean(title)));return families.length>0&&!families.some(family=>askedRoles.some(role=>FUNCTION_FAMILY_ROLES[family].test(role)||LOCAL_TITLE_PATTERNS[family].test(role)));};
+    const restRank=person=>{const lead=managementTitle(person.title)||/einkauf|einkäufer|beschaffung|materialwirtschaft|purchas|procure|indkøb|inköp/i.test(clean(person.title));return (lead?0:2)+(companyIdentityDomain(person.publicNameUrl)&&companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain)?0:1)+(!lead&&unaskedFunction(person.title)?4:0);};
     const ordered=[...relevant,...rest.map((person,index)=>({person,index})).sort((a,b)=>restRank(a.person)-restRank(b.person)||a.index-b.index).map(row=>row.person)];
     return [...ranked,...ordered.filter(person=>!ids.has(buyerIdentity(person)))].slice(0,10).map(person=>{
       const previous=pool.filter(row=>clean(row.id)&&String(row.id)===String(person.id)&&buyerIdentity(row)===buyerIdentity(person)&&clean(row.organization)===clean(person.organization));
@@ -4313,7 +4317,12 @@
     const nameValid=name=>hasFullBuyerName(name)&&/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}(?![ \t]*$)[\p{L}’'.-]*){0,3}[ \t]+\p{Lu}[\p{L}’'.-]+$/u.test(name)&&!/(?:contact|relations|president|manager|officer|director|group|board|organization|management|team|privacy|sustainability|media|governance|business)/i.test(name)&&!SECTION_HEADING_WORD.test(name);
     // A Nordic role word still needs a role's shape: without the brackets a homepage sentence that ends in
     // "projektering." became a person under its own heading ("VI BYGGER I HELE LANDET", vesti-olsen.dk, live 10 Dec 2026).
-    const roleValid=role=>staffRoleShape(role)&&(namedStaffRole(role)&&/\b(?:CEO|CFO|COO|CTO|CIO|CMO|CHRO)\b|president|officer|manager|director|chief|head|engineer|owner|founder|partner|consultant|specialist|chef|direktör|direktør|værkfører|projektled(?:er|else)|vadītāj/i.test(role)||NORDIC_STAFF_ROLE.test(role)||GERMAN_STAFF_ROLE.test(role));
+    // The reader kept its own list of role words, so a title the ranking knows from the shared word table was not a
+    // role here: on 23 Dec 2026 a fixed check read 0 of 11 Finnish, 0 of 10 French, 0 of 10 Polish and 4 of 11 Dutch
+    // titles, industrial ones included ("Tuotantopäällikkö", "Directeur des achats", "Kierownik produkcji"). A short
+    // title that the shared table or the local company-leader list knows is a role on a staff page too.
+    const tableStaffRole=role=>{const text=clean(role);return text.split(/\s+/).length<=6&&!LOCAL_TITLE_JUNIOR.test(text)&&(isLocalCompanyLeader(text)||Object.values(LOCAL_TITLE_PATTERNS).some(pattern=>pattern.test(text)));};
+    const roleValid=role=>staffRoleShape(role)&&(namedStaffRole(role)&&/\b(?:CEO|CFO|COO|CTO|CIO|CMO|CHRO)\b|president|officer|manager|director|chief|head|engineer|owner|founder|partner|consultant|specialist|chef|direktör|direktør|værkfører|projektled(?:er|else)|vadītāj/i.test(role)||NORDIC_STAFF_ROLE.test(role)||GERMAN_STAFF_ROLE.test(role)||tableStaffRole(role));
     for(const row of rows){
       const url=normalizeUrl(row.url||row.metadata?.sourceURL);
       const provenance=companyContactSource(row,candidate);if(!provenance)continue;

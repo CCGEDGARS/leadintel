@@ -52,8 +52,8 @@
 <style>.targeting-required{display:inline-block!important;font-size:12px!important;font-weight:700!important;color:#245940!important;background:#e8f5ed;padding:5px 9px;border-radius:6px;margin-bottom:8px}.targeting-confirmation{margin-top:20px}.targeting-confirmation button{background:#195c41;color:#fff;padding:14px 22px;border:0;border-radius:10px;font-weight:700;cursor:pointer}.targeting-confirmation p{margin:10px 0;color:#52625b}[data-question][aria-invalid="true"]{outline:2px solid #b84335}</style>
   <link rel="stylesheet" href="writing-references.css?book-speed=20261027-v1&skill-recovery=20261027-v1&v=20261006-v1&content-library=20261015-v2&writing-layout=20261017-v1&retry-toolbar=20261017-v1&saved-banner=20261017-v1&professional-master=20261017-v2&quick-template=20261017-v1&book-skills=20261027-v1">
   <link rel="stylesheet" href="event-campaigns.css?v=20261009-v1&event-flow=20261012-v2&setup-cards=20261014-v2&purpose-copy=20261014-v1&event-planning=20261014-v2&planning-cards=20261014-v2&companies-event-context=20261019-v1&event-setup=20261108-v2&event-flow-ux=20261112-v1&event-cta-outline=20261114-v1&event-invitation-panel=20261117-v1&event-flow-fix=20261206-v1">
-  <script defer src="event-campaigns.js?event-website=20261101-v1&v=20261009-v1&event-flow=20261012-v1&event-planning=20261014-v2&planning-cards=20261014-v2&event-flow-ux=20261112-v1&stand-optional=20261115-v1&event-booking=20261115-v1&event-flow-fix=20261206-v1&event-dates=20261223-v1"></script>
-  <script defer src="event-campaign-ui.js?event-website=20261101-v1&v=20261009-balanced-workspace-v1&event-flow=20261012-v2&step6-rescue=20261013-v11&assistant-window=20261015-v3&setup-cards=20261014-v2&purpose-copy=20261014-v1&event-planning=20261014-v2&planning-cards=20261014-v2&overview-standard=20261015-v2&website-scanning=20261018-v1&companies-event-context=20261019-v1&event-setup=20261108-v2&event-flow-ux=20261112-v1&stand-optional=20261115-v1&event-booking=20261115-v1&event-invitation-panel=20261117-v1&event-flow-fix=20261206-v1&event-dates=20261223-v1"></script>
+  <script defer src="event-campaigns.js?event-website=20261101-v1&v=20261009-v1&event-flow=20261012-v1&event-planning=20261014-v2&planning-cards=20261014-v2&event-flow-ux=20261112-v1&stand-optional=20261115-v1&event-booking=20261115-v1&event-flow-fix=20261206-v1&event-dates=20261223-v1&event-links=20261223-v1"></script>
+  <script defer src="event-campaign-ui.js?event-website=20261101-v1&v=20261009-balanced-workspace-v1&event-flow=20261012-v2&step6-rescue=20261013-v11&assistant-window=20261015-v3&setup-cards=20261014-v2&purpose-copy=20261014-v1&event-planning=20261014-v2&planning-cards=20261014-v2&overview-standard=20261015-v2&website-scanning=20261018-v1&companies-event-context=20261019-v1&event-setup=20261108-v2&event-flow-ux=20261112-v1&stand-optional=20261115-v1&event-booking=20261115-v1&event-invitation-panel=20261117-v1&event-flow-fix=20261206-v1&event-dates=20261223-v1&event-links=20261223-v1"></script>
 <link rel="stylesheet" href="email-campaigns.css?v=20261014-v1&setup-cards=20261014-v2&campaign-routes=20261014-v1&event-flow-fix=20261206-v1&send-all=20261206-v1">
 <script defer src="campaign-research.js?v=20261014-routes-v1&event-planning=20261014-v2&planning-cards=20261014-v2"></script>
 <script defer src="campaign-plan.js?v=20261014-event-flow-v2"></script>
@@ -249,36 +249,6 @@
 
           <section class="panel source-panel" id="project-brief-panel" aria-labelledby="project-brief-heading">
             <div class="panel-head"><div><span class="panel-number">04</span><h3 id="project-brief-heading">Project brief &amp; requirements</h3></div><span class="optional-pill">Optional</span></div>
-            <label class="field-label" for="setup-seller-type">What kind of seller is your company?</label>
-            <select id="setup-seller-type" class="sales-route-select">
-              <option value="">Not set</option>
-            </select>
-            <label class="field-label" for="setup-sales-route">Who do you want to reach in this project?</label>
-            <select id="setup-sales-route" class="sales-route-select">
-              <option value="">Automatic (read from your profile text)</option>
-              <option value="direct">Direct customers</option>
-              <option value="partners">Business partners (distributors, importers, dealers, agents)</option>
-              <option value="both">Both</option>
-            </select>
-            <fieldset id="setup-partner-kinds" class="partner-kinds" hidden><legend class="field-label">Which partners?</legend></fieldset>
-            <span id="sales-route-status" role="status"></span>
-            <p id="sales-route-suggestion" class="sales-route-suggestion" hidden><span></span> <button class="secondary-btn small" id="use-sales-route-suggestion" type="button">Use this</button></p>
-            <label class="field-label" for="setup-signal-kind">Pages to watch for new prospects</label>
-            <select id="setup-signal-kind" class="sales-route-select">
-              <option value="">None</option>
-              <option value="court">Court cases</option>
-              <option value="procurement">Public procurement</option>
-              <option value="hiring">Hiring</option>
-              <option value="custom">Other public pages</option>
-            </select>
-            <div id="setup-signal-fields" hidden>
-              <label class="field-label" for="setup-signal-pages">Page addresses, one per line (up to 20)</label>
-              <textarea id="setup-signal-pages" rows="3" maxlength="8000" placeholder="https://at.gov.lv/lv/tiesvediba/tiesas-sezu-kalendars"></textarea>
-              <p class="field-help" id="setup-signal-help"></p>
-              <button class="secondary-btn" id="save-signal-pages" type="button">Save pages</button>
-              <button class="secondary-btn" id="open-signal-monitor" type="button" hidden>Set up the monitor</button>
-            </div>
-            <span id="signal-pages-status" role="status"></span>
             <label class="field-label" for="setup-project-brief">What should LeadIntel look for in this project?</label>
             <textarea id="setup-project-brief" rows="5" maxlength="4000" placeholder="For example, prioritise manufacturers with 30–250 employees. Include strong matches whose headcount is unknown."></textarea>
             <button class="secondary-btn" id="save-project-brief" type="button">Save project brief</button>
@@ -299,8 +269,28 @@
           <section class="brief-question-group" data-brief-group="targeting">
             <header class="brief-group-header"><div><span class="eyebrow">Targeting</span><h2>Define who LeadIntel should find.</h2><p>Set the commercial focus, decision roles and negative-fit rules used by Discovery.</p></div><strong data-brief-progress="targeting">0/4 reviewed</strong></header>
             <div class="question-grid">
-              <article class="question-card"><span>01</span><label>What product or service is the current commercial priority?<small>Choose up to three. LeadIntel will optimize targeting and campaigns around these priorities.</small></label><span class="targeting-required">Required</span><textarea aria-required="true" aria-label="priority offers" data-question="priority_offers" rows="4" placeholder="Example: custom steel structures; industrial installation; engineering services"></textarea></article>
-              <article class="question-card"><span>02</span><label>What does the best-fit customer look like?<small>Include industries, company types, size, maturity and priority segments inside the markets selected in Setup.</small></label><span class="targeting-required">Required</span><textarea aria-required="true" aria-label="ideal customer" data-question="ideal_customer" rows="4" placeholder="Example: manufacturers with 50–500 employees expanding in Northern Europe"></textarea></article>
+              <article class="question-card"><span>01</span><label>What product or service is the current commercial priority?<small>Choose up to three. LeadIntel will optimize targeting and campaigns around these priorities.</small></label><span class="targeting-required">Required</span><textarea aria-required="true" aria-label="priority offers" data-question="priority_offers" rows="4" placeholder="Example: custom steel structures; industrial installation; engineering services"></textarea>
+               <div class="question-choice" data-question-choice="seller-type">
+                <label class="field-label" for="setup-seller-type">What kind of seller is your company?</label>
+                <select id="setup-seller-type" class="sales-route-select">
+                <option value="">Not set</option>
+                </select>
+               </div>
+              </article>
+              <article class="question-card"><span>02</span><label>What does the best-fit customer look like?<small>Include industries, company types, size, maturity and priority segments inside the markets selected in Setup.</small></label><span class="targeting-required">Required</span><textarea aria-required="true" aria-label="ideal customer" data-question="ideal_customer" rows="4" placeholder="Example: manufacturers with 50–500 employees expanding in Northern Europe"></textarea>
+               <div class="question-choice" data-question-choice="sales-route">
+                <label class="field-label" for="setup-sales-route">Who do you want to reach in this project?</label>
+                <select id="setup-sales-route" class="sales-route-select">
+                <option value="">Automatic (read from your answer above)</option>
+                <option value="direct">Direct customers</option>
+                <option value="partners">Business partners (distributors, importers, dealers, agents)</option>
+                <option value="both">Both</option>
+                </select>
+                <fieldset id="setup-partner-kinds" class="partner-kinds" hidden><legend class="field-label">Which partners?</legend></fieldset>
+                <span id="sales-route-status" role="status"></span>
+                <p id="sales-route-suggestion" class="sales-route-suggestion" hidden><span></span> <button class="secondary-btn small" id="use-sales-route-suggestion" type="button">Use this</button></p>
+               </div>
+              </article>
               <article class="question-card"><span>03</span><label>Who makes or strongly influences the buying decision?<small>Roles are more useful than names: CEO, Procurement Director, Production Director, HR Director or technical owner.</small></label><span class="targeting-required">Required</span><textarea aria-required="true" aria-label="buyer roles" data-question="buyer_roles" rows="3" placeholder="Procurement Director; Production Director; CEO"></textarea></article>
               <article class="question-card"><span>04</span><label>What makes a prospect unsuitable or impossible to serve?<small>Define negative ICP rules such as minimum deal size, geography, certifications, logistics, industries or capacity.</small></label><span class="targeting-required">Required</span><textarea aria-required="true" aria-label="exclusions" data-question="exclusions" rows="4" placeholder="Example: private consumers; projects below €20,000; markets outside Europe"></textarea></article>
             </div>
@@ -311,7 +301,19 @@
             <header class="brief-group-header"><div><span class="eyebrow">Buying Signals</span><h2>Define why demand appears and when to act.</h2><p>These decisions guide signal monitoring, Why Now evidence and outreach timing.</p></div><strong data-brief-progress="signals">0/2 reviewed</strong></header>
             <div class="question-grid">
               <article class="question-card"><span>05</span><label>What problem or desired result creates demand for this offer?<small>Describe the customer problem or business result—not your product features.</small></label><textarea aria-required="true" data-question="buying_outcomes" rows="4" placeholder="Example: reduce production downtime; add capacity; enter a new market"></textarea></article>
-              <article class="question-card signal-question"><span>06</span><label>What observable event indicates that this demand may exist now?<small>Use searchable events such as expansion, relocation, hiring, funding, tender, regulation change or equipment replacement.</small></label><textarea aria-required="true" data-question="buying_triggers" rows="4" placeholder="New facility; capacity expansion; equipment modernization; tender"></textarea></article>
+              <article class="question-card signal-question"><span>06</span><label>What observable event indicates that this demand may exist now?<small>Use searchable events such as expansion, relocation, hiring, funding, tender, regulation change or equipment replacement.</small></label><textarea aria-required="true" data-question="buying_triggers" rows="4" placeholder="New facility; capacity expansion; equipment modernization; tender"></textarea>
+               <div class="question-choice" data-question-choice="signal-sources">
+                <label class="field-label" for="setup-signal-kind">Watch public pages for these events</label>
+                <select id="setup-signal-kind" class="sales-route-select">
+                <option value="court">Court cases</option>
+                <option value="procurement">Public procurement</option>
+                <option value="hiring">Hiring</option>
+                <option value="custom">Other public pages</option>
+                </select>
+                <p class="field-help">The page addresses are entered once, in Monitor websites. Nothing is watched until you switch the monitor on there.</p>
+                <button class="secondary-btn" id="open-signal-monitor" type="button">Set up pages to watch</button>
+               </div>
+              </article>
             </div>
           </section>
 
