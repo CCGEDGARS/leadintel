@@ -38,10 +38,11 @@ test('a list for several countries or a saved search copy gives no rows',()=>{
 });
 
 test('only proof-format and unread-page refusals are worth another try',()=>{
- for(const check of ['identity_not_named','location_page_not_read','profile_quote_not_on_page','location_label_missing','company_or_website_missing','unreadable_page_home_next'])assert.equal(retryWorthy({check}),true,check);
- for(const check of ['commercial_not_supported','register_inactive','same_register_entry','named_company_exclusion','identity_other_domain'])assert.equal(retryWorthy({check}),false,check);
+ for(const check of ['identity_not_named','location_page_not_read','profile_quote_not_on_page','location_label_missing','company_or_website_missing','unreadable_page_home_next','register_unavailable'])assert.equal(retryWorthy({check}),true,check);
+ for(const check of ['commercial_not_supported','register_industry_unknown','register_inactive','same_register_entry','named_company_exclusion','identity_other_domain'])assert.equal(retryWorthy({check}),false,check);
  assert.equal(retryWorthy({reason:'Source redirected to another domain or returned no readable evidence'}),true);
  assert.equal(retryWorthy({reason:'Not a contractor'}),false);
+ assert.equal(retryWorthy({reason:'Required evidence missing: Industry not checked without a register entry'}),true);
 });
 
 test('a keep stands over a later try-again refusal; a newer refusal about the company itself replaces it',()=>{
