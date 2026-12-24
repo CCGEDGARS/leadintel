@@ -491,7 +491,7 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
       return {...result,researchTrace};
     }catch(cause){
       if(cause?.failureKind==='allowance'||cause?.code==='BROWSER_READER_NO_TIME')researchTrace.push({provider:'browser',operation:'extract',status:'skipped',results:0,reason:cause.message});
-      else failed('browser',cause,started,budget,attempt);
+      else{failed('browser',cause,started,budget,attempt);if(cause?.detail&&!attempt.aborted)researchTrace.at(-1).reason=`Browser service answered ${cause.detail}`;}
       check();
     }
   }

@@ -37,7 +37,7 @@ export async function runPageReaderChecks(env,{now=Date.now()}={}){
       ON CONFLICT(day,reader) DO UPDATE SET tries=tries+1,checked_at=CURRENT_TIMESTAMP WHERE ok=0 AND tries<?`).bind(day,reader,READER_CHECK_TRIES).run();
     if(!claim?.meta?.changes){results[reader]='done';return;}
     const started=Date.now();let ok=1,code='';
-    try{await check.run(env);}catch(cause){ok=0;code=String(cause?.code||cause?.name||'FAILED').slice(0,60);}
+    try{await check.run(env);}catch(cause){ok=0;code=[cause?.code||cause?.name||'FAILED',cause?.detail].filter(Boolean).join(' ').slice(0,100);}
     await env.DB.prepare('UPDATE page_reader_checks SET ok=?,code=?,ms=? WHERE day=? AND reader=?').bind(ok,code,Date.now()-started,day,reader).run();
     results[reader]=ok?'passed':'failed';
     if(ok)return;
