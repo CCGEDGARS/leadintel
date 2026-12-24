@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {recordMarketMap} from '../src/company-market-map.js';
-import {nameKey,awardQuery,awardEvents,eventDate,wantsContracts,heat,buyingNow} from '../src/company-buying-events.js';
+import {nameKey,awardQuery,awardEvents,eventDate,wantsContracts,heat,buyingNow,runBuyingEvents} from '../src/company-buying-events.js';
 import app from '../src/app.js';
 import {profileMain} from './company-list-profile-fixture.mjs';
 
@@ -109,5 +109,30 @@ test('the route answers a signed-in member with the profile\'s own signals',asyn
  assert.deepEqual((await r.json()).buyingNow.companies.map(c=>c.domain),['hal.example']);
  assert.equal((await (await get({signal:'hiring'},f.users.owner.token)).json()).buyingNow.contracts.status,'not_selected');
  assert.equal((await get({},'nobody')).status,403);
+ assert.equal(asked.length,1);
+});
+
+const usedList=f=>f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,input_json,state_json,status) VALUES('l1',?,?,'s','{}','{}','complete')").run(workspaceId,f.users.owner.id);
+test('the hourly run asks once a day, only where the profile wants contracts and a list is in use',async t=>{
+ const now=Date.now(),asked=[],fetch=answering([notice(1,{'publication-date':new Date(now).toISOString()})],asked);
+ const f=await fixture(t),row=()=>JSON.parse(f.DB.raw.prepare("SELECT row_json FROM company_buying_events WHERE workspace_id=?").get(workspaceId)?.row_json||'null');
+ assert.equal((await runBuyingEvents(f.env,{now,fetch})).due,0,'a workspace without a recent list is left alone');
+ usedList(f);
+ assert.deepEqual(await runBuyingEvents(f.env,{now,fetch}),{status:'completed',due:1,checked:1});
+ assert.deepEqual(Object.keys(row().events).sort(),['hal-group.example','hal.example']);
+ assert.equal((await runBuyingEvents(f.env,{now:now+36e5,fetch})).due,0);
+ assert.equal((await buyingNow(f.env,workspaceId,'Denmark',{signals:chosen,now:now+36e5,fetch})).withEvent,1);
+ assert.equal(asked.length,1,'the page uses the answer that is already there');
+ assert.equal((await runBuyingEvents(f.env,{now:now+864e5+6e4,fetch})).checked,1);assert.equal(asked.length,2);
+});
+
+test('a profile without contract signals costs no request, and choosing one later is answered at once',async t=>{
+ const now=Date.now(),asked=[],fetch=answering([notice(1,{'publication-date':new Date(now).toISOString()})],asked);
+ const f=await fixture(t,[{id:'hiring',name:'Engineering hiring',active:true,keywords:'engineers'}]);
+ usedList(f);
+ assert.equal((await runBuyingEvents(f.env,{now,fetch})).not_selected,1);
+ assert.equal((await runBuyingEvents(f.env,{now:now+36e5,fetch})).due,0,'the profile is not read again every hour');
+ assert.equal(asked.length,0);
+ assert.equal((await buyingNow(f.env,workspaceId,'Denmark',{signals:chosen,now:now+6e4,fetch})).contracts.status,'checked');
  assert.equal(asked.length,1);
 });
