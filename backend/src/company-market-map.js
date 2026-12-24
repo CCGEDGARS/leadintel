@@ -183,13 +183,14 @@ export async function marketMapPage(env,workspaceId,market,{minimumScore=80,offs
 // before the reader and the proof checks were repaired, and every new list searched the web again instead of going
 // back to them. A new list for one country now starts with those companies, at no search cost. Each gets one second
 // try: it is marked here, and the mark stays with the row whatever the second answer is. A company named in its
-// refusal goes first, then the newest. `ownSite` says which addresses can be a company's own site (the caller's rule).
+// refusal goes first, then the one refused longest ago (read by the oldest code, and the newest refusals of 24 Dec were
+// mostly directory pages). `ownSite` says which addresses can be a company's own site (the caller's rule).
 export async function retryCandidates(env,workspaceId,criteria,{limit=100,ownSite=()=>true,now=new Date().toISOString()}={}){
  try{
   const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean);
   if(!workspaceId||markets.length!==1||!(limit>0))return [];
   const found=await sql(env,`SELECT domain,row_json FROM company_market_map WHERE workspace_id=? AND market=? AND state='refused' AND json_extract(row_json,'$.retry')=1 AND json_extract(row_json,'$.retried') IS NULL
-   ORDER BY (COALESCE(json_extract(row_json,'$.company'),'')<>'') DESC,updated_at DESC,domain LIMIT 400`,workspaceId,markets[0]).all();
+   ORDER BY (COALESCE(json_extract(row_json,'$.company'),'')<>'') DESC,COALESCE(json_extract(row_json,'$.at'),''),domain LIMIT 400`,workspaceId,markets[0]).all();
   const chosen=[];
   for(const r of found.results||[]){
    const url='https://'+r.domain+'/';
