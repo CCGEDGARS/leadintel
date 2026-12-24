@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
-import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,marketMapSummary,retryWorthy} from '../src/company-market-map.js';
+import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,marketMapSummary,retryWorthy,proofParts,recheckProof} from '../src/company-market-map.js';
 import app from '../src/app.js';
 import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 
@@ -110,4 +110,61 @@ test('a finished list writes what it learned into the map, and a full store does
  f.DB.raw.prepare('DELETE FROM company_market_map').run();
  const second=await run('Second');
  assert.equal(second.status,'complete','the list finishes although its map rows could not be stored');
+});
+
+// 23 Dec 2026: cphsteel.dk holds a keep from 22 Dec although the register lists it bankrupt, and saved lists keep
+// no page text of kept companies, so old proof cannot be confirmed from saved data. It is re-read, free.
+const contains=globalThis.LeadIntelCompanyLists.quoteOnPage;
+const kept={company:'Hal A/S',website:'https://hal.example/',checkedAt:'2026-12-20T10:00:00Z',
+ identity:{url:'https://hal.example/om',quote:'Hal A/S bygger stålhaller til erhverv'},
+ locationEvidence:{url:'https://hal.example/om',quote:'Industrivej 4, 7400 Herning, Danmark'},
+ commercialFit:{url:'https://hal.example/om',quote:'Vi leverer totalentrepriser i hele landet'},
+ profileMatches:[{profileId:'icp-core',url:'https://hal.example/referencer',quote:'Ny lagerhal på 4.000 m2 til en kunde i Vejle'}]};
+const pageText={'https://hal.example/om':'Om os\n\nHal A/S   bygger stålhaller til erhverv. Industrivej 4, 7400 Herning, Danmark. Vi leverer totalentrepriser i hele landet.',
+ 'https://hal.example/referencer':'Referencer: Ny lagerhal på 4.000 m2 til en kunde i Vejle, afleveret 2026.'};
+const active=async()=>({status:'found',active:true,ownerConfirmed:true,registry:'DK-CVR',id:'1'});
+const now=()=>'2026-12-24T01:00:00.000Z';
+
+test('old proof is proven again only when every quote is still on its page',async()=>{
+ assert.deepEqual(proofParts(kept).map(p=>p.part),['identity','location','commercial','profile icp-core']);
+ const read=async url=>({data:{url,markdown:pageText[url]}});
+ const ok=await recheckProof(kept,{read,registry:active,contains,now});
+ assert.deepEqual([ok.verdict,ok.quotes,ok.held,ok.missing,ok.unread,ok.register,ok.at],['proven',4,4,[],0,'active','2026-12-24T01:00:00.000Z']);
+ const changed=await recheckProof(kept,{read:async url=>({data:{markdown:url.endsWith('/om')?'Om os. Hal A/S bygger stålhaller til erhverv. Vi er flyttet til Ringvej 9, 8000 Aarhus. Vi leverer totalentrepriser i hele landet.':pageText[url]}}),registry:active,contains,now});
+ assert.deepEqual([changed.verdict,changed.held,changed.missing],['changed',3,['location']]);
+});
+
+test('a page that refuses is not read another way, and a closed company is never proven',async()=>{
+ let reads=0;const refused=async url=>{reads++;if(url.endsWith('/om'))throw Object.assign(new Error('403'),{status:403});return {data:{markdown:pageText[url]}};};
+ const unread=await recheckProof(kept,{read:refused,registry:active,contains,now});
+ assert.deepEqual([unread.verdict,unread.held,unread.unread,reads],['unread',1,1,2],'each proof page is asked for once');
+ const closed=await recheckProof(kept,{read:async url=>({data:{markdown:pageText[url]}}),registry:async()=>({status:'found',active:false,ownerConfirmed:true,statusLabel:'Under konkurs'}),contains,now});
+ assert.deepEqual([closed.verdict,closed.register,closed.registerLabel,closed.held],['closed','closed','Under konkurs',4]);
+ const namesake=await recheckProof(kept,{read:async url=>({data:{markdown:pageText[url]}}),registry:async()=>({status:'found',active:false,ownerConfirmed:false}),contains,now});
+ assert.equal(namesake.verdict,'proven','a closed register entry that is not confirmed as this company removes nothing');
+ const offline=await recheckProof(kept,{read:async url=>({data:{markdown:pageText[url]}}),registry:async()=>{throw new Error('offline');},contains,now});
+ assert.deepEqual([offline.verdict,offline.register],['proven','unavailable'],'the register being away is shown, not passed off as active');
+});
+
+test('the recheck call fills the map from saved lists, rechecks a few kept companies and takes a closed one out',async t=>{
+ const f=await fixture(t);
+ const listId=insertList(f,criteria,state({results:[{domain:'hal.example',company:'Hal A/S',score:84,checkedAt:'2026-12-20T10:00:00Z'},{domain:'lukket.example',company:'Lukket ApS',score:82,checkedAt:'2026-12-20T10:00:00Z'}]}),'2026-12-20 10:00:00');
+ const evidence=(domain,value)=>f.DB.raw.prepare('INSERT INTO company_list_evidence(workspace_id,list_id,domain,evidence_id,result_json) VALUES(?,?,?,?,?)').run(workspaceId,listId,domain,'e-'+domain,JSON.stringify(value));
+ evidence('hal.example',kept);
+ evidence('lukket.example',{...kept,company:'Lukket ApS',website:'https://lukket.example/',identity:{url:'https://lukket.example/',quote:'Lukket ApS leverer stålkonstruktioner'},locationEvidence:null,commercialFit:null,profileMatches:[]});
+ let aiCalls=0;
+ f.env.COMPANY_LIST_TEST_SERVICES={generate:async()=>{aiCalls++;return {};},search:async()=>{aiCalls++;return [];},
+  read:async url=>({data:{markdown:pageText[url]||'Lukket ApS leverer stålkonstruktioner til byggeri i Danmark.'}}),
+  registry:async input=>/Lukket/.test(input.company)?{status:'found',active:false,ownerConfirmed:true,statusLabel:'Under konkurs'}:{status:'found',active:true,ownerConfirmed:true}};
+ const call=(body,method='POST',params={})=>app.fetch(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,...params}),{method,headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),f.env,{waitUntil(){}});
+ const r=await call({action:'recheck_map',market:'Denmark',limit:5});assert.equal(r.status,200,await r.clone().text());
+ const {rechecked}=await r.json(),by=Object.fromEntries(rechecked.map(x=>[x.domain,x]));
+ assert.deepEqual([by['hal.example'].verdict,by['hal.example'].proofAt,by['lukket.example'].verdict],['proven','2026-12-20T10:00:00Z','closed']);
+ assert.equal(aiCalls,0,'no AI call and no search');
+ assert.deepEqual(mapRows(f).map(x=>[x.domain,x.state,x.score]),[['hal.example','graded',84],['lukket.example','refused',null]]);
+ assert.equal(JSON.parse(mapRows(f)[1].row_json).check,'register_inactive');
+ const summary=await (await call(null,'GET',{market_map:'Denmark'})).json();
+ assert.deepEqual(summary.marketMap,{seen:0,read:0,graded:1,refused:1});
+ const again=(await (await call({action:'recheck_map',market:'Denmark'})).json()).rechecked;
+ assert.deepEqual(again.map(x=>x.domain),['hal.example'],'a company taken out is not rechecked as kept again');
 });

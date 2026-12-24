@@ -16,6 +16,9 @@ import {providerCreditIssue} from './provider-credit-health.js';
 import {upsertCrmCompany} from './crm.js';
 import {namedCompanyExclusion} from './company-list-named-exclusions.js';
 import {marketSizeEstimate} from './market-size.js';
+import {marketMapSummary,recheckMarketMap,backfillMarketMap} from './company-market-map.js';
+import {lookupCompanyFacts} from './company-registry.js';
+import {fetchDirectPublicPage} from './service-integrations.js';
 import {governmentSources} from './government-sources.js';
 const M=globalThis.LeadIntelCompanyLists;
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v),parse=(v,f={})=>{try{return JSON.parse(v);}catch{return f;}};
@@ -259,6 +262,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    if(u.searchParams.has('government_sources'))return respond({governmentSources:await governmentSources({market:clean(u.searchParams.get('market'),90),
     industries:clean(u.searchParams.get('industries'),300),keyword:clean(u.searchParams.get('keyword'),80),cpv:clean(u.searchParams.get('cpv'),60)})});
    if(u.searchParams.has('search_snapshot')){const fingerprint=u.searchParams.get('search_snapshot');if(!/^[a-f0-9]{64}$/.test(fingerprint))throw fail('Invalid saved-list reference.',400);return respond({list:await readCompanyList(env,workspaceId,'search_'+await sha256(workspaceId+'\0'+fingerprint))});}
+   if(u.searchParams.has('market_map'))return respond({marketMap:await marketMapSummary(env,workspaceId,clean(u.searchParams.get('market_map'),90))});
    if(u.searchParams.has('id'))return respond({list:await readCompanyList(env,workspaceId,u.searchParams.get('id'))});
    // Draft hygiene (owner decision, 4 Dec 2026): a dead start — no companies,
    // no research operations, not running, never saved — vanishes after 3
@@ -277,6 +281,14 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
   }
   if(request.method!=='POST')throw fail('Method not allowed.',405);
   const text=await request.text();if(text.length>1024*1024)throw fail('List request is too large.',413);const body=parse(text,null);if(!body||typeof body!=='object')throw fail('List request required.',400);if(body.action!=='snapshot'&&text.length>24000)throw fail('List request is too large.',413);
+  // Free recheck of old proof in the market map: the direct reader and the register only, a few companies a call.
+  if(body.action==='recheck_map'){
+   // The first call in a workspace fills the map from its saved lists (once, no cost), so earlier lists can be rechecked without running a new one.
+   const services=env.COMPANY_LIST_TEST_SERVICES||{};await backfillMarketMap(env,workspaceId);
+   return respond({rechecked:await recheckMarketMap(env,workspaceId,clean(body.market,90),{limit:body.limit,contains:M.quoteOnPage,
+    read:services.read||(url=>fetchDirectPublicPage(url,{signal:AbortSignal.timeout(8000)})),
+    registry:services.registry||(input=>lookupCompanyFacts(input,{signal:AbortSignal.timeout(12000)}))})});
+  }
   let list,nextCursor=null;if(body.action==='snapshot')list=await saveSearchSnapshot(env,workspaceId,user,body);
   else if(body.action==='start')list=await startCompanyList(env,workspaceId,user,body);
   else{
