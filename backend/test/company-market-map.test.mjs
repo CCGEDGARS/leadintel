@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
+import {putCustomerState} from '../src/customer-state.js';
+import {runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
+import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,marketMapSummary,retryWorthy} from '../src/company-market-map.js';
+import app from '../src/app.js';
+import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
+
+// Measured 23 Dec 2026 on seven saved Denmark lists of one workspace: 194 companies were kept and paid for,
+// only 57 of them different, and 11 of the 16 test firms had been proven in some list while the best single
+// list held 6. Each list forgot what the others knew. The market map keeps it once per company site.
+
+const criteria={name:'List',markets:['Denmark'],profiles:[{id:'icp-core'},{id:'icp-trigger-led'}]};
+const state=(over={})=>({seen:[],reviews:[],results:[],...over});
+
+test('one list gives one row per company site with how far it got',()=>{
+ const rows=marketMapRows('list-1',criteria,state({
+  seen:['https://www.seen-only.example/om','https://kept.example/','https://refused.example/a'],
+  reviews:[
+   {url:'https://refused.example/a',company:'Refused A/S',status:'needs_evidence',check:'identity_quote_not_on_page',at:'2026-12-23T10:00:00Z'},
+   {url:'https://kept.example/x',company:'Kept A/S',status:'needs_evidence',check:'location_page_not_read',at:'2026-12-23T10:01:00Z'},
+   {url:'https://directory.example/list',status:'resolved',check:'listed_companies',at:'2026-12-23T10:02:00Z'}],
+  results:[{domain:'kept.example',company:'Kept A/S',score:84.4,checkedAt:'2026-12-23T10:05:00Z',registerKey:'DK-CVR:12345678'}]
+ }));
+ const by=Object.fromEntries(rows.map(r=>[r.domain,r]));
+ assert.deepEqual(Object.keys(by).sort(),['kept.example','refused.example','seen-only.example']);
+ assert.equal(by['seen-only.example'].state,'seen');
+ assert.deepEqual([by['kept.example'].state,by['kept.example'].score,by['kept.example'].register,by['kept.example'].profiles],['graded',84,'DK-CVR:12345678','icp-core+icp-trigger-led']);
+ assert.deepEqual([by['refused.example'].state,by['refused.example'].check,by['refused.example'].retry],['refused','identity_quote_not_on_page',true]);
+ assert.ok(rows.every(r=>r.market==='denmark'));
+});
+
+test('a list for several countries or a saved search copy gives no rows',()=>{
+ const full=state({results:[{domain:'a.example',company:'A',score:90}]});
+ assert.deepEqual(marketMapRows('l',{...criteria,markets:['Denmark','Sweden']},full),[]);
+ assert.deepEqual(marketMapRows('l',{...criteria,kind:'search_snapshot'},full),[]);
+});
+
+test('only proof-format and unread-page refusals are worth another try',()=>{
+ for(const check of ['identity_not_named','location_page_not_read','profile_quote_not_on_page','location_label_missing','company_or_website_missing','unreadable_page_home_next'])assert.equal(retryWorthy({check}),true,check);
+ for(const check of ['commercial_not_supported','register_inactive','same_register_entry','named_company_exclusion','identity_other_domain'])assert.equal(retryWorthy({check}),false,check);
+ assert.equal(retryWorthy({reason:'Source redirected to another domain or returned no readable evidence'}),true);
+ assert.equal(retryWorthy({reason:'Not a contractor'}),false);
+});
+
+test('a keep stands over a later try-again refusal; a newer refusal about the company itself replaces it',()=>{
+ const keep={state:'graded',score:82,at:'2026-12-22T19:34:00Z'};
+ assert.equal(strongerRow(keep,{state:'refused',check:'identity_not_named',retry:true,at:'2026-12-23T16:00:00Z'}),keep);
+ const closed={state:'refused',check:'register_inactive',retry:false,at:'2026-12-23T16:00:00Z'};
+ assert.equal(strongerRow(keep,closed),closed,'a company the register reports closed after it was kept leaves the kept set');
+ assert.equal(strongerRow(closed,{state:'graded',score:82,at:'2026-12-22T19:34:00Z'}),closed,'an older keep does not bring it back');
+ const newer={state:'graded',score:86,at:'2026-12-23T20:00:00Z'};
+ assert.equal(strongerRow(keep,newer),newer);
+ assert.equal(strongerRow({state:'seen',at:''},{state:'refused',retry:true,at:'x'}).state,'refused');
+});
+
+async function fixture(t){
+ const f=await buyerJobsFixture(t);f.payload.main={...f.payload.main,...profileMain()};f.version=1;
+ await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:f.version++,payload:f.payload});
+ return f;
+}
+const mapRows=f=>f.DB.raw.prepare('SELECT market,domain,state,score,row_json FROM company_market_map WHERE workspace_id=? ORDER BY domain').all(workspaceId);
+function insertList(f,input,st,at){
+ const id=crypto.randomUUID();
+ f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json,created_at) VALUES(?,?,?,?,'complete',?,?,?)")
+  .run(id,workspaceId,f.users.owner.id,'fixture-session-hash',JSON.stringify({count:10,profileMode:'any',signalMode:'off',...input}),JSON.stringify({phase:'complete',pending:[],queries:[],...st}),at);
+ return id;
+}
+
+test('the map is filled once from the lists a workspace already holds, and charged to its storage',async t=>{
+ const f=await fixture(t);
+ const meter=()=>f.DB.raw.prepare('SELECT records_bytes b FROM workspace_storage_accounts WHERE workspace_id=?').get(workspaceId).b;
+ insertList(f,criteria,state({seen:['https://late.example/'],results:[{domain:'early.example',company:'Early A/S',score:82,checkedAt:'2026-12-14T10:00:00Z'}],
+  reviews:[{url:'https://late.example/',company:'Late A/S',status:'needs_evidence',check:'identity_page_not_read',at:'2026-12-14T10:00:00Z'}]}),'2026-12-14 10:00:00');
+ insertList(f,criteria,state({results:[{domain:'late.example',company:'Late A/S',score:85,checkedAt:'2026-12-22T10:00:00Z'}],
+  reviews:[{url:'https://early.example/',company:'Early A/S',status:'needs_evidence',check:'identity_not_named',at:'2026-12-22T10:00:00Z'}]}),'2026-12-22 10:00:00');
+ insertList(f,{...criteria,markets:['Sweden']},state({results:[{domain:'svensk.example',company:'Svensk AB',score:90,checkedAt:'2026-12-22T11:00:00Z'}]}),'2026-12-22 11:00:00');
+ const before=meter(),done=await backfillMarketMap(f.env,workspaceId);
+ assert.deepEqual([done.lists,done.skipped],[3,false]);
+ const rows=mapRows(f);
+ assert.deepEqual(rows.map(r=>[r.market,r.domain,r.state,r.score]),[['denmark','early.example','graded',82],['denmark','late.example','graded',85],['sweden','svensk.example','graded',90]],
+  'each company is kept once, with its keep, although each was refused in the other list');
+ assert.equal(meter()-before,rows.reduce((n,r)=>n+Buffer.byteLength(r.row_json),0),'map rows count toward the workspace storage limit');
+ assert.deepEqual(await marketMapSummary(f.env,workspaceId,'Denmark'),{seen:0,read:0,graded:2,refused:0});
+ assert.equal((await backfillMarketMap(f.env,workspaceId)).skipped,true,'a second call does nothing');
+ assert.equal(await recordMarketMap(f.env,workspaceId,'again',criteria,state({seen:['https://early.example/']})),0,'a weaker sighting changes nothing');
+ assert.equal(await recordMarketMap(f.env,'other-workspace','l',criteria,state({results:[{domain:'x.example',company:'X',score:80}]})),0,'a workspace that does not exist gets no rows and no error');
+ f.DB.raw.prepare('DELETE FROM company_lists WHERE workspace_id=?').run(workspaceId);
+ assert.equal(mapRows(f).length,3,'the map outlives the lists it came from');
+});
+
+test('a finished list writes what it learned into the map, and a full store does not fail the list',async t=>{
+ const f=await fixture(t);f.env.COMPANY_LIST_TEST_SERVICES=profileServices({count:2});
+ const request=(body,params={},waits=[])=>app.fetch(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,...params}),{method:body?'POST':'GET',headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),f.env,{waitUntil:p=>waits.push(p)});
+ const tick=async now=>{const waits=[],noop=async()=>{};await app.scheduled({cron:'* * * * *',scheduledTime:now},f.env,{waitUntil:p=>waits.push(p)},{runCompanyListJobs,runWritingReferenceJobs:noop,runWorkspaceSkillJobs:noop,runCompanyMaterialJobs:noop,runLanguagePackJobs:noop});await Promise.all(waits);};
+ const run=async name=>{
+  const fingerprint=(await (await request(null,{options:'1'})).json()).options.contextFingerprint,waits=[];
+  const r=await request({action:'start',name,count:2,budget:100,profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Sweden'],contextFingerprint:fingerprint,includeKnown:true},{},waits);
+  assert.equal(r.status,200,await r.clone().text());const {list}=await r.json();await Promise.all(waits);
+  for(let i=0;i<14;i++){const now=await readCompanyList(f.env,workspaceId,list.id);if(['complete','incomplete'].includes(now.status))return now;await tick(now.progress.nextAttemptAt?now.progress.nextAttemptAt+1:Date.now());}
+  assert.fail('list did not finish');
+ };
+ const first=await run('First');
+ assert.equal(first.status,'complete');
+ const rows=mapRows(f),kept=rows.filter(r=>r.state==='graded');
+ assert.deepEqual(kept.map(r=>r.domain).sort(),first.results.map(r=>r.domain).sort(),'every kept company is in the map');
+ assert.ok(rows.every(r=>r.market==='sweden'));
+ f.DB.raw.exec("CREATE TRIGGER fixture_map_full BEFORE INSERT ON company_market_map BEGIN SELECT RAISE(ABORT,'WORKSPACE_STORAGE_FULL'); END;CREATE TRIGGER fixture_map_full_u BEFORE UPDATE ON company_market_map BEGIN SELECT RAISE(ABORT,'WORKSPACE_STORAGE_FULL'); END;");
+ f.DB.raw.prepare('DELETE FROM company_market_map').run();
+ const second=await run('Second');
+ assert.equal(second.status,'complete','the list finishes although its map rows could not be stored');
+});
