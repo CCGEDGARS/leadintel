@@ -97,6 +97,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request ends the checks of the commit it replaced, so main never waits behind outdated runs
+# (24 Dec 2026: main's own run stood queued for over 13 minutes). Every run on main has a group of its own and is
+# never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     runs-on: ubuntu-latest
