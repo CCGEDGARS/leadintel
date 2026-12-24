@@ -50,6 +50,11 @@ export const SHORTLIST_CONTACTS_MS=150000,SHORTLIST_FINISH_MARGIN_MS=120000;
 // The full search keeps its last three minutes for the evidence review, so a slow company ends with reviewed results
 // and named gaps instead of being cut off by the 30-minute window (26 of 30 full searches were, 22-24 Dec 2026).
 export const FULL_FINISH_MARGIN_MS=180000,FULL_DOSSIER_MS=180000;
+// A full search works in long slices. In a 50-second slice about ten seconds went to reopening the job and the last twelve
+// take no new request, so under half of each minute was work (Vesti Olsen, 24 Dec 2026: 26 min 46 s). A step that ends
+// early hands the rest of the slice to the next step; FULL_STEP_MIN_MS is what a step needs to be worth starting.
+export const FULL_SLICE_MS=170000,FULL_STEP_MIN_MS=50000;
+const fullSliceSql="json_extract(input_json,'$.fullResearch')=1 AND COALESCE(json_extract(input_json,'$.shortlistOnly'),0)=0 AND COALESCE(json_extract(input_json,'$.decisionMakers'),0)=0 AND json_extract(input_json,'$.recheck') IS NULL";
 const standardPhaseOrder={official:'dossier',dossier:'identities',identities:'contacts',contacts:'review',review:'paid',paid:'done'};
 // A provider that rejects its key or refuses for billing will reject every retry
 // in this run. Retrying it for the rest of the 30-minute window burns scheduler
@@ -70,20 +75,28 @@ const jsonSize=value=>new TextEncoder().encode(JSON.stringify(value)).byteLength
 const resultRows=result=>Array.isArray(result)?result:result?.results||[];
 const searchRows=(rows,limit=8)=>rows.slice(0,limit).map(r=>({url:C.url(r.url),title:String(r.title||'').slice(0,400),description:String(r.description||r.text||'').slice(0,1800),markdown:String(r.markdown||r.content||'').slice(0,6000),evidenceKind:r.evidenceKind||'search_excerpt',buyerSource:r.buyerSource,searchProvider:r.searchProvider,...(r.sourceRead===true?{sourceRead:true,extractedAt:r.extractedAt||new Date().toISOString()}:{}),...(r.metadata?{metadata:{sourceURL:r.metadata.sourceURL,url:r.metadata.url,statusCode:r.metadata.statusCode}}:{})})).filter(r=>r.url);
 function restoreSearch(value){const rows=value.rows||[];Object.defineProperty(rows,'searchProviders',{value:value.providers||[]});if(value.researchTrace)Object.defineProperty(rows,'researchTrace',{value:value.researchTrace});return rows;}
-export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowMs=50000,services={},clock=Date.now,jobId,recover=true}={}){
+export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowMs:sliceMs=50000,fullWindowMs=sliceMs,services={},clock=Date.now,jobId,recover=true}={}){
  const results=[];
  for(let n=0;n<maxJobs;n++){
+  let windowMs=sliceMs;
   let continuation;
   const invocationBudget=env.bookInvocationBudget;
   if(invocationBudget&&!invocationBudget.admit(160))break;
   try{
-  const start=clock(),lease=crypto.randomUUID(),until=start+Math.max(90000,windowMs+45000);
-  const claim=()=>stmt(env,`UPDATE buyer_research_jobs SET status='running',lease_token=?,lease_until=?,updated_at=CURRENT_TIMESTAMP WHERE id=(SELECT id FROM buyer_research_jobs WHERE status IN ('queued','running') AND lease_until<? AND next_at<=? ${jobId?'AND id=?':''} ORDER BY next_at,created_at LIMIT 1) AND lease_until<? RETURNING *`,lease,until,now,now,...(jobId?[jobId]:[]),now).first();
+  const start=clock(),lease=crypto.randomUUID(),leaseEnd=ms=>start+Math.max(90000,ms+45000);
+  const claim=()=>stmt(env,`UPDATE buyer_research_jobs SET status='running',lease_token=?,lease_until=CASE WHEN ${fullSliceSql} THEN ? ELSE ? END,updated_at=CURRENT_TIMESTAMP WHERE id=(SELECT id FROM buyer_research_jobs WHERE status IN ('queued','running') AND lease_until<? AND next_at<=? ${jobId?'AND id=?':''} ORDER BY next_at,created_at LIMIT 1) AND lease_until<? RETURNING *`,lease,leaseEnd(fullWindowMs),leaseEnd(sliceMs),now,now,...(jobId?[jobId]:[]),now).first();
   let row=await claim();
   // Only one lane of a minute repairs interrupted jobs: two at once could requeue the same saved request twice.
   if(!row&&recover&&await recoverInterruptedContactJob(env,{jobId}))row=await claim();
   if(!row)break;
-  const input=parse(row.input_json),originalCandidate=readBuyerCheckpoint(row.result_json,input.candidate),reconciledCandidate=D.reconcileBuyerEvidence(originalCandidate,{trustedAgentSources:true});
+  const input=parse(row.input_json);
+  const longSlice=Boolean(input.fullResearch&&!input.shortlistOnly&&!input.decisionMakers&&input.recheck==null);
+  const originalCandidate=readBuyerCheckpoint(row.result_json,input.candidate);
+  // Results are saved when a slice ends. Until the first people are saved the slices stay short, so the names on the
+  // company's own pages show within the first minute; the next slice follows on directly.
+  const firstNames=longSlice&&row.phase==='official'&&!originalCandidate.people?.length;
+  if(longSlice)windowMs=firstNames?Math.min(sliceMs,fullWindowMs):fullWindowMs;
+  const reconciledCandidate=D.reconcileBuyerEvidence(originalCandidate,{trustedAgentSources:true});
   // A Scout-first job (any company, not from a Scout list) runs one Scout pass over the employer's own pages, then the
   // ordinary search over the same candidate, which fills only the gaps Scout left.
   const scoutFirstPass=Boolean(input.scoutFirst&&!input.scoutPassDone&&!input.scoutCompanyListId&&scoutScope(env,row.workspace_id));
@@ -137,10 +150,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    if(!checkpoint&&!activeTaskReservations&&invocationBudget&&!invocationBudget.hasRoom(32)){invocationExhausted=true;throw Object.assign(Error('Shared invocation query budget reached; saved work will continue'),{code:'TIME_BUDGET'});}
    if(!checkpoint&&(runWindow.expired||clock()>=Date.parse(runWindow.deadlineAt)))throw windowPause();
    if(!checkpoint&&(!accepting||controller.signal.aborted))throw Object.assign(Error('Processing slice stopped'),{code:'TIME_BUDGET'});
-   const live=await stmt(env,`SELECT status,lease_token,lease_until,CASE WHEN ${authoritySql} THEN 1 ELSE 0 END authorized FROM buyer_research_jobs WHERE id=?`,row.id).first();
+   const live=await stmt(env,`SELECT status,lease_token,lease_until,CASE WHEN ${authoritySql} THEN 1 ELSE 0 END authorized,(SELECT version FROM customer_workspace_state WHERE workspace_id=buyer_research_jobs.workspace_id) context_version FROM buyer_research_jobs WHERE id=?`,row.id).first();
    if(!live||live.status!=='running'||live.lease_token!==lease||!live.authorized)throw lost();
    if(live.lease_until<=clock())throw Object.assign(Error('Processing lease expired'),{code:'LEASE_EXPIRED'});
-   const version=Number((await stmt(env,'SELECT version FROM customer_workspace_state WHERE workspace_id=?',row.workspace_id).first())?.version)||0;
+   const version=Number(live.context_version)||0;
    if(contextVersion!==version){const context=await workspaceBuyerContext(env,row.workspace_id,input.taskId);if(context.hash!==input.workspaceContext)throw Object.assign(Error('The seller context changed'),{code:'CONTEXT_CHANGED'});contextVersion=context.version;}
   };
   const writeGuard=`EXISTS(SELECT 1 FROM buyer_research_jobs WHERE id=? AND lease_token=? AND status='running' AND lease_until>? AND ${authoritySql} AND COALESCE((SELECT version FROM customer_workspace_state WHERE workspace_id=buyer_research_jobs.workspace_id),0)=?)`;
@@ -174,8 +187,15 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   // Full research keeps a metered dispatch whose outcome is unknown and never sends it again.
   const retainsDispatch=value=>Boolean(input.fullResearch)&&!value.startsWith('Apollo people search')&&!value.startsWith('Free public index');
   const ownHtmlPage=value=>{try{const url=new URL(String(value));return D.companyIdentityDomain(url.href)===D.companyIdentityDomain(candidate.domain||row.domain)&&!/\.pdf$/i.test(url.pathname);}catch{return false;}};
+  // One list of this job's receipts per slice. Only the lease holder writes them, so the list stays true while the slice
+  // works; asking the database per task cost a dozen statements in a row, 3-5 s around a search that answers in one
+  // (Vesti Olsen, 24 Dec 2026), and every finished task was asked for again at the start of each slice.
+  let receipts;
+  const taskReceipts=()=>receipts??=stmt(env,'SELECT task_key,phase,status,attempts,error FROM buyer_research_tasks WHERE job_id=?',row.id).all().then(found=>new Map(found.results.map(entry=>[entry.task_key,entry])),error=>{receipts=undefined;throw error;});
   const executeTaskBody=async(kind,value,operation,{phase:taskPhase=phase}={})=>{
-   await guard();const key=await sha256(kind+'|'+value);let prior=await stmt(env,'SELECT * FROM buyer_research_tasks WHERE job_id=? AND task_key=?',row.id,key).first();
+   if(!accepting||controller.signal.aborted)await guard();
+   const key=await sha256(kind+'|'+value),known=await taskReceipts();let prior=known.get(key);
+   if(prior?.status==='complete')prior=await stmt(env,'SELECT * FROM buyer_research_tasks WHERE job_id=? AND task_key=?',row.id,key).first();
    // Scout-first (owner, 22 Dec 2026: "make sure it won't impact speed"): the ordinary pass reuses every search and page the
    // Scout pass already finished, and runs only what Scout held back (pages off the employer's site, refused reads).
    if(scoutFirstFill&&kind==='read'&&prior?.status==='complete'&&Number(prior.attempts||0)<2&&parse(prior.result_json)?.scoutHold)prior={...prior,status:'pruned',attempts:0};
@@ -215,19 +235,20 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    if(potentiallyMetered&&(kind==='read'||kind==='search')&&windowMs-(clock()-start)<dispatchWindow)throw Object.assign(Error('Source request deferred to the next processing slice'),{code:'TIME_BUDGET'});
    // Each finite phase owns its task allowance. Retained official/dossier
    // receipts are reusable evidence, not admissions against the contact plan.
-   const count=await stmt(env,'SELECT count(*) n FROM buyer_research_tasks WHERE job_id=? AND phase=?',row.id,taskPhase).first();if(!prior&&Number(count?.n)>=384)throw Object.assign(Error('Research task budget reached'),{code:'TASK_LIMIT'});
+   if(!prior&&[...known.values()].filter(entry=>entry.phase===taskPhase).length>=384)throw Object.assign(Error('Research task budget reached'),{code:'TASK_LIMIT'});
    const reserved=await scopedWrite(args=>stmt(env,`INSERT INTO buyer_research_tasks(job_id,task_key,kind,phase,request_value,status,attempts) SELECT ?,?,?,?,?,'running',1 WHERE ${writeGuard} ON CONFLICT(job_id,task_key) DO UPDATE SET attempts=?,status='running',updated_at=CURRENT_TIMESTAMP WHERE (buyer_research_tasks.status='running' OR attempts<2 OR buyer_research_tasks.result_json='${PRUNED_TASK_BODY}') AND ${writeGuard}`,row.id,key,kind,taskPhase,String(value).slice(0,4000),...args,attempts+1,...args));
    if(!reserved.meta.changes)throw lost();
+   const receipt={task_key:key,phase:known.get(key)?.phase||taskPhase,status:'running',attempts:known.has(key)?attempts+1:1,error:known.get(key)?.error||''};known.set(key,receipt);
    try{
-    const result=await operation({slowRetry:ownPageRetry});await guard();if(jsonSize(result)>160000)throw Error('Source task response exceeds bounded storage');
+    const result=await operation({slowRetry:ownPageRetry});if(jsonSize(result)>160000)throw Error('Source task response exceeds bounded storage');
     const saved=await scopedWrite(args=>stmt(env,`UPDATE buyer_research_tasks SET status='complete',result_json=?,error='',updated_at=CURRENT_TIMESTAMP WHERE job_id=? AND task_key=? AND ${writeGuard}`,JSON.stringify(result),row.id,key,...args));
-    if(!saved.meta.changes)throw lost();changed++;return result;
+    if(!saved.meta.changes)throw lost();Object.assign(receipt,{status:'complete',error:''});changed++;return result;
    }catch(error){
     noteProviderFailure(error);
     // A refusal at the credit limit ends the whole slice as a pause, whoever raised it.
     if(error.code==='CREDIT_LIMIT'&&!controller.signal.aborted)controller.abort(error);
     // Do not let an expired, canceled or revoked worker record a late receipt.
-    if(!potentiallyMetered&&accepting&&!controller.signal.aborted&&!['TIME_BUDGET','RUN_WINDOW','CREDIT_LIMIT','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED'].includes(error.code))await stmt(env,`UPDATE buyer_research_tasks SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE job_id=? AND task_key=? AND ${writeGuard}`,errorReason(error,kind),row.id,key,row.id,lease,clock(),contextVersion).run();
+    if(!potentiallyMetered&&accepting&&!controller.signal.aborted&&!['TIME_BUDGET','RUN_WINDOW','CREDIT_LIMIT','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED'].includes(error.code)){await stmt(env,`UPDATE buyer_research_tasks SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE job_id=? AND task_key=? AND ${writeGuard}`,errorReason(error,kind),row.id,key,row.id,lease,clock(),contextVersion).run();Object.assign(receipt,{status:'failed',error:errorReason(error,kind)});}
     throw error;
    }
   };
@@ -1056,6 +1077,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     const timeLeft=windowMs-(clock()-start);
     const minimum={identities:16000,contacts:31000,review:46000}[phase];
     if(minimum&&timeLeft>=minimum)continuation={jobId:row.id,windowMs:timeLeft};
+   }
+   else if(longSlice&&fullWindowMs>sliceMs&&updated.meta.changes&&status==='queued'&&(phase!==row.phase||firstNames)&&!invocationExhausted){
+    const timeLeft=fullWindowMs-(clock()-start);
+    if(timeLeft>=FULL_STEP_MIN_MS)continuation={jobId:row.id,windowMs:Math.min(sliceMs,timeLeft),fullWindowMs:timeLeft};
    }
   }
   }finally{invocationBudget?.release(160);}
