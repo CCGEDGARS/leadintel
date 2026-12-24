@@ -56,3 +56,14 @@ test('saveDiscovery skips a copy that only differs in shape that loading removes
   assert.notEqual(JSON.stringify(h.context.discovery),JSON.stringify(loaded),'the working copy is sparse, the stored copy is the loaded form');
   assert.equal(h.writes.length,0);assert.deepEqual(h.events,[]);
 });
+
+test('the moment an assessment was worked out again is not an edit, a changed assessment is',()=>{
+  // Live 24 Dec 2026: no saved copy of one person agreed with today's assessment, so every load stamped the
+  // current time and each reload saved the whole section.
+  const row=(at,score)=>({selectedProspects:[{company:'Example',domain:'example.com',buyerSearchMode:'user_selected_target',evidence:[],people:[{id:'p1',name:'Anna Berg',title:'Purchasing Manager',buyerQualification:{score,assessedAt:at}}]}],pipeline:[]});
+  const run=(before,after)=>{const h=harness(JSON.stringify(before));vm.runInContext('canonicalDiscovery=value=>value;',h.context);h.context.discovery=after;h.context.saveDiscovery();return h;};
+  const clock=run(row('2026-12-24T12:30:33.744Z',70),row('2026-12-24T12:30:35.435Z',70));
+  assert.equal(clock.writes.length,0);assert.deepEqual(clock.events,[]);
+  const changed=run(row('2026-12-24T12:30:33.744Z',70),row('2026-12-24T12:30:35.435Z',80));
+  assert.equal(changed.writes.length,1);assert.equal(changed.writes[0][1],JSON.stringify(row('2026-12-24T12:30:35.435Z',80)));
+});

@@ -94,10 +94,22 @@
     return withEvent(!stored||stored===profileRoles||unrelated?coreRoles:stored);
   }
   function slug(value){const text=clean(value).toLowerCase();return text.replace(/\p{Script=Cyrillic}/u.test(text)?/[^\p{L}\p{N}]+/gu:/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"item";}
-  function normalizeUrl(value){try{const u=new URL(clean(value));return ["http:","https:"].includes(u.protocol)?u.href:"";}catch{return "";}}
+  // Answers of a pure text function, kept by input. Loading, saving and ranking one workspace ask about the same few
+  // thousand addresses and terms hundreds of thousands of times (371,096 address checks in one page load, 24 Dec 2026).
+  // Long inputs are not kept and a full store starts over, so it stays small in the browser and in the Worker.
+  function remembered(compute,limit=4000,maxLength=400){
+    const answers=new Map();
+    return text=>{
+      if(text.length>maxLength)return compute(text);
+      const known=answers.get(text);if(known!==undefined)return known;
+      const answer=compute(text);if(answers.size>=limit)answers.clear();answers.set(text,answer);return answer;
+    };
+  }
+  const normalizeUrlText=remembered(text=>{try{const u=new URL(clean(text));return ["http:","https:"].includes(u.protocol)?u.href:"";}catch{return "";}});
+  function normalizeUrl(value){return normalizeUrlText(String(value??""));}
   // One LinkedIn profile is one identity whatever host or letter case a source printed
   // (dk.linkedin.com/in/x and www.linkedin.com/in/X are the same profile). Used to compare, never to display.
-  function linkedInProfileKey(value){const url=normalizeLinkedInUrl(value);return url?url.replace(/^https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\//i,'https://www.linkedin.com/').toLowerCase():"";}
+  function linkedInProfileKey(value){const url=normalizeLinkedInUrl(value);return url?url.replace(/^https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\//i,'https://www.linkedin.com/').toLowerCase().replace(/(\/in\/[^/]+)\/[a-z]{2}(?:[-_][a-z]{2})?$/,'$1'):"";}
   // "Søren V. Andersen", "Søren Vestergaard Andersen" and "Soeren Andersen" can be one person: the same first and last
   // name (ø/oe, å/aa, æ/ae read alike) with a middle name missing or given as its initial.
   function buyerNameVariant(a,b){
@@ -931,11 +943,12 @@
       return {...person,...(person.opportunityScope?.reason?.startsWith('Public profile employer conflict: ')?{opportunityScope:null}:{}),organization:person.organization||(!sourcedName?clean(companyName):''),identityStatus:'confirmed',nameVerification:'confirmed',publicName:matchedName,publicNameUrl:sourcedName&&nameKey(matchedName)===nameKey(name)?person.publicNameUrl:url,publicLinkedinUrl:url,...(person.linkedin_url?{linkedin_url:url}:{}),linkedinProfileReview:null,linkedinIdentityEvidence:{url,name:matchedName,organization:clean(companyName),checkedAt:new Date().toISOString()}};
     });
   }
-  function canonicalDomain(value){
-    const url=normalizeUrl(value)||normalizeUrl(`https://${clean(value).replace(/^www\./i,"")}`);
+  const canonicalDomainText=remembered(text=>{
+    const url=normalizeUrl(text)||normalizeUrl(`https://${clean(text).replace(/^www\./i,"")}`);
     if(!url)return "";
     return new URL(url).hostname.toLowerCase().replace(/^www\./,"");
-  }
+  });
+  function canonicalDomain(value){return canonicalDomainText(String(value??""));}
   function companyIdentityDomain(value){return EvidencePolicy.companyDomain(value);}
   function isBlockedDomain(domain){
     const d=clean(domain).toLowerCase();
@@ -998,8 +1011,12 @@
   }
   function marketSearchNames(market){const rule=marketRule(market);return rule?rule.searchNames.join(" "):clean(market);}
   function evidenceTokens(value){return clean(value).normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];}
+  let lastEvidenceText={text:null,words:[]};
+  const evidenceTermTokens=remembered(evidenceTokens,2000,200);
   function evidenceContainsTerm(haystack,term){
-    const words=evidenceTokens(haystack);const wanted=evidenceTokens(term);
+    // One sentence is checked against many terms in a row: read its words once.
+    const text=String(haystack??""),words=text===lastEvidenceText.text?lastEvidenceText.words:evidenceTokens(text),wanted=evidenceTermTokens(String(term??""));
+    if(text!==lastEvidenceText.text)lastEvidenceText={text,words};
     if(!words.length||!wanted.length||wanted.length>words.length)return false;
     for(let start=0;start<=words.length-wanted.length;start++){
       if(wanted.every((word,index)=>words[start+index]===word))return true;
@@ -2745,6 +2762,18 @@
     const mask=surnameMask(pending.surnameMask),first=clean(pending.firstName||pending.name).split(/\s+/)[0].toLowerCase(),name=clean(full.publicName||full.name);
     return Boolean(mask&&first)&&hasFullBuyerName(name)&&name.toLowerCase().split(/\s+/)[0]===first&&matchesSurnameMask(name,mask);
   }
+  // A name read from a LinkedIn profile is sourced only while that profile is also the person's LinkedIn address.
+  // One profile has several spellings (www, dk., a language ending such as /en). Merging two copies took the name source from one and
+  // the address from the other; loading then found the name unsourced and cleared name, source and address
+  // (2 of 76 people, 24 Dec 2026). Two different profiles are never joined here.
+  // The address the user confirmed wins, then the one with a saved identity check, then the page that names them.
+  function alignLinkedInNameSource(person){
+    const source=normalizeLinkedInUrl(person.publicNameUrl),saved=normalizeLinkedInUrl(person.publicLinkedinUrl);
+    if(!source||!saved||source===saved||linkedInProfileKey(source)!==linkedInProfileKey(saved))return person;
+    const confirmed=normalizeLinkedInUrl(person.linkedinConfirmedUrl),checked=safeLinkedInIdentityEvidence(person.linkedinIdentityEvidence)?.url;
+    const profile=[confirmed,checked].find(url=>url&&[source,saved].includes(url))||source;
+    person.publicNameUrl=profile;person.publicLinkedinUrl=profile;return person;
+  }
   function mergeBuyerPoolRecord(old,person,idConflict=false){
     const url=normalizeLinkedInUrl(person.publicLinkedinUrl||person.linkedin_url);
     const sourceIds=[old.id,...(old.identitySourceIds||[]),person.id,...(person.identitySourceIds||[])].map(value=>clean(value)).filter(Boolean);
@@ -2774,6 +2803,7 @@
       if(clean(pick.publicName))next.publicName=pick.publicName;
       if(pick.identityEvidenceDate||next.identityEvidenceDate)next.identityEvidenceDate=pick.identityEvidenceDate;
     }
+    alignLinkedInNameSource(next);
     const previousProfileReview=safeLinkedInProfileReview(old.linkedinProfileReview),newProfileEvidence=safeLinkedInIdentityEvidence(person.linkedinIdentityEvidence);
     if(previousProfileReview&&!safeLinkedInProfileReview(next.linkedinProfileReview)&&!(newProfileEvidence&&Date.parse(newProfileEvidence.checkedAt)>Date.parse(previousProfileReview.checkedAt)&&newProfileEvidence.url===normalizeLinkedInUrl(next.publicLinkedinUrl||next.linkedin_url)))next.linkedinProfileReview=previousProfileReview;
     if(safeLinkedInProfileReview(next.linkedinProfileReview)){
@@ -5092,6 +5122,7 @@
         const sourced=(candidate.buyerDiscovery?.pool||[]).find(row=>row.id===person.id&&clean(row.publicName||row.name).toLowerCase()===clean(person.name).toLowerCase()&&hasAcceptedBuyerIdentitySource(row,candidate,row.publicNameUrl));
         if(sourced){person.publicName=clean(sourced.publicName||sourced.name);person.publicNameUrl=normalizeUrl(sourced.publicNameUrl);person.identityEvidenceDate=person.identityEvidenceDate||clean(sourced.identityEvidenceDate);}
       }
+      if(!hasAcceptedBuyerIdentitySource(person,candidate,person.publicNameUrl))alignLinkedInNameSource(person);
       const sourceIsResearch=hasAcceptedBuyerIdentitySource(person,candidate,person.publicNameUrl),sourceIsCompany=EvidencePolicy.firstParty(person.publicNameUrl,domain),sourceIsProfile=Boolean(person.publicLinkedinUrl)&&normalizeLinkedInUrl(person.publicNameUrl)===person.publicLinkedinUrl,sourceIsContact=attributedBusinessListing(person,domain)||Boolean(listedBuyerEmailSource(candidate,person))||attributedBusinessListing(person,domain,'phone');if((!sourceIsCompany&&!sourceIsProfile&&!sourceIsResearch&&!sourceIsContact)||!person.publicName.toLowerCase().startsWith(`${person.name.split(/\s+/)[0].toLowerCase()} `)){person.publicName='';person.publicNameUrl='';}if(!EvidencePolicy.firstParty(person.publicEmailUrl,domain)&&!sourceIsContact||!person.publicEmail.toLowerCase().endsWith(`@${domain}`)||!person.publicName){person.publicEmail='';person.publicEmailUrl='';}if(canonicalDomain(person.publicPhoneUrl)!==domain&&!attributedBusinessListing(person,domain,'phone')||!person.publicName){person.publicPhone='';person.publicPhoneUrl='';}if(!person.publicName)person.publicLinkedinUrl='';person.companyContactSource=validCompanyContactSource(person);}
     const publicContacts=dedupePublicContacts((Array.isArray(candidate.publicContacts)?candidate.publicContacts:[]).slice(0,8).map(row=>({kind:row?.kind==='email'?'email':'phone',value:clean(row?.value).slice(0,180),url:normalizeUrl(row?.url),status:'public_unverified'})).filter(row=>row.value&&canonicalDomain(row.url)===domain&&(row.kind!=='email'||row.value.toLowerCase().endsWith(`@${domain}`))));
     const rawResearch=candidate.publicResearch||{};
@@ -5117,7 +5148,7 @@
     })).filter(item=>item.url&&evidenceBelongsToCompany(item,candidate.company||displayFromDomain(domain),domain));
     const gaps=[...new Set((Array.isArray(candidate.qualificationGaps)?candidate.qualificationGaps:[]).map(clean).filter(Boolean))].slice(0,4);
     const people=(Array.isArray(candidate.people)?candidate.people:[]).filter(person=>!isNonPersonBuyerHeading(person?.publicName||person?.name)).slice(0,10).map(person=>({...safeBuyer(person,domain),emailResearch:safeEmailResearch(person?.emailResearch),linkedinConfirmedUrl:normalizeLinkedInUrl(person?.linkedinConfirmedUrl),linkedinConfirmedAt:clean(person?.linkedinConfirmedAt).slice(0,40),flowSelected:person?.flowSelected===true,kept:person?.kept===true,keptAt:clean(person?.keptAt).slice(0,40),id:clean(person?.id),name:clean(person?.name),title:clean(person?.title),seniority:clean(person?.seniority),organization:clean(person?.organization),city:clean(person?.city),country:clean(person?.country),linkedin_url:normalizeLinkedInUrl(person?.linkedin_url||person?.linkedin),publicName:clean(person?.publicName),publicNameUrl:normalizeUrl(person?.publicNameUrl),publicEmail:clean(person?.publicEmail),publicEmailUrl:normalizeUrl(person?.publicEmailUrl),publicPhone:validPublishedPhone(person?.publicPhone)?clean(person.publicPhone).slice(0,40):'',publicPhoneUrl:normalizeUrl(person?.publicPhoneUrl),publicLinkedinUrl:normalizeLinkedInUrl(person?.publicLinkedinUrl),hunterChecks:safeHunterChecks(person?.hunterChecks,domain),patternFindings:safePatternFindings(person?.patternFindings,domain),hunterFound:clean(person?.hunterFound).toLowerCase().endsWith(`@${domain}`)?clean(person.hunterFound).toLowerCase():'',flowConfirmEmail:person?.flowConfirmEmail===true||person?.autoConfirm===true,flowConfirmPhone:person?.flowConfirmPhone===true||person?.autoConfirm===true,flowEmailCompletedFor:clean(person?.flowEmailCompletedFor||person?.autoConfirmedFor).slice(0,160),flowPhoneCompletedFor:clean(person?.flowPhoneCompletedFor||person?.autoConfirmedFor).slice(0,160)}));
-    for(const person of people){restoreRegisteredBuyerIdentity(person,candidate);const sourceIsRegistry=hasRegisteredBuyerIdentitySource(person,candidate,person.publicNameUrl);const nameSourceIsCompany=EvidencePolicy.firstParty(person.publicNameUrl,domain);const nameSourceIsProfile=Boolean(person.publicLinkedinUrl)&&normalizeLinkedInUrl(person.publicNameUrl)===person.publicLinkedinUrl;const sourceIsContact=attributedBusinessListing(person,domain)||Boolean(listedBuyerEmailSource(candidate,person))||attributedBusinessListing(person,domain,'phone');if((!nameSourceIsCompany&&!nameSourceIsProfile&&!sourceIsContact&&!sourceIsRegistry)||!person.publicName.toLowerCase().startsWith(`${person.name.split(/\s+/)[0].toLowerCase()} `)){person.publicName="";person.publicNameUrl="";}if(!EvidencePolicy.firstParty(person.publicEmailUrl,domain)&&!sourceIsContact||!person.publicEmail.toLowerCase().endsWith(`@${domain}`)||!person.publicName){person.publicEmail="";person.publicEmailUrl="";}if(canonicalDomain(person.publicPhoneUrl)!==domain&&!attributedBusinessListing(person,domain,'phone')||!person.publicName){person.publicPhone="";person.publicPhoneUrl="";}if(!person.publicName)person.publicLinkedinUrl="";person.companyContactSource=validCompanyContactSource(person);}
+    for(const person of people){restoreRegisteredBuyerIdentity(person,candidate);alignLinkedInNameSource(person);const sourceIsRegistry=hasRegisteredBuyerIdentitySource(person,candidate,person.publicNameUrl);const nameSourceIsCompany=EvidencePolicy.firstParty(person.publicNameUrl,domain);const nameSourceIsProfile=Boolean(person.publicLinkedinUrl)&&normalizeLinkedInUrl(person.publicNameUrl)===person.publicLinkedinUrl;const sourceIsContact=attributedBusinessListing(person,domain)||Boolean(listedBuyerEmailSource(candidate,person))||attributedBusinessListing(person,domain,'phone');if((!nameSourceIsCompany&&!nameSourceIsProfile&&!sourceIsContact&&!sourceIsRegistry)||!person.publicName.toLowerCase().startsWith(`${person.name.split(/\s+/)[0].toLowerCase()} `)){person.publicName="";person.publicNameUrl="";}if(!EvidencePolicy.firstParty(person.publicEmailUrl,domain)&&!sourceIsContact||!person.publicEmail.toLowerCase().endsWith(`@${domain}`)||!person.publicName){person.publicEmail="";person.publicEmailUrl="";}if(canonicalDomain(person.publicPhoneUrl)!==domain&&!attributedBusinessListing(person,domain,'phone')||!person.publicName){person.publicPhone="";person.publicPhoneUrl="";}if(!person.publicName)person.publicLinkedinUrl="";person.companyContactSource=validCompanyContactSource(person);}
     const researchPriority=Number.isFinite(Number(candidate.researchPriority))?Number(candidate.researchPriority):((candidate.fitVerified===true?10:0)+(candidate.marketVerified===true?10:0)+evidenceScore({evidence})+timingScore({evidence}));
     const publicContacts=dedupePublicContacts((Array.isArray(candidate.publicContacts)?candidate.publicContacts:[]).slice(0,8).map(row=>({kind:row?.kind==="email"?"email":"phone",value:clean(row?.value).slice(0,180),url:normalizeUrl(row?.url),status:"public_unverified"})).filter(row=>row.value&&row.url&&canonicalDomain(row.url)===domain&&(row.kind!=="email"||row.value.toLowerCase().endsWith(`@${domain}`))));
     const rawResearch=candidate.publicResearch||{};
