@@ -201,6 +201,11 @@ const tradeInstructions=' A company in the same trade as the seller is not a com
 const registerInstructions=tradeInstructions+' Employee count and annual turnover are descriptive evidence only. Ignore all size and revenue preferences, limits and exclusions in profile or reference prose when planning, deciding eligibility, identifying gaps or scoring fit. A missing, unpublished or out-of-preference employee count or turnover is never a gap, never lowers fit and never rejects a company; mention it as reference only. Business registration and industry codes are checked separately.';
 const headcountReview=' Set headcountConfirmed:true only if the quoted employee count is current and explicitly refers to this legal entity. An unsupported figure has no effect on the decision.';
 const revenueInstructions=' If available, return headcount:{url,quote} for a current exact employee count with the company name on its own website. If available, return annualRevenue:{url,quote} with an exact statement of this legal entity’s actual full-year net revenue, company name, fiscal year, amount and currency from its own website. Omit projections, quarterly figures, group figures and other entities. If unavailable, omit the field and continue.';
+// What the workspace's earlier lists for the same market learned about its own searches (company-lists.js
+// priorListKnowledge). The planner sees which searches gave proven companies and which gave none; a planned search
+// that repeats one that gave none is dropped in code (newQueries), whatever the planner answers.
+const searchMemory=s=>s.searchMemory?{earlierSearches:{gaveProvenCompanies:s.searchMemory.gave||[],gaveNone:s.searchMemory.none||[]}}:{};
+const learnedPlanning=s=>s.searchMemory?' earlierSearches reports earlier lists of this workspace for the same market and profiles. Plan searches in the vein of those that gave proven companies, with other wording, sub-segments, regions or cities so they reach other companies. Do not plan a search like one that gave none.':'';
 const financialReview=' When the candidate carries revenueEvidence, set annualRevenueConfirmed:true only if the source establishes that exact annual turnover for this legal entity, period and original currency; check for forecasts, other entities and newer contradictory figures. If unsupported, omit the figure and assess the company on its other evidence.';
 // Only four industry lists are seeded. They go to the industries the selected profiles name first, not to the
 // lowest division codes: Ercon Denmark, 12 Dec 2026, profile "First priority: construction ... contractors" with 11
@@ -1026,7 +1031,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const plannedQueries=plan=>{
    const local=plan[localPlan];
    if(local){
-    const queries=newQueries(plan,s.queries);
+    const queries=newQueries(plan,[...s.queries,...(s.searchMemory?.none||[])]);
     if(queries.length){
      s.scoutFirstQueries=local.filter(item=>queries.includes(item.query));
      s.scoutStandardPending=true;
@@ -1044,7 +1049,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const recovery=s.scoutStandardPending===true;
    const seeds=industrySeeds(recovery);
    if(recovery)delete s.scoutStandardPending;
-   const unique=newQueries(plan,recovery?[...s.queries,...seeds]:s.queries);
+   const unique=newQueries(plan,[...(recovery?[...s.queries,...seeds]:s.queries),...(s.searchMemory?.none||[])]);
    // Scout's own queries are spent: the ordinary planner's queries run in full while the list is below target
    // (Edgars, 22 Dec 2026: Scout first, the ordinary route steps in when Scout runs dry). Denmark list 7a96f965
    // stopped at 21/30 with $2.57 unspent because this branch kept one query per round and none after recovery.
@@ -1368,7 +1373,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     const maxRounds=Math.max(10,Math.ceil(criteria.count/5));
     if((!criteria.runToTarget&&s.round>=maxRounds)||s.noProgressRounds>=3||s.seen.length>=4000){drained={end:'incomplete',code:'search_exhausted',phase:'exhausted',reason:'The search ran out of useful new queries below the target. Saved matches passed their checks; no weaker matches were added to fill the list.'};return;}
     try{
-     const prompt={stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,claimed,...review})=>review),round:s.round,instructions:profilePlanning+targetPlanning(criteria)};
+     const prompt={stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,...searchMemory(s),alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,claimed,...review})=>review),round:s.round,instructions:profilePlanning+targetPlanning(criteria)+learnedPlanning(s)};
      const plan=await laneOperation(me,'analysis','search plan',(signal,receipt)=>ask(prompt,signal,receipt,true)).catch(recoverInitialPlan);
      const queries=plannedQueries(plan);
      if(early&&queries.length)s.scoutRecoveryQueryIndex=s.queries.length;
@@ -1534,7 +1539,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      if(s.roundStart){s.noProgressRounds=(s.seen.length===s.roundStart.seen&&s.results.length===s.roundStart.matches)?(s.noProgressRounds||0)+1:0;s.roundStart=null;}
      const maxRounds=Math.max(10,Math.ceil(criteria.count/5));
      if((!criteria.runToTarget&&s.round>=maxRounds)||s.noProgressRounds>=3||s.seen.length>=4000){s.failureCode='search_exhausted';s.phase='exhausted';s.reason='The search ran out of useful new queries below the target. Saved matches passed their checks; no weaker matches were added to fill the list.';await checkpoint('incomplete');return [row.id];}
-     const plan=await generate({stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,claimed,...review})=>review),round:s.round,instructions:profilePolicy?profilePlanning+targetPlanning(criteria):'Return {queries:[strings]}. Plan at most eight distinct company searches for ONLY selected signals and target markets. For Lookalike, use selected reference source-backed operations, products and relevant purchasing applications; no unrelated hiring, investment or tender requirement. Reference countries are not target markets. Use local business language and English. Diversify relevant industry subsegments and official company sites, trade associations and specialist sources. Avoid previous queries and matched companies. Resolve the supplied evidence gaps where useful. Never invent company names. Empty queries only when no further useful research is justified.'}).catch(recoverInitialPlan);
+     const plan=await generate({stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,...searchMemory(s),alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,claimed,...review})=>review),round:s.round,instructions:profilePolicy?profilePlanning+targetPlanning(criteria)+learnedPlanning(s):'Return {queries:[strings]}. Plan at most eight distinct company searches for ONLY selected signals and target markets. For Lookalike, use selected reference source-backed operations, products and relevant purchasing applications; no unrelated hiring, investment or tender requirement. Reference countries are not target markets. Use local business language and English. Diversify relevant industry subsegments and official company sites, trade associations and specialist sources. Avoid previous queries and matched companies. Resolve the supplied evidence gaps where useful. Never invent company names. Empty queries only when no further useful research is justified.'}).catch(recoverInitialPlan);
      const queries=plannedQueries(plan);
      if(earlyRecovery&&queries.length)s.scoutRecoveryQueryIndex=s.queries.length;
      if(profilePolicy&&!s.round&&queries.length>1&&criteria.count>=queries.length)s.searchShares=Array(queries.length).fill(0);
