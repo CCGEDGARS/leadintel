@@ -16,7 +16,8 @@ import {providerCreditIssue} from './provider-credit-health.js';
 import {upsertCrmCompany} from './crm.js';
 import {namedCompanyExclusion} from './company-list-named-exclusions.js';
 import {marketSizeEstimate} from './market-size.js';
-import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap} from './company-market-map.js';
+import {scoutPublisher} from './scout-primary.js';
+import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,retryCandidates,restingRefusals} from './company-market-map.js';
 import {lookupCompanyFacts} from './company-registry.js';
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {governmentSources} from './government-sources.js';
@@ -51,7 +52,7 @@ function publicList(row,s){if(!row)return null;
  // A stopped list whose only hold was legacy pending reasoning shows as resumable, as the resume route treats it.
  let released=false;if(!active(row.status)&&s.failureCode==='scout_spend_unknown'){s={...s};settlePendingReasoning(s);released=!s.failureCode;}
  if(released)row={...row,last_error:row.last_error==='scout_spend_unknown'?'':row.last_error};
- const criteria=parse(row.input_json),hold=!active(row.status)&&scoutBillingHold(s);return {id:row.id,name:criteria.name,criteria,status:row.status,saved:Boolean(row.saved),revision:row.revision,results:criteria.kind==='search_snapshot'?M.inScoreOrder(s.results||[]):M.ranked(s.results||[]),progress:{...scoutRouteProgress(s),...(s.knownSkipped?.length?{knownLeftOut:s.knownSkipped.length}:{}),...(hold?{scoutHold:hold}:{}),registerEstimate:s.registerEstimate||null,reasoningSpend:s.reasoningSpend||null,runToTarget:!criteria.taskId&&Boolean(criteria.runToTarget),mainResearcher:s.mainResearcher||null,run:s.run||null,count:s.resultCount??s.results?.length??0,target:criteria.count,operations:s.operations||0,allowance:s.allowance||criteria.budget,checked:s.checked||0,reason:row.last_error==='storage_full'?'Workspace storage is full. Completed research is retained; free storage before resuming.':s.reason||'',phase:s.phase||'planning',nextAttemptAt:s.nextAttemptAt||0,pending:s.pendingCount??s.pending?.length??0,operationTotals:s.operationTotals||null,...(s.scoutFallback?{scoutFallback:s.scoutFallback}:{})},failureCode:s.failureCode||row.last_error||'',failureCause:s.failureCause&&s.failureCause.for===s.failureCode?{provider:s.failureCause.provider,kind:s.failureCause.kind,...(s.failureCause.status&&{status:s.failureCause.status}),...(s.failureCause.code&&{code:s.failureCause.code})}:null,receipts:s.receipts||[],incompleteChecks:(s.reviews||[]).filter(r=>r.status!=='resolved'),createdAt:row.created_at,updatedAt:row.updated_at};}
+ const criteria=parse(row.input_json),hold=!active(row.status)&&scoutBillingHold(s);return {id:row.id,name:criteria.name,criteria,status:row.status,saved:Boolean(row.saved),revision:row.revision,results:criteria.kind==='search_snapshot'?M.inScoreOrder(s.results||[]):M.ranked(s.results||[]),progress:{...scoutRouteProgress(s),...(s.restingSkipped?.length?{refusedLeftOut:s.restingSkipped.length}:{}),...(s.knownSkipped?.length?{knownLeftOut:s.knownSkipped.length}:{}),...(hold?{scoutHold:hold}:{}),registerEstimate:s.registerEstimate||null,reasoningSpend:s.reasoningSpend||null,runToTarget:!criteria.taskId&&Boolean(criteria.runToTarget),mainResearcher:s.mainResearcher||null,run:s.run||null,count:s.resultCount??s.results?.length??0,target:criteria.count,operations:s.operations||0,allowance:s.allowance||criteria.budget,checked:s.checked||0,reason:row.last_error==='storage_full'?'Workspace storage is full. Completed research is retained; free storage before resuming.':s.reason||'',phase:s.phase||'planning',nextAttemptAt:s.nextAttemptAt||0,pending:s.pendingCount??s.pending?.length??0,operationTotals:s.operationTotals||null,...(s.scoutFallback?{scoutFallback:s.scoutFallback}:{})},failureCode:s.failureCode||row.last_error||'',failureCause:s.failureCause&&s.failureCause.for===s.failureCode?{provider:s.failureCause.provider,kind:s.failureCause.kind,...(s.failureCause.status&&{status:s.failureCause.status}),...(s.failureCause.code&&{code:s.failureCause.code})}:null,receipts:s.receipts||[],incompleteChecks:(s.reviews||[]).filter(r=>r.status!=='resolved'),createdAt:row.created_at,updatedAt:row.updated_at};}
 async function loadEvidence(env,row,entries){
  const refs=entries.filter(r=>r.evidenceId);
  if(!refs.length)return entries;
@@ -135,7 +136,7 @@ async function access(request,env,workspaceId){const token=cookieValue(request,'
 export async function priorListKnowledge(env,workspaceId,criteria){
  const markets=new Set((criteria.markets||[]).map(m=>String(m).toLowerCase()));
  const rows=await sql(env,'SELECT input_json,state_json FROM company_lists WHERE workspace_id=? ORDER BY updated_at DESC LIMIT 20',workspaceId).all();
- const candidates=[],snapshotSeeds=[],seen=new Set(),exhausted=new Set(),known=new Set();
+ const candidates=[],snapshotSeeds=[],seen=new Set(),exhausted=new Set(),known=new Set(),searches=new Map();
  const profileIds=list=>new Set((list.profiles||[]).map(p=>p?.id).filter(Boolean)),wanted=profileIds(criteria);
  for(const r of rows.results||[]){
   let prior,st;try{prior=parse(r.input_json);st=parse(r.state_json);}catch{continue;}
@@ -162,6 +163,20 @@ export async function priorListKnowledge(env,workspaceId,criteria){
   // or grading it, and its places go to new companies. A list asked to include known companies, or one for other
   // profiles, starts from them as before.
   const earlier=profileIds(prior),same=!criteria.includeKnown&&(wanted.size?[...wanted].some(id=>earlier.has(id)):!earlier.size);
+  // What each first-round search of an earlier list for the same market and profiles gave (state.searchShares counts
+  // the kept companies per search). A zero only counts from a list that ended short of its target: in a list that
+  // filled up, the later searches show zero because their results were never read.
+  if(same&&Array.isArray(st.searchShares)){
+   const short=(st.results||[]).length<(Number(prior.count)||0);
+   st.searchShares.forEach((kept,i)=>{
+    const query=String(st.queries?.[i]||'').replace(/\s+/g,' ').trim().slice(0,200),key=query.toLowerCase();
+    // The list's own "largest <industry> companies" searches are not the planner's, and before 24 Dec 2026 their pages handed on no companies.
+    if(!query||i>=(st.queryIndex||0)||/^largest .+ companies in .+ list by number of employees$/i.test(query))return;
+    const row=searches.get(key)||{query,kept:0,empty:0};
+    if(kept>0)row.kept+=Number(kept)||0;else if(short)row.empty++;
+    searches.set(key,row);
+   });
+  }
   for(const match of st.results||[]){
    const url=M.url(match.website||(match.domain?'https://'+match.domain+'/':''));const d=M.domain(url);
    if(!url||!d||seen.has(d))continue;
@@ -170,7 +185,8 @@ export async function priorListKnowledge(env,workspaceId,criteria){
    seen.add(d);candidates.push({url,reused:true});
   }
  }
- return {candidates:[...candidates,...snapshotSeeds].filter(c=>!known.has(M.domain(c.url))).slice(0,30),exhaustedListPages:[...exhausted].slice(0,200),knownDomains:[...known]};
+ const ran=[...searches.values()],gave=ran.filter(r=>r.kept>0).sort((a,b)=>b.kept-a.kept).slice(0,8).map(r=>({query:r.query,companies:r.kept})),none=ran.filter(r=>!r.kept&&r.empty>0).slice(0,12).map(r=>r.query);
+ return {candidates:[...candidates,...snapshotSeeds].filter(c=>!known.has(M.domain(c.url))).slice(0,30),exhaustedListPages:[...exhausted].slice(0,200),knownDomains:[...known],...(gave.length||none.length?{searchMemory:{gave,none}}:{})};
 }
 export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  if(!trusted?.taskId)await allowFullResearch(env,workspaceId);
@@ -196,7 +212,18 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  const existing=await sql(env,"SELECT id FROM company_lists WHERE workspace_id=? AND status IN ('queued','running')",workspaceId).first();if(existing)throw fail('A company list is already building. Open it or pause it first.');
  if(trusted?.taskId&&!await sql(env,"SELECT id FROM copilot_research_tasks WHERE id=? AND workspace_id=? AND status='running'",trusted.taskId,workspaceId).first())throw fail('Task research authorization changed.',403);
  const reuse=await priorListKnowledge(env,workspaceId,criteria);
- const id=trusted?.id||crypto.randomUUID(),state={sizeEvidenceRecoveryApplied:true,registerRecoveryApplied:true,run:{startedAt:Date.now(),baseline:0,milestones:{}},phase:'planning',results:[],partial:{},queries:[],queryIndex:0,round:0,pending:reuse.candidates,seen:reuse.candidates.map(c=>c.url),...(reuse.knownDomains.length?{knownDomains:reuse.knownDomains}:{}),checked:0,operations:0,allowance:criteria.budget,receipts:reuse.candidates.length||reuse.exhaustedListPages.length||reuse.knownDomains.length?[{id:crypto.randomUUID(),provider:'leadintel',operation:'knowledge_reuse',status:'complete',target:reuse.candidates.length+' earlier matches queued first, '+(reuse.knownDomains.length?reuse.knownDomains.length+' companies already in earlier lists are not checked again, ':'')+reuse.exhaustedListPages.length+' fruitless list pages skipped',at:new Date().toISOString()}]:[],...(reuse.exhaustedListPages.length?{knownListPages:reuse.exhaustedListPages}:{}),reason:'Preparing the selected criteria'};
+ // Before any new search a list reads what earlier lists already paid to find: companies refused over the proof or
+ // an unread page (one second try) and sites a search found that no list read (company-market-map.js
+ // retryCandidates). A company refused again on its second try rests: it is not read for 30 days.
+ // Not for a task's list, and not for one asked to re-grade known companies.
+ if(!trusted?.taskId&&!criteria.includeKnown){
+  const taken=new Set([...reuse.candidates.map(c=>M.domain(c.url)),...reuse.knownDomains]);
+  const again=(await retryCandidates(env,workspaceId,criteria,{limit:Math.min(120,Math.max(20,(Number(criteria.count)||30)*4)),ownSite:scoutPublisher})).filter(url=>!taken.has(M.domain(url)));
+  if(again.length){reuse.candidates=[...again.map(url=>({url,secondTry:true})),...reuse.candidates];reuse.secondTries=again.length;}
+  const queued=new Set(reuse.candidates.map(c=>M.domain(c.url)));
+  reuse.resting=(await restingRefusals(env,workspaceId,criteria)).filter(d=>!queued.has(d)&&!reuse.knownDomains.includes(d));
+ }
+ const id=trusted?.id||crypto.randomUUID(),state={sizeEvidenceRecoveryApplied:true,registerRecoveryApplied:true,run:{startedAt:Date.now(),baseline:0,milestones:{}},phase:'planning',results:[],partial:{},queries:[],queryIndex:0,round:0,pending:reuse.candidates,seen:reuse.candidates.map(c=>c.url),...(reuse.knownDomains.length?{knownDomains:reuse.knownDomains}:{}),...(reuse.resting?.length?{restingDomains:reuse.resting}:{}),...(reuse.searchMemory?{searchMemory:reuse.searchMemory}:{}),checked:0,operations:0,allowance:criteria.budget,receipts:reuse.candidates.length||reuse.exhaustedListPages.length||reuse.knownDomains.length?[{id:crypto.randomUUID(),provider:'leadintel',operation:'knowledge_reuse',status:'complete',target:reuse.candidates.length+' earlier matches queued first, '+(reuse.knownDomains.length?reuse.knownDomains.length+' companies already in earlier lists are not checked again, ':'')+reuse.exhaustedListPages.length+' fruitless list pages skipped',at:new Date().toISOString()}]:[],...(reuse.exhaustedListPages.length?{knownListPages:reuse.exhaustedListPages}:{}),reason:'Preparing the selected criteria'};
  await sql(env,`INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,input_json,state_json) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.user_id=? AND m.workspace_id=? AND m.role IN ('owner','researcher','sales'))`,id,workspaceId,user.id,user.hash,JSON.stringify(criteria),JSON.stringify(state),user.hash,user.id,workspaceId).run();
  const saved=await readCompanyList(env,workspaceId,id);if(!saved)throw fail('Research authorization changed.',403);return saved;
 }

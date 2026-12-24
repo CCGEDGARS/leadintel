@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
-import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,marketMapSummary,retryWorthy,proofParts,recheckProof,marketMapPage} from '../src/company-market-map.js';
+import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,marketMapSummary,retryWorthy,proofParts,recheckProof,marketMapPage,retryCandidates,restingRefusals,countryDomain} from '../src/company-market-map.js';
 import app from '../src/app.js';
 import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 
@@ -172,9 +172,17 @@ test('the recheck call fills the map from saved lists, rechecks a few kept compa
 test('the ranked view gives companies at or above the chosen score first, then the rest, ten at a time',async t=>{
  const f=await fixture(t);
  const results=Array.from({length:14},(_,i)=>({domain:`firm${String(i).padStart(2,'0')}.example`,company:'Firm '+i,score:60+i*2,checkedAt:'2026-12-20T10:00:00Z'}));
- insertList(f,criteria,state({results,seen:['https://seen.example/'],reviews:[{url:'https://again.example/',company:'Again',check:'identity_not_named',at:'2026-12-20T10:00:00Z'},{url:'https://no.example/',company:'No',check:'commercial_not_supported',at:'2026-12-20T10:00:00Z'}]}),'2026-12-20 10:00:00');
+ const rankedList=insertList(f,criteria,state({results,seen:['https://seen.example/'],reviews:[{url:'https://again.example/',company:'Again',check:'identity_not_named',at:'2026-12-20T10:00:00Z'},{url:'https://no.example/',company:'No',check:'commercial_not_supported',at:'2026-12-20T10:00:00Z'}]}),'2026-12-20 10:00:00');
  await backfillMarketMap(f.env,workspaceId);
+ // The reason to contact comes from the saved proof of the company, never from anywhere else.
+ const proofOf=(domain,value)=>f.DB.raw.prepare('INSERT INTO company_list_evidence(workspace_id,list_id,domain,evidence_id,result_json) VALUES(?,?,?,?,?)').run(workspaceId,rankedList,domain,'e-'+domain,JSON.stringify(value));
+ proofOf('firm13.example',{checkedAt:'2026-12-20T10:00:00Z',commercialFit:{url:'https://firm13.example/om',quote:'Vi  bygger\nstålhaller.',reason:'Hall builder.'},
+  signalMatches:[{name:'Weak',quote:'Old news.',url:'https://firm13.example/a',score:10},{name:'New project',quote:'Ny hal i maj.',url:'https://firm13.example/nyt',date:'01-12-2026',score:41},{name:'No page',quote:'x',url:'',score:99}]});
+ proofOf('firm12.example',{checkedAt:'2026-12-20T10:00:00Z',commercialFit:{url:'javascript:alert(1)',quote:'Bad link.'}});
  const first=await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:80,profiles:'icp-core+icp-trigger-led'});
+ assert.deepEqual(first.companies[0].why,{quote:'Vi bygger stålhaller.',url:'https://firm13.example/om',note:'Hall builder.'});
+ assert.deepEqual(first.companies[0].signal,{name:'New project',quote:'Ny hal i maj.',url:'https://firm13.example/nyt',date:'01-12-2026'},'the strongest signal that has a quote and a page');
+ assert.deepEqual([first.companies[1].why,first.companies[1].signal,first.companies[2].why],[undefined,undefined,undefined],'no proof with a real page, no reason');
  assert.deepEqual(first.totals,{atOrAbove:4,below:10,retry:1,refused:1,unchecked:1});
  assert.deepEqual(first.companies.map(c=>c.score),[86,84,82,80,78,76,74,72,70,68]);
  assert.deepEqual(first.companies.map(c=>c.meetsScore),[true,true,true,true,false,false,false,false,false,false]);
@@ -200,4 +208,57 @@ test('a keep without its own time is as new as its list, so an older refusal doe
  assert.equal(strongerRow(keep,old[0]).state,'graded','whichever list is read first');
  const newerRefusal={...old[0],at:'2026-12-24T08:00:00.000Z'};
  assert.equal(strongerRow(keep,newerRefusal).state,'refused','a newer refusal about the company itself still replaces the keep');
+});
+
+// 24 Dec 2026, edgars-latvia: 418 Danish companies stood refused over the proof or an unread page, most read before
+// the reader was repaired, and every new list searched the web again instead of going back to them.
+test('a new list first gives refused companies one second try: proof and page refusals only, once each',async t=>{
+ const f=await fixture(t);
+ const at=n=>`2026-12-1${n}T10:00:00Z`;
+ await recordMarketMap(f.env,workspaceId,'l1',criteria,state({seen:['https://seen-only.example/'],
+  results:[{domain:'kept.example',company:'Kept A/S',score:84,checkedAt:at(2)}],
+  reviews:[
+   {url:'https://named.example/om',company:'Named A/S',status:'needs_evidence',check:'identity_quote_not_on_page',at:at(2)},
+   {url:'https://nameless.example/',status:'needs_evidence',check:'company_or_website_missing',at:at(3)},
+   {url:'https://wrong-kind.example/',company:'Wrong ApS',status:'needs_evidence',check:'commercial_not_supported',at:at(3)},
+   {url:'https://portal.example/list',status:'needs_evidence',check:'company_or_website_missing',at:at(4)}]}));
+ const ownSite=url=>!/portal/.test(url);
+ assert.deepEqual(['Denmark','germany','United Kingdom','Atlantis'].map(countryDomain),['dk','de','uk','']);
+ assert.deepEqual(await retryCandidates(f.env,workspaceId,{markets:['Sweden']},{ownSite}),[],'another country has none');
+ assert.deepEqual(await retryCandidates(f.env,workspaceId,{markets:['Denmark','Sweden']},{ownSite}),[],'a list for several countries takes none');
+ const now='2026-12-20T10:00:00.000Z',later='2026-12-21T10:00:00.000Z';
+ assert.deepEqual(await retryCandidates(f.env,workspaceId,criteria,{ownSite,now}),['https://named.example/','https://seen-only.example/','https://nameless.example/'],
+  'the company named in its refusal first, then a site a search found that no list read; no kept or wrong-kind company, and no page that is not a company site');
+ assert.deepEqual(await restingRefusals(f.env,workspaceId,criteria,{now}),[],'nothing rests before a second refusal');
+ assert.deepEqual(await retryCandidates(f.env,workspaceId,criteria,{ownSite,now:later}),['https://named.example/','https://seen-only.example/','https://nameless.example/'],
+  'a company the list never reached is still in line for the next one');
+ await recordMarketMap(f.env,workspaceId,'l2',criteria,state({reviews:[{url:'https://nameless.example/',status:'needs_evidence',check:'company_or_website_missing',at:'2026-12-22T10:00:00Z'},
+  {url:'https://seen-only.example/',status:'needs_evidence',check:'identity_not_named',at:'2026-12-22T10:00:00Z'}]}));
+ const after='2026-12-23T10:00:00.000Z';
+ assert.deepEqual(await retryCandidates(f.env,workspaceId,criteria,{ownSite,now:after}),['https://named.example/','https://seen-only.example/'],
+  'refused again on its second try, a company is not handed out a third time; one refused for the first time is');
+ assert.deepEqual(await restingRefusals(f.env,workspaceId,criteria,{now:after}),['nameless.example'],'and a new list does not read it');
+ assert.deepEqual(await restingRefusals(f.env,workspaceId,{markets:['Sweden']},{now:after}),[],'another country is not touched');
+ assert.deepEqual(await restingRefusals(f.env,workspaceId,criteria,{now:'2027-01-25T10:00:00.000Z'}),[],'after 30 days it no longer rests');
+ assert.ok((await retryCandidates(f.env,workspaceId,criteria,{ownSite,now:'2027-01-25T10:00:00.000Z'})).includes('https://nameless.example/'),'and gets one more try');
+ await recordMarketMap(f.env,workspaceId,'l3',criteria,state({results:[{domain:'named.example',company:'Named A/S',score:83,checkedAt:'2026-12-23T12:00:00Z'}]}));
+ const by=Object.fromEntries(mapRows(f).map(r=>[r.domain,r]));
+ assert.equal(by['named.example'].state,'graded','a second try that passes is a kept company');
+ assert.equal(by['portal.example'].state,'refused');
+});
+
+// 24 Dec 2026, edgars-latvia: a paid Danish list spent 85 of its 149 checks on 32 sites that earlier lists had
+// already refused (one lead database had been read by nine lists). A later list that finds a refused site again by
+// itself and refuses it again has given it its second try.
+test('a site that two lists refused rests for 30 days; refusals copied from old lists do not count as a second try',async t=>{
+ const f=await fixture(t);
+ const refusal=(url,at)=>state({reviews:[{url,status:'needs_evidence',check:'company_or_website_missing',at}]});
+ await recordMarketMap(f.env,workspaceId,'a',criteria,refusal('https://database.example/dk','2026-12-12T10:00:00Z'));
+ await recordMarketMap(f.env,workspaceId,'a',criteria,refusal('https://database.example/dk','2026-12-12T11:00:00Z'));
+ assert.deepEqual(await restingRefusals(f.env,workspaceId,criteria,{now:'2026-12-13T10:00:00.000Z'}),[],'the same list twice is one try');
+ await recordMarketMap(f.env,workspaceId,'b',criteria,refusal('https://database.example/firms','2026-12-13T10:00:00Z'),{history:true});
+ assert.deepEqual(await restingRefusals(f.env,workspaceId,criteria,{now:'2026-12-14T10:00:00.000Z'}),[],'an old list copied into the map is not a second try');
+ await recordMarketMap(f.env,workspaceId,'c',criteria,refusal('https://database.example/firms','2026-12-24T10:00:00Z'));
+ assert.deepEqual(await restingRefusals(f.env,workspaceId,criteria,{now:'2026-12-25T10:00:00.000Z'}),['database.example']);
+ assert.deepEqual(await retryCandidates(f.env,workspaceId,criteria,{now:'2026-12-25T10:00:00.000Z'}),[]);
 });
