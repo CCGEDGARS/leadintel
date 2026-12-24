@@ -294,6 +294,41 @@ test('a company graded under the list minimum is a checked company with a score,
  assert.deepEqual(await retryCandidates(f.env,workspaceId,criteria,{}),[],'and it is not queued as a refused company');
 });
 
+// Owner, 23 Dec 2026: "first all the companies 80/100 then all the others with lower score based on selected triggers".
+// On 24 Dec 2026 no company under the minimum had any saved proof or buying signal, so there was nothing to order by.
+test('under the chosen score, companies with the selected buying signals come first and say why',async t=>{
+ const f=await fixture(t);
+ const under=(name,score,signals)=>({url:`https://${name}.example/`,company:name,status:'rejected',reason:`Reviewed score ${score} is below the required 80.`,at:'2026-12-24T09:00:00Z',
+  ...(signals?{proof:{fit:{quote:name+' builds halls.',url:`https://${name}.example/om`,reason:'Hall builder.'},signals}}:{})});
+ const signal=(id,score,domain)=>({id,name:id,score,quote:'New '+id+' in May.',url:`https://${domain}.example/nyt`,date:'2026-12-01'});
+ await recordMarketMap(f.env,workspaceId,'l1',criteria,state({
+  results:[{domain:'top.example',company:'top',score:90,checkedAt:'2026-12-24T09:00:00Z'},{domain:'kept.example',company:'kept',score:82,checkedAt:'2026-12-24T09:00:00Z',signals:[{id:'hiring',score:90}]},
+   {domain:'older.example',company:'older',score:66,checkedAt:'2026-12-24T09:00:00Z',signalMatches:[{signalId:'hiring',score:30}]}],
+  reviews:[under('plain',79),under('strong',62,[signal('hiring',80,'strong'),signal('other',95,'strong')]),under('weak',70,[signal('hiring',20,'weak')]),under('unasked',75,[signal('other',95,'unasked')])]}));
+ const names=async signals=>(await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:80,signals})).companies.map(c=>c.company);
+ assert.deepEqual(await names(undefined),['top','kept','plain','unasked','weak','older','strong'],'without selected signals the score decides, as before');
+ assert.deepEqual(await names(['hiring']),['top','kept','strong','older','weak','plain','unasked'],'at or above the score nothing moves');
+ assert.deepEqual(await names(["x') OR 1=1 --"]),['top','kept','plain','unasked','weak','older','strong']);
+ const page=await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:80,signals:['hiring']}),by=Object.fromEntries(page.companies.map(c=>[c.company,c]));
+ assert.deepEqual(by.strong.why,{quote:'strong builds halls.',url:'https://strong.example/om',note:'Hall builder.'});
+ assert.equal(by.strong.signal.name,'hiring','the selected signal is shown, not a stronger one nobody asked for');
+ assert.deepEqual([by.strong.proofKept,by.plain.proofKept,by.plain.why],[true,false,undefined]);
+ const r=await app.fetch(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams([['workspace_id',workspaceId],['market_map','Denmark'],['page','0'],['minimum_score','80'],['signal','hiring']]),{headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN}}),f.env,{waitUntil(){}});
+ assert.equal((await r.json()).marketMapPage.companies[2].company,'strong','the route passes the selected signals on');
+});
+
+test('a page left unread because the backup reader had no credits keeps its second try, once',async t=>{
+ const f=await fixture(t),domain='closed-page.example';
+ const refusal=(at,extra={})=>state({reviews:[{url:`https://${domain}/`,company:'Closed Page',status:'needs_evidence',check:'unreadable_page',reason:'The page could not be read.',at,...extra}]});
+ const offered=now=>retryCandidates(f.env,workspaceId,criteria,{now});
+ await recordMarketMap(f.env,workspaceId,'l1',criteria,refusal('2026-12-20T09:00:00.000Z'));
+ assert.deepEqual(await offered('2026-12-21T09:00:00.000Z'),[`https://${domain}/`]);
+ await recordMarketMap(f.env,workspaceId,'l2',criteria,refusal('2026-12-21T09:05:00.000Z',{backupReader:'no_credits'}));
+ assert.deepEqual(await offered('2026-12-22T09:00:00.000Z'),[`https://${domain}/`],'it was not really read, so it is offered again');
+ await recordMarketMap(f.env,workspaceId,'l3',criteria,refusal('2026-12-22T09:05:00.000Z',{backupReader:'no_credits'}));
+ assert.deepEqual(await offered('2026-12-23T09:00:00.000Z'),[],'the second time it rests like any other');
+});
+
 // Lists before 24 Dec 2026 kept three Danish companies twice, each under two web addresses with one register entry.
 test('a company saved under two web addresses is shown and counted once; another company with the same number stays',async t=>{
  const f=await fixture(t),row=(domain,company,score,registerKey)=>({domain,company,score,checkedAt:'2026-12-22T10:00:00Z',...(registerKey?{registerKey}:{})});

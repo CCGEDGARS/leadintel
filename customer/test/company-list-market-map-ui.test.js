@@ -11,7 +11,7 @@ const T=require('../target-criteria.js');
 
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const options=M.options({targetMarkets:['Denmark'],answers:{ideal_customer:'Manufacturers'},market:{icps:[{id:'core',type:'core',active:true}],signals:[]}});
-function setup(t,respond){
+function setup(t,respond,choices=options){
  const dom=new JSDOM('<main id="step-5"><section class="discovery-panel"><div id="company-search-context"></div></section></main>',{runScripts:'outside-only',url:'https://app.example/'}),w=dom.window;
  t.after(()=>w.close());
  w.LeadIntelCompanyLists=M;w.LeadIntelTargetCriteria=T;w.AbortSignal=AbortSignal;
@@ -23,7 +23,7 @@ function setup(t,respond){
  w.fetch=async(url,request)=>{
   const params=new URL(url).searchParams,body=request?.body&&JSON.parse(request.body);
   if(body?.task)return {ok:false,json:async()=>({error:'Workspace AI unavailable'})};
-  const result=params.has('options')?{options}:await respond(params,body);
+  const result=params.has('options')?{options:choices}:await respond(params,body);
   return {ok:!result.error,json:async()=>result};
  };
  w.eval(fs.readFileSync(path.join(__dirname,'../company-lists-ui.js'),'utf8'));
@@ -83,4 +83,18 @@ test('nothing is shown for a country with no checked companies, and a company na
  const box=h.find('#cl-market-map');
  assert.equal(box.hidden,false);assert.equal(box.querySelector('img'),null);
  assert.match(box.querySelector('.cl-market-map-summary').textContent,/1 company at 70 of 100 or above, 0 below\. A new list/);
+});
+
+test('the selected buying signals are sent along, and a company under the score shows the proof it was kept with',async t=>{
+ const asked=[],withSignals=M.options({targetMarkets:['Denmark'],answers:{ideal_customer:'Manufacturers'},market:{icps:[{id:'core',type:'core',active:true}],signals:[{id:'tender',name:'Tender',active:true},{id:'hall',name:'New hall',active:true}]}});
+ const h=setup(t,params=>{if(!params.has('market_map'))return {};asked.push(params.getAll('signal'));
+  return {marketMapPage:{market:'denmark',minimumScore:80,offset:0,next:null,totals:{atOrAbove:1,below:1,retry:0,refused:0,unchecked:0},companies:[company(1,88),company(2,71,{proofKept:true,measuredAgainst:80,why:{quote:'We build halls.',url:'https://firm2.example/om'},signal:{name:'New hall',quote:'Starts in May.',url:'https://firm2.example/nyt'}})]}};},withSignals);
+ await h.click('new');await h.flush();
+ assert.deepEqual(asked.at(-1),[],'profiles only: no signal decides the order');
+ const mode=h.find('#company-list-form [name="signalMode"]');mode.value='boost';mode.dispatchEvent(new h.w.Event('change',{bubbles:true}));await h.flush();
+ assert.deepEqual(asked.at(-1),['tender','hall']);
+ const box=h.find('#cl-market-map'),row=box.querySelectorAll('li')[1];
+ assert.match(box.querySelector('.cl-market-map-summary').textContent,/Below that, companies with your selected buying signals come first\./);
+ assert.match(row.querySelector('.cl-market-map-proof').textContent,/scored under the 80 asked then · not reread since$/);
+ assert.equal(row.querySelectorAll('.cl-market-map-why').length,2);
 });
