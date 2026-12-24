@@ -269,6 +269,11 @@ Rule: a fallback is counted by how often it succeeds, not by being configured. W
 
 The reopen read of a finished Find buyers run is always flagged `retainedEvidenceRecovered`. The 15 December skip treated the flag as "the result changed", and its tests never sent the flag, so every load merged every finished run and saved 6 MB of Companies. "Build company list" then waited 25 to 40 seconds for a save it does not depend on. A restored run is now recognised by a key of its content, and the form waits only for an unsaved Profile or Strategy. A test fixture must carry every field the real route sends. [Measurements and tests](project-state/2026-11-18-navigation-save-activation.md).
 
+## 2026-12-24 · German firms refused at the proof step: two legal forms, and a postal address lost to the page cut
+
+40 German contractors never used for tuning, home and legal pages saved and replayed. `LEGAL_FORM` removed one trailing form, so "Muster GmbH & Co. KG" stayed "Muster GmbH & Co." and a true quote saying "Muster" was refused as `identity_not_named`: 9 of 36 firms, 0 after. A website name that prints the form (muster-gmbh.de) did not count as the company's name either. On long home pages, picture addresses and link tooltips took half of the 16,000 characters read; 6 of 28 pages that print a postal address lost it to the cut, 0 after.
+
+Rule: a legal form is a phrase, not one word; test the name check with every compound form of a market before its first list. A character limit is spent on words first: drop picture addresses and tooltips before cutting.
 ## 2026-12-24 · Outside Denmark a good company was refused because no register could confirm its industry
 
 A list with industries accepts a company when the business register or a quote on its own website confirms the industry. The application reads a register for Denmark only. The quote was an optional extra of the assessment: 63 of 164 kept Danish companies had one (seven lists, 13 to 24 December), the register confirmed the rest. In Germany, and in every other country, about six of ten good companies would have been refused with "Industry not checked without a register entry"; on 24 December the Danish register was silent for three minutes and showed it: 4 kept without it, 17 refused.
