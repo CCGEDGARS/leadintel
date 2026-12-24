@@ -2782,14 +2782,24 @@
     const [[name,urls]]=[...found.entries()];
     return {name,sources:urls.slice(0,3)};
   }
+  // The titles to look for when a directory gives a purchaser only as a first name. The directory writes English ("Buyer",
+  // or "Shopping" for the German "Einkauf"), the person's own profile and the company's page write the country's word.
+  const PURCHASING_WORDS=[[/^(?:Germany|Deutschland|DE|Austria|Österreich|AT|Switzerland|Schweiz|CH)$/i,['Einkauf','Einkäufer','Leiter Einkauf']],[/^(?:Netherlands|Nederland|NL)$/i,['Inkoop','Inkoper']],[/^(?:Finland|Suomi|FI)$/i,['Hankinta','Ostaja']]];
+  function directoryTitleAliases(title='',market=''){
+    const aliases=localBuyerRoleAliases(title,market);
+    if(!namesPurchasing({title}))return aliases;
+    const local=PURCHASING_WORDS.find(([country])=>country.test(clean(market)))?.[1]||[];
+    return [...new Set([...aliases,...localBuyerRoleAliases('Purchasing',market),...local])].filter(alias=>!/^shopping$/i.test(alias));
+  }
   async function resolvePendingBuyerIdentities(people=[],sourceRows=[],candidate={},profile={},search){
     const pending=people.filter(person=>person.identityStatus==='pending').slice(0,10),decisions=[],issues=[];
     // Bounded pairs of names; each name gets a profile and an open-web check.
     for(let offset=0;offset<pending.length;offset+=2){
       const outcomes=await Promise.all(pending.slice(offset,offset+2).map(async person=>{
-        const first=clean(person.firstName||person.name).split(/\s+/)[0],role=clean(person.title);
-        const titles=localBuyerRoleAliases(role,candidate.market).map(alias=>'"'+alias+'"').join(' OR ');
-        const query='"'+first+'" "'+clean(candidate.company)+'" ('+titles+')';
+        const first=clean(person.firstName||person.name).split(/\s+/)[0],role=clean(person.title),hintTitles=directoryTitleAliases(role,candidate.market);
+        const titles=hintTitles.map(alias=>'"'+alias+'"').join(' OR ');
+        // Profiles leave out "GmbH & Co. KG", so the exact phrase is searched without it.
+        const query='"'+first+'" "'+withoutGermanForm(candidate.company)+'" ('+titles+')';
         const searches=await Promise.allSettled([search('site:linkedin.com/in/ '+query),search(query)]);
         const failures=searches.filter(row=>row.status==='rejected');
         const aborted=failures.find(row=>row.reason?.name==='AbortError'&&row.reason?.code!=='BUYER_REQUEST_TIMEOUT');if(aborted)throw aborted.reason;
@@ -2806,11 +2816,21 @@
           const text=publicPageText(row),index=text.toLowerCase().indexOf(detail.publicName.toLowerCase());
           if(index<0)continue;
           const nearby=text.slice(Math.max(0,index-90),index+detail.publicName.length+130);
-          const actualRole=localBuyerRoleAliases(role,candidate.market).find(alias=>nearby.toLowerCase().includes(alias.toLowerCase()));
+          const actualRole=hintTitles.find(alias=>nearby.toLowerCase().includes(alias.toLowerCase()));
           if(!actualRole||/\b(former|formerly|previous|past|tidigare|worked at)\b/i.test(nearby))continue;
           official.push({url,title:detail.publicName+' | '+actualRole+' | '+candidate.company,description:nearby});
         }
-        const trace=tracePublicBuyers([...rows,...official],candidate.company,{...profile,decisionMakers:role});
+        const wanted={...profile,decisionMakers:hintTitles.length>1?[role,...hintTitles.filter(title=>title!==role)].join('; '):role};
+        const german=germanCompany(candidate.company,candidate.domain),trace=tracePublicBuyers([...rows,...official],candidate.company,wanted);
+        // The same results read again under the employer name the directory keeps for this domain, and under the
+        // company's name without its German legal form: profiles write "Musterbau", never "Musterbau GmbH & Co. KG".
+        const directoryEmployer=directoryEmployerMatches(person.directoryEmployer,candidate)?clean(person.directoryEmployer):'';
+        const employers=[...new Set([directoryEmployer,withoutGermanForm(candidate.company),withoutGermanForm(directoryEmployer)])].filter(name=>name&&name!==clean(candidate.company));
+        for(const employer of employers){
+          const known=new Set(trace.people.map(item=>item.publicNameUrl)),tail=' bei '+employer.toLowerCase();
+          for(const item of tracePublicBuyers(rows,employer,{...wanted,germanCompany:german}).people)if(!known.has(item.publicNameUrl))
+            trace.people.push({...item,title:item.title.toLowerCase().endsWith(tail)?clean(item.title.slice(0,-tail.length)):item.title,organization:clean(candidate.company)});
+        }
         const untitled=new Set(untitledCardMatches(rows,person,candidate));
         const fitting=[...rosterMatches(rows,person,candidate),...untitled,...trace.people].filter(item=>foldName(clean(item.name).split(/\s+/)[0])===foldName(first)&&matchesSurnameMask(item.name,surnameMask(person.surnameMask))&&matchesSurnameInitial(item.name,/^\p{L}$/u.test(person.surnameInitial||'')?person.surnameInitial.toLowerCase():''));
         // Several profiles can fit one letter. The company's own staff page decides when it prints exactly one fitting
@@ -4219,8 +4239,8 @@
   function companyNameMatches(actual,expected){
     const sourceForm=companyLegalForm(actual),expectedForm=companyLegalForm(expected);
     if(sourceForm&&expectedForm&&sourceForm!==expectedForm)return false;
-    if((sourceForm||expectedForm)&&/\bgroup\b/i.test(actual)!==/\bgroup\b/i.test(expected))return false;
-    const normalize=value=>clean(value).toLowerCase().replace(/\s+(?:a\/s|aps)\.?$/i,'').replace(/\b(?:ab|aktiebolag|inc|ltd|limited|plc|group)\b/g,' ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+    if((sourceForm||expectedForm)&&COMPANY_GROUP.test(actual)!==COMPANY_GROUP.test(expected))return false;
+    const normalize=value=>clean(value).toLowerCase().replace(/\s+(?:a\/s|aps)\.?$/i,'').replace(/\b(?:ab|aktiebolag|inc|ltd|limited|plc|group|(?:firmen|unternehmens)?gruppe)\b/g,' ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
     const a=normalize(actual),e=normalize(expected);return Boolean(a&&e&&(a===e));
   }
   // The registered domain is the second identity anchor for employers. A company label truncated by a
@@ -4238,11 +4258,37 @@
     const brand=domainBrand(domain),squashed=squashCompanyName(name);
     return Boolean(brand&&squashed&&brand.length>=4&&squashed===brand);
   }
-  const LEGAL_FORMS='aps|a\\/s|i\\/s|k\\/s|p\\/s|ivs|ab|as|asa|oy|oyj|gmbh|ltd|llc|inc|plc|sia|uab|oü';
+  // German, Austrian and Swiss forms, the compound ones first: "GmbH & Co. KG" is one form, not a GmbH and not a KG.
+  // Without them "Leiter Einkauf bei Musterbau AG" was no evidence for "Musterbau" (24 Dec 2026).
+  const GERMAN_LEGAL_FORMS='(?:gmbh|ag|se|ug)\\s*&\\s*co\\.?\\s*(?:kgaa|kg|ohg)|gmbh|kgaa|ag|se|kg|ohg|ug';
+  const LEGAL_FORMS='aps|a\\/s|i\\/s|k\\/s|p\\/s|ivs|ab|as|asa|oy|oyj|ltd|llc|inc|plc|sia|uab|oü|'+GERMAN_LEGAL_FORMS;
+  const GERMAN_FORM_END=new RegExp('\\s+(?:'+GERMAN_LEGAL_FORMS+')[.\\s]*$','iu');
+  // A search result cuts a long title inside the form: "Musterbau GmbH ..." does not say which form it was.
+  const GERMAN_FORM_CUT=/\s+(?:gmbh|ag|se|ug)(?:\s*&(?:\s*co\.?)?)?\s*(?:\.{3}|…)\s*$/iu;
+  const COMPANY_GROUP=/\b(?:group|(?:firmen|unternehmens)?gruppe)\b/i;
+  function withoutGermanForm(name){return clean(name).replace(GERMAN_FORM_CUT,'').replace(GERMAN_FORM_END,'')||clean(name);}
   function companyLegalForm(name){
+    if(GERMAN_FORM_CUT.test(clean(name)))return '';
     const match=clean(name).toLowerCase().replace(/[.\s]+$/u,'').match(new RegExp('(?:^|\\s)('+LEGAL_FORMS+')$','u'));
-    return match?match[1]:'';
+    return match?match[1].replace(/\s*&\s*co\.?\s*/,' & co '):'';
   }
+  // The employer of a German company with and without its legal form. Only for a company that is itself German (its name
+  // or its domain says so): for a group from another country "Example GmbH" is the German subsidiary, another entity.
+  // Two different stated forms stay two entities.
+  function germanCompany(company,domain=''){return GERMAN_FORM_END.test(clean(company))||/\.(?:de|at|ch)$/i.test(companyIdentityDomain(domain)||'');}
+  function sameGermanEmployer(actual,expected){
+    const stated=companyLegalForm(actual),own=companyLegalForm(expected);
+    return !(stated&&own&&stated!==own)&&companyNameMatches(withoutGermanForm(actual),withoutGermanForm(expected));
+  }
+  // A directory asked by the company's own web domain answers which company its people work at, under the name the
+  // directory keeps ("Musterbau Firmengruppe" for "Musterbau AG"). That name counts as the same employer only when it
+  // still shares a telling word with the company or its domain; a search by company name proves nothing of the kind.
+  function directoryEmployerMatches(organization,candidate={}){
+    if(!clean(organization))return false;
+    const words=value=>withoutGermanForm(value).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word=>word&&!DIRECTORY_EMPLOYER_FILLER.test(word)),known=new Set(words(candidate.company).filter(word=>word.length>=4)),brand=domainBrand(candidate.domain||'');
+    return words(organization).some(word=>known.has(word)||word===brand&&brand.length>=3)||brand.length>=4&&words(organization).join('').startsWith(brand);
+  }
+  const DIRECTORY_EMPLOYER_FILLER=/^(?:group|gruppe|gruppen|firmengruppe|unternehmensgruppe|holding|company|gmbh|aps|limited|international|deutschland|germany|danmark|denmark|service|services)$/;
   // The employer written as the label of the company's registered domain, with or without a legal form:
   // "NSMF ApS" for nsmf.dk. Nothing but the label and a legal form may be there ("NSMF Group ApS" is another
   // entity), and a legal form that differs from the target's own names another entity. requireLegalForm
@@ -5103,14 +5149,17 @@
   function tracePublicBuyers(rows=[],company='',profile={}){
     const people=[],diagnostics=[],seen=new Set(),companyText=clean(company);
     const escaped=companyText.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-    const companyPattern=new RegExp('(?:^|[^\\p{L}\\p{N}])'+escaped+'(?=$|[^\\p{L}\\p{N}])','iu');
+    // A German company is printed with or without its legal form, so either is a mention of it.
+    const german=profile.germanCompany===true||germanCompany(companyText,profile.companyDomain);
+    const mention=german?withoutGermanForm(companyText).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'):escaped;
+    const companyPattern=new RegExp('(?:^|[^\\p{L}\\p{N}])'+mention+'(?=$|[^\\p{L}\\p{N}])','iu');
     const employmentPattern=new RegExp('([^.!?\\n|]{2,160}?)\\s+(?:at|hos|på)\\s+'+escaped+'(?=\\s*(?:$|[,.|·–—]))','iu');
     // Employer evidence inside a title part: the phrase after the last employment preposition or separator
     // must be the target company by exact name or by registered-domain brand. A bare suffix match is only
     // trusted for multi-word company names, where it cannot be the tail of a different employer.
     const employmentLead='(?:\\s(?:at|hos|på|@|with|for|of|från|from|bei|chez)\\s+|[-–—|·:]\\s*)';
     const employerPhrase=part=>{const match=clean(part).match(new RegExp('^(?:.*'+employmentLead+')?([^-–—|·:]{2,120}?)\\s*$','iu'));return match?clean(match[1]):'';};
-    const supportedEmployer=phrase=>Boolean(phrase)&&!/(?:supplier|customer|partner|client|leverantör)/i.test(phrase)&&(companyNameMatches(phrase,companyText)||companyBrandMatches(phrase,profile.companyDomain||''));
+    const supportedEmployer=phrase=>Boolean(phrase)&&!/(?:supplier|customer|partner|client|leverantör)/i.test(phrase)&&(companyNameMatches(phrase,companyText)||companyBrandMatches(phrase,profile.companyDomain||'')||german&&sameGermanEmployer(phrase,companyText));
     const multiWordTarget=companyText.split(/\s+/).length>=2,brand=domainBrand(profile.companyDomain||''),hasEmploymentLead=new RegExp(employmentLead,'iu');
     // Headline evidence: a LinkedIn profile headline that itself states a plain current role at the target,
     // accepted without the full company name anywhere in the result. It is a separate, narrower rule beside
@@ -5279,7 +5328,7 @@
       if(profile.includeIndexedCompanyContacts&&!isIndependentContactPerson({name,title:role})){reject('roleMatching','Result contains a heading, contact-page title or networking text rather than a named employment role');continue;}
       diagnostic.roleMatching='complete';diagnostic.matchedBuyerRole=relevance?.role||'';
       const identity=linkedIn||(rawUrl+'|'+name.toLowerCase())||(name.toLowerCase()+'|'+role.toLowerCase());if(seen.has(identity)){diagnostic.rejectionReason='Duplicate person or source identity';continue;}seen.add(identity);
-      diagnostic.accepted=true;people.push({companyContactSource:officialClaims.includes(row)?'official_staff':'public_identity',id:'public-'+slug(identity),name,title:role,organization:evidencedEmployer||company,publicName:name,publicNameUrl:rawUrl||linkedIn,publicLinkedinUrl:linkedIn||'',identityEvidenceDate:clean(evidenceDate({...row,date:row.date||row.publishedAt})).slice(0,40)});
+      diagnostic.accepted=true;people.push({companyContactSource:officialClaims.includes(row)?'official_staff':'public_identity',id:'public-'+slug(identity),name,title:role,organization:german&&sameGermanEmployer(evidencedEmployer,companyText)?company:evidencedEmployer||company,publicName:name,publicNameUrl:rawUrl||linkedIn,publicLinkedinUrl:linkedIn||'',identityEvidenceDate:clean(evidenceDate({...row,date:row.date||row.publishedAt})).slice(0,40)});
     }
     const scoped=people.map(person=>matchBuyerScopeEvidence(person,rows,{company,domain:profile.companyDomain}));
     return {people:profile.collectAllCompanyContacts?scoped.slice(0,60):selectDecisionMakers(scoped,profile,30),diagnostics};
@@ -5292,10 +5341,11 @@
       const person=normalizeApolloPeople({people:[row]})[0]||{name:'Unknown person',title:'Role not provided',organization:'',linkedin_url:''};
       const diagnostic={index,source:'identity',url:person.linkedin_url,title:person.title,parsedName:person.name,parsedTitle:person.title,parsedCompany:person.organization,parsing:'complete',companyVerification:'pending',roleMatching:'pending',accepted:false,rejectionReason:''};diagnostics.push(diagnostic);
       if(person.name==='Unknown person'||(person.name.split(/\s+/).length<2&&!clean(row.id||row.person_id))){diagnostic.parsing='rejected';diagnostic.rejectionReason='Identity result does not provide a full person name';continue;}
-      if(!companyNameMatches(person.organization,candidate.company)){diagnostic.companyVerification='rejected';diagnostic.rejectionReason=person.organization?'Identity current organization does not match the target company':'Identity result does not provide current target-company employment evidence';continue;}
+      const byDomain=row.searchedByDomain===true&&directoryEmployerMatches(person.organization,candidate);
+      if(!byDomain&&!companyNameMatches(person.organization,candidate.company)){diagnostic.companyVerification='rejected';diagnostic.rejectionReason=person.organization?'Identity current organization does not match the target company':'Identity result does not provide current target-company employment evidence';continue;}
       diagnostic.companyVerification='complete';const relevance=roleRelevance(person,buyerSelectionRoles(profile));
       if(!relevance&&!profile.collectAllCompanyContacts){diagnostic.roleMatching='rejected';diagnostic.rejectionReason='Identity title does not match any requested buying function';continue;}
-      diagnostic.roleMatching='complete';diagnostic.matchedBuyerRole=relevance?.role||'';diagnostic.accepted=true;diagnostic.identityStatus=person.identityStatus;people.push({...person,identitySource:'apollo',companyContactSource:'directory'});
+      diagnostic.roleMatching='complete';diagnostic.matchedBuyerRole=relevance?.role||'';diagnostic.accepted=true;diagnostic.identityStatus=person.identityStatus;people.push({...person,...(byDomain?{directoryEmployer:person.organization,organization:clean(candidate.company)}:{}),identitySource:'apollo',companyContactSource:'directory'});
     }
     return {people:profile.collectAllCompanyContacts?people.slice(0,30):selectDecisionMakers(people,profile,20),diagnostics};
   }
@@ -5854,6 +5904,6 @@
     const q=assessCompanyQualification(candidate,profile,marketState,settings,now);
     return {...q,eligible:q.automaticEligible,gaps:q.automaticGaps};
   }
-  return {namesPurchasing,localStaffPath,localContactPath,localAboutPath,managementTitle,scoutCommitteeRows,scoutCommitteeName,scoutProfileUrl,scoutProfileRows,purchasingReviewRows,directoryReviewStaff,scoutCommittee,directoryHeadings,registerEntryUrl,safeCompanyListHandoff,companyNameVariants,probableSurnameQuery,probableBuyerSurname,documentContactLine,normalizeOfficialStaffRoster,withoutInlineData,fitProjectKey,fitEvidenceKey,projectFactRules,projectFactChecks,preferenceMatches,localBusinessQuery,localBusinessHosts,businessRecordHost,compactBusinessRecord,publicationRole,companyVerificationEvidence,sourcedBuyerIdentity,readableOfficialCompanyPage,listedBuyerEmailSource,buyerResearchRoles,normalizeCompanyResearchAudit,companyResearchAuditSummary,companyEvidencePlan,restoreBuyerResearchReceipts,mandatoryBuyerResearchPriorities,buyerSourceReadLocation,reconcileBuyerEvidence,safeBuyerPaidResearch,mergeOfficialContactInventory,mergeRetainedBuyerResearch,confirmedBuyerContactData,confirmedBuyerShortlist,retainBuyerIdentities,canReassessSavedBuyerRoles,acceptedOfficialBuyerEmail,effectiveBuyerRoles,safeBuyerReviewEvidence,buyerResearchCheckPassed,officialContactResearchQueries,officialContactCoveragePassed,buyerResearchDiagnostic,buyerResearchIdentityKey,buyerResearchQueryPlan,buyerRecheckPlan,buyerPhoneContact,confirmedBuyerPhone,safePhoneEnrichment,phoneLookupState,BUYER_AGENT_VERSION,buyerAgentContext,buyerAgentQueries,assessBuyerAgent,safeBuyerAgent,safeContactData,OFFICIAL_CONTACT_RESEARCH_POLICY,officialCompanyContactInventory,safeOfficialContactInventory,runOfficialContactResearch,BUYER_QUALITY_VERSION,buyerResearchCoveragePassed,buyerReviewSignature,safeBuyerAiReview,buyerQualityAssessment,BUYER_CONTACT_RESEARCH_POLICY,createBuyerResearchAccountability,recordBuyerResearchTool,safeBuyerResearchAccountability,buyerDeepContactQueries,buyerDirectEmailQueries,ownPageAnswers,gmailResearchMatches,runMandatoryBuyerResearch,isSelectedCompanyContact,discoverCompanyContacts,mergeCompanyContacts,registeredCompanyContacts,searchPlanningVersion:2,searchLocation:market=>marketRule(market)?.searchNames?.[0]||clean(market),prioritizeCompanyMentions,normalizeSearchFeedback,recordSearchFeedback,searchFeedbackForProfile,searchContextKey,buyerSupervisorEvidence,buyerReviewEvidence,buyerEvidenceExcerpt,matchBuyerRoleEvidence,effectiveTargetingProfile,matchBuyerDecisionEvidence,buyerDecisionEvidence,isExecutiveBuyer,buyerSelectionRoles,linkedInVerification,buyerDisplayTitle,confirmedLinkedInBuyer,buyerResearchCandidates,topFourResearchCandidates,companyQualificationPresentation,matchBuyerScopeEvidence,rankedEmailGuesses,sourcedBuyerEmails,validResearchEmail,buyerResearchAssessment,buyerMarketEvidenceStatus,qualifyBuyer,retainedBuyerQualification,buyerCoveragePlan,buyerFunction,buyerFitContext,buyerFitPrompt,parseBuyerFit,researchBuyerFit,verifiedBuyerFit,rankCompanyResults,rankQualifiedCompanies,qualificationRules,verifiedReferenceMatch,assessAutomaticQualification,assessAutomaticCompanyQualification,assessCompanyQualification,companyListReview,companyIdentityDomain,evidenceDate,commercialFit,currentSignals,domainMatchesCompany,matchedSignalsForEvidence,dedupeCompanyEvidence,evaluateExclusions,companyFitSummary,companyOperatingEvidence,CRM_STAGES,DEFAULT_DISCOVERY_STATE,DISCOVERY_QUALITY_VERSION,discoveryLimits,estimateDiscoveryCalls,discoveryCallBudget,DISCOVERY_COST_MODEL,companyMentionKey,buyerRolesForTarget,buyerRoleSelectionContext,buildDiscoveryQueries,buildDiscoveryFollowUpQueries,extractCompanyMentions,extractPublicContacts,matchPublicBuyerDetails,matchPublicLinkedInProfiles,parseCompanyExtraction,describeCompanyExtractionOutcome,buildCompanyResolutionQueries,buildCandidateVerificationQueries,buildCandidateNarrative,normalizeCompanySearchResults,attachSourceEvidenceToResolvedCompanies,mergeCompanyCandidates,buildPotentialCompanyCandidates,buildApolloPeopleSearchPayload,normalizeApolloPeople,hasFullBuyerName,selectDecisionMakers,discoverPublicBuyers,tracePublicBuyers,traceIdentityBuyers,opportunityBuyerRoles,localBuyerRoleAliases,buyerOpportunityTerms,buyerResearchPlan,buyerIdentity,resolvePendingBuyerIdentities,mergeBuyerPool,recommendedBuyers,rankedBuyerShortlist,upsertPipelineItem,normalizeDiscoveryState,retainLastSuccessfulDiscoveryCandidates,recoverInterruptedDiscoveryState,discoveryOutcomeStatus,zeroResultGuidance,canonicalDomain,normalizeLinkedInUrl,normalizeProfessionalLinkedInUrl,hasContactEmploymentSubject,isIndependentContactPerson,isBlockedDomain,isLowQualityDiscoveryEvidence,hasActiveSignals,isActionableCandidate,isPotentialBuyerSearchAllowed};
+  return {companyNameMatches,sameGermanEmployer,namesPurchasing,localStaffPath,localContactPath,localAboutPath,managementTitle,scoutCommitteeRows,scoutCommitteeName,scoutProfileUrl,scoutProfileRows,purchasingReviewRows,directoryReviewStaff,scoutCommittee,directoryHeadings,registerEntryUrl,safeCompanyListHandoff,companyNameVariants,probableSurnameQuery,probableBuyerSurname,documentContactLine,normalizeOfficialStaffRoster,withoutInlineData,fitProjectKey,fitEvidenceKey,projectFactRules,projectFactChecks,preferenceMatches,localBusinessQuery,localBusinessHosts,businessRecordHost,compactBusinessRecord,publicationRole,companyVerificationEvidence,sourcedBuyerIdentity,readableOfficialCompanyPage,listedBuyerEmailSource,buyerResearchRoles,normalizeCompanyResearchAudit,companyResearchAuditSummary,companyEvidencePlan,restoreBuyerResearchReceipts,mandatoryBuyerResearchPriorities,buyerSourceReadLocation,reconcileBuyerEvidence,safeBuyerPaidResearch,mergeOfficialContactInventory,mergeRetainedBuyerResearch,confirmedBuyerContactData,confirmedBuyerShortlist,retainBuyerIdentities,canReassessSavedBuyerRoles,acceptedOfficialBuyerEmail,effectiveBuyerRoles,safeBuyerReviewEvidence,buyerResearchCheckPassed,officialContactResearchQueries,officialContactCoveragePassed,buyerResearchDiagnostic,buyerResearchIdentityKey,buyerResearchQueryPlan,buyerRecheckPlan,buyerPhoneContact,confirmedBuyerPhone,safePhoneEnrichment,phoneLookupState,BUYER_AGENT_VERSION,buyerAgentContext,buyerAgentQueries,assessBuyerAgent,safeBuyerAgent,safeContactData,OFFICIAL_CONTACT_RESEARCH_POLICY,officialCompanyContactInventory,safeOfficialContactInventory,runOfficialContactResearch,BUYER_QUALITY_VERSION,buyerResearchCoveragePassed,buyerReviewSignature,safeBuyerAiReview,buyerQualityAssessment,BUYER_CONTACT_RESEARCH_POLICY,createBuyerResearchAccountability,recordBuyerResearchTool,safeBuyerResearchAccountability,buyerDeepContactQueries,buyerDirectEmailQueries,ownPageAnswers,gmailResearchMatches,runMandatoryBuyerResearch,isSelectedCompanyContact,discoverCompanyContacts,mergeCompanyContacts,registeredCompanyContacts,searchPlanningVersion:2,searchLocation:market=>marketRule(market)?.searchNames?.[0]||clean(market),prioritizeCompanyMentions,normalizeSearchFeedback,recordSearchFeedback,searchFeedbackForProfile,searchContextKey,buyerSupervisorEvidence,buyerReviewEvidence,buyerEvidenceExcerpt,matchBuyerRoleEvidence,effectiveTargetingProfile,matchBuyerDecisionEvidence,buyerDecisionEvidence,isExecutiveBuyer,buyerSelectionRoles,linkedInVerification,buyerDisplayTitle,confirmedLinkedInBuyer,buyerResearchCandidates,topFourResearchCandidates,companyQualificationPresentation,matchBuyerScopeEvidence,rankedEmailGuesses,sourcedBuyerEmails,validResearchEmail,buyerResearchAssessment,buyerMarketEvidenceStatus,qualifyBuyer,retainedBuyerQualification,buyerCoveragePlan,buyerFunction,buyerFitContext,buyerFitPrompt,parseBuyerFit,researchBuyerFit,verifiedBuyerFit,rankCompanyResults,rankQualifiedCompanies,qualificationRules,verifiedReferenceMatch,assessAutomaticQualification,assessAutomaticCompanyQualification,assessCompanyQualification,companyListReview,companyIdentityDomain,evidenceDate,commercialFit,currentSignals,domainMatchesCompany,matchedSignalsForEvidence,dedupeCompanyEvidence,evaluateExclusions,companyFitSummary,companyOperatingEvidence,CRM_STAGES,DEFAULT_DISCOVERY_STATE,DISCOVERY_QUALITY_VERSION,discoveryLimits,estimateDiscoveryCalls,discoveryCallBudget,DISCOVERY_COST_MODEL,companyMentionKey,buyerRolesForTarget,buyerRoleSelectionContext,buildDiscoveryQueries,buildDiscoveryFollowUpQueries,extractCompanyMentions,extractPublicContacts,matchPublicBuyerDetails,matchPublicLinkedInProfiles,parseCompanyExtraction,describeCompanyExtractionOutcome,buildCompanyResolutionQueries,buildCandidateVerificationQueries,buildCandidateNarrative,normalizeCompanySearchResults,attachSourceEvidenceToResolvedCompanies,mergeCompanyCandidates,buildPotentialCompanyCandidates,buildApolloPeopleSearchPayload,normalizeApolloPeople,hasFullBuyerName,selectDecisionMakers,discoverPublicBuyers,tracePublicBuyers,traceIdentityBuyers,opportunityBuyerRoles,localBuyerRoleAliases,buyerOpportunityTerms,buyerResearchPlan,buyerIdentity,resolvePendingBuyerIdentities,mergeBuyerPool,recommendedBuyers,rankedBuyerShortlist,upsertPipelineItem,normalizeDiscoveryState,retainLastSuccessfulDiscoveryCandidates,recoverInterruptedDiscoveryState,discoveryOutcomeStatus,zeroResultGuidance,canonicalDomain,normalizeLinkedInUrl,normalizeProfessionalLinkedInUrl,hasContactEmploymentSubject,isIndependentContactPerson,isBlockedDomain,isLowQualityDiscoveryEvidence,hasActiveSignals,isActionableCandidate,isPotentialBuyerSearchAllowed};
 });
 

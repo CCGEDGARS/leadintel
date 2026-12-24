@@ -2,6 +2,12 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-24 — Buyers: German employer names were not understood, so named purchasers were refused
+
+The free directory gives a first name and one letter; a search then finds the full name. For eight real purchasers at six German contractors that search found at least six of the right profiles, and Scout confirmed none when the company carried its register name. Four causes. (1) `companyNameMatches` knew GmbH but not AG, SE, KG or "GmbH & Co. KG" as legal forms, and never read a company with and without its form as one, so "bei Musterbau AG" was not "Musterbau", for every job. A German company (by its name or its .de, .at or .ch domain) is now the same with and without the form; for a group from another country "Example GmbH" stays its German subsidiary, which an existing test caught in the first version. (2) The directory is asked by web domain, yet a person was dropped when the directory's name for the company ("Musterbau Firmengruppe") was not the list's name. (3) The search phrase held the full register name, which profiles do not print. (4) The words searched were English ("Shopping" for Einkauf). Now six of the eight get a full name with a public source; the other two have no current title in the results. Two different stated legal forms stay two companies, and a search by company name still proves no employer.
+
+Rule: a new country is tested through the whole chain, to a confirmed name, with the register name of the company. Finding a person is not the result; count at each step how many are left.
+
 ## 2026-12-24 — German staff pages: people lost, and one page read one person off
 
 On the own pages of 40 German builders four layouts lost people. (1) "Section heading / portrait / name / title" cards: a portrait between a title and the next name was skipped, so every title went to the next person. (2) Given name and surname on two plain lines: nobody was read on a contact page with 60 people. (3) People on "Über uns" and "Unternehmen" pages: the pages were not opened and not read. (4) A page with more than sixty people was cut in page order, and the purchasing head stood sixtieth, behind estimators.

@@ -39,7 +39,7 @@ export async function discoverApolloBuyerIdentities({candidate,profile,task,sear
   // and the page names nobody there, the purchasers are asked for by title: one more free search.
   const purchasing=first.status==='succeeded'&&first.people.length>=FULL_PAGE&&!first.people.some(D.namesPurchasing)&&D.buyerSelectionRoles(profile).some(role=>/procure|purchas|sourcing/i.test(role))
     ?await query(D.buildApolloPeopleSearchPayload(candidate,profile,{purchasing:true})):null;
-  const seen=new Set(),people=[...(purchasing?.people||[]),...(first.people||[]),...(fallback?.people||[])].filter(person=>!person.id||!seen.has(person.id)&&seen.add(person.id));
+  const seen=new Set(),byDomain=[...(purchasing?.people||[]),...(first.people||[])].map(person=>({...person,searchedByDomain:true})),people=[...byDomain,...(fallback?.people||[])].filter(person=>!person.id||!seen.has(person.id)&&seen.add(person.id));
   const trace=D.traceIdentityBuyers({people},candidate,{...profile,collectAllCompanyContacts:true});
   return {people:trace.people,diagnostics:trace.diagnostics,status:first.status==='succeeded'?'complete':first.status==='skipped'?'not_configured':'failed',results:people.length};
 }

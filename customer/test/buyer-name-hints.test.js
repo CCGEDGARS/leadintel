@@ -84,3 +84,54 @@ test('the job title carries no name, no "serving as" and no cut-off dots',()=>{
   assert.equal(title('Produktionschef / Production Manager ...','Produktionschef · Erfaring: Eksempel Gruppen a/s · Beliggenhed: Odense'),'Produktionschef / Production Manager');
   assert.equal(title('Eksempel Gruppen a/s','Mette Lund is currently serving as Produktionschef at Eksempel Gruppen a/s.'),'Produktionschef');
 });
+
+// German employer names. A register name ends in "AG" or "GmbH & Co. KG", profiles write the bare name or "… Gruppe",
+// and the directory keeps a third spelling for the same web domain.
+const german={company:'Musterbau Nord GmbH & Co. KG',domain:'musterbau-nord.de',market:'Germany'},germanProfile={decisionMakers:'Purchasing Manager',companyDomain:german.domain};
+const germanHint=(first,letter,title,organization,extra={})=>D.traceIdentityBuyers({people:[{id:'de-'+first,first_name:first,last_name_obfuscated:letter,title,organization:{name:organization},searchedByDomain:true,...extra}]},german,{...germanProfile,collectAllCompanyContacts:true}).people;
+const resolveGerman=async(people,rows,queries=[])=>D.resolvePendingBuyerIdentities(people,[],german,germanProfile,async query=>{queries.push(query);return rows;});
+
+test('a German employer is the same with and without its legal form, two stated forms are two entities',()=>{
+  for(const name of ['Musterbau Nord','Musterbau Nord GmbH & Co. KG','Musterbau Nord GmbH & Co KG'])assert.equal(D.sameGermanEmployer(name,german.company),true,name);
+  for(const form of ['AG','SE','KG','OHG','GmbH','GmbH & Co. KGaA'])assert.equal(D.sameGermanEmployer('Musterbau Nord '+form,'Musterbau Nord'),true,form);
+  assert.equal(D.sameGermanEmployer('Musterbau Nord Firmengruppe','Musterbau Nord'),true);
+  assert.equal(D.sameGermanEmployer('Musterbau Nord AG','Musterbau Nord GmbH'),false);
+  assert.equal(D.sameGermanEmployer('Musterbau Nord GmbH',german.company),false,'the general partner is another entity');
+  assert.equal(D.sameGermanEmployer('Musterbau Nord GmbH ...',german.company),true,'a cut title does not state another form');
+  assert.equal(D.sameGermanEmployer('Musterbau Süd AG','Musterbau Nord AG'),false);
+  assert.equal(D.companyNameMatches('Example GmbH','Example'),false,'the general rule keeps a foreign group apart from its German subsidiary');
+});
+test('a purchaser of a German company is read from a public headline, a subsidiary of a Danish group is not',()=>{
+  const headline=employer=>[profileRow('Jana Kern','Leiterin Einkauf bei '+employer)],wanted={decisionMakers:'Einkauf'};
+  const read=(employer,company,companyDomain)=>D.tracePublicBuyers(headline(employer),company,{...wanted,companyDomain}).people;
+  assert.equal(read('Musterbau Nord AG','Musterbau Nord','musterbau-nord.de').length,1);
+  assert.equal(read('Musterbau Nord','Musterbau Nord GmbH & Co. KG','mn-gruppe.com').length,1);
+  assert.equal(read('Eksempel Stål GmbH','Eksempel Stål','eksempel-holding.dk').length,0);
+  assert.equal(read('Eksempel Stål GmbH','Eksempel Stål A/S','eksempel-holding.dk').length,0);
+});
+test('the directory name for the searched domain is the employer, a search by company name proves nothing',()=>{
+  const [person]=germanHint('Jana','K.','Buyer','Musterbau Nord Unternehmensgruppe');
+  assert.equal(person.organization,german.company);assert.equal(person.directoryEmployer,'Musterbau Nord Unternehmensgruppe');
+  assert.deepEqual(germanHint('Jana','K.','Buyer','Musterbau Nord Unternehmensgruppe',{searchedByDomain:false}),[]);
+  assert.deepEqual(germanHint('Jana','K.','Buyer','Ganz Andere Holding'),[],'a name that shares nothing with the company stays out');
+  assert.deepEqual(germanHint('Jana','K.','Buyer',''),[]);
+});
+test('a German purchaser known by first name and letter gets a full name from the profile headline',async()=>{
+  const queries=[],people=germanHint('Jana','K.','Shopping','Musterbau Nord Firmengruppe');
+  for(const headline of ['Einkäuferin bei Musterbau Nord Firmengruppe','Einkaufsleiterin bei Musterbau Nord GmbH ...','Leiterin Einkauf bei Musterbau Nord']){
+    const result=await resolveGerman(people,[profileRow('Jana Kern',headline)],queries);
+    assert.equal(result.people[0].identityStatus,'confirmed',headline);assert.equal(result.people[0].name,'Jana Kern');
+    assert.equal(result.people[0].organization,german.company);assert.match(result.people[0].title,/^\p{L}+(?: Einkauf)?$/u,'the title holds no employer');
+    assert.equal(D.retainBuyerIdentities(result.people,germanProfile,german).length,1,'the later gates keep the person');
+  }
+  assert.ok(queries.every(query=>query.includes('"Musterbau Nord" (')&&query.includes('"Einkauf"')&&!query.includes('Shopping')),queries[0]);
+});
+test('colleagues in other jobs, former staff and people of other companies stay out',async()=>{
+  const people=germanHint('Jana','K.','Buyer','Musterbau Nord Firmengruppe');
+  for(const headline of ['Leitung Finanzbuchhaltung bei Musterbau Nord','Einkäuferin bei Musterbau Süd AG','ehemalige Einkäuferin bei Musterbau Nord','Einkäuferin bei Kaufhaus Beispiel']){
+    const result=await resolveGerman(people,[profileRow('Jana Kern',headline)]);
+    assert.equal(result.people[0].identityStatus,'pending',headline);
+  }
+  const two=await resolveGerman(people,[profileRow('Jana Kern','Einkäuferin bei Musterbau Nord'),profileRow('Jana Kolb','Einkäuferin bei Musterbau Nord Firmengruppe')]);
+  assert.equal(two.people[0].identityStatus,'pending','two purchasers with the same letter stay ambiguous');
+});

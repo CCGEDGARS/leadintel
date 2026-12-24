@@ -105,3 +105,10 @@ test('no second search when the page is not full or already names a purchaser',a
   const f=await identityJob(t);let calls=0;await run(f,{apollo:async()=>{calls++;return {people};}});assert.equal(calls,1);
  }
 });
+test('the directory name of the searched domain counts as the company, a hit of the company-name search does not',async t=>{
+ const f=await identityJob(t);
+ await run(f,{apollo:async payload=>({people:payload.companyNameFallback?[person({id:'by-name',name:'Bo Berg',organization_name:'Forge Industries Gruppe'})]:[person({organization_name:'Forge Gruppe'})]})});
+ const saved=candidateOf(await readBuyerJob(f.env,workspaceId,{id:f.job.id}));
+ const anna=saved.buyerDiscovery.pool.find(p=>p.id==='apollo-anna');assert.equal(anna.directoryEmployer,'Forge Gruppe');assert.notEqual(anna.organization,'Forge Gruppe');
+ assert.ok(!saved.buyerDiscovery.pool.some(p=>p.id==='by-name'&&p.directoryEmployer));
+});

@@ -157,7 +157,7 @@ const employerRoster=url=>/^https:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/company\/[
 // can turn it into a person, after reading evidence and checking ambiguity.
 export async function managementDirectoryPeople(input,rows,{index,read,sourceRows}){
  const D=globalThis.LeadIntelDiscovery,profile={companyDomain:input.domain,collectAllCompanyContacts:true};
- const directory=D.traceIdentityBuyers({people:rows},input,profile).people;
+ const directory=D.traceIdentityBuyers({people:rows.map(row=>({...row,searchedByDomain:true}))},input,profile).people;
  const pending=directory.filter(p=>p.identityStatus==='pending'&&hintedSurname(p)&&roleScore(p,[])).slice(0,10);
  const complete=directory.filter(p=>p.identityStatus==='confirmed');
  if(!pending.length)return complete;
