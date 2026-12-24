@@ -97,3 +97,34 @@ test('a company\'s own page refused with a gap ("no prospect page was supplied")
  assert.equal(retries.length,1,'one more assessment, once');
  assert.ok(state.results.some(r=>r.company==='Factory0'),'the company is assessed and kept on its own pages');
 });
+
+test('the second question names the owner of the website, and a gap without a name is asked about once when the page prints it',async t=>{
+ // German list of 24 Dec 2026 (d64ce5da): zueblin.de and koester-bau.de came back without a name twice; hks-querfurt.de and
+ // spaleck.de with a gap such as "company name not stated" and no second question.
+ const f=await setup(t),retries=[],base=profileServices({count:3});
+ f.env.COMPANY_LIST_TEST_SERVICES={...base,
+  read:base.read&&(async(url,...rest)=>{const page=await base.read(url,...rest),data=page.data||page;if(new URL(url).hostname==='factory0.example'){for(const key of ['markdown','text'])if(data[key])data[key]+='\nFactory0 GmbH, Example Street 1';}return page;}),
+  generate:async p=>{
+   const answer=await base.generate(p);
+   if(p.stage!=='assess'||answer.company!=='Factory0')return answer;
+   if(String(p.instructions).includes('These pages are not a list of companies')){retries.push(p);return answer;}
+   return {company:'',website:'',listed:[],gaps:['Company name not stated with a quotable identity line.']};
+  }};
+ const list=await finish(f,(await start(f)).id),state=stateOf(f,list.id);
+ assert.equal(retries.length,1,'one more assessment, once');
+ assert.match(retries[0].instructions,/owner of this website is called "Factory0 GmbH"/);
+ assert.match(retries[0].instructions,/website to https:\/\/factory0\.example\//);
+ assert.ok(state.results.some(r=>r.company==='Factory0'));
+});
+
+test('a portal without a company name on its page is not asked about twice, and an owner the answer still leaves out is refused',async t=>{
+ const f=await setup(t),asked=[],base=profileServices({count:3});
+ f.env.COMPANY_LIST_TEST_SERVICES={...base,generate:async p=>{
+  const answer=await base.generate(p);
+  if(p.stage!=='assess'||answer.company!=='Factory0')return answer;
+  asked.push(p);return {company:'',website:'',listed:[],gaps:['The page is a directory of data sets.']};
+ }};
+ const list=await finish(f,(await start(f)).id),state=stateOf(f,list.id);
+ assert.ok(!asked.some(p=>String(p.instructions).includes('These pages are not a list of companies')));
+ assert.ok(!state.results.some(r=>r.company==='Factory0'),'the name on the page alone keeps nobody');
+});
