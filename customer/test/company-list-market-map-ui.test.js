@@ -1,0 +1,74 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {JSDOM}=require('jsdom');
+const M=require('../company-lists.js');
+const T=require('../target-criteria.js');
+
+// Owner's design, 23 Dec 2026: "first all the companies 80/100 then all the others with lower score ... maybe 10 by 10".
+// The list form shows what the workspace already checked in the chosen country, ranked, ten at a time, read only.
+
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const options=M.options({targetMarkets:['Denmark'],answers:{ideal_customer:'Manufacturers'},market:{icps:[{id:'core',type:'core',active:true}],signals:[]}});
+function setup(t,respond){
+ const dom=new JSDOM('<main id="step-5"><section class="discovery-panel"><div id="company-search-context"></div></section></main>',{runScripts:'outside-only',url:'https://app.example/'}),w=dom.window;
+ t.after(()=>w.close());
+ w.LeadIntelCompanyLists=M;w.LeadIntelTargetCriteria=T;w.AbortSignal=AbortSignal;
+ w.LeadIntelServerBridge={session:{authenticated:true,user:{id:'user'}},workspace:{id:'workspace',role:'owner'}};
+ w.MutationObserver=class{observe(){}};
+ w.Element.prototype.getClientRects=function(){return [{}];};
+ const debounced=[];
+ w.setTimeout=(fn,ms)=>{if(ms===400)debounced.push(fn);return 1;};w.clearTimeout=()=>{};
+ w.fetch=async(url,request)=>{
+  const params=new URL(url).searchParams,body=request?.body&&JSON.parse(request.body);
+  if(body?.task)return {ok:false,json:async()=>({error:'Workspace AI unavailable'})};
+  const result=params.has('options')?{options}:await respond(params,body);
+  return {ok:!result.error,json:async()=>result};
+ };
+ w.eval(fs.readFileSync(path.join(__dirname,'../company-lists-ui.js'),'utf8'));
+ w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
+ const find=selector=>w.document.querySelector(selector);
+ return {w,find,
+  async click(command){find('[data-cl="'+command+'"]').click();await tick();},
+  async flush(){const work=debounced.splice(0);for(const fn of work)fn();await tick();await tick();await tick();}
+ };
+}
+const company=(i,score,extra={})=>({domain:`firm${i}.example`,company:'Firm '+i,score,meetsScore:score>=80,proofAt:'2026-12-20T10:00:00Z',listId:'l1',recheck:null,...extra});
+
+test('the list form shows what is already checked in the country, strongest first, ten at a time',async t=>{
+ const asked=[];
+ const h=setup(t,params=>{
+  if(!params.has('market_map'))return {};
+  asked.push([params.get('market_map'),params.get('page'),params.get('minimum_score')]);
+  const offset=Number(params.get('page'));
+  return {marketMapPage:{market:'denmark',minimumScore:80,offset,next:offset?null:10,totals:{atOrAbove:2,below:10,retry:1,refused:3,unchecked:4},
+   companies:offset?[company(11,62),company(12,60)]:[company(1,88,{recheck:{at:'2026-12-24T01:00:00Z',verdict:'proven',register:'active'}}),company(2,84,{otherProfiles:true}),...Array.from({length:8},(_,i)=>company(i+3,78-i))]}};
+ });
+ await h.click('new');await h.flush();
+ const box=h.find('#cl-market-map');
+ assert.equal(box.hidden,false);
+ assert.deepEqual(asked,[['Denmark','0','80']]);
+ assert.match(box.querySelector('.cl-market-map-summary').textContent,/^Already checked in Denmark: 2 companies at 80 of 100 or above, 10 below\. 1 refused company can be tried again\. A new list leaves these out and looks for new ones\.$/);
+ const rows=[...box.querySelectorAll('li')];
+ assert.equal(rows.length,10);
+ assert.match(rows[0].textContent,/^Firm 1 · 88 of 100 · proof read .*2026 · rechecked .*2026: proof still on the page$/);
+ assert.match(rows[1].textContent,/not rechecked since · scored with other profiles$/);
+ assert.deepEqual(rows.map(r=>r.className),['','',...Array(8).fill('cl-market-map-below')]);
+ [...box.querySelectorAll('button')].find(b=>b.textContent==='Show next 10').click();await tick();await tick();await tick();
+ assert.deepEqual(asked[1],['Denmark','10','80']);
+ assert.equal(box.querySelector('ol').start,11);
+ assert.deepEqual([...box.querySelectorAll('button')].map(b=>b.textContent),['Back to the first 10']);
+});
+
+test('nothing is shown for a country with no checked companies, and a company name is never read as markup',async t=>{
+ let reply={marketMapPage:{market:'denmark',minimumScore:80,offset:0,next:null,totals:{atOrAbove:0,below:0,retry:0,refused:2,unchecked:5},companies:[]}};
+ const h=setup(t,params=>params.has('market_map')?reply:{});
+ await h.click('new');await h.flush();
+ assert.equal(h.find('#cl-market-map').hidden,true);
+ reply={marketMapPage:{market:'denmark',minimumScore:80,offset:0,next:null,totals:{atOrAbove:1,below:0,retry:0,refused:0,unchecked:0},companies:[company(1,90,{company:'<img src=x onerror=alert(1)>'})]}};
+ const field=h.find('#company-list-form [name="minimumScore"]');field.value='70';field.dispatchEvent(new h.w.Event('change',{bubbles:true}));await h.flush();
+ const box=h.find('#cl-market-map');
+ assert.equal(box.hidden,false);assert.equal(box.querySelector('img'),null);
+ assert.match(box.querySelector('.cl-market-map-summary').textContent,/1 company at 70 of 100 or above, 0 below\. A new list/);
+});
