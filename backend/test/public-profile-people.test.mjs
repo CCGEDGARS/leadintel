@@ -147,6 +147,7 @@ test('a directory person page names a current role at the target; another employ
 test('only personal profile and directory person pages are kept from the people search',()=>{
  assert.equal(isPublicProfileRow({url:'https://dk.linkedin.com/in/ida-larsen-1'}),true);
  assert.equal(isPublicProfileRow({url:'https://theorg.com/org/fjord-staal/org-chart/mads-holm'}),true);
+ assert.equal(isPublicProfileRow({url:'https://theorg.com/org/fjord-staal/person/mads-holm'}),true);
  assert.equal(isPublicProfileRow({url:'https://www.linkedin.com/company/fjord-staal'}),false);
  assert.equal(isPublicProfileRow({url:'https://theorg.com/org/fjord-staal'}),false);
  assert.equal(isPublicProfileRow({url:'https://fjord-staal.example/om-os/'}),false);

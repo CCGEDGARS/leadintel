@@ -352,3 +352,11 @@ A full search now works in slices of up to 170 seconds and goes on to its next s
 In a simulated search with eight people and the database delay measured live (250 ms) the time fell from 27.6 to 15.4 minutes and the database statements from 5,613 to 2,153. A live search has not been measured yet.
 
 Rule: when a background job is slow, first divide each minute into work, set-up and waiting, before making any single request faster.
+
+## 2026-12-24 · A production head found on a public page was read and then thrown away
+
+A person found on a public page is kept only when the title contains a word for a job. That list held whole words ("chef", "leder", "Leiter"), and Danish, German, Swedish, Norwegian, Dutch and Finnish write the job as one word. "Produktionschef", "Driftschef", "Fabrikschef", "Produktionsleiter" and "Inkoper" were therefore no job: 31 of 49 ordinary titles. The ranking knew them, the search asked for them, and the reader found them; the last step dropped them without a trace.
+
+The step now also accepts the shared local title words and any word that ends in a word for head, manager or buyer. A test runs every purchasing, production and project title in the word library through it. Two excerpt forms are read as well ("Name. Produktionschef ved Firma ApS." and "is currently a Produktionschef at Firma A/S"), and a full search that knows nobody in purchasing or production asks one plain question over all public pages.
+
+Rule: when a new title word is added, it is checked in every step that can drop a person: search, reading, merging and ranking. The word library is the shared list for that check.

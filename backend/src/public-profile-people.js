@@ -8,7 +8,7 @@
 const clean=value=>String(value??'').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
 const PROFILE_URL=/^https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/in\/[^/?#\s]+/i;
 // A directory person page ("Name - Role at Company | The Org"): the directory's current org chart entry.
-const DIRECTORY_URL=/^https?:\/\/(?:www\.)?theorg\.com\/org\/[^/?#\s]+\/org-chart\/[^/?#\s]+/i;
+const DIRECTORY_URL=/^https?:\/\/(?:www\.)?theorg\.com\/org\/[^/?#\s]+\/(?:org-chart|person)\/[^/?#\s]+/i;
 export const isPublicProfileRow=row=>PROFILE_URL.test(String(row?.url||''))||DIRECTORY_URL.test(String(row?.url||''));
 function directoryEntry(row){
   const title=clean(String(row.title||'').replace(/\s*\|\s*The Org\s*$/i,''));
