@@ -30,6 +30,7 @@ import {recordPlatformError} from './owner-errors.js';
 import {runProductionWatch} from './production-watch.js';
 import {runPageReaderChecks} from './page-reader-check.js';
 import {runOwnPages} from './company-own-pages.js';
+import {runBuyingEvents} from './company-buying-events.js';
 import {runFreshData} from './company-fresh-data.js';
 import {allowedOrigin,corsHeaders} from './security.js';
 import {handleAiRoute} from './ai-routes.js';
@@ -78,7 +79,7 @@ async function runBuyerResearchLanes(jobs,env,now){
   if(failed&&settled.every(lane=>lane.status==='rejected'))throw failed.reason;
   return settled.flatMap(lane=>lane.status==='fulfilled'?lane.value||[]:[{status:'failed'}]);
 }
-const scheduledJobs={pruneSupersededBuyerTasks,purgeCleanupArchive,runBuyerPhoneFallbacks,runResearchTasks,runCompanyListJobs,runMonitoringDeliveries,pollMonitoringReplies,runCopilotResearchJobs,runBuyerResearchJobs,runWebsiteContactJobs,reconcileStorageObjects,runWritingReferenceJobs,runWorkspaceSkillJobs,runCompanyMaterialJobs,runLanguagePackJobs,runSavedFlows,runApprovedWorkflows,pollConversations,enrollConversationWorkflows,runConversationPlans,pollOutreachReplies,runOutreachAutomation,runDueMarketMonitoring,runDueSourceHealthChecks,runTestFollowups,runProductionWatch,runPageReaderChecks,runOwnPages,runFreshData};
+const scheduledJobs={pruneSupersededBuyerTasks,purgeCleanupArchive,runBuyerPhoneFallbacks,runResearchTasks,runCompanyListJobs,runMonitoringDeliveries,pollMonitoringReplies,runCopilotResearchJobs,runBuyerResearchJobs,runWebsiteContactJobs,reconcileStorageObjects,runWritingReferenceJobs,runWorkspaceSkillJobs,runCompanyMaterialJobs,runLanguagePackJobs,runSavedFlows,runApprovedWorkflows,pollConversations,enrollConversationWorkflows,runConversationPlans,pollOutreachReplies,runOutreachAutomation,runDueMarketMonitoring,runDueSourceHealthChecks,runTestFollowups,runProductionWatch,runPageReaderChecks,runOwnPages,runFreshData,runBuyingEvents};
 
 export default {
   async fetch(request,env,ctx){
@@ -178,6 +179,7 @@ export default {
       ...(jobs.runProductionWatch?[observed('production_watch',()=>jobs.runProductionWatch(env,{now:now.getTime()}))]:[]),
       ...(jobs.runPageReaderChecks?[observed('page_readers',()=>jobs.runPageReaderChecks(env,{now:now.getTime()}))]:[]),
       ...(jobs.runOwnPages?[observed('company_own_pages',()=>jobs.runOwnPages(env,{now:now.getTime()}))]:[]),
+      ...(jobs.runBuyingEvents?[observed('company_buying_events',()=>jobs.runBuyingEvents(env,{now:now.getTime()}))]:[]),
       ...(jobs.runFreshData?[observed('company_fresh_data',()=>jobs.runFreshData(env,{now:now.getTime()}))]:[]),
       Promise.allSettled([monitoringCycle,outreachCycle]).then(()=>jobs.pollMonitoringReplies?observed('monitoring_replies',()=>jobs.pollMonitoringReplies(env,{now})):null).then(()=>jobs.runMonitoringDeliveries?observed('monitoring_delivery',()=>jobs.runMonitoringDeliveries(env,{now})):null)
     ]));
