@@ -13,7 +13,7 @@ import {workspaceResearchRoles} from './ai-task-routing.js';
 import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
-import {placeQueries} from './search-places.js';
+import {placeQueries,searchForm} from './search-places.js';
 import {withBraveSearch,secondIndexRead,dropUnreadSecondIndex,purgeSecondIndex} from './brave-request.js';
 import {recordMarketMap,backfillMarketMap} from './company-market-map.js';
 import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch,settlePendingReasoning} from './scout-discovery.js';
@@ -375,7 +375,17 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   };
   const v2=scoutEnabled&&env.SCOUT_DISCOVERY_V2==='on';
   const shortSearchWindow=()=>v2&&!services.search&&windowMs>=30000&&windowMs-(clock()-start)<26000;
-  const queueHits=(rows,origin,recoveryFirst=false)=>{
+  // What each search brought, beside its words: sites this list had not met and no earlier list holds, and the
+  // companies kept from them (24 Dec 2026: Denmark test 8 sent two searches word for word as earlier lists had, both
+  // brought nothing, and no saved figure said so). `via` carries the search to every page read because of it.
+  // A search that brought no such site is not sent again in the same words, in this list or a later one (drySearches).
+  // From a page it follows, a task also inherits that it is not read as a list: see queueListed.
+  const inherit=task=>({...(task?.via!==undefined?{via:task.via}:{}),...(task?.listed||task?.secondTry||task?.noList?{noList:true}:{})});
+  const drySearches=()=>new Set([...(s.drySearches||[]),...(s.searchYield||[]).filter(y=>!y.unseen).map(y=>y.query)].map(searchForm));
+  const queueHits=(rows,origin,recoveryFirst=false,query='')=>{
+   s.searchYield||=[];
+   const gave={query:clean(query,200),found:rows.length,unseen:0,kept:0},via=s.searchYield.length;
+   if(via<300)s.searchYield.push(gave);
    for(const hit of rows.slice(0,v2&&rows[0]?.searchProvider==='openai'?20:10)){
     const url=M.url(hit.url),key=comparisonKey(url);
     // Ordinary-route rows handed over from Scout keep the ordinary reading rules (listing pages included).
@@ -388,7 +398,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     if(knownDomains.has(M.domain(url))){knownSkip(url);continue;}
     if(reusedSkip(url))continue;
     if(scoutEnabled)scoutObservation(s,hit,'queued');
-    see(url);s.pending.push({url,origin,...(scoutEnabled&&hit.scoutReceiptId?{scoutReceiptId:hit.scoutReceiptId}:{}),...(scoutEnabled&&hit.scoutHandover?{scoutHandover:true}:{}),...(recoveryFirst&&{scoutRecoveryFirst:true})});
+    if(!sitePages.has(M.domain(url)))gave.unseen++;
+    see(url);s.pending.push({url,origin,...(via<300?{via}:{}),...(scoutEnabled&&hit.scoutReceiptId?{scoutReceiptId:hit.scoutReceiptId}:{}),...(scoutEnabled&&hit.scoutHandover?{scoutHandover:true}:{}),...(recoveryFirst&&{scoutRecoveryFirst:true})});
    }
   };
   // Older jobs keep their existing accounting. Do not invent past receipts.
@@ -446,6 +457,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     if(scoutEnabled)scoutObservation(s,task,'kept');
     if(scoutEnabled&&s.scoutFallback&&scoutFallbackSupportsMatch(result))s.scoutFallback.matchesWithRecoveredProof++;
     if(s.searchShares&&task.origin!==undefined)s.searchShares[task.origin]++;
+    if(s.searchYield?.[task.via])s.searchYield[task.via].kept++;
     const kept=s.results.length-(s.run?.baseline||0);
     if(s.run&&[1,5,10].includes(kept))s.run.milestones[kept]=Date.now()-s.run.startedAt;
    }else s.results[index]=entry;
@@ -619,7 +631,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     }
     if(scoutEnabled&&['SCOUT_SOURCE_REFUSED','SCOUT_NO_PAGE'].includes(error.code)){
      if(error.code==='SCOUT_NO_PAGE'&&!s.scoutAudit?.recoveryConsidered&&!s.scoutDeferredRead&&
-        !error.researchTrace?.some(t=>t.httpStatus>=400&&t.httpStatus<500))s.scoutDeferredRead={url,origin:task?.origin,scoutReceiptId:task?.scoutReceiptId};
+        !error.researchTrace?.some(t=>t.httpStatus>=400&&t.httpStatus<500))s.scoutDeferredRead={url,origin:task?.origin,...inherit(task),scoutReceiptId:task?.scoutReceiptId};
      return {data:{url,markdown:''},researchTrace:error.researchTrace};
     }
     throw error;
@@ -1008,7 +1020,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      scoutHasMakerReadSignal(criteria,s.scoutFirstQueries,pages.filter(page=>M.domain(page.url)===M.domain(task.url)).map(page=>page.text))&&
      scoutPriorityProofLink(task.url,url,[...(Array.isArray(raw.gaps)?raw.gaps:[]),raw.reason]);
     if(proof)prioritised=true;
-    additions.push({url,origin:task.origin,...(task.scoutReceiptId?{scoutReceiptId:task.scoutReceiptId}:{}),context:pages.slice(-4),depth:(task.depth||0)+1,...(proof&&{scoutPriorityProof:true})});
+    additions.push({url,origin:task.origin,...inherit(task),...(task.scoutReceiptId?{scoutReceiptId:task.scoutReceiptId}:{}),context:pages.slice(-4),depth:(task.depth||0)+1,...(proof&&{scoutPriorityProof:true})});
    }
    s.pending.splice(s.pending.indexOf(task)+1,0,...additions);return additions.length>0;
   };
@@ -1021,7 +1033,10 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    // A Scout run read list pages too (the "largest <industry> companies" searches and the ordinary plan return them)
    // and until 24 Dec 2026 dropped every company they named: list aecb9760 paid for 88 checks of directory pages,
    // several naming 27 to 29 companies, and queued none. The listed companies are read by the ordinary reading rules.
-   if(!profilePolicy||!Array.isArray(raw.listed)||task.listed)return 0;
+   // Only a page one of this list's searches found is read as a list. Denmark test 8 (24 Dec 2026) read the home pages
+   // of portals left over from earlier lists that way, and pages of the companies those had named: 29 sites (Siemens,
+   // Rockwool, a paint maker) were looked up and read, and none was kept.
+   if(!profilePolicy||!Array.isArray(raw.listed)||task.listed||task.secondTry||task.noList)return 0;
    const handed=scoutEnabled?{scoutHandover:true}:{};
    const page=pages.at(-1),own=M.domain(page.url),text=clean(page.text,20000).toLowerCase(),linked=new Map();
    for(const link of [...(page.links||[]),...(page.text.match(/https?:\/\/[^\s<>"\]\)]+/g)||[])]){
@@ -1036,9 +1051,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     if(names.has(key)||s.seen.length+additions.length>=4000)continue;
     names.add(key);
     const site=M.domain(entry?.website),url=linked.get(site);
-    if(!url)additions.push({origin:task.origin,url:task.url,find:{company},listed:true,...handed});
+    if(!url)additions.push({origin:task.origin,...inherit(task),url:task.url,find:{company},listed:true,...handed});
     else if(knownDomains.has(site))knownSkip(url);
-    else if(!sitePages.has(site)&&!s.results.some(r=>r.domain===site)){see(url);additions.push({url,origin:task.origin,listed:true,...handed});}
+    else if(!sitePages.has(site)&&!s.results.some(r=>r.domain===site)){see(url);additions.push({url,origin:task.origin,...inherit(task),listed:true,...handed});}
    }
    s.listedNames=[...names].slice(-2000);
    s.pending.splice(s.pending.indexOf(task)+1,0,...additions);
@@ -1066,7 +1081,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const site=M.domain(url),at=s.pending.indexOf(task);
    if(!url)recordGap({url:task.url,candidate:{company}},'The page lists this company without a link, and a search by its name did not return its own website.','needs_evidence','listed_site_not_found');
    else if(knownDomains.has(site))knownSkip(url);
-   else if(at>=0&&site!==M.domain(task.url)&&!sitePages.has(site)&&s.seen.length<4000&&!s.results.some(r=>r.domain===site)){see(url);s.pending.splice(at+1,0,{url,origin:task.origin,listed:true,...(task.scoutHandover?{scoutHandover:true}:{})});}
+   else if(at>=0&&site!==M.domain(task.url)&&!sitePages.has(site)&&s.seen.length<4000&&!s.results.some(r=>r.domain===site)){see(url);s.pending.splice(at+1,0,{url,origin:task.origin,...inherit(task),listed:true,...(task.scoutHandover?{scoutHandover:true}:{})});}
    drop(task);
   };
   // Lists of the largest companies of each selected industry and market, searched before the plan's first queries. The
@@ -1089,7 +1104,10 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // What earlier lists of this workspace asked for the same market and profiles goes out for a town instead of the
   // whole country (search-places.js): asked again as it was, it returns the sites the map already holds.
   const placed=queries=>placeQueries(queries,{markets:criteria.markets,asked:[...(s.askedQueries||s.topUp?.asked||[]),...(s.askedQueries?s.queries:[])]});
-  const plannedQueries=plan=>{
+  // Whatever step made it (the planner, Scout's own phrases, the lists of an industry's largest companies), a search
+  // that brought nothing new before and got no town here is dropped.
+  const plannedQueries=plan=>{const dry=drySearches();return everyQuery(plan).filter(q=>!dry.has(searchForm(q)));};
+  const everyQuery=plan=>{
    const local=plan[localPlan];
    if(local){
     const wanted=newQueries(plan,[...s.queries,...(s.searchMemory?.none||[])]),queries=placed(wanted);
@@ -1194,7 +1212,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    // The backup reader never tried this page (no credits), so the cause above is the first reader's only: the market
    // map can keep the site's second try for a day when the backup reader is paid for again.
    if((raw?.researchTrace||[]).some(t=>t?.provider==='firecrawl'&&Number(t?.httpStatus)===402))s.reviews.at(-1).backupReader='no_credits';
-   if(retry){see(home);s.pending.push({url:home,origin:task.origin,homeRetry:true,...(task.scoutReceiptId?{scoutReceiptId:task.scoutReceiptId}:{}),...(task.scoutHandover?{scoutHandover:true}:{})});}
+   if(retry){see(home);s.pending.push({url:home,origin:task.origin,...inherit(task),homeRetry:true,...(task.scoutReceiptId?{scoutReceiptId:task.scoutReceiptId}:{}),...(task.scoutHandover?{scoutHandover:true}:{})});}
   };
   const finishTask=(task,reason,status,check,answer,raw)=>{if(reason)recordGap(task,reason,status,check,answer,raw);s.checked++;drop(task);s.reason=`${s.results.length} of ${criteria.count} companies matched`;};
   const rejectNamed=(task,candidate)=>{
@@ -1446,7 +1464,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       return searchPlanned(run,q,signal,receipt);
      });
      searched=true;
-     queueHits(rows,index<s.searchShares?.length?index:undefined,recoveryFirst);
+     queueHits(rows,index<s.searchShares?.length?index:undefined,recoveryFirst,q);
      s.phase='researching';await checkpoint();
     }catch(e){
      // The query is added to the end of the queries for a later try; the planned queries stay where they are (other
@@ -1650,7 +1668,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     }else if(s.queryIndex<s.queries.length){
      if(shortSearchWindow())break;
      const q=s.queries[s.queryIndex],rows=await operation('search',q,(signal,receipt)=>searchPlanned(search,q,signal,receipt));
-     queueHits(rows,s.queryIndex<s.searchShares?.length?s.queryIndex:undefined,recoveryFirst);
+     queueHits(rows,s.queryIndex<s.searchShares?.length?s.queryIndex:undefined,recoveryFirst,q);
      if(recoveryFirst)delete s.scoutRecoveryQueryIndex;
      s.queryIndex++;s.phase='researching';s.reason='Reading discovered sources';await checkpoint();
     }else{
