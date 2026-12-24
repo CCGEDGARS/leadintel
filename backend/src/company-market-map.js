@@ -38,7 +38,7 @@ export function marketMapRows(listId,criteria,state){
   // refusals written before that was kept have none, and the view says so.
   const under=!review.check&&review.status==='rejected'&&UNDER.exec(String(review.reason||''));
   if(under&&Number(under[1])<=100){put(host(review.url),{state:'graded',at:review.at||'',score:Number(under[1]),below:Number(under[2]),company:String(review.company||'').slice(0,160),...(review.proof?.fit?.quote?{fit:review.proof.fit}:{}),...(review.proof?.signals?.length?{signals:review.proof.signals}:{}),profiles,listId});continue;}
-  put(host(review.url),{state:'refused',at:review.at||'',company:String(review.company||'').slice(0,160),check:String(review.check||'').slice(0,60),retry:retryWorthy(review),profiles,listId});
+  put(host(review.url),{state:'refused',at:review.at||'',company:String(review.company||'').slice(0,160),check:String(review.check||'').slice(0,60),retry:retryWorthy(review),...(review.backupReader==='no_credits'?{noCredits:true}:{}),profiles,listId});
  }
  for(const result of state?.results||[]){
   const domain=result?.domain||host(result?.website);if(!domain)continue;
@@ -88,7 +88,9 @@ export async function recordMarketMap(env,workspaceId,listId,criteria,state,{his
    // is the first. Not while the map is filled from old lists: those refusals came from older readers and checks,
    // and the companies behind them are still owed their second try.
    const again=!history&&old?.state==='refused'&&row.state==='refused'&&old.listId&&row.listId&&old.listId!==row.listId&&String(row.at||'')>String(old.at||'')&&old.at;
-   const retried=row.state!=='refused'?{}:old?.retried?{retried:old.retried}:again?{retried:old.at}:{};
+   // A page left unread because the backup reader was out of credits was not tried: it keeps its second try, once. A
+   // second such refusal counts, or a site only that reader opens would come back in every list after the plan ends.
+   const retried=row.state!=='refused'||row.noCredits&&!old?.noCredits?{}:old?.retried?{retried:old.retried}:again?{retried:old.at}:{};
    writes.push([workspaceId,market,row.domain,row.state,row.score??null,stored({...row,...recheck,...retried,first})]);
   }
   for(let i=0;i<writes.length;i+=16){

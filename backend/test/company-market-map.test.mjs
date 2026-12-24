@@ -315,3 +315,15 @@ test('under the chosen score, companies with the selected buying signals come fi
  const r=await app.fetch(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams([['workspace_id',workspaceId],['market_map','Denmark'],['page','0'],['minimum_score','80'],['signal','hiring']]),{headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN}}),f.env,{waitUntil(){}});
  assert.equal((await r.json()).marketMapPage.companies[2].company,'strong','the route passes the selected signals on');
 });
+
+test('a page left unread because the backup reader had no credits keeps its second try, once',async t=>{
+ const f=await fixture(t),domain='closed-page.example';
+ const refusal=(at,extra={})=>state({reviews:[{url:`https://${domain}/`,company:'Closed Page',status:'needs_evidence',check:'unreadable_page',reason:'The page could not be read.',at,...extra}]});
+ const offered=now=>retryCandidates(f.env,workspaceId,criteria,{now});
+ await recordMarketMap(f.env,workspaceId,'l1',criteria,refusal('2026-12-20T09:00:00.000Z'));
+ assert.deepEqual(await offered('2026-12-21T09:00:00.000Z'),[`https://${domain}/`]);
+ await recordMarketMap(f.env,workspaceId,'l2',criteria,refusal('2026-12-21T09:05:00.000Z',{backupReader:'no_credits'}));
+ assert.deepEqual(await offered('2026-12-22T09:00:00.000Z'),[`https://${domain}/`],'it was not really read, so it is offered again');
+ await recordMarketMap(f.env,workspaceId,'l3',criteria,refusal('2026-12-22T09:05:00.000Z',{backupReader:'no_credits'}));
+ assert.deepEqual(await offered('2026-12-23T09:00:00.000Z'),[],'the second time it rests like any other');
+});
