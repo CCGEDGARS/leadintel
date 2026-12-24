@@ -51,3 +51,22 @@ test('another company, a sister firm, or a directory is still refused',()=>{
   ['Byg og Anlæg Hobro','https://byg.example/','one common word'],
  ])assert.equal(verdict(company,site),'identity_not_named',why);
 });
+
+test('a company with two legal forms is named by its name alone',()=>{
+ for(const company of ['Mustermann GmbH & Co. KG','Mustermann GmbH & Co. KGaA','Mustermann GmbH','Mustermann GmbH + Co. KG','Mustermann GmbH und Co. KG','Mustermann e.K.','Mustermann OHG','Mustermann UG (haftungsbeschränkt)','Mustermann ApS & Co. K/S','Mustermann A/S','Mustermann ApS','Mustermann K/S','Mustermann AB']){
+  const site='https://werk-nord.example/',quote='Mustermann builds steel halls and warehouses as a turnkey contractor.';
+  assert.equal(verdict(company,site,[page(site,quote)],quote),'',company);
+ }
+ const site='https://werk-nord.example/',quote='Mustermann Immobilien rents out halls in Hobro.';
+ assert.equal(verdict('Mustermann Stahlbau GmbH & Co. KG',site,[page(site,quote)],quote),'identity_not_named','a sister firm');
+ const alone='Mustermann builds steel halls and warehouses as a turnkey contractor.';
+ for(const other of ['Mustermann & Co. KG','Mustermann & Co. A/S','Mustermann & Co AB','Mustermann & Co.','Mustermann & Sohn GmbH & Co. KG','Mustermann Stål A/S','Mustermann Bygg AB'])
+  assert.equal(verdict(other,site,[page(site,alone)],alone),'identity_not_named',other+' is not Mustermann');
+ for(const longer of ['Mustermanns','Mustermannbau'])
+  assert.equal(verdict('Mustermann GmbH & Co. KG',site,[page(site,longer+' builds steel halls in Hobro.')],longer+' builds steel halls in Hobro.'),'identity_not_named',longer);
+});
+
+test('a website name that carries the legal form is still the company name',()=>{
+ assert.equal(verdict('Mustermann GmbH','https://mustermann-gmbh.example/'),'');
+ assert.equal(verdict('Mustermann Bau GmbH','https://mustermann-gmbh.example/'),'identity_not_named');
+});

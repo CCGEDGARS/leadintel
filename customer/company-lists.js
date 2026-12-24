@@ -240,7 +240,10 @@
  // answer that took the name from the one and the quote from the other was refused; one company 23 times in 19 lists).
  // Only a legal form at the end of the name may be missing, and what is left is a name of at least three characters.
  // Figures of a legal entity (revenue, headcount) and quotes on other sites keep the full name.
- const LEGAL_FORM=/[\s,]+(?:a\/s|aps|as|asa|ab|oy|oyj|gmbh|ag|kg|se|plc|ltd\.?|limited|llc|inc\.?|b\.?v\.?|n\.?v\.?|s\.?a\.?|s\.?r\.?l\.?|sia|uab|oü|i\/s|k\/s|p\/s|ivs)$/i;
+ // German firms often carry two forms ("Muster GmbH & Co. KG"): both are the legal form, or "Muster GmbH & Co." stays
+ // behind and a page that says "Muster" names nobody (9 of 36 fresh German contractors, read 24 Dec 2026). "& Co." without
+ // a form before it belongs to the name: "Muster & Co. KG" is not "Muster".
+ const LEGAL_FORM=/[\s,]+(?:(?:gmbh|ug(?: \(haftungsbeschränkt\))?|ag|se|b\.?v\.?|aps|a\/s) ?(?:&|\+|u\.|und) ?co\.?(?: ?(?:kgaa|kg|ohg|k\/s))?|kgaa|ohg|gbr|mbh|e\. ?k\.|ug \(haftungsbeschränkt\)|a\/s|aps|as|asa|ab|oy|oyj|gmbh|ag|kg|se|plc|ltd\.?|limited|llc|inc\.?|b\.?v\.?|n\.?v\.?|s\.?a\.?|s\.?r\.?l\.?|sia|uab|oü|i\/s|k\/s|p\/s|ivs)$/i;
  // The website's own name is the company's name: nordstern.dk for "Nordstern", hph-totalbyg.dk for "HPH Totalbyg A/S",
  // roesgaardbyg.dk for "Roesgaard Byg / Rønn Entreprenør". Denmark runs 3 to 5 (23 Dec 2026): 23 of 71 refusals were
  // identity_not_named, each with a real quote on the company's own site that did not repeat the name. The quote must
@@ -253,6 +256,8 @@
   const fold=(text,long)=>text.toLowerCase().replace(/æ/g,'ae').replace(/[øö]/g,long?'oe':'o').replace(/å/g,long?'aa':'a').replace(/ä/g,long?'ae':'a').replace(/ü/g,long?'ue':'u').replace(/ß/g,'ss').normalize('NFKD').replace(/\p{M}/gu,'');
   const full=clean(name,180);
   for(const long of [true,false]){
+   // The address can print the legal form too: gieseke-gmbh.de for "Gieseke GmbH".
+   if(LEGAL_FORM.test(full)&&fold(full,long).replace(/[^a-z0-9]/g,'')===label)return 'whole';
    for(const short of full.matchAll(/\(([^)]{3,20})\)/g))if(fold(short[1],long).replace(/[^a-z0-9]/g,'')===label)return 'part';
    const words=fold(full.replace(/\(.*?\)/g,' ').replace(LEGAL_FORM,''),long).split(/[^a-z0-9]+/).filter(Boolean);
    // The site's name may be only the first part of the company's name (danpro for "Danpro Steel Construction A/S"):

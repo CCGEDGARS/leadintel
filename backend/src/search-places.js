@@ -32,6 +32,11 @@ const holds=(text,place)=>(' '+text+' ').includes(' '+phrase(place)+' ');
 // A search for one named company, for one website, or for a country's largest companies is not a town's search.
 const fixed=query=>/["“”]|\bsite:/u.test(query)||/^largest .+ companies in .+ list by number of employees$/i.test(query);
 
+// The listed markets a search names: by the English name, the local one, or one of its towns above.
+export function marketsNamed(query,markets=[]){
+ const text=phrase(query);
+ return markets.filter(market=>market&&[market,...(MARKETS.get(market)||[]).flat()].some(name=>holds(text,name)));
+}
 export const marketNames=market=>{const name=[...MARKETS.keys()].find(key=>key.toLowerCase()===String(market||'').trim().toLowerCase());return [String(market||''),...(name?MARKETS.get(name)[0]:[])];};
 // The same words in another order are the same search.
 export const searchForm=query=>words(query).sort().join(' ');

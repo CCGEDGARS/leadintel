@@ -57,17 +57,19 @@ for(const [market,kept] of [['Sweden',2],['Spain',0]])test('each search of a lis
  assert.ok(second.state.drySearches.length);
 });
 
+// Every new list runs with Scout, also where no ready phrase exists (Spain), and Scout does not open a site whose own
+// address says directory; the page of members stands for the lists it does read.
 test('a page left over from an earlier list is not read as a list of companies; one this list\'s own search found is',async t=>{
- const looked=[],portal='https://portal.example/',directory='https://directory.example/';
+ const looked=[],portal='https://portal.example/',directory='https://members.example/';
  const {f,list}=await lists(t,base=>({
   generate:async p=>{
    if(p.stage==='plan')return {queries:['Spain machine builders']};
    const url=p.pages?.at(-1)?.url||'';
-   if(/portal|directory/.test(url))return {company:'',listed:[{company:/portal/.test(url)?'Paint Maker SA':'Factory Five SA'}]};
+   if(/portal|members/.test(url))return {company:'',listed:[{company:/portal/.test(url)?'Paint Maker SA':'Factory Five SA'}]};
    return base.generate(p);
   },
   search:async q=>{looked.push(q);return /machine/.test(q)?[{url:directory}]:[];},
-  read:async u=>/portal|directory/.test(u)?{url:u,text:'Our members and advertisers this month are Paint Maker SA and Factory Five SA, with news from the trade.'}:base.read(u)
+  read:async u=>/portal|members/.test(u)?{url:u,text:'Our members and advertisers this month are Paint Maker SA and Factory Five SA, with news from the trade.'}:base.read(u)
  }));
  await recordMarketMap(f.env,workspaceId,'earlier',{markets:['Spain'],profiles:[{id:'icp-core'}]},{seen:[portal],results:[],reviews:[]});
  const {state}=await list('List','Spain');
