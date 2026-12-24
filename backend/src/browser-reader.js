@@ -24,6 +24,10 @@ export function browserReaderConfigured(env,purpose=''){
 const MARK='leadintel-read';
 const MARK_SCRIPT=`(()=>{document.querySelectorAll('meta[name="${MARK}"]').forEach(node=>node.remove());const mark=document.createElement('meta');mark.setAttribute('name','${MARK}');mark.setAttribute('content',encodeURIComponent(JSON.stringify({url:location.href,status:performance.getEntriesByType('navigation')[0]?.responseStatus||0})));document.documentElement.prepend(mark);})()`;
 const readMark=html=>{try{return JSON.parse(decodeURIComponent(html.match(new RegExp(`<meta name="${MARK}" content="([^"]+)"`))?.[1]||''));}catch{return null;}};
+// The browser's own error name (net::ERR_CERT_COMMON_NAME_INVALID) or the service's error number; never its free text,
+// which can carry the page address.
+const serviceError=body=>{const name=body.match(/net::(ERR_[A-Z0-9_]{3,60})/)?.[1];if(name)return name;
+  try{const code=JSON.parse(body)?.errors?.[0]?.code;return Number.isSafeInteger(Number(code))&&code!==''&&code!=null?`error ${Number(code)}`:'';}catch{return '';}};
 const failure=(message,extra)=>Object.assign(new Error(message),extra);
 const day=now=>new Date(now).toISOString().slice(0,10);
 
@@ -42,7 +46,8 @@ export async function fetchWithBrowser(env,url,{signal,timeoutMs=PAGE_LIMIT_MS,n
   const started=Date.now();let used=null;
   try{
     const call=env.BROWSER.quickAction('content',{url,gotoOptions:{waitUntil:'networkidle2',timeout:Math.max(1000,budget-1500)},
-      rejectResourceTypes:['image','media','font'],addScriptTag:[{content:MARK_SCRIPT}]});
+      // A page that never goes quiet (chat, tracking) is returned as it stands when the load time ends, not failed.
+      bestAttempt:true,rejectResourceTypes:['image','media','font'],addScriptTag:[{content:MARK_SCRIPT}]});
     const response=await (signal?Promise.race([call,new Promise((_,reject)=>{
       if(signal.aborted)reject(signal.reason||failure('Browser read canceled',{name:'AbortError'}));
       else signal.addEventListener('abort',()=>reject(signal.reason||failure('Browser read canceled',{name:'AbortError'})),{once:true});
@@ -50,11 +55,15 @@ export async function fetchWithBrowser(env,url,{signal,timeoutMs=PAGE_LIMIT_MS,n
     const reported=Number(response.headers?.get?.('X-Browser-Ms-Used'));
     if(Number.isFinite(reported)&&reported>=0)used=Math.min(budget,Math.ceil(reported));
     // The status of Cloudflare's service, not of the website: it is kept apart from httpStatus, which callers read as the site's answer.
-    if(!response.ok)throw failure('Browser reader HTTP failure',{serviceStatus:response.status,failureKind:'http',code:'BROWSER_READER_HTTP'});
+    // Which error it was is kept: list f30b5a94 (24 Dec 2026) saved six browser failures that could not be told apart,
+    // a site whose certificate is broken or a request the service does not accept.
+    if(!response.ok){const detail=serviceError(await response.text().catch(()=>''));
+      throw failure('Browser reader HTTP failure',{serviceStatus:response.status,failureKind:'http',code:'BROWSER_READER_HTTP',detail:`${response.status}${detail?' '+detail:''}`});}
     const payload=await response.json(),html=typeof payload?.result==='string'?payload.result:'';
     if(payload?.success===false||!html)throw failure('Browser reader returned no page',{failureKind:'blocked_content',code:'BROWSER_READER_EMPTY'});
     const mark=readMark(html);
-    if(!mark?.url)throw failure('Browser reader could not confirm the page address',{failureKind:'blocked_content',code:'BROWSER_READER_UNCONFIRMED'});
+    // An address that is not a web page is the browser's own error page (chrome-error://), whose text is no evidence.
+    if(!/^https?:\/\//.test(mark?.url||''))throw failure('Browser reader could not confirm the page address',{failureKind:'blocked_content',code:'BROWSER_READER_UNCONFIRMED'});
     // This status is the website's own answer, so callers see it as one.
     if(mark.status>=400)throw failure('Website answered HTTP '+mark.status,{status:mark.status,failureKind:'http',code:'BROWSER_READER_SITE_STATUS',publisher:true});
     return {html:html.slice(0,MAX_HTML_CHARS),url:mark.url,browserMs:used??Math.min(budget,Date.now()-started)};

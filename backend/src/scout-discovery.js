@@ -96,7 +96,7 @@ export function discoveryDocument(value){
     [...url.searchParams.values()].some(v=>/^(?:pdf|.*\.pdf)$/i.test(v));
  }catch{return true;}
 }
-export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mainResearcher,indexCheckOnly=false}){
+export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mainResearcher,indexCheckOnly=false,countryOf=()=>undefined}){
  if(!scoutScope(env,workspaceId))return null;
  const v2=env.SCOUT_DISCOVERY_V2==='on'&&!indexCheckOnly;
  const connect=async provider=>{
@@ -224,9 +224,10 @@ export function createScoutDiscovery({env,workspaceId,state,guard,checkpoint,mai
      rows=refused?[]:result.results;
     }else{
      const options={credential:connection,signal:timeout,purpose:'company_list',requireReceipt};
+     const place=countryOf(actualQuery);
      const response=fc
-      ?await requestFirecrawl(env,workspaceId,'search',{...options,payload:{query,limit,...(excludeDomains.length?{excludeDomains}:{})}})
-      :await requestPerplexitySearch(env,workspaceId,{...options,query,maxResults:limit});
+      ?await requestFirecrawl(env,workspaceId,'search',{...options,payload:{query,limit,...(place?{country:place.code,location:place.name}:{}),...(excludeDomains.length?{excludeDomains}:{})}})
+      :await requestPerplexitySearch(env,workspaceId,{...options,query,maxResults:limit,...(place?{country:place.code}:{})});
      if(fc&&await releaseLocalGate(a,r,response,usage))throw localThrottle();
      if(!usage||!validId(usage.id))throw unconfirmed();
      Object.assign(r,{requestId:usage.id,http:response.status,sent:usage.sent});
