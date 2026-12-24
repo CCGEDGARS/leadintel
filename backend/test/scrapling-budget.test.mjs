@@ -4,6 +4,11 @@ import {DatabaseSync} from 'node:sqlite';
 import {importAesKey,encryptSecret} from '../src/oauth.js';
 import {readPublicBuyerPage} from '../src/service-integrations.js';
 import {fetchWithScrapling} from '../src/scrapling.js';
+// These tests count the requests one page read makes. The wake-up call to the fallback service has its own test
+// (scrapling-wake.test.mjs) and is marked as just made here, so it adds no request to the counts.
+import {beforeEach as beforeEachPageRead} from 'node:test';
+import {resetScraplingWake as markScraplingAwake} from '../src/scrapling.js';
+beforeEachPageRead(()=>markScraplingAwake(Date.now()));
 
 async function fixture(){
  const db=new DatabaseSync(':memory:');db.exec('CREATE TABLE workspace_service_integrations(workspace_id TEXT,provider TEXT,encrypted_api_key TEXT,key_hint TEXT,metadata_json TEXT,verified_at TEXT,last_used_at TEXT)');

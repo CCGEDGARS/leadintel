@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {importAesKey,encryptSecret} from '../src/oauth.js';
 import {readPublicBuyerPage} from '../src/service-integrations.js';
+// These tests count the requests one page read makes. The wake-up call to the fallback service has its own test
+// (scrapling-wake.test.mjs) and is marked as just made here, so it adds no request to the counts.
+import {beforeEach as beforeEachPageRead} from 'node:test';
+import {resetScraplingWake as markScraplingAwake} from '../src/scrapling.js';
+beforeEachPageRead(()=>markScraplingAwake(Date.now()));
 
 // How one page's time is shared between its three readers: the direct read, Firecrawl, then the Scrapling fallback.
 // Measured on the Buyers jobs of 19–22 Nov 2026: with 60 % of the time held back for the fallback, Firecrawl had
