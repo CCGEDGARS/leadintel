@@ -28,7 +28,7 @@ async function run(t,registry,services=danish(registry)){
  for(let i=0;i<30;i++){await runCompanyListJobs(f.env,{jobId:id});list=await readCompanyList(f.env,workspaceId,id);if(!['queued','running'].includes(list.status))break;}
  return {list,state:JSON.parse(f.DB.raw.prepare('SELECT state_json FROM company_lists WHERE id=?').get(id).state_json)};
 }
-const entry=(company,active,owned)=>({status:'found',registry:'DK-CVR',id:'31767024',name:company+' A/S',city:'Aarhus',active,statusLabel:active?'NORMAL':'UNDER KONKURS',ownerConfirmed:owned});
+const entry=(company,active,owned)=>({status:'found',registry:'DK-CVR',id:company==='Factory1'?'31767025':'31767024',name:company+' A/S',city:'Aarhus',active,statusLabel:active?'NORMAL':'UNDER KONKURS',ownerConfirmed:owned});
 
 test('a Danish company whose own CVR entry is bankrupt is not kept',async t=>{
  const {list,state}=await run(t,async({company})=>entry(company,company!=='Factory0',true));
