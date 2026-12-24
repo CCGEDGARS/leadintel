@@ -3201,7 +3201,7 @@
     const title=clean(value).replace(/\s+(?:på|at|hos)\s*$/i,'');
     return /^Projektchef process och produktutveckling$/i.test(title)?'Project Director · Process & Product Development':title;
   }
-  const BUYER_CONTACT_RESEARCH_POLICY=Object.freeze({version:'20261021-adaptive-depth-v3',maxPeople:10,deepPeople:4,concurrency:4,deepQueries:2,pagesPerPerson:2,maxSourcePages:24,maxDurationMs:180000,requiredChecks:Object.freeze(['official','public','direct_email','phone','linkedin'])});
+  const BUYER_CONTACT_RESEARCH_POLICY=Object.freeze({version:'20261021-adaptive-depth-v3',maxPeople:10,deepPeople:4,concurrency:2,deepQueries:2,pagesPerPerson:2,maxSourcePages:24,maxDurationMs:180000,requiredChecks:Object.freeze(['official','public','direct_email','phone','linkedin'])});
   const BUYER_RESEARCH_TOOLS=['direct','perplexity','firecrawl','scrapling','grounded','gemini','openai','anthropic','ai_review','apollo','hunter'];
   function createBuyerResearchAccountability(){
     return {version:BUYER_CONTACT_RESEARCH_POLICY.version,depth:'Adaptive deep',startedAt:new Date().toISOString(),completedAt:'',status:'running',stopReason:'',reusedChecks:0,officialPages:0,officialPageReads:[],checkedPeople:0,totalPeople:0,deepPeople:0,gaps:[],tools:BUYER_RESEARCH_TOOLS.map(provider=>({provider,attempted:0,succeeded:0,failed:0,skipped:0,results:0,reason:''}))};
@@ -3510,6 +3510,8 @@
   }
   async function runMandatoryBuyerResearch(candidate={},options={}){
     const {search,readPage,signal,onProgress}=options,policy=BUYER_CONTACT_RESEARCH_POLICY;
+    // The background worker may check four people at a time; a page or a short search keeps two.
+    const atOnce=Math.max(1,Math.min(4,Number(options.concurrency)||policy.concurrency));
     const previousReport=safeBuyerResearchAccountability(candidate.publicResearch?.accountability);
     // Explicit refresh accepts cached bodies only when the caller acquired them
     // in this research generation. Historical rows remain available to the caller.
@@ -3693,7 +3695,7 @@
     try{
       // Search every retained identity before slow email/source extraction can
       // consume the shared budget. Persist indexed matches as profile evidence.
-      for(let i=0;i<profileWork.length;i+=policy.concurrency){await guard();const outcomes=await Promise.allSettled(profileWork.slice(i,i+policy.concurrency).map(person=>researchPerson(person,{profilesOnly:true})));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
+      for(let i=0;i<profileWork.length;i+=atOnce){await guard();const outcomes=await Promise.allSettled(profileWork.slice(i,i+atOnce).map(person=>researchPerson(person,{profilesOnly:true})));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
       // External profile identities and empty search indexes still have a known company website.
       if(readPage&&people.length&&!sourceRows.some(row=>row.sourceRead===true&&companyIdentityDomain(row.url)===companyIdentityDomain(candidate.domain))&&!people.some(person=>companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain))){
         try{await extract(people[0],[{url:`https://${companyIdentityDomain(candidate.domain)}/`}]);}catch(error){if(error.code||signal?.aborted)throw error;}
@@ -3706,8 +3708,8 @@
       // Gmail or alternative expansion can consume the shared contact window.
       for(const cohort of [publicWork.filter(person=>!completedWork(person)&&priorities.includes(person)),publicWork.filter(person=>!completedWork(person)&&!priorities.includes(person)),publicWork.filter(person=>completedWork(person)&&priorities.includes(person)),publicWork.filter(person=>completedWork(person)&&!priorities.includes(person))]){
         const core=cohort.filter(person=>coreWork.includes(person)||!equivalentBuyerResearchIdentity(coreWaveIdentity.get(person),buyerResearchIdentityKey(candidate,person)));
-        for(let i=0;i<core.length;i+=policy.concurrency){await guard();const outcomes=await Promise.allSettled(core.slice(i,i+policy.concurrency).map(person=>researchPerson(person,{coreOnly:true})));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
-        for(let i=0;i<cohort.length;i+=policy.concurrency){await guard();const outcomes=await Promise.allSettled(cohort.slice(i,i+policy.concurrency).map(person=>researchPerson(person)));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
+        for(let i=0;i<core.length;i+=atOnce){await guard();const outcomes=await Promise.allSettled(core.slice(i,i+atOnce).map(person=>researchPerson(person,{coreOnly:true})));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
+        for(let i=0;i<cohort.length;i+=atOnce){await guard();const outcomes=await Promise.allSettled(cohort.slice(i,i+atOnce).map(person=>researchPerson(person)));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
       }}
     catch(error){report.stopReason=signal?.aborted||error.code==='CANCELED'?'canceled':error.code==='TIME_BUDGET'?'time_budget':'provider_unavailable';report.gaps.push(clean(error.message).slice(0,220));}
     // A returned checkpoint has no active provider. Retain completed receipts

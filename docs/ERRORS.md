@@ -2,6 +2,12 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-24 — Company lists: a company's own website answered without a company name
+
+In the first full list for Germany, 60 of about 210 checks came back with no company name. Most were portals, but the sites of eight right-kind firms were among them, four of the country's largest contractors included. This was the third sighting (13 and 22 December): the second question told the model that the page is one company's own site, not which company, and it left the name empty again. Code now reads the owner's name from the pages (`backend/src/list-site-owner.js`: a name with a legal form, or words that spell the address) and the second question names it. A first page with such a name is asked about once more whatever gap the first answer gave. The name is a hint only: every quote, place, industry and exclusion check stays, and an answer that still leaves it out is refused. On the 14 refused company sites the owner is found on 13. Not yet proven with a real model answer.
+
+Rule: when a model leaves out a fact that code can read, give it the fact instead of asking again in other words.
+
 ## 2026-12-24 — Company lists: a list for Germany searched Denmark
 
 The first list for Germany used a Strategy whose profiles say "contractors in Denmark". Two of its first searches were in Danish for Denmark, seven Danish companies were read, and German companies got the note that the profile is for Denmark. The instructions said that the country of the list goes first, but the profile text in the same question said otherwise. The words the models read now name the country of the list (`backend/src/list-country.js`), a planned search that names only the Strategy's own country is dropped in code, and the profile's example companies are not searched in the other country. The saved profiles are unchanged, and a list for the Strategy's own countries reads the same words as before.
