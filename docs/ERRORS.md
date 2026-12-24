@@ -360,3 +360,13 @@ A full search now works in slices of up to 170 seconds and goes on to its next s
 In a simulated search with eight people and the database delay measured live (250 ms) the time fell from 27.6 to 15.4 minutes and the database statements from 5,613 to 2,153. A live search has not been measured yet.
 
 Rule: when a background job is slow, first divide each minute into work, set-up and waiting, before making any single request faster.
+
+## 2026-12-24 · Three of four database statements of a buyer search asked the same question again
+
+After the slices were lengthened, 1,656 of about 2,300 statements still asked whether the job was still ours: before every search, after it, and again before each save, although every save carries that check itself. One answer now serves the steps that follow it directly, until the next provider answer, a refused save or one second.
+
+Contact checks ran two people at a time and now run four. A contact step that ends early goes on in the same slice. The company background, which needs nothing from the contacts, is read beside them.
+
+Simulated with the database delay measured live: 15.4 to 5.7 minutes, about 820 statements, at most 441 in one run. The same simulation gives 27.6 minutes for the old code; the live search took 26.8. Not proven live yet.
+
+Rule: a simulation of parallel work needs a clock that lets waits overlap. The first version added them up and showed no gain from running four people at once.
