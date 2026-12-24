@@ -391,6 +391,15 @@ export async function keptDomains(env,workspaceId,criteria){
 export async function keptRegisters(env,workspaceId,criteria){
  try{return [...new Set((await keptRows(env,workspaceId,criteria)).filter(r=>r.state==='graded').map(r=>String(r.register||'')).filter(key=>/^[^:]+:.+/.test(key)))];}catch{return [];}
 }
+// The sites among these that no list of the workspace has met, in any state, for any country, in the order given.
+export async function unmetDomains(env,workspaceId,domains){
+ const met=new Set();
+ for(let i=0;i<domains.length;i+=90){
+  const part=domains.slice(i,i+90),found=await sql(env,`SELECT DISTINCT domain FROM company_market_map WHERE workspace_id=? AND domain IN (${part.map(()=>'?').join(',')})`,workspaceId,...part).all();
+  for(const r of found.results||[])met.add(r.domain);
+ }
+ return domains.filter(d=>!met.has(d));
+}
 // Companies that had their second try and were refused again since: a new list does not read them for 30 days.
 // On 24 Dec 2026 a paid Danish list spent 85 of its 149 checks on 32 sites that earlier lists had already refused.
 export async function restingRefusals(env,workspaceId,criteria,{now=new Date().toISOString()}={}){

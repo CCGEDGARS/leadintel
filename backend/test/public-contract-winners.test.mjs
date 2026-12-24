@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import app from '../src/app.js';
+import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
+import {putCustomerState} from '../src/customer-state.js';
+import {readCompanyList,runCompanyListJobs} from '../src/company-lists.js';
+import {recordMarketMap} from '../src/company-market-map.js';
+import {contractQuery,contractTrades,contractWinnerSites,winnerSites,CONTRACT_WINNERS} from '../src/public-contract-winners.js';
+import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
+import '../../customer/target-criteria.js';
+
+// The shapes are TED's own answers of 24 Dec 2026; names and addresses are made up.
+const notice=(site,extra={})=>({'publication-number':'1-2026','main-classification-proc':['45214100'],'winner-name':{dan:['Nordbyg A/S']},'winner-country':['DNK'],'winner-email':['info@nordbyg.example'],
+ 'buyer-internet-address':['https://www.byen.example/'],'buyer-email':['udbud@byen.example'],...(site?{'winner-internet-address':[].concat(site)}:{}),...extra});
+const sites=(rows,trades=['45'])=>winnerSites(rows,{alpha3:'DNK',trades});
+
+test('a notice gives the sites of its winners, the newest first and each once',()=>{
+ assert.deepEqual(sites([notice('www.first.example'),notice(['https://second.example/kontakt/','http://www.first.example/'])]),['first.example','second.example']);
+});
+test('a notice about another trade, winners from several countries and the buyer’s own site are left out',()=>{
+ assert.deepEqual(sites([notice('adviser.example',{'main-classification-proc':['71311000']}),notice('mixed.example',{'winner-country':['DNK','SWE']}),notice('foreign.example',{'winner-country':['DEU']}),notice('https://byen.example/')]),[]);
+});
+test('without a website the e-mail address names the company only when it carries its name',()=>{
+ assert.deepEqual(sites([notice(''),notice('',{'winner-email':['nordbyg@mailprovider.example']}),notice('',{'winner-email':null})]),['nordbyg.example']);
+});
+test('every kind of seller has trades of its own and unknown industries have none',()=>{
+ assert.deepEqual(contractTrades(['41','43']),['45']);
+ assert.deepEqual(contractTrades(['69']),['791','792']);
+ assert.deepEqual(contractTrades(['46','99']),[]);
+ for(const {code} of globalThis.LeadIntelTargetCriteria.DIVISIONS)for(const trade of contractTrades([code]))assert.match(trade,/^\d{2,5}$/);
+ assert.equal(contractQuery('DNK',['45','791'],'2025-12-24'),'winner-country=DNK AND classification-cpv IN (45000000 79100000) AND form-type=result AND publication-date>=20251224 SORT BY publication-number DESC');
+});
+test('no industries or a country without TED asks nothing, and no answer is said as such',async()=>{
+ let asked=0;const fetch=async()=>{asked++;return new Response('busy',{status:503});};
+ assert.equal((await contractWinnerSites({markets:['Denmark'],target:{industries:[]}},{fetch})).status,'not_run');
+ assert.equal((await contractWinnerSites({markets:['United States'],target:{industries:['41']}},{fetch})).status,'not_run');
+ assert.equal(asked,0);
+ assert.deepEqual(await contractWinnerSites({markets:['Denmark'],target:{industries:['41']}},{fetch}),{status:'unreachable',sites:[]});
+});
+
+test('a list reads unmet contract winners through its ordinary checks, before second tries, and counts what they gave',async t=>{
+ const f=await buyerJobsFixture(t),base=profileServices({count:0}),reads=[],asked=[];
+ f.payload.main={...f.payload.main,...profileMain()};
+ await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:1,payload:f.payload});
+ Object.assign(f.env,{COMPANY_LIST_LANES:1,SCOUT_DISCOVERY_MODE:'scout_first',SCOUT_DISCOVERY_WORKSPACE:workspaceId});
+ await recordMarketMap(f.env,workspaceId,'earlier',{markets:['Sweden'],profiles:[{id:'icp-core'}]},{seen:[],results:[],reviews:[
+  {url:'https://factory1.example/',company:'Factory1',status:'rejected',check:'commercial_not_supported',reason:'Another trade',at:'2026-12-13T10:00:00Z'},
+  {url:'https://factory2.example/',company:'Factory2',status:'needs_evidence',check:'identity_page_not_read',at:'2026-12-13T10:00:00Z'}]});
+ const won=['factory1','factory3','factory4'].map(name=>notice('www.'+name+'.example',{'main-classification-proc':['42000000'],'winner-country':['SWE']}));
+ f.env.COMPANY_LIST_TEST_SERVICES={...base,registry:async({company})=>({status:'found',id:company,industry:{code:'280000'}}),
+  generate:p=>p.stage==='plan'?{queries:[]}:base.generate(p),search:async()=>[],read:async u=>{reads.push(u);return base.read(u);},
+  contractNotices:async(url,init)=>{asked.push(JSON.parse(init.body));return Response.json({totalNoticeCount:3,notices:asked.length===1?won:[]});}};
+ const send=(params={},body,waits=[])=>app.fetch(new Request(f.env.APP_ORIGIN+'/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,...params}),{method:body?'POST':'GET',headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),f.env,{waitUntil:p=>waits.push(p)});
+ const {options}=await (await send({options:'1'})).json(),waits=[];
+ const reply=await send({},{action:'start',name:'Winners',count:3,budget:200,minimumScore:80,target:{industries:['28']},profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Sweden'],contextFingerprint:options.contextFingerprint},waits);
+ assert.ok(reply.ok,JSON.stringify(await reply.clone().json()));
+ const {list:{id}}=await reply.json();await Promise.all(waits);
+ let list;const noop=async()=>{};
+ for(let i=0;i<40;i++){
+  const jobs=[];
+  await app.scheduled({cron:'* * * * *',scheduledTime:Date.now()},f.env,{waitUntil:p=>jobs.push(p)},{runCompanyListJobs,runWritingReferenceJobs:noop,runWorkspaceSkillJobs:noop,runCompanyMaterialJobs:noop,runLanguagePackJobs:noop});
+  await Promise.all(jobs);list=await readCompanyList(f.env,workspaceId,id);
+  if(['complete','incomplete'].includes(list.status))break;
+ }
+ const state=JSON.parse(f.DB.raw.prepare('SELECT state_json FROM company_lists WHERE id=?').get(id).state_json);
+ assert.match(asked[0].query,/^winner-country=SWE AND classification-cpv IN \(42000000 43000000\)/);
+ assert.deepEqual(state.results.map(r=>r.company).sort(),['Factory2','Factory3','Factory4']);
+ assert.ok(!reads.some(u=>/factory1/.test(u)),'a winner an earlier list refused for what it is, is not read');
+ const first=name=>reads.findIndex(u=>u.includes(name));
+ assert.ok(first('factory3')<first('factory2')&&first('factory4')<first('factory2'),'unread winners come before a second try: '+reads);
+ assert.deepEqual(state.searchYield[0],{query:CONTRACT_WINNERS,found:3,unseen:2,kept:2});
+});
