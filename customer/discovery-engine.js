@@ -2138,6 +2138,9 @@
     if(/^(?:investor relations(?: contacts?)?|corporate governance|capital markets day|about us|for suppliers|head office)$/i.test(clean(value)))return true;if(/^(?:chief of [\p{L} &,-]+|(?:executive|group) management team|board of directors|verkställande direktör|chief (?:executive|operating|financial|technology|technical|information|commercial|marketing|people|strategy|human resources)(?: [\p{L}&,-]+)? officer|(?:head|director) of [\p{L} &,-]+|(?:senior |executive )?vice president|(?:managing|executive|procurement|operations|engineering|technical|financial|production|project|sales|marketing|human resources) (?:director|manager)|board member)$/iu.test(clean(value)))return true;return /^(?:(?:cookie|privacy|consent|preference) (?:consent|policy|notice|settings|preferences|manager|center|centre)|(?:district|regional|territory|area|global|national|group|inside|outside) (?:sales|marketing|operations|support|service)(?: (?:team|department|office|manager|director))?)$/i.test(clean(value));}
   function hasFullBuyerName(value){
     const name=clean(value);if(/\*{2,}/.test(name)||/^Meet\s/i.test(name)||isNonPersonBuyerHeading(name)||/^(?:projektledare|arbetschef|verkstadschef|projektchef|produktionschef|inköpschef|projektledning|montageledning|arbetsledare)(?:\s|$)/iu.test(name)||/^(?:new on site|read more|latest news|contact us|investor relations|job (?:description|title|summary|details)|(?:key|main|your) responsibilities|(?:warehouse|production|retail|sales) associate|product owner)$/i.test(name))return false;
+    // A legal entity is not a person: "Complianz B.V." (a cookie tool's privacy statement, read 23 Dec 2026 during a
+    // Danish buyer search) was kept as a buyer. The legal form is the last word of a company name.
+    if(/(?:^|\s)(?:B\.?V\.?|N\.?V\.?|GmbH|mbH|AG|KG|UG|SE|A\/S|ApS|P\/S|I\/S|AB|ASA?|Oyj?|Ltd\.?|Limited|Inc\.?|LLC|LLP|PLC|plc|S\.A\.|S\.A\.S\.|SAS|S\.?r\.?l\.?|S\.p\.A\.|SIA|O\u00dc|UAB|s\.r\.o\.|Sp\. z o\.o\.|Holding)$/.test(name))return false;
     const parts=name.split(/\s+/);
     // Initials can be middle names, but cannot stand in for either the first
     // name or surname. Keep partial identities out of contact generation.
@@ -4607,6 +4610,7 @@
     // The file type may stand in the path or in a parameter ("/f/thumb?src=%2Fblog%2Fa.jpg&w=370").
     const picture=url=>{try{const u=new URL(url),type=/\.(?:jpe?g|png|gif|webp|svg|avif|bmp|ico)(?:$|[&#])/i;return type.test(u.pathname)||type.test(u.search);}catch{return false;}};
     const add=(url,source=null,first=false)=>{url=contactResearchUrl(url);if(!url||picture(url)||!(official(url)||url.startsWith('https:')&&(savedCompanyContactSource(source,candidate)||companyPublicationUrl(url,candidate))))return;const key=canonicalBuyerSource(url);if(!planned.has(key)){if(planned.size>=120){sourceLimit=true;return;}planned.set(key,url);}if(readKeys.has(key)||completedKeys.has(key)||queue.has(key))return;queue.set(key,{url,source,priority:(first?Math.min(-1,priority(url)):priority(url))+(previous?.research?.reads?.some(row=>row.url===url&&row.status==='failed')?20:0)});};
+    const policyPage=text=>/privacy|cookie|gdpr|privatliv|persondata|datenschutz|integritet|personvern|tietosuoja|data[-_ ]?(?:policy|protection)/i.test(navigationPath(text));
     const links=row=>{
       if(!official(row.url))return;
       for(const link of companyContactLinks(row)){
@@ -4621,6 +4625,10 @@
         const legalNotice=official(link.url)&&!u.search&&legalNoticePath(u.pathname);
         if(!localStaff&&!localBuying&&!legalNotice&&!contactNavigation(link.url,link.label))continue;
         if(official(link.url))add(link.url);
+        // A policy page lists the outside services it uses, each with a link to that service's own privacy statement
+        // (nordisk-staal.dk, 23 Dec 2026: five such pages were read before the contact page, and a cookie tool's
+        // company became a buyer). Another host's privacy or cookie statement is that host's document.
+        else if(policyPage(new URL(row.url).pathname)||policyPage(u.pathname+' '+link.label)&&!/contact|kontakt|supplier|procurement|invoice|invoicing|accounting|payment/i.test(u.pathname+' '+link.label))continue;
         else if(contactDestination(link.url,link.label))add(link.url,{url:link.url,kind:'company_linked',linkedFrom:row.url,linkQuote:'['+(link.label||'Company-linked document')+']('+link.url+')'});
       }
     };
