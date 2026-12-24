@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
+import {recordMarketMap} from '../src/company-market-map.js';
 import app from '../src/app.js';
 import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 
@@ -139,6 +140,23 @@ test('a repeat list for the same market and profile returns only new companies, 
  assert.deepEqual(list.results.map(r=>r.domain).sort(),['factory2.example','factory3.example'],'both places went to new companies');
  assert.ok(!reads.some(u=>/factory[01]\.example/.test(u)),'no page of a company already held was read');
  assert.equal(list.progress.knownLeftOut,2,'the list says how many were left out');
+});
+
+// 24 Dec 2026: with 33 lists in the workspace a "new only" Danish list kept AGJ and Skanda again. Lists of 26 Nov
+// and 4 Dec held them, but the start of a list read its newest twenty lists only. The market map holds every list.
+test('a company kept by a list older than the newest twenty is still left out: the market map remembers it',async t=>{
+ const reads=[];
+ const services=profileServices({count:4});
+ const read=services.read;services.read=async url=>{reads.push(url);return read(url);};
+ const f=await setup(t,services);
+ await recordMarketMap(f.env,workspaceId,'long-ago',{markets:['Sweden'],profiles:[{id:'icp-core'}]},{seen:[],reviews:[{url:'https://factory0.example/',status:'kept',at:'2026-11-26T18:00:00Z'}],results:[{domain:'factory0.example',website:'https://factory0.example/',company:'Factory0',score:85}]});
+ await recordMarketMap(f.env,workspaceId,'other-profile',{markets:['Sweden'],profiles:[{id:'icp-opportunity-led'}]},{seen:[],reviews:[{url:'https://factory1.example/',status:'kept',at:'2026-11-26T18:00:00Z'}],results:[{domain:'factory1.example',website:'https://factory1.example/',company:'Factory1',score:85}]});
+ const {id}=await start(f,list=>assert.deepEqual(stateOf(f,list.id).knownDomains,['factory0.example'],'only the company kept for a profile asked for now'));
+ const list=await finish(f,id);
+ assert.equal(list.status,'complete',list.progress.reason);
+ assert.ok(!list.results.some(r=>r.domain==='factory0.example'),'the company the workspace already holds is not returned again');
+ assert.ok(!reads.some(u=>/factory0\.example/.test(u)),'and none of its pages was read');
+ assert.ok(list.results.some(r=>r.domain==='factory1.example'),'a company kept only for another profile is checked for this one');
 });
 
 test('a list asked to include known companies starts from them as before',async t=>{
