@@ -253,6 +253,21 @@ export async function retryCandidates(env,workspaceId,criteria,{limit=100,ownSit
   return chosen.map(c=>c.url);
  }catch{return [];}
 }
+// The companies the workspace's lists already hold for a country, read from the map. The start of a list looked for
+// them in its newest twenty lists only (company-lists.js priorListKnowledge): on 24 Dec 2026, with 33 lists in the
+// workspace, a "new companies only" Danish list returned AGJ and Skanda again, kept by lists of 26 Nov and 4 Dec.
+// The map holds every list. Same rule as there: a company counts when the list that kept it used one of the
+// profiles asked for now. A company shown under the score asked then (below) is not held by any list.
+export async function keptDomains(env,workspaceId,criteria){
+ try{
+  const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean);
+  if(!workspaceId||markets.length!==1)return [];
+  const wanted=new Set((criteria?.profiles||[]).map(p=>p?.id).filter(Boolean));
+  const found=await sql(env,`SELECT domain,json_extract(row_json,'$.profiles') profiles FROM company_market_map WHERE workspace_id=? AND market=? AND state='graded'
+    AND json_extract(row_json,'$.below') IS NULL ORDER BY domain LIMIT 2000`,workspaceId,markets[0]).all();
+  return (found.results||[]).filter(r=>{const ids=String(r.profiles||'').split('+').filter(Boolean);return wanted.size?ids.some(id=>wanted.has(id)):!ids.length;}).map(r=>r.domain);
+ }catch{return [];}
+}
 // Companies that had their second try and were refused again since: a new list does not read them for 30 days.
 // On 24 Dec 2026 a paid Danish list spent 85 of its 149 checks on 32 sites that earlier lists had already refused.
 export async function restingRefusals(env,workspaceId,criteria,{now=new Date().toISOString()}={}){
