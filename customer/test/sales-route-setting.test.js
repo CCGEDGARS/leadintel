@@ -62,3 +62,40 @@ test('the partner kinds stay hidden until partners are chosen',()=>{
   assert.match(html,/<fieldset id="setup-partner-kinds" class="partner-kinds" hidden>/);
   assert.ok(css.includes('.partner-kinds[hidden]{display:none}'));
 });
+
+// Owner rule 23 Dec 2026: any setup tailored to a kind of customer starts in the first step. The seller type
+// lives in Step 1; it proposes a route there and changes nothing until the user accepts the proposal.
+test('only known seller types are kept, and none is the default',()=>{
+  assert.deepEqual(M.sellerTypeSetting({}),{});
+  assert.deepEqual(M.sellerTypeSetting({sellerType:'bank'}),{});
+  assert.deepEqual(M.sellerTypeSetting({sellerType:'service'}),{sellerType:'service'});
+  assert.deepEqual(Object.keys(M.SELLER_TYPES),['producer','service','project']);
+  assert.equal(M.normalizeMarketState({}).sellerType,undefined);
+  assert.equal(M.normalizeMarketState({sellerType:'producer'}).sellerType,'producer');
+});
+
+test('a seller type proposes a route but never sets one',()=>{
+  assert.equal(M.salesRouteSuggestion({}),null);
+  assert.deepEqual(M.salesRouteSuggestion({sellerType:'producer'}).partnerKinds,['distributor','wholesaler']);
+  assert.equal(M.salesRouteSuggestion({sellerType:'producer'}).salesRoute,'both');
+  assert.equal(M.salesRouteSuggestion({sellerType:'service'}).salesRoute,'direct');
+  assert.equal(M.salesRouteSuggestion({sellerType:'project'}).salesRoute,'direct');
+  assert.equal(M.salesRouteSuggestion({sellerType:'producer',salesRoute:'direct'}),null,'the user\'s own choice ends the proposal');
+  const saved=M.normalizeMarketState({sellerType:'producer'});
+  assert.equal(saved.salesRoute,undefined);assert.equal(saved.partnerKinds,undefined);
+  assert.equal(M.channelProject({...factory,sellerType:'producer'}),false,'partner research stays off until the route is chosen');
+});
+
+test('the seller type alone does not change the research signature',()=>{
+  const base={website:'https://seller.example',profile:{companyName:'Seller'},market:M.normalizeMarketState({})};
+  const typed={...base,market:M.normalizeMarketState({sellerType:'producer'})};
+  assert.equal(I.signature(typed),I.signature(base));
+});
+
+test('the seller type and its proposal sit in Step 1 and the proposal starts hidden',()=>{
+  const css=fs.readFileSync(path.join(__dirname,'../styles.css'),'utf8'),html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+  assert.ok(html.indexOf('id="setup-seller-type"')>html.indexOf('id="project-brief-panel"'));
+  assert.ok(html.indexOf('id="setup-seller-type"')<html.indexOf('id="setup-sales-route"'));
+  assert.match(html,/<p id="sales-route-suggestion" class="sales-route-suggestion" hidden>/);
+  assert.ok(css.includes('.sales-route-suggestion[hidden]{display:none}'));
+});

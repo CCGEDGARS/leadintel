@@ -32,7 +32,41 @@
   return next;
  }
  function hasNoActiveReferences(references){return Array.isArray(references)?references.length===0:references?.legacy===null;}
- function normalizedScope(scope){
+ // The same twelve answers are held in two shapes. A workspace state as first saved lists only the answered
+ // questions; the Profile answer migration (step2-brief-schema.js migrateState, applied on every local save) lists
+ // all twelve with '' and status 'missing' for the unanswered ones and drops retired answer ids. Hashing the raw
+ // object gave two signatures for identical answers, so a reload could withdraw an approval and hide
+ // "Select for Buyers" on saved companies (CI record 23 Dec 2026). The digest is taken over one shape only.
+ const ANSWER_IDS=['priority_offers','ideal_customer','buyer_roles','exclusions','buying_outcomes','buying_triggers','value_proposition','differentiation','proof_points','objections','delivery_approach','meeting_value'];
+ const ANSWER_STATUSES=['user','accepted','draft','evidence_draft','hypothesis_draft'];
+ function migratedAnswers(scope){
+  const source=scope.answers&&typeof scope.answers==='object'?scope.answers:{},statuses=scope.answerStatus&&typeof scope.answerStatus==='object'?scope.answerStatus:{},answers={},answerStatus={};
+  for(const id of ANSWER_IDS){
+   answers[id]=clean(source[id]);
+   const status=clean(statuses[id]).toLowerCase();
+   answerStatus[id]=!answers[id]?'missing':ANSWER_STATUSES.includes(status)?status:'user';
+  }
+  // The migration also moves the retired success_outcome answer into the workspace goal and always writes that key.
+  const goals=scope.goals&&typeof scope.goals==='object'?scope.goals:{};
+  return {...scope,answers,answerStatus,goals:{...goals,successOutcome:clean(goals.successOutcome||source.success_outcome)}};
+ }
+ function answeredOnly(scope){
+  const source=scope.answers&&typeof scope.answers==='object'?scope.answers:{},statuses=scope.answerStatus&&typeof scope.answerStatus==='object'?scope.answerStatus:{};
+  const ids=Object.keys(source).filter(id=>clean(source[id]));
+  const goals=scope.goals&&typeof scope.goals==='object'?{...scope.goals}:{};if(!clean(goals.successOutcome))delete goals.successOutcome;
+  return {...scope,goals,answers:Object.fromEntries(ids.map(id=>[id,source[id]])),answerStatus:Object.fromEntries(ids.filter(id=>Object.hasOwn(statuses,id)).map(id=>[id,statuses[id]]))};
+ }
+ const stableAnswers=scope=>answeredOnly(migratedAnswers(scope));
+ // Digests saved before the single shape existed were taken over whichever shape the state had at that moment.
+ function historicalAnswerShapes(scope){
+  const seen=new Set(),shapes=[];
+  for(const shape of [scope,migratedAnswers(scope),answeredOnly(scope),stableAnswers(scope)]){
+   const key=JSON.stringify([shape.answers,shape.answerStatus,shape.goals]);if(seen.has(key))continue;seen.add(key);shapes.push(shape);
+  }
+  return shapes;
+ }
+ function normalizedScope(input){
+  const scope=stableAnswers(input);
   return {...scope,answerStatus:reviewedStatuses(scope.answerStatus,'user'),references:hasNoActiveReferences(scope.references)?{legacy:null}:scope.references};
  }
  function scopeDigest(scope,research=false,legacy=false){
@@ -55,13 +89,15 @@
   if(!saved.startsWith(VERSION+(research?':research:':':')))return false;
   // Accept historical digests only by reproducing their complete preimage.
   const references=historicalReferences(scope.references);
-  const statuses=[scope.answerStatus,reviewedStatuses(scope.answerStatus,'user'),reviewedStatuses(scope.answerStatus,'accepted'),
-   reviewedStatuses(scope.answerStatus,'user',targetingFields),reviewedStatuses(scope.answerStatus,'accepted',targetingFields)];
-  const tried=new Set();
-  for(const answerStatus of statuses){
-   const key=JSON.stringify(answerStatus);if(tried.has(key))continue;tried.add(key);
-   for(const reference of references){
-    if(saved===scopeDigest({...scope,answerStatus,references:reference},research,legacy))return true;
+  for(const shape of historicalAnswerShapes(scope)){
+   const statuses=[shape.answerStatus,reviewedStatuses(shape.answerStatus,'user'),reviewedStatuses(shape.answerStatus,'accepted'),
+    reviewedStatuses(shape.answerStatus,'user',targetingFields),reviewedStatuses(shape.answerStatus,'accepted',targetingFields)];
+   const tried=new Set();
+   for(const answerStatus of statuses){
+    const key=JSON.stringify(answerStatus);if(tried.has(key))continue;tried.add(key);
+    for(const reference of references){
+     if(saved===scopeDigest({...shape,answerStatus,references:reference},research,legacy))return true;
+    }
    }
   }
   return false;

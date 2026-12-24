@@ -1,4 +1,5 @@
 import {indexCheck} from './scout-index-check.js';
+import {braveProbe,purgeSecondIndex} from './brave-request.js';
 import {scoutScope,scoutBillingHold,settlePendingReasoning} from './scout-discovery.js';
 import {scoutRouteProgress} from './scout-observations.js';
 import {scoutSelectionConfirmed} from './scout-buyer-evidence.js';
@@ -47,7 +48,7 @@ function publicList(row,s){if(!row)return null;
  // A stopped list whose only hold was legacy pending reasoning shows as resumable, as the resume route treats it.
  let released=false;if(!active(row.status)&&s.failureCode==='scout_spend_unknown'){s={...s};settlePendingReasoning(s);released=!s.failureCode;}
  if(released)row={...row,last_error:row.last_error==='scout_spend_unknown'?'':row.last_error};
- const criteria=parse(row.input_json),hold=!active(row.status)&&scoutBillingHold(s);return {id:row.id,name:criteria.name,criteria,status:row.status,saved:Boolean(row.saved),revision:row.revision,results:criteria.kind==='search_snapshot'?M.inScoreOrder(s.results||[]):M.ranked(s.results||[]),progress:{...scoutRouteProgress(s),...(hold?{scoutHold:hold}:{}),registerEstimate:s.registerEstimate||null,reasoningSpend:s.reasoningSpend||null,runToTarget:!criteria.taskId&&Boolean(criteria.runToTarget),mainResearcher:s.mainResearcher||null,run:s.run||null,count:s.resultCount??s.results?.length??0,target:criteria.count,operations:s.operations||0,allowance:s.allowance||criteria.budget,checked:s.checked||0,reason:row.last_error==='storage_full'?'Workspace storage is full. Completed research is retained; free storage before resuming.':s.reason||'',phase:s.phase||'planning',nextAttemptAt:s.nextAttemptAt||0,pending:s.pendingCount??s.pending?.length??0,operationTotals:s.operationTotals||null,...(s.scoutFallback?{scoutFallback:s.scoutFallback}:{})},failureCode:s.failureCode||row.last_error||'',failureCause:s.failureCause&&s.failureCause.for===s.failureCode?{provider:s.failureCause.provider,kind:s.failureCause.kind,...(s.failureCause.status&&{status:s.failureCause.status}),...(s.failureCause.code&&{code:s.failureCause.code})}:null,receipts:s.receipts||[],incompleteChecks:(s.reviews||[]).filter(r=>r.status!=='resolved'),createdAt:row.created_at,updatedAt:row.updated_at};}
+ const criteria=parse(row.input_json),hold=!active(row.status)&&scoutBillingHold(s);return {id:row.id,name:criteria.name,criteria,status:row.status,saved:Boolean(row.saved),revision:row.revision,results:criteria.kind==='search_snapshot'?M.inScoreOrder(s.results||[]):M.ranked(s.results||[]),progress:{...scoutRouteProgress(s),...(s.knownSkipped?.length?{knownLeftOut:s.knownSkipped.length}:{}),...(hold?{scoutHold:hold}:{}),registerEstimate:s.registerEstimate||null,reasoningSpend:s.reasoningSpend||null,runToTarget:!criteria.taskId&&Boolean(criteria.runToTarget),mainResearcher:s.mainResearcher||null,run:s.run||null,count:s.resultCount??s.results?.length??0,target:criteria.count,operations:s.operations||0,allowance:s.allowance||criteria.budget,checked:s.checked||0,reason:row.last_error==='storage_full'?'Workspace storage is full. Completed research is retained; free storage before resuming.':s.reason||'',phase:s.phase||'planning',nextAttemptAt:s.nextAttemptAt||0,pending:s.pendingCount??s.pending?.length??0,operationTotals:s.operationTotals||null,...(s.scoutFallback?{scoutFallback:s.scoutFallback}:{})},failureCode:s.failureCode||row.last_error||'',failureCause:s.failureCause&&s.failureCause.for===s.failureCode?{provider:s.failureCause.provider,kind:s.failureCause.kind,...(s.failureCause.status&&{status:s.failureCause.status}),...(s.failureCause.code&&{code:s.failureCause.code})}:null,receipts:s.receipts||[],incompleteChecks:(s.reviews||[]).filter(r=>r.status!=='resolved'),createdAt:row.created_at,updatedAt:row.updated_at};}
 async function loadEvidence(env,row,entries){
  const refs=entries.filter(r=>r.evidenceId);
  if(!refs.length)return entries;
@@ -131,7 +132,8 @@ async function access(request,env,workspaceId){const token=cookieValue(request,'
 export async function priorListKnowledge(env,workspaceId,criteria){
  const markets=new Set((criteria.markets||[]).map(m=>String(m).toLowerCase()));
  const rows=await sql(env,'SELECT input_json,state_json FROM company_lists WHERE workspace_id=? ORDER BY updated_at DESC LIMIT 20',workspaceId).all();
- const candidates=[],snapshotSeeds=[],seen=new Set(),exhausted=new Set();
+ const candidates=[],snapshotSeeds=[],seen=new Set(),exhausted=new Set(),known=new Set();
+ const profileIds=list=>new Set((list.profiles||[]).map(p=>p?.id).filter(Boolean)),wanted=profileIds(criteria);
  for(const r of rows.results||[]){
   let prior,st;try{prior=parse(r.input_json);st=parse(r.state_json);}catch{continue;}
   if(prior.kind==='search_snapshot'){
@@ -151,20 +153,35 @@ export async function priorListKnowledge(env,workspaceId,criteria){
   // A fruitless list page is remembered by its exact URL and only for lists in a shared market:
   // a directory with nothing for one market can list companies for another (audit 13 Dec 2026).
   for(const review of st.reviews||[])if(review.check==='listed_companies'&&/; 0 of the /.test(review.reason||'')){const key=sourceKey(review.url);if(key)exhausted.add(key);}
+  // Never pay twice (owner goal, 23 Dec 2026): Denmark run 5 read and graded 24 companies again that earlier lists
+  // already held, and returned 6 new ones for $2.33. A company an earlier list of this workspace kept for the same
+  // market and at least one of the same profiles is already the user's: the new list leaves it out without reading
+  // or grading it, and its places go to new companies. A list asked to include known companies, or one for other
+  // profiles, starts from them as before.
+  const earlier=profileIds(prior),same=!criteria.includeKnown&&(wanted.size?[...wanted].some(id=>earlier.has(id)):!earlier.size);
   for(const match of st.results||[]){
    const url=M.url(match.website||(match.domain?'https://'+match.domain+'/':''));const d=M.domain(url);
-   if(!url||!d||seen.has(d)||candidates.length>=30)continue;
+   if(!url||!d||seen.has(d))continue;
+   if(same){if(known.size<2000){seen.add(d);known.add(d);}continue;}
+   if(candidates.length>=30)continue;
    seen.add(d);candidates.push({url,reused:true});
   }
  }
- return {candidates:[...candidates,...snapshotSeeds].slice(0,30),exhaustedListPages:[...exhausted].slice(0,200)};
+ return {candidates:[...candidates,...snapshotSeeds].filter(c=>!known.has(M.domain(c.url))).slice(0,30),exhaustedListPages:[...exhausted].slice(0,200),knownDomains:[...known]};
 }
 export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  if(!trusted?.taskId)await allowFullResearch(env,workspaceId);
  const options=trusted?.options||await companyListOptions(env,workspaceId);
  if(!trusted&&Object.hasOwn(raw,'profileIds')&&raw.contextFingerprint!==options.contextFingerprint)throw fail('Strategy profiles, signals or references changed. Reopen Build company list and review the current criteria.');
  if(!trusted&&options.profileConfigurationPresent&&!Object.hasOwn(raw,'profileIds'))throw fail('Reload Build company list to choose the active targeting profiles and buying signals.');
- const criteria=M.configuration(raw,options);if(raw.minimumScore===80)criteria.minimumScore=80;
+ const criteria=M.configuration(raw,options);
+ // Owner request, 23 Dec 2026: the user picks how strong a match the list keeps: 60, 70 or 80 out of 100.
+ // 80 is the strongest choice and the form's default, so a list started as before behaves as before. Every
+ // company keeps its real score; one under 80 is shown as a weaker match, never as a strong fit.
+ if([60,70,80].includes(raw.minimumScore))criteria.minimumScore=raw.minimumScore;
+ // The second search index is asked for one list at a time, by the workspace owner, until its storage terms are settled.
+ if(!trusted&&raw.secondIndex==='brave'&&user?.role==='owner')criteria.secondIndex='brave';
+ if(raw.includeKnown===true)criteria.includeKnown=true;
  if(trusted?.taskId)criteria.taskId=trusted.taskId;
  // Owner decision, 4 Dec 2026: a blank operation limit runs to the target —
  // the $5 reasoning checkpoint is the brake, the allowance only a gauge. An
@@ -176,7 +193,7 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  const existing=await sql(env,"SELECT id FROM company_lists WHERE workspace_id=? AND status IN ('queued','running')",workspaceId).first();if(existing)throw fail('A company list is already building. Open it or pause it first.');
  if(trusted?.taskId&&!await sql(env,"SELECT id FROM copilot_research_tasks WHERE id=? AND workspace_id=? AND status='running'",trusted.taskId,workspaceId).first())throw fail('Task research authorization changed.',403);
  const reuse=await priorListKnowledge(env,workspaceId,criteria);
- const id=trusted?.id||crypto.randomUUID(),state={sizeEvidenceRecoveryApplied:true,registerRecoveryApplied:true,run:{startedAt:Date.now(),baseline:0,milestones:{}},phase:'planning',results:[],partial:{},queries:[],queryIndex:0,round:0,pending:reuse.candidates,seen:reuse.candidates.map(c=>c.url),checked:0,operations:0,allowance:criteria.budget,receipts:reuse.candidates.length||reuse.exhaustedListPages.length?[{id:crypto.randomUUID(),provider:'leadintel',operation:'knowledge_reuse',status:'complete',target:reuse.candidates.length+' earlier matches queued first, '+reuse.exhaustedListPages.length+' fruitless list pages skipped',at:new Date().toISOString()}]:[],...(reuse.exhaustedListPages.length?{knownListPages:reuse.exhaustedListPages}:{}),reason:'Preparing the selected criteria'};
+ const id=trusted?.id||crypto.randomUUID(),state={sizeEvidenceRecoveryApplied:true,registerRecoveryApplied:true,run:{startedAt:Date.now(),baseline:0,milestones:{}},phase:'planning',results:[],partial:{},queries:[],queryIndex:0,round:0,pending:reuse.candidates,seen:reuse.candidates.map(c=>c.url),...(reuse.knownDomains.length?{knownDomains:reuse.knownDomains}:{}),checked:0,operations:0,allowance:criteria.budget,receipts:reuse.candidates.length||reuse.exhaustedListPages.length||reuse.knownDomains.length?[{id:crypto.randomUUID(),provider:'leadintel',operation:'knowledge_reuse',status:'complete',target:reuse.candidates.length+' earlier matches queued first, '+(reuse.knownDomains.length?reuse.knownDomains.length+' companies already in earlier lists are not checked again, ':'')+reuse.exhaustedListPages.length+' fruitless list pages skipped',at:new Date().toISOString()}]:[],...(reuse.exhaustedListPages.length?{knownListPages:reuse.exhaustedListPages}:{}),reason:'Preparing the selected criteria'};
  await sql(env,`INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,input_json,state_json) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.user_id=? AND m.workspace_id=? AND m.role IN ('owner','researcher','sales'))`,id,workspaceId,user.id,user.hash,JSON.stringify(criteria),JSON.stringify(state),user.hash,user.id,workspaceId).run();
  const saved=await readCompanyList(env,workspaceId,id);if(!saved)throw fail('Research authorization changed.',403);return saved;
 }
@@ -223,6 +240,13 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    if(!execute&&request.method!=='GET')throw fail('Method not allowed.',405);
    const guard=async()=>{const current=await access(request,env,workspaceId);if(current.role!=='owner'||current.id!==user.id)throw fail('Owner authorization changed.',403);await allowFullResearch(env,workspaceId);};
    return respond(await indexCheck(env,workspaceId,user,u.searchParams.get('index_check'),execute,guard));
+  }
+  if(u.searchParams.has('second_index_probe')){
+   // What the second search index returns for up to eight queries. Owner only; each query is one paid request.
+   if(request.method!=='POST'||user.role!=='owner')throw fail('Workspace owner access required.',403);
+   const body=await request.json().catch(()=>({}));
+   await allowFullResearch(env,workspaceId);
+   return respond(await braveProbe(env,workspaceId,{queries:body.queries,market:body.market}));
   }
   if(request.method==='GET'){
    if(u.searchParams.has('options'))return respond({options:await companyListOptions(env,workspaceId)});
@@ -271,6 +295,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    if(body.action==='pause'){
     if(!active(row.status))return respond({list:await readCompanyList(env,workspaceId,row.id),nextCursor:null});
     const paused=await sql(env,`UPDATE company_lists SET last_error=NULL,status='canceled',state_json=json_set(state_json,'$.reason','Paused by you; completed research is retained','$.inFlight',json('null'),'$.nextAttemptAt',0),lease_token=NULL,lease_until=0,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND workspace_id=? AND status IN ('queued','running') AND EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.user_id=? AND m.workspace_id=? AND m.role IN ('owner','researcher','sales'))`,String(body.id||''),workspaceId,user.hash,user.id,workspaceId).run();
+    await purgeSecondIndex(env,workspaceId,row.id);
     void paused; // A list that stopped by itself in the race is already paused: either way, success.
     return respond({list:await readCompanyList(env,workspaceId,row.id),nextCursor:null});
    }
