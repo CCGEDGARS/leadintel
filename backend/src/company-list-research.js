@@ -950,8 +950,11 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // every check on its own pages: nothing is kept on the word of the list, and a page reached from a list is not itself
   // read as a list. Returns how many of the answer's companies the page names.
   const queueListed=(task,raw,pages)=>{
-   if(scoutEnabled)return 0;
+   // A Scout run read list pages too (the "largest <industry> companies" searches and the ordinary plan return them)
+   // and until 24 Dec 2026 dropped every company they named: list aecb9760 paid for 88 checks of directory pages,
+   // several naming 27 to 29 companies, and queued none. The listed companies are read by the ordinary reading rules.
    if(!profilePolicy||!Array.isArray(raw.listed)||task.listed)return 0;
+   const handed=scoutEnabled?{scoutHandover:true}:{};
    const page=pages.at(-1),own=M.domain(page.url),text=clean(page.text,20000).toLowerCase(),linked=new Map();
    for(const link of [...(page.links||[]),...(page.text.match(/https?:\/\/[^\s<>"\]\)]+/g)||[])]){
     const url=M.url(link),site=M.domain(url);
@@ -965,8 +968,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     if(names.has(key)||s.seen.length+additions.length>=4000)continue;
     names.add(key);
     const site=M.domain(entry?.website),url=linked.get(site);
-    if(!url)additions.push({origin:task.origin,url:task.url,find:{company},listed:true});
-    else if(!sitePages.has(site)&&!s.results.some(r=>r.domain===site)){see(url);additions.push({url,origin:task.origin,listed:true});}
+    if(!url)additions.push({origin:task.origin,url:task.url,find:{company},listed:true,...handed});
+    else if(knownDomains.has(site))knownSkip(url);
+    else if(!sitePages.has(site)&&!s.results.some(r=>r.domain===site)){see(url);additions.push({url,origin:task.origin,listed:true,...handed});}
    }
    s.listedNames=[...names].slice(-2000);
    s.pending.splice(s.pending.indexOf(task)+1,0,...additions);
@@ -993,7 +997,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    }
    const site=M.domain(url),at=s.pending.indexOf(task);
    if(!url)recordGap({url:task.url,candidate:{company}},'The page lists this company without a link, and a search by its name did not return its own website.','needs_evidence','listed_site_not_found');
-   else if(at>=0&&site!==M.domain(task.url)&&!sitePages.has(site)&&s.seen.length<4000&&!s.results.some(r=>r.domain===site)){see(url);s.pending.splice(at+1,0,{url,origin:task.origin,listed:true});}
+   else if(knownDomains.has(site))knownSkip(url);
+   else if(at>=0&&site!==M.domain(task.url)&&!sitePages.has(site)&&s.seen.length<4000&&!s.results.some(r=>r.domain===site)){see(url);s.pending.splice(at+1,0,{url,origin:task.origin,listed:true,...(task.scoutHandover?{scoutHandover:true}:{})});}
    drop(task);
   };
   // Lists of the largest companies of each selected industry and market, searched before the plan's first queries. The
