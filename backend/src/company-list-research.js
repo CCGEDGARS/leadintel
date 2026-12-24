@@ -1,5 +1,6 @@
 import {swedishIdentity,sameSwedishEmployer} from './scout-company-key.js';
 import {contentFirst} from './page-main-content.js';
+import {siteOwner} from './list-site-owner.js';
 import {discoveryDocument} from './scout-discovery.js';
 import {allowFullResearch} from './research-strategy.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
@@ -219,6 +220,11 @@ const profilePlanning='Return {queries:[strings]}. Plan at most eight distinct s
 // 25 companies a hand search had found are linked from those pages.
 const listedCompanies=' When the supplied page is not one company\'s own page but a list of several companies, such as a member list, a supplier directory or a register extract, return company:"" and website:"" and add listed:[{company,website}]: at most '+LISTED_PER_PAGE+' of the listed companies that could fit the selected profiles and markets, each name copied exactly as the page writes it, and website only when the page itself links that company\'s own site. Never return as listed the customers, partners or suppliers named on a company\'s own page. A company\'s own website (its home, about, services, expertise, projects, contact or careers pages) is never a list page, even when it names projects, subsidiaries, customers or partners: assess the company that owns the site.';
 const ownSitePage=' The previous answer named no company for these pages and listed none. These pages are not a list of companies and the company is not the seller: they are one company\'s own website. Return that company as the prospect, with its evidence, or the exact gaps that stop it.';
+// The second question names the company the site belongs to, as its own pages print it (list-site-owner.js).
+const ownSiteQuestion=pages=>{
+ const owner=siteOwner(pages);
+ return ownSitePage+(owner.name?' On these pages the owner of this website is called "'+owner.name+'". Set company to that company\'s name as the pages print it and website to '+new URL('/',pages[0].url).href+'. If proof is missing, still return company and website and list what is missing in gaps.':'');
+};
 // Structured target criteria are decided by business-register facts, not by the
 // model, so no prompt carries them or the register outcome: a live assessment that
 // saw "25-250 employees, register only" (20 Nov 2026) asked every company website
@@ -1220,7 +1226,12 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const ownSiteMisread=(task,raw,check,pages)=>{
    if(check!=='company_or_website_missing'||raw.excluded===true||task.ownSiteRetry||task.listed||clean(raw?.company,180)||(Array.isArray(raw.listed)&&raw.listed.length))return false;
    const gaps=(raw.gaps||[]).map(g=>clean(g)).filter(Boolean);
-   return !gaps.length||oneSite(pages)&&gaps.some(g=>ownSiteGap.test(g));
+   if(!gaps.length||oneSite(pages)&&gaps.some(g=>ownSiteGap.test(g)))return true;
+   // Any other gap without a company name: German list of 24 Dec 2026, spaleck.de and hks-querfurt.de, "company
+   // name not stated". The first page of a site is asked about once more when its own text names the owner: with the
+   // legal form, or in two words or more that spell the address. A portal's one-word name is not enough.
+   if(task.depth||!oneSite(pages))return false;
+   const owner=siteOwner(pages);return owner.registered||/\s/.test(owner.name);
   };
   const refusedAssessment=(task,raw,pages,check)=>{
    const list=check==='company_or_website_missing'&&raw.excluded!==true?queueListed(task,raw,pages):0;
@@ -1444,7 +1455,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      let raw=await laneAsk(lane,{stage:'assess',criteria:modelCriteria(criteria),pages,instructions},task),result=M.assess(raw,criteria,pages);
      if(!result&&ownSiteMisread(task,raw,M.refusedCheck(raw,criteria,pages),pages)){
       task.ownSiteRetry=true;
-      raw=await laneAsk(lane,{stage:'assess',criteria:modelCriteria(criteria),pages,instructions:instructions+ownSitePage},task);result=M.assess(raw,criteria,pages);
+      raw=await laneAsk(lane,{stage:'assess',criteria:modelCriteria(criteria),pages,instructions:instructions+ownSiteQuestion(pages)},task);result=M.assess(raw,criteria,pages);
      }
      if(result&&rejectNamed(task,result)){save();return;}
      if(result&&result.commercialFit){task.candidate=result;task.assessment={...lane.last};s.phase='reviewing';}
@@ -1712,7 +1723,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
        let raw=await generate({stage:'assess',criteria:modelCriteria(criteria),pages,instructions}),match=M.assess(raw,profilePolicy?criteria:{...criteria,mode:'any'},pages);
        if(!match&&profilePolicy&&ownSiteMisread(task,raw,M.refusedCheck(raw,criteria,pages),pages)){
         task.ownSiteRetry=true;
-        raw=await generate({stage:'assess',criteria:modelCriteria(criteria),pages,instructions:instructions+ownSitePage});match=M.assess(raw,criteria,pages);
+        raw=await generate({stage:'assess',criteria:modelCriteria(criteria),pages,instructions:instructions+ownSiteQuestion(pages)});match=M.assess(raw,criteria,pages);
        }
        // Legacy jobs can finish their already-evidenced multi-signal matches.
        // Their older policy is retained and never relabelled as a new review.
