@@ -14,14 +14,26 @@
   for(let offset=0;offset<blocks.length;offset+=64){for(let i=0;i<16;i++)w[i]=view.getUint32(offset+i*4);for(let i=16;i<64;i++){const a=w[i-15],b=w[i-2];w[i]=(w[i-16]+(rotr(a,7)^rotr(a,18)^(a>>>3))+w[i-7]+(rotr(b,17)^rotr(b,19)^(b>>>10)))>>>0;}let [a,b,c,d,e,f,g,j]=h;for(let i=0;i<64;i++){const t1=(j+(rotr(e,6)^rotr(e,11)^rotr(e,25))+((e&f)^(~e&g))+k[i]+w[i])>>>0,t2=((rotr(a,2)^rotr(a,13)^rotr(a,22))+((a&b)^(a&c)^(b&c)))>>>0;j=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0;}for(const [i,n]of [a,b,c,d,e,f,g,j].entries())h[i]=(h[i]+n)>>>0;}
   return h.map(n=>n.toString(16).padStart(8,'0')).join('');
  }
+ // Every signature reads the text of every saved research page, and those pages rarely change. The digest of a text
+ // depends on the text alone, so it is remembered by the text itself.
+ const bodyDigests=new Map();
+ function bodyDigest(text){
+  const known=bodyDigests.get(text);if(known)return known;
+  const value=digest(text);if(bodyDigests.size>=3000)bodyDigests.clear();bodyDigests.set(text,value);return value;
+ }
+ // The answers to the last few different questions, newest first.
+ function recent(limit){
+  let kept=[];
+  return {find:test=>kept.find(test),add(row){kept=[row,...kept].slice(0,limit);return row;}};
+ }
  const pick=(value,keys)=>Object.fromEntries(keys.map(key=>[key,value?.[key]??'']));
- function evidence(value){return rows(value).map(item=>({...pick(item,['id','url','type','title','description','date','dateSource','publishedDate','eventDate','extracted','extractedBy','status','role','sourceClass','market','companyId','companyDomain','company','supportedClaim','claim','confidence','qualityScore','commercialRelevance','publishedAt','detectedAt']),body:digest(String(item.text||item.markdown||'')),extractionComplete:Boolean(item.extractedAt),sourceProviders:list(item.sourceProviders),verification:item.verification||null})).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));}
+ function evidence(value){return rows(value).map(item=>({...pick(item,['id','url','type','title','description','date','dateSource','publishedDate','eventDate','extracted','extractedBy','status','role','sourceClass','market','companyId','companyDomain','company','supportedClaim','claim','confidence','qualityScore','commercialRelevance','publishedAt','detectedAt']),body:bodyDigest(String(item.text||item.markdown||'')),extractionComplete:Boolean(item.extractedAt),sourceProviders:list(item.sourceProviders),verification:item.verification||null})).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));}
  function referenceModel(ref={}){if(ref.publishedModel)return ref.publishedModel.active===true?ref.publishedModel:null;return ref.activated===true?pick(ref,['activeIds','activeSegmentIds','fingerprint','rows','analyses','dna']):null;}
  function material(state={},researchOnly=false){
   const profile=state.profile||{},market=state.market||{},portfolio=state.referenceCustomerPortfolio;
   const references=Array.isArray(portfolio?.lists)?portfolio.lists.filter(item=>item.active===true).map(item=>({id:item.id,model:referenceModel(item.reference)})).filter(item=>item.model).sort((a,b)=>String(a.id).localeCompare(String(b.id))):{legacy:referenceModel(state.referenceCustomers)};
   const fields=Object.fromEntries(Object.entries(profile.canonical?.fields||{}).map(([key,value])=>[key,{...pick(value,['value','status','provenance']),sourceIds:list(value.sourceIds)}]));
-  return {version:VERSION,...(market.priorityBuyerRole?{priorityBuyerRole:market.priorityBuyerRole}:{}),...(market.campaignRequirements?{campaignRequirements:market.campaignRequirements}:{}),...(market.salesRoute?{salesRoute:market.salesRoute,...(market.partnerKinds?.length?{partnerKinds:[...market.partnerKinds].sort()}:{})}:{}),...(state.sellerDescription?{sellerDescription:state.sellerDescription}:{}),...(state.targetMarkets?.includes('United States')&&state.usStates?.length?{usStates:[...state.usStates].sort()}:{}),website:clean(state.website||profile.website),targetMarkets:list(state.targetMarkets?.length?state.targetMarkets:profile.targetMarkets),answers:state.answers||{},answerStatus:state.answerStatus||{},goals:state.workspaceGoals||{},profile:pick(profile,['companyName','companyOverview','priorityOffers','idealCustomer','customerPainPoints','decisionMakers','currentMarkets','targetMarkets','valueProposition','differentiation','proofPoints','buyingTriggers','commonObjections','exclusions','buyingOutcomes','commercialObjective','opportunityValue','marketFocus','lookalikeCustomers','researchMarkets','companyClassification','companyClaims','companyDomain','companyWebsite','website','referenceDomains','referenceSimilarityModel','collectAllCompanyContacts','discoveryPriority','searchFeedback','customerPainPointsStatus','customerPainPointsLanguage']),fields,sources:evidence(state.scrapedSources),documents:rows(state.documents).map(item=>({id:item.id||'',name:item.name||'',body:digest(String(item.text||'')),claims:item.claims||null})),references,icps:rows(market.icps).map(item=>({...pick(item,['id','type','name','description','targetMarkets','buyerRoles','offers','value','exclusions']),active:item.active!==false})).sort((a,b)=>String(a.id).localeCompare(String(b.id))),signals:rows(market.signals).map(item=>({...pick(item,['id','name','keywords','priority','source','description']),active:item.active!==false,weight:Number(item.weight??5)})).sort((a,b)=>String(a.id).localeCompare(String(b.id))),...(!researchOnly&&{opportunities:rows(market.opportunities).map(item=>({id:item.id,active:item.active!==false,market:item.market,evidence:evidence(item.evidence)}))}),researchMode:market.researchMode||'quick',sourceTypes:list(market.researchSourceTypes),sourceTypesCustomized:market.researchSourceTypesCustomized===true,customSources:list(market.researchCustomSources),instructions:clean(market.researchInstructions),...(!researchOnly&&{evidence:evidence(market.researchResults)})};
+  return {version:VERSION,...(market.priorityBuyerRole?{priorityBuyerRole:market.priorityBuyerRole}:{}),...(market.campaignRequirements?{campaignRequirements:market.campaignRequirements}:{}),...(market.salesRoute?{salesRoute:market.salesRoute,...(market.partnerKinds?.length?{partnerKinds:[...market.partnerKinds].sort()}:{})}:{}),...(state.sellerDescription?{sellerDescription:state.sellerDescription}:{}),...(state.targetMarkets?.includes('United States')&&state.usStates?.length?{usStates:[...state.usStates].sort()}:{}),website:clean(state.website||profile.website),targetMarkets:list(state.targetMarkets?.length?state.targetMarkets:profile.targetMarkets),answers:state.answers||{},answerStatus:state.answerStatus||{},goals:state.workspaceGoals||{},profile:pick(profile,['companyName','companyOverview','priorityOffers','idealCustomer','customerPainPoints','decisionMakers','currentMarkets','targetMarkets','valueProposition','differentiation','proofPoints','buyingTriggers','commonObjections','exclusions','buyingOutcomes','commercialObjective','opportunityValue','marketFocus','lookalikeCustomers','researchMarkets','companyClassification','companyClaims','companyDomain','companyWebsite','website','referenceDomains','referenceSimilarityModel','collectAllCompanyContacts','discoveryPriority','searchFeedback','customerPainPointsStatus','customerPainPointsLanguage']),fields,sources:evidence(state.scrapedSources),documents:rows(state.documents).map(item=>({id:item.id||'',name:item.name||'',body:bodyDigest(String(item.text||'')),claims:item.claims||null})),references,icps:rows(market.icps).map(item=>({...pick(item,['id','type','name','description','targetMarkets','buyerRoles','offers','value','exclusions']),active:item.active!==false})).sort((a,b)=>String(a.id).localeCompare(String(b.id))),signals:rows(market.signals).map(item=>({...pick(item,['id','name','keywords','priority','source','description']),active:item.active!==false,weight:Number(item.weight??5)})).sort((a,b)=>String(a.id).localeCompare(String(b.id))),...(!researchOnly&&{opportunities:rows(market.opportunities).map(item=>({id:item.id,active:item.active!==false,market:item.market,evidence:evidence(item.evidence)}))}),researchMode:market.researchMode||'quick',sourceTypes:list(market.researchSourceTypes),sourceTypesCustomized:market.researchSourceTypesCustomized===true,customSources:list(market.researchCustomSources),instructions:clean(market.researchInstructions),...(!researchOnly&&{evidence:evidence(market.researchResults)})};
  }
  // Profile approval, seller research and targeting confirmation use two names
  // for reviewed answers. Canonical provenance, evidence and drafts stay material.
@@ -83,10 +95,17 @@
   }
   return [references];
  }
+ // An out-of-date approval matches none of the older forms, so every one of them is hashed before the answer is no,
+ // and it was asked again on every page check until the Strategy was approved again (measured live 24 Dec 2026:
+ // 255 ms a time). The answer depends only on the scope and the saved digest, so it is remembered with both.
+ const savedScopeAnswers=recent(6);
  function matchesSavedScope(scope,saved,research=false){
-  if(typeof saved!=='string')return false;
+  if(typeof saved!=='string'||!saved.startsWith(VERSION+(research?':research:':':')))return false;
+  const key=JSON.stringify([saved,research,scope]),known=savedScopeAnswers.find(row=>row.key===key);
+  return (known||savedScopeAnswers.add({key,matches:reproducesSavedScope(scope,saved,research)})).matches;
+ }
+ function reproducesSavedScope(scope,saved,research){
   const legacy=research&&!saved.startsWith(VERSION+':research:v2:');
-  if(!saved.startsWith(VERSION+(research?':research:':':')))return false;
   // Accept historical digests only by reproducing their complete preimage.
   const references=historicalReferences(scope.references);
   for(const shape of historicalAnswerShapes(scope)){
@@ -184,13 +203,14 @@
  // whole strategy material and hashes it in JavaScript several times (signature, saved-scope and research
  // checks): ~265 ms on a real workspace. Opening Buyers asked 136 times with nothing changed (measured live
  // 15 Dec: ~36 s of a 14.8 s page freeze plus follow-up frames). Remember the last answer for the same state.
- let statusCache=null;
+ // The page check asks about two forms of the same workspace in turn, the open one and the saved one. With room for one
+ // answer each question pushed the other out, and both were worked out again on every check (measured live 24 Dec 2026).
+ const statusAnswers=recent(4);
  function status(state={}){
   let key;try{key=JSON.stringify(state);}catch{return computeStatus(state);}
   const brain=globalThis.LeadIntelCompanyBrain?.unrelatedSignals;
-  if(statusCache&&statusCache.key===key&&statusCache.brain===brain)return {...statusCache.value};
-  const value=computeStatus(state);statusCache={key,brain,value};
-  return {...value};
+  const known=statusAnswers.find(row=>row.key===key&&row.brain===brain);
+  return {...(known||statusAnswers.add({key,brain,value:computeStatus(state)})).value};
  }
  function computeStatus(state={}){
   const saved=state.market?.strategyApproval;
