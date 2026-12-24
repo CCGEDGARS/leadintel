@@ -48,7 +48,7 @@ const phaseExhausted=(phase,ms,runs,budget=phaseBudget[phase])=>runs>=18||(!['of
 // repeating per-person deep checks until the window cuts it off.
 export const SHORTLIST_CONTACTS_MS=150000,SHORTLIST_FINISH_MARGIN_MS=120000;
 // The full search keeps its last three minutes for the evidence review, so a slow company ends with reviewed results
-// and named gaps instead of being cut off by the 30-minute window (0 of 30 full searches finished, 22-24 Dec 2026).
+// and named gaps instead of being cut off by the 30-minute window (26 of 30 full searches were, 22-24 Dec 2026).
 export const FULL_FINISH_MARGIN_MS=180000,FULL_DOSSIER_MS=180000;
 const standardPhaseOrder={official:'dossier',dossier:'identities',identities:'contacts',contacts:'review',review:'paid',paid:'done'};
 // A provider that rejects its key or refuses for billing will reject every retry
@@ -946,7 +946,11 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    if(storageFailure(error)||storageFailure(controller.signal.reason)){
     phase=row.phase;status='needs_review';report.stopReason='workspace_records_full';
     diagnostics.push({phase,code:'workspace_records_full',reason:buyerRecordLimitMessage,at:new Date().toISOString()});
-   }else if(error.code==='RUN_WINDOW'||controller.signal.reason?.code==='RUN_WINDOW'){status='needs_review';report.status=report.status==='complete'?'complete':'partial';report.stopReason='run_window';diagnostics.push({phase,code:'run_window',reason:input.shortlistOnly?'The eight-minute buyer search window ended. Available contacts are saved.':BUYER_RUN_WINDOW_REASON,at:new Date().toISOString()});}
+   }else if(error.code==='RUN_WINDOW'||controller.signal.reason?.code==='RUN_WINDOW'){status='needs_review';report.status=report.status==='complete'?'complete':'partial';report.stopReason='run_window';diagnostics.push({phase,code:'run_window',reason:input.shortlistOnly?'The eight-minute buyer search window ended. Available contacts are saved.':BUYER_RUN_WINDOW_REASON,at:new Date().toISOString()});
+    // Pages read in the last slice are already saved; the people on them are shown too, not only after a resume.
+    if(!candidate.people?.length&&!input.recheck)try{acquiredRows=(await allRows()).filter(source=>source.sourceRead===true);acquirePeople();}
+    catch{diagnostics.push({phase,code:'last_pages_unread',reason:'The last pages are saved; their people appear when the search is resumed.',at:new Date().toISOString()});}
+   }
    else if(error.code==='CREDIT_LIMIT'||controller.signal.reason?.code==='CREDIT_LIMIT'){
     // The pause keeps the phase the slice started in: an engine step that swallowed the refusal may have moved on.
     phase=row.phase;status='needs_review';report.status=report.status==='complete'?'complete':'partial';report.stopReason='credit_limit';diagnostics.push({phase,code:'credit_limit',reason:(error.code==='CREDIT_LIMIT'?error:controller.signal.reason).message,at:new Date().toISOString()});}
