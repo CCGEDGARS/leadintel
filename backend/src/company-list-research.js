@@ -17,6 +17,7 @@ import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
 import {placeQueries,searchForm} from './search-places.js';
 import {forListCountry,searchesForList} from './list-country.js';
+import {sizeListSearch} from './list-size-searches.js';
 import {withBraveSearch,listSearchCountry,secondIndexRead,dropUnreadSecondIndex,purgeSecondIndex} from './brave-request.js';
 import {GRADE_RULE,recordMarketMap,backfillMarketMap} from './company-market-map.js';
 import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch,settlePendingReasoning} from './scout-discovery.js';
@@ -1157,8 +1158,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // plan itself is told to search for companies' own websites and stays so; these lists are read by `queueListed`.
   const industrySeeds=(recovery=false)=>{
    if(!profilePolicy||s.round&&!recovery||!criteria.target?.industries?.length)return [];
-   const labels=seedOrder(T.DIVISIONS.filter(d=>criteria.target.industries.includes(d.code)),criteria.profiles).map(d=>d.label),known=new Set(s.queries.map(q=>clean(q,350).toLowerCase()));
-   return labels.flatMap(label=>criteria.markets.map(market=>`largest ${label} companies in ${market} list by number of employees`)).filter(q=>!known.has(q.toLowerCase())).slice(0,4);
+   const divisions=seedOrder(T.DIVISIONS.filter(d=>criteria.target.industries.includes(d.code)),criteria.profiles),known=new Set(s.queries.map(q=>clean(q,350).toLowerCase()));
+   return divisions.flatMap(division=>criteria.markets.map(market=>sizeListSearch(division,market))).filter(q=>!known.has(q.toLowerCase())).slice(0,4);
   };
   // Scout uses only the existing first-plan operation. The ordinary planner is
   // not disabled or asked before the local results and linked evidence settle.

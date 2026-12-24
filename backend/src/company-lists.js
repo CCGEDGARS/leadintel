@@ -17,6 +17,7 @@ import {upsertCrmCompany} from './crm.js';
 import {namedCompanyExclusion} from './company-list-named-exclusions.js';
 import {marketSizeEstimate} from './market-size.js';
 import {scoutPublisher} from './scout-primary.js';
+import {isSizeListSearch} from './list-size-searches.js';
 import {searchForm} from './search-places.js';
 import {strategyMarketsLeftOut} from './list-country.js';
 import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,gradedAgain,retryCandidates,restingRefusals,unmetDomains,keptDomains,keptRegisters,recordMarketMap} from './company-market-map.js';
@@ -145,7 +146,7 @@ export async function priorListKnowledge(env,workspaceId,criteria){
  const rows=await sql(env,'SELECT input_json,state_json FROM company_lists WHERE workspace_id=? ORDER BY updated_at DESC LIMIT 20',workspaceId).all();
  const candidates=[],snapshotSeeds=[],seen=new Set(),exhausted=new Set(),known=new Set(),searches=new Map(),asked=new Map(),lastYield=new Map();
  // Searches the application writes itself; the planner learns nothing from them.
- const planned=query=>/^largest .+ companies in .+ list by number of employees$/i.test(query)||/^"[^"]+"/.test(query);
+ const planned=query=>isSizeListSearch(query)||/^"[^"]+"/.test(query);
  const profileIds=list=>new Set((list.profiles||[]).map(p=>p?.id).filter(Boolean)),wanted=profileIds(criteria);
  for(const r of rows.results||[]){
   let prior,st;try{prior=parse(r.input_json);st=parse(r.state_json);}catch{continue;}
