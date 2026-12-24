@@ -169,18 +169,6 @@ test('the recheck call fills the map from saved lists, rechecks a few kept compa
  assert.deepEqual(again.map(x=>x.domain),['hal.example'],'a company taken out is not rechecked as kept again');
 });
 
-// 24 Dec 2026, edgars-latvia: a list's kept companies carry no time, so an older list's refusal "about the company
-// itself" replaced the keeps of every later list (53 kept in the map, 72 in the lists; Nordstern refused).
-test('a keep without its own time is as new as its list, so an older refusal does not replace it',()=>{
- const criteria={markets:['Denmark'],profiles:[{id:'icp-core'}]};
- const old=marketMapRows('old',criteria,{seen:[],reviews:[{url:'https://builder.example/',status:'needs_evidence',check:'commercial_not_supported',at:'2026-12-13T14:00:00.000Z'}],results:[]});
- const later=marketMapRows('later',criteria,{seen:[],reviews:[{url:'https://other.example/',status:'needs_evidence',check:'identity_not_named',at:'2026-12-23T19:01:00.000Z'}],results:[{domain:'builder.example',company:'Builder',score:84}]});
- const keep=later.find(r=>r.domain==='builder.example');
- assert.equal(keep.at,'2026-12-23T19:01:00.000Z');
- assert.equal(strongerRow(old[0],keep).state,'graded');
- assert.equal(strongerRow(keep,old[0]).state,'graded','whichever list is read first');
- const newerRefusal={...old[0],at:'2026-12-24T08:00:00.000Z'};
- assert.equal(strongerRow(keep,newerRefusal).state,'refused','a newer refusal about the company itself still replaces the keep');
 test('the ranked view gives companies at or above the chosen score first, then the rest, ten at a time',async t=>{
  const f=await fixture(t);
  const results=Array.from({length:14},(_,i)=>({domain:`firm${String(i).padStart(2,'0')}.example`,company:'Firm '+i,score:60+i*2,checkedAt:'2026-12-20T10:00:00Z'}));
@@ -198,4 +186,18 @@ test('the ranked view gives companies at or above the chosen score first, then t
  assert.deepEqual((await marketMapPage(f.env,workspaceId,'Sweden')).companies,[]);
  const r=await app.fetch(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,market_map:'Denmark',page:'0',minimum_score:'70'}),{headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN}}),f.env,{waitUntil(){}});
  assert.equal(r.status,200);assert.equal((await r.json()).marketMapPage.totals.atOrAbove,9);
+});
+
+// 24 Dec 2026, edgars-latvia: a list's kept companies carry no time, so an older list's refusal "about the company
+// itself" replaced the keeps of every later list (53 kept in the map, 72 in the lists; Nordstern refused).
+test('a keep without its own time is as new as its list, so an older refusal does not replace it',()=>{
+ const criteria={markets:['Denmark'],profiles:[{id:'icp-core'}]};
+ const old=marketMapRows('old',criteria,{seen:[],reviews:[{url:'https://builder.example/',status:'needs_evidence',check:'commercial_not_supported',at:'2026-12-13T14:00:00.000Z'}],results:[]});
+ const later=marketMapRows('later',criteria,{seen:[],reviews:[{url:'https://other.example/',status:'needs_evidence',check:'identity_not_named',at:'2026-12-23T19:01:00.000Z'}],results:[{domain:'builder.example',company:'Builder',score:84}]});
+ const keep=later.find(r=>r.domain==='builder.example');
+ assert.equal(keep.at,'2026-12-23T19:01:00.000Z');
+ assert.equal(strongerRow(old[0],keep).state,'graded');
+ assert.equal(strongerRow(keep,old[0]).state,'graded','whichever list is read first');
+ const newerRefusal={...old[0],at:'2026-12-24T08:00:00.000Z'};
+ assert.equal(strongerRow(keep,newerRefusal).state,'refused','a newer refusal about the company itself still replaces the keep');
 });
