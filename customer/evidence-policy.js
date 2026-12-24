@@ -20,8 +20,20 @@
   ];
   const SUPPORT_SUBDOMAINS=new Set(['www','media','investors','investor','newsroom','news','press','ir','en','sv','se','fi','de','fr','lv','lt','ee','pl','es','it','careers','career','jobs','job','corporate','corp','company','about','group','global','blog','shop','store','support','help','docs']);
   const SHARED_HOSTS=new Set(['github.io','wordpress.com','webflow.io','wixsite.com','notion.site','blogspot.com','azurewebsites.net','pages.dev','vercel.app']);
-  function host(value){try{const raw=clean(value);if(!raw||/\s/.test(raw))return '';const url=new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)?raw:`https://${raw}`);return ['http:','https:'].includes(url.protocol)?url.hostname.toLowerCase().replace(/\.$/,'').replace(/^www\./,''):'';}catch{return '';}}
-  function companyDomain(value){let domain=host(value),parts=domain.split('.');while(parts.length>2&&SUPPORT_SUBDOMAINS.has(parts[0])&&![...SHARED_HOSTS].some(shared=>domain===shared||domain.endsWith('.'+shared))){parts.shift();domain=parts.join('.');}return domain;}
+  // The same address text always gives the same answer. One page start asked for the same few hundred company addresses
+  // 420,000 times (live, 24 Dec 2026: 1.1 to 1.3 s), so the last answers are kept.
+  function remembered(work,limit=5000){
+    const answers=new Map();
+    return value=>{
+      if(typeof value!=='string'||value.length>2000)return work(value);
+      let answer=answers.get(value);
+      if(answer===undefined){answer=work(value);if(answers.size>=limit)answers.clear();answers.set(value,answer);}
+      return answer;
+    };
+  }
+  const host=remembered(readHost),companyDomain=remembered(readCompanyDomain);
+  function readHost(value){try{const raw=clean(value);if(!raw||/\s/.test(raw))return '';const url=new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)?raw:`https://${raw}`);return ['http:','https:'].includes(url.protocol)?url.hostname.toLowerCase().replace(/\.$/,'').replace(/^www\./,''):'';}catch{return '';}}
+  function readCompanyDomain(value){let domain=host(value),parts=domain.split('.');while(parts.length>2&&SUPPORT_SUBDOMAINS.has(parts[0])&&![...SHARED_HOSTS].some(shared=>domain===shared||domain.endsWith('.'+shared))){parts.shift();domain=parts.join('.');}return domain;}
   function firstParty(url,domain){const actual=host(url),official=companyDomain(domain);return Boolean(actual&&official&&(actual===official||actual.endsWith(`.${official}`)));}
   const MONTHS=['january january jan januari janvāris janvāra januar janvier enero gennaio','february feb februari februāris februāra februar février febrero febbraio','march mar mars marts marta märz marzo','april apr avril aprīlis aprīļa abril aprile','may maj maijs maija mai mayo maggio','june jun juni jūnijs jūnija juin junio giugno','july jul juli jūlijs jūlija juillet julio luglio','august aug augusts augusta août agosto','september sep sept septembris septembra septembre septiembre settembre','october oct oktober oktobris oktobra octobre octubre ottobre','november nov novembris novembra novembre noviembre','december dec december decembris decembra dezember décembre diciembre dicembre'];
   const monthMap=new Map(MONTHS.flatMap((names,index)=>names.split(' ').map(name=>[name,index+1])));
