@@ -8,6 +8,7 @@ import {sha256,cookieValue} from './security.js';
 import {importAesKey,encryptSecret,decryptSecret} from './oauth.js';
 import {APOLLO_PEOPLE_SEARCH_URL,normalizeDomain as normalizeApolloDomain} from './enrichment.js';
 import {fetchWithScrapling,scraplingConfigured,wakeScrapling} from './scrapling.js';
+import {fetchWithBrowser,browserReaderConfigured} from './browser-reader.js';
 import {creditFailure,recordProviderCredit,providerCreditIssue,verifiedCreditBalance} from './provider-credit-health.js';
 import {parseRetryAfterMs,recordFirecrawlRateLimit} from './firecrawl-rate-gate.js';
 
@@ -313,6 +314,18 @@ export async function fetchDirectPublicPage(value,{signal=AbortSignal.timeout(10
   }
   throw new Error('Website redirected too many times');
 }
+// A page the browser reader rendered, in the same shape and text form as a page the direct reader fetched, so every
+// reader after it (people, contacts, quotes checked word for word) sees one format.
+export function renderedHtmlPage(raw,url){
+  const current=publicResearchUrl(url);if(!current)throw new Error('A valid public research URL is required');
+  if(/<input\b[^>]*?\btype\s*=\s*['"]?password\b/i.test(raw)&&
+     /<(?:title|h1)\b[^>]*>\s*(?:log\s*in|sign\s*in|anmelden|logg inn|log ind|logga in|inloggen|kirjaudu)/i.test(raw))
+   throw Object.assign(Error('Publisher requires authentication'),{status:403,publisher:true});
+  const baseHref=raw.match(/<base\b[^>]*\bhref\s*=\s*["']([^"']+)["']/i)?.[1]||'',base=baseHref&&publicResearchUrl(decodeHtmlEntities(baseHref),current.href)?.href||current.href;
+  const links=[...raw.matchAll(/<a\b[^>]*href=["']([^"']+)["']/gi)].map(match=>publicResearchUrl(decodeHtmlEntities(match[1]),base)?.href).filter(Boolean).slice(0,500);
+  const text=htmlText(raw,base);if(!text)throw new Error('No readable website content was returned');
+  return {success:true,data:{markdown:text,links,metadata:{title:htmlMeta(raw,'title')||current.hostname,description:htmlMeta(raw,'description'),sourceURL:current.href,url:current.href,source:'browser-reader'}}};
+}
 function retryableFirecrawlStatus(status){return status===402||status===408||status===429||status>=500;}
 
 export function hunterVerificationEnabled(row){
@@ -463,6 +476,24 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
     }catch(cause){if(cause?.code==='CREDIT_LIMIT')throw cause;failed('firecrawl',cause,started,budget,attempt);if(traceUsage)Object.assign(researchTrace.at(-1),{sent,reportedCredits});check();}
   }
   check();
+  // LeadIntel's own browser, for a page no other reader has opened so far (typically one built by script). It is not
+  // asked after any reader got a 4xx from the site: a site that refuses us is never sent to another reader. Its time
+  // is capped per day inside the plan's included browser time (browser-reader.js); when that is used, it is skipped.
+  if(browserReaderConfigured(env,purpose)&&!pdfAddress(url)&&!contactDocument&&
+     !researchTrace.some(e=>e.provider!=='firecrawl'&&e.httpStatus>=400&&e.httpStatus<500)){
+    budget=Math.max(1,Math.min(15000,remaining()-reserve));attempt=attemptSignal(budget);started=Date.now();
+    try{
+      const rendered=await fetchWithBrowser(env,url,{signal:attempt,timeoutMs:budget});check();attempt.throwIfAborted();
+      const result=renderedHtmlPage(rendered.html,rendered.url);
+      if(challenged(result.data)||!valid(result.data))throw blocked();
+      researchTrace.push({provider:'browser',operation:'extract',status:'succeeded',results:1,browserMs:rendered.browserMs});
+      return {...result,researchTrace};
+    }catch(cause){
+      if(cause?.failureKind==='allowance'||cause?.code==='BROWSER_READER_NO_TIME')researchTrace.push({provider:'browser',operation:'extract',status:'skipped',results:0,reason:cause.message});
+      else failed('browser',cause,started,budget,attempt);
+      check();
+    }
+  }
   if(preferFirecrawl){const result=await direct();if(result)return result;}
   if(fallback&&!early){budget=Math.max(1,Math.min(35000,remaining()));attempt=attemptSignal(budget);started=Date.now();try{const result=await fetchWithScrapling(env,url,{signal:attempt,timeoutMs:budget});check();if(!valid(result.data))throw blocked();researchTrace.push({provider:'scrapling',operation:'extract',status:'succeeded',results:1});return {...result,researchTrace};}catch(cause){failed('scrapling',cause,started,budget,attempt);check();}}
   else if(!early)researchTrace.push({provider:'scrapling',operation:'extract',status:'skipped',results:0,reason:hasScrapling?'Fallback does not read PDF documents':'Fallback not configured'});

@@ -63,11 +63,12 @@ test('Build company list opens while a Companies change is still being saved, an
  const f=await step7Fixture({activated:true}),browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});t.after(async()=>{await browser.close();await f.close();});
  const c=await browser.newContext();await c.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
  // Every workspace upload is held until the test lets it go, as a slow save would be.
- let held=[],hold=true,optionReads=0;const release=()=>{hold=false;for(const go of held.splice(0))go();};
+ // Held only after boot has settled: boot itself can upload on a loaded runner, and a held upload never lets the network go idle.
+ let held=[],hold=false,optionReads=0;const release=()=>{hold=false;for(const go of held.splice(0))go();};
  await c.route('**/*',async r=>{const q=r.request();if(new URL(q.url()).origin!==f.origin)return r.abort();if(q.method()==='GET'&&/\/api\/company-lists\?.*options=1/.test(q.url()))optionReads++;if(hold&&q.method()==='PUT'&&new URL(q.url()).pathname==='/api/customer/state')await new Promise(go=>held.push(go));return r.continue();});
  const p=await c.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(15000);
  await p.goto(f.origin+'/customer/');await p.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&window.LeadIntelCustomerNavigation&&window.LeadIntelJourney);await p.waitForLoadState('networkidle');
- hold=false;for(let i=0;i<20;i++){await p.evaluate(()=>LeadIntelWorkspacePersistence.saveWorkspace());await p.waitForTimeout(150);if(!await p.evaluate(()=>LeadIntelWorkspacePersistence.hasUnsavedChanges()))break;}hold=true;
+ for(let i=0;i<20;i++){await p.evaluate(()=>LeadIntelWorkspacePersistence.saveWorkspace());await p.waitForTimeout(150);if(!await p.evaluate(()=>LeadIntelWorkspacePersistence.hasUnsavedChanges()))break;}hold=true;
  await p.locator('[data-workflow-stage="4"] strong').click();await p.waitForSelector('[data-cl="new"]');
  const puts=()=>f.calls.filter(x=>x.path==='/api/customer/state'&&x.method==='PUT').length,before=puts();
  // A change in the Companies section only, then its automatic save, which stays on its way.
@@ -87,4 +88,24 @@ test('Build company list opens while a Companies change is still being saved, an
  const formDuringSave=optionReads!==readsBefore;
  release();await p.waitForFunction(()=>!LeadIntelServerBridge.isWorkspaceSaving()&&document.querySelector('#company-list-form'));
  assert.equal((await f.getState()).payload.main.answers.delivery_approach,'Changed delivery approach, not yet saved.');assert.equal(formDuringSave,false,'the criteria were not read while the server did not hold the Profile change');for(let i=0;i<100&&optionReads===readsBefore;i++)await p.waitForTimeout(100);assert.equal(optionReads,readsBefore+1,'and read once the save landed');assert.deepEqual(errors,[]);
+});
+
+test('the saved Companies section is read and normalised once while the page starts, not once per page check',{timeout:120000},async t=>{
+ let chromium;try{({chromium}=await loadPlaywright());await fs.access(process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium');}catch(e){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw e;t.skip('Chromium unavailable');return;}
+ const f=await step7Fixture({activated:true}),browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});t.after(async()=>{await browser.close();await f.close();});
+ const c=await browser.newContext();await c.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
+ await c.route('**/*',r=>new URL(r.request().url()).origin===f.origin?r.continue():r.abort());
+ // Count full normalisations of the saved section that a load asked for, by the caller on the stack.
+ await c.addInitScript(()=>{window.__sectionLoads=[];let real;Object.defineProperty(window,'LeadIntelDiscovery',{configurable:true,get(){return real;},set(api){const normalize=api.normalizeDiscoveryState;real=Object.isFrozen(api)?Object.freeze({...api,normalizeDiscoveryState:counted}):Object.assign(api,{normalizeDiscoveryState:counted});function counted(...args){const stack=String(new Error().stack);if(/\bloadDiscovery\b/.test(stack))window.__sectionLoads.push(/discoveryQualityContext/.test(stack)?'page check':/ensureDiscoveryMounted/.test(stack)?'mount':'other');return normalize.apply(this,args);}}});});
+ const p=await c.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(30000);
+ const ready=async()=>{await p.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&window.LeadIntelCustomerNavigation&&window.LeadIntelJourney&&window.LeadIntelDiscoveryUI);await p.waitForLoadState('networkidle');};
+ await p.goto(f.origin+'/customer/');await ready();
+ await p.locator('[data-workflow-stage="4"] strong').click();await p.waitForSelector('[data-cl="new"]');
+ for(let i=0;i<20;i++){await p.evaluate(()=>LeadIntelWorkspacePersistence.saveWorkspace());await p.waitForTimeout(150);if(!await p.evaluate(()=>LeadIntelWorkspacePersistence.hasUnsavedChanges()))break;}
+ // The returning visit: the page restores itself on Companies, as it does for a user who left it there.
+ await p.reload();await ready();await p.waitForSelector('[data-cl="new"]');
+ const loads=await p.evaluate(()=>window.__sectionLoads);
+ assert.equal(loads.length,1,'one read of the saved section, got: '+loads.join(', '));
+ assert.equal(await p.evaluate(()=>LeadIntelWorkspacePersistence.hasUnsavedChanges()),false,'and the page start leaves nothing to save');
+ assert.deepEqual(errors,[]);
 });

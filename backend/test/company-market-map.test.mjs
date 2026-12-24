@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
-import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,marketMapSummary,retryWorthy,proofParts,recheckProof,marketMapPage,retryCandidates,restingRefusals,countryDomain} from '../src/company-market-map.js';
+import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,recheckMarketMap,marketMapSummary,retryWorthy,proofParts,recheckProof,marketMapPage,retryCandidates,restingRefusals,countryDomain} from '../src/company-market-map.js';
 import app from '../src/app.js';
 import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 
@@ -38,10 +38,11 @@ test('a list for several countries or a saved search copy gives no rows',()=>{
 });
 
 test('only proof-format and unread-page refusals are worth another try',()=>{
- for(const check of ['identity_not_named','location_page_not_read','profile_quote_not_on_page','location_label_missing','company_or_website_missing','unreadable_page_home_next'])assert.equal(retryWorthy({check}),true,check);
- for(const check of ['commercial_not_supported','register_inactive','same_register_entry','named_company_exclusion','identity_other_domain'])assert.equal(retryWorthy({check}),false,check);
+ for(const check of ['identity_not_named','location_page_not_read','profile_quote_not_on_page','location_label_missing','company_or_website_missing','unreadable_page_home_next','register_unavailable'])assert.equal(retryWorthy({check}),true,check);
+ for(const check of ['commercial_not_supported','register_industry_unknown','register_inactive','same_register_entry','named_company_exclusion','identity_other_domain'])assert.equal(retryWorthy({check}),false,check);
  assert.equal(retryWorthy({reason:'Source redirected to another domain or returned no readable evidence'}),true);
  assert.equal(retryWorthy({reason:'Not a contractor'}),false);
+ assert.equal(retryWorthy({reason:'Required evidence missing: Industry not checked without a register entry'}),true);
 });
 
 test('a keep stands over a later try-again refusal; a newer refusal about the company itself replaces it',()=>{
@@ -261,4 +262,34 @@ test('a site that two lists refused rests for 30 days; refusals copied from old 
  await recordMarketMap(f.env,workspaceId,'c',criteria,refusal('https://database.example/firms','2026-12-24T10:00:00Z'));
  assert.deepEqual(await restingRefusals(f.env,workspaceId,criteria,{now:'2026-12-25T10:00:00.000Z'}),['database.example']);
  assert.deepEqual(await retryCandidates(f.env,workspaceId,criteria,{now:'2026-12-25T10:00:00.000Z'}),[]);
+});
+
+// 24 Dec 2026, edgars-latvia: 230 reviews in the Danish lists read "Reviewed score N is below the required 80" (LPM
+// Production 78, VL Staal 78, Munck 79). Each had passed every proof check and was only written down as rejected, so
+// the ranked view said "0 below" while the owner's design asks for "then all the others with lower score".
+test('a company graded under the list minimum is a checked company with a score, shown after those at the minimum',async t=>{
+ const f=await fixture(t);
+ const under=(url,company,score,at)=>({url,company,status:'rejected',reason:`Reviewed score ${score} is below the required 80. icp-core ${score}: Band 70-79: a steel contractor.`,at});
+ const rows=marketMapRows('l1',criteria,state({results:[{domain:'kept.example',company:'Kept A/S',score:84,checkedAt:'2026-12-22T10:00:00Z'}],reviews:[
+  under('https://under.example/om','Under ApS',78,'2026-12-22T09:00:00Z'),
+  under('https://kept.example/','Kept A/S',76,'2026-12-22T09:30:00Z'),
+  {url:'https://worded.example/',company:'Worded',status:'rejected',reason:'The reviewer says: Reviewed score 70 is below the required 80.',at:'2026-12-22T09:00:00Z'},
+  {url:'https://coded.example/',company:'Coded',status:'rejected',check:'excluded',reason:'Reviewed score 70 is below the required 80.',at:'2026-12-22T09:00:00Z'}]}));
+ const by=Object.fromEntries(rows.map(r=>[r.domain,r]));
+ assert.deepEqual([by['under.example'].state,by['under.example'].score,by['under.example'].below,by['under.example'].company],['graded',78,80,'Under ApS']);
+ assert.equal(by['kept.example'].score,84,'the keep of the same list stands');assert.equal(by['kept.example'].below,undefined);
+ assert.equal(by['worded.example'].state,'refused','only the list\'s own sentence counts');
+ assert.equal(by['coded.example'].state,'refused','a refusal with its own check is a refusal');
+ const keep={state:'graded',score:84,at:'2026-12-20T10:00:00Z'},low={state:'graded',score:78,below:80,at:'2026-12-24T10:00:00Z'};
+ assert.equal(strongerRow(keep,low),keep,'a kept company stands over a later grade under a minimum');
+ assert.equal(strongerRow(low,keep),keep);
+ assert.equal(strongerRow({state:'refused',retry:true,at:'2026-12-25T10:00:00Z'},low),low);
+ await recordMarketMap(f.env,workspaceId,'l1',criteria,state({results:[{domain:'kept.example',company:'Kept A/S',score:84,checkedAt:'2026-12-22T10:00:00Z'}],reviews:[under('https://under.example/om','Under ApS',78,'2026-12-22T09:00:00Z')]}));
+ const page=await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:80});
+ assert.deepEqual(page.totals,{atOrAbove:1,below:1,retry:0,refused:0,unchecked:0});
+ assert.deepEqual(page.companies.map(c=>[c.company,c.score,c.meetsScore,c.proofKept,c.measuredAgainst]),[['Kept A/S',84,true,undefined,undefined],['Under ApS',78,false,false,80]]);
+ assert.deepEqual((await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:70})).totals.atOrAbove,2,'at a chosen match of 70 it counts');
+ const rechecked=await recheckMarketMap(f.env,workspaceId,'Denmark',{limit:5,read:async()=>({text:''}),registry:async()=>({status:'unavailable'}),contains:()=>false,now:()=>'2026-12-24T12:00:00.000Z'});
+ assert.ok(!rechecked.some(r=>r.domain==='under.example'),'nothing is re-read for a company whose proof was not kept');
+ assert.deepEqual(await retryCandidates(f.env,workspaceId,criteria,{}),[],'and it is not queued as a refused company');
 });

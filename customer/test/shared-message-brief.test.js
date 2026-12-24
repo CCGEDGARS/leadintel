@@ -118,3 +118,41 @@ test('a source heading cannot hide corporate boilerplate from the compact factua
  const c=candidate(text),before=JSON.stringify(c),brief=O.buildResearchBrief(c,profile,person);
  assert.equal(brief.facts.length,0);assert.equal(JSON.stringify(c),before,'original receipts and source text stay intact');
 });
+
+test('a repeated summary request with the same saved data is answered without reading the page texts again',t=>{
+ const B=require('../research-brief');
+ const rows=Array.from({length:300},(_,i)=>({url:'https://buyer.example/page-'+i,sourceRead:true,extractedAt:'2026-12-20T08:00:00Z',text:('The plant in Boden is being expanded with a new hall number '+i+'. ').repeat(40)}));
+ const saved=JSON.stringify({...candidate(),evidence:rows}),make=()=>JSON.parse(saved);
+ let reads=0;const original=String.prototype.split;
+ t.after(()=>{String.prototype.split=original;});
+ String.prototype.split=function(...args){if(this.length>2000)reads++;return original.apply(this,args);};
+ const first=B.build(make(),{...profile},{...person});const firstReads=reads;reads=0;
+ assert.ok(firstReads>=300,'the first build reads every saved page text');
+ for(let i=0;i<50;i++)assert.deepEqual(B.build(make(),{...profile},{...person}),first,'freshly parsed copies of the same data give the same summary');
+ assert.equal(reads,0,'fifty repeated requests read no page text');
+});
+
+test('a remembered summary is never shared, and any changed input builds a new one',()=>{
+ const B=require('../research-brief'),c=candidate();
+ const first=B.build(c,profile,person),second=B.build(c,profile,person);
+ assert.deepEqual(second,first);assert.notEqual(second,first);assert.notEqual(second.facts,first.facts);
+ second.facts.length=0;second.gaps.push('edited by a caller');
+ assert.deepEqual(B.build(c,profile,person),first,'a caller that edits its copy does not change the next answer');
+ const other='Our second plant is under construction in Lund in southern Sweden.';
+ assert.notEqual(B.build(candidate(other),profile,person).key,first.key,'a different source text');
+ assert.notEqual(B.build(c,{...profile,priorityOffers:'workforce rental'},person).key,first.key,'a different offer');
+ assert.equal(B.build(c,profile,{...person,title:'Plant Manager'}).buyer.title,'Plant Manager','a different buyer');
+ assert.equal(B.build({...c,evidence:[{url,sourceRead:true,extractedAt:new Date().toISOString(),text:other}]},profile,person).facts.some(row=>row.quote===other),true,'a newly read page');
+});
+
+test('a remembered summary expires, so source age limits follow the clock',t=>{
+ const B=require('../research-brief'),c=candidate(),realNow=Date.now;let now=realNow.call(Date);
+ t.after(()=>{Date.now=realNow;});Date.now=()=>now;
+ const dated=fact=>({...c,evidence:[{url:'https://buyer.example/news/dated',sourceRead:true,extractedAt:new Date(now-1000).toISOString(),date:new Date(now-89.99999*86400000).toISOString().slice(0,10),text:fact}]});
+ const text='The company is investing in a new steel manufacturing facility in Boden this year.';
+ const before=B.build(dated(text),profile,person),input=dated(text);
+ now+=29000;assert.deepEqual(B.build(input,profile,person),B.build(input,profile,person));
+ now+=400*86400000;
+ const after=B.build(input,profile,person),row=after.facts.find(f=>f.quote===text),old=before.facts.find(f=>f.quote===text);
+ assert.ok(old&&row);assert.notEqual(JSON.stringify(after.signalSelection),JSON.stringify(before.signalSelection),'after the memory expires the source is judged at the new date');
+});
