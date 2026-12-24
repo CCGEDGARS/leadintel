@@ -41,6 +41,9 @@ test('a reviewer that confirmed everything and named only optional notes is not 
   gaps:['No dated buying signal found (optional, not a blocker)','Headcount and turnover unverified (reference only)'],profileStrengths:[{profileId:'p1',strength:84,reason:'Band 80-89: a named group.'}]};
  const settled=settleOptionalGaps(review,criteria);
  assert.deepEqual([settled.decision,settled.gaps,settled.profileStrengths],['pass',[],review.profileStrengths]);
+ assert.deepEqual((r=>[r.decision,r.gaps])(settleOptionalGaps({...review,decision:'pass'},criteria)),['pass',[]],'a pass with the same notes');
+ assert.equal(settleOptionalGaps({...review,gaps:[...review.gaps,'Steel-building work is not shown; this only ranks the match within the band.']},criteria).decision,'pass','a note that only orders the match');
+ assert.equal(settleOptionalGaps({...review,gaps:[...review.gaps,'The market is not shown; this only ranks the match.']},criteria).decision,'needs_evidence');
  for(const [why,over] of [
   ['a real gap',{gaps:[...review.gaps,'Identity unclear']}],
   ['the market was not confirmed',{marketConfirmed:undefined}],
@@ -77,6 +80,17 @@ test('old grades of 70 to 79 are measured once more, the highest first; new ones
  assert.equal((await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:70})).totals.atOrAbove,3,'the ranked view still shows them');
 });
 
+test('a second look that decides nothing leaves the grade; a rejection replaces it',async t=>{
+ const f=await buyerJobsFixture(t);await f.DB;
+ const criteria={markets:['Denmark'],minimumScore:80,profiles:[{id:'p1',description:steel}]},names=['paused','unproven','wrong'].map(n=>n+'.example');
+ const review=(domain,over)=>({url:'https://'+domain+'/',company:domain,status:'needs_evidence',at:'2026-12-24T18:00:00Z',reason:'More evidence needed.',...over});
+ await recordMarketMap(f.env,workspaceId,'l1',criteria,{seen:[],results:[],reviews:names.map(d=>review(d,{status:'rejected',at:'2026-12-24T17:00:00Z',reason:'Reviewed score 78 is below the required 80.'}))});
+ await recordMarketMap(f.env,workspaceId,'l2',criteria,{seen:names.map(d=>'https://'+d+'/'),regrade:names,results:[],reviews:[review(names[0],{check:'optional_event_grade'}),review(names[1],{check:'commercial_not_supported'}),review(names[2],{status:'rejected',reason:'Company excluded'})]});
+ const rows=f.DB.raw.prepare("SELECT domain,state,score,row_json FROM company_market_map ORDER BY domain").all().map(r=>[r.domain,r.state,r.score,Boolean(JSON.parse(r.row_json).regraded),r.row_json.includes('undecided')]);
+ assert.deepEqual(rows,[['paused.example','graded',78,false,false],['unproven.example','graded',78,true,false],['wrong.example','refused',null,true,false]]);
+ assert.deepEqual(await gradedAgain(f.env,workspaceId,criteria),['https://paused.example/'],'the one that got no answer is offered again');
+});
+
 test('a started list reads those companies before its other pages, and remembers which they were',async t=>{
  const f=await buyerJobsFixture(t);await f.DB;
  f.payload.main={...f.payload.main,...profileMain()};
@@ -85,8 +99,11 @@ test('a started list reads those companies before its other pages, and remembers
  await recordMarketMap(f.env,workspaceId,'l1',{markets:['Sweden'],minimumScore:80,profiles:[{id:'icp-core'}]},{seen:['https://unread.example/'],results:[],reviews:[{url:'https://old-78.example/',company:'Old',status:'rejected',at:new Date().toISOString(),reason:'Reviewed score 78 is below the required 80.'}]});
  const send=(params,body,waits=[])=>app.fetch(new Request(f.env.APP_ORIGIN+'/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,...params}),{method:body?'POST':'GET',headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),f.env,{waitUntil:p=>waits.push(p)});
  const {options}=await (await send({options:'1'})).json();
+ // The list that graded it holds the page it was graded on: the second look starts there.
+ f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json) VALUES('l1',?,?,'x','complete','{}',?)").run(workspaceId,f.users.owner.id,JSON.stringify({results:[],reviews:[
+  {url:'https://old-78.example/news',status:'rejected',at:'2026-12-20T10:00:00Z',reason:'Reviewed score 72 is below the required 80.'},{url:'https://www.old-78.example/references',status:'rejected',at:'2026-12-19T10:00:00Z',reason:'Reviewed score 78 is below the required 80.'}]}));
  const reply=await send({},{action:'start',name:'Again',count:10,minimumScore:80,target:{industries:['28']},profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Sweden'],contextFingerprint:options.contextFingerprint});
  assert.ok(reply.ok,JSON.stringify(await reply.clone().json()));
  const {list:{id}}=await reply.json(),state=JSON.parse(f.DB.raw.prepare('SELECT state_json FROM company_lists WHERE id=?').get(id).state_json);
- assert.deepEqual([state.pending[0].url,state.pending[0].proven,state.regrade],['https://old-78.example/',true,['old-78.example']]);
+ assert.deepEqual([state.pending[0].url,state.pending[0].proven,state.regrade],['https://www.old-78.example/references',true,['old-78.example']]);
 });

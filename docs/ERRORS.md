@@ -319,3 +319,14 @@ Where no register is read, the evidence review that every candidate gets is now 
 
 Rule: a required proof needs a source in every market. When one market has a second source, count how often the first one is enough alone before opening the next market.
 
+## 2026-12-24 · A second look at graded companies overwrote five good grades, and three passes were paid for twice
+
+A test list read eleven companies again whose grade was 70 to 79. Six reached 80. Five others lost their grade in the market map: two were still being asked again when the list was paused, and an unfinished recheck was written down as a refusal; three got "more evidence needed" from the assessment although their proof had been accepted before. The first test of this step only used a refusal of the "try again" kind, which never replaces a grade.
+
+The same list asked the strong model twice for CSK, Trio Stål and Ravnsgaard. The reviewer had listed an optional note only; the rule that accepts such answers looked at "needs evidence" and not at a "pass" with the same note, which the result check refuses.
+
+The second look also started at the home page and not at the page the grade was given on, so two companies no longer showed the work that had graded them. It now starts at that page.
+
+An unfinished recheck is no longer recorded, a second look without a decision keeps the grade, and a "pass" with optional notes only stands.
+
+Rule: a step that writes over a stored result is tested with every way the step can end: kept, rejected, undecided, and stopped halfway.
