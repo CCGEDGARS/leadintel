@@ -16,7 +16,7 @@ test('a timeout while replaying cached checks cannot abandon contacts because no
  f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='contacts' WHERE id=?").run(job.id);await scheduledSlice(f,job.id,services);
  const first=await readBuyerJob(f.env,workspaceId,{id:job.id}),candidate=JSON.parse(first.result_json),before=calls;candidate.people[0].contactResearch.checks.direct_email.status='partial';
  f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='contacts',phase_ms=0,phase_runs=0,result_json=? WHERE id=?").run(JSON.stringify(candidate),job.id);
- const prepare=f.DB.prepare.bind(f.DB);t.mock.method(f.DB,'prepare',sql=>{now+=latency;return prepare(sql);});latency=240;
+ const prepare=f.DB.prepare.bind(f.DB);t.mock.method(f.DB,'prepare',sql=>{now+=latency;return prepare(sql);});latency=480;
  await scheduledSlice(f,job.id,services,2000);const partial=await readBuyerJob(f.env,workspaceId,{id:job.id});
  assert.equal(JSON.parse(partial.result_json).publicResearch.accountability.stopReason,'time_budget');assert.equal(calls,before,'The interrupted pass used only successful saved receipts');assert.equal(partial.phase,'contacts','Zero newly saved tasks cannot turn an interrupted pass into a finished phase');assert.equal(partial.status,'queued');
  latency=0;await scheduledSlice(f,job.id,services);const resumed=await readBuyerJob(f.env,workspaceId,{id:job.id});assert.equal(resumed.phase,'review');assert.equal(JSON.parse(resumed.result_json).publicResearch.accountability.checkedPeople,1);assert.equal(calls,before);
