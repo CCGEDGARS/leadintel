@@ -17,7 +17,7 @@ const TED_COUNTRY={at:'AUT',be:'BEL',bg:'BGR',hr:'HRV',cy:'CYP',cz:'CZE',dk:'DNK
 // What public buyers call the work of an industry: NACE division -> the start of the procurement code (CPV) of the
 // contracts its companies win. An industry that does not sell to public buyers under a code of its own (wholesale,
 // retail, public administration) has none.
-const TRADES={'01':'03 77','02':'77','05':'09','06':'09','08':'14','10':'15','11':'15','13':'19 395','14':'18','15':'19','16':'4419 4422','17':'30197 22','18':'798','19':'09','20':'24','21':'336','22':'195 441','23':'441','24':'4433 4431','25':'4421 4431 446 45223 4526','26':'30 32 33 38','27':'31','28':'42 43','29':'34','30':'345 346 347','31':'39','32':'33 37','33':'50 51','35':'09 65','36':'65','37':'904','38':'905','39':'907','41':'45','42':'45','43':'45','49':'60','50':'606','51':'604','52':'63','53':'64','55':'551','56':'553 555','58':'22 48','59':'92','61':'642','62':'72 48','63':'72','64':'661','65':'665','66':'66','68':'70','69':'791 792','70':'794','71':'71','72':'73','73':'793','74':'799 795','75':'852','78':'796','79':'635','80':'797','81':'909 773','82':'799 795','85':'80','86':'851','87':'853','88':'853','90':'923','91':'925','93':'926','95':'503','96':'98'};
+const TRADES={'01':'03 77','02':'77','05':'09','06':'09','08':'14','10':'15','11':'15','13':'19 395','14':'18','15':'19','16':'4419 4422','17':'30197 22','18':'798','19':'09','20':'24','21':'336','22':'195 441','23':'441','24':'4433 4431','25':'4421 4431 446 45223 4526','26':'30 32 33 38','27':'31','28':'42 43','29':'34','30':'345 346 347','31':'39','32':'33 37','33':'50 51','35':'09 65','36':'65','37':'904','38':'905','39':'907','41':'4521 45','42':'45221 45222 4523 4524 4525 45','43':'45','49':'60','50':'606','51':'604','52':'63','53':'64','55':'551','56':'553 555','58':'22 48','59':'92','61':'642','62':'72 48','63':'72','64':'661','65':'665','66':'66','68':'70','69':'791 792','70':'794','71':'71','72':'73','73':'793','74':'799 795','75':'852','78':'796','79':'635','80':'797','81':'909 773','82':'799 795','85':'80','86':'851','87':'853','88':'853','90':'923','91':'925','93':'926','95':'503','96':'98'};
 const clean=(v,max=200)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,max);
 const flat=v=>v==null?[]:Array.isArray(v)?v.flatMap(flat):typeof v==='object'?Object.values(v).flatMap(flat):[clean(v,300)].filter(Boolean);
 const host=v=>{try{return new URL(/^https?:\/\//i.test(v)?v:'https://'+v).hostname.replace(/^www\./,'').toLowerCase();}catch{return '';}};
@@ -25,13 +25,24 @@ const host=v=>{try{return new URL(/^https?:\/\//i.test(v)?v:'https://'+v).hostna
 export const contractTrades=industries=>[...new Set((industries||[]).flatMap(code=>(TRADES[code]||'').split(' ')).filter(code=>/^\d{2,8}$/.test(code)))].slice(0,20);
 export const contractQuery=(alpha3,trades,since)=>`winner-country=${alpha3} AND classification-cpv IN (${trades.map(code=>code.padEnd(8,'0')).join(' ')}) AND form-type=result AND publication-date>=${since.replace(/-/g,'')} SORT BY publication-number DESC`;
 
-// The websites the notices print for their winners, the newest contract first. Pure.
+// Which of the chosen trades a contract is about, as the place of its winners in the reading order: a trade of its
+// own (buildings, bridges, steel structures) or a whole project under a general code first, and last what only the
+// broad code covers. A list reads forty of these sites at most. By date alone the first thirty German ones were
+// mostly painters, floor layers and electricians, for a seller who had chosen construction and metal products.
+const WHOLE='whole',REST='rest';
+function tradeOf(subject,trades){
+ const own=trades.filter(code=>subject.startsWith(code)&&!trades.some(other=>other!==code&&other.startsWith(code))).sort((a,b)=>b.length-a.length)[0];
+ if(own)return own;
+ const general=subject.replace(/0+$/,'');
+ return trades.some(code=>code.startsWith(general))?WHOLE:REST;
+}
+// The websites the notices print for their winners: one from every trade in turn, the newest contract first. Pure.
 // Not used: a notice whose own subject is another trade (an adviser's or a gardener's contract that also names building
 // work); one with winners from several countries, since it does not say which site is whose; the buyer's own site.
 // Without a website the winner's e-mail address names it, when the address carries the company's name: that leaves out
 // mail providers in every country without a list of them.
 export function winnerSites(notices,{alpha3,trades}){
- const sites=new Set();
+ const groups=new Map([...trades,WHOLE,REST].map(trade=>[trade,new Set()]));
  for(const n of notices||[]){
   const subject=flat(n?.['main-classification-proc'])[0]||'';
   if(!trades.some(code=>subject.startsWith(code)))continue;
@@ -40,9 +51,11 @@ export function winnerSites(notices,{alpha3,trades}){
   const words=flat(n['winner-name']).flatMap(name=>name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').split(/[^\p{L}\p{N}]+/u)).filter(word=>word.length>=4);
   let found=flat(n['winner-internet-address']).map(host);
   if(!found.some(Boolean))found=flat(n['winner-email']).map(mail=>/^[^@\s]+@([^@\s]+\.[a-z]{2,})$/i.exec(mail)?.[1]).filter(Boolean).map(host).filter(site=>words.some(word=>site.split('.').slice(0,-1).join('').replace(/-/g,'').includes(word)));
-  for(const site of found)if(site.includes('.')&&!buyers.has(site))sites.add(site);
+  for(const site of found)if(site.includes('.')&&!buyers.has(site))groups.get(tradeOf(subject,trades)).add(site);
  }
- return [...sites];
+ const rest=groups.get(REST),named=[...groups].filter(([trade])=>trade!==REST).map(([,sites])=>[...sites]),sites=new Set();
+ for(let i=0;named.some(list=>i<list.length);i++)for(const list of named)if(i<list.length)sites.add(list[i]);
+ return [...sites,...[...rest].filter(site=>!sites.has(site))];
 }
 
 // TED's own limits are far above this use (700 requests a minute), yet the first live reads from the Worker lost one

@@ -23,8 +23,15 @@ test('a notice about another trade, winners from several countries and the buyer
 test('without a website the e-mail address names the company only when it carries its name',()=>{
  assert.deepEqual(sites([notice(''),notice('',{'winner-email':['nordbyg@mailprovider.example']}),notice('',{'winner-email':null})]),['nordbyg.example']);
 });
+test('winners in a chosen trade or of a whole project come first, one trade in turn, and those only the broad code covers last',()=>{
+ const won=(site,code)=>notice(site+'.example',{'main-classification-proc':[code]}),trades=contractTrades(['41','43','25']);
+ assert.deepEqual(sites([won('painter','45442100'),won('school1','45214200'),won('school2','45214200'),won('floor','45432100'),won('steel','45223210'),won('whole','45000000'),won('station','45200000'),won('school1','45400000')],trades),
+  ['school1.example','steel.example','whole.example','school2.example','station.example','painter.example','floor.example']);
+ // One broad trade alone has nothing to put last.
+ assert.deepEqual(sites([won('painter','45442100'),won('school','45214200')],['45']),['painter.example','school.example']);
+});
 test('every kind of seller has trades of its own and unknown industries have none',()=>{
- assert.deepEqual(contractTrades(['41','43']),['45']);
+ assert.deepEqual(contractTrades(['41','43']),['4521','45']);
  assert.deepEqual(contractTrades(['69']),['791','792']);
  assert.deepEqual(contractTrades(['46','99']),[]);
  for(const {code} of globalThis.LeadIntelTargetCriteria.DIVISIONS)for(const trade of contractTrades([code]))assert.match(trade,/^\d{2,5}$/);
