@@ -25,6 +25,14 @@ export function braveCountry(name){
  }
  return regions.get(wanted)||'';
 }
+// The one country a company search is about: the list's only market, or the only one of its markets the query names.
+// Firecrawl's search assumes the United States when no country is sent (its API reference, read 24 Dec 2026), so a
+// German list got American and Austrian pages for German trade words. Undefined when the country is not clear.
+export function listSearchCountry(markets=[],query=''){
+ const text=String(query).toLowerCase(),named=markets.length===1?markets:markets.filter(name=>name&&text.includes(String(name).toLowerCase()));
+ const code=named.length===1?braveCountry(named[0]):'';
+ return code?{code,name:String(named[0])}:undefined;
+}
 async function receipt(env,workspaceId,value){
  try{await env.DB.prepare('INSERT INTO audit_events(id,workspace_id,event_type,entity_type,entity_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?)').bind(value.id,workspaceId,BRAVE_RECEIPT_EVENT,'provider_usage','brave',JSON.stringify(value),value.at).run();}
  catch{/* a usage record is best effort; the list's own ledger still counts the call */}
