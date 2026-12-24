@@ -427,14 +427,15 @@
   const data=new FormData(form),market=String(data.get('markets')||'').split('\n').map(value=>value.trim()).filter(Boolean),min=[60,70].includes(Number(data.get('minimumScore')))?Number(data.get('minimumScore')):80;
   const epoch=++marketMapEpoch,owner=identity();
   if(market.length!==1||!bridge?.session?.authenticated||!bridge.workspace?.id){box.hidden=true;box.replaceChildren();return;}
-  const query=new URLSearchParams({workspace_id:bridge.workspace.id,market_map:market[0],page:String(offset||0),minimum_score:String(min)});
+  const query=new URLSearchParams({workspace_id:bridge.workspace.id,market_map:market[0],page:String(offset||0),minimum_score:String(min)}),signals=data.getAll('signal').map(String).slice(0,20);
+  for(const id of signals)query.append('signal',id);
   const response=await fetch('https://leadintel-api.edgars-7e7.workers.dev/api/company-lists?'+query,{signal:AbortSignal.timeout(15000),credentials:'include'});
   const page=(await response.json().catch(()=>null))?.marketMapPage;
   if(epoch!==marketMapEpoch||owner!==identity()||!form.isConnected)return;
   const t=page?.totals,known=response.ok&&t?t.atOrAbove+t.below:0;
   if(!known&&!(t?.retry>0)){box.hidden=true;box.replaceChildren();return;}
   const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text)node.textContent=text;if(cls)node.className=cls;return node;},n=(count,one,many)=>count+' '+(count===1?one:many);
-  const head=el('p',`Already checked in ${market[0]}: ${n(t.atOrAbove,'company','companies')} at ${min} of 100 or above, ${t.below} below.`+(t.retry?` ${n(t.retry,'refused company','refused companies')} can be tried again.`:'')+' A new list leaves out the companies your lists already hold and looks for new ones.','cl-market-map-summary');
+  const head=el('p',`Already checked in ${market[0]}: ${n(t.atOrAbove,'company','companies')} at ${min} of 100 or above, ${t.below} below.`+(signals.length&&t.below?' Below that, companies with your selected buying signals come first.':'')+(t.retry?` ${n(t.retry,'refused company','refused companies')} can be tried again.`:'')+' A new list leaves out the companies your lists already hold and looks for new ones.','cl-market-map-summary');
   const list=el('ol');list.start=page.offset+1;
   for(const c of page.companies){
    const item=el('li','',c.meetsScore?'':'cl-market-map-below');
@@ -443,8 +444,8 @@
    if(site){name.href='https://'+site+'/';name.target='_blank';name.rel='noopener noreferrer';}
    item.append(el('b',c.score==null?'–':String(c.score),'cl-market-map-score'),name);
    if(site)item.append(el('small',site,'cl-market-map-site'));
-   // Checked and graded under an earlier list's minimum: its proof was not kept, so there is nothing to re-read.
-   if(c.proofKept===false)item.append(el('span',(mapDay(c.proofAt)?'checked '+mapDay(c.proofAt)+' · ':'')+'passed the proof checks, scored under the '+(c.measuredAgainst||80)+' asked then · its proof was not kept, a new list checks it again','cl-market-map-proof'));
+   // Checked and graded under an earlier list's minimum. Before 24 Dec 2026 its proof was not kept.
+   if(c.measuredAgainst)item.append(el('span',(mapDay(c.proofAt)?'checked '+mapDay(c.proofAt)+' · ':'')+'passed the proof checks, scored under the '+(c.measuredAgainst||80)+' asked then · '+(c.proofKept===false?'its proof was not kept, a new list checks it again':'not reread since'),'cl-market-map-proof'));
    else item.append(el('span',(mapDay(c.proofAt)?'proof read '+mapDay(c.proofAt)+' · ':'')+(c.recheck?'rechecked '+mapDay(c.recheck.at)+': '+(RECHECK[verdict]||'not confirmed'):'not rechecked since')+(c.otherProfiles?' · scored with other profiles':''),'cl-market-map-proof'+(verdict?' is-'+verdict.replace(/[^a-z_]/g,''):'')));
    // The reason to contact, in the company's own words, with the page it stands on. Only what was saved as proof.
    const reason=(label,part)=>{
