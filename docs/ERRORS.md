@@ -291,6 +291,16 @@ Rule: when a list costs more than the one before, compare the two by where each 
 
 The reopen read of a finished Find buyers run is always flagged `retainedEvidenceRecovered`. The 15 December skip treated the flag as "the result changed", and its tests never sent the flag, so every load merged every finished run and saved 6 MB of Companies. "Build company list" then waited 25 to 40 seconds for a save it does not depend on. A restored run is now recognised by a key of its content, and the form waits only for an unsaved Profile or Strategy. A test fixture must carry every field the real route sends. [Measurements and tests](project-state/2026-11-18-navigation-save-activation.md).
 
+## 2026-12-24 · German legal notices were read and their managing directors skipped; linked staff pages were not opened
+
+Measured on 161 saved pages of 40 German contractors nobody had tuned for: 26 firms had a real person read, although a German notice must name one. The reader knew "Vertreten durch: Name, Geschäftsführer" from two sites and refused every other wording: the name alone, "Diese vertreten durch", "Vertretungsberechtigte/r", degrees written "Dipl. Ing." or "M.Sc.", names parted by "|". It now reads 39 of 40; the last prints initials only. A notice without a role gives the title "Gesetzliche Vertretung", never a guessed "Geschäftsführer", and a printed job title goes before it. People under a sister company's name on a group notice are left out.
+
+The shared staff-page words ranked a page in the crawl queue but did not admit it, so "/ansprechpartner/" and "/geschaeftsfuehrung" linked on a home page were never read. The same table now admits a page, by its address or its link text. Leadership page names stand in a list of their own: they open a page and do not make it a staff directory for the card readers.
+
+Seven of the 40 firms also had a page part kept as a person ("Friedrich Logo", "Anfrage Anrede", "Büro Berlin").
+
+Rules: a word table is checked at every gate a page passes (admitted, ranked, read), not only at the one it was written for. A count of "people read" is checked name by name before it is quoted: 7 of them were no people. A legal text with fixed content is tested on a sample of real wordings, not on the two pages that led to the reader.
+
 ## 2026-12-24 · Scout switched itself off in Germany, and searches defaulted to the United States
 
 Scout ran only where a ready search phrase existed for the market and brief. For one steel brief Denmark had two, Norway one, Sweden three, and Germany, the Netherlands, Finland, Austria and Poland none, so those lists silently lost Scout, its second index and its first-round searches. The profile planner now writes the first searches where no phrase fits. Separately, company searches sent no country, and Firecrawl's default is the United States. Rule: a feature that depends on per-country data must say what happens when a country has none, and a provider's defaults are read before a query is judged. Not measured live: the effect of the country on Perplexity, which answers most company searches.
@@ -308,3 +318,4 @@ A list with industries accepts a company when the business register or a quote o
 Where no register is read, the evidence review that every candidate gets is now asked for the quote. It must stand word for word on a read page of the company's own site, in a selected division; otherwise the company is refused under its own check (`industry_not_stated`, `industry_quote_not_on_page`, `industry_outside_selection`).
 
 Rule: a required proof needs a source in every market. When one market has a second source, count how often the first one is enough alone before opening the next market.
+
