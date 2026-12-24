@@ -391,7 +391,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     discovery.officialStaffRoster=officialStaffRoster(newPages,candidate,discovery.officialStaffRoster,discovery.companyContacts);
    }
    if(input.sourceShortlistId)return;
-   const sources=[...recovered,...(candidate.buyerDiscovery?.companyContacts||[]),...newPages.filter(r=>r.sourceRead&&typeof r.markdown==='string'&&D.canonicalDomain(r.url)===candidate.domain).flatMap(page=>websiteStaffCards(page,candidate,{includePartial:decisionMakers||input.shortlistOnly}))],dossier=C.buyers(candidate.buyerDiscovery?.companyDossier,candidate.company);
+   const sources=[...recovered,...(candidate.buyerDiscovery?.companyContacts||[]),...D.vacancyContacts(newPages,candidate),...newPages.filter(r=>r.sourceRead&&typeof r.markdown==='string'&&D.canonicalDomain(r.url)===candidate.domain).flatMap(page=>websiteStaffCards(page,candidate,{includePartial:decisionMakers||input.shortlistOnly}))],dossier=C.buyers(candidate.buyerDiscovery?.companyDossier,candidate.company);
    const merged=D.mergeBuyerPool([...(candidate.buyerDiscovery?.pool||[]),...(candidate.people||[])],[...sources,...dossier],input.profile);
    const reconciled=D.reconcileBuyerEvidence({...candidate,people:merged},{trustedAgentSources:true});candidate.buyerDiscovery=reconciled.buyerDiscovery;candidate.publicResearch=reconciled.publicResearch;
    reassessRoles(merged);
@@ -824,7 +824,16 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      candidate.people=D.retainBuyerIdentities(D.mergeBuyerPool(candidate.people||[],[...trace.people,...profiled],input.profile),input.profile,candidate).slice(0,10);
     };
     await readIdentities(identityRows);
-    // Nobody in purchasing or production yet: one plain question over all public pages, then the same reading again.
+    // Nobody in purchasing or production yet: the company's own job adverts first, which name the manager who hires.
+    if(input.fullResearch&&D.missingBuyerQuery(candidate,input.profile)){
+     const seen=new Set();
+     for(let reads=0;reads<4;reads++){
+      const next=D.vacancyPages(await allRows(),candidate).find(url=>!seen.has(url));if(!next)break;seen.add(next);
+      try{await read(next);}catch(error){noteProviderFailure(error);if(sliceEnds(error))throw error;}
+     }
+     if(seen.size){acquiredRows=(await allRows()).filter(source=>source.sourceRead===true);acquirePeople();}
+    }
+    // Still nobody: one plain question over all public pages, then the same reading again.
     const missing=input.fullResearch?D.missingBuyerQuery(candidate,input.profile):'';
     if(missing){
      let asked=false;try{await search(missing);asked=true;}catch(error){noteProviderFailure(error);if(sliceEnds(error))throw error;}
