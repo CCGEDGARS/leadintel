@@ -35,7 +35,25 @@ test('no industries or a country without TED asks nothing, and no answer is said
  assert.equal((await contractWinnerSites({markets:['Denmark'],target:{industries:[]}},{fetch})).status,'not_run');
  assert.equal((await contractWinnerSites({markets:['United States'],target:{industries:['41']}},{fetch})).status,'not_run');
  assert.equal(asked,0);
- assert.deepEqual(await contractWinnerSites({markets:['Denmark'],target:{industries:['41']}},{fetch}),{status:'unreachable',sites:[]});
+ assert.deepEqual(await contractWinnerSites({markets:['Denmark'],target:{industries:['41']}},{fetch,pause:async()=>{}}),{status:'unreachable',sites:[],problem:'HTTP 503 busy'});
+ assert.equal(asked,3,'asked three times, then left');
+});
+test('pages are asked one after the other, a page refused for the moment again after the wait TED names, and a short page is the last',async()=>{
+ const full=Array.from({length:250},(_,i)=>notice('www.firm'+i+'.example')),waits=[],pages=[];let open=0,refused=false;
+ const fetch=async(_url,init)=>{
+  assert.equal(++open,1,'one request at a time');await new Promise(done=>setImmediate(done));open--;
+  const {page}=JSON.parse(init.body);pages.push(page);
+  if(page===2&&!refused){refused=true;return new Response('',{status:429,headers:{'Retry-After':'2'}});}
+  return Response.json({notices:page===1?full:[notice('www.last.example')]});
+ };
+ const found=await contractWinnerSites({markets:['Denmark'],target:{industries:['41']}},{fetch,pause:async ms=>{waits.push(ms);}});
+ assert.deepEqual([found.status,found.sites.length,found.sites.at(-1),pages,waits],['checked',251,'last.example',[1,2,2],[2000]]);
+});
+test('a refusal that is not for the moment is final and what was read before it is kept',async()=>{
+ const full=Array.from({length:250},(_,i)=>notice('www.firm'+i+'.example')),pages=[];
+ const fetch=async(_url,init)=>{const {page}=JSON.parse(init.body);pages.push(page);return page===1?Response.json({notices:full}):new Response('no',{status:403});};
+ const found=await contractWinnerSites({markets:['Denmark'],target:{industries:['41']}},{fetch,pause:async()=>{throw Error('no wait');}});
+ assert.deepEqual([found.status,found.sites.length,found.problem,pages],['partial',250,'HTTP 403 no',[1,2]]);
 });
 
 test('a list reads unmet contract winners through its ordinary checks, before second tries, and counts what they gave',async t=>{

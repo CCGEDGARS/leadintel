@@ -45,22 +45,36 @@ export function winnerSites(notices,{alpha3,trades}){
  return [...sites];
 }
 
+// TED's own limits are far above this use (700 requests a minute), yet the first live reads from the Worker lost one
+// to three of three pages asked at the same moment, a different number each time (24 Dec 2026). So the pages are asked
+// one after the other, and one refused for the moment (429 or a server fault) is asked again after the wait TED
+// names. Any other refusal is final.
+async function tedPage(body,{fetch,url,signal,pause}){
+ for(let attempt=1;;attempt++){
+  const response=await fetch(url,{method:'POST',signal,headers:{'Content-Type':'application/json',Accept:'application/json','User-Agent':'LeadIntel market research'},body:JSON.stringify(body)});
+  if(response.ok){const payload=await response.json();if(!Array.isArray(payload?.notices))throw new Error('unexpected answer');return payload;}
+  const detail=clean(await response.text().catch(()=>''),160);
+  if(attempt===3||response.status!==429&&response.status<500)throw new Error('HTTP '+response.status+(detail?' '+detail:''));
+  const named=Number(response.headers.get('retry-after'));
+  await pause(named>0?Math.min(named*1000,3000):attempt*700);
+ }
+}
+
 // The sites for a list, or why there are none. It never stops a list: what TED does not answer in time is left out.
-export async function contractWinnerSites(criteria,{fetch=globalThis.fetch,now=Date.now(),timeoutMs=5000,url=TED_SEARCH}={}){
+export async function contractWinnerSites(criteria,{fetch=globalThis.fetch,now=Date.now(),timeoutMs=8000,url=TED_SEARCH,pause=ms=>new Promise(done=>setTimeout(done,ms))}={}){
  const trades=contractTrades(criteria?.target?.industries),countries=[...new Set((criteria?.markets||[]).slice(0,3).map(market=>TED_COUNTRY[countryDomain(market)]).filter(Boolean))];
  if(!trades.length||!countries.length)return {status:'not_run',sites:[]};
- const since=new Date(now-DAYS*DAY).toISOString().slice(0,10),signal=AbortSignal.timeout(timeoutMs);let failed=0;
- const sites=await Promise.all(countries.map(async alpha3=>{
-  const pages=await Promise.all(Array.from({length:PAGES},async(_,i)=>{
+ const since=new Date(now-DAYS*DAY).toISOString().slice(0,10),signal=AbortSignal.timeout(timeoutMs),sites=[];let read=0,problem='';
+ for(const alpha3 of countries){
+  const notices=[];
+  for(let page=1;page<=PAGES;page++){
    try{
-    const response=await fetch(url,{method:'POST',signal,headers:{'Content-Type':'application/json',Accept:'application/json','User-Agent':'LeadIntel market research'},
-     body:JSON.stringify({query:contractQuery(alpha3,trades,since),fields:FIELDS,limit:PAGE,page:i+1,paginationMode:'PAGE_NUMBER'})});
-    if(!response.ok)throw new Error('HTTP '+response.status+' '+clean(await response.text().catch(()=>'')));
-    const payload=await response.json();if(!Array.isArray(payload?.notices))throw new Error('unexpected answer');
-    return payload.notices;
-   }catch(error){failed++;console.warn('[contract-winners] TED page not read',clean(error?.message||error,240));return [];}
-  }));
-  return winnerSites(pages.flat(),{alpha3,trades});
- }));
- return {status:failed===countries.length*PAGES?'unreachable':failed?'partial':'checked',sites:[...new Set(sites.flat())]};
+    const payload=await tedPage({query:contractQuery(alpha3,trades,since),fields:FIELDS,limit:PAGE,page,paginationMode:'PAGE_NUMBER'},{fetch,url,signal,pause});
+    read++;notices.push(...payload.notices);
+    if(payload.notices.length<PAGE)break;
+   }catch(error){problem=clean(error?.message||error,240);console.warn('[contract-winners] TED page not read',problem);break;}
+  }
+  sites.push(...winnerSites(notices,{alpha3,trades}));
+ }
+ return {status:!problem?'checked':read?'partial':'unreachable',sites:[...new Set(sites)],...(problem?{problem}:{})};
 }
