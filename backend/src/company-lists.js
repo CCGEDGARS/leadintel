@@ -24,6 +24,7 @@ import {lookupCompanyFacts} from './company-registry.js';
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {governmentSources} from './government-sources.js';
 import {buyingNow} from './company-buying-events.js';
+import {freshData} from './company-fresh-data.js';
 const M=globalThis.LeadIntelCompanyLists;
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v),parse=(v,f={})=>{try{return JSON.parse(v);}catch{return f;}};
 // Searches a list runs beside its leftovers (reuse.topUp below).
@@ -320,6 +321,8 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
     const ids=u.searchParams.getAll('signal').slice(0,20),active=(M.options((await getCustomerState(env,workspaceId)).payload?.main||{}).signals||[]),chosen=ids.length?active.filter(s=>ids.includes(String(s.id))):active;
     return respond({buyingNow:await buyingNow(env,workspaceId,clean(u.searchParams.get('buying_now'),90),{minimumScore:u.searchParams.get('minimum_score')||80,signals:chosen,...(env.COMPANY_LIST_TEST_SERVICES?.awards?{fetch:env.COMPANY_LIST_TEST_SERVICES.awards}:{})})});
    }
+   // What the free re-checks of saved companies and people found: closed, changed, no longer on the page.
+   if(u.searchParams.has('fresh_data'))return respond({freshData:await freshData(env,workspaceId,clean(u.searchParams.get('fresh_data'),90))});
    if(u.searchParams.has('market_map'))return respond(u.searchParams.has('page')?{marketMapPage:await marketMapPage(env,workspaceId,clean(u.searchParams.get('market_map'),90),{minimumScore:u.searchParams.get('minimum_score')||80,offset:u.searchParams.get('page'),profiles:clean(u.searchParams.get('profiles'),400),signals:u.searchParams.getAll('signal').slice(0,20)})}
     :{marketMap:await marketMapSummary(env,workspaceId,clean(u.searchParams.get('market_map'),90))});
    if(u.searchParams.has('id'))return respond({list:await readCompanyList(env,workspaceId,u.searchParams.get('id'))});

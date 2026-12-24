@@ -109,7 +109,7 @@ export function robotsAllow(text,url){
  return best[0];
 }
 const refusal=status=>Object.assign(new Error('The site refused ('+status+')'),{status});
-async function readRobots(domain,signal){
+export async function readRobots(domain,signal){
  let url='https://'+domain+'/robots.txt';
  for(let hop=0;hop<3;hop++){
   const response=await fetch(url,{redirect:'manual',signal,headers:{'User-Agent':'LeadIntel/1.0 (+https://leadintel.ccgroup.lv)'}});

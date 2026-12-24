@@ -197,10 +197,10 @@ export async function recheckProof(evidence,{read,registry,contains,market='',no
 // Rechecks the kept companies of one country whose proof was never re-read or was re-read longest ago, a few at a
 // time. A company the register reports closed leaves the kept set; a company whose page changed keeps its row and
 // says so, so a list can grade it again instead of showing old proof as current.
-export async function recheckMarketMap(env,workspaceId,market,{limit=3,read,registry,contains,now}={}){
+export async function recheckMarketMap(env,workspaceId,market,{limit=3,before='',read,registry,contains,now}={}){
  const key=String(market||'').trim().toLowerCase(),max=Math.max(1,Math.min(5,Number(limit)||3));
  const due=await sql(env,`SELECT domain,state,score,row_json FROM company_market_map WHERE workspace_id=? AND market=? AND state='graded' AND json_extract(row_json,'$.below') IS NULL
-  ORDER BY COALESCE(json_extract(row_json,'$.recheck.at'),'') ASC,domain ASC LIMIT ?`,workspaceId,key,max).all();
+  ${before?"AND COALESCE(json_extract(row_json,'$.recheck.at'),json_extract(row_json,'$.at'),'')<?":''} ORDER BY COALESCE(json_extract(row_json,'$.recheck.at'),${before?"json_extract(row_json,'$.at'),":''}'') ASC,domain ASC LIMIT ?`,workspaceId,key,...(before?[before]:[]),max).all();
  const out=[];
  for(const r of due.results||[]){
   const row=restore(r);
