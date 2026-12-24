@@ -52,19 +52,22 @@ async function run(t,{searchFails=false,planFails=false}={}){
 }
 const found=domain=>Number(domain.match(/\d+/)[0])<100;
 
-test('a list that fills from earlier finds still searches, reads those finds first, and leaves the new sites to the next list',async t=>{
+test('a list that can fill from earlier finds still searches, reads the new sites as they come in, and leaves the rest to the next list',async t=>{
  const {f,log,list,map,criteria}=await run(t);
  const {list:first,state}=await list('First');
  assert.equal(first.status,'complete',first.progress.reason);assert.equal(first.results.length,10);
  const searches=log.filter(x=>x[0]==='search').map(x=>x[1]);
  assert.ok(searches.length>=1&&searches.length<=8,'a few searches: '+JSON.stringify(searches));
  assert.equal(new Set(searches).size,searches.length,'none twice');
- assert.ok(first.results.every(r=>!found(r.domain)),'the list was filled by the earlier finds, as before');
  assert.equal(state.searchShares,undefined,'no lane waited for the searches');
- const fresh=[...map()].filter(([d])=>found(d));
- assert.ok(fresh.length>=2&&fresh.every(([,s])=>s==='seen'),'the new sites are in the map, unread: '+JSON.stringify(fresh));
+ const reads=log.filter(x=>x[0]==='read').map(x=>new URL(x[1]).hostname),newSites=reads.findIndex(found);
+ assert.ok(newSites>0,'the earlier finds are read while the search runs: '+JSON.stringify(reads));
+ assert.ok(first.results.some(r=>found(r.domain)),'a new site is read before the leftovers still waiting');
+ const states=map(),left=[...states].filter(([,s])=>s==='seen').map(([d])=>d);
+ assert.equal(states.size,40+searches.length*2,'every site a search found is in the map');
+ assert.ok(left.length>=20,'the leftovers it did not need stay unread');
  const next=await retryCandidates(f.env,workspaceId,criteria,{limit:200});
- assert.ok(fresh.every(([d])=>next.includes('https://'+d+'/')),'and the next list is offered them');
+ assert.ok(left.every(d=>next.includes('https://'+d+'/')),'and the next list is offered them');
  log.length=0;await list('Second');
  const plan=log.find(x=>x[0]==='plan');
  assert.ok(plan&&searches.every(q=>plan[1].includes(q)),'the next list\'s planner is told what was already asked: '+JSON.stringify(plan));

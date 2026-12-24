@@ -1161,7 +1161,11 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // Charge only unique keeps. Reserve one place per active lane while choosing
   // work, so concurrent lanes cannot all take the last place from one query.
   const shareOrder=()=>{
-   const preferRecovery=(a,b)=>Number(Boolean(b.scoutRecoveryFirst))-Number(Boolean(a.scoutRecoveryFirst));
+   // What a topped-up list's own searches find is read before the leftovers still waiting. On 24 Dec 2026 314 of the
+   // 342 Danish refusals waiting for a second try named no company, and many were job boards, portals and news pages;
+   // of the unseen sites in the source test 6 to 7 in 10 were the right kind. An unread leftover stays for the next list.
+   const leftoverLast=s.topUp?(a,b)=>Number(Boolean(a.secondTry))-Number(Boolean(b.secondTry)):()=>0;
+   const preferRecovery=(a,b)=>Number(Boolean(b.scoutRecoveryFirst))-Number(Boolean(a.scoutRecoveryFirst))||leftoverLast(a,b);
    const productPriority=scoutEnabled?scoutFreshwaterPriority(criteria,s.scoutFirstQueries):undefined;
    if(!s.searchShares)return scoutEnabled?scoutPublisherOrder(s.pending,scoutReadHosts,M.domain,preferRecovery,proofEligible,productPriority):s.pending;
    const used=s.searchShares.slice();
@@ -1328,7 +1332,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const unclaimed=()=>{let free=0;for(const task of s.pending)if(!held.has(task)&&!cooled.has(task))free++;return free;};
    // This list can fill from sites earlier lists found, so by the rule below it would never search and the map would
    // get no new sites (company-lists.js topUp). While enough of them wait it runs a few searches beside the reading,
-   // one at a time: no lane waits for them, their sites queue behind the ones already waiting, and a failure ends
+   // one at a time: no lane waits for them, their sites are read as they come in (shareOrder), and a failure ends
    // these searches only. Once the sites run low the ordinary rule searches as before.
    const toppingUp=()=>s.topUp?.left>0&&unclaimed()>=count;
    const feedFailed=(lane,e,again)=>{

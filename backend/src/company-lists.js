@@ -231,7 +231,7 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
   if(again.length){reuse.candidates=[...again.map(url=>({url,secondTry:true})),...reuse.candidates];reuse.secondTries=again.length;}
   // Denmark test 7 (24 Dec 2026) filled 30 of 30 from 117 leftovers and ran no search, so the map got no new sites
   // and the next list would have had less to start from. A list that can fill from leftovers searches beside them
-  // (company-list-research.js toppingUp): what it does not read is kept in the map for the next list.
+  // (company-list-research.js toppingUp) and reads what they find first; what it does not read stays in the map.
   if(criteria.runToTarget&&again.length>=(Number(criteria.count)||30))reuse.topUp={left:TOP_UP_SEARCHES,asked:reuse.askedQueries||[]};
   const queued=new Set(reuse.candidates.map(c=>M.domain(c.url)));
   reuse.resting=(await restingRefusals(env,workspaceId,criteria)).filter(d=>!queued.has(d)&&!reuse.knownDomains.includes(d));
