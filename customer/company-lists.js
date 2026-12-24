@@ -414,8 +414,7 @@
   if(c.profileMode==='all'&&profileMatches.length!==c.profiles.length)return refuse(profileGap||'profile_all_required');
   // A quoted statement of the company's activity on its own read page can later
   // confirm the industry when the register code says otherwise.
-  const stated=c.target?.industries?.length&&/^\d{2}$/.test(clean(raw.industry?.division,4))?sourceProof(pages,raw.industry):null;
-  const industryEvidence=stated&&domain(stated.url)===host?{division:clean(raw.industry.division,4),url:stated.url,quote:stated.quote}:null;
+  const industryEvidence=c.target?.industries?.length?statedIndustry(pages,raw.industry,host):null;
   const revenueEvidence=c.target&&annualRevenue(pages,raw.annualRevenue,host,company,now);
   const headcountEvidence=c.target&&publishedHeadcount(pages,raw.headcount,host,company);
   return profileScores({...(headcountEvidence?{headcountEvidence}:{}),...(revenueEvidence?{revenueEvidence}:{}),...(industryEvidence?{industryEvidence}:{}),company,website,domain:host,location:clean(raw.location.label,180),market:raw.location.market,identity,locationEvidence:location,
@@ -444,6 +443,27 @@
   const result=profileScores({...candidate,profileMatches,signalMatches},c);
   return {...result,quality:{version:PROFILE_VERSION,status:'reviewed',reason:clean(review.reason,1000),checkedAt:new Date(now).toISOString(),checks:['identity','market','selected_profiles','commercial_fit','exclusions',...(c.signalMode==='off'?[]:['selected_buying_signals'])],sourceCount:new Set([result.identity.url,result.locationEvidence.url,result.commercialFit.url,...result.matches.map(m=>m.url)]).size}};
  }
+ function statedIndustry(pages,value,host){
+  if(!/^\d{2}$/.test(clean(value?.division,4)))return null;
+  const proof=sourceProof(pages,value);
+  return proof&&domain(proof.url)===host?{division:clean(value.division,4),url:proof.url,quote:proof.quote}:null;
+ }
+ // Where the application reads no business register, only the company's own words can confirm the industry. The
+ // assessment gives such a quote as an extra: 63 of 164 kept Danish companies had one (seven lists, 13 to 24 Dec 2026),
+ // the register confirmed the others. In Germany the others would all be refused, so targetOutcome leaves the industry
+ // open there and the evidence review, which every candidate gets, has to supply the quote. The proof is the same: word
+ // for word on a read page of the company's own site, in a selected division. Without it the company is refused.
+ function settleIndustry(candidate,review,c,pages){
+  if(!candidate?.industryOpen)return {candidate};
+  const {industryOpen,...rest}=candidate,industryEvidence=statedIndustry(pages||[],review?.industry,candidate.domain);
+  if(industryEvidence){
+   const outcome=targetOutcome({...rest,industryEvidence},{status:'unsupported'},c);
+   if(!outcome.excluded&&!outcome.candidate?.industryOpen&&outcome.candidate)return {candidate:outcome.candidate};
+   return {candidate:rest,gap:{check:'industry_outside_selection',reason:'The company website states an activity outside the selected industries (division '+industryEvidence.division+').'}};
+  }
+  return review?.industry?{candidate:rest,gap:{check:'industry_quote_not_on_page',reason:'Required evidence missing: the quoted activity is not on a read page of the company website.'}}:
+   {candidate:rest,gap:{check:'industry_not_stated',reason:'Required evidence missing: no read page of the company website states its activity.'}};
+ }
  // Register facts decide the structured rules. A known mismatch removes the
  // company; missing or unavailable facts keep it with every check marked unknown.
  function targetOutcome(candidate,facts,c){
@@ -460,6 +480,7 @@
   if(result.decision==='exclude')return {excluded:true,reason:'Outside the target criteria: '+checks.filter(check=>check.status==='mismatch').map(check=>check.detail).join(' · ')};
   if(c.minimumScore){
    const missing=checks.filter(check=>check.status==='unknown'&&(check.key==='industry'||check.key==='registry'&&c.target.registryOnly));
+   if(missing.length&&facts?.status==='unsupported'&&missing.every(check=>check.key==='industry'))return {excluded:false,candidate:{...candidate,industryOpen:true,target:{checks,register:null}}};
    if(missing.length)return {pending:true,reason:'Required evidence missing: '+missing.map(check=>check.detail).join(' · ')};
   }
   const register=facts?.status==='found'?{registry:clean(facts.registry,40),id:clean(facts.id,40),name:clean(facts.name,180),city:clean(facts.city,120),marketingProtected:facts.marketingProtected??null,source:facts.source||null,...(facts.group?{group:facts.group}:{})}:null;
@@ -666,5 +687,5 @@
   for(const [name,text] of Object.entries(files)){const n=enc.encode(name),b=enc.encode(text),checksum=crc(b),h=new Uint8Array(30+n.length),d=new DataView(h.buffer);d.setUint32(0,0x04034b50,true);d.setUint16(4,20,true);d.setUint32(14,checksum,true);d.setUint32(18,b.length,true);d.setUint32(22,b.length,true);d.setUint16(26,n.length,true);h.set(n,30);chunks.push(h,b);const c=new Uint8Array(46+n.length),v=new DataView(c.buffer);v.setUint32(0,0x02014b50,true);v.setUint16(4,20,true);v.setUint16(6,20,true);v.setUint32(16,checksum,true);v.setUint32(20,b.length,true);v.setUint32(24,b.length,true);v.setUint16(28,n.length,true);v.setUint32(42,offset,true);c.set(n,46);central.push(c);offset+=h.length+b.length;}
   const size=central.reduce((n,c)=>n+c.length,0),end=new Uint8Array(22),v=new DataView(end.buffer);v.setUint32(0,0x06054b50,true);v.setUint16(8,central.length,true);v.setUint16(10,central.length,true);v.setUint32(12,size,true);v.setUint32(16,offset,true);chunks.push(...central,end);const result=new Uint8Array(offset+size+22);let i=0;for(const c of chunks){result.set(c,i);i+=c.length;}return result;
  }
- return {QUALITY_VERSION,PROFILE_VERSION,recommendedBudget,options,configuration,assess,refusedCheck,reviewResult,targetOutcome,criteriaSummary,understoodCriteria,enginePreflightNotice,companyHandoff,HANDOFF_VERSION,quoteOnPage:contains,mergeResult,ranked,leadPool,STRONG_FIT,inScoreOrder,hasCompanyScore,searchSnapshot,normalizeSearchSnapshot,exportRows,csv,xlsx,safeCell,url,domain};
+ return {QUALITY_VERSION,PROFILE_VERSION,recommendedBudget,options,configuration,assess,refusedCheck,settleIndustry,reviewResult,targetOutcome,criteriaSummary,understoodCriteria,enginePreflightNotice,companyHandoff,HANDOFF_VERSION,quoteOnPage:contains,mergeResult,ranked,leadPool,STRONG_FIT,inScoreOrder,hasCompanyScore,searchSnapshot,normalizeSearchSnapshot,exportRows,csv,xlsx,safeCell,url,domain};
 });

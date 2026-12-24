@@ -72,13 +72,13 @@ test('native HTTP wake enters the worker and lease contention cannot duplicate a
  release();await Promise.all(waits);const saved=await readWebsiteContacts(f.env,workspaceId,{id:f.job.id});assert.equal(publicWebsiteContacts(saved).counts.reads,1);assert.equal(saved.deadline_at,f.job.deadline_at);
 });
 
-test('parallel real mandatory plans retain three Gmail queries, deep checks and source receipts for every person',async t=>{
+test('parallel real mandatory plans retain deep checks and source receipts for every person',async t=>{
  const f=await fixture(t),page={url:'https://finance.example/team',markdown:'# Finance Group\nFinance Group provides financial services.\n'+names.slice(0,3).map(n=>'### '+n+'\nDirector\n').join('\n'),sourceRead:true,evidenceKind:'page_extract',extractedAt:new Date().toISOString()};
  Object.assign(f.state,{phase:'contacts',people:names.slice(0,3).map(person),tasks:[{kind:'read',value:page.url,status:'complete',attempts:1,result:page}]});f.DB.raw.prepare('UPDATE website_contact_jobs SET state_json=? WHERE id=?').run(JSON.stringify(f.state),f.job.id);
  let active=0,peak=0;const services={search:async()=>{active++;peak=Math.max(peak,active);try{await new Promise(r=>setTimeout(r,5));return [];}finally{active--;}},independent:async()=>({status:'not_configured'}),read:()=>assert.fail('The saved official page must be reused')};
  let row;for(let i=0;i<3;i++){row=await tick(f,services);if(row.status==='complete')break;}
  const view=publicWebsiteContacts(row);assert.equal(view.counts.checked,3);assert.equal(peak,3);
- for(const p of view.people){assert.equal(p.contactResearch.checks.gmail.queryLog.length,3);assert.equal(p.contactResearch.checks.gmail.status,'complete');assert.equal(p.contactResearch.checks.deep.status,'complete');}
+ for(const p of view.people){assert.equal(p.contactResearch.checks.gmail,undefined);assert.equal(p.contactResearch.checks.linkedin.status,'complete');assert.equal(p.contactResearch.checks.deep.status,'complete');}
  assert.equal(view.counts.reads,1);assert.equal(f.DB.raw.prepare('SELECT count(*) n FROM additional_contact_attempts').get().n,0);
 });
 

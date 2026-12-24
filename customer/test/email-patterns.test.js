@@ -86,28 +86,28 @@ test('focused grounded search can recover a name and address from a public assoc
   vm.runInNewContext(`${source.slice(searchStart,searchEnd)};globalThis.search=searchBuyerEmailPatterns;`,focusedContext);
   const candidate={domain:'sodra.com',people:[{publicName:'Lotta Lyrå'}]};
   const research=await focusedContext.search(candidate,[],new AbortController().signal);
-  assert.equal(research.searches,9);
+  assert.equal(research.searches,8);
   assert.equal(research.failed,0);
   assert.equal(candidate.people[0].patternFindings[0].email,'lotta.lyra@sodra.com');
   assert.equal(candidate.people[0].patternFindings[0].url,'https://association.test/annual-report.pdf');
-  assert.match(candidates[6],/lotta.lyra@sodra.com/);
+  assert.match(candidates[5],/lotta.lyra@sodra.com/);
 });
-test('Gmail discovery searches full name and company and accepts a sourced non-pattern address',async()=>{
+test('the browser path never searches for a private address but keeps one that a public page prints for the person',async()=>{
  const queries=[];
- const ctx={...context,crmAuthenticated:()=>false,bridge:()=>null,searchBuyerPublicPages:async query=>{queries.push(query);return query.includes('"@gmail.com"')?[{url:'https://association.test/team',markdown:'Marta Berzina at Example: contact bluebird42@gmail.com'},{url:'https://association.test/other',markdown:'Other Person at Example: stranger@gmail.com'},{url:'https://club.test',markdown:'Marta Berzina supports Example. Club contact: clubteam@gmail.com'}]:[];}};
+ const ctx={...context,crmAuthenticated:()=>false,bridge:()=>null,searchBuyerPublicPages:async query=>{queries.push(query);return [{url:'https://association.test/team',markdown:'Marta Berzina at Example: contact bluebird42@gmail.com'},{url:'https://association.test/other',markdown:'Other Person at Example: stranger@gmail.com'},{url:'https://club.test',markdown:'Marta Berzina supports Example. Club contact: clubteam@gmail.com'}];}};
  const start=source.indexOf('async function searchBuyerEmailPatterns('),end=source.indexOf('async function groundedBuyerFollowUp(',start);
  vm.runInNewContext(`${source.slice(start,end)};globalThis.search=searchBuyerEmailPatterns;`,ctx);
  const candidate={company:'Example',domain:'example.lv',people:[{name:'Marta Berzina'}]};
  await ctx.search(candidate,[],new AbortController().signal);
- assert.ok(queries.some(query=>query.startsWith('"Marta Berzina" "Example" ("@gmail.com" OR')));
+ assert.ok(queries.length);assert.ok(queries.every(query=>!/googlemail|berzina@gmail/i.test(query)));
  assert.deepEqual(Array.from(candidate.people[0].patternFindings,p=>p.email),['bluebird42@gmail.com']);
 });
-test('Gmail display distinguishes unsearched from not-found and never displays invalid Hunter addresses',()=>{
+test('the Gmail field appears only for a listed address and never displays invalid Hunter addresses',()=>{
  const ctx={...context,LeadIntelDiscovery:{normalizeLinkedInUrl:()=>''},esc:value=>String(value)};
  const start=source.indexOf('function buyerContactRows('),end=source.indexOf('function emailPatternCandidates(',start);
  vm.runInNewContext(`${source.slice(start,end)};globalThis.render=buyerContactRows;`,ctx);
  const absent=ctx.render({hunterChecks:{'guess@gmail.com':{status:'invalid'}}},{domain:'example.lv'});
- assert.match(absent,/data-contact-channel="gmail" data-contact-status="not_searched"/);assert.match(absent,/<strong>Public business Gmail<\/strong><span><span class="buyer-field-state">Check incomplete/);assert.match(absent,/Not searched yet/);assert.doesNotMatch(absent,/guess@gmail/);
+ assert.doesNotMatch(absent,/data-contact-channel="gmail"/);assert.doesNotMatch(absent,/guess@gmail/);
  const found=ctx.render({patternFindings:[{email:'bluebird42@gmail.com',url:'https://association.test'}]},{domain:'example.lv'});
  assert.match(found,/<strong>Public business Gmail<\/strong><span><span class="buyer-email-result">bluebird42@gmail.com · Saved listing · Unconfirmed/);
 });
@@ -133,12 +133,12 @@ test('individual request timeout is recorded without stopping another buyer or l
  const candidate={company:'Example',domain:'example.lv',people:[{name:'Marta Berzina'},{name:'Anna Lind'}]};await ctx.search(candidate,[],new AbortController().signal);
  assert.equal(candidate.people[0].emailResearch.status,'partial');assert.equal(candidate.people[0].emailResearch.failed,1);assert.equal(candidate.people[1].publicEmail,'anna.lind@example.lv');assert.ok(queries.some(q=>q.includes('"Marta Berzina" "Example"')));
 });
-test('a failed phone query does not mark completed Gmail incomplete, and retry executes only unfinished checks',async()=>{
+test('a failed phone query does not mark completed email checks incomplete, and retry executes only unfinished checks',async()=>{
  let fail=true;const queries=[],ctx={...context,crmAuthenticated:()=>false,searchBuyerPublicPages:async query=>{queries.push(query);if(query.includes('(phone OR')){if(fail)throw new Error('Phone source timed out');return [];}return [];}};
  const start=source.indexOf('async function searchBuyerEmailPatterns('),end=source.indexOf('async function groundedBuyerFollowUp(',start);vm.runInNewContext(source.slice(start,end)+';globalThis.search=searchBuyerEmailPatterns;',ctx);
  const candidate={company:'Example',domain:'example.lv',people:[{name:'Marta Berzina',title:'Head of Procurement'}]};
  await ctx.search(candidate,[],new AbortController().signal);
- assert.equal(candidate.people[0].contactResearch.channels.gmail.status,'complete');
+ assert.equal(candidate.people[0].contactResearch.channels.company.status,'complete');assert.equal(candidate.people[0].contactResearch.channels.gmail,undefined);
  assert.equal(candidate.people[0].contactResearch.channels.phone.status,'partial');
  const before=queries.length;fail=false;await ctx.search(candidate,[],new AbortController().signal);
  assert.equal(queries.length-before,1);assert.ok(queries.at(-1).includes('(phone OR'));

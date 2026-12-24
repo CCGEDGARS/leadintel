@@ -107,7 +107,7 @@ test('manual email lookup is scoped to the selected qualified buyer while automa
  assert.equal(P.readiness(c,c.people[0],{automatic:true}).eligible,false);
  assert.equal(P.readiness(c,c.people[3]).eligible,false);
  c.people[2].emailResearch.status='partial';assert.equal(P.readiness(c,c.people[0]).eligible,true);
- c.people[0].contactResearch.checks.gmail.queryLog.pop();assert.equal(P.readiness(c,c.people[0]).eligible,false);
+ c.people[0].contactResearch.checks.direct_email.queryLog.pop();assert.equal(P.readiness(c,c.people[0]).eligible,false);
 });
 test('a blocked paid lookup explains the actual reason and retains it on the buyer after rendering',async()=>{
  const f=runtime();await f.loaded;f.c.qualification.eligible=false;
@@ -357,7 +357,7 @@ test('automatic paid follow-up cannot continue under a newer registered research
 
 test('automatic paid research waits for all four free plans while manual lookup stays scoped',()=>{
  const P=require('../additional-contact-policy.js'),c=fixture();
- c.people[3].contactResearch.checks.gmail.status='partial';c.people[3].emailResearch.status='partial';
+ c.people[3].contactResearch.checks.direct_email.status='partial';c.people[3].emailResearch.status='partial';
  assert.equal(P.readiness(c,c.people[0],{provider:'treg',automatic:true}).code,'ADDITIONAL_CONTACT_PRIORITY_RESEARCH_REQUIRED');
  assert.equal(P.readiness(c,c.people[0],{provider:'treg',automatic:false}).eligible,true);
  assert.deepEqual(P.targets(c,{provider:'treg',automaticBuyerLimit:4}),[]);

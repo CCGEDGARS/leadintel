@@ -126,7 +126,7 @@ test('Step 5 can finish a saved identity search under free-only policy and reope
  assert.match(await card.locator('.buyer-quality-supervisor > p').textContent(),/1\/2 priority buyers have confirmed contact data/);
  assert.doesNotMatch(await card.locator('.company-dossier').textContent(),/expand web research/i);
  for(const person of await people.all()){
-  assert.equal(await person.locator('[data-contact-channel]').count(),4);
+  assert.equal(await person.locator('[data-contact-channel]').count(),3);
   assert.deepEqual(await person.locator('.buyer-four-actions button').allTextContents(),['Paid email','Paid phone','Refresh','Proceed']);
  }
  assert.deepEqual(failures,[{domain:'forge.example',names:['Alice Berg'],cap:0}]);

@@ -5,7 +5,7 @@ function fixture(){
  const recheckPlans=Object.fromEntries(c.people.map(p=>[p.id,D.buyerRecheckPlan(c,p)]));for(const p of c.people)for(const query of recheckPlans[p.id].queries)map.set(query,{id:p.id,key:'followup'});
  return {c,map,recheckPlans};
 }
-for(const blocked of ['gmail','followup'])test('all four core contact checks run before a blocked '+blocked+' expansion',async()=>{
+for(const blocked of ['deep','followup'])test('all four core contact checks run before a blocked '+blocked+' expansion',async()=>{
  const {c,map,recheckPlans}=fixture(),seen=[];
  const report=await D.runMandatoryBuyerResearch(c,{force:true,recheckPlans,maxDurationMs:1000,search:async query=>{const row=map.get(query);seen.push({...row,query});if(row?.key===blocked)return new Promise(()=>{});return [];}});
  assert.equal(report.stopReason,'time_budget');
@@ -13,17 +13,16 @@ for(const blocked of ['gmail','followup'])test('all four core contact checks run
   assert.equal(p.contactResearch.checks[key]?.status,'complete',p.id+' '+key);
   for(const query of D.buyerResearchQueryPlan(c,p)[key])assert.equal(seen.filter(row=>row.query===query).length,1,'force must not replay a core query within its own run');
  }
- const firstExpansion=seen.findIndex(row=>row.key==='gmail'||row.key==='followup'),lastCore=seen.findLastIndex(row=>['official','public','direct_email','phone'].includes(row.key));assert.ok(firstExpansion>lastCore);
+ const firstExpansion=seen.findIndex(row=>row.key==='deep'||row.key==='followup'),lastCore=seen.findLastIndex(row=>['official','public','direct_email','phone'].includes(row.key));assert.ok(firstExpansion>lastCore);
  assert.equal(D.buyerResearchCoveragePassed(c),false,'a bounded partial expansion never means full research completed');
- if(blocked==='followup')for(const p of c.people.slice(0,2))assert.equal(p.contactResearch.checks.gmail.queryLog.filter(row=>row.status==='complete').length,3,'all three fresh Gmail searches still precede alternatives');
 });
 test('resuming a partial expansion reuses core receipts without renewing their original timestamps',async()=>{
- const {c,map,recheckPlans}=fixture();await D.runMandatoryBuyerResearch(c,{recheckPlans,maxDurationMs:500,search:async query=>map.get(query)?.key==='gmail'?new Promise(()=>{}):[]});
+ const {c,map,recheckPlans}=fixture();await D.runMandatoryBuyerResearch(c,{recheckPlans,maxDurationMs:500,search:async query=>map.get(query)?.key==='deep'?new Promise(()=>{}):[]});
  const original=c.people.map(p=>Object.fromEntries(['official','public','direct_email','phone'].map(key=>[key,JSON.stringify(p.contactResearch.checks[key])]))),seen=[];
  await D.runMandatoryBuyerResearch(c,{recheckPlans,search:async query=>{seen.push(map.get(query));return [];}});
  for(const [i,p]of c.people.entries()){
   for(const key of ['official','public','direct_email','phone'])assert.equal(JSON.stringify(p.contactResearch.checks[key]),original[i][key]);
-  assert.equal(p.contactResearch.checks.gmail.queryLog.length,3);assert.ok(p.contactResearch.checks.gmail.queryLog.every(row=>row.status==='complete'));
+  assert.equal(p.contactResearch.checks.deep.queryLog.length,2);assert.ok(p.contactResearch.checks.deep.queryLog.every(row=>row.status==='complete'));
  }
  assert.ok(seen.every(row=>!['official','public','direct_email','phone','linkedin'].includes(row?.key)));
 });
