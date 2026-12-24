@@ -125,3 +125,32 @@ test('repeated status checks reuse content comparison for the same large navigat
  const r=runtime();let comparisons=0;const compare=r.root.LeadIntelWorkspaceSync.contentEqual;r.root.LeadIntelWorkspaceSync.contentEqual=(...args)=>{comparisons++;return compare(...args);};r.edit(MAIN,x=>x.step=4);for(let i=0;i<100;i++)assert.equal(r.api.hasUnsavedChanges(),false);assert.equal(comparisons,1);
  r.edit(MAIN,x=>x.answers.offer='Real edit');assert.equal(r.api.hasUnsavedChanges(),true);assert.equal(comparisons,2);
 });
+// 24 Dec, edgars-latvia: "Build company list" waited 25-40 s for an upload of the Companies section
+// although the list form reads only Profile and Strategy from the server.
+test('one section counts as acknowledged while another section is still unsaved or being saved',async()=>{
+ const r=runtime({realBridge:true});
+ assert.equal(r.api.sectionsAcknowledged([MAIN]),true);
+ r.edit(DISCOVERY,x=>x.selectedProspects[0].people[0].publicPhone='+371 20000000');r.event('leadintel:workspace-dirty');await r.settle();
+ assert.equal(r.api.hasUnsavedChanges(),true);assert.equal(r.api.reuseAcknowledgedSave(),false);
+ assert.equal(r.api.sectionsAcknowledged([MAIN]),true,'an unsaved Companies change does not make Profile unsaved');
+ assert.equal(r.api.sectionsAcknowledged([DISCOVERY]),false);
+ const gate=r.holdSave(),saving=r.root.LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true});await gate.began;
+ try{assert.equal(r.api.sectionsAcknowledged([MAIN]),true,'nor does the upload of that change');assert.equal(r.api.sectionsAcknowledged([DISCOVERY]),false);}finally{gate.release();}
+ assert.equal((await saving).saved,true);assert.equal(r.api.sectionsAcknowledged([DISCOVERY]),true);
+});
+test('a Profile edit is not acknowledged until its own save lands, also when the edit was undone meanwhile',async()=>{
+ const r=runtime({realBridge:true});r.edit(MAIN,x=>x.answers.offer='Intermediate edit');
+ assert.equal(r.api.sectionsAcknowledged([MAIN]),false);
+ const gate=r.holdSave(),saving=r.root.LeadIntelServerBridge.saveNow({saveIntent:true,explicitSave:true});await gate.began;
+ // The upload on its way carries the intermediate text; the server will hold it when it lands.
+ try{r.edit(MAIN,x=>x.answers.offer='Engineering');assert.equal(r.api.sectionsAcknowledged([MAIN]),false,'the copy in flight differs from the browser');}finally{gate.release();}
+ assert.equal((await saving).saved,true);assert.equal(r.api.sectionsAcknowledged([MAIN]),false,'the server now holds the intermediate text');
+ await r.debounce();assert.equal(r.api.sectionsAcknowledged([MAIN]),true);
+});
+test('a section is never reported acknowledged without a saved cloud copy, in a conflict or for an unknown key',()=>{
+ assert.equal(runtime({browserOnly:true}).api.sectionsAcknowledged([MAIN]),false);
+ assert.equal(runtime({noSnapshot:true}).api.sectionsAcknowledged([MAIN]),false);
+ const r=runtime();r.root.LeadIntelServerBridge.conflict=true;assert.equal(r.api.sectionsAcknowledged([MAIN]),false);
+ const other=runtime();assert.equal(other.api.sectionsAcknowledged([]),false);assert.equal(other.api.sectionsAcknowledged(['leadintel_other']),false);
+ other.root.LeadIntelServerBridge.isWorkspaceSaving=()=>true;assert.equal(other.api.sectionsAcknowledged([MAIN]),false,'a save that never said what it carries is unknown');
+});

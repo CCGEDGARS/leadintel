@@ -181,6 +181,9 @@ test('real authenticated route and migrated SQLite accept the client context and
  const result=await client.research(owner,{profile});assert.equal(result.status,'needs_review');assert.equal(owner.people[0].publicPhone,'+46 701234567');assert.equal(owner.people.length,2);assert.equal(calls.filter(call=>call.method==='POST').length,1);
  const changes=f.DB.raw.prepare('SELECT total_changes() n').get().n;bridge.conflict=true;
  const reopened=structuredClone(f.candidate);assert.equal((await client.restore(reopened,{profile})).id,result.id);assert.equal(reopened.people.length,2);assert.equal(f.DB.raw.prepare('SELECT total_changes() n').get().n,changes);assert.ok(calls.slice(3).every(call=>call.method==='GET'));
+ // The real reopen read is flagged on every answer; the second one must still count as already merged.
+ const details=[];assert.match(reopened.buyerResearchJob.resultKey,/-/,'the real route answer is flagged recovered and leaves its key');
+ await client.restore(reopened,{profile,persist:(_o,_j,detail)=>details.push(detail)});assert.deepEqual(details.map(d=>d?.unchanged),[true],'two reopen reads of the real route give the same result key');
 });
 test('an explicit initial start cannot be swallowed by a pending read-only restoration',async()=>{
  const owner=candidate(),job=snapshot(owner);let first;const h=harness(call=>h.calls.length===1?new Promise(resolve=>first=resolve):call.method==='GET'?null:job);
@@ -491,6 +494,50 @@ test('a reload after a restored finished run is a fixed point: loading keeps the
  const second=uiHarness(reloaded,()=>structuredClone(server));
  await second.ctx.runDurableBuyerResearch(reloaded,{restore:true});second.flushTimers();
  assert.equal(second.saves,0);assert.equal(JSON.stringify({...loaded,selectedProspects:[reloaded]}),once);
+});
+// 24 Dec, edgars-latvia: every page load wrote the 6.1 MB Companies section twice and uploaded once
+// with no edit, and "Build company list" waited 25-40 s for that upload. The reopen read asks by
+// company, and the real route flags every such answer retainedEvidenceRecovered (it says the server
+// merged earlier runs in, not that anything changed). The tests above answer without the flag, which
+// is how the 15 Dec skip passed here and never worked live.
+test('a reopen read flagged as recovered merges once, then the same result is left alone on every later load',async()=>{
+ const D=require('../discovery-engine.js');
+ const owner={...candidate(),peopleStatus:'complete',evidence:[]};
+ owner.buyerResearchJob={id:'job-1',revision:4,status:'needs_review',startedAt:'2026-12-10T10:00:00.000Z'};
+ const server=()=>{const job=snapshot(candidate(),'needs_review',4);job.createdAt='2026-12-10T10:00:00.000Z';job.updatedAt='2026-12-10T10:30:00.000Z';job.retainedEvidenceRecovered=true;job.candidate.people[0].publicPhone='+371 23456789';return job;};
+ const first=[],h=harness(server);
+ await h.client.restore(owner,{profile:{decisionMakers:'COO'},persist:(_o,_j,detail)=>first.push(detail)});
+ assert.equal(first[0]?.unchanged,false,'a result this company has never merged is merged');
+ assert.equal(owner.people[0].publicPhone,'+371 23456789');
+ assert.match(owner.buyerResearchJob.resultKey,/^[0-9a-z]+-[0-9a-z]+-[0-9a-z]+$/);
+ // What the browser stores, and what the next page load reads back from it.
+ const reloaded=D.normalizeDiscoveryState(JSON.parse(JSON.stringify({selectedProspects:[owner]}))).selectedProspects[0];
+ assert.equal(reloaded.buyerResearchJob.resultKey,owner.buyerResearchJob.resultKey,'loading keeps the key');
+ reloaded.people[0].publicPhone='+371 99999999';
+ const second=[],again=harness(server);
+ await again.client.restore(reloaded,{profile:{decisionMakers:'COO'},persist:(_o,_j,detail)=>second.push(detail)});
+ assert.deepEqual(second.map(d=>d?.unchanged),[true],'the same recovered result is not merged again');
+ assert.equal(reloaded.people[0].publicPhone,'+371 99999999','and it does not overwrite what the workspace holds');
+ assert.equal(reloaded.buyerResearchJob.resultKey,owner.buyerResearchJob.resultKey);
+});
+test('a recovered result that differs at the same revision still merges on reopen',async()=>{
+ const owner={...candidate(),peopleStatus:'complete'};
+ const server=phone=>()=>{const job=snapshot(candidate(),'needs_review',4);job.retainedEvidenceRecovered=true;job.candidate.people[0].publicPhone=phone;return job;};
+ await harness(server('+371 23456789')).client.restore(owner,{profile:{decisionMakers:'COO'}});
+ const key=owner.buyerResearchJob.resultKey,persisted=[];delete owner.people[0].publicPhone;
+ // An earlier run's evidence reached the server answer later: same run, same revision, new content.
+ await harness(server('+371 55555555')).client.restore(owner,{profile:{decisionMakers:'COO'},persist:(_o,_j,detail)=>persisted.push(detail)});
+ assert.equal(persisted[0]?.unchanged,false);assert.equal(owner.people[0].publicPhone,'+371 55555555');assert.notEqual(owner.buyerResearchJob.resultKey,key);
+});
+test('seven finished runs flagged as recovered reopen with no Companies save once they are merged',async()=>{
+ const owners=Array.from({length:7},(_,i)=>({...candidate(),company:'Example '+i,domain:'example'+i+'.com',website:'https://example'+i+'.com/',peopleStatus:'complete'}));
+ const server=call=>{const domain=new URL(call.url).searchParams.get('domain'),owner=owners.find(row=>row.domain===domain),job=snapshot(candidate(),'needs_review',3);Object.assign(job,{id:'job-'+domain,domain,retainedEvidenceRecovered:true,updatedAt:'2026-12-10T10:30:00.000Z',createdAt:'2026-12-10T10:00:00.000Z'});job.candidate={...job.candidate,company:owner.company,domain,website:owner.website};return job;};
+ const first=uiHarness(owners[0],server);first.ctx.discovery.selectedProspects=owners;
+ await Promise.all(owners.map(owner=>first.ctx.runDurableBuyerResearch(owner,{restore:true})));first.flushTimers();
+ assert.equal(first.saves,1,'the first reopen merges them with one shared save');
+ const second=uiHarness(owners[0],server);second.ctx.discovery.selectedProspects=owners;
+ await Promise.all(owners.map(owner=>second.ctx.runDurableBuyerResearch(owner,{restore:true})));second.flushTimers();
+ assert.equal(second.saves,0,'a later reopen saves nothing');
 });
 test('loading never keeps a running Find buyers reference, so a crashed run cannot hold the company busy',()=>{
  const D=require('../discovery-engine.js');

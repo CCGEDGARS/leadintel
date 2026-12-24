@@ -249,7 +249,11 @@
   const bridge=root.LeadIntelServerBridge,owner=scope;
   if($('prior-company-search'))$('prior-company-search').open=false;
   if(bridge?.conflict)throw Error('Resolve workspace sync before choosing criteria.');
-  if(bridge?.saveNow&&!root.LeadIntelWorkspacePersistence?.reuseAcknowledgedSave?.()){const saved=await bridge.saveNow({saveIntent:true,explicitSave:true});if(!saved?.saved)throw Error('Save your workspace before building a list.');}
+  // The criteria come from the saved Profile and Strategy only (companyListOptions reads payload.main).
+  // Wait for a save only when that section is not yet on the server; an unsaved change elsewhere
+  // (Companies, Buyers, Messages) keeps saving in the background and does not hold the form.
+  const persistence=root.LeadIntelWorkspacePersistence;
+  if(bridge?.saveNow&&!persistence?.reuseAcknowledgedSave?.()&&!persistence?.sectionsAcknowledged?.(['leadintel_customer_v2_state'])){const saved=await bridge.saveNow({saveIntent:true,explicitSave:true});if(!saved?.saved)throw Error('Save your workspace before building a list.');}
   if(owner!==identity())return;
   options=(await api({options:'1'})).options;current=null;prepared=null;showAll=false;sort='score';descending=true;
   const profiles=options.profiles||[],signals=options.buyingSignals||[],trigger=profiles.some(p=>p.type==='trigger-led'&&p.active&&p.ready);

@@ -346,7 +346,13 @@
     const context={workspaceId,current,queuedAt,saveIntent:options?.saveIntent===true,explicitSave:options?.explicitSave===true};
     return runWorkspaceSave(context,()=>saveWorkspaceState(context));
   }
+  // While a save is on its way, persistence knows which copy it carries, so a screen that needs only
+  // one section saved (the company list form) can tell whether this save still matters to it.
   async function saveWorkspaceState(context){
+    const release=root.LeadIntelWorkspacePersistence?.trackSaveData?.(root.LeadIntelWorkspacePersistence.currentWorkspaceData?.());
+    try{return await sendWorkspaceState(context);}finally{release?.();}
+  }
+  async function sendWorkspaceState(context){
     if(!context.current()||bridge.conflict)return {saved:false};
     const startedAt=Date.now();
     const acknowledged=root.LeadIntelWorkspacePersistence?.syncedBase?.(context.workspaceId),remembered=readRememberedVersion(context.workspaceId);

@@ -254,3 +254,7 @@ The first connector staging attempt cleared its offline Apollo integration durin
 ## 2026-12-22 · Legal notices, multiple officers and unstable site availability
 
 Looking only at saved contact pages missed named management. A legal suffix split over two lines, German GF abbreviations, officer lists and a bilingual roster required different attribution checks. Reject generic representation language. Both Osterholt URLs timed out in round four. The repeat recovered them without relaxing the original scoring rules. Rohde remains unreadable. [Evidence and tests](project-state/2026-12-22-scout-committee.md).
+
+## 2026-12-24 · Page load saved the Companies section every time; the company list form waited for it
+
+The reopen read of a finished Find buyers run is always flagged `retainedEvidenceRecovered`. The 15 December skip treated the flag as "the result changed", and its tests never sent the flag, so every load merged every finished run and saved 6 MB of Companies. "Build company list" then waited 25 to 40 seconds for a save it does not depend on. A restored run is now recognised by a key of its content, and the form waits only for an unsaved Profile or Strategy. A test fixture must carry every field the real route sends. [Measurements and tests](project-state/2026-11-18-navigation-save-activation.md).
