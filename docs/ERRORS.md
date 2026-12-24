@@ -2,6 +2,13 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-24 — Company lists: good companies graded 72 to 78, and paid for twice
+
+Denmark list 9 lost 8 companies the reviewer itself had placed in a customer group the profile names: it graded them on a condition the definition sets for another group only. The scale (80 and above for a named group) stood in the prompt, where it was not always followed. The reviewer now says which group a company is in and whether it does that work; the 80 is set in code (`namedSegment`), and only when the group stands in the profile text. Ten second checks were bought for optional notes alone (`settleOptionalGaps` settles them). A company graded under the minimum is not paid for again within 30 days for the same definition; one graded 70 to 79 by the old rule is measured once more (`GRADE_RULE`, `gradedAgain`). A rule that must always hold belongs in code, not only in the prompt.
+## 2026-12-24 — Ask LeadIntel: an answer card stopped responding after a quick question
+
+`company-lists-journey` stalled three times (23 and 24 Dec) waiting for "Research in progress" after "Run reviewed task". Opening the assistant reads the list of earlier chats and then shows the newest. When that list answered after the user had already sent a question, the newest chat was the question itself: the chat was read again, the card in use was replaced, and a click on the old card did nothing or its answer was dropped. Reproduced by holding the list until the card is shown. A chat being read no longer replaces the screen once a question was sent (`questionsSent`).
+
 ## 2026-12-21 — [Scout below-target recovery](project-state/2026-12-21-scout-recovery.md)
 
 A late retry could never reach procurement once the official reader exhausted its allowance. Locale variants of one roster conflicted on repeat. Saved roles were a semicolon-separated string while the priority check expected a list. Reserve a slot within the existing queue, deduplicate identical verified evidence and test role formats and history isolation.
@@ -143,6 +150,7 @@ Job [152468004077](https://github.com/CCGEDGARS/leadintel/actions/runs/495232442
 - **Symptom:** after a successful website scan, clicking *Find buyers* appeared to do nothing. The click actually ran website verification and saved companies to CRM, then stopped at the final step with "Resolve workspace synchronization before finding buyers" written only to the small status line at the top of the scan panel.
 - **Cause:** `act('buyers')` in `customer/website-scanning-ui.js` only hit the sync-conflict gate inside `openWebsiteBuyers` (discovery-ui.js) after verification and CRM saves had already run, and the failure feedback was far from the button with no path to the resolution controls.
 - **Fix:** the buyers action now checks `bridge().conflict`/`resolvingSync` before any work, writes an actionable message explaining what each resolution choice keeps ("Keep my local changes" keeps a local-only scan; "Use server version" can replace it, with a recovery copy), and opens the Workspace status drawer (which carries the *Use server version* / *Keep my local changes* buttons). Regression: "a workspace sync conflict blocks Find buyers up front with visible guidance and no spend" in `customer/test/website-scanning-ui.test.js`.
+
 ## 2026-12-09 — Step 2 / Step 5 staff reader lost people, phones and emails on Danish contractor sites
 - **Symptom:** replaying three real staff pages from Ercon's Denmark target list (vesti-olsen.dk, kajbech.dk, cphsteel.dk; read with Firecrawl on 9 Dec) through the shared reader: Kaj Bech's purchasing manager (*Indkøbsleder*) and estimators missing; "Direktion Anders Bech"-style people; 0 of 40 published phones kept; 0 of 30 published emails attached on two sites; titles like "[Projektleder \"; an empty website roster on all three, so Step 5 reported "No readable staff cards were found".
 - **Causes (all in the shared code, so Step 2 and Step 5 both):** (1) a one-word department heading was joined with the next name line as a split name, even across a portrait; (2) the inventory's role words had no Nordic titles without an English role word (Indkøbsleder, Beregner, Tilbudsansvarlig, Konstruktør, Sjakbajs …); (3) `matchPublicBuyerDetails` read fewer card layouts than the inventory and, on re-reading the same page, erased the inventory's phone as "not attributed"; (4) the per-card email pass searched the raw page, where the name first appears in a portrait's alt text, bounded cards only by a list that was often empty, quoted "Send en mail til Morten" instead of the address, and accepted only first-name addresses, not initials; (5) the roster read only heading-pair layouts on staff paths, not contact pages; (6) Firecrawl writes `<br>` inside a link as a backslash line break, splitting one card link across lines; (7) the shortlist scored estimators 0 and ranked finance/marketing heads with project managers.
@@ -194,6 +202,7 @@ The single worker exhausted pending pages before searching again. Concurrent wor
 - **Symptom (external audit, 13 Dec, reproduced on 1b714a02):** (a) a list company whose domain was already selected in Buyers under a different CRM ID kept the old ID and old buyers while the list's evidence was attached, and research started on that mixture; (b) with the Buyers module unavailable, Find buyers on a list company sent the request (which saves the company to CRM), stayed on the list and showed nothing.
 - **Cause:** (a) `openListCompany` in `customer/discovery-ui.js` matched the existing selection by domain only and filled `crmId` only when empty; (b) `customer/company-lists-ui.js` called `LeadIntelDiscoveryUI?.openListCompany?.()`, so a missing module or a `false` result ended silently, and readiness was not checked before the CRM-saving request. `openListCompany` also read `discovery` before Buyers was ever mounted. (b) repeats the 10 Dec "Find buyers did nothing" lesson on another entry point.
 - **Fix:** (a) the list's CRM ID (the server's one record per domain) wins: a stale selection is replaced, never merged; if a run is still going under the old record nothing starts and the user is told. (b) readiness is checked before the request; a missing module, a `false` handoff or a thrown error is shown beside the list with the company name and "saved to CRM, will not be saved twice". Regression: `customer/test/buyer-selection-start.test.js` (2) and `customer/test/company-list-find-buyers-ready.test.js` (2 of 4 fail on 1b714a02).
+
 ## 2026-12-13 — Company list said 45 incomplete or rejected checks but showed 30
 - **Symptom (external audit, 13 Dec, reproduced on 1b714a02):** the "Incomplete or rejected source checks (45)" panel listed only the latest 30; the first 15 reasons could not be seen without another paid run.
 - **Cause:** `customer/company-lists-ui.js` rendered `incompleteChecks.slice(-30)` under a summary that counted all of them, and mixed rejections with checks still waiting for evidence.
@@ -265,6 +274,14 @@ An unreadable page was saved with one sentence for every cause. The review now c
 
 Rule: a fallback is counted by how often it succeeds, not by being configured. When a second tool hides the failure of the first, the first tool's success rate still needs a reader.
 
+## 2026-12-24 · A company handed over from a list page was read by Firecrawl after its site refused us
+
+Company list b65057c5 asked saint-gobain.dk, got a 403, and sent the address on to Firecrawl, which read it. Companies named on list pages (#1465) are read with `respectPublisherRefusal` off, because that switch also changes the reading order, and with it went the rule that a refusal ends the read. The new switch `stopOnRefusal` does only that: 401, 403, 429 and 451 from the site end the read for every Scout list task; a slow or broken site is still sent on.
+
+LeadIntel's own readers are now checked once a day on our own sign-in page (`page_reader_checks`). The backup reader had failed 24 of 24 times unseen, and the browser reader is only asked when Firecrawl fails.
+
+Rule: one switch, one meaning. When a switch is turned off for one of its effects, list the others it takes along.
+
 ## 2026-12-24 · Two Danish lists the same day: $0.10, then $0.22 per new company
 
 Test 7 brought 28 new companies for $2.66, test 8 brought 15 for $3.37. Most of the difference is the pool: of the sites found earlier but never read, 30 of 71 were kept in test 7 and 9 of 57 in test 8. The rest was ours. Portals left over from earlier lists were read as lists of companies, and 29 companies they advertise were looked up with none kept. 54 sites refused before as "no company" were read again with none kept. Two searches went out word for word as before and brought nothing, and no saved figure showed it. Now only a page the list's own search found hands companies on, a site refused as "no company" has a second try when its address is worded like the companies kept, and every search records the unseen sites and kept companies it brought; one that brought none is not sent again in any word order.
@@ -274,6 +291,26 @@ Rule: when a list costs more than the one before, compare the two by where each 
 
 The reopen read of a finished Find buyers run is always flagged `retainedEvidenceRecovered`. The 15 December skip treated the flag as "the result changed", and its tests never sent the flag, so every load merged every finished run and saved 6 MB of Companies. "Build company list" then waited 25 to 40 seconds for a save it does not depend on. A restored run is now recognised by a key of its content, and the form waits only for an unsaved Profile or Strategy. A test fixture must carry every field the real route sends. [Measurements and tests](project-state/2026-11-18-navigation-save-activation.md).
 
+## 2026-12-24 · German legal notices were read and their managing directors skipped; linked staff pages were not opened
+
+Measured on 161 saved pages of 40 German contractors nobody had tuned for: 26 firms had a real person read, although a German notice must name one. The reader knew "Vertreten durch: Name, Geschäftsführer" from two sites and refused every other wording: the name alone, "Diese vertreten durch", "Vertretungsberechtigte/r", degrees written "Dipl. Ing." or "M.Sc.", names parted by "|". It now reads 39 of 40; the last prints initials only. A notice without a role gives the title "Gesetzliche Vertretung", never a guessed "Geschäftsführer", and a printed job title goes before it. People under a sister company's name on a group notice are left out.
+
+The shared staff-page words ranked a page in the crawl queue but did not admit it, so "/ansprechpartner/" and "/geschaeftsfuehrung" linked on a home page were never read. The same table now admits a page, by its address or its link text. Leadership page names stand in a list of their own: they open a page and do not make it a staff directory for the card readers.
+
+Seven of the 40 firms also had a page part kept as a person ("Friedrich Logo", "Anfrage Anrede", "Büro Berlin").
+
+Rules: a word table is checked at every gate a page passes (admitted, ranked, read), not only at the one it was written for. A count of "people read" is checked name by name before it is quoted: 7 of them were no people. A legal text with fixed content is tested on a sample of real wordings, not on the two pages that led to the reader.
+
+## 2026-12-24 · Scout switched itself off in Germany, and searches defaulted to the United States
+
+Scout ran only where a ready search phrase existed for the market and brief. For one steel brief Denmark had two, Norway one, Sweden three, and Germany, the Netherlands, Finland, Austria and Poland none, so those lists silently lost Scout, its second index and its first-round searches. The profile planner now writes the first searches where no phrase fits. Separately, company searches sent no country, and Firecrawl's default is the United States. Rule: a feature that depends on per-country data must say what happens when a country has none, and a provider's defaults are read before a query is judged. Not measured live: the effect of the country on Perplexity, which answers most company searches.
+
+## 2026-12-24 · German firms refused at the proof step: two legal forms, and a postal address lost to the page cut
+
+40 German contractors never used for tuning, home and legal pages saved and replayed. `LEGAL_FORM` removed one trailing form, so "Muster GmbH & Co. KG" stayed "Muster GmbH & Co." and a true quote saying "Muster" was refused as `identity_not_named`: 9 of 36 firms, 0 after. A website name that prints the form (muster-gmbh.de) did not count as the company's name either. On long home pages, picture addresses and link tooltips took half of the 16,000 characters read; 6 of 28 pages that print a postal address lost it to the cut, 0 after.
+
+Rule: a legal form is a phrase, not one word; test the name check with every compound form of a market before its first list. A character limit is spent on words first: drop picture addresses and tooltips before cutting.
+
 ## 2026-12-24 · Outside Denmark a good company was refused because no register could confirm its industry
 
 A list with industries accepts a company when the business register or a quote on its own website confirms the industry. The application reads a register for Denmark only. The quote was an optional extra of the assessment: 63 of 164 kept Danish companies had one (seven lists, 13 to 24 December), the register confirmed the rest. In Germany, and in every other country, about six of ten good companies would have been refused with "Industry not checked without a register entry"; on 24 December the Danish register was silent for three minutes and showed it: 4 kept without it, 17 refused.
@@ -281,3 +318,4 @@ A list with industries accepts a company when the business register or a quote o
 Where no register is read, the evidence review that every candidate gets is now asked for the quote. It must stand word for word on a read page of the company's own site, in a selected division; otherwise the company is refused under its own check (`industry_not_stated`, `industry_quote_not_on_page`, `industry_outside_selection`).
 
 Rule: a required proof needs a source in every market. When one market has a second source, count how often the first one is enough alone before opening the next market.
+

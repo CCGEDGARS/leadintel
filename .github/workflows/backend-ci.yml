@@ -127,6 +127,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request ends the checks of the commit it replaced, so main never waits behind outdated runs
+# (24 Dec 2026: main's own run stood queued for over 13 minutes). Every run on main has a group of its own and is
+# never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Measured 11 Dec 2026: one job ran ~2,800 tests in 7.0-9.7 minutes against a 10-minute limit, and a main run was
   # killed at the limit. The suite is CPU-bound (24.7 file-minutes on a 4-core runner), so it is split into three
