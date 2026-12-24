@@ -62,3 +62,14 @@ test('an entry the register does not tie to the company itself removes nothing',
  const list=await finish(f,(await start(f,{target,count:2})).id);
  assert.deepEqual(stateOf(f,list.id).results.map(r=>r.company),['Factory0','Factory1'],'a printed number can be a parent company\'s');
 });
+
+test('pausing a list writes what it found to the market map, so the next list knows it',async t=>{
+ const f=await setup(t),services=profileServices({count:3});let stop;const reached=new Promise(r=>{stop=r;}),gate=[];
+ f.env.COMPANY_LIST_TEST_SERVICES={...services,read:async(...a)=>{if(/factory1/.test(String(a[0]))){stop();await new Promise(r=>gate.push(r));}return services.read(...a);},registry:async query=>({...found(query.company,80),ownerConfirmed:true})};
+ const {id}=await start(f,{target,count:3}).then(list=>list);
+ const running=(async()=>{for(let i=0;i<6;i++)await tick(f);})();await reached;
+ assert.equal((await request(f,{action:'pause',id,revision:0})).status,200);
+ const kept=stateOf(f,id).results.map(r=>r.domain);
+ assert.deepEqual(kept,['factory0.example']);assert.equal(mapRow(f,'factory0.example')?.state,'graded');
+ for(const open of gate)open();await running;
+});

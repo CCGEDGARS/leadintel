@@ -17,7 +17,7 @@ import {upsertCrmCompany} from './crm.js';
 import {namedCompanyExclusion} from './company-list-named-exclusions.js';
 import {marketSizeEstimate} from './market-size.js';
 import {scoutPublisher} from './scout-primary.js';
-import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,retryCandidates,restingRefusals,keptDomains,keptRegisters} from './company-market-map.js';
+import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,retryCandidates,restingRefusals,keptDomains,keptRegisters,recordMarketMap} from './company-market-map.js';
 import {lookupCompanyFacts} from './company-registry.js';
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {governmentSources} from './government-sources.js';
@@ -351,6 +351,10 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
     const paused=await sql(env,`UPDATE company_lists SET last_error=NULL,status='canceled',state_json=json_set(state_json,'$.reason','Paused by you; completed research is retained','$.inFlight',json('null'),'$.nextAttemptAt',0),lease_token=NULL,lease_until=0,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND workspace_id=? AND status IN ('queued','running') AND EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.user_id=? AND m.workspace_id=? AND m.role IN ('owner','researcher','sales'))`,String(body.id||''),workspaceId,user.hash,user.id,workspaceId).run();
     await purgeSecondIndex(env,workspaceId,row.id);
     void paused; // A list that stopped by itself in the race is already paused: either way, success.
+    // A list that ends by itself writes the market map; a paused one did not, so a new list started after a pause read
+    // the same companies again (b65057c5, 24 Dec 2026: fifteen new companies missing from the map until a recheck).
+    const stopped=await sql(env,'SELECT input_json,state_json FROM company_lists WHERE id=? AND workspace_id=?',row.id,workspaceId).first();
+    if(stopped)await recordMarketMap(env,workspaceId,row.id,parse(stopped.input_json),parse(stopped.state_json));
     return respond({list:await readCompanyList(env,workspaceId,row.id),nextCursor:null});
    }
    if(row.revision!==body.revision)throw fail('The list progressed in another session. Refresh and try again.');
