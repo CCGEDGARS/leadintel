@@ -14,7 +14,7 @@ import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
 import {placeQueries,searchForm} from './search-places.js';
-import {forListCountry,searchesOtherCountry} from './list-country.js';
+import {forListCountry,searchesForList} from './list-country.js';
 import {withBraveSearch,listSearchCountry,secondIndexRead,dropUnreadSecondIndex,purgeSecondIndex} from './brave-request.js';
 import {GRADE_RULE,recordMarketMap,backfillMarketMap} from './company-market-map.js';
 import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch,settlePendingReasoning} from './scout-discovery.js';
@@ -891,7 +891,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    if(scoutEnabled&&prompt.stage==='plan'&&!s.round&&!s.queries.length&&!scoutPrimaryPlan(criteria).length){
     const broad=criteria.runToTarget||criteria.budget>=100;
     const answer=await askOnce(broad?{...prompt,instructions:prompt.instructions+namedInstruction}:prompt,signal,receipt,streamed);
-    const queries=newQueries(answer,s.searchMemory?.none||[]).filter(q=>!searchesOtherCountry(q,criteria)),market=criteria.markets?.length===1?criteria.markets[0]:'';
+    const queries=searchesForList(newQueries(answer,s.searchMemory?.none||[]),criteria),market=criteria.markets?.length===1?criteria.markets[0]:'';
     const local=queries.slice(0,Math.min(4,Math.max(1,Math.ceil(criteria.count/3)))).map(query=>({market,topic:'profile',query}));
     if(!local.length)return answer;
     const named=broad?profileNamedCompanies(answer.namedCompanies,criteria):[];
@@ -1167,7 +1167,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const local=plan[localPlan];
    if(local){
     const plannerLed=local.every(item=>item.topic==='profile');
-    const wanted=newQueries(plan,[...s.queries,...(s.searchMemory?.none||[])]).filter(q=>!searchesOtherCountry(q,criteria)),queries=placed(wanted);
+    const wanted=searchesForList(newQueries(plan,[...s.queries,...(s.searchMemory?.none||[])]),criteria),queries=placed(wanted);
     if(queries.length){
      s.scoutFirstQueries=local.filter(item=>wanted.includes(item.query)).map(item=>({...item,query:queries[wanted.indexOf(item.query)]}));
      // The profile planner already answered when it wrote Scout's first searches: the next plan is an ordinary one that
@@ -1187,7 +1187,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const recovery=s.scoutStandardPending===true;
    const seeds=industrySeeds(recovery);
    if(recovery)delete s.scoutStandardPending;
-   const unique=placed(newQueries(plan,[...(recovery?[...s.queries,...seeds]:s.queries),...(s.searchMemory?.none||[])]).filter(q=>!searchesOtherCountry(q,criteria)));
+   const unique=placed(searchesForList(newQueries(plan,[...(recovery?[...s.queries,...seeds]:s.queries),...(s.searchMemory?.none||[])]),criteria));
    // Scout's own queries are spent: the ordinary planner's queries run in full while the list is below target
    // (Edgars, 22 Dec 2026: Scout first, the ordinary route steps in when Scout runs dry). Denmark list 7a96f965
    // stopped at 21/30 with $2.57 unspent because this branch kept one query per round and none after recovery.

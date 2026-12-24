@@ -1,6 +1,6 @@
 // The Strategy profiles are written for the market the seller works on ("contractors in Denmark"), and a user can ask a
 // list for another country. The first list for Germany (24 Dec 2026, a seller whose profiles name Denmark) sent two of
-// its searches in Danish for Denmark, read nine Danish companies for a German list, and noted against German companies
+// its searches in Danish for Denmark, read seven Danish companies for a German list, and noted against German companies
 // that the profile is for Denmark, although the instructions already said that the country of the list goes first.
 // So the words the models read name the country of the list. The saved profiles and references are never changed, and
 // a list that shares a country with the Strategy reads exactly the same words as before.
@@ -29,7 +29,10 @@ export function forListCountry(criteria){
   profiles:criteria.profiles?.map(p=>texts(p,['description','exclusions','rationale','value'])),
   profile:texts(criteria.profile,['idealCustomer','exclusions'])};
 }
-// A planned search that names only a country this list is not for.
-export function searchesOtherCountry(query,criteria){
- return Boolean(criteria?.strategyMarkets?.length)&&marketsNamed(query,criteria.strategyMarkets).length>0&&!marketsNamed(query,criteria.markets).length;
+// Planned searches that name only a country this list is not for are dropped. A plan made of nothing else keeps its
+// searches with the country of the list in them, so a list never stands without a search.
+export function searchesForList(queries,criteria){
+ if(!criteria?.strategyMarkets?.length)return queries;
+ const own=queries.filter(q=>!marketsNamed(q,criteria.strategyMarkets).length||marketsNamed(q,criteria.markets).length);
+ return own.length?own:queries.map(q=>inListCountry(q,criteria));
 }

@@ -4,7 +4,7 @@ import app from '../src/app.js';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {readCompanyList,runCompanyListJobs} from '../src/company-lists.js';
-import {forListCountry,searchesOtherCountry,strategyMarketsLeftOut} from '../src/list-country.js';
+import {forListCountry,searchesForList,strategyMarketsLeftOut} from '../src/list-country.js';
 import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 
 test('only a list that shares no country with the Strategy is read for its own country',()=>{
@@ -28,11 +28,12 @@ test('the profile text names the country of the list, and nothing else in it cha
  const {strategyMarkets,...own}=criteria;assert.equal(forListCountry(own),own);
 });
 
-test('a search for the Strategy country alone is dropped',()=>{
- const criteria={markets:['Germany'],strategyMarkets:['Denmark']};
- assert.ok(searchesOtherCountry('stålkonstruktioner industrimontage Danmark producent',criteria));
- for(const q of ['Stahlbau Deutschland','Stahlbau Export Dänemark Denmark Hamburg','Metallbau Lohnfertiger'])assert.ok(!searchesOtherCountry(q,criteria),q);
- assert.ok(!searchesOtherCountry('smed Danmark',{markets:['Denmark']}));
+test('a search for the Strategy country alone is dropped, and a plan of nothing else asks for the country of the list',()=>{
+ const criteria={markets:['Germany'],strategyMarkets:['Denmark']},own=['Stahlbau Deutschland','Stahlbau Export Denmark Hamburg','Metallbau Lohnfertiger'];
+ assert.deepEqual(searchesForList(['stålkonstruktioner industrimontage Danmark producent',...own],criteria),own);
+ assert.deepEqual(searchesForList(['steel halls Denmark'],criteria),['steel halls Germany']);
+ assert.deepEqual(searchesForList([],criteria),[]);
+ assert.deepEqual(searchesForList(['smed Danmark'],{markets:['Denmark']}),['smed Danmark']);
 });
 
 const noop=async()=>{};
