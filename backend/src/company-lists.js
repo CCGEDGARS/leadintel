@@ -404,6 +404,18 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
      s.pending.unshift(...recover);
      s.registerRecoveryApplied=true;
     }
+    // Companies refused only because the register did not answer. Lists of before 24 Dec 2026 saved no check for it.
+    if(body.action==='resume'&&criteria.target){
+     delete s.registerSilent;
+     const queued=new Set([...s.pending.map(task=>M.domain(task.url)),...s.results.map(match=>match.domain)]),again=[];
+     for(const review of s.reviews||[]){
+      const url=M.url(review.url),domain=M.domain(url);
+      if(!domain||review.status!=='needs_evidence'||!(review.check?review.check==='register_unavailable':/Industry not checked without a register entry/.test(review.reason||'')))continue;
+      review.status='resolved';
+      if(!queued.has(domain)){queued.add(domain);again.push({url});}
+     }
+     s.pending.unshift(...again);
+    }
     if(body.action==='resume'&&criteria.target&&!s.sizeEvidenceRecoveryApplied){
      const queued=new Set([...s.pending.map(task=>M.domain(task.url)),...s.results.map(match=>match.domain)]);
      for(const review of s.reviews||[]){

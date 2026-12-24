@@ -7,8 +7,9 @@ const host=value=>{try{return new URL(/^https?:\/\//i.test(String(value))?String
 const RANK={seen:0,read:1,graded:3,refused:2};
 // A refusal that says "the proof was not in the right form" or "the page could not be read" is worth one more try
 // when the code that reads or checks improves. A refusal about the company itself (closed, wrong kind, duplicate) is not.
-const RETRY=/(?:_page_not_read|_quote_not_on_page|_not_in_quote|_label_missing|_quote_too_short)$|^(?:identity_not_named|company_or_website_missing|unreadable_page)/;
-const UNREAD=/no readable evidence|could not be read|unreadable/i;
+const RETRY=/(?:_page_not_read|_quote_not_on_page|_not_in_quote|_label_missing|_quote_too_short)$|^(?:identity_not_named|company_or_website_missing|unreadable_page|register_unavailable)/;
+// The last words: refused because the register gave no entry, saved without a check until 24 Dec 2026 (its outage that day).
+const UNREAD=/no readable evidence|could not be read|unreadable|Industry not checked without a register entry/i;
 const UNDER=/^Reviewed score (\d{1,3}) is below the required (\d{1,3})\./;
 export const retryWorthy=review=>review?.check?RETRY.test(review.check):UNREAD.test(String(review?.reason||''));
 export const profileKey=criteria=>(criteria?.profiles||[]).map(p=>p?.id).filter(Boolean).sort().join('+');
@@ -105,7 +106,8 @@ export async function backfillMarketMap(env,workspaceId,{page=4,limit=60}={}){
  try{
   // Version 2 (24 Dec 2026): maps filled before kept companies carried their list's time are filled once more.
   // Version 3 (24 Dec 2026): once more, for the companies graded under a list's minimum.
-  const done=await sql(env,"SELECT 1 one FROM company_market_map WHERE workspace_id=? AND json_extract(row_json,'$.v')>=3 LIMIT 1",workspaceId).first();
+  // Version 4 (24 Dec 2026): once more, for the companies refused while the business register was silent.
+  const done=await sql(env,"SELECT 1 one FROM company_market_map WHERE workspace_id=? AND json_extract(row_json,'$.v')>=4 LIMIT 1",workspaceId).first();
   if(done)return {lists:0,rows:0,skipped:true};
   let lists=0,rows=0;
   for(let offset=0;offset<limit;offset+=page){
@@ -114,7 +116,7 @@ export async function backfillMarketMap(env,workspaceId,{page=4,limit=60}={}){
    for(const r of found){lists++;rows+=await recordMarketMap(env,workspaceId,r.id,parse(r.input_json),parse(r.state_json),{history:true});}
    if(found.length<page)break;
   }
-  await sql(env,"UPDATE company_market_map SET row_json=json_set(row_json,'$.v',3) WHERE rowid=(SELECT rowid FROM company_market_map WHERE workspace_id=? ORDER BY domain LIMIT 1)",workspaceId).run();
+  await sql(env,"UPDATE company_market_map SET row_json=json_set(row_json,'$.v',4) WHERE rowid=(SELECT rowid FROM company_market_map WHERE workspace_id=? ORDER BY domain LIMIT 1)",workspaceId).run();
   return {lists,rows,skipped:false};
  }catch(error){
   console.warn('[market-map] backfill failed',String(error?.message||error).slice(0,200));
