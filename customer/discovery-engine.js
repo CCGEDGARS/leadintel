@@ -118,7 +118,12 @@
     if(x.length<2||y.length<2||x.join(' ')===y.join(' ')||x[0]!==y[0]||x[x.length-1]!==y[y.length-1])return false;
     const mx=x.slice(1,-1),my=y.slice(1,-1);
     if(!mx.length||!my.length)return true;
-    return mx.length===my.length&&mx.every((part,i)=>part===my[i]||part.length===1&&my[i].startsWith(part)||my[i].length===1&&part.startsWith(my[i]));
+    // The register prints every given name ("Bent Vestergaard Juul Mørk"), the website one fewer ("Bent Vestergaard
+    // Mørk"): each middle name of the shorter form must stand in the longer one, in the same order (live, 24 Dec 2026).
+    const same=(p,q)=>p===q||p.length===1&&q.startsWith(p)||q.length===1&&p.startsWith(q);
+    const [short,long]=mx.length<=my.length?[mx,my]:[my,mx];
+    let at=0;for(const part of long)if(at<short.length&&same(short[at],part))at+=1;
+    return at===short.length;
   }
   // Live, 14 Dec 2026 (CPH Steel): the website staff page listed "Lasse Hovmand" (lho@cphsteel.dk) and a LinkedIn
   // profile listed "Lasse Hovmand-Olsen"; buyerNameVariant kept them apart because the last surname token differs, so
@@ -2136,7 +2141,11 @@
     };
   }
 
+  // A profile page can open with an invitation instead of the name ("Mød Anna", "Treffen Sie Anna", "Ring til Anna").
+  // Read as a person on a Danish site on 24 Dec 2026: it took one of the ten places and about a third of the searches.
+  const INVITATION_TO_MEET=/^(?:meet|mød|møt|möt|treffen sie|lernen sie|ontmoet|maak kennis|tapaa|poznaj|rencontrez|iepazīsti(?:es|eties)?|tutvu|susipažink(?:ite)?|hej|(?:skriv|ring|mail) till?|(?:write|speak|talk) to)\s/iu;
   function isNonPersonBuyerHeading(value){
+    if(INVITATION_TO_MEET.test(clean(value)))return true;
     // German section headings were saved as people on 22 Dec 2026 ("Ihre Ansprechpartner", "Unser Leistungsportfolio",
     // "Individuelle Planung", "Beruflicher Werdegang", "Seitz Stahlbau Gmbh"): a heading that opens with a possessive,
     // names a company form, or contains a German page-section noun is not a person.
