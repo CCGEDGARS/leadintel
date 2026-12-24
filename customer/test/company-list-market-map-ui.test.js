@@ -52,7 +52,14 @@ test('the list form shows what is already checked in the country, strongest firs
  assert.match(box.querySelector('.cl-market-map-summary').textContent,/^Already checked in Denmark: 2 companies at 80 of 100 or above, 10 below\. 1 refused company can be tried again\. A new list leaves these out and looks for new ones\.$/);
  const rows=[...box.querySelectorAll('li')];
  assert.equal(rows.length,10);
- assert.match(rows[0].textContent,/^Firm 1 · 88 of 100 · proof read .*2026 · rechecked .*2026: proof still on the page$/);
+ assert.equal(rows[0].querySelector('.cl-market-map-score').textContent,'88');
+ const link=rows[0].querySelector('a.cl-market-map-name');
+ assert.equal(link.textContent,'Firm 1');
+ assert.match(link.href,/^https:\/\/[a-z0-9.-]+\/$/,'the name opens the company site');
+ assert.equal(link.rel,'noopener noreferrer');
+ const proof=rows[0].querySelector('.cl-market-map-proof');
+ assert.match(proof.textContent,/^proof read .*2026 · rechecked .*2026: proof still on the page$/);
+ assert.match(proof.className,/is-proven/);
  assert.match(rows[1].textContent,/not rechecked since · scored with other profiles$/);
  assert.deepEqual(rows.map(r=>r.className),['','',...Array(8).fill('cl-market-map-below')]);
  [...box.querySelectorAll('button')].find(b=>b.textContent==='Show next 10').click();await tick();await tick();await tick();

@@ -434,7 +434,12 @@
   const list=el('ol');list.start=page.offset+1;
   for(const c of page.companies){
    const item=el('li','',c.meetsScore?'':'cl-market-map-below');
-   item.append(el('strong',c.company),el('span',` · ${c.score??'no score'} of 100`+(mapDay(c.proofAt)?' · proof read '+mapDay(c.proofAt):'')+' · '+(c.recheck?'rechecked '+mapDay(c.recheck.at)+': '+(RECHECK[c.recheck.verdict]||'not confirmed'):'not rechecked since')+(c.otherProfiles?' · scored with other profiles':'')));
+   const verdict=c.recheck?.verdict||'',site=/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(c.domain||'')?c.domain:'';
+   const name=site?el('a',c.company||site,'cl-market-map-name'):el('strong',c.company,'cl-market-map-name');
+   if(site){name.href='https://'+site+'/';name.target='_blank';name.rel='noopener noreferrer';}
+   item.append(el('b',c.score==null?'–':String(c.score),'cl-market-map-score'),name);
+   if(site)item.append(el('small',site,'cl-market-map-site'));
+   item.append(el('span',(mapDay(c.proofAt)?'proof read '+mapDay(c.proofAt)+' · ':'')+(c.recheck?'rechecked '+mapDay(c.recheck.at)+': '+(RECHECK[verdict]||'not confirmed'):'not rechecked since')+(c.otherProfiles?' · scored with other profiles':''),'cl-market-map-proof'+(verdict?' is-'+verdict.replace(/[^a-z_]/g,''):'')));
    list.append(item);
   }
   box.replaceChildren(head,list);
