@@ -214,6 +214,7 @@ function loadDiscovery(){try{const stored=localStorage.getItem(DISCOVERY_STORAGE
 // the saved texts it was made from are unchanged; mounting takes it over, and any later load reads afresh.
 let unmountedDiscoveryRead=null;
 function loadDiscoveryForStartup(adopt=false){
+  if(adopt&&!unmountedDiscoveryRead)return loadDiscovery();
   const stored=localStorage.getItem(DISCOVERY_STORAGE_KEY),main=localStorage.getItem(MAIN_STORAGE_KEY),workspace=localStorage.getItem('leadintel_customer_v2_workspace'),known=unmountedDiscoveryRead;
   if(known&&known.stored===stored&&known.main===main&&known.workspace===workspace&&canonicalDiscoveryCache.stored===stored&&canonicalDiscoveryCache.storedForm===known.storedForm){
     if(adopt)unmountedDiscoveryRead=null;recoveredInterruptedRun=known.interrupted;return known.value;
