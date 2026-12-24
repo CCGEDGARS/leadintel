@@ -63,7 +63,8 @@ test('Build company list opens while a Companies change is still being saved, an
  const f=await step7Fixture({activated:true}),browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});t.after(async()=>{await browser.close();await f.close();});
  const c=await browser.newContext();await c.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
  // Every workspace upload is held until the test lets it go, as a slow save would be.
- let held=[],hold=true,optionReads=0;const release=()=>{hold=false;for(const go of held.splice(0))go();};
+ // Held only after boot has settled: boot itself can upload on a loaded runner, and a held upload never lets the network go idle.
+ let held=[],hold=false,optionReads=0;const release=()=>{hold=false;for(const go of held.splice(0))go();};
  await c.route('**/*',async r=>{const q=r.request();if(new URL(q.url()).origin!==f.origin)return r.abort();if(q.method()==='GET'&&/\/api\/company-lists\?.*options=1/.test(q.url()))optionReads++;if(hold&&q.method()==='PUT'&&new URL(q.url()).pathname==='/api/customer/state')await new Promise(go=>held.push(go));return r.continue();});
  const p=await c.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(15000);
  await p.goto(f.origin+'/customer/');await p.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&window.LeadIntelCustomerNavigation&&window.LeadIntelJourney);await p.waitForLoadState('networkidle');
