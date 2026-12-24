@@ -46,10 +46,15 @@ test('a project without the choice keeps its research signature; making the choi
   assert.equal(I.signature(reordered),I.signature(chosen));
 });
 
-test('Setup shows the choice above the project brief',()=>{
+// Owner decision 23 Dec 2026 18:15 UTC: tailored settings sit inside the 12 Profile questions, not as extra boxes in
+// Setup. Seller type belongs to question 1, who to reach to question 2, pages to watch to question 6.
+const card=(html,id)=>{const at=html.indexOf('data-question="'+id+'"'),start=html.lastIndexOf('<article class="question-card',at),end=html.indexOf('</article>',at);return html.slice(start,end);};
+test('who to reach is chosen inside Profile question 2, not in Setup',()=>{
   const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8'),app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
-  const panel=html.indexOf('id="project-brief-panel"'),select=html.indexOf('id="setup-sales-route"',panel),brief=html.indexOf('id="setup-project-brief"',panel);
-  assert.ok(panel>0&&select>panel&&brief>select);
+  const setup=html.slice(html.indexOf('id="step-1"'),html.indexOf('id="step-2"'));
+  for(const id of ['setup-sales-route','setup-partner-kinds','sales-route-status','sales-route-suggestion','setup-seller-type','setup-signal-kind'])assert.ok(!setup.includes('id="'+id+'"'),id+' left Setup');
+  for(const id of ['setup-sales-route','setup-partner-kinds','sales-route-status','sales-route-suggestion'])assert.ok(card(html,'ideal_customer').includes('id="'+id+'"'),id);
+  assert.equal((html.match(/data-question="/g)||[]).length,12,'still twelve questions');
   for(const value of ['""','"direct"','"partners"','"both"'])assert.ok(html.includes('<option value='+value),value);
   assert.match(app,/\$\("setup-sales-route"\)\?\.addEventListener\("change"/);
   assert.match(app,/\.\.\.LeadIntelMarket\.salesRouteSetting\(state\.market\)/);
@@ -64,7 +69,7 @@ test('the partner kinds stay hidden until partners are chosen',()=>{
 });
 
 // Owner rule 23 Dec 2026: any setup tailored to a kind of customer starts in the first step. The seller type
-// lives in Step 1; it proposes a route there and changes nothing until the user accepts the proposal.
+// lives inside Profile question 1; it proposes a route in question 2 and changes nothing until the user accepts it.
 test('only known seller types are kept, and none is the default',()=>{
   assert.deepEqual(M.sellerTypeSetting({}),{});
   assert.deepEqual(M.sellerTypeSetting({sellerType:'bank'}),{});
@@ -92,10 +97,9 @@ test('the seller type alone does not change the research signature',()=>{
   assert.equal(I.signature(typed),I.signature(base));
 });
 
-test('the seller type and its proposal sit in Step 1 and the proposal starts hidden',()=>{
+test('the seller type sits inside Profile question 1 and the proposal starts hidden',()=>{
   const css=fs.readFileSync(path.join(__dirname,'../styles.css'),'utf8'),html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
-  assert.ok(html.indexOf('id="setup-seller-type"')>html.indexOf('id="project-brief-panel"'));
-  assert.ok(html.indexOf('id="setup-seller-type"')<html.indexOf('id="setup-sales-route"'));
+  assert.ok(card(html,'priority_offers').includes('id="setup-seller-type"'));
   assert.match(html,/<p id="sales-route-suggestion" class="sales-route-suggestion" hidden>/);
   assert.ok(css.includes('.sales-route-suggestion[hidden]{display:none}'));
 });

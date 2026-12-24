@@ -239,12 +239,12 @@ function fresh(radar=false){return {name:'',enabled:false,frequency:'daily',rese
 // page and switches it on here. Court cases stay alerts for review; no message is prepared from them.
 function prefilled(setup){
  if(!['owner','researcher'].includes(role)){say('Only the workspace owner or a researcher can add a monitor.');return;}
- const pages=setup.pages.slice(0,20),existing=monitors.find(m=>(m.workflow?.purpose||'')===setup.purpose&&pages.every(page=>(m.customSources||[]).includes(page)));
- if(existing){editor(JSON.parse(JSON.stringify(existing)));say('A monitor for these pages already exists. Review it below.');return;}
+ const pages=setup.pages.slice(0,20),existing=monitors.find(m=>!m.archived&&(m.workflow?.purpose||'')===setup.purpose&&pages.every(page=>(m.customSources||[]).includes(page)));
+ if(existing){editor(JSON.parse(JSON.stringify(existing)));say(pages.length?'A monitor for these pages already exists. Review it below.':'You already have a monitor of this kind. Review it below.');return;}
  const radar=setup.purpose!=='court',draft=fresh(radar),defaults=model().normalizeWorkflow({purpose:setup.purpose});
  draft.name=model().PURPOSES[setup.purpose];draft.customSources=pages;
  draft.workflow=model().normalizeWorkflow({...draft.workflow,purpose:setup.purpose,readMode:'page',nextAction:defaults.nextAction,...(radar?{}:{messageMode:defaults.messageMode})});
- editor(draft);dirty=true;say('Pages from Setup are filled in. Review the settings, then test a page before switching it on.');
+ editor(draft);dirty=true;say(pages.length?'Pages from Setup are filled in. Review the settings, then test a page before switching it on.':'Add the page addresses below, then test a page before switching it on.');
 }
 function editorTitle(m){
  if(!m.workflow?.radar)return m.id?'Edit monitor':'Add monitor';
