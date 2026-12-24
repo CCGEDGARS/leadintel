@@ -30,7 +30,7 @@ for(const profiles of [true,false])test('the four displayed buyers finish before
  for(const id of ['p4','p5','p6','p7']){
   const p=c.people.find(p=>p.id===id);
   for(const key of D.BUYER_CONTACT_RESEARCH_POLICY.requiredChecks)assert.equal(D.buyerResearchCheckPassed(c,p,key),true,id+' '+key+' must finish before the hidden source blocks');
-  assert.equal(p.contactResearch.checks.gmail.queryLog.length,3);
+  assert.equal(p.contactResearch.checks.direct_email.queryLog.length,2);
   assert.equal(p.contactResearch.checks.deep.status,'complete',id+' keeps its deeper work-email plan');
   assert.equal(p.emailResearch.status,'complete');
  }
@@ -50,7 +50,7 @@ test('prioritizing the displayed free-research cohort does not move the approved
  const displayed=c.people.slice(4);for(const p of displayed){const plan=D.buyerResearchQueryPlan(c,p);p.contactResearch.checks.deep={status:'complete',checkedAt:stamp,queryLog:plan.deep.map(query=>({query,status:'complete',checkedAt:stamp}))};}
  assert.deepEqual(P.targets(c,{provider:'apollo',automaticBuyerLimit:1}).map(p=>p.id),['p2']);
  assert.deepEqual(P.targets(c,{provider:'apollo',automaticBuyerLimit:1,confirmedEmail:p=>p.id==='p2'?'cameron@forge.example':''}).map(p=>p.id),[],'a confirmed paid primary cannot cascade spending to a displayed buyer');
- displayed[0].contactResearch.checks.gmail.status='partial';
+ displayed[0].contactResearch.checks.direct_email.status='partial';
  c.publicResearch.aiReview={status:'complete',checkedAt:stamp,inputSignature:D.buyerReviewSignature(c),reviewedPersonIds:c.people.map(p=>p.id),findings:[],conflicts:[]};
  assert.equal(P.readiness(c,c.people[2],{provider:'treg',automatic:true}).eligible,false,'automatic paid lookup waits for all four displayed buyers');
  assert.equal(P.readiness(c,c.people[2],{provider:'treg',automatic:false}).eligible,true,'manual paid readiness remains person-scoped');
@@ -64,7 +64,7 @@ test('bound CRM channels choose the free cohort without changing person-scoped o
  c.publicResearch.aiReview={status:'complete',checkedAt:stamp,inputSignature:D.buyerReviewSignature(c),reviewedPersonIds:c.people.map(p=>p.id),findings:[],conflicts:[]};
  assert.deepEqual(D.mandatoryBuyerResearchPriorities(c.people,c,{forExecution:true,contactOptions}).map(p=>p.id),['p4','p5','p6','p7']);
  assert.deepEqual(P.targets(c,{provider:'treg',automaticBuyerLimit:1,contactOptions}).map(p=>p.id),['p2']);
- c.people[4].contactResearch.checks.gmail.status='partial';
+ c.people[4].contactResearch.checks.direct_email.status='partial';
  assert.equal(P.readiness(c,c.people[2],{provider:'treg',automatic:true,contactOptions}).eligible,false,'an unfinished displayed CRM contact blocks automatic lookup');
  assert.equal(P.readiness(c,c.people[2],{provider:'treg',automatic:false,contactOptions}).eligible,true,'manual readiness stays scoped to p2');
  assert.deepEqual(D.mandatoryBuyerResearchPriorities(c.people,c,{forExecution:true,contactOptions:{...contactOptions,workspaceId:'other'}}).map(p=>p.id),['p0','p1','p2','p3'],'foreign-workspace evidence cannot choose the cohort');

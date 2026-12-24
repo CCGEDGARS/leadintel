@@ -104,9 +104,9 @@ test('attribution evidence and role holds survive normalization and durable CRM 
 
 const ui=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
 function render(person){const ctx={URL,LeadIntelDiscovery:D,canonicalDomain:D.canonicalDomain,esc:String,emailPatternCandidates:D.rankedEmailGuesses};vm.runInNewContext(ui.slice(ui.indexOf('function buyerContactRows('),ui.indexOf('function emailPatternCandidates('))+';globalThis.render=buyerContactRows;',ctx);return ctx.render(person,company);}
-test('Gmail patterns disclose missing ownership and LinkedIn matching does not claim full verification',()=>{
- const html=render({...johan,publicNameUrl:johan.publicLinkedinUrl,gmailCandidates:D.gmailGuessCandidates(johan),contactResearch:{checks:{gmail:{status:'complete',checkedAt:new Date().toISOString()}},channels:{gmail:{status:'complete'},company:{status:'complete'},phone:{status:'complete'}}}});
- assert.match(html,/johan\.menckel@gmail\.com · Name pattern · Unconfirmed/);assert.doesNotMatch(html,/Verified automatically/);
+test('no private Gmail address is guessed and LinkedIn matching does not claim full verification',()=>{
+ const html=render({...johan,publicNameUrl:johan.publicLinkedinUrl,gmailCandidates:[{email:'johan.menckel@gmail.com',status:'guessed'}],contactResearch:{checks:{gmail:{status:'complete',checkedAt:new Date().toISOString()}},channels:{gmail:{status:'complete'},company:{status:'complete'},phone:{status:'complete'}}}});
+ assert.doesNotMatch(html,/gmail/i,'a guess saved by an older search is not shown');assert.doesNotMatch(html,/Verified automatically/);
  assert.match(html,/Profile matched automatically/);assert.match(html,/Current searches and source checks for this person are incomplete/);
 });
 test('legacy phone listings require rechecking before they are shown as a direct contact',()=>{

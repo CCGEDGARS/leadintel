@@ -265,10 +265,6 @@ An unreadable page was saved with one sentence for every cause. The review now c
 
 Rule: a fallback is counted by how often it succeeds, not by being configured. When a second tool hides the failure of the first, the first tool's success rate still needs a reader.
 
-## 2026-12-24 · Page load saved the Companies section every time; the company list form waited for it
-
-The reopen read of a finished Find buyers run is always flagged `retainedEvidenceRecovered`. The 15 December skip treated the flag as "the result changed", and its tests never sent the flag, so every load merged every finished run and saved 6 MB of Companies. "Build company list" then waited 25 to 40 seconds for a save it does not depend on. A restored run is now recognised by a key of its content, and the form waits only for an unsaved Profile or Strategy. A test fixture must carry every field the real route sends. [Measurements and tests](project-state/2026-11-18-navigation-save-activation.md).
-
 ## 2026-12-24 · A company handed over from a list page was read by Firecrawl after its site refused us
 
 Company list b65057c5 asked saint-gobain.dk, got a 403, and sent the address on to Firecrawl, which read it. Companies named on list pages (#1465) are read with `respectPublisherRefusal` off, because that switch also changes the reading order, and with it went the rule that a refusal ends the read. The new switch `stopOnRefusal` does only that: 401, 403, 429 and 451 from the site end the read for every Scout list task; a slow or broken site is still sent on.
@@ -276,3 +272,15 @@ Company list b65057c5 asked saint-gobain.dk, got a 403, and sent the address on 
 LeadIntel's own readers are now checked once a day on our own sign-in page (`page_reader_checks`). The backup reader had failed 24 of 24 times unseen, and the browser reader is only asked when Firecrawl fails.
 
 Rule: one switch, one meaning. When a switch is turned off for one of its effects, list the others it takes along.
+
+## 2026-12-24 · Page load saved the Companies section every time; the company list form waited for it
+
+The reopen read of a finished Find buyers run is always flagged `retainedEvidenceRecovered`. The 15 December skip treated the flag as "the result changed", and its tests never sent the flag, so every load merged every finished run and saved 6 MB of Companies. "Build company list" then waited 25 to 40 seconds for a save it does not depend on. A restored run is now recognised by a key of its content, and the form waits only for an unsaved Profile or Strategy. A test fixture must carry every field the real route sends. [Measurements and tests](project-state/2026-11-18-navigation-save-activation.md).
+
+## 2026-12-24 · Outside Denmark a good company was refused because no register could confirm its industry
+
+A list with industries accepts a company when the business register or a quote on its own website confirms the industry. The application reads a register for Denmark only. The quote was an optional extra of the assessment: 63 of 164 kept Danish companies had one (seven lists, 13 to 24 December), the register confirmed the rest. In Germany, and in every other country, about six of ten good companies would have been refused with "Industry not checked without a register entry"; on 24 December the Danish register was silent for three minutes and showed it: 4 kept without it, 17 refused.
+
+Where no register is read, the evidence review that every candidate gets is now asked for the quote. It must stand word for word on a read page of the company's own site, in a selected division; otherwise the company is refused under its own check (`industry_not_stated`, `industry_quote_not_on_page`, `industry_outside_selection`).
+
+Rule: a required proof needs a source in every market. When one market has a second source, count how often the first one is enough alone before opening the next market.
