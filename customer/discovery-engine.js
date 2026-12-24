@@ -2366,6 +2366,10 @@
     return (last?segments.slice(-1):segments).some(segment=>words.has(segment)||words.has(segment.replace(LOCAL_OUR_PREFIX,'')));
   }
   // last: only the final segment counts ("/kontakt/" yes, "/kontakt/presse/" no).
+  // "About us" and "The company" in the languages the markets use. Danish, Norwegian and Swedish stood in the reader from
+  // the start; German firms print their prokurists, purchasing and site managers there as well (24 Dec 2026).
+  const LOCAL_ABOUT_PAGE_WORDS=['ueber-uns','uber-uns','wir-ueber-uns','wir-uber-uns','unternehmen','das-unternehmen','firma','over-ons','tietoa-meista','yritys'];
+  function localAboutPath(pathname){const segments=String(pathname||'').replace(/\.(?:html?|php|aspx?)$/i,'').split('/').filter(Boolean).map(value=>value.toLowerCase());return segments.length>0&&segments.length<=3&&segments.some(segment=>LOCAL_ABOUT_PAGE_WORDS.includes(segment)||/^(?:about|about-us|company|om|om-os|om-oss|foretag)$/.test(segment));}
   function localStaffPath(pathname,{last=false}={}){return localPageSegment(pathname,LOCAL_STAFF_PAGE_WORDS,last);}
   function localContactPath(pathname,{last=false}={}){return localPageSegment(pathname,LOCAL_CONTACT_PAGE_WORDS,last);}
   function localTitleFamily(title=''){
@@ -2399,7 +2403,7 @@
     // title must be the leadership form itself, so "Ass. Geschäftsführung", "Assistenz der Geschäftsführung" and
     // "Sekretariat / Geschäftsführung" are not read as leading the company. No German title matched any role before
     // (elf-hallen.de and hallenbau-merkl.de, live 22 Dec 2026: both managing directors unranked).
-    const germanParts=title.split(/\s*[\/,()|+–—]\s*|\s+-\s+|\s+(?:und|and|&)\s+/iu).map(part=>part.trim()).filter(Boolean),germanLeader=/^(?:(?:allein|haupt|mit)?geschäftsführer(?:in)?|geschäftsführende[rn]?(?:\s+gesellschafter(?:in)?)?|geschäftsführung|geschäftsleitung|inhaber(?:in)?|firmeninhaber(?:in)?|vorstand|vorstandsvorsitzende[rn]?)$/iu;
+    const germanParts=title.split(/\s*[\/,()|+–—]\s*|\s+-\s+|\s+(?:und|and|&)\s+/iu).map(part=>part.trim()).filter(Boolean),germanLeader=/^(?:(?:allein|haupt|mit)?geschäftsführer(?:in)?|geschäftsführende[rn]?(?:\s+gesellschafter(?:in)?)?|geschäftsführung|(?:mitglied\s+der\s+)?geschäftsleitung|inhaber(?:in)?|firmeninhaber(?:in)?|vorstand|vorstandsvorsitzende[rn]?)$/iu;
     if(germanParts.some(part=>germanLeader.test(part))&&!/sekretariat|assistenz|\bass\.|büro|office|stellv/iu.test(title))return true;
     // A Prokurist holds registered signing power for the company. Only the plain title counts: "Prokurist – Gebietsverkaufsleiter"
     // is a sales head with signing power (word library case de-prokurist, saved German runs 23 Dec 2026).
@@ -2509,10 +2513,15 @@
     });
     return best;
   }
+  // A title that itself names purchasing. Estimators and tender managers fill the purchasing role too (owner decision 9 Dec 2026).
+  const namesPurchasing=person=>/einkauf|einkäufer|beschaffung|materialwirtschaft|purchas|procure|(?<!\p{L})buyer(?!\p{L})|sourcing|indkøb|innkjøp|inköp/iu.test(clean(person?.title))||LOCAL_TITLE_PATTERNS.buying.test(clean(person?.title));
   function selectDecisionMakers(people=[],profile={},limit=4){
     const roles=buyerSelectionRoles(profile);
     const cap=Math.max(1,Math.min(20,Number(limit)||4));
-    const ranked=(Array.isArray(people)?people:[]).map((person,index)=>({person,relevance:roleRelevance(person,roles),priority:cap>=20?(qualifyBuyer(person,profile,{}).total||0):0,index})).filter(item=>item.relevance).sort((a,b)=>b.priority-a.priority||b.relevance.score-a.relevance.score||a.index-b.index);
+    // With equal points the person whose title names purchasing stands before estimators: on a contractor's contact page
+    // with 60 people (read 24 Dec 2026) nine estimators were printed first and the purchasing head fell out of the pool.
+    const purchasingFirst=item=>buyerFunction(item.relevance.role)==='Procurement / sourcing'&&!namesPurchasing(item.person)?1:0;
+    const ranked=(Array.isArray(people)?people:[]).map((person,index)=>({person,relevance:roleRelevance(person,roles),priority:cap>=20?(qualifyBuyer(person,profile,{}).total||0):0,index})).filter(item=>item.relevance).sort((a,b)=>b.priority-a.priority||b.relevance.score-a.relevance.score||purchasingFirst(a)-purchasingFirst(b)||a.index-b.index);
     const diverse=[],families=new Set();
     if(cap>=20)for(const item of ranked){const family=buyerFunction(item.relevance.role);if(!families.has(family)){diverse.push(item);families.add(family);}}
     // Keep a supported dated lead for each function as well as its authority lead.
@@ -3534,6 +3543,8 @@
   }
   async function runMandatoryBuyerResearch(candidate={},options={}){
     const {search,readPage,signal,onProgress}=options,policy=BUYER_CONTACT_RESEARCH_POLICY;
+    // The background worker may check four people at a time; a page or a short search keeps two.
+    const atOnce=Math.max(1,Math.min(4,Number(options.concurrency)||policy.concurrency));
     const previousReport=safeBuyerResearchAccountability(candidate.publicResearch?.accountability);
     // Explicit refresh accepts cached bodies only when the caller acquired them
     // in this research generation. Historical rows remain available to the caller.
@@ -3717,7 +3728,7 @@
     try{
       // Search every retained identity before slow email/source extraction can
       // consume the shared budget. Persist indexed matches as profile evidence.
-      for(let i=0;i<profileWork.length;i+=policy.concurrency){await guard();const outcomes=await Promise.allSettled(profileWork.slice(i,i+policy.concurrency).map(person=>researchPerson(person,{profilesOnly:true})));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
+      for(let i=0;i<profileWork.length;i+=atOnce){await guard();const outcomes=await Promise.allSettled(profileWork.slice(i,i+atOnce).map(person=>researchPerson(person,{profilesOnly:true})));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
       // External profile identities and empty search indexes still have a known company website.
       if(readPage&&people.length&&!sourceRows.some(row=>row.sourceRead===true&&companyIdentityDomain(row.url)===companyIdentityDomain(candidate.domain))&&!people.some(person=>companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain))){
         try{await extract(people[0],[{url:`https://${companyIdentityDomain(candidate.domain)}/`}]);}catch(error){if(error.code||signal?.aborted)throw error;}
@@ -3730,8 +3741,8 @@
       // Gmail or alternative expansion can consume the shared contact window.
       for(const cohort of [publicWork.filter(person=>!completedWork(person)&&priorities.includes(person)),publicWork.filter(person=>!completedWork(person)&&!priorities.includes(person)),publicWork.filter(person=>completedWork(person)&&priorities.includes(person)),publicWork.filter(person=>completedWork(person)&&!priorities.includes(person))]){
         const core=cohort.filter(person=>coreWork.includes(person)||!equivalentBuyerResearchIdentity(coreWaveIdentity.get(person),buyerResearchIdentityKey(candidate,person)));
-        for(let i=0;i<core.length;i+=policy.concurrency){await guard();const outcomes=await Promise.allSettled(core.slice(i,i+policy.concurrency).map(person=>researchPerson(person,{coreOnly:true})));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
-        for(let i=0;i<cohort.length;i+=policy.concurrency){await guard();const outcomes=await Promise.allSettled(cohort.slice(i,i+policy.concurrency).map(person=>researchPerson(person)));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
+        for(let i=0;i<core.length;i+=atOnce){await guard();const outcomes=await Promise.allSettled(core.slice(i,i+atOnce).map(person=>researchPerson(person,{coreOnly:true})));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
+        for(let i=0;i<cohort.length;i+=atOnce){await guard();const outcomes=await Promise.allSettled(cohort.slice(i,i+atOnce).map(person=>researchPerson(person)));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
       }}
     catch(error){report.stopReason=signal?.aborted||error.code==='CANCELED'?'canceled':error.code==='TIME_BUDGET'?'time_budget':'provider_unavailable';report.gaps.push(clean(error.message).slice(0,220));}
     // A returned checkpoint has no active provider. Retain completed receipts
@@ -4284,7 +4295,7 @@
   // (Beregner, Kalkulationschef, Tilbudsansvarlig), site and design staff (Byggeleder, Konstruktør) and foremen (Formand,
   // Sjakbajs). Read on kajbech.dk, cphsteel.dk and vesti-olsen.dk on 9 Dec 2026, where the purchasing manager was dropped.
   const NORDIC_STAFF_ROLE=/(?:montageledning|arbetschef|verkstadschef|driftchef|produktionschef|leder|ledare|sjef|ansvarlig|ansvarig|beregner|kalkulat\p{L}*|tilbud\p{L}*|indkøb\p{L}*|innkjøp\p{L}*|inköp\p{L}*|konstruktør|konstruktör|ingeniør|ingenjör|tekniker|koordinator|assistent|formand|formann|förman|sjakbajs|controller|projektering|projekterende|sælger|selger|säljare|salg)(?![\p{L}])/iu;
-  const SECTION_HEADING_WORD=/(?:^|[\s'’-])(?:about|our|meet|staff|founders|history|welcome|story|mission|values|careers|news|customers|services|products|people|leadership|executives|marketing|support|inventory|accounting)(?=$|[\s'’-])/i;
+  const SECTION_HEADING_WORD=/(?:^|[\s'’-])(?:about|our|meet|staff|founders|history|welcome|story|mission|values|careers|news|customers|services|products|people|privacy|datenschutz|leadership|executives|marketing|support|inventory|accounting)(?=$|[\s'’-])/i;
   // A staff-card role is a short label: not a heading such as "Meet the Founders" and not a sentence such as
   // "As the founder of Exaco, Andrew Cook has made it his mission ...".
   // German staff cards ("#### **Thilo Herrmann**" / "Geschäftsführer", herrmann-industriemontagen.de/unternehmen, read
@@ -4354,6 +4365,14 @@
   function isSelectedCompanyContact(person={},candidate={}){
     return person.kept===true&&person.contactPurpose==='company_contact'&&companyNameMatches(person.organization,candidate.company)&&companyIdentityDomain(person.publicEmailUrl)===companyIdentityDomain(candidate.domain)&&validResearchEmail(person.publicEmail,candidate.domain)&&qualifyBuyer(person,{decisionMakers:person.title},candidate).eligible;
   }
+  // At most sixty people per company. A page may list more, and page order then cut the purchasing head, who stood sixtieth
+  // behind estimators and site managers (a German contractor's contact page, read 24 Dec 2026). Purchasing, then the
+  // managers, keep their places; the others follow in page order, and the list itself stays in page order.
+  function sixtyContacts(people=[]){
+    if(people.length<=60)return people;
+    const rank=person=>person.kept?0:namesPurchasing(person)?1:managementTitle(person.title)?2:3;
+    return people.map((person,index)=>({person,index,rank:rank(person)})).sort((a,b)=>a.rank-b.rank||a.index-b.index).slice(0,60).sort((a,b)=>a.index-b.index).map(row=>row.person);
+  }
   function mergeCompanyContacts(previous=[],incoming=[],candidate={}){
     const contacts=new Map();
     for(const person of [...previous,...incoming]){
@@ -4369,7 +4388,7 @@
       next.companyChannels=[...new Map([...(old.companyChannels||[]),...(person.companyChannels||[])].map(row=>[row.value+'|'+row.url,row])).values()];
       contacts.set(key,next);
     }
-    return [...contacts.values()].slice(0,60);
+    return sixtyContacts([...contacts.values()]);
   }
   function contactResearchUrl(value){
     try{const u=new URL(value);if(/^\/cdn-cgi\/l\/email-protection(?:\/|$)/i.test(u.pathname)||!['https:','http:'].includes(u.protocol)||u.username||u.password||u.port&&u.port!=='443'||!u.hostname.includes('.')||/^(?:\d+\.){3}\d+$|[:\[\]]|(?:^|\.)(?:localhost|local|internal|test)$/i.test(u.hostname)||[...u.searchParams.keys()].some(key=>/token|credential|signature|api.?key|authorization/i.test(key)))return '';u.hash='';u.searchParams.delete('nav');u.searchParams.delete('cookie-settings');if(u.searchParams.get('search')==='true')u.searchParams.delete('search');return u.href;}catch{return '';}
@@ -4598,6 +4617,7 @@
       // A card may sit in one table cell with its lines joined by breaks: "| **Name**<br>Salgsdirektør<br>[address](mailto:…) |"
       // (two Danish contact pages read 24 Dec 2026, 0 people read). Such a row is not a table of staff, so each cell's
       // lines stand on their own. A row without a break in any cell is left as it is for the table reader.
+      const germanLetters=text=>String(text||'').toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z]/g,'');
       const cellLines=body.replace(/^[ \t]*\|[^\n]*<br\s*\/?>[^\n]*\|[ \t]*$/gim,row=>row.trim().replace(/^\||\|$/g,'').split('|').map(cell=>cell.trim()).filter(Boolean).map(cell=>cell.split(/<br\s*\/?>/i).map(part=>part.trim()).filter(Boolean).join('\n\n')).join('\n\n'));
       const splitCards=cellLines.replace(/^([ \t]*#{1,6}[ \t]+)(\p{Lu}[^\n]*?\S)[ \t]{2,}(\S[^\n]*)$/gmu,(whole,mark,name,title)=>nameValid(name.trim())&&!nameValid(title.trim())?mark+name+'\n\n'+title:whole)
         .replace(/^[ \t]*\[(\p{Lu}[^\]\n·]*?) · ([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)[ \t]*$/gmu,(whole,name,title,href)=>nameValid(name.trim())&&!nameValid(title.split(' · ')[0].trim())&&profileNamed(href,name)?'### ['+name.trim()+']('+href+')\n\n'+title:whole)
@@ -4605,7 +4625,14 @@
         // title on the line above and the phone below (a Danish contractor's contact page, read 24 Dec 2026: 0 of 30
         // people were read). The name gets a line of its own, so the card is read like every other one.
         .replace(/^([ \t]*)(\p{Lu}[^\n,\[\]|]{3,60}),[ \t]+(\[[^\]\n]+\]\(mailto:[^)\s]+\))[ \t]*$/gmu,(whole,lead,name,mail)=>nameValid(name.trim())?lead+name.trim()+'\n\n'+mail:whole);
-      const lines=splitCards.replace(/^([ \t]*#{1,6})[ \t]*\n+[ \t]*([^\n]+)/gm,'$1 $2').split(/\r?\n/),plain=line=>line.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|\*\*/g,'').trim().replace(/^_+(.*?)_+$/,'$1').replace(/^(\p{Lu}[\p{L}'’.-]+(?: [\p{L}'’.-]+){1,3}) \((?:MBA|LL\.?M\.?|(?:Dipl|Dr|Prof|B|M)\.[\p{L}. ()-]{0,30}|[BM]\.? ?(?:Sc|Eng|A)\.?)\)$/u,'$1');
+      const joinedCards=splitCards.replace(/^[ \t]*(\p{Lu}[\p{L}’'-]+)[ \t]*\n\s*(\p{Lu}[\p{L}’'-]+)[ \t]*\n\s*([^\n]{3,100})\n((?:\s*[^\n]+\n?){1,3})/gmu,(whole,given,family,title,below)=>{
+        // A card may print the given name and the surname as two plain lines, the title below and the person's own phone and
+        // address after it (a German contractor's contact page, read 24 Dec 2026: 0 of 15 people read). The two lines are one
+        // name only when an address in that card carries the surname.
+        const surname=folded(family).replace(/[^a-z]/g,''),own=(below.match(/[\w.+-]+(?=@)/g)||[]).some(local=>{const text=local.toLowerCase().replace(/[^a-z]/g,'');return [surname,germanLetters(family)].some(form=>form.length>2&&text.includes(form));});
+        return own&&nameValid(given+' '+family)&&roleValid(title.trim())?given+' '+family+'\n\n'+title+'\n'+below:whole;
+      });
+      const lines=joinedCards.replace(/^([ \t]*#{1,6})[ \t]*\n+[ \t]*([^\n]+)/gm,'$1 $2').split(/\r?\n/),plain=line=>line.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|\*\*/g,'').trim().replace(/^_+(.*?)_+$/,'$1').replace(/^(\p{Lu}[\p{L}'’.-]+(?: [\p{L}'’.-]+){1,3}) \((?:MBA|LL\.?M\.?|(?:Dipl|Dr|Prof|B|M)\.[\p{L}. ()-]{0,30}|[BM]\.? ?(?:Sc|Eng|A)\.?)\)$/u,'$1');
       const roleStart=/\b(?:Senior(?: Executive)? (?:Vice )?President|Vice President|President|Chief|CEO|CFO|COO|CTO|CIO|CMO|CHRO|General Counsel|Head of|Managing Director|Director|Manager)\b/i;
       // One contact line of a card, however the page marks it: a phone or mail link, a printed address, a printed number
       // with or without its label ("D 96 27 21 47", "Mobil: …", "+45 …"), or the person's own contact file (vCard).
@@ -4615,6 +4642,15 @@
       // phone or mail link, a printed address, a printed number, or a label ("e-mail", "direkte", "mobil") that the
       // number or address follows.
       const ownContactBelow=index=>{for(let at=index+1,seen=0;at<lines.length&&seen<4;at++){const text=plain(lines[at]);if(!text)continue;seen++;if(/^\s*#{1,6}\s/.test(lines[at])||nameValid(text))return false;if(ownContactLine(lines[at]))return true;}return false;};
+      // An "about us" page is no staff page as a whole, but a portrait whose own text or file name is the person's name, right
+      // above that name, is a staff card ("![…](…/team/anna-beispiel.jpg) / Anna Beispiel / Prokuristin"; two German
+      // builders' pages read 24 Dec 2026, 0 of 10 people read). The title is a role in the lines up to the next picture or heading.
+      const portraitNames=index=>{const above=lines.slice(Math.max(0,index-4),index).reverse().find(line=>line.trim())||'',picture=above.match(/!\[([^\]]*)\]\(([^)\s]*)/);if(!picture)return false;let file=picture[2];try{file=decodeURIComponent(file);}catch{}const parts=plain(lines[index]).split(/\s+/),carries=text=>{const plainText=folded(text).replace(/[^a-z]/g,'');return parts.every(part=>[folded(part).replace(/[^a-z]/g,''),germanLetters(part)].some(form=>form.length>1&&plainText.includes(form)));};return carries(picture[1])||carries(file.split('/').pop());};
+      // The same page may carry its customers' praise with their portraits: "### Beispiel GmbH & Co. KG / praise / portrait /
+      // Name / Geschäftsführer" (five customers' directors on one builder's page, read 24 Dec 2026). A section headed by a
+      // company, or running text right above the portrait, is no staff card.
+      const customerPortrait=index=>{let picture=index-1;while(picture>=0&&!lines[picture].trim())picture--;let above=picture-1;while(above>=0&&!lines[above].trim())above--;if(above>=0&&!/^\s*#{1,6}\s/.test(lines[above])&&plain(lines[above]).length>=80)return true;const heading=lines.slice(0,index).reverse().find(line=>/^\s*#{1,6}\s/.test(line))||'';return /\b(?:GmbH|AG|KG|SE|UG|A\/S|ApS|AB|AS|Oy|Ltd|Inc|LLC)\b|e\.\s?K\.|kunden|referen[zc]|testimonial|feedback|anbefal|udtal/iu.test(plain(heading));};
+      const portraitRole=index=>{let found='';for(let at=index+1,seen=0;at<lines.length&&seen<3;at++){const text=plain(lines[at]);if(!text){if(/!\[/.test(lines[at]))break;continue;}if(/^\s*#{1,6}\s/.test(lines[at])||nameValid(text)&&!managementTitle(text))break;seen++;if(roleValid(text)&&(!found||managementTitle(text)&&!managementTitle(found)))found=text;}return found;};
       for(let index=0;index<lines.length;index++){
         // A staff card can be one link whose label holds the bold name, the role and a phone:
         // "[**Mike Madsen** Projektleder 20 45 85 67](…/medarbejdere/mike-madsen/)" (the direct reader's output for
@@ -4629,16 +4665,17 @@
           continue;
         }
         if(!/^\s*(?:#{2,6}\s+|\*\*)/.test(lines[index])){
-          const pathname=new URL(url).pathname,staffPage=/medarbejdere|ledelse|team|staff|ansprechpartner|mitarbeiter|contact-person|(?:^|\/)b(?:ü|ue)ro(?:\/|$)/i.test(pathname)||localStaffPath(pathname),contactPage=!staffPage&&(/kontakt|contact|yhteys/i.test(pathname)||localContactPath(pathname));
+          const pathname=new URL(url).pathname,staffPage=/medarbejdere|ledelse|team|staff|ansprechpartner|mitarbeiter|contact-person|(?:^|\/)b(?:ü|ue)ro(?:\/|$)/i.test(pathname)||localStaffPath(pathname),portraitCard=!staffPage&&localAboutPath(pathname)&&portraitNames(index)&&!customerPortrait(index),contactPage=!staffPage&&!portraitCard&&(/kontakt|contact|yhteys/i.test(pathname)||localContactPath(pathname));
           // Inside a card that already has its name as a heading, a later plain line is the card's own text: a two-word
           // qualification ("Metallbauer Konstruktionstechnik") or the employer ("Seitz Stahlbau GmbH") is no second person.
           const insideNamedCard=()=>{for(let at=index-1,seen=0;at>=0&&seen<4;at--){if(!lines[at].trim())continue;seen++;if(/^\s*#{1,6}\s/.test(lines[at])){const text=plain(lines[at]);return nameValid(text)&&!roleValid(text);}}return false;};
-          if(provenance.kind==='official'&&(staffPage||contactPage)&&nameValid(plain(lines[index]))&&!/\b(?:GmbH|AG|KG|SE|UG|A\/S|ApS|AB|Oy|Ltd|Inc|LLC)\b/.test(plain(lines[index]))&&!/[.!?]\s*$/.test(plain(lines[index]))&&!insideNamedCard()){
+          if(provenance.kind==='official'&&(staffPage||portraitCard||contactPage)&&nameValid(plain(lines[index]))&&!/\b(?:GmbH|AG|KG|SE|UG|A\/S|ApS|AB|Oy|Ltd|Inc|LLC)\b/.test(plain(lines[index]))&&!/[.!?]\s*$/.test(plain(lines[index]))&&!insideNamedCard()){
             let next=index+1;
             while(next<lines.length&&!lines[next].trim())next++;
             // Contact pages also carry testimonials and addresses: a plain name and role become a person only with a phone or e-mail in the card.
             const reachable=()=>{for(let at=next+1,seen=0;at<lines.length&&seen<4;at++){if(!lines[at].trim())continue;seen++;if(/\]\((?:tel|mailto):/i.test(lines[at])||/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.test(lines[at])||/^(?:tlf|tel|telefon|phone|mobil|mob|direct)\.?\s*:?\s*\+?\d/i.test(plain(lines[at]))||ownContactLine(lines[at]))return true;}return false;};
-            if(roleValid(plain(lines[next]||''))&&(staffPage||reachable()))headings.push({index,endIndex:index,name:plain(lines[index])});
+            if(portraitCard){const title=portraitRole(index);if(title)headings.push({index,endIndex:index,name:plain(lines[index]),inlineTitle:title});}
+            else if(roleValid(plain(lines[next]||''))&&(staffPage||reachable()))headings.push({index,endIndex:index,name:plain(lines[index])});
             // A leader may carry no role line of their own, only the section heading right above the name and a phone below:
             // "## Geschäftsführung / Timo Böttcher / Telefon: …" (dena-stahlform.de, read 22 Dec 2026). The heading is the title.
             else if(staffPage&&/^\s*#{2,6}\s/.test(lines.slice(0,index).reverse().find(line=>line.trim())||'')&&roleValid(plain(lines.slice(0,index).reverse().find(line=>line.trim())))&&/^(?:tel|telefon|phone|mobil|tlf)\b/i.test(plain(lines[next]||''))){next=index-1;while(next>=0&&!lines[next].trim())next--;headings.push({index,endIndex:index,name:plain(lines[index]),inlineTitle:plain(lines[next])});}
@@ -4694,7 +4731,11 @@
       // 2026: 4 of 11 people were read, each titled by department). A line made only of links is skipped when the next
       // line is a role.
       const firstAfter=item=>{const after=adjacent(item.endIndex,1);if(after.index>=0&&/^\s*(?:\[[^\]]+\]\(https?:[^)]+\)[\s,|·]*)+$/.test(lines[after.index])){const second=adjacent(after.index,1);if(roleValid(second.text)&&!nameValid(second.text))return second;}return after;};
-      const ownRoleAfter=item=>{const after=firstAfter(item);return !item.inlineTitle&&roleValid(after.text)&&!headingAt.has(adjacent(after.index,1).index);};
+      // A portrait between a role and the next name starts the next card, so that role belongs to the name before it. Without
+      // this a page of "portrait / name / title" cards under one section heading was read one person off: every title went
+      // to the next person (a German steel builder's team page, read 24 Dec 2026).
+      const portraitBetween=(from,to)=>lines.slice(from+1,to).some(line=>/^\s*\[?!\[/.test(line));
+      const ownRoleAfter=item=>{const after=firstAfter(item);if(item.inlineTitle||!roleValid(after.text))return false;const following=adjacent(after.index,1).index;return !headingAt.has(following)||portraitBetween(after.index,following);};
       const ownRoleBefore=item=>!item.inlineTitle&&roleValid(adjacent(item.index,-1).text);
       // The first heading that looks like a name may be something else (a division above the team section; seen live on
       // 30 Nov 2026, one "person" found on a page of 36). Then the layout shows in the cards themselves: a role above the
@@ -4818,7 +4859,7 @@
     // People are listed in the order the pages print them, whichever reading found them.
     const printedAt=person=>{const at=rows.findIndex(row=>normalizeUrl(row.url||row.metadata?.sourceURL)===person.publicNameUrl);const body=at<0?'':String(rows[at].markdown||rows[at].content||rows[at].text||'');const index=body.indexOf(person.name);return (at<0?rows.length:at)*1e7+(index<0?9e6:index);};
     const ordered=[...contacts.values()].map((person,order)=>({person,order,at:printedAt(person)})).sort((a,b)=>a.at-b.at||a.order-b.order).map(row=>row.person);
-    return {version:1,domain,companyName:clean(candidate.company).slice(0,120),checkedAt:new Date().toISOString(),sourcePages:[...new Set(sourcePages)].slice(0,24),sourceEvidence,contacts:ordered.slice(0,60),channels:[...unique.values()].slice(0,80),routes:[...routes.values()].slice(0,60)};
+    return {version:1,domain,companyName:clean(candidate.company).slice(0,120),checkedAt:new Date().toISOString(),sourcePages:[...new Set(sourcePages)].slice(0,24),sourceEvidence,contacts:sixtyContacts(ordered),channels:[...unique.values()].slice(0,80),routes:[...routes.values()].slice(0,60)};
   }
   function safeOfficialContactInventory(value,domain){
     if(value?.version!==1||value.domain!==companyIdentityDomain(domain))return null;
@@ -4902,9 +4943,9 @@
       return !financialArchive(url,label)&&contactIntent.test(normalizeIntent(terminal));
     };
     const contactContainer=url=>{
-      const u=new URL(buyerContactSourceUrl(url)),parts=navigationPath(u.pathname).split('/').filter(Boolean).map(normalizeIntent);
+      const u=new URL(buyerContactSourceUrl(url)),parts=navigationPath(u.pathname).replace(/\.(?:html?|php|aspx?)$/i,'').split('/').filter(Boolean).map(normalizeIntent);
       if(parts.length>1&&/^[a-z]{2}(?:-[a-z]{2})?$/.test(parts[0]))parts.shift();
-      const sections=new Set(['about','about-us','company','corporate','investor','investors','investor-relations','governance','sustainability','media','media-news','news','press','press-releases','om','om-os','om-oss','foretag','bolagsstyrning','hallbarhet','media-nyheter','nyheter','pressmeddelanden']);
+      const sections=new Set(['about','about-us','company',...LOCAL_ABOUT_PAGE_WORDS,'corporate','investor','investors','investor-relations','governance','sustainability','media','media-news','news','press','press-releases','om','om-os','om-oss','foretag','bolagsstyrning','hallbarhet','media-nyheter','nyheter','pressmeddelanden']);
       return !u.search&&parts.length>0&&parts.length<=2&&parts.every(part=>sections.has(part));
     };
     // A contractor can print each department on its own page under the contact page (/kontakt/entreprise/), and the
@@ -4918,7 +4959,7 @@
     const contactNavigation=(url,label='')=>contactDestination(url,label)||departmentPage(url)||!financialArchive(url,label)&&contactContainer(url);
     // A contact-card download repeats the staff card it stands beside, and one card per person can use up every page
     // read (nem-byg.dk, read 24 Dec 2026: seven of ten planned pages).
-    const contactCardFile=url=>{try{const u=new URL(url);return /\.vcf$/i.test(u.pathname)||/(?:^|[\/_-])v-?card(?:[\/._-]|$)/i.test(u.pathname);}catch{return false;}};
+    const contactCardFile=url=>{try{const u=new URL(url);return /\.vcf$/i.test(u.pathname)||/(?:^|[\/_-])v-?card(?:[\/._-]|$)/i.test(u.pathname)||/=v-?card(?:&|$)/i.test(u.search);}catch{return false;}};
     // A site in several languages links the same staff page once per language, and the copies went ahead of its own
     // organisation page (givesteel.com, read 24 Dec 2026). They are still read, after the pages in the site's language.
     const localeOf=url=>/^\/(da|dk|de|at|en|gb|uk|us|sv|se|no|nb|nn|fi|nl|fr|es|it|pl|pt|cs|cz|et|lv|lt|ru)(?:-[a-z]{2})?\//i.exec(new URL(url).pathname)?.[1]?.toLowerCase()||'';
@@ -5833,6 +5874,6 @@
     const q=assessCompanyQualification(candidate,profile,marketState,settings,now);
     return {...q,eligible:q.automaticEligible,gaps:q.automaticGaps};
   }
-  return {missingBuyerQuery,localStaffPath,localContactPath,managementTitle,scoutCommitteeRows,scoutCommitteeName,scoutProfileUrl,scoutProfileRows,purchasingReviewRows,directoryReviewStaff,scoutCommittee,directoryHeadings,registerEntryUrl,safeCompanyListHandoff,companyNameVariants,probableSurnameQuery,probableBuyerSurname,documentContactLine,normalizeOfficialStaffRoster,withoutInlineData,fitProjectKey,fitEvidenceKey,projectFactRules,projectFactChecks,preferenceMatches,localBusinessQuery,localBusinessHosts,businessRecordHost,compactBusinessRecord,publicationRole,companyVerificationEvidence,sourcedBuyerIdentity,readableOfficialCompanyPage,listedBuyerEmailSource,buyerResearchRoles,normalizeCompanyResearchAudit,companyResearchAuditSummary,companyEvidencePlan,restoreBuyerResearchReceipts,mandatoryBuyerResearchPriorities,buyerSourceReadLocation,reconcileBuyerEvidence,safeBuyerPaidResearch,mergeOfficialContactInventory,mergeRetainedBuyerResearch,confirmedBuyerContactData,confirmedBuyerShortlist,retainBuyerIdentities,canReassessSavedBuyerRoles,acceptedOfficialBuyerEmail,effectiveBuyerRoles,safeBuyerReviewEvidence,buyerResearchCheckPassed,officialContactResearchQueries,officialContactCoveragePassed,buyerResearchDiagnostic,buyerResearchIdentityKey,buyerResearchQueryPlan,buyerRecheckPlan,buyerPhoneContact,confirmedBuyerPhone,safePhoneEnrichment,phoneLookupState,BUYER_AGENT_VERSION,buyerAgentContext,buyerAgentQueries,assessBuyerAgent,safeBuyerAgent,safeContactData,OFFICIAL_CONTACT_RESEARCH_POLICY,officialCompanyContactInventory,safeOfficialContactInventory,runOfficialContactResearch,BUYER_QUALITY_VERSION,buyerResearchCoveragePassed,buyerReviewSignature,safeBuyerAiReview,buyerQualityAssessment,BUYER_CONTACT_RESEARCH_POLICY,createBuyerResearchAccountability,recordBuyerResearchTool,safeBuyerResearchAccountability,buyerDeepContactQueries,buyerDirectEmailQueries,ownPageAnswers,gmailResearchMatches,runMandatoryBuyerResearch,isSelectedCompanyContact,discoverCompanyContacts,mergeCompanyContacts,registeredCompanyContacts,searchPlanningVersion:2,searchLocation:market=>marketRule(market)?.searchNames?.[0]||clean(market),prioritizeCompanyMentions,normalizeSearchFeedback,recordSearchFeedback,searchFeedbackForProfile,searchContextKey,buyerSupervisorEvidence,buyerReviewEvidence,buyerEvidenceExcerpt,matchBuyerRoleEvidence,effectiveTargetingProfile,matchBuyerDecisionEvidence,buyerDecisionEvidence,isExecutiveBuyer,buyerSelectionRoles,linkedInVerification,buyerDisplayTitle,confirmedLinkedInBuyer,buyerResearchCandidates,topFourResearchCandidates,companyQualificationPresentation,matchBuyerScopeEvidence,rankedEmailGuesses,sourcedBuyerEmails,validResearchEmail,buyerResearchAssessment,buyerMarketEvidenceStatus,qualifyBuyer,retainedBuyerQualification,buyerCoveragePlan,buyerFunction,buyerFitContext,buyerFitPrompt,parseBuyerFit,researchBuyerFit,verifiedBuyerFit,rankCompanyResults,rankQualifiedCompanies,qualificationRules,verifiedReferenceMatch,assessAutomaticQualification,assessAutomaticCompanyQualification,assessCompanyQualification,companyListReview,companyIdentityDomain,evidenceDate,commercialFit,currentSignals,domainMatchesCompany,matchedSignalsForEvidence,dedupeCompanyEvidence,evaluateExclusions,companyFitSummary,companyOperatingEvidence,CRM_STAGES,DEFAULT_DISCOVERY_STATE,DISCOVERY_QUALITY_VERSION,discoveryLimits,estimateDiscoveryCalls,discoveryCallBudget,DISCOVERY_COST_MODEL,companyMentionKey,buyerRolesForTarget,buyerRoleSelectionContext,buildDiscoveryQueries,buildDiscoveryFollowUpQueries,extractCompanyMentions,extractPublicContacts,matchPublicBuyerDetails,matchPublicLinkedInProfiles,parseCompanyExtraction,describeCompanyExtractionOutcome,buildCompanyResolutionQueries,buildCandidateVerificationQueries,buildCandidateNarrative,normalizeCompanySearchResults,attachSourceEvidenceToResolvedCompanies,mergeCompanyCandidates,buildPotentialCompanyCandidates,buildApolloPeopleSearchPayload,normalizeApolloPeople,hasFullBuyerName,selectDecisionMakers,discoverPublicBuyers,tracePublicBuyers,traceIdentityBuyers,opportunityBuyerRoles,localBuyerRoleAliases,buyerOpportunityTerms,buyerResearchPlan,buyerIdentity,resolvePendingBuyerIdentities,mergeBuyerPool,recommendedBuyers,rankedBuyerShortlist,upsertPipelineItem,normalizeDiscoveryState,retainLastSuccessfulDiscoveryCandidates,recoverInterruptedDiscoveryState,discoveryOutcomeStatus,zeroResultGuidance,canonicalDomain,normalizeLinkedInUrl,normalizeProfessionalLinkedInUrl,hasContactEmploymentSubject,isIndependentContactPerson,isBlockedDomain,isLowQualityDiscoveryEvidence,hasActiveSignals,isActionableCandidate,isPotentialBuyerSearchAllowed};
+  return {missingBuyerQuery,localStaffPath,localContactPath,localAboutPath,managementTitle,scoutCommitteeRows,scoutCommitteeName,scoutProfileUrl,scoutProfileRows,purchasingReviewRows,directoryReviewStaff,scoutCommittee,directoryHeadings,registerEntryUrl,safeCompanyListHandoff,companyNameVariants,probableSurnameQuery,probableBuyerSurname,documentContactLine,normalizeOfficialStaffRoster,withoutInlineData,fitProjectKey,fitEvidenceKey,projectFactRules,projectFactChecks,preferenceMatches,localBusinessQuery,localBusinessHosts,businessRecordHost,compactBusinessRecord,publicationRole,companyVerificationEvidence,sourcedBuyerIdentity,readableOfficialCompanyPage,listedBuyerEmailSource,buyerResearchRoles,normalizeCompanyResearchAudit,companyResearchAuditSummary,companyEvidencePlan,restoreBuyerResearchReceipts,mandatoryBuyerResearchPriorities,buyerSourceReadLocation,reconcileBuyerEvidence,safeBuyerPaidResearch,mergeOfficialContactInventory,mergeRetainedBuyerResearch,confirmedBuyerContactData,confirmedBuyerShortlist,retainBuyerIdentities,canReassessSavedBuyerRoles,acceptedOfficialBuyerEmail,effectiveBuyerRoles,safeBuyerReviewEvidence,buyerResearchCheckPassed,officialContactResearchQueries,officialContactCoveragePassed,buyerResearchDiagnostic,buyerResearchIdentityKey,buyerResearchQueryPlan,buyerRecheckPlan,buyerPhoneContact,confirmedBuyerPhone,safePhoneEnrichment,phoneLookupState,BUYER_AGENT_VERSION,buyerAgentContext,buyerAgentQueries,assessBuyerAgent,safeBuyerAgent,safeContactData,OFFICIAL_CONTACT_RESEARCH_POLICY,officialCompanyContactInventory,safeOfficialContactInventory,runOfficialContactResearch,BUYER_QUALITY_VERSION,buyerResearchCoveragePassed,buyerReviewSignature,safeBuyerAiReview,buyerQualityAssessment,BUYER_CONTACT_RESEARCH_POLICY,createBuyerResearchAccountability,recordBuyerResearchTool,safeBuyerResearchAccountability,buyerDeepContactQueries,buyerDirectEmailQueries,ownPageAnswers,gmailResearchMatches,runMandatoryBuyerResearch,isSelectedCompanyContact,discoverCompanyContacts,mergeCompanyContacts,registeredCompanyContacts,searchPlanningVersion:2,searchLocation:market=>marketRule(market)?.searchNames?.[0]||clean(market),prioritizeCompanyMentions,normalizeSearchFeedback,recordSearchFeedback,searchFeedbackForProfile,searchContextKey,buyerSupervisorEvidence,buyerReviewEvidence,buyerEvidenceExcerpt,matchBuyerRoleEvidence,effectiveTargetingProfile,matchBuyerDecisionEvidence,buyerDecisionEvidence,isExecutiveBuyer,buyerSelectionRoles,linkedInVerification,buyerDisplayTitle,confirmedLinkedInBuyer,buyerResearchCandidates,topFourResearchCandidates,companyQualificationPresentation,matchBuyerScopeEvidence,rankedEmailGuesses,sourcedBuyerEmails,validResearchEmail,buyerResearchAssessment,buyerMarketEvidenceStatus,qualifyBuyer,retainedBuyerQualification,buyerCoveragePlan,buyerFunction,buyerFitContext,buyerFitPrompt,parseBuyerFit,researchBuyerFit,verifiedBuyerFit,rankCompanyResults,rankQualifiedCompanies,qualificationRules,verifiedReferenceMatch,assessAutomaticQualification,assessAutomaticCompanyQualification,assessCompanyQualification,companyListReview,companyIdentityDomain,evidenceDate,commercialFit,currentSignals,domainMatchesCompany,matchedSignalsForEvidence,dedupeCompanyEvidence,evaluateExclusions,companyFitSummary,companyOperatingEvidence,CRM_STAGES,DEFAULT_DISCOVERY_STATE,DISCOVERY_QUALITY_VERSION,discoveryLimits,estimateDiscoveryCalls,discoveryCallBudget,DISCOVERY_COST_MODEL,companyMentionKey,buyerRolesForTarget,buyerRoleSelectionContext,buildDiscoveryQueries,buildDiscoveryFollowUpQueries,extractCompanyMentions,extractPublicContacts,matchPublicBuyerDetails,matchPublicLinkedInProfiles,parseCompanyExtraction,describeCompanyExtractionOutcome,buildCompanyResolutionQueries,buildCandidateVerificationQueries,buildCandidateNarrative,normalizeCompanySearchResults,attachSourceEvidenceToResolvedCompanies,mergeCompanyCandidates,buildPotentialCompanyCandidates,buildApolloPeopleSearchPayload,normalizeApolloPeople,hasFullBuyerName,selectDecisionMakers,discoverPublicBuyers,tracePublicBuyers,traceIdentityBuyers,opportunityBuyerRoles,localBuyerRoleAliases,buyerOpportunityTerms,buyerResearchPlan,buyerIdentity,resolvePendingBuyerIdentities,mergeBuyerPool,recommendedBuyers,rankedBuyerShortlist,upsertPipelineItem,normalizeDiscoveryState,retainLastSuccessfulDiscoveryCandidates,recoverInterruptedDiscoveryState,discoveryOutcomeStatus,zeroResultGuidance,canonicalDomain,normalizeLinkedInUrl,normalizeProfessionalLinkedInUrl,hasContactEmploymentSubject,isIndependentContactPerson,isBlockedDomain,isLowQualityDiscoveryEvidence,hasActiveSignals,isActionableCandidate,isPotentialBuyerSearchAllowed};
 });
 

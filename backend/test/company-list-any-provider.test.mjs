@@ -17,7 +17,7 @@ const drivers={
  anthropic:{
   model:'claude-sonnet-5-5',bulk:'claude-haiku-5-5',
   host:/^https:\/\/api\.anthropic\.com\/v1\/messages$/,
-  request:init=>{const body=JSON.parse(init.body);return {model:body.model,input:body.messages[0].content};},
+  request:init=>{const body=JSON.parse(init.body);return {model:body.model,input:[body.messages[0].content].flat().map(part=>part.text??part).join('')};},
   respond:text=>({content:[{type:'text',text}],usage:{input_tokens:1500,output_tokens:120}})
  },
  gemini:{
