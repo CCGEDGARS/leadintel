@@ -142,6 +142,8 @@ export async function priorListKnowledge(env,workspaceId,criteria){
  const markets=new Set((criteria.markets||[]).map(m=>String(m).toLowerCase()));
  const rows=await sql(env,'SELECT input_json,state_json FROM company_lists WHERE workspace_id=? ORDER BY updated_at DESC LIMIT 20',workspaceId).all();
  const candidates=[],snapshotSeeds=[],seen=new Set(),exhausted=new Set(),known=new Set(),searches=new Map(),asked=new Map(),lastYield=new Map();
+ // Searches the application writes itself; the planner learns nothing from them.
+ const planned=query=>/^largest .+ companies in .+ list by number of employees$/i.test(query)||/^"[^"]+"/.test(query);
  const profileIds=list=>new Set((list.profiles||[]).map(p=>p?.id).filter(Boolean)),wanted=profileIds(criteria);
  for(const r of rows.results||[]){
   let prior,st;try{prior=parse(r.input_json);st=parse(r.state_json);}catch{continue;}
@@ -174,12 +176,25 @@ export async function priorListKnowledge(env,workspaceId,criteria){
   if(same)for(const q of (st.queries||[]).slice(0,st.queryIndex||0)){const query=String(q||'').replace(/\s+/g,' ').trim().slice(0,200);if(query&&asked.size<80)asked.set(query.toLowerCase(),query);}
   // The newest list that sent a search says whether it still brings sites nobody here has seen.
   if(same)for(const y of Array.isArray(st.searchYield)?st.searchYield:[]){const form=searchForm(y?.query);if(form&&!lastYield.has(form)&&lastYield.size<400)lastYield.set(form,y);}
-  if(same&&Array.isArray(st.searchShares)){
+  // Since 24 Dec 2026 a list writes down what every search gave (searchYield). A list that starts from leftovers has no
+  // first-round shares, so the last four lists taught the planner nothing: not that "industrihal stålmontage
+  // hovedentreprenør Aarhus" gave three companies, nor that the "largest companies" searches for Germany gave none.
+  // Such a list searches beside its reading and reads what it finds first, so a search that brought several unseen
+  // sites and no company is a poor search. One or two sites say nothing either way.
+  if(same&&Array.isArray(st.searchYield)&&st.searchYield.length){
+   for(const y of st.searchYield){
+    const query=String(y?.query||'').replace(/\s+/g,' ').trim().slice(0,200),key=query.toLowerCase();
+    if(!query||y.source||planned(query))continue;
+    const row=searches.get(key)||{query,kept:0,empty:0};
+    if(y.kept>0)row.kept+=Number(y.kept);else if(y.unseen>=3&&(st.results||[]).length<(Number(prior.count)||0))row.empty++;
+    searches.set(key,row);
+   }
+  }else if(same&&Array.isArray(st.searchShares)){
    const short=(st.results||[]).length<(Number(prior.count)||0);
    st.searchShares.forEach((kept,i)=>{
     const query=String(st.queries?.[i]||'').replace(/\s+/g,' ').trim().slice(0,200),key=query.toLowerCase();
     // The list's own "largest <industry> companies" searches are not the planner's, and before 24 Dec 2026 their pages handed on no companies.
-    if(!query||i>=(st.queryIndex||0)||/^largest .+ companies in .+ list by number of employees$/i.test(query))return;
+    if(!query||i>=(st.queryIndex||0)||planned(query))return;
     const row=searches.get(key)||{query,kept:0,empty:0};
     if(kept>0)row.kept+=Number(kept)||0;else if(short)row.empty++;
     searches.set(key,row);
@@ -249,7 +264,7 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
   const winners=await contracts,held=new Set([...taken,...reuse.candidates.map(c=>M.domain(c.url)),...proven.map(url=>M.domain(url))]);
   const fresh=winners?.sites.length?await newWinners(env,workspaceId,winners.sites.filter(d=>!held.has(d))):[];
   const winnersRead=fresh.slice(0,Math.min(40,Math.max(10,Number(criteria.count)||30)));
-  if(winners?.sites.length)reuse.contractWinners={query:CONTRACT_WINNERS,found:winners.sites.length,unseen:fresh.length,kept:0};
+  if(winners?.sites.length)reuse.contractWinners={source:'public_contracts',query:CONTRACT_WINNERS,found:winners.sites.length,unseen:fresh.length,kept:0};
   if(winnersRead.length)reuse.candidates=[...winnersRead.map(d=>({url:'https://'+d+'/',via:0,noList:true})),...reuse.candidates];
   // Denmark test 7 (24 Dec 2026) filled 30 of 30 from 117 leftovers and ran no search, so the map got no new sites
   // and the next list would have had less to start from. A list that can fill from leftovers searches beside them

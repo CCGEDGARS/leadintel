@@ -68,5 +68,5 @@ test('a list reads unmet contract winners through its ordinary checks, before se
  assert.ok(!reads.some(u=>/factory1/.test(u)),'a winner an earlier list refused for what it is, is not read');
  const first=name=>reads.findIndex(u=>u.includes(name));
  assert.ok(first('factory3')<first('factory2')&&first('factory4')<first('factory2'),'unread winners come before a second try: '+reads);
- assert.deepEqual(state.searchYield[0],{query:CONTRACT_WINNERS,found:3,unseen:2,kept:2});
+ assert.deepEqual(state.searchYield[0],{source:'public_contracts',query:CONTRACT_WINNERS,found:3,unseen:2,kept:2});
 });
