@@ -64,3 +64,13 @@ test('a quote the assessment already gave needs no question, and a register that
  const g=await begin(t,8,async()=>({status:'not_found',registry:'SE-TEST',country:'SE'}),{services:profileServices({count:6,reviewChange:c=>({industry:stated(c)})})});await g.run();
  assert.equal((await kept(g)).length,0);assert.ok(g.state().reviews.every(r=>r.check==='register_industry_unknown'));
 });
+
+test('a true quote from a read page of another site proves nothing about the company',()=>{
+ const M=globalThis.LeadIntelCompanyLists,quote='Factory0 builds automated production equipment.',own='https://factory0.example/',other='https://portal.example/factory0';
+ const candidate={company:'Factory0',domain:'factory0.example',industryOpen:true},criteria={minimumScore:80,target:{industries:['28'],registryOnly:false}};
+ const pages=[{url:own,text:'Welcome to our company website.',readAt:'2026-12-24T10:00:00Z'},{url:other,text:quote,readAt:'2026-12-24T10:00:00Z'}];
+ const settle=(url,division='28',read=pages)=>M.settleIndustry(candidate,{industry:{division,url,quote}},criteria,read).gap?.check;
+ assert.equal(settle(other),'industry_quote_not_on_page');assert.equal(settle(own),'industry_quote_not_on_page');
+ const ownRead=[{...pages[0],text:quote}];
+ assert.equal(settle(own,'28',ownRead),undefined);assert.equal(settle(own,'56',ownRead),'industry_outside_selection');
+});
