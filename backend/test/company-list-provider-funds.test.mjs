@@ -52,3 +52,21 @@ test('an out-of-credits provider pauses the run at once, and a plain resume afte
  assert.equal(list.status,'complete',list.progress.reason);
  assert.equal(list.results.length,1,'the list finished its target after recovery');
 });
+
+// 24 Dec 2026: the Firecrawl plan ends on 3 January 2027. From then on every ordinary search starts with a 402 from it.
+const noCredits={provider:'firecrawl',operation:'search',status:'failed',reason:'Public search HTTP 402'};
+async function searchFails(t,trace){
+ const {f}=await setup(t,{answer:async(prompt,fixture)=>({text:JSON.stringify(await fixture(prompt)),input:1200,output:90})}),services=profileServices({count:1});let asked=0;
+ f.env.COMPANY_LIST_TEST_SERVICES={read:services.read,search:async q=>{if(asked++)return services.search(q);throw Object.assign(Error('Public source search unavailable; resume unfinished checks after restoring a search provider.'),{researchTrace:trace});}};
+ const {id}=await start(f);return settle(f,id);
+}
+test('a passing error of the AI web search is retried although Firecrawl search is out of credits',async t=>{
+ const list=await searchFails(t,[noCredits,{provider:'openai',operation:'search',status:'failed',reason:'Research request failed (503)'}]);
+ assert.equal(list.status,'complete',list.progress.reason);assert.equal(list.results.length,1);
+});
+test('with no other search to ask, or an AI search that is out of credits too, the list still says so',async t=>{
+ for(const rest of [[],[{provider:'grounded',operation:'search',status:'failed',reason:'Grounded public research unavailable'}],[{provider:'openai',operation:'search',status:'failed',reason:'Research request failed (402)'}]]){
+  const list=await searchFails(t,[noCredits,...rest]);
+  assert.equal(list.status,'incomplete');assert.equal(list.failureCode,'funds',JSON.stringify(rest));
+ }
+});

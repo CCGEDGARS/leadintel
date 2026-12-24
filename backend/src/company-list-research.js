@@ -256,10 +256,18 @@ function failure(cause,events=[],operation=''){
   :issue.code==='rate_limit'?'rate_limit':issue.code==='provider_temporary'?([400,404,413,422].includes(seen.status)?'refused':'unavailable'):'';
  return kind?{...issue,cause:{provider:PROVIDER_NAMES[seen.id],kind,...(seen.status&&{status:seen.status}),...(seen.code&&{code:seen.code})}}:issue;
 }
+// Firecrawl's search is asked before the AI web search. Out of credits (its plan ends 3 January 2027) it answers 402
+// every time and the AI search takes over, so the 402 is why a search failed only when nothing else was asked. Without
+// this, one passing error of the AI search stopped the whole list with "insufficient credits". An AI search that ran
+// is named by its provider; `grounded` alone means none was available.
+function searchCause(traces,operation){
+ const search=t=>t?.operation==='search',other=operation==='search'&&traces.some(t=>search(t)&&t.status==='failed'&&!['firecrawl','direct','grounded'].includes(t.provider));
+ return other?traces.filter(t=>!(search(t)&&t.provider==='firecrawl'&&(Number(t.httpStatus)===402||/\bHTTP 402\b/.test(String(t.reason||''))))):traces;
+}
 function classify(cause,events=[],operation=''){
  if(['scout_settings','scout_spend_unknown','scout_quota','scout_limit','scout_disabled'].includes(cause.code))return {code:cause.code,retry:false,reason:cause.message};
  if(cause.code==='research_spend'||['research_yield','research_price','search_budget','time_budget'].includes(cause.code))return {code:cause.code,retry:false,reason:cause.message};
- const traces=[...(cause.researchTrace||[]),...events];
+ const traces=searchCause([...(cause.researchTrace||[]),...events],operation);
  // The reasoning and search adapters expose sanitized HTTP errors in their messages.
  const reportedStatus=message=>Number(String(message||'').match(/(?:request failed \(|\bHTTP )(\d{3})\b/i)?.[1]);
  const providerStatuses=[cause.httpStatus,cause.status,reportedStatus(cause.message),...traces.filter(t=>t.provider!=='direct').flatMap(t=>[t.httpStatus,reportedStatus(t.reason)])].map(Number);
