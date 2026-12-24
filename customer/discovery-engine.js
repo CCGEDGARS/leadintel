@@ -2157,13 +2157,17 @@
     const match=clean(value).match(/^(\p{L})\p{L}*(?:\.|\*+\p{L}*)$/u);
     return match?match[1].toLowerCase():'';
   }
+  // The directory prints "Jorgen" and "Rene" for people whose own pages say "Jørgen" and "René".
+  function foldName(value){
+    return clean(value).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ø/g,'o').replace(/æ/g,'ae').replace(/ß/g,'ss').replace(/ł/g,'l').replace(/đ|ð/g,'d');
+  }
   function matchesSurnameInitial(name,initial){
-    return !initial||clean(name).toLowerCase().split(/\s+/).at(-1).startsWith(initial);
+    return !initial||foldName(foldName(name).split(/\s+/).at(-1)).startsWith(foldName(initial));
   }
   // "Rasmus Knudsen" on a profile and "Rasmus Hybert Knudsen" on the company's own page are one person: same
   // first and last name, and every name of the shorter form is in the longer one.
   function sameNameVariant(a,b){
-    const x=clean(a).toLowerCase().split(/\s+/),y=clean(b).toLowerCase().split(/\s+/);
+    const x=foldName(a).split(/\s+/),y=foldName(b).split(/\s+/);
     if(x.length<2||y.length<2||x[0]!==y[0]||x.at(-1)!==y.at(-1))return false;
     const [short,long]=x.length<=y.length?[x,y]:[y,x];
     return short.every(part=>long.includes(part));
@@ -2709,7 +2713,7 @@
           official.push({url,title:detail.publicName+' | '+actualRole+' | '+candidate.company,description:nearby});
         }
         const trace=tracePublicBuyers([...rows,...official],candidate.company,{...profile,decisionMakers:role});
-        const possible=[...rosterMatches(rows,person,candidate),...trace.people].filter(item=>clean(item.name).split(/\s+/)[0].toLowerCase()===first.toLowerCase()&&matchesSurnameMask(item.name,surnameMask(person.surnameMask))&&matchesSurnameInitial(item.name,/^\p{L}$/u.test(person.surnameInitial||'')?person.surnameInitial.toLowerCase():''));
+        const possible=[...rosterMatches(rows,person,candidate),...trace.people].filter(item=>foldName(clean(item.name).split(/\s+/)[0])===foldName(first)&&matchesSurnameMask(item.name,surnameMask(person.surnameMask))&&matchesSurnameInitial(item.name,/^\p{L}$/u.test(person.surnameInitial||'')?person.surnameInitial.toLowerCase():''));
         // One person printed with and without a middle name counts once; the company's own page is kept first.
         const matches=new Map(),ownSite=item=>companyIdentityDomain(normalizeUrl(item.publicNameUrl))===companyIdentityDomain(candidate.domain);
         const sourceRank=item=>ownSite(item)?2:normalizeLinkedInUrl(item.publicNameUrl)?1:0;
@@ -4856,7 +4860,7 @@
     const people=[],diagnostics=[],seen=new Set(),companyText=clean(company);
     const escaped=companyText.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
     const companyPattern=new RegExp('(?:^|[^\\p{L}\\p{N}])'+escaped+'(?=$|[^\\p{L}\\p{N}])','iu');
-    const employmentPattern=new RegExp('([^.!?\\n|]{2,160}?)\\s+(?:at|hos|på)\\s+'+escaped+'(?=\\s*(?:$|[,.|–—]))','iu');
+    const employmentPattern=new RegExp('([^.!?\\n|]{2,160}?)\\s+(?:at|hos|på)\\s+'+escaped+'(?=\\s*(?:$|[,.|·–—]))','iu');
     // Employer evidence inside a title part: the phrase after the last employment preposition or separator
     // must be the target company by exact name or by registered-domain brand. A bare suffix match is only
     // trusted for multi-word company names, where it cannot be the tail of a different employer.
@@ -4975,8 +4979,12 @@
       const context=[parts.slice(1).join(' | '),description].join('\n');
       // "Mike can introduce you to 2 people at Munck" is the profile page's own network line, not a job.
       const stated=employmentPattern.exec(context),employment=stated&&NETWORK_LINE.test(stated[1])?null:stated;
-      // A profile snippet that opens with the current job entry: "Foreman. Munck Gruppen a/s. feb. 2021 – nu".
-      const currentEntry=linkedIn?description.match(new RegExp('^([^.|\\n]{2,80})\\.\\s+'+escaped+'\\.\\s+\\p{L}{3,9}\\.?\\s+(?:19|20)\\d{2}\\s*[–—-]\\s*(?:'+CURRENT_JOB_WORDS+')(?![\\p{L}\\p{N}])','iu')):null;
+      // A profile snippet that prints the current job entry: "Foreman. Eksempel A/S. feb. 2021 – nu".
+      const jobEntry=linkedIn?description.match(new RegExp('(?:^|[.…]\\s+)([^.|\\n]{2,80})\\.\\s+'+escaped+'\\.\\s+\\p{L}{3,9}\\.?\\s+(?:19|20)\\d{2}\\s*[–—-]\\s*(?:'+CURRENT_JOB_WORDS+')(?![\\p{L}\\p{N}])','iu')):null;
+      // The profile's own top card: "Name. Headline. Current employer, last school. Place". The headline is the
+      // one the result title prints; it is the current job only when it names no other employer.
+      const cardHead=linkedIn&&!jobEntry?description.match(new RegExp('^'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\.\\s+([^.|\\n]{2,80})\\.\\s+'+escaped+'(?=\\s+\\p{Lu}|\\s*\\.)','iu')):null;
+      const currentEntry=jobEntry||(cardHead&&staffRoleWord(cardHead[1])&&!FORMER_ROLE.test(cardHead[1])&&!/\s(?:at|hos|på|ved|i|bei|for)\s/iu.test(cardHead[1])?cardHead:null);
       const headline=linkedIn&&!profile.collectAllCompanyContacts&&!profile.includeIndexedCompanyContacts?headlineEmployment(parts.slice(1),description):null;
       const titleEvidence=headline||parts.slice(1).map(part=>{
         const text=clean(part);if(/(?:supplier|customer|partner|client|leverantör)/i.test(text))return null;
@@ -5001,7 +5009,7 @@
       const formerPattern=new RegExp('(?:former|previous|past|ex-|formerly|worked at|tidigare)[^.!?\\n|]{0,100}'+escaped,'iu');
       if(formerPattern.test(parts.slice(1).join(' | '))||(!companyPattern.test(parts.slice(1).join(' | '))&&formerPattern.test(description))){reject('companyVerification','Target-company role is explicitly former or previous');continue;}
       let role=clean((profile.includeIndexedCompanyContacts?parts.slice(1):parts).find(part=>part!==name&&!supportedEmployer(part)&&!/^LinkedIn$/i.test(part))||'');
-      if(titleEvidence?.role)role=titleEvidence.role;else if(currentEntry&&!employment&&!titleEmploymentPart)role=clean(currentEntry[1]);else if(titleEmploymentPart)role=clean(titleEmploymentPart.replace(new RegExp('(?:'+employmentLead+'|\\s+)'+evidencedEmployer.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*$','iu'),''));
+      if(titleEvidence?.role)role=titleEvidence.role;else if(currentEntry&&!employment&&!titleEmploymentPart)role=clean(currentEntry[1].replace(new RegExp('\\s+'+companyText.split(/\s+/)[0].replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\p{L}\\p{N}]).*$','iu'),''));else if(titleEmploymentPart)role=clean(titleEmploymentPart.replace(new RegExp('(?:'+employmentLead+'|\\s+)'+evidencedEmployer.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*$','iu'),''));
       // In Buyers a "role at company" sentence that begins as the description of a publication does not replace a
       // role the title already holds, provided the title itself names the employer and the sentence says nothing
       // of leaving or of another relation; "former" in it rejects. In every other case the row is read as before
@@ -5015,6 +5023,8 @@
         role=profile.includeIndexedCompanyContacts?employmentRole.replace(namedLead,''):employmentRole.replace(new RegExp('^'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s+(?:is|är)\\s+','iu'),'');
       }
       role=role.replace(/^.*?\b(?:is currently|currently is|currently)\s+(?:an?\s+)?/iu,'').replace(/[\s,;:]+$/u,'');
+      // Leftovers around the job: the person's own name before it, "serving as", a cut title's dots.
+      role=clean(afterName(role).replace(/^(?:serving|working)\s+as\s+(?:an?\s+)?/iu,'').replace(/\s*(?:\.{3}|…)$/u,''));
       if(!/\p{L}{2}/u.test(role))role='';
       if(historicalBuyerTitle(role)){reject('companyVerification','Target-company role is explicitly former or previous');continue;}
       diagnostic.parsedCompany=companyText;diagnostic.companyVerification='complete';diagnostic.parsedTitle=role;
