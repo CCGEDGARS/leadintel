@@ -4746,7 +4746,7 @@
     // Reach actionable company channels before spending the bounded pass on policy documents.
     // A staff directory is also linked as "Organization", "Employees" or "Administration" (seen live on 1 Dec 2026).
     const directoryRoute=url=>/(?:^|[\/_-])(?:staff|team|people|leadership|ledelse|medarbejdere?|employees?|ansatte|personale)(?:[/.#?_-]|$)/i.test(new URL(url).pathname)||localStaffPath(new URL(url).pathname);
-    const priority=url=>peopleFirst&&official(url)&&directoryRoute(url)?-2:peopleFirst&&official(url)&&legalNoticePath(new URL(url).pathname)?-1:peopleFirst&&(/kontakt|contact|team|ledelse|medarbejder|management|leadership|employees?|ansatte|personale|organi[sz]ation|administration/i.test(url)||/\/(?:about(?:-us)?|om-oss?)\/?$/i.test(new URL(url).pathname))?-1:/invoice|invoicing|payment|accounting|\/finance\//i.test(url)?0:/\.pdf(?:$|\?)/i.test(url)?4:/contact|kontakt|get-in-touch|supplier|procurement|privacy/i.test(url)?1:companyPublicationUrl(url,candidate)?2:/management|leadership|team|investor/i.test(url)?3:5;
+    const priority=url=>peopleFirst&&official(url)&&directoryRoute(url)?-2:departmentPage(url)&&!contactDestination(url)?0:peopleFirst&&official(url)&&legalNoticePath(new URL(url).pathname)?-1:peopleFirst&&(/kontakt|contact|team|ledelse|medarbejder|management|leadership|employees?|ansatte|personale|organi[sz]ation|administration/i.test(url)||/\/(?:about(?:-us)?|om-oss?)\/?$/i.test(new URL(url).pathname))?-1:/invoice|invoicing|payment|accounting|\/finance\//i.test(url)?0:/\.pdf(?:$|\?)/i.test(url)?4:/contact|kontakt|get-in-touch|supplier|procurement|privacy/i.test(url)?1:companyPublicationUrl(url,candidate)?2:/management|leadership|team|investor/i.test(url)?3:5;
     const legacyArchive=previous?.research&&previous.research.status!=='complete'&&previous.research.discoveryScope!==policy.scopeVersion;
     const financialArchive=(url,label='')=>{const u=new URL(url);return (/annual[-_ ]?report|interim[-_ ]?report|quarterly[-_ ]?report|financial[-_ ]?report|year[-_ ]?end[-_ ]?report|årsredovisning|arsredovisning|%c3%a5rsredovisning|del[aå]rsrapport|kvartalsrapport|q[1-4][-_ ]*20\d{2}|20\d{2}[-_ ]*q[1-4]/i.test(u.pathname+' '+label)||u.searchParams.has('year')||u.searchParams.has('y')||/investor|financial|report/i.test(u.pathname)&&/reports?(?:[-/]|$)/i.test(u.pathname))&&!/contact|kontakt|supplier|procurement|invoice|e-mail|email|phone|e-post/i.test(label);};
     const contactIntent=/\b(?:contacts?|kontakt(?:er)?|get[- ]in[- ]touch|teams?|people|staff|management|leadership|ledning|ledelse|ledergruppen?|lederteam(?:et)?|medarbejdere?|employees?|ansatte|personale|organi[sz]ation(?:en)?|administration(?:en)?|direktion|suppliers?|procurement|inkop|privacy|invoices?|invoicing|payments?|accounting|e-mails?|emails?|phones?|e-post)\b/i;
@@ -4766,7 +4766,15 @@
       const sections=new Set(['about','about-us','company','corporate','investor','investors','investor-relations','governance','sustainability','media','media-news','news','press','press-releases','om','om-os','om-oss','foretag','bolagsstyrning','hallbarhet','media-nyheter','nyheter','pressmeddelanden']);
       return !u.search&&parts.length>0&&parts.length<=2&&parts.every(part=>sections.has(part));
     };
-    const contactNavigation=(url,label='')=>contactDestination(url,label)||!financialArchive(url,label)&&contactContainer(url);
+    // A contractor can print each department on its own page under the contact page (/kontakt/entreprise/), and the
+    // production manager stands only there. A buyer search reads those after the named staff pages, never deeper.
+    const departmentPage=url=>{
+      if(!peopleFirst||!official(url))return false;
+      const u=new URL(url),parts=navigationPath(u.pathname).split('/').filter(Boolean).map(normalizeIntent);
+      return !u.search&&!u.hash&&parts.length>1&&/^(?:contacts?|contact-us|kontakt|kontakt-os|kontakta-oss|kontakt-oss)$/.test(parts.at(-2))&&/^[\p{L}-]{4,40}$/u.test(parts.at(-1))&&
+        !/(?:privat|cookie|gdpr|persondata|datenschutz|integritet|personvern|nyhed|news|find-?(?:os|vej|us|oss)|kvittering|thank|tak(?:-|$)|danke|tack|formular|form$|book|faktura|invoice|vilkar|terms|kort$|map$)/.test(parts.at(-1));
+    };
+    const contactNavigation=(url,label='')=>contactDestination(url,label)||departmentPage(url)||!financialArchive(url,label)&&contactContainer(url);
     // A picture is never a contact source, whichever way its address arrives: from a page, a search or a saved person.
     // The file type may stand in the path or in a parameter ("/f/thumb?src=%2Fblog%2Fa.jpg&w=370").
     const picture=url=>{try{const u=new URL(url),type=/\.(?:jpe?g|png|gif|webp|svg|avif|bmp|ico)(?:$|[&#])/i;return type.test(u.pathname)||type.test(u.search);}catch{return false;}};
