@@ -3214,7 +3214,8 @@
     return {status:supported?'automatic':'review_required',url:profile,reason:supported?'Name, employer and role matched in identity evidence':'Profile match needs identity review'};
   }
   function buyerDisplayTitle(value=''){
-    const title=clean(value).replace(/\s+(?:på|at|hos)\s*$/i,'');
+    // A page reader escapes signs that Markdown uses: "Einkauf \| Disposition" (24 Dec 2026). The saved title keeps them, so it still matches its page.
+    const title=clean(value).replace(/\\(?=[|&_*#[\]().+-])/g,'').replace(/\s+(?:på|at|hos)\s*$/i,'');
     return /^Projektchef process och produktutveckling$/i.test(title)?'Project Director · Process & Product Development':title;
   }
   const BUYER_CONTACT_RESEARCH_POLICY=Object.freeze({version:'20261021-adaptive-depth-v3',maxPeople:10,deepPeople:4,concurrency:2,deepQueries:2,pagesPerPerson:2,maxSourcePages:24,maxDurationMs:180000,requiredChecks:Object.freeze(['official','public','direct_email','phone','linkedin'])});
