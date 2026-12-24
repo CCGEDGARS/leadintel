@@ -7,6 +7,13 @@ What broke, why, and how it was fixed. Newest first. Started 6 December 2026; ol
 The four "largest … companies in Germany" searches of a list are written in English. For Germany they returned Statista, LeadIQ, Prospeo, companydata and similar sites, and the list then read those sites' contact and about pages as well. The same question in German returns the ranking of the trade association, trade papers and Wikipedia, which name the companies. Industries whose local wording was tried and brought better pages now use it (`backend/src/list-size-searches.js`); the rest keep the English one.
 
 Rule: a search for a country's pages is written in the country's words, and a new wording is compared with the old one on the same index before it ships.
+## 2026-12-24 — German staff pages: people lost, and one page read one person off
+
+On the own pages of 40 German builders four layouts lost people. (1) "Section heading / portrait / name / title" cards: a portrait between a title and the next name was skipped, so every title went to the next person. (2) Given name and surname on two plain lines: nobody was read on a contact page with 60 people. (3) People on "Über uns" and "Unternehmen" pages: the pages were not opened and not read. (4) A page with more than sixty people was cut in page order, and the purchasing head stood sixtieth, behind estimators.
+
+The first version of the fix for (3) also read five customers' directors from the praise on a builder's page as its own managers. It was found by checking every new name against its page, not by a test; a section headed by a company, or running text above the portrait, is now no staff card.
+
+Rule: every name a reader change adds is checked against the page it came from, including whose company the person works for. A cap on a list keeps the people the search is for, never page order.
 
 ## 2026-12-24 — Company lists: a company's own website answered without a company name
 
