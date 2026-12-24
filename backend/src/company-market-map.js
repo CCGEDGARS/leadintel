@@ -69,7 +69,9 @@ export async function recordMarketMap(env,workspaceId,listId,criteria,state){
    const first=old?.first||row.at||new Date().toISOString();
    // The free re-read of a kept company's proof stays with it when a list repeats the keep.
    const recheck=old?.recheck&&old.state==='graded'&&row.state==='graded'?{recheck:old.recheck}:{};
-   writes.push([workspaceId,market,row.domain,row.state,row.score??null,stored({...row,...recheck,first})]);
+   // A refused company that was given its second try keeps the mark, so no later list tries it a third time.
+   const retried=old?.retried&&row.state==='refused'?{retried:old.retried}:{};
+   writes.push([workspaceId,market,row.domain,row.state,row.score??null,stored({...row,...recheck,...retried,first})]);
   }
   for(let i=0;i<writes.length;i+=16){
    const part=writes.slice(i,i+16);
@@ -191,4 +193,44 @@ export async function marketMapPage(env,workspaceId,market,{minimumScore=80,offs
  const n=v=>Number(v)||0,graded=n(totals?.atOrAbove)+n(totals?.below);
  return {market:key,minimumScore:min,offset:from,next:from+companies.length<graded?from+companies.length:null,
   totals:{atOrAbove:n(totals?.atOrAbove),below:n(totals?.below),retry:n(totals?.retry),refused:n(totals?.refused),unchecked:n(totals?.unchecked)},companies};
+}
+
+// Second chances (owner, 24 Dec 2026: "more proven companies, not fixes"). On that day the Danish map held 418 refused
+// companies whose refusal was about the proof or the page, not about the company: most were read on 12 and 13 December,
+// before the reader and the proof checks were repaired, and every new list searched the web again instead of going
+// back to them. A new list for one country now starts with those companies, at no search cost. Each gets one second
+// try: it is marked here, and the mark stays with the row whatever the second answer is. The order is explained below. `ownSite` says which addresses can be a company's own site (the caller's rule).
+// The country's own domain ending, from its English name ("Denmark" -> "dk"). Unknown names give ''.
+let regionNames;
+export function countryDomain(market){
+ try{
+  regionNames||=new Intl.DisplayNames(['en'],{type:'region'});
+  const want=String(market||'').trim().toLowerCase();
+  for(let a=65;a<=90;a++)for(let b=65;b<=90;b++){const code=String.fromCharCode(a,b);const name=regionNames.of(code);if(name&&name!==code&&name.toLowerCase()===want){const now=Intl.getCanonicalLocales('und-'+code)[0].slice(4);return now==='GB'?'uk':now.toLowerCase();}}
+ }catch{}
+ return '';
+}
+export async function retryCandidates(env,workspaceId,criteria,{limit=100,ownSite=()=>true,now=new Date().toISOString()}={}){
+ try{
+  const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean);
+  if(!workspaceId||markets.length!==1||!(limit>0))return [];
+  const found=await sql(env,`SELECT domain,row_json FROM company_market_map WHERE workspace_id=? AND market=? AND state='refused' AND json_extract(row_json,'$.retry')=1 AND json_extract(row_json,'$.retried') IS NULL
+   ORDER BY domain LIMIT 1000`,workspaceId,markets[0]).all();
+  // Order, measured on the 416 Danish rows: 54 named a company; of the rest about half were portals, job boards and
+  // news pages. A company named in its refusal goes first. Then a plain address before a sub-address (job., karriere.,
+  // career. hosts are seldom a company's own pages), the country's own domain ending before others, then the newest.
+  const tld=countryDomain(markets[0]);
+  const rank=r=>{const row=parse(r.row_json);return [row.company?0:1,r.domain.split('.').length>2?1:0,tld&&r.domain.endsWith('.'+tld)?0:1,String(row.at||'')];};
+  const ordered=(found.results||[]).map(r=>({r,k:rank(r)})).sort((x,y)=>x.k[0]-y.k[0]||x.k[1]-y.k[1]||x.k[2]-y.k[2]||(x.k[3]<y.k[3]?1:x.k[3]>y.k[3]?-1:0)||(x.r.domain<y.r.domain?-1:1));
+  const chosen=[];
+  for(const {r} of ordered){
+   const url='https://'+r.domain+'/';
+   if(chosen.length<limit&&host(url)===r.domain&&ownSite(url))chosen.push({domain:r.domain,url});
+  }
+  for(let i=0;i<chosen.length;i+=40){
+   const part=chosen.slice(i,i+40).map(c=>c.domain);
+   await sql(env,`UPDATE company_market_map SET row_json=json_set(row_json,'$.retried',?) WHERE workspace_id=? AND market=? AND domain IN (${part.map(()=>'?').join(',')})`,now,workspaceId,markets[0],...part).run();
+  }
+  return chosen.map(c=>c.url);
+ }catch{return [];}
 }

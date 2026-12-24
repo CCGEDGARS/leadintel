@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
-import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,marketMapSummary,retryWorthy,proofParts,recheckProof,marketMapPage} from '../src/company-market-map.js';
+import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,marketMapSummary,retryWorthy,proofParts,recheckProof,marketMapPage,retryCandidates,countryDomain} from '../src/company-market-map.js';
 import app from '../src/app.js';
 import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 
@@ -208,4 +208,31 @@ test('a keep without its own time is as new as its list, so an older refusal doe
  assert.equal(strongerRow(keep,old[0]).state,'graded','whichever list is read first');
  const newerRefusal={...old[0],at:'2026-12-24T08:00:00.000Z'};
  assert.equal(strongerRow(keep,newerRefusal).state,'refused','a newer refusal about the company itself still replaces the keep');
+});
+
+// 24 Dec 2026, edgars-latvia: 418 Danish companies stood refused over the proof or an unread page, most read before
+// the reader was repaired, and every new list searched the web again instead of going back to them.
+test('a new list first gives refused companies one second try: proof and page refusals only, once each',async t=>{
+ const f=await fixture(t);
+ const at=n=>`2026-12-1${n}T10:00:00Z`;
+ await recordMarketMap(f.env,workspaceId,'l1',criteria,state({seen:['https://seen-only.example/'],
+  results:[{domain:'kept.example',company:'Kept A/S',score:84,checkedAt:at(2)}],
+  reviews:[
+   {url:'https://named.example/om',company:'Named A/S',status:'needs_evidence',check:'identity_quote_not_on_page',at:at(2)},
+   {url:'https://nameless.example/',status:'needs_evidence',check:'company_or_website_missing',at:at(3)},
+   {url:'https://wrong-kind.example/',company:'Wrong ApS',status:'needs_evidence',check:'commercial_not_supported',at:at(3)},
+   {url:'https://portal.example/list',status:'needs_evidence',check:'company_or_website_missing',at:at(4)}]}));
+ const ownSite=url=>!/portal/.test(url);
+ assert.deepEqual(['Denmark','germany','United Kingdom','Atlantis'].map(countryDomain),['dk','de','uk','']);
+ assert.deepEqual(await retryCandidates(f.env,workspaceId,{markets:['Sweden']},{ownSite}),[],'another country has none');
+ assert.deepEqual(await retryCandidates(f.env,workspaceId,{markets:['Denmark','Sweden']},{ownSite}),[],'a list for several countries takes none');
+ assert.deepEqual(await retryCandidates(f.env,workspaceId,criteria,{ownSite}),['https://named.example/','https://nameless.example/'],
+  'the company named in its refusal first; no kept, unchecked or wrong-kind company, and no page that is not a company site');
+ assert.deepEqual(await retryCandidates(f.env,workspaceId,criteria,{ownSite}),[],'each company gets one second try');
+ await recordMarketMap(f.env,workspaceId,'l2',criteria,state({reviews:[{url:'https://nameless.example/',status:'needs_evidence',check:'company_or_website_missing',at:at(9)}]}));
+ assert.deepEqual(await retryCandidates(f.env,workspaceId,criteria,{ownSite}),[],'refused again the same way, it is not tried a third time');
+ await recordMarketMap(f.env,workspaceId,'l2',criteria,state({results:[{domain:'named.example',company:'Named A/S',score:83,checkedAt:at(9)}]}));
+ const by=Object.fromEntries(mapRows(f).map(r=>[r.domain,r]));
+ assert.equal(by['named.example'].state,'graded','a second try that passes is a kept company');
+ assert.equal(by['portal.example'].state,'refused');
 });
