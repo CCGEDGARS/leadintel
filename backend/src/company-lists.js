@@ -17,7 +17,7 @@ import {upsertCrmCompany} from './crm.js';
 import {namedCompanyExclusion} from './company-list-named-exclusions.js';
 import {marketSizeEstimate} from './market-size.js';
 import {scoutPublisher} from './scout-primary.js';
-import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,retryCandidates,restingRefusals} from './company-market-map.js';
+import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,retryCandidates,restingRefusals,keptDomains} from './company-market-map.js';
 import {lookupCompanyFacts} from './company-registry.js';
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {governmentSources} from './government-sources.js';
@@ -212,6 +212,12 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  const existing=await sql(env,"SELECT id FROM company_lists WHERE workspace_id=? AND status IN ('queued','running')",workspaceId).first();if(existing)throw fail('A company list is already building. Open it or pause it first.');
  if(trusted?.taskId&&!await sql(env,"SELECT id FROM copilot_research_tasks WHERE id=? AND workspace_id=? AND status='running'",trusted.taskId,workspaceId).first())throw fail('Task research authorization changed.',403);
  const reuse=await priorListKnowledge(env,workspaceId,criteria);
+ // The newest twenty lists do not hold every company the workspace already has; the market map does.
+ if(!criteria.includeKnown){
+  const held=new Set(reuse.knownDomains);
+  for(const d of await keptDomains(env,workspaceId,criteria))held.add(d);
+  if(held.size>reuse.knownDomains.length){reuse.knownDomains=[...held];reuse.candidates=reuse.candidates.filter(c=>!held.has(M.domain(c.url)));}
+ }
  // Before any new search a list reads what earlier lists already paid to find: companies refused over the proof or
  // an unread page (one second try) and sites a search found that no list read (company-market-map.js
  // retryCandidates). A company refused again on its second try rests: it is not read for 30 days.

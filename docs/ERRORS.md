@@ -264,3 +264,7 @@ The direct reader decoded every page as UTF-8. A windows-1252 page (vilstrup-sme
 An unreadable page was saved with one sentence for every cause. The review now carries `cause` beside `check`: refused, not_found, site_down, too_slow, site_error, other_domain, not_a_company_page or empty_page. A site that refuses the reader is still asked once and by no other reader.
 
 Rule: a fallback is counted by how often it succeeds, not by being configured. When a second tool hides the failure of the first, the first tool's success rate still needs a reader.
+
+## 2026-12-24 · Page load saved the Companies section every time; the company list form waited for it
+
+The reopen read of a finished Find buyers run is always flagged `retainedEvidenceRecovered`. The 15 December skip treated the flag as "the result changed", and its tests never sent the flag, so every load merged every finished run and saved 6 MB of Companies. "Build company list" then waited 25 to 40 seconds for a save it does not depend on. A restored run is now recognised by a key of its content, and the form waits only for an unsaved Profile or Strategy. A test fixture must carry every field the real route sends. [Measurements and tests](project-state/2026-11-18-navigation-save-activation.md).

@@ -56,3 +56,35 @@ test('Escape closes the Customers and Preferred sources dialogs and returns focu
  await p.keyboard.press('Escape');await p.waitForFunction(()=>document.getElementById('intelligence-sources-modal')?.hidden===true);
  assert.equal(await p.evaluate(()=>document.activeElement?.id),'sources-opener');assert.deepEqual(errors,[]);
 });
+// 24 Dec, edgars-latvia: "Build company list" showed "Loading the list criteria…" for 25-40 s because it
+// waited for an upload of the Companies section. The form reads only Profile and Strategy from the server.
+test('Build company list opens while a Companies change is still being saved, and waits when Profile is unsaved',{timeout:120000},async t=>{
+ let chromium;try{({chromium}=await loadPlaywright());await fs.access(process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium');}catch(e){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw e;t.skip('Chromium unavailable');return;}
+ const f=await step7Fixture({activated:true}),browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});t.after(async()=>{await browser.close();await f.close();});
+ const c=await browser.newContext();await c.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
+ // Every workspace upload is held until the test lets it go, as a slow save would be.
+ let held=[],hold=true,optionReads=0;const release=()=>{hold=false;for(const go of held.splice(0))go();};
+ await c.route('**/*',async r=>{const q=r.request();if(new URL(q.url()).origin!==f.origin)return r.abort();if(q.method()==='GET'&&/\/api\/company-lists\?.*options=1/.test(q.url()))optionReads++;if(hold&&q.method()==='PUT'&&new URL(q.url()).pathname==='/api/customer/state')await new Promise(go=>held.push(go));return r.continue();});
+ const p=await c.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(15000);
+ await p.goto(f.origin+'/customer/');await p.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&window.LeadIntelCustomerNavigation&&window.LeadIntelJourney);await p.waitForLoadState('networkidle');
+ hold=false;for(let i=0;i<20;i++){await p.evaluate(()=>LeadIntelWorkspacePersistence.saveWorkspace());await p.waitForTimeout(150);if(!await p.evaluate(()=>LeadIntelWorkspacePersistence.hasUnsavedChanges()))break;}hold=true;
+ await p.locator('[data-workflow-stage="4"] strong').click();await p.waitForSelector('[data-cl="new"]');
+ const puts=()=>f.calls.filter(x=>x.path==='/api/customer/state'&&x.method==='PUT').length,before=puts();
+ // A change in the Companies section only, then its automatic save, which stays on its way.
+ await p.evaluate(()=>{const key='leadintel_customer_v2_discovery',value=JSON.parse(localStorage.getItem(key));value.selectedProspects[0].people[0].keptAt='2026-12-24T10:00:00.000Z';value.selectedProspects[0].people[0].kept=true;localStorage.setItem(key,JSON.stringify(value));window.dispatchEvent(new CustomEvent('leadintel:workspace-dirty'));});
+ await p.waitForFunction(()=>LeadIntelServerBridge.isWorkspaceSaving(),null,{timeout:10000});
+ assert.equal(await p.evaluate(()=>LeadIntelWorkspacePersistence.hasUnsavedChanges()),true);
+ const started=Date.now();await p.locator('[data-cl="new"]').click();await p.waitForSelector('#company-list-form',{timeout:5000});
+ assert.ok(Date.now()-started<5000,'the form does not wait for the Companies upload');assert.equal(await p.evaluate(()=>LeadIntelServerBridge.isWorkspaceSaving()),true,'that upload is still on its way');assert.equal(puts(),before,'and has not reached the server');
+ release();await p.waitForFunction(()=>!LeadIntelWorkspacePersistence.hasUnsavedChanges()&&!LeadIntelServerBridge.isWorkspaceSaving());assert.equal((await f.getState()).payload.discovery.selectedProspects[0].people[0].keptAt,'2026-12-24T10:00:00.000Z','the Companies change is saved all the same');
+ // A Profile change the server does not hold yet: the criteria would be stale, so the form waits for the save.
+ hold=true;await p.locator('[data-cl="lists"]').click().catch(()=>{});
+ await p.evaluate(()=>{const key='leadintel_customer_v2_state',value=JSON.parse(localStorage.getItem(key));value.answers.delivery_approach='Changed delivery approach, not yet saved.';localStorage.setItem(key,JSON.stringify(value));window.dispatchEvent(new CustomEvent('leadintel:workspace-dirty'));});
+ assert.equal(await p.evaluate(()=>LeadIntelWorkspacePersistence.sectionsAcknowledged(['leadintel_customer_v2_state'])),false);
+ const readsBefore=optionReads;
+ await p.evaluate(()=>document.querySelector('[data-cl="new"]').click());await p.waitForTimeout(1500);
+ assert.equal(await p.evaluate(()=>LeadIntelServerBridge.isWorkspaceSaving()),true,'the Profile save is on its way and the form waits for it');
+ const formDuringSave=optionReads!==readsBefore;
+ release();await p.waitForFunction(()=>!LeadIntelServerBridge.isWorkspaceSaving()&&document.querySelector('#company-list-form'));
+ assert.equal((await f.getState()).payload.main.answers.delivery_approach,'Changed delivery approach, not yet saved.');assert.equal(formDuringSave,false,'the criteria were not read while the server did not hold the Profile change');for(let i=0;i<100&&optionReads===readsBefore;i++)await p.waitForTimeout(100);assert.equal(optionReads,readsBefore+1,'and read once the save landed');assert.deepEqual(errors,[]);
+});
