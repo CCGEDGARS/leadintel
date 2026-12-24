@@ -8,6 +8,8 @@ export function managementLimit(value){
 // Screen both role fields before preference boosts or directory lookups.
 // Folded Nordic titles use the same markers as the main buyer shortlister.
 const historicalRole=/(?<![\p{L}\p{N}])(?:former|formerly|previous|previously|past|retired|no longer|tidigare|f\.\s*d|fore detta|pensionerad|tidligere|tidl|forhenværende|fhv|pensioneret)(?![\p{L}\p{N}])|(?:^|\s)ex[-‐‑–— ](?=\p{L})/iu;
+// The directory prints a hidden surname as "Ri***y" or, since December 2026, as one letter.
+const hintedSurname=person=>person.surnameMask||person.surnameInitial;
 function roleScore(person,roles){
  const title=websiteNameKey(person.title);
  if(historicalRole.test(title)||historicalRole.test(websiteNameKey(person.directoryTitle)))return 0;
@@ -112,7 +114,7 @@ export async function findPublicBuyerContactPages(candidate,{index,read,refresh,
    if(trace.people.length)await addIdentities(trace.people);
   }
  }
- const masked=(candidate.buyerDiscovery?.pool||[]).filter(p=>p.identityStatus==='pending'&&p.identitySource==='apollo'&&p.surnameMask);
+ const masked=(candidate.buyerDiscovery?.pool||[]).filter(p=>p.identityStatus==='pending'&&p.identitySource==='apollo'&&hintedSurname(p));
  if(!indexUnavailable&&resolveDirectoryNames&&D.selectDecisionMakers(masked,profile,1).length){
   const hits=await searchIndex('site:linkedin.com/company/ "'+candidate.domain+'"');
   for(const hit of hits.filter(h=>/^https:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/company\/[\w%-]+\/?(?:[?#].*)?$/i.test(h.url)).slice(0,2)){
@@ -156,13 +158,14 @@ const employerRoster=url=>/^https:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/company\/[
 export async function managementDirectoryPeople(input,rows,{index,read,sourceRows}){
  const D=globalThis.LeadIntelDiscovery,profile={companyDomain:input.domain,collectAllCompanyContacts:true};
  const directory=D.traceIdentityBuyers({people:rows},input,profile).people;
- const pending=directory.filter(p=>p.identityStatus==='pending'&&p.surnameMask&&roleScore(p,[])).slice(0,10);
+ const pending=directory.filter(p=>p.identityStatus==='pending'&&hintedSurname(p)&&roleScore(p,[])).slice(0,10);
  const complete=directory.filter(p=>p.identityStatus==='confirmed');
  if(!pending.length)return complete;
  const hits=await index('site:linkedin.com/company/ "'+input.domain+'"');
  for(const hit of (hits||[]).filter(hit=>employerRoster(hit.url)).slice(0,2))await read(hit.url);
  let interruption;
- const resolved=await D.resolvePendingBuyerIdentities(pending,sourceRows(),input,profile,async query=>{
+ // The all-contacts mode reads official pages only, so it would ignore every search result fetched below.
+ const resolved=await D.resolvePendingBuyerIdentities(pending,sourceRows(),input,{companyDomain:input.domain},async query=>{
   let rows;try{rows=await index(query);}catch(error){interruption=error;throw error;}
   if(!rows)throw Error('Public index unavailable');
   return rows;
