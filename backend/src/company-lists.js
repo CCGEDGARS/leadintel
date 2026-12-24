@@ -23,6 +23,7 @@ import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,graded
 import {lookupCompanyFacts} from './company-registry.js';
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {governmentSources} from './government-sources.js';
+import {buyingNow} from './company-buying-events.js';
 const M=globalThis.LeadIntelCompanyLists;
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v),parse=(v,f={})=>{try{return JSON.parse(v);}catch{return f;}};
 // Searches a list runs beside its leftovers (reuse.topUp below).
@@ -314,6 +315,11 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    if(u.searchParams.has('government_sources'))return respond({governmentSources:await governmentSources({market:clean(u.searchParams.get('market'),90),
     industries:clean(u.searchParams.get('industries'),300),keyword:clean(u.searchParams.get('keyword'),80),cpv:clean(u.searchParams.get('cpv'),60)})});
    if(u.searchParams.has('search_snapshot')){const fingerprint=u.searchParams.get('search_snapshot');if(!/^[a-f0-9]{64}$/.test(fingerprint))throw fail('Invalid saved-list reference.',400);return respond({list:await readCompanyList(env,workspaceId,'search_'+await sha256(workspaceId+'\0'+fingerprint))});}
+   // Which kept companies have a dated buying event, freshest first. Free: saved signals and public contract awards.
+   if(u.searchParams.has('buying_now')){
+    const ids=u.searchParams.getAll('signal').slice(0,20),active=(M.options((await getCustomerState(env,workspaceId)).payload?.main||{}).signals||[]),chosen=ids.length?active.filter(s=>ids.includes(String(s.id))):active;
+    return respond({buyingNow:await buyingNow(env,workspaceId,clean(u.searchParams.get('buying_now'),90),{minimumScore:u.searchParams.get('minimum_score')||80,signals:chosen,...(env.COMPANY_LIST_TEST_SERVICES?.awards?{fetch:env.COMPANY_LIST_TEST_SERVICES.awards}:{})})});
+   }
    if(u.searchParams.has('market_map'))return respond(u.searchParams.has('page')?{marketMapPage:await marketMapPage(env,workspaceId,clean(u.searchParams.get('market_map'),90),{minimumScore:u.searchParams.get('minimum_score')||80,offset:u.searchParams.get('page'),profiles:clean(u.searchParams.get('profiles'),400),signals:u.searchParams.getAll('signal').slice(0,20)})}
     :{marketMap:await marketMapSummary(env,workspaceId,clean(u.searchParams.get('market_map'),90))});
    if(u.searchParams.has('id'))return respond({list:await readCompanyList(env,workspaceId,u.searchParams.get('id'))});

@@ -2,6 +2,14 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-24 — German staff pages: people lost, and one page read one person off
+
+On the own pages of 40 German builders four layouts lost people. (1) "Section heading / portrait / name / title" cards: a portrait between a title and the next name was skipped, so every title went to the next person. (2) Given name and surname on two plain lines: nobody was read on a contact page with 60 people. (3) People on "Über uns" and "Unternehmen" pages: the pages were not opened and not read. (4) A page with more than sixty people was cut in page order, and the purchasing head stood sixtieth, behind estimators.
+
+The first version of the fix for (3) also read five customers' directors from the praise on a builder's page as its own managers. It was found by checking every new name against its page, not by a test; a section headed by a company, or running text above the portrait, is now no staff card.
+
+Rule: every name a reader change adds is checked against the page it came from, including whose company the person works for. A cap on a list keeps the people the search is for, never page order.
+
 ## 2026-12-24 — Company lists: a company's own website answered without a company name
 
 In the first full list for Germany, 60 of about 210 checks came back with no company name. Most were portals, but the sites of eight right-kind firms were among them, four of the country's largest contractors included. This was the third sighting (13 and 22 December): the second question told the model that the page is one company's own site, not which company, and it left the name empty again. Code now reads the owner's name from the pages (`backend/src/list-site-owner.js`: a name with a legal form, or words that spell the address) and the second question names it. A first page with such a name is asked about once more whatever gap the first answer gave. The name is a hint only: every quote, place, industry and exclusion check stays, and an answer that still leaves it out is refused. On the 14 refused company sites the owner is found on 13. Not yet proven with a real model answer.
@@ -342,3 +350,13 @@ The second look also started at the home page and not at the page the grade was 
 An unfinished recheck is no longer recorded, a second look without a decision keeps the grade, and a "pass" with optional notes only stands.
 
 Rule: a step that writes over a stored result is tested with every way the step can end: kept, rejected, undecided, and stopped halfway.
+
+## 2026-12-24 · A full buyer search spent more than half of its 27 minutes waiting
+
+Vesti Olsen took 26 min 46 s. The job worked in 50-second slices, one a minute. About ten seconds of each went to reopening the job, where every finished check was looked up again one by one; the last twelve take no new request; the rest of the minute was idle, and a step that ended early still waited for the next minute. A search service answered in one second, but the check took four to six, because a dozen database statements ran around it one after another.
+
+A full search now works in slices of up to 170 seconds and goes on to its next step in the same slice. The list of finished checks is read once per slice. The permission check and the seller-context check are one statement. Until the first people are saved the slices stay short, so names still show early.
+
+In a simulated search with eight people and the database delay measured live (250 ms) the time fell from 27.6 to 15.4 minutes and the database statements from 5,613 to 2,153. A live search has not been measured yet.
+
+Rule: when a background job is slow, first divide each minute into work, set-up and waiting, before making any single request faster.

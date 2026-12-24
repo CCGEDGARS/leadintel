@@ -266,6 +266,7 @@
     <label>Minimum match<select name="minimumScore" aria-describedby="company-list-match-note"><option value="80" selected>80 of 100 · strong matches only</option><option value="70">70 of 100 · also good matches</option><option value="60">60 of 100 · also possible matches</option></select><small id="company-list-match-note">Every company keeps its real score. One under 80 is shown as a weaker match.</small></label>
     <label>Target countries or markets<textarea name="markets" class="cl-markets" rows="1" required>${esc(options.markets.join('\n'))}</textarea><small>One per line. These countries apply to this list; references may be elsewhere.</small></label></div>
    <p id="cl-market-size" class="cl-market-size" role="status" hidden></p>
+   <div id="cl-buying-now" class="cl-market-map cl-buying-now" hidden></div>
    <div id="cl-market-map" class="cl-market-map" hidden></div>
    <details class="cl-strategy-summary" id="company-list-strategy-details"><summary><strong>Targeting</strong> · Using your approved Strategy: ${esc(profiles.filter(p=>p.active&&p.ready).map(p=>p.name).join(' · ')||'no active profiles')} · Signals: ${trigger?'prioritized':'profiles only'} <span class="cl-strategy-adjust">Adjust</span></summary>
    <fieldset><legend>Targeting profiles</legend><p>Choose one or combine active profiles. Manage their definitions and switches in Strategy. Off profiles have no influence on this list.</p>
@@ -417,7 +418,7 @@
    if(!marketSizeObserver&&typeof IntersectionObserver==='function'){marketSizeObserver=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting)){marketSizeObserver.disconnect();marketSizeObserver=null;scheduleMarketSize();}});marketSizeObserver.observe(form);}
    return;
   }
-  marketSizeTimer=setTimeout(()=>{refreshMarketSize().catch(()=>{});refreshMarketMap(0).catch(()=>{});},400);
+  marketSizeTimer=setTimeout(()=>{refreshMarketSize().catch(()=>{});refreshMarketMap(0).catch(()=>{});refreshBuyingNow().catch(()=>{});},400);
  }
  // What the workspace already knows about this country (owner's design, 23 Dec 2026): companies at or above the
  // chosen match first, then the rest by score, ten at a time. Read only; nothing is searched or graded for it.
@@ -465,6 +466,49 @@
   box.replaceChildren(head,list);
   if(page.next!==null){const more=el('button','Show next 10','ghost');more.type='button';more.addEventListener('click',()=>{refreshMarketMap(page.next).catch(()=>{});});box.append(more);}
   if(page.offset>0){const back=el('button','Back to the first 10','ghost');back.type='button';back.addEventListener('click',()=>{refreshMarketMap(0).catch(()=>{});});box.append(back);}
+  box.hidden=false;
+ }
+ // Whom to call first (Scout program, 24 Dec 2026): kept companies with a dated event of the last six months, freshest
+ // and strongest first. With no signal ticked for the search, the profile's active ones count. Asked on its own, so the ranked view never waits for the official contract site.
+ let buyingNowEpoch=0;
+ async function refreshBuyingNow(){
+  const form=$('company-list-form'),box=$('cl-buying-now'),bridge=root.LeadIntelServerBridge;
+  if(!form||!box)return;
+  const data=new FormData(form),market=String(data.get('markets')||'').split('\n').map(value=>value.trim()).filter(Boolean),signals=data.getAll('signal').map(String).slice(0,20);
+  const epoch=++buyingNowEpoch,owner=identity();
+  if(market.length!==1||!bridge?.session?.authenticated||!bridge.workspace?.id){box.hidden=true;box.replaceChildren();return;}
+  const query=new URLSearchParams({workspace_id:bridge.workspace.id,buying_now:market[0],minimum_score:String([60,70].includes(Number(data.get('minimumScore')))?Number(data.get('minimumScore')):80)});
+  for(const id of signals)query.append('signal',id);
+  const response=await fetch('https://leadintel-api.edgars-7e7.workers.dev/api/company-lists?'+query,{signal:AbortSignal.timeout(20000),credentials:'include'});
+  const found=(await response.json().catch(()=>null))?.buyingNow;
+  if(epoch!==buyingNowEpoch||owner!==identity()||!form.isConnected)return;
+  const missed=['unreachable','partial'].includes(found?.contracts?.status);
+  if(!response.ok||!found||!found.kept||(!found.companies.length&&!missed)){box.hidden=true;box.replaceChildren();return;}
+  const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text)node.textContent=text;if(cls)node.className=cls;return node;};
+  const shown=found.companies.length,list=el('ol');
+  const head=el('p',shown?`Buying now in ${market[0]}: ${found.withEvent} of ${found.kept} checked companies have a dated event in the last ${found.days} days.`+(shown<found.withEvent?` Call these ${shown} first.`:' Call them first.'):`No dated buying event found for the ${found.kept} checked companies in ${market[0]}.`,'cl-market-map-summary');
+  let contracts=false;
+  for(const c of found.companies){
+   const item=el('li'),site=/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(c.domain||'')?c.domain:'',name=site?el('a',c.company||site,'cl-market-map-name'):el('strong',c.company,'cl-market-map-name');
+   if(site){name.href='https://'+site+'/';name.target='_blank';name.rel='noopener noreferrer';}
+   item.append(el('b',String(c.score??'–'),'cl-market-map-score'),name);
+   if(site)item.append(el('small',site,'cl-market-map-site'));
+   for(const e of c.events){
+    if(!/^https:\/\//i.test(e.url||''))continue;
+    const line=el('p','','cl-market-map-why'),source=el('a','source');source.href=e.url;source.target='_blank';source.rel='noopener noreferrer';
+    if(e.kind==='contract_award'){
+     contracts=true;
+     // The published value belongs to the whole notice. Several winners share it, and a framework is a ceiling, not an order.
+     const value=e.value?` · ${new Intl.NumberFormat('en-GB').format(Math.round(e.value))} ${e.currency||''}`.trimEnd()+(e.winners>1?` for all ${e.winners} winners together`:' in total'):e.winners>1?` · one of ${e.winners} winners`:'';
+     line.append(el('b',(e.framework?'Won a place on a public framework':'Won a public contract')+' ('+mapDay(e.date)+'): '),document.createTextNode(e.title+' · '+e.buyer+value+(e.match==='name'?' · matched by company name':'')+' '),source);
+    }else line.append(el('b',(e.name||'Buying signal')+' ('+mapDay(e.date)+'): '),el('q',e.quote),document.createTextNode(' '),source);
+    item.append(line);
+   }
+   list.append(item);
+  }
+  box.replaceChildren(head,...(shown?[list]:[]));
+  if(missed)box.append(el('p','The EU tender site did not answer fully'+(found.contracts.checkedAt?', last read '+mapDay(found.contracts.checkedAt):'')+', so contract wins may be missing here.','cl-market-map-proof'));
+  if(contracts)box.append(el('p','Dates are publication dates. Contract data: © European Union, ted.europa.eu. Smaller contracts are not published there.','cl-market-map-proof'));
   box.hidden=false;
  }
  // A read-only side request: it must not go through api(), whose synchronize() takes over the
