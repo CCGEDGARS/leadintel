@@ -23,3 +23,19 @@ test('a long page without a menu is returned unchanged',()=>{
  const prose=Array.from({length:500},(_,i)=>`Paragraph ${i} describes the work with a [link](https://contractor.example/${i}) inside the sentence.`).join('\n');
  assert.equal(contentFirst(prose),prose);
 });
+test('over the limit, picture addresses and link tooltips go first, so the footer address stays in the cut',()=>{
+ const card=i=>`![Referenz ${i}](https://muster-stahlbau.de/fileadmin/_processed_/${'a'.repeat(120)}/bild(${i}).webp)\n\n[Projekt ${i}](https://muster-stahlbau.de/projekt-${i}/ "Zum Projekt ${i} mit langem Hinweis")\n\nHalle ${i} wurde fertig.`;
+ const body=Array.from({length:70},(_,i)=>card(i)).join('\n\n')+'\n\nMusterweg 3\n12345 Musterstadt',out=contentFirst(body);
+ assert.ok(body.length>16000&&!body.slice(0,16000).includes('12345 Musterstadt'));
+ assert.ok(out.slice(0,16000).includes('12345 Musterstadt'));
+ for(let i=0;i<70;i++)assert.ok(out.includes(`[Projekt ${i}](https://muster-stahlbau.de/projekt-${i}/)`)&&out.includes(`Halle ${i} wurde fertig.`));
+ assert.ok(!out.includes('.webp')&&!out.includes('Hinweis'));
+});
+test('a long menu and many pictures on one page: the text and the footer address both stay in the cut',()=>{
+ const menu=Array.from({length:120},(_,i)=>`- [Leistung ${i}](https://muster-stahlbau.de/leistungen/leistung-nummer-${i}/unterseite-${i} "Leistung ${i}")`).join('\n');
+ const cards=Array.from({length:60},(_,i)=>`![Halle ${i}](https://muster-stahlbau.de/bilder/${'b'.repeat(140)}-${i}.jpg)\n\nHalle ${i} steht seit Mai.`).join('\n\n');
+ const page=menu+'\n\nWir bauen Stahlhallen.\n\n'+cards+'\n\nMusterweg 3\n12345 Musterstadt',cut=contentFirst(page).slice(0,16000);
+ assert.ok(!page.slice(0,16000).includes('12345 Musterstadt'));
+ for(const text of ['Wir bauen Stahlhallen.','Halle 59 steht seit Mai.','12345 Musterstadt'])assert.ok(cut.includes(text),text);
+ assert.ok(contentFirst(page).includes('](https://muster-stahlbau.de/leistungen/leistung-nummer-119/unterseite-119)'));
+});
