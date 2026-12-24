@@ -9,7 +9,11 @@ const profile={decisionMakers:library.profileRoles};
 // asks for it. Such a case expects "any" (the title fills one of those roles) or "none".
 const role=(title,roles)=>D.selectDecisionMakers([{id:'p',name:'Anna Eksempel',title}],roles?{decisionMakers:roles}:profile,20)[0]?.matchedBuyerRole||'';
 const families={Executive:/Executive leadership/,Procurement:/Procurement/,Operations:/Operations|Production|Workshop/,Project:/Project|Site|Installation/,Technical:/Technical/};
-const page={'staff-page':pathname=>D.localStaffPath(pathname)?'staff':'none','contact-page':pathname=>D.localContactPath(pathname)?'contact':'none',management:title=>D.managementTitle(title)?'management':'none'};
+const page={'staff-page':pathname=>D.localStaffPath(pathname)?'staff':'none','contact-page':pathname=>D.localContactPath(pathname)?'contact':'none',management:title=>D.managementTitle(title)?'management':'none',
+  // The words a public profile snippet prints around the current job: the label before the employer ("Erfaring: X")
+  // and the word for "until now" in a job entry ("feb. 2021 – nu"). Read on an invented person and company.
+  'profile-label':label=>D.tracePublicBuyers([{url:'https://dk.linkedin.com/in/anna-eksempel',title:'Anna Eksempel - Formand | LinkedIn',description:'Formand · '+label+': Eksempel Gruppen a/s · Sted: Odense'}],'Eksempel Gruppen a/s',{decisionMakers:'Formand',companyDomain:'eksempelgruppen.dk'}).people.length?'employer':'none',
+  'profile-current-job':word=>D.tracePublicBuyers([{url:'https://dk.linkedin.com/in/anna-eksempel',title:'Anna Eksempel - Formand, værksted ...',description:'Formand. Eksempel Gruppen a/s. feb. 2021 – '+word+' 5 ... '}],'Eksempel Gruppen a/s',{decisionMakers:'Formand',companyDomain:'eksempelgruppen.dk'}).people.length?'current':'none'};
 const reads=(entry,example)=>{
   if(entry.kind==='title'){const got=role(example,entry.roles);return entry.expect==='none'?!got:entry.expect==='any'?Boolean(got)&&got!=='Executive leadership':families[entry.expect].test(got);}
   return page[entry.kind](example)===entry.expect;
@@ -19,9 +23,9 @@ test('every case in the word library is complete and names no person or contact'
   const ids=new Set();
   for(const entry of library.cases){
     assert.match(entry.id||'',/^[a-z0-9-]{3,60}$/,'id: '+entry.id);assert.ok(!ids.has(entry.id),'duplicate id '+entry.id);ids.add(entry.id);
-    assert.ok(['title','staff-page','contact-page','management'].includes(entry.kind),entry.id+': kind');
+    assert.ok(['title','staff-page','contact-page','management','profile-label','profile-current-job'].includes(entry.kind),entry.id+': kind');
     assert.ok(['live','waiting'].includes(entry.status),entry.id+': status');
-    assert.ok(entry.kind==='title'?entry.expect==='none'||(entry.roles?entry.expect==='any':Boolean(families[entry.expect])):['staff','contact','management','none'].includes(entry.expect),entry.id+': expect');
+    assert.ok(entry.kind==='title'?entry.expect==='none'||(entry.roles?entry.expect==='any':Boolean(families[entry.expect])):['staff','contact','management','employer','current','none'].includes(entry.expect),entry.id+': expect');
     assert.ok(Array.isArray(entry.examples)&&entry.examples.length,entry.id+': examples');
     for(const field of ['language','seen','mistake'])assert.ok(String(entry[field]||'').trim(),entry.id+': '+field);
     if(entry.status==='live')assert.ok(String(entry.fixedIn||'').trim(),entry.id+': a live case names the change that fixed it');
