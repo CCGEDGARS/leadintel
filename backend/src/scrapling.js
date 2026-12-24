@@ -15,6 +15,21 @@ export function scraplingConfigured(env={}){
   try{const url=new URL(raw);return url.protocol==='https:'&&Boolean(url.hostname)&&!url.username&&!url.password;}catch{return false;}
 }
 
+// The service sleeps when nothing has called it for a while and needs 12 seconds or more to start again, while a page
+// read can give it about 6. Eight company lists of 22 to 24 Dec 2026 called it 24 times and it answered in time not
+// once; the service log of 24 Dec shows it starting at 11:07:50 for a request of a list that began at 11:05. One
+// unanswered call to its health address when research begins starts it, so it is up by the time a page needs it.
+// Nothing waits for the answer and a failure changes nothing: the page read that needs the service reports its own.
+const WAKE_EVERY_MS=5*60*1000;
+let lastWake=0;
+export function wakeScrapling(env={},{now=Date.now()}={}){
+  if(!scraplingConfigured(env)||now-lastWake<WAKE_EVERY_MS)return null;
+  lastWake=now;
+  const health=new URL('/health',clean(env.SCRAPLING_SERVICE_URL,500));
+  return fetch(health.href,{method:'GET',headers:{Accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(30000)}).then(response=>response.body?.cancel?.(),()=>{}).catch(()=>{});
+}
+export function resetScraplingWake(at=0){lastWake=at;}
+
 export async function fetchWithScrapling(env={},targetUrl,{signal,timeoutMs=35000}={}){
   signal?.throwIfAborted();
   if(!scraplingConfigured(env))throw failure('Scrapling service is not configured','configuration','SCRAPLING_NOT_CONFIGURED');

@@ -146,6 +146,14 @@ test('a list says how many sites it did not read again because earlier lists ref
  assert.match(note.textContent,/^7 sites were not read again: earlier lists checked them twice and found no proof\. They get another try after 30 days\.$/);
 });
 
+test('a list says how many pages were not read because the backup reader has no credits',async t=>{
+ const h=setup(t,()=>{const l=list();l.progress.backupReaderNoCredits=3;return {list:l};});
+ await h.click('new');await h.click('find');
+ const note=h.find('.cl-backup-reader-empty');
+ assert.ok(note,'the count is shown on the list');
+ assert.match(note.textContent,/^3 pages were not read: the site did not answer the first reader and the backup reader \(Firecrawl\) has no credits\. The list went on without them\.$/);
+});
+
 test('a repeat list says how many companies were left out because earlier lists hold them',async t=>{
  const h=setup(t,()=>{const l=list();l.progress.knownLeftOut=12;return {list:l};});
  await h.click('new');await h.click('find');

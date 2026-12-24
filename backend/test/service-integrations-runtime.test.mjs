@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+// These tests count the requests one page read makes. The wake-up call to the fallback service has its own test
+// (scrapling-wake.test.mjs) and is marked as just made here, so it adds no request to the counts.
+import {beforeEach as beforeEachPageRead} from 'node:test';
+import {resetScraplingWake as markScraplingAwake} from '../src/scrapling.js';
+beforeEachPageRead(()=>markScraplingAwake(Date.now()));
 let DatabaseSync=null;
 try{({DatabaseSync}=await import('node:sqlite'));}catch{}
 import {importAesKey,encryptSecret} from '../src/oauth.js';

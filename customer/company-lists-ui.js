@@ -838,6 +838,12 @@
    rest.textContent=n+(n===1?' site was':' sites were')+' not read again: earlier lists checked '+(n===1?'it':'them')+' twice and found no proof. '+(n===1?'It gets':'They get')+' another try after 30 days.';
    content.querySelector('progress').after(rest);
   }
+  if(Number(l.progress.backupReaderNoCredits)>0){
+   const unpaid=document.createElement('p'),n=Number(l.progress.backupReaderNoCredits);
+   unpaid.className='cl-known-left-out cl-backup-reader-empty';
+   unpaid.textContent=n+(n===1?' page was':' pages were')+' not read: the site did not answer the first reader and the backup reader (Firecrawl) has no credits. The list went on without '+(n===1?'it':'them')+'.';
+   content.querySelector('progress').after(unpaid);
+  }
   if(l.progress.reasoningSpend){
    const usage=document.createElement('p'),ledger=l.progress.reasoningSpend;
    usage.textContent='Estimated AI reasoning used or reserved: $'+(ledger.used/1000000).toFixed(2)+(ledger.limit?' of the $'+(ledger.limit/1000000).toFixed(2)+(l.criteria.taskId?'':' checkpoint'):'')+'. Search provider charges are separate.';
