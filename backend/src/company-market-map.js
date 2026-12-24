@@ -101,3 +101,49 @@ export async function marketMapSummary(env,workspaceId,market){
  const found=await sql(env,'SELECT state,COUNT(*) n FROM company_market_map WHERE workspace_id=? AND market=? GROUP BY state',workspaceId,String(market||'').trim().toLowerCase()).all();
  const out={seen:0,read:0,graded:0,refused:0};for(const r of found.results||[])out[r.state]=r.n;return out;
 }
+
+// Proof gets old. A kept company's quotes were true on the day its page was read; before an old keep is shown
+// again its proof page is read once more by the direct reader (no AI, no paid reader) and the register is asked
+// whether the company still exists. A quote is never changed or replaced here: it is on the page today or it is not.
+// A page that refuses or cannot be opened is not read another way; the row then says its proof was not re-read.
+const proofUrl=value=>{try{const u=new URL(String(value));return /^https?:$/.test(u.protocol)?u.href:'';}catch{return '';}};
+export function proofParts(evidence){
+ const parts=[];
+ const add=(part,e)=>{const url=proofUrl(e?.url),quote=String(e?.quote||'').trim();if(url&&quote)parts.push({part,url,quote});};
+ add('identity',evidence?.identity);add('location',evidence?.locationEvidence);add('commercial',evidence?.commercialFit);
+ for(const [i,m] of (Array.isArray(evidence?.profileMatches)?evidence.profileMatches:[]).entries())add('profile '+(m?.profileId||i+1),m?.evidence||m);
+ return parts;
+}
+export async function recheckProof(evidence,{read,registry,contains,market='',now=()=>new Date().toISOString()}){
+ const parts=proofParts(evidence),pages=new Map(),unread=[];
+ for(const url of [...new Set(parts.map(p=>p.url))].slice(0,4)){
+  try{const raw=await read(url),p=raw?.data||raw||{},text=String(p.markdown||p.description||p.text||'');if(text.trim().length<40)throw new Error('empty');pages.set(url,text);}
+  catch{unread.push(url);}
+ }
+ const checked=parts.filter(p=>pages.has(p.url)),missing=checked.filter(p=>!contains(pages.get(p.url),p.quote)).map(p=>p.part);
+ let facts=null;
+ try{facts=await registry({market,company:evidence?.company,website:evidence?.website,pages:[...pages].map(([url,text])=>({url,text}))});}catch{facts={status:'unavailable'};}
+ const closed=facts?.status==='found'&&facts.active===false&&facts.ownerConfirmed===true;
+ const register=closed?'closed':facts?.status==='found'?(facts.ownerConfirmed===true?'active':'found_unconfirmed'):['not_found','ambiguous'].includes(facts?.status)?facts.status:'unavailable';
+ const verdict=closed?'closed':!parts.length?'no_proof':missing.length?'changed':checked.length<parts.length?'unread':'proven';
+ return {at:now(),verdict,quotes:parts.length,held:checked.length-missing.length,missing,unread:unread.length,register,...(closed?{registerLabel:String(facts.statusLabel||'not active').slice(0,80)}:{})};
+}
+// Rechecks the kept companies of one country whose proof was never re-read or was re-read longest ago, a few at a
+// time. A company the register reports closed leaves the kept set; a company whose page changed keeps its row and
+// says so, so a list can grade it again instead of showing old proof as current.
+export async function recheckMarketMap(env,workspaceId,market,{limit=3,read,registry,contains,now}={}){
+ const key=String(market||'').trim().toLowerCase(),max=Math.max(1,Math.min(5,Number(limit)||3));
+ const due=await sql(env,`SELECT domain,state,score,row_json FROM company_market_map WHERE workspace_id=? AND market=? AND state='graded'
+  ORDER BY COALESCE(json_extract(row_json,'$.recheck.at'),'') ASC,domain ASC LIMIT ?`,workspaceId,key,max).all();
+ const out=[];
+ for(const r of due.results||[]){
+  const row=restore(r);
+  const saved=await sql(env,`SELECT result_json FROM company_list_evidence WHERE workspace_id=? AND domain=? ORDER BY json_extract(result_json,'$.checkedAt') DESC LIMIT 1`,workspaceId,r.domain).first();
+  const evidence=parse(saved?.result_json,null);
+  const recheck=evidence?await recheckProof(evidence,{read,registry,contains,market:key,now}):{at:(now||(()=>new Date().toISOString()))(),verdict:'no_proof',quotes:0,held:0,missing:[],unread:0,register:'unavailable'};
+  const next=recheck.verdict==='closed'?{...row,state:'refused',score:null,check:'register_inactive',retry:false,was:{state:'graded',score:row.score},at:recheck.at,recheck}:{...row,recheck};
+  await sql(env,`UPDATE company_market_map SET state=?,score=?,row_json=?,updated_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND market=? AND domain=?`,next.state,next.score??null,stored(next),workspaceId,key,r.domain).run();
+  out.push({domain:r.domain,company:row.company||'',score:row.score??null,proofAt:evidence?.checkedAt||row.at||'',...recheck});
+ }
+ return out;
+}
