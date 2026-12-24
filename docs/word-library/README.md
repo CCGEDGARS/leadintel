@@ -10,10 +10,11 @@ once learned, is never lost again.
 ## What is in it
 
 - `cases.json`: one case per word or word group. Each case gives the language, the kind (`title`, `staff-page`,
-  `contact-page`, `management` for a word that marks a person as management on a staff page), a few examples, what the product must read them as, when and where the gap was seen, and the
+  `contact-page`, `management` for a word that marks a person as management on a staff page, `heading` for a page heading that is not a name), a few examples, what the product must read them as, when and where the gap was seen, and the
   mistake it caused.
 - `customer/test/word-library.test.js`: runs every case through the same ranking and page-address checks the
   product uses. It runs in CI on every change.
+  Every live title is also read through the staff page reader, under the name and as a heading above it.
 - `scripts/word-library-harvest.mjs`: lists job titles that get no buyer role and are not yet a case.
 
 The words themselves stay where the product reads them: `LOCAL_TITLE_WORDS`, `LOCAL_STAFF_PAGE_WORDS` and
@@ -59,7 +60,7 @@ must get a role from the ranking. On 23 December 2026 eight searched titles did 
 `search-words.json` is the one list of words the product may search with or look for on a page, per language:
 what a partner calls itself (`partner-name`), page names (`partner-page`: "Bliv forhandler", "Händlersuche"), signal
 wording (`partner-signal`), words of the deal (`deal-term`), words a seller uses in its own profile (`profile-term`),
-buyer types by sector (`buyer-type`), event words (`event-term`) and guards (`guard`: words that must never switch
+buyer types by sector (`buyer-type`), event words (`event-term`), invitations to ring the company (`call-us`) and guards (`guard`: words that must never switch
 partner search on, such as "distribution board"). `partnerKind` uses the same keys as the Setup step
 (`PARTNER_KINDS` in `customer/market-engine.js`), so a word can be switched on by the user's own choice of partner.
 
@@ -73,8 +74,7 @@ Status of an entry:
 
 Rules: a local form must come from a page in that language, never from translating an English phrase. A reader
 (market research, Scout, the page readers) takes its words from the `live` entries of this list and keeps no private
-list. On 23 December 2026 the only live entries are the English words the product already read; everything else
-waits.
+list. The live entries are the English partner words and the call-us phrases; everything else waits.
 
 ## Rules
 

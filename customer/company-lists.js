@@ -240,7 +240,10 @@
  // answer that took the name from the one and the quote from the other was refused; one company 23 times in 19 lists).
  // Only a legal form at the end of the name may be missing, and what is left is a name of at least three characters.
  // Figures of a legal entity (revenue, headcount) and quotes on other sites keep the full name.
- const LEGAL_FORM=/[\s,]+(?:a\/s|aps|as|asa|ab|oy|oyj|gmbh|ag|kg|se|plc|ltd\.?|limited|llc|inc\.?|b\.?v\.?|n\.?v\.?|s\.?a\.?|s\.?r\.?l\.?|sia|uab|oü|i\/s|k\/s|p\/s|ivs)$/i;
+ // German firms often carry two forms ("Muster GmbH & Co. KG"): both are the legal form, or "Muster GmbH & Co." stays
+ // behind and a page that says "Muster" names nobody (9 of 36 fresh German contractors, read 24 Dec 2026). "& Co." without
+ // a form before it belongs to the name: "Muster & Co. KG" is not "Muster".
+ const LEGAL_FORM=/[\s,]+(?:(?:gmbh|ug(?: \(haftungsbeschränkt\))?|ag|se|b\.?v\.?|aps|a\/s) ?(?:&|\+|u\.|und) ?co\.?(?: ?(?:kgaa|kg|ohg|k\/s))?|kgaa|ohg|gbr|mbh|e\. ?k\.|ug \(haftungsbeschränkt\)|a\/s|aps|as|asa|ab|oy|oyj|gmbh|ag|kg|se|plc|ltd\.?|limited|llc|inc\.?|b\.?v\.?|n\.?v\.?|s\.?a\.?|s\.?r\.?l\.?|sia|uab|oü|i\/s|k\/s|p\/s|ivs)$/i;
  // The website's own name is the company's name: nordstern.dk for "Nordstern", hph-totalbyg.dk for "HPH Totalbyg A/S",
  // roesgaardbyg.dk for "Roesgaard Byg / Rønn Entreprenør". Denmark runs 3 to 5 (23 Dec 2026): 23 of 71 refusals were
  // identity_not_named, each with a real quote on the company's own site that did not repeat the name. The quote must
@@ -253,6 +256,8 @@
   const fold=(text,long)=>text.toLowerCase().replace(/æ/g,'ae').replace(/[øö]/g,long?'oe':'o').replace(/å/g,long?'aa':'a').replace(/ä/g,long?'ae':'a').replace(/ü/g,long?'ue':'u').replace(/ß/g,'ss').normalize('NFKD').replace(/\p{M}/gu,'');
   const full=clean(name,180);
   for(const long of [true,false]){
+   // The address can print the legal form too: gieseke-gmbh.de for "Gieseke GmbH".
+   if(LEGAL_FORM.test(full)&&fold(full,long).replace(/[^a-z0-9]/g,'')===label)return 'whole';
    for(const short of full.matchAll(/\(([^)]{3,20})\)/g))if(fold(short[1],long).replace(/[^a-z0-9]/g,'')===label)return 'part';
    const words=fold(full.replace(/\(.*?\)/g,' ').replace(LEGAL_FORM,''),long).split(/[^a-z0-9]+/).filter(Boolean);
    // The site's name may be only the first part of the company's name (danpro for "Danpro Steel Construction A/S"):
@@ -327,6 +332,31 @@
   const page=pages.find(p=>p.url===url(e?.url));
   return !page?'page_not_read':clean(e.quote,3000).length<12?'quote_too_short':!contains(page.text,e.quote)?'quote_not_on_page':'not_attributed';
  }
+ // A quote that holds nothing but the company's name and its contact details says who and where, not what it does.
+ // Denmark test 8 (24 Dec 2026) kept a company on "<its name> A/S ⋅ Tolderlundsvej 106 ⋅ 5000 Odense C".
+ // Every part must be a contact detail, and a street and a postal town, or a labelled number or address, must be
+ // among them; one part that is anything else ("Hovedentreprenør", "Stålkonstruktioner") leaves the quote as it is.
+ const CONTACT_LABEL=/^(?:telefon|telephone|tel|tlf|phone|mobiltelefon|mobile|mobil|e-?mail|mail|fax|web|cvr(?:[-. ]*(?:nummer|number|nr|no))?|org(?:anisation)?[-. ]*(?:nummer|nr|no)|vat(?:[-. ]*(?:id|no|nr))?|ust-?id(?:nr)?|reg(?:istration)?[-. ]*(?:number|nr|no)|adresse|address|adress|anschrift)(?!\p{L})\s*[:.]*\s*/iu;
+ const STREET=/^(?:\p{L}[\p{L}.'’\- ]{2,40}\s\d{1,3}\s?[a-z]?|\d{1,3}\s?[a-z]?\s\p{L}[\p{L}.'’\- ]{2,40})$/iu;
+ const POSTAL=/^(?:[a-z]{1,2}-)?(?:\d{4,5}|\d{3}\s\d{2}|\d{2}-\d{3})\s\p{L}[\p{L}.'’\- ]{1,30}$/iu;
+ function contactOnly(quote,company,places=[]){
+  const fold=v=>clean(v,3000).toLowerCase(),names=[...new Set([fold(company),fold(clean(company,180).replace(LEGAL_FORM,''))])].filter(n=>n.length>=3);
+  const known=new Set(places.map(fold).filter(Boolean)),found=new Set();
+  let text=fold(quote).replace(/\S+@\S+\.\w+|(?:https?:\/\/|www\.)\S+/g,()=>{found.add('label');return ' | ';});
+  for(const name of names)text=text.split(name).join(' | ');
+  // "Tolderlundsvej 106 5000 Odense C" prints street and town without a mark between them.
+  text=text.replace(/(\s\d{1,3}\s?[a-z]?)\s+((?:[a-z]{1,2}-)?\d{4,5}\s\p{L})/giu,'$1 | $2');
+  for(let part of text.split(/[|⋅·•,;\n]+|\s[–—-]\s/)){
+   part=part.replace(/^[\s.:()–—-]+|[\s.:()–—-]+$/g,'');
+   if(!part||known.has(part)||LEGAL_FORM.test(' '+part)&&part.length<=7)continue;
+   const bare=part.replace(CONTACT_LABEL,''),digits=bare.replace(/\D/g,'').length;
+   if(!bare||/^\+?[a-z]{0,2}[\d\s().\/-]+$/i.test(bare)&&(bare!==part||digits>=7)){found.add('label');continue;}
+   if(POSTAL.test(bare)){found.add('town');continue;}
+   if(STREET.test(bare)){found.add('street');continue;}
+   return false;
+  }
+  return found.has('label')||found.has('town')&&found.has('street');
+ }
  function assessProfiles(raw,c,pages,now,trace){
   const refuse=check=>{if(trace)trace.check=check;return null;};
   const website=url(raw.website),host=domain(website),company=clean(raw.company,180);
@@ -334,7 +364,9 @@
   if(host===domain(c.profile.website)||c.references.some(r=>domain(r.website)===host))return refuse('own_or_reference_site');
   if(raw.excluded===true)return refuse('excluded');
   const attributed=e=>attributedProof(sourceProof(pages,e),pages,host,company);
-  const identity=sourceProof(pages,raw.identity),location=attributed(raw.location),commercial=attributed(raw.commercialFit);
+  const identity=sourceProof(pages,raw.identity),location=attributed(raw.location);
+  let commercial=attributed(raw.commercialFit);
+  const contact=e=>contactOnly(e.quote,company,[raw.location?.label,raw.location?.market]);
   if(!identity)return refuse('identity_'+proofGap(pages,raw.identity));
   if(domain(identity.url)!==host)return refuse('identity_other_domain');
   if(!namedOnOwnPage(identity.quote,company)){
@@ -348,6 +380,12 @@
   if(!commercial)return refuse('commercial_'+proofGap(pages,raw.commercialFit));
   if(raw.commercialFit?.status!=='supported')return refuse('commercial_not_supported');
   if(!clean(raw.commercialFit.reason))return refuse('commercial_reason_missing');
+  // The same answer often quotes the activity elsewhere, for a profile or for the industry. That quote was checked
+  // against the read page like any other and is the proof then; without one the page has to be read again.
+  if(contact(commercial)){
+   commercial=[...(raw.profileMatches||[]),raw.industry].map(e=>e&&attributed(e)).find(e=>e&&!contact(e));
+   if(!commercial)return refuse('commercial_contact_only');
+  }
   const signalMatches=[];
   if(c.signalMode!=='off')for(const s of c.signals){
    const m=(raw.signalMatches||[]).find(m=>m?.signalId===s.id);
@@ -363,6 +401,7 @@
    const m=(raw.profileMatches||[]).find(m=>m?.profileId===p.id);
    const e=m&&attributed(m),strength=matchStrength(m?.strength);
    if(!e||!clean(m.reason)||!strength){miss(!m?'profile_no_answer':!e?'profile_'+proofGap(pages,m):!clean(m.reason)?'profile_reason_missing':'profile_strength_invalid');continue;}
+   if(contact(e)){miss('profile_contact_only');continue;}
    const extra={};
    if(p.type==='lookalike'){
     const ref=c.references.find(r=>r.id===m.referenceId),evidence=ref?.evidence.find(e=>contains(e.quote,m.referenceQuote));if(!evidence){miss('profile_reference_quote');continue;}
@@ -380,12 +419,22 @@
   if(c.profileMode==='all'&&profileMatches.length!==c.profiles.length)return refuse(profileGap||'profile_all_required');
   // A quoted statement of the company's activity on its own read page can later
   // confirm the industry when the register code says otherwise.
-  const stated=c.target?.industries?.length&&/^\d{2}$/.test(clean(raw.industry?.division,4))?sourceProof(pages,raw.industry):null;
-  const industryEvidence=stated&&domain(stated.url)===host?{division:clean(raw.industry.division,4),url:stated.url,quote:stated.quote}:null;
+  const industryEvidence=c.target?.industries?.length?statedIndustry(pages,raw.industry,host):null;
   const revenueEvidence=c.target&&annualRevenue(pages,raw.annualRevenue,host,company,now);
   const headcountEvidence=c.target&&publishedHeadcount(pages,raw.headcount,host,company);
   return profileScores({...(headcountEvidence?{headcountEvidence}:{}),...(revenueEvidence?{revenueEvidence}:{}),...(industryEvidence?{industryEvidence}:{}),company,website,domain:host,location:clean(raw.location.label,180),market:raw.location.market,identity,locationEvidence:location,
    commercialFit:{...commercial,status:'supported',reason:clean(raw.commercialFit.reason,700),buyingIntent:'unconfirmed'},profileMatches,signalMatches,checkedAt:new Date(now).toISOString(),buyingIntent:'unconfirmed'},c);
+ }
+ // The strength scale gives a company in a group the profile names, doing that group's work, at least 80. On 24 Dec
+ // 2026 the reviewer wrote for 8 of the 20 Danish companies it held under 80 that they ARE in a named group, and still
+ // gave 72 to 78 because the pages did not show something the definition asks of another group. The scale stood in the
+ // instructions word for word, so the application now applies it: the reviewer names the group in the definition's own
+ // words and says whether the pages show its work, and a grade in the "unclear" band (70 to 79) becomes 80. A grade
+ // under 70 means mainly other work and stays. A lookalike profile compares companies and names no group.
+ const ANY_COMPANY=/^(?:the |all |any )?(?:companies|company|businesses|firms|customers?|organi[sz]ations?|buyers|enterprises)$/i;
+ function namedSegment(profile,grade){
+  const said=clean(grade?.segment,300),segment=foldEvidence(said);
+  return ['core','trigger-led'].includes(profile?.type)&&grade?.doesSegmentWork===true&&segment.length>=5&&!ANY_COMPANY.test(said)&&foldEvidence(clean(profile.description,6000)).includes(segment);
  }
  function reviewProfiles(candidate,review,c,now){
   if(candidate.headcountEvidence&&review.headcountConfirmed!==true){
@@ -403,12 +452,33 @@
   // The selected model's independent grade decides the fit score when it gives one. Since the 4 Dec cost routing the
   // assessment (and its strength) comes from the bulk tier; live Ercon Denmark run, 11 Dec 2026: Sonnet passed 12
   // Danish metalworking companies and every one was then dropped on Haiku's strength (55–78) against the 80 minimum.
-  const graded=new Map((Array.isArray(review.profileStrengths)?review.profileStrengths:[]).map(g=>[g?.profileId,matchStrength(g?.strength)]).filter(([id,v])=>profiles.has(id)&&v));
+  const graded=new Map((Array.isArray(review.profileStrengths)?review.profileStrengths:[]).map(g=>{const v=matchStrength(g?.strength);return [g?.profileId,v>=70&&v<80&&namedSegment(c.profiles.find(p=>p.id===g?.profileId),g)?80:v];}).filter(([id,v])=>profiles.has(id)&&v));
   const profileMatches=candidate.profileMatches.filter(m=>profiles.has(m.profileId)&&matchStrength(m.score)&&(m.type!=='trigger-led'||eventsSupported))
    .map(m=>graded.has(m.profileId)?{...m,assessedScore:m.score,score:Math.min(90,graded.get(m.profileId))}:m);
   if(!profileMatches.length||c.profileMode==='all'&&profileMatches.length!==c.profiles.length)return null;
   const result=profileScores({...candidate,profileMatches,signalMatches},c);
   return {...result,quality:{version:PROFILE_VERSION,status:'reviewed',reason:clean(review.reason,1000),checkedAt:new Date(now).toISOString(),checks:['identity','market','selected_profiles','commercial_fit','exclusions',...(c.signalMode==='off'?[]:['selected_buying_signals'])],sourceCount:new Set([result.identity.url,result.locationEvidence.url,result.commercialFit.url,...result.matches.map(m=>m.url)]).size}};
+ }
+ function statedIndustry(pages,value,host){
+  if(!/^\d{2}$/.test(clean(value?.division,4)))return null;
+  const proof=sourceProof(pages,value);
+  return proof&&domain(proof.url)===host?{division:clean(value.division,4),url:proof.url,quote:proof.quote}:null;
+ }
+ // Where the application reads no business register, only the company's own words can confirm the industry. The
+ // assessment gives such a quote as an extra: 63 of 164 kept Danish companies had one (seven lists, 13 to 24 Dec 2026),
+ // the register confirmed the others. In Germany the others would all be refused, so targetOutcome leaves the industry
+ // open there and the evidence review, which every candidate gets, has to supply the quote. The proof is the same: word
+ // for word on a read page of the company's own site, in a selected division. Without it the company is refused.
+ function settleIndustry(candidate,review,c,pages){
+  if(!candidate?.industryOpen)return {candidate};
+  const {industryOpen,...rest}=candidate,industryEvidence=statedIndustry(pages||[],review?.industry,candidate.domain);
+  if(industryEvidence){
+   const outcome=targetOutcome({...rest,industryEvidence},{status:'unsupported'},c);
+   if(!outcome.excluded&&!outcome.candidate?.industryOpen&&outcome.candidate)return {candidate:outcome.candidate};
+   return {candidate:rest,gap:{check:'industry_outside_selection',reason:'The company website states an activity outside the selected industries (division '+industryEvidence.division+').'}};
+  }
+  return review?.industry?{candidate:rest,gap:{check:'industry_quote_not_on_page',reason:'Required evidence missing: the quoted activity is not on a read page of the company website.'}}:
+   {candidate:rest,gap:{check:'industry_not_stated',reason:'Required evidence missing: no read page of the company website states its activity.'}};
  }
  // Register facts decide the structured rules. A known mismatch removes the
  // company; missing or unavailable facts keep it with every check marked unknown.
@@ -426,6 +496,7 @@
   if(result.decision==='exclude')return {excluded:true,reason:'Outside the target criteria: '+checks.filter(check=>check.status==='mismatch').map(check=>check.detail).join(' · ')};
   if(c.minimumScore){
    const missing=checks.filter(check=>check.status==='unknown'&&(check.key==='industry'||check.key==='registry'&&c.target.registryOnly));
+   if(missing.length&&facts?.status==='unsupported'&&missing.every(check=>check.key==='industry'))return {excluded:false,candidate:{...candidate,industryOpen:true,target:{checks,register:null}}};
    if(missing.length)return {pending:true,reason:'Required evidence missing: '+missing.map(check=>check.detail).join(' · ')};
   }
   const register=facts?.status==='found'?{registry:clean(facts.registry,40),id:clean(facts.id,40),name:clean(facts.name,180),city:clean(facts.city,120),marketingProtected:facts.marketingProtected??null,source:facts.source||null,...(facts.group?{group:facts.group}:{})}:null;
@@ -632,5 +703,5 @@
   for(const [name,text] of Object.entries(files)){const n=enc.encode(name),b=enc.encode(text),checksum=crc(b),h=new Uint8Array(30+n.length),d=new DataView(h.buffer);d.setUint32(0,0x04034b50,true);d.setUint16(4,20,true);d.setUint32(14,checksum,true);d.setUint32(18,b.length,true);d.setUint32(22,b.length,true);d.setUint16(26,n.length,true);h.set(n,30);chunks.push(h,b);const c=new Uint8Array(46+n.length),v=new DataView(c.buffer);v.setUint32(0,0x02014b50,true);v.setUint16(4,20,true);v.setUint16(6,20,true);v.setUint32(16,checksum,true);v.setUint32(20,b.length,true);v.setUint32(24,b.length,true);v.setUint16(28,n.length,true);v.setUint32(42,offset,true);c.set(n,46);central.push(c);offset+=h.length+b.length;}
   const size=central.reduce((n,c)=>n+c.length,0),end=new Uint8Array(22),v=new DataView(end.buffer);v.setUint32(0,0x06054b50,true);v.setUint16(8,central.length,true);v.setUint16(10,central.length,true);v.setUint32(12,size,true);v.setUint32(16,offset,true);chunks.push(...central,end);const result=new Uint8Array(offset+size+22);let i=0;for(const c of chunks){result.set(c,i);i+=c.length;}return result;
  }
- return {QUALITY_VERSION,PROFILE_VERSION,recommendedBudget,options,configuration,assess,refusedCheck,reviewResult,targetOutcome,criteriaSummary,understoodCriteria,enginePreflightNotice,companyHandoff,HANDOFF_VERSION,quoteOnPage:contains,mergeResult,ranked,leadPool,STRONG_FIT,inScoreOrder,hasCompanyScore,searchSnapshot,normalizeSearchSnapshot,exportRows,csv,xlsx,safeCell,url,domain};
+ return {QUALITY_VERSION,PROFILE_VERSION,recommendedBudget,options,configuration,assess,refusedCheck,settleIndustry,reviewResult,targetOutcome,criteriaSummary,understoodCriteria,enginePreflightNotice,companyHandoff,HANDOFF_VERSION,quoteOnPage:contains,mergeResult,ranked,leadPool,STRONG_FIT,inScoreOrder,hasCompanyScore,searchSnapshot,normalizeSearchSnapshot,exportRows,csv,xlsx,safeCell,url,domain};
 });

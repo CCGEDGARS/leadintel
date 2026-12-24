@@ -81,40 +81,32 @@ test('runtime records the actual extractor chain and continues observing optiona
  ctx.fetch=async()=>Response.json({data:[]});await ctx.fetchBuyerResearch('https://api.example/firecrawl/search',{signal:controller.signal});assert.equal(report.tools.find(t=>t.provider==='firecrawl').succeeded,1);assert.equal(report.tools.find(t=>t.provider==='firecrawl').results,0);
 });
 
-test('each retained buyer gets the dedicated Gmail variant search and its own execution receipt',async()=>{
- const c=company(),queries=[];
- await D.runMandatoryBuyerResearch(c,{search:async q=>{queries.push(q);return [];},readPage:async()=>({markdown:'Anna Andersson at Example. Procurement contact.'})});
- const dedicated=queries.find(q=>q.includes('"anna.andersson@gmail.com"'));
- assert.ok(dedicated,'a general public query cannot substitute for the Gmail algorithm');
- assert.ok(dedicated.includes('"Anna Andersson"')&&dedicated.includes('"Example"'));
- for(const row of D.gmailGuessCandidates(c.people[0]))assert.ok(dedicated.includes('"'+row.email+'"'));
- assert.equal(c.people[0].contactResearch.checks.gmail.status,'complete');
- assert.ok(c.people[0].contactResearch.checks.gmail.checkedAt);
- assert.equal(c.people[0].contactResearch.channels.gmail.status,'complete');
- assert.equal(c.people[0].patternFindings?.length||0,0,'generated variants are never saved as found addresses');
-});
-test('a failed dedicated Gmail search cannot inherit successful general public-contact status',async()=>{
- const c=company();
- await D.runMandatoryBuyerResearch(c,{search:async q=>{if(q.includes('"anna.andersson@gmail.com"'))throw Error('Gmail source search timed out');return [];},readPage:async()=>({markdown:'Anna Andersson at Example. Procurement contact.'})});
- assert.equal(c.people[0].contactResearch.channels.gmail.status,'partial');
- assert.match(c.people[0].contactResearch.channels.gmail.reason,/Gmail source search timed out/);
- assert.equal(c.publicResearch.accountability.checkedPeople,0);
- assert.equal(c.publicResearch.accountability.status,'partial');
-});
-test('legacy general-public completion does not prevent the missing Gmail algorithm from running',async()=>{
- const c=company();await D.runMandatoryBuyerResearch(c,{search:async()=>[],readPage:async()=>({markdown:'Example company team'})});
- delete c.people[0].contactResearch.checks.gmail;c.people[0].contactResearch.channels.gmail={status:'complete'};
- const queries=[];await D.runMandatoryBuyerResearch(c,{search:async q=>{queries.push(q);return [];},readPage:async()=>({markdown:'Example company team'})});
- assert.equal(queries.length,3);assert.ok(queries[1].includes('"anna.andersson@gmail.com"'));
+test('no search ever looks for a private Gmail address, and an old saved Gmail receipt changes nothing',async()=>{
+ const c=company(),queries=[],page=async()=>({markdown:'Anna Andersson at Example. Procurement contact.'});
+ await D.runMandatoryBuyerResearch(c,{search:async q=>{queries.push(q);return [];},readPage:page});
+ assert.ok(queries.length>0);assert.ok(queries.every(q=>!/googlemail|anna\.?andersson@gmail/i.test(q)));
+ const person=c.people[0];assert.equal(person.contactResearch.checks.gmail,undefined);assert.equal(person.contactResearch.channels.gmail.status,'not_needed');assert.equal(person.gmailCandidates,undefined);
+ assert.equal(D.buyerResearchCoveragePassed(c),true);
+ person.contactResearch.checks.gmail={status:'partial',queryLog:[]};
+ assert.equal(D.buyerResearchCoveragePassed(c),true,'an unfinished Gmail check from an older search never holds a buyer');
+ const again=[];await D.runMandatoryBuyerResearch(c,{search:async q=>{again.push(q);return [];},readPage:page});assert.deepEqual(again,[]);
 });
 
-test('the Gmail algorithm retains only a published address explicitly linked to the person and company',async()=>{
- for(const owner of ['Anna Andersson','Bob Svensson']){
-  const c=company(),url='https://association.example/contact';
-  await D.runMandatoryBuyerResearch(c,{search:async q=>q.includes('"anna.andersson@gmail.com"')?[{url,description:owner+' at Example: anna.business@gmail.com'}]:[],readPage:async page=>({markdown:page===url?owner+' at Example: anna.business@gmail.com':'Example official company website'})});
-  assert.equal((c.people[0].patternFindings||[]).some(row=>row.email==='anna.business@gmail.com'&&row.url===url),owner==='Anna Andersson');
-  assert.equal(D.validResearchEmail('anna.business@gmail.com',c.domain),false);
- }
+test('a person whose email and phone the company page prints is only looked up on LinkedIn; a gap is still searched',async()=>{
+ const url='https://example.com/kontakt',stamp=new Date().toISOString();
+ const page=lines=>({url,sourceRead:true,extractedAt:stamp,markdown:'# Example contacts\n\n### Anna Andersson\nHead of Procurement\n'+lines.join('\n')});
+ const run=async lines=>{const c={...company(),buyerRoles:['Head of Procurement'],buyerSearchMode:'user_selected_target'},queries=[],row=page(lines);const report=await D.runMandatoryBuyerResearch(c,{rows:[row],readPage:async()=>row,search:async q=>{queries.push(q);return [];}});return {c,queries,report,plan:D.buyerResearchQueryPlan(c,c.people[0])};};
+ const mail='anna.andersson@example.com',phone='Phone: +45 20 12 34 56';
+ const both=await run([mail,phone]);
+ assert.deepEqual(both.queries,both.plan.linkedin);assert.equal(both.report.status,'complete');assert.equal(D.buyerResearchCoveragePassed(both.c),true);
+ assert.equal(both.c.people[0].contactResearch.checks.direct_email.status,'not_needed');assert.match(both.c.people[0].contactResearch.checks.direct_email.reason,/own page/);
+ const saved=D.normalizeDiscoveryState({selectedProspects:[JSON.parse(JSON.stringify(both.c))]}).selectedProspects[0];
+ assert.equal(D.buyerResearchCoveragePassed(saved),true,'the skipped checks stay settled after a reload');
+ delete saved.people[0].publicEmail;delete saved.people[0].publicEmailEvidence;
+ assert.equal(D.buyerResearchCoveragePassed(saved),false,'without the printed address the skipped searches are owed again');
+ const mailOnly=await run([mail]);for(const q of mailOnly.plan.phone)assert.ok(mailOnly.queries.includes(q));for(const q of mailOnly.plan.direct_email)assert.ok(!mailOnly.queries.includes(q));
+ const phoneOnly=await run([phone]);for(const q of phoneOnly.plan.direct_email)assert.ok(phoneOnly.queries.includes(q));for(const q of phoneOnly.plan.phone)assert.ok(!phoneOnly.queries.includes(q));
+ const none=await run([]);for(const key of ['official','public','direct_email','phone','linkedin'])for(const q of none.plan[key])assert.ok(none.queries.includes(q),key);
 });
 
 test('upgrading the Gmail policy preserves the previous tool audit without treating it as a current pass',()=>{
@@ -127,8 +119,8 @@ test('upgrading the Gmail policy preserves the previous tool audit without treat
 });
 test('resume retries only failed queries within a partially completed check',async()=>{
  const c=company();let failedQuery='';const calls=[];
- await D.runMandatoryBuyerResearch(c,{search:async q=>{if(!failedQuery&&q.includes('"anna.andersson@gmail.com"')){failedQuery=q;throw Error('temporary failure');}return [];},readPage:async()=>({markdown:'Example company official team and business information.'})});
- assert.ok(failedQuery);await D.runMandatoryBuyerResearch(c,{search:async q=>{calls.push(q);return [];}});assert.deepEqual(calls,[failedQuery]);assert.equal(c.people[0].contactResearch.checks.gmail.status,'complete');
+ await D.runMandatoryBuyerResearch(c,{search:async q=>{if(!failedQuery&&q===D.buyerDirectEmailQueries(c,c.people[0])[1]){failedQuery=q;throw Error('temporary failure');}return [];},readPage:async()=>({markdown:'Example company official team and business information.'})});
+ assert.ok(failedQuery);await D.runMandatoryBuyerResearch(c,{search:async q=>{calls.push(q);return [];}});assert.deepEqual(calls,[failedQuery]);assert.equal(c.people[0].contactResearch.checks.direct_email.status,'complete');
 });
 test('known identities receive independent grounded cross-checks and save honest per-query receipts',async()=>{
  const c=company();let cross=0;await D.runMandatoryBuyerResearch(c,{search:async()=>[],crossCheck:async person=>{cross++;assert.equal(person.name,'Anna Andersson');return {status:'complete',provider:'gemini',web_search:true,results:[]};},readPage:async()=>({markdown:'Example company official team and business information.'})});

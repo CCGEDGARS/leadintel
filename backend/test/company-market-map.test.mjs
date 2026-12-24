@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
-import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,recheckMarketMap,marketMapSummary,retryWorthy,proofParts,recheckProof,marketMapPage,retryCandidates,restingRefusals,countryDomain} from '../src/company-market-map.js';
+import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,recheckMarketMap,marketMapSummary,retryWorthy,proofParts,recheckProof,marketMapPage,retryCandidates,restingRefusals,keptRegisters,countryDomain} from '../src/company-market-map.js';
 import app from '../src/app.js';
 import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 
@@ -292,4 +292,65 @@ test('a company graded under the list minimum is a checked company with a score,
  const rechecked=await recheckMarketMap(f.env,workspaceId,'Denmark',{limit:5,read:async()=>({text:''}),registry:async()=>({status:'unavailable'}),contains:()=>false,now:()=>'2026-12-24T12:00:00.000Z'});
  assert.ok(!rechecked.some(r=>r.domain==='under.example'),'nothing is re-read for a company whose proof was not kept');
  assert.deepEqual(await retryCandidates(f.env,workspaceId,criteria,{}),[],'and it is not queued as a refused company');
+});
+
+// Owner, 23 Dec 2026: "first all the companies 80/100 then all the others with lower score based on selected triggers".
+// On 24 Dec 2026 no company under the minimum had any saved proof or buying signal, so there was nothing to order by.
+test('under the chosen score, companies with the selected buying signals come first and say why',async t=>{
+ const f=await fixture(t);
+ const under=(name,score,signals)=>({url:`https://${name}.example/`,company:name,status:'rejected',reason:`Reviewed score ${score} is below the required 80.`,at:'2026-12-24T09:00:00Z',
+  ...(signals?{proof:{fit:{quote:name+' builds halls.',url:`https://${name}.example/om`,reason:'Hall builder.'},signals}}:{})});
+ const signal=(id,score,domain)=>({id,name:id,score,quote:'New '+id+' in May.',url:`https://${domain}.example/nyt`,date:'2026-12-01'});
+ await recordMarketMap(f.env,workspaceId,'l1',criteria,state({
+  results:[{domain:'top.example',company:'top',score:90,checkedAt:'2026-12-24T09:00:00Z'},{domain:'kept.example',company:'kept',score:82,checkedAt:'2026-12-24T09:00:00Z',signals:[{id:'hiring',score:90}]},
+   {domain:'older.example',company:'older',score:66,checkedAt:'2026-12-24T09:00:00Z',signalMatches:[{signalId:'hiring',score:30}]}],
+  reviews:[under('plain',79),under('strong',62,[signal('hiring',80,'strong'),signal('other',95,'strong')]),under('weak',70,[signal('hiring',20,'weak')]),under('unasked',75,[signal('other',95,'unasked')])]}));
+ const names=async signals=>(await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:80,signals})).companies.map(c=>c.company);
+ assert.deepEqual(await names(undefined),['top','kept','plain','unasked','weak','older','strong'],'without selected signals the score decides, as before');
+ assert.deepEqual(await names(['hiring']),['top','kept','strong','older','weak','plain','unasked'],'at or above the score nothing moves');
+ assert.deepEqual(await names(["x') OR 1=1 --"]),['top','kept','plain','unasked','weak','older','strong']);
+ const page=await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:80,signals:['hiring']}),by=Object.fromEntries(page.companies.map(c=>[c.company,c]));
+ assert.deepEqual(by.strong.why,{quote:'strong builds halls.',url:'https://strong.example/om',note:'Hall builder.'});
+ assert.equal(by.strong.signal.name,'hiring','the selected signal is shown, not a stronger one nobody asked for');
+ assert.deepEqual([by.strong.proofKept,by.plain.proofKept,by.plain.why],[true,false,undefined]);
+ const r=await app.fetch(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams([['workspace_id',workspaceId],['market_map','Denmark'],['page','0'],['minimum_score','80'],['signal','hiring']]),{headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN}}),f.env,{waitUntil(){}});
+ assert.equal((await r.json()).marketMapPage.companies[2].company,'strong','the route passes the selected signals on');
+});
+
+test('a page left unread because the backup reader had no credits keeps its second try, once',async t=>{
+ const f=await fixture(t),domain='closed-page.example';
+ const refusal=(at,extra={})=>state({reviews:[{url:`https://${domain}/`,company:'Closed Page',status:'needs_evidence',check:'unreadable_page',reason:'The page could not be read.',at,...extra}]});
+ const offered=now=>retryCandidates(f.env,workspaceId,criteria,{now});
+ await recordMarketMap(f.env,workspaceId,'l1',criteria,refusal('2026-12-20T09:00:00.000Z'));
+ assert.deepEqual(await offered('2026-12-21T09:00:00.000Z'),[`https://${domain}/`]);
+ await recordMarketMap(f.env,workspaceId,'l2',criteria,refusal('2026-12-21T09:05:00.000Z',{backupReader:'no_credits'}));
+ assert.deepEqual(await offered('2026-12-22T09:00:00.000Z'),[`https://${domain}/`],'it was not really read, so it is offered again');
+ await recordMarketMap(f.env,workspaceId,'l3',criteria,refusal('2026-12-22T09:05:00.000Z',{backupReader:'no_credits'}));
+ assert.deepEqual(await offered('2026-12-23T09:00:00.000Z'),[],'the second time it rests like any other');
+});
+
+// Lists before 24 Dec 2026 kept three Danish companies twice, each under two web addresses with one register entry.
+test('a company saved under two web addresses is shown and counted once; another company with the same number stays',async t=>{
+ const f=await fixture(t),row=(domain,company,score,registerKey)=>({domain,company,score,checkedAt:'2026-12-22T10:00:00Z',...(registerKey?{registerKey}:{})});
+ await recordMarketMap(f.env,workspaceId,'l1',criteria,state({seen:['https://seen.example/'],results:[row('firm.example','Firm',88,'DK-CVR:1'),row('firm-second.example','Firm',84,'DK-CVR:1'),row('sister.example','Sister',82,'DK-CVR:1'),row('one.example','Same Name',81),row('two.example','Same Name',80)]}));
+ const page=await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:80});
+ assert.deepEqual(page.companies.map(c=>c.domain),['firm.example','sister.example','one.example','two.example']);
+ assert.deepEqual(page.totals,{atOrAbove:4,below:0,retry:0,refused:0,unchecked:1});
+});
+
+test('a company kept without its register entry gets it once from its own saved proof',async t=>{
+ const f=await fixture(t),list=insertList(f,criteria,state({results:['own','parent','none'].map((n,i)=>({domain:n+'.example',company:n,score:90-i,checkedAt:'2026-12-23T10:00:00Z'}))}),'2026-12-23T10:00:00Z');
+ const proof=(domain,value)=>f.DB.raw.prepare('INSERT INTO company_list_evidence(workspace_id,list_id,domain,evidence_id,result_json) VALUES(?,?,?,?,?)').run(workspaceId,list,domain,'e-'+domain,JSON.stringify({checkedAt:'2026-12-23T10:00:00Z',...value}));
+ proof('own.example',{register:{status:'found',registry:'DK-CVR',id:'1',ownerConfirmed:true}});
+ proof('parent.example',{register:{status:'found',registry:'DK-CVR',id:'2',ownerConfirmed:false}});
+ await backfillMarketMap(f.env,workspaceId);
+ const register=domain=>JSON.parse(f.DB.raw.prepare('SELECT row_json FROM company_market_map WHERE domain=?').get(domain).row_json).register;
+ assert.deepEqual(['own.example','parent.example','none.example'].map(register),['DK-CVR:1',undefined,undefined]);
+ assert.deepEqual(await keptRegisters(f.env,workspaceId,criteria),['DK-CVR:1']);
+ // A map that was filled before this step existed gets it on the next call, and only once.
+ f.DB.raw.prepare("UPDATE company_market_map SET row_json=json_remove(row_json,'$.register')").run();
+ f.DB.raw.prepare("UPDATE company_market_map SET row_json=json_set(row_json,'$.v',4) WHERE json_extract(row_json,'$.v') IS NOT NULL").run();
+ assert.equal((await backfillMarketMap(f.env,workspaceId)).skipped,true);assert.equal(register('own.example'),'DK-CVR:1');
+ f.DB.raw.prepare("UPDATE company_market_map SET row_json=json_remove(row_json,'$.register')").run();
+ await backfillMarketMap(f.env,workspaceId);assert.equal(register('own.example'),undefined);
 });

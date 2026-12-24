@@ -18,10 +18,9 @@ test('a plural representative label lists every managing director',()=>{
 test('academic prefixes are dropped and a label on its own line takes the next line',()=>{
   assert.deepEqual(inventory('example.de','https://example.de/impressum','Geschäftsführer:\nDipl.-Ing. Max Mustermann'),[['Max Mustermann','Geschäftsführer']]);
 });
-test('only on the legal notice, only full personal names, never a company or a bare represented-by name',()=>{
+test('only on the legal notice, only full personal names, never a company',()=>{
   assert.deepEqual(inventory('example.de','https://example.de/kontakt','Vertretungsberechtigte Geschäftsführer: Ludger Gerlemann, Anna Gerlemann'),[]);
   assert.deepEqual(inventory('example.de','https://example.de/impressum','Vertreten durch: Muster Verwaltungs GmbH, Geschäftsführer'),[]);
-  assert.deepEqual(inventory('example.de','https://example.de/impressum','Vertreten durch:\nMax Mustermann'),[]);
   assert.deepEqual(inventory('example.de','https://example.de/impressum','Geschäftsführer: Max Mustermann, Vertrieb Nord'),[]);
 });
 test('the role of an imprint representative is supported by the same page',()=>{
@@ -75,3 +74,51 @@ for(const [label,homeMarkdown] of [['linked from the footer','# ISTA\n[Kontakt](
     assert.ok(events.includes(home+'impressum'),JSON.stringify(events));
     assert.deepEqual(c.buyerDiscovery.officialContactInventory.contacts.map(p=>[p.name,p.title]),[['Max Mustermann','Geschäftsführer']]);
   });
+// 40 German contractors nobody had tuned for, read 24 Dec 2026: 13 firms had no person read although 12 legal notices
+// name one. All names here are invented; the layouts are the pages'.
+const notice=(markdown,company='Muster Stahlbau GmbH',domain='muster-stahlbau.de')=>D.officialCompanyContactInventory([read('https://'+domain+'/impressum',markdown)],{company,domain,market:'Germany'}).contacts.map(c=>[c.name,c.title]);
+const rep=name=>[name,'Gesetzliche Vertretung'],md=name=>[name,'Geschäftsführer'];
+test('a bare represented-by line names the legal representative, and claims no other role',()=>{
+  assert.deepEqual(notice('**Vertreten durch:**\nMax Beispiel\n## Kontakt'),[rep('Max Beispiel')]);
+  assert.deepEqual(notice('**Vertreten durch:**\nMax Beispiel, Jan-Ole Fixture, Eva Probe'),['Max Beispiel','Jan-Ole Fixture','Eva Probe'].map(rep));
+  assert.deepEqual(notice('**Vertreten durch:**\nMuster GmbH, Kaufbeuren\nDiese vertreten durch:\nMax Leo Beispiel'),[rep('Max Leo Beispiel')]);
+  assert.deepEqual(notice('Vertretungsberechtigte/r: Max Beispiel, Eva Probe\nTelefon: 0123'),['Max Beispiel','Eva Probe'].map(rep));
+  assert.deepEqual(notice('**vertreten durch** Dipl.-Ing. Max Beispiel\nDipl.-Ing. Eva Probe\n**Redaktionell verantwortlich** Jan Fixture'),['Max Beispiel','Eva Probe'].map(rep));
+  assert.deepEqual(notice('**Vertreten durch:**\nDipl.-Ing., Dipl.-Wi.-Ing. Max Beispiel\nEva Probe\n## Kontakt'),['Max Beispiel','Eva Probe'].map(rep));
+});
+test('a street, a place, a law office or a company under the label is nobody',()=>{
+  assert.deepEqual(notice('Vertreten durch:\nMax Beispiel\nBad Musterstadt\nMusterweg 3'),[rep('Max Beispiel')]);
+  for(const text of ['Muster Verwaltungs GmbH','Kanzlei Beispiel','Rechtsanwalt Beispiel','die Geschäftsleitung'])assert.deepEqual(notice('Vertreten durch:\n'+text),[],text);
+});
+test('degrees, separators and wordings around the managing directors',()=>{
+  assert.deepEqual(notice('Geschäftsführung: Dipl. Ing. Max Leo Beispiel\nTelefon: 0123'),[md('Max Leo Beispiel')]);
+  assert.deepEqual(notice('Geschäftsführer:\nDipl.-Ing. Max Beispiel, M.Sc. Eva Probe'),['Max Beispiel','Eva Probe'].map(md));
+  assert.deepEqual(notice('**Geschäftsführung**\nDipl.-Ing. (TUM) Max Beispiel\nM.Eng. Eva Probe\nAlle Rechte vorbehalten.'),['Max Beispiel','Eva Probe'].map(md));
+  assert.deepEqual(notice('**Vertreten durch die Geschäftsführer:**\nMax Beispiel \\| Eva Beispiel \\|Jan Beispiel'),['Max Beispiel','Eva Beispiel','Jan Beispiel'].map(md));
+  assert.deepEqual(notice('**Diese vertreten durch die Geschäftsführer:**\nMax Beispiel, Eva Probe'),['Max Beispiel','Eva Probe'].map(md));
+  assert.deepEqual(notice('**Vertreten durch:**\nDie Geschäftsführer Max Beispiel und Eva Probe'),['Max Beispiel','Eva Probe'].map(md));
+  assert.deepEqual(notice('**Vorstand**\nDipl.-Betriebswirt Max Beispiel (Vorsitzender)\nDipl.-Ing. Eva Probe\nAufsichtsrat'),[['Max Beispiel','Vorstand'],['Eva Probe','Vorstand']]);
+});
+test('a group notice gives nobody of a sister company',()=>{
+  assert.deepEqual(notice('**Muster Stahlbau GmbH**\nGeschäftsführer: Max Beispiel, Eva Probe.\n**TM Tiefbau Fixtureland GmbH**\nGeschäftsführer: Max Beispiel, Jan Fixture'),['Max Beispiel','Eva Probe'].map(md));
+  // The general partner of a GmbH & Co. KG is no sister, and a brand the address does not show hides nobody.
+  assert.deepEqual(notice('**Muster Stahlbau GmbH & Co. KG**\n**Vertreten durch:**\nBeispiel & Probe Verwaltungs GmbH\nvertreten durch die Geschäftsführer: Max Beispiel'),[md('Max Beispiel')]);
+  assert.deepEqual(notice('**Beispiel & Probe GmbH**\nGeschäftsführer: Max Beispiel','Beispiel und Probe','bpbau.de'),[md('Max Beispiel')]);
+});
+test('the representative label supports the role, leads the company, and gives way to a printed job title',()=>{
+  const url='https://muster-stahlbau.de/impressum',c={company:'Muster Stahlbau GmbH',domain:'muster-stahlbau.de',market:'Germany'},body='**Vertreten durch:**\nMax Beispiel\n## Kontakt';
+  assert.equal(D.matchBuyerRoleEvidence({name:'Max Beispiel',publicName:'Max Beispiel',title:'Gesetzliche Vertretung',organization:c.company},[read(url,body)],c,{complete:true}).roleReview?.status,'supported');
+  assert.ok(D.managementTitle('Gesetzliche Vertretung'));
+  const row=(id,name,title,page)=>({id,name,publicName:name,title,organization:c.company,publicNameUrl:'https://muster-stahlbau.de/'+page,identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff'});
+  const card=row('a','Dipl.-Ing. Max Beispiel','Projektleiter','team'),legal=row('b','Max Beispiel','Gesetzliche Vertretung','impressum');
+  for(const order of [[card,legal],[legal,card]])assert.deepEqual(D.mergeBuyerPool([],order,{decisionMakers:['Managing Director']}).map(p=>p.title),['Projektleiter']);
+});
+test('page parts that stood where names stand are nobody',()=>{
+  for(const name of ['Friedrich Logo','Anfrage Anrede','Büro Berlin','Zum Kontakformular','Allgemeine Hinweise','Schlüsselfertiges Bauen'])assert.equal(D.isNonPersonBuyerHeading?.(name)??!D.hasFullBuyerName(name),true,name);
+});
+test('linked leader and contact-person pages are opened, a careers or product page is not',async()=>{
+  const home='https://www.muster-stahlbau.de/',links={'Ansprechpartner':'ansprechpartner/','Ihre Ansprechpartner*innen':'kontakt/ihre-ansprechpartner-innen/','Geschäftsführung':'unternehmen/ueber-uns/geschaeftsfuehrung','Mitarbeiter':'firma/wir-sind.html','Karriere':'karriere/','Mitarbeiter gesucht':'mitarbeiter-gesucht/','Hallenbau':'hallenbau/'},seen=[];
+  await D.runOfficialContactResearch({company:'Muster Stahlbau GmbH',domain:'muster-stahlbau.de',website:home,market:'Germany',people:[]},{peopleFirst:true,search:async()=>[],readPage:async url=>{seen.push(url.replace(home,''));return {url,markdown:url===home?Object.entries(links).map(([label,path])=>'['+label+']('+home+path+')').join('\n'):'# Seite\nText'};}});
+  for(const label of ['Ansprechpartner','Ihre Ansprechpartner*innen','Geschäftsführung','Mitarbeiter'])assert.ok(seen.includes(links[label]),label+' '+seen);
+  for(const label of ['Karriere','Mitarbeiter gesucht','Hallenbau'])assert.ok(!seen.includes(links[label]),label+' '+seen);
+});

@@ -13,10 +13,11 @@ const rowsWithSource=(rows,provider)=>{const values=rows.map(row=>({...row,buyer
 // The short description keeps the length of an ordinary search snippet (readers check it for former/supplier
 // wording near the company); the whole extract is the row's page text.
 const perplexityRows=results=>results.filter(row=>/^https?:\/\//i.test(String(row?.url||''))).map(row=>{const text=String(row.snippet||'');return {url:row.url,title:String(row.title||''),description:text.slice(0,300),markdown:text,...(row.date?{publishedDate:row.date}:{}),...(row.last_updated?{lastUpdated:row.last_updated}:{}),evidenceKind:'search_excerpt'};});
-export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},observe=()=>{},credential=requireWorkspaceServiceCredential,perplexityCredential=requireWorkspaceServiceCredential,grounded=searchWorkspaceWeb,fetchImpl=fetch,signal,scrapeResults=true,primaryTimeoutMs=25000,purpose='buyer_research',meter,beforeGrounded,afterGrounded,preferGrounded=false}={}){
+export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},observe=()=>{},credential=requireWorkspaceServiceCredential,perplexityCredential=requireWorkspaceServiceCredential,grounded=searchWorkspaceWeb,fetchImpl=fetch,signal,scrapeResults=true,primaryTimeoutMs=25000,purpose='buyer_research',meter,beforeGrounded,afterGrounded,preferGrounded=false,countryOf=()=>undefined}={}){
  let unavailable=false,connection,perplexityUnavailable=false,perplexity;
  return async function search(query,{limit=8,diversify=false,signal:requestSignal,websiteLookup=false}={}){
   const querySignal=requestSignal&&signal?AbortSignal.any([signal,requestSignal]):requestSignal||signal,check=async()=>{if(querySignal?.aborted)throw querySignal.reason||Error('Public source search canceled');await guard();};
+  const place=countryOf(query);   // {code,name} of the country the search is about; nothing is sent when it is not known
   await check();let empty=false,primaryRows=[],primaryProvider='firecrawl',perplexityEmpty=false;
   // Answers with rows to return at once, or nothing when the search goes on (rows kept for a diversified merge, an
   // empty answer, a failure, or no key).
@@ -28,7 +29,7 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
    let httpStatus;
    try{
     const timeout=Math.min(10000,Math.max(1000,primaryTimeoutMs));
-    const response=await requestPerplexitySearch(env,workspaceId,{credential:perplexity,query,maxResults:Math.min(limit,PERPLEXITY_MAX_RESULTS),signal:querySignal?AbortSignal.any([querySignal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout),fetchImpl,purpose});
+    const response=await requestPerplexitySearch(env,workspaceId,{credential:perplexity,query,maxResults:Math.min(limit,PERPLEXITY_MAX_RESULTS),...(place?{country:place.code}:{}),signal:querySignal?AbortSignal.any([querySignal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout),fetchImpl,purpose});
     await check();
     // A rejected or exhausted key is not asked again by this search owner; other failures fall back per query.
     if(!response.ok){httpStatus=response.status;if([401,402,403].includes(response.status))perplexityUnavailable=true;throw Error(`Perplexity search HTTP ${response.status}`);}
@@ -83,7 +84,7 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
    await check();
    if(connection)try{
     const timeout=Math.min(diversify?12000:25000,Math.max(1000,primaryTimeoutMs));
-    const response=await requestFirecrawl(env,workspaceId,'search',{credential:connection,payload:{query,limit,...(scrapeResults?{scrapeOptions:{formats:['markdown']}}:{})},signal:querySignal?AbortSignal.any([querySignal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout),fetchImpl,purpose,meter});
+    const response=await requestFirecrawl(env,workspaceId,'search',{credential:connection,payload:{query,limit,...(place?{country:place.code,location:place.name}:{}),...(scrapeResults?{scrapeOptions:{formats:['markdown']}}:{})},signal:querySignal?AbortSignal.any([querySignal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout),fetchImpl,purpose,meter});
     await check();
     if(!response.ok){if([401,402,403,409,429].includes(response.status))unavailable=true;throw Error(`Public search HTTP ${response.status}`);}
     const payload=await response.json(),rows=Array.isArray(payload.data)?payload.data:payload.data?.web||payload.web;

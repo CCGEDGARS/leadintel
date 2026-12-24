@@ -28,6 +28,7 @@ import {runApprovedWorkflows} from './approved-workflow-runner.js';
 import core from './index.js';
 import {recordPlatformError} from './owner-errors.js';
 import {runProductionWatch} from './production-watch.js';
+import {runPageReaderChecks} from './page-reader-check.js';
 import {allowedOrigin,corsHeaders} from './security.js';
 import {handleAiRoute} from './ai-routes.js';
 import {handleServiceIntegrationRoute,withWorkspaceServiceCredentials} from './service-integrations.js';
@@ -75,7 +76,7 @@ async function runBuyerResearchLanes(jobs,env,now){
   if(failed&&settled.every(lane=>lane.status==='rejected'))throw failed.reason;
   return settled.flatMap(lane=>lane.status==='fulfilled'?lane.value||[]:[{status:'failed'}]);
 }
-const scheduledJobs={pruneSupersededBuyerTasks,purgeCleanupArchive,runBuyerPhoneFallbacks,runResearchTasks,runCompanyListJobs,runMonitoringDeliveries,pollMonitoringReplies,runCopilotResearchJobs,runBuyerResearchJobs,runWebsiteContactJobs,reconcileStorageObjects,runWritingReferenceJobs,runWorkspaceSkillJobs,runCompanyMaterialJobs,runLanguagePackJobs,runSavedFlows,runApprovedWorkflows,pollConversations,enrollConversationWorkflows,runConversationPlans,pollOutreachReplies,runOutreachAutomation,runDueMarketMonitoring,runDueSourceHealthChecks,runTestFollowups,runProductionWatch};
+const scheduledJobs={pruneSupersededBuyerTasks,purgeCleanupArchive,runBuyerPhoneFallbacks,runResearchTasks,runCompanyListJobs,runMonitoringDeliveries,pollMonitoringReplies,runCopilotResearchJobs,runBuyerResearchJobs,runWebsiteContactJobs,reconcileStorageObjects,runWritingReferenceJobs,runWorkspaceSkillJobs,runCompanyMaterialJobs,runLanguagePackJobs,runSavedFlows,runApprovedWorkflows,pollConversations,enrollConversationWorkflows,runConversationPlans,pollOutreachReplies,runOutreachAutomation,runDueMarketMonitoring,runDueSourceHealthChecks,runTestFollowups,runProductionWatch,runPageReaderChecks};
 
 export default {
   async fetch(request,env,ctx){
@@ -173,6 +174,7 @@ export default {
       ...(jobs.pruneSupersededBuyerTasks?[observed('buyer_task_retention',()=>jobs.pruneSupersededBuyerTasks(env))]:[]),
       ...(jobs.purgeCleanupArchive?[observed('workspace_cleanup_archive',()=>jobs.purgeCleanupArchive(env))]:[]),
       ...(jobs.runProductionWatch?[observed('production_watch',()=>jobs.runProductionWatch(env,{now:now.getTime()}))]:[]),
+      ...(jobs.runPageReaderChecks?[observed('page_readers',()=>jobs.runPageReaderChecks(env,{now:now.getTime()}))]:[]),
       Promise.allSettled([monitoringCycle,outreachCycle]).then(()=>jobs.pollMonitoringReplies?observed('monitoring_replies',()=>jobs.pollMonitoringReplies(env,{now})):null).then(()=>jobs.runMonitoringDeliveries?observed('monitoring_delivery',()=>jobs.runMonitoringDeliveries(env,{now})):null)
     ]));
   }

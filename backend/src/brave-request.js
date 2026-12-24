@@ -1,3 +1,4 @@
+import {marketsNamed} from './search-places.js';
 import {sha256} from './security.js';
 
 // Brave Search API transport: a second, independent search index for company discovery (owner decision,
@@ -24,6 +25,14 @@ export function braveCountry(name){
   for(const a of letters)for(const b of letters){let label;try{if(Intl.getCanonicalLocales('und-'+a+b)[0]==='und-'+a+b)label=names.of(a+b);}catch{}if(label&&label!==a+b&&!regions.has(label.toLowerCase()))regions.set(label.toLowerCase(),a+b);}
  }
  return regions.get(wanted)||'';
+}
+// The one country a company search is about: the list's only market, or the only one of its markets the query names.
+// Firecrawl's search assumes the United States when no country is sent (its API reference, read 24 Dec 2026), so a
+// German list got American and Austrian pages for German trade words. Undefined when the country is not clear.
+export function listSearchCountry(markets=[],query=''){
+ const named=markets.length===1?markets:marketsNamed(query,markets);
+ const code=named.length===1?braveCountry(named[0]):'';
+ return code?{code,name:String(named[0])}:undefined;
 }
 async function receipt(env,workspaceId,value){
  try{await env.DB.prepare('INSERT INTO audit_events(id,workspace_id,event_type,entity_type,entity_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?)').bind(value.id,workspaceId,BRAVE_RECEIPT_EVENT,'provider_usage','brave',JSON.stringify(value),value.at).run();}
