@@ -1042,7 +1042,10 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const out={company:clean(raw.company,180),website:M.url(raw.website)||'',identity:proofPart(raw.identity),location:raw.location&&typeof raw.location==='object'?{market:clean(raw.location.market,60),label:clean(raw.location.label,80),...proofPart(raw.location)}:undefined,commercialFit:raw.commercialFit&&typeof raw.commercialFit==='object'?{status:clean(raw.commercialFit.status,30),...proofPart(raw.commercialFit)}:undefined,...(matches.length?{matches}:{})};
    return JSON.stringify(out).length<=2400?out:{company:out.company,website:out.website,identity:out.identity};
   };
-  const recordGap=(task,reason,status='needs_evidence',check='',answer='',raw=null,proof=null)=>{if(scoutEnabled)scoutGap(s,task,status,check);const kept=check&&raw?claimed(raw):null;if(kept){let n=0;for(let i=s.reviews.length-1;i>=0;i--)if(s.reviews[i].claimed&&++n>=60)delete s.reviews[i].claimed;}s.reviews.push({...(kept?{claimed:kept}:{}),url:task.url,company:clean(task.candidate?.company||task.assessedCompany,180),...(!task.candidate&&task.assessedCompany?{stage:'assessment'}:{}),status,reason:clean(reason,700),...(check?{check:clean(check,60)}:{}),...(answer?{answer:clean(answer,120)}:{}),...(proof?{proof}:{}),at:new Date().toISOString()});s.reviews=s.reviews.slice(-500);s.lastGaps=clean(reason,700);};
+  // The small model's score stays beside the reviewer's decision, so that saved lists can show how low a first score
+  // never passes, before any such company is kept from the strong model.
+  const firstScore=task=>Number.isFinite(task.candidate?.score)?{firstScore:task.candidate.score}:{};
+  const recordGap=(task,reason,status='needs_evidence',check='',answer='',raw=null,proof=null)=>{if(scoutEnabled)scoutGap(s,task,status,check);const kept=check&&raw?claimed(raw):null;if(kept){let n=0;for(let i=s.reviews.length-1;i>=0;i--)if(s.reviews[i].claimed&&++n>=60)delete s.reviews[i].claimed;}s.reviews.push({...(kept?{claimed:kept}:{}),url:task.url,company:clean(task.candidate?.company||task.assessedCompany,180),...(!task.candidate&&task.assessedCompany?{stage:'assessment'}:{}),status,reason:clean(reason,700),...(check?{check:clean(check,60)}:{}),...(answer?{answer:clean(answer,120)}:{}),...(proof?{proof}:{}),...firstScore(task),at:new Date().toISOString()});s.reviews=s.reviews.slice(-500);s.lastGaps=clean(reason,700);};
   const followup=(task,raw,pages)=>{
    if((task.depth||0)>=3)return false;
    const allowed=new Set(pages.flatMap(p=>[...(p.links||[]),...(p.text.match(/https?:\/\/[^\s<>"\]\)]+/g)||[])]).map(M.url).filter(Boolean));
@@ -1257,6 +1260,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    task.eventRecheck=true;
    recordGap(task,'Optional event treated as mandatory. Rechecking the profile grade once.','needs_evidence','optional_event_grade',
     review.gaps?.[0]||(Array.isArray(review.profileStrengths)&&review.profileStrengths.find(g=>missingEvent(g?.reason))?.reason)||review.reason);
+   if(Number.isFinite(result?.score))s.reviews.at(-1).reviewScore=result.score;
    return true;
   };
   // Denmark runs 3 to 5 (23 Dec 2026): a search hit deep inside a company's site (.../lagerhaller) could not be read,
@@ -1442,7 +1446,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       save();return;
      }
      if(result){
-      result.audit={...(scoutEnabled?{readingTranslations:scoutReadingTranslations(result,review,pages)}:{}),reads:pages.map(p=>({url:p.url,readAt:p.readAt,operationId:p.receipt?.id,providers:p.receipt?.providers||[]})),assessment:task.assessment,review:{...lane.last}};
+      result.audit={...(scoutEnabled?{readingTranslations:scoutReadingTranslations(result,review,pages)}:{}),reads:pages.map(p=>({url:p.url,readAt:p.readAt,operationId:p.receipt?.id,providers:p.receipt?.providers||[]})),assessment:task.assessment,...firstScore(task),review:{...lane.last}};
       // Kept and written in one turn of the writer. Another lane may have completed the list while this review ran:
       // nothing beyond the requested number is kept.
       await commit(()=>{
@@ -1718,7 +1722,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
         await checkpoint();continue;
        }
        if(result){
-        result.audit={...(scoutEnabled?{readingTranslations:scoutReadingTranslations(result,review,pages)}:{}),reads:pages.map(p=>({url:p.url,readAt:p.readAt,operationId:p.receipt?.id,providers:p.receipt?.providers||[]})),assessment:task.assessment,review:{...lastOperation}};
+        result.audit={...(scoutEnabled?{readingTranslations:scoutReadingTranslations(result,review,pages)}:{}),reads:pages.map(p=>({url:p.url,readAt:p.readAt,operationId:p.receipt?.id,providers:p.receipt?.providers||[]})),assessment:task.assessment,...firstScore(task),review:{...lastOperation}};
         for(const prior of s.reviews)if(prior.status==='needs_evidence'&&M.domain(prior.url)===result.domain)prior.status='resolved';
         if(retain(result,task)!==false)finishTask(task);
        }else{if(review.decision!=='reject')followup(task,review,pages);finishTask(task,(review.gaps||[]).map(g=>clean(g)).join(' · ')||clean(review.reason)||'Required evidence review did not pass.',review.decision==='reject'?'rejected':'needs_evidence');}

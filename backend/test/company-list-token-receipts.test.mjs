@@ -206,6 +206,7 @@ test('the company checks of a list mark the customer brief as shared, and the re
  assert.deepEqual(review,{calls:reviews,input:3000*reviews,output:150*reviews,cacheRead:reused*reviews});
  const receipt=state.receipts.find(r=>r.operation==='evidence_review');
  assert.equal(receipt.input,3000);assert.equal(receipt.cacheRead,reused);
+ assert.ok(Number.isFinite(state.results[0].audit.firstScore),'the small model score stays with the kept company');
 });
 
 test('an answer with a remark around it is read from the small model, without a second paid call',async t=>{
