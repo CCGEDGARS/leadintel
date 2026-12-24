@@ -29,6 +29,24 @@ test('a new list knows which earlier searches gave proven companies and which ga
  assert.equal((await priorListKnowledge(f.env,workspaceId,{...criteria,markets:['Norway']})).searchMemory,undefined);
 });
 
+// The four lists after the market map (24 Dec 2026) began with leftovers, had no first-round shares and so left the
+// planner nothing, though each had written down what every search gave.
+test('a list that began with leftovers teaches the next plan what each of its searches gave',async t=>{
+ const f=await buyerJobsFixture(t);
+ const searchYield=[
+  {source:'public_contracts',query:'Winners of public contracts',found:40,unseen:20,kept:4},
+  {query:'industrihal stålmontage hovedentreprenør Aarhus',found:10,unseen:8,kept:3},
+  {query:'maskinbygger montageservice Fyn',found:10,unseen:8,kept:0},
+  {query:'smedefirma Vejle',found:10,unseen:1,kept:0},
+  {query:'largest Construction of buildings companies in Denmark list by number of employees',found:10,unseen:9,kept:0}
+ ];
+ insert(f,'leftovers',criteria,{results:[{domain:'a.example'}],queryIndex:4,searchYield},'2026-12-24T18:00:00Z');
+ insert(f,'filled',{...criteria,count:1},{results:[{domain:'b.example'}],queryIndex:1,searchYield:[{query:'halbyggeri Odense',found:10,unseen:7,kept:0}]},'2026-12-24T17:00:00Z');
+ const {searchMemory}=await priorListKnowledge(f.env,workspaceId,criteria);
+ assert.deepEqual(searchMemory.gave,[{query:'industrihal stålmontage hovedentreprenør Aarhus',companies:3}],'the winners of public contracts are not a search the planner can write');
+ assert.deepEqual(searchMemory.none,['maskinbygger montageservice Fyn'],'no zero from one unseen site, the list\'s own searches or a list that filled up');
+});
+
 const noop=async()=>{};
 test('a Scout list shows its planner the earlier searches and never runs again one that gave none',async t=>{
  const f=await buyerJobsFixture(t),base=profileServices({count:6}),searches=[],plans=[];
