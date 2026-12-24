@@ -7,7 +7,7 @@ import {loadConfirmationLevel} from './contact-confirmation-policy.js';
 import {sha256,cookieValue} from './security.js';
 import {importAesKey,encryptSecret,decryptSecret} from './oauth.js';
 import {APOLLO_PEOPLE_SEARCH_URL,normalizeDomain as normalizeApolloDomain} from './enrichment.js';
-import {fetchWithScrapling,scraplingConfigured} from './scrapling.js';
+import {fetchWithScrapling,scraplingConfigured,wakeScrapling} from './scrapling.js';
 import {creditFailure,recordProviderCredit,providerCreditIssue,verifiedCreditBalance} from './provider-credit-health.js';
 import {parseRetryAfterMs,recordFirecrawlRateLimit} from './firecrawl-rate-gate.js';
 
@@ -248,7 +248,23 @@ async function boundedPageBytes(response,signal,limit=MAX_DIRECT_PAGE_BYTES){
   try{for(;;){signal?.throwIfAborted();const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>limit)throw new Error('Website page is too large to read safely');chunks.push(value);}signal?.throwIfAborted();const data=new Uint8Array(bytes);let offset=0;for(const chunk of chunks){data.set(chunk,offset);offset+=chunk.byteLength;}return data;}
   catch(cause){await reader.cancel().catch(()=>{});throw cause;}finally{reader.releaseLock();}
 }
-async function boundedPageText(response,signal){return new TextDecoder().decode(await boundedPageBytes(response,signal));}
+// A page's bytes become text in the encoding the page was written in. Every page used to be decoded as UTF-8, so a
+// page in an older encoding lost each letter outside ASCII: https://vilstrup-smedje.dk/ (windows-1252, 24 Dec 2026)
+// reached the readers as "h\uFFFDj kvalitet" for "høj kvalitet", and no name, title or quote with æ, ø, å, ä, ö, ü or ß
+// from such a page could match the page word for word. Bytes that are valid UTF-8 stay UTF-8 whatever the page
+// declares, so no page that read correctly before changes. Only bytes that are not valid UTF-8 are decoded in the
+// encoding named by the Content-Type header, else by the page's own meta tag, else windows-1252.
+export function decodePageBytes(bytes,contentType=''){
+  try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{}
+  const head=new TextDecoder('windows-1252').decode(bytes.subarray(0,2048));
+  const declared=[String(contentType).match(/charset\s*=\s*["']?([\w.:-]+)/i)?.[1],head.match(/<meta\b[^>]*\bcharset\s*=\s*["']?\s*([\w.:-]+)/i)?.[1]];
+  for(const label of declared){
+    if(!label||/^utf-?8$/i.test(label))continue;
+    try{return new TextDecoder(label).decode(bytes);}catch{}
+  }
+  return new TextDecoder('windows-1252').decode(bytes);
+}
+async function boundedPageText(response,signal){return decodePageBytes(await boundedPageBytes(response,signal),response.headers.get('content-type')||'');}
 async function publicPdfText(response,url,signal,contactDocument){
   const limit=contactDocument?12_000_000:MAX_DIRECT_PAGE_BYTES;
   const declared=Number(response.headers.get('content-length')||0);if(declared>limit)throw Error('Website page is too large to read safely');
@@ -386,6 +402,8 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
   // left Firecrawl 4-7 of 18 seconds; it was cut off and still charged, while the fallback answers in a few seconds).
   // The fallback returns a PDF's bytes, not its text, so for an address that names a PDF it is not asked and nothing is held back.
   const hasScrapling=scraplingConfigured(env),fallback=hasScrapling&&!pdfAddress(url),reserve=fallback?Math.min(6000,Math.floor(totalBudget/3)):0;
+  // The first page read of a piece of research starts the sleeping fallback service; nothing waits for it.
+  wakeScrapling(env);
   const researchTrace=[],unused=provider=>researchTrace.push({provider,operation:'extract',status:'skipped',results:0,reason:'Earlier extractor succeeded'});
   const check=()=>{if(pageSignal.aborted||remaining()<=0){const timedOut=pageSignal.reason?.name==='TimeoutError'||remaining()<=0;throw Object.assign(new Error(timedOut?'Public extraction deadline exceeded':'Public extraction canceled'),{status:timedOut?504:499,researchTrace});}};
   const challenged=page=>scoutRestrictedText(page?.markdown||page?.content)||scoutRestrictedText(page?.metadata?.title);

@@ -4,6 +4,11 @@ import {DatabaseSync} from 'node:sqlite';
 import {importAesKey,encryptSecret} from '../src/oauth.js';
 import {readPublicBuyerPage} from '../src/service-integrations.js';
 import {fetchWithScrapling} from '../src/scrapling.js';
+// These tests count the requests one page read makes. The wake-up call to the fallback service has its own test
+// (scrapling-wake.test.mjs) and is marked as just made here, so it adds no request to the counts.
+import {beforeEach as beforeEachPageRead} from 'node:test';
+import {resetScraplingWake as markScraplingAwake} from '../src/scrapling.js';
+beforeEachPageRead(()=>markScraplingAwake(Date.now()));
 
 // The Scrapling service fetches a file over plain HTTP and returns whatever text it can pull out of the bytes.
 // For a PDF that is the file itself decoded as text. On 22 Nov 2026 production saved six such "pages"

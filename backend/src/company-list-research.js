@@ -21,6 +21,7 @@ import {scoutPublisher,scoutPublicCapture,scoutPrimaryPlan,scoutRecoveryQuery,ra
 import {scoutReadingTranslations,scoutProductionConflict,scoutPublisherClaims,scoutPublicationTitle} from './scout-company-evidence.js';
 import {namedCompanyExclusion} from './company-list-named-exclusions.js';
 import {creditFailure} from './provider-credit-health.js';
+import {recordPlatformError} from './owner-errors.js';
 import {lookupCompanyFacts,discoverRegisterCompanies,registryMarket} from './company-registry.js';
 
 const M=globalThis.LeadIntelCompanyLists;
@@ -590,7 +591,18 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       return {...page,researchTrace:[...(error.researchTrace||[]),...(page?.researchTrace||[])]};
      }catch(cause){
       // Missing funds or a broken key stop the list like any ordinary read (Codex P2 on #1387); an unreadable page does not.
-      if(cause?.code==='CREDIT_LIMIT'||signal?.aborted||['funds','connection'].includes(classify(cause,[],'page_read').code))throw cause;
+      // One exception: the only provider short of credits is Firecrawl, the paid backup reader of a Scout list. Its plan
+      // ends on 3 Jan 2027; from then every site that is down for all readers (two to eight per Danish list) would stop
+      // the whole list as "missing funds". The page is saved as unreadable with its real cause and the list goes on;
+      // the list counts how often the backup reader had no credits.
+      const stop=classify(cause,[],'page_read').code,backupEmpty=stop==='funds'&&backupReaderOutOfCredits(cause);
+      if(cause?.code==='CREDIT_LIMIT'||signal?.aborted||(['funds','connection'].includes(stop)&&!backupEmpty))throw cause;
+      if(backupEmpty){
+       s.backupReaderNoCredits=(s.backupReaderNoCredits||0)+1;
+       // One line per list for the owner, not one per page.
+       if(s.backupReaderNoCredits===1)await recordPlatformError(env,{workspaceId:row.workspace_id,source:'scheduler',category:'provider_quota',errorCode:'backup_reader_no_credits',
+        message:'Company list '+row.id+': the paid backup page reader (Firecrawl) has no credits. Pages that Scout\'s own readers cannot open are saved as unreadable and the list goes on.'});
+      }
       count(cause?.researchTrace);
       error.researchTrace=[...(error.researchTrace||[]),...(cause?.researchTrace||[])];
      }
@@ -612,6 +624,10 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    !trace.some(t=>t?.httpStatus>=400&&t?.httpStatus<500)&&trace.some(t=>t?.httpStatus>=520&&t?.httpStatus<=530||t?.failureKind==='network');
   const wwwHost=url=>{try{const u=new URL(url);if(/^www\./i.test(u.hostname)||u.hostname.split('.').length!==2)return '';u.hostname='www.'+u.hostname;return u.href;}catch{return '';}};
   const pageText=raw=>{const p=raw?.data||raw;return String(p?.markdown||p?.text||p?.content||'').trim();};
+  // True when the 402 came from Firecrawl's page reader alone: the error itself carries no payment status and no other
+  // provider reported one.
+  const backupReaderOutOfCredits=cause=>{const trace=cause?.researchTrace||[],paid=trace.filter(t=>Number(t?.httpStatus)===402);
+   return ![cause?.httpStatus,cause?.status].map(Number).includes(402)&&paid.length>0&&paid.every(t=>t.provider==='firecrawl'&&t.operation==='extract');};
   const stopsList=error=>!!error&&(error.code==='CREDIT_LIMIT'||['funds','connection'].includes(classify(error,[],'page_read').code));
   const readCompanyPage=async(url,signal,task)=>{
    let page,failure;
@@ -1114,11 +1130,29 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // and the company was dropped without another of its pages being tried, three runs in a row. An inner page that
   // comes back empty or redirected now queues the same site's home page once. A site that refuses the reader
   // (a 4xx) does not come this way and is still not retried.
-  const unreadable=task=>{
+  // Why the page was not read, from what the readers reported, kept beside the check. Paid test 7 (24 Dec 2026) marked
+  // ten sites unreadable with one sentence for all: three had refused the reader, three were gone or broken, two were
+  // not company sites and two opened in any browser, and for those two the cause was lost with the trimmed receipts.
+  const unreadCause=(task,raw)=>{
+   const trace=Array.isArray(raw?.researchTrace)?raw.researchTrace:[],http=trace.map(t=>Number(t?.httpStatus)||0);
+   const p=raw?.data||raw||{},actual=M.url(p.url||p.metadata?.sourceURL||task.url);
+   if(trace.some(t=>t?.status==='succeeded'))return M.domain(actual)!==M.domain(task.url)?'other_domain':scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)?'not_a_company_page':'empty_page';
+   if(http.some(code=>[401,403,429,451].includes(code)))return 'refused';
+   if(http.some(code=>code===404||code===410))return 'not_found';
+   if(http.some(code=>code>=520&&code<=530)||trace.some(t=>t?.failureKind==='network'))return 'site_down';
+   if(trace.some(t=>t?.failureKind==='timeout'||/deadline exceeded|timed out/i.test(String(t?.reason||''))))return 'too_slow';
+   if(http.some(code=>code>=500))return 'site_error';
+   return !trace.length&&scoutEnabled&&!task.scoutHandover&&!scoutPublisher(task.url)?'not_a_company_page':'empty_page';
+  };
+  const unreadable=(task,raw)=>{
    let home='';
    try{const u=new URL(task.url);if(u.pathname.replace(/\/+$/,'')&&!task.depth&&!task.context&&!task.homeRetry)home=M.url(u.origin+'/');}catch{}
    const retry=home&&!seenSources.has(comparisonKey(home))&&s.seen.length<4000&&!siteFull(home)&&(!scoutEnabled||scoutPublisher(home));
    recordGap(task,'Source redirected to another domain or returned no readable evidence.'+(retry?' The home page of the same site is read next.':''),retry?'resolved':'needs_evidence',retry?'unreadable_page_home_next':'unreadable_page');
+   s.reviews.at(-1).cause=unreadCause(task,raw);
+   // The backup reader never tried this page (no credits), so the cause above is the first reader's only: the market
+   // map can keep the site's second try for a day when the backup reader is paid for again.
+   if((raw?.researchTrace||[]).some(t=>t?.provider==='firecrawl'&&Number(t?.httpStatus)===402))s.reviews.at(-1).backupReader='no_credits';
    if(retry){see(home);s.pending.push({url:home,origin:task.origin,homeRetry:true,...(task.scoutReceiptId?{scoutReceiptId:task.scoutReceiptId}:{}),...(task.scoutHandover?{scoutHandover:true}:{})});}
   };
   const finishTask=(task,reason,status,check,answer,raw)=>{if(reason)recordGap(task,reason,status,check,answer,raw);s.checked++;drop(task);s.reason=`${s.results.length} of ${criteria.count} companies matched`;};
@@ -1238,7 +1272,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       for(const trace of value.researchTrace||[])events.push(safeEvent(trace));return value;
      });
      const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=contentFirst(String(scoutEnabled&&!task.scoutHandover?p.markdown||p.text||'':p.markdown||p.description||p.text||'')).slice(0,16000);
-     if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){unreadable(task);drop(task);save();return;}
+     if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){unreadable(task,raw);drop(task);save();return;}
      secondIndexRead(s,actual);
      task.page={url:actual,text,...(scoutEnabled?scoutPublicationTitle(p,task.url,actual):{}),links:pageLinks(p,actual,text),readAt:p.extractedAt||new Date().toISOString(),receipt:{...lane.last}};
      s.phase='checking';save();return;
@@ -1479,7 +1513,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
        for(const trace of value.researchTrace||[])observe(trace);return value;
       });
       const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=contentFirst(String(scoutEnabled&&!task.scoutHandover?p.markdown||p.text||'':p.markdown||p.description||p.text||'')).slice(0,16000);
-      if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){unreadable(task);s.pending.shift();await checkpoint();continue;}
+      if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){unreadable(task,raw);s.pending.shift();await checkpoint();continue;}
       secondIndexRead(s,actual);
       task.page={url:actual,text,...(scoutEnabled?scoutPublicationTitle(p,task.url,actual):{}),links:pageLinks(p,actual,text),readAt:p.extractedAt||new Date().toISOString(),receipt:{...lastOperation}};
       s.phase='checking';s.reason=profilePolicy?'Checking company identity, market and selected profiles':'Checking company identity, market and selected signals';await checkpoint();
