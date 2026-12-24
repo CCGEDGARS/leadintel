@@ -529,6 +529,18 @@ test('a recovered result that differs at the same revision still merges on reope
  await harness(server('+371 55555555')).client.restore(owner,{profile:{decisionMakers:'COO'},persist:(_o,_j,detail)=>persisted.push(detail)});
  assert.equal(persisted[0]?.unchanged,false);assert.equal(owner.people[0].publicPhone,'+371 55555555');assert.notEqual(owner.buyerResearchJob.resultKey,key);
 });
+// 24 Dec, edgars-latvia, after the key went live: the server assesses each person again at every read, so two
+// reads of one run a second apart differed only in the clocks of those assessments. Three companies got a new
+// key each time and the page still saved on every load.
+test('the moment the server read the run is not a new result, a changed assessment is',async()=>{
+ const owner={...candidate(),peopleStatus:'complete'};
+ const server=(at,status='supported')=>()=>{const job=snapshot(candidate(),'needs_review',4);job.retainedEvidenceRecovered=true;
+  Object.assign(job.candidate.people[0],{buyerQualification:{version:4,eligible:true,total:80,assessedAt:at},roleReview:{version:1,status,reason:'Named role',checkedAt:at,sources:[]}});return job;};
+ const read=async answer=>{const seen=[];await harness(answer).client.restore(owner,{profile:{decisionMakers:'COO'},persist:(_o,_j,detail)=>seen.push(detail?.unchanged)});return seen;};
+ assert.deepEqual(await read(server('2026-12-24T12:27:00.000Z')),[false]);
+ assert.deepEqual(await read(server('2026-12-24T12:27:01.000Z')),[true],'only the reading clock moved');
+ assert.deepEqual(await read(server('2026-12-24T12:27:02.000Z','unconfirmed')),[false],'a different review is merged');
+});
 test('seven finished runs flagged as recovered reopen with no Companies save once they are merged',async()=>{
  const owners=Array.from({length:7},(_,i)=>({...candidate(),company:'Example '+i,domain:'example'+i+'.com',website:'https://example'+i+'.com/',peopleStatus:'complete'}));
  const server=call=>{const domain=new URL(call.url).searchParams.get('domain'),owner=owners.find(row=>row.domain===domain),job=snapshot(candidate(),'needs_review',3);Object.assign(job,{id:'job-'+domain,domain,retainedEvidenceRecovered:true,updatedAt:'2026-12-10T10:30:00.000Z',createdAt:'2026-12-10T10:00:00.000Z'});job.candidate={...job.candidate,company:owner.company,domain,website:owner.website};return job;};
