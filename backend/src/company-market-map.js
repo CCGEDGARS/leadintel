@@ -305,6 +305,19 @@ export function companyWords(names,market){
  const shared=[...tokens].filter(word=>new Set(joined.filter(([,text])=>text.includes(word)).map(([name])=>name)).size>=3);
  return shared.filter(word=>!shared.some(other=>other!==word&&word.includes(other)));
 }
+// The page a company was graded on, from the list that graded it. A second look that starts at the home page may not see
+// the work the grade was given for: on 24 Dec 2026 Rasmus Friis (graded on its references page) and LPM Production (on an
+// article about two new halls) came back without a grade. The newest page with the same score is taken.
+async function gradedPages(env,workspaceId,rows){
+ const pages=new Map(),wanted=new Map(rows.map(r=>[r.domain,r.score])),ids=[...new Set(rows.map(r=>parse(r.row_json).listId).filter(Boolean))].slice(0,40);
+ if(!ids.length)return pages;
+ try{
+  const found=await sql(env,`SELECT json_extract(v.value,'$.url') url,json_extract(v.value,'$.reason') reason FROM company_lists l,json_each(l.state_json,'$.reviews') v
+   WHERE l.workspace_id=? AND l.id IN (${ids.map(()=>'?').join(',')}) AND json_extract(v.value,'$.status')='rejected' AND json_extract(v.value,'$.reason') LIKE 'Reviewed score %' ORDER BY json_extract(v.value,'$.at')`,workspaceId,...ids).all();
+  for(const {url,reason} of found.results||[]){const domain=host(url),score=Number(UNDER.exec(String(reason||''))?.[1]);if(wanted.get(domain)===score)pages.set(domain,String(url));}
+ }catch{/* the home page is still a start */}
+ return pages;
+}
 // Companies that passed every proof check and were graded under the minimum. Those at 70 to 79 from before GRADE_RULE 2
 // are the best stock a list has: on 24 Dec 2026 the Danish map held 46 of them, and two were read and paid for again
 // by the very next list, found by its own search. They are measured once more, the highest first. So is a company
@@ -316,8 +329,9 @@ export async function gradedAgain(env,workspaceId,criteria,{limit=60,ownSite=()=
   if(!workspaceId||markets.length!==1||!min)return [];
   const found=await sql(env,`SELECT domain,score,row_json FROM company_market_map WHERE workspace_id=? AND market=? AND state='graded' AND json_extract(row_json,'$.below') IS NOT NULL
     AND json_extract(row_json,'$.regraded') IS NULL AND score>=? ORDER BY score DESC,domain LIMIT 200`,workspaceId,markets[0],Math.min(70,min)).all();
-  const chosen=(found.results||[]).filter(r=>{const row=parse(r.row_json),url='https://'+r.domain+'/';return sameProfiles(criteria,row)&&(r.score>=min||(row.rule||0)<GRADE_RULE)&&host(url)===r.domain&&ownSite(url);}).map(r=>r.domain).slice(0,limit);
-  return chosen.map(domain=>'https://'+domain+'/');
+  const chosen=(found.results||[]).filter(r=>{const row=parse(r.row_json),url='https://'+r.domain+'/';return sameProfiles(criteria,row)&&(r.score>=min||(row.rule||0)<GRADE_RULE)&&host(url)===r.domain&&ownSite(url);}).slice(0,limit);
+  const pages=await gradedPages(env,workspaceId,chosen);
+  return chosen.map(r=>{const page=pages.get(r.domain);return page&&ownSite(page)?page:'https://'+r.domain+'/';});
  }catch{return [];}
 }
 export async function retryCandidates(env,workspaceId,criteria,{limit=100,ownSite=()=>true,now=new Date().toISOString()}={}){

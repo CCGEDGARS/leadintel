@@ -315,6 +315,8 @@ A test list read eleven companies again whose grade was 70 to 79. Six reached 80
 
 The same list asked the strong model twice for CSK, Trio Stål and Ravnsgaard. The reviewer had listed an optional note only; the rule that accepts such answers looked at "needs evidence" and not at a "pass" with the same note, which the result check refuses.
 
+The second look also started at the home page and not at the page the grade was given on, so two companies no longer showed the work that had graded them. It now starts at that page.
+
 An unfinished recheck is no longer recorded, a second look without a decision keeps the grade, and a "pass" with optional notes only stands.
 
 Rule: a step that writes over a stored result is tested with every way the step can end: kept, rejected, undecided, and stopped halfway.

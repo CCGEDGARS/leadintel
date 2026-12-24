@@ -99,8 +99,11 @@ test('a started list reads those companies before its other pages, and remembers
  await recordMarketMap(f.env,workspaceId,'l1',{markets:['Sweden'],minimumScore:80,profiles:[{id:'icp-core'}]},{seen:['https://unread.example/'],results:[],reviews:[{url:'https://old-78.example/',company:'Old',status:'rejected',at:new Date().toISOString(),reason:'Reviewed score 78 is below the required 80.'}]});
  const send=(params,body,waits=[])=>app.fetch(new Request(f.env.APP_ORIGIN+'/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,...params}),{method:body?'POST':'GET',headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),f.env,{waitUntil:p=>waits.push(p)});
  const {options}=await (await send({options:'1'})).json();
+ // The list that graded it holds the page it was graded on: the second look starts there.
+ f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json) VALUES('l1',?,?,'x','complete','{}',?)").run(workspaceId,f.users.owner.id,JSON.stringify({results:[],reviews:[
+  {url:'https://old-78.example/news',status:'rejected',at:'2026-12-20T10:00:00Z',reason:'Reviewed score 72 is below the required 80.'},{url:'https://www.old-78.example/references',status:'rejected',at:'2026-12-19T10:00:00Z',reason:'Reviewed score 78 is below the required 80.'}]}));
  const reply=await send({},{action:'start',name:'Again',count:10,minimumScore:80,target:{industries:['28']},profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Sweden'],contextFingerprint:options.contextFingerprint});
  assert.ok(reply.ok,JSON.stringify(await reply.clone().json()));
  const {list:{id}}=await reply.json(),state=JSON.parse(f.DB.raw.prepare('SELECT state_json FROM company_lists WHERE id=?').get(id).state_json);
- assert.deepEqual([state.pending[0].url,state.pending[0].proven,state.regrade],['https://old-78.example/',true,['old-78.example']]);
+ assert.deepEqual([state.pending[0].url,state.pending[0].proven,state.regrade],['https://www.old-78.example/references',true,['old-78.example']]);
 });
