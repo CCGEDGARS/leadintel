@@ -109,7 +109,7 @@
   function normalizeUrl(value){return normalizeUrlText(String(value??""));}
   // One LinkedIn profile is one identity whatever host or letter case a source printed
   // (dk.linkedin.com/in/x and www.linkedin.com/in/X are the same profile). Used to compare, never to display.
-  function linkedInProfileKey(value){const url=normalizeLinkedInUrl(value);return url?url.replace(/^https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\//i,'https://www.linkedin.com/').toLowerCase():"";}
+  function linkedInProfileKey(value){const url=normalizeLinkedInUrl(value);return url?url.replace(/^https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\//i,'https://www.linkedin.com/').toLowerCase().replace(/(\/in\/[^/]+)\/[a-z]{2}(?:[-_][a-z]{2})?$/,'$1'):"";}
   // "Søren V. Andersen", "Søren Vestergaard Andersen" and "Soeren Andersen" can be one person: the same first and last
   // name (ø/oe, å/aa, æ/ae read alike) with a middle name missing or given as its initial.
   function buyerNameVariant(a,b){
@@ -2187,12 +2187,49 @@
     const x=foldName(a).split(/\s+/),y=foldName(b).split(/\s+/);
     if(x.length<2||y.length<2||x[0]!==y[0]||x.at(-1)!==y.at(-1))return false;
     const [short,long]=x.length<=y.length?[x,y]:[y,x];
-    return short.every(part=>long.includes(part));
+    // "Allan K. Berg" and "Allan Kjær Berg" too: a printed initial stands for the middle name it starts.
+    const initial=(part,names)=>/^\p{L}\.?$/u.test(part)&&names.slice(1,-1).some(full=>full.startsWith(part[0]));
+    return short.every(part=>long.includes(part)||initial(part,long)||long.slice(1,-1).some(full=>initial(full,[' ',part,' '])));
   }
   function matchesSurnameMask(name,mask){
     if(!mask)return true;
     const surname=clean(name).toLowerCase().split(/\s+/).at(-1),[start,end]=mask.split(/\*+/);
     return surname.length>start.length+end.length&&surname.startsWith(start)&&surname.endsWith(end);
+  }
+  // A company page can print names with contact details and no job titles. The directory supplied the role, first
+  // name and surname letter; the page supplies the full name. Counts only a card with its own work address or phone
+  // number, and never one that prints any other line: that line is a job title or a note the title gate must read.
+  function untitledCardMatches(rows,person,candidate){
+    const first=foldName(clean(person.firstName||person.name).split(/\s+/)[0]),mask=surnameMask(person.surnameMask);
+    const initial=/^\p{L}$/u.test(person.surnameInitial||'')?person.surnameInitial:'';
+    if(!first||!mask&&!initial||!targetEmployerMatches(person.organization,candidate))return [];
+    const site=companyIdentityDomain(candidate.domain),matches=[];
+    const nameOf=line=>{const name=clean(line.replace(/^#{1,6}\s+/,'').replace(/[*_]{2,}/g,''));return /^[\p{L} .'’-]+$/u.test(name)&&hasFullBuyerName(name)?name:'';};
+    for(const row of rows){
+      const url=normalizeUrl(row.url||row.metadata?.sourceURL);
+      if(!url||row.sourceRead!==true||companyIdentityDomain(url)!==site)continue;
+      const lines=String(row.markdown||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+      // A company can mail from a shorter domain than its website. That domain counts only when every address on the
+      // page uses it and at least three do; one partner or freemail address does not make a house domain.
+      const mailDomains=[...new Set(String(row.markdown||'').match(/[\w.+-]+@[\w.-]+\w/g)||[])].map(value=>companyIdentityDomain(value.split('@')[1]));
+      const house=mailDomains.length>2&&new Set(mailDomains).size===1?mailDomains[0]:site;
+      lines.forEach((line,index)=>{
+        const name=nameOf(line);
+        if(!name||foldName(name).split(/\s+/)[0]!==first||!matchesSurnameMask(name,mask)||!matchesSurnameInitial(name,initial))return;
+        let contact=false;
+        for(const next of lines.slice(index+1,index+7)){
+          if(/^#{1,6}\s/.test(next)||nameOf(next))break;
+          const text=clean(next.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/^[-*•]\s+/,''));
+          if(!text)continue;
+          const label=text.replace(/[\w.+-]+@[\w.-]+|\+?\d[\d\s().\/-]{5,}\d/g,'').replace(/[\s:.|·,-]+/g,'');
+          const address=(text.match(/[\w.+-]+@([\w.-]+\w)/)||[])[1];
+          if(!/^(?:e?mail|e-?post|t|m|e|tlf|tel|telefon|telefonnr|phone|mobil|mobile|mob|direkte|direct)?$/iu.test(label)||address&&![site,house].includes(companyIdentityDomain(address)))return;
+          if(address||/\d{2}.*\d{2}.*\d{2}/.test(text))contact=true;
+        }
+        if(contact)matches.push({...person,name,publicName:name,publicNameUrl:url});
+      });
+    }
+    return matches;
   }
   // The directory supplies the role. The employer's public roster supplies the full
   // name. Require the roster's own website field and a current employee section.
@@ -2730,10 +2767,17 @@
           official.push({url,title:detail.publicName+' | '+actualRole+' | '+candidate.company,description:nearby});
         }
         const trace=tracePublicBuyers([...rows,...official],candidate.company,{...profile,decisionMakers:role});
-        const possible=[...rosterMatches(rows,person,candidate),...trace.people].filter(item=>foldName(clean(item.name).split(/\s+/)[0])===foldName(first)&&matchesSurnameMask(item.name,surnameMask(person.surnameMask))&&matchesSurnameInitial(item.name,/^\p{L}$/u.test(person.surnameInitial||'')?person.surnameInitial.toLowerCase():''));
+        const untitled=new Set(untitledCardMatches(rows,person,candidate));
+        const fitting=[...rosterMatches(rows,person,candidate),...untitled,...trace.people].filter(item=>foldName(clean(item.name).split(/\s+/)[0])===foldName(first)&&matchesSurnameMask(item.name,surnameMask(person.surnameMask))&&matchesSurnameInitial(item.name,/^\p{L}$/u.test(person.surnameInitial||'')?person.surnameInitial.toLowerCase():''));
+        // Several profiles can fit one letter. The company's own staff page decides when it prints exactly one fitting
+        // name and one of the profiles with the job title carries that same name.
+        const staffNames=fitting.filter(item=>untitled.has(item)).map(item=>clean(item.name)),staffName=staffNames[0];
+        const onStaff=staffName&&staffNames.every(name=>sameNameVariant(name,staffName))?fitting.filter(item=>sameNameVariant(clean(item.name),staffName)):[];
+        const possible=onStaff.some(item=>!untitled.has(item))?onStaff:fitting;
         // One person printed with and without a middle name counts once; the company's own page is kept first.
         const matches=new Map(),ownSite=item=>companyIdentityDomain(normalizeUrl(item.publicNameUrl))===companyIdentityDomain(candidate.domain);
-        const sourceRank=item=>ownSite(item)?2:normalizeLinkedInUrl(item.publicNameUrl)?1:0;
+        // A source that prints the job title goes before a card without one.
+        const sourceRank=item=>untitled.has(item)?-1:ownSite(item)?2:normalizeLinkedInUrl(item.publicNameUrl)?1:0;
         for(const item of [...possible].sort((a,b)=>sourceRank(b)-sourceRank(a))){
           const key=clean(item.name).toLowerCase(),known=[...matches.keys()].find(name=>sameNameVariant(name,key));
           if(!known)matches.set(key,item);
@@ -2761,6 +2805,18 @@
     if(!pending||full.identityStatus==='pending')return false;
     const mask=surnameMask(pending.surnameMask),first=clean(pending.firstName||pending.name).split(/\s+/)[0].toLowerCase(),name=clean(full.publicName||full.name);
     return Boolean(mask&&first)&&hasFullBuyerName(name)&&name.toLowerCase().split(/\s+/)[0]===first&&matchesSurnameMask(name,mask);
+  }
+  // A name read from a LinkedIn profile is sourced only while that profile is also the person's LinkedIn address.
+  // One profile has several spellings (www, dk., a language ending such as /en). Merging two copies took the name source from one and
+  // the address from the other; loading then found the name unsourced and cleared name, source and address
+  // (2 of 76 people, 24 Dec 2026). Two different profiles are never joined here.
+  // The address the user confirmed wins, then the one with a saved identity check, then the page that names them.
+  function alignLinkedInNameSource(person){
+    const source=normalizeLinkedInUrl(person.publicNameUrl),saved=normalizeLinkedInUrl(person.publicLinkedinUrl);
+    if(!source||!saved||source===saved||linkedInProfileKey(source)!==linkedInProfileKey(saved))return person;
+    const confirmed=normalizeLinkedInUrl(person.linkedinConfirmedUrl),checked=safeLinkedInIdentityEvidence(person.linkedinIdentityEvidence)?.url;
+    const profile=[confirmed,checked].find(url=>url&&[source,saved].includes(url))||source;
+    person.publicNameUrl=profile;person.publicLinkedinUrl=profile;return person;
   }
   function mergeBuyerPoolRecord(old,person,idConflict=false){
     const url=normalizeLinkedInUrl(person.publicLinkedinUrl||person.linkedin_url);
@@ -2791,6 +2847,7 @@
       if(clean(pick.publicName))next.publicName=pick.publicName;
       if(pick.identityEvidenceDate||next.identityEvidenceDate)next.identityEvidenceDate=pick.identityEvidenceDate;
     }
+    alignLinkedInNameSource(next);
     const previousProfileReview=safeLinkedInProfileReview(old.linkedinProfileReview),newProfileEvidence=safeLinkedInIdentityEvidence(person.linkedinIdentityEvidence);
     if(previousProfileReview&&!safeLinkedInProfileReview(next.linkedinProfileReview)&&!(newProfileEvidence&&Date.parse(newProfileEvidence.checkedAt)>Date.parse(previousProfileReview.checkedAt)&&newProfileEvidence.url===normalizeLinkedInUrl(next.publicLinkedinUrl||next.linkedin_url)))next.linkedinProfileReview=previousProfileReview;
     if(safeLinkedInProfileReview(next.linkedinProfileReview)){
@@ -4253,17 +4310,35 @@
   // "[**Jan Knudsen**\<br>\<br>Beregner](page)" or "[Projektleder \<br>\<br>Byggeri](page)" (vesti-olsen.dk, read 9 Dec
   // 2026). Readers then saw "[Projektleder \" as a title and lost the name. A bold name in the first part keeps a link
   // of its own; the other parts are one title line, joined with " · ".
+  // "[Contact](https://firm.dk/contact "Contact us")": the quoted link title is dropped, so a link reads the same with it.
+  function withoutLinkTitles(text){return String(text||'').replace(/\]\(([^\s()]+(?:\([^\s()]*\)[^\s()]*)*)[ \t]+"[^\n]*?"\)/g,']($1)');}
+  // A card that is one link: picture, name, title and "More about …" (zueblin.dk), or picture, bold headline, bold name
+  // and title (mth.dk), both read 24 Dec 2026. It is a card only when a full name is followed by a role.
+  const CARD_NAME=/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+(?:\p{Lu}[\p{L}’'.-]*|van|von|de|der|den|af|ten|ter)){0,3}[ \t]+\p{Lu}[\p{L}’'.-]+$/u;
+  function linkedPictureCard(parts,href){
+    if(!/^!\[/.test(parts[0]))return '';
+    const [first,title]=parts.slice(1),bold=[...String(first||'').matchAll(/\*\*([^*]+)\*\*/g)].at(-1),name=clean(bold?bold[1]:first);
+    if(!CARD_NAME.test(name)||!hasFullBuyerName(name)||isNonPersonBuyerHeading(name))return '';
+    // The headline of the article behind the card is no title, and a card without a title gives nobody one: the
+    // blank heading keeps the next card's lines from being read as this person's.
+    if(!title)return bold?'#### –':'';
+    return staffRoleWord(title)?'**'+name+'** '+title+'\n\n#### –':'';
+  }
   function joinedLinkBreaks(text){
-    return String(text||'').replace(/\[((?:[^\[\]]|!\[[^\]]*\]\([^)]*\))*?\\\r?\n(?:[^\[\]]|!\[[^\]]*\]\([^)]*\))*?)\]\(([^)\s]+)\)/g,(whole,label,href)=>{
+    return withoutLinkTitles(text).replace(/\[((?:[^\[\]]|!\[[^\]]*\]\([^)]*\))*?\\\r?\n(?:[^\[\]]|!\[[^\]]*\]\([^)]*\))*?)\]\(([^)\s]+)\)/g,(whole,label,href)=>{
       const parts=label.split(/[ \t]*\\\r?\n[ \t]*/).map(part=>part.trim()).filter(Boolean);
       if(parts.length<2)return whole;
+      const card=linkedPictureCard(parts,href);if(card)return card;
       if(/\*\*[^*]+\*\*\s*$/.test(parts[0]))return '['+parts[0]+']('+href+')\n\n['+parts.slice(1).join(' · ')+']('+href+')';
       return '['+parts.join(' · ')+']('+href+')';
     });
   }
   function companyContactLinks(row){
-    const base=row.url||row.metadata?.sourceURL,body=String(row.markdown||row.content||'');
-    return [...[...body.matchAll(/\[([^\]]*)\]\(([^\s)]+)\)/g)].map(match=>({href:match[2],label:match[1]})),...(row.links||[]).map(link=>typeof link==='string'?{href:link,label:''}:{href:link.url||link.href,label:link.text||''})].flatMap(link=>{try{const url=contactResearchUrl(new URL(link.href,base).href);return url?[{url,label:clean(link.label).slice(0,160)}]:[];}catch{return [];}});
+    // A picture inside a link hides the link behind the picture's own address, so pictures are taken out first.
+    const base=row.url||row.metadata?.sourceURL,page=withoutLinkTitles(row.markdown||row.content),body=page.replace(/!\[[^\]]*\]\([^)]*\)/g,'');
+    const linked=[...body.matchAll(/\[([^\]]*)\]\(([^\s)]+)\)/g)].map(match=>({href:match[2],label:match[1]}));
+    // A link around a bare picture (a language flag, a logo) says nothing about where it leads.
+    return [...linked.filter(link=>clean(link.label)||page.includes('[]('+link.href+')')),...(row.links||[]).map(link=>typeof link==='string'?{href:link,label:''}:{href:link.url||link.href,label:link.text||''})].flatMap(link=>{try{const url=contactResearchUrl(new URL(link.href,base).href);return url?[{url,label:clean(link.label).slice(0,160)}]:[];}catch{return [];}});
   }
   function companyPublicationUrl(url,candidate){
     const safe=contactResearchUrl(url);if(!safe)return false;
@@ -4289,7 +4364,7 @@
   // readerVersion stamps every research inventory with the page-reader generation that produced its reads.
   // A saved inventory from an older reader is re-read on the next free run, so a parser fix reaches saved
   // companies instead of replaying stale "nothing found" conclusions for up to 30 days (Vesti phones, 10 Dec 2026).
-  const OFFICIAL_CONTACT_RESEARCH_POLICY=Object.freeze({version:'20261030-adaptive-company-sources-v6',scopeVersion:'20261104-contact-plan-v5',readerVersion:'20261211-linked-cards-v3',maxPages:24,maxDurationMs:180000,concurrency:3,queries:6});
+  const OFFICIAL_CONTACT_RESEARCH_POLICY=Object.freeze({version:'20261030-adaptive-company-sources-v6',scopeVersion:'20261104-contact-plan-v5',readerVersion:'20261224-linked-cards-v4',maxPages:24,maxDurationMs:180000,concurrency:3,queries:6});
   // On official About pages, leadership may be named in the current ownership
   // statement instead of individual cards. Match the named employer and an
   // explicit role beside each name. Keep the published source for identity checks.
@@ -4701,10 +4776,10 @@
     // Reach actionable company channels before spending the bounded pass on policy documents.
     // A staff directory is also linked as "Organization", "Employees" or "Administration" (seen live on 1 Dec 2026).
     const directoryRoute=url=>/(?:^|[\/_-])(?:staff|team|people|leadership|ledelse|medarbejdere?|employees?|ansatte|personale)(?:[/.#?_-]|$)/i.test(new URL(url).pathname)||localStaffPath(new URL(url).pathname);
-    const priority=url=>peopleFirst&&official(url)&&directoryRoute(url)?-2:peopleFirst&&official(url)&&legalNoticePath(new URL(url).pathname)?-1:peopleFirst&&(/kontakt|contact|team|ledelse|medarbejder|management|leadership|employees?|ansatte|personale|organi[sz]ation|administration/i.test(url)||/\/(?:about(?:-us)?|om-oss?)\/?$/i.test(new URL(url).pathname))?-1:/invoice|invoicing|payment|accounting|\/finance\//i.test(url)?0:/\.pdf(?:$|\?)/i.test(url)?4:/contact|kontakt|get-in-touch|supplier|procurement|privacy/i.test(url)?1:companyPublicationUrl(url,candidate)?2:/management|leadership|team|investor/i.test(url)?3:5;
+    const priority=url=>peopleFirst&&official(url)&&directoryRoute(url)?-2:departmentPage(url)&&!contactDestination(url)?0:peopleFirst&&official(url)&&legalNoticePath(new URL(url).pathname)?-1:peopleFirst&&(/kontakt|contact|team|ledelse|medarbejder|management|leadership|employees?|ansatte|personale|organi[sz]ation|administration/i.test(url)||/\/(?:about(?:-us)?|om-oss?)\/?$/i.test(new URL(url).pathname))?-1:/invoice|invoicing|payment|accounting|\/finance\//i.test(url)?0:/\.pdf(?:$|\?)/i.test(url)?4:/contact|kontakt|get-in-touch|supplier|procurement|privacy/i.test(url)?1:companyPublicationUrl(url,candidate)?2:/management|leadership|team|investor/i.test(url)?3:5;
     const legacyArchive=previous?.research&&previous.research.status!=='complete'&&previous.research.discoveryScope!==policy.scopeVersion;
     const financialArchive=(url,label='')=>{const u=new URL(url);return (/annual[-_ ]?report|interim[-_ ]?report|quarterly[-_ ]?report|financial[-_ ]?report|year[-_ ]?end[-_ ]?report|årsredovisning|arsredovisning|%c3%a5rsredovisning|del[aå]rsrapport|kvartalsrapport|q[1-4][-_ ]*20\d{2}|20\d{2}[-_ ]*q[1-4]/i.test(u.pathname+' '+label)||u.searchParams.has('year')||u.searchParams.has('y')||/investor|financial|report/i.test(u.pathname)&&/reports?(?:[-/]|$)/i.test(u.pathname))&&!/contact|kontakt|supplier|procurement|invoice|e-mail|email|phone|e-post/i.test(label);};
-    const contactIntent=/\b(?:contacts?|kontakt(?:er)?|get[- ]in[- ]touch|teams?|people|staff|management|leadership|ledning|ledelse|medarbejdere?|employees?|ansatte|personale|organi[sz]ation(?:en)?|administration(?:en)?|direktion|suppliers?|procurement|inkop|privacy|invoices?|invoicing|payments?|accounting|e-mails?|emails?|phones?|e-post)\b/i;
+    const contactIntent=/\b(?:contacts?|kontakt(?:er)?|get[- ]in[- ]touch|teams?|people|staff|management|leadership|ledning|ledelse|ledergruppen?|lederteam(?:et)?|medarbejdere?|employees?|ansatte|personale|organi[sz]ation(?:en)?|administration(?:en)?|direktion|suppliers?|procurement|inkop|privacy|invoices?|invoicing|payments?|accounting|e-mails?|emails?|phones?|e-post)\b/i;
     const normalizeIntent=value=>clean(value).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
     const navigationPath=value=>{try{return decodeURI(value);}catch{return value;}};
     const contactDestination=(url,label='')=>{
@@ -4721,7 +4796,15 @@
       const sections=new Set(['about','about-us','company','corporate','investor','investors','investor-relations','governance','sustainability','media','media-news','news','press','press-releases','om','om-os','om-oss','foretag','bolagsstyrning','hallbarhet','media-nyheter','nyheter','pressmeddelanden']);
       return !u.search&&parts.length>0&&parts.length<=2&&parts.every(part=>sections.has(part));
     };
-    const contactNavigation=(url,label='')=>contactDestination(url,label)||!financialArchive(url,label)&&contactContainer(url);
+    // A contractor can print each department on its own page under the contact page (/kontakt/entreprise/), and the
+    // production manager stands only there. A buyer search reads those after the named staff pages, never deeper.
+    const departmentPage=url=>{
+      if(!peopleFirst||!official(url))return false;
+      const u=new URL(url),parts=navigationPath(u.pathname).split('/').filter(Boolean).map(normalizeIntent);
+      return !u.search&&!u.hash&&parts.length>1&&/^(?:contacts?|contact-us|kontakt|kontakt-os|kontakta-oss|kontakt-oss)$/.test(parts.at(-2))&&/^[\p{L}-]{4,40}$/u.test(parts.at(-1))&&
+        !/(?:privat|cookie|gdpr|persondata|datenschutz|integritet|personvern|nyhed|news|find-?(?:os|vej|us|oss)|kvittering|thank|tak(?:-|$)|danke|tack|formular|form$|book|faktura|invoice|vilkar|terms|kort$|map$)/.test(parts.at(-1));
+    };
+    const contactNavigation=(url,label='')=>contactDestination(url,label)||departmentPage(url)||!financialArchive(url,label)&&contactContainer(url);
     // A picture is never a contact source, whichever way its address arrives: from a page, a search or a saved person.
     // The file type may stand in the path or in a parameter ("/f/thumb?src=%2Fblog%2Fa.jpg&w=370").
     const picture=url=>{try{const u=new URL(url),type=/\.(?:jpe?g|png|gif|webp|svg|avif|bmp|ico)(?:$|[&#])/i;return type.test(u.pathname)||type.test(u.search);}catch{return false;}};
@@ -4977,7 +5060,7 @@
       }
       for(let i=0;i+1<lines.length;i++){
         const name=lines[i],role=lines[i+1];
-        if(linkedLines.has(i+1)||!name||!role||!staffRoleShape(role)||isNonPersonBuyerHeading(name)||name.length>100||role.length>120||!hasFullBuyerName(name)||!/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}[\p{L}’'.-]+){1,4}$/u.test(name)||/\b(?:former|previous|retired|tidigare)\b/i.test(role))continue;
+        if(linkedLines.has(i+1)||!name||!role||!staffRoleShape(role)||isNonPersonBuyerHeading(name)||name.length>100||role.length>120||!hasFullBuyerName(name)||!CARD_NAME.test(name)||/\b(?:former|previous|retired|tidigare)\b/i.test(role))continue;
         if(!(profile.collectAllCompanyContacts?namedStaffRole(role)&&(staffRoleWord(role)||clean(role).split(/\s+/).length<=4):roleRelevance({title:role},buyerSelectionRoles(profile))))continue;
         officialClaims.push({...row,title:name+' | '+role+' | '+companyText,description:name+'\n'+role});
       }
@@ -5109,6 +5192,7 @@
         const sourced=(candidate.buyerDiscovery?.pool||[]).find(row=>row.id===person.id&&clean(row.publicName||row.name).toLowerCase()===clean(person.name).toLowerCase()&&hasAcceptedBuyerIdentitySource(row,candidate,row.publicNameUrl));
         if(sourced){person.publicName=clean(sourced.publicName||sourced.name);person.publicNameUrl=normalizeUrl(sourced.publicNameUrl);person.identityEvidenceDate=person.identityEvidenceDate||clean(sourced.identityEvidenceDate);}
       }
+      if(!hasAcceptedBuyerIdentitySource(person,candidate,person.publicNameUrl))alignLinkedInNameSource(person);
       const sourceIsResearch=hasAcceptedBuyerIdentitySource(person,candidate,person.publicNameUrl),sourceIsCompany=EvidencePolicy.firstParty(person.publicNameUrl,domain),sourceIsProfile=Boolean(person.publicLinkedinUrl)&&normalizeLinkedInUrl(person.publicNameUrl)===person.publicLinkedinUrl,sourceIsContact=attributedBusinessListing(person,domain)||Boolean(listedBuyerEmailSource(candidate,person))||attributedBusinessListing(person,domain,'phone');if((!sourceIsCompany&&!sourceIsProfile&&!sourceIsResearch&&!sourceIsContact)||!person.publicName.toLowerCase().startsWith(`${person.name.split(/\s+/)[0].toLowerCase()} `)){person.publicName='';person.publicNameUrl='';}if(!EvidencePolicy.firstParty(person.publicEmailUrl,domain)&&!sourceIsContact||!person.publicEmail.toLowerCase().endsWith(`@${domain}`)||!person.publicName){person.publicEmail='';person.publicEmailUrl='';}if(canonicalDomain(person.publicPhoneUrl)!==domain&&!attributedBusinessListing(person,domain,'phone')||!person.publicName){person.publicPhone='';person.publicPhoneUrl='';}if(!person.publicName)person.publicLinkedinUrl='';person.companyContactSource=validCompanyContactSource(person);}
     const publicContacts=dedupePublicContacts((Array.isArray(candidate.publicContacts)?candidate.publicContacts:[]).slice(0,8).map(row=>({kind:row?.kind==='email'?'email':'phone',value:clean(row?.value).slice(0,180),url:normalizeUrl(row?.url),status:'public_unverified'})).filter(row=>row.value&&canonicalDomain(row.url)===domain&&(row.kind!=='email'||row.value.toLowerCase().endsWith(`@${domain}`))));
     const rawResearch=candidate.publicResearch||{};
@@ -5134,7 +5218,7 @@
     })).filter(item=>item.url&&evidenceBelongsToCompany(item,candidate.company||displayFromDomain(domain),domain));
     const gaps=[...new Set((Array.isArray(candidate.qualificationGaps)?candidate.qualificationGaps:[]).map(clean).filter(Boolean))].slice(0,4);
     const people=(Array.isArray(candidate.people)?candidate.people:[]).filter(person=>!isNonPersonBuyerHeading(person?.publicName||person?.name)).slice(0,10).map(person=>({...safeBuyer(person,domain),emailResearch:safeEmailResearch(person?.emailResearch),linkedinConfirmedUrl:normalizeLinkedInUrl(person?.linkedinConfirmedUrl),linkedinConfirmedAt:clean(person?.linkedinConfirmedAt).slice(0,40),flowSelected:person?.flowSelected===true,kept:person?.kept===true,keptAt:clean(person?.keptAt).slice(0,40),id:clean(person?.id),name:clean(person?.name),title:clean(person?.title),seniority:clean(person?.seniority),organization:clean(person?.organization),city:clean(person?.city),country:clean(person?.country),linkedin_url:normalizeLinkedInUrl(person?.linkedin_url||person?.linkedin),publicName:clean(person?.publicName),publicNameUrl:normalizeUrl(person?.publicNameUrl),publicEmail:clean(person?.publicEmail),publicEmailUrl:normalizeUrl(person?.publicEmailUrl),publicPhone:validPublishedPhone(person?.publicPhone)?clean(person.publicPhone).slice(0,40):'',publicPhoneUrl:normalizeUrl(person?.publicPhoneUrl),publicLinkedinUrl:normalizeLinkedInUrl(person?.publicLinkedinUrl),hunterChecks:safeHunterChecks(person?.hunterChecks,domain),patternFindings:safePatternFindings(person?.patternFindings,domain),hunterFound:clean(person?.hunterFound).toLowerCase().endsWith(`@${domain}`)?clean(person.hunterFound).toLowerCase():'',flowConfirmEmail:person?.flowConfirmEmail===true||person?.autoConfirm===true,flowConfirmPhone:person?.flowConfirmPhone===true||person?.autoConfirm===true,flowEmailCompletedFor:clean(person?.flowEmailCompletedFor||person?.autoConfirmedFor).slice(0,160),flowPhoneCompletedFor:clean(person?.flowPhoneCompletedFor||person?.autoConfirmedFor).slice(0,160)}));
-    for(const person of people){restoreRegisteredBuyerIdentity(person,candidate);const sourceIsRegistry=hasRegisteredBuyerIdentitySource(person,candidate,person.publicNameUrl);const nameSourceIsCompany=EvidencePolicy.firstParty(person.publicNameUrl,domain);const nameSourceIsProfile=Boolean(person.publicLinkedinUrl)&&normalizeLinkedInUrl(person.publicNameUrl)===person.publicLinkedinUrl;const sourceIsContact=attributedBusinessListing(person,domain)||Boolean(listedBuyerEmailSource(candidate,person))||attributedBusinessListing(person,domain,'phone');if((!nameSourceIsCompany&&!nameSourceIsProfile&&!sourceIsContact&&!sourceIsRegistry)||!person.publicName.toLowerCase().startsWith(`${person.name.split(/\s+/)[0].toLowerCase()} `)){person.publicName="";person.publicNameUrl="";}if(!EvidencePolicy.firstParty(person.publicEmailUrl,domain)&&!sourceIsContact||!person.publicEmail.toLowerCase().endsWith(`@${domain}`)||!person.publicName){person.publicEmail="";person.publicEmailUrl="";}if(canonicalDomain(person.publicPhoneUrl)!==domain&&!attributedBusinessListing(person,domain,'phone')||!person.publicName){person.publicPhone="";person.publicPhoneUrl="";}if(!person.publicName)person.publicLinkedinUrl="";person.companyContactSource=validCompanyContactSource(person);}
+    for(const person of people){restoreRegisteredBuyerIdentity(person,candidate);alignLinkedInNameSource(person);const sourceIsRegistry=hasRegisteredBuyerIdentitySource(person,candidate,person.publicNameUrl);const nameSourceIsCompany=EvidencePolicy.firstParty(person.publicNameUrl,domain);const nameSourceIsProfile=Boolean(person.publicLinkedinUrl)&&normalizeLinkedInUrl(person.publicNameUrl)===person.publicLinkedinUrl;const sourceIsContact=attributedBusinessListing(person,domain)||Boolean(listedBuyerEmailSource(candidate,person))||attributedBusinessListing(person,domain,'phone');if((!nameSourceIsCompany&&!nameSourceIsProfile&&!sourceIsContact&&!sourceIsRegistry)||!person.publicName.toLowerCase().startsWith(`${person.name.split(/\s+/)[0].toLowerCase()} `)){person.publicName="";person.publicNameUrl="";}if(!EvidencePolicy.firstParty(person.publicEmailUrl,domain)&&!sourceIsContact||!person.publicEmail.toLowerCase().endsWith(`@${domain}`)||!person.publicName){person.publicEmail="";person.publicEmailUrl="";}if(canonicalDomain(person.publicPhoneUrl)!==domain&&!attributedBusinessListing(person,domain,'phone')||!person.publicName){person.publicPhone="";person.publicPhoneUrl="";}if(!person.publicName)person.publicLinkedinUrl="";person.companyContactSource=validCompanyContactSource(person);}
     const researchPriority=Number.isFinite(Number(candidate.researchPriority))?Number(candidate.researchPriority):((candidate.fitVerified===true?10:0)+(candidate.marketVerified===true?10:0)+evidenceScore({evidence})+timingScore({evidence}));
     const publicContacts=dedupePublicContacts((Array.isArray(candidate.publicContacts)?candidate.publicContacts:[]).slice(0,8).map(row=>({kind:row?.kind==="email"?"email":"phone",value:clean(row?.value).slice(0,180),url:normalizeUrl(row?.url),status:"public_unverified"})).filter(row=>row.value&&row.url&&canonicalDomain(row.url)===domain&&(row.kind!=="email"||row.value.toLowerCase().endsWith(`@${domain}`))));
     const rawResearch=candidate.publicResearch||{};
