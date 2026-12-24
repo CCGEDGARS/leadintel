@@ -110,8 +110,16 @@
       const {expired,remainingMs,...window}=timing.runWindow;return {...timing,runWindow:window};
     }
     // Short key of a run's result as the server sent it (two 32-bit FNV-1a passes over its text).
+    // The server assesses each person again at every read and stamps the moment of reading on two derived records.
+    // Those clocks are not part of the result: with them in the key, 3 of 16 companies got a new key at every read
+    // and were merged and saved on every page load (measured live 24 Dec, the same run asked for twice in a row).
+    const readClock={buyerQualification:'assessedAt',roleReview:'checkedAt'};
+    const withoutReadClock=(name,value)=>{
+      const clock=readClock[name];if(!clock||!value||typeof value!=='object'||!(clock in value))return value;
+      const {[clock]:_clock,...rest}=value;return rest;
+    };
     function candidateKey(candidate){
-      let text='';try{text=JSON.stringify(candidate??null)||'';}catch{return '';}
+      let text='';try{text=JSON.stringify(candidate??null,withoutReadClock)||'';}catch{return '';}
       let a=0x811c9dc5,b=0x01000193;
       for(let i=0;i<text.length;i++){const c=text.charCodeAt(i);a=Math.imul(a^c,0x01000193);b=Math.imul(b^c,0x811c9dc5)+a|0;}
       return text.length.toString(36)+'-'+(a>>>0).toString(36)+'-'+(b>>>0).toString(36);
