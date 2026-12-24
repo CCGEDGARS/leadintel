@@ -1,4 +1,5 @@
 import {swedishIdentity,sameSwedishEmployer} from './scout-company-key.js';
+import {contentFirst} from './page-main-content.js';
 import {discoveryDocument} from './scout-discovery.js';
 import {allowFullResearch} from './research-strategy.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
@@ -1218,7 +1219,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       const value=await readCompanyPage(task.url,signal,task);
       for(const trace of value.researchTrace||[])events.push(safeEvent(trace));return value;
      });
-     const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=String(scoutEnabled&&!task.scoutHandover?p.markdown||p.text||'':p.markdown||p.description||p.text||'').slice(0,16000);
+     const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=contentFirst(String(scoutEnabled&&!task.scoutHandover?p.markdown||p.text||'':p.markdown||p.description||p.text||'')).slice(0,16000);
      if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){unreadable(task);drop(task);save();return;}
      secondIndexRead(s,actual);
      task.page={url:actual,text,...(scoutEnabled?scoutPublicationTitle(p,task.url,actual):{}),links:pageLinks(p,actual,text),readAt:p.extractedAt||new Date().toISOString(),receipt:{...lane.last}};
@@ -1459,7 +1460,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
        const value=await readCompanyPage(task.url,signal,task);
        for(const trace of value.researchTrace||[])observe(trace);return value;
       });
-      const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=String(scoutEnabled&&!task.scoutHandover?p.markdown||p.text||'':p.markdown||p.description||p.text||'').slice(0,16000);
+      const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=contentFirst(String(scoutEnabled&&!task.scoutHandover?p.markdown||p.text||'':p.markdown||p.description||p.text||'')).slice(0,16000);
       if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){unreadable(task);s.pending.shift();await checkpoint();continue;}
       secondIndexRead(s,actual);
       task.page={url:actual,text,...(scoutEnabled?scoutPublicationTitle(p,task.url,actual):{}),links:pageLinks(p,actual,text),readAt:p.extractedAt||new Date().toISOString(),receipt:{...lastOperation}};
