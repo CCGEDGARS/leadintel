@@ -66,3 +66,28 @@ test('written dates stay for manual review when the page does not single out one
  const labelled=M.websiteSuggestions('https://fair.test',{markdown:'# Fair\nCity: Riga\nEvent date: 2099-01-01\n## 11–15 January 2027 in Munich'},'2026-12-23');assert.equal(labelled.startDate,'2099-01-01');assert.equal(labelled.location,'Riga');
  assert.equal(M.websiteSuggestions('https://fair.test',{markdown:'# Partner Forum — Riga edition',metadata:{title:'Partner Forum — Riga edition'}}).name,'Partner Forum — Riga edition');
 });
+
+// Whole-page title, headings and exhibitor-related links of two fair home pages as read on 23 Dec 2026, in the
+// [label](address) shape the app's page reader prints. Reconstructed from those parts, not byte copies.
+const fairHome=name=>require('node:fs').readFileSync(require('node:path').join(__dirname,'fixtures','fair-home-'+name+'-2026-12-23.md'),'utf8');
+test('website analysis keeps participant lists and drops pages written for exhibitors (two real fair home pages)',()=>{
+ const bau=M.websiteSuggestions('https://bau-muenchen.com/en/',{data:{markdown:fairHome('bau'),metadata:{title:"World's Leading Trade Fair for Architecture, Materials"}}},'2026-12-23');
+ assert.deepEqual(bau.sourceUrls.split('\n'),['https://bau-muenchen.com/en/trade-fair/exhibitor-directory/exhibitors-brands/','https://bau-muenchen.com/en/trade-fair/exhibitor-directory/exhibition-sectors/','https://exhibitors.bau-muenchen.com/en/exhibitors-and-products/exhibitors-brand-names-search/exhibitorFulltextlist/Exhibitors/']);
+ assert.equal(bau.name,'BAU');assert.equal(bau.startDate,'2027-01-11');assert.equal(bau.location,'Munich');
+ const ism=M.websiteSuggestions('https://www.ism-cologne.com/',{data:{markdown:fairHome('ism'),metadata:{title:'Snacks und Sweets | ISM'}}},'2026-12-23');
+ assert.deepEqual(ism.sourceUrls.split('\n'),['https://www.ism-cologne.com/ism-cologne-exhibitors/list-of-exhibitors/','https://www.ism-cologne.com/ism-cologne-exhibitors/']);
+ // The edition as the organiser prints it, not the city tour "on 1 and 2 February 2027" in running text.
+ assert.equal(ism.startDate,'2027-01-31');assert.equal(ism.endDate,'2027-02-03');
+});
+test('participant links: titles are read, speaker and sponsor lists stay, calls and applications go; one search per website',()=>{
+ const s=M.websiteSuggestions('https://forum.test/',{markdown:'# Forum\n[Speakers](/speakers "All speakers")\n[Call for speakers](/call-for-speakers)\n[Become a sponsor](/sponsors/become)\n[Sponsors](/sponsors)\n[Exhibitor login](/portal)\n[Companies](/exhibitor-directory?letter=a)\n[Companies](/exhibitor-directory?letter=b)'});
+ assert.deepEqual(s.sourceUrls.split('\n'),['https://forum.test/exhibitor-directory','https://forum.test/speakers','https://forum.test/sponsors']);
+ assert.equal(M.websiteSuggestions('https://forum.test/',{markdown:'# Forum\n[Companies](/exhibitor-list?year=2099)'}).sourceUrls,'https://forum.test/exhibitor-list?year=2099');
+ const q=M.queries({...event,website:'https://event.test',exhibitorUrl:'',sourceUrls:'https://event.test/exhibitor-list\nhttps://event.test/speakers\nhttps://lists.other.test/exhibitors'},{}).filter(x=>/^site:/.test(x.query));
+ assert.deepEqual(q.map(x=>x.query.split(' ')[0]),['site:event.test','site:lists.other.test']);
+});
+test('numeric date ranges are read; a lone day in running text or a version-like number is not an edition',()=>{
+ const dates=md=>{const s=M.websiteSuggestions('https://fair.test',{markdown:md},'2026-12-23');return [s.startDate,s.endDate];};
+ assert.deepEqual(dates('# Fair\n11.-15.01.2027'),['2027-01-11','2027-01-15']);assert.deepEqual(dates('# Fair\n31.01.-03.02.2027'),['2027-01-31','2027-02-03']);
+ assert.deepEqual(dates('# Fair\nNews of 5 March 2027'),[undefined,undefined]);assert.deepEqual(dates('# Fair\nv1.2.-3.4.2027'),[undefined,undefined]);assert.deepEqual(dates('# Fair\n## 5 March 2027'),['2027-03-05','2027-03-05']);
+});

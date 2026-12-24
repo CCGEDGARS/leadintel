@@ -24,6 +24,21 @@
  function archive(state,id){const s=normalize(state);return {...s,activeId:s.activeId===id?'':s.activeId,campaigns:s.campaigns.map(c=>c.id===id?{...c,archived:true}:c)};}
  function normalizeSearchContext(input={}){input=input&&typeof input==='object'?input:{};const name=text(input.name,120),website=url(text(input.website,2048)),year=text(input.year,4);if(input.website&&!website)throw Error('Use a valid HTTPS event website');if(!name&&!website)throw Error('Add an event name or official event website');if(year&&!/^\d{4}$/.test(year))throw Error('Enter the event edition as a four-digit year');return {name,website,year};}
  function quickSearchQueries(input,profile={}){const c=normalizeSearchContext(input),host=c.website?new URL(c.website).hostname:'',eventName=(c.name||host).replace(/["\r\n]/g,' ').trim(),edition=c.year?' '+c.year:'',fit=text(profile.idealCustomer||profile.targetIndustries||profile.priorityOffers,180),market=text(profile.targetMarkets||profile.market,120),roles=text(profile.buyerRoles||profile.decisionMakers,120).replace(/["\r\n]/g,' '),q=[];if(host)q.push({market,query:'site:'+host+' '+(c.name?'"'+eventName+'" ':'')+edition+' exhibitors sponsors participants companies '+fit,audience:'participants',eventSearchContext:true,sourceUrl:c.website});q.push({market,query:'"'+eventName+'"'+edition+' exhibitors sponsors companies '+fit,audience:'participants',eventSearchContext:true,...(c.website?{sourceUrl:c.website}:{})});q.push({market,query:'"'+eventName+'"'+edition+' speakers participants attendees companies '+roles+' '+fit,audience:'people',eventSearchContext:true,...(c.website?{sourceUrl:c.website}:{})});return q;}
+ // Which links on an event page lead to its participants. Measured on two fair home pages (23 December 2026): "exhibitor"
+ // in a link's words also names the pages written FOR exhibitors (stand booking, application, services, press), which
+ // filled six of eight saved links on one site and three of six on the other. A link counts when its words name a list
+ // of participants, or its address is an exhibitor list, directory or search; it is dropped when its words or address
+ // say it serves exhibitors instead. Filtered or detail copies of one list (same address, different query) become the
+ // plain list address once. Lists by address come first. A link may carry a title: [words](address "title").
+ const LIST_WORDS=/exhibitor|participant|sponsor|speaker|attendee|aussteller/i,LIST_PATH=/(?:exhibitor|aussteller|participant)[^/]*[-_/](?:list|directory|search|index|verzeichnis|suche)|(?:list|directory|search|index)[-_](?:of[-_])?(?:exhibitor|participant)|exhibitors-and-products|exhibitorfulltextlist/i;
+ const NOT_A_LIST=/\b(?:for[- ]exhibitors?|become|becoming|apply|application|applications|anmeldung|registration|register|booking|stand|stands|booth|shop|services?|order|login|log-in|portal|benefits?|why[- ]exhibit|reasons|press|news|faq|contacts?|logistics?|marketing|deadlines?|costs?|prices?|manage|opportunities|call[- ]for|tickets?|media|hall[- ]plan)\b/i;
+ function participantListLinks(body,source){const groups=new Map();
+  for(const match of body.matchAll(/\[((?:\\.|[^\]\\])+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)){let target;try{target=new URL(match[2],source);}catch{continue;}if(!url(target.href))continue;
+   const words=match[1].replace(/\\(.)/g,'$1'),path=decodeURIComponent(target.pathname.replace(/%(?![0-9a-f]{2})/gi,'%25')),byPath=LIST_PATH.test(path);
+   if(!(LIST_WORDS.test(words)||byPath)||NOT_A_LIST.test(words)||NOT_A_LIST.test(path.replace(/[\/_]+/g,' ')))continue;
+   const key=target.origin+target.pathname,group=groups.get(key)||{key,byPath,variants:new Set()};group.variants.add(target.search);group.byPath=group.byPath||byPath;groups.set(key,group);}
+  const pick=group=>{const only=[...group.variants][0];return url(group.variants.size===1?group.key+only:group.key);};
+  return [...groups.values()].sort((a,b)=>Number(b.byPath)-Number(a.byPath)).map(pick).filter(Boolean);}
  const MONTHS=['january','february','march','april','may','june','july','august','september','october','november','december'];
  // Written same-month ranges or single days in English, either order: "January 11–15, 2027", "11–15 January 2027", "11 January 2027".
  function writtenDateRanges(body){const month='('+MONTHS.join('|')+')',day='(\\d{1,2})(?:st|nd|rd|th)?',to='(?:\\s*(?:[–—-]|to)\\s*'+day+')?',place='(?:\\s+in\\s+(\\p{Lu}[\\p{L}.\\-]+(?:\\s\\p{Lu}[\\p{L}.\\-]+){0,2}))?\\s*$',out=[];
@@ -37,12 +52,18 @@
     [new RegExp('\\b'+month+'\\s+'+day+to+',?\\s+'+year,'giu'),m=>[[m[1],m[2],m[4]],[m[1],m[3]||m[2],m[4]]]],[new RegExp('\\b'+day+to+'\\s+'+month+',?\\s+'+year,'giu'),m=>[[m[3],m[1],m[4]],[m[3],m[2]||m[1],m[4]]]]]){
     for(const m of [...line.matchAll(pattern)]){add(line,heading,m,...pick(m));}
     line=line.replace(pattern,x=>' '.repeat(x.length));}}
+  // Numeric European ranges, as German organisers print them: "31.01.-03.02.2027", "31.01–03.02.2027", "11.-15.01.2027".
+  for(const raw of body.split(/\r?\n/)){const heading=/^\s*#{1,3}\s/.test(raw),d='(\\d{1,2})\\.',mo='(\\d{1,2})\\.?',dash='\\s*[–—-]\\s*';let line=raw;
+   const push=(y,m1,d1,m2,d2)=>{const start=iso(y,Number(m1),d1),end=iso(y,Number(m2),d2);if(start&&end&&end>=start)out.push({start,end,heading,city:''});};
+   const two=new RegExp('(?<![\\w.])'+d+mo+dash+d+mo+'(\\d{4})(?!\\d)','g'),one=new RegExp('(?<![\\w.])'+d+dash+d+mo+'(\\d{4})(?!\\d)','g');
+   for(const m of [...line.matchAll(two)])push(m[5],m[2],m[1],m[4],m[3]);line=line.replace(two,x=>' '.repeat(x.length));
+   for(const m of [...line.matchAll(one)])push(m[4],m[3],m[1],m[3],m[2]);}
   return out;}
  function websiteSuggestions(sourceUrl,payload={},today=new Date().toISOString().slice(0,10)){
   const source=url(sourceUrl);if(!source)throw Error('Use a valid HTTPS event website');
   const data=payload.data||payload,body=text(data.markdown||data.content,60000);if(!body)throw Error('No readable event content. Add event details manually or try a participant page.');
   const title=text(data.metadata?.title||body.match(/^#\s+(.+)$/m)?.[1],120),links=[];
-  for(const match of body.matchAll(/\[([^\]]+)\]\(([^)\s]+)\)/g)){if(!/exhibitor|participant|sponsor|speaker|attendee/i.test(match[1]))continue;let safe='';try{safe=url(new URL(match[2],source).href);}catch{}if(safe&&!links.includes(safe))links.push(safe);}
+  for(const link of participantListLinks(body,source))links.push(link);
   const dates=[...new Set(body.match(/\b\d{4}-\d{2}-\d{2}\b/g)||[])].filter(d=>Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d);
   const suggestions={name:title,sourceUrls:links.slice(0,8).join('\n')};
   for(const key of ['country','city','venue']){const match=body.match(new RegExp('^\\s*(?:\\*\\*)?'+key+'(?:\\*\\*)?\\s*:\\s*(.+)$','im'));if(match)suggestions[key==='city'?'location':key]=text(match[1],key==='country'?100:160);}
@@ -50,8 +71,9 @@
   // Multiple dates may describe news or earlier editions: require manual review.
   if(dates.length===1&&dates[0]>=today&&new RegExp('^(?:event date|date)\\s*:\\s*'+dates[0]+'\\s*$','im').test(body))suggestions.startDate=suggestions.endDate=dates[0];
   // Fair sites print the edition as a written range ("January 11–15, 2027 in Munich"). Suggest it only when exactly one
-  // future range stands in a heading, or exactly one in the whole page; other editions and news dates stay for manual review.
-  if(!suggestions.startDate){const all=writtenDateRanges(body).filter(r=>r.start>=today),inHeadings=all.filter(r=>r.heading),key=r=>r.start+'/'+r.end,one=list=>new Set(list.map(key)).size===1?list[0]:null,range=one(inHeadings)||(inHeadings.length?null:one(all));
+  // future range stands in a heading, or the page has no dated heading and prints exactly one future range of several days. A single
+  // day in running text is a side event or a news date ("a city tour on 1 and 2 February 2027"), never the edition.
+  if(!suggestions.startDate){const all=writtenDateRanges(body).filter(r=>r.start>=today),inHeadings=all.filter(r=>r.heading),key=r=>r.start+'/'+r.end,one=list=>new Set(list.map(key)).size===1?list[0]:null,range=one(inHeadings)||(inHeadings.length?null:one(all.filter(r=>r.end>r.start)));
    if(range){suggestions.startDate=range.start;suggestions.endDate=range.end;if(!suggestions.location&&range.city)suggestions.location=text(range.city,160);}}
   // A page title that only repeats the slogan loses the event's own name: "# BAU — World's Leading Trade Fair …".
   const heading=body.match(/^#\s+(.+)$/m)?.[1]||'',split=heading.match(/^(.{2,40}?)\s+[—–|]\s+(.+)$/);
@@ -69,7 +91,9 @@
   c=validateResearch(c);const fit=text(profile.idealCustomer||profile.targetIndustries||profile.priorityOffers,180),name=c.name.replace(/"/g,''),edition=c.startDate.slice(0,4),market=c.country||profile.targetMarkets||'',q=[];
   if(c.audienceMode!=='outside'){
    q.push({market,query:(url(c.exhibitorUrl||c.website)?'site:'+new URL(c.exhibitorUrl||c.website).hostname+' ':'')+'"'+name+'" '+edition+' exhibitors companies '+fit,eventCampaignId:c.id,audience:'participants',...(url(c.exhibitorUrl||c.website)?{sourceUrl:url(c.exhibitorUrl||c.website)}:{})});
-   for(const raw of c.sourceUrls.split(/\n/).filter(Boolean).slice(0,8)){const safe=url(raw.trim());if(safe)q.push({market,query:'site:'+new URL(safe).hostname+' "'+name+'" '+edition+' exhibitors '+fit,eventCampaignId:c.id,audience:'participants',sourceUrl:safe});}
+   // One search per website: the search is by host, so several participant links on one host asked the same question again.
+   const hosts=new Set(url(c.exhibitorUrl||c.website)?[new URL(c.exhibitorUrl||c.website).hostname]:[]);
+   for(const raw of c.sourceUrls.split(/\n/).filter(Boolean).slice(0,8)){const safe=url(raw.trim());if(!safe||hosts.has(new URL(safe).hostname))continue;hosts.add(new URL(safe).hostname);q.push({market,query:'site:'+new URL(safe).hostname+' "'+name+'" '+edition+' exhibitors '+fit,eventCampaignId:c.id,audience:'participants',sourceUrl:safe});}
    q.push({market,query:'"'+name+'" '+edition+' speakers attendees '+text(c.roles,120).replace(/"/g,''),eventCampaignId:c.id,audience:'participants'});
   }
   if(c.audienceMode!=='participants')q.push({market,query:fit+' '+market+' '+text(profile.priorityOffers||c.objective,180)+' business partners',eventCampaignId:c.id,audience:'outside'});
