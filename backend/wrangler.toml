@@ -67,6 +67,11 @@ BROWSER_READER_PURPOSES = "company_list"
 # Workers Logs: runtime logs (console output, exceptions, cron runs) are kept
 # by Cloudflare and searchable in the dashboard. Code never logs secrets or
 # customer content (see operational-observability.js).
+# Full buyer searches work in slices of up to 170 seconds (buyer-research-runner.js). Waiting on a website or a search
+# service is not processor time; the default of 30 seconds was set for 50-second slices.
+[limits]
+cpu_ms = 120000
+
 [observability]
 enabled = true
 head_sampling_rate = 1
