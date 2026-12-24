@@ -94,7 +94,15 @@
     return withEvent(!stored||stored===profileRoles||unrelated?coreRoles:stored);
   }
   function slug(value){const text=clean(value).toLowerCase();return text.replace(/\p{Script=Cyrillic}/u.test(text)?/[^\p{L}\p{N}]+/gu:/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"item";}
-  function normalizeUrl(value){try{const u=new URL(clean(value));return ["http:","https:"].includes(u.protocol)?u.href:"";}catch{return "";}}
+  // The same address text always gives the same answer. Opening a workspace asks for the same few hundred addresses tens
+  // of thousands of times (each saved person is compared with the others), so the last answers are kept.
+  const normalizedUrls=new Map();
+  function normalizeUrl(value){
+    const text=clean(value),known=normalizedUrls.get(text);if(known!==undefined)return known;
+    let result="";try{const u=new URL(text);if(["http:","https:"].includes(u.protocol))result=u.href;}catch{}
+    if(text.length<=2000){if(normalizedUrls.size>=5000)normalizedUrls.clear();normalizedUrls.set(text,result);}
+    return result;
+  }
   // One LinkedIn profile is one identity whatever host or letter case a source printed
   // (dk.linkedin.com/in/x and www.linkedin.com/in/X are the same profile). Used to compare, never to display.
   function linkedInProfileKey(value){const url=normalizeLinkedInUrl(value);return url?url.replace(/^https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\//i,'https://www.linkedin.com/').toLowerCase().replace(/(\/in\/[^/]+)\/[a-z]{2}(?:[-_][a-z]{2})?$/,'$1'):"";}
