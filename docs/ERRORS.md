@@ -360,3 +360,11 @@ A full search now works in slices of up to 170 seconds and goes on to its next s
 In a simulated search with eight people and the database delay measured live (250 ms) the time fell from 27.6 to 15.4 minutes and the database statements from 5,613 to 2,153. A live search has not been measured yet.
 
 Rule: when a background job is slow, first divide each minute into work, set-up and waiting, before making any single request faster.
+
+## 2026-12-24 · The purchasers of larger companies were never asked for, and English purchasing titles had no role
+
+At 36 German contractors whose websites print no purchasing person, a free directory search by title finds one at 8. Scout's own free search could miss them for two reasons. It read the first 25 people of a company in the directory's order: at a contractor with 372 entries that page held personnel staff and branch heads and none of its 20 purchasers. And "Head of Purchasing", "Purchasing Manager" and "Buyer" got no role, because the profile's roles say "Procurement". The directory also translates "Einkauf" as "Shopping".
+
+When the first page is full, names no purchaser and the profile wants purchasing, one more free search asks for purchasers by title. The English titles now fill the purchasing role.
+
+Rule: when a result is capped, check that the people the customer asked for can be inside the cap; and test every synonym of a role, not only the word the profile uses.

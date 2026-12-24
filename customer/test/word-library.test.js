@@ -105,7 +105,7 @@ const staffPeople=markdown=>D.officialCompanyContactInventory([{url:'https://eks
 const cards={'title under the name':title=>'### Anna Eksempel\n\n'+title,'title as the heading above the name':title=>'### '+title+'\n\nAnna Eksempel'};
 for(const [layout,card] of Object.entries(cards))test('the staff page reader reads every live title: '+layout,()=>{
   const missed=[];let checked=0;
-  for(const entry of library.cases.filter(entry=>entry.status==='live'&&['title','management'].includes(entry.kind)&&entry.expect!=='none'))for(const title of entry.examples){
+  for(const entry of library.cases.filter(entry=>entry.status==='live'&&['title','management'].includes(entry.kind)&&entry.expect!=='none'&&entry.readFrom!=='directory'))for(const title of entry.examples){
     checked++;const page='# Kontakt\n\n'+card(title)+'\n\nTel: +45 12 34 56 78\n\n'+card('Produktionschef').replace('Anna Eksempel','Bo Testsen')+'\n\nTel: +45 12 34 56 79\n';
     if(!staffPeople(page).some(person=>person.name==='Anna Eksempel'&&person.title===title))missed.push(entry.id+': '+title);
   }

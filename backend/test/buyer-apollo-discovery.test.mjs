@@ -89,3 +89,19 @@ for(const ambiguous of [false,true])test('free buyer search checks directory fir
  if(ambiguous)assert.equal(personFound,undefined);
  else {assert.equal(personFound?.name,'Iris Jensen');assert.match(personFound.publicNameUrl,/iris-jensen/);assert.ok(!personFound.publicEmail);}
 });
+
+const crowd=(count,title='Branch Manager')=>Array.from({length:count},(_,index)=>person({id:'crowd-'+index,name:'Karl Beispiel'+'abcdefghijklmnopqrstuvwxyz'[index],title}));
+test('a full first page without a purchaser asks once more for the purchasers by title',async t=>{
+ const f=await identityJob(t),calls=[];
+ await run(f,{apollo:async payload=>{calls.push(payload);return {people:payload.purchasingOnly?[person({id:'buyer',name:'Petra Muster',title:'Head of Purchasing'}),crowd(1)[0]]:crowd(25)};}});
+ assert.equal(calls.length,2);assert.deepEqual(calls[0].person_titles,[]);
+ assert.ok(['Head of Purchasing','Buyer'].every(title=>calls[1].person_titles.includes(title)));assert.ok(calls[1].person_titles.length<=10);
+ const saved=candidateOf(await readBuyerJob(f.env,workspaceId,{id:f.job.id}));
+ assert.ok(saved.people.some(p=>p.id==='buyer'),'the purchaser is among the kept people');
+ assert.equal(saved.publicResearch.accountability.tools.find(p=>p.provider==='apollo').attempted,2);
+});
+test('no second search when the page is not full or already names a purchaser',async t=>{
+ for(const people of [crowd(24),[...crowd(24),person({title:'Buyer'})]]){
+  const f=await identityJob(t);let calls=0;await run(f,{apollo:async()=>{calls++;return {people};}});assert.equal(calls,1);
+ }
+});
