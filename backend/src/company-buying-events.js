@@ -7,14 +7,17 @@
 // signals chosen in the profile is about contracts, tenders or projects. A notice counts only when the winner is the
 // company itself: the same register number, or the same full name in the same country where no number can be compared.
 import '../../customer/evidence-policy.js';
+import '../../customer/company-lists.js';
+import {getCustomerState} from './customer-state.js';
 import {countryDomain,keptCompanies} from './company-market-map.js';
+import {ownPageEvents} from './company-own-pages.js';
 
 const TED_SEARCH='https://api.ted.europa.eu/v3/notices/search';
 const FIELDS=['publication-number','publication-date','notice-title','buyer-name','winner-name','winner-identifier','winner-country','total-value','total-value-cur','framework-agreement-lot'];
 const TIMEOUT_MS=8000,PER_REQUEST=50,PAGE=250,MAX_COMPANIES=300,DAY=864e5;
 export const EVENT_DAYS=180;
 // A complete answer is asked again after a day, an incomplete one or one for another set of companies after ten minutes.
-const FRESH_MS=DAY,RETRY_MS=10*60e3;
+const FRESH_MS=DAY,RETRY_MS=10*60e3,RUN_MS=60e3;
 // Countries whose public buyers and winners appear in TED, as the codes TED prints.
 const TED_COUNTRY={at:'AUT',be:'BEL',bg:'BGR',hr:'HRV',cy:'CYP',cz:'CZE',dk:'DNK',ee:'EST',fi:'FIN',fr:'FRA',de:'DEU',gr:'GRC',hu:'HUN',ie:'IRL',it:'ITA',lv:'LVA',lt:'LTU',lu:'LUX',mt:'MLT',nl:'NLD',pl:'POL',pt:'PRT',ro:'ROU',sk:'SVK',si:'SVN',es:'ESP',se:'SWE',no:'NOR',is:'ISL',li:'LIE',ch:'CHE'};
 const LEGAL_FORMS=new Set('a/s aps i/s k/s p/s ivs as asa ab abp hb kb oy oyj ky gmbh mbh ag kg kgaa ohg gbr ug se bv nv vof sa sas sarl srl spa sl sia uab ou oü ltd limited llc plc inc sp zoo spzoo sro as. aktieselskab anpartsselskab aktiebolag aktiengesellschaft osakeyhtiö co'.split(' '));
@@ -62,13 +65,15 @@ export function awardEvents(notices,companies,{country,alpha3}){
  for(const [domain,list] of events){const seen=new Set();out[domain]=list.sort((a,b)=>b.date.localeCompare(a.date)).filter(e=>{const key=e.buyer+'|'+e.title;if(seen.has(key))return false;seen.add(key);return true;}).slice(0,3);}
  return out;
 }
-async function readAwards(companies,{market,now,fetch,url=TED_SEARCH}){
+async function readAwards(companies,{market,now,fetch,url=TED_SEARCH,pause=1500}){
  const country=countryDomain(market).toUpperCase(),alpha3=TED_COUNTRY[country.toLowerCase()];
  if(!alpha3)return {status:'unsupported',events:{}};
  const since=new Date(now-EVENT_DAYS*DAY).toISOString().slice(0,10),parts=[];
  for(let i=0;i<companies.length;i+=PER_REQUEST){const query=awardQuery(companies.slice(i,i+PER_REQUEST),{country,since});if(query)parts.push(query);}
  let failed=0,cut=false;const notices=new Map();
- await Promise.all(parts.map(async query=>{
+ // One request after the other: of three sent at the same moment the site refused one to three, others each time (live,
+ // 24 Dec 2026). A refused one is asked once more at the end.
+ const ask=async(query,last)=>{
   try{
    const response=await fetch(url,{method:'POST',signal:AbortSignal.timeout(TIMEOUT_MS),headers:{'Content-Type':'application/json',Accept:'application/json','User-Agent':'LeadIntel market research'},
     body:JSON.stringify({query:query+' SORT BY publication-number DESC',fields:FIELDS,limit:PAGE,page:1,paginationMode:'PAGE_NUMBER'})});
@@ -76,15 +81,22 @@ async function readAwards(companies,{market,now,fetch,url=TED_SEARCH}){
    const payload=await response.json();if(!Array.isArray(payload?.notices))throw new Error('unexpected answer');
    if(Number(payload.totalNoticeCount)>payload.notices.length)cut=true;
    for(const n of payload.notices)notices.set(String(n?.['publication-number']),n);
-  }catch(error){failed++;console.warn('[buying-events] TED not read',clean(error?.message||error,240));}
- }));
+   return true;
+  }catch(error){if(last){failed++;console.warn('[buying-events] TED not read',clean(error?.message||error,240));}return false;}
+ };
+ let silent=true;const again=[];
+ // Two silent requests in a row and no answer yet: nobody is kept waiting for the rest.
+ for(const query of parts)if(silent&&again.length>1||!await ask(query))again.push(query);else silent=false;
+ if(again.length)await new Promise(resolve=>setTimeout(resolve,pause));
+ // When nothing was answered the site is down: one more try is enough to know.
+ for(const query of again){if(silent&&failed){failed++;continue;}if(await ask(query,true))silent=false;}
  return {status:parts.length&&failed===parts.length?'unreachable':failed||cut?'partial':'checked',events:awardEvents([...notices.values()],companies,{country,alpha3})};
 }
 const hash=v=>{let h=2166136261;for(const ch of v)h=Math.imul(h^ch.codePointAt(0),16777619)>>>0;return h.toString(36);};
 async function savedAwards(env,workspaceId,market,companies,options){
  const now=options.now,key=hash(companies.map(c=>c.domain+c.register+c.company).sort().join('|'));
- const old=parse((await sql(env,'SELECT row_json FROM company_buying_events WHERE workspace_id=? AND market=?',workspaceId,market).first())?.row_json);
- const age=old?now-Date.parse(old.checkedAt):Infinity;
+ const saved=parse((await sql(env,'SELECT row_json FROM company_buying_events WHERE workspace_id=? AND market=?',workspaceId,market).first())?.row_json);
+ const old=saved?.status==='not_selected'?null:saved,age=old?now-Date.parse(old.checkedAt):Infinity;
  if(old&&age<(old.status==='checked'&&old.key===key?FRESH_MS:RETRY_MS))return old;
  const found=await readAwards(companies,{market,...options});
  if(found.status==='unsupported')return found;
@@ -95,6 +107,28 @@ async function savedAwards(env,workspaceId,market,companies,options){
   ON CONFLICT(workspace_id,market) DO UPDATE SET row_json=excluded.row_json,updated_at=CURRENT_TIMESTAMP`,workspaceId,market,JSON.stringify(row)).run();}
  catch(error){console.warn('[buying-events] not saved',clean(error?.message||error,200));}
  return row;
+}
+
+// Every hour: the award notices of kept companies are asked for again once a day (an incomplete answer every hour), so
+// it is ready before anyone opens the page. Only workspaces that built or opened a list in the last 45 days, and only where a signal of the
+// profile is about contracts; the others get a note, so their profile is read once a day and not every hour.
+export async function runBuyingEvents(env,{now=Date.now(),fetch=globalThis.fetch,url,limit=20}={}){
+ const at=new Date(now).toISOString(),started=Date.now(),count={};
+ const due=(await sql(env,`SELECT DISTINCT m.workspace_id,m.market FROM company_market_map m LEFT JOIN company_buying_events b ON b.workspace_id=m.workspace_id AND b.market=m.market
+  WHERE m.state='graded' AND m.score>=80 AND (b.updated_at IS NULL OR datetime(b.updated_at)<=datetime(?1,'-1 day') OR json_extract(b.row_json,'$.status')='partial') AND EXISTS(SELECT 1 FROM company_lists l WHERE l.workspace_id=m.workspace_id AND l.updated_at>=datetime(?1,'-45 days'))
+  ORDER BY b.updated_at IS NOT NULL,b.updated_at,m.workspace_id,m.market`,at).all()).results||[],covered=due.filter(d=>TED_COUNTRY[countryDomain(d.market)]).slice(0,limit),signals=new Map();
+ for(const {workspace_id:workspaceId,market} of covered){
+  if(Date.now()-started>RUN_MS)break;
+  let status='failed';
+  try{
+   if(!signals.has(workspaceId))signals.set(workspaceId,globalThis.LeadIntelCompanyLists.options((await getCustomerState(env,workspaceId)).payload?.main||{}).signals||[]);
+   if(wantsContracts(signals.get(workspaceId)))status=(await savedAwards(env,workspaceId,market,await keptCompanies(env,workspaceId,market,{limit:MAX_COMPANIES}),{now,fetch,url})).status;
+   else{status='not_selected';await sql(env,`INSERT INTO company_buying_events(workspace_id,market,row_json,updated_at) VALUES(?,?,?,?)
+    ON CONFLICT(workspace_id,market) DO UPDATE SET updated_at=excluded.updated_at`,workspaceId,market,JSON.stringify({status,checkedAt:at,events:{}}),at).run();}
+  }catch(error){console.warn('[buying-events] hourly check',clean(error?.message||error,200));}
+  count[status]=(count[status]||0)+1;
+ }
+ return {status:'completed',due:covered.length,...count};
 }
 
 // Saved list signals carry dates as the pages printed them ("20. november 2026", "09.12.2026", "01-12-2026").
@@ -124,6 +158,10 @@ export async function buyingNow(env,workspaceId,market,{minimumScore=80,signals=
    list.push({kind:'signal:'+id,name:clean(m.name||wanted.get(id).name,120),date,quote,url:link,strength:Number(m.score)||0});
   }
  }
+ // What the companies say on their own job and news pages, read once a week by the hourly run.
+ const pages=companies.length?(await sql(env,`SELECT domain,row_json FROM company_own_pages WHERE workspace_id=? AND domain IN (SELECT value FROM json_each(?))`,workspaceId,JSON.stringify(companies.map(c=>c.domain))).all()).results||[]:[];
+ const names=new Map(companies.map(c=>[c.domain,c.company]));
+ for(const p of pages){const list=events.get(p.domain);for(const e of ownPageEvents(parse(p.row_json),signals,names.get(p.domain)))if(!list.some(old=>old.quote===e.quote))list.push(e);}
  const from=new Date(now-EVENT_DAYS*DAY).toISOString().slice(0,10),today=new Date(now).toISOString().slice(0,10),rows=[],taken=new Set();
  for(const c of companies){
   const list=events.get(c.domain).filter(e=>e.date>=from&&e.date<=today).sort((a,b)=>b.date.localeCompare(a.date));
@@ -133,5 +171,5 @@ export async function buyingNow(env,workspaceId,market,{minimumScore=80,signals=
   rows.push({domain:c.domain,company:c.company||c.domain,score:c.score,heat:heat(list,now),events:list.slice(0,3).map(({strength,...e})=>e)});
  }
  rows.sort((a,b)=>b.heat-a.heat||b.events[0].date.localeCompare(a.events[0].date)||b.score-a.score||a.domain.localeCompare(b.domain));
- return {market:key,days:EVENT_DAYS,kept:companies.length,withEvent:rows.length,contracts:{status:contracts.status,...(contracts.checkedAt?{checkedAt:contracts.checkedAt}:{})},companies:rows.slice(0,10)};
+ return {market:key,days:EVENT_DAYS,kept:companies.length,withEvent:rows.length,pagesChecked:pages.length,contracts:{status:contracts.status,...(contracts.checkedAt?{checkedAt:contracts.checkedAt}:{})},companies:rows.slice(0,10)};
 }
