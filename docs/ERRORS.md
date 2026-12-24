@@ -5,6 +5,9 @@ What broke, why, and how it was fixed. Newest first. Started 6 December 2026; ol
 ## 2026-12-24 — Company lists: good companies graded 72 to 78, and paid for twice
 
 Denmark list 9 lost 8 companies the reviewer itself had placed in a customer group the profile names: it graded them on a condition the definition sets for another group only. The scale (80 and above for a named group) stood in the prompt, where it was not always followed. The reviewer now says which group a company is in and whether it does that work; the 80 is set in code (`namedSegment`), and only when the group stands in the profile text. Ten second checks were bought for optional notes alone (`settleOptionalGaps` settles them). A company graded under the minimum is not paid for again within 30 days for the same definition; one graded 70 to 79 by the old rule is measured once more (`GRADE_RULE`, `gradedAgain`). A rule that must always hold belongs in code, not only in the prompt.
+## 2026-12-24 — Ask LeadIntel: an answer card stopped responding after a quick question
+
+`company-lists-journey` stalled three times (23 and 24 Dec) waiting for "Research in progress" after "Run reviewed task". Opening the assistant reads the list of earlier chats and then shows the newest. When that list answered after the user had already sent a question, the newest chat was the question itself: the chat was read again, the card in use was replaced, and a click on the old card did nothing or its answer was dropped. Reproduced by holding the list until the card is shown. A chat being read no longer replaces the screen once a question was sent (`questionsSent`).
 
 ## 2026-12-21 — [Scout below-target recovery](project-state/2026-12-21-scout-recovery.md)
 
@@ -270,6 +273,14 @@ The direct reader decoded every page as UTF-8. A windows-1252 page (vilstrup-sme
 An unreadable page was saved with one sentence for every cause. The review now carries `cause` beside `check`: refused, not_found, site_down, too_slow, site_error, other_domain, not_a_company_page or empty_page. A site that refuses the reader is still asked once and by no other reader.
 
 Rule: a fallback is counted by how often it succeeds, not by being configured. When a second tool hides the failure of the first, the first tool's success rate still needs a reader.
+
+## 2026-12-24 · A company handed over from a list page was read by Firecrawl after its site refused us
+
+Company list b65057c5 asked saint-gobain.dk, got a 403, and sent the address on to Firecrawl, which read it. Companies named on list pages (#1465) are read with `respectPublisherRefusal` off, because that switch also changes the reading order, and with it went the rule that a refusal ends the read. The new switch `stopOnRefusal` does only that: 401, 403, 429 and 451 from the site end the read for every Scout list task; a slow or broken site is still sent on.
+
+LeadIntel's own readers are now checked once a day on our own sign-in page (`page_reader_checks`). The backup reader had failed 24 of 24 times unseen, and the browser reader is only asked when Firecrawl fails.
+
+Rule: one switch, one meaning. When a switch is turned off for one of its effects, list the others it takes along.
 
 ## 2026-12-24 · Two Danish lists the same day: $0.10, then $0.22 per new company
 
