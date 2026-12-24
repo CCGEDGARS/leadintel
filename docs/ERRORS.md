@@ -2,6 +2,12 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-24 — Company lists: a list for Germany searched Denmark
+
+The first list for Germany used a Strategy whose profiles say "contractors in Denmark". Two of its first searches were in Danish for Denmark, seven Danish companies were read, and German companies got the note that the profile is for Denmark. The instructions said that the country of the list goes first, but the profile text in the same question said otherwise. The words the models read now name the country of the list (`backend/src/list-country.js`), a planned search that names only the Strategy's own country is dropped in code, and the profile's example companies are not searched in the other country. The saved profiles are unchanged, and a list for the Strategy's own countries reads the same words as before.
+
+Rule: a choice the user makes for one run must reach the text the model reads, not only an instruction beside it. The first run in a new country is watched from the first minute.
+
 ## 2026-12-24 — Company lists: good companies graded 72 to 78, and paid for twice
 
 Denmark list 9 lost 8 companies the reviewer itself had placed in a customer group the profile names: it graded them on a condition the definition sets for another group only. The scale (80 and above for a named group) stood in the prompt, where it was not always followed. The reviewer now says which group a company is in and whether it does that work; the 80 is set in code (`namedSegment`), and only when the group stands in the profile text. Ten second checks were bought for optional notes alone (`settleOptionalGaps` settles them). A company graded under the minimum is not paid for again within 30 days for the same definition; one graded 70 to 79 by the old rule is measured once more (`GRADE_RULE`, `gradedAgain`). A rule that must always hold belongs in code, not only in the prompt.
@@ -319,3 +325,14 @@ Where no register is read, the evidence review that every candidate gets is now 
 
 Rule: a required proof needs a source in every market. When one market has a second source, count how often the first one is enough alone before opening the next market.
 
+## 2026-12-24 · A second look at graded companies overwrote five good grades, and three passes were paid for twice
+
+A test list read eleven companies again whose grade was 70 to 79. Six reached 80. Five others lost their grade in the market map: two were still being asked again when the list was paused, and an unfinished recheck was written down as a refusal; three got "more evidence needed" from the assessment although their proof had been accepted before. The first test of this step only used a refusal of the "try again" kind, which never replaces a grade.
+
+The same list asked the strong model twice for CSK, Trio Stål and Ravnsgaard. The reviewer had listed an optional note only; the rule that accepts such answers looked at "needs evidence" and not at a "pass" with the same note, which the result check refuses.
+
+The second look also started at the home page and not at the page the grade was given on, so two companies no longer showed the work that had graded them. It now starts at that page.
+
+An unfinished recheck is no longer recorded, a second look without a decision keeps the grade, and a "pass" with optional notes only stands.
+
+Rule: a step that writes over a stored result is tested with every way the step can end: kept, rejected, undecided, and stopped halfway.

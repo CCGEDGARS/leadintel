@@ -44,6 +44,9 @@ export function marketMapRows(listId,criteria,state){
   // A second web address of a company already held is settled: no later list reads it as a site nobody looked at.
   if(review?.url&&SECOND_ADDRESS.includes(review.check)){put(host(review.url),{state:'refused',at:review.at||'',company:String(review.company||'').slice(0,160),check:review.check,retry:false,profiles,listId});continue;}
   if(!review?.url||review.status==='resolved'||review.check==='reused_list_page'||review.check==='listed_companies')continue;
+  // Asked again and stopped before the answer: nothing was decided about the company. A paused list wrote Trio Stål and
+  // Ravnsgaard, both graded 78 before, down as refused (24 Dec 2026). A finished recheck adds a review of its own.
+  if(review.check==='optional_event_grade')continue;
   // A company that passed every proof check and the review, and was graded under the list's minimum, was only
   // written down as rejected: 230 times in the Danish lists by 24 Dec 2026 (LPM Production 78, VL Staal 78,
   // Munck 79). It is a checked company with a score, and the ranked view shows it after those at the minimum.
@@ -51,7 +54,7 @@ export function marketMapRows(listId,criteria,state){
   // refusals written before that was kept have none, and the view says so.
   const under=!review.check&&review.status==='rejected'&&UNDER.exec(String(review.reason||''));
   if(under&&Number(under[1])<=100){put(host(review.url),{state:'graded',at:review.at||'',score:Number(under[1]),below:Number(under[2]),company:String(review.company||'').slice(0,160),...(review.proof?.fit?.quote?{fit:review.proof.fit}:{}),...(review.proof?.signals?.length?{signals:review.proof.signals}:{}),...(review.proof?.rule?{rule:review.proof.rule,definition}:{}),profiles,listId});continue;}
-  put(host(review.url),{state:'refused',at:review.at||'',company:String(review.company||'').slice(0,160),check:String(review.check||'').slice(0,60),retry:retryWorthy(review),...(review.backupReader==='no_credits'?{noCredits:true}:{}),profiles,listId});
+  put(host(review.url),{state:'refused',at:review.at||'',company:String(review.company||'').slice(0,160),check:String(review.check||'').slice(0,60),retry:retryWorthy(review),...(review.backupReader==='no_credits'?{noCredits:true}:{}),...(review.status==='needs_evidence'?{undecided:true}:{}),profiles,listId});
  }
  for(const result of state?.results||[]){
   const domain=result?.domain||host(result?.website);if(!domain)continue;
@@ -90,8 +93,10 @@ export async function recordMarketMap(env,workspaceId,listId,criteria,state,{his
   }
   // Rows go in multi-row statements of 16 (D1 allows 100 bound values a statement), so a list with 200 sites costs a handful of round trips.
   const writes=[];
-  for(const row of rows){
-   const old=known.get(row.domain),best=strongerRow(old,row);
+  for(const found of rows){
+   // A company read again for its grade alone has its proof already. An answer that asks for more evidence decides nothing,
+   // so the grade stays; only a real rejection or a newer grade replaces it.
+   const {undecided,...row}=found,old=known.get(row.domain),best=old?.below&&row.regraded&&undecided?old:strongerRow(old,row);
    if(old&&best===old&&!(row.regraded&&old.below&&!old.regraded))continue;
    // Read again for its grade and not graded: the old grade stays, and no later list pays for the same answer.
    if(old&&best===old){const {domain,market:_,state,score,...rest}=old;writes.push([workspaceId,market,domain,state,score??null,JSON.stringify({...rest,regraded:row.regraded})]);continue;}
@@ -300,6 +305,19 @@ export function companyWords(names,market){
  const shared=[...tokens].filter(word=>new Set(joined.filter(([,text])=>text.includes(word)).map(([name])=>name)).size>=3);
  return shared.filter(word=>!shared.some(other=>other!==word&&word.includes(other)));
 }
+// The page a company was graded on, from the list that graded it. A second look that starts at the home page may not see
+// the work the grade was given for: on 24 Dec 2026 Rasmus Friis (graded on its references page) and LPM Production (on an
+// article about two new halls) came back without a grade. The newest page with the same score is taken.
+async function gradedPages(env,workspaceId,rows){
+ const pages=new Map(),wanted=new Map(rows.map(r=>[r.domain,r.score])),ids=[...new Set(rows.map(r=>parse(r.row_json).listId).filter(Boolean))].slice(0,40);
+ if(!ids.length)return pages;
+ try{
+  const found=await sql(env,`SELECT json_extract(v.value,'$.url') url,json_extract(v.value,'$.reason') reason FROM company_lists l,json_each(l.state_json,'$.reviews') v
+   WHERE l.workspace_id=? AND l.id IN (${ids.map(()=>'?').join(',')}) AND json_extract(v.value,'$.status')='rejected' AND json_extract(v.value,'$.reason') LIKE 'Reviewed score %' ORDER BY json_extract(v.value,'$.at')`,workspaceId,...ids).all();
+  for(const {url,reason} of found.results||[]){const domain=host(url),score=Number(UNDER.exec(String(reason||''))?.[1]);if(wanted.get(domain)===score)pages.set(domain,String(url));}
+ }catch{/* the home page is still a start */}
+ return pages;
+}
 // Companies that passed every proof check and were graded under the minimum. Those at 70 to 79 from before GRADE_RULE 2
 // are the best stock a list has: on 24 Dec 2026 the Danish map held 46 of them, and two were read and paid for again
 // by the very next list, found by its own search. They are measured once more, the highest first. So is a company
@@ -311,8 +329,9 @@ export async function gradedAgain(env,workspaceId,criteria,{limit=60,ownSite=()=
   if(!workspaceId||markets.length!==1||!min)return [];
   const found=await sql(env,`SELECT domain,score,row_json FROM company_market_map WHERE workspace_id=? AND market=? AND state='graded' AND json_extract(row_json,'$.below') IS NOT NULL
     AND json_extract(row_json,'$.regraded') IS NULL AND score>=? ORDER BY score DESC,domain LIMIT 200`,workspaceId,markets[0],Math.min(70,min)).all();
-  const chosen=(found.results||[]).filter(r=>{const row=parse(r.row_json),url='https://'+r.domain+'/';return sameProfiles(criteria,row)&&(r.score>=min||(row.rule||0)<GRADE_RULE)&&host(url)===r.domain&&ownSite(url);}).map(r=>r.domain).slice(0,limit);
-  return chosen.map(domain=>'https://'+domain+'/');
+  const chosen=(found.results||[]).filter(r=>{const row=parse(r.row_json),url='https://'+r.domain+'/';return sameProfiles(criteria,row)&&(r.score>=min||(row.rule||0)<GRADE_RULE)&&host(url)===r.domain&&ownSite(url);}).slice(0,limit);
+  const pages=await gradedPages(env,workspaceId,chosen);
+  return chosen.map(r=>{const page=pages.get(r.domain);return page&&ownSite(page)?page:'https://'+r.domain+'/';});
  }catch{return [];}
 }
 export async function retryCandidates(env,workspaceId,criteria,{limit=100,ownSite=()=>true,now=new Date().toISOString()}={}){

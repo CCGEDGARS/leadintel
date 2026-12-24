@@ -17,6 +17,14 @@ module.exports=function install(context){
  // Keep one bridge identity while its workspace/session still reflect the fixture's live values.
  if(context.bridge){let accessor;const replace=read=>{const bridge=new Proxy({}, {get:(_,key)=>read()?.[key]});accessor=()=>bridge;};replace(context.bridge);Object.defineProperty(context,'bridge',{configurable:true,get:()=>accessor,set:replace});}
  context.mainState||=()=>({profile:{}});
+ // The page reads its main section from storage. A fixture that gives only mainState() stores the same section here,
+ // so a fingerprint is always worked out from what that fixture's workspace holds at that moment.
+ const key='leadintel_customer_v2_state',base=context.localStorage;let reading=false;
+ if(!('MAIN_STORAGE_KEY' in context))context.MAIN_STORAGE_KEY=key;
+ context.localStorage=new Proxy(base,{get(target,name){
+  if(name!=='getItem'){const value=target[name];return typeof value==='function'?value.bind(target):value;}
+  return item=>{const saved=target.getItem(item);if(saved||item!==context.MAIN_STORAGE_KEY||reading)return saved;reading=true;try{return JSON.stringify(context.mainState());}finally{reading=false;}};
+ }});
  vm.runInNewContext(market+'\n'+helpers+'\n'+projection+'\n'+roleParser,context);
  return context;
 };
