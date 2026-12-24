@@ -220,6 +220,14 @@ export async function recheckMarketMap(env,workspaceId,market,{limit=3,read,regi
 const ONE_ROW_PER_COMPANY=`(SELECT * FROM (SELECT *,ROW_NUMBER() OVER (PARTITION BY state,CASE WHEN state='graded' AND COALESCE(json_extract(row_json,'$.register'),'')<>'' THEN json_extract(row_json,'$.register')||' '||COALESCE(json_extract(row_json,'$.company'),'') ELSE domain END
   ORDER BY (json_extract(row_json,'$.below') IS NULL) DESC,COALESCE(score,0) DESC,domain ASC) copy FROM company_market_map WHERE workspace_id=?1 AND market=?3) WHERE copy=1)`;
 
+// The kept companies of one country at or above a score, best first: who to look for dated buying events about.
+export async function keptCompanies(env,workspaceId,market,{minimumScore=80,limit=300}={}){
+ const min=[60,70,80].includes(Number(minimumScore))?Number(minimumScore):80;
+ const found=await sql(env,`SELECT domain,score,json_extract(row_json,'$.company') company,json_extract(row_json,'$.register') register,json_extract(row_json,'$.signals') signals
+  FROM ${ONE_ROW_PER_COMPANY} WHERE state='graded' AND score>=?2 ORDER BY score DESC,domain ASC LIMIT ?4`,workspaceId,min,String(market||'').trim().toLowerCase(),limit).all();
+ return (found.results||[]).map(r=>({domain:r.domain,score:r.score,company:r.company||'',register:r.register||'',signals:parse(r.signals,[])||[]}));
+}
+
 // The ranked view the owner asked for (23 Dec 2026): companies at or above the chosen score first, then the rest by
 // score, ten at a time. Read only, and nothing is graded for it: each row says when its proof was read, what the
 // last free recheck found, and whether its score was given under another profile set than the one asked about,

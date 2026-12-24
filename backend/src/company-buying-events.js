@@ -1,0 +1,137 @@
+// Who is buying now (Scout program, task 1; owner, 24 Dec 2026). A company's fit says whom to call, a dated event says
+// when. On that day 10 of the 162 kept Danish companies had any saved buying signal, while the EU's public award notices
+// named 24 of them as contract winners in six months. The award notices are official, free and need no login or AI.
+//
+// The companies come from the workspace's own market map, so nothing here is tied to a trade: TED is asked about those
+// companies by register number and by name, not about an industry. Contract awards are read only when one of the buying
+// signals chosen in the profile is about contracts, tenders or projects. A notice counts only when the winner is the
+// company itself: the same register number, or the same full name in the same country where no number can be compared.
+import '../../customer/evidence-policy.js';
+import {countryDomain,keptCompanies} from './company-market-map.js';
+
+const TED_SEARCH='https://api.ted.europa.eu/v3/notices/search';
+const FIELDS=['publication-number','publication-date','notice-title','buyer-name','winner-name','winner-identifier','winner-country','total-value','total-value-cur','framework-agreement-lot'];
+const TIMEOUT_MS=8000,PER_REQUEST=50,PAGE=250,MAX_COMPANIES=300,DAY=864e5;
+export const EVENT_DAYS=180;
+// A complete answer is asked again after a day, an incomplete one or one for another set of companies after ten minutes.
+const FRESH_MS=DAY,RETRY_MS=10*60e3;
+// Countries whose public buyers and winners appear in TED, as the codes TED prints.
+const TED_COUNTRY={at:'AUT',be:'BEL',bg:'BGR',hr:'HRV',cy:'CYP',cz:'CZE',dk:'DNK',ee:'EST',fi:'FIN',fr:'FRA',de:'DEU',gr:'GRC',hu:'HUN',ie:'IRL',it:'ITA',lv:'LVA',lt:'LTU',lu:'LUX',mt:'MLT',nl:'NLD',pl:'POL',pt:'PRT',ro:'ROU',sk:'SVK',si:'SVN',es:'ESP',se:'SWE',no:'NOR',is:'ISL',li:'LIE',ch:'CHE'};
+const LEGAL_FORMS=new Set('a/s aps i/s k/s p/s ivs as asa ab abp hb kb oy oyj ky gmbh mbh ag kg kgaa ohg gbr ug se bv nv vof sa sas sarl srl spa sl sia uab ou oü ltd limited llc plc inc sp zoo spzoo sro as. aktieselskab anpartsselskab aktiebolag aktiengesellschaft osakeyhtiö co'.split(' '));
+const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v);
+const parse=(v,f=null)=>{try{return JSON.parse(v);}catch{return f;}};
+const clean=(v,max=200)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,max);
+const flat=v=>v==null?[]:Array.isArray(v)?v.flatMap(flat):typeof v==='object'?Object.values(v).flatMap(flat):[clean(v,300)].filter(Boolean);
+const text=v=>clean(v&&typeof v==='object'&&!Array.isArray(v)?flat(v.eng??Object.values(v)[0])[0]:flat(v)[0],300);
+
+// "ARKIL A/S", "Arkil" and "Arkil Aktieselskab" are one name; "Arkil Fundering A/S" is another company.
+export function nameKey(name){
+ const words=clean(name).toLowerCase().normalize('NFC').replace(/\(.*?\)/g,' ').split(/[\s,]+/).map(w=>w.replace(/\.$/,'')).filter(Boolean);
+ while(words.length>1&&(LEGAL_FORMS.has(words.at(-1).replace(/\./g,''))||words.at(-1)==='&'))words.pop();
+ return words.join('').replace(/[^\p{L}\p{N}]+/gu,'');
+}
+const registerId=register=>{const id=String(register||'').split(':').slice(1).join(':').replace(/[\s.-]/g,'').toUpperCase();return /^[A-Z0-9]{6,15}$/.test(id)&&/\d{5}/.test(id)?id:'';};
+const plainId=(value,country)=>{const id=String(value||'').replace(/[^A-Za-z0-9]/g,'').toUpperCase();return country&&id.startsWith(country)?id.slice(country.length):id;};
+const searchName=name=>clean(name).replace(/["\\()~*?]+/g,' ').replace(/\s+/g,' ').trim();
+
+export function awardQuery(companies,{country,since}){
+ const ids=[...new Set(companies.map(c=>registerId(c.register)).filter(Boolean))],names=[...new Set(companies.filter(c=>!registerId(c.register)&&nameKey(c.company).length>=3).map(c=>searchName(c.company).split(' ')).map(words=>{while(words.length>1&&LEGAL_FORMS.has(words.at(-1).toLowerCase().replace(/\.$/,'')))words.pop();return words.join(' ');}))];
+ const who=[...(ids.length?['winner-identifier IN ('+ids.flatMap(id=>[id,country+id]).join(' ')+')']:[]),...names.map(name=>'winner-name~("'+name+'")')];
+ return who.length?'('+who.join(' OR ')+') AND form-type=result AND publication-date>='+since.replace(/-/g,''):'';
+}
+// The events a page of notices holds for these companies. Pure.
+export function awardEvents(notices,companies,{country,alpha3}){
+ const byId=new Map(),byName=new Map(),events=new Map();
+ for(const c of companies){const id=registerId(c.register);if(id)byId.set(id,[...(byId.get(id)||[]),c]);else{const key=nameKey(c.company);if(key.length>=3)byName.set(key,[...(byName.get(key)||[]),c]);}}
+ for(const n of notices||[]){
+  const number=clean(n?.['publication-number'],40),date=clean(n?.['publication-date'],30).slice(0,10);
+  if(!/^\d+-\d{4}$/.test(number)||!/^\d{4}-\d\d-\d\d$/.test(date))continue;
+  const winners=[...new Map(flat(n['winner-name']).map(name=>[nameKey(name),name])).entries()].filter(([key])=>key),countries=flat(n['winner-country']);
+  const hits=new Map();
+  for(const id of flat(n['winner-identifier']))for(const c of byId.get(plainId(id,country))||[])hits.set(c.domain,'register');
+  // The notice does not say which winner is from where, so a name counts only when every winner is from the country.
+  if(countries.length&&countries.every(code=>code===alpha3))for(const [key] of winners)for(const c of byName.get(key)||[])if(!hits.has(c.domain))hits.set(c.domain,'name');
+  if(!hits.size)continue;
+  const value=Number(flat(n['total-value'])[0]),framework=flat(n['framework-agreement-lot']).some(v=>v!=='none');
+  const event={kind:'contract_award',date,title:text(n['notice-title']),buyer:text(n['buyer-name']),winners:Math.max(1,winners.length),url:'https://ted.europa.eu/en/notice/-/detail/'+number,
+   ...(value>0?{value,currency:clean(flat(n['total-value-cur'])[0],3)}:{}),...(framework?{framework:true}:{})};
+  for(const [domain,match] of hits)events.set(domain,[...(events.get(domain)||[]),{...event,match}]);
+ }
+ // One purchase is published again for every new round: the newest notice of the same buyer and title stands for all.
+ const out={};
+ for(const [domain,list] of events){const seen=new Set();out[domain]=list.sort((a,b)=>b.date.localeCompare(a.date)).filter(e=>{const key=e.buyer+'|'+e.title;if(seen.has(key))return false;seen.add(key);return true;}).slice(0,3);}
+ return out;
+}
+async function readAwards(companies,{market,now,fetch,url=TED_SEARCH}){
+ const country=countryDomain(market).toUpperCase(),alpha3=TED_COUNTRY[country.toLowerCase()];
+ if(!alpha3)return {status:'unsupported',events:{}};
+ const since=new Date(now-EVENT_DAYS*DAY).toISOString().slice(0,10),parts=[];
+ for(let i=0;i<companies.length;i+=PER_REQUEST){const query=awardQuery(companies.slice(i,i+PER_REQUEST),{country,since});if(query)parts.push(query);}
+ let failed=0,cut=false;const notices=new Map();
+ await Promise.all(parts.map(async query=>{
+  try{
+   const response=await fetch(url,{method:'POST',signal:AbortSignal.timeout(TIMEOUT_MS),headers:{'Content-Type':'application/json',Accept:'application/json','User-Agent':'LeadIntel market research'},
+    body:JSON.stringify({query:query+' SORT BY publication-number DESC',fields:FIELDS,limit:PAGE,page:1,paginationMode:'PAGE_NUMBER'})});
+   if(!response.ok)throw new Error('HTTP '+response.status+' '+clean(await response.text().catch(()=>''),200));
+   const payload=await response.json();if(!Array.isArray(payload?.notices))throw new Error('unexpected answer');
+   if(Number(payload.totalNoticeCount)>payload.notices.length)cut=true;
+   for(const n of payload.notices)notices.set(String(n?.['publication-number']),n);
+  }catch(error){failed++;console.warn('[buying-events] TED not read',clean(error?.message||error,240));}
+ }));
+ return {status:parts.length&&failed===parts.length?'unreachable':failed||cut?'partial':'checked',events:awardEvents([...notices.values()],companies,{country,alpha3})};
+}
+const hash=v=>{let h=2166136261;for(const ch of v)h=Math.imul(h^ch.codePointAt(0),16777619)>>>0;return h.toString(36);};
+async function savedAwards(env,workspaceId,market,companies,options){
+ const now=options.now,key=hash(companies.map(c=>c.domain+c.register+c.company).sort().join('|'));
+ const old=parse((await sql(env,'SELECT row_json FROM company_buying_events WHERE workspace_id=? AND market=?',workspaceId,market).first())?.row_json);
+ const age=old?now-Date.parse(old.checkedAt):Infinity;
+ if(old&&age<(old.status==='checked'&&old.key===key?FRESH_MS:RETRY_MS))return old;
+ const found=await readAwards(companies,{market,...options});
+ if(found.status==='unsupported')return found;
+ // An unanswered check never replaces what an earlier one found; the page says how old that is.
+ if(found.status==='unreachable')return old?{...old,status:'unreachable'}:found;
+ const row={status:found.status,checkedAt:new Date(now).toISOString(),key,events:found.events};
+ try{await sql(env,`INSERT INTO company_buying_events(workspace_id,market,row_json) VALUES(?,?,?)
+  ON CONFLICT(workspace_id,market) DO UPDATE SET row_json=excluded.row_json,updated_at=CURRENT_TIMESTAMP`,workspaceId,market,JSON.stringify(row)).run();}
+ catch(error){console.warn('[buying-events] not saved',clean(error?.message||error,200));}
+ return row;
+}
+
+// Saved list signals carry dates as the pages printed them ("20. november 2026", "09.12.2026", "01-12-2026").
+export const eventDate=value=>globalThis.LeadIntelEvidencePolicy.parseDate(String(value||'').replace(/\b(\d{1,2})-(\d{1,2})-((?:19|20)\d{2})\b/,'$1.$2.$3'));
+const ABOUT_CONTRACTS=/tender|procurement|contract|project|award|iepirk|закуп|тендер/i;
+export const wantsContracts=signals=>(signals||[]).some(s=>ABOUT_CONTRACTS.test(`${s?.name||''} ${[s?.keywords].flat().join(' ')}`));
+const freshness=days=>days<=30?1:days<=90?.8:.5;
+// A company is as hot as its strongest event; a second kind of event adds to it. A place on a framework is no order yet.
+export function heat(events,now){
+ const best={};
+ for(const e of events){const days=Math.max(0,(now-Date.parse(e.date))/DAY),v=freshness(days)*(e.kind==='contract_award'?(e.framework?.6:1):.9*Math.min(100,e.strength||0)/100);best[e.kind]=Math.max(best[e.kind]||0,v);}
+ const [first=0,...rest]=Object.values(best).sort((a,b)=>b-a);
+ return Math.round(100*(first+.3*rest.reduce((a,b)=>a+b,0)));
+}
+
+// The ten kept companies with the freshest and strongest dated events, each with its fact and source.
+export async function buyingNow(env,workspaceId,market,{minimumScore=80,signals=[],now=Date.now(),fetch=globalThis.fetch,url}={}){
+ const key=clean(market,90).toLowerCase(),companies=await keptCompanies(env,workspaceId,key,{minimumScore,limit:MAX_COMPANIES});
+ const contracts=!companies.length?{status:'no_companies'}:wantsContracts(signals)?await savedAwards(env,workspaceId,key,companies,{now,fetch,url}):{status:'not_selected'};
+ const wanted=new Map(signals.map(s=>[String(s.id),s])),events=new Map(companies.map(c=>[c.domain,[...(contracts.events?.[c.domain]||[])]]));
+ const signalled=companies.filter(c=>c.signals.some(s=>wanted.has(s.id))).slice(0,90);
+ if(signalled.length){
+  const saved=await sql(env,`SELECT domain,json_extract(result_json,'$.signalMatches') matches FROM company_list_evidence WHERE workspace_id=? AND domain IN (${signalled.map(()=>'?').join(',')})`,workspaceId,...signalled.map(c=>c.domain)).all();
+  for(const r of saved.results||[])for(const m of parse(r.matches,[])||[]){
+   const id=String(m?.signalId||m?.id||''),date=eventDate(m?.date),quote=clean(m?.quote,300),link=/^https:\/\//i.test(m?.url||'')?String(m.url).slice(0,400):'',list=events.get(r.domain);
+   if(!list||!wanted.has(id)||!date||!quote||!link||list.some(e=>e.quote===quote))continue;
+   list.push({kind:'signal:'+id,name:clean(m.name||wanted.get(id).name,120),date,quote,url:link,strength:Number(m.score)||0});
+  }
+ }
+ const from=new Date(now-EVENT_DAYS*DAY).toISOString().slice(0,10),today=new Date(now).toISOString().slice(0,10),rows=[],taken=new Set();
+ for(const c of companies){
+  const list=events.get(c.domain).filter(e=>e.date>=from&&e.date<=today).sort((a,b)=>b.date.localeCompare(a.date));
+  if(!list.length)continue;
+  // One company under two web addresses is called once.
+  const same=nameKey(c.company)+'|'+list[0].url;if(taken.has(same))continue;taken.add(same);
+  rows.push({domain:c.domain,company:c.company||c.domain,score:c.score,heat:heat(list,now),events:list.slice(0,3).map(({strength,...e})=>e)});
+ }
+ rows.sort((a,b)=>b.heat-a.heat||b.events[0].date.localeCompare(a.events[0].date)||b.score-a.score||a.domain.localeCompare(b.domain));
+ return {market:key,days:EVENT_DAYS,kept:companies.length,withEvent:rows.length,contracts:{status:contracts.status,...(contracts.checkedAt?{checkedAt:contracts.checkedAt}:{})},companies:rows.slice(0,10)};
+}
