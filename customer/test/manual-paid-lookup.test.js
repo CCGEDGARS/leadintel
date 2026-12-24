@@ -15,7 +15,7 @@ test('a confirmed shortlisted buyer can use manual lookup with unresolved compan
  assert.equal(P.readiness(c,c.people[0],{provider:'treg'}).eligible,false);
 });
 test('pending company checks never waive priority identity or complete free research',()=>{
- for(const mutate of [c=>c.people[0].organization='Different Employer',c=>{delete c.people[0].publicLinkedinUrl;delete c.people[0].linkedinConfirmedUrl;},c=>c.people[0].emailResearch.status='partial',c=>c.people[0].contactResearch.checks.gmail.status='pending',c=>c.needsRecheck=true]){
+ for(const mutate of [c=>c.people[0].organization='Different Employer',c=>{delete c.people[0].publicLinkedinUrl;delete c.people[0].linkedinConfirmedUrl;},c=>c.people[0].emailResearch.status='partial',c=>c.people[0].contactResearch.checks.direct_email.status='pending',c=>c.needsRecheck=true]){
   const {candidate:c}=fixture();c.qualification.gaps.push('Resolve exclusion checks');mutate(c);
   assert.equal(P.readiness(c,c.people[0],{provider:'treg'}).eligible,false);
  }

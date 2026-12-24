@@ -94,7 +94,7 @@ test('one selected Recheck leaves all three other cards byte-for-byte unchanged 
   assert.deepEqual(others.map(p=>r.c.prospectContactControls(r.candidate,p)),before);
   const node=r.dom.window.document.createElement('div');node.innerHTML=r.c.prospectContactControls(r.candidate,r.person);assert.equal(node.querySelector('[role=status]').style.color,'rgb(11, 107, 87)');
   const stamp=new Date().toISOString();r.candidate.publicResearch={accountability:{...D.createBuyerResearchAccountability(),status:'partial',completedAt:stamp,totalPeople:4,checkedPeople:1}};r.person.emailResearch={status:'complete',checkedAt:stamp,searches:12,failed:0};require('./helpers/buyer-research-receipts.cjs')({...r.candidate,people:[r.person]},stamp);r.candidate.peopleStatus='complete';r.candidate.publicContactStatus='complete';r.candidate.buyerResearchJob.status='complete';finish(true);await run;
-  node.innerHTML=r.c.prospectContactControls(r.candidate,r.person);assert.match(node.textContent,/Recheck finished.*Gmail: no public match found/);assert.equal(node.querySelector('[role=status]').style.color,'rgb(11, 107, 87)');
+  node.innerHTML=r.c.prospectContactControls(r.candidate,r.person);assert.match(node.textContent,/Recheck finished/);assert.equal(node.querySelector('[role=status]').style.color,'rgb(11, 107, 87)');
   assert.deepEqual(others.map(p=>r.c.prospectContactControls(r.candidate,p)),before);
  }finally{r.close();}
 });

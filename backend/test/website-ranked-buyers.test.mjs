@@ -216,7 +216,7 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
    ['Karl Vester',['Check incomplete','No provider ran within the credit allowance.']]
   ]){
    const card=cards.filter({hasText:name});const text=await card.innerText();
-   assert.deepEqual(await card.locator('[data-contact-channel]').evaluateAll(nodes=>nodes.map(node=>node.dataset.contactChannel)),['linkedin','phone','company','gmail']);
+   assert.deepEqual(await card.locator('[data-contact-channel]').evaluateAll(nodes=>nodes.map(node=>node.dataset.contactChannel)),['linkedin','phone','company'],'private Gmail is not searched for, so it has no field');
    const workEmail=card.locator('[data-contact-channel=company]');
    assert.equal(await workEmail.getAttribute('data-contact-status'),name==='Karl Vester'?'incomplete':'found',name+' work email field state');
    for(const value of expected)assert.ok(text.includes(value),name+' should show '+value+'; actual '+text);
@@ -250,7 +250,7 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  await page.getByRole('dialog').getByRole('button',{name:'Save shortlist',exact:true}).click();
  await panel.waitFor({state:'hidden'});
  const savedDocument=f.DB.raw.prepare('SELECT * FROM saved_buyer_shortlists WHERE id=?').get(job.id);
- for(const value of ['Lars Jensen','lj@'+domain,'em@'+domain,'LinkedIn','Direct work phone','Work email','Public business Gmail'])assert.ok(savedDocument.body.includes(value),value);
+ for(const value of ['Lars Jensen','lj@'+domain,'em@'+domain,'LinkedIn','Direct work phone','Work email'])assert.ok(savedDocument.body.includes(value),value);
  assert.deepEqual(sequence,callsBeforeReload);
  const previousScan=await page.locator('#website-scanning-history').inputValue();
  f.DB.raw.prepare("UPDATE buyer_research_jobs SET status='needs_review',last_error='workspace_records_full:5678',revision=revision+1 WHERE id=?").run(job.id);

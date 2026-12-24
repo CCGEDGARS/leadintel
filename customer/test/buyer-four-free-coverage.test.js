@@ -10,7 +10,7 @@ test('all four priority buyers finish every free channel before the hidden roste
  for(const p of priorities){
   assert.ok(D.acceptedOfficialBuyerEmail(c,p));
   for(const key of D.BUYER_CONTACT_RESEARCH_POLICY.requiredChecks){assert.equal(D.buyerResearchCheckPassed(c,p,key),true,`${p.id}: ${key}`);for(const q of D.buyerResearchQueryPlan(c,p)[key])assert.ok(queries.indexOf(q)<hiddenStart,`${key} must precede hidden-buyer work`);}
-  assert.equal(p.contactResearch.checks.gmail.queryLog.length,3);
+  assert.equal(p.contactResearch.checks.direct_email.queryLog.length,2);
  }
  const saved=JSON.parse(JSON.stringify(D.normalizeDiscoveryState({selectedProspects:[c]}).selectedProspects[0]));
  for(const p of saved.people)for(const key of D.BUYER_CONTACT_RESEARCH_POLICY.requiredChecks)assert.equal(D.buyerResearchCheckPassed(saved,p,key),true,`reload ${p.id}: ${key}`);

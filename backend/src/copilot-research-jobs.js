@@ -84,10 +84,9 @@ function planTarget(input,proposed={}){
  const domain=clean(proposed.companyDomain,200).replace(/^www\./,'').toLowerCase(),valid=sourceUrl('https://'+domain+'/');return {personName:clean(proposed.personName,120),companyName:clean(proposed.companyName,180),companyDomain:valid?new URL(valid).hostname:'',role:clean(proposed.role,120),question:input.publicQuestion};
 }
 function contactQueries(state){const t=state.target;if(!t.personName||!t.companyName)return;
- for(const q of D.publicBusinessGmailQueries(t.companyName,{name:t.personName}))addTask(state,'search',q);
  if(!t.companyDomain){addTask(state,'search',`\"${t.personName}\" \"${t.companyName}\" (official OR contact OR LinkedIn)`);return;}
  const c={company:t.companyName,domain:t.companyDomain,people:[]},p={name:t.personName,title:t.role},plan=D.buyerResearchQueryPlan(c,p);
- for(const kind of ['linkedin','official','public','direct_email','phone','gmail','deep'])for(const q of plan[kind]||[])addTask(state,'search',q);
+ for(const kind of ['linkedin','official','public','direct_email','phone','deep'])for(const q of plan[kind]||[])addTask(state,'search',q);
 }
 function discoveredLinks(state,page){
  const base=sourceUrl(page.url);if(!base)return;
