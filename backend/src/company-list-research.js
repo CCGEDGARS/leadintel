@@ -64,6 +64,8 @@ const optionalGap=value=>{
   return !/identit|market|operat|locat|exclu|countr|address|website|profile fit|company type/i.test(text);
  if(/^(?:headcount|employee count|employees|company size|size|turnover|revenue)\b[^.]*\b(?:reference only|not scored|not needed)\b/i.test(text))return true;
  if(/^trigger-led (?:match|profile) requires\b/i.test(text))return true;
+ // A note the reviewer itself says only orders the match (Rasmus Friis, 24 Dec 2026: "... this only ranks the match within the band").
+ if(/\bonly ranks? the match\b/i.test(text))return !/identit|market|exclu|countr|address|website/i.test(text);
  // "a missing published need for the offer is never a gap" (review instructions).
  return /^no (?:published |first-party |verified )*evidence of (?:a |any )?(?:specific )?[^.]*\b(?:purchase|subcontract\w*|rental|staffing)\b/i.test(text)||
   /^commercial application to (?:the )?seller(?:'s|’s)? [^.]*\boffer not evidenced\b/i.test(text);
@@ -76,8 +78,10 @@ const eventOptional=criteria=>{
 // notes, and each was asked again for the price of the first. When the reviewer itself confirmed the identity, the
 // market, the fit and the exclusions and graded a supported profile for another reason than the event, its own grade
 // stands and nothing is asked twice. Any other answer still gets the one recheck below; no grade is made up here.
+// The same for a "pass" that lists such notes: the result check refuses a pass with any gap but a size note, so CSK, Trio Stål
+// and Ravnsgaard were each asked again on 24 Dec 2026 although the reviewer had passed them.
 export function settleOptionalGaps(review,criteria){
- if(review?.decision!=='needs_evidence'||!Array.isArray(review.gaps)||!review.gaps.length||!clean(review.reason)||!eventGradeConflict(review,criteria))return review;
+ if(!['needs_evidence','pass'].includes(review?.decision)||!Array.isArray(review.gaps)||!review.gaps.length||!clean(review.reason)||!eventGradeConflict(review,criteria))return review;
  if(!['identityConfirmed','marketConfirmed','commercialFitConfirmed','exclusionsChecked'].every(k=>review[k]===true))return review;
  const ids=Array.isArray(review.supportedProfileIds)?review.supportedProfileIds:[],grades=(Array.isArray(review.profileStrengths)?review.profileStrengths:[]).filter(g=>ids.includes(g?.profileId)&&Number(g?.strength)>0);
  if(!grades.length||grades.some(g=>!clean(g.reason)||missingEvent(g.reason)))return review;
