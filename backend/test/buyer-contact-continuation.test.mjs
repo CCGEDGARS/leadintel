@@ -14,7 +14,7 @@ test('a timeout while replaying cached checks cannot abandon contacts because no
  const f=await buyerJobsFixture(t),job=await startBuyerJob(f.env,workspaceId,f.users.owner,f.body);let calls=0,now=Date.now(),latency=0;t.mock.method(Date,'now',()=>now);
  const services={search:async()=>{calls++;return [];},read:async url=>({url,markdown:'Robert Lund — Head of Procurement — Forge Industries',metadata:{sourceURL:url}}),independent:async()=>({status:'not_configured',results:[]})};
  f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='contacts' WHERE id=?").run(job.id);await scheduledSlice(f,job.id,services);
- const first=await readBuyerJob(f.env,workspaceId,{id:job.id}),candidate=JSON.parse(first.result_json),before=calls;candidate.people[0].contactResearch.checks.gmail.status='partial';
+ const first=await readBuyerJob(f.env,workspaceId,{id:job.id}),candidate=JSON.parse(first.result_json),before=calls;candidate.people[0].contactResearch.checks.direct_email.status='partial';
  f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='contacts',phase_ms=0,phase_runs=0,result_json=? WHERE id=?").run(JSON.stringify(candidate),job.id);
  const prepare=f.DB.prepare.bind(f.DB);t.mock.method(f.DB,'prepare',sql=>{now+=latency;return prepare(sql);});latency=80;
  await scheduledSlice(f,job.id,services,2000);const partial=await readBuyerJob(f.env,workspaceId,{id:job.id});
@@ -82,7 +82,7 @@ test('the actual scheduler finishes the bounded ten-person contact plan across s
  for(const task of completed)assert.ok(calls.filter(query=>query===task.request_value).length<=2,'Completed search results are reused; only an interrupted first dispatch may retry');
  const before=calls.length,reopened=await app.fetch(new Request(url+'&job_id='+job.id,{headers}),f.env,{});assert.equal(reopened.status,200);assert.equal((await reopened.json()).job.candidate.publicResearch.accountability.checkedPeople,10);assert.equal(calls.length,before,'Read-only reopen cannot repeat research');
  const restored=(await (await app.fetch(new Request(url+'&job_id='+job.id,{headers}),f.env,{})).json()).job.candidate;
- for(const person of globalThis.LeadIntelDiscovery.mandatoryBuyerResearchPriorities(restored.people,restored,{forExecution:true})){for(const key of globalThis.LeadIntelDiscovery.BUYER_CONTACT_RESEARCH_POLICY.requiredChecks)assert.ok(globalThis.LeadIntelDiscovery.buyerResearchCheckPassed(restored,person,key),person.id+' retained '+key);assert.equal(person.contactResearch.checks.gmail.queryLog.length,3);}
+ for(const person of globalThis.LeadIntelDiscovery.mandatoryBuyerResearchPriorities(restored.people,restored,{forExecution:true})){for(const key of globalThis.LeadIntelDiscovery.BUYER_CONTACT_RESEARCH_POLICY.requiredChecks)assert.ok(globalThis.LeadIntelDiscovery.buyerResearchCheckPassed(restored,person,key),person.id+' retained '+key);assert.equal(person.contactResearch.checks.direct_email.queryLog.length,2);}
  assert.equal(calls.length,before);
  assert.ok(reads.length>0);
 });

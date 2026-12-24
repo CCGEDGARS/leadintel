@@ -44,7 +44,7 @@ export async function verifyApolloDiscoveryJourney({artifactDir='/tmp/leadintel-
   }
   const savedFree=f.DB.raw.prepare('SELECT input_json,result_json,diagnostic_json FROM buyer_research_jobs WHERE id=?').get(job.id);
   assert.equal(JSON.parse(savedFree.input_json).publicContactChecks,true);
-  assert.ok(JSON.parse(savedFree.result_json).people.some(p=>p.contactResearch?.checks?.gmail?.queryLog?.length));
+  assert.ok(JSON.parse(savedFree.result_json).people.some(p=>p.contactResearch?.checks?.linkedin?.queryLog?.length));
   assert.equal(apiCalls,1,'free discovery uses the connected Apollo identity endpoint once');
   assert.equal(paidContactCalls,0,'standalone discovery never reveals email or phone');
   await page.waitForFunction(()=>discovery.selectedProspects[0].people.some(p=>p.id==='apollo-katja'&&p.name==='Katja Jensen'&&p.publicNameUrl==='https://www.linkedin.com/company/forge-industries'));

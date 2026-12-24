@@ -71,6 +71,9 @@ test('a list that can fill from earlier finds still searches, reads the new site
  log.length=0;await list('Second');
  const plan=log.find(x=>x[0]==='plan');
  assert.ok(plan&&searches.every(q=>plan[1].includes(q)),'the next list\'s planner is told what was already asked: '+JSON.stringify(plan));
+ // Sent again word for word, a search returns the sites the map already holds (search-places.js).
+ const again=log.filter(x=>x[0]==='search').map(x=>x[1]);
+ assert.ok(again.length>=1&&again.filter(q=>!/^largest /.test(q)).every(q=>!searches.includes(q)&&!/Sweden/.test(q)),'an asked search goes out for a town: '+JSON.stringify(again));
 });
 for(const [name,option] of [['search',{searchFails:true}],['plan',{planFails:true}]])test(`a failing ${name} beside the reading does not stop a list that can fill without it`,async t=>{
  const {log,list}=await run(t,option);
