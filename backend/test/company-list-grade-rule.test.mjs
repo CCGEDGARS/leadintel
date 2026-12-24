@@ -41,6 +41,9 @@ test('a reviewer that confirmed everything and named only optional notes is not 
   gaps:['No dated buying signal found (optional, not a blocker)','Headcount and turnover unverified (reference only)'],profileStrengths:[{profileId:'p1',strength:84,reason:'Band 80-89: a named group.'}]};
  const settled=settleOptionalGaps(review,criteria);
  assert.deepEqual([settled.decision,settled.gaps,settled.profileStrengths],['pass',[],review.profileStrengths]);
+ assert.deepEqual((r=>[r.decision,r.gaps])(settleOptionalGaps({...review,decision:'pass'},criteria)),['pass',[]],'a pass with the same notes');
+ assert.equal(settleOptionalGaps({...review,gaps:[...review.gaps,'Steel-building work is not shown; this only ranks the match within the band.']},criteria).decision,'pass','a note that only orders the match');
+ assert.equal(settleOptionalGaps({...review,gaps:[...review.gaps,'The market is not shown; this only ranks the match.']},criteria).decision,'needs_evidence');
  for(const [why,over] of [
   ['a real gap',{gaps:[...review.gaps,'Identity unclear']}],
   ['the market was not confirmed',{marketConfirmed:undefined}],
@@ -75,6 +78,17 @@ test('old grades of 70 to 79 are measured once more, the highest first; new ones
  assert.deepEqual(await restingRefusals(f.env,workspaceId,criteria,{now:iso}),['new-74.example','old-72.example']);
  assert.deepEqual(await again({minimumScore:70}),['https://new-74.example/','https://old-72.example/'],'a list that asks for 70 gets the company graded 74');
  assert.equal((await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:70})).totals.atOrAbove,3,'the ranked view still shows them');
+});
+
+test('a second look that decides nothing leaves the grade; a rejection replaces it',async t=>{
+ const f=await buyerJobsFixture(t);await f.DB;
+ const criteria={markets:['Denmark'],minimumScore:80,profiles:[{id:'p1',description:steel}]},names=['paused','unproven','wrong'].map(n=>n+'.example');
+ const review=(domain,over)=>({url:'https://'+domain+'/',company:domain,status:'needs_evidence',at:'2026-12-24T18:00:00Z',reason:'More evidence needed.',...over});
+ await recordMarketMap(f.env,workspaceId,'l1',criteria,{seen:[],results:[],reviews:names.map(d=>review(d,{status:'rejected',at:'2026-12-24T17:00:00Z',reason:'Reviewed score 78 is below the required 80.'}))});
+ await recordMarketMap(f.env,workspaceId,'l2',criteria,{seen:names.map(d=>'https://'+d+'/'),regrade:names,results:[],reviews:[review(names[0],{check:'optional_event_grade'}),review(names[1],{check:'commercial_not_supported'}),review(names[2],{status:'rejected',reason:'Company excluded'})]});
+ const rows=f.DB.raw.prepare("SELECT domain,state,score,row_json FROM company_market_map ORDER BY domain").all().map(r=>[r.domain,r.state,r.score,Boolean(JSON.parse(r.row_json).regraded),r.row_json.includes('undecided')]);
+ assert.deepEqual(rows,[['paused.example','graded',78,false,false],['unproven.example','graded',78,true,false],['wrong.example','refused',null,true,false]]);
+ assert.deepEqual(await gradedAgain(f.env,workspaceId,criteria),['https://paused.example/'],'the one that got no answer is offered again');
 });
 
 test('a started list reads those companies before its other pages, and remembers which they were',async t=>{

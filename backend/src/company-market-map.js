@@ -44,6 +44,9 @@ export function marketMapRows(listId,criteria,state){
   // A second web address of a company already held is settled: no later list reads it as a site nobody looked at.
   if(review?.url&&SECOND_ADDRESS.includes(review.check)){put(host(review.url),{state:'refused',at:review.at||'',company:String(review.company||'').slice(0,160),check:review.check,retry:false,profiles,listId});continue;}
   if(!review?.url||review.status==='resolved'||review.check==='reused_list_page'||review.check==='listed_companies')continue;
+  // Asked again and stopped before the answer: nothing was decided about the company. A paused list wrote Trio Stål and
+  // Ravnsgaard, both graded 78 before, down as refused (24 Dec 2026). A finished recheck adds a review of its own.
+  if(review.check==='optional_event_grade')continue;
   // A company that passed every proof check and the review, and was graded under the list's minimum, was only
   // written down as rejected: 230 times in the Danish lists by 24 Dec 2026 (LPM Production 78, VL Staal 78,
   // Munck 79). It is a checked company with a score, and the ranked view shows it after those at the minimum.
@@ -51,7 +54,7 @@ export function marketMapRows(listId,criteria,state){
   // refusals written before that was kept have none, and the view says so.
   const under=!review.check&&review.status==='rejected'&&UNDER.exec(String(review.reason||''));
   if(under&&Number(under[1])<=100){put(host(review.url),{state:'graded',at:review.at||'',score:Number(under[1]),below:Number(under[2]),company:String(review.company||'').slice(0,160),...(review.proof?.fit?.quote?{fit:review.proof.fit}:{}),...(review.proof?.signals?.length?{signals:review.proof.signals}:{}),...(review.proof?.rule?{rule:review.proof.rule,definition}:{}),profiles,listId});continue;}
-  put(host(review.url),{state:'refused',at:review.at||'',company:String(review.company||'').slice(0,160),check:String(review.check||'').slice(0,60),retry:retryWorthy(review),...(review.backupReader==='no_credits'?{noCredits:true}:{}),profiles,listId});
+  put(host(review.url),{state:'refused',at:review.at||'',company:String(review.company||'').slice(0,160),check:String(review.check||'').slice(0,60),retry:retryWorthy(review),...(review.backupReader==='no_credits'?{noCredits:true}:{}),...(review.status==='needs_evidence'?{undecided:true}:{}),profiles,listId});
  }
  for(const result of state?.results||[]){
   const domain=result?.domain||host(result?.website);if(!domain)continue;
@@ -90,8 +93,10 @@ export async function recordMarketMap(env,workspaceId,listId,criteria,state,{his
   }
   // Rows go in multi-row statements of 16 (D1 allows 100 bound values a statement), so a list with 200 sites costs a handful of round trips.
   const writes=[];
-  for(const row of rows){
-   const old=known.get(row.domain),best=strongerRow(old,row);
+  for(const found of rows){
+   // A company read again for its grade alone has its proof already. An answer that asks for more evidence decides nothing,
+   // so the grade stays; only a real rejection or a newer grade replaces it.
+   const {undecided,...row}=found,old=known.get(row.domain),best=old?.below&&row.regraded&&undecided?old:strongerRow(old,row);
    if(old&&best===old&&!(row.regraded&&old.below&&!old.regraded))continue;
    // Read again for its grade and not graded: the old grade stays, and no later list pays for the same answer.
    if(old&&best===old){const {domain,market:_,state,score,...rest}=old;writes.push([workspaceId,market,domain,state,score??null,JSON.stringify({...rest,regraded:row.regraded})]);continue;}
