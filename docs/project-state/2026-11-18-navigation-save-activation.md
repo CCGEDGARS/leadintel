@@ -54,5 +54,7 @@ On a copy with 290 saved research pages and an out-of-date Strategy: opening Com
 - Cause, read live at 19:29 UTC (`score-callers.md` in the project's save-probe folder): the Save list panel asked `getCompanyListSnapshot` three times during the start (1.7, 1.4 and 1.4 s). Each time every company was scored on the page thread, up to 98 ms a company. The cards already take their scores from the background worker.
 - Change: the panel uses the same background scores. While they are pending it says so, Save list is off, and an already saved list stays available for export.
 - Also: one render writes a company out as a cache key once, not at every ranking (7,181 readings, 2.9 s live), and an address text is normalised once (24% of the first stall in a local copy).
-- Local copy, before → after: first stall 1.8 → 0.9 s, all stalls of a load 3.8 → 2.5 to 2.9 s. Live re-measure pending.
+- Local copy, before → after: first stall 1.8 → 0.9 s, all stalls of a load 3.8 → 2.5 to 2.9 s.
+- Live after PR 1505 (1242cea, two reloads, 20:18 to 20:23 UTC): `initDiscovery` 6.8 → 2.9 and 2.5 s; company scoring 10.4 → 2.6 and 2.1 s; the panel's rankings 4.5 → 0.2 s. Two stalls of about 4 and 3.5 s remain (the longest was 14 s in the morning).
+- Next part: each CRM lookup by address read every saved company's address again, 420,000 readings and 1.1 to 1.3 s per load. `evidence-policy.js` now keeps the answers (`address-reading-cost.test.js`). Live re-measure pending.
 - Not changed: loading the 6 MB section once (about 1.3 s live) and one CRM repair save after the start (2 × 1.1 s live).
