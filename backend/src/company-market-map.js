@@ -15,6 +15,12 @@ const RETRY=/(?:_page_not_read|_quote_not_on_page|_not_in_quote|_label_missing|_
 const UNREAD=/no readable evidence|could not be read|unreadable|Industry not checked without a register entry/i;
 const UNDER=/^Reviewed score (\d{1,3}) is below the required (\d{1,3})\./;
 export const retryWorthy=review=>review?.check?RETRY.test(review.check):UNREAD.test(String(review?.reason||''));
+// The way a company's grade is settled. 2 since 24 Dec 2026: a company in a group the profile names, doing its work, is at
+// 80 (customer/company-lists.js namedSegment). Grades from before carry no number and are measured once more.
+export const GRADE_RULE=2;
+// The customer definitions a grade was given for: the same profile with another text is another question.
+const definitionKey=criteria=>{let h=2166136261;for(const ch of (criteria?.profiles||[]).map(p=>String(p?.id||'')+'='+String(p?.description||'').replace(/\s+/g,' ').trim()).sort().join('|'))h=Math.imul(h^ch.codePointAt(0),16777619)>>>0;return h.toString(36);};
+const sameProfiles=(criteria,row)=>{const wanted=new Set((criteria?.profiles||[]).map(p=>p?.id).filter(Boolean)),ids=String(row.profiles||'').split('+').filter(Boolean);return wanted.size?ids.some(id=>wanted.has(id)):!ids.length;};
 export const profileKey=criteria=>(criteria?.profiles||[]).map(p=>p?.id).filter(Boolean).sort().join('+');
 
 // The signals a kept company was graded with: compact results carry `signals`, full ones `signalMatches`. Id and
@@ -25,7 +31,7 @@ const signalsOf=result=>{const all=(result.signals||(result.signalMatches||[]).m
 export function marketMapRows(listId,criteria,state){
  const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean);
  if(markets.length!==1||criteria?.kind==='search_snapshot')return [];
- const market=markets[0],profiles=profileKey(criteria),rows=new Map();
+ const market=markets[0],profiles=profileKey(criteria),definition=definitionKey(criteria),rows=new Map();
  // A kept company carries no time of its own in a list's compact results. Without one every refusal that was "about
  // the company itself" counted as newer than the keep, in whatever list it stood: on 24 Dec 2026 the map showed 53
  // kept companies where the lists held 72, Nordstern (kept by eight lists) among the refused. A keep is as new as its list's last check.
@@ -43,7 +49,7 @@ export function marketMapRows(listId,criteria,state){
   // `below` holds the minimum it was measured against. Its quote and buying signals come with the refusal (`proof`);
   // refusals written before that was kept have none, and the view says so.
   const under=!review.check&&review.status==='rejected'&&UNDER.exec(String(review.reason||''));
-  if(under&&Number(under[1])<=100){put(host(review.url),{state:'graded',at:review.at||'',score:Number(under[1]),below:Number(under[2]),company:String(review.company||'').slice(0,160),...(review.proof?.fit?.quote?{fit:review.proof.fit}:{}),...(review.proof?.signals?.length?{signals:review.proof.signals}:{}),profiles,listId});continue;}
+  if(under&&Number(under[1])<=100){put(host(review.url),{state:'graded',at:review.at||'',score:Number(under[1]),below:Number(under[2]),company:String(review.company||'').slice(0,160),...(review.proof?.fit?.quote?{fit:review.proof.fit}:{}),...(review.proof?.signals?.length?{signals:review.proof.signals}:{}),...(review.proof?.rule?{rule:review.proof.rule,definition}:{}),profiles,listId});continue;}
   put(host(review.url),{state:'refused',at:review.at||'',company:String(review.company||'').slice(0,160),check:String(review.check||'').slice(0,60),retry:retryWorthy(review),...(review.backupReader==='no_credits'?{noCredits:true}:{}),profiles,listId});
  }
  for(const result of state?.results||[]){
@@ -291,6 +297,24 @@ export function companyWords(names,market){
  const shared=[...tokens].filter(word=>new Set(joined.filter(([,text])=>text.includes(word)).map(([name])=>name)).size>=3);
  return shared.filter(word=>!shared.some(other=>other!==word&&word.includes(other)));
 }
+// Companies that passed every proof check and were graded under the minimum. Those at 70 to 79 from before GRADE_RULE 2
+// are the best stock a list has: on 24 Dec 2026 the Danish map held 46 of them, and two were read and paid for again
+// by the very next list, found by its own search. They are measured once more, the highest first. So is a company
+// whose old grade already meets the lower minimum a list asks for.
+export async function gradedAgain(env,workspaceId,criteria,{limit=60,ownSite=()=>true,now=new Date().toISOString()}={}){
+ try{
+  const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean),min=Number(criteria?.minimumScore)||0;
+  if(!workspaceId||markets.length!==1||!min)return [];
+  const found=await sql(env,`SELECT domain,score,row_json FROM company_market_map WHERE workspace_id=? AND market=? AND state='graded' AND json_extract(row_json,'$.below') IS NOT NULL
+    AND json_extract(row_json,'$.regraded') IS NULL AND score>=? ORDER BY score DESC,domain LIMIT 200`,workspaceId,markets[0],Math.min(70,min)).all();
+  const chosen=(found.results||[]).filter(r=>{const row=parse(r.row_json),url='https://'+r.domain+'/';return sameProfiles(criteria,row)&&(r.score>=min||(row.rule||0)<GRADE_RULE)&&host(url)===r.domain&&ownSite(url);}).map(r=>r.domain).slice(0,limit);
+  for(let i=0;i<chosen.length;i+=40){
+   const part=chosen.slice(i,i+40);
+   await sql(env,`UPDATE company_market_map SET row_json=json_set(row_json,'$.regraded',?) WHERE workspace_id=? AND market=? AND domain IN (${part.map(()=>'?').join(',')})`,now,workspaceId,markets[0],...part).run();
+  }
+  return chosen.map(domain=>'https://'+domain+'/');
+ }catch{return [];}
+}
 export async function retryCandidates(env,workspaceId,criteria,{limit=100,ownSite=()=>true,now=new Date().toISOString()}={}){
  try{
   const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean);
@@ -356,6 +380,9 @@ export async function restingRefusals(env,workspaceId,criteria,{now=new Date().t
   if(!workspaceId||markets.length!==1)return [];
   const found=await sql(env,`SELECT domain FROM company_market_map WHERE workspace_id=? AND market=? AND state='refused' AND json_extract(row_json,'$.retried') IS NOT NULL
     AND coalesce(json_extract(row_json,'$.at'),'')>json_extract(row_json,'$.retried') AND coalesce(json_extract(row_json,'$.at'),'')>=? ORDER BY domain LIMIT 2000`,workspaceId,markets[0],restFrom(now)).all();
-  return (found.results||[]).map(r=>r.domain);
+  // A company graded under this minimum for the same customer definition, by the present rule, is not paid for again.
+  const under=!Number(criteria?.minimumScore)?{}:await sql(env,`SELECT domain,row_json FROM company_market_map WHERE workspace_id=? AND market=? AND state='graded' AND json_extract(row_json,'$.below') IS NOT NULL
+    AND score<? AND json_extract(row_json,'$.rule')=? AND json_extract(row_json,'$.definition')=? AND coalesce(json_extract(row_json,'$.at'),'')>=? ORDER BY domain LIMIT 2000`,workspaceId,markets[0],Number(criteria.minimumScore),GRADE_RULE,definitionKey(criteria),restFrom(now)).all();
+  return [...(found.results||[]),...(under.results||[]).filter(r=>sameProfiles(criteria,parse(r.row_json)))].map(r=>r.domain);
  }catch{return [];}
 }

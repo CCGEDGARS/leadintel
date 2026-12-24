@@ -18,7 +18,7 @@ import {namedCompanyExclusion} from './company-list-named-exclusions.js';
 import {marketSizeEstimate} from './market-size.js';
 import {scoutPublisher} from './scout-primary.js';
 import {searchForm} from './search-places.js';
-import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,retryCandidates,restingRefusals,keptDomains,keptRegisters,recordMarketMap} from './company-market-map.js';
+import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,gradedAgain,retryCandidates,restingRefusals,keptDomains,keptRegisters,recordMarketMap} from './company-market-map.js';
 import {lookupCompanyFacts} from './company-registry.js';
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {governmentSources} from './government-sources.js';
@@ -232,10 +232,13 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  if(!trusted?.taskId&&!criteria.includeKnown){
   const taken=new Set([...reuse.candidates.map(c=>M.domain(c.url)),...reuse.knownDomains]);
   const again=(await retryCandidates(env,workspaceId,criteria,{limit:Math.min(120,Math.max(20,(Number(criteria.count)||30)*4)),ownSite:scoutPublisher})).filter(url=>!taken.has(M.domain(url)));
+  // Companies whose proof already stands and only the score was short come before everything else.
+  const proven=(await gradedAgain(env,workspaceId,criteria,{limit:Math.min(90,Math.max(20,(Number(criteria.count)||30)*2)),ownSite:scoutPublisher})).filter(url=>!taken.has(M.domain(url)));
   if(again.length){reuse.candidates=[...again.map(url=>({url,secondTry:true})),...reuse.candidates];reuse.secondTries=again.length;}
   // Denmark test 7 (24 Dec 2026) filled 30 of 30 from 117 leftovers and ran no search, so the map got no new sites
   // and the next list would have had less to start from. A list that can fill from leftovers searches beside them
   // (company-list-research.js toppingUp) and reads what they find first; what it does not read stays in the map.
+  if(proven.length)reuse.candidates=[...proven.map(url=>({url,secondTry:true,proven:true})),...reuse.candidates];
   if(criteria.runToTarget&&again.length>=(Number(criteria.count)||30))reuse.topUp={left:TOP_UP_SEARCHES};
   const queued=new Set(reuse.candidates.map(c=>M.domain(c.url)));
   reuse.resting=(await restingRefusals(env,workspaceId,criteria)).filter(d=>!queued.has(d)&&!reuse.knownDomains.includes(d));

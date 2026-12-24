@@ -15,7 +15,7 @@ import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
 import {placeQueries,searchForm} from './search-places.js';
 import {withBraveSearch,secondIndexRead,dropUnreadSecondIndex,purgeSecondIndex} from './brave-request.js';
-import {recordMarketMap,backfillMarketMap} from './company-market-map.js';
+import {GRADE_RULE,recordMarketMap,backfillMarketMap} from './company-market-map.js';
 import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch,settlePendingReasoning} from './scout-discovery.js';
 import {scoutObservation,scoutGap,summarizeScout} from './scout-observations.js';
 import {scoutPublisher,scoutPublicCapture,scoutPrimaryPlan,scoutRecoveryQuery,rankScoutSources,scoutPublisherOrder,scoutFreshwaterPriority,scoutHasMakerReadSignal,scoutGapLink,scoutPriorityProofLink,scoutFallbackOutcome,scoutFallbackSupportsMatch} from './scout-primary.js';
@@ -45,7 +45,7 @@ function belowMinimum(result,review,minimum){
 const savedSignals=result=>(result?.signalMatches||[]).slice(0,6).map(m=>({id:clean(m.signalId,120),name:clean(m.name,120),score:Number(m.score)||0,quote:clean(m.quote,300),url:clean(m.url,400),date:clean(m.date,20)}));
 function underProof(result){
  const fit=result?.commercialFit||{};
- return {fit:{quote:clean(fit.quote,300),url:clean(fit.url,400),reason:clean(fit.reason,300)},signals:savedSignals(result)};
+ return {rule:GRADE_RULE,fit:{quote:clean(fit.quote,300),url:clean(fit.url,400),reason:clean(fit.reason,300)},signals:savedSignals(result)};
 }
 // A reviewer may apply the separate event bonus as a prerequisite. Only
 // reconsider explicit event-only reasons. Never infer a score or grant a pass.
@@ -71,6 +71,17 @@ const eventOptional=criteria=>{
  const fit=p=>['core','lookalike'].includes(p.type);
  return criteria.profiles.every(fit)||criteria.profileMode==='any'&&criteria.profiles.some(fit)&&criteria.profiles.every(p=>fit(p)||p.type==='trigger-led');
 };
+// Denmark list 9 (24 Dec 2026): ten of 38 score checks came back as "more evidence needed" with nothing but such optional
+// notes, and each was asked again for the price of the first. When the reviewer itself confirmed the identity, the
+// market, the fit and the exclusions and graded a supported profile for another reason than the event, its own grade
+// stands and nothing is asked twice. Any other answer still gets the one recheck below; no grade is made up here.
+export function settleOptionalGaps(review,criteria){
+ if(review?.decision!=='needs_evidence'||!Array.isArray(review.gaps)||!review.gaps.length||!clean(review.reason)||!eventGradeConflict(review,criteria))return review;
+ if(!['identityConfirmed','marketConfirmed','commercialFitConfirmed','exclusionsChecked'].every(k=>review[k]===true))return review;
+ const ids=Array.isArray(review.supportedProfileIds)?review.supportedProfileIds:[],grades=(Array.isArray(review.profileStrengths)?review.profileStrengths:[]).filter(g=>ids.includes(g?.profileId)&&Number(g?.strength)>0);
+ if(!grades.length||grades.some(g=>!clean(g.reason)||missingEvent(g.reason)))return review;
+ return {...review,decision:'pass',gaps:[]};
+}
 export function eventGradeConflict(review,criteria){
  if(!['off','boost'].includes(criteria.signalMode)||!criteria.profiles?.length||
     !eventOptional(criteria)||
@@ -190,7 +201,7 @@ const profileScoring = [
  'The application calculates the profile fit (maximum 90) and verified event bonus (maximum 10), applying source, recency and selected event weights. Judge the substance of each event before those adjustments. Requested list size never changes strength.'
 ].join(' ');
 const profileAssessment='Return {company,website,excluded,identity:{url,quote},location:{market,label,url,quote},commercialFit:{status:"supported|unknown",url,quote,reason},profileMatches:[{profileId,url,quote,date,strength,reason,referenceId,referenceQuote,opportunityId,opportunityQuote}],signalMatches:[{signalId,url,quote,date,strength,reason}],gaps:[],followupUrls:[]}. Every quote must occur in the supplied read pages and belong to this company. On external pages quote the sentence naming the prospect or a passage under a heading naming that company. For unattributed claims find the official page. Copy each quote exactly as it is written on the page, at least 12 characters long. Identity must name the company on its official domain; the identity quote is a phrase or line that contains the company name, never the name alone. location.label is a place name copied exactly as it is written inside location.quote, for example the town from the address; add no country or other words to it. Commercial fit needs a sourced operation/application relevant to the selected offers: it is supported when a quoted operation shows the company is the kind of customer a selected profile\'s definition names and does the work that definition describes. The company never has to publish that it buys, subcontracts, hires or needs the selected offer; a missing published need, dated event, headcount or turnover never makes commercial fit unknown. Check all exclusions. For missing required evidence suggest up to three URLs from the supplied pages/links. Return excluded:true for a confirmed exclusion. '+profileRules+' '+profileScoring;
-const profileReview='Independently audit the candidate against the read pages, selected profiles, references and opportunities; do not trust its assessment. Return {decision:"pass|needs_evidence|reject",identityConfirmed:boolean,marketConfirmed:boolean,commercialFitConfirmed:boolean,exclusionsChecked:boolean,supportedProfileIds:[],profileStrengths:[{profileId,strength,reason}],supportedSignalIds:[],reason,gaps:[],followupUrls:[]}. Grade every supported profile yourself in profileStrengths, on the profile strength scale below and from the read pages alone; the candidate\'s own strength is not evidence. Give each grade a one-sentence reason naming its band and, below 80, what evidence the next band would need. Pass only supported company identity, operating market, commercial application, profile matches and required signals with resolved exclusions. The commercial application is confirmed when the read pages show the company does the work a selected profile\'s definition describes; a missing published need for the offer is never a gap. Verify the meaning and attribution of every quote and business comparison. In profile any mode, unsupported optional profiles may be omitted from supportedProfileIds if another selected profile is verified. In profile all mode, every selected profile is mandatory. Unsupported optional signals may be omitted from supportedSignalIds without rejecting valid profile matches; mandatory gaps require needs_evidence. Wrong identity or confirmed exclusion means reject. Missing optional events are not mandatory gaps. Only supplied links can be proposed. Check each retained match against its unadjusted strength when present. For earlier candidates with only a calculated score, audit the source evidence and account for its source and recency adjustments. '+profileRules+' '+profileScoring;
+const profileReview='Independently audit the candidate against the read pages, selected profiles, references and opportunities; do not trust its assessment. Return {decision:"pass|needs_evidence|reject",identityConfirmed:boolean,marketConfirmed:boolean,commercialFitConfirmed:boolean,exclusionsChecked:boolean,supportedProfileIds:[],profileStrengths:[{profileId,segment,doesSegmentWork,strength,reason}],supportedSignalIds:[],reason,gaps:[],followupUrls:[]}. Grade every supported profile yourself in profileStrengths, on the profile strength scale below and from the read pages alone; the candidate\'s own strength is not evidence. Give each grade a one-sentence reason naming its band and, below 80, what evidence the next band would need. segment holds the words, copied exactly from that profile\'s description, that name the group of companies this one belongs to, or "" when the description names no such group; a group the definition ranks second or later is a named group too. doesSegmentWork is true when the read pages show the company doing that group\'s work. A condition the definition sets for one group, such as hiring in workforce or subcontracting, is not a condition for its other groups. Pass only supported company identity, operating market, commercial application, profile matches and required signals with resolved exclusions. The commercial application is confirmed when the read pages show the company does the work a selected profile\'s definition describes; a missing published need for the offer is never a gap. Verify the meaning and attribution of every quote and business comparison. In profile any mode, unsupported optional profiles may be omitted from supportedProfileIds if another selected profile is verified. In profile all mode, every selected profile is mandatory. Unsupported optional signals may be omitted from supportedSignalIds without rejecting valid profile matches; mandatory gaps require needs_evidence. Wrong identity or confirmed exclusion means reject. Missing optional events are not mandatory gaps. Only supplied links can be proposed. Check each retained match against its unadjusted strength when present. For earlier candidates with only a calculated score, audit the source evidence and account for its source and recency adjustments. '+profileRules+' '+profileScoring;
 // 24 Dec 2026, Denmark source test: eight searches worded as one kind of buyer each ("smede- og maskinfabrik stålkonstruktioner
 // montage A/S") returned 3 to 6 right companies the workspace had never seen, on two search engines, while the planner's
 // own event-worded searches (tenders, expansions, a year) kept none in 13 of 14 uses. The kinds come from the selected
@@ -1275,7 +1286,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    // What a topped-up list's own searches find is read before the leftovers still waiting. On 24 Dec 2026 314 of the
    // 342 Danish refusals waiting for a second try named no company, and many were job boards, portals and news pages;
    // of the unseen sites in the source test 6 to 7 in 10 were the right kind. An unread leftover stays for the next list.
-   const leftoverLast=s.topUp?(a,b)=>Number(Boolean(a.secondTry))-Number(Boolean(b.secondTry)):()=>0;
+   const leftoverLast=s.topUp?(a,b)=>Number(Boolean(b.proven))-Number(Boolean(a.proven))||Number(Boolean(a.secondTry))-Number(Boolean(b.secondTry)):()=>0;
    const preferRecovery=(a,b)=>Number(Boolean(b.scoutRecoveryFirst))-Number(Boolean(a.scoutRecoveryFirst))||leftoverLast(a,b);
    const productPriority=scoutEnabled?scoutFreshwaterPriority(criteria,s.scoutFirstQueries):undefined;
    if(!s.searchShares)return scoutEnabled?scoutPublisherOrder(s.pending,scoutReadHosts,M.domain,preferRecovery,proofEligible,productPriority):s.pending;
@@ -1377,7 +1388,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     }else if(task.candidate&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
      await checkProjectFacts(task,pages,(kind,target,fn)=>laneOperation(lane,kind,target,fn));
     }else if(task.candidate){
-     const review=await laneAsk(lane,{stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profileReview+(task.eventRecheck?correction:'')+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:'')+(task.candidate.industryOpen?industryReview:'')},task);
+     const review=settleOptionalGaps(await laneAsk(lane,{stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profileReview+(task.eventRecheck?correction:'')+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:'')+(task.candidate.industryOpen?industryReview:'')},task),criteria);
      const settled=M.settleIndustry(task.candidate,review,criteria,pages),result=M.reviewResult(settled.candidate,review,criteria);
      if(retryEventGrade(task,review,result)){save();return;}
      if(result&&settled.gap){finishTask(task,settled.gap.reason,'needs_evidence',settled.gap.check);save();return;}
@@ -1653,7 +1664,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       }else if(task.candidate&&strict&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
        await checkProjectFacts(task,pages,operation);
       }else if(task.candidate&&strict){
-       const review=await generate({stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profilePolicy?profileReview+(task.eventRecheck?correction:'')+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:'')+(task.candidate.industryOpen?industryReview:''):reviewInstructions+tradeInstructions});
+       const review=settleOptionalGaps(await generate({stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profilePolicy?profileReview+(task.eventRecheck?correction:'')+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:'')+(task.candidate.industryOpen?industryReview:''):reviewInstructions+tradeInstructions}),criteria);
        const settled=M.settleIndustry(task.candidate,review,criteria,pages),result=M.reviewResult(settled.candidate,review,criteria);
        if(retryEventGrade(task,review,result)){await checkpoint();continue;}
        if(result&&settled.gap){finishTask(task,settled.gap.reason,'needs_evidence',settled.gap.check);await checkpoint();continue;}

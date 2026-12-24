@@ -420,6 +420,17 @@
   return profileScores({...(headcountEvidence?{headcountEvidence}:{}),...(revenueEvidence?{revenueEvidence}:{}),...(industryEvidence?{industryEvidence}:{}),company,website,domain:host,location:clean(raw.location.label,180),market:raw.location.market,identity,locationEvidence:location,
    commercialFit:{...commercial,status:'supported',reason:clean(raw.commercialFit.reason,700),buyingIntent:'unconfirmed'},profileMatches,signalMatches,checkedAt:new Date(now).toISOString(),buyingIntent:'unconfirmed'},c);
  }
+ // The strength scale gives a company in a group the profile names, doing that group's work, at least 80. On 24 Dec
+ // 2026 the reviewer wrote for 8 of the 20 Danish companies it held under 80 that they ARE in a named group, and still
+ // gave 72 to 78 because the pages did not show something the definition asks of another group. The scale stood in the
+ // instructions word for word, so the application now applies it: the reviewer names the group in the definition's own
+ // words and says whether the pages show its work, and a grade in the "unclear" band (70 to 79) becomes 80. A grade
+ // under 70 means mainly other work and stays. A lookalike profile compares companies and names no group.
+ const ANY_COMPANY=/^(?:the |all |any )?(?:companies|company|businesses|firms|customers?|organi[sz]ations?|buyers|enterprises)$/i;
+ function namedSegment(profile,grade){
+  const said=clean(grade?.segment,300),segment=foldEvidence(said);
+  return ['core','trigger-led'].includes(profile?.type)&&grade?.doesSegmentWork===true&&segment.length>=5&&!ANY_COMPANY.test(said)&&foldEvidence(clean(profile.description,6000)).includes(segment);
+ }
  function reviewProfiles(candidate,review,c,now){
   if(candidate.headcountEvidence&&review.headcountConfirmed!==true){
    const {headcountEvidence,...rest}=candidate;
@@ -436,7 +447,7 @@
   // The selected model's independent grade decides the fit score when it gives one. Since the 4 Dec cost routing the
   // assessment (and its strength) comes from the bulk tier; live Ercon Denmark run, 11 Dec 2026: Sonnet passed 12
   // Danish metalworking companies and every one was then dropped on Haiku's strength (55–78) against the 80 minimum.
-  const graded=new Map((Array.isArray(review.profileStrengths)?review.profileStrengths:[]).map(g=>[g?.profileId,matchStrength(g?.strength)]).filter(([id,v])=>profiles.has(id)&&v));
+  const graded=new Map((Array.isArray(review.profileStrengths)?review.profileStrengths:[]).map(g=>{const v=matchStrength(g?.strength);return [g?.profileId,v>=70&&v<80&&namedSegment(c.profiles.find(p=>p.id===g?.profileId),g)?80:v];}).filter(([id,v])=>profiles.has(id)&&v));
   const profileMatches=candidate.profileMatches.filter(m=>profiles.has(m.profileId)&&matchStrength(m.score)&&(m.type!=='trigger-led'||eventsSupported))
    .map(m=>graded.has(m.profileId)?{...m,assessedScore:m.score,score:Math.min(90,graded.get(m.profileId))}:m);
   if(!profileMatches.length||c.profileMode==='all'&&profileMatches.length!==c.profiles.length)return null;
