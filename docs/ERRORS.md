@@ -268,3 +268,11 @@ Rule: a fallback is counted by how often it succeeds, not by being configured. W
 ## 2026-12-24 · Page load saved the Companies section every time; the company list form waited for it
 
 The reopen read of a finished Find buyers run is always flagged `retainedEvidenceRecovered`. The 15 December skip treated the flag as "the result changed", and its tests never sent the flag, so every load merged every finished run and saved 6 MB of Companies. "Build company list" then waited 25 to 40 seconds for a save it does not depend on. A restored run is now recognised by a key of its content, and the form waits only for an unsaved Profile or Strategy. A test fixture must carry every field the real route sends. [Measurements and tests](project-state/2026-11-18-navigation-save-activation.md).
+
+## 2026-12-24 · A company handed over from a list page was read by Firecrawl after its site refused us
+
+Company list b65057c5 asked saint-gobain.dk, got a 403, and sent the address on to Firecrawl, which read it. Companies named on list pages (#1465) are read with `respectPublisherRefusal` off, because that switch also changes the reading order, and with it went the rule that a refusal ends the read. The new switch `stopOnRefusal` does only that: 401, 403, 429 and 451 from the site end the read for every Scout list task; a slow or broken site is still sent on.
+
+LeadIntel's own readers are now checked once a day on our own sign-in page (`page_reader_checks`). The backup reader had failed 24 of 24 times unseen, and the browser reader is only asked when Firecrawl fails.
+
+Rule: one switch, one meaning. When a switch is turned off for one of its effects, list the others it takes along.

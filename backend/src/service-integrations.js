@@ -407,7 +407,7 @@ async function extractionFallback(env,url,access,workspaceId,credential,status,s
   await audit(env,{workspaceId,userId:access.user.id,type:'service.firecrawl_scrape',provider:'firecrawl',metadata:{operation_id:operationId,source:direct.data.metadata.source,upstream_source:'customer',upstream_status:status,researchTrace}});
   return {...direct,researchTrace};
 }
-export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortController().signal,totalTimeoutMs=25000,directTimeoutMs=10000,firecrawlTimeoutMs=20000,slowSite=false,purpose='buyer_research',preferFirecrawl=false,contactDocument=false,meter,respectPublisherRefusal=false,directPublisher,traceUsage=respectPublisherRefusal}={}){
+export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortController().signal,totalTimeoutMs=25000,directTimeoutMs=10000,firecrawlTimeoutMs=20000,slowSite=false,purpose='buyer_research',preferFirecrawl=false,contactDocument=false,meter,respectPublisherRefusal=false,stopOnRefusal=respectPublisherRefusal,directPublisher,traceUsage=respectPublisherRefusal}={}){
   if(!publicResearchUrl(url))throw Object.assign(new Error('A valid public research URL is required'),{status:400});
   const totalBudget=Math.max(100,Math.min(55000,Math.floor(Number(totalTimeoutMs)||25000))),deadline=Date.now()+totalBudget;
   const pageSignal=AbortSignal.any([signal,AbortSignal.timeout(totalBudget)]),remaining=()=>Math.max(0,deadline-Date.now());
@@ -439,7 +439,8 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
       researchTrace.push({provider:'direct',operation:'extract',status:'succeeded',results:1});
       if(!preferFirecrawl)unused('firecrawl');unused('scrapling');return {...result,researchTrace};
     }catch(cause){failed('direct',cause,started,budget,attempt);
-     if(respectPublisherRefusal&&[401,403,429,451].includes(cause?.status))throw Object.assign(new Error('Publisher refused direct access'),{code:'SCOUT_SOURCE_REFUSED',status:cause.status,researchTrace});
+     // `stopOnRefusal` alone keeps the ordinary reading order and only ends the read when the site itself said no.
+     if(stopOnRefusal&&[401,403,429,451].includes(cause?.status))throw Object.assign(new Error('Publisher refused direct access'),{code:'SCOUT_SOURCE_REFUSED',status:cause.status,researchTrace});
      check();}
   };
   if(!preferFirecrawl){const result=await direct();if(result)return result;}

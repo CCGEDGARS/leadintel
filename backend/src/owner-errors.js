@@ -59,6 +59,7 @@ export const FIX_HINTS=Object.freeze({
   uncaught_exception:'Open Cloudflare Workers Logs for the stack trace at this time, reproduce the route locally, add a regression test, deploy the fix.',
   sync_conflict:'A save used an older workspace revision. Check Workspace status and preserve a recovery copy before resolving competing edits. Check for repeated idle writes.',
   provider_auth:'The customer\u2019s provider key is invalid or revoked. Ask them to re-save the key in Settings \u2192 AI providers / Services, then Test & save.',
+  page_reader:'One of LeadIntel\u2019s own page readers cannot open our own sign-in page. Browser reader: check the BROWSER binding and browser_reader_usage. Backup reader: check the Render service leadintel-scrapling. Codes are in page_reader_checks.',
   provider_quota:'Check which account supplies the provider and confirm its quota or spending limit before considering a top-up.',
   provider_error:'Provider check or save failed (timeout, 5xx or rejected request). Retry once; if it repeats, check the provider\u2019s status page and the stored key.',
   delivery_unconfirmed:'A send left in an unknown state. Follow the reconciliation steps in the reliability runbook before any retry, so nothing is sent twice.',

@@ -572,7 +572,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      const result=await scoutDiscovery.extract(url,signal,s.operations);
      count(result?.researchTrace);return result||{data:{url,markdown:''}};
     }
-    const page=await (services.read?services.read(url,{signal}):readPublicBuyerPage(env,row.workspace_id,url,{purpose:'company_list',signal,totalTimeoutMs:18000,directTimeoutMs:3000,firecrawlTimeoutMs:12000,respectPublisherRefusal:scoutEnabled&&!task?.scoutHandover,
+    // A site's refusal (401, 403, 429, 451) ends the read for every company of a Scout list, also for one handed over
+    // from a list page: list b65057c5 (24 Dec 2026) sent saint-gobain.dk to Firecrawl after the site answered 403.
+    const page=await (services.read?services.read(url,{signal}):readPublicBuyerPage(env,row.workspace_id,url,{purpose:'company_list',signal,totalTimeoutMs:18000,directTimeoutMs:3000,firecrawlTimeoutMs:12000,respectPublisherRefusal:scoutEnabled&&!task?.scoutHandover,stopOnRefusal:scoutEnabled,
      ...(scoutEnabled&&!task?.scoutHandover?{directPublisher:next=>scoutPublisher(next)&&M.domain(next)===M.domain(url)}:{})}));
     count(page.researchTrace);return page;
     }catch(error){
