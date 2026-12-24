@@ -850,6 +850,34 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const withRegister=(candidate,facts)=>candidate?.target?candidate:{...candidate,register:facts?.status==='found'?
    {status:'found',registry:clean(facts.registry,40),id:clean(facts.id,40),name:clean(facts.name,180),city:clean(facts.city,120),statusLabel:clean(facts.statusLabel,80),active:facts.active!==false,ownerConfirmed:facts.ownerConfirmed===true}:
    {status:['not_found','ambiguous'].includes(facts?.status)?facts.status:'unavailable',registry:registryMarket(candidate?.market)==='DK'?'DK-CVR':clean(registryMarket(candidate?.market),40)}};
+  // A register that is silent says nothing about the company. Denmark trial 8 (b65057c5, 24 Dec 2026): the register's
+  // public mirror did not answer from 14:03 to 14:06, and the companies assessed in those minutes, whose industry only
+  // the register could confirm, were refused for good. Such a company now waits: one waiting company asks again per
+  // slice, and the first answer from the register, whoever it is for, frees them all. Past REGISTER_PROBES unanswered
+  // tries (five minutes at least: a slice with nothing else to do rests 30 seconds) the silence ends the wait, under a
+  // check of its own that a resumed or later list tries again.
+  const REGISTER_PROBES=10,REGISTER_PAGES=8;
+  const registerSilentFor=facts=>{
+   if(['found','not_found','ambiguous'].includes(facts?.status))delete s.registerSilent;
+   return !facts||facts.status==='unavailable';
+  };
+  // True when the company waits; false when the register has been silent for too long and the refusal stands.
+  const awaitRegister=task=>{
+   const silent=s.registerSilent||={probes:0};
+   if(task.registerWait)silent.probes++;
+   if(silent.probes>=REGISTER_PROBES){
+    for(const other of s.pending.filter(other=>other!==task&&other.registerWait&&!held.has(other)))
+     finishTask(other,'Required evidence missing: The business register did not answer','needs_evidence','register_unavailable');
+    return false;
+   }
+   task.registerWait=true;
+   // The state row has a size limit, so only the first few keep the pages they were judged on; the rest are read again.
+   if(s.pending.filter(other=>other!==task&&other.registerWait&&other.page).length>=REGISTER_PAGES){
+    task.assessedCompany=task.candidate?.company||'';
+    for(const key of ['page','context','candidate','assessment'])delete task[key];
+   }
+   return true;
+  };
   const registerDue=task=>task.candidate&&!task.registerChecked&&(criteria.target||registryMarket(task.candidate.market));
   async function registerFacts(candidate,pages,signal){
    let facts;
@@ -1207,6 +1235,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const rank=task=>used[task.origin]??Infinity,prefer=(a,b)=>(scoutEnabled?preferRecovery(a,b):0)||rank(a)-rank(b);
    return scoutEnabled?scoutPublisherOrder(s.pending,scoutReadHosts,M.domain,prefer,proofEligible,productPriority):[...s.pending].sort(prefer);
   };
+  // Set once a waiting company has asked the silent register in this slice: the others then wait for the next one.
+  let registerAsked=false;
+  const awaitingRegister=task=>Boolean(task.registerWait&&s.registerSilent&&(registerAsked||!task.candidate));
   const runLanes=async (count,recovering=false)=>{
    const busy=new Set(),cooled=new Set(),feeders=new Set(),FEEDERS=scoutEnabled?1:3;packing=true;s.slice={at:new Date().toISOString(),lanes:count,from:s.operations,writes:0,writeMs:0,slowestWriteMs:0,workMs:0,waitMs:0,idleMs:0,tailMs:0,feedMs:0};const sliceBegan=Date.now(),left=[];let stop=null,drained=null,feedDown=null,readStreak=0,waiters=[],recoveryInFlight=false;
    const wake=()=>{const all=waiters;waiters=[];for(const resolve of all)resolve();};
@@ -1218,12 +1249,12 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     if(!recovering&&!feedDown&&searchBeforeSaved())return null;
     let selected=null,best=-1;
     for(const task of shareOrder()){
-     if(held.has(task)||cooled.has(task)||busy.has(M.domain(task.url)))continue;
+     if(held.has(task)||cooled.has(task)||awaitingRegister(task)||busy.has(M.domain(task.url)))continue;
      const priority=task.candidate?2:task.page?1:0;
      if(priority>best){selected=task;best=priority;}
      if(s.searchShares||remaining>count||best===2)break;
     }
-    if(selected){held.add(selected);busy.add(M.domain(selected.url));}
+    if(selected){held.add(selected);busy.add(M.domain(selected.url));if(selected.registerWait&&s.registerSilent)registerAsked=true;}
     return selected;
    };
    const release=task=>{held.delete(task);busy.delete(M.domain(task.url));wake();};
@@ -1286,9 +1317,10 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     if(registerDue(task)){
      const candidate=task.candidate;
      const facts=await laneOperation(lane,'register_check',candidate.company,signal=>registerFacts(candidate,pages,signal));
-     const outcome=M.targetOutcome(candidate,facts,criteria),closed=closedRegister(facts);
+     const outcome=M.targetOutcome(candidate,facts,criteria),closed=closedRegister(facts),silent=registerSilentFor(facts);
      if(closed)finishTask(task,closed,'rejected','register_inactive');
-     else if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence');
+     else if(outcome.pending&&silent&&awaitRegister(task))registerAsked=true;
+     else if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence',silent?'register_unavailable':'register_industry_unknown');
      else if(outcome.excluded)finishTask(task,outcome.reason,'rejected');
      else if(keptElsewhere(outcome.candidate))finishTask(task,'The register names a company this list already holds.','resolved','same_register_entry');
      else{task.candidate=withRegister(outcome.candidate,facts);task.registerChecked=true;}
@@ -1363,7 +1395,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    // once as soon as few unclaimed pages are left, and a new plan as soon as the queries are used up. In the first live
    // run with lanes (23 Nov 2026) seven lanes stood still for two minutes while the eighth finished one company, because
    // the plan waited for every lane, and one search that timed out put the whole list to sleep for thirty seconds.
-   const unclaimed=()=>{let free=0;for(const task of s.pending)if(!held.has(task)&&!cooled.has(task))free++;return free;};
+   const unclaimed=()=>{let free=0;for(const task of s.pending)if(!held.has(task)&&!cooled.has(task)&&!awaitingRegister(task))free++;return free;};
    // This list can fill from sites earlier lists found, so by the rule below it would never search and the map would
    // get no new sites (company-lists.js topUp). While enough of them wait it runs a few searches beside the reading,
    // one at a time: no lane waits for them, their sites are read as they come in (shareOrder), and a failure ends
@@ -1479,8 +1511,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      if(!task){
       // Nothing to claim. While another lane or a search is at work, wait for it; otherwise the slice is over.
       if(held.size||feeders.size){const idle=Date.now();await new Promise(resolve=>waiters.push(resolve));s.slice.idleMs+=Date.now()-idle;continue;}
-      // Only pages that could not be read in this slice are left: they are for the next slice.
-      if(s.pending.some(page=>cooled.has(page))){halt({rest:true});break;}
+      // Only pages that could not be read, or companies the register did not answer for, are left: the next slice's.
+      if(s.pending.some(page=>cooled.has(page)||awaitingRegister(page))){halt({rest:true});break;}
       halt(feedDown||drained||{rest:true});break;
      }
      try{await step(me,task);}
@@ -1529,7 +1561,11 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     const earlyRecovery=earlyScoutRecovery(), recoveryFirst=recoverySearchReady();
     if(s.pending.length&&!collecting()&&!earlyRecovery&&!recoveryFirst){
      if(s.searchShares||scoutEnabled)s.pending=shareOrder();
+     // Companies waiting for the register stand behind the rest; with only those left the list rests, as after an unread page.
+     if(s.pending.some(awaitingRegister))s.pending=[...s.pending.filter(page=>!awaitingRegister(page)),...s.pending.filter(awaitingRegister)];
      const task=s.pending[0];
+     if(awaitingRegister(task)){s.nextAttemptAt=now+30000;s.reason='Waiting for the business register to answer';await checkpoint('queued');return [row.id];}
+     if(task.registerWait&&s.registerSilent)registerAsked=true;
      if(task.find){await findListed(task,operation);await checkpoint();continue;}
      if(s.results.some(r=>r.domain===M.domain(task.url))){s.pending.shift();await checkpoint();continue;}
      if(!task.reused&&knownDomains.has(M.domain(task.url))){knownSkip(task.url);s.pending.shift();await checkpoint();continue;}
@@ -1553,10 +1589,13 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
        // An unreachable register keeps the company with every check unknown.
        const candidate=task.candidate;
        const facts=await operation('register_check',candidate.company,signal=>registerFacts(candidate,pages,signal));
-       const outcome=M.targetOutcome(candidate,facts,criteria),closed=closedRegister(facts);
+       const outcome=M.targetOutcome(candidate,facts,criteria),closed=closedRegister(facts),silent=registerSilentFor(facts);
        if(closed)finishTask(task,closed,'rejected','register_inactive');
-       else if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence');
-     else if(outcome.excluded)finishTask(task,outcome.reason,'rejected');
+       else if(outcome.pending&&silent&&awaitRegister(task)){
+        registerAsked=true;
+       }
+       else if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence',silent?'register_unavailable':'register_industry_unknown');
+       else if(outcome.excluded)finishTask(task,outcome.reason,'rejected');
        else if(keptElsewhere(outcome.candidate))finishTask(task,'The register names a company this list already holds.','resolved','same_register_entry');
        else{task.candidate=withRegister(outcome.candidate,facts);task.registerChecked=true;s.reason='Reviewing source evidence before counting a match';}
       }else if(task.candidate&&strict&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
