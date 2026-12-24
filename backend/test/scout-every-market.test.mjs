@@ -65,6 +65,9 @@ for(const [name,seller] of Object.entries(sellers))for(const budget of [120,40])
 test('a company search names the country it is about, and only when that is clear',async()=>{
  assert.deepEqual(listSearchCountry(['Germany'],'Stahlbau'),{code:'DE',name:'Germany'});
  assert.deepEqual(listSearchCountry(['Denmark','Norway'],'largest companies in Norway'),{code:'NO',name:'Norway'});
+ assert.deepEqual(listSearchCountry(['Denmark','Germany'],'Stahlbau Deutschland'),{code:'DE',name:'Germany'});
+ assert.deepEqual(listSearchCountry(['Denmark','Germany'],'Stahlbau München'),{code:'DE',name:'Germany'});
+ assert.equal(listSearchCountry(['Denmark','Germany'],'Stahlbau København München'),undefined);
  assert.equal(listSearchCountry(['Denmark','Norway'],'stål'),undefined);
  assert.equal(listSearchCountry(['Nordics'],'stål'),undefined);
  assert.equal(listSearchCountry(),undefined);

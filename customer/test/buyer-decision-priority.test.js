@@ -80,12 +80,10 @@ test('partial contact refresh preserves high-score people while recommending eve
  assert.ok(result.people.some(p=>p.id==='chief'&&p.emailResearch.status==='partial'));
  assert.deepEqual(result.recommendedIds,['manager','easy1','easy2']);
 });
-test('Gmail guesses persist as candidates, without becoming public contact evidence',()=>{
- const p=buyer('anna','Head of Procurement',{name:'Anna Smith',publicName:'Anna Smith',gmailCandidates:D.gmailGuessCandidates({name:'Anna Smith'})});
- assert.equal(p.gmailCandidates.length,3);assert.ok(p.gmailCandidates.every(row=>row.status==='guessed'));
- const saved=D.normalizeDiscoveryState({selectedProspects:[{...company,buyerSearchMode:'user_selected_target',people:[p]}]}).selectedProspects[0];
- assert.equal(saved.people[0].gmailCandidates.length,3);assert.equal(saved.people[0].patternFindings.length,0);assert.equal(saved.people[0].publicEmail,'');
- const snapshot=C.mapDiscoveryCandidateToCrm(saved).intelligence.research_snapshot.buyerResearch.buyers[0];assert.equal(snapshot.gmailCandidates.length,3);
+test('Gmail addresses guessed by an older search are dropped when the saved buyer is opened',()=>{
+ const p=buyer('anna','Head of Procurement',{name:'Anna Smith',publicName:'Anna Smith',gmailCandidates:[{email:'anna.smith@gmail.com',status:'guessed'}]});
+ const saved=D.normalizeDiscoveryState({selectedProspects:[{domain:'example.com',company:'Example',buyerSearchMode:'user_selected_target',people:[p]}]}).selectedProspects[0];
+ assert.equal(saved.people[0].gmailCandidates,undefined);assert.equal(saved.people[0].publicEmail,'');
 });
 
 test('v4 distinguishes seniority and purchasing remit without inventing budget authority',()=>{

@@ -59,7 +59,7 @@ async function fullResearch(t,{ownHangs,thirdPartyHangs=0}){
 test('a metered read with too little of the slice left waits for the next slice instead of being cut and lost',async t=>{
  const run=await fullResearch(t,{ownHangs:200});
  assert.deepEqual(run.stranded,[],'no read is left without an outcome');
- assert.equal(run.reads,68);
+ assert.equal(run.reads,56);
  assert.ok(run.slices<=30,'bounded: '+run.slices+' slices (15-16 measured; the old code used 15 and lost 12 reads)');
  assert.equal(run.last.phase,'done');
 });

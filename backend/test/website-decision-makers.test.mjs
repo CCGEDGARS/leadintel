@@ -112,7 +112,7 @@ for(const scan of [{websiteScanId:'scan-exaco-shortlist',shortlistOnly:true},{we
  assert.ok(calls.metered.slice(0,3).every(q=>q.includes(domain)),'website identity searches must be tied to the exact company');
  assert.ok(names.every(n=>!['Michael','Jodie','Claudia','Rabia','Katarzyna'].includes(n)),'partial identities cannot qualify for outreach');
  // Individual checks continue through the workspace providers, with no paid contact reveals.
- const contactQueries=result.people.flatMap(person=>D.buyerGmailResearchQueries(result,person));
+ const contactQueries=result.people.flatMap(person=>Object.values(D.buyerResearchQueryPlan(result,person)).flat());
  // Owner spec 2 Dec 2026: Find buyers gathers the listed managers' public contact details in the same run.
  assert.equal(calls.metered.some(query=>contactQueries.includes(query)),true,'adaptive person-specific checks use the configured search');
  assert.equal(calls.publicIndex.length,0);

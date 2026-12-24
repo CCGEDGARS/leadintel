@@ -1,3 +1,4 @@
+import {marketsNamed} from './search-places.js';
 import {sha256} from './security.js';
 
 // Brave Search API transport: a second, independent search index for company discovery (owner decision,
@@ -29,7 +30,7 @@ export function braveCountry(name){
 // Firecrawl's search assumes the United States when no country is sent (its API reference, read 24 Dec 2026), so a
 // German list got American and Austrian pages for German trade words. Undefined when the country is not clear.
 export function listSearchCountry(markets=[],query=''){
- const text=String(query).toLowerCase(),named=markets.length===1?markets:markets.filter(name=>name&&text.includes(String(name).toLowerCase()));
+ const named=markets.length===1?markets:marketsNamed(query,markets);
  const code=named.length===1?braveCountry(named[0]):'';
  return code?{code,name:String(named[0])}:undefined;
 }

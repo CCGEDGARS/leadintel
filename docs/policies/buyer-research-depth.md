@@ -1,5 +1,14 @@
 # Mandatory Buyers research standard
 
+## Full search order, own-page contacts and private addresses — 24 December 2026
+
+This section supersedes every older statement below about Gmail searches and about the company dossier running first in Find buyers. Measured on live jobs from 22 to 24 December 2026: of 30 full searches none completed: 26 were cut off by the 30-minute window and 2 reached the last step. 298 of about 1,218 last-step searches looked for private Gmail addresses and found none at the 116 people whose runs could be read; two searches that ran alone spent 9 minutes on the company background, then over 12 minutes on contacts, mostly for people whose email and phone the company's own contact page had already given.
+
+1. **No search looks for a private address.** There is no `gmail` check and no guessed Gmail address, in Find buyers, Recheck, the website contact finder or Ask LeadIntel. A Gmail address that a public page prints beside the person and the company is still kept in `gmailMatches` and shown with its source as a possible, unconfirmed match. An old saved Gmail receipt neither helps nor holds a buyer.
+2. **What the company's own page prints is not searched for again.** An accepted official work email settles `direct_email`; a confirmed phone from an official source settles `phone`; both together also settle `official` and `public`. The receipt says `not_needed` with the reason. It counts only while that printed evidence is still accepted: when the address or phone goes, the search is owed again. The LinkedIn search and the two Buyer Agent job checks always run.
+3. **Order of a full Find buyers search:** official website, people, contacts, company background, evidence review. A person found by the company background still gets contact checks. The company background has 3 minutes of work instead of 6.
+4. **The last 3 minutes of the 30-minute window belong to the review.** A slow company ends with reviewed results and named gaps; unfinished checks stay unfinished and can be resumed.
+
 ## Visible priority cohort — 17 November 2026
 
 The four displayed buyers with accepted contact evidence own the priority places for mandatory free research and the bounded deeper work-email wave. Fill any remaining research places from the existing ranked committee without duplicating identities. Reconcile this cohort again after the LinkedIn identity wave, which can establish new displayed contacts during the same pass, and before final channel summaries and accountability. Core or expansion sources can also establish a different displayed cohort; its missing deeper receipts leave the pass partial and resumable, with completed base checks reused. Complete their supported checks before hidden contacts; successful matching receipts retain their original dates through continuation and reopening. Provider failures and bounded pauses remain incomplete, and completed no-match research never supplies an email recipient.

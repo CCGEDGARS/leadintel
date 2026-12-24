@@ -84,7 +84,7 @@ test('a Full research resume retains an interrupted provider dispatch and a free
  assert.equal(planned,0);
  const current=await readBuyerJob(f.env,workspaceId,{id:job.id});
  assert.equal(current.status,'queued');
- assert.equal(current.phase,'dossier');
+ assert.equal(current.phase,'contacts');
  assert.match(current.diagnostic_json,/planner_fallback/);
  assert.equal(f.DB.raw.prepare('SELECT attempts FROM buyer_research_tasks WHERE job_id=? AND task_key=?').get(job.id,key).attempts,1);
  f.DB.raw.prepare("INSERT INTO workspace_research_settings(workspace_id,full_research_policy) VALUES(?,'free_only')").run(workspaceId);

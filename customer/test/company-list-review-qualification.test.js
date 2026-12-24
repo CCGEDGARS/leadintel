@@ -87,7 +87,7 @@ test('an explicit manual paid lookup may start for a list-reviewed company; auto
  candidate.needsRecheck=true;assert.equal(P.readiness(candidate,person,options).eligible,true);
  assert.equal(P.readiness(candidate,person,{...options,automatic:true}).eligible,false);
  // Buyer-level rules are untouched.
- for(const mutate of [c=>c.people[0].emailResearch.status='partial',c=>c.people[0].contactResearch.checks.gmail.status='pending',c=>c.people[0].organization='Different Employer',c=>c.lifecycle_status='suppressed',c=>c.qualification.gaps.push('Company excluded by approved rules: prohibited industry')]){
+ for(const mutate of [c=>c.people[0].emailResearch.status='partial',c=>c.people[0].contactResearch.checks.direct_email.status='pending',c=>c.people[0].organization='Different Employer',c=>c.lifecycle_status='suppressed',c=>c.qualification.gaps.push('Company excluded by approved rules: prohibited industry')]){
   const next=fromList();next.candidate.qualification=assess(next.candidate,next.profile);mutate(next.candidate);
   assert.equal(P.readiness(next.candidate,next.candidate.people[0],options).eligible,false,String(mutate));
  }

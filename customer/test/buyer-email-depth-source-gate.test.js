@@ -7,7 +7,7 @@ for(const sourceState of ['unread','failed','confirmed'])test(`mandatory email e
  assert.equal(D.acceptedOfficialBuyerEmail(candidate,person),confirmed?email:'');assert.equal(deep.length,2,'The existing two-query escalation plan remains unchanged');
  const report=await D.runMandatoryBuyerResearch(candidate,{search:async query=>{queries.push(query);return [];},readPage:async source=>{reads.push(source);return {url:source,markdown:`### Alex Morgan\nProcurement Director\nAcme Labs${confirmed?'\n'+email:''}`,metadata:{sourceURL:source,source:'direct-fallback'}};}});
  assert.deepEqual(reads,[url],'The fixture actually reads the saved source once');
- assert.equal(queries.length,baseCount+(confirmed?0:2));
+ assert.equal(queries.length,baseCount+(confirmed?-2:2),'an address the own page prints is not searched for again');
  for(const query of deep)assert.equal(queries.filter(value=>value===query).length,confirmed?0:1,'Only an accepted named read source can suppress mandatory deeper email discovery');
  assert.equal(person.contactResearch.checks.deep.status,confirmed?'not_needed':'complete');assert.equal(report.deepPeople,confirmed?0:1);
  assert.equal(D.acceptedOfficialBuyerEmail(candidate,person),confirmed?email:'');assert.equal(D.confirmedBuyerContactData(candidate,person).email,sourceState==='failed'?'':email,'A named listing is manually usable while rejection remains a hold and automatic research depth stays separate');

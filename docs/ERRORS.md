@@ -272,3 +272,10 @@ The reopen read of a finished Find buyers run is always flagged `retainedEvidenc
 ## 2026-12-24 · Scout switched itself off in Germany, and searches defaulted to the United States
 
 Scout ran only where a ready search phrase existed for the market and brief. For one steel brief Denmark had two, Norway one, Sweden three, and Germany, the Netherlands, Finland, Austria and Poland none, so those lists silently lost Scout, its second index and its first-round searches. The profile planner now writes the first searches where no phrase fits. Separately, company searches sent no country, and Firecrawl's default is the United States. Rule: a feature that depends on per-country data must say what happens when a country has none, and a provider's defaults are read before a query is judged. Not measured live: the effect of the country on Perplexity, which answers most company searches.
+## 2026-12-24 · Outside Denmark a good company was refused because no register could confirm its industry
+
+A list with industries accepts a company when the business register or a quote on its own website confirms the industry. The application reads a register for Denmark only. The quote was an optional extra of the assessment: 63 of 164 kept Danish companies had one (seven lists, 13 to 24 December), the register confirmed the rest. In Germany, and in every other country, about six of ten good companies would have been refused with "Industry not checked without a register entry"; on 24 December the Danish register was silent for three minutes and showed it: 4 kept without it, 17 refused.
+
+Where no register is read, the evidence review that every candidate gets is now asked for the quote. It must stand word for word on a read page of the company's own site, in a selected division; otherwise the company is refused under its own check (`industry_not_stated`, `industry_quote_not_on_page`, `industry_outside_selection`).
+
+Rule: a required proof needs a source in every market. When one market has a second source, count how often the first one is enough alone before opening the next market.
