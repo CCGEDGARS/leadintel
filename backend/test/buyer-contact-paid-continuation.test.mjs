@@ -18,7 +18,7 @@ for(const change of ['none','before_repair','during_repair','after_repair','evid
  f.DB.raw.prepare("INSERT INTO additional_contact_policies(workspace_id,enabled,phone_enabled,provider,daily_limit,monthly_limit,max_per_company,approved_by) VALUES(?,1,0,'treg',10,100,2,?)").run(workspaceId,f.users.owner.id);
  const job=await startBuyerJob(f.env,workspaceId,f.users.owner,{candidate:c,paidResearch:true});
  c.publicResearch.accountability.status='partial';c.publicResearch.accountability.stopReason='time_budget';
- c.people.forEach(p=>p.contactResearch.checks.gmail.status='partial');
+ c.people.forEach(p=>p.contactResearch.checks.direct_email.status='partial');
  f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='paid',input_json=json_remove(input_json,'$.contactContinuationVersion'),result_json=? WHERE id=?").run(JSON.stringify(c),job.id);
  let calls=0;
  const services={search:async()=>[],read:async url=>({url,markdown:c.people.map(p=>`### ${p.name}\n${p.title}\nForge Industries`).join('\n\n'),metadata:{sourceURL:url}}),dossier:async()=>({status:'complete',people:[],facts:[],channels:[],sources:[],passes:[]}),independent:async()=>({status:'not_configured',results:[]}),review:async()=>({provider:'controlled-review',supervisor:{status:'complete',reviewedPersonIds:c.people.map(p=>p.id),findings:[]},conflicts:[]}),paidLookup:async()=>{calls++;return {request:{status:'not_found'},research:{status:'not_found'}};}};

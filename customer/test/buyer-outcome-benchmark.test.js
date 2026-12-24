@@ -25,7 +25,7 @@ test('research, supervision and the four confirmed-contact outcome remain separa
 });
 test('report counts policy-accepted contacts without inferring email yield from guesses, Gmail or phones',()=>{
  const c=fixture(),rows={};
- c.people.forEach((p,i)=>{p.gmailCandidates=D.gmailGuessCandidates(p);p.gmailMatches=[{email:'possible@gmail.com',url:'https://association.example/contact'}];p.publicPhone='123456789';rows[p.id]={...contact(c,p),...(i===0?{work_email:'anna@gmail.com'}:i===1?{email_status:'guessed'}:i===2?{work_email:'info@'+c.domain}:{work_email:'p3@sub.'+c.domain})};});
+ c.people.forEach((p,i)=>{p.gmailCandidates=[{email:'guess@gmail.com',status:'guessed'}];p.gmailMatches=[{email:'possible@gmail.com',url:'https://association.example/contact'}];p.publicPhone='123456789';rows[p.id]={...contact(c,p),...(i===0?{work_email:'anna@gmail.com'}:i===1?{email_status:'guessed'}:i===2?{work_email:'info@'+c.domain}:{work_email:'p3@sub.'+c.domain})};});
  const report=evaluate(c,rows);assert.equal(report.outcomes.usablePriorityEmails,0);assert.ok(report.people.every(row=>row.confirmation==='unconfirmed'));
 });
 test('mixed confirmed channels share the shortlist and quality result while email counts stay exact',()=>{
@@ -60,7 +60,7 @@ test('conflicting roles hold the person outcome while preserving previously retu
  const before=JSON.stringify({c,rows}),r=evaluate(c,rows);assert.equal(r.outcomes.usablePriorityEmails,1);assert.equal(r.coverage.supervisorStatus,'complete');assert.ok(r.blockers.some(row=>row.id==='ai_review'));assert.equal(JSON.stringify({c,rows}),before);
 });
 test('partial, stale and missing per-query evidence never become completed research',()=>{
- for(const mutate of [c=>c.people[0].contactResearch.checks.gmail.queryLog.pop(),c=>c.people[0].contactResearch.checks.direct_email.queryLog[0].status='partial',c=>c.people[0].contactResearch.checks.phone.checkedAt=old,c=>c.publicResearch.accountability.status='partial']){
+ for(const mutate of [c=>c.people[0].contactResearch.checks.official.queryLog.pop(),c=>c.people[0].contactResearch.checks.direct_email.queryLog[0].status='partial',c=>c.people[0].contactResearch.checks.phone.checkedAt=old,c=>c.publicResearch.accountability.status='partial']){
   const c=fixture();mutate(c);const r=evaluate(c);assert.equal(r.coverage.researchPassed,false);assert.equal(r.status,'needs_attention');
  }
  const c=fixture();c.publicResearch.aiReview.reviewedPersonIds.pop();assert.equal(evaluate(c).coverage.supervisorStatus,'partial');

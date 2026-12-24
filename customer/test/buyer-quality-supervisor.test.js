@@ -61,7 +61,7 @@ test('the supervisor payload preserves evidence for every person without repeati
  for(const name of names)assert.ok(payload.evidence.some(row=>row.excerpt.includes(name)),name+' evidence must be retained');
 });
 
-test('completed public contact checks cannot authorize research coverage without the dedicated Gmail check',()=>{
- const c=reviewed(fixture());delete c.people[0].contactResearch.checks.gmail;
+test('completed public contact checks cannot authorize research coverage without the work-email check',()=>{
+ const c=reviewed(fixture());delete c.people[0].contactResearch.checks.direct_email;
  assert.equal(D.buyerResearchCoveragePassed(c),false);assert.equal(D.buyerQualityAssessment(c).researchPassed,false);
 });

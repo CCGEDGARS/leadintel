@@ -55,7 +55,7 @@ test('one index outage preserves official checks per channel and a legacy shortl
  let row=await readWebsiteContacts(f.env,workspaceId,{id:job.id}),state=JSON.parse(row.state_json);
  const person=state.people.find(p=>p.name==='Anna Jensen');assert.ok(person);
  assert.equal(person.managementChecks.direct_email.status,'complete');assert.equal(person.managementChecks.phone.status,'incomplete');
- assert.equal(person.managementChecks.gmail.status,'incomplete');assert.equal(person.freeResearchStatus,'needs_review');
+ assert.equal(person.managementChecks.gmail,undefined);assert.equal(person.freeResearchStatus,'needs_review');
  const before=state.tasks.filter(t=>t.kind==='read'&&t.status==='complete').length;
  delete state.managementResearchVersion;delete person.managementChecks;
  await f.DB.prepare('UPDATE website_contact_jobs SET state_json=? WHERE id=?').bind(JSON.stringify(state),job.id).run();
@@ -78,6 +78,6 @@ test('one failed public query leaves the next contact channel runnable',async t=
  }};
  await runWebsiteContactJobs(f.env,{jobId:job.id,services});
  const result=publicWebsiteContacts(await readWebsiteContacts(f.env,workspaceId,{id:job.id}));
- assert.ok(queries.length>1);assert.ok(result.people[0].managementChecks.gmail.queryLog.some(row=>row.status==='complete'));
+ assert.ok(queries.length>1);assert.ok(Object.entries(result.people[0].managementChecks).some(([key,check])=>key!=='direct_email'&&check.queryLog?.some(row=>row.status==='complete')));
  assert.equal(result.people[0].managementChecks.direct_email.status,'incomplete');
 });
