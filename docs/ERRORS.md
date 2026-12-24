@@ -2,6 +2,10 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-24 — Ask LeadIntel: an answer card stopped responding after a quick question
+
+`company-lists-journey` stalled three times (23 and 24 Dec) waiting for "Research in progress" after "Run reviewed task". Opening the assistant reads the list of earlier chats and then shows the newest. When that list answered after the user had already sent a question, the newest chat was the question itself: the chat was read again, the card in use was replaced, and a click on the old card did nothing or its answer was dropped. Reproduced by holding the list until the card is shown. A chat being read no longer replaces the screen once a question was sent (`questionsSent`).
+
 ## 2026-12-21 — [Scout below-target recovery](project-state/2026-12-21-scout-recovery.md)
 
 A late retry could never reach procurement once the official reader exhausted its allowance. Locale variants of one roster conflicted on repeat. Saved roles were a semicolon-separated string while the priority check expected a list. Reserve a slot within the existing queue, deduplicate identical verified evidence and test role formats and history isolation.
