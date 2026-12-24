@@ -18,6 +18,10 @@ export function marketMapRows(listId,criteria,state){
  const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean);
  if(markets.length!==1||criteria?.kind==='search_snapshot')return [];
  const market=markets[0],profiles=profileKey(criteria),rows=new Map();
+ // A kept company carries no time of its own in a list's compact results. Without one every refusal that was "about
+ // the company itself" counted as newer than the keep, in whatever list it stood: on 24 Dec 2026 the map showed 53
+ // kept companies where the lists held 72, Nordstern (kept by eight lists) among the refused. A keep is as new as its list's last check.
+ const listAt=(state?.reviews||[]).reduce((max,r)=>String(r?.at||'')>max?String(r.at):max,String(state?.slice?.at||''));
  const put=(domain,row)=>{if(!domain)return;const old=rows.get(domain);if(!old||RANK[row.state]>RANK[old.state]||(RANK[row.state]===RANK[old.state]&&String(row.at||'')>=String(old.at||'')))rows.set(domain,{...row,domain,market});};
  for(const url of state?.seen||[])put(host(url),{state:'seen',at:''});
  for(const review of state?.reviews||[]){
@@ -27,7 +31,7 @@ export function marketMapRows(listId,criteria,state){
  for(const result of state?.results||[]){
   const domain=result?.domain||host(result?.website);if(!domain)continue;
   const register=result.registerKey||(result.register?.id?`${result.register.registry||''}:${result.register.id}`:'')||(result.target?.register?.id?`${result.target.register.registry||''}:${result.target.register.id}`:'');
-  put(domain,{state:'graded',at:result.checkedAt||'',score:Number.isFinite(Number(result.score))?Math.round(Number(result.score)):null,company:String(result.company||'').slice(0,160),...(register?{register}:{}),profiles,listId});
+  put(domain,{state:'graded',at:result.checkedAt||listAt,score:Number.isFinite(Number(result.score))?Math.round(Number(result.score)):null,company:String(result.company||'').slice(0,160),...(register?{register}:{}),profiles,listId});
  }
  return [...rows.values()];
 }
@@ -63,7 +67,9 @@ export async function recordMarketMap(env,workspaceId,listId,criteria,state){
    const old=known.get(row.domain),best=strongerRow(old,row);
    if(old&&best===old)continue;
    const first=old?.first||row.at||new Date().toISOString();
-   writes.push([workspaceId,market,row.domain,row.state,row.score??null,stored({...row,first})]);
+   // The free re-read of a kept company's proof stays with it when a list repeats the keep.
+   const recheck=old?.recheck&&old.state==='graded'&&row.state==='graded'?{recheck:old.recheck}:{};
+   writes.push([workspaceId,market,row.domain,row.state,row.score??null,stored({...row,...recheck,first})]);
   }
   for(let i=0;i<writes.length;i+=16){
    const part=writes.slice(i,i+16);
@@ -81,7 +87,8 @@ export async function recordMarketMap(env,workspaceId,listId,criteria,state){
 // Runs once per workspace: after it, every finished list writes its own rows.
 export async function backfillMarketMap(env,workspaceId,{page=4,limit=60}={}){
  try{
-  const done=await sql(env,'SELECT 1 one FROM company_market_map WHERE workspace_id=? LIMIT 1',workspaceId).first();
+  // Version 2 (24 Dec 2026): maps filled before kept companies carried their list's time are filled once more.
+  const done=await sql(env,"SELECT 1 one FROM company_market_map WHERE workspace_id=? AND json_extract(row_json,'$.v')>=2 LIMIT 1",workspaceId).first();
   if(done)return {lists:0,rows:0,skipped:true};
   let lists=0,rows=0;
   for(let offset=0;offset<limit;offset+=page){
@@ -90,6 +97,7 @@ export async function backfillMarketMap(env,workspaceId,{page=4,limit=60}={}){
    for(const r of found){lists++;rows+=await recordMarketMap(env,workspaceId,r.id,parse(r.input_json),parse(r.state_json));}
    if(found.length<page)break;
   }
+  await sql(env,"UPDATE company_market_map SET row_json=json_set(row_json,'$.v',2) WHERE rowid=(SELECT rowid FROM company_market_map WHERE workspace_id=? ORDER BY domain LIMIT 1)",workspaceId).run();
   return {lists,rows,skipped:false};
  }catch(error){
   console.warn('[market-map] backfill failed',String(error?.message||error).slice(0,200));
