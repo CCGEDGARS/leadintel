@@ -19,7 +19,7 @@ import {websiteStaffCards,officialStaffRoster,restoreDirectHeadings,publishedDir
 import {fastCompanyPage,savedFastResearch} from './fast-research-evidence.js';
 import {planBuyerSearch} from './buyer-search-plan.js';
 import {buyerRunWindow,BUYER_RUN_WINDOW_REASON} from './buyer-research-window.js';
-import {allowFullResearch} from './research-strategy.js';
+import {allowFullResearch,linkedinBuyerSearchOn} from './research-strategy.js';
 import {stmt,parse,authoritySql,standaloneBuyerDiscovery,lost,workspaceBuyerContext,readBuyerJob,publicBuyerJob,recoverInterruptedContactJob} from './buyer-research-store.js';
 import {runBuyerPaidResearch,workEmailSearchComplete,PAID_PRIORITY_RESEARCH_REQUIRED} from './buyer-paid-research.js';
 import {storageFailure} from './workspace-storage.js';
@@ -94,6 +94,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   if(adoptLegacyJob){input.peopleFirst=true;input.freeDiscovery=true;}
   if(input.fullResearch){input.freeDiscovery=false;input.meteredPublicResearchApproved=true;}
   const siteOnly=input.freeDiscovery===true;
+  // LinkedIn profile search is part of every buyer search (owner's decision, 23 Dec 2026) unless the workspace
+  // turned it off in Settings. Off, the job sends no LinkedIn profile query and reads no LinkedIn profile page.
+  const linkedinOn=await linkedinBuyerSearchOn(env,row.workspace_id);
+  const linkedinTarget=value=>/(?:^|[\s/.:(])linkedin\.com\/in\b/i.test(String(value||''));
   const freeContactChecks=siteOnly&&input.publicContactChecks===true;
   const allowedFreePhase=phase=>['official','identities'].includes(phase)||freeContactChecks&&phase==='contacts';
   const peopleFirst=input.peopleFirst&&standaloneBuyerDiscovery(input);
@@ -230,7 +234,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    finally{activeTaskReservations--;invocationBudget?.release(64);}
   };
   const task=(kind,value,operation,options)=>{const key=kind+'|'+value;if(inflightTasks.has(key))return inflightTasks.get(key);const pending=withTaskBudget(()=>executeTaskBody(kind,value,operation,options));inflightTasks.set(key,pending);pending.finally(()=>{if(inflightTasks.get(key)===pending)inflightTasks.delete(key);}).catch(()=>{});return pending;};
-  const search=async query=>restoreSearch(await task('search',query,async()=>{
+  const search=async query=>!linkedinOn&&linkedinTarget(query)?restoreSearch({rows:[]}):restoreSearch(await task('search',query,async()=>{
    let rows;try{rows=await nativeSearch(query,{signal:controller.signal,diversify:Boolean(input.recheck&&Object.values(input.recheck.plans).some(plan=>plan.queries.includes(query))||input.recheck&&candidate.people.some(person=>D.buyerGmailResearchQueries(candidate,person).includes(query)))});}catch(error){if(services.search)for(const entry of error.researchTrace||[])observe(entry);throw error;}
    if(!Array.isArray(rows))throw Error('Search response is invalid');
    if(services.search){const trace=rows.researchTrace||[];if(trace.length)trace.forEach(observe);else for(const provider of new Set([...(rows.searchProviders||[]),...rows.map(r=>r.searchProvider||r.buyerSource)].filter(Boolean)))observe({provider,operation:'search',status:'succeeded',results:rows.length});}
@@ -567,6 +571,19 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      if(remembered.length&&!diagnostics.some(d=>d.code==='buyer_prior_route'))
       diagnostics.push({phase,code:'buyer_prior_route',reason:'Reading first the pages where this company\'s people were found before.',count:remembered.length,at:new Date().toISOString()});
     }
+    // The company's LinkedIn profile search used to wait for the identities phase; 11 of 71 searches (10 Dec to
+    // 23 Dec 2026) ended before reaching it. It now runs once here, first, and the identities phase reuses its saved
+    // answer under the same query. Website scans and free discovery keep their own LinkedIn step.
+    if(linkedinOn&&!siteOnly&&!decisionMakers&&!input.shortlistOnly&&!input.recheck&&!input.refresh&&!input.paidResearch&&input.scope!=='selected_buyers'){
+     const query=D.buyerResearchPlan(candidate,input.profile).queries.find(linkedinTarget);
+     if(query){
+      await guard();
+      try{
+       const found=await search(query);
+       if(!diagnostics.some(d=>d.code==='linkedin_first'))diagnostics.push({phase,code:'linkedin_first',reason:'LinkedIn profile search ran before the website checks.',count:found.length,at:new Date().toISOString()});
+      }catch(error){if(error.code==='CANCELED'||controller.signal.aborted||['RUN_WINDOW','LEASE_EXPIRED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error.code))throw error;}
+     }
+    }
     const seedUrls=(candidate.people||[]).flatMap(p=>[p.publicNameUrl,p.publicEmailUrl,p.publicPhoneUrl]).filter(url=>D.canonicalDomain(url)===candidate.domain);
     seedUrls.unshift(...remembered);
     if(decisionMakers){
@@ -732,7 +749,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
      const indexReport=await findPublicBuyerContactPages(candidate,{
       profile:input.profile,
       addIdentities,resolveDirectoryNames:searchSources=>resolveDirectoryNames(searchSources,acquiredRows),
-      index:query=>task('search','Free public index | '+query,async()=>{
+      index:query=>!linkedinOn&&linkedinTarget(query)?{hits:[]}:task('search','Free public index | '+query,async()=>{
        const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(6000)]);
        const hits=await (services.publicIndex||searchManagementIndex)(query,signal,fetchDirectPublicPage);
        return {hits:hits.slice(0,8).map(hit=>({url:C.url(hit.url),title:String(hit.title||'').slice(0,250),description:String(hit.description||'').slice(0,550)}))};
@@ -763,6 +780,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     const trace=D.tracePublicBuyers(identityRows,candidate.company,{...input.profile,companyDomain:candidate.domain});
     const profileRows=[...identityRows];
     for(const url of unresolvedProfileUrls(identityRows,candidate,D)){
+     if(!linkedinOn&&linkedinTarget(url))continue;
      try{const page=await read(url);if(page?.sourceRead)profileRows.push(page);}
      catch(error){noteProviderFailure(error);if(controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CONTEXT_CHANGED','CANCELED','CREDIT_LIMIT'].includes(error.code))throw error;}
     }
