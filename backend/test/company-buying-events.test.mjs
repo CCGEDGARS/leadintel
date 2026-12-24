@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
+import {putCustomerState} from '../src/customer-state.js';
+import {recordMarketMap} from '../src/company-market-map.js';
+import {nameKey,awardQuery,awardEvents,eventDate,wantsContracts,heat,buyingNow} from '../src/company-buying-events.js';
+import app from '../src/app.js';
+import {profileMain} from './company-list-profile-fixture.mjs';
+
+// Scout program, task 1 (24 Dec 2026): of 162 kept Danish companies 10 had a saved buying signal. The EU's public award
+// notices name winners with register numbers. Field shapes below are those TED returned that day; companies are invented.
+const NOW=Date.parse('2026-12-24T12:00:00Z');
+const notice=(n,over={})=>({'publication-number':n+'-2026','publication-date':'2026-12-16+01:00','notice-title':{dan:'Danmark – Byggearbejde – Ny skole',eng:'Denmark – Construction work – Ny skole'},'buyer-name':{dan:['Prøveby Kommune']},'winner-name':{dan:['Hal A/S']},'winner-identifier':['11111111'],'winner-country':['DNK'],'total-value':127927965,'total-value-cur':['DKK'],'framework-agreement-lot':['none'],...over});
+const co=(domain,company,register='')=>({domain,company,register,score:85,signals:[]});
+const dk={country:'DK',alpha3:'DNK'};
+
+test('one name in its legal forms is one company, a longer name is another',()=>{
+ for(const [a,b] of [['ARKON A/S','Arkon'],['M.J. Hansen A/S','M.J. HANSEN AKTIESELSKAB'],['Muster GmbH & Co. KG','Muster'],['Berg & Søn ApS','BERG & SØN']])assert.equal(nameKey(a),nameKey(b),a);
+ for(const [a,b] of [['Arkon A/S','Arkon Fundering A/S'],['Konsortiet Arkon-Miljø','Arkon'],['Ed. Berg AG','Berg A/S']])assert.notEqual(nameKey(a),nameKey(b),a);
+ assert.notEqual(nameKey('A/S'),'','a name that is only a legal form is not emptied');
+});
+
+test('companies are asked for by register number, by name only without one, and the query cannot be broken by a name',()=>{
+ const query=awardQuery([co('a','Hal A/S','DK-CVR:11111111'),co('b','Berg "&) OR x~(" Søn ApS'),co('c','AB')],{country:'DK',since:'2026-06-27'});
+ assert.equal(query,'(winner-identifier IN (11111111 DK11111111) OR winner-name~("Berg & OR x Søn")) AND form-type=result AND publication-date>=20260627');
+ assert.equal(awardQuery([co('c','AB')],{country:'DK',since:'2026-06-27'}),'','nobody to ask for, no request');
+});
+
+test('a win counts for the winner itself: same register number, or same full name in the same country',()=>{
+ const list=[co('hal.example','Hal A/S','DK-CVR:11111111'),co('berg.example','Berg'),co('other.example','Skov A/S','DK-CVR:22222222')];
+ const of=(...n)=>awardEvents(n,list,dk);
+ assert.deepEqual(of(notice(1)),{'hal.example':[{kind:'contract_award',date:'2026-12-16',title:'Denmark – Construction work – Ny skole',buyer:'Prøveby Kommune',winners:1,url:'https://ted.europa.eu/en/notice/-/detail/1-2026',value:127927965,currency:'DKK',match:'register'}]});
+ assert.equal(of(notice(1,{'winner-identifier':['DK 11 11 11 11']}))['hal.example'].length,1,'the number as printed with prefix and spaces');
+ assert.deepEqual(of(notice(2,{'winner-name':{dan:['Skov A/S']},'winner-identifier':['99999999']})),{},'a namesake with another number is not our company');
+ const byName=notice(3,{'winner-name':{dan:['BERG A/S']},'winner-identifier':['33333333']});
+ assert.equal(of(byName)['berg.example'][0].match,'name');
+ assert.deepEqual(of({...byName,'winner-country':['SWE']}),{},'the same name in another country is another company');
+ assert.deepEqual(of({...byName,'winner-country':null}),{},'an unknown country proves nothing');
+ assert.deepEqual(of({...byName,'winner-name':{dan:['Berg Fundering A/S']}}),{});
+ assert.deepEqual(of(notice(4,{'publication-date':''}),notice('x')),{},'no date or no notice number, no event');
+});
+
+test('several winners, a framework, a repeated round and a missing value are told as they are',()=>{
+ const list=[co('hal.example','Hal A/S','DK-CVR:11111111')];
+ const [first,second,...more]=awardEvents([
+  notice(1,{'winner-name':{dan:['Hal A/S','Skov A/S','Hal A/S']},'winner-identifier':['11111111','22222222'],'framework-agreement-lot':['fa-wo-rc','none'],'total-value':null}),
+  notice(2,{'notice-title':{eng:'System'},'publication-date':'2026-11-20Z'}),notice(3,{'notice-title':{eng:'System'},'publication-date':'2026-10-12Z'})],list,dk)['hal.example'];
+ assert.deepEqual([first.winners,first.framework,'value' in first],[2,true,false]);
+ assert.deepEqual([second.date,more.length],['2026-11-20',0],'the newest round stands for the purchase');
+});
+
+test('dates printed the way pages print them are read; anything else gives no date',()=>{
+ assert.deepEqual(['20. november 2026','09.12.2026','01-12-2026','2026-12-01','soon',null].map(eventDate),['2026-11-20','2026-12-09','2026-12-01','2026-12-01','','']);
+});
+
+test('fresh beats old, an order beats a place on a framework, and two kinds of event beat one',()=>{
+ const win=(date,over={})=>({kind:'contract_award',date,...over}),signal={kind:'signal:hiring',date:'2026-12-20',strength:80};
+ assert.ok(heat([win('2026-12-20')],NOW)>heat([win('2026-10-20')],NOW));
+ assert.ok(heat([win('2026-10-20')],NOW)>heat([win('2026-07-20')],NOW));
+ assert.ok(heat([win('2026-12-20')],NOW)>heat([win('2026-12-20',{framework:true})],NOW));
+ assert.ok(heat([win('2026-12-20'),signal],NOW)>heat([win('2026-12-20')],NOW));
+ assert.equal(heat([win('2026-12-20'),win('2026-12-18')],NOW),heat([win('2026-12-20')],NOW),'two notices of one kind are one kind of signal');
+});
+
+async function fixture(t,signals=[{id:'tender',name:'Tender or procurement activity',active:true,keywords:'udbud'},{id:'hiring',name:'Engineering hiring',active:true,keywords:'engineers'}]){
+ const f=await buyerJobsFixture(t),main=profileMain();main.market.signals=signals;f.payload.main={...f.payload.main,...main};
+ await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:1,payload:f.payload});
+ await recordMarketMap(f.env,workspaceId,'l1',{name:'L',markets:['Denmark'],profiles:[{id:'icp-core'}]},{seen:[],reviews:[],results:[
+  {domain:'hal.example',company:'Hal A/S',score:85,checkedAt:'2026-12-20T10:00:00Z',registerKey:'DK-CVR:11111111'},
+  {domain:'hal-group.example',company:'Hal',score:82,checkedAt:'2026-12-20T10:00:00Z',registerKey:'DK-CVR:11111111'},
+  {domain:'quiet.example',company:'Stille A/S',score:95,checkedAt:'2026-12-20T10:00:00Z'},
+  {domain:'low.example',company:'Lav A/S',score:62,checkedAt:'2026-12-20T10:00:00Z',registerKey:'DK-CVR:44444444'}]});
+ return f;
+}
+const answering=(notices,asked=[])=>async(url,init)=>{asked.push(JSON.parse(init.body));return Response.json({notices,totalNoticeCount:notices.length});};
+const chosen=[{id:'tender',name:'Tender or procurement activity'}];
+
+test('the hot list holds only kept companies with an event, is saved for a day, and keeps its last answer when the site is silent',async t=>{
+ const f=await fixture(t),asked=[],fetch=answering([notice(1),notice(2,{'winner-identifier':['44444444'],'winner-name':{dan:['Lav A/S']}})],asked);
+ const first=await buyingNow(f.env,workspaceId,'Denmark',{signals:chosen,now:NOW,fetch});
+ assert.deepEqual([first.kept,first.withEvent,first.contracts.status],[3,1,'checked']);
+ assert.deepEqual(first.companies.map(c=>[c.domain,c.events[0].match]),[['hal.example','register']],'one company under two addresses is called once');
+ assert.equal(asked.length,1);assert.ok(asked[0].limit<=250&&!asked[0].query.includes('44444444'),'a company under the asked score is not looked up');
+ await buyingNow(f.env,workspaceId,'Denmark',{signals:chosen,now:NOW+36e5,fetch});
+ assert.equal(asked.length,1,'the same day is not asked again');
+ const silent=async()=>{throw new Error('down');};
+ const later=await buyingNow(f.env,workspaceId,'Denmark',{signals:chosen,now:NOW+2*864e5,fetch:silent});
+ assert.deepEqual([later.contracts.status,later.withEvent,later.contracts.checkedAt],['unreachable',1,'2026-12-24T12:00:00.000Z']);
+ const none=await buyingNow(f.env,workspaceId,'Denmark',{minimumScore:60,signals:chosen,now:NOW+200*864e5,fetch:silent});
+ assert.equal(none.withEvent,0,'an event older than the window is not shown as current');
+ const meter=f.DB.raw.prepare('SELECT records_bytes b FROM workspace_storage_accounts WHERE workspace_id=?').get(workspaceId).b;
+ f.DB.raw.prepare('DELETE FROM company_buying_events WHERE workspace_id=?').run(workspaceId);
+ assert.ok(f.DB.raw.prepare('SELECT records_bytes b FROM workspace_storage_accounts WHERE workspace_id=?').get(workspaceId).b<meter,'its size counts toward the workspace');
+});
+
+test('contracts are read only when the profile asks for them, and an uncovered country says so',async t=>{
+ const f=await fixture(t);const never=async()=>assert.fail('no request expected');
+ assert.equal(wantsContracts([{name:'Insolvency proceedings opened',keywords:['konkurs']}]),false);
+ assert.equal((await buyingNow(f.env,workspaceId,'Denmark',{signals:[{id:'hiring',name:'Engineering hiring'}],now:NOW,fetch:never})).contracts.status,'not_selected');
+ await recordMarketMap(f.env,workspaceId,'l2',{name:'L',markets:['United States'],profiles:[]},{seen:[],reviews:[],results:[{domain:'us.example',company:'US Inc',score:90,checkedAt:'2026-12-20T10:00:00Z'}]});
+ assert.equal((await buyingNow(f.env,workspaceId,'United States',{signals:chosen,now:NOW,fetch:never})).contracts.status,'unsupported');
+ assert.equal((await buyingNow(f.env,'another-workspace','Denmark',{signals:chosen,now:NOW,fetch:never})).contracts.status,'no_companies','another workspace sees nothing');
+});
+
+test('the route answers a signed-in member with the profile\'s own signals',async t=>{
+ const f=await fixture(t),asked=[];f.env.COMPANY_LIST_TEST_SERVICES={awards:answering([notice(1,{'publication-date':new Date().toISOString()})],asked)};
+ const get=(params,token)=>app.fetch(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,buying_now:'Denmark',...params}),{headers:{Cookie:'leadintel_session='+token}}),f.env,{waitUntil(){}});
+ const r=await get({},f.users.owner.token);assert.equal(r.status,200,await r.clone().text());
+ assert.deepEqual((await r.json()).buyingNow.companies.map(c=>c.domain),['hal.example']);
+ assert.equal((await (await get({signal:'hiring'},f.users.owner.token)).json()).buyingNow.contracts.status,'not_selected');
+ assert.equal((await get({},'nobody')).status,403);
+ assert.equal(asked.length,1);
+});
