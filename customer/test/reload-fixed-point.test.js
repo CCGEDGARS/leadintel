@@ -49,7 +49,7 @@ function pageHarness(){
   window:{dispatchEvent:()=>{dirty++;}},CustomEvent:class{constructor(type){this.type=type;}},JSON,String,Set,Map,Array,Object,Number,Boolean};
  vm.createContext(ctx);
  vm.runInContext('let recoveredInterruptedRun=false;let canonicalDiscoveryCache={raw:null,next:null,stored:null};var discovery={};',ctx);
- for(const name of ['canonicalDiscovery','loadDiscovery','saveDiscovery']){
+ for(const name of ['canonicalDiscovery','loadDiscovery','sameLoadedForm','saveDiscovery']){
   const start=source.search(new RegExp(`function ${name}\\(`)),tail=source.slice(start+1),next=tail.search(/\n(?:async )?function |\nlet /);
   assert.ok(start>=0&&next>=0,name);vm.runInContext(source.slice(start,start+1+next),ctx);
  }

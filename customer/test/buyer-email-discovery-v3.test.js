@@ -18,8 +18,8 @@ test('mandatory work-email query plan uses actual company evidence and handles i
 test('non-Latin full names run original-name email research even when no safe address pattern can be generated',async()=>{
  const c=company();c.people[0].name='Иван Петров';const queries=[];
  await D.runMandatoryBuyerResearch(c,{search:async q=>{queries.push(q);return [];},readPage:async()=>({markdown:'Example team'})});
- assert.equal(c.people[0].contactResearch.checks.direct_email.queryLog.length,2);assert.equal(c.people[0].contactResearch.checks.gmail.queryLog.length,3);assert.equal(D.buyerResearchCoveragePassed(c),true);
- assert.ok(queries.every(q=>q.includes('Иван Петров')&&!q.includes('OR )')));assert.deepEqual(c.people[0].gmailCandidates,[]);
+ assert.equal(c.people[0].contactResearch.checks.direct_email.queryLog.length,2);assert.equal(c.people[0].contactResearch.checks.gmail,undefined);assert.equal(D.buyerResearchCoveragePassed(c),true);
+ assert.ok(queries.every(q=>q.includes('Иван Петров')&&!q.includes('OR )')));
 });
 test('public business Gmail matches tolerate contact-block layout while retaining unconfirmed ownership',()=>{
  const matches=D.gmailResearchMatches(buyer,company(),[source]);
@@ -35,28 +35,28 @@ test('Gmail matching respects plain, heading and bold staff-card boundaries with
  assert.deepEqual(D.gmailResearchMatches(buyer,company(),[{url:'https://example.com/team',sourceRead:true,markdown:'Anna Andersson at Example\ncontact: bob smith\nbob.smith@gmail.com'}]),[]);
  for(const instruction of ['For business enquiries','For more information','Contact for suppliers'])assert.equal(D.gmailResearchMatches(buyer,company(),[{url:'https://example.com/team',sourceRead:true,markdown:'Anna Andersson at Example\n'+instruction+'\nanna.andersson@gmail.com'}])[0]?.email,'anna.andersson@gmail.com');
 });
-test('all mandatory email searches execute, and Gmail candidates survive both workspace and CRM reload',async()=>{
+test('a Gmail address a public page prints survives both workspace and CRM reload',async()=>{
  const c=company(),queries=[];
- await D.runMandatoryBuyerResearch(c,{search:async q=>{queries.push(q);return q.includes('"anna.andersson@gmail.com"')?[source]:[];},readPage:async url=>({markdown:url===source.url?source.markdown:'Example team contact information',metadata:{sourceURL:url}})});
+ await D.runMandatoryBuyerResearch(c,{search:async q=>{queries.push(q);return q===D.buyerResearchQueryPlan(c,c.people[0]).public[0]?[source]:[];},readPage:async url=>({markdown:url===source.url?source.markdown:'Example team contact information',metadata:{sourceURL:url}})});
  const p=c.people[0];assert.equal(p.contactResearch.checks.direct_email.status,'complete');assert.equal(p.contactResearch.checks.direct_email.queryLog.length,2);
- assert.equal(p.contactResearch.checks.gmail.queryLog.length,3);assert.equal(p.contactResearch.checks.gmail.queryLog.filter(q=>q.status==='complete').length,3);
+ assert.equal(p.contactResearch.checks.gmail,undefined);assert.ok(queries.every(q=>!/googlemail|andersson@gmail/.test(q)),'no search looks for a private address');
  assert.equal(p.gmailMatches[0].status,'unconfirmed');assert.equal(p.publicEmail||'','');assert.equal(p.patternFindings?.filter(x=>x.email.endsWith('@example.com')).length||0,0);
  const saved=D.normalizeDiscoveryState({selectedProspects:[c],candidates:[c]}).selectedProspects[0];
- assert.equal(saved.people[0].gmailMatches[0].email,'anna.andersson@gmail.com');assert.equal(saved.people[0].contactResearch.checks.gmail.queryLog.length,3);
+ assert.equal(saved.people[0].gmailMatches[0].email,'anna.andersson@gmail.com');
  const restored=C.mapDiscoveryCandidateToCrm(saved).intelligence.research_snapshot.buyerResearch.buyers[0];assert.equal(restored.gmailMatches[0].status,'unconfirmed');
  assert.equal(P.accepted({...restored,normalized_email:restored.gmailMatches[0].email,email_status:'public_confirmed'},c.domain,'public_confirmed'),false);
  const other=D.normalizeDiscoveryState({selectedProspects:[{...saved,domain:'other.com'}]}).selectedProspects[0];assert.deepEqual(other.people[0].gmailMatches,[]);
 });
-test('incomplete Gmail and direct-email searches retain individual failures instead of claiming completion',async()=>{
- const c=company();await D.runMandatoryBuyerResearch(c,{search:async q=>{if(q.includes('filetype:pdf')&&q.includes('gmail.com'))throw Error('Gmail document search failed');return [];},readPage:async()=>({markdown:'Example company team'})});
- assert.equal(c.people[0].contactResearch.checks.gmail.status,'partial');assert.equal(c.people[0].contactResearch.checks.gmail.queryLog.filter(x=>x.status==='partial').length,1);
+test('incomplete direct-email searches retain individual failures instead of claiming completion',async()=>{
+ const c=company();await D.runMandatoryBuyerResearch(c,{search:async q=>{if(q===D.buyerDirectEmailQueries(c,c.people[0])[1])throw Error('Email document search failed');return [];},readPage:async()=>({markdown:'Example company team'})});
+ assert.equal(c.people[0].contactResearch.checks.direct_email.status,'partial');assert.equal(c.people[0].contactResearch.checks.direct_email.queryLog.filter(x=>x.status==='partial').length,1);
  assert.equal(c.publicResearch.accountability.status,'partial');assert.equal(D.buyerResearchCoveragePassed(c),false);
 });
-test('successful aggregate labels cannot hide absent direct-email or Gmail query receipts',async()=>{
+test('successful aggregate labels cannot hide absent direct-email query receipts',async()=>{
  const c=company();await D.runMandatoryBuyerResearch(c,{search:async()=>[],readPage:async()=>({markdown:'Example company team'})});
  assert.equal(D.buyerResearchCoveragePassed(c),true);
- const p=c.people[0],saved=p.contactResearch.checks.gmail.queryLog;p.contactResearch.checks.gmail.queryLog=saved.slice(0,1);assert.equal(D.buyerResearchCoveragePassed(c),false);
- p.contactResearch.checks.gmail.queryLog=saved;delete p.contactResearch.checks.direct_email.queryLog;assert.equal(D.buyerResearchCoveragePassed(c),false);
+ const p=c.people[0],saved=p.contactResearch.checks.direct_email.queryLog;p.contactResearch.checks.direct_email.queryLog=saved.slice(0,1);assert.equal(D.buyerResearchCoveragePassed(c),false);
+ p.contactResearch.checks.direct_email.queryLog=saved;assert.equal(D.buyerResearchCoveragePassed(c),true);delete p.contactResearch.checks.direct_email.queryLog;assert.equal(D.buyerResearchCoveragePassed(c),false);
 });
 test('an official full staff page supplies the learned work-email format without promoting a pattern to a contact',async()=>{
  const c=company(),queries=[];await D.runMandatoryBuyerResearch(c,{search:async q=>{queries.push(q);return [];},readPage:async()=>({markdown:'## Personal\nCatrin Haglund\nAdministration\ncatrin@example.com\n\nJohnny Spang\nLogistics\njohnny@example.com\n\nAnna Andersson\nHead of Procurement\nPhone 123456789',metadata:{sourceURL:'https://example.com/team'}})});
@@ -70,7 +70,7 @@ test('CRM hydration keeps newer saved query receipts while preserving local buye
  const ui=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8'),ctx={LeadIntelDiscovery:D,canonicalDomain:D.canonicalDomain,enrichmentResults:new Map(),personKey:(c,p)=>p.id,BUYER_RESEARCH_VERSION:'test',PUBLIC_NAME_CHECK_VERSION:'test'};
  require('./helpers/crm-hydration-context.cjs')(ctx);
  vm.createContext(ctx);vm.runInContext(ui.slice(ui.indexOf('function restoreNewerBuyerResearch('),ui.indexOf('function hydrateLocalPipelineFromCrm(')),ctx);
- assert.equal(ctx.restoreNewerBuyerResearch(local,detail),true);assert.equal(local.people[0].contactResearch.checks.gmail.queryLog.length,3);assert.equal(local.people[0].contactResearch.checks.direct_email.queryLog.length,2);assert.equal(local.people[0].kept,true);
+ assert.equal(ctx.restoreNewerBuyerResearch(local,detail),true);assert.equal(local.people[0].contactResearch.checks.direct_email.queryLog.length,2);assert.equal(local.people[0].kept,true);
 });
 test('resuming a page-limited research run reads outstanding sources before reporting completion',async()=>{
  const c=company();c.people.push({...buyer,id:'bob',name:'Bob Svensson'});const plans=new Map(),read=[],rows=[];
@@ -81,9 +81,9 @@ test('resuming a page-limited research run reads outstanding sources before repo
  const first=read.length;await D.runMandatoryBuyerResearch(c,{search,readPage,rows,accountability:c.publicResearch.accountability});
  assert.ok(read.length>first+1);assert.equal(c.publicResearch.accountability.status,'complete');assert.equal(D.buyerResearchCoveragePassed(c),true);
 });
-test('Gmail card shows sourced matches and separate name patterns, never confirmation or automatic readiness',()=>{
+test('Gmail card shows sourced matches only, never confirmation or automatic readiness',()=>{
  const ui=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8'),ctx={LeadIntelDiscovery:D,canonicalDomain:D.canonicalDomain,esc:String,emailPatternCandidates:D.rankedEmailGuesses};
  vm.createContext(ctx);vm.runInContext(ui.slice(ui.indexOf('function buyerContactRows('),ui.indexOf('function emailPatternCandidates(')),ctx);
- const p={...buyer,gmailCandidates:D.gmailGuessCandidates(buyer),gmailMatches:[{email:'anna.andersson@gmail.com',url:source.url,quote:source.markdown,status:'unconfirmed',matchBasis:'Full name + company context'}],contactResearch:{checks:{gmail:{status:'complete',queryLog:[1,2,3].map(()=>({status:'complete'}))}}}};
- const html=ctx.buyerContactRows(p,company());assert.match(html,/anna.andersson@gmail.com/);assert.match(html,/Possible match.*[Uu]nconfirmed/);assert.match(html,/Full name \+ company context/);assert.match(html,/Name-based Gmail patterns/);assert.match(html,/3\/3 searches/);assert.doesNotMatch(html,/Email confirmed|mailto:/);
+ const p={...buyer,gmailMatches:[{email:'anna.andersson@gmail.com',url:source.url,quote:source.markdown,status:'unconfirmed',matchBasis:'Full name + company context'}],contactResearch:{checks:{gmail:{status:'complete',queryLog:[1,2,3].map(()=>({status:'complete'}))}}}};
+ const html=ctx.buyerContactRows(p,company());assert.match(html,/anna.andersson@gmail.com/);assert.match(html,/Possible match.*[Uu]nconfirmed/);assert.match(html,/Full name \+ company context/);assert.doesNotMatch(html,/Name-based Gmail patterns/);assert.doesNotMatch(html,/Email confirmed|mailto:/);
 });

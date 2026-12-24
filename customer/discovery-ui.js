@@ -208,6 +208,21 @@ function loadDiscovery(){try{const stored=localStorage.getItem(DISCOVERY_STORAGE
       // A buyer search persisted as "loading" with no run in flight (page reload or a crash) must not block the stage forever.
       if(candidate.peopleStatus==="loading"){candidate.peopleStatus=candidate.people?.length?"complete":"idle";delete candidate.buyerResearchProgress;}
     }return recovered;}catch{return LeadIntelDiscovery.normalizeDiscoveryState({});}}
+// The page checks for Companies and Buyers are registered before the section is mounted, and each asked for the
+// saved section: three full reads and normalisations of the same text while the module started (measured live
+// 24 Dec 2026 on a 6 MB section: 1.1 to 1.4 s each, 3.7 s of an 8.7 s start). One read answers all three while
+// the saved texts it was made from are unchanged; mounting takes it over, and any later load reads afresh.
+let unmountedDiscoveryRead=null;
+function loadDiscoveryForStartup(adopt=false){
+  if(adopt&&!unmountedDiscoveryRead)return loadDiscovery();
+  const stored=localStorage.getItem(DISCOVERY_STORAGE_KEY),main=localStorage.getItem(MAIN_STORAGE_KEY),workspace=localStorage.getItem('leadintel_customer_v2_workspace'),known=unmountedDiscoveryRead;
+  if(known&&known.stored===stored&&known.main===main&&known.workspace===workspace&&canonicalDiscoveryCache.stored===stored&&canonicalDiscoveryCache.storedForm===known.storedForm){
+    if(adopt)unmountedDiscoveryRead=null;recoveredInterruptedRun=known.interrupted;return known.value;
+  }
+  const value=loadDiscovery();
+  unmountedDiscoveryRead=adopt?null:{stored,main,workspace,value,interrupted:recoveredInterruptedRun,storedForm:canonicalDiscoveryCache.storedForm};
+  return value;
+}
 function registerCompanySaveRetry(taskId,run){
   if(!taskId||run?.persistence!=='failed')return;
   try{saveMeta({...loadMeta(),lastCompanyRun:{...run,saveRetryTaskId:taskId}});}catch{}
@@ -288,6 +303,13 @@ function canonicalDiscovery(value){
   return state;
 }
 let canonicalDiscoveryCache={stored:null,storedForm:null,raw:null,rawForm:null};
+// A person's buyer assessment is worked out again at every load, and its `assessedAt` is the moment that happened when
+// no saved copy agrees with the result in full. Nothing reads that moment. Two loads a second apart are the same
+// section, so it alone never counts as an edit (live 24 Dec 2026: one person's clock saved 6 MB on each page load).
+function sameLoadedForm(a,b){
+  const withoutClock=form=>form.replace(/"assessedAt":"[^"\\]*"/g,'"assessedAt":""');
+  return a===b||a!=null&&b!=null&&withoutClock(a)===withoutClock(b);
+}
 function saveDiscovery(){
   // CRM hydration on every page load calls this with an unchanged section. Rewriting it
   // re-encodes the whole section on the main thread and raises workspace-dirty, which sends
@@ -303,7 +325,7 @@ function saveDiscovery(){
     // The last copy this tab loaded or wrote is its baseline. Another tab may
     // have saved newer choices (or cleared storage) since then. Never promote
     // an idle render over that edit, even on repeated refresh callbacks.
-    const idle=cache.storedForm!=null&&cache.rawForm===cache.storedForm;
+    const idle=cache.storedForm!=null&&sameLoadedForm(cache.rawForm,cache.storedForm);
     if(!idle){
       const workspace=localStorage.getItem('leadintel_customer_v2_workspace');
       const current=stored===cache.stored?cache.storedForm:stored==null?null:form(stored);
@@ -314,7 +336,7 @@ function saveDiscovery(){
       };
       if(cache.workspace!==undefined&&cache.workspace!==workspace)stop();
       let next=raw;
-      if(cache.storedForm!=null&&current!==cache.storedForm&&current!==cache.rawForm){
+      if(cache.storedForm!=null&&!sameLoadedForm(current,cache.storedForm)&&!sameLoadedForm(current,cache.rawForm)){
         // Rebase only actual edits. Do not copy the other tab's values into
         // live objects held by asynchronous research and UI handlers.
         if(current==null||!window.LeadIntelWorkspaceSync?.merge)stop();
@@ -323,7 +345,7 @@ function saveDiscovery(){
         if(!merged.safe)stop();
         next=JSON.stringify(merged.payload.discovery);
       }
-      if(cache.rawForm!==current&&next!==stored){
+      if(!sameLoadedForm(cache.rawForm,current)&&next!==stored){
         if(localStorage.getItem(DISCOVERY_STORAGE_KEY)!==stored)stop();
         localStorage.setItem(DISCOVERY_STORAGE_KEY,next);
         // Keep this tab's baseline separate after a merge, so its next edit
@@ -1779,16 +1801,14 @@ function buyerContactRows(person={},candidate={},result={}){
   const addresses=[...new Set([providerEmail,contact.work_email,person.hunterFound,...found.map(row=>row.email)].filter(email=>email&&String(email).toLowerCase().endsWith('@'+workDomain)))].filter(email=>person.hunterChecks?.[email]?.deliverability!=='undeliverable'&&person.hunterChecks?.[email]?.status!=='invalid');
   const workEmailStatus=addresses.length||published?'found':bound&&evidence.status==='incomplete'?'incomplete':channelStatus('company');
   const renderEmails=type=>{
-    const guesses=type==='company'?emailPatternCandidates(person,candidate.domain,[...(candidate.people||[]),...(candidate.buyerDiscovery?.companyContacts||[])]):LeadIntelDiscovery.gmailGuessCandidates?.(person)||[];
+    const guesses=type==='company'?emailPatternCandidates(person,candidate.domain,[...(candidate.people||[]),...(candidate.buyerDiscovery?.companyContacts||[])]):[];
     if(type==='gmail'){
       const matches=[...new Map((person.gmailMatches||[]).filter(row=>/@(?:gmail|googlemail)\.com$/i.test(row.email)&&source(row.url)).map(row=>[row.email,row])).values()];
       const listings=matches.map(row=>`<span class="buyer-email-result">${esc(row.email)} · Possible match · Unconfirmed${row.matchBasis?`<small>${esc(row.matchBasis)}</small>`:''}${source(row.url)}<small>Mailbox unverified</small></span>`);
       const earlier=found.filter(row=>source(row.url)&&/@(?:gmail|googlemail)\.com$/i.test(row.email)&&!matches.some(match=>match.email===row.email)).map(row=>`<span class="buyer-email-result">${esc(row.email)} · Saved listing · Unconfirmed · Source recheck required${source(row.url)}<small>Mailbox unverified</small></span>`).join('');
-      const patterns=guesses.filter(row=>!matches.some(match=>match.email===row.email));
-      const patternHtml=patterns.length?`<details class="buyer-email-patterns"><summary>Name-based Gmail patterns (${patterns.length}) · Unconfirmed</summary><p>Search hypotheses only. No public ownership match; mailbox existence is unknown.</p>${patterns.map(row=>`<span class="buyer-email-result">${esc(row.email)} · Name pattern · Unconfirmed</span>`).join('')}</details>`:'';
       const logs=state('gmail').queryLog||[],checked=logs.filter(row=>row.status==='complete').length;
       const receipt=logs.length?`<details class="buyer-email-patterns"><summary>Gmail research · ${checked}/${logs.length} searches · ${matches.length} possible matches</summary>${logs.map(row=>`<small>${esc(row.query||'Gmail source search')} · ${esc(row.status)} · ${Number(row.resultCount)||0} results${row.reason?' · '+esc(row.reason):''}</small>`).join('')}</details>`:'';
-      return (listings.length?listings.join(''):earlier||emptyChannel(type))+patternHtml+receipt;
+      return (listings.length?listings.join(''):earlier)+receipt;
     }
     const receipt=bound&&evidence.status!=='found'?'<small>Firecrawl email finder · '+esc(evidence.reason||'Check incomplete')+'</small>':'';
     const patterns=guesses.filter(row=>!addresses.includes(row.email)&&person.hunterChecks?.[row.email]?.deliverability!=='undeliverable'&&person.hunterChecks?.[row.email]?.status!=='invalid');
@@ -1820,7 +1840,7 @@ function buyerContactRows(person={},candidate={},result={}){
   const review=reviewable?`<button class="secondary-btn small" type="button" data-review-linkedin="${esc(candidate.domain)}" data-person-index="${reviewIndex}" data-person-id="${esc(person.id)}" data-person-identity="${esc(buyerActionIdentity(candidate,person,true))}" data-buyer-context="${esc(JSON.stringify([bridge()?.workspace?.id||'',bridge()?.session?.user?.id||'',bridge()?.workspace?.role||'',bridge()?.session?.authenticated===true]))}" aria-haspopup="dialog" ${reviewDisabled?'disabled':''}>Review profile</button>`:'';
   const linkedin=profile?`<a class="buyer-contact-value" href="${esc(profile)}" target="_blank" rel="noopener noreferrer">View profile ↗</a><small>${esc(linkedInLabel)}</small>${review}`:emptyChannel('linkedin');
   const hasGmail=[...(person.gmailMatches||[]),...found].some(row=>source(row.url)&&/@(?:gmail|googlemail)\.com$/i.test(row.email));
-  return `<div class="buyer-contact-fields" aria-label="Contact details"><div data-contact-channel="linkedin" data-contact-status="${profile?'found':channelStatus('linkedin')}"><strong>LinkedIn</strong><span>${linkedin}</span></div><div data-contact-channel="phone" data-contact-status="${contact.phone_number||savedPhone||person.publicPhone&&phoneEvidence||staff?.publicPhone&&staff.publicPhoneUrl===staff.publicNameUrl?'found':person.publicPhone?'incomplete':channelStatus('phone')}"><strong>Direct work phone</strong><span>${phone}</span></div><div data-contact-channel="company" data-contact-status="${workEmailStatus}"><strong>Work email</strong><span>${renderEmails('company')}</span></div><div data-contact-channel="gmail" data-contact-status="${hasGmail?'possible_match':channelStatus('gmail')}"><strong>Public business Gmail</strong><span>${renderEmails('gmail')}</span></div></div>`;
+  return `<div class="buyer-contact-fields" aria-label="Contact details"><div data-contact-channel="linkedin" data-contact-status="${profile?'found':channelStatus('linkedin')}"><strong>LinkedIn</strong><span>${linkedin}</span></div><div data-contact-channel="phone" data-contact-status="${contact.phone_number||savedPhone||person.publicPhone&&phoneEvidence||staff?.publicPhone&&staff.publicPhoneUrl===staff.publicNameUrl?'found':person.publicPhone?'incomplete':channelStatus('phone')}"><strong>Direct work phone</strong><span>${phone}</span></div><div data-contact-channel="company" data-contact-status="${workEmailStatus}"><strong>Work email</strong><span>${renderEmails('company')}</span></div>${hasGmail?`<div data-contact-channel="gmail" data-contact-status="possible_match"><strong>Public business Gmail</strong><span>${renderEmails('gmail')}</span></div>`:''}</div>`;
 }
 function emailPatternCandidates(person={},domain='',people=[]){
   return LeadIntelDiscovery.rankedEmailGuesses(person,domain,people);
@@ -1867,7 +1887,24 @@ function peopleHtml(candidate,candidateIndex){
   }).join("")}</div>`;
 }
 function candidateCrmMeta(candidate){const company=crmCompanyByDomain(candidate.domain||candidate.website);const inPipeline=currentWorkspaceCrmPipeline().some(item=>canonicalDomain(item.normalized_domain||item.website)===canonicalDomain(candidate.domain||candidate.website));return {company,suppressed:company?.lifecycle_status==="suppressed",inPipeline};}
-function companyStrategyCurrent(candidate){return !discovery.needsRefresh&&(!candidate?.strategyFingerprint||sameStrategyFingerprint(candidate.strategyFingerprint,fingerprint()));}
+// The current strategy fingerprint reads and signs the whole Profile and market section. Ranking asked for it once per
+// company, so one pass over ~65 companies cost 1.3 to 1.7 s live (24 Dec 2026), several times per page load. Within
+// one uninterrupted read (nothing saves in between) it is worked out once, and companies checked under the same
+// stamp share one comparison. The next read starts afresh, so a changed strategy is always seen.
+let strategyReading=null;
+function withOneStrategyReading(operation){
+  if(strategyReading)return operation();
+  strategyReading={current:null,same:new Map()};
+  try{return operation();}finally{strategyReading=null;}
+}
+function companyStrategyCurrent(candidate){
+  if(discovery.needsRefresh)return false;
+  const stamp=candidate?.strategyFingerprint;if(!stamp)return true;
+  const reading=typeof strategyReading==='undefined'?null:strategyReading;
+  if(!reading)return sameStrategyFingerprint(stamp,fingerprint());
+  if(!reading.same.has(stamp))reading.same.set(stamp,sameStrategyFingerprint(stamp,reading.current??=fingerprint()));
+  return reading.same.get(stamp);
+}
 function candidateIsActionable(candidate){return candidate?.needsRecheck!==true&&companyStrategyCurrent(candidate)&&qualificationAssessment(candidate).eligible;}
 function renderDiscoveryFunnel(){
   const target=$("discovery-funnel");if(!target)return;
@@ -2067,7 +2104,7 @@ function updateCompanySearchFeedback(control){
   showToast(control.value==='clear'?'Search preference cleared':'Search preference saved');return true;
 }
 
-function rankedCompanyResults(){return LeadIntelDiscovery.rankCompanyResults(discovery,{usStates:typeof mainState==='function'?mainState().usStates:undefined,assess:qualificationAssessment,isCurrent:companyStrategyCurrent});}
+function rankedCompanyResults(){const rank=()=>LeadIntelDiscovery.rankCompanyResults(discovery,{usStates:typeof mainState==='function'?mainState().usStates:undefined,assess:qualificationAssessment,isCurrent:companyStrategyCurrent});return typeof withOneStrategyReading==='function'?withOneStrategyReading(rank):rank();}
 // rankCompanyResults owns score order and deduplication. Review eligibility
 // controls the available actions independently of a company's list position.
 function companyDisplayGroups(view){
@@ -3144,8 +3181,26 @@ function discoveryQualityMainRevision(){
  if(raw!==qualityMainRaw||scope!==qualityMainScope){qualityMainRaw=raw;qualityMainScope=scope;qualityMainRevision++;}
  return qualityMainRevision;
 }
+// Companies and selected buyers are megabytes, and the page check wrote them out and hashed them character by
+// character twice on every redraw. It gets a revision number instead, like the main section above: the number moves
+// only when the contents differ. Objects whose keys merely changed order are the same contents, as before.
+// The last few contents keep their number, so an edit that is undone (or a status that is set and cleared) while an
+// action waits still counts as the same inputs.
+const qualityContents=new Map();
+function discoveryQualityRevision(name,value){
+ const text=JSON.stringify(value??null),seen=qualityContents.get(name)||[];
+ const ordered=item=>Array.isArray(item)?item.map(ordered):item&&typeof item==='object'?Object.fromEntries(Object.keys(item).sort().map(key=>[key,ordered(item[key])])):item;
+ let known=seen.find(row=>row.text===text);
+ if(!known){
+  const sameLength=seen.filter(row=>row.text.length===text.length),form=sameLength.length?JSON.stringify(ordered(JSON.parse(text))):'';
+  const same=sameLength.find(row=>JSON.stringify(ordered(JSON.parse(row.text)))===form);
+  known={text,revision:same?same.revision:Math.max(0,...seen.map(row=>row.revision))+1};
+ }
+ qualityContents.set(name,[known,...seen.filter(row=>row!==known)].slice(0,4));
+ return known.revision;
+}
 function discoveryQualityContext(page){
- const Q=window.LeadIntelPageQuality,make=Q.check,main=mainState(),market=main.market||{},state=discovery||loadDiscovery(),meta=loadMeta(),selected=buyerSelectionRows(),missing=window.LeadIntelStep2Brief?.confirmationMissing?.(main,'research');
+ const Q=window.LeadIntelPageQuality,make=Q.check,main=mainState(),market=main.market||{},state=discovery||loadDiscoveryForStartup(),meta=loadMeta(),selected=buyerSelectionRows(),missing=window.LeadIntelStep2Brief?.confirmationMissing?.(main,'research');
  const checks=[
   make('seller-reviewed','Seller targeting and signals reviewed',Array.isArray(missing)&&!missing.length,'Review and confirm questions 1–6 in Profile.',{actions:['research','target-research','advance'],target:{step:2,selector:'[data-question]'}}),
   make('targeting-confirmed','Targeting confirmed',window.LeadIntelTargeting?.isConfirmed?.(main)===true,'Confirm targeting in Profile.',{actions:['research','target-research','advance'],target:{step:2,id:'confirm-targeting'}})
@@ -3172,7 +3227,7 @@ function discoveryQualityContext(page){
   const people=selected.flatMap(candidate=>candidate.people||[]);checks.push(make('buyer-coverage','Relevant buyer identities available',people.some(person=>person.id&&person.name),'Find and verify the decision-makers for your selected company.',{actions:['advance'],target:{step:5,id:'discovery-buyers-guide'}}));
   checks.push(make('buyer-confirmation','Saved recipient confirmed for Messages',Boolean(meta.scriptBuyer?.workspaceId===bridge()?.workspace?.id&&meta.scriptBuyer?.personId&&selected.some(candidate=>candidate.domain===meta.scriptBuyer.domain&&candidate.people?.some(person=>person.id===meta.scriptBuyer.personId&&person.kept))),'Confirm a saved buyer and contact channel before Messages.',{actions:['advance'],target:{step:5,id:'discovery-buyers-guide'}}));
  }
- return {loaded:discoveryMounted,busy:page==='companies'?state.status==='running':selected.some(candidate=>window.LeadIntelBuyerResearchJobs?.isObserving?.(candidate,{includePendingRestore:false})??(candidate.peopleStatus==='loading'||candidate.publicContactStatus==='loading')),busyMessage:page==='companies'?'Company research is in progress. Existing results are preserved.':'Buyer checks are in progress. Saved contacts are preserved.',inputs:{workspace:bridge()?.workspace?.id,mainRevision:discoveryQualityMainRevision(),meta,candidates:state.candidates,selected,status:state.status},checks};
+ return {loaded:discoveryMounted,busy:page==='companies'?state.status==='running':selected.some(candidate=>window.LeadIntelBuyerResearchJobs?.isObserving?.(candidate,{includePendingRestore:false})??(candidate.peopleStatus==='loading'||candidate.publicContactStatus==='loading')),busyMessage:page==='companies'?'Company research is in progress. Existing results are preserved.':'Buyer checks are in progress. Saved contacts are preserved.',inputs:{workspace:bridge()?.workspace?.id,mainRevision:discoveryQualityMainRevision(),meta,candidates:discoveryQualityRevision('candidates',state.candidates),selected:discoveryQualityRevision('selected',selected),status:state.status},checks};
 }
 function readyBuyerCount(rows=buyerSelectionRows()){
   return rows.filter(candidate=>(candidate.people||[]).some(person=>person.kept&&(verifiedBuyerEmail(candidate,person,enrichmentResults.get(personKey(candidate,person))?.contact||{})||LeadIntelDiscovery.confirmedLinkedInBuyer(person,candidate,{domain:canonicalDomain(candidate.domain),personId:person.id,workspaceId:bridge()?.workspace?.id,linkedinUrl:person.publicLinkedinUrl||person.linkedin_url},bridge()?.workspace?.id)))).length;
@@ -3800,7 +3855,7 @@ async function recheckBuyerContact(domain,index,{personId}={}){
     const completed=await findPublicProspectContacts(candidate.domain,{personIds:[String(person.id)],force:true,manualContact:true,researchOwner:candidate});
     if(completed&&current()){
       const saved=buyerActionPerson(candidate,0,person.id),status=candidate.buyerResearchJob?.status;
-      if(saved){const email=verifiedBuyerEmail(candidate,saved,enrichmentResults.get(key)?.contact||{}),gmailDone=LeadIntelDiscovery.buyerResearchCheckPassed(candidate,saved,'gmail'),matches=saved.gmailMatches?.length||0,complete=LeadIntelDiscovery.buyerResearchCoveragePassed(candidate,{researchPeople:[saved],allowPartialRoster:true,contactOptions:{contactForPerson:p=>enrichmentResults.get(personKey(candidate,p))?.contact||{},workspaceId:bridge()?.workspace?.id,companyId:candidate.crmId}});const message=status==='canceled'?'Recheck stopped. Saved contact details retained.':`${complete?'Recheck finished · Free research complete':'Free research incomplete · Completed evidence saved; use Recheck to continue missing checks'} · ${email?'confirmed email available':'no confirmed email found'}. Gmail: ${gmailDone?(matches?`${matches} source-backed possible match${matches===1?'':'es'}; review required`:'no public match found'):'checks incomplete; retry available'}.`;buyerRecheckOutcomes.set(saved,{ok:status!=='canceled'&&complete,message});showToast(message);}
+      if(saved){const email=verifiedBuyerEmail(candidate,saved,enrichmentResults.get(key)?.contact||{}),matches=saved.gmailMatches?.length||0,complete=LeadIntelDiscovery.buyerResearchCoveragePassed(candidate,{researchPeople:[saved],allowPartialRoster:true,contactOptions:{contactForPerson:p=>enrichmentResults.get(personKey(candidate,p))?.contact||{},workspaceId:bridge()?.workspace?.id,companyId:candidate.crmId}});const message=status==='canceled'?'Recheck stopped. Saved contact details retained.':`${complete?'Recheck finished · Free research complete':'Free research incomplete · Completed evidence saved; use Recheck to continue missing checks'} · ${email?'confirmed email available':'no confirmed email found'}.${matches?` Gmail: ${matches} source-backed possible match${matches===1?'':'es'}; review required.`:''}`;buyerRecheckOutcomes.set(saved,{ok:status!=='canceled'&&complete,message});showToast(message);}
     }
     if(!completed&&current())buyerRecheckOutcomes.set(person,{ok:false,message:'Recheck could not finish. Saved details retained; retry available.'});
     return completed;
@@ -3950,7 +4005,7 @@ async function searchBuyerEmailPatterns(candidate,existingRows,signal,{force=fal
     const research=!force&&recent&&prior.identityKey===identityKey&&prior.evidenceVersion===2?prior:{version:1,evidenceVersion:2,identityKey,checks:{},channels:{}};
     person.contactResearch=research;
     let sourceRechecks=person.emailResearch?.sourceRechecks||[];
-    const channelKeys={company:['sources','official','public','pages','patterns','focused','grounded'],gmail:['gmail'],phone:['official','public','pages','phone'],linkedin:['linkedin']};
+    const channelKeys={company:['sources','official','public','pages','patterns','focused','grounded'],phone:['official','public','pages','phone'],linkedin:['linkedin']};
     const update=()=>{
       const checkedAt=new Date().toISOString();
       for(const [channel,keys] of Object.entries(channelKeys)){
@@ -3981,14 +4036,13 @@ async function searchBuyerEmailPatterns(candidate,existingRows,signal,{force=fal
     try{
       collect(existingRows);
       if(person.patternFindings?.length||person.publicEmailUrl){await run('sources',async()=>{sourceRechecks=await recheckBuyerEmailSources(person,candidate,signal,sourceCache,collect);const unavailable=sourceRechecks.find(row=>row.status==='unavailable');if(unavailable)throw new Error('Published email source could not be rechecked'+(unavailable.reason?' · '+unavailable.reason:''));return [];});}else notNeeded('sources');
-      const patterns=emailPatternCandidates(person,candidate.domain,people);person.gmailCandidates=LeadIntelDiscovery.gmailGuessCandidates(person);
-      if(!patterns.length){for(const key of ['official','public','pages','patterns','focused','grounded','gmail','phone','linkedin'])notNeeded(key);return;}
+      const patterns=emailPatternCandidates(person,candidate.domain,people);
+      if(!patterns.length){for(const key of ['official','public','pages','patterns','focused','grounded','phone','linkedin'])notNeeded(key);return;}
       collect(await run('official',()=>searchBuyerPublicPages(`site:${canonicalDomain(candidate.domain)} "${name}"`,5,signal)));
       const identityRows=await run('linkedin',()=>searchBuyerPublicPages(`site:linkedin.com/in/ "${name}" "${candidate.company}"`,5,signal));
       collect(identityRows);if(LeadIntelDiscovery.matchBuyerScopeEvidence)Object.assign(person,LeadIntelDiscovery.matchBuyerScopeEvidence(person,identityRows,candidate));
       collect(await run('public',()=>searchBuyerPublicPages(`"${name}" "${candidate.company}" (contact OR email OR phone OR kontakt)`,5,signal)));
       if(person.publicEmail&&person.publicEmailUrl)notNeeded('patterns');else collect(await run('patterns',()=>searchBuyerPublicPages(patterns.map(row=>`"${row.email}"`).join(' OR '),5,signal)));
-      if(person.publicEmail&&person.publicEmailUrl&&!person.publicEmail.endsWith('@gmail.com'))notNeeded('gmail');else collect(await run('gmail',()=>searchBuyerPublicPages(`"${name}" "${candidate.company}" ("@gmail.com" OR ${person.gmailCandidates.map(row=>`"${row.email}"`).join(' OR ')})`,5,signal)));
       collect(await run('phone',()=>searchBuyerPublicPages(`site:${canonicalDomain(candidate.domain)} "${name}" (phone OR telephone OR tel OR telefon OR mobil)`,5,signal)));
       if(!person.patternFindings.some(row=>row.email.endsWith('@'+canonicalDomain(candidate.domain)))){
         const email=patterns[0].email,query=`"${email}" "${name}"`;
@@ -4733,7 +4787,7 @@ function buyerResearchProgressHtml(candidate,{companyActionVisible=false}={}){
     ["identity","Verify identities"],
     ["contacts","Contact evidence"]
   ];
-  if(!progress.decisionMakers&&progress.jobId&&progress.peopleFirst)phases.splice(progress.fullResearch?2:3,0,phases.splice(1,1)[0]);
+  if(!progress.decisionMakers&&progress.jobId&&progress.peopleFirst)phases.splice(3,0,phases.splice(1,1)[0]);
   const active=Math.max(1,Math.min(phases.length,Number(progress.step)||1));
   const terminal=['complete','error'].includes(progress.phase),complete=progress.phase==='complete'&&!candidate.buyerDiscovery?.researchIncomplete&&candidate.publicContactStatus!=='error';
   const stageDone=(key,index)=>progress.stages
@@ -5678,7 +5732,7 @@ for(const event of ['leadintel:sync-resolving','leadintel:sync-settled','leadint
 }
 window.addEventListener?.('leadintel:service-settings-changed',()=>{if(discoveryMounted)renderAll();});
 window.addEventListener?.('leadintel:qualification-settings-changed',()=>{if(discoveryMounted){syncStrategyFingerprint();renderAll();}});
-function ensureDiscoveryMounted({refreshCrm=true,preloadMessages=true,render=true}={}){if(discoveryMounted)return;window.LeadIntelStartupTrace?.("discovery restore:start");discovery=loadDiscovery();window.LeadIntelStartupTrace?.("discovery restore:complete");discoveryMounted=true;restoreCompanySaveRetry();syncStrategyFingerprint();window.LeadIntelStartupTrace?.("discovery context:complete");if(render)renderAll();if(recoveredInterruptedRun){saveDiscovery();setTimeout(()=>showToast("Previous company search was interrupted. You can run it again."),0);}if(refreshCrm&&crmAuthenticated())refreshCrmState();if(preloadMessages)void loadOutreachModules().catch(()=>{});}
+function ensureDiscoveryMounted({refreshCrm=true,preloadMessages=true,render=true}={}){if(discoveryMounted)return;window.LeadIntelStartupTrace?.("discovery restore:start");discovery=loadDiscoveryForStartup(true);window.LeadIntelStartupTrace?.("discovery restore:complete");discoveryMounted=true;restoreCompanySaveRetry();syncStrategyFingerprint();window.LeadIntelStartupTrace?.("discovery context:complete");if(render)renderAll();if(recoveredInterruptedRun){saveDiscovery();setTimeout(()=>showToast("Previous company search was interrupted. You can run it again."),0);}if(refreshCrm&&crmAuthenticated())refreshCrmState();if(preloadMessages)void loadOutreachModules().catch(()=>{});}
 async function openCampaignResearch(companies,{focus='companies'}={}){
  if(!moduleReady())return false;const main=mainState();if(!window.LeadIntelTargeting?.isConfirmed(main)||window.LeadIntelStep2Brief?.confirmationMissing(main,'research').length){window.LeadIntelTargeting?.focusRequired?.(window,main);return false;}
  ensureDiscoveryMounted();if(focus==='buyers')for(const c of companies){const known=(discovery.candidates||[]).find(r=>canonicalDomain(r.domain)===c.domain)||(discovery.potentialMatches||[]).find(r=>canonicalDomain(r.domain)===c.domain);const existing=(discovery.selectedProspects||[]).find(r=>canonicalDomain(r.domain)===c.domain);rememberSelectedProspect(existing||{...known,company:c.company,domain:c.domain,website:c.website||`https://${c.domain}/`,buyerSearchMode:known?.qualification?.eligible?'user_selected_qualified':'user_selected_target',people:known?.people||[],peopleStatus:known?.peopleStatus||'idle',evidence:known?.evidence||[]});}
@@ -5725,7 +5779,7 @@ async function discoverCampaign(plan={}){
  }
  return found.slice(0,targetCount);
 }
-function initDiscovery(){if(window.LeadIntelDiscoveryUI?.open)return;for(const page of ['companies','buyers'])window.LeadIntelPageQuality?.register(page,{read:()=>discoveryQualityContext(page)});injectDiscoveryUI();bindDiscovery();registerCrmRecoveryRetry();window.LeadIntelEventCampaignUI?.mount();window.LeadIntelDiscoveryUI={open:openDiscoveryFromHandoff};window.LeadIntelDiscoveryUI.getPipeline=pipelineRows;window.LeadIntelDiscoveryUI.loadMeta=loadMeta;window.LeadIntelDiscoveryUI.companyFitScoreHtml=(score,label)=>companyFitScoreHtml(score,label);window.LeadIntelDiscoveryUI.companyQualificationProfile=main=>companyQualificationProfile(main);window.LeadIntelDiscoveryUI.confirmWebsiteBuyerClose=()=>confirmWebsiteBuyerClose();window.LeadIntelDiscoveryUI.openWebsiteBuyers=(...args)=>openWebsiteBuyers(...args);window.LeadIntelDiscoveryUI.markWebsiteRunSaved=rowId=>{if(websiteBuyerPanel?.unsaved?.delete(rowId))renderWebsiteBuyerPanel();};window.LeadIntelDiscoveryUI.openListCompany=(...args)=>openListCompany(...args);window.LeadIntelDiscoveryUI.resumeSavedMessageHandoff=resumeSavedMessageHandoff;window.LeadIntelDiscoveryUI.companySearchPlan=companySearchPlan;window.LeadIntelDiscoveryUI.getCompanyOutcome=companySearchOutcome;window.LeadIntelDiscoveryUI.getCompanyListSnapshot=()=>{if(!discovery)return {busy:false,snapshot:null};const view=rankedCompanyResults(),main=mainState();return {busy:discovery.status==='running',snapshot:view.total?window.LeadIntelCompanyLists.searchSnapshot(view,{usStates:main.usStates,markets:main.targetMarkets||[],signals:(main.market?.signals||[]).filter(s=>s.active).map(s=>s.name||s.id),sellerWebsite:main.website||main.profile?.website}):null};};window.LeadIntelDiscoveryUI.assessCompany=(...args)=>withQualificationPresentation(()=>qualificationAssessment(...args));window.LeadIntelDiscoveryUI.assessBuyerQuality=candidate=>LeadIntelDiscovery.buyerQualityAssessment(candidate,{contactForPerson:person=>enrichmentResults.get(personKey(candidate,person))?.contact||{},workspaceId:typeof bridge==='function'?bridge()?.workspace?.id:undefined,companyId:candidate.crmId||(typeof crmCompanyByDomain==='function'?crmCompanyByDomain(candidate.domain)?.id:undefined),confirmedEmail:person=>verifiedBuyerEmail(candidate,person,enrichmentResults.get(personKey(candidate,person))?.contact||{},{channelOnly:true})});window.LeadIntelDiscoveryUI.openCampaignResearch=openCampaignResearch;window.LeadIntelDiscoveryUI.discoverCampaign=(...args)=>discoverCampaign(...args);window.LeadIntelDiscoveryUI.researchCampaign=researchCampaign;window.LeadIntelDiscoveryUI.continueToMessages=continueBuyerMessages;window.LeadIntelDiscoveryUI.campaignBuyers=(...args)=>campaignBuyers(...args);window.LeadIntelDiscoveryUI.openMessageChannel=async channel=>{await loadOutreachModules();return window.LeadIntelOutreachUI.openMessageChannel(channel);};window.LeadIntelDiscoveryUI.readyBuyerCount=readyBuyerCount;window.LeadIntelDiscoveryUI.renderSelectedRecipient=renderSelectedEmailBuyer;window.LeadIntelDiscoveryUI.getSelectedCompanies=()=>[...pipelineRows(),...selectedProspects()];window.LeadIntelDiscoveryUI.firecrawlHealth=()=>{const state=discovery||loadDiscovery();return {lastRunAt:state.lastRunAt||"",blocked:[...(state.searchFailures||[]),...(state.providerFallbacks||[])].some(item=>Number(item.status)===402),usedFallback:Number(state.funnel?.openAiFallbackSearches)||0};};restoreDiscoveryNavigation();void window.LeadIntelCompanyListUI?.refreshSearch?.();}
+function initDiscovery(){if(window.LeadIntelDiscoveryUI?.open)return;for(const page of ['companies','buyers'])window.LeadIntelPageQuality?.register(page,{read:()=>withOneStrategyReading(()=>discoveryQualityContext(page))});injectDiscoveryUI();bindDiscovery();registerCrmRecoveryRetry();window.LeadIntelEventCampaignUI?.mount();window.LeadIntelDiscoveryUI={open:openDiscoveryFromHandoff};window.LeadIntelDiscoveryUI.getPipeline=pipelineRows;window.LeadIntelDiscoveryUI.loadMeta=loadMeta;window.LeadIntelDiscoveryUI.companyFitScoreHtml=(score,label)=>companyFitScoreHtml(score,label);window.LeadIntelDiscoveryUI.companyQualificationProfile=main=>companyQualificationProfile(main);window.LeadIntelDiscoveryUI.confirmWebsiteBuyerClose=()=>confirmWebsiteBuyerClose();window.LeadIntelDiscoveryUI.openWebsiteBuyers=(...args)=>openWebsiteBuyers(...args);window.LeadIntelDiscoveryUI.markWebsiteRunSaved=rowId=>{if(websiteBuyerPanel?.unsaved?.delete(rowId))renderWebsiteBuyerPanel();};window.LeadIntelDiscoveryUI.openListCompany=(...args)=>openListCompany(...args);window.LeadIntelDiscoveryUI.resumeSavedMessageHandoff=resumeSavedMessageHandoff;window.LeadIntelDiscoveryUI.companySearchPlan=companySearchPlan;window.LeadIntelDiscoveryUI.getCompanyOutcome=companySearchOutcome;window.LeadIntelDiscoveryUI.getCompanyListSnapshot=()=>{if(!discovery)return {busy:false,snapshot:null};const view=rankedCompanyResults(),main=mainState();return {busy:discovery.status==='running',snapshot:view.total?window.LeadIntelCompanyLists.searchSnapshot(view,{usStates:main.usStates,markets:main.targetMarkets||[],signals:(main.market?.signals||[]).filter(s=>s.active).map(s=>s.name||s.id),sellerWebsite:main.website||main.profile?.website}):null};};window.LeadIntelDiscoveryUI.assessCompany=(...args)=>withQualificationPresentation(()=>qualificationAssessment(...args));window.LeadIntelDiscoveryUI.assessBuyerQuality=candidate=>LeadIntelDiscovery.buyerQualityAssessment(candidate,{contactForPerson:person=>enrichmentResults.get(personKey(candidate,person))?.contact||{},workspaceId:typeof bridge==='function'?bridge()?.workspace?.id:undefined,companyId:candidate.crmId||(typeof crmCompanyByDomain==='function'?crmCompanyByDomain(candidate.domain)?.id:undefined),confirmedEmail:person=>verifiedBuyerEmail(candidate,person,enrichmentResults.get(personKey(candidate,person))?.contact||{},{channelOnly:true})});window.LeadIntelDiscoveryUI.openCampaignResearch=openCampaignResearch;window.LeadIntelDiscoveryUI.discoverCampaign=(...args)=>discoverCampaign(...args);window.LeadIntelDiscoveryUI.researchCampaign=researchCampaign;window.LeadIntelDiscoveryUI.continueToMessages=continueBuyerMessages;window.LeadIntelDiscoveryUI.campaignBuyers=(...args)=>campaignBuyers(...args);window.LeadIntelDiscoveryUI.openMessageChannel=async channel=>{await loadOutreachModules();return window.LeadIntelOutreachUI.openMessageChannel(channel);};window.LeadIntelDiscoveryUI.readyBuyerCount=readyBuyerCount;window.LeadIntelDiscoveryUI.renderSelectedRecipient=renderSelectedEmailBuyer;window.LeadIntelDiscoveryUI.getSelectedCompanies=()=>[...pipelineRows(),...selectedProspects()];window.LeadIntelDiscoveryUI.firecrawlHealth=()=>{const state=discovery||loadDiscovery();return {lastRunAt:state.lastRunAt||"",blocked:[...(state.searchFailures||[]),...(state.providerFallbacks||[])].some(item=>Number(item.status)===402),usedFallback:Number(state.funnel?.openAiFallbackSearches)||0};};restoreDiscoveryNavigation();void window.LeadIntelCompanyListUI?.refreshSearch?.();}
 function restoreDiscoveryNavigation(){
   const current=Number(window.LeadIntelCustomerNavigation?.currentStep?.())||0;
   if(window.__leadIntelPendingDiscoveryOpen&&openDiscoveryFromHandoff())window.__leadIntelPendingDiscoveryOpen=false;

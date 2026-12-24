@@ -265,6 +265,19 @@ An unreadable page was saved with one sentence for every cause. The review now c
 
 Rule: a fallback is counted by how often it succeeds, not by being configured. When a second tool hides the failure of the first, the first tool's success rate still needs a reader.
 
+## 2026-12-24 · Two Danish lists the same day: $0.10, then $0.22 per new company
+
+Test 7 brought 28 new companies for $2.66, test 8 brought 15 for $3.37. Most of the difference is the pool: of the sites found earlier but never read, 30 of 71 were kept in test 7 and 9 of 57 in test 8. The rest was ours. Portals left over from earlier lists were read as lists of companies, and 29 companies they advertise were looked up with none kept. 54 sites refused before as "no company" were read again with none kept. Two searches went out word for word as before and brought nothing, and no saved figure showed it. Now only a page the list's own search found hands companies on, a site refused as "no company" has a second try when its address is worded like the companies kept, and every search records the unseen sites and kept companies it brought; one that brought none is not sent again in any word order.
+Rule: when a list costs more than the one before, compare the two by where each site came from before explaining it, and a pool that lists draw on is measured before every paid run.
+
 ## 2026-12-24 · Page load saved the Companies section every time; the company list form waited for it
 
 The reopen read of a finished Find buyers run is always flagged `retainedEvidenceRecovered`. The 15 December skip treated the flag as "the result changed", and its tests never sent the flag, so every load merged every finished run and saved 6 MB of Companies. "Build company list" then waited 25 to 40 seconds for a save it does not depend on. A restored run is now recognised by a key of its content, and the form waits only for an unsaved Profile or Strategy. A test fixture must carry every field the real route sends. [Measurements and tests](project-state/2026-11-18-navigation-save-activation.md).
+
+## 2026-12-24 · Outside Denmark a good company was refused because no register could confirm its industry
+
+A list with industries accepts a company when the business register or a quote on its own website confirms the industry. The application reads a register for Denmark only. The quote was an optional extra of the assessment: 63 of 164 kept Danish companies had one (seven lists, 13 to 24 December), the register confirmed the rest. In Germany, and in every other country, about six of ten good companies would have been refused with "Industry not checked without a register entry"; on 24 December the Danish register was silent for three minutes and showed it: 4 kept without it, 17 refused.
+
+Where no register is read, the evidence review that every candidate gets is now asked for the quote. It must stand word for word on a read page of the company's own site, in a selected division; otherwise the company is refused under its own check (`industry_not_stated`, `industry_quote_not_on_page`, `industry_outside_selection`).
+
+Rule: a required proof needs a source in every market. When one market has a second source, count how often the first one is enough alone before opening the next market.

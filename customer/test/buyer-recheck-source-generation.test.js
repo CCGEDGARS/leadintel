@@ -33,7 +33,7 @@ test('official research exposes only current successful reads separately from re
 test('mandatory force reuses explicitly acquired current rows once without redundant reads',async()=>{
  const c=fixture(),row=page(),currentRows=[row],queries=[],reads=[];
  const report=await D.runMandatoryBuyerResearch(c,{force:true,rows:[page('2020-01-01T00:00:00Z')],currentRows,search:async query=>{queries.push(query);return [{url}];},readPage:async value=>{reads.push(value);throw Error('Must reuse current successful read');}});
- assert.deepEqual(reads,[]);assert.ok(queries.length>=9);assert.equal(report.status,'complete');assert.equal(D.confirmedBuyerPhone(c,c.people[0]),phone);
+ assert.deepEqual(reads,[]);assert.deepEqual(queries.filter(q=>D.buyerResearchQueryPlan(c,c.people[0]).linkedin.includes(q)).length,1);assert.equal(report.status,'complete');assert.equal(D.confirmedBuyerPhone(c,c.people[0]),phone);
  assert.equal(report.officialPageReads[0].checkedAt,row.extractedAt,'coverage keeps the actual upstream read time');
 });
 
