@@ -198,6 +198,8 @@ const ownSitePage=' The previous answer named no company for these pages and lis
 // to prove it and kept none. The model only supplies a quoted statement of the
 // company's activity, which can confirm the industry when the register code says otherwise.
 const industryStatement=' Also return industry:{division,url,quote}: the two-digit NACE division of the company\'s main activity and an exact quote from a supplied page on the company\'s own website stating that activity. Omit industry when no supplied page states the activity; never infer it from the company name.';
+// Asked of the review only for a company in a country whose register the application does not read (settleIndustry).
+const industryReview=' This candidate has no industry statement yet. Also return industry:{division,url,quote}: the two-digit NACE division of the company\'s main activity as its own website states it, and an exact quote of at least twenty characters from a supplied page on that website stating the activity. A quote the candidate already carries from that website may be reused when it states the activity. Omit industry only when no supplied page says what the company does; never infer it from the company name. It has no effect on the other fields.';
 // Owner rule, 9 Dec 2026 (Ercon → Denmark Tier C ruling of 3 Dec, generalised for every workspace): working in the
 // seller's own trade is not by itself an exclusion. A same-trade company that subcontracts work, buys extra production
 // or installation capacity, or hires in skilled workforce is a buyer of the seller's offer. Only a supplied exclusion
@@ -225,7 +227,7 @@ function seedOrder(divisions,profiles){
 // `profile`, 36 assessments called the prospect whose pages they read "the seller's own site" and refused it
 // (pkj.dk, jkj-d3s.dk, hrs.as...). The application still excludes the seller by its domain (own_or_reference_site).
 const modelCriteria=criteria=>{const {target,...rest}=criteria;const {projectFactRules,website,offers,...profile}=rest.profile||{};return {...rest,seller:{website:website||'',offers:offers||''},profile};};
-const modelCandidate=candidate=>{const {target,projectChecks,preferenceMatches,...rest}=candidate;return rest;};
+const modelCandidate=candidate=>{const {target,projectChecks,preferenceMatches,industryOpen,...rest}=candidate;return rest;};
 // The planner gets industry names, never the numbers or the word
 // "register": a live plan (20 Nov 2026) pasted "CVR ... 25-250 ansatte" into every
 // query and searched a company directory instead of companies.
@@ -1327,9 +1329,10 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     }else if(task.candidate&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
      await checkProjectFacts(task,pages,(kind,target,fn)=>laneOperation(lane,kind,target,fn));
     }else if(task.candidate){
-     const review=await laneAsk(lane,{stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profileReview+(task.eventRecheck?correction:'')+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:'')},task);
-     const result=M.reviewResult(task.candidate,review,criteria);
+     const review=await laneAsk(lane,{stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profileReview+(task.eventRecheck?correction:'')+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:'')+(task.candidate.industryOpen?industryReview:'')},task);
+     const settled=M.settleIndustry(task.candidate,review,criteria,pages),result=M.reviewResult(settled.candidate,review,criteria);
      if(retryEventGrade(task,review,result)){save();return;}
+     if(result&&settled.gap){finishTask(task,settled.gap.reason,'needs_evidence',settled.gap.check);save();return;}
      if(result&&criteria.minimumScore&&result.score<criteria.minimumScore){
       finishTask(task,belowMinimum(result,review,criteria.minimumScore),'rejected');
       save();return;
@@ -1601,9 +1604,10 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       }else if(task.candidate&&strict&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
        await checkProjectFacts(task,pages,operation);
       }else if(task.candidate&&strict){
-       const review=await generate({stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profilePolicy?profileReview+(task.eventRecheck?correction:'')+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:''):reviewInstructions+tradeInstructions});
-       const result=M.reviewResult(task.candidate,review,criteria);
+       const review=await generate({stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profilePolicy?profileReview+(task.eventRecheck?correction:'')+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:'')+(task.candidate.industryOpen?industryReview:''):reviewInstructions+tradeInstructions});
+       const settled=M.settleIndustry(task.candidate,review,criteria,pages),result=M.reviewResult(settled.candidate,review,criteria);
        if(retryEventGrade(task,review,result)){await checkpoint();continue;}
+       if(result&&settled.gap){finishTask(task,settled.gap.reason,'needs_evidence',settled.gap.check);await checkpoint();continue;}
        if(result&&criteria.minimumScore&&result.score<criteria.minimumScore){
         finishTask(task,belowMinimum(result,review,criteria.minimumScore),'rejected');
         await checkpoint();continue;
