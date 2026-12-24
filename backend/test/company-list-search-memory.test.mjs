@@ -56,6 +56,8 @@ test('a Scout list shows its planner the earlier searches and never runs again o
  assert.ok(plans.length>0,'the planner was asked');
  assert.deepEqual(plans[0].earlierSearches,{gaveProvenCompanies:[{query:'good earlier search',companies:1}],gaveNone:['dead earlier search']});
  assert.match(plans[0].instructions,/earlierSearches reports earlier lists/);
+ assert.match(plans[0].instructions,/each kind of company the selected profiles describe a search of its own/,'one search per kind of buyer, worded like the company\'s own site');
+ assert.match(plans[0].instructions,/at most two of the searches may be worded around events/);
  assert.ok(searches.includes('fresh search'),JSON.stringify(searches));
  assert.ok(!searches.some(q=>/dead\s+earlier\s+search/i.test(q)),'the search that gave none is not paid for again: '+JSON.stringify(searches));
 });
