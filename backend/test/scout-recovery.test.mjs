@@ -187,3 +187,9 @@ test('German office and team-section pages are staff routes',async()=>{
  for(const u of ['https://example.de/buero/','https://example.de/contact_group/team-verwaltung/','https://example.de/unser-team/','https://example.de/company/contact-person/'])assert.equal(routeKind(u),'staff',u);
  assert.equal(routeKind('https://example.de/leistungen/'),'');
 });
+test('a "Værkfører" or "Driftsleder" counts as the production person a page gave, however the address is written',()=>{
+ const roles='Production Manager; Procurement Manager',page={url:'https://www.forge.example/medarbejdere/',sourceRead:true,scoutFirstParty:true};
+ const gave=title=>Object.fromEntries(routeObservations({buyerRoles:roles,people:[{title,identityStatus:'confirmed',publicNameUrl:'https://forge.example/medarbejdere'}]},[page],routeKind));
+ for(const title of ['Værkfører','Driftsleder','Betriebsleiter','Produktionschef'])assert.deepEqual(gave(title),{'buying/staff/flat':0,'production/staff/flat':1},title);
+ assert.deepEqual(gave('Salgschef'),{'buying/staff/flat':0,'production/staff/flat':0});
+});

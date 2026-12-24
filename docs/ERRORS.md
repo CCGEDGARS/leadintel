@@ -352,3 +352,11 @@ A full search now works in slices of up to 170 seconds and goes on to its next s
 In a simulated search with eight people and the database delay measured live (250 ms) the time fell from 27.6 to 15.4 minutes and the database statements from 5,613 to 2,153. A live search has not been measured yet.
 
 Rule: when a background job is slow, first divide each minute into work, set-up and waiting, before making any single request faster.
+
+## 2026-12-24 · Buyer searches taught the next search only failures
+
+Each buyer search should leave which kind of page gave a purchasing or production person, so the next company's best pages are read first. The record was written only while a search was still in Scout's own pass. A search that went on to the ordinary steps, and every search started without that pass, left nothing: 5 of 47 searches in 30 days had a record, all five were cut off early, and none held a success. A "Værkfører" or "Driftsleder" also did not count as a production person, and a page address with a slash at the end never matched the person read from it.
+
+Every full search now saves its record when it ends, and those titles and addresses count. The record still holds only a function, a kind of page and yes or no, never a name or an address.
+
+Rule: a learning record is checked for what kind of runs write it. If only failed or shortened runs do, it teaches the wrong thing.

@@ -103,3 +103,21 @@ test('a workspace without a Perplexity key sends no people request',async t=>{
  assert.ok(!tasks.some(value=>/^Public people/.test(value)),JSON.stringify(tasks));
  assert.ok(JSON.parse((await readBuyerJob(f.env,workspaceId,{id:job.id})).result_json).people.some(person=>person.id==='robert'));
 });
+
+test('an ordinary full search saves what its own pages gave, so the next company is not taught by cut-off searches only',async t=>{
+ const url='https://forge.example/medarbejdere/',f=await buyerJobsFixture(t);
+ const people=[{id:'anna',name:'Anna Holm',publicName:'Anna Holm',title:'Værkfører',organization:'Forge Industries',publicNameUrl:url,companyContactSource:'official_staff'}];
+ const job=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,peopleFirst:true,fullResearch:true,candidate:{...f.body.candidate,buyerRoles:'Production Manager',people}});
+ f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='review' WHERE id=?").run(job.id);
+ f.DB.raw.prepare("INSERT INTO buyer_research_tasks(job_id,task_key,kind,phase,request_value,status,attempts,result_json) VALUES(?,'staff','read','official',?,'complete',1,?)").run(job.id,url,JSON.stringify({url,markdown:'# Medarbejdere\n\nAnna Holm\n\nVærkfører',sourceRead:true}));
+ let saved;
+ for(let i=0;i<6;i++){
+  await run(f.env,{jobId:job.id,services:services()});
+  saved=f.DB.raw.prepare('SELECT status,phase,diagnostic_json FROM buyer_research_jobs WHERE id=?').get(job.id);
+  if(['complete','needs_review'].includes(saved.status))break;
+  f.DB.raw.prepare('UPDATE buyer_research_jobs SET next_at=0 WHERE id=?').run(job.id);
+ }
+ assert.ok(['complete','needs_review'].includes(saved.status),saved.status+' '+saved.phase);
+ const records=JSON.parse(saved.diagnostic_json).filter(item=>item.code==='scout_transfer_v1');
+ assert.equal(records.length,1,saved.diagnostic_json);assert.equal(Object.fromEntries(records[0].signals)['production/staff/flat'],1,JSON.stringify(records[0].signals));
+});
