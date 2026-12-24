@@ -172,9 +172,17 @@ test('the recheck call fills the map from saved lists, rechecks a few kept compa
 test('the ranked view gives companies at or above the chosen score first, then the rest, ten at a time',async t=>{
  const f=await fixture(t);
  const results=Array.from({length:14},(_,i)=>({domain:`firm${String(i).padStart(2,'0')}.example`,company:'Firm '+i,score:60+i*2,checkedAt:'2026-12-20T10:00:00Z'}));
- insertList(f,criteria,state({results,seen:['https://seen.example/'],reviews:[{url:'https://again.example/',company:'Again',check:'identity_not_named',at:'2026-12-20T10:00:00Z'},{url:'https://no.example/',company:'No',check:'commercial_not_supported',at:'2026-12-20T10:00:00Z'}]}),'2026-12-20 10:00:00');
+ const rankedList=insertList(f,criteria,state({results,seen:['https://seen.example/'],reviews:[{url:'https://again.example/',company:'Again',check:'identity_not_named',at:'2026-12-20T10:00:00Z'},{url:'https://no.example/',company:'No',check:'commercial_not_supported',at:'2026-12-20T10:00:00Z'}]}),'2026-12-20 10:00:00');
  await backfillMarketMap(f.env,workspaceId);
+ // The reason to contact comes from the saved proof of the company, never from anywhere else.
+ const proofOf=(domain,value)=>f.DB.raw.prepare('INSERT INTO company_list_evidence(workspace_id,list_id,domain,evidence_id,result_json) VALUES(?,?,?,?,?)').run(workspaceId,rankedList,domain,'e-'+domain,JSON.stringify(value));
+ proofOf('firm13.example',{checkedAt:'2026-12-20T10:00:00Z',commercialFit:{url:'https://firm13.example/om',quote:'Vi  bygger\nstålhaller.',reason:'Hall builder.'},
+  signalMatches:[{name:'Weak',quote:'Old news.',url:'https://firm13.example/a',score:10},{name:'New project',quote:'Ny hal i maj.',url:'https://firm13.example/nyt',date:'01-12-2026',score:41},{name:'No page',quote:'x',url:'',score:99}]});
+ proofOf('firm12.example',{checkedAt:'2026-12-20T10:00:00Z',commercialFit:{url:'javascript:alert(1)',quote:'Bad link.'}});
  const first=await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:80,profiles:'icp-core+icp-trigger-led'});
+ assert.deepEqual(first.companies[0].why,{quote:'Vi bygger stålhaller.',url:'https://firm13.example/om',note:'Hall builder.'});
+ assert.deepEqual(first.companies[0].signal,{name:'New project',quote:'Ny hal i maj.',url:'https://firm13.example/nyt',date:'01-12-2026'},'the strongest signal that has a quote and a page');
+ assert.deepEqual([first.companies[1].why,first.companies[1].signal,first.companies[2].why],[undefined,undefined,undefined],'no proof with a real page, no reason');
  assert.deepEqual(first.totals,{atOrAbove:4,below:10,retry:1,refused:1,unchecked:1});
  assert.deepEqual(first.companies.map(c=>c.score),[86,84,82,80,78,76,74,72,70,68]);
  assert.deepEqual(first.companies.map(c=>c.meetsScore),[true,true,true,true,false,false,false,false,false,false]);

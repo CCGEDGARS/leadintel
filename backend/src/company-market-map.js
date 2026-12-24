@@ -171,6 +171,23 @@ export async function marketMapPage(env,workspaceId,market,{minimumScore=80,offs
   proofAt:row.at||'',listId:row.listId||'',...(row.register?{register:row.register}:{}),
   recheck:row.recheck?{at:row.recheck.at,verdict:row.recheck.verdict,register:row.recheck.register}:null,
   ...(profiles&&row.profiles&&row.profiles!==profiles?{otherProfiles:true}:{})};});
+ // Why each company is on the list, in its own words (owner, 24 Dec 2026: "a clear reason to contact each firm, with its
+ // source"). Taken from the proof saved when the company was graded: the quote that carried the fit, the page it stands
+ // on, and the strongest dated buying signal if one was found. Nothing is written or guessed here.
+ const text=(v,max)=>String(v||'').replace(/\s+/g,' ').trim().slice(0,max),link=v=>/^https:\/\//i.test(String(v||''))?String(v).slice(0,400):'';
+ if(companies.length){
+  const saved=await sql(env,`SELECT domain,list_id,result_json FROM company_list_evidence WHERE workspace_id=? AND domain IN (${companies.map(()=>'?').join(',')})`,workspaceId,...companies.map(c=>c.domain)).all();
+  const by=new Map();
+  for(const r of saved.results||[]){const e=parse(r.result_json,null);if(!e)continue;const old=by.get(r.domain),own=companies.find(c=>c.domain===r.domain)?.listId===r.list_id;
+   if(!old||own||(!old.own&&String(e.checkedAt||'')>String(old.e.checkedAt||'')))by.set(r.domain,{e,own});}
+  for(const c of companies){
+   const e=by.get(c.domain)?.e;if(!e)continue;
+   const fit=e.commercialFit||{};
+   if(text(fit.quote)&&link(fit.url))c.why={quote:text(fit.quote,300),url:link(fit.url),note:text(fit.reason,300)};
+   const signal=(e.signalMatches||[]).filter(m=>text(m?.quote)&&link(m?.url)).sort((a,b)=>(Number(b.score)||0)-(Number(a.score)||0))[0];
+   if(signal)c.signal={name:text(signal.name,120),quote:text(signal.quote,300),url:link(signal.url),date:text(signal.date,20)};
+  }
+ }
  const n=v=>Number(v)||0,graded=n(totals?.atOrAbove)+n(totals?.below);
  return {market:key,minimumScore:min,offset:from,next:from+companies.length<graded?from+companies.length:null,
   totals:{atOrAbove:n(totals?.atOrAbove),below:n(totals?.below),retry:n(totals?.retry),refused:n(totals?.refused),unchecked:n(totals?.unchecked)},companies};

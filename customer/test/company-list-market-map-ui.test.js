@@ -43,7 +43,7 @@ test('the list form shows what is already checked in the country, strongest firs
   asked.push([params.get('market_map'),params.get('page'),params.get('minimum_score')]);
   const offset=Number(params.get('page'));
   return {marketMapPage:{market:'denmark',minimumScore:80,offset,next:offset?null:10,totals:{atOrAbove:2,below:10,retry:1,refused:3,unchecked:4},
-   companies:offset?[company(11,62),company(12,60)]:[company(1,88,{recheck:{at:'2026-12-24T01:00:00Z',verdict:'proven',register:'active'}}),company(2,84,{otherProfiles:true}),...Array.from({length:8},(_,i)=>company(i+3,78-i))]}};
+   companies:offset?[company(11,62),company(12,60)]:[company(1,88,{recheck:{at:'2026-12-24T01:00:00Z',verdict:'proven',register:'active'},why:{quote:'We build steel halls.',url:'https://firm1.example/om',note:'x'},signal:{name:'New project',quote:'A new hall starts in May.',url:'https://firm1.example/nyt',date:'01-12-2026'}}),company(2,84,{otherProfiles:true}),...Array.from({length:8},(_,i)=>company(i+3,78-i))]}};
  });
  await h.click('new');await h.flush();
  const box=h.find('#cl-market-map');
@@ -60,6 +60,10 @@ test('the list form shows what is already checked in the country, strongest firs
  const proof=rows[0].querySelector('.cl-market-map-proof');
  assert.match(proof.textContent,/^proof read .*2026 · rechecked .*2026: proof still on the page$/);
  assert.match(proof.className,/is-proven/);
+ const why=[...rows[0].querySelectorAll('.cl-market-map-why')];
+ assert.deepEqual(why.map(p=>p.textContent),['Why: We build steel halls. source','New project (01-12-2026): A new hall starts in May. source']);
+ assert.deepEqual(why.map(p=>p.querySelector('a').href),['https://firm1.example/om','https://firm1.example/nyt'],'each reason links the page it stands on');
+ assert.equal(rows[1].querySelector('.cl-market-map-why'),null,'no saved proof, no reason shown');
  assert.match(rows[1].textContent,/not rechecked since · scored with other profiles$/);
  assert.deepEqual(rows.map(r=>r.className),['','',...Array(8).fill('cl-market-map-below')]);
  [...box.querySelectorAll('button')].find(b=>b.textContent==='Show next 10').click();await tick();await tick();await tick();
