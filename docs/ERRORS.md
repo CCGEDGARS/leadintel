@@ -2,6 +2,13 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-24 — Company lists: good companies graded 72 to 78, and paid for twice
+
+Denmark list 9 lost 8 companies the reviewer itself had placed in a customer group the profile names: it graded them on a condition the definition sets for another group only. The scale (80 and above for a named group) stood in the prompt, where it was not always followed. The reviewer now says which group a company is in and whether it does that work; the 80 is set in code (`namedSegment`), and only when the group stands in the profile text. Ten second checks were bought for optional notes alone (`settleOptionalGaps` settles them). A company graded under the minimum is not paid for again within 30 days for the same definition; one graded 70 to 79 by the old rule is measured once more (`GRADE_RULE`, `gradedAgain`). A rule that must always hold belongs in code, not only in the prompt.
+## 2026-12-24 — Ask LeadIntel: an answer card stopped responding after a quick question
+
+`company-lists-journey` stalled three times (23 and 24 Dec) waiting for "Research in progress" after "Run reviewed task". Opening the assistant reads the list of earlier chats and then shows the newest. When that list answered after the user had already sent a question, the newest chat was the question itself: the chat was read again, the card in use was replaced, and a click on the old card did nothing or its answer was dropped. Reproduced by holding the list until the card is shown. A chat being read no longer replaces the screen once a question was sent (`questionsSent`).
+
 ## 2026-12-21 — [Scout below-target recovery](project-state/2026-12-21-scout-recovery.md)
 
 A late retry could never reach procurement once the official reader exhausted its allowance. Locale variants of one roster conflicted on repeat. Saved roles were a semicolon-separated string while the priority check expected a list. Reserve a slot within the existing queue, deduplicate identical verified evidence and test role formats and history isolation.
