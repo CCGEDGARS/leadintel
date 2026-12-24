@@ -4118,6 +4118,13 @@
   // live 22 Dec 2026) were skipped because no German role word was known.
   const GERMAN_STAFF_ROLE=/(?:geschäftsführ\p{L}*|inhaber(?:in)?|prokurist(?:in)?|vorstand\p{L}*|\p{L}*leiter(?:in)?|\p{L}*leitung|einkauf|einkäufer(?:in)?|beschaffung|materialwirtschaft|fertigungssteuerung|produktionsplanung|produktionssteuerung|vertrieb\p{L}*|kalkulat\p{L}*|arbeitsvorbereitung|konstrukteur(?:in)?|techniker(?:in)?|\p{L}*meister(?:in)?|disponent(?:in)?|sachbearbeiter(?:in)?|ingenieur(?:in)?)(?![\p{L}])/iu;
   function staffRoleShape(value){const role=clean(value);return Boolean(role)&&role.split(/\s+/).length<=16&&!/[.!?]$/.test(role)&&!/^(?:meet|about|our|as|the|read|learn|view|see)\b/i.test(role);}
+  // A line of five or more words under a name is that person's title only when it holds a title word. Without this, a
+  // sentence under a name-shaped line became a person on a staff or management page: a cookie notice under the words
+  // "YouTube Disclaimer" was kept as a person with the notice as the title (a Danish management page read 24 Dec 2026).
+  // Short lines stay as they were: staff pages print a bare department as the title ("Qualitätssicherung",
+  // "Økonomi/Løn"), and those people are real. On the 117 Danish pages and the German hold-out pages read that day no
+  // real person had a longer title without such a word.
+  function staffRoleWord(value){const role=clean(value);return managementTitle(role)||NORDIC_STAFF_ROLE.test(role)||GERMAN_STAFF_ROLE.test(role)||Object.values(LOCAL_TITLE_PATTERNS).some(pattern=>pattern.test(role))||/\b(?:CEO|CFO|COO|CTO|CIO|CMO|CHRO)\b|president|officer|manager|director|chief|head|engineer|owner|founder|partner|consultant|specialist|advisor|accountant|coordinator|assistant|assisten[tz]|supervisor|foreman|buyer|purchas|sales|chef|direkt|leder|ejer|indehaver|bogholder|vadītāj/i.test(role);}
   function namedStaffRole(value){
     const role=clean(value);return Boolean(role&&!isOfficeContactRole(role)&&role.length<=120&&/[\p{L}]/u.test(role)&&(!/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}[\p{L}’'.-]+){1,4}$/u.test(role)||/manager|engineer|director|chief|president|officer|specialist|designer|head|partner|consultant|advisor|accountant|attorney|developer|therapist|nurse|vadītāj|priekšsēdētāj|chef|direktör|administration/i.test(role)||managementTitle(role))&&!/@|https?:|^(?:tel(?:efon)?\.?|phone|e-post|email|contact us|read more)\b|\b(?:former|previous|retired|tidigare)\b/i.test(role));
   }
@@ -4921,7 +4928,7 @@
       for(let i=0;i+1<lines.length;i++){
         const name=lines[i],role=lines[i+1];
         if(linkedLines.has(i+1)||!name||!role||!staffRoleShape(role)||isNonPersonBuyerHeading(name)||name.length>100||role.length>120||!hasFullBuyerName(name)||!/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}[\p{L}’'.-]+){1,4}$/u.test(name)||/\b(?:former|previous|retired|tidigare)\b/i.test(role))continue;
-        if(!(profile.collectAllCompanyContacts?namedStaffRole(role):roleRelevance({title:role},buyerSelectionRoles(profile))))continue;
+        if(!(profile.collectAllCompanyContacts?namedStaffRole(role)&&(staffRoleWord(role)||clean(role).split(/\s+/).length<=4):roleRelevance({title:role},buyerSelectionRoles(profile))))continue;
         officialClaims.push({...row,title:name+' | '+role+' | '+companyText,description:name+'\n'+role});
       }
     }

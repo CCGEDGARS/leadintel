@@ -63,3 +63,14 @@ test('a production director has a buyer role and takes the operational place bef
  const kept=D.retainBuyerIdentities(D.mergeBuyerPool([],staff,profile),profile,candidate);
  assert.ok(kept.some(item=>item.name==='Jonas Berg'),'production director is in the ten');
 });
+
+// An invented person. On a management page the lines "YouTube Disclaimer / For at afspille denne video skal du acceptere
+// cookies fra" were kept as a person named "YouTube Disclaimer" (24 Dec 2026): any line under a name-shaped line counted
+// as a title. A sentence is no title; a bare department under a real name still is.
+test('a sentence under a name-shaped line is no person; a short department line under a name still is',()=>{
+ const at=candidate.website+'om-os/management';
+ const notice='Video Oplysning\n\nFor at afspille denne video skal du acceptere cookies fra\namerikanske udbydere.\n';
+ assert.deepEqual(found(notice,at).map(person=>person.name),[]);
+ assert.deepEqual(found('Karla Holm\n\nKvalitetssikring\n',at).map(person=>[person.name,person.title]),[['Karla Holm','Kvalitetssikring']]);
+ assert.deepEqual(found('Karla Holm\n\nAnsvarlig for kvalitet og miljø i hele koncernen\n',at).map(person=>[person.name,person.title]),[['Karla Holm','Ansvarlig for kvalitet og miljø i hele koncernen']]);
+});
