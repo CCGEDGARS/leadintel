@@ -17,6 +17,7 @@ import {upsertCrmCompany} from './crm.js';
 import {namedCompanyExclusion} from './company-list-named-exclusions.js';
 import {marketSizeEstimate} from './market-size.js';
 import {scoutPublisher} from './scout-primary.js';
+import {isSizeListSearch} from './list-size-searches.js';
 import {searchForm} from './search-places.js';
 import {strategyMarketsLeftOut} from './list-country.js';
 import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,gradedAgain,retryCandidates,restingRefusals,keptDomains,keptRegisters,recordMarketMap} from './company-market-map.js';
@@ -178,7 +179,7 @@ export async function priorListKnowledge(env,workspaceId,criteria){
    st.searchShares.forEach((kept,i)=>{
     const query=String(st.queries?.[i]||'').replace(/\s+/g,' ').trim().slice(0,200),key=query.toLowerCase();
     // The list's own "largest <industry> companies" searches are not the planner's, and before 24 Dec 2026 their pages handed on no companies.
-    if(!query||i>=(st.queryIndex||0)||/^largest .+ companies in .+ list by number of employees$/i.test(query))return;
+    if(!query||i>=(st.queryIndex||0)||isSizeListSearch(query))return;
     const row=searches.get(key)||{query,kept:0,empty:0};
     if(kept>0)row.kept+=Number(kept)||0;else if(short)row.empty++;
     searches.set(key,row);

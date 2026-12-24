@@ -16,6 +16,7 @@ import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
 import {placeQueries,searchForm} from './search-places.js';
 import {forListCountry,searchesForList} from './list-country.js';
+import {sizeListSearch} from './list-size-searches.js';
 import {withBraveSearch,listSearchCountry,secondIndexRead,dropUnreadSecondIndex,purgeSecondIndex} from './brave-request.js';
 import {GRADE_RULE,recordMarketMap,backfillMarketMap} from './company-market-map.js';
 import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch,settlePendingReasoning} from './scout-discovery.js';
@@ -1150,8 +1151,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // plan itself is told to search for companies' own websites and stays so; these lists are read by `queueListed`.
   const industrySeeds=(recovery=false)=>{
    if(!profilePolicy||s.round&&!recovery||!criteria.target?.industries?.length)return [];
-   const labels=seedOrder(T.DIVISIONS.filter(d=>criteria.target.industries.includes(d.code)),criteria.profiles).map(d=>d.label),known=new Set(s.queries.map(q=>clean(q,350).toLowerCase()));
-   return labels.flatMap(label=>criteria.markets.map(market=>`largest ${label} companies in ${market} list by number of employees`)).filter(q=>!known.has(q.toLowerCase())).slice(0,4);
+   const divisions=seedOrder(T.DIVISIONS.filter(d=>criteria.target.industries.includes(d.code)),criteria.profiles),known=new Set(s.queries.map(q=>clean(q,350).toLowerCase()));
+   return divisions.flatMap(division=>criteria.markets.map(market=>sizeListSearch(division,market))).filter(q=>!known.has(q.toLowerCase())).slice(0,4);
   };
   // Scout uses only the existing first-plan operation. The ordinary planner is
   // not disabled or asked before the local results and linked evidence settle.
@@ -1236,7 +1237,11 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const refusedAssessment=(task,raw,pages,check)=>{
    const list=check==='company_or_website_missing'&&raw.excluded!==true?queueListed(task,raw,pages):0;
    if(list){finishTask(task,'This page lists companies; '+list.queued+' of the '+list.named+' it names are queued for their own check.','resolved','listed_companies');return;}
-   if(raw.excluded!==true)followup(task,raw,pages);
+   // A site whose first page named no company, also when asked a second time with its owner's name, gets no further
+   // reads. The lists of 22 to 24 Dec 2026 read 136 more pages on 237 such sites (job boards, data sellers, portals:
+   // their contact and about pages too) and kept none of them.
+   const nameless=profilePolicy&&check==='company_or_website_missing'&&!task.depth&&!task.candidate&&!clean(raw?.company,180);
+   if(raw.excluded!==true&&!nameless)followup(task,raw,pages);
    // The lead pool estimate counts checked companies: name the assessed company so a rejection here is not
    // mistaken for a directory page (Codex review on #1203).
    if(!task.candidate&&check!=='company_or_website_missing'&&clean(raw?.company,180))task.assessedCompany=clean(raw.company,180);
