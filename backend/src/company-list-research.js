@@ -1203,7 +1203,11 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // Charge only unique keeps. Reserve one place per active lane while choosing
   // work, so concurrent lanes cannot all take the last place from one query.
   const shareOrder=()=>{
-   const preferRecovery=(a,b)=>Number(Boolean(b.scoutRecoveryFirst))-Number(Boolean(a.scoutRecoveryFirst));
+   // What a topped-up list's own searches find is read before the leftovers still waiting. On 24 Dec 2026 314 of the
+   // 342 Danish refusals waiting for a second try named no company, and many were job boards, portals and news pages;
+   // of the unseen sites in the source test 6 to 7 in 10 were the right kind. An unread leftover stays for the next list.
+   const leftoverLast=s.topUp?(a,b)=>Number(Boolean(a.secondTry))-Number(Boolean(b.secondTry)):()=>0;
+   const preferRecovery=(a,b)=>Number(Boolean(b.scoutRecoveryFirst))-Number(Boolean(a.scoutRecoveryFirst))||leftoverLast(a,b);
    const productPriority=scoutEnabled?scoutFreshwaterPriority(criteria,s.scoutFirstQueries):undefined;
    if(!s.searchShares)return scoutEnabled?scoutPublisherOrder(s.pending,scoutReadHosts,M.domain,preferRecovery,proofEligible,productPriority):s.pending;
    const used=s.searchShares.slice();
@@ -1368,6 +1372,11 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    // run with lanes (23 Nov 2026) seven lanes stood still for two minutes while the eighth finished one company, because
    // the plan waited for every lane, and one search that timed out put the whole list to sleep for thirty seconds.
    const unclaimed=()=>{let free=0;for(const task of s.pending)if(!held.has(task)&&!cooled.has(task))free++;return free;};
+   // This list can fill from sites earlier lists found, so by the rule below it would never search and the map would
+   // get no new sites (company-lists.js topUp). While enough of them wait it runs a few searches beside the reading,
+   // one at a time: no lane waits for them, their sites are read as they come in (shareOrder), and a failure ends
+   // these searches only. Once the sites run low the ordinary rule searches as before.
+   const toppingUp=()=>s.topUp?.left>0&&unclaimed()>=count;
    const feedFailed=(lane,e,again)=>{
     if(broken){halt({fatal:broken});return;}
     if(e.code==='slice_finished'||controller.signal.aborted){again();return;}
@@ -1377,6 +1386,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     // goes back (several searches may have shared that write).
     if(!e.operationFailure){again();halt({fatal:e});return;}
     if(e.code==='timeout'&&lane.short){again();return;}
+    if(lane.topUp){s.topUp.left=0;return;}
     const issue=failure(e,lane.events,lane.last?.operation),search=lane.last?.operation==='search';
     again();
     // Feeding that does not work stops new feeding for this slice, not the lanes: they first finish the pages already
@@ -1389,7 +1399,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     }else halt({issue,key:(search?'search:':'plan:')+issue.code});
    };
    const feedSearch=async()=>{
-    const recoveryFirst=recoverySearchReady(),index=s.queryIndex++,q=s.queries[index],me={last:null,events:[]};let searched=false;
+    const recoveryFirst=recoverySearchReady(),index=s.queryIndex++,q=s.queries[index],me={last:null,events:[],topUp:toppingUp()};let searched=false;
+    if(me.topUp)s.topUp.left--;
     if(recoveryFirst){recoveryInFlight=true;delete s.scoutRecoveryQueryIndex;}
     try{
      const rows=await laneOperation(me,'search',q,async(signal,receipt,events)=>{
@@ -1414,27 +1425,42 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     }finally{if(recoveryFirst)recoveryInFlight=false;}
    };
    const feedPlan=async(early=false)=>{
-    const me={last:null,events:[]};
+    const topping=toppingUp(),me={last:null,events:[],topUp:topping};
     if(s.roundStart){s.noProgressRounds=(s.seen.length===s.roundStart.seen&&s.results.length===s.roundStart.matches)?(s.noProgressRounds||0)+1:0;s.roundStart=null;}
     const maxRounds=Math.max(10,Math.ceil(criteria.count/5));
     if((!criteria.runToTarget&&s.round>=maxRounds)||s.noProgressRounds>=3||s.seen.length>=4000){drained={end:'incomplete',code:'search_exhausted',phase:'exhausted',reason:'The search ran out of useful new queries below the target. Saved matches passed their checks; no weaker matches were added to fill the list.'};return;}
     try{
-     const prompt={stage:'plan',criteria:modelCriteria(criteria),previousQueries:s.queries,...searchMemory(s),alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,claimed,proof,...review})=>review),round:s.round,instructions:profilePlanning+targetPlanning(criteria)+learnedPlanning(s)};
+     const prompt={stage:'plan',criteria:modelCriteria(criteria),previousQueries:topping?[...s.queries,...(s.topUp.asked||[])]:s.queries,...searchMemory(s),alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,claimed,proof,...review})=>review),round:s.round,instructions:profilePlanning+targetPlanning(criteria)+learnedPlanning(s)};
      const plan=await laneOperation(me,'analysis','search plan',(signal,receipt)=>ask(prompt,signal,receipt,true)).catch(recoverInitialPlan);
-     const queries=plannedQueries(plan);
+     let queries=plannedQueries(plan);
+     if(topping){
+      // What an earlier list already asked goes last: it gives the sites the map holds.
+      const asked=new Set((s.topUp.asked||[]).map(q=>clean(q,200).toLowerCase())),old=q=>asked.has(clean(q,200).toLowerCase());
+      queries=[...queries.filter(q=>!old(q)),...queries.filter(old)];
+      if(!queries.length){s.topUp.left=0;await checkpoint();return;}
+     }
      if(early&&queries.length)s.scoutRecoveryQueryIndex=s.queries.length;
-     if(profilePolicy&&!s.round&&queries.length>1&&criteria.count>=queries.length)s.searchShares=Array(queries.length).fill(0);
+     // Shares hold the reading until every first-round search is back; a top-up must not.
+     if(!topping&&profilePolicy&&!s.round&&queries.length>1&&criteria.count>=queries.length)s.searchShares=Array(queries.length).fill(0);
      s.round++;s.roundStart={seen:s.seen.length,matches:s.results.length};s.queries.push(...queries);
-     await registerDiscovery(queries[0]||'');
+     if(!topping)await registerDiscovery(queries[0]||'');
      if(!queries.length&&(!early||!s.pending.length))drained={end:'incomplete',code:'search_exhausted',phase:'exhausted',reason:searchExhaustedReason()};
      else{s.phase='researching';s.reason='Researching your selected profiles and buying signals';}
      await checkpoint();
     }catch(e){feedFailed(me,e,()=>{});await checkpoint().catch(cause=>halt({fatal:cause}));}
    };
    const refill=()=>{
-    if(shortSearchWindow()||stop||drained||feedDown||localFirst()||(recovering&&s.pending.length))return;
+    const topping=toppingUp();
+    if(shortSearchWindow()||stop||drained||feedDown||!topping&&localFirst()||(recovering&&s.pending.length))return;
     const start=work=>{const run=work().catch(cause=>halt({fatal:cause})).finally(()=>{feeders.delete(run);wake();});feeders.add(run);};
     if(recoveryInFlight)return;
+    if(topping){
+     if(feeders.size)return;
+     if(s.queryIndex<s.queries.length)start(feedSearch);
+     else if(!s.queries.length)start(feedPlan);
+     else s.topUp.left=0;
+     return;
+    }
     if(searchBeforeSaved()){if(!feeders.size)start(feedPlan);return;}
     if(recoverySearchReady()){if(!feeders.size)start(feedSearch);return;}
     if(earlyScoutRecovery()){
