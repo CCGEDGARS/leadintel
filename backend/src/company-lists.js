@@ -18,6 +18,7 @@ import {namedCompanyExclusion} from './company-list-named-exclusions.js';
 import {marketSizeEstimate} from './market-size.js';
 import {scoutPublisher} from './scout-primary.js';
 import {searchForm} from './search-places.js';
+import {strategyMarketsLeftOut} from './list-country.js';
 import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,gradedAgain,retryCandidates,restingRefusals,keptDomains,keptRegisters,recordMarketMap} from './company-market-map.js';
 import {lookupCompanyFacts} from './company-registry.js';
 import {fetchDirectPublicPage} from './service-integrations.js';
@@ -200,6 +201,9 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  if(!trusted&&Object.hasOwn(raw,'profileIds')&&raw.contextFingerprint!==options.contextFingerprint)throw fail('Strategy profiles, signals or references changed. Reopen Build company list and review the current criteria.');
  if(!trusted&&options.profileConfigurationPresent&&!Object.hasOwn(raw,'profileIds'))throw fail('Reload Build company list to choose the active targeting profiles and buying signals.');
  const criteria=M.configuration(raw,options);
+ // A list for a country the Strategy does not target: its models read the profiles for that country (list-country.js).
+ const strategyMarkets=strategyMarketsLeftOut(criteria.markets,options.markets||[]);
+ if(strategyMarkets.length)criteria.strategyMarkets=strategyMarkets;
  // Owner request, 23 Dec 2026: the user picks how strong a match the list keeps: 60, 70 or 80 out of 100.
  // 80 is the strongest choice and the form's default, so a list started as before behaves as before. Every
  // company keeps its real score; one under 80 is shown as a weaker match, never as a strong fit.

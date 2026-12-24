@@ -14,6 +14,7 @@ import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
 import {placeQueries,searchForm} from './search-places.js';
+import {forListCountry,searchesOtherCountry} from './list-country.js';
 import {withBraveSearch,listSearchCountry,secondIndexRead,dropUnreadSecondIndex,purgeSecondIndex} from './brave-request.js';
 import {GRADE_RULE,recordMarketMap,backfillMarketMap} from './company-market-map.js';
 import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch,settlePendingReasoning} from './scout-discovery.js';
@@ -129,6 +130,8 @@ const namedInstruction=' Also return namedCompanies:[strings]: the company names
 // A name the planner points at counts only when a selected, active profile's own description prints it as a whole
 // word. Names never come from a benchmark, a reference list or the model's knowledge.
 function profileNamedCompanies(names,criteria){
+ // The profile's example companies belong to the Strategy's own market, not to a list for another country.
+ if(criteria.strategyMarkets?.length)return [];
  const text=' '+(criteria.profiles||[]).filter(p=>p?.active!==false).map(p=>clean(p.description,4000)).join(' \n ')+' ',out=[],seen=new Set();
  for(const raw of Array.isArray(names)?names:[]){
   const name=clean(raw,60),key=name.toLowerCase();
@@ -246,7 +249,7 @@ function seedOrder(divisions,profiles){
 // The seller is named as the seller. Run 6 (13 Dec 2026, c9429f39): with the seller's website and offers inside
 // `profile`, 36 assessments called the prospect whose pages they read "the seller's own site" and refused it
 // (pkj.dk, jkj-d3s.dk, hrs.as...). The application still excludes the seller by its domain (own_or_reference_site).
-const modelCriteria=criteria=>{const {target,...rest}=criteria;const {projectFactRules,website,offers,...profile}=rest.profile||{};return {...rest,seller:{website:website||'',offers:offers||''},profile};};
+const modelCriteria=criteria=>{const {target,...rest}=forListCountry(criteria);const {projectFactRules,website,offers,...profile}=rest.profile||{};return {...rest,seller:{website:website||'',offers:offers||''},profile};};
 const modelCandidate=candidate=>{const {target,projectChecks,preferenceMatches,industryOpen,...rest}=candidate;return rest;};
 // The planner gets industry names, never the numbers or the word
 // "register": a live plan (20 Nov 2026) pasted "CVR ... 25-250 ansatte" into every
@@ -884,7 +887,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    if(scoutEnabled&&prompt.stage==='plan'&&!s.round&&!s.queries.length&&!scoutPrimaryPlan(criteria).length){
     const broad=criteria.runToTarget||criteria.budget>=100;
     const answer=await askOnce(broad?{...prompt,instructions:prompt.instructions+namedInstruction}:prompt,signal,receipt,streamed);
-    const queries=newQueries(answer,s.searchMemory?.none||[]),market=criteria.markets?.length===1?criteria.markets[0]:'';
+    const queries=newQueries(answer,s.searchMemory?.none||[]).filter(q=>!searchesOtherCountry(q,criteria)),market=criteria.markets?.length===1?criteria.markets[0]:'';
     const local=queries.slice(0,Math.min(4,Math.max(1,Math.ceil(criteria.count/3)))).map(query=>({market,topic:'profile',query}));
     if(!local.length)return answer;
     const named=broad?profileNamedCompanies(answer.namedCompanies,criteria):[];
@@ -1160,7 +1163,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const local=plan[localPlan];
    if(local){
     const plannerLed=local.every(item=>item.topic==='profile');
-    const wanted=newQueries(plan,[...s.queries,...(s.searchMemory?.none||[])]),queries=placed(wanted);
+    const wanted=newQueries(plan,[...s.queries,...(s.searchMemory?.none||[])]).filter(q=>!searchesOtherCountry(q,criteria)),queries=placed(wanted);
     if(queries.length){
      s.scoutFirstQueries=local.filter(item=>wanted.includes(item.query)).map(item=>({...item,query:queries[wanted.indexOf(item.query)]}));
      // The profile planner already answered when it wrote Scout's first searches: the next plan is an ordinary one that
@@ -1180,7 +1183,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const recovery=s.scoutStandardPending===true;
    const seeds=industrySeeds(recovery);
    if(recovery)delete s.scoutStandardPending;
-   const unique=placed(newQueries(plan,[...(recovery?[...s.queries,...seeds]:s.queries),...(s.searchMemory?.none||[])]));
+   const unique=placed(newQueries(plan,[...(recovery?[...s.queries,...seeds]:s.queries),...(s.searchMemory?.none||[])]).filter(q=>!searchesOtherCountry(q,criteria)));
    // Scout's own queries are spent: the ordinary planner's queries run in full while the list is below target
    // (Edgars, 22 Dec 2026: Scout first, the ordinary route steps in when Scout runs dry). Denmark list 7a96f965
    // stopped at 21/30 with $2.57 unspent because this branch kept one query per round and none after recovery.
