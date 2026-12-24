@@ -744,9 +744,11 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
        const allowed=scoutEmployerPage(url,row.domain);
        if(!allowed)hold('unread_or_external',url);
        return allowed;
-      }}:{}),authorization:{userId:row.requested_by,sessionTokenHash:row.session_hash},writeAuthority:()=>({sql:writeGuard,args:[row.id,lease,clock(),contextVersion]}),providerTimeoutMs:Math.min(remaining,180000)});
+      }}:{}),authorization:{userId:row.requested_by,sessionTokenHash:row.session_hash},writeAuthority:()=>({sql:writeGuard,args:[row.id,lease,clock(),contextVersion]}),providerTimeoutMs:Math.min(remaining,180000),
+      // Workspace tasks still ask for two sources; the full search needs one, and its report names the missing second.
+      ...(fullSearch&&!input.taskId?{passesNeeded:1}:{})});
      candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),companyDossier:result};acquirePeople();
-     if(result.status==='complete'||result.continuation===false){if(result.status!=='complete')diagnostics.push({phase,reason:'Bounded dossier attempt incomplete; continuing contact research with its evidence gaps retained',at:new Date().toISOString()});phase=nextPhase[phase];}
+     if(result.status==='complete'||result.continuation===false){if(result.status!=='complete')diagnostics.push({phase,reason:fullSearch&&!input.taskId?'Company background read from one research source; continuing with its evidence gaps retained':'Bounded dossier attempt incomplete; continuing contact research with its evidence gaps retained',at:new Date().toISOString()});phase=nextPhase[phase];}
     }catch(error){if(error.code==='CANCELED'||error.code==='CONTEXT_CHANGED'||controller.signal.aborted)throw error;diagnostics.push({phase,reason:errorReason(error,phase),at:new Date().toISOString()});phase=nextPhase[phase];}
    }else if(phase==='identities'){
     if(siteOnly&&input.shortlistOnly){
