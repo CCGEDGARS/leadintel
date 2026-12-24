@@ -42,3 +42,17 @@ test('worker evaluates the same evidence policy and result as synchronous action
   assert.deepEqual(JSON.parse(JSON.stringify(output.results[0].result)),expected);
   const second=require('../discovery-engine.js').assessCompanyQualification(batch.rows[1].candidate,batch.profile,batch.market,batch.rows[1].settings);assert.deepEqual(JSON.parse(JSON.stringify(output.results[1].result)),second);assert.ok(!second.gaps.includes('Resolve exclusion checks'));assert.ok(imports.find(file=>file.startsWith('./discovery-engine.js?'))?.includes('offer-engine=20261114-v13'));
 });
+
+test('one render writes a company out once however often it is ranked, and the next render sees its changes',async()=>{
+  const display=Display.create({request:async batch=>batch.rows.map(row=>({id:row.id,result:{score:row.candidate.evidence.length}}))});
+  const context={profile:{},market:{}};let written=0;
+  const company={domain:'a.example',evidence:[1],toJSON:undefined};
+  Object.defineProperty(company,'pages',{enumerable:true,get(){return {toJSON(){written++;return 'text';}};}});
+  const rank=(settings={})=>display.read(context,{...company},settings,company);
+  rank();await new Promise(resolve=>setTimeout(resolve,20));written=0;
+  display.pass(()=>{for(let i=0;i<40;i++)assert.equal(rank().score,1);display.pass(()=>assert.equal(rank().score,1));});
+  assert.equal(written,1);
+  display.pass(()=>{assert.equal(rank().score,1);assert.equal(rank({minimumScore:95}).pending,true,'other rules are another question');});
+  company.evidence=[1,2];
+  display.pass(()=>assert.equal(rank().pending,true,'changed evidence is checked again'));
+});

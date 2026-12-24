@@ -2099,6 +2099,16 @@ function updateCompanySearchFeedback(control){
 }
 
 function rankedCompanyResults(){const rank=()=>LeadIntelDiscovery.rankCompanyResults(discovery,{usStates:typeof mainState==='function'?mainState().usStates:undefined,assess:qualificationAssessment,isCurrent:companyStrategyCurrent});return typeof withOneStrategyReading==='function'?withOneStrategyReading(rank):rank();}
+// The rows the Save list panel saves and exports. The scores come from the background check, like the cards: scoring
+// every company here held the page three times during a start (measured live 24 Dec 2026: 4.5 s of a 6.8 s start).
+// Until the scores are ready there is nothing to save yet.
+function companyListSnapshot(){
+  if(!discovery)return {busy:false,snapshot:null};
+  const busy=discovery.status==='running',view=withQualificationPresentation(()=>rankedCompanyResults());
+  if(view.rows.some(row=>row.qualification?.pending))return {busy,checking:true,snapshot:null};
+  const main=mainState();
+  return {busy,snapshot:view.total?window.LeadIntelCompanyLists.searchSnapshot(view,{usStates:main.usStates,markets:main.targetMarkets||[],signals:(main.market?.signals||[]).filter(s=>s.active).map(s=>s.name||s.id),sellerWebsite:main.website||main.profile?.website}):null};
+}
 // rankCompanyResults owns score order and deduplication. Review eligibility
 // controls the available actions independently of a company's list position.
 function companyDisplayGroups(view){
@@ -5294,8 +5304,9 @@ function qualificationContext(){
   return qualificationContextCache;
 }
 const qualificationDisplay=window.LeadIntelQualificationDisplay?.create({onUpdate:context=>{
-  if(qualificationContext()!==context)return;
-  renderDiscoverySafely();window.LeadIntelJourney?.refresh?.();
+  // The Save list panel waits for these scores, also when Companies itself was not drawn or the Profile changed meanwhile.
+  if(qualificationContext()===context){renderDiscoverySafely();window.LeadIntelJourney?.refresh?.();}
+  void window.LeadIntelCompanyListUI?.refreshSearch?.();
 }})||null;
 let qualificationPresentationDepth=0,qualificationPresentationTimer=null;
 let qualificationPresentationContext=null,qualificationPresentationResults=new Map();
@@ -5305,13 +5316,13 @@ function withQualificationPresentation(operation){
     qualificationPresentationTimer=null;qualificationPresentationContext=null;qualificationPresentationResults.clear();
   },0);
   qualificationPresentationDepth++;
-  try{return operation();}finally{qualificationPresentationDepth--;if(outermost&&typeof mainState==='function')delete mainState.presentation;}
+  try{return qualificationDisplay?.pass?qualificationDisplay.pass(operation):operation();}finally{qualificationPresentationDepth--;if(outermost&&typeof mainState==='function')delete mainState.presentation;}
 }
 function qualificationAssessment(candidate,options={}){
   const context=qualificationContext(),{profile,market}=context,rules=window.LeadIntelQualificationSettings?.get?.()||{};
   const saved=crmCompanyByDomain(candidate.domain);
   const settings={...rules,researchedAt:options.researchedAt??(candidate.researchedAt||candidate.qualification?.researchedAt||discovery?.lastRunAt)};
-  if(qualificationPresentationDepth&&qualificationDisplay)return qualificationDisplay.read(context,{...candidate,lifecycle_status:saved?.lifecycle_status},settings);
+  if(qualificationPresentationDepth&&qualificationDisplay)return qualificationDisplay.read(context,{...candidate,lifecycle_status:saved?.lifecycle_status},settings,candidate);
   let key;
   if(qualificationPresentationDepth){
     if(qualificationPresentationContext!==context){qualificationPresentationContext=context;qualificationPresentationResults.clear();}
@@ -5773,7 +5784,7 @@ async function discoverCampaign(plan={}){
  }
  return found.slice(0,targetCount);
 }
-function initDiscovery(){if(window.LeadIntelDiscoveryUI?.open)return;for(const page of ['companies','buyers'])window.LeadIntelPageQuality?.register(page,{read:()=>withOneStrategyReading(()=>discoveryQualityContext(page))});injectDiscoveryUI();bindDiscovery();registerCrmRecoveryRetry();window.LeadIntelEventCampaignUI?.mount();window.LeadIntelDiscoveryUI={open:openDiscoveryFromHandoff};window.LeadIntelDiscoveryUI.getPipeline=pipelineRows;window.LeadIntelDiscoveryUI.loadMeta=loadMeta;window.LeadIntelDiscoveryUI.companyFitScoreHtml=(score,label)=>companyFitScoreHtml(score,label);window.LeadIntelDiscoveryUI.companyQualificationProfile=main=>companyQualificationProfile(main);window.LeadIntelDiscoveryUI.confirmWebsiteBuyerClose=()=>confirmWebsiteBuyerClose();window.LeadIntelDiscoveryUI.openWebsiteBuyers=(...args)=>openWebsiteBuyers(...args);window.LeadIntelDiscoveryUI.markWebsiteRunSaved=rowId=>{if(websiteBuyerPanel?.unsaved?.delete(rowId))renderWebsiteBuyerPanel();};window.LeadIntelDiscoveryUI.openListCompany=(...args)=>openListCompany(...args);window.LeadIntelDiscoveryUI.resumeSavedMessageHandoff=resumeSavedMessageHandoff;window.LeadIntelDiscoveryUI.companySearchPlan=companySearchPlan;window.LeadIntelDiscoveryUI.getCompanyOutcome=companySearchOutcome;window.LeadIntelDiscoveryUI.getCompanyListSnapshot=()=>{if(!discovery)return {busy:false,snapshot:null};const view=rankedCompanyResults(),main=mainState();return {busy:discovery.status==='running',snapshot:view.total?window.LeadIntelCompanyLists.searchSnapshot(view,{usStates:main.usStates,markets:main.targetMarkets||[],signals:(main.market?.signals||[]).filter(s=>s.active).map(s=>s.name||s.id),sellerWebsite:main.website||main.profile?.website}):null};};window.LeadIntelDiscoveryUI.assessCompany=(...args)=>withQualificationPresentation(()=>qualificationAssessment(...args));window.LeadIntelDiscoveryUI.assessBuyerQuality=candidate=>LeadIntelDiscovery.buyerQualityAssessment(candidate,{contactForPerson:person=>enrichmentResults.get(personKey(candidate,person))?.contact||{},workspaceId:typeof bridge==='function'?bridge()?.workspace?.id:undefined,companyId:candidate.crmId||(typeof crmCompanyByDomain==='function'?crmCompanyByDomain(candidate.domain)?.id:undefined),confirmedEmail:person=>verifiedBuyerEmail(candidate,person,enrichmentResults.get(personKey(candidate,person))?.contact||{},{channelOnly:true})});window.LeadIntelDiscoveryUI.openCampaignResearch=openCampaignResearch;window.LeadIntelDiscoveryUI.discoverCampaign=(...args)=>discoverCampaign(...args);window.LeadIntelDiscoveryUI.researchCampaign=researchCampaign;window.LeadIntelDiscoveryUI.continueToMessages=continueBuyerMessages;window.LeadIntelDiscoveryUI.campaignBuyers=(...args)=>campaignBuyers(...args);window.LeadIntelDiscoveryUI.openMessageChannel=async channel=>{await loadOutreachModules();return window.LeadIntelOutreachUI.openMessageChannel(channel);};window.LeadIntelDiscoveryUI.readyBuyerCount=readyBuyerCount;window.LeadIntelDiscoveryUI.renderSelectedRecipient=renderSelectedEmailBuyer;window.LeadIntelDiscoveryUI.getSelectedCompanies=()=>[...pipelineRows(),...selectedProspects()];window.LeadIntelDiscoveryUI.firecrawlHealth=()=>{const state=discovery||loadDiscovery();return {lastRunAt:state.lastRunAt||"",blocked:[...(state.searchFailures||[]),...(state.providerFallbacks||[])].some(item=>Number(item.status)===402),usedFallback:Number(state.funnel?.openAiFallbackSearches)||0};};restoreDiscoveryNavigation();void window.LeadIntelCompanyListUI?.refreshSearch?.();}
+function initDiscovery(){if(window.LeadIntelDiscoveryUI?.open)return;for(const page of ['companies','buyers'])window.LeadIntelPageQuality?.register(page,{read:()=>withOneStrategyReading(()=>discoveryQualityContext(page))});injectDiscoveryUI();bindDiscovery();registerCrmRecoveryRetry();window.LeadIntelEventCampaignUI?.mount();window.LeadIntelDiscoveryUI={open:openDiscoveryFromHandoff};window.LeadIntelDiscoveryUI.getPipeline=pipelineRows;window.LeadIntelDiscoveryUI.loadMeta=loadMeta;window.LeadIntelDiscoveryUI.companyFitScoreHtml=(score,label)=>companyFitScoreHtml(score,label);window.LeadIntelDiscoveryUI.companyQualificationProfile=main=>companyQualificationProfile(main);window.LeadIntelDiscoveryUI.confirmWebsiteBuyerClose=()=>confirmWebsiteBuyerClose();window.LeadIntelDiscoveryUI.openWebsiteBuyers=(...args)=>openWebsiteBuyers(...args);window.LeadIntelDiscoveryUI.markWebsiteRunSaved=rowId=>{if(websiteBuyerPanel?.unsaved?.delete(rowId))renderWebsiteBuyerPanel();};window.LeadIntelDiscoveryUI.openListCompany=(...args)=>openListCompany(...args);window.LeadIntelDiscoveryUI.resumeSavedMessageHandoff=resumeSavedMessageHandoff;window.LeadIntelDiscoveryUI.companySearchPlan=companySearchPlan;window.LeadIntelDiscoveryUI.getCompanyOutcome=companySearchOutcome;window.LeadIntelDiscoveryUI.getCompanyListSnapshot=()=>companyListSnapshot();window.LeadIntelDiscoveryUI.assessCompany=(...args)=>withQualificationPresentation(()=>qualificationAssessment(...args));window.LeadIntelDiscoveryUI.assessBuyerQuality=candidate=>LeadIntelDiscovery.buyerQualityAssessment(candidate,{contactForPerson:person=>enrichmentResults.get(personKey(candidate,person))?.contact||{},workspaceId:typeof bridge==='function'?bridge()?.workspace?.id:undefined,companyId:candidate.crmId||(typeof crmCompanyByDomain==='function'?crmCompanyByDomain(candidate.domain)?.id:undefined),confirmedEmail:person=>verifiedBuyerEmail(candidate,person,enrichmentResults.get(personKey(candidate,person))?.contact||{},{channelOnly:true})});window.LeadIntelDiscoveryUI.openCampaignResearch=openCampaignResearch;window.LeadIntelDiscoveryUI.discoverCampaign=(...args)=>discoverCampaign(...args);window.LeadIntelDiscoveryUI.researchCampaign=researchCampaign;window.LeadIntelDiscoveryUI.continueToMessages=continueBuyerMessages;window.LeadIntelDiscoveryUI.campaignBuyers=(...args)=>campaignBuyers(...args);window.LeadIntelDiscoveryUI.openMessageChannel=async channel=>{await loadOutreachModules();return window.LeadIntelOutreachUI.openMessageChannel(channel);};window.LeadIntelDiscoveryUI.readyBuyerCount=readyBuyerCount;window.LeadIntelDiscoveryUI.renderSelectedRecipient=renderSelectedEmailBuyer;window.LeadIntelDiscoveryUI.getSelectedCompanies=()=>[...pipelineRows(),...selectedProspects()];window.LeadIntelDiscoveryUI.firecrawlHealth=()=>{const state=discovery||loadDiscovery();return {lastRunAt:state.lastRunAt||"",blocked:[...(state.searchFailures||[]),...(state.providerFallbacks||[])].some(item=>Number(item.status)===402),usedFallback:Number(state.funnel?.openAiFallbackSearches)||0};};restoreDiscoveryNavigation();void window.LeadIntelCompanyListUI?.refreshSearch?.();}
 function restoreDiscoveryNavigation(){
   const current=Number(window.LeadIntelCustomerNavigation?.currentStep?.())||0;
   if(window.__leadIntelPendingDiscoveryOpen&&openDiscoveryFromHandoff())window.__leadIntelPendingDiscoveryOpen=false;

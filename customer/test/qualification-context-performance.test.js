@@ -63,3 +63,21 @@ test('confirmed exclusion edits replace the generated profile rules instead of a
  const profile=r.c.qualificationContext().profile;
  assert.equal(profile.exclusions,'companies with less than 30 people');
 });
+
+test('the Save list panel never scores companies on the page thread, and gets the same rows once they are ready',async t=>{
+  const r=runtime(true),Engine=require('../discovery-engine.js'),before=globalThis.LeadIntelDiscovery;
+  t.after(()=>{globalThis.LeadIntelDiscovery=before;});
+  const scored=candidate=>({commercial:{},eligible:true,score:candidate.fixtureScore,gaps:[]});
+  let onPage=0;globalThis.LeadIntelDiscovery={assessCompanyQualification:scored};
+  r.c.LeadIntelDiscovery.assessCompanyQualification=candidate=>{onPage++;return scored(candidate);};
+  r.c.LeadIntelDiscovery.rankCompanyResults=Engine.rankCompanyResults;r.c.LeadIntelCompanyLists=require('../company-lists.js');
+  vm.runInContext("companyStrategyCurrent=()=>true;discovery={status:'complete',candidates:[{company:'Low',domain:'low.example',fixtureScore:60},{company:'High',domain:'high.example',fixtureScore:90}]}",r.c);
+  let asked=0;r.c.LeadIntelCompanyListUI={refreshSearch(){asked++;}};
+  const first=r.c.companyListSnapshot();
+  assert.equal(first.checking,true);assert.equal(first.snapshot,null,'a half-scored list is not offered');
+  await new Promise(resolve=>setTimeout(resolve,40));
+  assert.ok(asked>0,'the panel is told when the scores are ready');
+  const ready=r.c.companyListSnapshot();
+  assert.equal(onPage,0);assert.equal(ready.checking,undefined);
+  assert.deepEqual(Array.from(ready.snapshot.rows,row=>[row.company,row.score]),[['High',90],['Low',60]]);
+});

@@ -27,7 +27,7 @@
     });
   }
   function create({request=requestWorker,onUpdate=()=>{},now=Date.now}={}){
-    let context=null,generation=0,timer=null,nextId=0;
+    let context=null,generation=0,timer=null,nextId=0,passKeys=null;
     const entries=new Map(),queued=new Map();
     function activate(value){if(context===value)return;context=value;generation++;entries.clear();queued.clear();}
     async function flush(){
@@ -40,9 +40,24 @@
       for(const row of rows){const entry=entries.get(row.key);if(entry?.id!==row.id)continue;const result=byId.get(row.id);entry.result=result||{...pending(),pending:false};entry.until=now()+(result&&!result.pending?60000:1000);}
       onUpdate(active);
     }
-    function read(active,candidate,settings){
+    // One render ranks the same companies several times. Writing out a company's whole evidence as the key each time
+    // was the cost, so within one uninterrupted render the key is written once per company object. The next render
+    // writes it again and therefore sees every change.
+    function pass(operation){
+      if(passKeys)return operation();
+      passKeys=new WeakMap();
+      try{return operation();}finally{passKeys=null;}
+    }
+    function keyFor(input,settings,source){
+      const known=source&&passKeys?.get(source),rules=JSON.stringify([settings,input.lifecycle_status]);
+      if(known?.rules===rules)return known.key;
+      const key=JSON.stringify([input,settings]);
+      if(source)passKeys?.set(source,{rules,key});
+      return key;
+    }
+    function read(active,candidate,settings,source=null){
       activate(active);
-      const {qualification,storedIndex,...input}=candidate,key=JSON.stringify([input,settings]);
+      const {qualification,storedIndex,...input}=candidate,key=keyFor(input,settings,source);
       const existing=entries.get(key);
       if(existing&&(!existing.result||existing.until>now()))return copy(existing.result||pending());
       // Bound retained evidence and results; pending jobs cannot grow with UI events.
@@ -51,7 +66,7 @@
       if(timer===null)timer=setTimeout(flush,0);
       return pending();
     }
-    return {read,isPending:()=>[...entries.values()].some(entry=>!entry.result),clear:()=>activate(null)};
+    return {read,pass,isPending:()=>[...entries.values()].some(entry=>!entry.result),clear:()=>activate(null)};
   }
   return {create};
 });
