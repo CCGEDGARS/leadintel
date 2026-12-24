@@ -147,3 +147,23 @@ export async function recheckMarketMap(env,workspaceId,market,{limit=3,read,regi
  }
  return out;
 }
+
+// The ranked view the owner asked for (23 Dec 2026): companies at or above the chosen score first, then the rest by
+// score, ten at a time. Read only, and nothing is graded for it: each row says when its proof was read, what the
+// last free recheck found, and whether its score was given under another profile set than the one asked about,
+// since a score belongs to the profiles it was graded with.
+export async function marketMapPage(env,workspaceId,market,{minimumScore=80,offset=0,profiles=''}={}){
+ const key=String(market||'').trim().toLowerCase(),min=[60,70,80].includes(Number(minimumScore))?Number(minimumScore):80,from=Math.max(0,Math.min(100000,Math.trunc(Number(offset))||0));
+ const totals=await sql(env,`SELECT SUM(state='graded' AND score>=?2) AS atOrAbove,SUM(state='graded' AND (score<?2 OR score IS NULL)) AS below,
+  SUM(state='refused' AND json_extract(row_json,'$.retry')=1) AS retry,SUM(state='refused' AND COALESCE(json_extract(row_json,'$.retry'),0)=0) AS refused,SUM(state IN ('seen','read')) AS unchecked
+  FROM company_market_map WHERE workspace_id=?1 AND market=?3`,workspaceId,min,key).first();
+ const found=await sql(env,`SELECT domain,market,state,score,row_json FROM company_market_map WHERE workspace_id=?1 AND market=?3 AND state='graded'
+  ORDER BY (COALESCE(score,0)>=?2) DESC,COALESCE(score,0) DESC,domain ASC LIMIT 10 OFFSET ?4`,workspaceId,min,key,from).all();
+ const companies=(found.results||[]).map(r=>{const row=restore(r);return {domain:row.domain,company:row.company||row.domain,score:row.score??null,meetsScore:Number(row.score)>=min,
+  proofAt:row.at||'',listId:row.listId||'',...(row.register?{register:row.register}:{}),
+  recheck:row.recheck?{at:row.recheck.at,verdict:row.recheck.verdict,register:row.recheck.register}:null,
+  ...(profiles&&row.profiles&&row.profiles!==profiles?{otherProfiles:true}:{})};});
+ const n=v=>Number(v)||0,graded=n(totals?.atOrAbove)+n(totals?.below);
+ return {market:key,minimumScore:min,offset:from,next:from+companies.length<graded?from+companies.length:null,
+  totals:{atOrAbove:n(totals?.atOrAbove),below:n(totals?.below),retry:n(totals?.retry),refused:n(totals?.refused),unchecked:n(totals?.unchecked)},companies};
+}
