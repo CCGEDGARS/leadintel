@@ -4,16 +4,16 @@ const team='https://example.com/team',blocked='https://example.com/contact/alex-
 function company(names=['Alex Smith']){return {company:'Example',domain:'example.com',buyerSearchMode:'user_selected_target',people:names.map((name,index)=>({id:'person-'+index,name,publicName:name,title:'Procurement Director',organization:'Example',publicNameUrl:team}))};}
 function results(rows){return Object.assign(rows.map(row=>({...row,searchProvider:'grounded'})),{researchTrace:[{provider:'grounded',status:'succeeded',operation:'search',results:rows.length}]});}
 function source(url,markdown='Alex Smith — Procurement Director — Example\n\nJamie Brown — Procurement Director — Example'){return {url,markdown,metadata:{sourceURL:url,source:'direct-fallback'}};}
-function publicQuery(query,name='Alex Smith'){return query===`"${name}" "Example" (email OR phone OR kontakt OR "@gmail.com")`;}
+function publicQuery(query,name='Alex Smith'){return query===`"${name}" "Example" (email OR phone OR kontakt)`;}
 function unreadable(){return Object.assign(Error('Relevant source unavailable'),{researchTrace:[{provider:'direct',status:'failed',operation:'extract',reason:'Relevant source unavailable'}]});}
 
-test('official named pages after unsupported video results complete all nine base queries and the bounded deep wave',async()=>{
+test('official named pages after unsupported video results complete all six base queries and the bounded deep wave',async()=>{
  const candidate=company(['Alex Smith','Jamie Brown']),rows=[],queries=[],reads=[];
  const report=await D.runMandatoryBuyerResearch(candidate,{rows,search:async query=>{queries.push(query);return results([{url:'https://www.youtube.com/watch?v=buyer',title:'Example interview'},{url:team,title:'Alex Smith and Jamie Brown — Example procurement contacts'}]);},readPage:async url=>{reads.push(url);if(url.includes('youtube'))throw Error('Video is unreadable');return source(url);}});
- assert.equal(report.status,'complete');assert.equal(report.checkedPeople,2);assert.equal(queries.length,22);assert.deepEqual(reads,[team]);
+ assert.equal(report.status,'complete');assert.equal(report.checkedPeople,2);assert.equal(queries.length,16);assert.deepEqual(reads,[team]);
  assert.ok(rows.some(row=>row.url.includes('youtube')),'discovered media provenance is retained');
- for(const person of candidate.people){const checks=person.contactResearch.checks;assert.equal(checks.gmail.queryLog.length,3);assert.equal(checks.direct_email.queryLog.length,2);assert.equal(checks.deep.queryLog.length,2);assert.equal(checks.public.queryLog[0].searchStatus,'complete');assert.equal(checks.public.queryLog[0].resultCount,2);assert.deepEqual(checks.public.queryLog[0].providers,['grounded']);assert.ok(checks.public.queryLog[0].sourceReads.some(row=>row.url.includes('youtube')&&row.status==='not_needed'));}
- assert.equal(report.tools.find(row=>row.provider==='grounded').succeeded,22);assert.equal(report.tools.find(row=>row.provider==='direct').succeeded,1);
+ for(const person of candidate.people){const checks=person.contactResearch.checks;assert.equal(checks.direct_email.queryLog.length,2);assert.equal(checks.deep.queryLog.length,2);assert.equal(checks.public.queryLog[0].searchStatus,'complete');assert.equal(checks.public.queryLog[0].resultCount,2);assert.deepEqual(checks.public.queryLog[0].providers,['grounded']);assert.ok(checks.public.queryLog[0].sourceReads.some(row=>row.url.includes('youtube')&&row.status==='not_needed'));}
+ assert.equal(report.tools.find(row=>row.provider==='grounded').succeeded,16);assert.equal(report.tools.find(row=>row.provider==='direct').succeeded,1);
 });
 
 test('a failed selected relevant page does not hide the next source or forge a completed query',async()=>{
@@ -33,8 +33,8 @@ test('official named contact sources take the two read places before lower relev
 test('a relevant failure stays with its query while later channels and another identity finish',async()=>{
  const candidate=company(['Alex Smith','Jamie Brown']),queries=[];
  const report=await D.runMandatoryBuyerResearch(candidate,{search:async query=>{queries.push(query);return results(publicQuery(query)?[{url:blocked,title:'Alex Smith — Example contact'}]:[]);},readPage:async url=>{if(url===blocked)throw unreadable();return source(url);}});
- assert.equal(queries.length,22);assert.equal(report.checkedPeople,1);assert.equal(report.status,'partial');assert.equal(report.stopReason,'checks_incomplete');
- assert.equal(candidate.people[0].contactResearch.checks.public.status,'partial');assert.equal(candidate.people[0].contactResearch.checks.gmail.status,'complete');assert.equal(candidate.people[0].contactResearch.checks.deep.status,'complete');assert.equal(candidate.people[1].emailResearch.status,'complete');assert.ok(D.BUYER_CONTACT_RESEARCH_POLICY.requiredChecks.every(key=>candidate.people[1].contactResearch.checks[key].status==='complete'));
+ assert.equal(queries.length,16);assert.equal(report.checkedPeople,1);assert.equal(report.status,'partial');assert.equal(report.stopReason,'checks_incomplete');
+ assert.equal(candidate.people[0].contactResearch.checks.public.status,'partial');assert.equal(candidate.people[0].contactResearch.checks.direct_email.status,'complete');assert.equal(candidate.people[0].contactResearch.checks.deep.status,'complete');assert.equal(candidate.people[1].emailResearch.status,'complete');assert.ok(D.BUYER_CONTACT_RESEARCH_POLICY.requiredChecks.every(key=>candidate.people[1].contactResearch.checks[key].status==='complete'));
 });
 
 test('canonical failed URLs consume one read and retain honest search and source receipts through reload and CRM',async()=>{
@@ -51,14 +51,14 @@ test('a resumed partial query retries its failed source while successful query r
  await D.runMandatoryBuyerResearch(candidate,{rows,search:async query=>results(publicQuery(query)?[{url:blocked,title:'Alex Smith — Example contact'}]:[]),readPage:async url=>{if(url===blocked)throw unreadable();return source(url);}});
  const saved=D.normalizeDiscoveryState(JSON.parse(JSON.stringify({selectedProspects:[candidate]}))).selectedProspects[0],queries=[];
  const report=await D.runMandatoryBuyerResearch(saved,{rows,search:async query=>{queries.push(query);return results([{url:blocked,title:'Alex Smith — Example contact'}]);},readPage:async url=>source(url)});
- assert.deepEqual(queries,['"Alex Smith" "Example" (email OR phone OR kontakt OR "@gmail.com")']);assert.equal(report.status,'complete');assert.equal(report.checkedPeople,1);assert.equal(saved.people[0].contactResearch.checks.public.queryLog[0].sourceReads[0].status,'complete');
+ assert.deepEqual(queries,['"Alex Smith" "Example" (email OR phone OR kontakt)']);assert.equal(report.status,'complete');assert.equal(report.checkedPeople,1);assert.equal(saved.people[0].contactResearch.checks.public.queryLog[0].sourceReads[0].status,'complete');
 });
 
 test('a completed aggregate cannot conceal an unread selected source when coverage is checked or reused',async()=>{
  const candidate=company(),rows=[];await D.runMandatoryBuyerResearch(candidate,{rows,search:async()=>[],readPage:async url=>source(url)});
  const receipt=candidate.people[0].contactResearch.checks.public.queryLog[0];receipt.sourceReads=[{url:blocked,status:'partial',checkedAt:new Date().toISOString(),reason:'Selected source unread'}];
  assert.equal(D.buyerResearchCheckPassed(candidate,candidate.people[0],'public'),false);assert.equal(D.buyerResearchCoveragePassed(candidate),false);
- const queries=[];await D.runMandatoryBuyerResearch(candidate,{rows,search:async query=>{queries.push(query);return [];},readPage:async url=>source(url)});assert.deepEqual(queries,['"Alex Smith" "Example" (email OR phone OR kontakt OR "@gmail.com")']);
+ const queries=[];await D.runMandatoryBuyerResearch(candidate,{rows,search:async query=>{queries.push(query);return [];},readPage:async url=>source(url)});assert.deepEqual(queries,['"Alex Smith" "Example" (email OR phone OR kontakt)']);
 });
 
 test('a third-party PDF remains usable after another selected source fails without becoming official evidence',async()=>{
