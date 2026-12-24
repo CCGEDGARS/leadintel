@@ -3,7 +3,7 @@ import {contentFirst} from './page-main-content.js';
 import {discoveryDocument} from './scout-discovery.js';
 import {allowFullResearch} from './research-strategy.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
-import {spendLedger,scoutReviewModel,reserveReasoning,reserveGroundedSearch,settleGroundedSearch,researchPrompt,routeStageModel} from './company-list-spend.js';
+import {spendLedger,scoutReviewModel,reserveReasoning,reserveGroundedSearch,settleGroundedSearch,researchPrompt,sharedResearchPrefix,routeStageModel} from './company-list-spend.js';
 import '../../customer/us-market.js';
 import '../../customer/evidence-policy.js';
 import '../../customer/discovery-engine.js';
@@ -800,7 +800,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     // brakes. The baseline is kept so progress stays visible in the state.
     const baseline=s.yieldBaseline||{checked:0,matches:0};
     if(s.results.length>baseline.matches)s.yieldBaseline={checked:s.checked,matches:s.results.length};
-    const payload=JSON.stringify(prompt);
+    const payload=JSON.stringify(prompt),sharedPrefix=sharedResearchPrefix(prompt,payload);
     const holdUsage=()=>{
      if(s.scoutAudit)s.scoutAudit.stop='scout_spend_unknown';else s.scoutReasoningHold=true;
      return error('Reasoning usage was not confirmed. The reservation has been retained.','scout_spend_unknown');
@@ -831,7 +831,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     signal.throwIfAborted();
     let result;
     try{
-     result=await provider.generate({system,prompt:payload,maxOutputTokens:3500,reasoningEffort:'low',...(route.tier==='bulk'?{thinking:'off'}:{}),signal,model,...(stream?{onDelta(){}}:{})});
+     result=await provider.generate({system,prompt:payload,sharedPrefix,maxOutputTokens:3500,reasoningEffort:'low',...(route.tier==='bulk'?{thinking:'off'}:{}),signal,model,...(stream?{onDelta(){}}:{})});
     }catch(cause){
      // A bulk-tier answer with no text (live run 11 Dec 2026: Haiku spent its whole allowance thinking) is handled
      // like an answer that does not parse: retried once on the selected model below, not reported as an outage.
@@ -858,7 +858,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       const settleRetry=reserve(model);
       if(scoutEnabled)await checkpoint();
       signal.throwIfAborted();
-      try{result=await provider.generate({system,prompt:payload,maxOutputTokens:3500,reasoningEffort:'low',signal,model,...(stream?{onDelta(){}}:{})});}
+      try{result=await provider.generate({system,prompt:payload,sharedPrefix,maxOutputTokens:3500,reasoningEffort:'low',signal,model,...(stream?{onDelta(){}}:{})});}
       catch(cause){if(scoutEnabled)keepReservation();throw cause;}
       settleRetry(result.usage);
      }
@@ -866,7 +866,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     receipt.provider=clean(result.provider,40);receipt.model=clean(result.model,100);
     // What the call used, as the provider reported it: on its receipt, and summed per model for the whole list, because
     // only the last 250 receipts are kept. An answer that turns out unusable below was still paid for.
-    const used=result.usage||{},spent={input:Number(used.input_tokens)||0,output:Number(used.output_tokens)||0,...(Number(used.reasoning_tokens)>0?{reasoning:Number(used.reasoning_tokens)}:{})};
+    const used=result.usage||{},spent={input:Number(used.input_tokens)||0,output:Number(used.output_tokens)||0,...(Number(used.reasoning_tokens)>0?{reasoning:Number(used.reasoning_tokens)}:{}),
+     ...(Number(used.cache_write_tokens)>0?{cacheWrite:Number(used.cache_write_tokens)}:{}),...(Number(used.cache_read_tokens)>0?{cacheRead:Number(used.cache_read_tokens)}:{})};
     const total=(s.modelUse||={})[receipt.provider+':'+receipt.model]||={calls:0,input:0,output:0};
     Object.assign(receipt,spent);total.calls++;for(const key of Object.keys(spent))total[key]=(total[key]||0)+spent[key];
     try{value=JSON.parse(String(result.text||'').replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,''));}catch{throw unusable(String(result.text||'').trim()?'not_json':'empty_answer');}

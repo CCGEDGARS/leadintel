@@ -9,6 +9,15 @@ const rates = new Map([
   ['gemini-3.1-pro-preview', [2, 12]], ['gemini-3.8-flash', [.75, 3.75]],
   ['gemini-2.5-flash-lite', [.1, .4]]
 ]);
+// Anthropic's price for reading a cached prompt part, as a share of the input price. Writing one costs 1.25 times the
+// input price. A model without a row pays the full price for a cached read, so the ledger never shows too little.
+const cachedReads = new Map([['claude-fable-5-1', .025], ['claude-opus-5-5', .05], ['claude-sonnet-5-5', .05], ['claude-haiku-5-5', .1]]);
+// Input tokens as the full-price tokens they cost.
+function billedInput(model, usage = {}) {
+  const total = Number(usage.input_tokens) || 0;
+  const written = Number(usage.cache_write_tokens) || 0, read = Number(usage.cache_read_tokens) || 0;
+  return total + written * .25 - read * (1 - (cachedReads.get(model) ?? 1));
+}
 export const spendIncrement = 1000000;
 function tokenRates(model, input, scout) {
   return scout && model === SCOUT_ASTRA_MODEL ? (input > 272000 ? [16, 60] : [8, 40]) : rates.get(model);
@@ -27,7 +36,7 @@ export function usageCostUsd(model, usage = {}, {scout=false}={}) {
   const input = Number(usage.input_tokens) || 0;
   const rate = tokenRates(String(model || '').trim(), input, scout);
   if (!rate) return null;
-  const usd = (input * rate[0] + (Number(usage.output_tokens) || 0) * rate[1]) / 1e6;
+  const usd = (billedInput(String(model || '').trim(), usage) * rate[0] + (Number(usage.output_tokens) || 0) * rate[1]) / 1e6;
   return Math.round(usd * 10000) / 10000;
 }
 // Bulk research stages (query planning, page extraction) are copy-work: route
@@ -93,7 +102,7 @@ export function reserveReasoning(state, model, text, maxOutput, {enforceLimit=tr
       if(scout&&(usage.input_tokens>bytes||usage.output_tokens>maxOutput||
         !Number.isSafeInteger(usage.input_tokens)||!Number.isSafeInteger(usage.output_tokens)))
        throw Object.assign(Error('Unconfirmed reasoning usage. Reservation retained.'),{code:'scout_spend_unknown'});
-      ledger.used += ceiling(usage.input_tokens,usage.output_tokens) - reserved;
+      ledger.used += ceiling(billedInput(model,usage),usage.output_tokens) - reserved;
     }
   };
 }
@@ -136,6 +145,13 @@ export function groundedAttemptUsd(attempt) {
   return Math.round(groundedActual(attempt)) / 1e6;
 }
 
+// The part of a company check that is the same for every company of a list: the kind of check and the customer's brief.
+// It already stands in front of the pages, so naming it changes nothing in what the model reads.
+export function sharedResearchPrefix(prompt, payload) {
+  if (!['assess', 'review'].includes(prompt.stage)) return '';
+  const head = JSON.stringify({stage: prompt.stage, criteria: prompt.criteria}).slice(0, -1) + ',';
+  return payload.startsWith(head) ? head : '';
+}
 export function researchPrompt(prompt) {
   if (!prompt.pages) return prompt;
   const pages = prompt.pages.map(({url, text, links = []}) => ({

@@ -14,20 +14,22 @@ import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 // call, and summed per model for the whole list, because only the last 250 receipts are kept.
 // These tests go through the workspace's own reasoning provider (a connected key and the provider's HTTP answer),
 // not through the `generate` test service, which has no token counts.
-async function setup(t,{answer=(prompt,fixture)=>fixture(prompt)}={}){
+async function setup(t,{answer=(prompt,fixture)=>fixture(prompt),anthropic=false}={}){
  const f=await buyerJobsFixture(t);f.payload.main={...f.payload.main,...profileMain()};f.version=1;
  await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:f.version++,payload:f.payload});
  try{f.DB.raw.exec(fs.readFileSync(new URL('../migrations/0010_workspace_ai_integrations.sql',import.meta.url),'utf8'));}catch{}
  f.env.OAUTH_TOKEN_ENCRYPTION_KEY=Buffer.alloc(32,7).toString('base64');
- f.DB.raw.prepare('INSERT INTO workspace_ai_integrations(workspace_id,provider,encrypted_api_key,key_hint,model,active) VALUES(?,?,?,?,?,1)').run(workspaceId,'openai',await encryptSecret('token-receipts-fixture-key',await importAesKey(f.env.OAUTH_TOKEN_ENCRYPTION_KEY)),'fixture','gpt-6.1-sol');
+ f.DB.raw.prepare('INSERT INTO workspace_ai_integrations(workspace_id,provider,encrypted_api_key,key_hint,model,active) VALUES(?,?,?,?,?,1)').run(workspaceId,anthropic?'anthropic':'openai',await encryptSecret('token-receipts-fixture-key',await importAesKey(f.env.OAUTH_TOKEN_ENCRYPTION_KEY)),'fixture',anthropic?'claude-sonnet-5-5':'gpt-6.1-sol');
  const services=profileServices({count:1}),served=[];
  f.env.COMPANY_LIST_TEST_SERVICES={search:services.search,read:services.read};
  // The provider's HTTP answer: the fixture's reasoning answer as text, with the token counts a provider reports.
  f.env.COPILOT_FETCH_IMPL=async(url,init={})=>{
-  assert.match(String(url),/^https:\/\/api\.openai\.com\/v1\/responses$/);
-  const body=JSON.parse(init.body),prompt=JSON.parse(body.input),call={stage:prompt.stage,model:body.model,...await answer(prompt,services.generate,served.length)};
+  assert.match(String(url),anthropic?/^https:\/\/api\.anthropic\.com\/v1\/messages$/:/^https:\/\/api\.openai\.com\/v1\/responses$/);
+  const body=JSON.parse(init.body),content=body.messages?.[0].content,parts=Array.isArray(content)?content:null;
+  const prompt=JSON.parse(anthropic?(parts?parts.map(part=>part.text).join(''):content):body.input),call={parts,stage:prompt.stage,model:body.model,...await answer(prompt,services.generate,served.length)};
   served.push(call);
   if(call.http)return new Response(JSON.stringify({error:{message:'upstream failed'}}),{status:call.http,headers:{'Content-Type':'application/json'}});
+  if(anthropic)return Response.json({content:[{type:'text',text:call.text}],usage:{input_tokens:call.input-(call.reused||0),cache_read_input_tokens:call.reused||0,output_tokens:call.output}});
   return new Response(JSON.stringify({output_text:call.text,usage:{input_tokens:call.input,output_tokens:call.output}}),{status:200,headers:{'Content-Type':'application/json'}});
  };
  return {f,served};
@@ -187,4 +189,21 @@ test('opted-in Scout Companies sends Astra only for review and records the model
   assert.ok(state.modelUse['openai:'+selected].input>0);
   assert.equal(Boolean(state.scoutFirstQueries?.length),optedIn);
  }
+});
+
+test('the company checks of a list mark the customer brief as shared, and the reused tokens are kept and priced',async t=>{
+ const reused=2000;
+ const {f,served}=await setup(t,{anthropic:true,answer:async(prompt,fixture)=>({...await priced(prompt,fixture),...(prompt.stage==='plan'?{}:{reused})})});
+ const list=await finish(f,(await start(f)).id),state=stateOf(f,list.id);
+ assert.equal(list.status,'complete',list.progress.reason);
+ for(const call of served)assert.equal(Boolean(call.parts),call.stage!=='plan',call.stage);
+ for(const stage of ['assess','review']){
+  const shared=new Set(served.filter(c=>c.stage===stage).map(c=>c.parts[0].text));
+  assert.equal(shared.size,1,stage+' calls open with the same words');
+  assert.doesNotMatch([...shared][0],/"pages":|"candidate":/);
+ }
+ const review=state.modelUse['anthropic:claude-sonnet-5-5'],reviews=served.filter(c=>c.stage==='review').length;
+ assert.deepEqual(review,{calls:reviews,input:3000*reviews,output:150*reviews,cacheRead:reused*reviews});
+ const receipt=state.receipts.find(r=>r.operation==='evidence_review');
+ assert.equal(receipt.input,3000);assert.equal(receipt.cacheRead,reused);
 });
