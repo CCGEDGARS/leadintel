@@ -13,16 +13,17 @@ const stateOf=(f,id)=>JSON.parse(f.DB.raw.prepare('SELECT state_json FROM compan
 
 // Owner request, 23 Dec 2026: the user picks how strong a match a list keeps: 60, 70 or 80 of 100.
 // 80 stays the default and the strongest choice; the real score is never changed.
-async function run(t,minimumScore){
+async function run(t,minimumScore,{signals=false,plans=[]}={}){
  const f=await setup(t),base=profileServices({count:3});
  f.env.COMPANY_LIST_TEST_SERVICES={...base,generate:async p=>{
+  if(p.stage==='plan')plans.push(p);
   const answer=await base.generate(p);
-  if(p.stage==='assess')answer.signalMatches=[];
+  if(!signals&&p.stage==='assess')answer.signalMatches=[];
   if(p.stage==='review')answer.profileStrengths=(answer.supportedProfileIds||[]).map(profileId=>({profileId,strength:{Factory0:82,Factory1:74,Factory2:63}[p.candidate.company],reason:'Plausible use of the offer on its own site.'}));
   return answer;
  }};
  const fingerprint=(await (await request(f,null,{options:'1'})).json()).options.contextFingerprint,waits=[];
- const r=await request(f,{action:'start',name:'Match strength',count:3,budget:100,...(minimumScore===undefined?{}:{minimumScore}),profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Sweden'],contextFingerprint:fingerprint},{},waits);
+ const r=await request(f,{action:'start',name:'Match strength',count:3,budget:100,...(minimumScore===undefined?{}:{minimumScore}),profileIds:['icp-core'],profileMode:'any',signalMode:signals?'boost':'off',...(signals?{signalIds:['hiring']}:{}),markets:['Sweden'],contextFingerprint:fingerprint},{},waits);
  await Promise.all(waits);const started=await r.json();assert.ok(r.ok,JSON.stringify(started));
  const list=await finish(f,started.list?.id||started.id);
  return {list,state:stateOf(f,list.id)};
@@ -46,4 +47,14 @@ test('at 60 the list also keeps a 63',async t=>{
 });
 test('a value that is not offered is not accepted as a limit',async t=>{
  for(const value of [50,90,'70']){const {list}=await run(t,value);assert.equal(list.criteria.minimumScore,undefined,String(value));}
+});
+
+test('a company under the limit keeps its proof and its buying signals, and the planner is not sent them',async t=>{
+ const plans=[],{state}=await run(t,80,{signals:true,plans}),under=state.reviews.filter(x=>/is below the required 80/.test(x.reason));
+ assert.ok(under.length>=1,JSON.stringify(state.reviews.map(x=>x.reason)));
+ for(const x of under){
+  assert.match(x.proof.fit.quote,/builds automated production equipment/);assert.match(x.proof.fit.url,/^https:/);
+  assert.deepEqual(x.proof.signals.map(s=>s.id),['hiring']);assert.ok(x.proof.signals[0].score>0&&x.proof.signals[0].quote&&x.proof.signals[0].url);
+ }
+ assert.ok(plans.every(p=>(p.gaps||[]).every(g=>!('proof' in g))));
 });

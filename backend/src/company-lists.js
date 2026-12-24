@@ -295,7 +295,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    if(u.searchParams.has('government_sources'))return respond({governmentSources:await governmentSources({market:clean(u.searchParams.get('market'),90),
     industries:clean(u.searchParams.get('industries'),300),keyword:clean(u.searchParams.get('keyword'),80),cpv:clean(u.searchParams.get('cpv'),60)})});
    if(u.searchParams.has('search_snapshot')){const fingerprint=u.searchParams.get('search_snapshot');if(!/^[a-f0-9]{64}$/.test(fingerprint))throw fail('Invalid saved-list reference.',400);return respond({list:await readCompanyList(env,workspaceId,'search_'+await sha256(workspaceId+'\0'+fingerprint))});}
-   if(u.searchParams.has('market_map'))return respond(u.searchParams.has('page')?{marketMapPage:await marketMapPage(env,workspaceId,clean(u.searchParams.get('market_map'),90),{minimumScore:u.searchParams.get('minimum_score')||80,offset:u.searchParams.get('page'),profiles:clean(u.searchParams.get('profiles'),400)})}
+   if(u.searchParams.has('market_map'))return respond(u.searchParams.has('page')?{marketMapPage:await marketMapPage(env,workspaceId,clean(u.searchParams.get('market_map'),90),{minimumScore:u.searchParams.get('minimum_score')||80,offset:u.searchParams.get('page'),profiles:clean(u.searchParams.get('profiles'),400),signals:u.searchParams.getAll('signal').slice(0,20)})}
     :{marketMap:await marketMapSummary(env,workspaceId,clean(u.searchParams.get('market_map'),90))});
    if(u.searchParams.has('id'))return respond({list:await readCompanyList(env,workspaceId,u.searchParams.get('id'))});
    // Draft hygiene (owner decision, 4 Dec 2026): a dead start — no companies,

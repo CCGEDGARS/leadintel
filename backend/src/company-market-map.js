@@ -13,6 +13,9 @@ const UNDER=/^Reviewed score (\d{1,3}) is below the required (\d{1,3})\./;
 export const retryWorthy=review=>review?.check?RETRY.test(review.check):UNREAD.test(String(review?.reason||''));
 export const profileKey=criteria=>(criteria?.profiles||[]).map(p=>p?.id).filter(Boolean).sort().join('+');
 
+// The signals a kept company was graded with: compact results carry `signals`, full ones `signalMatches`. Id and
+// strength only, for the order of the ranked view; the quotes are read from the saved evidence.
+const signalsOf=result=>{const all=(result.signals||(result.signalMatches||[]).map(m=>({id:m?.signalId,score:m?.score}))).filter(m=>m?.id).slice(0,6).map(m=>({id:String(m.id).slice(0,120),score:Number(m.score)||0}));return all.length?{signals:all}:{};};
 // The rows one list contributes. Pure: the same list always gives the same rows.
 // A list that covers several countries gives none, since its compact results do not say which country each company is in.
 export function marketMapRows(listId,criteria,state){
@@ -31,15 +34,16 @@ export function marketMapRows(listId,criteria,state){
   // A company that passed every proof check and the review, and was graded under the list's minimum, was only
   // written down as rejected: 230 times in the Danish lists by 24 Dec 2026 (LPM Production 78, VL Staal 78,
   // Munck 79). It is a checked company with a score, and the ranked view shows it after those at the minimum.
-  // Its proof was not kept with the list, so the row says so (`below` holds the minimum it was measured against).
+  // `below` holds the minimum it was measured against. Its quote and buying signals come with the refusal (`proof`);
+  // refusals written before that was kept have none, and the view says so.
   const under=!review.check&&review.status==='rejected'&&UNDER.exec(String(review.reason||''));
-  if(under&&Number(under[1])<=100){put(host(review.url),{state:'graded',at:review.at||'',score:Number(under[1]),below:Number(under[2]),company:String(review.company||'').slice(0,160),profiles,listId});continue;}
+  if(under&&Number(under[1])<=100){put(host(review.url),{state:'graded',at:review.at||'',score:Number(under[1]),below:Number(under[2]),company:String(review.company||'').slice(0,160),...(review.proof?.fit?.quote?{fit:review.proof.fit}:{}),...(review.proof?.signals?.length?{signals:review.proof.signals}:{}),profiles,listId});continue;}
   put(host(review.url),{state:'refused',at:review.at||'',company:String(review.company||'').slice(0,160),check:String(review.check||'').slice(0,60),retry:retryWorthy(review),profiles,listId});
  }
  for(const result of state?.results||[]){
   const domain=result?.domain||host(result?.website);if(!domain)continue;
   const register=result.registerKey||(result.register?.id?`${result.register.registry||''}:${result.register.id}`:'')||(result.target?.register?.id?`${result.target.register.registry||''}:${result.target.register.id}`:'');
-  put(domain,{state:'graded',at:result.checkedAt||listAt,score:Number.isFinite(Number(result.score))?Math.round(Number(result.score)):null,company:String(result.company||'').slice(0,160),...(register?{register}:{}),profiles,listId});
+  put(domain,{state:'graded',at:result.checkedAt||listAt,score:Number.isFinite(Number(result.score))?Math.round(Number(result.score)):null,company:String(result.company||'').slice(0,160),...(register?{register}:{}),...signalsOf(result),profiles,listId});
  }
  return [...rows.values()];
 }
@@ -177,15 +181,20 @@ export async function recheckMarketMap(env,workspaceId,market,{limit=3,read,regi
 // score, ten at a time. Read only, and nothing is graded for it: each row says when its proof was read, what the
 // last free recheck found, and whether its score was given under another profile set than the one asked about,
 // since a score belongs to the profiles it was graded with.
-export async function marketMapPage(env,workspaceId,market,{minimumScore=80,offset=0,profiles=''}={}){
+export async function marketMapPage(env,workspaceId,market,{minimumScore=80,offset=0,profiles='',signals=[]}={}){
  const key=String(market||'').trim().toLowerCase(),min=[60,70,80].includes(Number(minimumScore))?Number(minimumScore):80,from=Math.max(0,Math.min(100000,Math.trunc(Number(offset))||0));
  const totals=await sql(env,`SELECT SUM(state='graded' AND score>=?2) AS atOrAbove,SUM(state='graded' AND (score<?2 OR score IS NULL)) AS below,
   SUM(state='refused' AND json_extract(row_json,'$.retry')=1) AS retry,SUM(state='refused' AND COALESCE(json_extract(row_json,'$.retry'),0)=0) AS refused,SUM(state IN ('seen','read')) AS unchecked
   FROM company_market_map WHERE workspace_id=?1 AND market=?3`,workspaceId,min,key).first();
+ // Below the chosen score the companies with the selected buying signals come first, the strongest first (owner, 23 Dec
+ // 2026: "then all the others with lower score based on selected triggers"). At or above it the score alone decides.
+ const wanted=[...new Set((Array.isArray(signals)?signals:[]).map(v=>String(v||'').trim().slice(0,120)).filter(Boolean))].slice(0,20);
  const found=await sql(env,`SELECT domain,market,state,score,row_json FROM company_market_map WHERE workspace_id=?1 AND market=?3 AND state='graded'
-  ORDER BY (COALESCE(score,0)>=?2) DESC,COALESCE(score,0) DESC,domain ASC LIMIT 10 OFFSET ?4`,workspaceId,min,key,from).all();
- const companies=(found.results||[]).map(r=>{const row=restore(r);return {domain:row.domain,company:row.company||row.domain,score:row.score??null,meetsScore:Number(row.score)>=min,
-  proofAt:row.at||'',listId:row.listId||'',...(row.below?{proofKept:false,measuredAgainst:row.below}:{}),...(row.register?{register:row.register}:{}),
+  ORDER BY (COALESCE(score,0)>=?2) DESC,CASE WHEN COALESCE(score,0)>=?2 THEN 0 ELSE ${wanted.length?`(SELECT COALESCE(SUM(json_extract(s.value,'$.score')),0) FROM json_each(company_market_map.row_json,'$.signals') s WHERE json_extract(s.value,'$.id') IN (${wanted.map((_,i)=>'?'+(i+5)).join(',')}))`:'0'} END DESC,
+  COALESCE(score,0) DESC,domain ASC LIMIT 10 OFFSET ?4`,workspaceId,min,key,from,...wanted).all();
+ const rows=new Map();
+ const companies=(found.results||[]).map(r=>{const row=restore(r);rows.set(row.domain,row);return {domain:row.domain,company:row.company||row.domain,score:row.score??null,meetsScore:Number(row.score)>=min,
+  proofAt:row.at||'',listId:row.listId||'',...(row.below?{proofKept:Boolean(row.fit),measuredAgainst:row.below}:{}),...(row.register?{register:row.register}:{}),
   recheck:row.recheck?{at:row.recheck.at,verdict:row.recheck.verdict,register:row.recheck.register}:null,
   ...(profiles&&row.profiles&&row.profiles!==profiles?{otherProfiles:true}:{})};});
  // Why each company is on the list, in its own words (owner, 24 Dec 2026: "a clear reason to contact each firm, with its
@@ -198,10 +207,11 @@ export async function marketMapPage(env,workspaceId,market,{minimumScore=80,offs
   for(const r of saved.results||[]){const e=parse(r.result_json,null);if(!e)continue;const old=by.get(r.domain),own=companies.find(c=>c.domain===r.domain)?.listId===r.list_id;
    if(!old||own||(!old.own&&String(e.checkedAt||'')>String(old.e.checkedAt||'')))by.set(r.domain,{e,own});}
   for(const c of companies){
-   const e=by.get(c.domain)?.e;if(!e)continue;
+   // A company under its list's minimum has no evidence of its own; what was kept stands on its map row.
+   const row=rows.get(c.domain),e=row?.below?{commercialFit:row.fit,signalMatches:row.signals}:by.get(c.domain)?.e;if(!e)continue;
    const fit=e.commercialFit||{};
    if(text(fit.quote)&&link(fit.url))c.why={quote:text(fit.quote,300),url:link(fit.url),note:text(fit.reason,300)};
-   const signal=(e.signalMatches||[]).filter(m=>text(m?.quote)&&link(m?.url)).sort((a,b)=>(Number(b.score)||0)-(Number(a.score)||0))[0];
+   const signal=(e.signalMatches||[]).filter(m=>text(m?.quote)&&link(m?.url)).sort((a,b)=>wanted.includes(b.signalId||b.id)-wanted.includes(a.signalId||a.id)||(Number(b.score)||0)-(Number(a.score)||0))[0];
    if(signal)c.signal={name:text(signal.name,120),quote:text(signal.quote,300),url:link(signal.url),date:text(signal.date,20)};
   }
  }

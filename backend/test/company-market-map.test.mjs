@@ -292,3 +292,26 @@ test('a company graded under the list minimum is a checked company with a score,
  assert.ok(!rechecked.some(r=>r.domain==='under.example'),'nothing is re-read for a company whose proof was not kept');
  assert.deepEqual(await retryCandidates(f.env,workspaceId,criteria,{}),[],'and it is not queued as a refused company');
 });
+
+// Owner, 23 Dec 2026: "first all the companies 80/100 then all the others with lower score based on selected triggers".
+// On 24 Dec 2026 no company under the minimum had any saved proof or buying signal, so there was nothing to order by.
+test('under the chosen score, companies with the selected buying signals come first and say why',async t=>{
+ const f=await fixture(t);
+ const under=(name,score,signals)=>({url:`https://${name}.example/`,company:name,status:'rejected',reason:`Reviewed score ${score} is below the required 80.`,at:'2026-12-24T09:00:00Z',
+  ...(signals?{proof:{fit:{quote:name+' builds halls.',url:`https://${name}.example/om`,reason:'Hall builder.'},signals}}:{})});
+ const signal=(id,score,domain)=>({id,name:id,score,quote:'New '+id+' in May.',url:`https://${domain}.example/nyt`,date:'2026-12-01'});
+ await recordMarketMap(f.env,workspaceId,'l1',criteria,state({
+  results:[{domain:'top.example',company:'top',score:90,checkedAt:'2026-12-24T09:00:00Z'},{domain:'kept.example',company:'kept',score:82,checkedAt:'2026-12-24T09:00:00Z',signals:[{id:'hiring',score:90}]},
+   {domain:'older.example',company:'older',score:66,checkedAt:'2026-12-24T09:00:00Z',signalMatches:[{signalId:'hiring',score:30}]}],
+  reviews:[under('plain',79),under('strong',62,[signal('hiring',80,'strong'),signal('other',95,'strong')]),under('weak',70,[signal('hiring',20,'weak')]),under('unasked',75,[signal('other',95,'unasked')])]}));
+ const names=async signals=>(await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:80,signals})).companies.map(c=>c.company);
+ assert.deepEqual(await names(undefined),['top','kept','plain','unasked','weak','older','strong'],'without selected signals the score decides, as before');
+ assert.deepEqual(await names(['hiring']),['top','kept','strong','older','weak','plain','unasked'],'at or above the score nothing moves');
+ assert.deepEqual(await names(["x') OR 1=1 --"]),['top','kept','plain','unasked','weak','older','strong']);
+ const page=await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:80,signals:['hiring']}),by=Object.fromEntries(page.companies.map(c=>[c.company,c]));
+ assert.deepEqual(by.strong.why,{quote:'strong builds halls.',url:'https://strong.example/om',note:'Hall builder.'});
+ assert.equal(by.strong.signal.name,'hiring','the selected signal is shown, not a stronger one nobody asked for');
+ assert.deepEqual([by.strong.proofKept,by.plain.proofKept,by.plain.why],[true,false,undefined]);
+ const r=await app.fetch(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams([['workspace_id',workspaceId],['market_map','Denmark'],['page','0'],['minimum_score','80'],['signal','hiring']]),{headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN}}),f.env,{waitUntil(){}});
+ assert.equal((await r.json()).marketMapPage.companies[2].company,'strong','the route passes the selected signals on');
+});
