@@ -136,3 +136,17 @@ test('a profile without contract signals costs no request, and choosing one late
  assert.equal((await buyingNow(f.env,workspaceId,'Denmark',{signals:chosen,now:now+6e4,fetch})).contracts.status,'checked');
  assert.equal(asked.length,1);
 });
+
+test('the award site is asked one request at a time, a refused one once more, and an incomplete answer is asked again the next hour',async t=>{
+ const now=Date.now(),f=await fixture(t);usedList(f);
+ await recordMarketMap(f.env,workspaceId,'l3',{name:'L',markets:['Denmark'],profiles:[]},{seen:[],reviews:[],results:Array.from({length:110},(_,i)=>({domain:'c'+i+'.example',company:'Company '+i+' A/S',score:81,checkedAt:'2026-12-20T10:00:00Z',registerKey:'DK-CVR:'+(20000000+i)}))});
+ let open=0,most=0,calls=0,refuse=()=>false;
+ const fetch=async(url,init)=>{open++;most=Math.max(most,open);const n=++calls;await new Promise(r=>setTimeout(r,1));open--;if(refuse(n))return new Response('busy',{status:429});return Response.json({notices:JSON.parse(init.body).query.includes('11111111')?[notice(1,{'publication-date':new Date(now).toISOString()})]:[],totalNoticeCount:0});};
+ refuse=n=>n===1;
+ assert.equal((await runBuyingEvents(f.env,{now,fetch})).checked,1);
+ assert.deepEqual([most,calls],[1,4],'three requests, and the refused one again');
+ refuse=n=>n===5||n===8;
+ assert.equal((await runBuyingEvents(f.env,{now:now+25*36e5,fetch})).partial,1);
+ refuse=()=>false;
+ assert.equal((await runBuyingEvents(f.env,{now:now+26*36e5,fetch})).checked,1,'not a day later');
+});

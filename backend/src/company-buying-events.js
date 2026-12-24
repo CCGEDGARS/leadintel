@@ -65,13 +65,15 @@ export function awardEvents(notices,companies,{country,alpha3}){
  for(const [domain,list] of events){const seen=new Set();out[domain]=list.sort((a,b)=>b.date.localeCompare(a.date)).filter(e=>{const key=e.buyer+'|'+e.title;if(seen.has(key))return false;seen.add(key);return true;}).slice(0,3);}
  return out;
 }
-async function readAwards(companies,{market,now,fetch,url=TED_SEARCH}){
+async function readAwards(companies,{market,now,fetch,url=TED_SEARCH,pause=1500}){
  const country=countryDomain(market).toUpperCase(),alpha3=TED_COUNTRY[country.toLowerCase()];
  if(!alpha3)return {status:'unsupported',events:{}};
  const since=new Date(now-EVENT_DAYS*DAY).toISOString().slice(0,10),parts=[];
  for(let i=0;i<companies.length;i+=PER_REQUEST){const query=awardQuery(companies.slice(i,i+PER_REQUEST),{country,since});if(query)parts.push(query);}
  let failed=0,cut=false;const notices=new Map();
- await Promise.all(parts.map(async query=>{
+ // One request after the other: of three sent at the same moment the site refused one to three, others each time (live,
+ // 24 Dec 2026). A refused one is asked once more at the end.
+ const ask=async(query,last)=>{
   try{
    const response=await fetch(url,{method:'POST',signal:AbortSignal.timeout(TIMEOUT_MS),headers:{'Content-Type':'application/json',Accept:'application/json','User-Agent':'LeadIntel market research'},
     body:JSON.stringify({query:query+' SORT BY publication-number DESC',fields:FIELDS,limit:PAGE,page:1,paginationMode:'PAGE_NUMBER'})});
@@ -79,8 +81,15 @@ async function readAwards(companies,{market,now,fetch,url=TED_SEARCH}){
    const payload=await response.json();if(!Array.isArray(payload?.notices))throw new Error('unexpected answer');
    if(Number(payload.totalNoticeCount)>payload.notices.length)cut=true;
    for(const n of payload.notices)notices.set(String(n?.['publication-number']),n);
-  }catch(error){failed++;console.warn('[buying-events] TED not read',clean(error?.message||error,240));}
- }));
+   return true;
+  }catch(error){if(last){failed++;console.warn('[buying-events] TED not read',clean(error?.message||error,240));}return false;}
+ };
+ let silent=true;const again=[];
+ // Two silent requests in a row and no answer yet: nobody is kept waiting for the rest.
+ for(const query of parts)if(silent&&again.length>1||!await ask(query))again.push(query);else silent=false;
+ if(again.length)await new Promise(resolve=>setTimeout(resolve,pause));
+ // When nothing was answered the site is down: one more try is enough to know.
+ for(const query of again){if(silent&&failed){failed++;continue;}if(await ask(query,true))silent=false;}
  return {status:parts.length&&failed===parts.length?'unreachable':failed||cut?'partial':'checked',events:awardEvents([...notices.values()],companies,{country,alpha3})};
 }
 const hash=v=>{let h=2166136261;for(const ch of v)h=Math.imul(h^ch.codePointAt(0),16777619)>>>0;return h.toString(36);};
@@ -100,13 +109,13 @@ async function savedAwards(env,workspaceId,market,companies,options){
  return row;
 }
 
-// Every hour: the award notices of kept companies are asked for again once a day, so the answer is ready before anyone
-// opens the page. Only workspaces that built or opened a list in the last 45 days, and only where a signal of the
+// Every hour: the award notices of kept companies are asked for again once a day (an incomplete answer every hour), so
+// it is ready before anyone opens the page. Only workspaces that built or opened a list in the last 45 days, and only where a signal of the
 // profile is about contracts; the others get a note, so their profile is read once a day and not every hour.
 export async function runBuyingEvents(env,{now=Date.now(),fetch=globalThis.fetch,url,limit=20}={}){
  const at=new Date(now).toISOString(),started=Date.now(),count={};
  const due=(await sql(env,`SELECT DISTINCT m.workspace_id,m.market FROM company_market_map m LEFT JOIN company_buying_events b ON b.workspace_id=m.workspace_id AND b.market=m.market
-  WHERE m.state='graded' AND m.score>=80 AND (b.updated_at IS NULL OR datetime(b.updated_at)<=datetime(?1,'-1 day')) AND EXISTS(SELECT 1 FROM company_lists l WHERE l.workspace_id=m.workspace_id AND l.updated_at>=datetime(?1,'-45 days'))
+  WHERE m.state='graded' AND m.score>=80 AND (b.updated_at IS NULL OR datetime(b.updated_at)<=datetime(?1,'-1 day') OR json_extract(b.row_json,'$.status')='partial') AND EXISTS(SELECT 1 FROM company_lists l WHERE l.workspace_id=m.workspace_id AND l.updated_at>=datetime(?1,'-45 days'))
   ORDER BY b.updated_at IS NOT NULL,b.updated_at,m.workspace_id,m.market`,at).all()).results||[],covered=due.filter(d=>TED_COUNTRY[countryDomain(d.market)]).slice(0,limit),signals=new Map();
  for(const {workspace_id:workspaceId,market} of covered){
   if(Date.now()-started>RUN_MS)break;
