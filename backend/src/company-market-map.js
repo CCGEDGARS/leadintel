@@ -37,7 +37,8 @@ export function marketMapRows(listId,criteria,state){
  // kept companies where the lists held 72, Nordstern (kept by eight lists) among the refused. A keep is as new as its list's last check.
  const listAt=(state?.reviews||[]).reduce((max,r)=>String(r?.at||'')>max?String(r.at):max,String(state?.slice?.at||''));
  const rank=row=>RANK[row.state]-(row.below?0.5:0);
- const put=(domain,row)=>{if(!domain)return;const old=rows.get(domain);if(!old||rank(row)>rank(old)||(rank(row)===rank(old)&&String(row.at||'')>=String(old.at||'')))rows.set(domain,{...row,domain,market});};
+ const asked=new Set(state?.regrade||[]);
+ const put=(domain,row)=>{if(!domain)return;if(asked.has(domain)&&row.state==='refused')row={...row,regraded:row.at||listAt};const old=rows.get(domain);if(!old||rank(row)>rank(old)||(rank(row)===rank(old)&&String(row.at||'')>=String(old.at||'')))rows.set(domain,{...row,domain,market});};
  for(const url of state?.seen||[])put(host(url),{state:'seen',at:''});
  for(const review of state?.reviews||[]){
   // A second web address of a company already held is settled: no later list reads it as a site nobody looked at.
@@ -91,7 +92,9 @@ export async function recordMarketMap(env,workspaceId,listId,criteria,state,{his
   const writes=[];
   for(const row of rows){
    const old=known.get(row.domain),best=strongerRow(old,row);
-   if(old&&best===old)continue;
+   if(old&&best===old&&!(row.regraded&&old.below&&!old.regraded))continue;
+   // Read again for its grade and not graded: the old grade stays, and no later list pays for the same answer.
+   if(old&&best===old){const {domain,market:_,state,score,...rest}=old;writes.push([workspaceId,market,domain,state,score??null,JSON.stringify({...rest,regraded:row.regraded})]);continue;}
    const first=old?.first||row.at||new Date().toISOString();
    // The free re-read of a kept company's proof stays with it when a list repeats the keep.
    const recheck=old?.recheck&&old.state==='graded'&&row.state==='graded'?{recheck:old.recheck}:{};
@@ -300,18 +303,15 @@ export function companyWords(names,market){
 // Companies that passed every proof check and were graded under the minimum. Those at 70 to 79 from before GRADE_RULE 2
 // are the best stock a list has: on 24 Dec 2026 the Danish map held 46 of them, and two were read and paid for again
 // by the very next list, found by its own search. They are measured once more, the highest first. So is a company
-// whose old grade already meets the lower minimum a list asks for.
-export async function gradedAgain(env,workspaceId,criteria,{limit=60,ownSite=()=>true,now=new Date().toISOString()}={}){
+// whose old grade already meets the lower minimum a list asks for. The mark `regraded` comes from the list that did read
+// the company (state.regrade, marketMapRows), so one that was stopped before its turn is offered again.
+export async function gradedAgain(env,workspaceId,criteria,{limit=60,ownSite=()=>true}={}){
  try{
   const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean),min=Number(criteria?.minimumScore)||0;
   if(!workspaceId||markets.length!==1||!min)return [];
   const found=await sql(env,`SELECT domain,score,row_json FROM company_market_map WHERE workspace_id=? AND market=? AND state='graded' AND json_extract(row_json,'$.below') IS NOT NULL
     AND json_extract(row_json,'$.regraded') IS NULL AND score>=? ORDER BY score DESC,domain LIMIT 200`,workspaceId,markets[0],Math.min(70,min)).all();
   const chosen=(found.results||[]).filter(r=>{const row=parse(r.row_json),url='https://'+r.domain+'/';return sameProfiles(criteria,row)&&(r.score>=min||(row.rule||0)<GRADE_RULE)&&host(url)===r.domain&&ownSite(url);}).map(r=>r.domain).slice(0,limit);
-  for(let i=0;i<chosen.length;i+=40){
-   const part=chosen.slice(i,i+40);
-   await sql(env,`UPDATE company_market_map SET row_json=json_set(row_json,'$.regraded',?) WHERE workspace_id=? AND market=? AND domain IN (${part.map(()=>'?').join(',')})`,now,workspaceId,markets[0],...part).run();
-  }
   return chosen.map(domain=>'https://'+domain+'/');
  }catch{return [];}
 }

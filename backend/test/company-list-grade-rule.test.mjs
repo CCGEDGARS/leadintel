@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import app from '../src/app.js';
+import {putCustomerState} from '../src/customer-state.js';
+import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {settleOptionalGaps} from '../src/company-list-research.js';
 import {GRADE_RULE,gradedAgain,marketMapPage,recordMarketMap,restingRefusals} from '../src/company-market-map.js';
@@ -56,14 +59,34 @@ test('old grades of 70 to 79 are measured once more, the highest first; new ones
  const under=(domain,score,proof)=>({url:'https://'+domain+'/',company:domain,status:'rejected',at:'2026-12-24T17:00:00Z',reason:`Reviewed score ${score} is below the required 80.`,...(proof?{proof}:{})});
  const rule={rule:GRADE_RULE,fit:{quote:'We weld steel.',url:'https://x.example/'},signals:[]};
  await recordMarketMap(f.env,workspaceId,'l1',criteria,{seen:[],results:[],reviews:[under('old-72.example',72),under('old-78.example',78),under('old-62.example',62),under('new-74.example',74,rule)]});
- const again=(over={},opts={})=>gradedAgain(f.env,workspaceId,{...criteria,...over},{now:iso,...opts});
+ const again=(over={},opts={})=>gradedAgain(f.env,workspaceId,{...criteria,...over},opts);
  assert.deepEqual(await again({profiles:[{id:'other'}]}),[],'graded for another profile');
  assert.deepEqual(await restingRefusals(f.env,workspaceId,criteria,{now:iso}),['new-74.example']);
  assert.deepEqual(await restingRefusals(f.env,workspaceId,{...criteria,minimumScore:70},{now:iso}),[],'it meets a lower minimum');
  assert.deepEqual(await restingRefusals(f.env,workspaceId,{...criteria,profiles:[{id:'p1',description:law}]},{now:iso}),[],'another definition is another question');
  assert.deepEqual(await restingRefusals(f.env,workspaceId,criteria,{now:'2027-02-24T18:00:00Z'}),[],'after 30 days it may be read again');
  assert.deepEqual(await again(),['https://old-78.example/','https://old-72.example/']);
- assert.deepEqual(await again(),[],'once');
- assert.deepEqual(await again({minimumScore:70}),['https://new-74.example/'],'a list that asks for 70 gets the company graded 74');
+ assert.deepEqual(await again(),['https://old-78.example/','https://old-72.example/'],'a list stopped before it read them uses nothing up');
+ const read=(id,reviews)=>recordMarketMap(f.env,workspaceId,id,criteria,{seen:[],results:[],regrade:['old-78.example','old-72.example'],reviews});
+ await read('l2',[{url:'https://old-78.example/om',company:'old-78',status:'needs_evidence',check:'identity_quote_not_on_page',at:'2026-12-24T17:30:00Z'}]);
+ assert.deepEqual(await again(),['https://old-72.example/'],'read once more without a grade: not offered a third time');
+ await read('l3',[{...under('old-72.example',74,rule),at:'2026-12-24T17:40:00Z'}]);
+ assert.deepEqual(await again(),[]);
+ assert.deepEqual(await restingRefusals(f.env,workspaceId,criteria,{now:iso}),['new-74.example','old-72.example']);
+ assert.deepEqual(await again({minimumScore:70}),['https://new-74.example/','https://old-72.example/'],'a list that asks for 70 gets the company graded 74');
  assert.equal((await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:70})).totals.atOrAbove,3,'the ranked view still shows them');
+});
+
+test('a started list reads those companies before its other pages, and remembers which they were',async t=>{
+ const f=await buyerJobsFixture(t);await f.DB;
+ f.payload.main={...f.payload.main,...profileMain()};
+ await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:1,payload:f.payload});
+ f.env.COMPANY_LIST_TEST_SERVICES=profileServices();
+ await recordMarketMap(f.env,workspaceId,'l1',{markets:['Sweden'],minimumScore:80,profiles:[{id:'icp-core'}]},{seen:['https://unread.example/'],results:[],reviews:[{url:'https://old-78.example/',company:'Old',status:'rejected',at:new Date().toISOString(),reason:'Reviewed score 78 is below the required 80.'}]});
+ const send=(params,body,waits=[])=>app.fetch(new Request(f.env.APP_ORIGIN+'/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,...params}),{method:body?'POST':'GET',headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),f.env,{waitUntil:p=>waits.push(p)});
+ const {options}=await (await send({options:'1'})).json();
+ const reply=await send({},{action:'start',name:'Again',count:10,minimumScore:80,target:{industries:['28']},profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Sweden'],contextFingerprint:options.contextFingerprint});
+ assert.ok(reply.ok,JSON.stringify(await reply.clone().json()));
+ const {list:{id}}=await reply.json(),state=JSON.parse(f.DB.raw.prepare('SELECT state_json FROM company_lists WHERE id=?').get(id).state_json);
+ assert.deepEqual([state.pending[0].url,state.pending[0].proven,state.regrade],['https://old-78.example/',true,['old-78.example']]);
 });
