@@ -360,3 +360,7 @@ A person found on a public page is kept only when the title contains a word for 
 The step now also accepts the shared local title words and any word that ends in a word for head, manager or buyer. A test runs every purchasing, production and project title in the word library through it. Two excerpt forms are read as well ("Name. Produktionschef ved Firma ApS." and "is currently a Produktionschef at Firma A/S"), and a full search that knows nobody in purchasing or production asks one plain question over all public pages.
 
 Rule: when a new title word is added, it is checked in every step that can drop a person: search, reading, merging and ranking. The word library is the shared list for that check.
+
+## 2026-12-24 · The manager named in a firm's own job advert was never read
+
+All five Danish firms with an open job named the manager who hires, with a direct number or address ("Spørgsmål til Driftschef … – telefon …"). The readers know staff cards and lists, not a person inside a sentence, and no search opened the adverts. A full search that knows nobody in purchasing or production now opens the company's own list of jobs and up to three adverts, and reads a person only with a printed job title beside a number or an address on the company's domain. Adverts on job portals are not read.
