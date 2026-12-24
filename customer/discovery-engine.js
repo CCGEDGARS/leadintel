@@ -150,7 +150,10 @@
   }
   function decodePublishedEmailText(value){
     // Decode only an explicitly printed address. This never generates an alias.
-    return String(value||'').replace(/([a-z0-9._%+-]+)\s*(?:\(\s*at\s*\)|\[\s*at\s*\])\s*([a-z0-9-]+(?:\s*(?:\(\s*dot\s*\)|\[\s*dot\s*\]|\.)\s*[a-z0-9-]+)+)/gi,(_,local,host)=>local+'@'+host.replace(/\s*(?:\(\s*dot\s*\)|\[\s*dot\s*\]|\.)\s*/gi,'.'));
+    // The address starts where its run of characters starts. Without that the search began again at every character of
+    // a long run: map icons on one contact page (hph-totalbyg.dk, read 24 Dec 2026) took 64 seconds of computing.
+    const text=String(value||'');if(!/[(\[]\s*at\s*[)\]]/i.test(text))return text;
+    return text.replace(/(?<![a-z0-9._%+-])([a-z0-9._%+-]+)\s*(?:\(\s*at\s*\)|\[\s*at\s*\])\s*([a-z0-9-]+(?:\s*(?:\(\s*dot\s*\)|\[\s*dot\s*\]|\.)\s*[a-z0-9-]+)+)/gi,(_,local,host)=>local+'@'+host.replace(/\s*(?:\(\s*dot\s*\)|\[\s*dot\s*\]|\.)\s*/gi,'.'));
   }
   function publicPageText(row){
     const text=decodePublishedEmailText([row?.title,row?.description,row?.markdown,row?.content].map(clean).join(" "));
