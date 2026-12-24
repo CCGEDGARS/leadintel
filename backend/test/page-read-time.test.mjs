@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {importAesKey,encryptSecret} from '../src/oauth.js';
 import {readPublicBuyerPage} from '../src/service-integrations.js';
@@ -110,4 +111,26 @@ test('a fresh official buyer page uses Firecrawl first and reuses its result wit
  assert.deepEqual(outcome.asked,['firecrawl']);
  assert.equal(outcome.result.data.metadata.source,'firecrawl');
  assert.deepEqual(outcome.result.researchTrace.map(row=>[row.provider,row.status]),[['firecrawl','succeeded'],['direct','skipped'],['scrapling','skipped']]);
+});
+
+test('a site that refuses us ends the read for a company of a Scout list, whichever way the company was found',async()=>{
+  // List b65057c5 (24 Dec 2026): a company handed over from a list page answered 403 and Firecrawl then read its site.
+  for(const status of [401,403,429,451]){
+    const outcome=await read('https://company.example/team',{direct:()=>new Response('no',{status}),firecrawl:firecrawlPage,scrapling:scraplingPage},{...PAGE,purpose:'company_list',stopOnRefusal:true});
+    assert.equal(outcome.error?.code,'SCOUT_SOURCE_REFUSED','HTTP '+status);
+    assert.deepEqual(outcome.asked,['direct'],'HTTP '+status);
+  }
+});
+
+test('a handed-over site that is slow or broken still reaches Firecrawl, before the backup reader',async()=>{
+  for(const direct of [never,unavailable]){
+    const outcome=await read('https://company.example/team',{direct,firecrawl:firecrawlPage,scrapling:()=>{throw Error('the backup reader must not be asked first');}},{...PAGE,purpose:'company_list',stopOnRefusal:true});
+    assert.equal(outcome.result?.data.metadata.source,'firecrawl');
+    assert.deepEqual(outcome.asked,['direct','firecrawl']);
+  }
+});
+
+test('company lists end a refused read for every Scout task',()=>{
+  const source=readFileSync(new URL('../src/company-list-research.js',import.meta.url),'utf8');
+  assert.match(source,/respectPublisherRefusal:scoutEnabled&&!task\?\.scoutHandover,stopOnRefusal:scoutEnabled,/);
 });
