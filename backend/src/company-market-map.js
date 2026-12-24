@@ -1,13 +1,16 @@
 // The market map: one row per company site per workspace and country, built from what company lists
 // already saw, graded and refused. A list is a view of one run; the map is what the workspace knows.
 // Workspace data only: a row is written under the workspace that ran the list and read only by it.
+import {marketNames} from './search-places.js';
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v);
 const parse=(v,f={})=>{try{return JSON.parse(v);}catch{return f;}};
 const host=value=>{try{return new URL(/^https?:\/\//i.test(String(value))?String(value):'https://'+value).hostname.replace(/^www\./,'').toLowerCase();}catch{return '';}};
 const RANK={seen:0,read:1,graded:3,refused:2};
 // A refusal that says "the proof was not in the right form" or "the page could not be read" is worth one more try
 // when the code that reads or checks improves. A refusal about the company itself (closed, wrong kind, duplicate) is not.
-const RETRY=/(?:_page_not_read|_quote_not_on_page|_not_in_quote|_label_missing|_quote_too_short)$|^(?:identity_not_named|company_or_website_missing|unreadable_page|register_unavailable)/;
+// The register named a company that is held already, in the same list or by an earlier one, under another web address.
+const SECOND_ADDRESS=['same_register_entry','known_register_entry'];
+const RETRY=/(?:_page_not_read|_quote_not_on_page|_not_in_quote|_label_missing|_quote_too_short|_contact_only)$|^(?:identity_not_named|company_or_website_missing|unreadable_page|register_unavailable)/;
 // The last words: refused because the register gave no entry, saved without a check until 24 Dec 2026 (its outage that day).
 const UNREAD=/no readable evidence|could not be read|unreadable|Industry not checked without a register entry/i;
 const UNDER=/^Reviewed score (\d{1,3}) is below the required (\d{1,3})\./;
@@ -28,6 +31,8 @@ export function marketMapRows(listId,criteria,state){
  const put=(domain,row)=>{if(!domain)return;const old=rows.get(domain);if(!old||rank(row)>rank(old)||(rank(row)===rank(old)&&String(row.at||'')>=String(old.at||'')))rows.set(domain,{...row,domain,market});};
  for(const url of state?.seen||[])put(host(url),{state:'seen',at:''});
  for(const review of state?.reviews||[]){
+  // A second web address of a company already held is settled: no later list reads it as a site nobody looked at.
+  if(review?.url&&SECOND_ADDRESS.includes(review.check)){put(host(review.url),{state:'refused',at:review.at||'',company:String(review.company||'').slice(0,160),check:review.check,retry:false,profiles,listId});continue;}
   if(!review?.url||review.status==='resolved'||review.check==='reused_list_page'||review.check==='listed_companies')continue;
   // A company that passed every proof check and the review, and was graded under the list's minimum, was only
   // written down as rejected: 230 times in the Danish lists by 24 Dec 2026 (LPM Production 78, VL Staal 78,
@@ -100,6 +105,19 @@ export async function recordMarketMap(env,workspaceId,listId,criteria,state,{his
  }
 }
 
+// Companies kept by lists without size or industry targets were written without their register entry until 24 Dec 2026.
+// Their saved proof holds it. Runs once per workspace (version 5). Only an entry that is the company's own is used.
+async function fillRegisters(env,workspaceId){
+ if(await sql(env,"SELECT 1 one FROM company_market_map WHERE workspace_id=? AND json_extract(row_json,'$.v')>=5 LIMIT 1",workspaceId).first())return;
+ const own=`SELECT CASE WHEN json_extract(e.result_json,'$.target.register.id') IS NOT NULL THEN json_extract(e.result_json,'$.target.register.registry')||':'||json_extract(e.result_json,'$.target.register.id')
+   ELSE json_extract(e.result_json,'$.register.registry')||':'||json_extract(e.result_json,'$.register.id') END
+  FROM company_list_evidence e WHERE e.workspace_id=company_market_map.workspace_id AND e.domain=company_market_map.domain
+   AND (json_extract(e.result_json,'$.target.register.id') IS NOT NULL OR (json_extract(e.result_json,'$.register.id') IS NOT NULL AND json_extract(e.result_json,'$.register.ownerConfirmed')=1))
+  ORDER BY json_extract(e.result_json,'$.checkedAt') DESC LIMIT 1`;
+ await sql(env,`UPDATE company_market_map SET row_json=json_set(row_json,'$.register',(${own})) WHERE workspace_id=? AND state='graded' AND COALESCE(json_extract(row_json,'$.register'),'')='' AND (${own}) IS NOT NULL`,workspaceId).run();
+ await sql(env,"UPDATE company_market_map SET row_json=json_set(row_json,'$.v',5) WHERE rowid=(SELECT rowid FROM company_market_map WHERE workspace_id=? AND json_extract(row_json,'$.v')>=4 ORDER BY domain LIMIT 1)",workspaceId).run();
+}
+
 // Fills the map from the lists a workspace already holds, oldest first, a few at a time so no single read is large.
 // Runs once per workspace: after it, every finished list writes its own rows.
 export async function backfillMarketMap(env,workspaceId,{page=4,limit=60}={}){
@@ -108,7 +126,7 @@ export async function backfillMarketMap(env,workspaceId,{page=4,limit=60}={}){
   // Version 3 (24 Dec 2026): once more, for the companies graded under a list's minimum.
   // Version 4 (24 Dec 2026): once more, for the companies refused while the business register was silent.
   const done=await sql(env,"SELECT 1 one FROM company_market_map WHERE workspace_id=? AND json_extract(row_json,'$.v')>=4 LIMIT 1",workspaceId).first();
-  if(done)return {lists:0,rows:0,skipped:true};
+  if(done){await fillRegisters(env,workspaceId);return {lists:0,rows:0,skipped:true};}
   let lists=0,rows=0;
   for(let offset=0;offset<limit;offset+=page){
    const batch=await sql(env,'SELECT id,input_json,state_json FROM company_lists WHERE workspace_id=? ORDER BY created_at ASC,id ASC LIMIT ? OFFSET ?',workspaceId,page,offset).all();
@@ -117,6 +135,7 @@ export async function backfillMarketMap(env,workspaceId,{page=4,limit=60}={}){
    if(found.length<page)break;
   }
   await sql(env,"UPDATE company_market_map SET row_json=json_set(row_json,'$.v',4) WHERE rowid=(SELECT rowid FROM company_market_map WHERE workspace_id=? ORDER BY domain LIMIT 1)",workspaceId).run();
+  await fillRegisters(env,workspaceId);
   return {lists,rows,skipped:false};
  }catch(error){
   console.warn('[market-map] backfill failed',String(error?.message||error).slice(0,200));
@@ -175,6 +194,12 @@ export async function recheckMarketMap(env,workspaceId,market,{limit=3,read,regi
  return out;
 }
 
+// Lists before 24 Dec 2026 kept a company again under a second web address (three in the Danish map: MT Højgaard Danmark,
+// Per Aarsleff, Aarsleff Rail). Rows with one register entry and one company name are shown and counted once, the
+// proven and higher score first. A name of its own keeps a row apart: the number can be the parent company's.
+const ONE_ROW_PER_COMPANY=`(SELECT * FROM (SELECT *,ROW_NUMBER() OVER (PARTITION BY state,CASE WHEN state='graded' AND COALESCE(json_extract(row_json,'$.register'),'')<>'' THEN json_extract(row_json,'$.register')||' '||COALESCE(json_extract(row_json,'$.company'),'') ELSE domain END
+  ORDER BY (json_extract(row_json,'$.below') IS NULL) DESC,COALESCE(score,0) DESC,domain ASC) copy FROM company_market_map WHERE workspace_id=?1 AND market=?3) WHERE copy=1)`;
+
 // The ranked view the owner asked for (23 Dec 2026): companies at or above the chosen score first, then the rest by
 // score, ten at a time. Read only, and nothing is graded for it: each row says when its proof was read, what the
 // last free recheck found, and whether its score was given under another profile set than the one asked about,
@@ -183,8 +208,8 @@ export async function marketMapPage(env,workspaceId,market,{minimumScore=80,offs
  const key=String(market||'').trim().toLowerCase(),min=[60,70,80].includes(Number(minimumScore))?Number(minimumScore):80,from=Math.max(0,Math.min(100000,Math.trunc(Number(offset))||0));
  const totals=await sql(env,`SELECT SUM(state='graded' AND score>=?2) AS atOrAbove,SUM(state='graded' AND (score<?2 OR score IS NULL)) AS below,
   SUM(state='refused' AND json_extract(row_json,'$.retry')=1) AS retry,SUM(state='refused' AND COALESCE(json_extract(row_json,'$.retry'),0)=0) AS refused,SUM(state IN ('seen','read')) AS unchecked
-  FROM company_market_map WHERE workspace_id=?1 AND market=?3`,workspaceId,min,key).first();
- const found=await sql(env,`SELECT domain,market,state,score,row_json FROM company_market_map WHERE workspace_id=?1 AND market=?3 AND state='graded'
+  FROM ${ONE_ROW_PER_COMPANY}`,workspaceId,min,key).first();
+ const found=await sql(env,`SELECT domain,market,state,score,row_json FROM ${ONE_ROW_PER_COMPANY} WHERE state='graded'
   ORDER BY (COALESCE(score,0)>=?2) DESC,COALESCE(score,0) DESC,domain ASC LIMIT 10 OFFSET ?4`,workspaceId,min,key,from).all();
  const companies=(found.results||[]).map(r=>{const row=restore(r);return {domain:row.domain,company:row.company||row.domain,score:row.score??null,meetsScore:Number(row.score)>=min,
   proofAt:row.at||'',listId:row.listId||'',...(row.below?{proofKept:false,measuredAgainst:row.below}:{}),...(row.register?{register:row.register}:{}),
@@ -235,6 +260,25 @@ const restFrom=now=>new Date(new Date(now).getTime()-REST_DAYS*864e5).toISOStrin
 // (1) companies refused over the proof or an unread page, (2) sites a search found that no list ever read, because
 // the list was full first. A company handed out here and refused again is not handed out, or read, for 30 days
 // (see restingRefusals). One that was handed out but never reached stays in line for the next list.
+// The words the companies already kept have in their names ("stål", "maskinfabrik"; for a law firm "advokat"), as an
+// address writes them. Measured 24 Dec 2026 on the two Danish lists of that day (30 kept for $2.66, then 17 for $3.37):
+// 49 sites refused as "no company named" were read a second time and one became a company; the rest were job boards,
+// portals, lead databases and town councils. 275 such sites were still waiting and would have filled the next list.
+// Among them the addresses that carry such a word are the real companies (rgstaalbyg, kssmedeogmontage). The words come
+// from the workspace's own kept companies, so nothing here is tied to a trade.
+const COMMON_WORDS=new Set(['group','gruppen','gruppe','holding','company','nordic','nordisk','scandinavia','skandinavien','international','solutions','partner','partners','service','services']);
+const spellings=text=>{const low=String(text||'').toLowerCase().normalize('NFC').replace(/å/g,'aa').replace(/æ/g,'ae').replace(/ß/g,'ss');
+ return [...new Set([low.replace(/[øö]/g,'oe').replace(/ä/g,'ae').replace(/ü/g,'ue'),low.replace(/[øö]/g,'o').replace(/ä/g,'a').replace(/ü/g,'u')])];};
+export function companyWords(names,market){
+ const own=new Set(marketNames(market).flatMap(spellings)),joined=[],tokens=new Set();
+ for(const name of new Set(names))for(const text of spellings(name)){
+  const parts=text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);joined.push([name,parts.join('')]);
+  for(const part of parts)if(part.length>=4&&/^\p{L}+$/u.test(part)&&!own.has(part)&&!COMMON_WORDS.has(part))for(let end=Math.min(6,part.length);end<=part.length;end++)tokens.add(part.slice(0,end));
+ }
+ // A stem counts too: advokater, advokatfirma and advokatkontor share one.
+ const shared=[...tokens].filter(word=>new Set(joined.filter(([,text])=>text.includes(word)).map(([name])=>name)).size>=3);
+ return shared.filter(word=>!shared.some(other=>other!==word&&word.includes(other)));
+}
 export async function retryCandidates(env,workspaceId,criteria,{limit=100,ownSite=()=>true,now=new Date().toISOString()}={}){
  try{
   const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean);
@@ -250,7 +294,11 @@ export async function retryCandidates(env,workspaceId,criteria,{limit=100,ownSit
   const tld=countryDomain(markets[0]);
   const key=r=>{const row=parse(r.row_json);return {r,named:r.state==='refused'&&row.company?0:1,k:[r.domain.split('.').length>2?1:0,tld&&r.domain.endsWith('.'+tld)?0:1,String(row.at||'')]};};
   const order=(x,y)=>x.k[0]-y.k[0]||x.k[1]-y.k[1]||(x.k[2]<y.k[2]?1:x.k[2]>y.k[2]?-1:0)||(x.r.domain<y.r.domain?-1:1);
-  const all=(found.results||[]).map(key),named=all.filter(x=>!x.named).sort(order);
+  const kept=await sql(env,`SELECT json_extract(row_json,'$.company') company FROM company_market_map WHERE workspace_id=? AND market=? AND state='graded' ORDER BY domain LIMIT 2000`,workspaceId,markets[0]).all();
+  const words=companyWords((kept.results||[]).map(r=>r.company).filter(Boolean),markets[0]);
+  // Until enough companies are kept to show such words, every refused site has its second try as before.
+  const worth=r=>{const row=parse(r.row_json);return !words.length||r.state!=='refused'||Boolean(row.company)||row.check!=='company_or_website_missing'||words.some(word=>r.domain.replace(/-/g,'').includes(word));};
+  const all=(found.results||[]).filter(worth).map(key),named=all.filter(x=>!x.named).sort(order);
   const unread=all.filter(x=>x.r.state==='seen').sort(order),unnamed=all.filter(x=>x.named&&x.r.state==='refused').sort(order),turns=[];
   for(let i=0;i<Math.max(unread.length,unnamed.length);i++){if(unread[i])turns.push(unread[i]);if(unnamed[i])turns.push(unnamed[i]);}
   const chosen=[];
@@ -271,15 +319,22 @@ export async function retryCandidates(env,workspaceId,criteria,{limit=100,ownSit
 // workspace, a "new companies only" Danish list returned AGJ and Skanda again, kept by lists of 26 Nov and 4 Dec.
 // The map holds every list. Same rule as there: a company counts when the list that kept it used one of the
 // profiles asked for now. A company shown under the score asked then (below) is not held by any list.
+async function keptRows(env,workspaceId,criteria){
+ const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean);
+ if(!workspaceId||markets.length!==1)return [];
+ const wanted=new Set((criteria?.profiles||[]).map(p=>p?.id).filter(Boolean));
+ const found=await sql(env,`SELECT domain,state,json_extract(row_json,'$.profiles') profiles,json_extract(row_json,'$.register') register FROM company_market_map WHERE workspace_id=? AND market=?
+   AND ((state='graded' AND json_extract(row_json,'$.below') IS NULL) OR (state='refused' AND json_extract(row_json,'$.check') IN (${SECOND_ADDRESS.map(()=>'?').join(',')}))) ORDER BY domain LIMIT 2000`,workspaceId,markets[0],...SECOND_ADDRESS).all();
+ return (found.results||[]).filter(r=>{const ids=String(r.profiles||'').split('+').filter(Boolean);return wanted.size?ids.some(id=>wanted.has(id)):!ids.length;});
+}
+// Second web addresses of kept companies are part of it, so they are not read again either.
 export async function keptDomains(env,workspaceId,criteria){
- try{
-  const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean);
-  if(!workspaceId||markets.length!==1)return [];
-  const wanted=new Set((criteria?.profiles||[]).map(p=>p?.id).filter(Boolean));
-  const found=await sql(env,`SELECT domain,json_extract(row_json,'$.profiles') profiles FROM company_market_map WHERE workspace_id=? AND market=? AND state='graded'
-    AND json_extract(row_json,'$.below') IS NULL ORDER BY domain LIMIT 2000`,workspaceId,markets[0]).all();
-  return (found.results||[]).filter(r=>{const ids=String(r.profiles||'').split('+').filter(Boolean);return wanted.size?ids.some(id=>wanted.has(id)):!ids.length;}).map(r=>r.domain);
- }catch{return [];}
+ try{return (await keptRows(env,workspaceId,criteria)).map(r=>r.domain);}catch{return [];}
+}
+// The same companies by their register entry ("DK-CVR:37542784"), which stays the same whatever web address a search
+// finds them under. A company the register did not name has none.
+export async function keptRegisters(env,workspaceId,criteria){
+ try{return [...new Set((await keptRows(env,workspaceId,criteria)).filter(r=>r.state==='graded').map(r=>String(r.register||'')).filter(key=>/^[^:]+:.+/.test(key)))];}catch{return [];}
 }
 // Companies that had their second try and were refused again since: a new list does not read them for 30 days.
 // On 24 Dec 2026 a paid Danish list spent 85 of its 149 checks on 32 sites that earlier lists had already refused.

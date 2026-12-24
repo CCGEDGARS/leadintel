@@ -106,7 +106,12 @@
     if(x.length<2||y.length<2||x.join(' ')===y.join(' ')||x[0]!==y[0]||x[x.length-1]!==y[y.length-1])return false;
     const mx=x.slice(1,-1),my=y.slice(1,-1);
     if(!mx.length||!my.length)return true;
-    return mx.length===my.length&&mx.every((part,i)=>part===my[i]||part.length===1&&my[i].startsWith(part)||my[i].length===1&&part.startsWith(my[i]));
+    // The register prints every given name ("Bent Vestergaard Juul Mørk"), the website one fewer ("Bent Vestergaard
+    // Mørk"): each middle name of the shorter form must stand in the longer one, in the same order (live, 24 Dec 2026).
+    const same=(p,q)=>p===q||p.length===1&&q.startsWith(p)||q.length===1&&p.startsWith(q);
+    const [short,long]=mx.length<=my.length?[mx,my]:[my,mx];
+    let at=0;for(const part of long)if(at<short.length&&same(short[at],part))at+=1;
+    return at===short.length;
   }
   // Live, 14 Dec 2026 (CPH Steel): the website staff page listed "Lasse Hovmand" (lho@cphsteel.dk) and a LinkedIn
   // profile listed "Lasse Hovmand-Olsen"; buyerNameVariant kept them apart because the last surname token differs, so
@@ -2125,7 +2130,11 @@
     };
   }
 
+  // A profile page can open with an invitation instead of the name ("Mød Anna", "Treffen Sie Anna", "Ring til Anna").
+  // Read as a person on a Danish site on 24 Dec 2026: it took one of the ten places and about a third of the searches.
+  const INVITATION_TO_MEET=/^(?:meet|mød|møt|möt|treffen sie|lernen sie|ontmoet|maak kennis|tapaa|poznaj|rencontrez|iepazīsti(?:es|eties)?|tutvu|susipažink(?:ite)?|hej|(?:skriv|ring|mail) till?|(?:write|speak|talk) to)\s/iu;
   function isNonPersonBuyerHeading(value){
+    if(INVITATION_TO_MEET.test(clean(value)))return true;
     // German section headings were saved as people on 22 Dec 2026 ("Ihre Ansprechpartner", "Unser Leistungsportfolio",
     // "Individuelle Planung", "Beruflicher Werdegang", "Seitz Stahlbau Gmbh"): a heading that opens with a possessive,
     // names a company form, or contains a German page-section noun is not a person.
@@ -2140,6 +2149,10 @@
     // A product or department heading ("SORTING SYSTEM", "Conveyor Solutions") sits where staff names do; these words
     // are not personal names.
     if(/(?:^|\s)(?:systems?|sorting|solutions?|services?|products?|technolog(?:y|ies)|engineering|industries|department|equipment|automation|conveyors?|machinery)(?=\s|$)/iu.test(clean(value)))return true;
+    // Menu, chart and policy headings kept in the final ten of five companies (check of 98 saved companies, 24 Dec 2026):
+    // "Select Page", "Organisationsdiagram Direktion", "SPECIAL PROJECTS", "IT Project", "Allgemeine Hinweise",
+    // "Compliance Functional".
+    if(/^(?:select page|vælg side|välj sida|velg side|seite wählen|it project)$|(?:^|\s)(?:organi[sz]ations?(?:diagram(?:m)?|plan|oversigt|översikt|chart)|organigramm?|hinweise|compliance|projects)(?=\s|$)/iu.test(clean(value)))return true;
     // Section headings of a contact page, saved as buyers on 1 Dec 2026 ("Reach Out", "Project Managers", "Surface
     // Treatment", "Sales and Marketing", "Partnership Manufacturing"): a heading that ends in a role in the plural, or
     // whose every word names a function, is not a person. One such word beside a name stays a name ("Jordan Sales").
@@ -2917,6 +2930,15 @@
        const fuller=surnameTokens(oldName)>surnameTokens(personName)?oldName:personName;
        next.name=fuller;next.publicName=fuller;
      }}
+    // The register prints every given name, the company's own page the one the person uses there. The page's name stays:
+    // it is the one printed beside the phone and e-mail, and with the register's longer form the managing director of
+    // Vesti Olsen lost the phone read from that same page (replay of saved pages, 24 Dec 2026).
+    {const fromRegister=item=>{const evidence=safeCorporateRoleEvidence(item.corporateRoleEvidence);return Boolean(evidence)&&normalizeUrl(item.publicNameUrl)===evidence.url;};
+     const page=[old,person].find(item=>clean(item.publicName)&&normalizeUrl(item.publicNameUrl)&&!fromRegister(item)),register=[old,person].find(fromRegister);
+     if(page&&register&&buyerNameVariant(page.publicName,register.publicName||register.name)){
+       next.name=page.name||page.publicName;next.publicName=page.publicName;next.publicNameUrl=page.publicNameUrl;next.title=page.title||next.title;next.companyContactSource=page.companyContactSource||next.companyContactSource;
+       if(page.identityEvidenceDate)next.identityEvidenceDate=page.identityEvidenceDate;else delete next.identityEvidenceDate;
+     }}
     // The merged row must be one that loading keeps unchanged. Filling an empty name source
     // from the other copy put the CVR register page (registered as "Administrerende direktør")
     // under a "CEO" row; loading dropped it again and the next merge refilled it, so the
@@ -3030,7 +3052,13 @@
     const askedRoles=buyerSelectionRoles(profile),unaskedFunction=title=>{const families=Object.keys(FUNCTION_FAMILY_ROLES).filter(family=>LOCAL_TITLE_PATTERNS[family].test(clean(title)));return families.length>0&&!families.some(family=>askedRoles.some(role=>FUNCTION_FAMILY_ROLES[family].test(role)||LOCAL_TITLE_PATTERNS[family].test(role)));};
     const restRank=person=>{const lead=managementTitle(person.title)||/einkauf|einkäufer|beschaffung|materialwirtschaft|purchas|procure|indkøb|inköp/i.test(clean(person.title));return (lead?0:2)+(companyIdentityDomain(person.publicNameUrl)&&companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain)?0:1)+(!lead&&unaskedFunction(person.title)?4:0);};
     const ordered=[...relevant,...rest.map((person,index)=>({person,index})).sort((a,b)=>restRank(a.person)-restRank(b.person)||a.index-b.index).map(row=>row.person)];
-    return [...ranked,...ordered.filter(person=>!ids.has(buyerIdentity(person)))].slice(0,10).map(person=>{
+    // One name with one published work address takes one of the ten places, whatever two titles the site prints for it
+    // ("Direktør Øst" and "Projektudviklingsdirektør" on one Danish contact page, 24 Dec 2026). The better ranked row stays.
+    const mailboxes=new Set(),onePlace=person=>{
+      const mail=clean(person.publicEmail).toLowerCase(),key=clean(person.publicName||person.name).toLowerCase()+'|'+mail;
+      if(!mail||person.kept)return true;if(mailboxes.has(key))return false;mailboxes.add(key);return true;
+    };
+    return [...ranked,...ordered.filter(person=>!ids.has(buyerIdentity(person)))].filter(onePlace).slice(0,10).map(person=>{
       const previous=pool.filter(row=>clean(row.id)&&String(row.id)===String(person.id)&&buyerIdentity(row)===buyerIdentity(person)&&clean(row.organization)===clean(person.organization));
       const assessment=retainedBuyerQualification({...person,buyerQualification:previous.length===1?previous[0].buyerQualification:null},profile,candidate);
       return person===previous[0]&&assessment===previous[0]?.buyerQualification?person:{...person,buyerQualification:assessment};

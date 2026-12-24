@@ -13,6 +13,7 @@ import {workspaceResearchRoles} from './ai-task-routing.js';
 import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
+import {placeQueries,searchForm} from './search-places.js';
 import {withBraveSearch,secondIndexRead,dropUnreadSecondIndex,purgeSecondIndex} from './brave-request.js';
 import {recordMarketMap,backfillMarketMap} from './company-market-map.js';
 import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch,settlePendingReasoning} from './scout-discovery.js';
@@ -198,6 +199,8 @@ const ownSitePage=' The previous answer named no company for these pages and lis
 // to prove it and kept none. The model only supplies a quoted statement of the
 // company's activity, which can confirm the industry when the register code says otherwise.
 const industryStatement=' Also return industry:{division,url,quote}: the two-digit NACE division of the company\'s main activity and an exact quote from a supplied page on the company\'s own website stating that activity. Omit industry when no supplied page states the activity; never infer it from the company name.';
+// Asked of the review only for a company in a country whose register the application does not read (settleIndustry).
+const industryReview=' This candidate has no industry statement yet. Also return industry:{division,url,quote}: the two-digit NACE division of the company\'s main activity as its own website states it, and an exact quote of at least twenty characters from a supplied page on that website stating the activity. A quote the candidate already carries from that website may be reused when it states the activity. Omit industry only when no supplied page says what the company does; never infer it from the company name. It has no effect on the other fields.';
 // Owner rule, 9 Dec 2026 (Ercon → Denmark Tier C ruling of 3 Dec, generalised for every workspace): working in the
 // seller's own trade is not by itself an exclusion. A same-trade company that subcontracts work, buys extra production
 // or installation capacity, or hires in skilled workforce is a buyer of the seller's offer. Only a supplied exclusion
@@ -225,7 +228,7 @@ function seedOrder(divisions,profiles){
 // `profile`, 36 assessments called the prospect whose pages they read "the seller's own site" and refused it
 // (pkj.dk, jkj-d3s.dk, hrs.as...). The application still excludes the seller by its domain (own_or_reference_site).
 const modelCriteria=criteria=>{const {target,...rest}=criteria;const {projectFactRules,website,offers,...profile}=rest.profile||{};return {...rest,seller:{website:website||'',offers:offers||''},profile};};
-const modelCandidate=candidate=>{const {target,projectChecks,preferenceMatches,...rest}=candidate;return rest;};
+const modelCandidate=candidate=>{const {target,projectChecks,preferenceMatches,industryOpen,...rest}=candidate;return rest;};
 // The planner gets industry names, never the numbers or the word
 // "register": a live plan (20 Nov 2026) pasted "CVR ... 25-250 ansatte" into every
 // query and searched a company directory instead of companies.
@@ -374,7 +377,17 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   };
   const v2=scoutEnabled&&env.SCOUT_DISCOVERY_V2==='on';
   const shortSearchWindow=()=>v2&&!services.search&&windowMs>=30000&&windowMs-(clock()-start)<26000;
-  const queueHits=(rows,origin,recoveryFirst=false)=>{
+  // What each search brought, beside its words: sites this list had not met and no earlier list holds, and the
+  // companies kept from them (24 Dec 2026: Denmark test 8 sent two searches word for word as earlier lists had, both
+  // brought nothing, and no saved figure said so). `via` carries the search to every page read because of it.
+  // A search that brought no such site is not sent again in the same words, in this list or a later one (drySearches).
+  // From a page it follows, a task also inherits that it is not read as a list: see queueListed.
+  const inherit=task=>({...(task?.via!==undefined?{via:task.via}:{}),...(task?.listed||task?.secondTry||task?.noList?{noList:true}:{})});
+  const drySearches=()=>new Set([...(s.drySearches||[]),...(s.searchYield||[]).filter(y=>!y.unseen).map(y=>y.query)].map(searchForm));
+  const queueHits=(rows,origin,recoveryFirst=false,query='')=>{
+   s.searchYield||=[];
+   const gave={query:clean(query,200),found:rows.length,unseen:0,kept:0},via=s.searchYield.length;
+   if(via<300)s.searchYield.push(gave);
    for(const hit of rows.slice(0,v2&&rows[0]?.searchProvider==='openai'?20:10)){
     const url=M.url(hit.url),key=comparisonKey(url);
     // Ordinary-route rows handed over from Scout keep the ordinary reading rules (listing pages included).
@@ -387,7 +400,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     if(knownDomains.has(M.domain(url))){knownSkip(url);continue;}
     if(reusedSkip(url))continue;
     if(scoutEnabled)scoutObservation(s,hit,'queued');
-    see(url);s.pending.push({url,origin,...(scoutEnabled&&hit.scoutReceiptId?{scoutReceiptId:hit.scoutReceiptId}:{}),...(scoutEnabled&&hit.scoutHandover?{scoutHandover:true}:{}),...(recoveryFirst&&{scoutRecoveryFirst:true})});
+    if(!sitePages.has(M.domain(url)))gave.unseen++;
+    see(url);s.pending.push({url,origin,...(via<300?{via}:{}),...(scoutEnabled&&hit.scoutReceiptId?{scoutReceiptId:hit.scoutReceiptId}:{}),...(scoutEnabled&&hit.scoutHandover?{scoutHandover:true}:{}),...(recoveryFirst&&{scoutRecoveryFirst:true})});
    }
   };
   // Older jobs keep their existing accounting. Do not invent past receipts.
@@ -400,8 +414,17 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // One register entry is one company, whatever address the search found it under (1 Dec 2026: a company was kept
   // under its own site and again under a hosted careers page, both rows with the same register entry). The row kept
   // first stays; a company the register did not name has no key and is never taken for another.
-  const registerKey=r=>r?.registerKey||(r?.target?.register?.id?`${r.target.register.registry}:${r.target.register.id}`:'');
+  // A list without size or industry targets carries the entry as `register` (withRegister), and its key was lost: 40 of
+  // 119 kept Danish companies had none on 24 Dec 2026. There only an entry that is the company's own makes a key.
+  const registerKey=r=>r?.registerKey||(r?.target?.register?.id?`${r.target.register.registry}:${r.target.register.id}`:'')
+   ||(r?.register?.id&&r.register.ownerConfirmed===true?`${r.register.registry}:${r.register.id}`:'');
   const keptElsewhere=candidate=>{const key=registerKey(candidate);return Boolean(key)&&s.results.some(prior=>prior.domain!==candidate.domain&&registerKey(prior)===key);};
+  // The same across lists. A new list knew the companies of earlier lists by web address only: Denmark test 8 (b65057c5,
+  // 24 Dec 2026) kept Per Aarsleff and Aarsleff Rail once more as aarsleff.dk and aarsleffrail.dk. Only an entry whose
+  // legal name or registered website is the company's own counts: a printed number can be a parent's or a web agency's,
+  // and a sister company has a number of its own. A company brought back from an earlier list on purpose is not asked.
+  const knownRegisters=new Set(s.knownRegisters||[]);
+  const heldByEarlierList=(task,facts)=>!task.reused&&facts?.status==='found'&&facts.ownerConfirmed===true&&Boolean(facts.id)&&knownRegisters.has(`${facts.registry}:${facts.id}`);
   const retain=(result,task)=>{
    if(rejectNamed(task,result))return false;
    if(scoutEnabled&&scoutProductionConflict(criteria,result,[...(task.context||[]),task.page])){
@@ -436,6 +459,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     if(scoutEnabled)scoutObservation(s,task,'kept');
     if(scoutEnabled&&s.scoutFallback&&scoutFallbackSupportsMatch(result))s.scoutFallback.matchesWithRecoveredProof++;
     if(s.searchShares&&task.origin!==undefined)s.searchShares[task.origin]++;
+    if(s.searchYield?.[task.via])s.searchYield[task.via].kept++;
     const kept=s.results.length-(s.run?.baseline||0);
     if(s.run&&[1,5,10].includes(kept))s.run.milestones[kept]=Date.now()-s.run.startedAt;
    }else s.results[index]=entry;
@@ -609,7 +633,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     }
     if(scoutEnabled&&['SCOUT_SOURCE_REFUSED','SCOUT_NO_PAGE'].includes(error.code)){
      if(error.code==='SCOUT_NO_PAGE'&&!s.scoutAudit?.recoveryConsidered&&!s.scoutDeferredRead&&
-        !error.researchTrace?.some(t=>t.httpStatus>=400&&t.httpStatus<500))s.scoutDeferredRead={url,origin:task?.origin,scoutReceiptId:task?.scoutReceiptId};
+        !error.researchTrace?.some(t=>t.httpStatus>=400&&t.httpStatus<500))s.scoutDeferredRead={url,origin:task?.origin,...inherit(task),scoutReceiptId:task?.scoutReceiptId};
      return {data:{url,markdown:''},researchTrace:error.researchTrace};
     }
     throw error;
@@ -998,7 +1022,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      scoutHasMakerReadSignal(criteria,s.scoutFirstQueries,pages.filter(page=>M.domain(page.url)===M.domain(task.url)).map(page=>page.text))&&
      scoutPriorityProofLink(task.url,url,[...(Array.isArray(raw.gaps)?raw.gaps:[]),raw.reason]);
     if(proof)prioritised=true;
-    additions.push({url,origin:task.origin,...(task.scoutReceiptId?{scoutReceiptId:task.scoutReceiptId}:{}),context:pages.slice(-4),depth:(task.depth||0)+1,...(proof&&{scoutPriorityProof:true})});
+    additions.push({url,origin:task.origin,...inherit(task),...(task.scoutReceiptId?{scoutReceiptId:task.scoutReceiptId}:{}),context:pages.slice(-4),depth:(task.depth||0)+1,...(proof&&{scoutPriorityProof:true})});
    }
    s.pending.splice(s.pending.indexOf(task)+1,0,...additions);return additions.length>0;
   };
@@ -1011,7 +1035,10 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    // A Scout run read list pages too (the "largest <industry> companies" searches and the ordinary plan return them)
    // and until 24 Dec 2026 dropped every company they named: list aecb9760 paid for 88 checks of directory pages,
    // several naming 27 to 29 companies, and queued none. The listed companies are read by the ordinary reading rules.
-   if(!profilePolicy||!Array.isArray(raw.listed)||task.listed)return 0;
+   // Only a page one of this list's searches found is read as a list. Denmark test 8 (24 Dec 2026) read the home pages
+   // of portals left over from earlier lists that way, and pages of the companies those had named: 29 sites (Siemens,
+   // Rockwool, a paint maker) were looked up and read, and none was kept.
+   if(!profilePolicy||!Array.isArray(raw.listed)||task.listed||task.secondTry||task.noList)return 0;
    const handed=scoutEnabled?{scoutHandover:true}:{};
    const page=pages.at(-1),own=M.domain(page.url),text=clean(page.text,20000).toLowerCase(),linked=new Map();
    for(const link of [...(page.links||[]),...(page.text.match(/https?:\/\/[^\s<>"\]\)]+/g)||[])]){
@@ -1026,9 +1053,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     if(names.has(key)||s.seen.length+additions.length>=4000)continue;
     names.add(key);
     const site=M.domain(entry?.website),url=linked.get(site);
-    if(!url)additions.push({origin:task.origin,url:task.url,find:{company},listed:true,...handed});
+    if(!url)additions.push({origin:task.origin,...inherit(task),url:task.url,find:{company},listed:true,...handed});
     else if(knownDomains.has(site))knownSkip(url);
-    else if(!sitePages.has(site)&&!s.results.some(r=>r.domain===site)){see(url);additions.push({url,origin:task.origin,listed:true,...handed});}
+    else if(!sitePages.has(site)&&!s.results.some(r=>r.domain===site)){see(url);additions.push({url,origin:task.origin,...inherit(task),listed:true,...handed});}
    }
    s.listedNames=[...names].slice(-2000);
    s.pending.splice(s.pending.indexOf(task)+1,0,...additions);
@@ -1056,7 +1083,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const site=M.domain(url),at=s.pending.indexOf(task);
    if(!url)recordGap({url:task.url,candidate:{company}},'The page lists this company without a link, and a search by its name did not return its own website.','needs_evidence','listed_site_not_found');
    else if(knownDomains.has(site))knownSkip(url);
-   else if(at>=0&&site!==M.domain(task.url)&&!sitePages.has(site)&&s.seen.length<4000&&!s.results.some(r=>r.domain===site)){see(url);s.pending.splice(at+1,0,{url,origin:task.origin,listed:true,...(task.scoutHandover?{scoutHandover:true}:{})});}
+   else if(at>=0&&site!==M.domain(task.url)&&!sitePages.has(site)&&s.seen.length<4000&&!s.results.some(r=>r.domain===site)){see(url);s.pending.splice(at+1,0,{url,origin:task.origin,...inherit(task),listed:true,...(task.scoutHandover?{scoutHandover:true}:{})});}
    drop(task);
   };
   // Lists of the largest companies of each selected industry and market, searched before the plan's first queries. The
@@ -1076,12 +1103,18 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    if(attempts.every(r=>r.status==='failed'))return 'Search providers failed. The list is incomplete and saved matches are retained.';
    return 'The search did not verify enough matching companies. Saved matches are retained.';
   };
-  const plannedQueries=plan=>{
+  // What earlier lists of this workspace asked for the same market and profiles goes out for a town instead of the
+  // whole country (search-places.js): asked again as it was, it returns the sites the map already holds.
+  const placed=queries=>placeQueries(queries,{markets:criteria.markets,asked:[...(s.askedQueries||s.topUp?.asked||[]),...(s.askedQueries?s.queries:[])]});
+  // Whatever step made it (the planner, Scout's own phrases, the lists of an industry's largest companies), a search
+  // that brought nothing new before and got no town here is dropped.
+  const plannedQueries=plan=>{const dry=drySearches();return everyQuery(plan).filter(q=>!dry.has(searchForm(q)));};
+  const everyQuery=plan=>{
    const local=plan[localPlan];
    if(local){
-    const queries=newQueries(plan,[...s.queries,...(s.searchMemory?.none||[])]);
+    const wanted=newQueries(plan,[...s.queries,...(s.searchMemory?.none||[])]),queries=placed(wanted);
     if(queries.length){
-     s.scoutFirstQueries=local.filter(item=>queries.includes(item.query));
+     s.scoutFirstQueries=local.filter(item=>wanted.includes(item.query)).map(item=>({...item,query:queries[wanted.indexOf(item.query)]}));
      s.scoutStandardPending=true;
     }
     // Denmark, seven saved runs (23 Dec 2026): the ordinary route kept the large contractors (NCC, MT Højgaard,
@@ -1097,7 +1130,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const recovery=s.scoutStandardPending===true;
    const seeds=industrySeeds(recovery);
    if(recovery)delete s.scoutStandardPending;
-   const unique=newQueries(plan,[...(recovery?[...s.queries,...seeds]:s.queries),...(s.searchMemory?.none||[])]);
+   const unique=placed(newQueries(plan,[...(recovery?[...s.queries,...seeds]:s.queries),...(s.searchMemory?.none||[])]));
    // Scout's own queries are spent: the ordinary planner's queries run in full while the list is below target
    // (Edgars, 22 Dec 2026: Scout first, the ordinary route steps in when Scout runs dry). Denmark list 7a96f965
    // stopped at 21/30 with $2.57 unspent because this branch kept one query per round and none after recovery.
@@ -1181,7 +1214,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    // The backup reader never tried this page (no credits), so the cause above is the first reader's only: the market
    // map can keep the site's second try for a day when the backup reader is paid for again.
    if((raw?.researchTrace||[]).some(t=>t?.provider==='firecrawl'&&Number(t?.httpStatus)===402))s.reviews.at(-1).backupReader='no_credits';
-   if(retry){see(home);s.pending.push({url:home,origin:task.origin,homeRetry:true,...(task.scoutReceiptId?{scoutReceiptId:task.scoutReceiptId}:{}),...(task.scoutHandover?{scoutHandover:true}:{})});}
+   if(retry){see(home);s.pending.push({url:home,origin:task.origin,...inherit(task),homeRetry:true,...(task.scoutReceiptId?{scoutReceiptId:task.scoutReceiptId}:{}),...(task.scoutHandover?{scoutHandover:true}:{})});}
   };
   const finishTask=(task,reason,status,check,answer,raw)=>{if(reason)recordGap(task,reason,status,check,answer,raw);s.checked++;drop(task);s.reason=`${s.results.length} of ${criteria.count} companies matched`;};
   const rejectNamed=(task,candidate)=>{
@@ -1323,13 +1356,15 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      else if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence',silent?'register_unavailable':'register_industry_unknown');
      else if(outcome.excluded)finishTask(task,outcome.reason,'rejected');
      else if(keptElsewhere(outcome.candidate))finishTask(task,'The register names a company this list already holds.','resolved','same_register_entry');
+     else if(heldByEarlierList(task,facts)){knownSkip(task.url);finishTask(task,'The register names a company an earlier list already holds under another web address.','resolved','known_register_entry');}
      else{task.candidate=withRegister(outcome.candidate,facts);task.registerChecked=true;}
     }else if(task.candidate&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
      await checkProjectFacts(task,pages,(kind,target,fn)=>laneOperation(lane,kind,target,fn));
     }else if(task.candidate){
-     const review=await laneAsk(lane,{stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profileReview+(task.eventRecheck?correction:'')+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:'')},task);
-     const result=M.reviewResult(task.candidate,review,criteria);
+     const review=await laneAsk(lane,{stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profileReview+(task.eventRecheck?correction:'')+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:'')+(task.candidate.industryOpen?industryReview:'')},task);
+     const settled=M.settleIndustry(task.candidate,review,criteria,pages),result=M.reviewResult(settled.candidate,review,criteria);
      if(retryEventGrade(task,review,result)){save();return;}
+     if(result&&settled.gap){finishTask(task,settled.gap.reason,'needs_evidence',settled.gap.check);save();return;}
      if(result&&criteria.minimumScore&&result.score<criteria.minimumScore){
       finishTask(task,belowMinimum(result,review,criteria.minimumScore),'rejected');
       save();return;
@@ -1432,7 +1467,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       return searchPlanned(run,q,signal,receipt);
      });
      searched=true;
-     queueHits(rows,index<s.searchShares?.length?index:undefined,recoveryFirst);
+     queueHits(rows,index<s.searchShares?.length?index:undefined,recoveryFirst,q);
      s.phase='researching';await checkpoint();
     }catch(e){
      // The query is added to the end of the queries for a later try; the planned queries stay where they are (other
@@ -1454,12 +1489,12 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     const maxRounds=Math.max(10,Math.ceil(criteria.count/5));
     if((!criteria.runToTarget&&s.round>=maxRounds)||s.noProgressRounds>=3||s.seen.length>=4000){drained={end:'incomplete',code:'search_exhausted',phase:'exhausted',reason:'The search ran out of useful new queries below the target. Saved matches passed their checks; no weaker matches were added to fill the list.'};return;}
     try{
-     const prompt={stage:'plan',criteria:modelCriteria(criteria),previousQueries:topping?[...s.queries,...(s.topUp.asked||[])]:s.queries,...searchMemory(s),alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,claimed,...review})=>review),round:s.round,instructions:profilePlanning+targetPlanning(criteria)+learnedPlanning(s)};
+     const prompt={stage:'plan',criteria:modelCriteria(criteria),previousQueries:topping?[...s.queries,...(s.askedQueries||s.topUp.asked||[])]:s.queries,...searchMemory(s),alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,claimed,...review})=>review),round:s.round,instructions:profilePlanning+targetPlanning(criteria)+learnedPlanning(s)};
      const plan=await laneOperation(me,'analysis','search plan',(signal,receipt)=>ask(prompt,signal,receipt,true)).catch(recoverInitialPlan);
      let queries=plannedQueries(plan);
      if(topping){
       // What an earlier list already asked goes last: it gives the sites the map holds.
-      const asked=new Set((s.topUp.asked||[]).map(q=>clean(q,200).toLowerCase())),old=q=>asked.has(clean(q,200).toLowerCase());
+      const asked=new Set((s.askedQueries||s.topUp.asked||[]).map(q=>clean(q,200).toLowerCase())),old=q=>asked.has(clean(q,200).toLowerCase());
       queries=[...queries.filter(q=>!old(q)),...queries.filter(old)];
       if(!queries.length){s.topUp.left=0;await checkpoint();return;}
      }
@@ -1597,13 +1632,15 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
        else if(outcome.pending)finishTask(task,outcome.reason,'needs_evidence',silent?'register_unavailable':'register_industry_unknown');
        else if(outcome.excluded)finishTask(task,outcome.reason,'rejected');
        else if(keptElsewhere(outcome.candidate))finishTask(task,'The register names a company this list already holds.','resolved','same_register_entry');
+       else if(heldByEarlierList(task,facts)){knownSkip(task.url);finishTask(task,'The register names a company an earlier list already holds under another web address.','resolved','known_register_entry');}
        else{task.candidate=withRegister(outcome.candidate,facts);task.registerChecked=true;s.reason='Reviewing source evidence before counting a match';}
       }else if(task.candidate&&strict&&criteria.profile?.projectFactRules?.length&&!task.businessChecked){
        await checkProjectFacts(task,pages,operation);
       }else if(task.candidate&&strict){
-       const review=await generate({stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profilePolicy?profileReview+(task.eventRecheck?correction:'')+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:''):reviewInstructions+tradeInstructions});
-       const result=M.reviewResult(task.candidate,review,criteria);
+       const review=await generate({stage:'review',criteria:modelCriteria(criteria),pages,candidate:modelCandidate(task.candidate),instructions:profilePolicy?profileReview+(task.eventRecheck?correction:'')+registerInstructions+(task.candidate.revenueEvidence?financialReview:'')+(task.candidate.headcountEvidence?headcountReview:'')+(task.candidate.industryOpen?industryReview:''):reviewInstructions+tradeInstructions});
+       const settled=M.settleIndustry(task.candidate,review,criteria,pages),result=M.reviewResult(settled.candidate,review,criteria);
        if(retryEventGrade(task,review,result)){await checkpoint();continue;}
+       if(result&&settled.gap){finishTask(task,settled.gap.reason,'needs_evidence',settled.gap.check);await checkpoint();continue;}
        if(result&&criteria.minimumScore&&result.score<criteria.minimumScore){
         finishTask(task,belowMinimum(result,review,criteria.minimumScore),'rejected');
         await checkpoint();continue;
@@ -1635,7 +1672,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     }else if(s.queryIndex<s.queries.length){
      if(shortSearchWindow())break;
      const q=s.queries[s.queryIndex],rows=await operation('search',q,(signal,receipt)=>searchPlanned(search,q,signal,receipt));
-     queueHits(rows,s.queryIndex<s.searchShares?.length?s.queryIndex:undefined,recoveryFirst);
+     queueHits(rows,s.queryIndex<s.searchShares?.length?s.queryIndex:undefined,recoveryFirst,q);
      if(recoveryFirst)delete s.scoutRecoveryQueryIndex;
      s.queryIndex++;s.phase='researching';s.reason='Reading discovered sources';await checkpoint();
     }else{

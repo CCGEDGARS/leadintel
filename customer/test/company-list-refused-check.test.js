@@ -68,3 +68,26 @@ test('a true quote attached to the wrong page of the same site counts on the pag
  assert.equal(check({identity:{url:'https://eksempel-industries.example/om-os',quote:'A fabricator has its works in Hobro, Denmark.'}}),'identity_page_not_read');
  assert.equal(check({location:{market:'Denmark',label:'Hobro',url:'https://other.example/x',quote:'DK-9500 Hobro'}}),'location_page_not_read');
 });
+
+// Denmark test 8 (24 Dec 2026) kept a company on its own postal address as the proof that it fits. Names are invented.
+test('a postal address or a phone number is no proof of what a company does',()=>{
+ const text='Eksempel Industries A/S ⋅ Tolderlundsvej 106 ⋅ 5000 Odense C\nTlf. +45 66 12 34 56 | CVR-nr. 12 34 56 78 | info@eksempel-industries.example\nVærkstedsvej 5 9500 Hobro\nFremstilling\nHovedentreprenør\n– Stålkonstruktioner, 5000 Odense C\nByggeri siden 1987\nVi har 120 medarbejdere, 9500 Hobro\n'+sentence;
+ const pages=[{...page,text}],fit=quote=>({commercialFit:{status:'supported',url,quote,reason:'Steel.'}});
+ const contacts=['Eksempel Industries A/S ⋅ Tolderlundsvej 106 ⋅ 5000 Odense C','Tlf. +45 66 12 34 56 | CVR-nr. 12 34 56 78 | info@eksempel-industries.example','Værkstedsvej 5 9500 Hobro'];
+ for(const quote of contacts){
+  const kept=M.assess(answer(fit(quote)),config(),pages,now);
+  assert.equal(kept?.commercialFit.quote,sentence,'the activity quoted in the same answer is the proof: '+quote);
+  const profileMatches=[{profileId:'icp-core',url,quote,strength:85,reason:'Steel.'}];
+  assert.equal(check({...fit(quote),profileMatches},pages),'commercial_contact_only',quote);
+  assert.equal(check({profileMatches},pages),'profile_contact_only',quote);
+ }
+ for(const quote of ['Hovedentreprenør','– Stålkonstruktioner, 5000 Odense C','Byggeri siden 1987','Vi har 120 medarbejdere, 9500 Hobro'])
+  assert.equal(M.assess(answer(fit(quote)),config(),pages,now)?.commercialFit.quote,quote.replace(/\s+/g,' '),'a quote that says anything else stays: '+quote);
+});
+
+test('the same holds for a company that is no producer',()=>{
+ const site='https://eksempel-advokater.example/',about='Eksempel Advokater rådgiver virksomheder om entrepriseret i Danmark.';
+ const pages=[{url:site,text:'Eksempel Advokater\nBredgade 12, 1260 København K\n'+about,readAt:page.readAt}],at={url:site,quote:about};
+ const raw=answer({company:'Eksempel Advokater',website:site,identity:at,location:{market:'Denmark',label:'Danmark',...at},commercialFit:{status:'supported',url:site,quote:'Bredgade 12, 1260 København K',reason:'Law firm.'},profileMatches:[{profileId:'icp-core',...at,strength:85,reason:'Law firm.'}]});
+ assert.equal(M.assess(raw,config(),pages,now)?.commercialFit.quote,about);
+});
