@@ -1,6 +1,7 @@
 // The market map: one row per company site per workspace and country, built from what company lists
 // already saw, graded and refused. A list is a view of one run; the map is what the workspace knows.
 // Workspace data only: a row is written under the workspace that ran the list and read only by it.
+import {marketNames} from './search-places.js';
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v);
 const parse=(v,f={})=>{try{return JSON.parse(v);}catch{return f;}};
 const host=value=>{try{return new URL(/^https?:\/\//i.test(String(value))?String(value):'https://'+value).hostname.replace(/^www\./,'').toLowerCase();}catch{return '';}};
@@ -259,6 +260,25 @@ const restFrom=now=>new Date(new Date(now).getTime()-REST_DAYS*864e5).toISOStrin
 // (1) companies refused over the proof or an unread page, (2) sites a search found that no list ever read, because
 // the list was full first. A company handed out here and refused again is not handed out, or read, for 30 days
 // (see restingRefusals). One that was handed out but never reached stays in line for the next list.
+// The words the companies already kept have in their names ("stål", "maskinfabrik"; for a law firm "advokat"), as an
+// address writes them. Measured 24 Dec 2026 on the two Danish lists of that day (30 kept for $2.66, then 17 for $3.37):
+// 49 sites refused as "no company named" were read a second time and one became a company; the rest were job boards,
+// portals, lead databases and town councils. 275 such sites were still waiting and would have filled the next list.
+// Among them the addresses that carry such a word are the real companies (rgstaalbyg, kssmedeogmontage). The words come
+// from the workspace's own kept companies, so nothing here is tied to a trade.
+const COMMON_WORDS=new Set(['group','gruppen','gruppe','holding','company','nordic','nordisk','scandinavia','skandinavien','international','solutions','partner','partners','service','services']);
+const spellings=text=>{const low=String(text||'').toLowerCase().normalize('NFC').replace(/å/g,'aa').replace(/æ/g,'ae').replace(/ß/g,'ss');
+ return [...new Set([low.replace(/[øö]/g,'oe').replace(/ä/g,'ae').replace(/ü/g,'ue'),low.replace(/[øö]/g,'o').replace(/ä/g,'a').replace(/ü/g,'u')])];};
+export function companyWords(names,market){
+ const own=new Set(marketNames(market).flatMap(spellings)),joined=[],tokens=new Set();
+ for(const name of new Set(names))for(const text of spellings(name)){
+  const parts=text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);joined.push([name,parts.join('')]);
+  for(const part of parts)if(part.length>=4&&/^\p{L}+$/u.test(part)&&!own.has(part)&&!COMMON_WORDS.has(part))for(let end=Math.min(6,part.length);end<=part.length;end++)tokens.add(part.slice(0,end));
+ }
+ // A stem counts too: advokater, advokatfirma and advokatkontor share one.
+ const shared=[...tokens].filter(word=>new Set(joined.filter(([,text])=>text.includes(word)).map(([name])=>name)).size>=3);
+ return shared.filter(word=>!shared.some(other=>other!==word&&word.includes(other)));
+}
 export async function retryCandidates(env,workspaceId,criteria,{limit=100,ownSite=()=>true,now=new Date().toISOString()}={}){
  try{
   const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean);
@@ -274,7 +294,11 @@ export async function retryCandidates(env,workspaceId,criteria,{limit=100,ownSit
   const tld=countryDomain(markets[0]);
   const key=r=>{const row=parse(r.row_json);return {r,named:r.state==='refused'&&row.company?0:1,k:[r.domain.split('.').length>2?1:0,tld&&r.domain.endsWith('.'+tld)?0:1,String(row.at||'')]};};
   const order=(x,y)=>x.k[0]-y.k[0]||x.k[1]-y.k[1]||(x.k[2]<y.k[2]?1:x.k[2]>y.k[2]?-1:0)||(x.r.domain<y.r.domain?-1:1);
-  const all=(found.results||[]).map(key),named=all.filter(x=>!x.named).sort(order);
+  const kept=await sql(env,`SELECT json_extract(row_json,'$.company') company FROM company_market_map WHERE workspace_id=? AND market=? AND state='graded' ORDER BY domain LIMIT 2000`,workspaceId,markets[0]).all();
+  const words=companyWords((kept.results||[]).map(r=>r.company).filter(Boolean),markets[0]);
+  // Until enough companies are kept to show such words, every refused site has its second try as before.
+  const worth=r=>{const row=parse(r.row_json);return !words.length||r.state!=='refused'||Boolean(row.company)||row.check!=='company_or_website_missing'||words.some(word=>r.domain.replace(/-/g,'').includes(word));};
+  const all=(found.results||[]).filter(worth).map(key),named=all.filter(x=>!x.named).sort(order);
   const unread=all.filter(x=>x.r.state==='seen').sort(order),unnamed=all.filter(x=>x.named&&x.r.state==='refused').sort(order),turns=[];
   for(let i=0;i<Math.max(unread.length,unnamed.length);i++){if(unread[i])turns.push(unread[i]);if(unnamed[i])turns.push(unnamed[i]);}
   const chosen=[];

@@ -37,6 +37,9 @@ export function marketsNamed(query,markets=[]){
  const text=phrase(query);
  return markets.filter(market=>market&&[market,...(MARKETS.get(market)||[]).flat()].some(name=>holds(text,name)));
 }
+export const marketNames=market=>{const name=[...MARKETS.keys()].find(key=>key.toLowerCase()===String(market||'').trim().toLowerCase());return [String(market||''),...(name?MARKETS.get(name)[0]:[])];};
+// The same words in another order are the same search.
+export const searchForm=query=>words(query).sort().join(' ');
 
 export function placeQueries(queries,{markets=[],asked=[]}={}){
  const earlier=asked.map(phrase),sent=new Set();
