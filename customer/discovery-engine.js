@@ -2170,12 +2170,49 @@
     const x=foldName(a).split(/\s+/),y=foldName(b).split(/\s+/);
     if(x.length<2||y.length<2||x[0]!==y[0]||x.at(-1)!==y.at(-1))return false;
     const [short,long]=x.length<=y.length?[x,y]:[y,x];
-    return short.every(part=>long.includes(part));
+    // "Allan K. Berg" and "Allan Kjær Berg" too: a printed initial stands for the middle name it starts.
+    const initial=(part,names)=>/^\p{L}\.?$/u.test(part)&&names.slice(1,-1).some(full=>full.startsWith(part[0]));
+    return short.every(part=>long.includes(part)||initial(part,long)||long.slice(1,-1).some(full=>initial(full,[' ',part,' '])));
   }
   function matchesSurnameMask(name,mask){
     if(!mask)return true;
     const surname=clean(name).toLowerCase().split(/\s+/).at(-1),[start,end]=mask.split(/\*+/);
     return surname.length>start.length+end.length&&surname.startsWith(start)&&surname.endsWith(end);
+  }
+  // A company page can print names with contact details and no job titles. The directory supplied the role, first
+  // name and surname letter; the page supplies the full name. Counts only a card with its own work address or phone
+  // number, and never one that prints any other line: that line is a job title or a note the title gate must read.
+  function untitledCardMatches(rows,person,candidate){
+    const first=foldName(clean(person.firstName||person.name).split(/\s+/)[0]),mask=surnameMask(person.surnameMask);
+    const initial=/^\p{L}$/u.test(person.surnameInitial||'')?person.surnameInitial:'';
+    if(!first||!mask&&!initial||!targetEmployerMatches(person.organization,candidate))return [];
+    const site=companyIdentityDomain(candidate.domain),matches=[];
+    const nameOf=line=>{const name=clean(line.replace(/^#{1,6}\s+/,'').replace(/[*_]{2,}/g,''));return /^[\p{L} .'’-]+$/u.test(name)&&hasFullBuyerName(name)?name:'';};
+    for(const row of rows){
+      const url=normalizeUrl(row.url||row.metadata?.sourceURL);
+      if(!url||row.sourceRead!==true||companyIdentityDomain(url)!==site)continue;
+      const lines=String(row.markdown||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+      // A company can mail from a shorter domain than its website. That domain counts only when every address on the
+      // page uses it and at least three do; one partner or freemail address does not make a house domain.
+      const mailDomains=[...new Set(String(row.markdown||'').match(/[\w.+-]+@[\w.-]+\w/g)||[])].map(value=>companyIdentityDomain(value.split('@')[1]));
+      const house=mailDomains.length>2&&new Set(mailDomains).size===1?mailDomains[0]:site;
+      lines.forEach((line,index)=>{
+        const name=nameOf(line);
+        if(!name||foldName(name).split(/\s+/)[0]!==first||!matchesSurnameMask(name,mask)||!matchesSurnameInitial(name,initial))return;
+        let contact=false;
+        for(const next of lines.slice(index+1,index+7)){
+          if(/^#{1,6}\s/.test(next)||nameOf(next))break;
+          const text=clean(next.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/^[-*•]\s+/,''));
+          if(!text)continue;
+          const label=text.replace(/[\w.+-]+@[\w.-]+|\+?\d[\d\s().\/-]{5,}\d/g,'').replace(/[\s:.|·,-]+/g,'');
+          const address=(text.match(/[\w.+-]+@([\w.-]+\w)/)||[])[1];
+          if(!/^(?:e?mail|e-?post|t|m|e|tlf|tel|telefon|telefonnr|phone|mobil|mobile|mob|direkte|direct)?$/iu.test(label)||address&&![site,house].includes(companyIdentityDomain(address)))return;
+          if(address||/\d{2}.*\d{2}.*\d{2}/.test(text))contact=true;
+        }
+        if(contact)matches.push({...person,name,publicName:name,publicNameUrl:url});
+      });
+    }
+    return matches;
   }
   // The directory supplies the role. The employer's public roster supplies the full
   // name. Require the roster's own website field and a current employee section.
@@ -2713,10 +2750,17 @@
           official.push({url,title:detail.publicName+' | '+actualRole+' | '+candidate.company,description:nearby});
         }
         const trace=tracePublicBuyers([...rows,...official],candidate.company,{...profile,decisionMakers:role});
-        const possible=[...rosterMatches(rows,person,candidate),...trace.people].filter(item=>foldName(clean(item.name).split(/\s+/)[0])===foldName(first)&&matchesSurnameMask(item.name,surnameMask(person.surnameMask))&&matchesSurnameInitial(item.name,/^\p{L}$/u.test(person.surnameInitial||'')?person.surnameInitial.toLowerCase():''));
+        const untitled=new Set(untitledCardMatches(rows,person,candidate));
+        const fitting=[...rosterMatches(rows,person,candidate),...untitled,...trace.people].filter(item=>foldName(clean(item.name).split(/\s+/)[0])===foldName(first)&&matchesSurnameMask(item.name,surnameMask(person.surnameMask))&&matchesSurnameInitial(item.name,/^\p{L}$/u.test(person.surnameInitial||'')?person.surnameInitial.toLowerCase():''));
+        // Several profiles can fit one letter. The company's own staff page decides when it prints exactly one fitting
+        // name and one of the profiles with the job title carries that same name.
+        const staffNames=fitting.filter(item=>untitled.has(item)).map(item=>clean(item.name)),staffName=staffNames[0];
+        const onStaff=staffName&&staffNames.every(name=>sameNameVariant(name,staffName))?fitting.filter(item=>sameNameVariant(clean(item.name),staffName)):[];
+        const possible=onStaff.some(item=>!untitled.has(item))?onStaff:fitting;
         // One person printed with and without a middle name counts once; the company's own page is kept first.
         const matches=new Map(),ownSite=item=>companyIdentityDomain(normalizeUrl(item.publicNameUrl))===companyIdentityDomain(candidate.domain);
-        const sourceRank=item=>ownSite(item)?2:normalizeLinkedInUrl(item.publicNameUrl)?1:0;
+        // A source that prints the job title goes before a card without one.
+        const sourceRank=item=>untitled.has(item)?-1:ownSite(item)?2:normalizeLinkedInUrl(item.publicNameUrl)?1:0;
         for(const item of [...possible].sort((a,b)=>sourceRank(b)-sourceRank(a))){
           const key=clean(item.name).toLowerCase(),known=[...matches.keys()].find(name=>sameNameVariant(name,key));
           if(!known)matches.set(key,item);
