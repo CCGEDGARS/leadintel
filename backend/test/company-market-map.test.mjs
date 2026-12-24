@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
-import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,marketMapSummary,retryWorthy,proofParts,recheckProof,marketMapPage,retryCandidates} from '../src/company-market-map.js';
+import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,marketMapSummary,retryWorthy,proofParts,recheckProof,marketMapPage,retryCandidates,countryDomain} from '../src/company-market-map.js';
 import app from '../src/app.js';
 import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 
@@ -215,6 +215,7 @@ test('a new list first gives refused companies one second try: proof and page re
    {url:'https://wrong-kind.example/',company:'Wrong ApS',status:'needs_evidence',check:'commercial_not_supported',at:at(3)},
    {url:'https://portal.example/list',status:'needs_evidence',check:'company_or_website_missing',at:at(4)}]}));
  const ownSite=url=>!/portal/.test(url);
+ assert.deepEqual(['Denmark','germany','United Kingdom','Atlantis'].map(countryDomain),['dk','de','uk','']);
  assert.deepEqual(await retryCandidates(f.env,workspaceId,{markets:['Sweden']},{ownSite}),[],'another country has none');
  assert.deepEqual(await retryCandidates(f.env,workspaceId,{markets:['Denmark','Sweden']},{ownSite}),[],'a list for several countries takes none');
  assert.deepEqual(await retryCandidates(f.env,workspaceId,criteria,{ownSite}),['https://named.example/','https://nameless.example/'],
