@@ -331,8 +331,12 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // domains saved by older lists are ignored, so at worst a page is read once more.
   const knownListPages=new Set((s.knownListPages||[]).filter(key=>/^https?:\/\//i.test(key)).map(sourceKey).filter(Boolean)),reuseNoted=new Set((s.reviews||[]).filter(r=>r.check==='reused_list_page').map(r=>sourceKey(r.url)));
   // Companies an earlier list of this workspace already holds are left out unread (see priorListKnowledge).
-  const knownDomains=new Set(s.knownDomains||[]),knownNoted=new Set(s.knownSkipped||[]);
-  const knownSkip=url=>{const d=M.domain(url);if(knownNoted.has(d))return;knownNoted.add(d);s.knownSkipped=[...knownNoted].slice(0,2000);};
+  // So are companies that had a second try and were refused again within the last 30 days (company-market-map.js
+  // restingRefusals). Both are skipped by the same checks and counted apart, so the list can say which was which.
+  const resting=new Set(s.restingDomains||[]),knownDomains=new Set([...(s.knownDomains||[]),...resting]),knownNoted=new Set(s.knownSkipped||[]),restingNoted=new Set(s.restingSkipped||[]);
+  const knownSkip=url=>{const d=M.domain(url);
+   if(resting.has(d)){if(!restingNoted.has(d)){restingNoted.add(d);s.restingSkipped=[...restingNoted].slice(0,2000);}return;}
+   if(knownNoted.has(d))return;knownNoted.add(d);s.knownSkipped=[...knownNoted].slice(0,2000);};
   const reusedSkip=url=>{
    const key=sourceKey(url);
    if(!key||!knownListPages.has(key))return false;

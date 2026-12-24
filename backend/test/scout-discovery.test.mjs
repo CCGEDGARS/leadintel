@@ -67,6 +67,9 @@ test('Restricted or intermediary URLs never become publisher proof',()=>{
   'https://x.com/1','http://maker.example/','https://maker.example/login','https://127.0.0.1/x','https://a:b@maker.example/',
   'https://maker.example/p?token=a','https://a.example:8080/'])assert.equal(scoutPublisher(blocked),false,blocked);
  assert.equal(scoutPublisher(direct),true);
+ // A company whose address starts with a digit is a company site, not an IP address (5e-byg.dk, Denmark, 24 Dec 2026).
+ for(const digit of ['https://5e-byg.dk/','https://3xn.example/om'])assert.equal(scoutPublisher(digit),true,digit);
+ assert.equal(scoutPublisher('https://192.168.1.10/'),false);
 });
 test('A successful discovery costs one web call and the reported tokens. No implicit follow-up.',async t=>{
  const {search,calls,state}=await fixture(t);

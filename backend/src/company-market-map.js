@@ -52,7 +52,7 @@ const restore=r=>({...parse(r.row_json),domain:r.domain,market:r.market,state:r.
 
 // Writes one list's rows into the workspace's map. Never throws: the map is a by-product, and a full store or a
 // missing table must not fail the list that was just finished. Returns how many rows changed.
-export async function recordMarketMap(env,workspaceId,listId,criteria,state){
+export async function recordMarketMap(env,workspaceId,listId,criteria,state,{history=false}={}){
  try{
   const rows=marketMapRows(listId,criteria,state);if(!workspaceId||!rows.length)return 0;
   const market=rows[0].market,known=new Map();
@@ -70,7 +70,11 @@ export async function recordMarketMap(env,workspaceId,listId,criteria,state){
    // The free re-read of a kept company's proof stays with it when a list repeats the keep.
    const recheck=old?.recheck&&old.state==='graded'&&row.state==='graded'?{recheck:old.recheck}:{};
    // A refused company that was given its second try keeps the mark, so no later list tries it a third time.
-   const retried=old?.retried&&row.state==='refused'?{retried:old.retried}:{};
+   // A company that a later list found by itself and refused again has had its second try too: the earlier refusal
+   // is the first. Not while the map is filled from old lists: those refusals came from older readers and checks,
+   // and the companies behind them are still owed their second try.
+   const again=!history&&old?.state==='refused'&&row.state==='refused'&&old.listId&&row.listId&&old.listId!==row.listId&&String(row.at||'')>String(old.at||'')&&old.at;
+   const retried=row.state!=='refused'?{}:old?.retried?{retried:old.retried}:again?{retried:old.at}:{};
    writes.push([workspaceId,market,row.domain,row.state,row.score??null,stored({...row,...recheck,...retried,first})]);
   }
   for(let i=0;i<writes.length;i+=16){
@@ -96,7 +100,7 @@ export async function backfillMarketMap(env,workspaceId,{page=4,limit=60}={}){
   for(let offset=0;offset<limit;offset+=page){
    const batch=await sql(env,'SELECT id,input_json,state_json FROM company_lists WHERE workspace_id=? ORDER BY created_at ASC,id ASC LIMIT ? OFFSET ?',workspaceId,page,offset).all();
    const found=batch.results||[];
-   for(const r of found){lists++;rows+=await recordMarketMap(env,workspaceId,r.id,parse(r.input_json),parse(r.state_json));}
+   for(const r of found){lists++;rows+=await recordMarketMap(env,workspaceId,r.id,parse(r.input_json),parse(r.state_json),{history:true});}
    if(found.length<page)break;
   }
   await sql(env,"UPDATE company_market_map SET row_json=json_set(row_json,'$.v',2) WHERE rowid=(SELECT rowid FROM company_market_map WHERE workspace_id=? ORDER BY domain LIMIT 1)",workspaceId).run();
@@ -193,27 +197,53 @@ export function countryDomain(market){
  }catch{}
  return '';
 }
+// How long a company that was refused again on its second try is left alone. After that the readers and checks have
+// usually changed, so it may be tried once more.
+const REST_DAYS=30;
+const restFrom=now=>new Date(new Date(now).getTime()-REST_DAYS*864e5).toISOString();
+// What a new list reads before it searches, from what earlier lists of the workspace already paid to find:
+// (1) companies refused over the proof or an unread page, (2) sites a search found that no list ever read, because
+// the list was full first. A company handed out here and refused again is not handed out, or read, for 30 days
+// (see restingRefusals). One that was handed out but never reached stays in line for the next list.
 export async function retryCandidates(env,workspaceId,criteria,{limit=100,ownSite=()=>true,now=new Date().toISOString()}={}){
  try{
   const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean);
   if(!workspaceId||markets.length!==1||!(limit>0))return [];
-  const found=await sql(env,`SELECT domain,row_json FROM company_market_map WHERE workspace_id=? AND market=? AND state='refused' AND json_extract(row_json,'$.retry')=1 AND json_extract(row_json,'$.retried') IS NULL
-   ORDER BY domain LIMIT 1000`,workspaceId,markets[0]).all();
-  // Order, measured on the 416 Danish rows: 54 named a company; of the rest about half were portals, job boards and
-  // news pages. A company named in its refusal goes first. Then a plain address before a sub-address (job., karriere.,
-  // career. hosts are seldom a company's own pages), the country's own domain ending before others, then the newest.
+  const found=await sql(env,`SELECT domain,state,row_json FROM company_market_map WHERE workspace_id=? AND market=? AND (state='seen' OR (state='refused' AND json_extract(row_json,'$.retry')=1
+    AND (json_extract(row_json,'$.retried') IS NULL OR coalesce(json_extract(row_json,'$.at'),'')<=json_extract(row_json,'$.retried') OR coalesce(json_extract(row_json,'$.at'),'')<?)))
+   ORDER BY domain LIMIT 1500`,workspaceId,markets[0],restFrom(now)).all();
+  // Order, measured on the Danish map (24 Dec 2026): of 416 refused rows 54 named a company; the rest and the 99
+  // never-read sites are a mix of real companies and portals, job boards and news pages. A company named in its
+  // refusal goes first. Then never-read sites and unnamed refusals take turns, each with a plain address before a
+  // sub-address (job., karriere., career. hosts are seldom a company's own pages), the country's own domain ending
+  // before others, then the newest.
   const tld=countryDomain(markets[0]);
-  const rank=r=>{const row=parse(r.row_json);return [row.company?0:1,r.domain.split('.').length>2?1:0,tld&&r.domain.endsWith('.'+tld)?0:1,String(row.at||'')];};
-  const ordered=(found.results||[]).map(r=>({r,k:rank(r)})).sort((x,y)=>x.k[0]-y.k[0]||x.k[1]-y.k[1]||x.k[2]-y.k[2]||(x.k[3]<y.k[3]?1:x.k[3]>y.k[3]?-1:0)||(x.r.domain<y.r.domain?-1:1));
+  const key=r=>{const row=parse(r.row_json);return {r,named:r.state==='refused'&&row.company?0:1,k:[r.domain.split('.').length>2?1:0,tld&&r.domain.endsWith('.'+tld)?0:1,String(row.at||'')]};};
+  const order=(x,y)=>x.k[0]-y.k[0]||x.k[1]-y.k[1]||(x.k[2]<y.k[2]?1:x.k[2]>y.k[2]?-1:0)||(x.r.domain<y.r.domain?-1:1);
+  const all=(found.results||[]).map(key),named=all.filter(x=>!x.named).sort(order);
+  const unread=all.filter(x=>x.r.state==='seen').sort(order),unnamed=all.filter(x=>x.named&&x.r.state==='refused').sort(order),turns=[];
+  for(let i=0;i<Math.max(unread.length,unnamed.length);i++){if(unread[i])turns.push(unread[i]);if(unnamed[i])turns.push(unnamed[i]);}
   const chosen=[];
-  for(const {r} of ordered){
+  for(const {r} of [...named,...turns]){
    const url='https://'+r.domain+'/';
-   if(chosen.length<limit&&host(url)===r.domain&&ownSite(url))chosen.push({domain:r.domain,url});
+   if(chosen.length<limit&&host(url)===r.domain&&ownSite(url))chosen.push({domain:r.domain,url,refused:r.state==='refused'});
   }
-  for(let i=0;i<chosen.length;i+=40){
-   const part=chosen.slice(i,i+40).map(c=>c.domain);
+  const marked=chosen.filter(c=>c.refused);
+  for(let i=0;i<marked.length;i+=40){
+   const part=marked.slice(i,i+40).map(c=>c.domain);
    await sql(env,`UPDATE company_market_map SET row_json=json_set(row_json,'$.retried',?) WHERE workspace_id=? AND market=? AND domain IN (${part.map(()=>'?').join(',')})`,now,workspaceId,markets[0],...part).run();
   }
   return chosen.map(c=>c.url);
+ }catch{return [];}
+}
+// Companies that had their second try and were refused again since: a new list does not read them for 30 days.
+// On 24 Dec 2026 a paid Danish list spent 85 of its 149 checks on 32 sites that earlier lists had already refused.
+export async function restingRefusals(env,workspaceId,criteria,{now=new Date().toISOString()}={}){
+ try{
+  const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean);
+  if(!workspaceId||markets.length!==1)return [];
+  const found=await sql(env,`SELECT domain FROM company_market_map WHERE workspace_id=? AND market=? AND state='refused' AND json_extract(row_json,'$.retried') IS NOT NULL
+    AND coalesce(json_extract(row_json,'$.at'),'')>json_extract(row_json,'$.retried') AND coalesce(json_extract(row_json,'$.at'),'')>=? ORDER BY domain LIMIT 2000`,workspaceId,markets[0],restFrom(now)).all();
+  return (found.results||[]).map(r=>r.domain);
  }catch{return [];}
 }

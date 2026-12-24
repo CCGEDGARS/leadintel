@@ -220,7 +220,7 @@ export function scoutPublisher(value){
  let u;
  try{u=new URL(value);}catch{return false;}
  if(u.protocol!=='https:'||u.port||u.username||u.password||!u.hostname.includes('.')||
-    /^(?:[\d.]+|\[)|(?:^|\.)(?:local|localhost|internal|lan)$/i.test(u.hostname))return false;
+    /^(?:[\d.]+$|\[)|(?:^|\.)(?:local|localhost|internal|lan)$/i.test(u.hostname))return false;
  if(u.hostname.endsWith('.')||/^(?:admin|auth|login|private|sso|intranet|accounts?)\./i.test(u.hostname))return false;
  let path;
  try{path=decodeURIComponent(u.pathname);}catch{return false;}
