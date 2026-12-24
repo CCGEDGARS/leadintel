@@ -4,7 +4,7 @@ What broke, why, and how it was fixed. Newest first. Started 6 December 2026; ol
 
 ## 2026-12-24 — Company lists: searches for the largest companies brought data sellers
 
-The four "largest … companies in Germany" searches of a list are written in English. For Germany they returned Statista, LeadIQ, Prospeo, companydata and similar sites, and the list then read those sites' contact and about pages as well. The same question in German returns the ranking of the trade association, trade papers and Wikipedia, which name the companies. Industries whose local wording was tried and brought better pages now use it (`backend/src/list-size-searches.js`); the rest keep the English one. And a site whose first page names no company, also after the second question, gets no further reads: 136 such reads in the lists of 22 to 24 December kept nothing.
+The four "largest … companies in Germany" searches of a list are written in English. For Germany they returned Statista, LeadIQ, Prospeo, companydata and similar sites, and the list then read those sites' contact and about pages as well. The same question in German returns the ranking of the trade association, trade papers and Wikipedia, which name the companies. Industries whose local wording was tried and brought better pages now use it (`backend/src/list-size-searches.js`); the rest keep the English one.
 
 Rule: a search for a country's pages is written in the country's words, and a new wording is compared with the old one on the same index before it ships.
 

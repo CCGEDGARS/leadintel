@@ -1237,11 +1237,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const refusedAssessment=(task,raw,pages,check)=>{
    const list=check==='company_or_website_missing'&&raw.excluded!==true?queueListed(task,raw,pages):0;
    if(list){finishTask(task,'This page lists companies; '+list.queued+' of the '+list.named+' it names are queued for their own check.','resolved','listed_companies');return;}
-   // A site whose first page named no company, also when asked a second time with its owner's name, gets no further
-   // reads. The lists of 22 to 24 Dec 2026 read 136 more pages on 237 such sites (job boards, data sellers, portals:
-   // their contact and about pages too) and kept none of them.
-   const nameless=profilePolicy&&check==='company_or_website_missing'&&!task.depth&&!task.candidate&&!clean(raw?.company,180);
-   if(raw.excluded!==true&&!nameless)followup(task,raw,pages);
+   if(raw.excluded!==true)followup(task,raw,pages);
    // The lead pool estimate counts checked companies: name the assessed company so a rejection here is not
    // mistaken for a directory page (Codex review on #1203).
    if(!task.candidate&&check!=='company_or_website_missing'&&clean(raw?.company,180))task.assessedCompany=clean(raw.company,180);

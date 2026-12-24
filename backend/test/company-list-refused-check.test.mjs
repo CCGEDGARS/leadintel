@@ -128,16 +128,3 @@ test('a portal without a company name on its page is not asked about twice, and 
  assert.ok(!asked.some(p=>String(p.instructions).includes('These pages are not a list of companies')));
  assert.ok(!state.results.some(r=>r.company==='Factory0'),'the name on the page alone keeps nobody');
 });
-
-for(const named of [false,true])test(named?'a named company with a gap still gets its linked page read':'a site that names no company gets no further reads of its contact and about pages',async t=>{
- const f=await setup(t),read=[],base=profileServices({count:3});
- f.env.COMPANY_LIST_TEST_SERVICES={...base,
-  read:async(url,...rest)=>{read.push(url);const page=await base.read(url,...rest);return new URL(url).hostname==='factory0.example'?{...page,markdown:page.markdown+' [Contact](https://factory0.example/contact)'}:page;},
-  generate:async p=>{
-   const answer=await base.generate(p);
-   if(p.stage!=='assess'||answer.company!=='Factory0')return answer;
-   return {company:named?'Factory0':'',website:named?answer.website:'',listed:[],gaps:['The page is a directory of data sets.'],followupUrls:['https://factory0.example/contact']};
-  }};
- await finish(f,(await start(f)).id);
- assert.equal(read.includes('https://factory0.example/contact'),named);
-});
