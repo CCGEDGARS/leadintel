@@ -4236,17 +4236,35 @@
   // "[**Jan Knudsen**\<br>\<br>Beregner](page)" or "[Projektleder \<br>\<br>Byggeri](page)" (vesti-olsen.dk, read 9 Dec
   // 2026). Readers then saw "[Projektleder \" as a title and lost the name. A bold name in the first part keeps a link
   // of its own; the other parts are one title line, joined with " · ".
+  // "[Contact](https://firm.dk/contact "Contact us")": the quoted link title is dropped, so a link reads the same with it.
+  function withoutLinkTitles(text){return String(text||'').replace(/\]\(([^\s()]+(?:\([^\s()]*\)[^\s()]*)*)[ \t]+"[^\n]*?"\)/g,']($1)');}
+  // A card that is one link: picture, name, title and "More about …" (zueblin.dk), or picture, bold headline, bold name
+  // and title (mth.dk), both read 24 Dec 2026. It is a card only when a full name is followed by a role.
+  const CARD_NAME=/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+(?:\p{Lu}[\p{L}’'.-]*|van|von|de|der|den|af|ten|ter)){0,3}[ \t]+\p{Lu}[\p{L}’'.-]+$/u;
+  function linkedPictureCard(parts,href){
+    if(!/^!\[/.test(parts[0]))return '';
+    const [first,title]=parts.slice(1),bold=[...String(first||'').matchAll(/\*\*([^*]+)\*\*/g)].at(-1),name=clean(bold?bold[1]:first);
+    if(!CARD_NAME.test(name)||!hasFullBuyerName(name)||isNonPersonBuyerHeading(name))return '';
+    // The headline of the article behind the card is no title, and a card without a title gives nobody one: the
+    // blank heading keeps the next card's lines from being read as this person's.
+    if(!title)return bold?'#### –':'';
+    return staffRoleWord(title)?'**'+name+'** '+title+'\n\n#### –':'';
+  }
   function joinedLinkBreaks(text){
-    return String(text||'').replace(/\[((?:[^\[\]]|!\[[^\]]*\]\([^)]*\))*?\\\r?\n(?:[^\[\]]|!\[[^\]]*\]\([^)]*\))*?)\]\(([^)\s]+)\)/g,(whole,label,href)=>{
+    return withoutLinkTitles(text).replace(/\[((?:[^\[\]]|!\[[^\]]*\]\([^)]*\))*?\\\r?\n(?:[^\[\]]|!\[[^\]]*\]\([^)]*\))*?)\]\(([^)\s]+)\)/g,(whole,label,href)=>{
       const parts=label.split(/[ \t]*\\\r?\n[ \t]*/).map(part=>part.trim()).filter(Boolean);
       if(parts.length<2)return whole;
+      const card=linkedPictureCard(parts,href);if(card)return card;
       if(/\*\*[^*]+\*\*\s*$/.test(parts[0]))return '['+parts[0]+']('+href+')\n\n['+parts.slice(1).join(' · ')+']('+href+')';
       return '['+parts.join(' · ')+']('+href+')';
     });
   }
   function companyContactLinks(row){
-    const base=row.url||row.metadata?.sourceURL,body=String(row.markdown||row.content||'');
-    return [...[...body.matchAll(/\[([^\]]*)\]\(([^\s)]+)\)/g)].map(match=>({href:match[2],label:match[1]})),...(row.links||[]).map(link=>typeof link==='string'?{href:link,label:''}:{href:link.url||link.href,label:link.text||''})].flatMap(link=>{try{const url=contactResearchUrl(new URL(link.href,base).href);return url?[{url,label:clean(link.label).slice(0,160)}]:[];}catch{return [];}});
+    // A picture inside a link hides the link behind the picture's own address, so pictures are taken out first.
+    const base=row.url||row.metadata?.sourceURL,page=withoutLinkTitles(row.markdown||row.content),body=page.replace(/!\[[^\]]*\]\([^)]*\)/g,'');
+    const linked=[...body.matchAll(/\[([^\]]*)\]\(([^\s)]+)\)/g)].map(match=>({href:match[2],label:match[1]}));
+    // A link around a bare picture (a language flag, a logo) says nothing about where it leads.
+    return [...linked.filter(link=>clean(link.label)||page.includes('[]('+link.href+')')),...(row.links||[]).map(link=>typeof link==='string'?{href:link,label:''}:{href:link.url||link.href,label:link.text||''})].flatMap(link=>{try{const url=contactResearchUrl(new URL(link.href,base).href);return url?[{url,label:clean(link.label).slice(0,160)}]:[];}catch{return [];}});
   }
   function companyPublicationUrl(url,candidate){
     const safe=contactResearchUrl(url);if(!safe)return false;
@@ -4272,7 +4290,7 @@
   // readerVersion stamps every research inventory with the page-reader generation that produced its reads.
   // A saved inventory from an older reader is re-read on the next free run, so a parser fix reaches saved
   // companies instead of replaying stale "nothing found" conclusions for up to 30 days (Vesti phones, 10 Dec 2026).
-  const OFFICIAL_CONTACT_RESEARCH_POLICY=Object.freeze({version:'20261030-adaptive-company-sources-v6',scopeVersion:'20261104-contact-plan-v5',readerVersion:'20261211-linked-cards-v3',maxPages:24,maxDurationMs:180000,concurrency:3,queries:6});
+  const OFFICIAL_CONTACT_RESEARCH_POLICY=Object.freeze({version:'20261030-adaptive-company-sources-v6',scopeVersion:'20261104-contact-plan-v5',readerVersion:'20261224-linked-cards-v4',maxPages:24,maxDurationMs:180000,concurrency:3,queries:6});
   // On official About pages, leadership may be named in the current ownership
   // statement instead of individual cards. Match the named employer and an
   // explicit role beside each name. Keep the published source for identity checks.
@@ -4687,7 +4705,7 @@
     const priority=url=>peopleFirst&&official(url)&&directoryRoute(url)?-2:peopleFirst&&official(url)&&legalNoticePath(new URL(url).pathname)?-1:peopleFirst&&(/kontakt|contact|team|ledelse|medarbejder|management|leadership|employees?|ansatte|personale|organi[sz]ation|administration/i.test(url)||/\/(?:about(?:-us)?|om-oss?)\/?$/i.test(new URL(url).pathname))?-1:/invoice|invoicing|payment|accounting|\/finance\//i.test(url)?0:/\.pdf(?:$|\?)/i.test(url)?4:/contact|kontakt|get-in-touch|supplier|procurement|privacy/i.test(url)?1:companyPublicationUrl(url,candidate)?2:/management|leadership|team|investor/i.test(url)?3:5;
     const legacyArchive=previous?.research&&previous.research.status!=='complete'&&previous.research.discoveryScope!==policy.scopeVersion;
     const financialArchive=(url,label='')=>{const u=new URL(url);return (/annual[-_ ]?report|interim[-_ ]?report|quarterly[-_ ]?report|financial[-_ ]?report|year[-_ ]?end[-_ ]?report|årsredovisning|arsredovisning|%c3%a5rsredovisning|del[aå]rsrapport|kvartalsrapport|q[1-4][-_ ]*20\d{2}|20\d{2}[-_ ]*q[1-4]/i.test(u.pathname+' '+label)||u.searchParams.has('year')||u.searchParams.has('y')||/investor|financial|report/i.test(u.pathname)&&/reports?(?:[-/]|$)/i.test(u.pathname))&&!/contact|kontakt|supplier|procurement|invoice|e-mail|email|phone|e-post/i.test(label);};
-    const contactIntent=/\b(?:contacts?|kontakt(?:er)?|get[- ]in[- ]touch|teams?|people|staff|management|leadership|ledning|ledelse|medarbejdere?|employees?|ansatte|personale|organi[sz]ation(?:en)?|administration(?:en)?|direktion|suppliers?|procurement|inkop|privacy|invoices?|invoicing|payments?|accounting|e-mails?|emails?|phones?|e-post)\b/i;
+    const contactIntent=/\b(?:contacts?|kontakt(?:er)?|get[- ]in[- ]touch|teams?|people|staff|management|leadership|ledning|ledelse|ledergruppen?|lederteam(?:et)?|medarbejdere?|employees?|ansatte|personale|organi[sz]ation(?:en)?|administration(?:en)?|direktion|suppliers?|procurement|inkop|privacy|invoices?|invoicing|payments?|accounting|e-mails?|emails?|phones?|e-post)\b/i;
     const normalizeIntent=value=>clean(value).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
     const navigationPath=value=>{try{return decodeURI(value);}catch{return value;}};
     const contactDestination=(url,label='')=>{
@@ -4960,7 +4978,7 @@
       }
       for(let i=0;i+1<lines.length;i++){
         const name=lines[i],role=lines[i+1];
-        if(linkedLines.has(i+1)||!name||!role||!staffRoleShape(role)||isNonPersonBuyerHeading(name)||name.length>100||role.length>120||!hasFullBuyerName(name)||!/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}[\p{L}’'.-]+){1,4}$/u.test(name)||/\b(?:former|previous|retired|tidigare)\b/i.test(role))continue;
+        if(linkedLines.has(i+1)||!name||!role||!staffRoleShape(role)||isNonPersonBuyerHeading(name)||name.length>100||role.length>120||!hasFullBuyerName(name)||!CARD_NAME.test(name)||/\b(?:former|previous|retired|tidigare)\b/i.test(role))continue;
         if(!(profile.collectAllCompanyContacts?namedStaffRole(role)&&(staffRoleWord(role)||clean(role).split(/\s+/).length<=4):roleRelevance({title:role},buyerSelectionRoles(profile))))continue;
         officialClaims.push({...row,title:name+' | '+role+' | '+companyText,description:name+'\n'+role});
       }
