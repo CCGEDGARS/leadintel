@@ -94,19 +94,7 @@
     return withEvent(!stored||stored===profileRoles||unrelated?coreRoles:stored);
   }
   function slug(value){const text=clean(value).toLowerCase();return text.replace(/\p{Script=Cyrillic}/u.test(text)?/[^\p{L}\p{N}]+/gu:/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"item";}
-  // Answers of a pure text function, kept by input. Loading, saving and ranking one workspace ask about the same few
-  // thousand addresses and terms hundreds of thousands of times (371,096 address checks in one page load, 24 Dec 2026).
-  // Long inputs are not kept and a full store starts over, so it stays small in the browser and in the Worker.
-  function remembered(compute,limit=4000,maxLength=400){
-    const answers=new Map();
-    return text=>{
-      if(text.length>maxLength)return compute(text);
-      const known=answers.get(text);if(known!==undefined)return known;
-      const answer=compute(text);if(answers.size>=limit)answers.clear();answers.set(text,answer);return answer;
-    };
-  }
-  const normalizeUrlText=remembered(text=>{try{const u=new URL(clean(text));return ["http:","https:"].includes(u.protocol)?u.href:"";}catch{return "";}});
-  function normalizeUrl(value){return normalizeUrlText(String(value??""));}
+  function normalizeUrl(value){try{const u=new URL(clean(value));return ["http:","https:"].includes(u.protocol)?u.href:"";}catch{return "";}}
   // One LinkedIn profile is one identity whatever host or letter case a source printed
   // (dk.linkedin.com/in/x and www.linkedin.com/in/X are the same profile). Used to compare, never to display.
   function linkedInProfileKey(value){const url=normalizeLinkedInUrl(value);return url?url.replace(/^https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\//i,'https://www.linkedin.com/').toLowerCase().replace(/(\/in\/[^/]+)\/[a-z]{2}(?:[-_][a-z]{2})?$/,'$1'):"";}
@@ -167,7 +155,10 @@
   }
   function decodePublishedEmailText(value){
     // Decode only an explicitly printed address. This never generates an alias.
-    return String(value||'').replace(/([a-z0-9._%+-]+)\s*(?:\(\s*at\s*\)|\[\s*at\s*\])\s*([a-z0-9-]+(?:\s*(?:\(\s*dot\s*\)|\[\s*dot\s*\]|\.)\s*[a-z0-9-]+)+)/gi,(_,local,host)=>local+'@'+host.replace(/\s*(?:\(\s*dot\s*\)|\[\s*dot\s*\]|\.)\s*/gi,'.'));
+    // The address starts where its run of characters starts. Without that the search began again at every character of
+    // a long run: map icons on one contact page (hph-totalbyg.dk, read 24 Dec 2026) took 64 seconds of computing.
+    const text=String(value||'');if(!/[(\[]\s*at\s*[)\]]/i.test(text))return text;
+    return text.replace(/(?<![a-z0-9._%+-])([a-z0-9._%+-]+)\s*(?:\(\s*at\s*\)|\[\s*at\s*\])\s*([a-z0-9-]+(?:\s*(?:\(\s*dot\s*\)|\[\s*dot\s*\]|\.)\s*[a-z0-9-]+)+)/gi,(_,local,host)=>local+'@'+host.replace(/\s*(?:\(\s*dot\s*\)|\[\s*dot\s*\]|\.)\s*/gi,'.'));
   }
   function publicPageText(row){
     const text=decodePublishedEmailText([row?.title,row?.description,row?.markdown,row?.content].map(clean).join(" "));
@@ -948,12 +939,11 @@
       return {...person,...(person.opportunityScope?.reason?.startsWith('Public profile employer conflict: ')?{opportunityScope:null}:{}),organization:person.organization||(!sourcedName?clean(companyName):''),identityStatus:'confirmed',nameVerification:'confirmed',publicName:matchedName,publicNameUrl:sourcedName&&nameKey(matchedName)===nameKey(name)?person.publicNameUrl:url,publicLinkedinUrl:url,...(person.linkedin_url?{linkedin_url:url}:{}),linkedinProfileReview:null,linkedinIdentityEvidence:{url,name:matchedName,organization:clean(companyName),checkedAt:new Date().toISOString()}};
     });
   }
-  const canonicalDomainText=remembered(text=>{
-    const url=normalizeUrl(text)||normalizeUrl(`https://${clean(text).replace(/^www\./i,"")}`);
+  function canonicalDomain(value){
+    const url=normalizeUrl(value)||normalizeUrl(`https://${clean(value).replace(/^www\./i,"")}`);
     if(!url)return "";
     return new URL(url).hostname.toLowerCase().replace(/^www\./,"");
-  });
-  function canonicalDomain(value){return canonicalDomainText(String(value??""));}
+  }
   function companyIdentityDomain(value){return EvidencePolicy.companyDomain(value);}
   function isBlockedDomain(domain){
     const d=clean(domain).toLowerCase();
@@ -1016,12 +1006,8 @@
   }
   function marketSearchNames(market){const rule=marketRule(market);return rule?rule.searchNames.join(" "):clean(market);}
   function evidenceTokens(value){return clean(value).normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];}
-  let lastEvidenceText={text:null,words:[]};
-  const evidenceTermTokens=remembered(evidenceTokens,2000,200);
   function evidenceContainsTerm(haystack,term){
-    // One sentence is checked against many terms in a row: read its words once.
-    const text=String(haystack??""),words=text===lastEvidenceText.text?lastEvidenceText.words:evidenceTokens(text),wanted=evidenceTermTokens(String(term??""));
-    if(text!==lastEvidenceText.text)lastEvidenceText={text,words};
+    const words=evidenceTokens(haystack);const wanted=evidenceTokens(term);
     if(!words.length||!wanted.length||wanted.length>words.length)return false;
     for(let start=0;start<=words.length-wanted.length;start++){
       if(wanted.every((word,index)=>words[start+index]===word))return true;
@@ -2797,8 +2783,11 @@
           else if(!matches.get(known).publicLinkedinUrl&&item.publicLinkedinUrl)matches.set(known,{...matches.get(known),publicLinkedinUrl:item.publicLinkedinUrl});
         }
         const profiles=new Set(possible.map(item=>normalizeLinkedInUrl(item.publicLinkedinUrl||item.linkedin_url)).filter(Boolean));
-        const match=matches.size===1&&profiles.size<=1&&!failures.length?[...matches.values()][0]:null;
-        return {person,match,reason:failures.length?'Identity search incomplete':matches.size>1||profiles.size>1?'Ambiguous full-name matches':!match?'No supported current employer and role match':''};
+        // One person can keep two profiles, both current at the company (read 24 Dec 2026). They are one person only when
+        // a name with a middle part and the job title are the same on each; "Lars Jensen" twice may be two people.
+        const onePerson=profiles.size>1&&new Set(possible.map(item=>foldName(item.name)+'|'+foldName(item.title))).size===1&&foldName(possible[0].name).split(/\s+/).length>2&&Boolean(clean(possible[0].title));
+        const match=matches.size===1&&(profiles.size<=1||onePerson)&&!failures.length?[...matches.values()][0]:null;
+        return {person,match,reason:failures.length?'Identity search incomplete':matches.size>1||profiles.size>1&&!onePerson?'Ambiguous full-name matches':!match?'No supported current employer and role match':''};
       }));decisions.push(...outcomes);
     }
     const claims=new Map();for(const decision of decisions)if(decision.match){const key=clean(decision.match.name).toLowerCase();claims.set(key,(claims.get(key)||0)+1);}
@@ -4333,7 +4322,11 @@
   }
   // Inline "data:" pictures (icons, maps) can be most of a page's text: 59,000 of 94,000 characters on a contact page read
   // on 1 Dec 2026, with the staff section behind them. They carry nothing to read and are emptied before a page is cut.
-  function withoutInlineData(text){return joinedLinkBreaks(String(text||'').replace(/\(data:[^)\s]*\)/g,'()'));}
+  // An italic job title arrives as "_Strategisk salgsdirektør_" (givesteel.com, read 24 Dec 2026). The marks stayed in the
+  // title and hid its first and last word from the role check. An underscore inside a word or an address is kept.
+  // Zero-width characters some page builders put before a title are dropped with them (koldkjaer.dk, same day).
+  function withoutItalicMarks(text){return text.replace(/[\u200b\u2060\ufeff]/g,'').replace(/(?<![\p{L}\p{N}_\/.:=%&?@#(-])_(?=\S)([^_\n]{1,120}?)(?<=\S)_(?![\p{L}\p{N}_])/gu,'$1');}
+  function withoutInlineData(text){return joinedLinkBreaks(withoutItalicMarks(String(text||'').replace(/\(data:[^)\s]*\)/g,'()')));}
   // Firecrawl writes a <br> inside a link as a backslash line break, so a staff card's link can span lines:
   // "[**Jan Knudsen**\<br>\<br>Beregner](page)" or "[Projektleder \<br>\<br>Byggeri](page)" (vesti-olsen.dk, read 9 Dec
   // 2026). Readers then saw "[Projektleder \" as a title and lost the name. A bold name in the first part keeps a link
@@ -4833,10 +4826,20 @@
         !/(?:privat|cookie|gdpr|persondata|datenschutz|integritet|personvern|nyhed|news|find-?(?:os|vej|us|oss)|kvittering|thank|tak(?:-|$)|danke|tack|formular|form$|book|faktura|invoice|vilkar|terms|kort$|map$)/.test(parts.at(-1));
     };
     const contactNavigation=(url,label='')=>contactDestination(url,label)||departmentPage(url)||!financialArchive(url,label)&&contactContainer(url);
+    // A contact-card download repeats the staff card it stands beside, and one card per person can use up every page
+    // read (nem-byg.dk, read 24 Dec 2026: seven of ten planned pages).
+    const contactCardFile=url=>{try{const u=new URL(url);return /\.vcf$/i.test(u.pathname)||/(?:^|[\/_-])v-?card(?:[\/._-]|$)/i.test(u.pathname);}catch{return false;}};
+    // A site in several languages links the same staff page once per language, and the copies went ahead of its own
+    // organisation page (givesteel.com, read 24 Dec 2026). They are still read, after the pages in the site's language.
+    const localeOf=url=>/^\/(da|dk|de|at|en|gb|uk|us|sv|se|no|nb|nn|fi|nl|fr|es|it|pl|pt|cs|cz|et|lv|lt|ru)(?:-[a-z]{2})?\//i.exec(new URL(url).pathname)?.[1]?.toLowerCase()||'';
+    const homeLocale=localeOf(candidate.website||'https://'+domain+'/');
+    const marketLocales=domain.endsWith('.dk')||/^(?:Denmark|Danmark)$/i.test(candidate.market)?['da','dk']:/\.(?:de|at)$/.test(domain)||/^(?:Germany|Deutschland|Austria|Österreich)$/i.test(candidate.market)?['de','at']:
+      domain.endsWith('.se')||/^(?:Sweden|Sverige)$/i.test(candidate.market)?['sv','se']:domain.endsWith('.no')||/^(?:Norway|Norge)$/i.test(candidate.market)?['no','nb','nn']:[];
+    const languageCopy=url=>{if(!peopleFirst||!official(url))return false;const locale=localeOf(url);return Boolean(locale&&locale!==homeLocale&&marketLocales.length&&!marketLocales.includes(locale));};
     // A picture is never a contact source, whichever way its address arrives: from a page, a search or a saved person.
     // The file type may stand in the path or in a parameter ("/f/thumb?src=%2Fblog%2Fa.jpg&w=370").
     const picture=url=>{try{const u=new URL(url),type=/\.(?:jpe?g|png|gif|webp|svg|avif|bmp|ico)(?:$|[&#])/i;return type.test(u.pathname)||type.test(u.search);}catch{return false;}};
-    const add=(url,source=null,first=false)=>{url=contactResearchUrl(url);if(!url||picture(url)||!(official(url)||url.startsWith('https:')&&(savedCompanyContactSource(source,candidate)||companyPublicationUrl(url,candidate))))return;const key=canonicalBuyerSource(url);if(!planned.has(key)){if(planned.size>=120){sourceLimit=true;return;}planned.set(key,url);}if(readKeys.has(key)||completedKeys.has(key)||queue.has(key))return;queue.set(key,{url,source,priority:(first?Math.min(-1,priority(url)):priority(url))+(previous?.research?.reads?.some(row=>row.url===url&&row.status==='failed')?20:0)});};
+    const add=(url,source=null,first=false)=>{url=contactResearchUrl(url);if(!url||picture(url)||contactCardFile(url)||!(official(url)||url.startsWith('https:')&&(savedCompanyContactSource(source,candidate)||companyPublicationUrl(url,candidate))))return;const key=canonicalBuyerSource(url);if(!planned.has(key)){if(planned.size>=120){sourceLimit=true;return;}planned.set(key,url);}if(readKeys.has(key)||completedKeys.has(key)||queue.has(key))return;queue.set(key,{url,source,priority:(first?Math.min(-1,priority(url)):priority(url))+(languageCopy(url)&&!first?2.5:0)+(previous?.research?.reads?.some(row=>row.url===url&&row.status==='failed')?20:0)});};
     const policyPage=text=>/privacy|cookie|gdpr|privatliv|persondata|datenschutz|integritet|personvern|tietosuoja|data[-_ ]?(?:policy|protection)/i.test(navigationPath(text));
     const links=row=>{
       if(!official(row.url))return;
