@@ -254,3 +254,13 @@ The first connector staging attempt cleared its offline Apollo integration durin
 ## 2026-12-22 · Legal notices, multiple officers and unstable site availability
 
 Looking only at saved contact pages missed named management. A legal suffix split over two lines, German GF abbreviations, officer lists and a bilingual roster required different attribution checks. Reject generic representation language. Both Osterholt URLs timed out in round four. The repeat recovered them without relaxing the original scoring rules. Rohde remains unreadable. [Evidence and tests](project-state/2026-12-22-scout-committee.md).
+
+## 2026-12-24 · The fallback page reader never answered; old page encodings lost their letters
+
+Eight company lists of 22 to 24 December called the Scrapling fallback 24 times and it read no page: 14 calls ran out of time, 7 found no readable content, 2 hit a site error. The service runs on a plan that sleeps after a quiet spell and needs 12 s or more to start (service log, 24 Dec, 11:07:50 to 11:08:02), while a page read gives it about 6 s. Nobody saw it because Firecrawl read the same pages afterwards. The first page read of any research now sends one unanswered call to the service's health address, at most once in five minutes.
+
+The direct reader decoded every page as UTF-8. A windows-1252 page (vilstrup-smedje.dk) lost æ, ø and å, so no name or quote from it could match the page word for word. Bytes that are not valid UTF-8 are now decoded in the encoding the header or the page's meta tag names, else windows-1252; valid UTF-8 is read as before.
+
+An unreadable page was saved with one sentence for every cause. The review now carries `cause` beside `check`: refused, not_found, site_down, too_slow, site_error, other_domain, not_a_company_page or empty_page. A site that refuses the reader is still asked once and by no other reader.
+
+Rule: a fallback is counted by how often it succeeds, not by being configured. When a second tool hides the failure of the first, the first tool's success rate still needs a reader.

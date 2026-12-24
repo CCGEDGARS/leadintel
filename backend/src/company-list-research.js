@@ -1110,11 +1110,26 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // and the company was dropped without another of its pages being tried, three runs in a row. An inner page that
   // comes back empty or redirected now queues the same site's home page once. A site that refuses the reader
   // (a 4xx) does not come this way and is still not retried.
-  const unreadable=task=>{
+  // Why the page was not read, from what the readers reported, kept beside the check. Paid test 7 (24 Dec 2026) marked
+  // ten sites unreadable with one sentence for all: three had refused the reader, three were gone or broken, two were
+  // not company sites and two opened in any browser, and for those two the cause was lost with the trimmed receipts.
+  const unreadCause=(task,raw)=>{
+   const trace=Array.isArray(raw?.researchTrace)?raw.researchTrace:[],http=trace.map(t=>Number(t?.httpStatus)||0);
+   const p=raw?.data||raw||{},actual=M.url(p.url||p.metadata?.sourceURL||task.url);
+   if(trace.some(t=>t?.status==='succeeded'))return M.domain(actual)!==M.domain(task.url)?'other_domain':scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)?'not_a_company_page':'empty_page';
+   if(http.some(code=>[401,403,429,451].includes(code)))return 'refused';
+   if(http.some(code=>code===404||code===410))return 'not_found';
+   if(http.some(code=>code>=520&&code<=530)||trace.some(t=>t?.failureKind==='network'))return 'site_down';
+   if(trace.some(t=>t?.failureKind==='timeout'||/deadline exceeded|timed out/i.test(String(t?.reason||''))))return 'too_slow';
+   if(http.some(code=>code>=500))return 'site_error';
+   return !trace.length&&scoutEnabled&&!task.scoutHandover&&!scoutPublisher(task.url)?'not_a_company_page':'empty_page';
+  };
+  const unreadable=(task,raw)=>{
    let home='';
    try{const u=new URL(task.url);if(u.pathname.replace(/\/+$/,'')&&!task.depth&&!task.context&&!task.homeRetry)home=M.url(u.origin+'/');}catch{}
    const retry=home&&!seenSources.has(comparisonKey(home))&&s.seen.length<4000&&!siteFull(home)&&(!scoutEnabled||scoutPublisher(home));
    recordGap(task,'Source redirected to another domain or returned no readable evidence.'+(retry?' The home page of the same site is read next.':''),retry?'resolved':'needs_evidence',retry?'unreadable_page_home_next':'unreadable_page');
+   s.reviews.at(-1).cause=unreadCause(task,raw);
    if(retry){see(home);s.pending.push({url:home,origin:task.origin,homeRetry:true,...(task.scoutReceiptId?{scoutReceiptId:task.scoutReceiptId}:{}),...(task.scoutHandover?{scoutHandover:true}:{})});}
   };
   const finishTask=(task,reason,status,check,answer,raw)=>{if(reason)recordGap(task,reason,status,check,answer,raw);s.checked++;drop(task);s.reason=`${s.results.length} of ${criteria.count} companies matched`;};
@@ -1234,7 +1249,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       for(const trace of value.researchTrace||[])events.push(safeEvent(trace));return value;
      });
      const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=contentFirst(String(scoutEnabled&&!task.scoutHandover?p.markdown||p.text||'':p.markdown||p.description||p.text||'')).slice(0,16000);
-     if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){unreadable(task);drop(task);save();return;}
+     if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){unreadable(task,raw);drop(task);save();return;}
      secondIndexRead(s,actual);
      task.page={url:actual,text,...(scoutEnabled?scoutPublicationTitle(p,task.url,actual):{}),links:pageLinks(p,actual,text),readAt:p.extractedAt||new Date().toISOString(),receipt:{...lane.last}};
      s.phase='checking';save();return;
@@ -1475,7 +1490,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
        for(const trace of value.researchTrace||[])observe(trace);return value;
       });
       const p=raw.data||raw,actual=M.url(p.url||p.metadata?.sourceURL||task.url),text=contentFirst(String(scoutEnabled&&!task.scoutHandover?p.markdown||p.text||'':p.markdown||p.description||p.text||'')).slice(0,16000);
-      if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){unreadable(task);s.pending.shift();await checkpoint();continue;}
+      if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){unreadable(task,raw);s.pending.shift();await checkpoint();continue;}
       secondIndexRead(s,actual);
       task.page={url:actual,text,...(scoutEnabled?scoutPublicationTitle(p,task.url,actual):{}),links:pageLinks(p,actual,text),readAt:p.extractedAt||new Date().toISOString(),receipt:{...lastOperation}};
       s.phase='checking';s.reason=profilePolicy?'Checking company identity, market and selected profiles':'Checking company identity, market and selected signals';await checkpoint();
