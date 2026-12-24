@@ -13,6 +13,7 @@ import {workspaceResearchRoles} from './ai-task-routing.js';
 import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
+import {placeQueries} from './search-places.js';
 import {withBraveSearch,secondIndexRead,dropUnreadSecondIndex,purgeSecondIndex} from './brave-request.js';
 import {recordMarketMap,backfillMarketMap} from './company-market-map.js';
 import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch,settlePendingReasoning} from './scout-discovery.js';
@@ -1076,12 +1077,15 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    if(attempts.every(r=>r.status==='failed'))return 'Search providers failed. The list is incomplete and saved matches are retained.';
    return 'The search did not verify enough matching companies. Saved matches are retained.';
   };
+  // What earlier lists of this workspace asked for the same market and profiles goes out for a town instead of the
+  // whole country (search-places.js): asked again as it was, it returns the sites the map already holds.
+  const placed=queries=>placeQueries(queries,{markets:criteria.markets,asked:[...(s.askedQueries||s.topUp?.asked||[]),...(s.askedQueries?s.queries:[])]});
   const plannedQueries=plan=>{
    const local=plan[localPlan];
    if(local){
-    const queries=newQueries(plan,[...s.queries,...(s.searchMemory?.none||[])]);
+    const wanted=newQueries(plan,[...s.queries,...(s.searchMemory?.none||[])]),queries=placed(wanted);
     if(queries.length){
-     s.scoutFirstQueries=local.filter(item=>queries.includes(item.query));
+     s.scoutFirstQueries=local.filter(item=>wanted.includes(item.query)).map(item=>({...item,query:queries[wanted.indexOf(item.query)]}));
      s.scoutStandardPending=true;
     }
     // Denmark, seven saved runs (23 Dec 2026): the ordinary route kept the large contractors (NCC, MT Højgaard,
@@ -1097,7 +1101,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const recovery=s.scoutStandardPending===true;
    const seeds=industrySeeds(recovery);
    if(recovery)delete s.scoutStandardPending;
-   const unique=newQueries(plan,[...(recovery?[...s.queries,...seeds]:s.queries),...(s.searchMemory?.none||[])]);
+   const unique=placed(newQueries(plan,[...(recovery?[...s.queries,...seeds]:s.queries),...(s.searchMemory?.none||[])]));
    // Scout's own queries are spent: the ordinary planner's queries run in full while the list is below target
    // (Edgars, 22 Dec 2026: Scout first, the ordinary route steps in when Scout runs dry). Denmark list 7a96f965
    // stopped at 21/30 with $2.57 unspent because this branch kept one query per round and none after recovery.
@@ -1454,12 +1458,12 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     const maxRounds=Math.max(10,Math.ceil(criteria.count/5));
     if((!criteria.runToTarget&&s.round>=maxRounds)||s.noProgressRounds>=3||s.seen.length>=4000){drained={end:'incomplete',code:'search_exhausted',phase:'exhausted',reason:'The search ran out of useful new queries below the target. Saved matches passed their checks; no weaker matches were added to fill the list.'};return;}
     try{
-     const prompt={stage:'plan',criteria:modelCriteria(criteria),previousQueries:topping?[...s.queries,...(s.topUp.asked||[])]:s.queries,...searchMemory(s),alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,claimed,...review})=>review),round:s.round,instructions:profilePlanning+targetPlanning(criteria)+learnedPlanning(s)};
+     const prompt={stage:'plan',criteria:modelCriteria(criteria),previousQueries:topping?[...s.queries,...(s.askedQueries||s.topUp.asked||[])]:s.queries,...searchMemory(s),alreadyMatched:s.results.map(r=>r.company),gaps:s.reviews.slice(-12).map(({check,claimed,...review})=>review),round:s.round,instructions:profilePlanning+targetPlanning(criteria)+learnedPlanning(s)};
      const plan=await laneOperation(me,'analysis','search plan',(signal,receipt)=>ask(prompt,signal,receipt,true)).catch(recoverInitialPlan);
      let queries=plannedQueries(plan);
      if(topping){
       // What an earlier list already asked goes last: it gives the sites the map holds.
-      const asked=new Set((s.topUp.asked||[]).map(q=>clean(q,200).toLowerCase())),old=q=>asked.has(clean(q,200).toLowerCase());
+      const asked=new Set((s.askedQueries||s.topUp.asked||[]).map(q=>clean(q,200).toLowerCase())),old=q=>asked.has(clean(q,200).toLowerCase());
       queries=[...queries.filter(q=>!old(q)),...queries.filter(old)];
       if(!queries.length){s.topUp.left=0;await checkpoint();return;}
      }
