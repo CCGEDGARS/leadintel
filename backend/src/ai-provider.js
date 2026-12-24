@@ -12,6 +12,20 @@ function clampTokens(value){const n=Number(value);return Number.isFinite(n)?Math
 function clampResults(value){const n=Number(value);return Number.isFinite(n)?Math.max(1,Math.min(8,Math.floor(n))):5;}
 function usage(input=0,output=0){return {input_tokens:Math.max(0,Number(input)||0),output_tokens:Math.max(0,Number(output)||0)};}
 
+// Anthropic reports cached input beside input_tokens, which then counts only the uncached rest. The total stays in
+// input_tokens for every reader; the two cached parts are named so the ledger can price them.
+function anthropicUsage(reported={}){
+  const written=Math.max(0,Number(reported?.cache_creation_input_tokens)||0),read=Math.max(0,Number(reported?.cache_read_input_tokens)||0);
+  const total=usage((Number(reported?.input_tokens)||0)+written+read,reported?.output_tokens);
+  return written||read?{...total,cache_write_tokens:written,cache_read_tokens:read}:total;
+}
+// sharedPrefix is the opening part of the prompt that many calls repeat word for word. Marking its end lets Anthropic
+// reuse it at the cached price. The model still reads exactly the same text in the same order.
+function anthropicContent({prompt,sharedPrefix}){
+  if(!sharedPrefix)return prompt;
+  return [{type:'text',text:sharedPrefix,cache_control:{type:'ephemeral'}},{type:'text',text:prompt.slice(sharedPrefix.length)}];
+}
+
 export function normalizeAiProvider(value){
   const provider=clean(value).toLowerCase();
   if(provider==='google'||provider==='google-gemini')return 'gemini';
@@ -20,13 +34,14 @@ export function normalizeAiProvider(value){
 
 export function defaultAiModel(provider){return DEFAULT_MODELS[normalizeAiProvider(provider)]||'';}
 
-function validatedOptions({provider,apiKey,model,system='',prompt,maxOutputTokens,signal}){
+function validatedOptions({provider,apiKey,model,system='',prompt,sharedPrefix='',maxOutputTokens,signal}){
   const normalized=normalizeAiProvider(provider);if(!normalized)throw new Error('Unsupported AI provider');
   const key=clean(apiKey);if(!key)throw new Error('AI provider API key is required');
   const selectedModel=clean(model)||defaultAiModel(normalized);if(!selectedModel||selectedModel.length>160)throw new Error('AI provider model is invalid');
   const userPrompt=clean(prompt);if(!userPrompt)throw new Error('AI prompt is required');
   const systemPrompt=clean(system);
-  return {provider:normalized,apiKey:key,model:selectedModel,system:systemPrompt,prompt:userPrompt,maxOutputTokens:clampTokens(maxOutputTokens),signal};
+  const shared=typeof sharedPrefix==='string'&&sharedPrefix.trim()&&sharedPrefix.length<userPrompt.length&&userPrompt.startsWith(sharedPrefix)?sharedPrefix:'';
+  return {...(shared?{sharedPrefix:shared}:{}),provider:normalized,apiKey:key,model:selectedModel,system:systemPrompt,prompt:userPrompt,maxOutputTokens:clampTokens(maxOutputTokens),signal};
 }
 
 function textFromOpenAi(payload){
@@ -230,7 +245,7 @@ async function verifyOpenAiCredential(options,fetchImpl){
 }
 
 async function anthropicRequest(options,fetchImpl){
-  const body={model:options.model,max_tokens:options.maxOutputTokens,messages:[{role:'user',content:options.prompt}]};if(options.system)body.system=options.system;anthropicThinking(body,options);
+  const body={model:options.model,max_tokens:options.maxOutputTokens,messages:[{role:'user',content:anthropicContent(options)}]};if(options.system)body.system=options.system;anthropicThinking(body,options);
   const response=await fetchImpl('https://api.anthropic.com/v1/messages',{
     method:'POST',
     signal:options.signal,
@@ -238,8 +253,8 @@ async function anthropicRequest(options,fetchImpl){
     body:JSON.stringify(body)
   });
   const payload=await parseJson(response);if(!response.ok)throw sanitizedUpstreamError('anthropic',response.status,payload);
-  const text=textFromAnthropic(payload);if(!text)throw anthropicNoText(payload?.stop_reason,usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens));
-  return {provider:'anthropic',model:options.model,text,usage:usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens)};
+  const text=textFromAnthropic(payload);if(!text)throw anthropicNoText(payload?.stop_reason,anthropicUsage(payload?.usage));
+  return {provider:'anthropic',model:options.model,text,usage:anthropicUsage(payload?.usage)};
 }
 
 async function verifyAnthropicCredential(options,fetchImpl){
@@ -341,14 +356,14 @@ async function openAiStream(options,fetchImpl,onDelta){
   return {provider:'openai',model:options.model,text:text.trim(),usage:used};
 }
 async function anthropicStream(options,fetchImpl,onDelta){
-  const body={model:options.model,max_tokens:options.maxOutputTokens,messages:[{role:'user',content:options.prompt}],stream:true};if(options.system)body.system=options.system;anthropicThinking(body,options);
+  const body={model:options.model,max_tokens:options.maxOutputTokens,messages:[{role:'user',content:anthropicContent(options)}],stream:true};if(options.system)body.system=options.system;anthropicThinking(body,options);
   const response=await fetchImpl('https://api.anthropic.com/v1/messages',{method:'POST',signal:options.signal,headers:{'Content-Type':'application/json','Accept':'text/event-stream','x-api-key':options.apiKey,'anthropic-version':'2023-06-01'},body:JSON.stringify(body)});
   if(!response.ok){const payload=await parseJson(response);throw sanitizedUpstreamError('anthropic',response.status,payload);}
-  if(!isEventStream(response)||!response.body){const payload=await parseJson(response);const text=textFromAnthropic(payload);if(!text)throw anthropicNoText(payload?.stop_reason,usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens));onDelta(text);return {provider:'anthropic',model:options.model,text,usage:usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens)};}
-  let text='',input=0,output=0,failed=false,stopReason='';
-  await readSse(response,(event,payload)=>{const type=String(payload?.type||event);if(type==='message_start'){input=Number(payload?.message?.usage?.input_tokens)||0;output=Number(payload?.message?.usage?.output_tokens)||0;}else if(type==='content_block_delta'&&payload?.delta?.type==='text_delta'){const delta=String(payload.delta.text||'');if(delta){text+=delta;onDelta(delta);}}else if(type==='message_delta'){output=Number(payload?.usage?.output_tokens)||output;if(payload?.delta?.stop_reason)stopReason=String(payload.delta.stop_reason);}else if(type==='error')failed=true;});
-  if(failed)throw new Error('Anthropic request failed (502)');if(!text.trim())throw anthropicNoText(stopReason,usage(input,output));
-  return {provider:'anthropic',model:options.model,text:text.trim(),usage:usage(input,output)};
+  if(!isEventStream(response)||!response.body){const payload=await parseJson(response);const text=textFromAnthropic(payload);if(!text)throw anthropicNoText(payload?.stop_reason,anthropicUsage(payload?.usage));onDelta(text);return {provider:'anthropic',model:options.model,text,usage:anthropicUsage(payload?.usage)};}
+  let text='',started={},output=0,failed=false,stopReason='';
+  await readSse(response,(event,payload)=>{const type=String(payload?.type||event);if(type==='message_start'){started=payload?.message?.usage||{};output=Number(payload?.message?.usage?.output_tokens)||0;}else if(type==='content_block_delta'&&payload?.delta?.type==='text_delta'){const delta=String(payload.delta.text||'');if(delta){text+=delta;onDelta(delta);}}else if(type==='message_delta'){output=Number(payload?.usage?.output_tokens)||output;if(payload?.delta?.stop_reason)stopReason=String(payload.delta.stop_reason);}else if(type==='error')failed=true;});
+  if(failed)throw new Error('Anthropic request failed (502)');if(!text.trim())throw anthropicNoText(stopReason,anthropicUsage({...started,output_tokens:output}));
+  return {provider:'anthropic',model:options.model,text:text.trim(),usage:anthropicUsage({...started,output_tokens:output})};
 }
 async function geminiStream(options,fetchImpl,onDelta){
   const body={contents:[{role:'user',parts:[{text:options.prompt}]}],generationConfig:{maxOutputTokens:options.maxOutputTokens}};
@@ -362,8 +377,8 @@ async function geminiStream(options,fetchImpl,onDelta){
   if(failed)throw new Error('Gemini request failed (502)');if(!text.trim())throw noTextError('gemini',hitLimit,used);
   return {provider:'gemini',model:options.model,text:text.trim(),usage:used};
 }
-export async function generateTextStream({provider,apiKey,model,system='',prompt,maxOutputTokens=1200,signal,reasoningEffort,thinking,fetchImpl=fetch,onDelta=()=>{}}){
-  const options=applyEffort(validatedOptions({provider,apiKey,model,system,prompt,maxOutputTokens,signal}),reasoningEffort);if(thinking==='off')options.thinking='off';
+export async function generateTextStream({provider,apiKey,model,system='',prompt,sharedPrefix='',maxOutputTokens=1200,signal,reasoningEffort,thinking,fetchImpl=fetch,onDelta=()=>{}}){
+  const options=applyEffort(validatedOptions({provider,apiKey,model,system,prompt,sharedPrefix,maxOutputTokens,signal}),reasoningEffort);if(thinking==='off')options.thinking='off';
   const deliver=typeof onDelta==='function'?onDelta:()=>{};
   try{
     if(options.provider==='openai')return await openAiStream(options,fetchImpl,deliver);
@@ -372,8 +387,8 @@ export async function generateTextStream({provider,apiKey,model,system='',prompt
   }catch(error){throw providerFailure(error,options,signal);}
 }
 
-export async function generateText({provider,apiKey,model,system='',prompt,maxOutputTokens=1200,signal,reasoningEffort,thinking,responseFormat,fetchImpl=fetch}){
-  const options=validatedOptions({provider,apiKey,model,system,prompt,maxOutputTokens,signal});
+export async function generateText({provider,apiKey,model,system='',prompt,sharedPrefix='',maxOutputTokens=1200,signal,reasoningEffort,thinking,responseFormat,fetchImpl=fetch}){
+  const options=validatedOptions({provider,apiKey,model,system,prompt,sharedPrefix,maxOutputTokens,signal});
   applyEffort(options,reasoningEffort);if(thinking==='off')options.thinking='off';
   if(options.provider==='gemini'&&responseFormat==='json')options.responseFormat='json';
   try{
