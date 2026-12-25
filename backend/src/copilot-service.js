@@ -1,5 +1,6 @@
 import {workspaceQuestionTopic,workspaceFactAnswer,workspaceGrounding,GROUNDING_RULES,checkAnswerReferences} from './copilot-grounding.js';
 import {isFirecrawlUsageQuestion,readFirecrawlUsage,firecrawlUsageAnswer} from './firecrawl-usage.js';
+import {PLAN_LIMITS,REPORT_REQUIREMENTS,REPORT_SYSTEM,bigResearchQuestion,eventResearchQuestion} from './copilot-research-plan.js';
 import {referenceResearchRequested} from './copilot-research-scope.js';
 import {selectWorkspaceSkillContext,assertWorkspaceSkillsCurrent,reportedSkillUse,WORKSPACE_SKILL_RULES} from './workspace-skill-context.js';
 import {MENTOR_INSTRUCTIONS,needsMentorContext,operationalChangeRequest,copilotResearchUrls,readCopilotPublicPage} from './copilot-mentor.js';
@@ -19,6 +20,7 @@ import {listCopilotMemories,normalizeMemoryCandidate} from './copilot-memory.js'
 import {assertModelSafe,redactProtectedData,sanitizeExternalResearchQuery} from './copilot-security.js';
 
 const REASONING_TIMEOUT_MS=30000;
+const REPORT_TIMEOUT_MS=125000;
 const SEARCH_TIMEOUT_MS=25000;
 const TURN_TIMEOUT_MS=110000;
 // Speed burst step 1 (2026-10-26): answers ask for no reasoning first. A provider that rejects that with HTTP 400 answers once more at low effort,
@@ -58,6 +60,8 @@ export function shouldUseExternalResearch({question,skillIds=[],knowledge}={}){
   // A question about the person's own run failing is answered from workspace evidence, never from a web search
   // (audit 10 Dec 2026: "why did my Find buyers run fail" burned a search on unrelated SEO pages).
   if(/\b(?:my|our|this|that|last|latest)\b/.test(q)&&/\b(?:runs?|scans?|search(?:es)?|tasks?|jobs?|buyers?|compan\w+|lists?|deliver\w+|emails?|sends?|workspace|steps?)\b/.test(q)&&/\b(?:fail\w*|errors?|stopped|stuck|went wrong|wrong|not working|did nothing|nothing happened|broke\w*)\b/.test(q))return false;
+  // A question about real trade shows needs public sources; questions about the app's own event campaigns do not.
+  if(eventResearchQuestion(q)&&bigResearchQuestion(q)&&!/\bhow (?:do|can|should) (?:i|we)\b|\bcampaigns?\b|\bstep \d/.test(q))return true;
   if(/\b(?:can|could|do|does) (?:we|you|leadintel) (?:access|use|connect|integrate|scrape|crawl|search|analyse|analyze)|\b(?:access|integration|api|scrap(?:e|ing)|crawl(?:ing)?|analytics?|data depth|how deep|robots?\.txt|terms of (?:use|service))\b/.test(q))return true;
   if(/\b(research|search|find|verify|facts?|look up|recommend|best|expenses?|cost|budget|credits?|balance|billing|latest|current|today|now|recent|pricing|price|limits?|quota|regulation|changed|dashboard|api key (?:control|location|screen|page))\b/.test(q))return true;
   if(array(skillIds).some(id=>['business_scenarios','market_intelligence'].includes(id))&&/market|statistic|growth|demand|forecast|trend|outlook/.test(q))return true;
@@ -100,8 +104,8 @@ export async function searchFirecrawlFallback(env,workspaceId,{query,maxResults=
   if(payload?.success===false||!Array.isArray(rows))throw new Error('Firecrawl search returned an invalid result list');
   return {provider:'firecrawl',model:'',web_search:true,results:rows.map(row=>({title:row?.title||row?.metadata?.title||'',url:row?.url||row?.metadata?.sourceURL||'',description:row?.description||row?.snippet||'',evidenceKind:'search_summary'}))};
 }
-export async function productionProvider(env,workspaceId){
-  const deadline=Date.now()+TURN_TIMEOUT_MS;
+export async function productionProvider(env,workspaceId,{turnMs=TURN_TIMEOUT_MS}={}){
+  const deadline=Date.now()+turnMs;
   const fetchImpl=typeof env.COPILOT_FETCH_IMPL==='function'?env.COPILOT_FETCH_IMPL:fetch;const active=await providerCredential(env,workspaceId);if(!active)return null;
   const observe=async(provider,run)=>{
     try{const result=await run();await recordProviderCredit(env,{workspaceId,userId:null,provider,kind:'recovered'});return result;}
@@ -109,7 +113,7 @@ export async function productionProvider(env,workspaceId){
   };
   return {
     key:`${active.provider}:${active.model}`,
-    async generate(options){if(deadline<=Date.now())throw new Error('Assistant turn timed out');const run=typeof options?.onDelta==='function'?generateTextStream:generateText;return observe(active.provider,()=>run({...active,...options,fetchImpl:boundedFetch(fetchImpl,Math.min(REASONING_TIMEOUT_MS,deadline-Date.now()))}));},
+    async generate({timeoutMs=REASONING_TIMEOUT_MS,...options}={}){if(deadline<=Date.now())throw new Error('Assistant turn timed out');const run=typeof options?.onDelta==='function'?generateTextStream:generateText;return observe(active.provider,()=>run({...active,...options,fetchImpl:boundedFetch(fetchImpl,Math.min(timeoutMs,deadline-Date.now()))}));},
     async read(url){if(deadline<=Date.now())throw new Error('Assistant turn timed out');return readCopilotPublicPage(url,{signal:AbortSignal.timeout(Math.max(1,Math.min(8000,deadline-Date.now())))});},
     async search(options){if(deadline<=Date.now())throw new Error('Assistant turn timed out');return searchWorkspaceResearch(env,workspaceId,{query:options.query,purpose:options.purpose,maxResults:options.maxResults||5,fetchImpl:boundedFetch(fetchImpl,Math.min(SEARCH_TIMEOUT_MS,deadline-Date.now()))});},
     // 11 Dec 2026 (Edgars: "AI first, Firecrawl if needed"): runs only when the AI researchers failed or found nothing.
@@ -163,7 +167,7 @@ export async function runCopilotTurn(env,{workspaceId,userId,role,user,conversat
   // Speed burst step 3 (2026-10-26): context, memories and the provider credential load together; memories and provider never reject.
   const contextTask=timed('context',async()=>env.COPILOT_TEST_CONTEXT?redactProtectedData(env.COPILOT_TEST_CONTEXT):buildCopilotWorkspaceContext(env,{workspaceId,currentScreen,role,user,question:safeQuestion}));
   const memoriesTask=timed('memories',async()=>Array.isArray(env.COPILOT_TEST_MEMORIES)?env.COPILOT_TEST_MEMORIES:listCopilotMemories(env,workspaceId).catch(()=>[]));
-  const providerTask=timed('provider',async()=>env.COPILOT_TEST_PROVIDER||productionProvider(env,workspaceId).catch(()=>null));
+  const providerTask=timed('provider',async()=>env.COPILOT_TEST_PROVIDER||productionProvider(env,workspaceId,researchEvidence?.plan?{turnMs:REPORT_TIMEOUT_MS+10000}:{}).catch(()=>null));
   let context;try{context=await contextTask;assertModelSafe(context);}catch{await Promise.allSettled([memoriesTask,providerTask]);return finish({answer:'LeadIntel Copilot cannot safely load the workspace context right now. Please try again.',skill_ids:['troubleshooting'],diagnostics:[],sources:[],action_proposals:[],memory_candidates:[],research_used:false,provider:{name:'',model:''},usage:zeroUsage()});}
   grounding=workspaceGrounding(context);
   const fact=workspaceFactAnswer(safeQuestion,context);
@@ -201,7 +205,7 @@ export async function runCopilotTurn(env,{workspaceId,userId,role,user,conversat
     researchUsed=sources.length>0;
     research={passes:pass,purpose:researchPurpose,page_reads:researchTools.filter(tool=>tool.operation==='read_public_page'),results:sources.map((source,index)=>({...source,id:index+1})),status:found.length?'sources_found':'no_sources',...(researchPurpose==='source_access_audit'?{required_answer:['direct access verdict','publicly accessible information','login or paid information','official API and available fields','automation and legal restrictions','LeadIntel capability now','requirements to unlock deeper access','analytics depth and limitations','unverified gaps']}:{})};
   };
-  if(researchEvidence){sources=(researchEvidence.results||[]).slice(0,16);researchTools.push(...(researchEvidence.tools||[]));research={...researchEvidence,results:sources.map((source,index)=>({...source,id:index+1})),required_answer:researchEvidence.scope?['Use the captured reference list, not a subsequently changed list. State which sites were read and which were not.', 'For each recommendation distinguish observed facts, proposed signal hypotheses and verified buying events. Cite actual page evidence; weights are advisory, not measured probabilities.', 'Explain relevance to the supplied seller offers and target markets. Reference location and operating markets are separate. Do not infer operating geography from a domain suffix.', 'Report omitted references, unread pages, failed checks and source dates. A completed search does not verify a buying signal.']:['What was actually read and searched','Exact-person professional identity and current role evidence','Published attributable contacts; no paid verification or deliverability claim','Remaining access gaps and failed/skipped checks; directory listings are identity candidates only']};researchNeeded=true;researchUsed=sources.length>0;researchUnavailable=researchEvidence.status==='incomplete';}
+  if(researchEvidence){sources=(researchEvidence.results||[]).slice(0,researchEvidence.plan?PLAN_LIMITS.sources:16);researchTools.push(...(researchEvidence.tools||[]));research={...researchEvidence,results:sources.map((source,index)=>({...source,id:index+1})),required_answer:researchEvidence.plan?REPORT_REQUIREMENTS:researchEvidence.scope?['Use the captured reference list, not a subsequently changed list. State which sites were read and which were not.', 'For each recommendation distinguish observed facts, proposed signal hypotheses and verified buying events. Cite actual page evidence; weights are advisory, not measured probabilities.', 'Explain relevance to the supplied seller offers and target markets. Reference location and operating markets are separate. Do not infer operating geography from a domain suffix.', 'Report omitted references, unread pages, failed checks and source dates. A completed search does not verify a buying signal.']:['What was actually read and searched','Exact-person professional identity and current role evidence','Published attributable contacts; no paid verification or deliverability claim','Remaining access gaps and failed/skipped checks; directory listings are identity candidates only']};researchNeeded=true;researchUsed=sources.length>0;researchUnavailable=researchEvidence.status==='incomplete';}
   else if(researchNeeded){
     try{await search(query,1);const planned=await plan(sources,true);const next=sanitizeExternalResearchQuery(planned.parsed.research_query||'');if(next&&next.toLocaleLowerCase()!==query.toLocaleLowerCase())await search(next,2);}catch{researchUnavailable=true;research={...(research||{purpose:researchPurpose,results:[]}),status:'fresh research incomplete or unavailable'};}
     // Audit 10 Dec 2026: search summaries alone lose to a standalone AI that reads pages. For analysis-grade questions,
@@ -227,11 +231,12 @@ export async function runCopilotTurn(env,{workspaceId,userId,role,user,conversat
     }
   }
   onProgress({phase:'answering'});
-  if(!generated){const pipe=researchNeeded?null:streamPipe();try{generated=await timed('generate',()=>generateFast(provider,{...(pipe?{onDelta:pipe.onDelta}:{}),system:systemInstruction(),prompt:promptPayload({question:safeQuestion,knowledge,skillIds,context,memories,diagnostics,conversation,research,workspaceSkills}),maxOutputTokens:answerEffort==='none'?2200:3200},calls,answerEffort));pipe?.end();countUsage(generated);}catch(cause){const fallback=fallbackSupport(safeQuestion,knowledge,diagnostics,creditFailure(0,cause?.message));return finish({...fallback,diagnostics_evaluated:true,research_tools:researchTools,...(sources.length?{answer:'AI reasoning is temporarily unavailable. Public sources found during this request are listed below; review them before relying on current facts.',sources}:{}),usage:totalUsage,research_used:researchUsed,research_status:researchNeeded?'incomplete':'not_needed'});}}
+  if(!generated){const pipe=researchNeeded?null:streamPipe();try{generated=await timed('generate',()=>generateFast(provider,{...(pipe?{onDelta:pipe.onDelta}:{}),system:systemInstruction()+(researchEvidence?.plan?REPORT_SYSTEM:''),prompt:promptPayload({question:safeQuestion,knowledge,skillIds,context,memories,diagnostics,conversation,research,workspaceSkills}),...(researchEvidence?.plan?{maxOutputTokens:8192,timeoutMs:REPORT_TIMEOUT_MS}:{maxOutputTokens:answerEffort==='none'?2200:3200})},calls,researchEvidence?.plan?'medium':answerEffort));pipe?.end();countUsage(generated);}catch(cause){const fallback=fallbackSupport(safeQuestion,knowledge,diagnostics,creditFailure(0,cause?.message));return finish({...fallback,diagnostics_evaluated:true,research_tools:researchTools,...(sources.length?{answer:'AI reasoning is temporarily unavailable. Public sources found during this request are listed below; review them before relying on current facts.',sources}:{}),usage:totalUsage,research_used:researchUsed,research_status:researchNeeded?'incomplete':'not_needed'});}}
   try{await assertWorkspaceSkillsCurrent(env,{workspaceId},workspaceSkills.refs);}catch{return finish({...fallbackSupport(safeQuestion,knowledge,diagnostics),answer:'A selected skill changed or was disabled while preparing this answer. Please ask again.',skills_used:[],diagnostics_evaluated:true});}
   const parsed=parseModelResult(generated.text);let answer=answerText(parsed.answer||generated.text)||'Ask LeadIntel returned no usable answer.';
-  const deepResearchOffer=researchNeeded&&(researchUnavailable||!researchUsed)&&!searchForbidden(safeQuestion)&&!workspaceQuestionTopic(safeQuestion);
+  const deepResearchOffer=!researchEvidence&&researchNeeded&&(researchUnavailable||!researchUsed||bigResearchQuestion(safeQuestion))&&!searchForbidden(safeQuestion)&&!workspaceQuestionTopic(safeQuestion);
   if(researchNeeded&&(researchUnavailable||!researchUsed))answer+=`\n\nFresh external verification is ${researchUsed?'incomplete':'unavailable'} right now. Treat unresolved current facts as unverified.${deepResearchOffer?' Choose Research deeper to run a longer public check; it pauses for your approval at $5.':''}`;
+  else if(deepResearchOffer)answer+='\n\nThis is a quick check. Choose Research deeper to research every part of the question and get a sourced report; it takes several minutes and pauses for your approval at $5.';
   if(workspaceSkills.warnings.length)answer+='\n\n'+workspaceSkills.warnings.join(' ');
   if(/```(?:javascript|js|python|sql|bash|sh|typescript)|\b(?:SELECT\s+.{1,100}\s+FROM|UPDATE\s+\w+\s+SET|DROP\s+TABLE|INSERT\s+INTO)\b/i.test(answer))answer='Support provides guidance through LeadIntel’s user interface. I cannot provide executable code or database commands. Describe the visible issue and I can suggest safe recovery steps.';
   if(/credit|billing|top.?up|balance/i.test(safeQuestion)){const billing=supportKnowledge().links.filter(item=>new RegExp(item.provider,'i').test(safeQuestion));sources=[...sources,...(billing.length?billing:supportKnowledge().links)].filter((item,index,all)=>all.findIndex(other=>other.url===item.url)===index).slice(0,8);}
