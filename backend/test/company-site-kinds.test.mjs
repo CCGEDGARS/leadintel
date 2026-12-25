@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import app from '../src/app.js';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
-import {pageWords,learn,likeness,byKind,sortedByKind,runSiteKinds,ENOUGH} from '../src/company-site-kinds.js';
+import {pageWords,learn,likeness,byKind,sortedByKind,runSiteKinds,apolloSource,ENOUGH} from '../src/company-site-kinds.js';
 
 // Scout program, tasks 4 and 5 (25 Dec 2026). The seller is a law firm: nothing here knows steel or building.
 // Companies, sites and pages are invented.
@@ -99,6 +99,13 @@ test("once a day the seller's Apollo account adds sites, which are scored before
 test('Apollo is not asked while enough sites wait for a score',async t=>{
  const w=await world(t);list(w.f);for(let i=0;i<301;i++)put(w.f,`venter${i}.example`,'seen');let asked=0;
  await w.run(NOW,{apollo:async()=>{asked++;return {status:'checked',sites:[],next:{}};}});assert.equal(asked,0);
+ assert.deepEqual(await apolloSource(w.f.env,workspaceId,'Denmark'),{status:'enough_waiting',triedAt:new Date(NOW).toISOString(),added:0});
+});
+test('a refused key is tried again the next hour and its reason goes once it works',async t=>{
+ const w=await world(t);list(w.f);assert.equal(await apolloSource(w.f.env,workspaceId,'Denmark'),null);
+ await w.run(NOW,{apollo:async()=>({status:'not_allowed',sites:[],next:{},problem:'refused'})});assert.equal((await apolloSource(w.f.env,workspaceId,'Denmark')).status,'not_allowed');
+ await w.run(NOW+HOUR,{apollo:async()=>({status:'checked',sites:[],next:{}})});assert.equal((await apolloSource(w.f.env,workspaceId,'Denmark')).status,'checked');
+ assert.equal(await apolloSource(w.f.env,'someone-else','Denmark'),null);
 });
 test('the scheduler runs it every hour',async t=>{
  const w=await world(t),pending=[],ran=[],jobs=new Proxy({},{get:(_,name)=>async()=>{ran.push(name);return {status:'completed'};}});
