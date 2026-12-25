@@ -37,8 +37,9 @@ export function firecrawlAllowance(env,workspaceId){
  return Math.max(0,Math.floor(Number(entry?.[1])||0));
 }
 
-// A site can print a hundred people and thirty are kept: who buys first, then who leads.
-const rank=person=>D.namesPurchasing(person)?0:D.managementTitle(person.title)?1:2;
+// A site can print a hundred people and thirty are kept: who buys first, then who leads the company or its production,
+// then other managers. "CEO" and "CFO" on their own are no management title to the page reader, so they are named here.
+const rank=person=>D.namesPurchasing(person)?0:D.isExecutiveBuyer(person)||D.buyerFunction(person.title)==='Operations'?1:D.managementTitle(person.title)||/\bC[A-Z]O\b/.test(person.title)?2:3;
 
 // One company, read by the same route a buyer search follows on the company's own site.
 export async function readStaffPages(company,{now=Date.now(),read}={}){

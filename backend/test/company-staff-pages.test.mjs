@@ -28,10 +28,10 @@ test('a company is read by its staff and contact pages, and what they name is co
 test('of a long staff page the thirty kept start with who buys and who leads',async()=>{
  const first=['Anders','Bent','Carl','Dorte','Erik','Frede'],last=['Holmegaard','Lindeskov','Nørreris','Overballe','Ravnskov','Sandholt'];
  const crew=first.flatMap(a=>last.map(b=>`### ${a} ${b}\n\nSmed\n\n${a.toLowerCase()}.${b.toLowerCase()}@hal.example`));
- const long=`# Medarbejdere\n\n${crew.join('\n\n')}\n\n### Jens Hallager\n\nDirektør\n\njeha@hal.example\n\n### Mette Hallager\n\nIndkøbschef\n\nmeha@hal.example`;
+ const long=`# Medarbejdere\n\n${crew.join('\n\n')}\n\n### Karin Hallager\n\nHR-chef\n\nkaha@hal.example\n\n### Jens Hallager\n\nCEO\n\njeha@hal.example\n\n### Mette Hallager\n\nIndkøbschef\n\nmeha@hal.example`;
  const read=async url=>{const result=await reader()(url);if(/medarbejdere/.test(url))result.data={...result.data,markdown:long};return result;};
  const row=await readStaffPages({domain:D,company:'Hal A/S',market:'denmark'},{now:NOW,read});
- assert.equal(row.people.length,30);assert.deepEqual(row.people.slice(0,2).map(p=>p.name),['Mette Hallager','Jens Hallager']);
+ assert.equal(row.people.length,30);assert.deepEqual(row.people.slice(0,3).map(p=>p.name),['Mette Hallager','Jens Hallager','Karin Hallager']);
 });
 
 test('the hourly run saves the pages, a buyer search takes them for 30 days, and Firecrawl stops at the owner\'s number',async t=>{
