@@ -2,11 +2,18 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-24 — Buyers: German employer names were not understood, so named purchasers were refused
+
+The free directory gives a first name and one letter; a search then finds the full name. For eight real purchasers at six German contractors that search found at least six of the right profiles, and Scout confirmed none when the company carried its register name. Four causes. (1) `companyNameMatches` knew GmbH but not AG, SE, KG or "GmbH & Co. KG" as legal forms, and never read a company with and without its form as one, so "bei Musterbau AG" was not "Musterbau", for every job. A German company (by its name or its .de, .at or .ch domain) is now the same with and without the form; for a group from another country "Example GmbH" stays its German subsidiary, which an existing test caught in the first version. (2) The directory is asked by web domain, yet a person was dropped when the directory's name for the company ("Musterbau Firmengruppe") was not the list's name. (3) The search phrase held the full register name, which profiles do not print. (4) The words searched were English ("Shopping" for Einkauf). Now six of the eight get a full name with a public source; the other two have no current title in the results. Two different stated legal forms stay two companies, and a search by company name still proves no employer.
+
+Rule: a new country is tested through the whole chain, to a confirmed name, with the register name of the company. Finding a person is not the result; count at each step how many are left.
+
 ## 2026-12-24 — Company lists: searches for the largest companies brought data sellers
 
 The four "largest … companies in Germany" searches of a list are written in English. For Germany they returned Statista, LeadIQ, Prospeo, companydata and similar sites, and the list then read those sites' contact and about pages as well. The same question in German returns the ranking of the trade association, trade papers and Wikipedia, which name the companies. Industries whose local wording was tried and brought better pages now use it (`backend/src/list-size-searches.js`); the rest keep the English one.
 
 Rule: a search for a country's pages is written in the country's words, and a new wording is compared with the old one on the same index before it ships.
+
 ## 2026-12-24 — German staff pages: people lost, and one page read one person off
 
 On the own pages of 40 German builders four layouts lost people. (1) "Section heading / portrait / name / title" cards: a portrait between a title and the next name was skipped, so every title went to the next person. (2) Given name and surname on two plain lines: nobody was read on a contact page with 60 people. (3) People on "Über uns" and "Unternehmen" pages: the pages were not opened and not read. (4) A page with more than sixty people was cut in page order, and the purchasing head stood sixtieth, behind estimators.
@@ -30,6 +37,7 @@ Rule: a choice the user makes for one run must reach the text the model reads, n
 ## 2026-12-24 — Company lists: good companies graded 72 to 78, and paid for twice
 
 Denmark list 9 lost 8 companies the reviewer itself had placed in a customer group the profile names: it graded them on a condition the definition sets for another group only. The scale (80 and above for a named group) stood in the prompt, where it was not always followed. The reviewer now says which group a company is in and whether it does that work; the 80 is set in code (`namedSegment`), and only when the group stands in the profile text. Ten second checks were bought for optional notes alone (`settleOptionalGaps` settles them). A company graded under the minimum is not paid for again within 30 days for the same definition; one graded 70 to 79 by the old rule is measured once more (`GRADE_RULE`, `gradedAgain`). A rule that must always hold belongs in code, not only in the prompt.
+
 ## 2026-12-24 — Ask LeadIntel: an answer card stopped responding after a quick question
 
 `company-lists-journey` stalled three times (23 and 24 Dec) waiting for "Research in progress" after "Run reviewed task". Opening the assistant reads the list of earlier chats and then shows the newest. When that list answered after the user had already sent a question, the newest chat was the question itself: the chat was read again, the card in use was replaced, and a click on the old card did nothing or its answer was dropped. Reproduced by holding the list until the card is shown. A chat being read no longer replaces the screen once a question was sent (`questionsSent`).
@@ -365,6 +373,14 @@ A full search now works in slices of up to 170 seconds and goes on to its next s
 In a simulated search with eight people and the database delay measured live (250 ms) the time fell from 27.6 to 15.4 minutes and the database statements from 5,613 to 2,153. A live search has not been measured yet.
 
 Rule: when a background job is slow, first divide each minute into work, set-up and waiting, before making any single request faster.
+
+## 2026-12-24 · The purchasers of larger companies were never asked for, and English purchasing titles had no role
+
+At 36 German contractors whose websites print no purchasing person, a free directory search by title finds one at 8. Scout's own free search could miss them for two reasons. It read the first 25 people of a company in the directory's order: at a contractor with 372 entries that page held personnel staff and branch heads and none of its 20 purchasers. And "Head of Purchasing", "Purchasing Manager" and "Buyer" got no role, because the profile's roles say "Procurement". The directory also translates "Einkauf" as "Shopping".
+
+When the first page is full, names no purchaser and the profile wants purchasing, one more free search asks for purchasers by title. The English titles now fill the purchasing role.
+
+Rule: when a result is capped, check that the people the customer asked for can be inside the cap; and test every synonym of a role, not only the word the profile uses.
 
 ## 2026-12-24 · A production head found on a public page was read and then thrown away
 

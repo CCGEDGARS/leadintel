@@ -70,9 +70,9 @@ test('a job written as one word counts as a job for a person found on a public p
  // The same list the ranking is checked against, so a new word cannot be known in one place and unknown here.
  const library=JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname,'../../docs/word-library/cases.json'),'utf8')).cases.filter(row=>row.kind==='title'&&row.status==='live'&&/^(?:Procurement|Operations|Project)$/.test(row.expect));
  assert.ok(library.length>5);
- const lost=library.flatMap(row=>row.examples).filter(title=>!D.mergeBuyerPool([],[{...base,id:'p',name:'Mads Holm',publicName:'Mads Holm',title}],{}).length);
+ const lost=library.flatMap(row=>row.examples.map(title=>[title,row.readFrom==='directory'?'directory':'public_identity'])).filter(([title,companyContactSource])=>!D.mergeBuyerPool([],[{...base,companyContactSource,id:'p',name:'Mads Holm',publicName:'Mads Holm',title}],{}).length);
  assert.deepEqual(lost,[]);
- for(const title of ['Water Harvesting Products and Accessories','Steel Halls and Roofs','Our projects 2026','Kontakt','YouTube Disclaimer'])assert.equal(D.mergeBuyerPool([],[{...base,id:'p',name:'Mads Holm',publicName:'Mads Holm',title}],{}).length,0,title);
+ for(const title of ['Water Harvesting Products and Accessories','Steel Halls and Roofs','Our projects 2026','Kontakt','YouTube Disclaimer','Shopping'])assert.equal(D.mergeBuyerPool([],[{...base,id:'p',name:'Mads Holm',publicName:'Mads Holm',title}],{}).length,0,title);
 });
 
 test('public result excerpts that name the job at the company in a sentence are read',()=>{
