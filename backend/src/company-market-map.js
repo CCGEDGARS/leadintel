@@ -232,7 +232,7 @@ export async function keptCompanies(env,workspaceId,market,{minimumScore=80,limi
 // score, ten at a time. Read only, and nothing is graded for it: each row says when its proof was read, what the
 // last free recheck found, and whether its score was given under another profile set than the one asked about,
 // since a score belongs to the profiles it was graded with.
-export async function marketMapPage(env,workspaceId,market,{minimumScore=80,offset=0,profiles='',signals=[]}={}){
+export async function marketMapPage(env,workspaceId,market,{minimumScore=80,offset=0,profiles='',signals=[],strengths=null}={}){
  const key=String(market||'').trim().toLowerCase(),min=[60,70,80].includes(Number(minimumScore))?Number(minimumScore):80,from=Math.max(0,Math.min(100000,Math.trunc(Number(offset))||0));
  const totals=await sql(env,`SELECT SUM(state='graded' AND score>=?2) AS atOrAbove,SUM(state='graded' AND (score<?2 OR score IS NULL)) AS below,
   SUM(state='refused' AND json_extract(row_json,'$.retry')=1) AS retry,SUM(state='refused' AND COALESCE(json_extract(row_json,'$.retry'),0)=0) AS refused,SUM(state IN ('seen','read')) AS unchecked
@@ -240,8 +240,10 @@ export async function marketMapPage(env,workspaceId,market,{minimumScore=80,offs
  // Below the chosen score the companies with the selected buying signals come first, the strongest first (owner, 23 Dec
  // 2026: "then all the others with lower score based on selected triggers"). At or above it the score alone decides.
  const wanted=[...new Set((Array.isArray(signals)?signals:[]).map(v=>String(v||'').trim().slice(0,120)).filter(Boolean))].slice(0,20);
+ // Each signal counts with the strength set for it in the profile. A signal that is switched off there has none and is not shown.
+ const strength=id=>{const n=Number(strengths?.[id]);return n>=1&&n<=10?n:1;};
  const found=await sql(env,`SELECT domain,market,state,score,row_json FROM ${ONE_ROW_PER_COMPANY} AS one WHERE state='graded'
-  ORDER BY (COALESCE(score,0)>=?2) DESC,CASE WHEN COALESCE(score,0)>=?2 THEN 0 ELSE ${wanted.length?`(SELECT COALESCE(SUM(json_extract(s.value,'$.score')),0) FROM json_each(one.row_json,'$.signals') s WHERE json_extract(s.value,'$.id') IN (${wanted.map((_,i)=>'?'+(i+5)).join(',')}))`:'0'} END DESC,
+  ORDER BY (COALESCE(score,0)>=?2) DESC,CASE WHEN COALESCE(score,0)>=?2 THEN 0 ELSE ${wanted.length?`(SELECT COALESCE(SUM(json_extract(s.value,'$.score')*CASE json_extract(s.value,'$.id') ${wanted.map((id,i)=>'WHEN ?'+(i+5)+' THEN '+strength(id)).join(' ')} END),0) FROM json_each(one.row_json,'$.signals') s WHERE json_extract(s.value,'$.id') IN (${wanted.map((_,i)=>'?'+(i+5)).join(',')}))`:'0'} END DESC,
   COALESCE(score,0) DESC,domain ASC LIMIT 10 OFFSET ?4`,workspaceId,min,key,from,...wanted).all();
  const rows=new Map();
  const companies=(found.results||[]).map(r=>{const row=restore(r);rows.set(row.domain,row);return {domain:row.domain,company:row.company||row.domain,score:row.score??null,meetsScore:Number(row.score)>=min,
@@ -262,7 +264,8 @@ export async function marketMapPage(env,workspaceId,market,{minimumScore=80,offs
    const row=rows.get(c.domain),e=row?.below?{commercialFit:row.fit,signalMatches:row.signals}:by.get(c.domain)?.e;if(!e)continue;
    const fit=e.commercialFit||{};
    if(text(fit.quote)&&link(fit.url))c.why={quote:text(fit.quote,300),url:link(fit.url),note:text(fit.reason,300)};
-   const signal=(e.signalMatches||[]).filter(m=>text(m?.quote)&&link(m?.url)).sort((a,b)=>wanted.includes(b.signalId||b.id)-wanted.includes(a.signalId||a.id)||(Number(b.score)||0)-(Number(a.score)||0))[0];
+   const signal=(e.signalMatches||[]).filter(m=>text(m?.quote)&&link(m?.url)&&(!strengths||Object.hasOwn(strengths,m.signalId||m.id)))
+    .sort((a,b)=>wanted.includes(b.signalId||b.id)-wanted.includes(a.signalId||a.id)||(Number(b.score)||0)*strength(b.signalId||b.id)-(Number(a.score)||0)*strength(a.signalId||a.id))[0];
    if(signal)c.signal={name:text(signal.name,120),quote:text(signal.quote,300),url:link(signal.url),date:text(signal.date,20)};
   }
  }

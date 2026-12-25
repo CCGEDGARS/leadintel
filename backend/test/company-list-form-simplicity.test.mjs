@@ -13,7 +13,7 @@ test('profiles and signals sit behind one approved-Strategy summary with the con
  assert.match(ui,/id="company-list-strategy-details"/,'the summary wrapper exists');
  assert.match(ui,/Using your approved Strategy:/,'the summary names the source of truth');
  const summaryStart=ui.indexOf('id="company-list-strategy-details"');
- const detailsEnd=ui.indexOf('</details>',ui.indexOf('Signal importance'));
+ const detailsEnd=ui.indexOf('</details>',ui.indexOf('Signal strength'));
  const wrapped=ui.slice(summaryStart,detailsEnd);
  for(const control of ['name="profile"','name="profileMode"','name="signalMode"','name="signal"','name="mode"'])
   assert.ok(wrapped.includes(control),control+' stays available inside the summary');

@@ -309,12 +309,17 @@ test('under the chosen score, companies with the selected buying signals come fi
  assert.deepEqual(await names(undefined),['top','kept','plain','unasked','weak','older','strong'],'without selected signals the score decides, as before');
  assert.deepEqual(await names(['hiring']),['top','kept','strong','older','weak','plain','unasked'],'at or above the score nothing moves');
  assert.deepEqual(await names(["x') OR 1=1 --"]),['top','kept','plain','unasked','weak','older','strong']);
+ // The strength set in the profile weighs in, and a signal that is off there is not shown (owner, 25 Dec 2026).
+ const ranked=async strengths=>(await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:80,signals:Object.keys(strengths),strengths})).companies.slice(2).map(c=>c.company+(c.signal?' '+c.signal.name:''));
+ assert.deepEqual(await ranked({hiring:9,other:2}),['strong hiring','older','unasked other','weak hiring','plain']);
+ assert.deepEqual(await ranked({hiring:2,other:9}),['strong other','unasked other','older','weak hiring','plain']);
+ assert.deepEqual(await ranked({hiring:9}),['strong hiring','older','weak hiring','plain','unasked']);
  const page=await marketMapPage(f.env,workspaceId,'Denmark',{minimumScore:80,signals:['hiring']}),by=Object.fromEntries(page.companies.map(c=>[c.company,c]));
  assert.deepEqual(by.strong.why,{quote:'strong builds halls.',url:'https://strong.example/om',note:'Hall builder.'});
  assert.equal(by.strong.signal.name,'hiring','the selected signal is shown, not a stronger one nobody asked for');
  assert.deepEqual([by.strong.proofKept,by.plain.proofKept,by.plain.why],[true,false,undefined]);
- const r=await app.fetch(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams([['workspace_id',workspaceId],['market_map','Denmark'],['page','0'],['minimum_score','80'],['signal','hiring']]),{headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN}}),f.env,{waitUntil(){}});
- assert.equal((await r.json()).marketMapPage.companies[2].company,'strong','the route passes the selected signals on');
+ const r=await app.fetch(new Request('https://app.fixture.test/api/company-lists?'+new URLSearchParams([['workspace_id',workspaceId],['market_map','Denmark'],['page','0'],['minimum_score','80'],['signal','hiring'],['signal','other'],['strength','hiring:2'],['strength','other:9']]),{headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN}}),f.env,{waitUntil(){}});
+ assert.equal((await r.json()).marketMapPage.companies.slice(2,4).map(c=>c.company).join(),'strong,unasked','the route passes the selected signals and their strengths on');
 });
 
 test('a page left unread because the backup reader had no credits keeps its second try, once',async t=>{

@@ -283,7 +283,7 @@
      <label>Combine buying signals<select name="mode"><option value="any">Any selected buying signal</option><option value="all">All selected buying signals</option></select></label>
      <small>For Require and Trigger-led, this controls inclusion. For Prioritize, only verified signals add priority; missing signals score zero.</small>
      <p id="company-list-optional-signals" role="status" hidden>No optional buying signals selected. This list will rank by profile fit only.</p>
-     <details><summary>Signal importance</summary><div class="cl-grid">${signals.map(s=>`<label>${esc(s.name)} importance<select name="weight:${esc(s.id)}">${[1,2,3,4,5].map(n=>`<option value="${n}">${n}</option>`).join('')}</select></label>`).join('')}</div></details>
+     <details><summary>Signal strength</summary><small>The Weight set in Strategy, 1 to 10. A change here counts for this list only.</small><div class="cl-grid">${signals.map(s=>`<label>${esc(s.name)} strength<input type="number" min="1" max="10" step="any" name="weight:${esc(s.id)}" value="${esc(s.weight)}"></label>`).join('')}</div></details>
     </fieldset>
    </fieldset>
    </details>
@@ -434,6 +434,9 @@
   if(market.length!==1||!bridge?.session?.authenticated||!bridge.workspace?.id){box.hidden=true;box.replaceChildren();return;}
   const query=new URLSearchParams({workspace_id:bridge.workspace.id,market_map:market[0],page:String(offset||0),minimum_score:String(min)}),signals=data.getAll('signal').map(String).slice(0,20);
   for(const id of signals)query.append('signal',id);
+  // Every active signal with the strength set for it in Strategy: the ranking follows it, and a signal switched off there is not shown.
+  for(const s of options.buyingSignals||[])query.append('strength',s.id+':'+s.weight);
+  if(!query.has('strength'))query.append('strength','');
   const response=await fetch('https://leadintel-api.edgars-7e7.workers.dev/api/company-lists?'+query,{signal:AbortSignal.timeout(15000),credentials:'include'});
   const page=(await response.json().catch(()=>null))?.marketMapPage;
   if(epoch!==marketMapEpoch||owner!==identity()||!form.isConnected)return;
@@ -488,6 +491,8 @@
   const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text)node.textContent=text;if(cls)node.className=cls;return node;};
   const shown=found.companies.length,list=el('ol');
   const head=el('p',shown?`Buying now in ${market[0]}: ${found.withEvent} of ${found.kept} checked companies have a dated event in the last ${found.days} days.`+(shown<found.withEvent?` Call these ${shown} first.`:' Call them first.'):`No dated buying event found for the ${found.kept} checked companies in ${market[0]}.`,'cl-market-map-summary');
+  // The strength set for the signal in Strategy: it decides, with the date, who comes first.
+  const strength=e=>e.weight?', strength '+e.weight:'';
   let contracts=false;
   for(const c of found.companies){
    const item=el('li'),site=/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(c.domain||'')?c.domain:'',name=site?el('a',c.company||site,'cl-market-map-name'):el('strong',c.company,'cl-market-map-name');
@@ -501,8 +506,8 @@
      contracts=true;
      // The published value belongs to the whole notice. Several winners share it, and a framework is a ceiling, not an order.
      const value=e.value?` · ${new Intl.NumberFormat('en-GB').format(Math.round(e.value))} ${e.currency||''}`.trimEnd()+(e.winners>1?` for all ${e.winners} winners together`:' in total'):e.winners>1?` · one of ${e.winners} winners`:'';
-     line.append(el('b',(e.framework?'Won a place on a public framework':'Won a public contract')+' ('+mapDay(e.date)+'): '),document.createTextNode(e.title+' · '+e.buyer+value+(e.match==='name'?' · matched by company name':'')+' '),source);
-    }else line.append(el('b',(e.name||'Buying signal')+' ('+(e.seen?(e.date===e.seen?'open on ':'open since at least ')+mapDay(e.date):mapDay(e.date))+'): '),el('q',e.quote),document.createTextNode(' '),source);
+     line.append(el('b',(e.framework?'Won a place on a public framework':'Won a public contract')+' ('+mapDay(e.date)+strength(e)+'): '),document.createTextNode(e.title+' · '+e.buyer+value+(e.match==='name'?' · matched by company name':'')+' '),source);
+    }else line.append(el('b',(e.name||'Buying signal')+' ('+(e.seen?(e.date===e.seen?'open on ':'open since at least ')+mapDay(e.date):mapDay(e.date))+strength(e)+'): '),el('q',e.quote),document.createTextNode(' '),source);
     item.append(line);
    }
    list.append(item);
