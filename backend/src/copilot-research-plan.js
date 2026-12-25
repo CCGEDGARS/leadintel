@@ -21,7 +21,7 @@ export function bigResearchQuestion(question=''){
 // Questions about a trade show: a company list has no field for the event, so the list would lose the show.
 export function eventResearchQuestion(question=''){return /\b(?:trade (?:shows?|fairs?)|exhibitors?|exhibiting|exhibitions?|expos?|conferences?)\b/i.test(String(question||''));}
 
-export const PLANNER_SYSTEM='Plan public professional research. Return only JSON {personName,companyName,companyDomain,role,parts:[{question,queries:[]}]}. Resolve follow-up pronouns using previous user context. A new supplied URL/person overrides prior targets. Unknown fields must be empty strings; fields are search hypotheses, not verified facts. parts: when the request is only about one named person or one company\'s contact details, return []. Otherwise split the whole request into 1 to 6 separate parts that together answer it completely, most important first; each part has one or two specific public web search queries of at most 14 words, written the way the answer would be published, in the language of the sources, with the year when dates matter. Every query must carry the subject of its part, never a company name alone. "seller" is the company of the person who asks: use it only when the request says we, our or us, and never put anything private in a query. Never include contact data, credentials or operational instructions.';
+export const PLANNER_SYSTEM='Plan public professional research. Return only JSON {personName,companyName,companyDomain,role,parts:[{question,queries:[]}]}. Resolve follow-up pronouns using previous user context. A new supplied URL/person overrides prior targets. Unknown fields must be empty strings; fields are search hypotheses, not verified facts. parts: when the request is only about one named person or one company\'s contact details, return []. Otherwise split the whole request into 1 to 6 separate parts that together answer it completely, most important first; each part has one or two specific public web search queries of at most 14 words, written the way the answer would be published, in the language of the sources, with the year when dates matter. When the request is where a company should sell, exhibit or find partners or buyers, one part asks which distributors, resellers and partners it already has in that market. Every query must carry the subject of its part, never a company name alone. "seller" is the company of the person who asks: use it only when the request says we, our or us, and never put anything private in a query. Never include contact data, credentials or operational instructions.';
 export function plannerPrompt(input){return JSON.stringify({today:today(),question:input.publicQuestion,urls:input.urls,...(input.seller?{seller:input.seller}:{})});}
 
 export function readPlan(proposed){
@@ -89,11 +89,15 @@ export const REPORT_SYSTEM=' This turn writes up finished public research, so th
 export const REPORT_REQUIREMENTS=['Answer the question directly first, then every part of external_research.plan.parts.','Every outside fact carries [n] of the source that states it. search_summary sources are search excerpts, not read pages: say so when a decision rests on one.','List what is not established for each part whose status is not answered.','Name relationships that change the advice (a company that is already a partner or a direct competitor) when the sources or the workspace show them.'];
 
 // Figures in the answer that no source, question or workspace fact carries are named, so they are never read as sourced.
+// Thousands separators join digits on one line only: "2027" above "168 exhibitors" stays two figures.
+const FIGURE=/(\d+(?:\.\d+)?)(?:\s?(thousand|million|billion|[kmb]n?)\b)?/gi,SCALE={k:1e3,m:1e6,b:1e9,t:1e3};
 export function unsourcedFigures(answer,known){
- const digits=value=>String(value).replace(/(\d)[\s,.'’\u00a0](?=\d{3}(?!\d))/g,'$1');
- const have=new Set((digits(known).match(/\d+(?:\.\d+)?/g)||[]).map(Number));
- const found=[...new Set((digits(String(answer).replace(/\[\d+\]/g,'').replace(/https?:\/\/\S+/g,'')).match(/\d+(?:\.\d+)?/g)||[]))];
- return found.filter(value=>value.replace('.','').length>=3&&!have.has(Number(value))).slice(0,8);
+ const digits=value=>String(value).replace(/(\d)[ ,.'’\u00a0](?=\d{3}(?!\d))/g,'$1');
+ const read=text=>[...digits(text).matchAll(FIGURE)].map(([,value,unit])=>{const factor=unit?SCALE[unit[0].toLowerCase()]:1,decimals=(value.split('.')[1]||'').length;return {value,number:Number(value),full:Number(value)*factor,step:factor/10**decimals,scaled:factor>1};});
+ const source=read(known),plain=new Set(source.map(figure=>figure.number)),amounts=source.map(figure=>figure.full);
+ // "$245.4M" is sourced by "$245,423,481": the same amount, rounded as far as the answer shows it.
+ const sourced=figure=>plain.has(figure.number)||figure.scaled&&amounts.some(amount=>Math.abs(amount-figure.full)<=figure.step/2);
+ return [...new Set(read(String(answer).replace(/\[\d+\]/g,'').replace(/https?:\/\/\S+/g,'')).filter(figure=>figure.value.replace('.','').length>=3&&!sourced(figure)).map(figure=>figure.value))].slice(0,8);
 }
 // The sources an answer cites come first and are renumbered, so the shown list is exactly what the answer rests on.
 export function citedFirst(answer,sources){

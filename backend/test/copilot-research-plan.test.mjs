@@ -143,6 +143,11 @@ test('Research deeper on a "find companies" question starts the research, and a 
 test('quotes are matched through markdown and spacing, figures through thousands separators',()=>{
  assert.deepEqual(P.verifiedQuotes(['North Tower exhibits at **booth 1128**','not there at all'],'| [North  Tower](https://a.example) exhibits at booth\n1128 |'),['North Tower exhibits at **booth 1128**']);
  assert.deepEqual(P.unsourcedFigures('It costs $1,890,000 [12] or 240 000, not 555,000.','budget 1890000 and 240,000'),['555000']);
+ // SAF exam, 25 Dec 2026: four sourced figures were printed as unsourced.
+ assert.deepEqual(P.unsourcedFigures('168 listed; Inland $245.4M, Hot Spot $56.9 million, Inventive $100.3M','March 8-11, 2027\n168 exhibitors · $56,942,813.04 · $245,423,481.58 · $100,343,025.82'),[]);
+ assert.deepEqual(P.unsourcedFigures('Inland $245.9M','$245,423,481.58'),['245.9']);
+ assert.deepEqual(P.unsourcedFigures('a budget of 16.3 million','totals $16.3 million'),[]);
+ assert.match(P.PLANNER_SYSTEM,/distributors, resellers and partners it already has/);
  const plan=P.readPlan({parts:[{question:'A question',queries:[]},{question:'A question',queries:['x']},...Array.from({length:9},(_,i)=>({question:'Part '+i,queries:['a'+i,'b'+i,'c'+i]}))]});
  assert.equal(plan.parts.length,P.PLAN_LIMITS.parts);assert.deepEqual(plan.parts[0].queries,['A question']);assert.equal(plan.parts[1].queries.length,2);assert.equal(P.readPlan({personName:'x'}),null);
 });
