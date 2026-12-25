@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {recordMarketMap} from '../src/company-market-map.js';
-import {nameKey,sameCompanyName,awardQuery,awardEvents,eventDate,wantsContracts,heat,buyingNow,runBuyingEvents} from '../src/company-buying-events.js';
+import {nameKey,sameCompanyName,awardQuery,awardEvents,eventDate,wantsContracts,heat,buyingNow,runBuyingEvents,contractStrength} from '../src/company-buying-events.js';
 import app from '../src/app.js';
 import {profileMain} from './company-list-profile-fixture.mjs';
 
@@ -69,6 +69,29 @@ test('fresh beats old, an order beats a place on a framework, and two kinds of e
  assert.ok(heat([win('2026-12-20')],NOW)>heat([win('2026-12-20',{framework:true})],NOW));
  assert.ok(heat([win('2026-12-20'),signal],NOW)>heat([win('2026-12-20')],NOW));
  assert.equal(heat([win('2026-12-20'),win('2026-12-18')],NOW),heat([win('2026-12-20')],NOW),'two notices of one kind are one kind of signal');
+});
+
+// Owner, 25 Dec 2026: "scout must implement and obey these settings". Until then a contract win counted 100, a job advert
+// 72 and a headline 68 for everybody, whatever strength the profile gave the signal.
+test('the strength set in the profile decides which kind of event comes first',()=>{
+ const date='2026-12-20',win=weight=>[{kind:'contract_award',date,weight}],job=weight=>[{kind:'signal:hiring',date,strength:100,weight}];
+ assert.ok(heat(job(9),NOW)>heat(win(5),NOW));assert.ok(heat(win(9),NOW)>heat(job(5),NOW));
+ assert.equal(heat(job(7),NOW),heat(win(7),NOW),'with the same strength no kind goes first');
+ const tender={name:'Tender activity',weight:3},halls={name:'New hall projects',weight:9};
+ assert.equal(contractStrength([tender,halls]),3,'the signal about tenders answers for a contract, not the one about halls');
+ assert.equal(contractStrength([halls,{name:'Hiring',weight:10}]),9);
+});
+
+test('a changed strength changes the order of the hot list at once, and a signal switched off gives nothing',async t=>{
+ const f=await fixture(t),fetch=answering([notice(1)]);
+ f.DB.raw.prepare("INSERT INTO company_own_pages(workspace_id,domain,next_at,row_json) VALUES(?,'quiet.example','2027-01-01',?)").run(workspaceId,JSON.stringify({status:'read',at:'2026-12-24T10:00:00Z',news:[],jobs:[{title:'Svejser søges',url:'https://quiet.example/job',since:'2026-12-20'}]}));
+ const order=async(tender,hiring)=>{
+  const main={market:{signals:[{id:'tender',name:'Tender or procurement activity',active:tender>0,weight:tender},{id:'hiring',name:'Workforce shortages',active:hiring>0,weight:hiring,keywords:'svejser'}]}};
+  return (await buyingNow(f.env,workspaceId,'Denmark',{signals:globalThis.LeadIntelCompanyLists.options(main).signals.filter(s=>s.kind!=='lookalike'),now:NOW,fetch})).companies.map(c=>c.domain+' '+c.events[0].weight);
+ };
+ assert.deepEqual(await order(9,4),['hal.example 9','quiet.example 4']);
+ assert.deepEqual(await order(4,9),['quiet.example 9','hal.example 4']);
+ assert.deepEqual(await order(9,0),['hal.example 9']);assert.deepEqual(await order(0,9),['quiet.example 9']);
 });
 
 async function fixture(t,signals=[{id:'tender',name:'Tender or procurement activity',active:true,keywords:'udbud'},{id:'hiring',name:'Engineering hiring',active:true,keywords:'engineers'}]){

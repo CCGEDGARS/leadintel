@@ -84,7 +84,20 @@ test('news counts for the signal it speaks to; prizes, results, handovers and co
  assert.deepEqual(of('Første spadestik på logistikcenter',WORKERS),[]);
  // Shapes of the headlines 65 live company sites gave on the first night (25 Dec 2026); names are invented.
  for(const t of ['Hal vinder stort gas-konverteringsprojekt ved Vejle','Nyhed Nyt projekt i ordrebogen','Hal er endnu en gang valgt som totalentreprenør','56.000 m² parkeringshus under opførelse i Vejle','Vi skal udvide motorvejen for 365 millioner kroner'])assert.deepEqual(of(t,PROJECT),['signal:p'],t);
- for(const t of ['Fremtidens håndværkere bygger ikke sig selv','Forskere undersøger byggeriets udfordringer','Elever bygger et nyt rum til deres kammerater','16 km autoværn til udvidelsen af motorvejen'])assert.deepEqual(of(t,PROJECT,HALL),[],t);
+ for(const t of ['Fremtidens håndværkere bygger ikke sig selv','Forskere undersøger byggeriets udfordringer','Elever bygger et nyt rum til deres kammerater','16 km autoværn til udvidelsen af motorvejen'])assert.deepEqual(of(t,PROJECT,{...HALL,keywords:''}),[],t);
+ assert.deepEqual(of('16 km autoværn til udvidelsen af motorvejen',HALL),['signal:h'],'"udvidelse" is the customer\'s own keyword, so it counts');
+});
+
+test('a keyword of the customer counts in a headline for any signal, and the strongest signal gets the headline',()=>{
+ const of=(title,...signals)=>ownPageEvents({status:'read',at:'',jobs:[],news:[{title,date:'2026-12-01',url:at('/n')}]},signals).map(e=>[e.kind,e.weight]);
+ const quality={id:'q',name:'New certification',keywords:'certificering; jubilæum',weight:4};
+ assert.deepEqual(of('Hal får ny certificering',quality),[['signal:q',4]],'a signal no built-in word list knows');
+ assert.deepEqual(of('Hal fejrer 25 års jubilæum',quality),[['signal:q',4]],'the customer\'s word goes before our list of words that are no event');
+ assert.deepEqual(of('Hal fejrer 25 års jubilæum',PROJECT),[]);
+ assert.deepEqual(of('Smed fejrer rund dag',WORKERS),[],'a worker who is not sought is no hiring');
+ const title='Hal skal opføre ny fabrik i Vejle';
+ assert.deepEqual(of(title,{...PROJECT,weight:3},{...HALL,weight:9}),[['signal:h',9]]);
+ assert.deepEqual(of(title,{...PROJECT,weight:9},{...HALL,weight:3}),[['signal:p',9]]);
 });
 
 test('the hourly run reads kept companies of active workspaces once a week, and the hot list shows what it found',async t=>{
@@ -100,7 +113,7 @@ test('the hourly run reads kept companies of active workspaces once a week, and 
  assert.equal((await run(NOW+36e5)).due,0,'not again the same week');
  assert.equal((await run(NOW+8*864e5)).due,1,'the refusing site is left alone for a month');
  const hot=await buyingNow(f.env,workspaceId,'Denmark',{signals:[{...WORKERS}],now:NOW+8*864e5,fetch:async()=>assert.fail('no contract signal')});
- assert.deepEqual([hot.pagesChecked,hot.withEvent,hot.companies[0].events[0]],[2,1,{kind:'signal:w',name:'Workforce shortages',date:'2026-12-24',seen:'2027-01-01',quote:'Svejser søges',url:at('/job/ledige')}]);
+ assert.deepEqual([hot.pagesChecked,hot.withEvent,hot.companies[0].events[0]],[2,1,{kind:'signal:w',name:'Workforce shortages',date:'2026-12-24',seen:'2027-01-01',quote:'Svejser søges',url:at('/job/ledige'),weight:10}]);
  assert.equal((await buyingNow(f.env,'another-workspace','Denmark',{signals:[WORKERS],now:NOW})).withEvent,0);
  // 25 Dec 2026, 01:01: two silent sites of forty wrote the whole run down as failed, and three such hours are a critical alarm.
  f.DB.raw.prepare('DELETE FROM company_own_pages').run();

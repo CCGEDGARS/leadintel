@@ -12,6 +12,13 @@
  // Forty operations a company: a kept company cost 22–43 operations in four measured lists of ten (215, 325, 390 and
  // 434 operations, 23–25 Nov 2026). With twenty, every list stopped at its allowance before it was full.
  const recommendedBudget=count=>Math.min(5000,Math.max(100,Number(count||10)*40));
+ // The strength the customer gave a buying signal in Strategy (1 to 10, there called weight). It ranks every use of the
+ // signal (owner, 25 Dec 2026: "scout must implement and obey these settings"). Without a number the High, Medium or Low
+ // choice counts, with the same values as market-engine.js.
+ const signalStrength=s=>{const n=s?.weight===''||s?.weight==null?NaN:Number(s.weight);return Number.isFinite(n)?Math.max(1,Math.min(10,n)):({high:9,medium:7,low:5})[clean(s?.priority).toLowerCase()]||6;};
+ const importance=(raw,signals)=>{const out={};for(const s of signals){const w=Number(raw.weights?.[s.id]??signalStrength(s));if(!Number.isFinite(w)||w<1||w>10)return null;out[s.id]=w;}return out;};
+ // The strength stands once in a list's criteria, under weights.
+ const withoutStrength=signals=>signals.map(({weight,...s})=>s);
  function options(main={}){
   const refs=[],groups=[],seen=new Set(),portfolio=main.referenceCustomerPortfolio||{};
   const lists=(portfolio.lists||[]).slice();
@@ -29,8 +36,8 @@
   // Legacy reference-only workspaces have no signal configuration. Once signals
   // are configured, an inactive/deleted signal must never be silently restored.
   const lookalikeDeleted=[...deleted].some(id=>/(?:^|[-_])look[ -]?alike(?:[-_]|$)/i.test(id));
-  if(lookalike?lookalike.active!==false&&!deleted.has(lookalike.id):!lookalikeDeleted&&(lens?lens.active!==false:!Array.isArray(market.signals)))signals.push({id:'lookalike',kind:'lookalike',name:'Lookalike',keywords:[],description:'Similarity to your selected reference companies',sourceId:lookalike?.id||'lookalike'});
-  for(const s of saved){const id=clean(s.id,120);if(!id||s.active===false||deleted.has(id)||isLookalike(s)||signals.some(x=>x.id===id))continue;signals.push({id,name:clean(s.name||s.label||id,180),keywords:(Array.isArray(s.keywords)?s.keywords:String(s.keywords||'').split(/[,;\n]/)).map(v=>clean(v,120)).filter(Boolean).slice(0,10),description:clean(s.description||s.evidenceToLookFor||s.reason,700)});}
+  if(lookalike?lookalike.active!==false&&!deleted.has(lookalike.id):!lookalikeDeleted&&(lens?lens.active!==false:!Array.isArray(market.signals)))signals.push({id:'lookalike',kind:'lookalike',name:'Lookalike',keywords:[],description:'Similarity to your selected reference companies',sourceId:lookalike?.id||'lookalike',weight:signalStrength(lookalike)});
+  for(const s of saved){const id=clean(s.id,120);if(!id||s.active===false||deleted.has(id)||isLookalike(s)||signals.some(x=>x.id===id))continue;signals.push({id,name:clean(s.name||s.label||id,180),keywords:(Array.isArray(s.keywords)?s.keywords:String(s.keywords||'').split(/[,;\n]/)).map(v=>clean(v,120)).filter(Boolean).slice(0,10),description:clean(s.description||s.evidenceToLookFor||s.reason,700),weight:signalStrength(s)});}
   const discovery=typeof module==='object'&&module.exports?require('./discovery-engine.js'):globalThis.LeadIntelDiscovery;
   const projectFactRules=discovery?.projectFactRules(main.market?.campaignRequirements,main.answers)||[];
   const result={...US?.scope(main.targetMarkets,main.usStates),references:refs,groups,signals,markets:(main.targetMarkets||[]).map(v=>clean(v,100)).filter(Boolean),profile:{...(market.campaignRequirements?{campaignRequirements:String(market.campaignRequirements).slice(0,4000)}:{}),...(projectFactRules.length?{projectFactRules}:{}),buyerRoles:clean(main.profile?.decisionMakers||main.answers?.buyer_roles,2000),offers:clean(main.profile?.priorityOffers||main.answers?.priority_offers||main.answers?.priorityOffers,1500),idealCustomer:clean(main.profile?.idealCustomer||main.answers?.ideal_customer,1500),exclusions:clean(main.profile?.exclusions||main.answers?.exclusions,1500),website:url(main.website||main.profile?.website)}};
@@ -47,8 +54,8 @@
   if(ids.includes('lookalike')&&(!references.length||references.length>15||references.some(r=>!r.ready)))fail('Select 1–15 analyzed references. Analyze their websites in Profile first.');
   const markets=[...new Set((Array.isArray(raw.markets)?raw.markets:[]).map(v=>clean(v,100)).filter(Boolean))];if(!markets.length||markets.length>10)fail('Choose 1–10 target countries or markets.');
   const budget=Number(raw.budget??recommendedBudget(count));if(!Number.isInteger(budget)||budget<10||budget>5000)fail('Choose a research allowance between 10 and 5,000 operations.');
-  const weights={};for(const s of signals){const w=Number(raw.weights?.[s.id]??1);if(!Number.isFinite(w)||w<1||w>5)fail('Signal importance must be between 1 and 5.');weights[s.id]=w;}
-  return {version:2,qualityVersion:QUALITY_VERSION,name:clean(raw.name,120)||'Company list',count,...US?.scope(markets,available.usStates),signals,referenceIds:selected,references:ids.includes('lookalike')?references:[],markets,mode:raw.mode==='all'?'all':'any',weights,budget,profile:available.profile||{}};
+  const weights=importance(raw,signals);if(!weights)fail('Signal strength must be between 1 and 10.');
+  return {version:2,qualityVersion:QUALITY_VERSION,name:clean(raw.name,120)||'Company list',count,...US?.scope(markets,available.usStates),signals:withoutStrength(signals),referenceIds:selected,references:ids.includes('lookalike')?references:[],markets,mode:raw.mode==='all'?'all':'any',weights,budget,profile:available.profile||{}};
  }
  // A quote must exist in the cited page, but pages arrive as markdown and models quote the visible
  // text: on 3 Dec 2026 a live Danish run lost 323 of 323 checks because company names sit in styled
@@ -197,13 +204,13 @@
   const referenceIds=profiles.some(p=>p.type==='lookalike')?[...new Set(Array.isArray(raw.referenceIds)?raw.referenceIds:[])]:[];
   const references=referenceIds.map(id=>available.references?.find(r=>r.id===id&&r.ready));
   if(profiles.some(p=>p.type==='lookalike')&&(!references.length||references.length>15||references.some(r=>!r)))fail('Select 1–15 analyzed references for Lookalike.');
-  const weights={};for(const s of signals){const w=Number(raw.weights?.[s.id]??1);if(!Number.isFinite(w)||w<1||w>5)fail('Signal importance must be between 1 and 5.');weights[s.id]=w;}
+  const weights=importance(raw,signals);if(!weights)fail('Signal strength must be between 1 and 10.');
   const base=available.profile||{},join=values=>[...new Set(values.filter(Boolean))].join('; ');
   // Optional structured size and industry rules, checked against the business register.
   if(raw.target&&!TargetCriteria)fail('Target criteria could not be loaded. Reload the page and try again.');
   const target=raw.target?TargetCriteria.normalize(raw.target):null;
   return {version:3,qualityVersion:PROFILE_VERSION,name:clean(raw.name,120)||'Company list',count,...US?.scope(markets,available.usStates),profiles,
-   profileMode:raw.profileMode==='all'?'all':'any',signalMode,signals,mode:raw.mode==='all'?'all':'any',weights,
+   profileMode:raw.profileMode==='all'?'all':'any',signalMode,signals:withoutStrength(signals),mode:raw.mode==='all'?'all':'any',weights,
    referenceIds,references,opportunities:profiles.some(p=>p.type==='opportunity-led')?(available.opportunities||[]):[],markets,budget,
    profile:{...(base.campaignRequirements?{campaignRequirements:base.campaignRequirements}:{}),...(base.projectFactRules?.length?{projectFactRules:base.projectFactRules}:{}),website:base.website||'',offers:join(profiles.map(p=>p.offers))||base.offers||'',idealCustomer:join(profiles.map(p=>p.description)),exclusions:join([base.exclusions,...profiles.map(p=>p.exclusions)])},...(target?{target}:{})};
  }

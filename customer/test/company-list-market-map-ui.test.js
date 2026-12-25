@@ -86,13 +86,14 @@ test('nothing is shown for a country with no checked companies, and a company na
 });
 
 test('the selected buying signals are sent along, and a company under the score shows the proof it was kept with',async t=>{
- const asked=[],withSignals=M.options({targetMarkets:['Denmark'],answers:{ideal_customer:'Manufacturers'},market:{icps:[{id:'core',type:'core',active:true}],signals:[{id:'tender',name:'Tender',active:true},{id:'hall',name:'New hall',active:true}]}});
- const h=setup(t,params=>{if(!params.has('market_map'))return {};asked.push(params.getAll('signal'));
+ const asked=[],withSignals=M.options({targetMarkets:['Denmark'],answers:{ideal_customer:'Manufacturers'},market:{icps:[{id:'core',type:'core',active:true}],signals:[{id:'tender',name:'Tender',active:true,weight:4},{id:'hall',name:'New hall',active:true,priority:'High'},{id:'off',name:'Funding',active:false,weight:10}]}});
+ const h=setup(t,params=>{if(!params.has('market_map'))return {};asked.push(params.getAll('signal'));assert.deepEqual(params.getAll('strength'),['tender:4','hall:9'],'each active signal with its strength from Strategy');
   return {marketMapPage:{market:'denmark',minimumScore:80,offset:0,next:null,totals:{atOrAbove:1,below:1,retry:0,refused:0,unchecked:0},companies:[company(1,88),company(2,71,{proofKept:true,measuredAgainst:80,why:{quote:'We build halls.',url:'https://firm2.example/om'},signal:{name:'New hall',quote:'Starts in May.',url:'https://firm2.example/nyt'}})]}};},withSignals);
  await h.click('new');await h.flush();
  assert.deepEqual(asked.at(-1),[],'profiles only: no signal decides the order');
  const mode=h.find('#company-list-form [name="signalMode"]');mode.value='boost';mode.dispatchEvent(new h.w.Event('change',{bubbles:true}));await h.flush();
  assert.deepEqual(asked.at(-1),['tender','hall']);
+ assert.deepEqual([...h.w.document.querySelectorAll('#company-list-form [name^="weight:"]')].map(i=>i.value),['4','9'],'the list form starts from the same strengths');
  const box=h.find('#cl-market-map'),row=box.querySelectorAll('li')[1];
  assert.match(box.querySelector('.cl-market-map-summary').textContent,/Below that, companies with your selected buying signals come first\./);
  assert.match(row.querySelector('.cl-market-map-proof').textContent,/scored under the 80 asked then · not reread since$/);
@@ -102,7 +103,7 @@ test('the selected buying signals are sent along, and a company under the score 
 test('the companies with a fresh buying event stand above the ranked view, with the fact, its date and its source',async t=>{
  const event=over=>({kind:'contract_award',date:'2026-12-16',title:'Ny skole',buyer:'Prøveby Kommune',winners:1,url:'https://ted.europa.eu/en/notice/-/detail/1-2026',match:'register',...over});
  let reply={buyingNow:{market:'denmark',days:180,kept:40,withEvent:12,contracts:{status:'checked',checkedAt:'2026-12-24T10:00:00Z'},pagesChecked:25,companies:[
-  {domain:'hal.example',company:'Hal A/S',score:85,events:[event({value:127927965,currency:'DKK'}),{kind:'signal:hall',name:'New hall',date:'2026-11-20',quote:'A new <b>hall</b> starts.',url:'https://hal.example/nyt'},{kind:'signal:w',name:'Workforce shortage',date:'2026-12-01',seen:'2026-12-22',quote:'Svejser søges',url:'https://hal.example/job'},{kind:'signal:w',name:'Workforce shortage',date:'2026-12-22',seen:'2026-12-22',quote:'Smed søges',url:'https://hal.example/job'}]},
+  {domain:'hal.example',company:'Hal A/S',score:85,events:[event({value:127927965,currency:'DKK',weight:9}),{kind:'signal:hall',name:'New hall',weight:7,date:'2026-11-20',quote:'A new <b>hall</b> starts.',url:'https://hal.example/nyt'},{kind:'signal:w',name:'Workforce shortage',date:'2026-12-01',seen:'2026-12-22',quote:'Svejser søges',url:'https://hal.example/job'},{kind:'signal:w',name:'Workforce shortage',date:'2026-12-22',seen:'2026-12-22',quote:'Smed søges',url:'https://hal.example/job'}]},
   {domain:'berg.example',company:'Berg',score:82,events:[event({winners:3,framework:true,match:'name',value:1000,currency:'EUR'}),event({url:'javascript:alert(1)'})]}]}};
  const h=setup(t,params=>params.has('buying_now')?reply:{});
  await h.click('new');await h.flush();
@@ -111,8 +112,8 @@ test('the companies with a fresh buying event stand above the ranked view, with 
  assert.equal(box.querySelector('.cl-market-map-summary').textContent,'Buying now in Denmark: 12 of 40 checked companies have a dated event in the last 180 days. Call these 2 first.');
  const lines=[...box.querySelectorAll('.cl-market-map-why')].map(p=>p.textContent);
  assert.equal(lines.length,5,'an event without a web source is not shown');
- assert.match(lines[0],/^Won a public contract \(.*2026\): Ny skole · Prøveby Kommune · 127,927,965 DKK in total source$/);
- assert.match(lines[1],/^New hall \(.*2026\): A new <b>hall<\/b> starts\. source$/);
+ assert.match(lines[0],/^Won a public contract \(.*2026, strength 9\): Ny skole · Prøveby Kommune · 127,927,965 DKK in total source$/);
+ assert.match(lines[1],/^New hall \(.*2026, strength 7\): A new <b>hall<\/b> starts\. source$/);
  assert.match(lines[2],/^Workforce shortage \(open since at least .*2026\): Svejser søges source$/);
  assert.match(lines[3],/^Workforce shortage \(open on .*2026\): Smed søges source$/,'the day we read it, not a made-up opening date');
  assert.match(lines[4],/^Won a place on a public framework .* 1,000 EUR for all 3 winners together · matched by company name source$/);

@@ -181,21 +181,24 @@ export function titleNames(title,keyword,company=''){
  return want.length>0&&want.join('').length>=4&&(want.length===1?have.some(t=>names(t,want[0])):want.every(w=>have.some(t=>w.length<4?t===w:names(t,w))));
 }
 export function ownPageEvents(row,signals,company=''){
- const events=[],used=new Set();if(!row||!['read','stale'].includes(row.status))return events;
- for(const signal of signals||[]){
-  const keywords=[signal?.keywords].flat().flatMap(k=>String(k||'').split(/[,;\n]/)).map(k=>k.trim()).filter(Boolean),about=signal?.name+' '+keywords.join(' '),base={kind:'signal:'+signal.id,name:clean(signal.name,120)};
+ const events=[],used=new Set(),weight=s=>Number(s?.weight)||10;if(!row||!['read','stale'].includes(row.status))return events;
+ // A headline that speaks to two signals counts for the one the customer set strongest.
+ for(const signal of [...(signals||[])].sort((a,b)=>weight(b)-weight(a))){
+  const keywords=[signal?.keywords].flat().flatMap(k=>String(k||'').split(/[,;\n]/)).map(k=>k.trim()).filter(Boolean),about=signal?.name+' '+keywords.join(' '),base={kind:'signal:'+signal.id,name:clean(signal.name,120),strength:100,weight:weight(signal)};
   if(HIRING.test(about)){
    const jobWords=keywords.filter(k=>!GENERAL_HIRING.test(k)),kinds=new Set();
    for(const job of row.jobs||[]){
     const kind=jobWords.length?jobWords.find(k=>titleNames(job.title,k,company)):job.title.toLowerCase();
     // Four advertisements for the same kind of worker are one need.
     if(!kind||kinds.has(kind)||kinds.size>=2)continue;kinds.add(kind);
-    events.push({...base,date:job.since,seen:String(row.at).slice(0,10),quote:job.title,url:job.url,strength:80});
+    events.push({...base,date:job.since,seen:String(row.at).slice(0,10),quote:job.title,url:job.url});
    }
   }
   for(const item of row.news||[]){
-   if(used.has(item.url+item.title)||NOT_BUSINESS.test(item.title))continue;
-   if(GROWTH.test(about)&&GROWTH_WORDS.test(item.title)||PROJECT.test(about)&&PROJECT_WORDS.test(item.title)){used.add(item.url+item.title);events.push({...base,date:item.date,quote:item.title,url:item.url,strength:75});}
+   if(used.has(item.url+item.title))continue;
+   // The customer's own keywords decide first, whatever the signal is about; those for workers only when somebody is sought.
+   const own=(!HIRING.test(about)||SEEKING.test(item.title))&&keywords.some(k=>titleNames(item.title,k,company));
+   if(own||!NOT_BUSINESS.test(item.title)&&(GROWTH.test(about)&&GROWTH_WORDS.test(item.title)||PROJECT.test(about)&&PROJECT_WORDS.test(item.title))){used.add(item.url+item.title);events.push({...base,date:item.date,quote:item.title,url:item.url});}
   }
  }
  return events;

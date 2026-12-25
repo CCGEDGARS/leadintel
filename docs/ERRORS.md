@@ -459,3 +459,11 @@ A second fault would have saved a wrong record: a person keeps the address of on
 In an ordinary full search a saved copy now counts, and a page counts as giving a person when it prints the full name. A later company still takes one vote per employer, so searching the same company again adds nothing extra. Scout's own pass keeps its stricter rule.
 
 Rule: what a search saves is tested on a company searched for the second time as well, because that is what most live searches are.
+
+## 2026-12-25 · The strength set for a buying signal decided nothing in Scout
+
+The owner asked whether Scout follows the signals and strengths in the settings. It followed which signals are on, and their job keywords. It did not follow the strength (Weight, 1 to 10). The list options dropped the number, so every company list counted each signal as 1: the last twelve lists in the owner's workspace all did. The Buying now panel had its own fixed values: a contract win 100, a job advert 72, a headline 68. The ranked view added signals up as equals and could show a signal that was switched off. The customer's keywords counted for job adverts only, never for headlines.
+
+The strength now travels with the signal and is used in all of these. A kind of event is no longer worth more by itself; freshness and how sure the fact is still count. The strength for one list can be changed in its form, which starts from the setting. The strength is shown beside each event.
+
+Rule: a setting the customer can change needs a test that changes it and sees the result change, in every place that uses it.
