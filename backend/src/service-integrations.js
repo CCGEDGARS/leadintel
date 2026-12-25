@@ -16,6 +16,9 @@ const PROVIDERS=Object.freeze(['apollo','firecrawl','hunter','treg','perplexity'
 const PROVIDER_NAMES=Object.freeze({apollo:'Apollo.io',firecrawl:'Firecrawl',hunter:'Hunter',treg:'Treg',perplexity:'Perplexity'});
 const MAX_DIRECT_PAGE_BYTES=2_000_000;
 const MAX_DIRECT_PAGE_CHARS=60_000;
+// One page can print a whole trade show: 185 exhibitors took 87,000 characters on a real list (25 December 2026), and the
+// ordinary cap ended at the letter R. Only a read that asks for an exhibitor list gets this longer text.
+const MAX_EXHIBITOR_LIST_CHARS=300_000;
 const MAX_DIRECT_REDIRECTS=4;
 const APOLLO_PEOPLE_SENIORITIES=Object.freeze(['owner','founder','c_suite','partner','vp','head','director','manager']);
 const DNS_DOMAIN=/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
@@ -212,7 +215,7 @@ function decodeHtmlEntities(value){
 // Bump whenever htmlText or the page-read output format changes: saved reads from an older reader are
 // never reused across jobs, so a reader fix is not hidden for 30 days by pages read before it (11 Dec 2026).
 export const PAGE_READER_VERSION='20261211-page-reader-v1';
-function htmlText(html,baseUrl){
+function htmlText(html,baseUrl,maxChars=MAX_DIRECT_PAGE_CHARS){
   const withoutNoise=exposePublishedEmailHtml(String(html||'').replace(/<!--[\s\S]*?-->/g,' ').replace(/<(script|style|noscript|svg|template)\b[^>]*>[\s\S]*?<\/\1>/gi,' '));
   const semantic=withoutNoise.replace(/<h([1-6])\b[^>]*>\s*/gi,(_,level)=>'\n'+'#'.repeat(Number(level))+' ').replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi,(_,tag,text)=>'**'+clean(text.replace(/<[^>]*>/g,' '))+'** ').replace(/<\/t[dh]>/gi,' | ').replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi,(_,href,label)=>{let target;try{target=new URL(decodeHtmlEntities(href),baseUrl);}catch{return label;}
     // A markdown link label must stay on one line, or every downstream reader sees a broken link. Staff cards
@@ -231,7 +234,7 @@ function htmlText(html,baseUrl){
     if(!inline&&!['mailto:','tel:'].includes(target.protocol))return block?'\n':' ';
     const link=['http:','https:','mailto:','tel:'].includes(target.protocol)?'['+inline+']('+target.href+')':inline;
     return block?'\n'+link+'\n':link;});
-  return decodeHtmlEntities(semantic.replace(/<(br|hr)\b[^>]*>/gi,'\n').replace(/<\/(p|div|section|article|main|header|footer|nav|li|h[1-6]|tr)>/gi,'\n').replace(/<[^>]+>/g,' ')).replace(/[ \t]+/g,' ').replace(/\s*\n\s*/g,'\n').replace(/\n{3,}/g,'\n\n').trim().slice(0,MAX_DIRECT_PAGE_CHARS);
+  return decodeHtmlEntities(semantic.replace(/<(br|hr)\b[^>]*>/gi,'\n').replace(/<\/(p|div|section|article|main|header|footer|nav|li|h[1-6]|tr)>/gi,'\n').replace(/<[^>]+>/g,' ')).replace(/[ \t]+/g,' ').replace(/\s*\n\s*/g,'\n').replace(/\n{3,}/g,'\n\n').trim().slice(0,maxChars);
 }
 function htmlMeta(html,name){
   const source=String(html||'');
@@ -280,7 +283,7 @@ async function publicPdfText(response,url,signal,contactDocument){
     signal?.throwIfAborted();if(!sections.length)throw Error('PDF has no readable text');return {success:true,data:{markdown:sections.join('\n\n'),links:[],metadata:{title:new URL(url).pathname.split('/').pop(),sourceURL:url,url,statusCode:response.status,source:'direct-pdf',totalPages:pdf.numPages,readablePages:sections.length}}};
   }finally{await pdf.loadingTask.destroy();}
 }
-export async function fetchDirectPublicPage(value,{signal=AbortSignal.timeout(10000),contactDocument=false,allowRedirect}={}){
+export async function fetchDirectPublicPage(value,{signal=AbortSignal.timeout(10000),contactDocument=false,allowRedirect,maxChars=MAX_DIRECT_PAGE_CHARS}={}){
   let current=publicResearchUrl(value);if(!current)throw new Error('A valid public research URL is required');
   for(let redirects=0;redirects<=MAX_DIRECT_REDIRECTS;redirects++){
     signal?.throwIfAborted();
@@ -308,7 +311,7 @@ export async function fetchDirectPublicPage(value,{signal=AbortSignal.timeout(10
     // A document's relative links resolve against its base address when it declares one (<base href>), as in a browser.
     const baseHref=sitemap?'':raw.match(/<base\b[^>]*\bhref\s*=\s*["']([^"']+)["']/i)?.[1]||'',base=baseHref&&publicResearchUrl(decodeHtmlEntities(baseHref),current.href)?.href||current.href;
     const links=[...raw.matchAll(sitemap?/<loc>\s*([^<]+)\s*<\/loc>/gi:/<a\b[^>]*href=["']([^"']+)["']/gi)].map(match=>publicResearchUrl(decodeHtmlEntities(match[1]),base)?.href).filter(Boolean).slice(0,500);
-    const text=sitemap?'# Sitemap\n'+links.map(link=>'['+link+']('+link+')').join('\n'):contentType.includes('text/plain')?clean(raw,MAX_DIRECT_PAGE_CHARS):htmlText(raw,base);if(!text)throw new Error('No readable website content was returned');
+    const text=sitemap?'# Sitemap\n'+links.map(link=>'['+link+']('+link+')').join('\n'):contentType.includes('text/plain')?clean(raw,maxChars):htmlText(raw,base,maxChars);if(!text)throw new Error('No readable website content was returned');
     const title=contentType.includes('text/plain')?'':htmlMeta(raw,'title');const description=contentType.includes('text/plain')?'':htmlMeta(raw,'description');
     return {success:true,data:{markdown:text,links,metadata:{title:sitemap?'Sitemap':title||current.hostname,description,sourceURL:current.href,url:current.href,statusCode:response.status,source:'direct-fallback'}}};
   }
@@ -523,6 +526,12 @@ async function forwardFirecrawl(request,env,cors,workspaceId,kind,operationId){
       try{return json(await fetchDirectPublicPage(researchUrl.href,{signal:providerSignal(request,10000)}),200,cors);}
       catch{return error('Direct reading failed. Metered extraction is disabled in Search strategy.',422,cors);}
     }
+  }
+  // A trade show's exhibitor list, read directly and free. The caller asks the ordinary route when this finds no list.
+  if(kind==='scrape'&&body.exhibitorList===true){
+    const signal=providerSignal(request,15000);
+    try{const page=await fetchDirectPublicPage(researchUrl.href,{signal,maxChars:MAX_EXHIBITOR_LIST_CHARS});await audit(env,{workspaceId,userId:access.user.id,type:'service.public_page',provider:'public_web',metadata:{operation_id:operationId,source:'exhibitor-list'}});return json(page,200,cors);}
+    catch(cause){if(request.signal.aborted)return cancelledResponse(request.signal,cors);return json({error:'The exhibitor list could not be read directly',code:'EXHIBITOR_LIST_UNREADABLE',publisher_status:Number(cause?.status)||0},422,cors);}
   }
   if(kind==='scrape'&&body.publicFirst===true){
     if(request.signal.aborted)return cancelledResponse(request.signal,cors);

@@ -61,6 +61,16 @@ sqliteTest('public extraction reports actual direct use and skips unused extract
  const {env,token}=await fixture(),old=globalThis.fetch;globalThis.fetch=async()=>new Response('<h1>Company team</h1><p>Anna Andersson, Head of Procurement. '+('Company professional contact information. '.repeat(5))+'</p>',{headers:{'Content-Type':'text/html'}});
  try{const r=await handleServiceIntegrationRoute(req('/api/integrations/services/firecrawl/scrape?workspace_id=w1',{method:'POST',token,body:{url:'https://company.example/team',publicFirst:true}}),env,{}),p=await r.json();assert.equal(r.status,200);assert.equal(p.researchTrace.find(e=>e.provider==='direct').status,'succeeded');for(const provider of ['firecrawl','scrapling'])assert.equal(p.researchTrace.find(e=>e.provider===provider).status,'skipped');}finally{globalThis.fetch=old;}
 });
+sqliteTest('an exhibitor list is read whole and free; an ordinary read keeps the shorter text; a refusal is reported',async()=>{
+ const {env,token}=await fixture(),old=globalThis.fetch,body='<h1>Exhibitors</h1>'+Array.from({length:2500},(_,i)=>`<p>Company ${i} <a href="https://c${i}.example/">www.c${i}.example</a></p>`).join('');let status=200;const urls=[];
+ globalThis.fetch=async url=>{urls.push(String(url));return new Response(body,{status,headers:{'Content-Type':'text/html'}});};
+ const read=async extra=>{const r=await handleServiceIntegrationRoute(req('/api/integrations/services/firecrawl/scrape?workspace_id=w1',{method:'POST',token,body:{url:'https://show.example/exhibitors',...extra}}),env,{});return {status:r.status,body:await r.json()};};
+ try{
+  const list=await read({exhibitorList:true});assert.equal(list.status,200);assert.match(list.body.data.markdown,/c2499\.example/);assert.deepEqual(urls,['https://show.example/exhibitors']);
+  const page=await read({publicFirst:true});assert.equal(page.body.data.markdown.length,60000);
+  status=403;const refused=await read({exhibitorList:true});assert.equal(refused.status,422);assert.equal(refused.body.code,'EXHIBITOR_LIST_UNREADABLE');assert.equal(refused.body.publisher_status,403);
+ }finally{globalThis.fetch=old;}
+});
 sqliteTest('cancellation during extraction retains the attempted extractor and never starts another tool',async()=>{
  const {env,token}=await fixture(),controller=new AbortController(),old=globalThis.fetch;let calls=0;
  globalThis.fetch=async()=>{calls++;controller.abort();throw Object.assign(new Error('Canceled'),{name:'AbortError'});};
