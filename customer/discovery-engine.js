@@ -2275,6 +2275,8 @@
     // Seven of 40 German contractors got such a "person" (read 24 Dec 2026): "Friedrich Logo", "Anfrage Anrede" (a form's
     // first field), "Büro Berlin", "Zum Kontakformular", "Allgemeine Hinweise", "Schlüsselfertiges Bauen".
     if(/^(?:zum|zur|büro|allgemeine[rs]?)\s|(?:^|\s)(?:logo|anrede|anfrage|hinweise|bauen|schlüsselfertig\p{L}*|gesprächspartner|gesellschafter(?:in)?|\p{L}*formular)(?=\s|$)/iu.test(clean(value)))return true;
+    // The column heads of a contact table ("Mobile" above "Mail") are no first name and surname.
+    if(/^(?:(?:mobile?|mail|e-?mail|direct|direkte|line|phone|telefon|name|navn|title|titel|stilling)(?:\s+|$)){2,}$|^(?:faktura|invoices?|rechnung(?:en)?)\s|\se?-?mail$/i.test(clean(value)))return true;
     // A contact-page label can appear in the same heading level as staff names.
     if(/^(?:kontakt(?:a)?|contact(?:s)?|contactez)(?=$|[\s:|–—-])/iu.test(clean(value)))return true;
     // A product or department heading ("SORTING SYSTEM", "Conveyor Solutions") sits where staff names do; these words
@@ -2474,7 +2476,7 @@
   // Finnish "henkilosto" in two, and Polish, French and Baltic words in almost none, so a company's staff page was
   // found or missed depending on which reader met it. Each reader keeps its own pattern and also accepts these words.
   // A word must be a whole path segment ("/mitarbeiter/", "/unser-team.html"), never part of one. Add a word here.
-  const LOCAL_STAFF_PAGE_WORDS=new Set(['staff','team','employees','management','leadership','contact-person','contact-persons','ledergruppe','koncernledelse','koncernledelsen','koncernledning','bestyrelse','styret','styrelse','kontaktpersonar','buro','buero','medarbejdere','ledelse','ledelsen','ansatte','medarbeidere','tilsette','kontaktpersoner','medarbetare','ledning','ledningsgrupp','henkilosto','henkilokunta','yhteyshenkilot','medewerkers','mitarbeiter','ansprechpartner','ansprechpersonen','zespol','kadra','equipe','komanda','vadiba','darbinieki','darbuotojai','vadovai','meeskond','tootajad']);
+  const LOCAL_STAFF_PAGE_WORDS=new Set(['staff','team','employees','management','leadership','contact-person','contact-persons','ledergruppe','koncernledelse','koncernledelsen','koncernledning','bestyrelse','styret','styrelse','kontaktpersonar','nogle-personer','noglepersoner','noeglepersoner','nyckelpersoner','nokkelpersoner','buro','buero','medarbejdere','ledelse','ledelsen','ansatte','medarbeidere','tilsette','kontaktpersoner','medarbetare','ledning','ledningsgrupp','henkilosto','henkilokunta','yhteyshenkilot','medewerkers','mitarbeiter','ansprechpartner','ansprechpersonen','zespol','kadra','equipe','komanda','vadiba','darbinieki','darbuotojai','vadovai','meeskond','tootajad']);
   const LOCAL_CONTACT_PAGE_WORDS=new Set(['contact','contacts','contact-us','kontakt','kontakter','kontakt-os','kontakt-oss','kontakta-oss','yhteystiedot','ota-yhteytta','kontakti','kontaktai','kontaktid','contactez-nous','nous-contacter','contacto','contatti']);
   // Pages that present the company's leaders. The crawl opens them, but they are not staff directories for the card and
   // roster readers: a page counted as a directory turned its headings into people (23 Dec 2026).
@@ -2522,7 +2524,7 @@
   // names an entity (a legal form, group, holding) is left out; "Direktør, Europa" and "Directeur, Benelux" keep it,
   // because there the last part is what the person leads. A heading used as the title loses its colon.
   function leaderTitle(value=''){
-    return clean(value).replace(/\s*:$/,'').replace(/^([^,]{2,60}),\s+(?=\p{Lu})[^,;|\/]{0,50}(?<![\p{L}\/])(?:group|gruppen|koncernen|konzern|holding|a\/s|aps|ab|as|asa|oy|oyj|gmbh|ag|kg|se|bv|b\.v\.|nv|ltd|inc)\.?$/iu,'$1');
+    return clean(value).replace(/\s*:$/,'').replace(/^([^,]{2,60}?)(?:,|\s[-–])\s+(?=\p{Lu})[^,;|\/]{0,50}(?<![\p{L}\/])(?:group|gruppen|koncernen|konzern|holding|a\/s|aps|ab|as|asa|oy|oyj|gmbh|ag|kg|se|bv|b\.v\.|nv|ltd|inc)\.?$/iu,'$1');
   }
   function isLocalCompanyLeader(title=''){
     const parts=leaderTitle(title).split(/\s*[\/,()|+–—]\s*|\s+-\s+|\s+(?:og|och|and|und|en|et|ja|i|un|ir|y|e|&)\s+/iu).map(part=>part.trim()).filter(Boolean);
@@ -4906,6 +4908,23 @@
     });
     return {...row,[key]:kept.join('\n')};
   }
+  // Four layouts on staff and contact pages of Danish builders (saved pages, 25 Dec 2026: 30 of 157 sites gave nobody,
+  // at least four of them print their directors):
+  // a name with a comma behind it and the title below; a name with "(founder)" behind it; the title with the person's own
+  // address and phone as links on the same line; and a table that arrives as one cell per line between lone bars.
+  const DEPARTMENT_HEADING=/^(?:(?:indkøbs?|produktions?|projekt|salgs?|tilbuds?|kalkulations?|konstruktions?|montage|værksteds?|logistik|økonomi)-?afdeling(?:en)?|teknisk afdeling|økonomi ?\/ ?administration)$/iu;
+  function plainCardLines(text,isName,isRole){
+    let lines=String(text||'').split(/\r?\n/);
+    if(lines.filter(line=>/^\s*\|\s*$/.test(line)).length>=8)lines=lines.map(line=>/^\s*\|\s*$/.test(line)?'':line.replace(/^([^|]*\S)\s*\|\s*$/,'$1'));
+    const words=line=>clean(line.replace(/^\s*#{1,6}\s*|\*\*/g,'')),near=(at,step)=>{for(at+=step;at>=0&&at<lines.length;at+=step)if(lines[at].trim())return lines[at];return '';};
+    const linked=/^([^\[\]|]{3,100}?)\s*((?:\[[^\]]*\]\((?:mailto|tel):[^)]*\)[\s,|·]*)+)$/i;
+    return lines.map((line,at)=>{
+      const label=words(line),name=label.replace(/\s*(?:,|\((?:co-?)?(?:founder|stifter|grundlægger|medstifter|ejer|medejer|indehaver|owner|partner)\)),?$/iu,'');
+      if(name!==label&&isName(name)&&isRole(words(near(at,1).replace(linked,'$1'))))return line.replace(label,name).replace(/,(\s*\**\s*)$/,'$1');
+      const own=line.match(linked);
+      return own&&isRole(words(own[1]))&&(!isName(words(own[1]))||managementTitle(words(own[1])))&&isName(words(near(at,-1)))?own[1]+'\n\n'+own[2]:line;
+    }).join('\n');
+  }
   function officialCompanyContactInventory(rows=[],candidate={}){
     rows=rows.map(withoutCustomerVoices);
     const domain=companyIdentityDomain(candidate.domain),contacts=new Map(),channels=new Map(),routes=new Map(),sourcePages=[],sourceEvidence=[];
@@ -4942,7 +4961,7 @@
       // (two Danish contact pages read 24 Dec 2026, 0 people read). Such a row is not a table of staff, so each cell's
       // lines stand on their own. A row without a break in any cell is left as it is for the table reader.
       const germanLetters=text=>String(text||'').toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z]/g,'');
-      const cellLines=body.replace(/^[ \t]*\|[^\n]*<br\s*\/?>[^\n]*\|[ \t]*$/gim,row=>row.trim().replace(/^\||\|$/g,'').split('|').map(cell=>cell.trim()).filter(Boolean).map(cell=>cell.split(/<br\s*\/?>/i).map(part=>part.trim()).filter(Boolean).join('\n\n')).join('\n\n'));
+      const cellLines=plainCardLines(body,nameValid,roleValid).replace(/^[ \t]*\|[^\n]*<br\s*\/?>[^\n]*\|[ \t]*$/gim,row=>row.trim().replace(/^\||\|$/g,'').split('|').map(cell=>cell.trim()).filter(Boolean).map(cell=>cell.split(/<br\s*\/?>/i).map(part=>part.trim()).filter(Boolean).join('\n\n')).join('\n\n'));
       const splitCards=cellLines.replace(/^([ \t]*#{1,6}[ \t]+)(\p{Lu}[^\n]*?\S)[ \t]{2,}(\S[^\n]*)$/gmu,(whole,mark,name,title)=>nameValid(name.trim())&&!nameValid(title.trim())?mark+name+'\n\n'+title:whole)
         .replace(/^[ \t]*\[(\p{Lu}[^\]\n·]*?) · ([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)[ \t]*$/gmu,(whole,name,title,href)=>nameValid(name.trim())&&!nameValid(title.split(' · ')[0].trim())&&profileNamed(href,name)?'### ['+name.trim()+']('+href+')\n\n'+title:whole)
         // A card may print the name and the person's own address as one line, "Name, [address](mailto:address)", with the
@@ -4982,7 +5001,7 @@
         // without a full name or a role ("[**Olga** Humøransvarlig]", the office dog) is skipped, not paired with the next
         // card: that made "Jan Knudsen Beregner" a person with "Mike Madsen Projektleder 20 45 85 67" as the role.
         // A link holding only the bold name ("[**Name**](…)", role on the next line) keeps the layouts below.
-        const linkedCard=lines[index].match(/^\s*\[\*\*([^*\]]+)\*\*\s*([^\]\s][^\]]*)\]\(https?:[^)\s]+\)\s*$/u);
+        const linkedCard=lines[index].match(/^\s*\[(?:\*\*[^*\]]+\*\*\s*(?=\*\*))?\*\*([^*\]]+)\*\*\s*([^\]\s][^\]]*)\]\(https?:[^)\s]+\)\s*$/u);
         if(linkedCard){
           const name=clean(linkedCard[1]),rest=clean(linkedCard[2]),phone=rest.match(/(?:^|\s)(\+?\d[\d ]{6,18}\d)$/)?.[1]||'',role=clean(phone?rest.slice(0,rest.length-phone.length):rest);
           if(provenance.kind==='official'&&nameValid(name)&&roleValid(role))headings.push({index,endIndex:index,name,inlineTitle:role,inlinePhone:phone.replace(/\D/g,'').length>=8?phone:''});
@@ -5099,6 +5118,15 @@
       const contactLink=/\]\((?:tel|mailto):/i,bareAddress=/^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/;
       const sectionRole=item=>{
         const below=adjacent(item.endIndex,1);
+        // "## Produktionsafdelingen / ### Name / Tlf: … / Mail: … / ### Name / …": the names are headings one level under the
+        // department, and no card prints a title (a steel builder's contact page, 25 Dec 2026). The department is what the
+        // page says about them. Only a department by name counts, and only with the person's own contact line below.
+        const level=line=>(line.match(/^\s*(#{1,6})\s/)?.[1]||'').length,own=level(lines[item.index]);
+        if(!item.inlineTitle&&own>2&&below.index>=0&&contactLine.test(below.text)){
+          let at=item.index-1;while(at>=0&&!(level(lines[at])&&level(lines[at])<own))at--;
+          const text=at>=0?plain(lines[at]):'';
+          return level(lines[at]||'')===own-1&&DEPARTMENT_HEADING.test(text)?{text,index:at,department:true}:null;
+        }
         if(item.inlineTitle||/^\s*#/.test(lines[item.index])||below.index<0||!(contactLine.test(below.text)||contactLink.test(lines[below.index])||bareAddress.test(below.text)))return null;
         for(let at=item.index-1;at>=0;at--){
           const raw=lines[at],text=plain(raw);if(!text)continue;
@@ -5108,7 +5136,7 @@
         }
         return null;
       };
-      const cards=headings.map(item=>{const before=adjacent(item.index,-1),own=roleBefore?before:roleAfter(item),section=roleValid(own.text)?null:sectionRole(item),role=section||own;return {...item,title:item.inlineTitle||(roleValid(role.text)?role.text:''),roleIndex:item.inlineTitle||section?item.index:role.index};}).filter(item=>item.title&&!testimonialSignature(item)&&!deceased.has(String(item.name).toLowerCase()));
+      const cards=headings.map(item=>{const before=adjacent(item.index,-1),own=roleBefore?before:roleAfter(item),section=roleValid(own.text)?null:sectionRole(item),role=section||own;return {...item,title:item.inlineTitle||(role.department||roleValid(role.text)?role.text:''),roleIndex:item.inlineTitle||section?item.index:role.index};}).filter(item=>item.title&&!testimonialSignature(item)&&!deceased.has(String(item.name).toLowerCase()));
       const addChannel=(value,personName='',quote='')=>{
         value=value.toLowerCase();if(!emailValid(value))return null;
         const channel={kind:'email',value,url,status:'published_listing',type:shared.test(value)?'shared_department':personName?'named_work_listing':'company_channel',purpose:/^invoices?[._@]/i.test(value)?'invoices':/^account(?:ing|s)?[._@]/i.test(value)?'finance':/^press[._@]/i.test(value)?'press':/^web[._@]/i.test(value)?'website_privacy':'company_contact',sourceKind:provenance.kind,emailDomain:value.split('@')[1],quote:clean(quote).slice(0,700)};
@@ -5249,15 +5277,18 @@
     // Reach actionable company channels before spending the bounded pass on policy documents.
     // A staff directory is also linked as "Organization", "Employees" or "Administration" (seen live on 1 Dec 2026).
     const directoryRoute=url=>/(?:^|[\/_-])(?:staff|team|people|leadership|ledelse|medarbejdere?|employees?|ansatte|personale)(?:[/.#?_-]|$)/i.test(new URL(url).pathname)||localStaffPath(new URL(url).pathname);
-    const priority=url=>peopleFirst&&official(url)&&directoryRoute(url)?-2:departmentPage(url)&&!contactDestination(url)?0:peopleFirst&&official(url)&&(legalNoticePath(new URL(url).pathname)||localPeoplePage(url))?-1:peopleFirst&&(/kontakt|contact|team|ledelse|medarbejder|management|leadership|employees?|ansatte|personale|organi[sz]ation|administration/i.test(url)||/\/(?:about(?:-us)?|om-oss?)\/?$/i.test(new URL(url).pathname))?-1:/invoice|invoicing|payment|accounting|\/finance\//i.test(url)?0:/\.pdf(?:$|\?)/i.test(url)?4:/contact|kontakt|get-in-touch|supplier|procurement|privacy/i.test(url)?1:companyPublicationUrl(url,candidate)?2:/management|leadership|team|investor/i.test(url)?3:5;
+    const priority=url=>peopleFirst&&official(url)&&directoryRoute(url)?-2:departmentPage(url)&&!contactDestination(url)?0:peopleFirst&&official(url)&&(legalNoticePath(new URL(url).pathname)||localPeoplePage(url))?-1:peopleFirst&&(/kontakt|contact|team|ledelse|n(?:ø|%C3%B8|oe|o)glepersoner|medarbejder|management|leadership|employees?|ansatte|personale|organi[sz]ation|administration/i.test(managedService(url))||/\/(?:about(?:-us)?|om-oss?)\/?$/i.test(new URL(url).pathname))?-1:/invoice|invoicing|payment|accounting|\/finance\//i.test(url)?0:/\.pdf(?:$|\?)/i.test(url)?4:/contact|kontakt|get-in-touch|supplier|procurement|privacy/i.test(url)?1:companyPublicationUrl(url,candidate)?2:/management|leadership|team|investor/i.test(url)?3:5;
     const legacyArchive=previous?.research&&previous.research.status!=='complete'&&previous.research.discoveryScope!==policy.scopeVersion;
     const financialArchive=(url,label='')=>{const u=new URL(url);return (/annual[-_ ]?report|interim[-_ ]?report|quarterly[-_ ]?report|financial[-_ ]?report|year[-_ ]?end[-_ ]?report|årsredovisning|arsredovisning|%c3%a5rsredovisning|del[aå]rsrapport|kvartalsrapport|q[1-4][-_ ]*20\d{2}|20\d{2}[-_ ]*q[1-4]/i.test(u.pathname+' '+label)||u.searchParams.has('year')||u.searchParams.has('y')||/investor|financial|report/i.test(u.pathname)&&/reports?(?:[-/]|$)/i.test(u.pathname))&&!/contact|kontakt|supplier|procurement|invoice|e-mail|email|phone|e-post/i.test(label);};
-    const contactIntent=/\b(?:contacts?|kontakt(?:er)?|get[- ]in[- ]touch|teams?|people|staff|management|leadership|ledning|ledelse|ledergruppen?|lederteam(?:et)?|medarbejdere?|employees?|ansatte|personale|organi[sz]ation(?:en)?|administration(?:en)?|direktion|suppliers?|procurement|inkop|privacy|invoices?|invoicing|payments?|accounting|e-mails?|emails?|phones?|e-post)\b/i;
+    const contactIntent=/\b(?:contacts?|kontakt(?:er)?|get[- ]in[- ]touch|teams?|people|staff|management|leadership|ledning|ledelsen?|ledergruppen?|n(?:ø|oe|o)glepersoner|lederteam(?:et)?|medarbejdere?|employees?|ansatte|personale|organi[sz]ation(?:en)?|administration(?:en)?|direktion|suppliers?|procurement|inkop|privacy|invoices?|invoicing|payments?|accounting|e-mails?|emails?|phones?|e-post)\b/i;
     const normalizeIntent=value=>clean(value).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
     const navigationPath=value=>{try{return decodeURI(value);}catch{return value;}};
+    // "Facility Management" and "energy management" are services, not the people who manage the company: two such pages took
+    // the places of a contractor's own management page (25 Dec 2026).
+    const managedService=text=>String(text||'').replace(/(?:facility|facilities|energy|energi|project|projekt|property|asset|quality|kvalitets|waste|risk|document|data|construction|supply[-_ ]chain|service|building|water|fleet)[-_ ]?management/gi,' ');
     const contactDestination=(url,label='')=>{
-      const path=navigationPath(new URL(url).pathname),text=normalizeIntent(path+' '+label),terminal=path.split('/').filter(Boolean).at(-1)||'';
-      if(contactIntent.test(normalizeIntent(label)))return true;
+      const path=managedService(navigationPath(new URL(url).pathname)),text=normalizeIntent(path+' '+label),terminal=path.split('/').filter(Boolean).at(-1)||'';
+      if(contactIntent.test(normalizeIntent(managedService(label))))return true;
       // The local staff and leadership page names count here too. On 24 Dec 2026 they ranked a page but did not admit
       // it, so "/ansprechpartner/" and "/geschaeftsfuehrung" linked on a home page were never read.
       if(official(url)&&localPeoplePage(url,label))return true;
