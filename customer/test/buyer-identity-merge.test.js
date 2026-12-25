@@ -194,3 +194,34 @@ test('the register form with one more middle name is the same managing director'
 test('an invitation heading on an employee page is not a person and leaves a saved list',()=>{
  assert.deepEqual(D.mergeBuyerPool([at('old','Mød Bent','Bent er projektchef og partner i virksomheden.')],[at('b','Bent Mørk','Projektchef')],{}).map(p=>p.name),['Bent Mørk']);
 });
+
+// Live, 25 Dec 2026 (a Danish civil contractor): the website printed a middle initial, the register the full middle name
+// and LinkedIn the initial without its dot. One director took two of the ten places and was searched for three times.
+const named=(id,name,title,extra={})=>({id,name,publicName:name,title,organization,companyContactSource:'official_staff',publicNameUrl:'https://fjord-staal.example/'+id,...extra});
+const registered=(id,name)=>named(id,name,'Direktør',{companyContactSource:'registry',publicNameUrl:'https://register.example/1',corporateRoleEvidence:{version:1,sourceKind:'registry',url:'https://register.example/1',company:organization,title:'Direktør',quote:`${organization} · Direktør · ${name}`}});
+const names=people=>D.mergeBuyerPool([],people,{}).map(person=>person.publicName).sort();
+
+test('a printed initial, the full middle name and the initial without a dot are one person',()=>{
+ const forms=[named('a','Lars K. Holmgaard','Direktør'),registered('b','Lars Kjeldsen Holmgaard'),named('c','Lars K Holmgaard','Direktør')];
+ for(const order of [[0,1,2],[2,1,0],[1,0,2],[1,2,0]])assert.equal(names(order.map(at=>forms[at])).length,1,order.join());
+ assert.equal(D.mergeBuyerPool(forms.slice(0,2),forms.slice(2),{}).length,1,'also when two forms were saved apart');
+});
+
+test('the finance director on the website and in the register is one person with the website’s title, and stays among the buyers',()=>{
+ const pool=D.mergeBuyerPool([],[named('a','Lise V. Dal','Økonomidirektør'),registered('b','Lise Vestergaard Dal')],{});
+ assert.equal(pool.length,1);assert.equal(pool[0].title,'Økonomidirektør');assert.equal(pool[0].publicName,'Lise V. Dal');
+ assert.deepEqual(D.recommendedBuyers(pool,{}).map(person=>person.publicName),['Lise V. Dal']);
+ assert.deepEqual(D.recommendedBuyers([named('c','Mette Lund','Økonomidirektør')],{}),[],'without the register the title alone is not company leadership');
+});
+
+test('an initial that fits two people, another initial or a missing middle name joins nobody across different jobs',()=>{
+ assert.equal(names([named('a','Lars K. Holmgaard','Indkøber'),named('b','Lars Kjeldsen Holmgaard','Projektleder'),named('c','Lars Kragh Holmgaard','Værkfører')]).length,3);
+ assert.equal(names([named('a','Lars K. Holmgaard','Indkøber'),named('b','Lars P. Holmgaard','Værkfører')]).length,2);
+ assert.equal(names([named('a','Lars Holmgaard','Indkøber'),named('b','Lars Kjeldsen Holmgaard','Værkfører')]).length,2);
+ assert.equal(names([named('a','Lars K. Holmgaard','Indkøber'),named('b','Lars Kjeldsen Holmgaard','Værkfører',{organization:'Skovby Tømrer ApS'})]).length,2);
+});
+
+test('a senior partner leads the company, a business partner does not',()=>{
+ assert.equal(D.recommendedBuyers([named('a','Poul Dal','Senior Partner')],{}).length,1);
+ assert.equal(D.recommendedBuyers([named('b','Mette Lund','HR Business Partner')],{}).length,0);
+});

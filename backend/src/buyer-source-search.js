@@ -17,24 +17,27 @@ const perplexityRows=results=>results.filter(row=>/^https?:\/\//i.test(String(ro
 // in brackets. A read profile costs 5 Firecrawl credits, a search 2. Asked to read its results, such a search paid for up
 // to eight profiles, mostly namesakes at other firms and colleagues that the searches for the other people had read
 // already: searches took 4,059 of the 4,807 credits that buyer searches used from 18 to 25 Dec 2026. The search now
-// returns its rows unread and only these are read, each once per job: the rows whose headline or excerpt names the
-// company and, when none of those is the person, the rows that carry the person's name.
+// returns its rows unread and only these are read, each once per job: the person's rows that name the company and, when
+// there is none, every row that names the company or carries the person's name.
+// A company named after a family ("Vestby-Lund A/S") shares its first word with people of that name: a row whose person
+// has it as a name must print the first two words of the company (live, 25 Dec 2026: 12 such strangers read in one job).
 const foldText=value=>String(value||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/ø/g,'o').replace(/æ/g,'ae').replace(/ß/g,'ss').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const profileKey=value=>{try{const url=new URL(value);return /(?:^|\.)linkedin\.com$/i.test(url.hostname)&&/^\/in\/[^/]+/i.test(url.pathname)?decodeURIComponent(url.pathname.split('/')[2]).toLowerCase():'';}catch{return '';}};
 export function namedProfileSearch(query){
  const text=String(query||''),phrases=[...text.split('(')[0].matchAll(/"([^"]+)"/g)].map(match=>match[1]);
  if(!/\bsite:linkedin\.com\/in\b/i.test(text)||phrases.length<2)return null;
- const name=foldText(phrases[0]).split(' '),company=foldText(phrases[1]).split(' ')[0];
- const person=row=>{const words=new Set(foldText(String(row.title||'').split(/\s[-–—|]\s|\|/)[0]+' '+profileKey(row.url)).split(' '));return words.has(name[0])&&words.has(name.at(-1));};
- const employer=row=>company.length>1&&` ${foldText(row.title+' '+row.description)} `.includes(` ${company} `);
+ const name=foldText(phrases[0]).split(' '),company=foldText(phrases[1]).split(' ');
+ const nameWords=row=>new Set(foldText(String(row.title||'').split(/\s[-–—|]\s|\|/)[0]+' '+profileKey(row.url)).split(' '));
+ const person=row=>{const words=nameWords(row);return words.has(name[0])&&words.has(name.at(-1));};
+ const employer=row=>{const wanted=nameWords(row).has(company[0])?company.slice(0,2).join(' '):company[0];return wanted.length>1&&` ${foldText(row.title+' '+row.description)} `.includes(` ${wanted} `);};
  return rows=>{
   const profiles=rows.filter(row=>profileKey(row?.url)),atCompany=profiles.filter(employer);
-  return atCompany.some(person)?atCompany:profiles.filter(row=>employer(row)||person(row));
+  return atCompany.some(person)?atCompany.filter(person):profiles.filter(row=>employer(row)||person(row));
  };
 }
 // The profiles this job's earlier searches have read: {profile address: page text}.
 export async function savedProfileTexts(env,jobId){
- const {results}=await env.LEADINTEL_DB.prepare(`SELECT json_extract(r.value,'$.url') url,json_extract(r.value,'$.markdown') markdown FROM buyer_research_tasks t,json_each(t.result_json,'$.rows') r WHERE t.job_id=? AND t.kind='search' AND t.status='complete' AND json_extract(r.value,'$.searchProvider')='firecrawl' AND json_extract(r.value,'$.url') LIKE '%linkedin.com/in/%' AND length(json_extract(r.value,'$.markdown'))>0`).bind(jobId).all();
+ const {results}=await env.DB.prepare(`SELECT json_extract(r.value,'$.url') url,json_extract(r.value,'$.markdown') markdown FROM buyer_research_tasks t,json_each(t.result_json,'$.rows') r WHERE t.job_id=? AND t.kind='search' AND t.status='complete' AND json_extract(r.value,'$.searchProvider')='firecrawl' AND json_extract(r.value,'$.url') LIKE '%linkedin.com/in/%' AND length(json_extract(r.value,'$.markdown'))>0`).bind(jobId).all();
  return new Map((results||[]).map(row=>[row.url,row.markdown]));
 }
 export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},observe=()=>{},credential=requireWorkspaceServiceCredential,perplexityCredential=requireWorkspaceServiceCredential,grounded=searchWorkspaceWeb,fetchImpl=fetch,signal,scrapeResults=true,primaryTimeoutMs=25000,purpose='buyer_research',meter,beforeGrounded,afterGrounded,preferGrounded=false,countryOf=()=>undefined,savedProfiles}={}){
@@ -88,7 +91,7 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
   };
   const linkedInProfiles=LINKEDIN_PROFILE_SEARCH.test(String(query||'')),wantedProfiles=scrapeResults?namedProfileSearch(query):null;
   const readProfiles=async rows=>{
-   restored??=Promise.resolve(savedProfiles?.()).then(saved=>{for(const [url,markdown] of saved||[])if(profileKey(url)&&!profiles.has(profileKey(url)))profiles.set(profileKey(url),Promise.resolve({markdown}));},()=>{});
+   restored??=Promise.resolve(savedProfiles?.()).then(saved=>{for(const [url,markdown] of saved||[])if(profileKey(url)&&!profiles.has(profileKey(url)))profiles.set(profileKey(url),Promise.resolve({markdown}));},error=>console.warn('Saved profiles unavailable; profiles are read again:',error?.message));
    await restored;
    const read=async url=>{
     const response=await requestFirecrawl(env,workspaceId,'scrape',{credential:connection,payload:{url,formats:['markdown']},signal:querySignal?AbortSignal.any([querySignal,AbortSignal.timeout(15000)]):AbortSignal.timeout(15000),fetchImpl,purpose,meter});
@@ -96,7 +99,7 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
     const {data}=await response.json();
     return data?.markdown?{markdown:data.markdown,...(data.metadata?{metadata:data.metadata}:{})}:{};
    };
-   const values=[...rows],queue=wantedProfiles(rows).map(row=>rows.indexOf(row));
+   const values=[...rows],wanted=new Set(wantedProfiles(rows)),queue=[...rows.keys()].filter(index=>wanted.has(rows[index])||profiles.has(profileKey(rows[index]?.url)));   // a known text costs nothing
    // A profile that cannot be read keeps its search excerpt, and the next search may try it again.
    await Promise.all(Array.from({length:4},async()=>{for(let index;(index=queue.shift())!==undefined;){
     const row=rows[index],key=profileKey(row.url);

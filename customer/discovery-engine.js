@@ -129,6 +129,20 @@
     let at=0;for(const part of long)if(at<short.length&&same(short[at],part))at+=1;
     return at===short.length;
   }
+  // The website prints "Lars K. Holmgaard", the register "Lars Kjeldsen Holmgaard" (live, 25 Dec 2026: such a pair took two
+  // of ten places and one person was searched for under three spellings). The printed initial stands for the full middle
+  // name, so at one employer this is one person whatever the two titles say. A missing middle name proves nothing here.
+  function initialStandsFor(a,b){
+    const x=nameParts(a),y=nameParts(b);
+    if(x.length<3||x.length!==y.length||x[0]!==y[0]||x[x.length-1]!==y[y.length-1])return false;
+    let initials=0;
+    for(let at=1;at<x.length-1;at+=1){
+      if(x[at]===y[at])continue;
+      if(!(x[at].length===1&&y[at].startsWith(x[at])||y[at].length===1&&x[at].startsWith(y[at])))return false;
+      initials+=1;
+    }
+    return initials>0;
+  }
   // Live, 14 Dec 2026 (CPH Steel): the website staff page listed "Lasse Hovmand" (lho@cphsteel.dk) and a LinkedIn
   // profile listed "Lasse Hovmand-Olsen"; buyerNameVariant kept them apart because the last surname token differs, so
   // the duplicate ate a top-10 slot and pushed out a real manager. A website roster surname is often a shortened form
@@ -832,14 +846,15 @@
       }
     }
     const best=found.find(item=>item.mobile)||found[0];
-    return best&&best.quote.includes(best.value)?{phone:best.value,url,quote:best.quote}:null;
+    return best&&best.quote.includes(best.value)?{phone:best.value,url,quote:best.quote,companyNumber:normalizeUrl(person.publicPhoneUrl)===url&&outside.has(digits(person.publicPhone||''))&&cards.flat().some(at=>[...lines[at].text.matchAll(number)].some(match=>digits(match[0])===digits(person.publicPhone)))}:null;
   }
   // Attach a card's own number with its proof, or keep the person as they were.
   function withOwnCardPhone(person,results,domain=''){
     for(const row of results){
       if(row.sourceRead!==true||!(row.markdown||row.content))continue;
-      const own=validPublishedPhone(person.publicPhone)&&phoneOnOwnCard(person,row)?null:ownCardNumber(person,row,domain);
-      if(own&&(!person.publicPhone||own.phone.replace(/\D/g,'').slice(-8)===clean(person.publicPhone).replace(/\D/g,'').slice(-8))){
+      const printed=ownCardNumber(person,row,domain),own=printed&&!printed.companyNumber&&validPublishedPhone(person.publicPhone)&&phoneOnOwnCard(person,row)?null:printed;
+      // A card with "Telefon: <switchboard>" above "Mobil: <own>": the switchboard, printed elsewhere on this page too, gives way.
+      if(own&&(!person.publicPhone||own.companyNumber||own.phone.replace(/\D/g,'').slice(-8)===clean(person.publicPhone).replace(/\D/g,'').slice(-8))){
         const checkedAt=Number.isFinite(Date.parse(row.extractedAt))?row.extractedAt:new Date().toISOString();
         return {...person,publicPhone:own.phone,publicPhoneUrl:own.url,publicPhoneEvidence:{version:2,url:own.url,quote:own.quote,sourceKind:'official',sourceRead:true,checkedAt},publicPhoneSourceCheck:{version:2,status:'attributed',url:own.url,checkedAt}};
       }
@@ -2490,7 +2505,7 @@
     if(isLocalCompanyLeader(title))return true;
     const authority=(person.decisionEvidence||[]).some(row=>companyIdentityDomain(row.url)===companyIdentityDomain(person.publicNameUrl)&&clean(row.quote).toLowerCase().includes(clean(person.publicName||person.name).toLowerCase())&&/full authority/i.test(row.quote)&&/report(?:s|ing)? directly to (?:the )?CEO/i.test(row.quote)&&/delivery area|project/i.test(row.quote));
     if(/\b(?:area|delivery) director\b/i.test(title)&&authority)return true;
-    return /\b(?:CEO|COO|chief executive officer|chief operating officer|managing director|division head|divisional director|head of (?:a |the )?(?:division|business area)|business area (?:head|director)|senior vice president,? business area|direktör,? affärsområde|verkställande direktör|koncernchef|affärsområdeschef|affärschef)\b/i.test(title)||/^(?:owner|business owner|managing partner|founder\s*(?:&|and)\s*(?:owner|CEO))$/i.test(title)
+    return /\b(?:CEO|COO|chief executive officer|chief operating officer|managing director|division head|divisional director|head of (?:a |the )?(?:division|business area)|business area (?:head|director)|senior vice president,? business area|direktör,? affärsområde|verkställande direktör|koncernchef|affärsområdeschef|affärschef)\b/i.test(title)||/^(?:owner|business owner|(?:managing|senior|founding) partner|founder\s*(?:&|and)\s*(?:owner|CEO))$/i.test(title)
       // A small company's General Manager or founder leads it (EXACO benchmark: Scott Richey, Andrew Cook).
       ||/^(?:general manager|gm|co-?founder|founder(?:\s*(?:&|and|\/|,)\s*(?:owner|ceo|president|chairman|director))?|proprietor)(?:\s*[,–-]\s*[\p{L}.&' ]{2,40})?$/iu.test(title)||/^(?:group |company )?president(?:\s*(?:&|and)\s*CEO)?$/i.test(title);
   }
@@ -2544,8 +2559,11 @@
   function roleRelevance(person,roles){
     const title=currentBuyerTitle(person?.title).toLowerCase();if(!title)return null;
     let best=null;
+    // The register names the company's directors; the website may print a narrower job for one of them ("Økonomidirektør").
+    // That person still leads the company, behind those whose own title says so.
+    const registered=safeCorporateRoleEvidence(person?.corporateRoleEvidence),byTitle=isExecutiveBuyer(person),byRegister=!byTitle&&!formerBuyerRole(person)&&Boolean(registered)&&/direktør/i.test(title)&&isExecutiveBuyer({title:registered.title});
     roles.forEach((role,index)=>{
-      if(role==='Executive leadership'&&!isExecutiveBuyer(person))return;
+      if(role==='Executive leadership'&&!byTitle&&!byRegister)return;
       const normalizedRole=clean(role).toLowerCase();const aliases=nordicRoleAliasesLower(role);
       // Nordic buying-function titles (owner decision 9 Dec 2026, benchmark 10 Dec): on contractor sites the
       // estimators and tender managers (Beregner, Kalkulationschef, Tilbudsansvarlig, Kalkylator, Anbudsansvarlig)
@@ -2583,7 +2601,7 @@
       const functionalExact=(/procure|purchas|sourcing/.test(normalizedRole)&&(nordicBuying.test(title)||ENGLISH_BUYING_TITLE.test(title)&&!ENGLISH_BUYING_STAFF.test(title)))
         ||(/project|operations|plant|production|site manager/.test(normalizedRole)&&nordicDepartmentHead.test(title)&&!backOffice.test(title))
         ||(/project/.test(normalizedRole)&&nordicProjectHead.test(title));
-      const exact=role==='Executive leadership'&&isExecutiveBuyer(person)||aliases.some(alias=>title===alias||title.includes(alias))||roleAliasMatch(title,role)||functionalExact||germanExact||localExact;
+      const exact=role==='Executive leadership'||aliases.some(alias=>title===alias||title.includes(alias))||roleAliasMatch(title,role)||functionalExact||germanExact||localExact;
       const wanted=new Set(roleSpecificTokens(role));const actual=new Set(roleSpecificTokens(title));
       const overlap=[...wanted].filter(token=>actual.has(token)).length;
       if(!exact&&!overlap)return;
@@ -2591,7 +2609,7 @@
       const media=/\b(content|video|film|editorial|creative|media)\b/i;
       if(media.test(normalizedRole)&&!media.test(title))return;
       if(media.test(title)&&!media.test(normalizedRole)&&/\b(production|operations|manufacturing|engineering|plant)\b/i.test(normalizedRole))return;
-      const base=exact?100-index*3:70-index*3;
+      const base=exact?100-index*3-(byRegister&&role==='Executive leadership'?5:0):70-index*3;
       const score=base+(aliases.slice(1).includes(title)?30:0)+Math.min(10,overlap*4)+(SENIORITY_SCORE[clean(person?.seniority).toLowerCase()]||0);
       if(!best||score>best.score)best={score,role,index,exact};
     });
@@ -3153,26 +3171,30 @@
     const merged=new Map(),aliases=new Map();
     // Each person is compared with all earlier ones: their names and profile addresses are read once per text.
     const once=read=>{const known=new Map();return value=>{if(!known.has(value))known.set(value,read(value));return known.get(value);};};
-    const fullName=once(value=>withoutDegrees(clean(value)).toLowerCase()),profileKey=once(linkedInProfileKey);
+    // "Lars K Holmgaard" and "Lars K. Holmgaard" are one spelling.
+    const fullName=once(value=>withoutDegrees(clean(value)).toLowerCase().replace(/(?<=\s\p{L})\.(?=\s)/gu,'')),profileKey=once(linkedInProfileKey);
+    const everyName=[...new Set([...previous,...incoming].map(person=>fullName(person.publicName||person.name)).filter(Boolean))];
+    // "Lars K." fits both a Lars Kjeldsen and a Lars Kragh: with two such people at hand it joins neither.
+    const onePerson=(a,b)=>initialStandsFor(a,b)&&[a,b].every(name=>{const forms=everyName.filter(other=>initialStandsFor(name,other));return forms.every(form=>form===forms[0]||initialStandsFor(form,forms[0]));});
     for(const person of [...previous,...incoming]){
       if(malformedBuyerRole(person.title)||isNonPersonBuyerHeading(person.publicName||person.name)||isOfficeContactRole(person.title)||untitledPageIdentity(person))continue;
       let key=buyerIdentity(person);if(!key)continue;
       const full=fullName(person.publicName||person.name),url=profileKey(person.publicLinkedinUrl||person.linkedin_url);
       const same=[...merged.entries()].filter(([oldKey,old])=>{
-        if(person.id&&(old.id===person.id||(aliases.get(oldKey)?.has(person.id)||(old.identitySourceIds||[]).includes(person.id)||(person.identitySourceIds||[]).includes(old.id))&&full===clean(old.publicName||old.name).toLowerCase())){const oldProfile=profileKey(old.publicLinkedinUrl||old.linkedin_url);return (!url||!oldProfile||url===oldProfile)&&(!person.organization||!old.organization||companyNameMatches(person.organization,old.organization));}
+        if(person.id&&(old.id===person.id||(aliases.get(oldKey)?.has(person.id)||(old.identitySourceIds||[]).includes(person.id)||(person.identitySourceIds||[]).includes(old.id))&&full===fullName(old.publicName||old.name))){const oldProfile=profileKey(old.publicLinkedinUrl||old.linkedin_url);return (!url||!oldProfile||url===oldProfile)&&(!person.organization||!old.organization||companyNameMatches(person.organization,old.organization));}
         const oldUrl=profileKey(old.publicLinkedinUrl||old.linkedin_url),oldFull=fullName(old.publicName||old.name);
         const sameEmployer=!person.organization||!old.organization||companyNameMatches(person.organization,old.organization);
         // A name variant (middle name missing or an initial) needs the same profile or two compatible roles; a
         // missing title is never enough for it.
         if(full!==oldFull&&sameEmployer&&maskedDirectoryMatch(person,old))return true;
-        if(full!==oldFull)return (buyerNameVariant(full,oldFull)||surnamePrefixVariant(full,oldFull))&&(!url||!oldUrl||url===oldUrl)&&sameEmployer&&(url&&oldUrl&&url===oldUrl||variantLeadsCompany(person)&&variantLeadsCompany(old)||sharedRoleWord(person.title,old.title));
+        if(full!==oldFull)return (buyerNameVariant(full,oldFull)||surnamePrefixVariant(full,oldFull))&&(!url||!oldUrl||url===oldUrl)&&sameEmployer&&(url&&oldUrl&&url===oldUrl||variantLeadsCompany(person)&&variantLeadsCompany(old)||sharedRoleWord(person.title,old.title)||Boolean(person.organization&&old.organization)&&onePerson(full,oldFull));
         // Two titles that both lead the company ("CEO", "Administrerende direktør", "Ejer") are one role for one name.
         return full.split(/\s+/).length>=2&&(!url||!oldUrl||url===oldUrl)&&sameEmployer&&(url&&oldUrl&&url===oldUrl||!person.title||!old.title||person.title===REPRESENTATIVE||old.title===REPRESENTATIVE||Boolean(roleRelevance(person,[old.title]))||isExecutiveBuyer(person)&&isExecutiveBuyer(old));
       });
       // A newly discovered exact profile may connect two earlier source rows.
       // Collapse only a consistent full identity; a namesake/profile disagreement
       // must remain separate. Keep all IDs during this pass so sparse replays join it.
-      const bridge=same.length>1&&hasFullBuyerName(full)&&same.every(([,old])=>clean(old.publicName||old.name).toLowerCase()===full&&(!url||!linkedInProfileKey(old.publicLinkedinUrl||old.linkedin_url)||url===linkedInProfileKey(old.publicLinkedinUrl||old.linkedin_url))&&(person.id===old.id||(person.identitySourceIds||[]).includes(old.id)||url&&url===linkedInProfileKey(old.publicLinkedinUrl||old.linkedin_url)));
+      const bridge=same.length>1&&hasFullBuyerName(full)&&same.every(([,old])=>fullName(old.publicName||old.name)===full&&(!url||!linkedInProfileKey(old.publicLinkedinUrl||old.linkedin_url)||url===linkedInProfileKey(old.publicLinkedinUrl||old.linkedin_url))&&(person.id===old.id||(person.identitySourceIds||[]).includes(old.id)||url&&url===linkedInProfileKey(old.publicLinkedinUrl||old.linkedin_url)));
       if(bridge)same.sort((a,b)=>Number(b[1].flowSelected===true)-Number(a[1].flowSelected===true)||Number(Boolean(b[1].linkedinConfirmedUrl)&&b[1].linkedinConfirmationMethod==='manual')-Number(Boolean(a[1].linkedinConfirmedUrl)&&a[1].linkedinConfirmationMethod==='manual')||Number(b[1].kept===true)-Number(a[1].kept===true));
       if(same.length===1||bridge)key=same[0][0];
       else if(merged.has(key))key=key+'|'+clean(person.organization).toLowerCase()+'|'+clean(person.title).toLowerCase()+'|'+clean(person.id);
