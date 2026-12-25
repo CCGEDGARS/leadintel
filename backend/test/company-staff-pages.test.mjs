@@ -92,3 +92,13 @@ test('rows saved before a reader fix are shown without lines that are no person 
  f.DB.raw.prepare('INSERT INTO company_staff_pages(workspace_id,domain,next_at,row_json) VALUES(?,?,?,?)').run(workspaceId,'hallager.example',at,JSON.stringify({status:'read',at,pages:'',people:[{name:'Vi Støtter',title:'Samarbejdspartnere',url},{name:'Mette Hallager',title:'– Indkøber',url},{name:'Ole Hallager',title:'Position Direktør',url}]}));
  assert.deepEqual((await printedManagers(f.env,workspaceId,['hallager.example'],Date.parse(at)+DAY)).get('hallager.example'),{readAt:at,people:[{name:'Mette Hallager',title:'Indkøber',url,purchasing:true},{name:'Ole Hallager',title:'Direktør',url}],more:0});
 });
+
+test('people read by an earlier reader are read again from the saved pages, without opening the site',async t=>{
+ const f=await buyerJobsFixture(t);await recordMarketMap(f.env,workspaceId,'l1',{name:'L',markets:['Denmark'],profiles:[{id:'icp-core'}]},{seen:[],reviews:[],results:[{domain:D,company:'Hal A/S',score:90,checkedAt:new Date(NOW).toISOString()}]});
+ let opened=0;const run=now=>runStaffPages(f.env,{now,robots:none,readFree:async url=>{opened++;return reader()(url);}}),row=()=>f.DB.raw.prepare('SELECT * FROM company_staff_pages WHERE domain=?').get(D);
+ f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json) VALUES('l1',?,?,'x','complete','{}','{}')").run(workspaceId,f.users.owner.id);
+ await run(NOW);const first=JSON.parse(row().row_json),before=opened;assert.equal(first.people.length,2);
+ f.DB.raw.prepare('UPDATE company_staff_pages SET row_json=? WHERE domain=?').run(JSON.stringify({...first,v:undefined,people:[{name:'Mario Lund',title:'Sales Director I Nordlys',url:at('/kontakt')}],purchasing:0}),D);
+ assert.equal((await run(NOW+DAY)).readAgain,1);
+ assert.deepEqual(JSON.parse(row().row_json),first);assert.equal(opened,before);assert.equal((await run(NOW+2*DAY)).readAgain,undefined);
+});
