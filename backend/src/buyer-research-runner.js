@@ -16,7 +16,7 @@ import {PRUNED_TASK_BODY,TASK_BODY_SQL} from './buyer-task-retention.js';
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimitMessage} from './buyer-checkpoint.js';
 import {checkFreeEmails} from './firecrawl-buyer-email.js';
 import {websiteStaffCards,officialStaffRoster,restoreDirectHeadings,publishedDirectoryLinks,readPublishedRoster,mergePublishedStaff} from './website-contact-staff.js';
-import {savedStaffPages} from './company-staff-pages.js';
+import {savedStaffPages,peopleCheck} from './company-staff-pages.js';
 import {fastCompanyPage,savedFastResearch} from './fast-research-evidence.js';
 import {planBuyerSearch} from './buyer-search-plan.js';
 import {buyerRunWindow,BUYER_RUN_WINDOW_REASON} from './buyer-research-window.js';
@@ -32,7 +32,7 @@ import {createBuyerSourceSearch,savedProfileTexts,searchPublicPeople} from './bu
 import {unheldProfilePeople,unresolvedProfileUrls,publicPeopleQueries,publicPeopleCountry,isPublicProfileRow,collapseSameRecords,namedCompanyProfile} from './public-profile-people.js';
 import {PERPLEXITY_MAX_RESULTS} from './perplexity-request.js';
 import {buyerCreditWindowKey,buyerCreditLimitFor,createBuyerCreditMeter,readBuyerCredits} from './buyer-research-credits.js';
-import {PAGE_READER_VERSION,fetchDirectPublicPage,readPublicBuyerPage,searchWorkspaceApolloPeople,requireWorkspaceServiceCredential} from './service-integrations.js';
+import {PAGE_READER_VERSION,fetchDirectPublicPage,readCompanyPage,searchWorkspaceApolloPeople,requireWorkspaceServiceCredential} from './service-integrations.js';
 import {discoverApolloBuyerIdentities} from './buyer-apollo-discovery.js';
 import {reviewWorkspaceBuyerEvidence,searchWorkspaceBuyerContact} from './ai-routes.js';
 import {lookupCompanyManagement,registerManagementPage} from './company-registry.js';
@@ -335,6 +335,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    const total=Math.max(18000,Math.min(40000,windowMs-(clock()-start)-3000));
    return {totalTimeoutMs:total,firecrawlTimeoutMs:Math.max(12000,total-10000),slowSite:true};
   };
+  const enoughPeople=peopleCheck(candidate);
   let remembered=[],staffPages;
   const directMapRoutes=new Set();
   // "/projekt/x" and "/projekt/x/" are one page: a site prints both and search results drop the slash. 13 of 105 page reads of
@@ -392,7 +393,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    const contactDocument=Boolean(input.shortlistOnly&&D.canonicalDomain(url)===candidate.domain&&/\.pdf$/i.test(new URL(url).pathname));
    const publisher=scoutBuyer?(next=>scoutEmployerPage(next,row.domain)):undefined;
    const directMapRead=directMapRoutes.has(url)?((url,signal)=>fetchDirectPublicPage(url,{allowRedirect:publisher,signal:AbortSignal.any([signal,AbortSignal.timeout(3000)])})):null;
-   let raw;try{raw=await (services.read||directMapRead||(siteOnly&&!scoutBuyer?((url,signal)=>fetchDirectPublicPage(url,{contactDocument,signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readPublicBuyerPage(env,row.workspace_id,url,{signal,...readBudget(slowRetry),contactDocument,directTimeoutMs:contactDocument?8000:directoryPass?directoryTimeout(url,candidate.market):3000,preferFirecrawl:!scoutBuyer&&input.fullResearch&&!decisionMakers&&D.canonicalDomain(url)===row.domain,meter:creditMeter,respectPublisherRefusal:scoutBuyer,directPublisher:publisher})))(url,controller.signal,{slowRetry,...readBudget(slowRetry)});}
+   let raw;try{raw=await (services.read||directMapRead||(siteOnly&&!scoutBuyer?((url,signal)=>fetchDirectPublicPage(url,{contactDocument,signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readCompanyPage(env,row.workspace_id,url,{enough:scoutBuyer?undefined:enoughPeople(url),signal,...readBudget(slowRetry),contactDocument,directTimeoutMs:contactDocument?8000:directoryPass?directoryTimeout(url,candidate.market):3000,meter:creditMeter,respectPublisherRefusal:scoutBuyer,directPublisher:publisher})))(url,controller.signal,{slowRetry,...readBudget(slowRetry)});}
    catch(error){
     for(const entry of error.researchTrace||[])observe(entry);
     if(previousCapture&&!controller.signal.aborted&&directTimeoutOnly(error)){
@@ -492,6 +493,8 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
        String(hit.title||'').split(/\s+[–—-]\s+|\s*\|/)[0].trim().normalize('NFKC').toLowerCase()===name.normalize('NFKC').toLowerCase()).slice(0,3);
      const readProfiles=[];
      for(const hit of profiles){
+      // The people index prints the whole profile with its answer: that text is the reading.
+      if(hit.searchProvider==='perplexity'&&hit.markdown){readProfiles.push({...hit,sourceRead:true});continue;}
       try{readProfiles.push(await read(hit.url));}
       catch(error){noteProviderFailure(error);if(controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error.code))throw error;}
      }

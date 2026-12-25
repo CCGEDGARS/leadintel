@@ -11,13 +11,13 @@
 // number of credits (SAVED_PAGES_FIRECRAWL, "workspace:credits"), and stops when that number is used.
 import '../../customer/discovery-engine.js';
 import '../../customer/company-dossier.js';
-import {PAGE_READER_VERSION,fetchDirectPublicPage,readPublicBuyerPage} from './service-integrations.js';
+import {PAGE_READER_VERSION,fetchDirectPublicPage,readCompanyPage} from './service-integrations.js';
 import {politeReader} from './company-fresh-data.js';
 
 const D=globalThis.LeadIntelDiscovery,C=globalThis.LeadIntelCompanyDossier,DAY=864e5;
 // Raised when the page reader reads names or titles better: the people of every saved company are then read again from its
 // saved pages, without opening a site.
-export const STAFF_PEOPLE_VERSION=4;
+export const STAFF_PEOPLE_VERSION=5;
 export const STAFF_SITES_PER_HOUR=40,STAFF_PAGES_PER_SITE=6,STAFF_PAGE_DAYS=30;
 // Two sites at once: the hourly run shares its connections. A site is read again before its pages are too old to use.
 const AT_ONCE=2,RUN_MS=3e5,SITE_MS=60000,PAGE_CHARS=60000,AGAIN_DAYS=25;
@@ -59,6 +59,23 @@ export async function readStaffPages(company,{now=Date.now(),read}={}){
  await D.runOfficialContactResearch(candidate,{rows:[],search:async()=>[],readPage,siteOnly:true,peopleFirst:true,maxPages:STAFF_PAGES_PER_SITE,maxDurationMs:SITE_MS}).catch(()=>{});
  return {status:pages.length?'read':refused?'refused':'failed',at:new Date(now).toISOString(),pages,...peopleOn(pages,company)};
 }
+// Whether a page of the company prints the people it should: asked for its staff and contact pages, until one of them has
+// named somebody, and for at most SECOND_READS pages of one company. See readCompanyPage.
+const SECOND_READS=3;
+export function peopleCheck(candidate){
+ let found=false,again=0;
+ return url=>{
+  let asked=false;
+  return page=>{
+   let path='';try{path=new URL(url).pathname;}catch{}
+   if(D.canonicalDomain(url)!==candidate.domain||!(D.localStaffPath(path)||D.localContactPath(path)))return true;
+   const people=D.discoverCompanyContacts([{url,markdown:String(page?.markdown||''),links:page?.links||[],metadata:{sourceURL:url,statusCode:200},sourceRead:true}],candidate,[]).length;
+   if(people)return found=true;
+   if(asked)return false;
+   asked=true;return found||again++>=SECOND_READS;
+  };
+ };
+}
 const asCandidate=company=>({company:company.company||company.domain,domain:company.domain,website:'https://'+company.domain+'/',market:company.market||'',people:[],buyerDiscovery:{}});
 function peopleOn(pages,company){
  const people=pages.length?D.discoverCompanyContacts(pages.map(({asked,...page})=>page),asCandidate(company),[]):[];
@@ -84,7 +101,7 @@ async function readPeopleAgain(env,limit,at){
  return done;
 }
 
-export async function runStaffPages(env,{now=Date.now(),limit=STAFF_SITES_PER_HOUR,robots,readFree=url=>fetchDirectPublicPage(url,{signal:AbortSignal.timeout(10000)}),readPaid=(workspaceId,url)=>readPublicBuyerPage(env,workspaceId,url,{purpose:'saved_staff_pages',stopOnRefusal:true,traceUsage:true})}={}){
+export async function runStaffPages(env,{now=Date.now(),limit=STAFF_SITES_PER_HOUR,robots,readFree=url=>fetchDirectPublicPage(url,{signal:AbortSignal.timeout(10000)}),readPaid=(workspaceId,url,enough)=>readCompanyPage(env,workspaceId,url,{enough,purpose:'saved_staff_pages',stopOnRefusal:true,traceUsage:true})}={}){
  const at=new Date(now).toISOString(),started=Date.now(),count={},left=new Map();
  const again=await readPeopleAgain(env,limit*2,at);if(again)count.readAgain=again;
  // Never read before read again; the country with the most kept companies first, then the best score.
@@ -103,9 +120,9 @@ export async function runStaffPages(env,{now=Date.now(),limit=STAFF_SITES_PER_HO
   for(let item;Date.now()-started<RUN_MS&&(item=due[next++]);){
    let credits=0;
    const spend=trace=>{const n=(trace||[]).filter(e=>e.provider==='firecrawl'&&e.sent).reduce((sum,e)=>sum+(e.reportedCredits??1),0);credits+=n;left.set(item.workspace_id,(left.get(item.workspace_id)||0)-n);};
-   const read=politeReader({...(robots?{robots}:{}),read:async url=>{
+   const enough=peopleCheck(asCandidate(item)),read=politeReader({...(robots?{robots}:{}),read:async url=>{
     if(!((left.get(item.workspace_id)||0)>0))return readFree(url);
-    try{const result=await readPaid(item.workspace_id,url);spend(result.researchTrace);return result;}
+    try{const result=await readPaid(item.workspace_id,url,enough(url));spend(result.researchTrace);return result;}
     catch(error){spend(error?.researchTrace);throw error;}
    }});
    const row=await readStaffPages(item,{now,read}),old=parse(item.old);

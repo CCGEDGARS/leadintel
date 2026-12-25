@@ -106,7 +106,7 @@ export function namedCompanyProfile(person,pages,candidate,{D,now=new Date().toI
  const matches=new Map();
  for(const page of pages){
   const key=profileKey(page.url),body=String(page.markdown||'').replace(/\r/g,'');
-  if(!page.sourceRead||!key||personKey(body.match(/^# (.{3,100})$/m)?.[1])!==personKey(name))continue;
+  if(!page.sourceRead||!key||personKey((body.match(/^# (.{3,100})$/m)||body.match(/^\s*\*\*([^*\n]{3,100})\*\*/))?.[1])!==personKey(name))continue;
   const websiteBlock=body.match(/^#{2,4}[ \t]+(?:Websites?|Websteder|Virksomhedswebsted)[ \t]*\n([\s\S]*?)(?=^#{1,4} |(?![\s\S]))/im)?.[1]||'';
   const links=websiteBlock.match(/https?:\/\/[^\s<>)]+/g)||[];
   const current=readPublicProfilePeople([page],candidate,{D,now});
