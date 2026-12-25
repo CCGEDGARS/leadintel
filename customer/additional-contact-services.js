@@ -258,10 +258,15 @@
         const hunterReady=!dataLookup&&policy.provider!=='treg'&&!automatic&&hunter?.configured&&hunter.source==='customer'&&hunter.metadata?.additional_verification_enabled===true;
         let useFirecrawl=false;
         if(paidOnly&&emailOnly&&!automatic&&policy.enabled&&firecrawl?.configured&&firecrawl.source==='customer'){
-          const hasDefault=policy.provider!=='firecrawl'&&(tregReady||apolloReady);
-          const choice=await root.LeadIntelDialogs?.confirm('Find the work email for '+(person.publicName||person.name)+' at '+candidate.company+' with Firecrawl? This lookup can use up to 10 Firecrawl credits.',{title:'Paid email',action:'Use Firecrawl · up to 10 credits',alternativeAction:hasDefault?'Use '+(apolloReady?'Apollo'+(tregReady?', then Treg':''):'Treg'):undefined,isCurrent:current});
+          // Owner rule, 3 Dec 2026: Apollo first, then Treg only when Apollo finds nothing. That order is the main button;
+          // Firecrawl is the other choice, and the only one when neither of the two can be used.
+          const usual=policy.provider!=='firecrawl'&&(tregReady||apolloReady)?(apolloReady?'Apollo'+(tregReady?', then Treg':''):'Treg'):'';
+          const whom='Find the work email for '+(person.publicName||person.name)+' at '+candidate.company,firecrawlAction='Use Firecrawl · up to 10 credits';
+          const choice=await root.LeadIntelDialogs?.confirm(usual
+            ?whom+'? '+(apolloReady&&tregReady?'Apollo looks first. Treg is asked only if Apollo finds nothing.':usual+' looks it up.')+' Firecrawl can search public pages instead, for up to 10 Firecrawl credits.'
+            :whom+' with Firecrawl? This lookup can use up to 10 Firecrawl credits.',{title:'Paid email',action:usual?'Use '+usual:firecrawlAction,alternativeAction:usual?firecrawlAction:undefined,isCurrent:current});
           if(!choice||!current())return false;
-          useFirecrawl=choice===true;
+          useFirecrawl=usual?choice==='alternative':choice===true;
         }
         if(!useFirecrawl&&!phoneSequence&&!tregReady&&!apolloReady&&!hunterReady)throw Error('Connect Treg in Settings before paid email research.');
         // Owner decision 3 Dec 2026: a clicked Find email runs Apollo first, then Treg only when Apollo

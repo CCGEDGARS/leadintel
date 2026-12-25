@@ -7,6 +7,7 @@ import {handleMonitoringInbox,recordFinding} from './monitoring-inbox.js';
 import {readOwnedPayload} from './workspace-record-store.js';
 import {sha256,cookieValue} from './security.js';
 import {requireWorkspaceServiceCredential} from './service-integrations.js';
+import {readPageWithoutFirecrawl,searchWithoutFirecrawl} from './monitoring-backup.js';
 import {creditFailure,recordProviderCredit} from './provider-credit-health.js';
 import {normalizeMonitoringConfig,nextMonitoringRun,buildMonitoringRunPlan,scoreMonitoringEvidence,canonicalMonitoringUrl,isTenderSignal,monitoringTargetingProfile,monitoringEventIdentity} from './market-monitoring-engine.js';
 import {buildMandatorySourceQueries} from './intelligence-sources-engine.js';
@@ -49,6 +50,30 @@ async function firecrawlSearch(env,workspaceId,query,limit,assertFresh,requestSi
   return raw.slice(0,limit).map(item=>normalizeResult(item,query)).filter(Boolean);
  },requestSignal,Math.max(1,Math.min(30000,remainingMs)));
 }
+// Firecrawl first, then the second tools (monitoring-backup.js). `tools` belongs to one run: once Firecrawl has no key,
+// rejects its key or has no credits it is not asked again in that run, and `used` counts which tool gave the answers.
+const FIRECRAWL_GONE=['CUSTOMER_SERVICE_KEY_REQUIRED','provider_auth_failed','provider_credits_exhausted'],SECOND_TOOL=[...FIRECRAWL_GONE,'provider_rate_limited','provider_query_failed','provider_timeout'];
+const monitoringTools=()=>({gone:'',used:{}});
+async function monitoringSearch(env,workspaceId,query,limit,assertFresh,requestSignal,remainingMs,tools=monitoringTools(),slowReading=false){
+ const started=Date.now(),count=names=>{for(const name of names)tools.used[name]=(tools.used[name]||0)+1;};let cause;
+ if(!tools.gone)try{const rows=await firecrawlSearch(env,workspaceId,query,limit,assertFresh,requestSignal,remainingMs);count(['firecrawl']);return rows;}
+ catch(error){
+  // A search whose page reading was too slow is first repeated by the caller without the reading.
+  if(!SECOND_TOOL.includes(error?.code)||slowReading&&error.code==='provider_timeout')throw error;
+  cause=error;if(FIRECRAWL_GONE.includes(error.code))tools.gone=error.code;
+ }
+ const left=remainingMs-(Date.now()-started);
+ if(left>0)try{
+  const answer=await boundedProviderOperation(async(signal,check)=>{
+   await assertFresh();check();
+   const found=query.operation==='scrape'?{rows:[await readPageWithoutFirecrawl(env,workspaceId,query.url,{signal})],tools:['own_reader']}:await searchWithoutFirecrawl(env,workspaceId,query,{limit,signal});check();
+   await assertFresh();check();return found;
+  },requestSignal,Math.max(1,Math.min(30000,left)));
+  if(answer){count(answer.tools);return answer.rows.map(row=>normalizeResult(row,query)).filter(Boolean);}
+ }catch(error){if(typeof error?.code==='string'&&error.code!=='provider_timeout'&&!/^(?:SCOUT|PUBLIC)_/.test(error.code))throw error;}
+ // Neither tool answered. With Firecrawl gone this is one failed check, not the end of the run: the next website may open.
+ throw tools.gone?failure('provider_query_failed',502):cause;
+}
 function activeSignals(payload,config){const signals=payload?.main?.market?.signals||[];const selected=new Set(config.signalIds);return signals.filter(signal=>signal?.active!==false&&(!selected.size||selected.has(clean(signal.id))));}
 async function loadMandatorySources(env,workspaceId){const {results=[]}=await env.DB.prepare(`SELECT id,revision,name,canonical_url AS url,host,source_type AS sourceType,access_status AS accessStatus,monitoring_enabled AS monitoringEnabled,mandatory,frequency,trigger_ids_json FROM intelligence_sources WHERE workspace_id=? AND mandatory=1 AND monitoring_enabled=1 AND access_status IN ('full','partial')`).bind(workspaceId).all();return results.filter(row=>canonicalMonitoringUrl(row.url)).map(row=>({...row,host:new URL(row.url).hostname,mandatory:Boolean(row.mandatory),monitoringEnabled:Boolean(row.monitoringEnabled),triggerIds:parse(row.trigger_ids_json)}));}
 
@@ -60,7 +85,7 @@ async function runWorkspaceMonitoring(env,row,triggerType='scheduled',request,du
  const claim=await env.DB.prepare(`UPDATE ${ms.table} SET lease_id=?,lease_expires_at=? WHERE ${ms.where} ${ms.id==='legacy'?'':'AND archived=0'} AND revision=? AND (lease_id IS NULL OR lease_expires_at<=?) ${scheduled?'AND enabled=1 AND next_run_at IS ? AND (next_run_at IS NULL OR next_run_at<=?)':''}`).bind(runId,leaseExpires,...ms.args,row.revision,new Date(start).toISOString(),...(scheduled?[row.next_run_at??null,dueAt]:[])).run();
  if(!changed(claim))return {workspaceId,status:'skipped',reason:'monitoring_already_running_or_changed'};
  const radar=ms.id!=='legacy'&&config.workflow.radar,checked=new Set(),coverage=[],seenEvents=new Set();
- let completedPass=false,attempts=0,sources=0,alerts=0,failures=0,unreadQueries=0,queries=[],mandatorySources=[],completed='',status='failed',reason='',currentState;const slowSources=new Set();
+ let completedPass=false,attempts=0,sources=0,alerts=0,failures=0,unreadQueries=0,queries=[],mandatorySources=[],completed='',status='failed',reason='',currentState;const slowSources=new Set(),tools=monitoringTools();
  const creator=row.created_by,sessionHash=request?await sha256(cookieValue(request,'leadintel_session')):'';
  const assertFresh=async()=>{
   if(request?.signal.aborted)throw failure('request_canceled',499);
@@ -99,10 +124,10 @@ async function runWorkspaceMonitoring(env,row,triggerType='scheduled',request,du
    try{
     // Reading every result page can outlast the per-query limit on a slow source. Do not lose the query:
     // repeat it as a plain search and keep what it returns as unread; later queries of that source skip the reading.
-    const limit=config.researchDepth==='deep'?8:5,sourceKey=query.customSource||query.sourceType||'',plain=()=>{unreadQueries++;return firecrawlSearch(env,workspaceId,{...query,searchOnly:true},limit,assertFresh,request?.signal,start+300000-Date.now());};
+    const limit=config.researchDepth==='deep'?8:5,sourceKey=query.customSource||query.sourceType||'',plain=()=>{unreadQueries++;return monitoringSearch(env,workspaceId,{...query,searchOnly:true},limit,assertFresh,request?.signal,start+300000-Date.now(),tools);};
     let results;attempts++;
     if(query.operation!=='scrape'&&slowSources.has(sourceKey))results=await plain();
-    else try{results=await firecrawlSearch(env,workspaceId,query,limit,assertFresh,request?.signal,start+300000-Date.now());}
+    else try{results=await monitoringSearch(env,workspaceId,query,limit,assertFresh,request?.signal,start+300000-Date.now(),tools,!radar&&query.operation!=='scrape');}
     catch(cause){if(radar||cause?.code!=='provider_timeout'||query.operation==='scrape')throw cause;slowSources.add(sourceKey);results=await plain();}
     if(radar){
      for(const result of results){
@@ -157,6 +182,8 @@ async function runWorkspaceMonitoring(env,row,triggerType='scheduled',request,du
    }catch(cause){if(radar)report.status='failed';if(cause.code&&cause.code!=='provider_query_failed'&&!(universal&&cause.code==='provider_timeout'))throw cause;failures++;}
   }
   await assertFresh();completedPass=true;const unread=radar?unreadQueries:Math.max(0,unreadQueries-failures);status=failures===0?(unread?'partial':'completed'):sources?'partial':'failed';reason=[failures?`${failures} research queries failed`:'',radar&&unread?unread+' checks had unreadable, restricted or incomplete pages':unread&&status!=='failed'?`${unread} ${unread===1?'query':'queries'} kept search results only: page reading timed out`:''].filter(Boolean).join('; ');
+  // Every check failed and Firecrawl cannot be used: that is the reason the customer can act on.
+  if(tools.gone&&status==='failed'&&failures===queries.length)reason=tools.gone;
  }catch(cause){reason=typeof cause.code==='string'?cause.code:cause.name==='TimeoutError'?'provider_timeout':cause.name==='AbortError'?'request_canceled':'monitoring_run_failed';status='failed';}
  finally{
   completed=new Date().toISOString();
@@ -164,6 +191,7 @@ async function runWorkspaceMonitoring(env,row,triggerType='scheduled',request,du
   // group of websites. Interrupted work and changed authority never advance it.
   const rotateAfterFailure=status==='failed'&&queries.length>0&&failures===queries.length&&attempts===queries.length&&completedPass;
   if(radar)await env.DB.prepare("UPDATE market_monitoring_runs SET snapshot_json=json_set(snapshot_json,'$.radarSources',json(?),'$.coverage',json(?),'$.operations',?,'$.rotateAfterFailure',?) WHERE id=? AND workspace_id=?").bind(JSON.stringify([...checked]),JSON.stringify(coverage),attempts,Number(rotateAfterFailure),runId,workspaceId).run();
+  if(Object.keys(tools.used).length)await env.DB.prepare("UPDATE market_monitoring_runs SET snapshot_json=json_set(snapshot_json,'$.tools',json(?)) WHERE id=? AND workspace_id=?").bind(JSON.stringify(tools.used),runId,workspaceId).run();
   let finalized=false;
   if((status==='completed'||status==='partial')&&currentState){const g=guard();finalized=changed(await env.DB.prepare(`UPDATE market_monitoring_runs SET status=?,source_count=?,alert_count=?,error_message=?,completed_at=? WHERE id=? AND ${g.sql}`).bind(status,sources,alerts,reason||null,completed,runId,...g.args).run());if(!finalized){status='failed';reason='monitoring_context_changed';}}
   if(!finalized)await env.DB.prepare('UPDATE market_monitoring_runs SET status=?,source_count=?,alert_count=?,error_message=?,completed_at=? WHERE id=?').bind(status,sources,alerts,reason||null,completed,runId).run();
@@ -181,7 +209,7 @@ export async function runDueMarketMonitoring(env,now=new Date()){
 }
 export async function handleMarketMonitoringRoute(request,env,cors={}){
  const url=new URL(request.url);if(!url.pathname.startsWith('/api/market-monitoring/'))return null;const workspaceId=clean(url.searchParams.get('workspace_id'),120);if(!workspaceId)return error('workspace_id is required',400,cors);const write=request.method!=='GET';const access=await requireMember(request,env,workspaceId,write?['owner','researcher']:[]);if(access.error)return error(access.error,access.status,cors);const requestSessionHash=await sha256(cookieValue(request,'leadintel_session'));
- const manager=await handleMonitoringManager(request,env,{workspaceId,userId:access.user.id,role:access.member.role},cors,{strategyState,run:runWorkspaceMonitoring,readPage:(env,w,url,guard,signal)=>firecrawlSearch(env,w,{operation:'scrape',url,customSource:url,sourceType:'custom'},1,guard,signal,30000)});if(manager)return manager;
+ const manager=await handleMonitoringManager(request,env,{workspaceId,userId:access.user.id,role:access.member.role},cors,{strategyState,run:runWorkspaceMonitoring,readPage:(env,w,url,guard,signal)=>monitoringSearch(env,w,{operation:'scrape',url,customSource:url,sourceType:'custom'},1,guard,signal,30000)});if(manager)return manager;
  const inbox=await handleMonitoringInbox(request,env,{workspaceId,userId:access.user.id,role:access.member.role},cors);if(inbox)return inbox;
  if(url.pathname==='/api/market-monitoring/config'){
   if(request.method==='GET'){const row=await env.DB.prepare('SELECT * FROM market_monitoring_configs WHERE workspace_id=?').bind(workspaceId).first();return json({config:configFromRow(row),role:access.member.role},200,cors);}

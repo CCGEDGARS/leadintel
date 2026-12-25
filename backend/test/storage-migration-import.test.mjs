@@ -15,3 +15,14 @@ test('production migration uses the documented file importer and commits its led
  await applyPendingMigrations(options);assert.equal(calls.length,1);
  assert.equal(DB.raw.prepare("SELECT records_bytes FROM workspace_storage_accounts WHERE workspace_id='storage-w1'").get().records_bytes,0);
 });
+test('the search engine has its own database, folder and ledger, and the main one never sees its migrations',async()=>{
+ const {applyPendingMigrations}=await import('../scripts/migrate-d1-files.mjs'),ledger=new Map(),ran=[];
+ const id=url=>String(url).match(/database\/([^/]+)\//)[1];
+ const fetchImpl=async(url,options)=>{const {sql}=JSON.parse(options.body),names=ledger.get(id(url))||[],one=sql.match(/name='([^']+)'/)?.[1];return Response.json({success:true,result:[{success:true,results:sql.startsWith('SELECT')?names.filter(n=>!one||n===one).map(name=>({name})):[]}]});};
+ const run=database=>async args=>{const sql=fs.readFileSync(args[args.indexOf('--file')+1],'utf8');ran.push(args[2]);const list=ledger.get(database)||[];list.push(sql.match(/VALUES\('([^']+)'\);\s*$/)[1]);ledger.set(database,list);};
+ const config=fs.readFileSync(new URL('../wrangler.toml',import.meta.url),'utf8'),ids=[...config.matchAll(/database_id = "([^"]+)"/g)].map(m=>m[1]);
+ const base={environment:{CLOUDFLARE_API_TOKEN:'fixture',CLOUDFLARE_ACCOUNT_ID:'fixture-account'},fetchImpl,log(){}};
+ assert.deepEqual(await applyPendingMigrations({...base,binding:'SITE_INDEX',runWrangler:run(ids[1])}),['0001_site_index.sql']);assert.deepEqual(ran,['leadintel-site-index']);
+ assert.deepEqual(await applyPendingMigrations({...base,binding:'SITE_INDEX',runWrangler:run(ids[1])}),[]);
+ ran.length=0;const main=await applyPendingMigrations({...base,runWrangler:run(ids[0])});assert.ok(!main.includes('0001_site_index.sql'));assert.deepEqual([...new Set(ran)],['leadintel']);
+});

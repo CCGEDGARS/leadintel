@@ -44,7 +44,7 @@ async function world(t,{kept=22,refused=22}={}){
 
 test('the hourly run learns from what the company is judged to be, scores the unread winners and sorts them',async t=>{
  const w=await world(t);list(w.f);
- assert.deepEqual(await w.run(),{status:'completed',places:1,learned:44,scored:2,unopened:3,unsaved:0});
+ assert.deepEqual(await w.run(),{status:'completed',places:1,learned:44,scored:2,unopened:3,unsaved:0,apollo:0});
  for(const d of ['proof.example','weak.example','other.example'])assert.ok(!w.opened.includes(d),d+' teaches nothing');
  assert.ok(!w.opened.includes('robot.example'),'robots.txt is followed');
  assert.deepEqual([w.row().model.kept,w.row().model.refused],[22,22]);assert.deepEqual(w.asked[0].target.industries,['50']);
@@ -84,6 +84,21 @@ test('reads that one country does not need go to the others in the same run',asy
  const run=await w.run(NOW,{limit:50});
  assert.equal(run.places,2);assert.deepEqual([w.opened.length+1>=49,w.row().model.kept,w.row().model.refused],[true,22,22],JSON.stringify(run));
  assert.equal(new Set(w.opened).size,w.opened.length,'no site twice');
+});
+test("once a day the seller's Apollo account adds sites, which are scored before a list reads them",async t=>{
+ const w=await world(t),asked=[],answers=[{status:'unreachable',sites:[],next:{},problem:'down'},{status:'checked',sites:['fragt.example','tanker.example','skib1.example'],next:{50:2}},{status:'checked',sites:[],next:{50:0}}];list(w.f);
+ const apollo=async(_env,id,c,{next})=>{asked.push([id,c.markets[0],next]);return answers[asked.length-1];};
+ await w.run(NOW,{apollo});assert.deepEqual([w.row().apollo.status,w.row().apollo.problem,w.row().apollo.at],['unreachable','down',undefined]);
+ const run=await w.run(NOW+HOUR,{apollo});assert.equal(run.apollo,2,'without an answer it is asked again; a company met before is not added');
+ assert.equal(w.row().apollo.added,2);assert.ok(Number.isFinite(w.row().sites['fragt.example'].s));
+ assert.equal(w.f.DB.raw.prepare("SELECT state||':'||json_extract(row_json,'$.via') v FROM company_market_map WHERE domain='fragt.example'").get().v,'seen:apollo');
+ await w.run(NOW+2*HOUR,{apollo});assert.equal(asked.length,2,'once a day');
+ w.opened.length=0;await w.run(NOW+26*HOUR,{apollo});assert.deepEqual(asked[2],[workspaceId,'Denmark',{50:2}]);
+ assert.deepEqual(w.opened,[],"the day's new winners do not make a scored site be read again");assert.ok(Number.isFinite(w.row().sites['fragt.example'].s));
+});
+test('Apollo is not asked while enough sites wait for a score',async t=>{
+ const w=await world(t);list(w.f);for(let i=0;i<301;i++)put(w.f,`venter${i}.example`,'seen');let asked=0;
+ await w.run(NOW,{apollo:async()=>{asked++;return {status:'checked',sites:[],next:{}};}});assert.equal(asked,0);
 });
 test('the scheduler runs it every hour',async t=>{
  const w=await world(t),pending=[],ran=[],jobs=new Proxy({},{get:(_,name)=>async()=>{ran.push(name);return {status:'completed'};}});
