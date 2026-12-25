@@ -438,6 +438,16 @@
   if(day)line.append(' (read '+day+')');
   return line;
  }
+ // Why the free Apollo source added nothing. When it worked, nothing is said.
+ const APOLLO_SKIPPED={
+  not_connected:'skipped, no Apollo key is connected. Add one in Settings.',
+  off:'skipped, Apollo people and company discovery is switched off in Settings.',
+  not_allowed:'skipped, Apollo refused the connected key. It needs a master key: create one in Apollo and save it in Settings.',
+  not_free:'skipped, Apollo no longer offers this lookup free of credits.',
+  unreachable:'skipped, Apollo did not answer. It is asked again within the hour.',
+  partial:'only part of it was read. The rest is asked for tomorrow.',
+  enough_waiting:'not asked, enough new companies are still waiting to be read.'
+ };
  async function refreshMarketMap(offset){
   const form=$('company-list-form'),box=$('cl-market-map'),bridge=root.LeadIntelServerBridge;
   if(!form||!box)return;
@@ -450,7 +460,7 @@
   for(const s of options.buyingSignals||[])query.append('strength',s.id+':'+s.weight);
   if(!query.has('strength'))query.append('strength','');
   const response=await fetch('https://leadintel-api.edgars-7e7.workers.dev/api/company-lists?'+query,{signal:AbortSignal.timeout(15000),credentials:'include'});
-  const page=(await response.json().catch(()=>null))?.marketMapPage;
+  const answer=await response.json().catch(()=>null),page=answer?.marketMapPage,apollo=APOLLO_SKIPPED[answer?.apolloSource?.status];
   if(epoch!==marketMapEpoch||owner!==identity()||!form.isConnected)return;
   const t=page?.totals,known=response.ok&&t?t.atOrAbove+t.below:0;
   if(!known&&!(t?.retry>0)){box.hidden=true;box.replaceChildren();return;}
@@ -483,6 +493,7 @@
   box.replaceChildren(head,list);
   if(page.next!==null){const more=el('button','Show next 10','ghost');more.type='button';more.addEventListener('click',()=>{refreshMarketMap(page.next).catch(()=>{});});box.append(more);}
   if(page.offset>0){const back=el('button','Back to the first 10','ghost');back.type='button';back.addEventListener('click',()=>{refreshMarketMap(0).catch(()=>{});});box.append(back);}
+  if(apollo)box.append(el('p','Apollo’s free company data'+(mapDay(answer.apolloSource.triedAt)?', '+mapDay(answer.apolloSource.triedAt):'')+': '+apollo+' New lists use the other sources.','cl-market-map-proof'));
   box.hidden=false;
  }
  // Whom to call first (Scout program, 24 Dec 2026): kept companies with a dated event of the last six months, freshest

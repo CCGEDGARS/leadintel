@@ -26,7 +26,7 @@ import {strategyMarketsLeftOut} from './list-country.js';
 import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,gradedAgain,retryCandidates,restingRefusals,metDomains,unreadSites,offerSites,OFFERED,keptDomains,keptRegisters,recordMarketMap} from './company-market-map.js';
 import {apolloCompanySites} from './apollo-companies.js';
 import {contractWinnerSites,winnersInOrder,CONTRACT_WINNERS} from './public-contract-winners.js';
-import {sortedByKind,byKind,siteScores} from './company-site-kinds.js';
+import {apolloSource,sortedByKind,byKind,siteScores} from './company-site-kinds.js';
 import {lookupCompanyFacts} from './company-registry.js';
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {governmentSources} from './government-sources.js';
@@ -411,7 +411,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    if(u.searchParams.has('fresh_data'))return respond({freshData:await freshData(env,workspaceId,clean(u.searchParams.get('fresh_data'),90))});
    // Scout's own search engine: the companies of a country by the words of their own websites. Free, and nothing is written.
    if(u.searchParams.has('site_search'))return respond({siteSearch:await searchMarket(env,workspaceId,{query:clean(u.searchParams.get('site_search'),300),market:clean(u.searchParams.get('market'),90),offset:Math.max(0,Math.min(5000,Math.trunc(Number(u.searchParams.get('offset')))||0))})});
-   if(u.searchParams.has('market_map'))return respond(u.searchParams.has('page')?{marketMapPage:await marketMapPage(env,workspaceId,clean(u.searchParams.get('market_map'),90),{minimumScore:u.searchParams.get('minimum_score')||80,offset:u.searchParams.get('page'),profiles:clean(u.searchParams.get('profiles'),400),signals:u.searchParams.getAll('signal').slice(0,20),strengths:signalStrengths(u.searchParams)})}
+   if(u.searchParams.has('market_map'))return respond(u.searchParams.has('page')?{marketMapPage:await marketMapPage(env,workspaceId,clean(u.searchParams.get('market_map'),90),{minimumScore:u.searchParams.get('minimum_score')||80,offset:u.searchParams.get('page'),profiles:clean(u.searchParams.get('profiles'),400),signals:u.searchParams.getAll('signal').slice(0,20),strengths:signalStrengths(u.searchParams)}),apolloSource:await apolloSource(env,workspaceId,u.searchParams.get('market_map')).catch(()=>null)}
     :{marketMap:await marketMapSummary(env,workspaceId,clean(u.searchParams.get('market_map'),90))});
    if(u.searchParams.has('id'))return respond({list:await withManagers(env,workspaceId,await readCompanyList(env,workspaceId,u.searchParams.get('id')))});
    // Draft hygiene (owner decision, 4 Dec 2026): a dead start — no companies,

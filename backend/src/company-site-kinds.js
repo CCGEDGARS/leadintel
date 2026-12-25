@@ -79,6 +79,12 @@ export async function sortedByKind(env,workspaceId,domains,criteria){
  }catch(error){console.warn('[site-kinds] order not read',clean(error?.message||error));return domains;}
 }
 
+// What the free Apollo source did for a country, for the screen: null before its first turn.
+export async function apolloSource(env,workspaceId,market){
+ const got=(await saved(env,workspaceId,clean(market,90).toLowerCase()))?.apollo;
+ return got?{status:got.full?'enough_waiting':got.status,triedAt:got.triedAt,added:got.added||0}:null;
+}
+
 // Every hour: first the judged sites of a workspace and country are learned from, then its unread contract winners
 // and the unread sites of its map are scored. A site is scored again once half as many examples more are known. The order asked for is the newest
 // list's: its industries say which contracts, its customer profiles say whose verdicts count.
@@ -140,12 +146,17 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
    let unread=await unreadSites(env,workspaceId,criteria);
    const take=()=>{for(const d of unread)if(!Object.hasOwn(row.sites,d)&&scoutPublisher('https://'+d+'/'))row.sites[d]=before[d]||{};};take();
    // Once a day the customer's own Apollo account names more companies of the chosen industries, without credits.
-   if((!row.apollo?.at||Date.parse(row.apollo.at)<=now-DAY)&&unread.length<STOCK&&Object.values(row.sites).filter(s=>!s.x&&!Number.isFinite(s.s)).length<WAITING){
-    const found=await apollo(env,workspaceId,criteria,{next:row.apollo?.next}).catch(error=>({status:'unreachable',sites:[],next:row.apollo?.next||{},problem:clean(error?.message||error)}));
-    const {added}=found.sites.length?await offerSites(env,workspaceId,market,found.sites,{ownSite:scoutPublisher,via:'apollo',now:at}):{added:0};
-    // Without an answer it is asked again the next hour.
-    row.apollo={...(found.status==='unreachable'?{}:{at}),triedAt:at,status:found.status,next:found.next,added:(row.apollo?.added||0)+added,...(found.problem?{problem:found.problem}:{})};
-    count.apollo+=added;if(added){unread=await unreadSites(env,workspaceId,criteria);take();}
+   if(!row.apollo?.at||Date.parse(row.apollo.at)<=now-DAY){
+    const full=unread.length>=STOCK||Object.values(row.sites).filter(s=>!s.x&&!Number.isFinite(s.s)).length>=WAITING;
+    if(full)row.apollo={...row.apollo,full:true,triedAt:at};
+    else{
+      const found=await apollo(env,workspaceId,criteria,{next:row.apollo?.next}).catch(error=>({status:'unreachable',sites:[],next:row.apollo?.next||{},problem:clean(error?.message||error)}));
+      const {added}=found.sites.length?await offerSites(env,workspaceId,market,found.sites,{ownSite:scoutPublisher,via:'apollo',now:at}):{added:0};
+      // Asked again the next hour without an answer, and also after a refusal of the key or the settings: once the user has
+      // put it right, the source works and its reason disappears from the screen.
+      row.apollo={...(['checked','partial','not_run'].includes(found.status)?{at}:{}),triedAt:at,status:found.status,next:found.next,added:(row.apollo?.added||0)+added,...(found.problem?{problem:found.problem}:{})};
+      count.apollo+=added;if(added){unread=await unreadSites(env,workspaceId,criteria);take();}
+    }
    }
    const due=Object.entries(row.sites).filter(([,s])=>s.x?Date.parse(s.at)<=now-30*DAY:!Number.isFinite(s.s)||known>=1.5*s.n).sort(([,a],[,b])=>Number(Number.isFinite(a.s))-Number(Number.isFinite(b.s))).map(([d])=>d);
    await open(due,(domain,words,why)=>{row.sites[domain]=why?{x:why,at}:{s:likeness(row.model,words),n:known};if(!why)count.scored++;});
