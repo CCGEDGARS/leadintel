@@ -131,21 +131,21 @@ test('a diversified search merges grounded results with Perplexity rows without 
 // "<name> | LinkedIn" (no role, no company in any title), so the headline reader that turns "Name - Role - Company"
 // into a buyer found nobody. Firecrawl titles carry the headline (Firecrawl run 6774ff16: 39 rows, every one in parts,
 // 26 with a role). LinkedIn profile searches therefore stay with Firecrawl first, with Perplexity as their fallback.
-test('LinkedIn profile searches ask Firecrawl first while other searches still ask Perplexity first',async()=>{
+test('a LinkedIn profile search asks Firecrawl when Perplexity knows nobody at the company; other searches stay with Perplexity',async()=>{
  const sent=[];
  const search=createBuyerSourceSearch({},'w',{credential:async()=>({apiKey:'fixture'}),perplexityCredential:async()=>KEY,grounded:async()=>assert.fail('No grounded fallback expected'),fetchImpl:route({sent,perplexity:()=>Response.json({results:results(2)}),firecrawl:()=>Response.json({success:true,data:[{url:'https://www.linkedin.com/in/anna',title:'Anna Andersson - CEO - Example A/S | LinkedIn',description:'CEO at Example A/S'}]})})});
  const rows=await search('site:linkedin.com/in/ "Example A/S" ("CEO" OR "Managing Director")');
- assert.deepEqual(sent,['firecrawl']);assert.equal(rows[0].searchProvider,'firecrawl');
+ assert.deepEqual(sent,['perplexity','firecrawl']);assert.equal(rows[0].searchProvider,'firecrawl');
  sent.length=0;assert.equal((await search('site:example.com (team OR kontakt)'))[0].searchProvider,'perplexity');assert.deepEqual(sent,['perplexity']);
 });
 
-test('a LinkedIn profile search uses Perplexity when Firecrawl cannot answer it',async()=>{
+test('a LinkedIn profile search is answered by Perplexity alone when it knows the company, with or without Firecrawl',async()=>{
  for(const firecrawl of ['missing','empty']){
   const sent=[];
   const search=createBuyerSourceSearch({},'w',{credential:firecrawl==='missing'?async()=>{throw Error('not configured');}:async()=>({apiKey:'fixture'}),perplexityCredential:async()=>KEY,grounded:async()=>assert.fail('No grounded fallback expected'),fetchImpl:route({sent,perplexity:init=>{assert.equal(JSON.parse(init.body).search_type,'people');return Response.json({results:[{title:'Anna Andersson | CEO',url:'https://www.linkedin.com/in/anna',snippet:'**Anna Andersson**\n**CEO**\n**CEO at Example A/S**'}]});},firecrawl:()=>Response.json({success:true,data:[]})})});
   const rows=await search('site:linkedin.com/in/ "Example A/S" ("CEO")');assert.equal(rows[0].title,'Anna Andersson - CEO at Example A/S');
   assert.equal(rows[0].searchProvider,'perplexity',firecrawl);
-  assert.deepEqual(sent,firecrawl==='missing'?['perplexity']:['firecrawl','perplexity'],firecrawl);
+  assert.deepEqual(sent,['perplexity'],firecrawl);
  }
 });
 
@@ -179,7 +179,7 @@ test('company discovery honors an explicitly selected grounded researcher before
 });
 
 // 11 Dec 2026 (Edgars: deep research jobs AI first): an AI-first owner still sends LinkedIn profile searches to Firecrawl first.
-test('AI-first search keeps LinkedIn profile queries on Firecrawl first and other queries on the AI researcher',async()=>{
+test('AI-first search keeps LinkedIn profile queries on Perplexity and Firecrawl, and other queries on the AI researcher',async()=>{
  const sent=[];let groundedCalls=0;
  const search=createBuyerSourceSearch({},'w',{purpose:'assistant_research',preferGrounded:true,credential:async()=>({apiKey:'fixture'}),perplexityCredential:async()=>KEY,
   grounded:async()=>{groundedCalls++;return {status:'complete',provider:'anthropic',attempts:[{provider:'anthropic',status:'complete',resultCount:1}],results:[{url:'https://example.org/market',title:'Market'}]};},
@@ -187,5 +187,5 @@ test('AI-first search keeps LinkedIn profile queries on Firecrawl first and othe
  const market=await search('Danish structural steel market 2026');
  assert.equal(market[0].url,'https://example.org/market');assert.equal(groundedCalls,1);assert.deepEqual(sent,[]);
  const people=await search('site:linkedin.com/in "Head of Procurement" North Works');
- assert.equal(people[0].url,'https://example.com/team');assert.deepEqual(sent,['firecrawl']);assert.equal(groundedCalls,1,'LinkedIn query never went to the AI first');
+ assert.equal(people[0].url,'https://example.com/team');assert.deepEqual(sent,['perplexity','firecrawl']);assert.equal(groundedCalls,1,'LinkedIn query never went to the AI first');
 });
