@@ -447,11 +447,11 @@ export async function unreadSites(env,workspaceId,criteria){
 // Sites brought from outside a list: a search made elsewhere, a member directory, a person's own notes. They stand in
 // the map as found and not read, so the next list reads the likest of them first and checks each like any other. A site
 // the map knows stays as it is: nothing given here can change what a list has proved or refused.
-export async function offerSites(env,workspaceId,market,urls,{ownSite=()=>true,now=new Date().toISOString()}={}){
+export async function offerSites(env,workspaceId,market,urls,{ownSite=()=>true,via='',now=new Date().toISOString()}={}){
  const place=String(market||'').trim().toLowerCase(),given=[...new Set((Array.isArray(urls)?urls:[]).slice(0,OFFERED).map(host).filter(d=>d.includes('.')))],own=given.filter(d=>ownSite('https://'+d+'/'));
  let added=0;
  for(let i=0;i<own.length;i+=20){
-  const part=own.slice(i,i+20),row=JSON.stringify({at:'',first:now,offered:now});
+  const part=own.slice(i,i+20),row=JSON.stringify({at:'',first:now,offered:now,...(via?{via}:{})});
   const done=await sql(env,`INSERT OR IGNORE INTO company_market_map(workspace_id,market,domain,state,score,row_json) VALUES ${part.map(()=>"(?,?,?,'seen',NULL,?)").join(',')} RETURNING domain`,...part.flatMap(d=>[workspaceId,place,d,row])).all();
   // Counted by the rows themselves: D1's own count of changes includes what the storage triggers wrote.
   added+=(done?.results||[]).length;
