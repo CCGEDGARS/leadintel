@@ -23,6 +23,7 @@ import {searchForm} from './search-places.js';
 import {strategyMarketsLeftOut} from './list-country.js';
 import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,gradedAgain,retryCandidates,restingRefusals,metDomains,keptDomains,keptRegisters,recordMarketMap} from './company-market-map.js';
 import {contractWinnerSites,winnersInOrder,CONTRACT_WINNERS} from './public-contract-winners.js';
+import {sortedByKind} from './company-site-kinds.js';
 import {lookupCompanyFacts} from './company-registry.js';
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {governmentSources} from './government-sources.js';
@@ -224,7 +225,8 @@ export async function priorListKnowledge(env,workspaceId,criteria){
  return {candidates:[...candidates,...snapshotSeeds].filter(c=>!known.has(M.domain(c.url))).slice(0,30),exhaustedListPages:[...exhausted].slice(0,200),knownDomains:[...known],listedNames:[...listed],askedQueries:[...asked.values()],drySearches:[...lastYield.values()].filter(y=>!y.unseen).map(y=>y.query).slice(0,120),...(gave.length||none.length?{searchMemory:{gave,none}}:{})};
 }
 // A source must never stop a list: when the map does not answer, the list starts without it.
-const newWinners=async(env,workspaceId,found,criteria)=>{try{const {sites,trades}=winnersInOrder(found,await metDomains(env,workspaceId,found.sites,criteria));return {sites:sites.filter(d=>scoutPublisher('https://'+d+'/')),trades};}catch(error){console.warn('[contract-winners] not compared',clean(error?.message||error,200));return {sites:[]};}};
+// Those that look like the companies kept here come first (company-site-kinds.js).
+const newWinners=async(env,workspaceId,found,criteria)=>{try{const {sites,trades}=winnersInOrder(found,await metDomains(env,workspaceId,found.sites,criteria));return {sites:(await sortedByKind(env,workspaceId,sites,criteria)).filter(d=>scoutPublisher('https://'+d+'/')),trades};}catch(error){console.warn('[contract-winners] not compared',clean(error?.message||error,200));return {sites:[]};}};
 export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  if(!trusted?.taskId)await allowFullResearch(env,workspaceId);
  const options=trusted?.options||await companyListOptions(env,workspaceId);

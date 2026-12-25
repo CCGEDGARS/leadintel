@@ -83,6 +83,8 @@ test('a list reads unmet contract winners through its ordinary checks, before se
  await recordMarketMap(f.env,workspaceId,'earlier',{markets:['Sweden'],profiles:[{id:'icp-core'}]},{seen:[],results:[],reviews:[
   {url:'https://factory1.example/',company:'Factory1',status:'rejected',check:'commercial_not_supported',reason:'Another trade',at:'2026-12-13T10:00:00Z'},
   {url:'https://factory2.example/',company:'Factory2',status:'needs_evidence',check:'identity_page_not_read',at:'2026-12-13T10:00:00Z'}]});
+ // Factory4 looks more like the companies kept here (company-site-kinds.js), so it is read before Factory3.
+ f.DB.raw.prepare("INSERT INTO company_site_kinds(workspace_id,market,row_json) VALUES(?,'sweden',?)").run(workspaceId,JSON.stringify({definition:'icp-core',model:{},learned:{},sites:{'factory3.example':{s:-1},'factory4.example':{s:1}}}));
  const won=['factory1','factory3','factory4'].map(name=>notice('www.'+name+'.example',{'main-classification-proc':['42000000'],'winner-country':['SWE']}));
  f.env.COMPANY_LIST_TEST_SERVICES={...base,registry:async({company})=>({status:'found',id:company,industry:{code:'280000'}}),
   generate:p=>p.stage==='plan'?{queries:[]}:base.generate(p),search:async()=>[],read:async u=>{reads.push(u);return base.read(u);},
@@ -104,6 +106,7 @@ test('a list reads unmet contract winners through its ordinary checks, before se
  assert.deepEqual(state.results.map(r=>r.company).sort(),['Factory2','Factory3','Factory4']);
  assert.ok(!reads.some(u=>/factory1/.test(u)),'a winner an earlier list refused for what it is, is not read');
  const first=name=>reads.findIndex(u=>u.includes(name));
+ assert.ok(first('factory4')<first('factory3'),'the likest first: '+reads);
  assert.ok(first('factory3')<first('factory2')&&first('factory4')<first('factory2'),'unread winners come before a second try: '+reads);
  assert.deepEqual(state.searchYield[0],{source:'public_contracts',query:CONTRACT_WINNERS,found:3,unseen:2,kept:2});
 });

@@ -9,6 +9,7 @@ export const storageModels = {
   company_buying_events: {"meter":"records_bytes","scope":"r.workspace_id","fields":["length(CAST(r.row_json AS BLOB))"],"name":"market","date":"updated_at","id":null,"revision":false},
   company_own_pages: {"meter":"records_bytes","scope":"r.workspace_id","fields":["length(CAST(r.row_json AS BLOB))"],"name":"domain","date":"updated_at","id":null,"revision":false},
   company_people_checks: {"meter":"records_bytes","scope":"r.workspace_id","fields":["length(CAST(r.row_json AS BLOB))"],"name":"domain","date":"updated_at","id":null,"revision":false},
+  company_site_kinds: {"meter":"records_bytes","scope":"r.workspace_id","fields":["length(CAST(r.row_json AS BLOB))"],"name":"market","date":"updated_at","id":null,"revision":false},
   company_list_evidence: {"meter":"records_bytes","scope":"r.workspace_id","fields":["length(CAST(r.result_json AS BLOB))"],"name":"domain","date":null,"id":null,"revision":false},
   company_lists: {"meter":"records_bytes","scope":"r.workspace_id","fields":["length(CAST(r.input_json AS BLOB))+length(CAST(r.state_json AS BLOB))"],"name":null,"date":"updated_at","id":"id","revision":true},
   company_market_map: {"meter":"records_bytes","scope":"r.workspace_id","fields":["length(CAST(r.row_json AS BLOB))"],"name":"domain","date":"updated_at","id":null,"revision":false},

@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import app from '../src/app.js';
+import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
+import {pageWords,learn,likeness,byKind,sortedByKind,runSiteKinds,ENOUGH} from '../src/company-site-kinds.js';
+
+// Scout program, tasks 4 and 5 (25 Dec 2026). The seller is a law firm: nothing here knows steel or building.
+// Companies, sites and pages are invented.
+const NOW=Date.parse('2026-12-25T12:00:00Z'),HOUR=36e5,DAY=24*HOUR;
+const MENU='Forside Kontakt Ansatte Karriere Nyheder Privatliv Cookies Telefon Adresse Postnummer Virksomhed Velkommen Danmark Læs mere Åbningstider Medarbejder Historie Værdier Bæredygtighed Certifikat Partnere ';
+const SHIP='Rederi med tankskibe, befragtning og havneagentur. Skibsfart er vores speciale.',SHOP='Webshop med legetøj, gavekort og børnetøj. Hurtig levering til hele familien.';
+const page=text=>({markdown:'# '+MENU+'\n'+text,metadata:{title:'Forside'}});
+const model=(kept=ENOUGH,refused=ENOUGH)=>{const m={kept:0,refused:0,words:{}};for(let i=0;i<kept;i++)learn(m,pageWords(page(SHIP)),true);for(let i=0;i<refused;i++)learn(m,pageWords(page(SHOP)),false);return m;};
+
+test('the words of a page are counted once each, without its addresses',()=>{
+ const words=pageWords({markdown:'Rederi rederi [Befragtning](https://hemmelig.example/adresse) https://andet.example/side og 1234 __proto__ constructor',metadata:{title:'Tankskibe'}});
+ assert.deepEqual(words.sort(),['befragtning','constructor','proto','rederi','tankskibe']);
+ const m=learn({kept:0,refused:0,words:{}},['constructor'],true);assert.deepEqual(m.words.constructor,[1,0]);
+});
+test('a page like the kept companies scores above one like the refused, and shared words say nothing',()=>{
+ const m=model(),score=text=>likeness(m,pageWords(page(text)));
+ assert.ok(score(SHIP)>.5);assert.ok(score(SHOP)<-.5);assert.equal(score(''),0);
+ assert.equal(likeness(model(ENOUGH-1),pageWords(page(SHIP))),null,'too few examples say nothing');
+});
+test('the likest come first, an unscored site in the middle, one that did not open last, and nobody is left out',()=>{
+ const sites=['a','b','c','d','e'];
+ assert.deepEqual(byKind(sites,{a:{s:-1},b:{x:'refused'},d:{s:2},e:{s:.5}}),['d','c','e','a','b']);
+ for(const none of [undefined,{},{a:{x:'failed'}}])assert.deepEqual(byKind(sites,none),sites,'without a score the order stays');
+});
+
+const put=(f,domain,state,extra={},market='denmark')=>f.DB.raw.prepare('INSERT INTO company_market_map(workspace_id,market,domain,state,score,row_json) VALUES(?,?,?,?,?,?)').run(workspaceId,market,domain,state,state==='graded'?85:null,JSON.stringify({profiles:'icp-core',...extra}));
+const list=(f,extra={})=>f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json,updated_at) VALUES(?,?,?,'x','complete',?,'{}','2026-12-24 10:00:00')").run(crypto.randomUUID(),workspaceId,f.users.owner.id,JSON.stringify({markets:['Denmark'],profiles:[{id:'icp-core'}],target:{industries:['50']},...extra}));
+const criteria={markets:['Denmark'],profiles:[{id:'icp-core'}]};
+async function world(t,{kept=22,refused=22}={}){
+ const f=await buyerJobsFixture(t),opened=[],asked=[];
+ for(let i=0;i<kept;i++)put(f,`skib${i}.example`,'graded');
+ for(let i=0;i<refused;i++)put(f,`butik${i}.example`,'refused',{check:i%2?'excluded':'commercial_not_supported'});
+ put(f,'proof.example','refused',{check:'identity_page_not_read'});put(f,'weak.example','graded',{below:80});put(f,'other.example','graded',{profiles:'icp-other'});
+ const found={status:'checked',sites:['legetoej.example','nej.example','lukket.example','tanker.example','robot.example'],groups:[new Map([['606',new Set(['legetoej.example','nej.example','lukket.example','tanker.example','robot.example','skib1.example'])]])]};found.sites.push('skib1.example');
+ const read=async url=>{const d=new URL(url).hostname;opened.push(d);if(d==='nej.example')throw Object.assign(new Error('403'),{status:403});if(d==='lukket.example')throw new Error('timeout');return {data:page(/^(?:skib|tanker)/.test(d)?SHIP:SHOP)};};
+ const run=(now=NOW,more={})=>runSiteKinds(f.env,{now,read,robots:async d=>d==='robot.example'?'User-agent: *\nDisallow: /':'',winners:async c=>{asked.push(c);return found;},...more});
+ return {f,opened,asked,run,found,row:()=>JSON.parse(f.DB.raw.prepare('SELECT row_json FROM company_site_kinds WHERE workspace_id=?').get(workspaceId)?.row_json||'null')};
+}
+
+test('the hourly run learns from what the company is judged to be, scores the unread winners and sorts them',async t=>{
+ const w=await world(t);list(w.f);
+ assert.deepEqual(await w.run(),{status:'completed',places:1,learned:44,scored:2,unopened:3,unsaved:0});
+ for(const d of ['proof.example','weak.example','other.example'])assert.ok(!w.opened.includes(d),d+' teaches nothing');
+ assert.ok(!w.opened.includes('robot.example'),'robots.txt is followed');
+ assert.deepEqual([w.row().model.kept,w.row().model.refused],[22,22]);assert.deepEqual(w.asked[0].target.industries,['50']);
+ assert.ok(!('skib1.example' in w.row().sites),'a company met before is no unread one');
+ const order=['nej.example','legetoej.example','ny.example','tanker.example'];
+ assert.deepEqual(await sortedByKind(w.f.env,workspaceId,order,criteria),['ny.example','tanker.example','legetoej.example','nej.example']);
+ for(const other of [{...criteria,profiles:[{id:'icp-new'}]},{...criteria,markets:['Germany']},{...criteria,markets:['Denmark','Germany']}])assert.deepEqual(await sortedByKind(w.f.env,workspaceId,order,other),order,'another customer definition or country has its own order');
+ assert.deepEqual(await sortedByKind(w.f.env,'someone-else',order,criteria),order,'never another workspace');
+ // The next hour nothing is read again; a day later the winners are asked for, and nothing known is reopened.
+ w.opened.length=0;await w.run(NOW+HOUR);assert.equal(w.asked.length,1);await w.run(NOW+DAY);assert.equal(w.asked.length,2);assert.deepEqual(w.opened,[]);
+});
+test('a site that did not open is tried again after a month, and all are scored anew when half as many more are known',async t=>{
+ const w=await world(t);list(w.f);await w.run();w.opened.length=0;
+ w.f.DB.raw.prepare("UPDATE company_lists SET updated_at='2027-01-24 10:00:00'").run();
+ await w.run(NOW+31*DAY);assert.deepEqual(w.opened.sort(),['lukket.example','nej.example']);
+ for(let i=0;i<22;i++)put(w.f,`skib-ny${i}.example`,'graded');w.opened.length=0;await w.run(NOW+32*DAY);
+ assert.ok(w.opened.includes('tanker.example')&&w.opened.includes('legetoej.example'));assert.equal(w.row().sites['tanker.example'].n,66);
+});
+test('with few examples, or no list with industries, no winner is asked for and the order stays',async t=>{
+ const few=await world(t,{kept:5});list(few.f);await few.run();assert.equal(few.asked.length,0);
+ assert.deepEqual(await sortedByKind(few.f.env,workspaceId,['b.example','a.example'],criteria),['b.example','a.example']);
+ const none=await world(t);list(none.f,{target:{industries:[]}});list(none.f,{markets:['Denmark','Germany']});assert.deepEqual((await none.run()).places,0);
+});
+test('a run keeps to its number of sites, goes on the next hour, and starts anew for another customer definition',async t=>{
+ const w=await world(t);list(w.f);
+ await w.run(NOW,{limit:30});assert.equal(w.opened.length,30);assert.deepEqual([w.row().model.kept,w.row().model.refused],[15,15],'both kinds in turn');
+ await w.run(NOW+HOUR,{limit:30});assert.equal(w.row().model.kept,22);assert.equal(new Set(w.opened).size,w.opened.length,'no site twice');
+ w.f.DB.raw.prepare('DELETE FROM company_lists').run();list(w.f,{profiles:[{id:'icp-other'}]});
+ await w.run(NOW+2*HOUR);assert.deepEqual([w.row().definition,w.row().model.kept],['icp-other',1]);
+});
+test('the scheduler runs it every hour',async t=>{
+ const w=await world(t),pending=[],ran=[],jobs=new Proxy({},{get:(_,name)=>async()=>{ran.push(name);return {status:'completed'};}});
+ await app.scheduled({cron:'0 * * * *',scheduledTime:NOW},w.f.env,{waitUntil:p=>pending.push(p)},jobs);
+ await Promise.allSettled(pending);assert.equal(ran.filter(name=>name==='runSiteKinds').length,1);
+});
