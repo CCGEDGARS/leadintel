@@ -3,7 +3,8 @@ import {braveProbe,purgeSecondIndex} from './brave-request.js';
 import {scoutScope,scoutBillingHold,settlePendingReasoning} from './scout-discovery.js';
 import {scoutRouteProgress} from './scout-observations.js';
 import {scoutSelectionConfirmed} from './scout-buyer-evidence.js';
-import {allowFullResearch} from './research-strategy.js';
+import {allowFullResearch,meteredBuyerResearchAllowed} from './research-strategy.js';
+import {boundedTaskList,FULL_TASK_RESEARCH} from './company-list-task.js';
 import {spendLedger,resumeReasoningStep} from './company-list-spend.js';
 import '../../customer/us-market.js';
 import '../../customer/company-lists.js';
@@ -66,7 +67,7 @@ function publicList(row,s){if(!row)return null;
  // A stopped list whose only hold was legacy pending reasoning shows as resumable, as the resume route treats it.
  let released=false;if(!active(row.status)&&s.failureCode==='scout_spend_unknown'){s={...s};settlePendingReasoning(s);released=!s.failureCode;}
  if(released)row={...row,last_error:row.last_error==='scout_spend_unknown'?'':row.last_error};
- const criteria=parse(row.input_json),hold=!active(row.status)&&scoutBillingHold(s);return {id:row.id,name:criteria.name,criteria,status:row.status,saved:Boolean(row.saved),revision:row.revision,...(s.searchYield?.length?{searches:s.searchYield}:{}),results:criteria.kind==='search_snapshot'?M.inScoreOrder(s.results||[]):M.ranked(s.results||[]),progress:{...scoutRouteProgress(s),...(s.restingSkipped?.length?{refusedLeftOut:s.restingSkipped.length}:{}),...(s.knownSkipped?.length?{knownLeftOut:s.knownSkipped.length}:{}),...(s.backupReaderNoCredits?{backupReaderNoCredits:s.backupReaderNoCredits}:{}),...(hold?{scoutHold:hold}:{}),registerEstimate:s.registerEstimate||null,reasoningSpend:s.reasoningSpend||null,runToTarget:!criteria.taskId&&Boolean(criteria.runToTarget),mainResearcher:s.mainResearcher||null,run:s.run||null,count:s.resultCount??s.results?.length??0,target:criteria.count,operations:s.operations||0,allowance:s.allowance||criteria.budget,checked:s.checked||0,reason:row.last_error==='storage_full'?'Workspace storage is full. Completed research is retained; free storage before resuming.':s.reason||'',phase:s.phase||'planning',nextAttemptAt:s.nextAttemptAt||0,pending:s.pendingCount??s.pending?.length??0,operationTotals:s.operationTotals||null,...(s.scoutFallback?{scoutFallback:s.scoutFallback}:{})},failureCode:s.failureCode||row.last_error||'',failureCause:s.failureCause&&s.failureCause.for===s.failureCode?{provider:s.failureCause.provider,kind:s.failureCause.kind,...(s.failureCause.status&&{status:s.failureCause.status}),...(s.failureCause.code&&{code:s.failureCause.code})}:null,receipts:s.receipts||[],incompleteChecks:(s.reviews||[]).filter(r=>r.status!=='resolved'),createdAt:row.created_at,updatedAt:row.updated_at};}
+ const criteria=parse(row.input_json),hold=!active(row.status)&&scoutBillingHold(s);return {id:row.id,name:criteria.name,criteria,status:row.status,saved:Boolean(row.saved),revision:row.revision,...(s.searchYield?.length?{searches:s.searchYield}:{}),results:criteria.kind==='search_snapshot'?M.inScoreOrder(s.results||[]):M.ranked(s.results||[]),progress:{...scoutRouteProgress(s),...(s.restingSkipped?.length?{refusedLeftOut:s.restingSkipped.length}:{}),...(s.knownSkipped?.length?{knownLeftOut:s.knownSkipped.length}:{}),...(s.backupReaderNoCredits?{backupReaderNoCredits:s.backupReaderNoCredits}:{}),...(hold?{scoutHold:hold}:{}),registerEstimate:s.registerEstimate||null,reasoningSpend:s.reasoningSpend||null,runToTarget:Boolean(criteria.runToTarget),mainResearcher:s.mainResearcher||null,run:s.run||null,count:s.resultCount??s.results?.length??0,target:criteria.count,operations:s.operations||0,allowance:s.allowance||criteria.budget,checked:s.checked||0,reason:row.last_error==='storage_full'?'Workspace storage is full. Completed research is retained; free storage before resuming.':s.reason||'',phase:s.phase||'planning',nextAttemptAt:s.nextAttemptAt||0,pending:s.pendingCount??s.pending?.length??0,operationTotals:s.operationTotals||null,...(s.scoutFallback?{scoutFallback:s.scoutFallback}:{})},failureCode:s.failureCode||row.last_error||'',failureCause:s.failureCause&&s.failureCause.for===s.failureCode?{provider:s.failureCause.provider,kind:s.failureCause.kind,...(s.failureCause.status&&{status:s.failureCause.status}),...(s.failureCause.code&&{code:s.failureCause.code})}:null,receipts:s.receipts||[],incompleteChecks:(s.reviews||[]).filter(r=>r.status!=='resolved'),createdAt:row.created_at,updatedAt:row.updated_at};}
 async function loadEvidence(env,row,entries){
  const refs=entries.filter(r=>r.evidenceId);
  if(!refs.length)return entries;
@@ -240,7 +241,14 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  // The second search index is asked for one list at a time, by the workspace owner, until its storage terms are settled.
  if(!trusted&&raw.secondIndex==='brave'&&user?.role==='owner')criteria.secondIndex='brave';
  if(raw.includeKnown===true)criteria.includeKnown=true;
- if(trusted?.taskId)criteria.taskId=trusted.taskId;
+ if(trusted?.taskId){
+  criteria.taskId=trusted.taskId;
+  if(await meteredBuyerResearchAllowed(env,workspaceId)){
+   criteria.taskResearch=FULL_TASK_RESEARCH;
+   // The reviewed plan shows the recommended allowance unless the user typed another one. A typed one stays a hard limit.
+   if(raw.budget==null||raw.budget===M.recommendedBudget(raw.count)){criteria.defaultAllowance=true;criteria.runToTarget=true;}
+  }
+ }
  // Owner decision, 4 Dec 2026: a blank operation limit runs to the target —
  // the $5 reasoning checkpoint is the brake, the allowance only a gauge. An
  // explicit limit stays a real cap. This honors the form's own promise:
@@ -251,7 +259,7 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  const existing=await sql(env,"SELECT id FROM company_lists WHERE workspace_id=? AND status IN ('queued','running')",workspaceId).first();if(existing)throw fail('A company list is already building. Open it or pause it first.');
  if(trusted?.taskId&&!await sql(env,"SELECT id FROM copilot_research_tasks WHERE id=? AND workspace_id=? AND status='running'",trusted.taskId,workspaceId).first())throw fail('Task research authorization changed.',403);
  // Asked beside the reads below, so the start does not wait for one after the other.
- const services=env.COMPANY_LIST_TEST_SERVICES,contracts=trusted?.taskId||criteria.includeKnown||services&&!services.contractNotices?null:contractWinnerSites(criteria,services?{fetch:services.contractNotices}:{}).catch(()=>null);
+ const services=env.COMPANY_LIST_TEST_SERVICES,contracts=boundedTaskList(criteria)||criteria.includeKnown||services&&!services.contractNotices?null:contractWinnerSites(criteria,services?{fetch:services.contractNotices}:{}).catch(()=>null);
  const reuse=await priorListKnowledge(env,workspaceId,criteria);
  // The newest twenty lists do not hold every company the workspace already has; the market map does.
  if(!criteria.includeKnown){
@@ -263,8 +271,8 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  // Before any new search a list reads what earlier lists already paid to find: companies refused over the proof or
  // an unread page (one second try) and sites a search found that no list read (company-market-map.js
  // retryCandidates). A company refused again on its second try rests: it is not read for 30 days.
- // Not for a task's list, and not for one asked to re-grade known companies.
- if(!trusted?.taskId&&!criteria.includeKnown){
+ // Not for a bounded task list (company-list-task.js), and not for one asked to re-grade known companies.
+ if(!boundedTaskList(criteria)&&!criteria.includeKnown){
   const taken=new Set([...reuse.candidates.map(c=>M.domain(c.url)),...reuse.knownDomains]);
   const again=(await retryCandidates(env,workspaceId,criteria,{limit:Math.min(120,Math.max(20,(Number(criteria.count)||30)*4)),ownSite:scoutPublisher,listedNames:reuse.listedNames})).filter(url=>!taken.has(M.domain(url)));
   // Companies whose proof already stands and only the score was short come before everything else.
@@ -442,7 +450,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    else if(body.action==='delete'){const deleted=await sql(env,`DELETE FROM company_lists WHERE id=? AND workspace_id=? AND revision=? AND EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.user_id=? AND m.workspace_id=? AND m.role IN ('owner','researcher','sales'))`,row.id,workspaceId,row.revision,user.hash,user.id,workspaceId).run();if(!deleted.meta.changes)throw fail('The list changed. Reload before deleting.');return respond({deleted:true});}
    else{
     const extending=body.action==='extend';
-    if(!criteria.taskId&&(extending||body.action==='resume'))await allowFullResearch(env,workspaceId);
+    if(!boundedTaskList(criteria)&&(extending||body.action==='resume'))await allowFullResearch(env,workspaceId);
     if(extending){
      if(active(row.status)||!s.results.length)throw fail('Pause research and find at least one company before adjusting this list.');
      if(!Number.isInteger(body.additional)||body.additional<1||s.results.length+body.additional>200)throw fail('Choose an additional count within the 200-company list limit.',400);
@@ -502,7 +510,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
     }
     // Standard lists: AI web searches are charged to the $5 ledger (owner rule, 9 Dec 2026), so a list paused
     // under the old three-search cap resumes without a search approval. Ask-LeadIntel tasks keep the cap.
-    if(body.action==='resume'&&s.failureCode==='search_budget'&&criteria.taskId){
+    if(body.action==='resume'&&s.failureCode==='search_budget'&&boundedTaskList(criteria)){
      if(body.additionalGroundedQueries!==3)throw fail('Approve three additional AI web searches before resuming.',400);
      s.groundedLimit=(s.groundedLimit??3)+3;
     }

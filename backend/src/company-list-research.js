@@ -3,6 +3,7 @@ import {contentFirst} from './page-main-content.js';
 import {siteOwner} from './list-site-owner.js';
 import {discoveryDocument} from './scout-discovery.js';
 import {allowFullResearch} from './research-strategy.js';
+import {boundedTaskList} from './company-list-task.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
 import {readModelJson} from './model-json.js';
 import {spendLedger,scoutReviewModel,reserveReasoning,reserveGroundedSearch,settleGroundedSearch,researchPrompt,sharedResearchPrefix,routeStageModel} from './company-list-spend.js';
@@ -346,7 +347,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // Netherlands, Finland, Austria and Poland none, so those lists lost Scout, its second index and its first-round
   // searches without a word. Where no phrase fits, the profile planner now writes Scout's first searches (see ask).
   // The saved first searches keep Scout on in later slices; a list already past its first plan keeps the way it started.
-  const scoutEnabled=profilePolicy&&!criteria.taskId&&scoutScope(env,row.workspace_id)&&
+  const scoutEnabled=profilePolicy&&!boundedTaskList(criteria)&&scoutScope(env,row.workspace_id)&&
    Boolean(s.scoutFirstQueries?.length||!s.round&&!s.queries.length);
   // Disable on the next lease without erasing collected evidence or resetting
   // operation accounting. Keep dispatched indices/origins intact for saved pages.
@@ -550,7 +551,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   };
   // A change that must be stored by the very next write: a kept company together with its evidence row.
   const commit=change=>{const next=writes.then(async()=>{change();await write();});writes=next.catch(()=>{});return next;};
-  if(!criteria.taskId){
+  if(!boundedTaskList(criteria)){
    try{await allowFullResearch(env,row.workspace_id);}
    catch(error){
     if(error.code!=='FULL_RESEARCH_DISABLED')throw error;
@@ -570,7 +571,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    await checkpoint('incomplete');return [row.id];
   }
   const atAllowance=()=>!criteria.runToTarget&&s.operations>=s.allowance;
-  const mainResearcher=!services.search&&!criteria.taskId?(await dossierSettings(env,row.workspace_id)).primary_provider:null;
+  const mainResearcher=!services.search&&!boundedTaskList(criteria)?(await dossierSettings(env,row.workspace_id)).primary_provider:null;
   s.mainResearcher=mainResearcher||null;
   let lastOperation=null,operationEvents=[];
   const held=new Set();   // pages a lane is working on; always empty in the one-lane loop
@@ -587,10 +588,10 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    return groundedModelList;
   };
   const beforeGrounded=async()=>{
-   // Ask-LeadIntel tasks keep their bounded three-search cap. Standard lists charge each AI web search to the
+   // Bounded Ask-LeadIntel lists (company-list-task.js) keep their three-search cap. Standard lists charge each AI web search to the
    // $5 reasoning ledger and never pause at a search count (owner rule, 9 Dec 2026: target or $5 only).
    let ticket;
-   if(criteria.taskId){const cap=s.groundedLimit??3;if((s.groundedQueries||0)>=cap)throw error('The paid AI web-search allowance is used. Review results before approving more searches.','search_budget');}
+   if(boundedTaskList(criteria)){const cap=s.groundedLimit??3;if((s.groundedQueries||0)>=cap)throw error('The paid AI web-search allowance is used. Review results before approving more searches.','search_budget');}
    else ticket=reserveGroundedSearch(s,await groundedModels());
    s.groundedQueries=(s.groundedQueries||0)+1;
    await checkpoint();
@@ -726,9 +727,9 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   const refused=(r,e)=>{const seen=refusal(e);if(!seen.id)return;if(!r.provider)r.provider=seen.id;if(seen.status)r.http=seen.status;if(seen.code)r.providerCode=seen.code;};
   const operation=async(kind,target,fn)=>{
    await guard();if(controller.signal.aborted)throw error('Research slice finished.','slice_finished');
-   // Ask-LeadIntel tasks work inside one 45-minute window (cadence rule, 30 Nov). Standard lists have no time pause:
+   // Bounded Ask-LeadIntel lists (company-list-task.js) work inside one 45-minute window (cadence rule, 30 Nov). Standard lists have no time pause:
    // owner rule, 9 Dec 2026 — a run stops only at the target, the $5 checkpoint, a typed operation limit, Pause, or exhaustion.
-   if(criteria.taskId&&Date.now()-(s.run?.startedAt||Date.now())>2700000)throw error('This run used its 45-minute research window. Completed matches are retained; resume to continue in a new window.','time_budget');
+   if(boundedTaskList(criteria)&&Date.now()-(s.run?.startedAt||Date.now())>2700000)throw error('This run used its 45-minute research window. Completed matches are retained; resume to continue in a new window.','time_budget');
    if(atAllowance())throw error('Research allowance reached.','allowance',409);
    const r={id:++s.operations,operation:kind,target:clean(target,500),status:'started',at:new Date().toISOString()};
    s.operationTotals.started++;s.receipts.push(r);s.receipts=s.receipts.slice(-250);s.inFlight={id:r.id,operation:kind,target:r.target};lastOperation=r;operationEvents=[];

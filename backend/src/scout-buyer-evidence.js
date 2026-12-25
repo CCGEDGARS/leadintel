@@ -1,3 +1,4 @@
+import {boundedTaskList} from './company-list-task.js';
 import {localRoles} from './scout-local-search.js';
 import {norwegianStaffUrl,directoryRoutes,navigationLabel} from './scout-directory.js';
 import '../../customer/discovery-engine.js';
@@ -40,7 +41,7 @@ export async function scoutHandoff(env,workspaceId,candidate,id){
  const state=JSON.parse(row.state_json),criteria=JSON.parse(row.input_json);
  const item=state.results?.find(x=>x.domain===candidate.domain);
  const result=item?.evidenceId?(item.evidenceId===row.evidence_id&&JSON.parse(row.result_json)):item;
- if(!state.scoutFirstQueries?.length||criteria.taskId||scoutBillingHold(state)||
+ if(!state.scoutFirstQueries?.length||boundedTaskList(criteria)||scoutBillingHold(state)||
     !result||result.domain!==candidate.domain||result.company!==candidate.company||result.market!==candidate.market||
     !scoutSelectionConfirmed(criteria,result)||namedCompanyExclusion(result,criteria))throw conflict();
  return id;

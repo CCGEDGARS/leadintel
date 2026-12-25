@@ -1,10 +1,11 @@
 import '../../customer/research-task-model.js';
 import '../../customer/company-lists.js';
 import '../../customer/strategy-integrity.js';
-import {savedFlowRow,savedFlowPayload} from './saved-flow-store.js';
+import {savedFlowRow,savedFlowPayload,currentPayload} from './saved-flow-store.js';
 import {sha256} from './security.js';
 import {readAdditionalContactPolicy} from './additional-contact-services.js';
 import {startCompanyList,readCompanyList,saveRows} from './company-lists.js';
+import {spendLedger,resumeReasoningStep} from './company-list-spend.js';
 import {startBuyerJob,readBuyerJob,publicBuyerJob,commandBuyerJob} from './buyer-research-store.js';
 import {loadBuyerContactContext} from './buyer-contact-context.js';
 const T=globalThis.LeadIntelResearchTasks,M=globalThis.LeadIntelCompanyLists,D=globalThis.LeadIntelDiscovery;
@@ -13,9 +14,12 @@ const fail=(message,status=409)=>Object.assign(Error(message),{status});
 const active=s=>['queued','running'].includes(s);
 const authority=`EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=copilot_research_tasks.session_hash AND s.user_id=copilot_research_tasks.requested_by AND s.expires_at>datetime('now') AND m.workspace_id=copilot_research_tasks.workspace_id AND m.role IN ('owner','researcher','sales'))`;
 const countries=(()=>{const names=new Intl.DisplayNames(['en'],{type:'region'}),out=[];for(let a=65;a<=90;a++)for(let b=65;b<=90;b++){const code=String.fromCharCode(a,b),name=names.of(code);if(name!==code)out.push(name);}return out;})();
+// A saved Flow is optional: on 25 Dec 2026 only one live workspace had any, so everywhere else a task stopped at
+// "Which saved Flow?" with nothing to choose. The setup the user works in now is always offered.
+export const CURRENT_SETUP={id:'current-setup',name:'Current setup'};
 export async function taskOptions(env,w,flowId){
- const {results:flows=[]}=await sql(env,'SELECT id,name,revision FROM saved_flows WHERE workspace_id=? ORDER BY created_at,id LIMIT 10',w).all();
- const row=flowId&&await savedFlowRow(env,w,flowId),payload=row?await savedFlowPayload(env,row):{main:{}},main=payload.main||{},available=M.options(main),policy=await readAdditionalContactPolicy(env,w);
+ const {results:saved=[]}=await sql(env,'SELECT id,name,revision FROM saved_flows WHERE workspace_id=? ORDER BY created_at,id LIMIT 10',w).all(),flows=[...saved,CURRENT_SETUP];
+ const row=flowId===CURRENT_SETUP.id?CURRENT_SETUP:flowId&&await savedFlowRow(env,w,flowId),payload=row===CURRENT_SETUP?await currentPayload(env,w):row?await savedFlowPayload(env,row):{main:{}},main=payload.main||{},available=M.options(main),policy=await readAdditionalContactPolicy(env,w);
  // Freeze only research context, not message drafts, delivery controls or credentials.
  const frozen=Object.fromEntries(['website','profile','answers','targetMarkets','usStates','market','referenceCustomers','referenceCustomerPortfolio'].filter(k=>main[k]!==undefined).map(k=>[k,main[k]]));
  if(frozen.market){
@@ -26,7 +30,9 @@ export async function taskOptions(env,w,flowId){
  return {flows,available,policy,main:frozen,fingerprint,flowMissing:!row,flowName:row?.name||''};
 }
 function defaults(input,o){
- const p={mode:'any',profileMode:'any',buyerCount:0,phoneEvidence:'none',...T.answers(input)};
+ // Fewer questions before Run (owner decision, 25 Dec 2026): what can be shown for review is filled in, not asked.
+ // Paid contact research stays off unless the user asks for it.
+ const p={mode:'any',profileMode:'any',buyerCount:0,phoneEvidence:'none',count:10,format:'app',...T.answers(input)};
  if(!p.markets?.length&&o.available.markets?.length)p.markets=o.available.markets;
  if(p.profileIds===undefined)p.profileIds=p.signalIds?.includes('lookalike')?[o.available.profiles.find(p=>p.type==='lookalike')?.id||'icp-lookalike']:o.available.profiles.filter(p=>p.active&&p.ready).map(p=>p.id);
  if(p.signalIds)p.signalIds=p.signalIds.filter(id=>id!=='lookalike');
@@ -34,7 +40,7 @@ function defaults(input,o){
  if(p.signalMode==='off')p.signalIds=[];else if(p.signalIds===undefined)p.signalIds=o.available.buyingSignals.map(s=>s.id);
  if(p.budget===undefined)p.budget=M.recommendedBudget(p.count);
  if(p.referenceIds===undefined){const ready=o.available.references.filter(r=>r.ready&&r.active!==false);p.referenceIds=ready.length<=15?ready.map(r=>r.id):[];}
- if(p.buyerCount>0){if(p.buyerCompanies===undefined)p.buyerCompanies=Math.min(p.count||1,10);if(p.count===1)p.buyerScope='per_company';if(!p.roles?.length)p.roles=String(o.main.answers?.buyer_roles||o.main.profile?.decisionMakers||'').split(/[,;\n]/).map(v=>v.trim()).filter(Boolean);}
+ if(p.buyerCount>0){if(p.buyerCompanies===undefined)p.buyerCompanies=Math.min(p.count||1,10);p.buyerScope??='per_company';if(p.phoneEvidence==='none')p.paidMode??='off';if(!p.roles?.length)p.roles=String(o.main.answers?.buyer_roles||o.main.profile?.decisionMakers||'').split(/[,;\n]/).map(v=>v.trim()).filter(Boolean);}
  if(!p.buyerCount)p.paidMode='off';
  return p;
 }
@@ -49,7 +55,7 @@ async function rowFor(env,w,id){return sql(env,'SELECT * FROM copilot_research_t
 export async function readResearchTask(env,w,id){
  const row=await rowFor(env,w,id);if(!row)return null;const input=parse(row.input_json),state=parse(row.state_json),list=state.listId?await readCompanyList(env,w,state.listId):null;
  const results=(list?.results||[]).map(r=>({...r,buyers:state.people?.[r.domain]||[]}));
- return {id:row.id,revision:row.revision,status:row.status,plan:input.plan,flowName:input.flowName,questions:state.questions||[],options:state.options||{},blocker:state.blocker||(row.last_error?T.issue({code:row.last_error,message:row.last_error==='storage_full'?'Workspace storage is full. Free storage before continuing.':'Task processing failed. Review saved progress before continuing.'}):null),results,progress:list?.progress||{count:0,target:input.plan.count,reason:'Review the task before starting'},phase:state.phase||'review',buyerProgress:state.buyerProgress||'',listId:state.listId||'',saved:Boolean(list?.saved),receipts:list?.receipts||[],updatedAt:row.updated_at};
+ return {id:row.id,revision:row.revision,status:row.status,...(list?.failureCode?{listFailure:list.failureCode}:{}),plan:input.plan,flowName:input.flowName,questions:state.questions||[],options:state.options||{},blocker:state.blocker||(row.last_error?T.issue({code:row.last_error,message:row.last_error==='storage_full'?'Workspace storage is full. Free storage before continuing.':'Task processing failed. Review saved progress before continuing.'}):null),results,progress:list?.progress||{count:0,target:input.plan.count,reason:'Review the task before starting'},phase:state.phase||'review',buyerProgress:state.buyerProgress||'',listId:state.listId||'',saved:Boolean(list?.saved),receipts:list?.receipts||[],updatedAt:row.updated_at};
 }
 function namedCriteria(raw,o,text){
  const words=String(text||'').toLowerCase();if(!words)return raw;
@@ -104,11 +110,14 @@ export async function planResearchTask(env,{workspaceId:w,conversationId,userId,
   if(extracted.flowQuery)extracted.flowId=matches.length===1?matches[0].id:'';
   const context=await taskOptions(env,w,extracted.flowId??parse(pending.input_json).plan.flowId);Object.assign(extracted,namedCriteria(extracted,context,message));
   if(!Object.keys(extracted).length)return null;
+  if(extracted.markets?.length)extracted.marketOverride=true;
   const task=await commandResearchTask(env,w,{id:userId,hash:sessionHash},pending.id,{action:'update',revision:pending.revision,answers:T.answers(extracted)});
   const answer='I updated the research plan. Review the task details and remaining questions before selecting Run reviewed task.';
   await sql(env,`INSERT INTO copilot_messages(id,workspace_id,conversation_id,role,content,metadata_json) VALUES(?,?,?,'assistant',?,?)`,crypto.randomUUID(),w,conversationId,answer,JSON.stringify({research_task:{id:task.id}})).run();return {conversation_id:conversationId,answer,research_task:task,sources:[]};
  }
- const raw={...extracted,flowId:matches.length===1?matches[0].id:o.flows.length===1&&!extracted.flowQuery?o.flows[0].id:''};
+ const raw={...extracted,flowId:matches.length===1?matches[0].id:extracted.flowQuery?'':o.flows.length===2?o.flows[0].id:CURRENT_SETUP.id,
+  // A country the user names in the request is their choice for this task; the review shows it before Run.
+  ...(extracted.markets?.length?{marketOverride:true}:{})};
  const data=await prepared(env,w,{...raw,sourceText:message});if(extracted.flowQuery&&!raw.flowId)data.state.blocker=T.issue({code:'context',message:`No unique saved Flow named “${extracted.flowQuery}” was found. Choose the intended Flow.`});
  if((await sql(env,'SELECT COUNT(*) n FROM copilot_research_tasks WHERE workspace_id=?',w).first()).n>=50)throw fail('Keep up to 50 research tasks. Delete an unused conversation first.');
  const id=crypto.randomUUID();await sql(env,`INSERT INTO copilot_research_tasks(id,workspace_id,conversation_id,requested_by,session_hash,input_json,state_json,status) VALUES(?,?,?,?,?,?,?,?)`,id,w,conversationId,userId,sessionHash,JSON.stringify(data.input),JSON.stringify(data.state),data.status).run();
@@ -146,7 +155,10 @@ export async function commandResearchTask(env,w,user,id,body){
  }else if(['resume','extend'].includes(body.action)){
   if(!['paused','blocked'].includes(status))throw fail('Only stopped tasks can continue.');
   // Resume never silently increases the original company-operation allowance.
-  if(state.listId){const list=await readCompanyList(env,w,state.listId);if(list&&list.progress.operations>=list.progress.allowance){if(body.action!=='extend')throw fail('The reviewed operation allowance is exhausted. Review an additional allowance to continue.');state.allowanceTarget=list.progress.operations+input.plan.budget;}else if(body.action==='extend')throw fail('The current research allowance has not been exhausted.');}
+  if(state.listId){const list=await readCompanyList(env,w,state.listId);
+   // More AI spending is always its own reviewed step.
+   if(list?.failureCode==='research_spend'){if(body.action!=='extend')throw fail('The $5 AI research limit is used. Approve another $5 to continue.');state.addReasoning=true;}
+   else if(list&&!list.progress.runToTarget&&list.progress.operations>=list.progress.allowance){if(body.action!=='extend')throw fail('The reviewed operation allowance is exhausted. Review an additional allowance to continue.');state.allowanceTarget=list.progress.operations+input.plan.budget;}else if(body.action==='extend')throw fail('The current research allowance has not been exhausted.');}
   const evidenceOnly=state.blocker?.code==='shortfall';status='running';state.blocker=null;state.resume=!evidenceOnly;
  }else throw fail('Unsupported task command.',400);
  const other=status==='running'&&await sql(env,"SELECT id FROM copilot_research_tasks WHERE workspace_id=? AND status='running' AND id<>?",w,id).first();if(other)throw fail('Another research task is running. Pause or finish it first.');
@@ -178,7 +190,7 @@ export async function runResearchTasks(env,{now=Date.now(),jobId}={}){
    const list=await readCompanyList(env,w,s.listId);if(!list)throw fail('The saved company list is unavailable.');
    if(active(list.status))return [row.id];
    if(list.status!=='complete'){
-    if(s.resume){await guard();const stateRow=await sql(env,'SELECT state_json FROM company_lists WHERE id=? AND workspace_id=?',list.id,w).first(),ls=parse(stateRow.state_json);ls.reason='Continuing the reviewed task';ls.failureCode='';ls.failures=0;ls.retryKey='';ls.nextAttemptAt=0;if(s.allowanceTarget)ls.allowance=Math.max(ls.allowance,s.allowanceTarget);if(ls.phase==='exhausted')throw fail('The selected research plan is exhausted. Review the criteria.');await sql(env,"UPDATE company_lists SET status='queued',state_json=?,last_error=NULL,requested_by=?,session_hash=?,revision=revision+1 WHERE id=? AND revision=? AND EXISTS(SELECT 1 FROM copilot_research_tasks WHERE id=? AND status='running' AND lease_token=?)",JSON.stringify(ls),user.id,user.hash,list.id,list.revision,row.id,token).run();s.resume=false;delete s.allowanceTarget;await checkpoint();return [row.id];}
+    if(s.resume){await guard();const stateRow=await sql(env,'SELECT state_json FROM company_lists WHERE id=? AND workspace_id=?',list.id,w).first(),ls=parse(stateRow.state_json);ls.reason='Continuing the reviewed task';ls.failureCode='';ls.failures=0;ls.retryKey='';ls.nextAttemptAt=0;if(s.allowanceTarget)ls.allowance=Math.max(ls.allowance,s.allowanceTarget);if(s.addReasoning){const ledger=spendLedger(ls);ledger.limit=Math.max(ledger.limit,ledger.used)+resumeReasoningStep;}if(ls.phase==='exhausted')throw fail('The selected research plan is exhausted. Review the criteria.');await sql(env,"UPDATE company_lists SET status='queued',state_json=?,last_error=NULL,requested_by=?,session_hash=?,revision=revision+1 WHERE id=? AND revision=? AND EXISTS(SELECT 1 FROM copilot_research_tasks WHERE id=? AND status='running' AND lease_token=?)",JSON.stringify(ls),user.id,user.hash,list.id,list.revision,row.id,token).run();s.resume=false;delete s.allowanceTarget;delete s.addReasoning;await checkpoint();return [row.id];}
     throw Object.assign(fail(list.progress.reason||'Company research did not reach the requested count.'),{code:list.failureCode});
    }
    if(!plan.buyerCount){s.phase='done';s.blocker=null;await checkpoint('complete');return [row.id];}
