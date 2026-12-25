@@ -142,8 +142,8 @@ test('LinkedIn profile searches ask Firecrawl first while other searches still a
 test('a LinkedIn profile search uses Perplexity when Firecrawl cannot answer it',async()=>{
  for(const firecrawl of ['missing','empty']){
   const sent=[];
-  const search=createBuyerSourceSearch({},'w',{credential:firecrawl==='missing'?async()=>{throw Error('not configured');}:async()=>({apiKey:'fixture'}),perplexityCredential:async()=>KEY,grounded:async()=>assert.fail('No grounded fallback expected'),fetchImpl:route({sent,perplexity:()=>Response.json({results:results(1)}),firecrawl:()=>Response.json({success:true,data:[]})})});
-  const rows=await search('site:linkedin.com/in/ "Example A/S" ("CEO")');
+  const search=createBuyerSourceSearch({},'w',{credential:firecrawl==='missing'?async()=>{throw Error('not configured');}:async()=>({apiKey:'fixture'}),perplexityCredential:async()=>KEY,grounded:async()=>assert.fail('No grounded fallback expected'),fetchImpl:route({sent,perplexity:init=>{assert.equal(JSON.parse(init.body).search_type,'people');return Response.json({results:[{title:'Anna Andersson | CEO',url:'https://www.linkedin.com/in/anna',snippet:'**Anna Andersson**\n**CEO**\n**CEO at Example A/S**'}]});},firecrawl:()=>Response.json({success:true,data:[]})})});
+  const rows=await search('site:linkedin.com/in/ "Example A/S" ("CEO")');assert.equal(rows[0].title,'Anna Andersson - CEO at Example A/S');
   assert.equal(rows[0].searchProvider,'perplexity',firecrawl);
   assert.deepEqual(sent,firecrawl==='missing'?['perplexity']:['firecrawl','perplexity'],firecrawl);
  }

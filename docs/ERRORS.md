@@ -2,6 +2,16 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-25 · Without Firecrawl a LinkedIn search found almost nobody
+
+LinkedIn profile searches go to Firecrawl first, because its titles read "Name - Role - Company". When it has no key or no credits, Perplexity answers. Its titles read only "Name | LinkedIn", and the buyer reader takes the job and the employer from the title. Of 544 saved Perplexity profile rows the reader took 2 people; with the job read from the profile's own text it takes 66.
+
+- The text of such a row holds the current job, the headline and dated jobs. The row now gets the title "Name - Role at Company" from it: the job held now, or "formerly" when the job at the company has ended.
+- The search was sent with web operators ("site:", quotes, OR), which Perplexity does not read. It now goes to Perplexity's people index in plain words, up to five wordings for the price of one search. The web index is asked only when the people index has nobody.
+- A hyphen inside a company's name ("Berg-Holm A/S") was read as a separator, so "Projektleder hos Berg-Holm A/S" named no known employer, from any provider.
+
+Rule: a fallback provider is tested on what the reader makes of its answer, not on whether it answers.
+
 ## 2026-12-25 · The first list of US public buyers kept 2 of 10
 
 Measured on the first paid list for a seller to counties and utilities (600 operations, 215 pages, $1.32):
@@ -568,3 +578,11 @@ The second hour of saved staff pages (80 companies, 881 people) held two sales m
 The part of a page under a heading of customers' words is now left out in every reader, unless a card there prints its own phone or address. People already saved are read again from their saved pages when the reader improves (STAFF_PEOPLE_VERSION), so an old mistake does not stay for 25 days.
 
 Rule: when a reader rule changes, whatever it already saved is read again, and the version number is raised in the same change.
+
+## 2026-12-25 · Thirty saved companies seemed to name nobody, and seven of them print their people
+
+Of 157 Danish companies with saved staff pages, 30 gave no person. Their saved pages were read by eye. Seven print people in layouts no reader knew: a comma behind the name in the heading, the title with address and phone as links on its own line, "(founder)" behind the name, a contact table that arrives as one cell per line, names under a department heading without a title, and a card link with a headline before the name. One of them lists sixty people, its directors first. Two more link a page of key people or managers that was never opened, once because "facility management" and "energy management" were taken for the management.
+
+All of these are read now. On the 157 saved sites the count goes from 1,621 to 1,745 people and from 30 to 23 companies without anybody; nobody was lost and every added line was looked at. A company where the improved reader still finds nobody gets its site opened once more.
+
+Rule: "nobody found" is a result to check on the page itself, not a fact about the company.
