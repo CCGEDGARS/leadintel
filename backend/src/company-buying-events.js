@@ -22,6 +22,7 @@ const FRESH_MS=DAY,RETRY_MS=10*60e3,RUN_MS=60e3,RUN_REST_MS=10e3; // nobody wait
 // Countries whose public buyers and winners appear in TED, as the codes TED prints.
 const TED_COUNTRY={at:'AUT',be:'BEL',bg:'BGR',hr:'HRV',cy:'CYP',cz:'CZE',dk:'DNK',ee:'EST',fi:'FIN',fr:'FRA',de:'DEU',gr:'GRC',hu:'HUN',ie:'IRL',it:'ITA',lv:'LVA',lt:'LTU',lu:'LUX',mt:'MLT',nl:'NLD',pl:'POL',pt:'PRT',ro:'ROU',sk:'SVK',si:'SVN',es:'ESP',se:'SWE',no:'NOR',is:'ISL',li:'LIE',ch:'CHE'};
 const LEGAL_FORMS=new Set('a/s aps i/s k/s p/s ivs as asa ab abp hb kb oy oyj ky gmbh mbh ag kg kgaa ohg gbr ug se bv nv vof sa sas sarl srl spa sl sia uab ou oü ltd limited llc plc inc sp zoo spzoo sro as. aktieselskab anpartsselskab aktiebolag aktiengesellschaft osakeyhtiö co'.split(' '));
+const PRINTED_FORMS=new Set([...LEGAL_FORMS].map(form=>form.replace(/[./]/g,'')));
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v);
 const parse=(v,f=null)=>{try{return JSON.parse(v);}catch{return f;}};
 const clean=(v,max=200)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,max);
@@ -33,6 +34,19 @@ export function nameKey(name){
  const words=clean(name).toLowerCase().normalize('NFC').replace(/\(.*?\)/g,' ').split(/[\s,]+/).map(w=>w.replace(/\.$/,'')).filter(Boolean);
  while(words.length>1&&(LEGAL_FORMS.has(words.at(-1).replace(/\./g,''))||words.at(-1)==='&'))words.pop();
  return words.join('').replace(/[^\p{L}\p{N}]+/gu,'');
+}
+// The legal forms a name prints, one word per form: a KG and a GmbH of the same name are two companies.
+const FORM_WORDS={aktieselskab:'as',anpartsselskab:'aps',aktiebolag:'ab',aktiengesellschaft:'ag',osakeyhtiö:'oy',limited:'ltd',mbh:'gmbh',spzoo:'zoo',asa:'as',abp:'ab',oyj:'oy'};
+function legalForms(name){
+ const words=clean(name).toLowerCase().normalize('NFC').replace(/\(.*?\)/g,' ').split(/[\s,]+/).map(w=>w.replace(/[./]/g,'')).filter(Boolean),forms=new Set();
+ while(words.length>1&&(LEGAL_FORMS.has(words.at(-1))||PRINTED_FORMS.has(words.at(-1))||words.at(-1)==='&')){const word=words.pop();if(word!=='&'&&word!=='co')forms.add(FORM_WORDS[word]||word);}
+ return forms;
+}
+// A name of up to four letters belongs to many companies ("SAM KG" and "SAM GmbH"), so there the form must be the same too.
+export function sameCompanyName(ours,theirs){
+ const key=nameKey(ours);if(!key||key!==nameKey(theirs))return false;
+ const a=legalForms(ours),b=legalForms(theirs);
+ return a.size&&b.size?[...a].some(form=>b.has(form)):key.length>4;
 }
 const registerId=register=>{const id=String(register||'').split(':').slice(1).join(':').replace(/[\s.-]/g,'').toUpperCase();return /^[A-Z0-9]{6,15}$/.test(id)&&/\d{5}/.test(id)?id:'';};
 const plainId=(value,country)=>{const id=String(value||'').replace(/[^A-Za-z0-9]/g,'').toUpperCase();return country&&id.startsWith(country)?id.slice(country.length):id;};
@@ -56,7 +70,7 @@ export function awardEvents(notices,companies,{country,alpha3}){
   const hits=new Map();
   for(const id of flat(n['winner-identifier']))for(const c of byId.get(plainId(id,country))||[])hits.set(c.domain,'register');
   // The notice does not say which winner is from where, so a name counts only when every winner is from the country.
-  if(countries.length&&countries.every(code=>code===alpha3))for(const [key] of winners)for(const c of byName.get(key)||[])if(!hits.has(c.domain))hits.set(c.domain,'name');
+  if(countries.length&&countries.every(code=>code===alpha3))for(const name of flat(n['winner-name']))for(const c of byName.get(nameKey(name))||[])if(!hits.has(c.domain)&&sameCompanyName(c.company,name))hits.set(c.domain,'name');
   if(!hits.size)continue;
   const value=Number(flat(n['total-value'])[0]),framework=flat(n['framework-agreement-lot']).some(v=>v!=='none');
   const event={kind:'contract_award',date,title:text(n['notice-title']),buyer:text(n['buyer-name']),winners:Math.max(1,winners.length),url:'https://ted.europa.eu/en/notice/-/detail/'+number,
@@ -93,9 +107,11 @@ async function readAwards(companies,{market,now,fetch,url=TED_SEARCH,pause=wait,
  for(const query of again){if(silent&&failed){failed++;continue;}if(await ask(query,true))silent=false;}
  return {status:parts.length&&failed===parts.length?'unreachable':failed||cut?'partial':'checked',events:awardEvents([...notices.values()],companies,{country,alpha3}),...(failed?{problem}:cut?{problem:'more notices than one page'}:{})};
 }
+// Another number when the matching changes: saved answers are then asked for again when the page is opened.
+const MATCHING='2:';
 const hash=v=>{let h=2166136261;for(const ch of v)h=Math.imul(h^ch.codePointAt(0),16777619)>>>0;return h.toString(36);};
 async function savedAwards(env,workspaceId,market,companies,options){
- const now=options.now,key=hash(companies.map(c=>c.domain+c.register+c.company).sort().join('|'));
+ const now=options.now,key=MATCHING+hash(companies.map(c=>c.domain+c.register+c.company).sort().join('|'));
  const saved=parse((await sql(env,'SELECT row_json FROM company_buying_events WHERE workspace_id=? AND market=?',workspaceId,market).first())?.row_json);
  const old=saved?.status==='not_selected'?null:saved,age=old?now-Date.parse(old.triedAt||old.checkedAt):Infinity;
  if(old&&age<(old.status==='checked'&&old.key===key?FRESH_MS:RETRY_MS))return old;
