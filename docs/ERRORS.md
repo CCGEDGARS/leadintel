@@ -2,6 +2,17 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-25 · One search opened 13 pages twice, missed two printed addresses and lost its final review
+
+Measured on the first full search after the change below (13 min 50 s, 105 page reads):
+
+- A site prints a page as `/projekt/x/`, search results as `/projekt/x`. They counted as two pages. The form read first now answers for the other. A page of jobs that links its sections as `/karriere//#jobs` gained one slash per read and was opened five times.
+- The company prints two managers in full with their address; LinkedIn shortens both names, and the searches looked for the short form. The full form is now taken when it is the only one on the company's own pages that can be this person. A dropped middle name also needs the person's title beside it, or the full name on the person's own profile.
+- An address printed as a link right after the name (`Name [address](mailto:address)`) was not accepted from the company's own page unless it resembled the name, so initials (`dkm@`) were searched for again although they were printed there.
+- A worker was cut off during the final AI review. Its lease held the search for 3.5 minutes, and the review was never asked again. The review turn now has a lease of two minutes, and a review without an answer is asked once more. Why the worker was cut off is not known: no release, and the work before the review takes under a second of processor time.
+
+Rule: after a full search, list the pages it opened and count each address once.
+
 ## 2026-12-25 · A buyer search stood still for a third of its time
 
 A full search took 13.5 minutes, and for about 4 of them no turn was at work (scheduler receipts and the times of the saved tasks). A search works in turns started by the minute trigger. A trigger that found the search busy left at once, so when the turn ended seconds later nothing started the next one until the following minute: five waits of 33 to 58 seconds. The long turns of 24 December had made each turn longer and left the waits in place.

@@ -34,3 +34,8 @@ test('the list of jobs is opened before other pages, then the adverts it links, 
   const list={url:'https://nordjyskstaal.example/karriere/',sourceRead:true,markdown:'[Smed](/karriere/smed/)'};
   assert.deepEqual(D.vacancyPages([home,list],candidate),['https://nordjyskstaal.example/karriere/smed/','https://nordjyskstaal.example/karriere/ledige-stillinger/']);
 });
+
+test('a page of jobs that links its own sections with a doubled slash is not opened again',()=>{
+  const list={url:'https://nordjyskstaal.example/karriere/',sourceRead:true,markdown:'[Job](https://nordjyskstaal.example/karriere//#ledige) [Til toppen](https://nordjyskstaal.example/karriere/#top) [Karriere](https://nordjyskstaal.example/karriere)'};
+  assert.deepEqual(D.vacancyPages([list],candidate),[]);
+});
