@@ -21,9 +21,10 @@ test('one name in its legal forms is one company, a longer name is another',()=>
 });
 
 test('companies are asked for by register number, by name only without one, and the query cannot be broken by a name',()=>{
- const query=awardQuery([co('a','Hal A/S','DK-CVR:11111111'),co('b','Berg "&) OR x~(" Søn ApS'),co('c','AB')],{country:'DK',since:'2026-06-27'});
- assert.equal(query,'(winner-identifier IN (11111111 DK11111111) OR winner-name~("Berg & OR x Søn")) AND form-type=result AND publication-date>=20260627');
- assert.equal(awardQuery([co('c','AB')],{country:'DK',since:'2026-06-27'}),'','nobody to ask for, no request');
+ const query=awardQuery([co('a','Hal A/S','DK-CVR:11111111'),co('b','Berg "&) OR x~(" Søn ApS'),co('c','AB')],{...dk,since:'2026-06-27'});
+ assert.equal(query,'(winner-identifier IN (11111111 DK11111111) OR ((winner-name~("Berg & OR x Søn")) AND winner-country=DNK)) AND form-type=result AND publication-date>=20260627');
+ assert.equal(awardQuery([co('d','Muster GmbH & Co. KG')],{country:'DE',alpha3:'DEU',since:'2026-06-27'}).split(' AND ')[0],'(((winner-name~("Muster"))','no part of a legal form is left in the name');
+ assert.equal(awardQuery([co('c','AB')],{...dk,since:'2026-06-27'}),'','nobody to ask for, no request');
 });
 
 test('a win counts for the winner itself: same register number, or same full name in the same country',()=>{
@@ -141,12 +142,29 @@ test('the award site is asked one request at a time, a refused one once more, an
  const now=Date.now(),f=await fixture(t);usedList(f);
  await recordMarketMap(f.env,workspaceId,'l3',{name:'L',markets:['Denmark'],profiles:[]},{seen:[],reviews:[],results:Array.from({length:110},(_,i)=>({domain:'c'+i+'.example',company:'Company '+i+' A/S',score:81,checkedAt:'2026-12-20T10:00:00Z',registerKey:'DK-CVR:'+(20000000+i)}))});
  let open=0,most=0,calls=0,refuse=()=>false;
- const fetch=async(url,init)=>{open++;most=Math.max(most,open);const n=++calls;await new Promise(r=>setTimeout(r,1));open--;if(refuse(n))return new Response('busy',{status:429});return Response.json({notices:JSON.parse(init.body).query.includes('11111111')?[notice(1,{'publication-date':new Date(now).toISOString()})]:[],totalNoticeCount:0});};
+ const fetch=async(url,init)=>{open++;most=Math.max(most,open);const n=++calls;await new Promise(r=>setTimeout(r,1));open--;if(refuse(n))return new Response('busy',{status:429,headers:{'Retry-After':'60'}});return Response.json({notices:JSON.parse(init.body).query.includes('11111111')?[notice(1,{'publication-date':new Date(now).toISOString()})]:[],totalNoticeCount:0});};
+ const waits=[],pause=async ms=>{waits.push(ms);},run=at=>runBuyingEvents(f.env,{now:at,fetch,pause}),saved=()=>JSON.parse(f.DB.raw.prepare('SELECT row_json FROM company_buying_events WHERE workspace_id=?').get(workspaceId).row_json);
  refuse=n=>n===1;
- assert.equal((await runBuyingEvents(f.env,{now,fetch})).checked,1);
- assert.deepEqual([most,calls],[1,4],'three requests, and the refused one again');
- refuse=n=>n===5||n===8;
- assert.equal((await runBuyingEvents(f.env,{now:now+25*36e5,fetch})).partial,1);
+ assert.equal((await run(now)).checked,1);
+ assert.deepEqual([most,calls,waits],[1,4,[3000]],'three requests, and the refused one again after the wait the site names');
+ calls=0;refuse=n=>n>=2;
+ const partial=await run(now+25*36e5);
+ assert.deepEqual([partial.status,partial.partial],['partial',1]);assert.equal(saved().problem,'HTTP 429 busy');
  refuse=()=>false;
- assert.equal((await runBuyingEvents(f.env,{now:now+26*36e5,fetch})).checked,1,'not a day later');
+ assert.equal((await run(now+26*36e5)).checked,1,'not a day later');assert.equal(saved().problem,undefined);
+});
+
+// 25 Dec 2026: the first live run was "completed" in seven seconds and had saved nothing, and no record said why.
+test('a run without any answer says so, keeps what was known, and is tried again the next hour',async t=>{
+ const now=Date.now(),f=await fixture(t);usedList(f);
+ const saved=()=>JSON.parse(f.DB.raw.prepare('SELECT row_json FROM company_buying_events WHERE workspace_id=?').get(workspaceId).row_json);
+ const options=at=>({now:at,fetch:async()=>new Response('quota',{status:429}),pause:async()=>{}});
+ assert.deepEqual(await runBuyingEvents(f.env,options(now)),{status:'partial',due:1,unreachable:1});
+ assert.deepEqual([saved().status,saved().problem,saved().checkedAt],['unreachable','HTTP 429 quota',undefined]);
+ const never=async()=>assert.fail('asked a minute ago');
+ assert.equal((await buyingNow(f.env,workspaceId,'Denmark',{signals:chosen,now:now+6e4,fetch:never})).contracts.status,'unreachable');
+ const fetch=answering([notice(1,{'publication-date':new Date(now).toISOString()})],[]);
+ assert.equal((await runBuyingEvents(f.env,{now:now+36e5,fetch})).checked,1);
+ assert.equal((await runBuyingEvents(f.env,options(now+25*36e5))).unreachable,1);
+ assert.deepEqual([saved().status,saved().checkedAt,Object.keys(saved().events).length],['unreachable',new Date(now+36e5).toISOString(),2]);
 });
