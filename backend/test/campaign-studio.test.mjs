@@ -310,3 +310,37 @@ test("recipient lock keeps Studio jobs queued until the address is a listed test
   await runStudio({ ...locked, OUTBOUND_TEST_RECIPIENTS: "lisa@sample.example" }, { now: first });
   assert.equal(f.providerRequests.length, 1);
 });
+
+test("facts that differ per person come from the list, and a missing one blocks the whole campaign before approval", async (t) => {
+  const f = await setup(t);
+  const steps = [
+    { subject: "Meet at the show", body: "Hello {{firstName}},\nI read that {{company}} is {{Project}}." },
+    { subject: "Show next week", body: "We can look at {{project site}} with you.", delay: 15 },
+  ];
+  const lisa = { ...sample.people[0], fields: { project: "replacing its radio links", "Project site": "the north link" } };
+  const save = (people, status = 200) =>
+    f.api({ action: "save", revision: 0, kind: "campaign", data: { ...sample, steps, people } }, status);
+  const good = await save([lisa]);
+  assert.deepEqual(good.data.people[0].fields, { project: "replacing its radio links", projectsite: "the north link" });
+  const { copies } = await f.api({ ...good, action: "review" });
+  assert.match(copies[0].steps[0].body, /Sample is replacing its radio links\./);
+  assert.match(copies[0].steps[1].body, /look at the north link with you/);
+  const gap = await save([lisa, { name: "Omar Demo", email: "omar@sample.example", company: "Sample", fields: { project: "x" } }]);
+  const refused = await f.api({ ...gap, action: "review" }, 409);
+  assert.match(refused.error, /project site for omar@sample\.example/);
+  await save([{ ...lisa, fields: { Company: "Another firm" } }], 400);
+  await save([{ ...lisa, fields: { project: "line\nbreak" } }], 400);
+  const braces = await save([{ ...lisa, fields: { ...lisa.fields, project: "{{sender}}" } }]);
+  await f.api({ ...braces, action: "review" }, 409);
+  const plain = await f.api({ action: "save", revision: 0, kind: "campaign", data: sample });
+  assert.equal("fields" in plain.data.people[0], false);
+  await f.start({ ...sample, steps, people: [lisa] });
+  await runStudio(f.env, { now: first });
+  assert.equal(f.providerRequests.length, 1);
+  assert.match(f.providerRequests[0].mime, /replacing its radio links/);
+  await runStudio(f.env, { now: new Date("2027-01-29T08:00:00Z") });
+  assert.equal(f.providerRequests.length, 1);
+  await runStudio(f.env, { now: new Date("2027-02-01T08:00:00Z") });
+  assert.equal(f.providerRequests.length, 2);
+  assert.match(f.providerRequests[1].mime, /the north link/);
+});

@@ -191,10 +191,12 @@ test(
       await root.getByText(/External list/).click();
       await root.locator("#studio-paste").click();
       await page.keyboard.insertText(
-        "email,name\nlisa@sample.example,Lisa\nlisa@sample.example,Lisa",
+        "email,name,First Name,Project site,Phone,c1,c2,c3,c4,c5,c6,c7\nlisa@sample.example,Lisa,Lisa,the north link,,,,,,,,\nlisa@sample.example,Lisa,Lisa,the north link,,,,,,,,",
       );
       await click("import");
       await root.getByText(/Recipients · 2/).waitFor();
+      await root.getByText("projectsite: the north link").waitFor();
+      await root.getByText(/· {{projectsite}}$/).waitFor();
       await fill("daily", "1");
       await check("audience");
       await click("review");
