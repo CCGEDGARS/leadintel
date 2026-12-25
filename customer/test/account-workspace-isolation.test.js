@@ -1,13 +1,13 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const MAIN='leadintel_customer_v2_state',WS='leadintel_customer_v2_workspace',SNAP='leadintel_customer_v2_workspace_saved_snapshot_v1';
 const modulePath=require.resolve('../server-bridge.js').replace('server-bridge.js','account-cache.js');
-function load(values=new Map(),{account='b',workspace='wb',search='',failArchive=false,fetchImpl,indexedDB,localQuota=Infinity,stateBudget=false,authProvider,documentReadyState='loading',parserDeferred=false,legacyCodec=false}={}){
+function load(values=new Map(),{account='b',workspace='wb',search='',failArchive=false,fetchImpl,indexedDB,localQuota=Infinity,stateBudget=false,authProvider,documentReadyState='loading',parserDeferred=false,legacyCodec=false,history}={}){
  const session=new Map(),events=[],timers=new Map(),attrs=new Map(),domListeners=new Map();let timer=0;
  class Storage{constructor(map){this.values=map;}get length(){return this.values.size;}key(i){return [...this.values.keys()][i]??null;}getItem(k){return this.values.get(String(k))??null;}setItem(k,v){if(failArchive&&String(k).startsWith('leadintel_account_cache_v1:'))throw Error('Quota exceeded');const next=new Map(this.values);next.set(String(k),String(v));if(this.values===values&&[...next].reduce((size,[key,value])=>size+2*(key.length+value.length),0)>localQuota)throw Object.assign(Error('Browser storage quota exceeded'),{name:'QuotaExceededError'});this.values.set(String(k),String(v));}removeItem(k){this.values.delete(String(k));}clear(){this.values.clear();}}
  Storage.prototype.__leadintelServerPatched=true;
  const storage=new Storage(values),sessionStorage=new Storage(session),requests=[],listeners=new Map();
  const root={console,URL,URLSearchParams,Request,Response,Headers,FormData,Blob,Date,Promise,Math,Storage,localStorage:storage,sessionStorage,location:{href:'https://leadintel.ccgroup.lv/customer/'+search,search,origin:'https://leadintel.ccgroup.lv',reload(){events.push('reload');},replace(url){events.push('navigate:'+url);}},document:{readyState:documentReadyState,currentScript:{defer:parserDeferred},documentElement:{setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)},head:{appendChild(){}},createElement:()=>({dataset:{},textContent:''}),getElementById:()=>null,querySelector:()=>null,querySelectorAll:()=>[],addEventListener(name,fn){domListeners.set(name,fn);}},addEventListener(name,fn){listeners.set(name,fn);},dispatchEvent:e=>events.push(e.type),setTimeout(fn,ms){if(ms===350||ms===700)queueMicrotask(fn);else timers.set(++timer,fn);return timer;},clearTimeout:id=>timers.delete(id),CustomEvent:class{constructor(type){this.type=type;}},fetch:async(input,options={})=>{const url=new URL(input);requests.push({url:url.pathname,options});if(fetchImpl)return fetchImpl(input,options);if(url.pathname==='/api/session')return new Response(JSON.stringify({authenticated:true,auth_provider:authProvider,user:{id:account,email:account+'@example.com'}}));if(url.pathname==='/api/workspaces')return new Response(JSON.stringify({workspaces:[{id:workspace,name:workspace,role:'owner'}]}));if(url.pathname==='/api/customer/state')return new Response(JSON.stringify({version:workspace==='wa'?3:0,payload:workspace==='wa'?{main:{website:'https://ccgroup.lv',answers:{offer:'CCGROUP private offer'}}}:{}}));return new Response('{}');}};
- root.indexedDB=indexedDB;root.window=root;root.globalThis=root;
+ root.indexedDB=indexedDB;root.history=history;root.window=root;root.globalThis=root;
  if(fs.existsSync(modulePath)){const cacheSource=fs.readFileSync(modulePath,'utf8');vm.runInNewContext(legacyCodec?cacheSource.replace("const LOCAL_CODEC_EPOCH='li2:'","const LOCAL_CODEC_EPOCH='li1:'"):cacheSource,root);}
  if(stateBudget){Object.assign(root,{TextEncoder,TextDecoder,Buffer});vm.runInNewContext(fs.readFileSync(require.resolve('../state-budget.js'),'utf8'),root);}
  vm.runInNewContext(fs.readFileSync(require.resolve('../workspace-sync.js'),'utf8'),root);
@@ -420,4 +420,19 @@ test('parser-deferred bridge waits for the module bootstrap before starting veri
  assert.equal(typeof r.domListeners.get('DOMContentLoaded'),'function');
  r.session.set('leadintel_customer_v2_server_hydration','wa:3');await r.domListeners.get('DOMContentLoaded')();
  assert.equal(r.root.LeadIntelServerBridge.ready,true);
+});
+
+test('two tabs from different sign-ins stop switching the browser back to their own account',async()=>{
+ const {IDBFactory}=require('fake-indexeddb'),indexedDB=new IDBFactory(),values=seed();
+ const address=search=>{const tab={search};tab.history={state:null,replaceState(state,title,href){tab.search=new URL(href).search;}};return tab;};
+ const open=async tab=>{const runtime=load(values,{indexedDB,search:tab.search,history:tab.history});await runtime.root.LeadIntelAccountCache.pending?.catch(()=>{});return runtime;};
+ const older=address('?auth=success&workspace_id=wa'),newer=address('?auth=success&workspace_id=wb&settings=ai');
+ // The browser is signed in as account b; the older tab still carries the address of account a's sign-in.
+ await open(newer);await open(older);
+ assert.equal(older.search.includes('workspace_id'),false,'the older tab may not switch again on its next reload');
+ assert.equal(newer.search.includes('workspace_id'),false);
+ const verified=await open(newer);await verified.root.__init();
+ const settled=values.get('leadintel_account_context_v1');assert.equal(JSON.parse(settled).workspaceId,'wb');
+ await open(older);await open(newer);assert.equal(values.get('leadintel_account_context_v1'),settled,'no reload changes the account again');
+ const last=await open(newer);await last.root.__init();assert.equal(newer.search,'?settings=ai','only the sign-in details leave the address');
 });

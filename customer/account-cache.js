@@ -511,7 +511,16 @@
     doc?.documentElement?.setAttribute('data-account-check','error');
   }
   function stopWaiting(){if(waitingTimer!==undefined)root.clearTimeout?.(waitingTimer);waitingTimer=undefined;}
-  function complete(){stopWaiting();root.document?.documentElement?.removeAttribute('data-account-check');}
+  // The sign-in address may switch this tab's account once. Left in the address, every reload of a tab from an
+  // earlier sign-in switched the browser back, and two such tabs reset each other without end (25 December 2026).
+  function forgetCallback(...names){
+    try{
+      const url=new URL(root.location.href);if(url.searchParams.get('auth')!=='success')return;
+      for(const name of names)url.searchParams.delete(name);
+      root.history?.replaceState?.(root.history.state,'',url.href);
+    }catch{}
+  }
+  function complete(){stopWaiting();forgetCallback('workspace_id','auth');root.document?.documentElement?.removeAttribute('data-account-check');}
   function failed(cause){verified=false;stopWaiting();
     if(cause?.code==='workspace_changing'){showRecovery(false);return;}
     const title=root.document?.getElementById?.('account-recovery-title');if(title)title.textContent='We couldn’t load your workspace.';
@@ -555,6 +564,6 @@
       },15000);
       waitingTimer?.unref?.();
     }
-    if(url.searchParams.get('auth')==='success'&&url.searchParams.get('workspace_id')&&url.searchParams.get('workspace_id')!==context.workspaceId){const pending=api.pending?api.pending.then(()=>detach()):detach();if(pending&&typeof pending.then==='function'){api.pending=pending;pending.catch(failed);}}
+    if(url.searchParams.get('auth')==='success'&&url.searchParams.get('workspace_id')&&url.searchParams.get('workspace_id')!==context.workspaceId){const release=()=>after(detach(),()=>forgetCallback('workspace_id')),pending=api.pending?api.pending.then(release):release();if(pending&&typeof pending.then==='function'){api.pending=pending;pending.catch(failed);}}
   }catch(cause){failed(cause);}
 })(typeof globalThis!=='undefined'?globalThis:this);
