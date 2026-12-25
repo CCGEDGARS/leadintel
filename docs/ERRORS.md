@@ -2,6 +2,14 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-25 · LinkedIn searches read every result, and that was most of a buyer search's Firecrawl cost
+
+The first search at a new company used 653 Firecrawl credits. A public LinkedIn profile costs 5 credits to read, a search 2, and each search for one person read all its results: namesakes at other firms, and colleagues the searches for the other people had read already. From 18 to 25 December searches took 4,059 of the 4,807 credits of all buyer searches. Nobody saw it, because the cost estimate counted one credit for a read result.
+
+A search for one person now returns its results unread and reads only those whose headline or excerpt names the company, or, when the person is not among those, those with the person's name. A profile is read once per job. Searches by role read their results as before. On the saved results of that search about 29 profiles would be read for the people searched by name instead of 78. A single read returns the same text as the search did (checked on one profile).
+
+Rule: compare the cost a provider reports with the estimate for each kind of request; a kind that costs several times its estimate is a finding.
+
 ## 2026-12-24 — Buyers: German employer names were not understood, so named purchasers were refused
 
 The free directory gives a first name and one letter; a search then finds the full name. For eight real purchasers at six German contractors that search found at least six of the right profiles, and Scout confirmed none when the company carried its register name. Four causes. (1) `companyNameMatches` knew GmbH but not AG, SE, KG or "GmbH & Co. KG" as legal forms, and never read a company with and without its form as one, so "bei Musterbau AG" was not "Musterbau", for every job. A German company (by its name or its .de, .at or .ch domain) is now the same with and without the form; for a group from another country "Example GmbH" stays its German subsidiary, which an existing test caught in the first version. (2) The directory is asked by web domain, yet a person was dropped when the directory's name for the company ("Musterbau Firmengruppe") was not the list's name. (3) The search phrase held the full register name, which profiles do not print. (4) The words searched were English ("Shopping" for Einkauf). Now six of the eight get a full name with a public source; the other two have no current title in the results. Two different stated legal forms stay two companies, and a search by company name still proves no employer.
