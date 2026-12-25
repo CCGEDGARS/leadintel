@@ -47,7 +47,7 @@ let discoveryRequestCache=new Map(),discoveryRequestPending=new Map(),discoveryO
 function discoveryOpaqueKey(value){let a=2166136261,b=5381;for(const c of String(value)){a=Math.imul(a^c.charCodeAt(0),16777619);b=Math.imul(b,33)^c.charCodeAt(0);}return (a>>>0).toString(16)+(b>>>0).toString(16);}
 // Companies printed in a trade fair's exhibitor directory for the event's country. One page read per twenty names, two
 // pages per directory at most. A directory that cannot be read is recorded and the event searches carry on alone.
-async function eventDirectoryMentions(eventCampaign,market,limit,runSignal){
+async function eventDirectoryMentions(eventCampaign,market,limit,runSignal,profile={}){
   const events=window.LeadIntelEventCampaigns,mentions=[];
   for(const directory of events?.participantDirectories?.(eventCampaign)||[]){
     let pageUrl=directory.pageUrl;
@@ -65,6 +65,32 @@ async function eventDirectoryMentions(eventCampaign,market,limit,runSignal){
         discovery.providerFallbacks.push({queryId:'event-directory',status:Number(error?.status)||status||0});break;
       }
     }
+  }
+  if(mentions.length<limit)mentions.push(...await printedListMentions(eventCampaign,market,limit-mentions.length,runSignal,profile));
+  return mentions.slice(0,limit);
+}
+// A list that prints every company with its own website. The free direct read comes first; the ordinary page route is
+// asked only when that read shows no list (a page drawn by script, or a refusal). The printed website travels with the
+// name, so no search is spent on finding it.
+async function printedListMentions(eventCampaign,market,limit,runSignal,profile){
+  const events=window.LeadIntelEventCampaigns,mentions=[];
+  for(const pageUrl of events?.printedListPages?.(eventCampaign)||[]){
+    if(mentions.length>=limit)break;
+    let rows=[],status=0;
+    for(const route of [{exhibitorList:true},{}]){
+      try{
+        const response=await withDiscoveryDeadline(signal=>fetchDiscoveryResource(`${INTELLIGENCE_PROXY}/firecrawl-scrape`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:pageUrl,formats:['markdown'],onlyMainContent:false,timeout:25000,...route}),signal},{operation:'page',phase:'market',domain:new URL(pageUrl).hostname,signal:runSignal}),runSignal,DISCOVERY_REQUEST_TIMEOUT_MS);
+        const payload=await response.json().catch(()=>({})),data=payload.data||payload;status=Number(response.status)||0;
+        if(response.ok&&payload.success!==false)rows=events.printedExhibitors(pageUrl,data.markdown||data.content||'');
+      }catch(error){
+        if(runSignal?.aborted||error?.name==='AbortError')throw error;
+        status=Number(error?.status)||status;
+      }
+      if(rows.length)break;
+    }
+    if(!rows.length){discovery.providerFallbacks.push({queryId:'event-exhibitor-list',status});continue;}
+    const ranked=events.rankPrintedExhibitors(rows,{country:eventCampaign.country,wanted:[profile.idealCustomer,profile.targetIndustries].flat().filter(Boolean).join(' '),ownDomain:canonicalDomain(profile.website||profile.companyWebsite||'')});
+    for(const row of ranked)mentions.push({company:row.name,market,sourceUrl:row.sourceUrl,printedDomain:row.domain});
   }
   return mentions.slice(0,limit);
 }
@@ -1247,6 +1273,7 @@ async function runCompanyDiscovery({targetOnly=false,savingMode=false,targetDoma
       const collectBatchResolutionAndVerification=async(mentions,remainingLimit)=>{
         const knownTargets=new Map([...previousPotentialMatches,...previousCandidates].filter(item=>item.domain).map(item=>[String(item.company).toLowerCase(),{companyName:item.company,domain:item.domain}]));
         for(const item of researchTargets.filter(item=>item.domain))knownTargets.set(item.companyName.toLowerCase(),item);
+        for(const item of mentions)if(item.printedDomain&&!knownTargets.has(item.company.toLowerCase()))knownTargets.set(item.company.toLowerCase(),{companyName:item.company,domain:item.printedDomain,listedBy:item.sourceUrl});
         const knownMentions=mentions.filter(item=>knownTargets.has(item.company.toLowerCase()));
         const unresolvedMentions=mentions.filter(item=>!knownTargets.has(item.company.toLowerCase()));
         const resolutionQueries=LeadIntelDiscovery.buildCompanyResolutionQueries(unresolvedMentions,profile,remainingLimit);
@@ -1257,7 +1284,7 @@ async function runCompanyDiscovery({targetOnly=false,savingMode=false,targetDoma
         const resolved=resolutionRows.flatMap(item=>item?.results||[]);allResolved.push(...resolved);
         discovery.rawResults=retainDiscoveryEvidence(previousRawResults,[...allMarketEvidence,...allResolved,...allVerified]);
         discovery.funnel.officialDomainsResolved=new Set(allResolved.map(item=>item.domain).filter(Boolean)).size;
-        const knownDomains=knownMentions.map(item=>{const target=knownTargets.get(item.company.toLowerCase());return {domain:target.domain,company:target.companyName,market:item.market,sourceUrl:item.sourceUrl};});
+        const knownDomains=knownMentions.map(item=>{const target=knownTargets.get(item.company.toLowerCase());return {domain:target.domain,company:target.companyName,market:item.market,sourceUrl:item.sourceUrl,...(target.listedBy?{listedBy:target.listedBy}:{})};});
         const verificationQueries=LeadIntelDiscovery.buildCandidateVerificationQueries([...knownDomains,...resolved],profile,market,remainingLimit,{includeIndependent:!savingMode,excludeDomains:[...reviewedSavedDomains,...verificationSearches.map(row=>row?.queryMeta?.domain).filter(Boolean)]});
         const verificationRows=Array(verificationQueries.length).fill(null);expectedSearches+=verificationQueries.length;
         await runDiscoverySearchBatch(verificationQueries,"verifying",runController.signal,verificationRows);
@@ -1415,7 +1442,7 @@ async function runCompanyDiscovery({targetOnly=false,savingMode=false,targetDoma
       rememberMentions(targetMentions);
       // The fair's own exhibitor list, when the event links one this app can filter by country, comes before names
       // taken from search snippets: it is the organiser's record of who exhibits.
-      if(eventCampaign&&!targetOnly&&!savingMode)rememberMentions(await eventDirectoryMentions(eventCampaign,targetMarket,Math.min(Math.max(targetCount*3,10),20),runController.signal));
+      if(eventCampaign&&!targetOnly&&!savingMode)rememberMentions(await eventDirectoryMentions(eventCampaign,targetMarket,Math.min(Math.max(targetCount*3,10),20),runController.signal,profile));
       rememberMentions(prioritizedFirstMentions);
       let linkedEvidence=await collectResolutionAndVerification(companyMentions,savingMode?SAVING_COMPANY_CHECK_LIMIT:MAX_DISCOVERY_COMPANY_CHECKS);
       runCandidates=mergeWorkflowCompanies(LeadIntelDiscovery.mergeCompanyCandidates([...linkedEvidence,...allVerified],profile,market,MAX_DISCOVERY_COMPANY_CHECKS),runCandidates);
