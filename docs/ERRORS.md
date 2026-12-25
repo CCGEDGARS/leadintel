@@ -366,6 +366,14 @@ In a simulated search with eight people and the database delay measured live (25
 
 Rule: when a background job is slow, first divide each minute into work, set-up and waiting, before making any single request faster.
 
+## 2026-12-24 · A production head found on a public page was read and then thrown away
+
+A person found on a public page is kept only when the title contains a word for a job. That list held whole words ("chef", "leder", "Leiter"), and Danish, German, Swedish, Norwegian, Dutch and Finnish write the job as one word. "Produktionschef", "Driftschef", "Fabrikschef", "Produktionsleiter" and "Inkoper" were therefore no job: 31 of 49 ordinary titles. The ranking knew them, the search asked for them, and the reader found them; the last step dropped them without a trace.
+
+The step now also accepts the shared local title words and any word that ends in a word for head, manager or buyer. A test runs every purchasing, production and project title in the word library through it. Two excerpt forms are read as well ("Name. Produktionschef ved Firma ApS." and "is currently a Produktionschef at Firma A/S"), and a full search that knows nobody in purchasing or production asks one plain question over all public pages.
+
+Rule: when a new title word is added, it is checked in every step that can drop a person: search, reading, merging and ranking. The word library is the shared list for that check.
+
 ## 2026-12-24 · Three of four database statements of a buyer search asked the same question again
 
 After the slices were lengthened, 1,656 of about 2,300 statements still asked whether the job was still ours: before every search, after it, and again before each save, although every save carries that check itself. One answer now serves the steps that follow it directly, until the next provider answer, a refused save or one second.

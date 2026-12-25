@@ -298,6 +298,8 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   // is a reusable task receipt that keeps only personal profile and directory person rows.
   const websiteIdentityQuery=query=>decisionMakers&&!query.toLowerCase().includes(candidate.domain.toLowerCase())
    ?query+' "'+candidate.domain+'"':query;
+  // Any other public page is kept only when the result itself names a person with a job at this company.
+  const keptPerson=found=>isPublicProfileRow(found)||D.tracePublicBuyers([found],candidate.company,{...input.profile,companyDomain:candidate.domain}).people.length>0;
   const searchPeople=async()=>{
    const queries=publicPeopleQueries(candidate,input.roles||[],{D});if(!queries.length)return;
    let lookup=services.peopleSearch;
@@ -308,7 +310,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     lookup=(query,signal)=>searchPublicPeople(env,row.workspace_id,query,{credential,country,observe,signal});
    }
    for(const query of queries.map(websiteIdentityQuery)){
-    try{await task('search','Public people · '+query,async()=>{const found=await lookup(query,controller.signal);return {rows:searchRows((Array.isArray(found)?found:[]).filter(isPublicProfileRow),PERPLEXITY_MAX_RESULTS),providers:['perplexity']};});}
+    try{await task('search','Public people · '+query,async()=>{const found=await lookup(query,controller.signal);return {rows:searchRows((Array.isArray(found)?found:[]).filter(keptPerson),PERPLEXITY_MAX_RESULTS),providers:['perplexity']};});}
     catch(error){if(error.code==='CANCELED'||controller.signal.aborted)throw error;}
    }
   };
@@ -833,18 +835,28 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     const identityRows=await allRows();
     if(input.websiteScanId||decisionMakers)await fillNamedWebsiteProfiles(identityRows);
     await resolveDirectoryNames(search,identityRows);
-    const trace=D.tracePublicBuyers(identityRows,candidate.company,{...input.profile,companyDomain:candidate.domain});
-    const profileRows=[...identityRows];
-    for(const url of unresolvedProfileUrls(identityRows,candidate,D)){
-     if(!linkedinOn&&linkedinTarget(url))continue;
-     try{const page=await read(url);if(page?.sourceRead)profileRows.push(page);}
-     catch(error){noteProviderFailure(error);if(controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CONTEXT_CHANGED','CANCELED','CREDIT_LIMIT'].includes(error.code))throw error;}
+    const readIdentities=async sourceRows=>{
+     const trace=D.tracePublicBuyers(sourceRows,candidate.company,{...input.profile,companyDomain:candidate.domain});
+     const profileRows=[...sourceRows];
+     for(const url of unresolvedProfileUrls(sourceRows,candidate,D)){
+      if(!linkedinOn&&linkedinTarget(url))continue;
+      try{const page=await read(url);if(page?.sourceRead)profileRows.push(page);}
+      catch(error){noteProviderFailure(error);if(controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CONTEXT_CHANGED','CANCELED','CREDIT_LIMIT'].includes(error.code))throw error;}
+     }
+     const profiled=unheldProfilePeople(profileRows,candidate,{D});
+     // Profile people join the pool first, as the free index's identities do: the ten shown are ranked from everyone
+     // found, and a person ranked below them stays in the pool instead of being dropped.
+     if(profiled.length)candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),pool:D.mergeBuyerPool(candidate.buyerDiscovery?.pool||candidate.people||[],profiled,input.profile)};
+     candidate.people=D.retainBuyerIdentities(D.mergeBuyerPool(candidate.people||[],[...trace.people,...profiled],input.profile),input.profile,candidate).slice(0,10);
+    };
+    await readIdentities(identityRows);
+    // Nobody in purchasing or production yet: one plain question over all public pages, then the same reading again.
+    const missing=input.fullResearch?D.missingBuyerQuery(candidate,input.profile):'';
+    if(missing){
+     let asked=false;try{await search(missing);asked=true;}catch(error){noteProviderFailure(error);if(sliceEnds(error))throw error;}
+     if(asked)await readIdentities(await allRows());
     }
-    const profiled=unheldProfilePeople(profileRows,candidate,{D});
-    // Profile people join the pool first, as the free index's identities do: the ten shown are ranked from everyone
-    // found, and a person ranked below them stays in the pool instead of being dropped.
-    if(profiled.length)candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),pool:D.mergeBuyerPool(candidate.buyerDiscovery?.pool||candidate.people||[],profiled,input.profile)};
-    candidate.people=D.retainBuyerIdentities(D.mergeBuyerPool(candidate.people||[],[...trace.people,...profiled],input.profile),input.profile,candidate).slice(0,10);acquirePeople();phase=nextPhase[phase];}
+    acquirePeople();phase=nextPhase[phase];}
    }else if(phase==='contacts'){
     if(input.shortlistOnly&&!input.documentReviewOnly){
      // Published documents first, then a domain-anchored surname search for first-name managers in the top ten,
