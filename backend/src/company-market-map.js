@@ -452,8 +452,9 @@ export async function offerSites(env,workspaceId,market,urls,{ownSite=()=>true,n
  let added=0;
  for(let i=0;i<own.length;i+=20){
   const part=own.slice(i,i+20),row=JSON.stringify({at:'',first:now,offered:now});
-  const done=await sql(env,`INSERT OR IGNORE INTO company_market_map(workspace_id,market,domain,state,score,row_json) VALUES ${part.map(()=>"(?,?,?,'seen',NULL,?)").join(',')}`,...part.flatMap(d=>[workspaceId,place,d,row])).run();
-  added+=Number(done?.meta?.changes)||0;
+  const done=await sql(env,`INSERT OR IGNORE INTO company_market_map(workspace_id,market,domain,state,score,row_json) VALUES ${part.map(()=>"(?,?,?,'seen',NULL,?)").join(',')} RETURNING domain`,...part.flatMap(d=>[workspaceId,place,d,row])).all();
+  // Counted by the rows themselves: D1's own count of changes includes what the storage triggers wrote.
+  added+=(done?.results||[]).length;
  }
  return {added,known:own.length-added,notCompanies:given.length-own.length};
 }
