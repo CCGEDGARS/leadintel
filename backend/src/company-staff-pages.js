@@ -37,6 +37,9 @@ export function firecrawlAllowance(env,workspaceId){
  return Math.max(0,Math.floor(Number(entry?.[1])||0));
 }
 
+// A site can print a hundred people and thirty are kept: who buys first, then who leads.
+const rank=person=>D.namesPurchasing(person)?0:D.managementTitle(person.title)?1:2;
+
 // One company, read by the same route a buyer search follows on the company's own site.
 export async function readStaffPages(company,{now=Date.now(),read}={}){
  const pages=[],candidate={company:company.company||company.domain,domain:company.domain,website:'https://'+company.domain+'/',market:company.market||'',people:[],buyerDiscovery:{}};
@@ -52,7 +55,7 @@ export async function readStaffPages(company,{now=Date.now(),read}={}){
  await D.runOfficialContactResearch(candidate,{rows:[],search:async()=>[],readPage,siteOnly:true,peopleFirst:true,maxPages:STAFF_PAGES_PER_SITE,maxDurationMs:SITE_MS}).catch(()=>{});
  const people=pages.length?D.discoverCompanyContacts(pages.map(({asked,...page})=>page),candidate,[]):[];
  return {status:pages.length?'read':refused?'refused':'failed',at:new Date(now).toISOString(),pages,
-  people:people.slice(0,30).map(p=>({name:clean(p.publicName||p.name,120),title:clean(p.title,160),url:p.publicNameUrl||''})),purchasing:people.filter(D.namesPurchasing).length};
+  people:[...people].sort((a,b)=>rank(a)-rank(b)).slice(0,30).map(p=>({name:clean(p.publicName||p.name,120),title:clean(p.title,160),url:p.publicNameUrl||''})),purchasing:people.filter(D.namesPurchasing).length};
 }
 const nextRead=(status,now)=>new Date(now+(status==='refused'?30:status==='failed'?3:AGAIN_DAYS)*DAY).toISOString();
 
