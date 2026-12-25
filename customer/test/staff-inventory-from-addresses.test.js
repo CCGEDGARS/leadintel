@@ -31,20 +31,22 @@ test('a person the inventory already reads is kept as read, once',()=>{
  assert.deepEqual(people(page),[['Karla Holm','Produktionschef'],['Jonas Berg','Indehaver']]);
 });
 
+// The title here is one the staff page reader does not know by itself, so only the address could prove the person. It was
+// "Indehaver" until 25 Dec 2026, when the reader learned the Danish owner words (danish-owner-cards.test.js).
 test('an address proves nobody when it is no form of the name above it, a shared mailbox, or on another site',()=>{
  const none=(markdown,why)=>assert.deepEqual(people(markdown),[],why);
- none(`### Karla Holm\n\nIndehaver\n\n${mail('xy')}`,'not a form of the name');
- none(`### Karla Holm\n\nIndehaver\n\n${mail('info')}`,'the company mailbox');
- none(`### Karla Holm\n\nIndehaver\n\n[kh@andet-firma.dk](mailto:kh@andet-firma.dk)`,'an address on another domain');
+ none(`### Karla Holm\n\nLagermedarbejder\n\n${mail('xy')}`,'not a form of the name');
+ none(`### Karla Holm\n\nLagermedarbejder\n\n${mail('info')}`,'the company mailbox');
+ none(`### Karla Holm\n\nLagermedarbejder\n\n[kh@andet-firma.dk](mailto:kh@andet-firma.dk)`,'an address on another domain');
  none(`Vores indehaver Karla Holm kan kontaktes på ${mail('kh')} hver dag.`,'a sentence');
- none(`### Karla Holm\n\nIndehaver\n\nKarla har været hos os siden 2019 og kender alle kunder.\n\n${mail('kh')}`,'a sentence between the title and the address');
- const elsewhere={...row(`### Karla Holm\n\nIndehaver\n\n${mail('kh')}`),url:'https://katalog-eksempel.dk/eksempel-smedie',metadata:{sourceURL:'https://katalog-eksempel.dk/eksempel-smedie'}};
+ none(`### Karla Holm\n\nLagermedarbejder\n\nKarla har været hos os siden 2019 og kender alle kunder.\n\n${mail('kh')}`,'a sentence between the title and the address');
+ const elsewhere={...row(`### Karla Holm\n\nLagermedarbejder\n\n${mail('kh')}`),url:'https://katalog-eksempel.dk/eksempel-smedie',metadata:{sourceURL:'https://katalog-eksempel.dk/eksempel-smedie'}};
  assert.deepEqual(D.officialCompanyContactInventory([elsewhere],candidate).contacts,[],'a page on another site');
- assert.deepEqual(D.officialCompanyContactInventory([{...row(`### Karla Holm\n\nIndehaver\n\n${mail('kh')}`),evidenceKind:'model_summary'}],candidate).contacts,[],'a model summary');
+ assert.deepEqual(D.officialCompanyContactInventory([{...row(`### Karla Holm\n\nLagermedarbejder\n\n${mail('kh')}`),evidenceKind:'model_summary'}],candidate).contacts,[],'a model summary');
 });
 
 test('the neighbour\'s address makes nobody of the person above it',()=>{
- const page=`### Karla Holm\n\nIndehaver\n\nTlf: [+45 8657 2011](tel:86572011)\n\n### Kim Hansen\n\nLagermedarbejder\n\n${mail('kh')}`;
+ const page=`### Karla Holm\n\nLagermedarbejder\n\nTlf: [+45 8657 2011](tel:86572011)\n\n### Kim Hansen\n\nLagermedarbejder\n\n${mail('kh')}`;
  assert.deepEqual(people(page),[['Kim Hansen','Lagermedarbejder']]);
 });
 
