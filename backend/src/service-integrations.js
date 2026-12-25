@@ -410,6 +410,23 @@ async function extractionFallback(env,url,access,workspaceId,credential,status,s
   await audit(env,{workspaceId,userId:access.user.id,type:'service.firecrawl_scrape',provider:'firecrawl',metadata:{operation_id:operationId,source:direct.data.metadata.source,upstream_source:'customer',upstream_status:status,researchTrace}});
   return {...direct,researchTrace};
 }
+// The other addresses of the same page: its host with or without "www.", and plain http. A company's site often answers
+// at one of them only: the certificate names just the www host, the bare domain has no server, or https was never set
+// up. Read on 25 Dec 2026: of 470 public contract winners that do not refuse us, 418 opened at https://<domain>/ and 26
+// more at one of these addresses; the paid reader refuses a broken certificate as well.
+function otherAddresses(value){
+  const url=publicResearchUrl(value);if(!url||url.port)return [];
+  const host=url.hostname,www=/^www\./i.test(host)?host.slice(4):host.split('.').length===2?'www.'+host:'',at=(protocol,name)=>{const next=new URL(url.href);next.protocol=protocol;next.hostname=name;return next.href;};
+  return [...(www?[at('https:',www)]:[]),...(url.protocol==='https:'?[at('http:',host),...(www?[at('http:',www)]:[])]:[at('https:',host)])];
+}
+// Whether the page may stand at another address: the server or its certificate failed (Cloudflare 520 to 530), or the
+// site's front page was not found, not reached or not answered in time. A page the site showed or refused is final.
+function addressFault(url,cause,attempt){
+  const status=Number(cause?.status||cause?.httpStatus)||0;
+  if(status>=520&&status<=530)return true;
+  return new URL(url).pathname==='/'&&(status===404||!status&&!cause?.failureKind&&(attempt.aborted?attempt.reason?.name==='TimeoutError':cause?.name==='TypeError'));
+}
+const OTHER_ADDRESS_MS=3000,REFUSED=[401,403,429,451];
 export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortController().signal,totalTimeoutMs=25000,directTimeoutMs=10000,firecrawlTimeoutMs=20000,slowSite=false,purpose='buyer_research',preferFirecrawl=false,contactDocument=false,meter,respectPublisherRefusal=false,stopOnRefusal=respectPublisherRefusal,directPublisher,traceUsage=respectPublisherRefusal}={}){
   if(!publicResearchUrl(url))throw Object.assign(new Error('A valid public research URL is required'),{status:400});
   const totalBudget=Math.max(100,Math.min(55000,Math.floor(Number(totalTimeoutMs)||25000))),deadline=Date.now()+totalBudget;
@@ -443,8 +460,21 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
       if(!preferFirecrawl)unused('firecrawl');unused('scrapling');return {...result,researchTrace};
     }catch(cause){failed('direct',cause,started,budget,attempt);
      // `stopOnRefusal` alone keeps the ordinary reading order and only ends the read when the site itself said no.
-     if(stopOnRefusal&&[401,403,429,451].includes(cause?.status))throw Object.assign(new Error('Publisher refused direct access'),{code:'SCOUT_SOURCE_REFUSED',status:cause.status,researchTrace});
-     check();}
+     const refusal=status=>Object.assign(new Error('Publisher refused direct access'),{code:'SCOUT_SOURCE_REFUSED',status,researchTrace});
+     if(stopOnRefusal&&REFUSED.includes(cause?.status))throw refusal(cause.status);
+     check();
+     const others=addressFault(url,cause,attempt)?otherAddresses(url):[];if(!others.length)return;
+     // Asked together, and the first page that opens ends the wait: at the others the server may never answer. A refusal
+     // at any of them is the site's answer, also for the rest.
+     const other=attemptSignal(Math.min(OTHER_ADDRESS_MS,budget,remaining())),answers=[];
+     const good=answer=>answer.result&&valid(answer.result.data);
+     await new Promise(done=>{let open=others.length;for(const address of others)fetchDirectPublicPage(address,{signal:other,contactDocument,allowRedirect:directPublisher}).then(result=>({address,result}),error=>({address,error})).then(answer=>{answers.push(answer);if(!--open||good(answer))done();});});
+     check();
+     const refused=answers.map(answer=>respectPublisherRefusal&&answer.result&&challenged(answer.result.data)?403:Number(answer.error?.status)||0).find(status=>REFUSED.includes(status));
+     if(refused&&stopOnRefusal){researchTrace.push({provider:'direct',operation:'extract',status:'failed',results:0,failureKind:'http',code:'PUBLIC_EXTRACTION_HTTP',reason:'Refused at the other address of the page',httpStatus:refused});throw refusal(refused);}
+     const found=refused?null:answers.find(good);if(!found)return;
+     researchTrace.push({provider:'direct',operation:'extract',status:'succeeded',results:1,address:found.address});
+     if(!preferFirecrawl)unused('firecrawl');unused('scrapling');return {...found.result,researchTrace};}
   };
   if(!preferFirecrawl){const result=await direct();if(result)return result;}
   // The cheap reader gets one bounded opportunity after a direct miss.
