@@ -60,3 +60,8 @@ test('a private mailbox or two addresses on the card still get their searches',a
     for(const query of plan.direct_email)assert.ok(queries.includes(query),line);
   }
 });
+
+test('a person printed twice, once with the switchboard above the mobile, keeps the mobile',()=>{
+  const people=phones(`# Medarbejdere\n\nReception +45 97 12 00 00\n\n## Ledelse\n\n#### Mette Lindgaard\n\nDirektør\n\nml@nordhal.dk\n\n+45 51 17 00 24\n\n## Anlæg\n\n#### Mette Lindgaard\n\nDirektør\n\nBeton & Anlæg\n\nml@nordhal.dk\n\nTelefon: +45 97 12 00 00\n\nMobil: +45 51 17 00 24`);
+  assert.equal(last8(people['Mette Lindgaard']),'51170024');
+});

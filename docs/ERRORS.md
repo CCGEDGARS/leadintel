@@ -2,6 +2,18 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-25 · The saving on LinkedIn reads did not remember anything, and one director was listed twice
+
+The first full search after the change below read 54 LinkedIn profiles; 6 were needed. Three causes:
+
+- The step that recalls the profiles a job has already read asked for the database under a wrong name (`LEADINTEL_DB`; the Worker's binding is `DB`). It failed each time, the failure was swallowed, and the unit test used the same wrong name. The test now runs the real query against the binding that `wrangler.toml` declares, and a failure is logged.
+- The company is named after a family, so strangers with that surname counted as its staff. Such a row must now print the first two words of the company's name.
+- Colleagues were read although the person had been found. Only the person is read now.
+
+The same search listed one director twice and looked for him under three spellings: the website prints a middle initial, the register the full middle name, LinkedIn the initial without a dot. At one employer an initial and the middle name it stands for are now one person, unless it fits two people. A person printed twice, once with the switchboard above the mobile, lost the mobile; it is kept now.
+
+Rule: a fixture that stands for a binding, table or route takes its name from the real configuration. A fallback that hides a failure must log it.
+
 ## 2026-12-25 · LinkedIn searches read every result, and that was most of a buyer search's Firecrawl cost
 
 The first search at a new company used 653 Firecrawl credits. A public LinkedIn profile costs 5 credits to read, a search 2, and each search for one person read all its results: namesakes at other firms, and colleagues the searches for the other people had read already. From 18 to 25 December searches took 4,059 of the 4,807 credits of all buyer searches. Nobody saw it, because the cost estimate counted one credit for a read result.
