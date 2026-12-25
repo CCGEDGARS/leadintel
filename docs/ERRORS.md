@@ -572,3 +572,11 @@ The second hour of saved staff pages (80 companies, 881 people) held two sales m
 The part of a page under a heading of customers' words is now left out in every reader, unless a card there prints its own phone or address. People already saved are read again from their saved pages when the reader improves (STAFF_PEOPLE_VERSION), so an old mistake does not stay for 25 days.
 
 Rule: when a reader rule changes, whatever it already saved is read again, and the version number is raised in the same change.
+
+## 2026-12-25 · Thirty saved companies seemed to name nobody, and seven of them print their people
+
+Of 157 Danish companies with saved staff pages, 30 gave no person. Their saved pages were read by eye. Seven print people in layouts no reader knew: a comma behind the name in the heading, the title with address and phone as links on its own line, "(founder)" behind the name, a contact table that arrives as one cell per line, names under a department heading without a title, and a card link with a headline before the name. One of them lists sixty people, its directors first. Two more link a page of key people or managers that was never opened, once because "facility management" and "energy management" were taken for the management.
+
+All of these are read now. On the 157 saved sites the count goes from 1,621 to 1,745 people and from 30 to 23 companies without anybody; nobody was lost and every added line was looked at. A company where the improved reader still finds nobody gets its site opened once more.
+
+Rule: "nobody found" is a result to check on the page itself, not a fact about the company.

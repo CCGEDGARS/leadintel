@@ -17,7 +17,7 @@ import {politeReader} from './company-fresh-data.js';
 const D=globalThis.LeadIntelDiscovery,C=globalThis.LeadIntelCompanyDossier,DAY=864e5;
 // Raised when the page reader reads names or titles better: the people of every saved company are then read again from its
 // saved pages, without opening a site.
-export const STAFF_PEOPLE_VERSION=2;
+export const STAFF_PEOPLE_VERSION=3;
 export const STAFF_SITES_PER_HOUR=40,STAFF_PAGES_PER_SITE=6,STAFF_PAGE_DAYS=30;
 // Two sites at once: the hourly run shares its connections. A site is read again before its pages are too old to use.
 const AT_ONCE=2,RUN_MS=3e5,SITE_MS=60000,PAGE_CHARS=60000,AGAIN_DAYS=25;
@@ -66,15 +66,19 @@ function peopleOn(pages,company){
 }
 const nextRead=(status,now)=>new Date(now+(status==='refused'?30:status==='failed'?3:AGAIN_DAYS)*DAY).toISOString();
 
-// Saved pages read again by today's reader. The pages, their date and the credits stay as they are.
-async function readPeopleAgain(env,limit){
+// Saved pages read again by today's reader. The pages, their date and the credits stay as they are. A company where still
+// nobody is found gets its site opened once more: today's reader may also choose better pages there.
+async function readPeopleAgain(env,limit,at){
  const rows=(await sql(env,`SELECT p.workspace_id,p.domain,p.row_json row,m.market,json_extract(m.row_json,'$.company') company FROM company_staff_pages p
   LEFT JOIN company_market_map m ON m.workspace_id=p.workspace_id AND m.domain=p.domain
   WHERE COALESCE(json_extract(p.row_json,'$.v'),1)<? AND json_extract(p.row_json,'$.pages')<>'' GROUP BY p.workspace_id,p.domain LIMIT ?`,STAFF_PEOPLE_VERSION,limit).all()).results||[];
  let done=0;
  for(const item of rows){
   const saved=parse(item.row);if(!saved)continue;
-  try{await sql(env,'UPDATE company_staff_pages SET row_json=? WHERE workspace_id=? AND domain=? AND row_json=?',JSON.stringify({...saved,...peopleOn(await unpack(saved.pages),item)}),item.workspace_id,item.domain,item.row).run();done++;}
+  try{
+   const found=peopleOn(await unpack(saved.pages),item);
+   await sql(env,'UPDATE company_staff_pages SET row_json=?,next_at=CASE WHEN ? THEN next_at ELSE ? END WHERE workspace_id=? AND domain=? AND row_json=?',JSON.stringify({...saved,...found}),found.people.length?1:0,at,item.workspace_id,item.domain,item.row).run();done++;
+  }
   catch(error){console.warn('[staff-pages] people not read again',clean(error?.message||error));}
  }
  return done;
@@ -82,7 +86,7 @@ async function readPeopleAgain(env,limit){
 
 export async function runStaffPages(env,{now=Date.now(),limit=STAFF_SITES_PER_HOUR,robots,readFree=url=>fetchDirectPublicPage(url,{signal:AbortSignal.timeout(10000)}),readPaid=(workspaceId,url)=>readPublicBuyerPage(env,workspaceId,url,{purpose:'saved_staff_pages',stopOnRefusal:true,traceUsage:true})}={}){
  const at=new Date(now).toISOString(),started=Date.now(),count={},left=new Map();
- const again=await readPeopleAgain(env,limit*2);if(again)count.readAgain=again;
+ const again=await readPeopleAgain(env,limit*2,at);if(again)count.readAgain=again;
  // Never read before read again; the country with the most kept companies first, then the best score.
  const due=(await sql(env,`SELECT m.workspace_id,m.domain,m.market,MAX(m.score) score,json_extract(m.row_json,'$.company') company,p.row_json old,
    (SELECT COUNT(*) FROM company_market_map n WHERE n.workspace_id=m.workspace_id AND n.market=m.market AND n.state='graded' AND n.score>=80) size
