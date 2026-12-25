@@ -2282,6 +2282,10 @@
     // "Select Page", "Organisationsdiagram Direktion", "SPECIAL PROJECTS", "IT Project", "Allgemeine Hinweise",
     // "Compliance Functional".
     if(/^(?:select page|vælg side|välj sida|velg side|seite wählen|it project)$|(?:^|\s)(?:organi[sz]ations?(?:diagram(?:m)?|plan|oversigt|översikt|chart)|organigramm?|hinweise|compliance|projects)(?=\s|$)/iu.test(clean(value)))return true;
+    // Lines of a site's own text beside a job word, read as people in the first hour of saved staff pages (40 Danish
+    // companies, 25 Dec 2026): "We support" over the partner logos, a gravel pit, a campus, a foreign branch. "Vi" is also a
+    // first name, so only a verb after it makes it a sentence.
+    if(/^(?:(?:we|wir)\s|vi\s+(?:støtter|støtte|stöder|stöttar|er|är|har|kan|tilbyder|tilbyr|erbjuder|bygger|udfører|utför|leverer|levererar|hjælper|hjälper|samarbejder|samarbetar|sponsorerer|sponsrar|søger|söker)(?=\s|$))|(?:^|\s)(?:grusgrav|asfaltfabrik|betonfabrik|kaserne|campus)(?=\s|$)|\s(?:danmark|denmark|sverige|sweden|norge|norway|finland|deutschland|germany)$/iu.test(clean(value)))return true;
     // Section headings of a contact page, saved as buyers on 1 Dec 2026 ("Reach Out", "Project Managers", "Surface
     // Treatment", "Sales and Marketing", "Partnership Manufacturing"): a heading that ends in a role in the plural, or
     // whose every word names a function, is not a person. One such word beside a name stays a name ("Jordan Sales").
@@ -3446,7 +3450,10 @@
   }
   function buyerDisplayTitle(value=''){
     // A page reader escapes signs that Markdown uses: "Einkauf \| Disposition" (24 Dec 2026). The saved title keeps them, so it still matches its page.
-    const title=clean(value).replace(/\\(?=[|&_*#[\]().+-])/g,'').replace(/\s+(?:på|at|hos)\s*$/i,'');
+    const title=clean(value).replace(/\\(?=[|&_*#[\]().+-])/g,'').replace(/\s+(?:på|at|hos)\s*$/i,'')
+      // A staff card can run its label, a dash, the address and the number into the title: "Position Direktør",
+      // "– Indehaver, Direktør", "Salgsdirektør navn@firma.dk+45 11 22 33 44" (three Danish sites, 25 Dec 2026).
+      .replace(/\s*[^\s@]+@[^\s@+]+\.[a-z]{2,}(?=$|[^a-z]).*$/i,'').replace(/\s*\+\d{2}[\d\s().-]{6,}$/,'').replace(/^\s*[-–—]\s*/,'').replace(/^(?:position|stilling)\s*:?\s+(?=\p{Lu})/iu,'').trim();
     return /^Projektchef process och produktutveckling$/i.test(title)?'Project Director · Process & Product Development':title;
   }
   const BUYER_CONTACT_RESEARCH_POLICY=Object.freeze({version:'20261021-adaptive-depth-v3',maxPeople:10,deepPeople:4,concurrency:2,deepQueries:2,pagesPerPerson:2,maxSourcePages:24,maxDurationMs:180000,requiredChecks:Object.freeze(['official','public','direct_email','phone','linkedin'])});

@@ -102,7 +102,7 @@ export async function printedManagers(env,workspaceId,domains,now=Date.now()){
  try{
   const rows=(await sql(env,"SELECT domain,json_extract(row_json,'$.at') at,json_extract(row_json,'$.people') people FROM company_staff_pages WHERE workspace_id=? AND domain IN (SELECT value FROM json_each(?))",workspaceId,JSON.stringify(domains)).all()).results||[];
   for(const row of rows){
-   const age=now-Date.parse(row.at),named=(parse(row.people,[])||[]).filter(p=>p?.name&&p.title&&/^https?:\/\//i.test(p.url||''));
+   const age=now-Date.parse(row.at),named=(parse(row.people,[])||[]).map(p=>({...p,title:D.buyerDisplayTitle(p?.title)})).filter(p=>D.hasFullBuyerName(p.name)&&p.title&&/^https?:\/\//i.test(p.url||''));
    if(!(age>=0&&age<=STAFF_PAGE_DAYS*DAY)||!named.length)continue;
    const managers=named.filter(p=>rank(p)<3);
    found.set(row.domain,{readAt:row.at,people:managers.slice(0,4).map(p=>({name:p.name,title:p.title,url:p.url,...(D.namesPurchasing(p)?{purchasing:true}:{})})),more:named.length-Math.min(4,managers.length)});
