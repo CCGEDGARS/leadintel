@@ -27,7 +27,7 @@ import {loadBuyerContactContext} from './buyer-contact-context.js';
 import {sha256} from './security.js';
 import {researchWorkspaceDossier} from './company-dossier.js';
 import {findPublicBuyerContactPages,searchManagementIndex} from './website-management.js';
-import {createBuyerSourceSearch,searchPublicPeople} from './buyer-source-search.js';
+import {createBuyerSourceSearch,savedProfileTexts,searchPublicPeople} from './buyer-source-search.js';
 import {unheldProfilePeople,unresolvedProfileUrls,publicPeopleQueries,publicPeopleCountry,isPublicProfileRow,collapseSameRecords,namedCompanyProfile} from './public-profile-people.js';
 import {PERPLEXITY_MAX_RESULTS} from './perplexity-request.js';
 import {buyerCreditWindowKey,buyerCreditLimitFor,createBuyerCreditMeter,readBuyerCredits} from './buyer-research-credits.js';
@@ -183,7 +183,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   const creditWindow=buyerCreditWindowKey(row,input);let creditSpent=0;
   try{creditSpent=(await readBuyerCredits(env,row.id,creditWindow)).window.counted;}catch{ /* counting never stops a job */ }
   const creditMeter=createBuyerCreditMeter(env,row.id,creditWindow,{spent:creditSpent,limit:()=>buyerCreditLimitFor(env,row.workspace_id,input.scope==='selected_buyers'?(input.personIds||[]).length:(candidate.people||[]).length),onLimit:error=>controller.abort(error)});
-  const nativeSearch=freeContactChecks?((query,{signal})=>(services.publicIndex||searchManagementIndex)(query,AbortSignal.any([signal,AbortSignal.timeout(6000)]),fetchDirectPublicPage)):services.search||createBuyerSourceSearch(env,row.workspace_id,{guard,observe,signal:controller.signal,meter:creditMeter});
+  const nativeSearch=freeContactChecks?((query,{signal})=>(services.publicIndex||searchManagementIndex)(query,AbortSignal.any([signal,AbortSignal.timeout(6000)]),fetchDirectPublicPage)):services.search||createBuyerSourceSearch(env,row.workspace_id,{guard,observe,signal:controller.signal,meter:creditMeter,savedProfiles:()=>savedProfileTexts(env,row.id)});
   const scopedWrite=async(build,checkpoint=false)=>{
    for(let attempt=0;attempt<3;attempt++){
     if(contextVersion<0||attempt)await guard({checkpoint});else stopCheck(checkpoint);

@@ -13,7 +13,32 @@ const rowsWithSource=(rows,provider)=>{const values=rows.map(row=>({...row,buyer
 // The short description keeps the length of an ordinary search snippet (readers check it for former/supplier
 // wording near the company); the whole extract is the row's page text.
 const perplexityRows=results=>results.filter(row=>/^https?:\/\//i.test(String(row?.url||''))).map(row=>{const text=String(row.snippet||'');return {url:row.url,title:String(row.title||''),description:text.slice(0,300),markdown:text,...(row.date?{publishedDate:row.date}:{}),...(row.last_updated?{lastUpdated:row.last_updated}:{}),evidenceKind:'search_excerpt'};});
-export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},observe=()=>{},credential=requireWorkspaceServiceCredential,perplexityCredential=requireWorkspaceServiceCredential,grounded=searchWorkspaceWeb,fetchImpl=fetch,signal,scrapeResults=true,primaryTimeoutMs=25000,purpose='buyer_research',meter,beforeGrounded,afterGrounded,preferGrounded=false,countryOf=()=>undefined}={}){
+// A search for one person: 'site:linkedin.com/in/ "Name" "Company"', or a first name only, with the titles it may have
+// in brackets. A read profile costs 5 Firecrawl credits, a search 2. Asked to read its results, such a search paid for up
+// to eight profiles, mostly namesakes at other firms and colleagues that the searches for the other people had read
+// already: searches took 4,059 of the 4,807 credits that buyer searches used from 18 to 25 Dec 2026. The search now
+// returns its rows unread and only these are read, each once per job: the rows whose headline or excerpt names the
+// company and, when none of those is the person, the rows that carry the person's name.
+const foldText=value=>String(value||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/ø/g,'o').replace(/æ/g,'ae').replace(/ß/g,'ss').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const profileKey=value=>{try{const url=new URL(value);return /(?:^|\.)linkedin\.com$/i.test(url.hostname)&&/^\/in\/[^/]+/i.test(url.pathname)?decodeURIComponent(url.pathname.split('/')[2]).toLowerCase():'';}catch{return '';}};
+export function namedProfileSearch(query){
+ const text=String(query||''),phrases=[...text.split('(')[0].matchAll(/"([^"]+)"/g)].map(match=>match[1]);
+ if(!/\bsite:linkedin\.com\/in\b/i.test(text)||phrases.length<2)return null;
+ const name=foldText(phrases[0]).split(' '),company=foldText(phrases[1]).split(' ')[0];
+ const person=row=>{const words=new Set(foldText(String(row.title||'').split(/\s[-–—|]\s|\|/)[0]+' '+profileKey(row.url)).split(' '));return words.has(name[0])&&words.has(name.at(-1));};
+ const employer=row=>company.length>1&&` ${foldText(row.title+' '+row.description)} `.includes(` ${company} `);
+ return rows=>{
+  const profiles=rows.filter(row=>profileKey(row?.url)),atCompany=profiles.filter(employer);
+  return atCompany.some(person)?atCompany:profiles.filter(row=>employer(row)||person(row));
+ };
+}
+// The profiles this job's earlier searches have read: {profile address: page text}.
+export async function savedProfileTexts(env,jobId){
+ const {results}=await env.LEADINTEL_DB.prepare(`SELECT json_extract(r.value,'$.url') url,json_extract(r.value,'$.markdown') markdown FROM buyer_research_tasks t,json_each(t.result_json,'$.rows') r WHERE t.job_id=? AND t.kind='search' AND t.status='complete' AND json_extract(r.value,'$.searchProvider')='firecrawl' AND json_extract(r.value,'$.url') LIKE '%linkedin.com/in/%' AND length(json_extract(r.value,'$.markdown'))>0`).bind(jobId).all();
+ return new Map((results||[]).map(row=>[row.url,row.markdown]));
+}
+export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},observe=()=>{},credential=requireWorkspaceServiceCredential,perplexityCredential=requireWorkspaceServiceCredential,grounded=searchWorkspaceWeb,fetchImpl=fetch,signal,scrapeResults=true,primaryTimeoutMs=25000,purpose='buyer_research',meter,beforeGrounded,afterGrounded,preferGrounded=false,countryOf=()=>undefined,savedProfiles}={}){
+ const profiles=new Map();let restored;
  let unavailable=false,connection,perplexityUnavailable=false,perplexity;
  return async function search(query,{limit=8,diversify=false,signal:requestSignal,websiteLookup=false}={}){
   const querySignal=requestSignal&&signal?AbortSignal.any([signal,requestSignal]):requestSignal||signal,check=async()=>{if(querySignal?.aborted)throw querySignal.reason||Error('Public source search canceled');await guard();};
@@ -61,7 +86,26 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
     if(purpose!=='company_list'||!error.researchAttempts?.length)observe({provider:'grounded',operation:'search',status:'failed',reason:'Grounded public research unavailable'});
    }
   };
-  const linkedInProfiles=LINKEDIN_PROFILE_SEARCH.test(String(query||''));
+  const linkedInProfiles=LINKEDIN_PROFILE_SEARCH.test(String(query||'')),wantedProfiles=scrapeResults?namedProfileSearch(query):null;
+  const readProfiles=async rows=>{
+   restored??=Promise.resolve(savedProfiles?.()).then(saved=>{for(const [url,markdown] of saved||[])if(profileKey(url)&&!profiles.has(profileKey(url)))profiles.set(profileKey(url),Promise.resolve({markdown}));},()=>{});
+   await restored;
+   const read=async url=>{
+    const response=await requestFirecrawl(env,workspaceId,'scrape',{credential:connection,payload:{url,formats:['markdown']},signal:querySignal?AbortSignal.any([querySignal,AbortSignal.timeout(15000)]):AbortSignal.timeout(15000),fetchImpl,purpose,meter});
+    if(!response.ok)throw Error(`Profile read HTTP ${response.status}`);
+    const {data}=await response.json();
+    return data?.markdown?{markdown:data.markdown,...(data.metadata?{metadata:data.metadata}:{})}:{};
+   };
+   const values=[...rows],queue=wantedProfiles(rows).map(row=>rows.indexOf(row));
+   // A profile that cannot be read keeps its search excerpt, and the next search may try it again.
+   await Promise.all(Array.from({length:4},async()=>{for(let index;(index=queue.shift())!==undefined;){
+    const row=rows[index],key=profileKey(row.url);
+    if(!profiles.has(key))profiles.set(key,read(row.url));
+    try{values[index]={...row,...await profiles.get(key)};}
+    catch(error){profiles.delete(key);if(error?.code==='CREDIT_LIMIT')throw error;await check();}
+   }}));
+   return values;
+  };
   // An AI-first owner still sends LinkedIn profile searches to Firecrawl first: its titles carry the role and company.
   // websiteLookup: a second try at one named company's own website, asked of Firecrawl's web index only. Live list
   // dfde3f97 (13 Dec 2026): Perplexity answered "NCC DANMARK A/S Denmark" with directory and news pages only, so
@@ -84,12 +128,14 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
    await check();
    if(connection)try{
     const timeout=Math.min(diversify?12000:25000,Math.max(1000,primaryTimeoutMs));
-    const response=await requestFirecrawl(env,workspaceId,'search',{credential:connection,payload:{query,limit,...(place?{country:place.code,location:place.name}:{}),...(scrapeResults?{scrapeOptions:{formats:['markdown']}}:{})},signal:querySignal?AbortSignal.any([querySignal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout),fetchImpl,purpose,meter});
+    const response=await requestFirecrawl(env,workspaceId,'search',{credential:connection,payload:{query,limit,...(place?{country:place.code,location:place.name}:{}),...(scrapeResults&&!wantedProfiles?{scrapeOptions:{formats:['markdown']}}:{})},signal:querySignal?AbortSignal.any([querySignal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout),fetchImpl,purpose,meter});
     await check();
     if(!response.ok){if([401,402,403,409,429].includes(response.status))unavailable=true;throw Error(`Public search HTTP ${response.status}`);}
-    const payload=await response.json(),rows=Array.isArray(payload.data)?payload.data:payload.data?.web||payload.web;
+    const payload=await response.json();let rows=Array.isArray(payload.data)?payload.data:payload.data?.web||payload.web;
     if(payload.success===false||!Array.isArray(rows))throw Error('Public search returned an invalid result list');
     await check();observe({provider:'firecrawl',operation:'search',status:'succeeded',results:rows.length});
+    if(wantedProfiles&&rows.length)rows=await readProfiles(rows);
+    else for(const row of rows)if(row?.markdown&&profileKey(row.url)&&!profiles.has(profileKey(row.url)))profiles.set(profileKey(row.url),Promise.resolve({markdown:row.markdown}));
     if(rows.length&&!diversify)return rowsWithSource(rows,'firecrawl');primaryRows=rowsWithSource(rows,'firecrawl');empty=rows.length===0;
    }catch(error){if(error?.code==='CREDIT_LIMIT')throw error;await check();observe({provider:'firecrawl',operation:'search',status:'failed',reason:String(error.message||'Public search unavailable').slice(0,180)});}
   }
