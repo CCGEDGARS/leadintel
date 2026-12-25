@@ -420,6 +420,10 @@ export function scoutAllowedPage(page,candidate,record,onDirectory){
   }
   return {url:page.url,sourceRead:false,scoutHold:reason,metadata:{sourceURL:page.url}};
  }
+ // "Title: Full Name — address" on one line is a complete card, but the identity check below wants name and title on
+ // lines of their own: a list search read both radio managers of a US state agency and dropped them (25 Dec 2026).
+ const cards=D.titleNameAddressLines(page.markdown);
+ if(typeof page.markdown==='string'&&cards!==page.markdown)page={...page,markdown:cards};
  return {...inlineStaff(staffLayout(repeatedCards(page,candidate),candidate),candidate),scoutFirstParty:true};
 }
 
