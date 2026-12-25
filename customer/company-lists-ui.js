@@ -426,6 +426,18 @@
  let marketMapEpoch=0;
  const mapDay=value=>{const d=new Date(value);return value&&!isNaN(d)?d.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):'';};
  const RECHECK={proven:'proof still on the page',changed:'the page has changed, needs a new check',unread:'the page could not be opened again',closed:'the register lists it as closed',no_proof:'no saved proof'};
+ // Who buys and who leads at a company, as its own page prints it: seen before anyone pays for a buyer search.
+ function managersLine({people=[],more=0,readAt}){
+  const line=document.createElement('p'),label=document.createElement('b'),day=mapDay(readAt),shown=people.filter(p=>/^https?:\/\//i.test(p.url||''));
+  line.className='cl-market-map-why cl-own-managers';label.textContent='Named on its own site: ';line.append(label);
+  shown.forEach((p,i)=>{
+   const source=document.createElement('a');source.textContent=p.name;source.href=p.url;source.target='_blank';source.rel='noopener noreferrer';
+   line.append(i?' · ':'',source,', '+p.title);
+  });
+  if(more>0)line.append(shown.length?` · and ${more} more ${more===1?'person':'people'}`:`${more} ${more===1?'person':'people'}, no manager or purchaser among them`);
+  if(day)line.append(' (read '+day+')');
+  return line;
+ }
  async function refreshMarketMap(offset){
   const form=$('company-list-form'),box=$('cl-market-map'),bridge=root.LeadIntelServerBridge;
   if(!form||!box)return;
@@ -465,15 +477,7 @@
    };
    reason('Why: ',c.why);
    reason((c.signal?.name||'Buying signal')+(c.signal?.date?' ('+c.signal.date+')':'')+': ',c.signal);
-   // Who buys and who leads there, as the company's own page prints it: seen before anyone pays for a buyer search.
-   if(c.managers){
-    const line=el('p','','cl-market-map-why'),day=mapDay(c.managers.readAt),people=(c.managers.people||[]).filter(p=>/^https?:\/\//i.test(p.url||''));
-    line.append(el('b','Named on its own site: '));
-    people.forEach((p,i)=>{const source=el('a',p.name);source.href=p.url;source.target='_blank';source.rel='noopener noreferrer';line.append(document.createTextNode(i?' · ':''),source,document.createTextNode(', '+p.title));});
-    const more=c.managers.more>0?(people.length?'and ':'')+n(c.managers.more,people.length?'more person':'person',people.length?'more people':'people')+(people.length?'':', no manager or purchaser among them'):'';
-    line.append(document.createTextNode((people.length&&more?' · ':'')+more+(day?' (read '+day+')':'')));
-    item.append(line);
-   }
+   if(c.managers)item.append(managersLine(c.managers));
    list.append(item);
   }
   box.replaceChildren(head,list);
@@ -833,7 +837,7 @@
    <td><div class="cl-ranked-name"><span class="cl-rank" aria-label="Rank ${rank}">${rank}</span><div><strong>${esc(r.company)}</strong>${fresh?'<span class="cl-new" title="Added by the latest search">New</span>':''}<a href="${esc(r.website)}" target="_blank" rel="noopener noreferrer">${esc(r.domain)} ↗</a></div></div></td>
    <td class="cl-place">${esc(r.location)}${footprintHtml(r)}</td>
    <td class="cl-fit"><details data-detail="company:${esc(r.domain)}"><summary aria-label="Company fit ${esc(r.score)} out of 100 for ${esc(r.company)}. Show score details"><b>${esc(r.score)}</b><span>/100</span></summary><div class="cl-score-evidence">${breakdown}${(r.projectChecks||[]).map(check=>'<p>'+esc(check.detail)+(check.evidence&&window.LeadIntelCompanyLists.url(check.evidence.url)?' · <a href="'+esc(check.evidence.url)+'" target="_blank" rel="noopener noreferrer">'+esc(check.evidence.quote)+'</a>':'')+'</p>').join('')}${evidence}</div></details></td>
-   <td class="cl-buyer-action"><button type="button" class="secondary-btn" data-cl="buyer" data-domain="${esc(r.domain)}" ${r.crmArchived?'disabled title="Archived in CRM"':active?'disabled title="'+esc(BUYERS_WAIT)+'"':''}>Find buyers →</button><small>${r.crmArchived?'Archived in CRM. Restore it in CRM to research buyers.':'Uses connected web and AI research within workspace limits.'}</small>${handoffHtml(r)}</td>
+   <td class="cl-buyer-action"><button type="button" class="secondary-btn" data-cl="buyer" data-domain="${esc(r.domain)}" ${r.crmArchived?'disabled title="Archived in CRM"':active?'disabled title="'+esc(BUYERS_WAIT)+'"':''}>Find buyers →</button><small>${r.crmArchived?'Archived in CRM. Restore it in CRM to research buyers.':'Uses connected web and AI research within workspace limits.'}</small>${r.managers?managersLine(r.managers).outerHTML:''}${handoffHtml(r)}</td>
   </tr>`;
  }
  // Every retained check the summary counts is listed (audit 13 Dec 2026, finding 04: the summary said 45 and

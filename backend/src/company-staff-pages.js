@@ -99,8 +99,8 @@ export async function runStaffPages(env,{now=Date.now(),limit=STAFF_SITES_PER_HO
 export async function printedManagers(env,workspaceId,domains,now=Date.now()){
  const found=new Map();if(!domains.length)return found;
  try{
-  const rows=await sql(env,`SELECT domain,json_extract(row_json,'$.at') at,json_extract(row_json,'$.people') people FROM company_staff_pages WHERE workspace_id=? AND domain IN (${domains.map(()=>'?').join(',')})`,workspaceId,...domains).all();
-  for(const row of rows.results||[]){
+  const rows=(await sql(env,"SELECT domain,json_extract(row_json,'$.at') at,json_extract(row_json,'$.people') people FROM company_staff_pages WHERE workspace_id=? AND domain IN (SELECT value FROM json_each(?))",workspaceId,JSON.stringify(domains)).all()).results||[];
+  for(const row of rows){
    const age=now-Date.parse(row.at),named=(parse(row.people,[])||[]).filter(p=>p?.name&&p.title&&/^https?:\/\//i.test(p.url||''));
    if(!(age>=0&&age<=STAFF_PAGE_DAYS*DAY)||!named.length)continue;
    const managers=named.filter(p=>rank(p)<2);
