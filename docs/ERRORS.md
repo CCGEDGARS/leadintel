@@ -383,3 +383,13 @@ Contact checks ran two people at a time and now run four. A contact step that en
 Simulated with the database delay measured live: 15.4 to 5.7 minutes, about 820 statements, at most 441 in one run. The same simulation gives 27.6 minutes for the old code; the live search took 26.8. Not proven live yet.
 
 Rule: a simulation of parallel work needs a clock that lets waits overlap. The first version added them up and showed no gain from running four people at once.
+
+## 2026-12-25 · The first contract check ran, was called completed, and had saved nothing
+
+At 00:00 UTC the hourly check for contract wins started live for the first time. Two countries were due, the receipt said "completed" after seven seconds, and the table was empty. Nothing recorded why. The same question asked by hand is answered (75 notices), and the EU tender site is known to turn requests from the live Worker away for a moment, so a refusal is the likely cause; it is not proven.
+
+The check now asks like the list's contract winners do: up to three times, after the wait the site names. A check without an answer is saved with its reason, the receipt says "partial", an answer that could not be stored counts as failed, and the next hour tries again. What an earlier check found stays.
+
+In the same minute the production watch reported three new hourly jobs as "keeps starting but has not finished a run in 26 hours". They had started for the first time seconds before and all finished. A first start within the last three hours is no longer an alarm.
+
+Rule: a background job that can end without a result writes down that it did and why, before it goes live.

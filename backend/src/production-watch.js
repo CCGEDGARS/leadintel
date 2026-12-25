@@ -14,6 +14,7 @@ export const STUCK_SEND_MINUTES=15;
 // One read-only statement each. Receipts are retained 30 days / 512 per task.
 export const SCHEDULER_SQL=`SELECT entity_type AS task,
  MAX(created_at) AS last_seen,
+ MIN(created_at) AS first_seen,
  MAX(CASE WHEN json_extract(metadata_json,'$.outcome') IN ('completed','partial') THEN created_at END) AS last_ok,
  MAX(CASE WHEN json_extract(metadata_json,'$.outcome')<>'started' THEN created_at END) AS last_finished,
  SUM(CASE WHEN json_extract(metadata_json,'$.outcome')='failed' AND datetime(created_at)>=datetime('now','-1 hour') THEN 1 ELSE 0 END) AS failed_1h,
@@ -53,6 +54,8 @@ export function evaluateProductionWatch({scheduler=[],stuck={}}={},{now=Date.now
     const staleAfter=(cadence===60?10*60:3*3600)*1000;
     let state='ok';
     if(lastSeen!==null&&now-lastSeen>staleAfter){state='stale';findings.push({code:'task_stale',severity:'warning',task,message:`${task} last ran ${Math.round((now-lastSeen)/60000)} minutes ago (expected every ${cadence===60?'minute':'hour'}).`});}
+    // The watch runs in the same hourly tick as the tasks: one started for the first time seconds ago is not hanging.
+    else if(lastFinished===null&&ms(row.first_seen)!==null&&now-ms(row.first_seen)<=staleAfter)state='first_run';
     else if(lastFinished===null||now-lastFinished>staleAfter){state='not_finishing';findings.push({code:'task_not_finishing',severity:'critical',task,message:`${task} keeps starting but ${lastFinished===null?'has not finished a run in 26 hours':'last finished '+Math.round((now-lastFinished)/60000)+' minutes ago'}. It may hang or be cut off before it completes.`});}
     else if(finishedWindow>0&&failedWindow===finishedWindow&&(cadence!==60||failedWindow>=3)){state='failing';findings.push({code:'task_failing',severity:'critical',task,message:`${task}: every run in the last ${cadence===60?'hour':'3 hours'} failed (${failedWindow} of ${finishedWindow}).`});}
     else if(cadence===60&&finishedWindow>=6&&failedWindow/finishedWindow>=0.5){state='degraded';findings.push({code:'task_degraded',severity:'warning',task,message:`${task}: ${failedWindow} of ${finishedWindow} runs failed in the last hour.`});}
