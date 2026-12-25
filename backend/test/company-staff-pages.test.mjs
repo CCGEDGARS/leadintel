@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
+import {recordMarketMap} from '../src/company-market-map.js';
+import {readStaffPages,runStaffPages,savedStaffPages,firecrawlAllowance} from '../src/company-staff-pages.js';
+
+// Page shapes are those of Danish staff pages; the company and its people are invented.
+const NOW=Date.parse('2026-12-25T12:00:00Z'),DAY=864e5,D='hal.example',at=path=>'https://'+D+path;
+const filler='Vi bygger haller i hele landet og har egne montører og smede. ';
+const site={
+ [at('/')]:`# Hal A/S\n${filler}\n[Medarbejdere](${at('/medarbejdere')})\n[Kontakt](${at('/kontakt')})\n[Projekter](${at('/projekter')})`,
+ [at('/medarbejdere')]:`# Medarbejdere\n\n### Mette Hallager\n\nIndkøbschef\n\n+45 11 22 33 44\n\nmeha@hal.example\n\n### Jens Hallager\n\nDirektør\n\njeha@hal.example\n\n${filler}`,
+ [at('/kontakt')]:`# Kontakt\n${filler}\nTlf. 11 22 33 00`
+};
+const page=url=>({url,markdown:site[url],links:[...site[url].matchAll(/\]\((https[^)]+)\)/g)].map(m=>m[1]),metadata:{sourceURL:url,source:'direct-fallback'}});
+const reader=(asked=[],closed={})=>async url=>{asked.push(url);const status=closed[url];if(status)throw Object.assign(new Error('HTTP '+status),{status});const key=url.replace(/\/$/,'')===at('')?at('/'):url.replace(/\/$/,'');if(!site[key])throw Object.assign(new Error('HTTP 404'),{status:404});return {data:page(key)};};
+const none=async()=>'';
+
+test('a company is read by its staff and contact pages, and what they name is counted',async()=>{
+ const asked=[],row=await readStaffPages({domain:D,company:'Hal A/S',market:'denmark'},{now:NOW,read:reader(asked)});
+ assert.equal(row.status,'read');assert.ok(asked.length<=6);
+ assert.ok(row.pages.some(p=>p.url===at('/medarbejdere'))&&row.pages.some(p=>p.url===at('/kontakt')));
+ assert.ok(!asked.includes(at('/projekter')),'project pages name no buyer');
+ assert.deepEqual(row.people.map(p=>[p.name,p.title,p.url]),[['Mette Hallager','Indkøbschef',at('/medarbejdere')],['Jens Hallager','Direktør',at('/medarbejdere')]]);assert.equal(row.purchasing,1);
+ assert.equal((await readStaffPages({domain:D},{now:NOW,read:reader([],Object.fromEntries([at('/'),at(''),at('/kontakt'),at('/kontakt/'),at('/contact/'),at('/om-os/'),at('/about-us/')].map(u=>[u,403])))})).status,'refused');
+});
+
+test('of a long staff page the thirty kept start with who buys and who leads',async()=>{
+ const first=['Anders','Bent','Carl','Dorte','Erik','Frede'],last=['Holmegaard','Lindeskov','Nørreris','Overballe','Ravnskov','Sandholt'];
+ const crew=first.flatMap(a=>last.map(b=>`### ${a} ${b}\n\nSmed\n\n${a.toLowerCase()}.${b.toLowerCase()}@hal.example`));
+ const long=`# Medarbejdere\n\n${crew.join('\n\n')}\n\n### Karin Hallager\n\nHR-chef\n\nkaha@hal.example\n\n### Jens Hallager\n\nCEO\n\njeha@hal.example\n\n### Mette Hallager\n\nIndkøbschef\n\nmeha@hal.example`;
+ const read=async url=>{const result=await reader()(url);if(/medarbejdere/.test(url))result.data={...result.data,markdown:long};return result;};
+ const row=await readStaffPages({domain:D,company:'Hal A/S',market:'denmark'},{now:NOW,read});
+ assert.equal(row.people.length,30);assert.deepEqual(row.people.slice(0,3).map(p=>p.name),['Mette Hallager','Jens Hallager','Karin Hallager']);
+});
+
+test('the hourly run saves the pages, a buyer search takes them for 30 days, and Firecrawl stops at the owner\'s number',async t=>{
+ const f=await buyerJobsFixture(t);
+ await recordMarketMap(f.env,workspaceId,'l1',{name:'L',markets:['Denmark'],profiles:[{id:'icp-core'}]},{seen:[],reviews:[],results:[
+  {domain:D,company:'Hal A/S',score:85,checkedAt:'2026-12-20T10:00:00Z'},{domain:'shut.example',company:'Lukket',score:82,checkedAt:'2026-12-20T10:00:00Z'},{domain:'low.example',company:'Lav',score:62,checkedAt:'2026-12-20T10:00:00Z'}]});
+ f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json,updated_at) VALUES('l1',?,?,'x','complete','{}','{}','2027-02-20 10:00:00')").run(workspaceId,f.users.owner.id);
+ const free=[],paid=[],closed={'https://shut.example/':403};
+ const readPaid=async(id,url)=>{paid.push(url);const result=await reader([],closed)(url);return {...result,researchTrace:[{provider:'firecrawl',sent:true,reportedCredits:1}]};};
+ const run=(env,now)=>runStaffPages(env,{now,robots:none,readFree:reader(free,closed),readPaid});
+ const first=await run(f.env,NOW);
+ assert.deepEqual([first.status,first.due,first.read,first.refused,first.credits],['completed',2,1,1,0]);
+ assert.equal(paid.length,0,'no number allowed, no credit');assert.ok(!free.some(u=>u.includes('low.example')));
+ const saved=await savedStaffPages(f.env,workspaceId,D,NOW+29*DAY);
+ assert.match(saved.get(at('/medarbejdere')).markdown,/Mette Hallager/);assert.equal(saved.get(at('/medarbejdere')).extractedAt,'2026-12-25T12:00:00.000Z');
+ assert.equal((await savedStaffPages(f.env,workspaceId,D,NOW+31*DAY)).size,0,'too old');
+ assert.equal((await savedStaffPages(f.env,'another-workspace',D,NOW)).size,0);
+ assert.equal((await run(f.env,NOW+DAY)).due,0);
+ // Before the pages grow too old they are read again; now the owner allows two credits.
+ const env={...f.env,DB:f.env.DB,SAVED_PAGES_FIRECRAWL:'other:9,'+workspaceId+':2'};assert.equal(firecrawlAllowance(env,workspaceId),2);assert.equal(firecrawlAllowance(f.env,workspaceId),0);
+ const again=await run(env,NOW+26*DAY);
+ assert.equal(again.read,1);assert.ok(paid.length>=2&&paid.length<=3,'stops at the number: '+paid.length);
+ const spent=paid.length;await run(env,NOW+52*DAY);assert.equal(paid.length,spent,'what was spent earlier still counts');
+ // A silent site keeps the pages of last time, with their own date.
+ closed[at('/')]=500;for(const p of ['/kontakt/','/om-os/','/contact/','/about-us/','/kontakt','/medarbejdere'])closed[at(p)]=500;
+ const silent=await run(f.env,NOW+78*DAY);assert.equal(silent.unanswered,1,JSON.stringify(silent));
+ assert.equal((await savedStaffPages(f.env,workspaceId,D,NOW+79*DAY)).get(at('/medarbejdere')).extractedAt,new Date(NOW+52*DAY).toISOString());
+});
+
+test('a buyer search starts from the saved staff page; a refresh opens the site itself',async t=>{
+ const {startBuyerJob}=await import('../src/buyer-research-store.js'),{runBuyerResearchJobs}=await import('../src/buyer-research-runner.js');
+ const team='https://forge.example/team',text='### Robert Lund\nHead of Procurement\nPhone: +46 70 123 45 67\n[robert.lund@forge.example](mailto:robert.lund@forge.example)\nForge Industries';
+ for(const refresh of [false,true]){
+  const f=await buyerJobsFixture(t),now=Date.now();
+  await recordMarketMap(f.env,workspaceId,'l1',{name:'L',markets:['Sweden'],profiles:[{id:'icp-core'}]},{seen:[],reviews:[],results:[{domain:'forge.example',company:'Forge Industries',score:85,checkedAt:new Date(now).toISOString()}]});
+  f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json) VALUES('l1',?,?,'x','complete','{}','{}')").run(workspaceId,f.users.owner.id);
+  const pages={'https://forge.example/':`# Forge Industries\n[Team](${team})\nWe build halls in the whole country with our own people.`,[team]:text};
+  await runStaffPages(f.env,{now,robots:none,readFree:async url=>{if(!pages[url])throw Object.assign(new Error('HTTP 404'),{status:404});return {data:{url,markdown:pages[url],links:[team],metadata:{sourceURL:url,source:'direct-fallback'}}};}});
+  const reads=[],job=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,...(refresh?{refresh:true}:{})});
+  if(refresh)f.DB.raw.prepare("UPDATE buyer_research_jobs SET input_json=json_set(input_json,'$.refresh',json('true')) WHERE id=?").run(job.id);
+  await runBuyerResearchJobs(f.env,{maxJobs:1,windowMs:2000,jobId:job.id,services:{search:async()=>Object.assign([],{searchProviders:['grounded'],researchTrace:[]}),read:async url=>{reads.push(url);return {url,markdown:pages[url]||'Forge Industries',metadata:{sourceURL:url,source:'direct-fallback'}};},dossier:async()=>({status:'complete',people:[],facts:[],channels:[],sources:[],passes:[]}),independent:async()=>({status:'not_configured'})}});
+  assert.equal(reads.includes(team),refresh,JSON.stringify(reads));
+  const saved=JSON.parse(f.DB.raw.prepare('SELECT result_json FROM buyer_research_jobs WHERE id=?').get(job.id).result_json);
+  assert.equal(saved.people.find(p=>p.id==='robert').publicEmail,'robert.lund@forge.example');
+ }
+});

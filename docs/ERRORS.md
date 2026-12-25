@@ -2,6 +2,12 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-25 · Every buyer search read the company's website from the start
+
+A page was reused only when an earlier search of the same CRM company had read it. Of the 229 Danish and German companies kept at 80 or more, 11 had one from the last 30 days, so a first search spent its first two to three minutes and a large part of its page credits on staff and contact pages.
+
+An hourly job now reads up to six staff and contact pages of each kept company ahead of time (`backend/src/company-staff-pages.js`), stores them packed, and a buyer search starts from them and shows the date they were read. A site that refuses is not read another way. A recheck or refresh still opens the site.
+
 ## 2026-12-25 · "Resume metered research" sometimes did nothing
 
 The question before a full search resumes stays open as long as the person takes. When a status answer or a saved-workspace read replaced the company's record meanwhile, the code compared the old object with the new one, stopped, and said nothing: a dead click. It was seen three times in CI as "Buyer resume stall" (23 to 25 December) and could not be explained until the moment was forced in the browser test. The company is now looked up again by address and job; when it did change, the page says so.

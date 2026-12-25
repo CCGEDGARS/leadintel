@@ -14,6 +14,10 @@ SCOUT_SECOND_INDEX = "brave"
 # Server-side PIN verifier; creator access still requires the platform owner session.
 CREATOR_LIBRARY_PIN_SHA256 = "4fc779c823fd37ed61f66a6ae37c9dffed06bb295f3902d2fa9d485aa741a724"
 WORKSPACE_STORAGE_ENABLED = "true"
+# Firecrawl credits an owner allowed for reading staff pages in advance, "workspace:credits" (Edgars, 25 Dec 2026: 10000 for
+# Ercon and Scout together; this work may use 3000 of them, until the plan ends on 3 January 2027).
+# Every other workspace is read with our own free reader only.
+SAVED_PAGES_FIRECRAWL = "edgars-latvia:3000"
 # Language source research (src/language-packs.js) is off: it never produced a tested pack. Messages use the built-in
 # writing guidance. Delete this line to switch the research step back on; stored packs and receipts are kept.
 LANGUAGE_PACK_RESEARCH = "off"
