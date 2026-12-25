@@ -6,13 +6,25 @@
  const list=value=>[...new Set((Array.isArray(value)?value:String(value??'').split(/[;,\n]/)).map(clean).filter(Boolean))].sort();
  function canonical(value){if(Array.isArray(value))return value.map(canonical);if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().filter(key=>value[key]!==undefined).map(key=>[key,canonical(value[key])]));return value;}
  // A deterministic content digest, never an authentication token or spending permission.
+ // SHA-256. It reads every saved research page and the whole Strategy, so it works on plain 32-bit integers.
+ const ROUND_KEYS=Int32Array.from([0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
+ const words=new Int32Array(64);
  function digest(value){
   const bytes=new TextEncoder().encode(String(value)),length=bytes.length,blocks=new Uint8Array(Math.ceil((length+9)/64)*64);blocks.set(bytes);blocks[length]=128;
   const view=new DataView(blocks.buffer);view.setUint32(blocks.length-8,Math.floor(length/0x20000000));view.setUint32(blocks.length-4,(length*8)>>>0);
-  const k=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
-  const h=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19],w=new Uint32Array(64),rotr=(n,b)=>(n>>>b)|(n<<(32-b));
-  for(let offset=0;offset<blocks.length;offset+=64){for(let i=0;i<16;i++)w[i]=view.getUint32(offset+i*4);for(let i=16;i<64;i++){const a=w[i-15],b=w[i-2];w[i]=(w[i-16]+(rotr(a,7)^rotr(a,18)^(a>>>3))+w[i-7]+(rotr(b,17)^rotr(b,19)^(b>>>10)))>>>0;}let [a,b,c,d,e,f,g,j]=h;for(let i=0;i<64;i++){const t1=(j+(rotr(e,6)^rotr(e,11)^rotr(e,25))+((e&f)^(~e&g))+k[i]+w[i])>>>0,t2=((rotr(a,2)^rotr(a,13)^rotr(a,22))+((a&b)^(a&c)^(b&c)))>>>0;j=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0;}for(const [i,n]of [a,b,c,d,e,f,g,j].entries())h[i]=(h[i]+n)>>>0;}
-  return h.map(n=>n.toString(16).padStart(8,'0')).join('');
+  const k=ROUND_KEYS,w=words;
+  let h0=0x6a09e667|0,h1=0xbb67ae85|0,h2=0x3c6ef372|0,h3=0xa54ff53a|0,h4=0x510e527f|0,h5=0x9b05688c|0,h6=0x1f83d9ab|0,h7=0x5be0cd19|0;
+  for(let offset=0;offset<blocks.length;offset+=64){
+   for(let i=0,at=offset;i<16;i++,at+=4)w[i]=(blocks[at]<<24)|(blocks[at+1]<<16)|(blocks[at+2]<<8)|blocks[at+3];
+   for(let i=16;i<64;i++){const x=w[i-15],y=w[i-2];w[i]=(w[i-16]+(((x>>>7)|(x<<25))^((x>>>18)|(x<<14))^(x>>>3))+w[i-7]+(((y>>>17)|(y<<15))^((y>>>19)|(y<<13))^(y>>>10)))|0;}
+   let a=h0,b=h1,c=h2,d=h3,e=h4,f=h5,g=h6,j=h7;
+   for(let i=0;i<64;i++){
+    const t1=(j+(((e>>>6)|(e<<26))^((e>>>11)|(e<<21))^((e>>>25)|(e<<7)))+((e&f)^(~e&g))+k[i]+w[i])|0,t2=((((a>>>2)|(a<<30))^((a>>>13)|(a<<19))^((a>>>22)|(a<<10)))+((a&b)^(a&c)^(b&c)))|0;
+    j=g;g=f;f=e;e=(d+t1)|0;d=c;c=b;b=a;a=(t1+t2)|0;
+   }
+   h0=(h0+a)|0;h1=(h1+b)|0;h2=(h2+c)|0;h3=(h3+d)|0;h4=(h4+e)|0;h5=(h5+f)|0;h6=(h6+g)|0;h7=(h7+j)|0;
+  }
+  return [h0,h1,h2,h3,h4,h5,h6,h7].map(n=>(n>>>0).toString(16).padStart(8,'0')).join('');
  }
  // Every signature reads the text of every saved research page, and those pages rarely change. The digest of a text
  // depends on the text alone, so it is remembered by the text itself.
@@ -27,7 +39,7 @@
   return {find:test=>kept.find(test),add(row){kept=[row,...kept].slice(0,limit);return row;}};
  }
  const pick=(value,keys)=>Object.fromEntries(keys.map(key=>[key,value?.[key]??'']));
- function evidence(value){return rows(value).map(item=>({...pick(item,['id','url','type','title','description','date','dateSource','publishedDate','eventDate','extracted','extractedBy','status','role','sourceClass','market','companyId','companyDomain','company','supportedClaim','claim','confidence','qualityScore','commercialRelevance','publishedAt','detectedAt']),body:bodyDigest(String(item.text||item.markdown||'')),extractionComplete:Boolean(item.extractedAt),sourceProviders:list(item.sourceProviders),verification:item.verification||null})).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));}
+ function evidence(value){return rows(value).map(item=>({...pick(item,['id','url','type','title','description','date','dateSource','publishedDate','eventDate','extracted','extractedBy','status','role','sourceClass','market','companyId','companyDomain','company','supportedClaim','claim','confidence','qualityScore','commercialRelevance','publishedAt','detectedAt']),body:bodyDigest(String(item.text||item.markdown||'')),extractionComplete:Boolean(item.extractedAt),sourceProviders:list(item.sourceProviders),verification:item.verification||null})).map(row=>[JSON.stringify(row),row]).sort((a,b)=>a[0].localeCompare(b[0])).map(([,row])=>row);}
  function referenceModel(ref={}){if(ref.publishedModel)return ref.publishedModel.active===true?ref.publishedModel:null;return ref.activated===true?pick(ref,['activeIds','activeSegmentIds','fingerprint','rows','analyses','dna']):null;}
  function material(state={},researchOnly=false){
   const profile=state.profile||{},market=state.market||{},portfolio=state.referenceCustomerPortfolio;
@@ -81,9 +93,25 @@
   const scope=stableAnswers(input);
   return {...scope,answerStatus:reviewedStatuses(scope.answerStatus,'user'),references:hasNoActiveReferences(scope.references)?{legacy:null}:scope.references};
  }
+ // One question ("does this older approval still hold?") hashes the same Strategy up to forty times, each time with
+ // only the answer status or one signal changed. Within that question each unchanged part is written out once. The
+ // parts can belong to the open workspace, so nothing is kept after the question.
+ let partTexts=null;
+ function withSharedParts(work){
+  if(partTexts)return work();
+  partTexts=new Map();try{return work();}finally{partTexts=null;}
+ }
+ function canonicalText(scope){
+  if(!partTexts)return JSON.stringify(canonical(scope));
+  const part=value=>{
+   if(!value||typeof value!=='object')return JSON.stringify(value);
+   let text=partTexts.get(value);if(text===undefined){text=JSON.stringify(canonical(value));partTexts.set(value,text);}return text;
+  };
+  return '{'+Object.keys(scope).sort().filter(key=>scope[key]!==undefined).map(key=>JSON.stringify(key)+':'+part(scope[key])).join(',')+'}';
+ }
  function scopeDigest(scope,research=false,legacy=false){
   const prefix=research?(legacy?':research:':':research:v2:'):':';
-  return VERSION+prefix+digest(JSON.stringify(legacy?scope:canonical(scope)));
+  return VERSION+prefix+digest(legacy?JSON.stringify(scope):canonicalText(scope));
  }
  function historicalReferences(references){
   if(hasNoActiveReferences(references))return [references,Array.isArray(references)?{legacy:null}:[]];
@@ -102,7 +130,7 @@
  function matchesSavedScope(scope,saved,research=false){
   if(typeof saved!=='string'||!saved.startsWith(VERSION+(research?':research:':':')))return false;
   const key=JSON.stringify([saved,research,scope]),known=savedScopeAnswers.find(row=>row.key===key);
-  return (known||savedScopeAnswers.add({key,matches:reproducesSavedScope(scope,saved,research)})).matches;
+  return (known||savedScopeAnswers.add({key,matches:withSharedParts(()=>reproducesSavedScope(scope,saved,research))})).matches;
  }
  function reproducesSavedScope(scope,saved,research){
   const legacy=research&&!saved.startsWith(VERSION+':research:v2:');
@@ -173,7 +201,7 @@
   if(saved===current||matchesSavedScope(scope,saved,true))return {stale:false,fingerprint:current};
   const prior=completedOpportunityScope(market,scope);
   if(prior&&matchesSavedScope(prior,saved,true))return {stale:false,fingerprint:current};
-  const added=addedSignalDelta(scope,saved,current);
+  const added=withSharedParts(()=>addedSignalDelta(scope,saved,current));
   if(added)return {stale:false,fingerprint:current,addedSignal:added};
   return {stale:true,fingerprint:saved};
  }
