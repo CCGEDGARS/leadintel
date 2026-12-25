@@ -1,6 +1,7 @@
 import {allowFullResearch} from './research-strategy.js';
 import {scoutRestrictedText,scoutPublicCapture} from './scout-primary.js';
 import {requestFirecrawl,pdfAddress,reportedFirecrawlCredits} from './firecrawl-request.js';
+import {requestPerplexitySearch} from './perplexity-request.js';
 import {apolloWebhookSigningSecret} from './apollo-crm-webhook.js';
 import {exposePublishedEmailHtml} from './published-email-html.js';
 import {loadConfirmationLevel} from './contact-confirmation-policy.js';
@@ -436,13 +437,17 @@ const OTHER_ADDRESS_MS=3000,REFUSED=[401,403,429,451];
 // nobody was found, Firecrawl found people our reader missed at two, both built by script, and missed 66 people it had at two.
 // So a page on which `enough` finds too little is opened once more by a reader that runs scripts: our own browser, then
 // Firecrawl. When that finds no more, or fails, the first reading stands.
-export async function readCompanyPage(env,workspaceId,url,{enough=()=>true,...options}={}){
-  const started=Date.now(),first=await readPublicBuyerPage(env,workspaceId,url,options);
-  if(first.data?.metadata?.source!=='direct-fallback'||pdfAddress(url)||options.contactDocument||enough(first.data))return first;
+export async function readCompanyPage(env,workspaceId,url,{enough=()=>true,free=false,...options}={}){
+  // `free` (the fast management scan of Step 2): one direct reading, and for the second look only our own browser, never a
+  // paid reader and never a site that refused the first reading (that one throws here and is not asked again).
+  const started=Date.now(),first=free?{researchTrace:[],...await fetchDirectPublicPage(url,{signal:options.signal})}:await readPublicBuyerPage(env,workspaceId,url,options);
+  if(free&&!browserReaderConfigured(env,options.purpose))return first;
+  const readable=!free||String(first.data?.markdown||'').trim().length>=40;
+  if(first.data?.metadata?.source!=='direct-fallback'||pdfAddress(url)||options.contactDocument||readable&&enough(first.data))return first;
   const totalTimeoutMs=(Number(options.totalTimeoutMs)||25000)-(Date.now()-started);if(totalTimeoutMs<MIN_SECOND_READ_MS)return first;
   let researchTrace=first.researchTrace.filter(entry=>entry.status!=='skipped');
   try{
-    const second=await readPublicBuyerPage(env,workspaceId,url,{...options,totalTimeoutMs,scriptedOnly:true});
+    const second=await readPublicBuyerPage(env,workspaceId,url,{...options,...(free?{skipFirecrawl:true}:{}),totalTimeoutMs,scriptedOnly:true});
     researchTrace=[...researchTrace,...second.researchTrace];
     return {...(enough(second.data)?second:first),researchTrace};
   }catch(error){
@@ -596,10 +601,23 @@ async function forwardFirecrawl(request,env,cors,workspaceId,kind,operationId){
   }
   if(kind==='scrape'&&body.publicFirst===true){
     if(request.signal.aborted)return cancelledResponse(request.signal,cors);
-    try{const extracted=await readPublicBuyerPage(env,workspaceId,researchUrl.href,{signal:providerSignal(request,55000),purpose:'interactive_research'});await audit(env,{workspaceId,userId:access.user.id,type:'service.public_page',provider:'public_web',metadata:{operation_id:operationId,source:extracted.data.metadata?.source,researchTrace:extracted.researchTrace}});return json(extracted,200,cors);}
+    try{const extracted=await readPublicBuyerPage(env,workspaceId,researchUrl.href,{signal:providerSignal(request,55000),purpose:body.websiteScan===true?'website_scan':'interactive_research'});await audit(env,{workspaceId,userId:access.user.id,type:'service.public_page',provider:'public_web',metadata:{operation_id:operationId,source:extracted.data.metadata?.source,researchTrace:extracted.researchTrace}});return json(extracted,200,cors);}
     catch(cause){await audit(env,{workspaceId,userId:access.user.id,type:'service.public_page',provider:'public_web',metadata:{operation_id:operationId,status:'failed',researchTrace:cause.researchTrace||[]}});return json({error:cause.message,code:'PUBLIC_EXTRACTION_UNAVAILABLE',researchTrace:cause.researchTrace||[]},cause.status||502,cors);}
   }
-  let credential;try{credential=await requireWorkspaceServiceCredential(env,workspaceId,'firecrawl');}catch(cause){return error(cause.message,cause.status,cors,cause.code);}
+  // Step 2 looks up the website of a company named in a directory. Without Firecrawl (no plan, no credits, a refused key)
+  // the workspace's Perplexity connection answers that search; the caller checks every address against the company.
+  const backupSearch=async()=>{
+    if(kind!=='search'||body.websiteScan!==true||request.signal.aborted)return null;
+    try{
+      const perplexity=await requireWorkspaceServiceCredential(env,workspaceId,'perplexity');
+      const answer=await requestPerplexitySearch(env,workspaceId,{credential:perplexity,query:payload.query,maxResults:payload.limit,country:payload.country,signal:providerSignal(request,12000),purpose:'website_contacts'});
+      const found=await answer.json();if(!answer.ok||!Array.isArray(found?.results))return null;
+      const current=await requireMember(request,env,workspaceId,['owner','researcher','sales']);if(current.error)return error(current.error,current.status,cors);
+      const data=found.results.map(row=>({url:row.url,title:row.title||'',description:String(row.snippet||'').slice(0,300)}));
+      return json({success:true,data,researchTrace:[{provider:'perplexity',operation:'search',status:'succeeded',results:data.length}]},200,cors);
+    }catch{return null;}
+  };
+  let credential;try{credential=await requireWorkspaceServiceCredential(env,workspaceId,'firecrawl');}catch(cause){return await backupSearch()||error(cause.message,cause.status,cors,cause.code);}
   const signal=providerSignal(request,kind==='scrape'?Math.min(65000,payload.timeout+5000):30000);
   if(signal.aborted)return cancelledResponse(signal,cors);
   const protectedResult=async value=>{
@@ -617,7 +635,7 @@ async function forwardFirecrawl(request,env,cors,workspaceId,kind,operationId){
     if(kind==='scrape'&&researchUrl){
       try{const direct=await extractionFallback(env,researchUrl.href,access,workspaceId,credential,0,signal,operationId);return protectedResult(direct);}catch{if(signal.aborted)return cancelledResponse(signal,cors);}
     }
-    return error(`Firecrawl ${kind} is temporarily unavailable`,502,cors);
+    return await backupSearch()||error(`Firecrawl ${kind} is temporarily unavailable`,502,cors);
   }
   const upstream=await response.json().catch(()=>({}));
   if(signal.aborted)return cancelledResponse(signal,cors);
@@ -631,6 +649,7 @@ async function forwardFirecrawl(request,env,cors,workspaceId,kind,operationId){
     if(canFallback){
       try{const direct=await extractionFallback(env,researchUrl.href,access,workspaceId,credential,status,signal,operationId);return protectedResult(direct);}catch{if(signal.aborted)return cancelledResponse(signal,cors);}
     }
+    const backup=response.status===429?null:await backupSearch();if(backup)return backup;
     if(response.status===429){const seconds=Math.max(1,Math.ceil(upstreamRetryAfterMs/1000));return json({error:`Firecrawl rate limit reached on your plan (429). The next ${kind} can start in ${seconds} s.`,code:'FIRECRAWL_UPSTREAM_RATE_LIMIT',retry_after:seconds,kind},429,{...cors,'Retry-After':String(seconds)});}
     return error(`Firecrawl ${kind} failed (${status})`,status>=400&&status<600?status:502,cors);
   }

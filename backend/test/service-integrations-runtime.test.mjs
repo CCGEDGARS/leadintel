@@ -53,9 +53,9 @@ async function fixture(role='owner'){
   const encryption=Buffer.alloc(32,7).toString('base64');
   return {DB,token,env:{DB,OAUTH_TOKEN_ENCRYPTION_KEY:encryption,APOLLO_API_KEY:'managed-apollo-key',APOLLO_WEBHOOK_SECRET:'stable-webhook-secret',FIRECRAWL_PROXY_URL:'https://managed.example.test'}};
 }
-async function connectFirecrawl(env,metadata=null){
+async function connectFirecrawl(env,metadata=null,provider='firecrawl'){
  const encrypted=await encryptSecret('fc-customer-test',await importAesKey(env.OAUTH_TOKEN_ENCRYPTION_KEY));
- env.DB.raw.prepare("INSERT OR REPLACE INTO workspace_service_integrations(workspace_id,provider,encrypted_api_key,key_hint,metadata_json) VALUES('w1','firecrawl',?,'test',?)").run(encrypted,JSON.stringify(metadata||{}));
+ env.DB.raw.prepare("INSERT OR REPLACE INTO workspace_service_integrations(workspace_id,provider,encrypted_api_key,key_hint,metadata_json) VALUES('w1',?,?,'test',?)").run(provider,encrypted,JSON.stringify(metadata||{}));
 }
 sqliteTest('public extraction reports actual direct use and skips unused extractors',async()=>{
  const {env,token}=await fixture(),old=globalThis.fetch;globalThis.fetch=async()=>new Response('<h1>Company team</h1><p>Anna Andersson, Head of Procurement. '+('Company professional contact information. '.repeat(5))+'</p>',{headers:{'Content-Type':'text/html'}});
@@ -732,5 +732,24 @@ sqliteTest('Scout direct reads stop at a login, unresolved redirect or long chal
    await assert.rejects(readPublicBuyerPage(env,'w1',url,{respectPublisherRefusal:true,directPublisher:next=>next===url}),{code:'SCOUT_SOURCE_REFUSED'});
   }
   assert.deepEqual(calls,Array(5).fill(url));
+ }finally{globalThis.fetch=original;}
+});
+
+// Step 2 looks up the website of a company named in a directory; Firecrawl's plan ends on 3 Jan 2027.
+sqliteTest('the website lookup of Step 2 is answered by Perplexity when Firecrawl is missing or out of credits',async()=>{
+ const {env,token}=await fixture('owner');const original=globalThis.fetch,hosts=[];
+ for(const file of ['0083_perplexity_service_integration.sql','0044_company_dossier_settings.sql','0084_perplexity_research_settings.sql','0085_search_strategy.sql'])env.DB.raw.exec(fs.readFileSync(path.join(__dirname,'..','migrations',file),'utf8'));
+ globalThis.fetch=async url=>{const host=new URL(String(url)).hostname;hosts.push(host);
+  if(host==='api.firecrawl.dev')return Response.json({success:false,error:'Insufficient credits'},{status:402});
+  return Response.json({results:[{url:'https://nordhal-byg.example/',title:'Nordhal Byg A/S',snippet:'Stålhaller i hele Danmark'}]});};
+ const search=body=>handleServiceIntegrationRoute(req('/api/integrations/services/firecrawl/search?workspace_id=w1',{method:'POST',token,body:{query:'Nordhal Byg A/S',limit:3,...body}}),env,{});
+ try{
+  assert.equal((await search({websiteScan:true})).status,409,'no Perplexity connection: the honest answer stays');
+  await connectFirecrawl(env,null,'perplexity');
+  const answer=await search({websiteScan:true});assert.equal(answer.status,200);
+  assert.deepEqual((await answer.json()).data.map(row=>row.url),['https://nordhal-byg.example/']);
+  await connectFirecrawl(env);hosts.length=0;
+  assert.equal((await search({websiteScan:true})).status,200);assert.deepEqual(hosts,['api.firecrawl.dev','api.perplexity.ai']);
+  assert.equal((await search({})).status,402,'other searches are unchanged');
  }finally{globalThis.fetch=original;}
 });

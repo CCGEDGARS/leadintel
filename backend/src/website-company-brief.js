@@ -7,6 +7,7 @@ import {scoutBriefPages} from './scout-website.js';
 import {readPublicBuyerPage,fetchDirectPublicPage,requireWorkspaceServiceCredential} from './service-integrations.js';
 import {searchManagementIndex} from './website-management.js';
 import {requestFirecrawl} from './firecrawl-request.js';
+import {requestPerplexitySearch} from './perplexity-request.js';
 import '../../customer/discovery-engine.js';
 import {bulkTierModel} from './copilot-service.js';
 const D=globalThis.LeadIntelDiscovery;
@@ -66,15 +67,28 @@ async function searchOwnership(env,workspaceId,name,{signal,metered,services={}}
   if(rows.length)return {rows,receipts,query};
  }catch{receipts.push({provider:'public_index',operation:'search',status:'failed',results:0});}
  if(!metered){receipts.push({provider:'firecrawl',operation:'search',status:'skipped',results:0,reason:'Metered search disabled in Search strategy'});return {rows:[],receipts,query};}
- let credential;try{credential=await (services.credential||requireWorkspaceServiceCredential)(env,workspaceId,'firecrawl');}catch{}
- if(!credential){receipts.push({provider:'firecrawl',operation:'search',status:'skipped',results:0,reason:'Workspace Firecrawl credential unavailable'});return {rows:[],receipts,query};}
- try{
-  const response=await (services.firecrawl||requestFirecrawl)(env,workspaceId,'search',{credential,payload:{query,limit:6},signal:AbortSignal.any([signal,AbortSignal.timeout(12000)]),purpose:'website_contacts'});
+ // Firecrawl's plan can end or run out of credits (3 Jan 2027); the public index refused 12 of 12 searches in November
+ // 2026. Perplexity's search then answers the same question, for $0.005.
+ const access=async provider=>{try{return await (services.credential||requireWorkspaceServiceCredential)(env,workspaceId,provider);}catch{return null;}};
+ const limited=()=>AbortSignal.any([signal,AbortSignal.timeout(12000)]);
+ let credential=await access('firecrawl');
+ if(!credential)receipts.push({provider:'firecrawl',operation:'search',status:'skipped',results:0,reason:'Workspace Firecrawl credential unavailable'});
+ else try{
+  const response=await (services.firecrawl||requestFirecrawl)(env,workspaceId,'search',{credential,payload:{query,limit:6},signal:limited(),purpose:'website_contacts'});
   const payload=await response.json().catch(()=>({}));const data=payload.data?.web||(Array.isArray(payload.data)?payload.data:[]);
   const rows=data.map(row=>({url:row.url,title:row.title,description:row.description||row.snippet||''}));
   receipts.push({provider:'firecrawl',operation:'search',status:response.ok&&rows.length?'succeeded':response.ok?'zero_results':'failed',results:rows.length});
-  return {rows,receipts,query};
- }catch{receipts.push({provider:'firecrawl',operation:'search',status:'failed',results:0});return {rows:[],receipts,query};}
+  if(response.ok)return {rows,receipts,query};
+ }catch{receipts.push({provider:'firecrawl',operation:'search',status:'failed',results:0});}
+ credential=signal.aborted?null:await access('perplexity');
+ if(!credential)return {rows:[],receipts,query};
+ try{
+  const response=await (services.perplexity||requestPerplexitySearch)(env,workspaceId,{credential,query,maxResults:6,signal:limited(),purpose:'website_contacts'});
+  const payload=await response.json().catch(()=>({}));
+  const rows=(Array.isArray(payload.results)?payload.results:[]).map(row=>({url:row.url,title:row.title,description:row.snippet||''}));
+  receipts.push({provider:'perplexity',operation:'search',status:response.ok&&rows.length?'succeeded':response.ok?'zero_results':'failed',results:rows.length});
+  return {rows:response.ok?rows:[],receipts,query};
+ }catch{receipts.push({provider:'perplexity',operation:'search',status:'failed',results:0});return {rows:[],receipts,query};}
 }
 
 export function briefPrompt(company,sources){

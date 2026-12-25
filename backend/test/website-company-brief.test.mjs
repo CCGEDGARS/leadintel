@@ -92,3 +92,19 @@ test('the ownership search uses the trading name from the company pages (EXACO m
  const rows=[{url:'https://www.linkedin.com/posts/ryan-sullivan-b2253a1_x',title:"RYAN SULLIVAN's Post",description:'North Park Group portfolio company Arcadia GlassHouse has acquired Exaco Trading Co — a leading greenhouse distribution business based in Austin'}];
  assert.equal(ownershipSignals(rows,'EXACO').length,1);
 });
+
+// Firecrawl's plan ends on 3 Jan 2027, and the free public index refused every search in November 2026.
+test('without the public index and Firecrawl the ownership question goes to Perplexity, once',async()=>{
+ const asked=[],results=searchRows.map(row=>({url:row.url,title:row.title,snippet:row.description}));
+ const run=firecrawl=>buildCompanyBrief({},'ws',{company,homepage:home,metered:true,ai:null,signal:new AbortController().signal,services:{...services(),
+  publicIndex:async()=>{throw Error('unavailable');},
+  credential:async(env,workspace,provider)=>{if(provider==='firecrawl'&&!firecrawl)throw Error('not connected');return {apiKey:'test',provider};},
+  firecrawl:async()=>firecrawl(),
+  perplexity:async(env,workspace,options)=>{asked.push(options.query);return Response.json({results});}}});
+ let brief=await run(null);
+ assert.equal(brief.ownershipSignals.length,1);assert.equal(asked.length,1);
+ brief=await run(()=>Response.json({error:'Insufficient credits'},{status:402}));
+ assert.equal(brief.ownershipSignals.length,1);assert.equal(asked.length,2);
+ brief=await run(()=>Response.json({data:{web:searchRows}}));
+ assert.equal(brief.ownershipSignals.length,1);assert.equal(asked.length,2,'not asked while Firecrawl answers');
+});
