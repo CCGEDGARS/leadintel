@@ -18,7 +18,7 @@ function fixture(step=5){
  };
  const window={document,LeadIntelOutreachUI:{}};
  const ctx={document,window,LANGUAGE_ASSET_VERSION:'fixture',setTimeout(fn,ms){timers.set(++serial,{fn,ms});return serial;},clearTimeout:id=>timers.delete(id),
-  mainState:()=>({step}),injectOutreachUI:noop,installMessageStudio:noop,bindOutreach:noop,renderAll:noop,showOutreachStep:noop,toast:msg=>toasts.push(msg),
+  withMessageReadSnapshot:start=>start(),mainState:()=>({step}),injectOutreachUI:noop,installMessageStudio:noop,bindOutreach:noop,renderAll:noop,showOutreachStep:noop,toast:msg=>toasts.push(msg),
   ensureDiscoveryMounted:noop,loadOutreachModules:async()=>{},console:{warn:noop}};
  vm.createContext(ctx);
  vm.runInContext(source.slice(source.indexOf('let deliveryModulesReady='),source.indexOf('function studioState(')),ctx);

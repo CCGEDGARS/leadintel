@@ -20,6 +20,13 @@
   }
   // A change detector, not a security token or proof of external factual truth.
   function fingerprint(value){let hash=2166136261;for(const char of JSON.stringify(stable(value))){hash^=char.charCodeAt(0);hash=Math.imul(hash,16777619);}return (hash>>>0).toString(16);}
+  // The inputs can be large and rarely change between two checks. They are written out once for the receipt and the
+  // ticket together, and hashed again only when that text differs from the page's last one.
+  const inputDigests=new Map();
+  function inputDigest(page,text){
+    const known=inputDigests.get(page);if(known?.text===text)return known.digest;
+    const digest=fingerprint(text);inputDigests.set(page,{text,digest});return digest;
+  }
   function inspect(page,context={}){
     const checks=[];
     const session=context.session||{};
@@ -32,8 +39,9 @@
     const failed=checks.filter(row=>row.status!=='pass');
     const primary=failed.find(row=>row.state==='blocked')||failed.find(row=>row.state==='preparing')||failed[0];
     const state=primary?.state||'ready';
-    const receipt={version:VERSION,page,workspaceId:session.workspaceId||'',fingerprint:fingerprint([VERSION,page,session.workspaceId,context.inputs||{},checks.map(row=>[row.id,row.status])]),state,label:LABELS[state],message:primary?.message||'Current inputs checked. Existing approvals and send controls still apply.',target:primary?.target||null,checks,checkedAt:new Date().toISOString()};
-    reportKeys.set(receipt,JSON.stringify(stable([VERSION,page,session,context.inputs||{},checks])));
+    const inputs=JSON.stringify(stable(context.inputs||{}));
+    const receipt={version:VERSION,page,workspaceId:session.workspaceId||'',fingerprint:fingerprint([VERSION,page,session.workspaceId,inputDigest(page,inputs),checks.map(row=>[row.id,row.status])]),state,label:LABELS[state],message:primary?.message||'Current inputs checked. Existing approvals and send controls still apply.',target:primary?.target||null,checks,checkedAt:new Date().toISOString()};
+    reportKeys.set(receipt,JSON.stringify(stable([VERSION,page,session,checks]))+inputs);
     return receipt;
   }
   function allowed(report,action){return Boolean(report)&&Boolean(ACTIONS[report.page]?.includes(action))&&!report.checks.some(row=>row.status!=='pass'&&(row.actions?.includes('*')||row.actions?.includes(action)));}
