@@ -15,6 +15,11 @@ test('a line "Title: Name — address" is a person with a title and an address',
 test('a department mailbox or another person\'s address makes no person',()=>{
  assert.deepEqual(people(['- Dispatch Center: Santa Fe Control — dispatch@radio.example.gov','- Network Operations Manager: Christopher Perry — lucas.sandoval@radio.example.gov','- Contact: Enterprise Support Desk — support@radio.example.gov']),[]);
 });
+test('a heading with name and title, and a title standing over a bare name, are people; a site footer is not',()=>{
+ assert.deepEqual(people(['## [Haley Nicholson, Statewide Interoperability Coordinator](https://radio.example.gov/contacts/h)\nLocation\n215 E 7th St\nEmail Address\n[nicholson@radio.example.gov](mailto:nicholson@radio.example.gov)','### Communications Director\nFrank Codyson\n[419-555-0150](tel:4195550150)\n[fcodyson@radio.example.gov](mailto:fcodyson@radio.example.gov)','#### Quick Links\n#### Directory','## Site Footer\n### Share & Connect']).map(([n,t])=>[n,t]).sort(),
+  [['Frank Codyson','Communications Director'],['Haley Nicholson','Statewide Interoperability Coordinator']]);
+ assert.deepEqual(people(['### Communications Director\nRadio Operations\n[noc@radio.example.gov](mailto:noc@radio.example.gov)']),[]);
+});
 for(const [company,publicBody] of [['Forge County',true],['Forge Industries AB',false]])for(const scout of [false,true])test(`${company}${scout?', Scout first':''}: the page that proved the fit is ${publicBody?'read first':'left in the usual order'}`,async t=>{
  const f=await buyerJobsFixture(t);if(scout)Object.assign(f.env,{SCOUT_DISCOVERY_MODE:'scout_first',SCOUT_DISCOVERY_WORKSPACE:workspaceId,SCOUT_DISCOVERY_V2:'on'});
  const proof='https://forge.example/programs/radio',candidate={...structuredClone(f.candidate),company,crmId:'crm-1',market:'United States',people:[],evidence:[{url:proof,excerpt:'Statewide radio network',sourceRead:true},{url:'https://news.example/story',sourceRead:true}]};

@@ -2266,6 +2266,8 @@
   const INVITATION_TO_MEET=/^(?:meet|mød|møt|möt|treffen sie|lernen sie|ontmoet|maak kennis|tapaa|poznaj|rencontrez|iepazīsti(?:es|eties)?|tutvu|susipažink(?:ite)?|hej|(?:skriv|ring|mail) till?|(?:write|speak|talk) to)\s/iu;
   function isNonPersonBuyerHeading(value){
     if(INVITATION_TO_MEET.test(clean(value)))return true;
+    // The footer of an American public site ("Quick Links / Directory", "Site Footer / Share & Connect", 25 Dec 2026).
+    if(/^(?:quick|useful|related|helpful|site|page|main|footer|social|share|popular|stay)\s+(?:links?|footer|header|menu|navigation|map|media|connected|resources?|topics?|contents?|&\s.*|and\s.*)$/i.test(clean(value)))return true;
     // German section headings were saved as people on 22 Dec 2026 ("Ihre Ansprechpartner", "Unser Leistungsportfolio",
     // "Individuelle Planung", "Beruflicher Werdegang", "Seitz Stahlbau Gmbh"): a heading that opens with a possessive,
     // names a company form, or contains a German page-section noun is not a person.
@@ -4878,15 +4880,38 @@
   // programme page of a US state agency, read 25 Dec 2026: both managers SAF Tehnika sells to stood there and neither was
   // read). Only a line whose address carries the person's own surname counts; it becomes an ordinary card.
   const TITLE_NAME_ADDRESS=/^[ \t]*(?:[-*•+][ \t]+)?(?:\*\*|__)?(\p{L}[^\n\d@:|\[\]*]{3,79}?)(?:\*\*|__)?[ \t]*:[ \t]*(?:\*\*|__)?[ \t]*(\p{Lu}[^\n\d@:|\[\],*]{3,59}?)(?:\*\*|__)?[ \t]*(?:[–—,|-]|\()[ \t]*(?:\[[^\]\n]*\]\(mailto:)?([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})(?:\?[^)\s]*)?\)?[ \t]*$/iu;
+  // Two more shapes of the same kind of page, read on 25 Dec 2026: a heading that holds name and title ("## [Full Name,
+  // Statewide Interoperability Coordinator](link)", address and numbers beneath) and a title as the heading over a bare
+  // name ("### Communications Director / Full Name / number / address"). The person's own address must stand beneath too.
   function titleNameAddressLines(value){
     const text=String(value||'');if(!text.includes('@'))return text;
     const letters=word=>clean(word).normalize('NFKD').replace(/[^a-z]/gi,'').toLowerCase();
-    return text.split(/\r?\n/).map(line=>{
-      const [,title,name,email]=line.match(TITLE_NAME_ADDRESS)||[];
-      if(!email||!hasFullBuyerName(clean(name))||isNonPersonBuyerHeading(clean(name))||SECTION_HEADING_WORD.test(clean(name)))return line;
-      const surname=letters(clean(name).split(' ').pop());
-      return surname.length>2&&letters(email.split('@')[0]).includes(surname)?'\n### '+clean(name)+'\n\n'+clean(title)+'\n\n'+email+'\n':line;
-    }).join('\n');
+    const named=name=>hasFullBuyerName(name)&&!/[\d@:|\[\]]/.test(name)&&!isNonPersonBuyerHeading(name)&&!SECTION_HEADING_WORD.test(name)&&!namedStaffRole(name);
+    const owns=(name,address)=>{const surname=letters(name.split(' ').pop());return surname.length>2&&letters(String(address).split('@')[0]).includes(surname);};
+    const lines=text.split(/\r?\n/),heading=/^\s*#{1,6}\s+(.+?)\s*$/;
+    const addressBeneath=(from,name,reach)=>{
+      for(let at=from,seen=0;at<lines.length&&seen<reach;at++){
+        if(!lines[at].trim())continue;if(heading.test(lines[at]))return -1;seen++;
+        const address=lines[at].match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0];if(address)return owns(name,address)?at:-1;
+      }
+      return -1;
+    };
+    let changed=false;
+    for(let at=0;at<lines.length;at++){
+      const [,title,name,email]=lines[at].match(TITLE_NAME_ADDRESS)||[];
+      if(email){if(named(clean(name))&&owns(clean(name),email)){lines[at]='\n### '+clean(name)+'\n\n'+clean(title)+'\n\n'+email+'\n';changed=true;}continue;}
+      const label=lines[at].match(heading)?.[1];if(!label)continue;
+      const plain=clean(label.replace(/^\[([^\]]+)\]\([^)]*\)$/,'$1').replace(/\*\*/g,'')),comma=plain.indexOf(',');
+      if(comma>0){
+        const person=clean(plain.slice(0,comma)),role=clean(plain.slice(comma+1));
+        if(role.length>=4&&role.length<=100&&staffRoleLabel(role)&&named(person)){const own=addressBeneath(at+1,person,9);if(own>0){lines[at]='### '+person+'\n\n'+role+'\n\n'+lines[own]+'\n';lines[own]='';changed=true;}}
+        continue;
+      }
+      let next=at+1;while(next<lines.length&&!lines[next].trim())next++;
+      const person=clean(String(lines[next]||'').replace(/\*\*/g,''));
+      if(plain.length<=80&&staffRoleLabel(plain)&&person.length<=60&&!heading.test(lines[next]||'')&&named(person)&&addressBeneath(next+1,person,3)>0){lines[at]='### '+person;lines[next]='\n'+plain+'\n';changed=true;at=next;}
+    }
+    return changed?lines.join('\n'):text;
   }
   // Names under a heading that says these are customers' words ("Hvad siger vores kunder om os?") are not staff. One Danish
   // contact page printed its quotes apart from the names, and two customers' sales managers were read as its own (25 Dec
