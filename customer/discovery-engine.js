@@ -2664,9 +2664,7 @@
     ];
     return {target:30,roles,expandedRoles:expanded,opportunityTerms:terms,dossierFormulas,queries:[...new Set(queries)].slice(0,30),followUp:'Find current professionals at '+company+' ('+domain+') relevant to this specific opportunity: '+clean(candidate.buyerFit?.purchase||candidate.buyerFit?.reason||candidate.fitDescription||'current commercial opportunity')+'. Prioritize: '+roles.join('; ')+'. Opportunity/location terms: '+(terms.join('; ')||'none identified')+'. Search official company/project pages, news, procurement documents, associations, interviews and publicly indexed professional profiles. Return full names, current titles, source URLs and evidence of current employment. Include local-language title variants. Exclude former staff and unrelated departments.'};
   }
-  const PURCHASING_TITLE=/einkauf|einkäufer|beschaffung|materialwirtschaft|purchas|procure|(?<!\p{L})buyer(?!\p{L})|sourcing|indkøb|innkjøp|inköp/iu;
   const PRODUCTION_TITLE=/produktion|production|produksjon|fertigung|værk|verkst|werk|fabrik|(?<!\p{L})drifts|operations|(?<!\p{L})plant(?!\p{L})/iu;
-  const namesPurchasing=person=>PURCHASING_TITLE.test(clean(person?.title))||LOCAL_TITLE_PATTERNS.buying.test(clean(person?.title));
   const namesProduction=person=>PRODUCTION_TITLE.test(clean(person?.title))||LOCAL_TITLE_PATTERNS.operations.test(clean(person?.title));
   // One plain question for a company where nobody in purchasing or production is known yet. The planned questions ask
   // LinkedIn only; on 24 Dec 2026 a plain one found such a person at 3 of 28 Danish firms on other public pages
