@@ -1,20 +1,37 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{JSDOM}=require('jsdom');
 const tick=()=>new Promise(r=>setImmediate(r));
-function fixture({mode='customer',channel='email',save=async()=>true,disabled=false,confirm=false}={}){
+function fixture({mode='customer',channel='email',save=async()=>true,disabled=false,confirm=false,checkWait=8000}={}){
  const dom=new JSDOM('<section id="mw-writing-assistant" class="mw-writing-assistant"></section><section class="mw-message-footer"><p id="mw-flow-readiness-text">Complete sender details first.</p><button id="mw-add-flow">Continue to Delivery</button></section>',{url:'https://example.test',runScripts:'outside-only',pretendToBeVisual:true}),w=dom.window,d=w.document;
  for(const name of ['rich-text','rich-text-editor','writing-assistant','writing-assistant-ui'])w.eval(fs.readFileSync(path.join(__dirname,'..',name+'.js'),'utf8'));
- let ui,scope='workspace:alice',calls=0,sent=0,upstream=null,contextRevision=1,available=true,savedCopy=null;const originals={alice:{subject:'Hello',message:'Hi Alice'},bob:{subject:'Hello Bob',message:'Hi Bob'}};
+ let ui,scope='workspace:alice',calls=0,sent=0,upstream=null,contextRevision=1,available=true,recipient=true,savedCopy=null;const originals={alice:{subject:'Hello',message:'Hi Alice'},bob:{subject:'Hello Bob',message:'Hi Bob'}};
  const c=w.LeadIntelWritingAssistant.createWritingAssistant({workbench:true,sessionStore:null,capture:()=>({scope,fingerprint:scope,usable:true,referenceRevision:1,context:{writingContext:mode,channel,currentDraft:upstream||(scope.endsWith('alice')?originals.alice:originals.bob)}}),onChange:()=>ui?.render(),request:async p=>({reply:'Improved',draft:{subject:'Revised',message:'A useful improvement'},provenance:{referenceRevision:1}})});c.syncContext();
  const persist=async draft=>{calls++;return save(structuredClone(draft));};
- ui=w.LeadIntelWritingAssistantUI.mountWritingAssistant(d,c,{writingContext:()=>mode,channel:()=>channel,assistantContext:()=>({trigger:{revision:contextRevision},currentDraft:upstream}),usable:()=>available,useDraft:persist,saveDraft:persist,isDraftSaved:draft=>JSON.stringify(draft)===savedCopy,confirmReplace:async()=>confirm});
+ ui=w.LeadIntelWritingAssistantUI.mountWritingAssistant(d,c,{checkWait,recipientReady:()=>recipient,writingContext:()=>mode,channel:()=>channel,assistantContext:()=>({trigger:{revision:contextRevision},currentDraft:upstream}),usable:()=>available,useDraft:persist,saveDraft:persist,isDraftSaved:draft=>JSON.stringify(draft)===savedCopy,confirmReplace:async()=>confirm});
  const target=d.getElementById('mw-add-flow');target.disabled=disabled;target.onclick=()=>sent++;ui.open();
- return {w,d,c,ui,target,calls:()=>calls,sent:()=>sent,scope(value){scope=value;c.syncContext()},upstream(value){upstream=value;c.syncContext()},markSaved(){savedCopy=JSON.stringify(c.state().working);ui.render()},reviseContext(){contextRevision++;ui.render()},unavailable(){available=false;ui.render()},button:()=>d.querySelector('[data-wa-continue]'),close(){ui.destroy();c.destroy();w.close()}};
+ return {w,d,c,ui,target,calls:()=>calls,sent:()=>sent,scope(value){scope=value;c.syncContext()},upstream(value){upstream=value;c.syncContext()},markSaved(){savedCopy=JSON.stringify(c.state().working);ui.render()},reviseContext(){contextRevision++;ui.render()},unavailable(){available=false;ui.render()},available(){available=true},recipient(value){recipient=value},button:()=>d.querySelector('[data-wa-continue]'),close(){ui.destroy();c.destroy();w.close()}};
 }
 test('continue skips a confirmed exact save but persists a subsequently changed copy',async()=>{
  const f=fixture();try{f.markSaved();f.button().click();await tick();assert.equal(f.calls(),0);assert.equal(f.d.querySelector('dialog.wa-dialog').open,false);assert.equal(f.d.activeElement,f.target);f.ui.open();f.c.setDraft({subject:'New',message:'New working content'});f.button().click();await tick();assert.equal(f.calls(),1);assert.equal(f.d.querySelector('dialog.wa-dialog').open,false);}finally{f.close()}
 });
 test('continue remains clickable and explains an empty draft or unavailable save without losing text',async()=>{
  const f=fixture();try{f.c.setDraft({subject:'',message:''});assert.equal(f.button().disabled,false);f.button().click();assert.match(f.d.querySelector('[data-wa-work-status]').textContent,/write|reload|empty/i);f.c.setDraft({subject:'Keep',message:'Keep my copy'});f.unavailable();assert.equal(f.button().disabled,false);f.button().click();assert.match(f.d.querySelector('[data-wa-work-status]').textContent,/pending|finish|unable/i);assert.equal(f.calls(),0);assert.equal(f.d.querySelector('dialog.wa-dialog').open,true);assert.equal(f.c.state().working.message,'Keep my copy');}finally{f.close()}
+});
+test('continue clicked while a message check runs waits for it, saves once and closes',async()=>{
+ const f=fixture();try{f.c.setDraft({subject:'Keep',message:'Keep my copy'});f.unavailable();f.button().click();f.button().click();
+ assert.match(f.d.querySelector('[data-wa-work-status]').textContent,/then continuing/);assert.equal(f.button().disabled,true);assert.equal(f.calls(),0);
+ f.available();await new Promise(r=>setTimeout(r,250));
+ assert.equal(f.calls(),1);assert.equal(f.d.querySelector('dialog.wa-dialog').open,false);assert.equal(f.sent(),0);}finally{f.close()}
+});
+test('continue waits for the recipient to be confirmed again, and names that reason when it is not',async()=>{
+ const f=fixture({checkWait:150});try{f.c.setDraft({subject:'Keep',message:'Keep my copy'});f.recipient(false);f.button().click();await new Promise(r=>setTimeout(r,350));
+ assert.match(f.d.querySelector('[data-wa-work-status]').textContent,/Confirm this exact recipient in Buyers/);assert.equal(f.calls(),0);
+ f.button().click();f.recipient(true);await new Promise(r=>setTimeout(r,250));assert.equal(f.calls(),1);assert.equal(f.d.querySelector('dialog.wa-dialog').open,false);
+ f.ui.open();f.markSaved();f.recipient(false);f.button().click();await tick();assert.equal(f.calls(),1);assert.equal(f.d.querySelector('dialog.wa-dialog').open,false);}finally{f.close()}
+});
+test('a check that outlasts the wait keeps the copy and says why, and another recipient is never saved',async()=>{
+ const f=fixture({checkWait:150});try{f.c.setDraft({subject:'Keep',message:'Keep my copy'});f.unavailable();f.button().click();await new Promise(r=>setTimeout(r,350));
+ assert.match(f.d.querySelector('[data-wa-work-status]').textContent,/Finish pending message checks/);assert.equal(f.button().disabled,false);assert.equal(f.c.state().working.message,'Keep my copy');
+ f.button().click();f.scope('workspace:bob');f.available();await new Promise(r=>setTimeout(r,250));assert.equal(f.calls(),0);assert.equal(f.d.querySelector('dialog.wa-dialog').open,true);}finally{f.close()}
 });
 test('reload script confirms replacing edits and loads the latest main message with undo recovery',async()=>{
  for(const confirm of [false,true]){const f=fixture({confirm});try{f.c.setDraft({subject:'Private',message:'Valuable edits'});f.upstream({subject:'New main subject',message:'Latest main message'});f.d.querySelector('[data-wa-load]').click();await tick();assert.equal(f.c.state().working.message,confirm?'Latest main message':'Valuable edits');if(confirm){f.d.querySelector('[data-wa-undo]').click();assert.equal(f.c.state().working.message,'Valuable edits');}assert.equal(f.calls(),0);}finally{f.close()}}
