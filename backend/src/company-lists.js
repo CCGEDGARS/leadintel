@@ -1,4 +1,5 @@
 import {indexCheck} from './scout-index-check.js';
+import {linkedinProbe} from './buyer-source-search.js';
 import {braveProbe,purgeSecondIndex} from './brave-request.js';
 import {scoutScope,scoutBillingHold,settlePendingReasoning} from './scout-discovery.js';
 import {scoutRouteProgress} from './scout-observations.js';
@@ -365,6 +366,13 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    const body=await request.json().catch(()=>({}));
    await allowFullResearch(env,workspaceId);
    return respond(await braveProbe(env,workspaceId,{queries:body.queries,market:body.market}));
+  }
+  if(u.searchParams.has('linkedin_probe')){
+   // The same LinkedIn profile searches with and without Firecrawl. Owner only; each query is one or two paid requests.
+   if(request.method!=='POST'||user.role!=='owner')throw fail('Workspace owner access required.',403);
+   const body=await request.json().catch(()=>({}));
+   await allowFullResearch(env,workspaceId);
+   return respond(await linkedinProbe(env,workspaceId,{queries:body.queries,without:body.without}));
   }
   if(request.method==='GET'){
    if(u.searchParams.has('options'))return respond({options:await companyListOptions(env,workspaceId)});
