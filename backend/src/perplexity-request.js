@@ -11,6 +11,8 @@ import {creditFailure,recordProviderCredit} from './provider-credit-health.js';
 export const PERPLEXITY_RECEIPT_EVENT='service.perplexity_search';
 export const PERPLEXITY_SEARCH_PRICE_USD_MICROS=5000;
 export const PERPLEXITY_MAX_RESULTS=20;
+// `search_type: "people"` searches professional profiles at the same price and may return 50 (page read 25 Dec 2026).
+export const PERPLEXITY_MAX_PEOPLE=50;
 // One request may carry up to five queries; it is billed once and spends one rate-limit unit per query, and
 // `max_results` covers all of them together (API reference and rate-limit page, read 26 Nov 2026).
 export const PERPLEXITY_MAX_QUERIES=5;
@@ -38,17 +40,17 @@ function retryWaitMs(response){
   return Math.max(0,Math.min(RETRY_WAIT_MAX_MS,ms));
 }
 const pause=(ms,signal)=>new Promise((resolve,reject)=>{const timer=setTimeout(resolve,ms);signal.addEventListener('abort',()=>{clearTimeout(timer);reject(signal.reason);},{once:true});});
-export async function requestPerplexitySearch(env,workspaceId,{credential,query,maxResults=10,country,domains,signal,fetchImpl=fetch,purpose='interactive_research',sleep=pause,requireReceipt}={}){
+export async function requestPerplexitySearch(env,workspaceId,{credential,query,maxResults=10,country,searchType,domains,signal,fetchImpl=fetch,purpose='interactive_research',sleep=pause,requireReceipt}={}){
   // A single query is sent as a string, as before; a list is sent as up to five non-blank queries.
   const queries=(Array.isArray(query)?query:[query]).map(value=>String(value??'').trim()).filter(Boolean).slice(0,PERPLEXITY_MAX_QUERIES);
   if(!workspaceId||!credential?.apiKey||!queries.length)throw Error('A workspace Perplexity connection is required');
-  const payload={query:Array.isArray(query)?queries:String(query),max_results:Math.max(1,Math.min(PERPLEXITY_MAX_RESULTS,Math.floor(Number(maxResults)||10)))};
+  const payload={query:Array.isArray(query)?queries:String(query),max_results:Math.max(1,Math.min(searchType==='people'?PERPLEXITY_MAX_PEOPLE:PERPLEXITY_MAX_RESULTS,Math.floor(Number(maxResults)||10))),...(searchType==='people'?{search_type:'people'}:{})};
   // A country bias (ISO 3166-1 alpha-2) leans results to one country; it is not a strict filter (API reference, 26 Nov 2026).
   const iso=String(country||'').trim().toUpperCase();if(/^[A-Z]{2}$/.test(iso))payload.country=iso;
   // Results from these websites only, at most 20 (API reference, read 25 Dec 2026).
   if(domains?.length)payload.search_domain_filter=domains.slice(0,20);
   const requestSignal=signal||AbortSignal.timeout(20000);requestSignal.throwIfAborted();
-  const fingerprint=await sha256(JSON.stringify([workspaceId,'search',payload.max_results,payload.query,...(payload.search_domain_filter?[payload.search_domain_filter]:[])]));
+  const fingerprint=await sha256(JSON.stringify([workspaceId,payload.search_type||'search',payload.max_results,payload.query,...(payload.search_domain_filter?[payload.search_domain_filter]:[])]));
   for(let attempt=1;;attempt++){
     const started=Date.now(),at=new Date(started).toISOString(),minute=Math.floor(started/60000),prune=lastPruned.get(workspaceId)!==minute;
     if(prune){if(lastPruned.size>=1000)lastPruned.clear();lastPruned.set(workspaceId,minute);}
