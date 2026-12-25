@@ -4,7 +4,7 @@ import app from '../src/app.js';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {readCompanyList,runCompanyListJobs} from '../src/company-lists.js';
-import {companyWords,recordMarketMap,retryCandidates} from '../src/company-market-map.js';
+import {companyWords,listedNameCheck,recordMarketMap,retryCandidates} from '../src/company-market-map.js';
 import {searchForm} from '../src/search-places.js';
 import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 
@@ -89,6 +89,20 @@ for(const [trade,kept,good,bad] of [
  await recordMarketMap(f.env,workspaceId,'b',criteria,{seen:[],reviews:[],results:kept.map((company,i)=>({domain:`kept${i}.dk`,company,score:84,checkedAt:'2026-12-23T12:00:00Z'}))});
  const next=(await retryCandidates(f.env,workspaceId,criteria,{limit:50,now:'2026-12-22T00:00:00.000Z'})).map(u=>new URL(u).hostname).sort();
  assert.deepEqual(next,['named.dk',good,'unread.dk'].sort());
+});
+test('a refused site without a company name has its try when a page that lists companies printed that name',async t=>{
+ const {f}=await lists(t,()=>({})),criteria={markets:['Germany'],profiles:[{id:'icp-core'}]};
+ const firms=['zueblin.de','max-boegl.de','koester-bau.de','porr-group.com'],others=['statista.com','leadiq.com','bauindustrie.de','bau.bi'];
+ await recordMarketMap(f.env,workspaceId,'a',criteria,{seen:[],results:[],reviews:[...others,...firms].map(d=>({url:`https://${d}/`,company:'',status:'needs_evidence',check:'company_or_website_missing',at:'2026-12-23T10:00:00Z'}))});
+ await recordMarketMap(f.env,workspaceId,'b',criteria,{seen:[],reviews:[],results:['Alpha Metallbau','Beta Metallbau','Gamma Metallbau'].map((company,i)=>({domain:`kept${i}.de`,company,score:84,checkedAt:'2026-12-23T12:00:00Z'}))});
+ const now='2026-12-22T00:00:00.000Z',hosts=async options=>(await retryCandidates(f.env,workspaceId,criteria,{limit:50,now,...options})).map(u=>new URL(u).hostname).sort();
+ assert.deepEqual(await hosts(),[],'without the printed names none is worth it');
+ assert.deepEqual(await hosts({listedNames:['zueblin','maxboegl','koester','porrdeutschland','bau']}),[...firms].sort());
+});
+test('an address is made of a printed name only from its start, whatever country or filler either side carries',()=>{
+ const is=listedNameCheck(['bauer','norrbygsweden','abc','lawfirmholt'],'sweden');
+ for(const site of ['bauer-netz.de','norrbyg.se','www.norrbyg-group.com','lawfirmholt.co.uk','lawfirm-holt.com'])assert.ok(is(site),site);
+ for(const site of ['bauernhof.de','netz-bauer.de','abc.se','group.com','sweden.se','holt.com'])assert.ok(!is(site),site);
 });
 test('the words come from three or more kept names, never the country or a filler',()=>{
  assert.deepEqual(companyWords(['Bravida Danmark','NCC Danmark','MT Danmark','A Group','B Group','C Group','Holm Smedie','Lind Smedie'],'denmark'),[]);

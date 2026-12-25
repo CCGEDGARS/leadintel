@@ -20,8 +20,8 @@ import {scoutPublisher} from './scout-primary.js';
 import {isSizeListSearch} from './list-size-searches.js';
 import {searchForm} from './search-places.js';
 import {strategyMarketsLeftOut} from './list-country.js';
-import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,gradedAgain,retryCandidates,restingRefusals,unmetDomains,keptDomains,keptRegisters,recordMarketMap} from './company-market-map.js';
-import {contractWinnerSites,CONTRACT_WINNERS} from './public-contract-winners.js';
+import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,gradedAgain,retryCandidates,restingRefusals,metDomains,keptDomains,keptRegisters,recordMarketMap} from './company-market-map.js';
+import {contractWinnerSites,winnersInOrder,CONTRACT_WINNERS} from './public-contract-winners.js';
 import {lookupCompanyFacts} from './company-registry.js';
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {governmentSources} from './government-sources.js';
@@ -144,7 +144,7 @@ async function access(request,env,workspaceId){const token=cookieValue(request,'
 export async function priorListKnowledge(env,workspaceId,criteria){
  const markets=new Set((criteria.markets||[]).map(m=>String(m).toLowerCase()));
  const rows=await sql(env,'SELECT input_json,state_json FROM company_lists WHERE workspace_id=? ORDER BY updated_at DESC LIMIT 20',workspaceId).all();
- const candidates=[],snapshotSeeds=[],seen=new Set(),exhausted=new Set(),known=new Set(),searches=new Map(),asked=new Map(),lastYield=new Map();
+ const candidates=[],snapshotSeeds=[],seen=new Set(),exhausted=new Set(),known=new Set(),listed=new Set(),searches=new Map(),asked=new Map(),lastYield=new Map();
  // Searches the application writes itself; the planner learns nothing from them.
  const planned=query=>isSizeListSearch(query)||/^"[^"]+"/.test(query);
  const profileIds=list=>new Set((list.profiles||[]).map(p=>p?.id).filter(Boolean)),wanted=profileIds(criteria);
@@ -167,6 +167,8 @@ export async function priorListKnowledge(env,workspaceId,criteria){
   // A fruitless list page is remembered by its exact URL and only for lists in a shared market:
   // a directory with nothing for one market can list companies for another (audit 13 Dec 2026).
   for(const review of st.reviews||[])if(review.check==='listed_companies'&&/; 0 of the /.test(review.reason||'')){const key=sourceKey(review.url);if(key)exhausted.add(key);}
+  // The companies its list pages printed: a refused address made of such a name is worth a second try (retryCandidates).
+  for(const name of Array.isArray(st.listedNames)?st.listedNames:[])if(listed.size<4000)listed.add(String(name));
   // Never pay twice (owner goal, 23 Dec 2026): Denmark run 5 read and graded 24 companies again that earlier lists
   // already held, and returned 6 new ones for $2.33. A company an earlier list of this workspace kept for the same
   // market and at least one of the same profiles is already the user's: the new list leaves it out without reading
@@ -212,10 +214,10 @@ export async function priorListKnowledge(env,workspaceId,criteria){
   }
  }
  const ran=[...searches.values()],gave=ran.filter(r=>r.kept>0).sort((a,b)=>b.kept-a.kept).slice(0,8).map(r=>({query:r.query,companies:r.kept})),none=ran.filter(r=>!r.kept&&r.empty>0).slice(0,12).map(r=>r.query);
- return {candidates:[...candidates,...snapshotSeeds].filter(c=>!known.has(M.domain(c.url))).slice(0,30),exhaustedListPages:[...exhausted].slice(0,200),knownDomains:[...known],askedQueries:[...asked.values()],drySearches:[...lastYield.values()].filter(y=>!y.unseen).map(y=>y.query).slice(0,120),...(gave.length||none.length?{searchMemory:{gave,none}}:{})};
+ return {candidates:[...candidates,...snapshotSeeds].filter(c=>!known.has(M.domain(c.url))).slice(0,30),exhaustedListPages:[...exhausted].slice(0,200),knownDomains:[...known],listedNames:[...listed],askedQueries:[...asked.values()],drySearches:[...lastYield.values()].filter(y=>!y.unseen).map(y=>y.query).slice(0,120),...(gave.length||none.length?{searchMemory:{gave,none}}:{})};
 }
 // A source must never stop a list: when the map does not answer, the list starts without it.
-const newWinners=async(env,workspaceId,sites)=>{try{return await unmetDomains(env,workspaceId,sites.filter(d=>scoutPublisher('https://'+d+'/')));}catch(error){console.warn('[contract-winners] not compared',clean(error?.message||error,200));return [];}};
+const newWinners=async(env,workspaceId,found,criteria)=>{try{const {sites,trades}=winnersInOrder(found,await metDomains(env,workspaceId,found.sites,criteria));return {sites:sites.filter(d=>scoutPublisher('https://'+d+'/')),trades};}catch(error){console.warn('[contract-winners] not compared',clean(error?.message||error,200));return {sites:[]};}};
 export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  if(!trusted?.taskId)await allowFullResearch(env,workspaceId);
  const options=trusted?.options||await companyListOptions(env,workspaceId);
@@ -258,14 +260,14 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  // Not for a task's list, and not for one asked to re-grade known companies.
  if(!trusted?.taskId&&!criteria.includeKnown){
   const taken=new Set([...reuse.candidates.map(c=>M.domain(c.url)),...reuse.knownDomains]);
-  const again=(await retryCandidates(env,workspaceId,criteria,{limit:Math.min(120,Math.max(20,(Number(criteria.count)||30)*4)),ownSite:scoutPublisher})).filter(url=>!taken.has(M.domain(url)));
+  const again=(await retryCandidates(env,workspaceId,criteria,{limit:Math.min(120,Math.max(20,(Number(criteria.count)||30)*4)),ownSite:scoutPublisher,listedNames:reuse.listedNames})).filter(url=>!taken.has(M.domain(url)));
   // Companies whose proof already stands and only the score was short come before everything else.
   const proven=(await gradedAgain(env,workspaceId,criteria,{limit:Math.min(90,Math.max(20,(Number(criteria.count)||30)*2)),ownSite:scoutPublisher})).filter(url=>!taken.has(M.domain(url)));
   if(again.length){reuse.candidates=[...again.map(url=>({url,secondTry:true})),...reuse.candidates];reuse.secondTries=again.length;}
   // Winners of public contracts in the chosen industries that no list here has met (public-contract-winners.js). They
   // are read before the second tries; those left over are offered to the next list.
   const winners=await contracts,held=new Set([...taken,...reuse.candidates.map(c=>M.domain(c.url)),...proven.map(url=>M.domain(url))]);
-  const fresh=winners?.sites.length?await newWinners(env,workspaceId,winners.sites.filter(d=>!held.has(d))):[];
+  const fresh=winners?.sites.length?(await newWinners(env,workspaceId,winners,criteria)).sites.filter(d=>!held.has(d)):[];
   const winnersRead=fresh.slice(0,Math.min(40,Math.max(10,Number(criteria.count)||30)));
   if(winners?.sites.length)reuse.contractWinners={source:'public_contracts',query:CONTRACT_WINNERS,found:winners.sites.length,unseen:fresh.length,kept:0};
   if(winnersRead.length)reuse.candidates=[...winnersRead.map(d=>({url:'https://'+d+'/',via:0,noList:true})),...reuse.candidates];
@@ -347,7 +349,10 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    if(u.searchParams.has('contract_winners')){
     if(user.role!=='owner')throw fail('Only the workspace owner can check this source.',403);
     const found=await contractWinnerSites({markets:[clean(u.searchParams.get('contract_winners'),90)],target:{industries:clean(u.searchParams.get('industries'),300).split(',').filter(code=>/^\d{2}$/.test(code))}});
-    return respond({contractWinners:{status:found.status,...(found.problem?{problem:found.problem}:{}),found:found.sites.length,unseen:await newWinners(env,workspaceId,found.sites)}});
+    // Counted for the profiles of the newest list, as the next list would be.
+    const last=await sql(env,'SELECT input_json FROM company_lists WHERE workspace_id=? ORDER BY updated_at DESC LIMIT 1',workspaceId).first();
+    const {sites,trades}=await newWinners(env,workspaceId,found,last?parse(last.input_json):{});
+    return respond({contractWinners:{status:found.status,...(found.problem?{problem:found.problem}:{}),found:found.sites.length,unseen:sites,...(trades?{trades}:{})}});
    }
    if(u.searchParams.has('search_snapshot')){const fingerprint=u.searchParams.get('search_snapshot');if(!/^[a-f0-9]{64}$/.test(fingerprint))throw fail('Invalid saved-list reference.',400);return respond({list:await readCompanyList(env,workspaceId,'search_'+await sha256(workspaceId+'\0'+fingerprint))});}
    // Which kept companies have a dated buying event, freshest first. Free: saved signals and public contract awards.

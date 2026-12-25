@@ -41,7 +41,8 @@ function tradeOf(subject,trades){
 // work); one with winners from several countries, since it does not say which site is whose; the buyer's own site.
 // Without a website the winner's e-mail address names it, when the address carries the company's name: that leaves out
 // mail providers in every country without a list of them.
-export function winnerSites(notices,{alpha3,trades}){
+export const winnerSites=(notices,scope)=>inTurns(winnerGroups(notices,scope));
+function winnerGroups(notices,{alpha3,trades}){
  const groups=new Map([...trades,WHOLE,REST].map(trade=>[trade,new Set()]));
  for(const n of notices||[]){
   const subject=flat(n?.['main-classification-proc'])[0]||'';
@@ -53,9 +54,34 @@ export function winnerSites(notices,{alpha3,trades}){
   if(!found.some(Boolean))found=flat(n['winner-email']).map(mail=>/^[^@\s]+@([^@\s]+\.[a-z]{2,})$/i.exec(mail)?.[1]).filter(Boolean).map(host).filter(site=>words.some(word=>site.split('.').slice(0,-1).join('').replace(/-/g,'').includes(word)));
   for(const site of found)if(site.includes('.')&&!buyers.has(site))groups.get(tradeOf(subject,trades)).add(site);
  }
- const rest=groups.get(REST),named=[...groups].filter(([trade])=>trade!==REST).map(([,sites])=>[...sites]),sites=new Set();
- for(let i=0;named.some(list=>i<list.length);i++)for(const list of named)if(i<list.length)sites.add(list[i]);
- return [...sites,...[...rest].filter(site=>!sites.has(site))];
+ return groups;
+}
+// Every trade in turn, and a trade whose winners became companies here before more often than one whose winners did
+// not. The first paid list with this source (Germany, 25 Dec 2026) read thirty winners and kept eight: builders, and
+// none of the makers and dealers of goods (drones, school equipment, printing) that the other chosen industries
+// brought in equal number. What a trade gave is read from the workspace's own market map, so it holds for any seller;
+// a trade nobody has read yet counts as an even chance, which leaves the plain order where nothing is known.
+const chance=({kept=0,read=0}={})=>(kept+1)/(read+2);
+function inTurns(groups,gave=new Map()){
+ const named=[...groups].filter(([trade])=>trade!==REST).map(([trade,sites])=>({sites:[...sites],at:0,taken:0,chance:chance(gave.get(trade))})),sites=new Set();
+ for(;;){
+  let next=null;
+  for(const group of named)if(group.at<group.sites.length&&(!next||group.chance/(group.taken+1)>next.chance/(next.taken+1)))next=group;
+  if(!next)break;
+  sites.add(next.sites[next.at++]);next.taken++;
+ }
+ return [...sites,...[...groups.get(REST)||[]].filter(site=>!sites.has(site))];
+}
+// The unread sites in that order, and what each trade gave so far. `met` holds the sites the workspace has met:
+// domain -> true (kept), false (read and refused for what it is) or null (met, but not judged).
+export function winnersInOrder({groups=[]},met){
+ const gave=new Map(),order=[];
+ for(const [trade,sites] of groups.flatMap(country=>[...country])){
+  const row=gave.get(trade)||{kept:0,read:0,unread:0};gave.set(trade,row);
+  for(const site of sites){const was=met.get(site);if(was===undefined)row.unread++;else if(was!==null){row.read++;if(was)row.kept++;}}
+ }
+ for(const country of groups)order.push(...inTurns(new Map([...country].map(([trade,sites])=>[trade,[...sites].filter(site=>!met.has(site))])),gave));
+ return {sites:[...new Set(order)],trades:Object.fromEntries([...gave].filter(([,row])=>row.read||row.unread))};
 }
 
 // TED's own limits are far above this use (700 requests a minute), yet the first live reads from the Worker lost one
@@ -77,7 +103,7 @@ export async function tedPage(body,{fetch,url,signal,pause}){
 export async function contractWinnerSites(criteria,{fetch=globalThis.fetch,now=Date.now(),timeoutMs=8000,url=TED_SEARCH,pause=ms=>new Promise(done=>setTimeout(done,ms))}={}){
  const trades=contractTrades(criteria?.target?.industries),countries=[...new Set((criteria?.markets||[]).slice(0,3).map(market=>TED_COUNTRY[countryDomain(market)]).filter(Boolean))];
  if(!trades.length||!countries.length)return {status:'not_run',sites:[]};
- const since=new Date(now-DAYS*DAY).toISOString().slice(0,10),signal=AbortSignal.timeout(timeoutMs),sites=[];let read=0,problem='';
+ const since=new Date(now-DAYS*DAY).toISOString().slice(0,10),signal=AbortSignal.timeout(timeoutMs),sites=[],groups=[];let read=0,problem='';
  for(const alpha3 of countries){
   const notices=[];
   for(let page=1;page<=PAGES;page++){
@@ -87,7 +113,7 @@ export async function contractWinnerSites(criteria,{fetch=globalThis.fetch,now=D
     if(payload.notices.length<PAGE)break;
    }catch(error){problem=clean(error?.message||error,240);console.warn('[contract-winners] TED page not read',problem);break;}
   }
-  sites.push(...winnerSites(notices,{alpha3,trades}));
+  const found=winnerGroups(notices,{alpha3,trades});groups.push(found);sites.push(...inTurns(found));
  }
- return {status:!problem?'checked':read?'partial':'unreachable',sites:[...new Set(sites)],...(problem?{problem}:{})};
+ return {status:!problem?'checked':read?'partial':'unreachable',sites:[...new Set(sites)],...(sites.length?{groups}:{}),...(problem?{problem}:{})};
 }
