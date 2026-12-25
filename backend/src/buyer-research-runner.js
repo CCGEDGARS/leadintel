@@ -463,7 +463,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    const reconciled=D.reconcileBuyerEvidence({...candidate,people:merged},{trustedAgentSources:true});candidate.buyerDiscovery=reconciled.buyerDiscovery;candidate.publicResearch=reconciled.publicResearch;
    reassessRoles(merged);
    const eligible=D.retainBuyerIdentities(reconciled.people,input.profile,candidate);
-   candidate.people=(directoryPass?rankScoutStaff(eligible,candidate,true):provingUnitFirst(eligible,candidate)).filter(person=>input.scope!=='selected_buyers'||input.personIds.includes(String(person.id))).slice(0,10);
+   candidate.people=provingUnitFirst(directoryPass?rankScoutStaff(eligible,candidate,true):eligible,candidate).filter(person=>input.scope!=='selected_buyers'||input.personIds.includes(String(person.id))).slice(0,10);
    candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),pool:reconciled.people.slice(0,30),opportunityRoles:input.roles};confirmNamed();
   };
   const addIdentities=people=>{
