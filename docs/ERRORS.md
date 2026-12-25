@@ -2,6 +2,14 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-25 · A buyer search stood still for a third of its time
+
+A full search took 13.5 minutes, and for about 4 of them no turn was at work (scheduler receipts and the times of the saved tasks). A search works in turns started by the minute trigger. A trigger that found the search busy left at once, so when the turn ended seconds later nothing started the next one until the following minute: five waits of 33 to 58 seconds. The long turns of 24 December had made each turn longer and left the waits in place.
+
+A trigger that comes while an earlier turn is at work now stays for up to 54 seconds and takes the search over when that turn ends (`backend/src/buyer-research-lanes.js`). It is a new invocation, so the turn has its own statement allowance. A search that is free when the trigger comes gets one turn from it, as before.
+
+Rule: before making steps faster or fewer, lay their times on one line and measure the gaps between them.
+
 ## 2026-12-25 · The saving on LinkedIn reads did not remember anything, and one director was listed twice
 
 The first full search after the change below read 54 LinkedIn profiles; 6 were needed. Three causes:

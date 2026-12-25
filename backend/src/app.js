@@ -4,7 +4,7 @@ import {handleCompanyListsRoute,runCompanyListJobs} from './company-lists.js';
 import {runMonitoringDeliveries,pollMonitoringReplies} from './monitoring-delivery.js';
 import {runCopilotResearchJobs} from './copilot-research-jobs.js';
 import {handleBuyerResearchRoute} from './buyer-research-routes.js';
-import {runBuyerResearchJobs,FULL_SLICE_MS} from './buyer-research-runner.js';
+import {runBuyerResearchJobs} from './buyer-research-runner.js';
 import {pruneSupersededBuyerTasks} from './buyer-task-retention.js';
 import {purgeCleanupArchive} from './workspace-health.js';
 import {runWebsiteContactJobs} from './website-contact-runner.js';
@@ -62,23 +62,13 @@ import {handleCompanyMaterialsRoute} from './company-materials.js';
 import {runCompanyMaterialJobs} from './company-materials-analysis.js';
 import {handleAccessRoute} from './access-invitations.js';
 import {observeScheduledTask} from './operational-observability.js';
+import {runBuyerResearchLanes} from './buyer-research-lanes.js';
 
 // A company list works 54 seconds of every minute: new operations for 44 seconds, ten to finish those in flight. The
 // minute trigger comes every 60 seconds, and in the live runs of 23 Nov 2026 no slice ended later than 3.6 seconds
 // after its window (scheduler receipts). A slice that is still at work when the next trigger comes keeps the list, and
 // that trigger does nothing for it.
 const COMPANY_LIST_MINUTE_WINDOW_MS=54000;
-// Find buyers jobs of every workspace share this minute. One lane works two jobs one after the other, so ten
-// jobs waited about five minutes between turns (measured 23 Dec 2026: 1.5 minutes of work in a 30-minute run).
-// Two lanes side by side double the turns in the same wall time. Each lane claims its own job under a lease and
-// reserves its statements from the shared invocation budget, so a lane that finds no room simply does nothing.
-const BUYER_RESEARCH_LANES=2;
-async function runBuyerResearchLanes(jobs,env,now){
-  const settled=await Promise.allSettled(Array.from({length:BUYER_RESEARCH_LANES},(_,lane)=>jobs.runBuyerResearchJobs(env,{now,fullWindowMs:FULL_SLICE_MS,...(lane?{recover:false}:{})})));
-  const failed=settled.find(lane=>lane.status==='rejected');
-  if(failed&&settled.every(lane=>lane.status==='rejected'))throw failed.reason;
-  return settled.flatMap(lane=>lane.status==='fulfilled'?lane.value||[]:[{status:'failed'}]);
-}
 const scheduledJobs={pruneSupersededBuyerTasks,purgeCleanupArchive,runBuyerPhoneFallbacks,runResearchTasks,runCompanyListJobs,runMonitoringDeliveries,pollMonitoringReplies,runCopilotResearchJobs,runBuyerResearchJobs,runWebsiteContactJobs,reconcileStorageObjects,runWritingReferenceJobs,runWorkspaceSkillJobs,runCompanyMaterialJobs,runLanguagePackJobs,runSavedFlows,runApprovedWorkflows,pollConversations,enrollConversationWorkflows,runConversationPlans,pollOutreachReplies,runOutreachAutomation,runDueMarketMonitoring,runDueSourceHealthChecks,runTestFollowups,runProductionWatch,runPageReaderChecks,runOwnPages,runFreshData,runBuyingEvents};
 
 export default {
