@@ -449,3 +449,13 @@ The first complete German answer of the contract check gave one event: a framewo
 Two names that both state a legal form now need one in common, and a name of up to four letters counts only with its form. "GmbH & Co. KG" still agrees with "KG". Companies with a register number are matched by the number as before.
 
 Rule: what is removed to compare two names must be compared by itself when the rest is short.
+
+## 2026-12-25 · A search that used saved pages taught later searches nothing
+
+The first live full search after the change that saves what each page gave ended well and saved no record. All 23 pages of the company were saved copies from earlier days, and the record skips saved copies. The test had used a freshly read page only.
+
+A second fault would have saved a wrong record: a person keeps the address of one page, while the company prints the same card on several. The contact page that lists everybody would have counted as a page that gave nobody.
+
+In an ordinary full search a saved copy now counts, and a page counts as giving a person when it prints the full name. A later company still takes one vote per employer, so searching the same company again adds nothing extra. Scout's own pass keeps its stricter rule.
+
+Rule: what a search saves is tested on a company searched for the second time as well, because that is what most live searches are.
