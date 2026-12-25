@@ -1725,7 +1725,7 @@
       const missingSize=projectChecks.some(check=>check.label==='Headcount'&&check.mandatory&&check.status==='unknown')||evaluateExclusions(item,profile.exclusions,profile.projectFactRules).unverified.some(rule=>headcountExclusion(rule)!==null);
       const operatingQuery=focus==='exclusions'&&missingSize?`site:${domain} (employees OR people OR headcount OR staff) (about OR company OR facts)`:`site:${domain} ${country} (locations OR contact OR operations OR products OR services OR about)`;
       if(item.verificationFocus!=='business-facts')checks.push({
-        id:`verify-${slug(domain)}`,domain,company:clean(item.company),sourceUrl:normalizeUrl(item.sourceUrl||""),market:clean(item.market),offer:"",kind:"verification",verificationFocus:focus,
+        id:`verify-${slug(domain)}`,domain,company:clean(item.company),sourceUrl:normalizeUrl(item.sourceUrl||""),...(item.listedBy?{listedBy:normalizeUrl(item.listedBy)}:{}),market:clean(item.market),offer:"",kind:"verification",verificationFocus:focus,
         query:focus==='signals'?`site:${domain} (${quotedSignals}) after:${new Date(Date.now()-365*86400000).toISOString().slice(0,10)} news ${clean(profile.exclusions).replace(/no specific exclusions/i,'').slice(0,300)}`:operatingQuery
       });
       const businessQuery=localBusinessQuery(item.company,item.market,missingRules);
@@ -1748,6 +1748,10 @@
 
   function officialLocalIdentity(source={},company='',domain=''){
     const name=companyMentionKey(company),url=normalizeUrl(source.url||source.metadata?.sourceURL);
+    // An organiser that prints a company next to its website has stated the pair, so the name need not equal the address
+    // ("Musterfunk Systems" at mfs-radio.example). It holds only for a usable page read on that same website.
+    const listedBy=normalizeUrl(source.listedBy||'');
+    if(listedBy&&name&&url&&companyIdentityDomain(url)===companyIdentityDomain(domain)&&companyIdentityDomain(listedBy)!==companyIdentityDomain(domain)&&clean(source.listedName)===cleanCompanyName(company)&&EvidencePolicy.usable(source))return true;
     if(!/\p{Script=Cyrillic}/u.test(name)||!url||companyIdentityDomain(url)!==companyIdentityDomain(domain)||!EvidencePolicy.usable(source))return false;
     const path=new URL(url).pathname;
     if(path!=='/'&&!/(?:about|company|contact|o-kompanii|%D0%BE-%D0%BA|компания|байланыс|biz-turaly)/i.test(path))return false;
@@ -1769,7 +1773,7 @@
     return null;
   }
   function companyEvidenceProvenance(item={}){
-    return {...(typeof item.sourceRead==='boolean'?{sourceRead:item.sourceRead}:{}),...(item.evidenceKind?{evidenceKind:clean(item.evidenceKind).slice(0,40)}:{}),...(Number.isFinite(Date.parse(item.extractedAt))?{extractedAt:clean(item.extractedAt)}:{})};
+    return {...(typeof item.sourceRead==='boolean'?{sourceRead:item.sourceRead}:{}),...(item.evidenceKind?{evidenceKind:clean(item.evidenceKind).slice(0,40)}:{}),...(normalizeUrl(item.listedBy||'')?{listedBy:normalizeUrl(item.listedBy),listedName:clean(item.listedName).slice(0,160)}:{}),...(Number.isFinite(Date.parse(item.extractedAt))?{extractedAt:clean(item.extractedAt)}:{})};
   }
   function normalizeCompanySearchResults(payload={},queryMeta={}){
     return rawSearchArray(payload).slice(0,8).map(item=>{
@@ -1792,7 +1796,7 @@
         queryId:clean(queryMeta.id),market:clean(queryMeta.market),query:clean(queryMeta.query),url,domain:corroboration?verifiedDomain:domain,...(corroboration?{sourceDomain:domain}:{}),
         previousNames:identity?.previousNames||[],company:identity?.company||(["resolution","verification","corroboration"].includes(queryMeta.kind)&&validCompanyName(queryMeta.company)?cleanCompanyName(queryMeta.company):companyFromTitle(item?.title,domain)),title:clean(item?.title)||displayFromDomain(domain),description,text,
         sourceUrl:normalizeUrl(queryMeta.sourceUrl||""),
-        ...companyEvidenceProvenance(item),sourceRead:item.sourceRead!==false&&!['model_summary','search_snippet','snippet'].includes(item.evidenceKind)&&Boolean(item.markdown||item.content||item.sourceRead===true&&item.text),...EvidencePolicy.publication({...item,url}),verifiedAt:clean(item.verifiedAt),statusCode:Number(item?.statusCode||item?.metadata?.statusCode)||200
+        ...companyEvidenceProvenance({...item,listedBy:corroboration?'':queryMeta.listedBy,listedName:cleanCompanyName(queryMeta.company)}),sourceRead:item.sourceRead!==false&&!['model_summary','search_snippet','snippet'].includes(item.evidenceKind)&&Boolean(item.markdown||item.content||item.sourceRead===true&&item.text),...EvidencePolicy.publication({...item,url}),verifiedAt:clean(item.verifiedAt),statusCode:Number(item?.statusCode||item?.metadata?.statusCode)||200
       };
     }).filter(Boolean);
   }
@@ -5597,7 +5601,7 @@
     const evidence=(Array.isArray(candidate.evidence)?candidate.evidence:[]).slice().map(item=>({
       url:normalizeUrl(item?.url),sourceDomain:clean(item?.sourceDomain)||canonicalDomain(item?.url),
       title:cleanEvidenceText(item?.title).slice(0,300),description:cleanEvidenceText(item?.description).slice(0,700),
-      text:businessProfilePage(item,candidate.company,domain,candidate.market)?compactBusinessRecord(item.text,domain):cleanEvidenceText(item?.text).slice(0,2500),...(typeof item.sourceRead==='boolean'?{sourceRead:item.sourceRead}:{}),...(Number.isFinite(Date.parse(item.extractedAt))?{extractedAt:clean(item.extractedAt)}:{}),...(item.evidenceKind?{evidenceKind:clean(item.evidenceKind).slice(0,40)}:{}),...(['source_verified','user_reviewed'].includes(item.verification)?{verification:item.verification}:{}),...EvidencePolicy.publication(item),verifiedAt:clean(item.verifiedAt),statusCode:Number(item?.statusCode)||200
+      text:businessProfilePage(item,candidate.company,domain,candidate.market)?compactBusinessRecord(item.text,domain):cleanEvidenceText(item?.text).slice(0,2500),...(typeof item.sourceRead==='boolean'?{sourceRead:item.sourceRead}:{}),...(normalizeUrl(item.listedBy||'')?{listedBy:normalizeUrl(item.listedBy),listedName:clean(item.listedName).slice(0,160)}:{}),...(Number.isFinite(Date.parse(item.extractedAt))?{extractedAt:clean(item.extractedAt)}:{}),...(item.evidenceKind?{evidenceKind:clean(item.evidenceKind).slice(0,40)}:{}),...(['source_verified','user_reviewed'].includes(item.verification)?{verification:item.verification}:{}),...EvidencePolicy.publication(item),verifiedAt:clean(item.verifiedAt),statusCode:Number(item?.statusCode)||200
     })).filter(item=>item.url&&evidenceBelongsToCompany(item,candidate.company||displayFromDomain(domain),domain));
     const gaps=[...new Set((Array.isArray(candidate.qualificationGaps)?candidate.qualificationGaps:[]).map(clean).filter(Boolean))].slice(0,4);
     const people=(Array.isArray(candidate.people)?candidate.people:[]).filter(person=>!isNonPersonBuyerHeading(person?.publicName||person?.name)).slice(0,10).map(person=>({...safeBuyer(person,domain),emailResearch:safeEmailResearch(person?.emailResearch),linkedinConfirmedUrl:normalizeLinkedInUrl(person?.linkedinConfirmedUrl),linkedinConfirmedAt:clean(person?.linkedinConfirmedAt).slice(0,40),flowSelected:person?.flowSelected===true,kept:person?.kept===true,keptAt:clean(person?.keptAt).slice(0,40),id:clean(person?.id),name:clean(person?.name),title:clean(person?.title),seniority:clean(person?.seniority),organization:clean(person?.organization),city:clean(person?.city),country:clean(person?.country),linkedin_url:normalizeLinkedInUrl(person?.linkedin_url||person?.linkedin),publicName:clean(person?.publicName),publicNameUrl:normalizeUrl(person?.publicNameUrl),publicEmail:clean(person?.publicEmail),publicEmailUrl:normalizeUrl(person?.publicEmailUrl),publicPhone:validPublishedPhone(person?.publicPhone)?clean(person.publicPhone).slice(0,40):'',publicPhoneUrl:normalizeUrl(person?.publicPhoneUrl),publicLinkedinUrl:normalizeLinkedInUrl(person?.publicLinkedinUrl),hunterChecks:safeHunterChecks(person?.hunterChecks,domain),patternFindings:safePatternFindings(person?.patternFindings,domain),hunterFound:clean(person?.hunterFound).toLowerCase().endsWith(`@${domain}`)?clean(person.hunterFound).toLowerCase():'',flowConfirmEmail:person?.flowConfirmEmail===true||person?.autoConfirm===true,flowConfirmPhone:person?.flowConfirmPhone===true||person?.autoConfirm===true,flowEmailCompletedFor:clean(person?.flowEmailCompletedFor||person?.autoConfirmedFor).slice(0,160),flowPhoneCompletedFor:clean(person?.flowPhoneCompletedFor||person?.autoConfirmedFor).slice(0,160)}));

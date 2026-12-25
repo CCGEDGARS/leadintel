@@ -146,6 +146,7 @@
  // Two-letter country code for a country written in English (the form the market fields use), or '' when unknown.
  function countryCode(name){
   const value=String(name||'').trim();if(/^[A-Za-z]{2}$/.test(value))return value.toUpperCase()==='UK'?'GB':value.toUpperCase();
+  if(/^(?:the\s+)?(?:U\.?S\.?A?\.?|United States of America)$/i.test(value))return 'US';
   if(!value||typeof Intl!=='object'||typeof Intl.DisplayNames!=='function')return '';
   if(!regionCodes){regionCodes=new Map();const names=new Intl.DisplayNames(['en'],{type:'region'});for(let a=65;a<=90;a++)for(let b=65;b<=90;b++){const code=String.fromCharCode(a,b);let label='';try{label=Intl.getCanonicalLocales('und-'+code)[0]==='und-'+code?names.of(code)||'':'';}catch{label='';}if(label&&label!==code&&!/^unknown region$/i.test(label)&&!regionCodes.has(label.toLowerCase()))regionCodes.set(label.toLowerCase(),code);}}
   return regionCodes.get(value.toLowerCase())||'';
@@ -179,5 +180,53 @@
   for(const raw of [c.exhibitorUrl,...String(c.sourceUrls||'').split(/\n/)]){const directoryUrl=String(raw||'').trim(),pageUrl=fairDirectoryCountryUrl(directoryUrl,code);if(!pageUrl||seen.has(pageUrl))continue;seen.add(pageUrl);found.push({directoryUrl,countryCode:code,pageUrl});if(found.length>=limit)break;}
   return found;
  }
- return Object.freeze({countryCode,fairDirectoryCountryUrl,fairDirectoryPageLinks,fairDirectoryExhibitors,participantDirectories,styles,stages,eventDates,fieldLabels,fieldLabel,invitationGaps,researchContext,fields,websiteSuggestions,normalizeCampaign,normalize,active,validate,save,activate,archive,queries,normalizeSearchContext,quickSearchQueries,attendance,deriveAttendance,validateResearch,draft,stageDraft,restoreBusinessDraft,validateDraft});
+ // Exhibitor lists that print each company with its own website, on one page of any address shape. Measured on a US show's
+ // list on 25 December 2026: 185 companies, none read before this, because only the directory address above was known.
+ const SOCIAL_HOST=/(?:^|\.)(?:facebook|instagram|linkedin|twitter|x|youtube|youtu|vimeo|tiktok|pinterest|threads|flickr|google|goo|bit|linktr)\.(?:com|be|net|gl|ly|ee)$/i,WEBSITE_LABEL=/^(?:(?:visit|company|official)\s+)?(?:our\s+)?(?:web\s?site|home\s?page|web)$/i,PRINTED_LIST_MINIMUM=5;
+ const FIT_STOP=new Set('company companies business businesses customer customers client clients with that from their them they other others such including based services service solutions solution products product need needs that which where these those have more than into over market markets industry industries'.split(' '));
+ const plainHost=value=>String(value||'').toLowerCase().replace(/^www\./,'');
+ // The part of a host that one owner registers: "exhibitors.fair.example" and "fair.example" are one site.
+ function siteOf(host){const parts=plainHost(host).split('.'),short=parts.length>2&&parts.at(-1).length===2&&parts.at(-2).length<=3;return parts.slice(short?-3:-2).join('.');}
+ // One entry runs from a company's name to the next company's name. The name is the nearest link inside the fair's site, else
+ // the nearest heading, above a website link. All names on a list are printed the same way, so the most common form is
+ // kept and a menu or footer link that happens to stand above an outside address is dropped.
+ function printedExhibitors(pageUrl,markdown){
+  const page=httpsUrl(pageUrl),rows=[];if(!page)return [];
+  const body=String(markdown||'').replace(/!\[[^\]\n]*\]\([^)\n]*\)/g,''),site=siteOf(page.hostname),starts=[];
+  let name=null;
+  for(const match of body.matchAll(/\[((?:\\.|[^\]\\])+)\]\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\)|^#{2,6}\s+(.+)$/gm)){
+   const label=(match[1]||match[3]||'').replace(/\\(.)/gs,'$1').replace(/\s+/g,' ').replace(/^[*_\s]+|[*_\s]+$/g,'');
+   if(match[3]){if(!name?.link||name.used)name={text:label,index:match.index,form:'heading',link:false};starts.push(name);continue;}
+   let target;try{target=new URL(match[2]);}catch{continue;}
+   if(siteOf(target.hostname)===site){if(label.length>=2&&label.length<=160&&/\p{L}/u.test(label)&&!/^(?:details?|more|read more|view|map|floor\s?plan|booth\b.*|stand\b.*|hall\b.*)$/i.test(label))name={text:label,index:match.index,form:target.origin+target.pathname.replace(/[^/]+\/?$/,''),link:true};starts.push(name);continue;}
+   const host=plainHost(target.hostname),printed=plainHost(label.replace(/^https?:\/\//i,'').split(/[/?#]/)[0]);
+   if(!name||name.used||SOCIAL_HOST.test(host)||!(printed===host||WEBSITE_LABEL.test(label)))continue;
+   name.used=true;rows.push({name:name.text,website:target.origin,domain:host,index:name.index,form:name.form});
+  }
+  const forms=new Map();for(const row of rows)forms.set(row.form,(forms.get(row.form)||0)+1);
+  const form=[...forms].sort((a,b)=>b[1]-a[1])[0]?.[0],kept=rows.filter(row=>row.form===form),seen=new Set(),found=[];
+  if(new Set(kept.map(row=>row.domain)).size<PRINTED_LIST_MINIMUM)return [];
+  const ends=starts.filter(start=>start.form===form).map(start=>start.index);
+  kept.forEach(row=>{const key=row.domain+'|'+row.name.toLowerCase();if(seen.has(key))return;seen.add(key);
+   found.push({name:row.name,website:row.website,domain:row.domain,sourceUrl:page.href,text:body.slice(row.index,Math.min(ends.find(end=>end>row.index)??body.length,row.index+3000)).replace(/\s+/g,' ').trim()});});
+  return found;
+ }
+ // Which printed exhibitors to check first: the seller itself is left out, then companies whose entry prints the event's
+ // country, then those whose entry shares words with the wanted customer. An order only; the usual checks decide fit.
+ function rankPrintedExhibitors(rows,{country='',wanted='',ownDomain=''}={}){
+  const code=countryCode(country),place=code?new Intl.DisplayNames(['en'],{type:'region'}).of(code).toLowerCase():'',own=plainHost(ownDomain);
+  const words=[...new Set(String(wanted).toLowerCase().match(/\p{L}{4,}/gu)||[])].filter(word=>!FIT_STOP.has(word)).map(word=>word.replace(/(?:ies|s)$/,''));
+  const score=row=>{const entry=row.text.toLowerCase();return (place&&entry.includes(place)?100:0)+Math.min(9,words.filter(word=>entry.includes(word)).length);};
+  return (rows||[]).filter(row=>!own||row.domain!==own&&!row.domain.endsWith('.'+own)).map((row,i)=>({row,i,score:score(row)})).sort((a,b)=>b.score-a.score||a.i-b.i).map(item=>item.row);
+ }
+ // The event's participant links that are not a country-filtered directory but name an exhibitor list.
+ function printedListPages(input,limit=2){
+  const c=normalizeCampaign(input),found=[];if(c.audienceMode==='outside')return found;
+  for(const raw of [c.exhibitorUrl,...String(c.sourceUrls||'').split(/\n/)]){const target=httpsUrl(String(raw||'').trim());
+   if(!target||DIRECTORY_PATH.test(target.pathname)||found.includes(target.href)||/\.pdf$/i.test(target.pathname))continue;
+   const address=target.hostname+target.pathname;if(!/exhibitor|aussteller|participant/i.test(address)||NOT_A_LIST.test(target.pathname.replace(/[\/_]+/g,' ')))continue;
+   found.push(target.href);if(found.length>=limit)break;}
+  return found;
+ }
+ return Object.freeze({countryCode,fairDirectoryCountryUrl,fairDirectoryPageLinks,fairDirectoryExhibitors,participantDirectories,printedExhibitors,rankPrintedExhibitors,printedListPages,styles,stages,eventDates,fieldLabels,fieldLabel,invitationGaps,researchContext,fields,websiteSuggestions,normalizeCampaign,normalize,active,validate,save,activate,archive,queries,normalizeSearchContext,quickSearchQueries,attendance,deriveAttendance,validateResearch,draft,stageDraft,restoreBusinessDraft,validateDraft});
 });
