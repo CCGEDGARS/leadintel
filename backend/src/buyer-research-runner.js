@@ -1100,8 +1100,11 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    // The user may have requested contact checks after this worker loaded the
    // identity-only plan. Compare the saved flags at commit under the same lease.
    const finishedFreePass=siteOnly&&status==='needs_review'&&diagnostics.at(-1)?.code==='free_discovery_finished';
-   if(directoryPass&&['complete','needs_review'].includes(status)){
-    const signals=routeObservations(candidate,completedReads,routeKind);
+   // Every full search leaves what its pages gave, also when Scout's first pass hands over to the ordinary search. It was
+   // saved only for a search that ended inside Scout's own pass, so nearly all records were of searches cut off early.
+   const learns=!decisionMakers&&!input.shortlistOnly&&!input.recheck&&!input.refresh&&!input.paidResearch&&input.scope!=='selected_buyers';
+   if((directoryPass||learns&&input.fullResearch)&&['complete','needs_review'].includes(status)){
+    const signals=routeObservations({...candidate,buyerRoles:candidate.buyerRoles||input.roles},completedReads,routeKind,{ownPages:!directoryPass});
     if(signals.length)diagnostics.splice(Math.max(0,diagnostics.length-1),0,{phase,code:'scout_transfer_v1',signals});
    }
    let updated,checkpointBytes=0;

@@ -7,25 +7,31 @@ const families={
  workshop:/workshop|werkstatt|verkstad|verksmester|værkfører|werkplaats|korjaamo/i,
  installation:/installation|assembly|montage|montasje|asennus/i
 };
+// A role the profile asks for as "production" is held by a "Værkfører", "Driftsleder" or "Betriebsleiter" too. Without these
+// words a staff page that named one was saved as a page where nobody was found (24 Dec 2026: 0 successes in 5 records).
+const holds={...families,production:new RegExp([families.production,families.workshop,/fertigung|betriebsleit|(?<!\p{L})drift|operations|værksted|verksted|verkmästare/].map(rx=>rx.source).join('|'),'iu')};
 const matches=value=>Object.keys(families).filter(k=>families[k].test(String(value||'')));
 export function structure(url){
  const parts=new URL(url).pathname.split('/').filter(Boolean);
  if(parts.length<2)return 'flat';
  return /^[a-z]{2}(?:-[a-z]{2})?$/i.test(parts[0])?'localized':'nested';
 }
+// One page, however its address is written: people carry the cleaned form, pages the form that was read.
+const samePage=(left,right)=>{const key=value=>{try{const url=new URL(value);return url.hostname.replace(/^www\./,'')+url.pathname.replace(/\/+$/,'')+url.search;}catch{return '';}};return Boolean(key(left))&&key(left)===key(right);};
 const kinds=['contact','staff','procurement'];
 // Input comes from the final first-party verification gate. Count only
 // roles actually requested. Do not treat unreadable pages as failed tactics.
-export function routeObservations(candidate,pages,kindOf){
+// An ordinary search marks no page as first party; its caller passes only the company's own read pages (ownPages).
+export function routeObservations(candidate,pages,kindOf,{ownPages=false}={}){
  const wanted=matches(candidate.buyerRoles),signals=new Map();
  for(const p of pages){
-  if(!p.scoutFirstParty||!p.sourceRead||p.scoutHold||p.navigationOnly||p.reused||!p.url)continue;
+  if(!(p.scoutFirstParty||ownPages)||!p.sourceRead||p.scoutHold||p.navigationOnly||p.reused||!p.url)continue;
   const kind=kindOf(p.url);
   if(!kinds.includes(kind))continue;
   const shape=structure(p.url);
   for(const family of wanted){
    const key=[family,kind,shape].join('/');
-   const hit=(candidate.people||[]).some(t=>t.identityStatus==='confirmed'&&t.publicNameUrl===p.url&&families[family].test(t.title));
+   const hit=(candidate.people||[]).some(t=>(ownPages?t.identityStatus!=='pending':t.identityStatus==='confirmed')&&samePage(t.publicNameUrl,p.url)&&holds[family].test(t.title));
    signals.set(key,Number(hit||signals.get(key)||0));
   }
  }

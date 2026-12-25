@@ -394,6 +394,14 @@ Rule: when a new title word is added, it is checked in every step that can drop 
 
 All five Danish firms with an open job named the manager who hires, with a direct number or address ("Spørgsmål til Driftschef … – telefon …"). The readers know staff cards and lists, not a person inside a sentence, and no search opened the adverts. A full search that knows nobody in purchasing or production now opens the company's own list of jobs and up to three adverts, and reads a person only with a printed job title beside a number or an address on the company's domain. Adverts on job portals are not read.
 
+## 2026-12-24 · Buyer searches taught the next search only failures
+
+Each buyer search should leave which kind of page gave a purchasing or production person, so the next company's best pages are read first. The record was written only while a search was still in Scout's own pass. A search that went on to the ordinary steps, and every search started without that pass, left nothing: 5 of 47 searches in 30 days had a record, all five were cut off early, and none held a success. A "Værkfører" or "Driftsleder" also did not count as a production person, and a page address with a slash at the end never matched the person read from it.
+
+Every full search now saves its record when it ends, and those titles and addresses count. The record still holds only a function, a kind of page and yes or no, never a name or an address.
+
+Rule: a learning record is checked for what kind of runs write it. If only failed or shortened runs do, it teaches the wrong thing.
+
 ## 2026-12-24 · Three of four database statements of a buyer search asked the same question again
 
 After the slices were lengthened, 1,656 of about 2,300 statements still asked whether the job was still ours: before every search, after it, and again before each save, although every save carries that check itself. One answer now serves the steps that follow it directly, until the next provider answer, a refused save or one second.
