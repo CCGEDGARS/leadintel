@@ -30,6 +30,7 @@ import {recordPlatformError} from './owner-errors.js';
 import {runProductionWatch} from './production-watch.js';
 import {runPageReaderChecks} from './page-reader-check.js';
 import {runOwnPages} from './company-own-pages.js';
+import {runStaffPages} from './company-staff-pages.js';
 import {runBuyingEvents} from './company-buying-events.js';
 import {runFreshData} from './company-fresh-data.js';
 import {runSiteKinds} from './company-site-kinds.js';
@@ -70,7 +71,7 @@ import {runBuyerResearchLanes} from './buyer-research-lanes.js';
 // after its window (scheduler receipts). A slice that is still at work when the next trigger comes keeps the list, and
 // that trigger does nothing for it.
 const COMPANY_LIST_MINUTE_WINDOW_MS=54000;
-const scheduledJobs={pruneSupersededBuyerTasks,purgeCleanupArchive,runBuyerPhoneFallbacks,runResearchTasks,runCompanyListJobs,runMonitoringDeliveries,pollMonitoringReplies,runCopilotResearchJobs,runBuyerResearchJobs,runWebsiteContactJobs,reconcileStorageObjects,runWritingReferenceJobs,runWorkspaceSkillJobs,runCompanyMaterialJobs,runLanguagePackJobs,runSavedFlows,runApprovedWorkflows,pollConversations,enrollConversationWorkflows,runConversationPlans,pollOutreachReplies,runOutreachAutomation,runDueMarketMonitoring,runDueSourceHealthChecks,runTestFollowups,runProductionWatch,runPageReaderChecks,runOwnPages,runFreshData,runBuyingEvents,runSiteKinds};
+const scheduledJobs={pruneSupersededBuyerTasks,purgeCleanupArchive,runBuyerPhoneFallbacks,runResearchTasks,runCompanyListJobs,runMonitoringDeliveries,pollMonitoringReplies,runCopilotResearchJobs,runBuyerResearchJobs,runWebsiteContactJobs,reconcileStorageObjects,runWritingReferenceJobs,runWorkspaceSkillJobs,runCompanyMaterialJobs,runLanguagePackJobs,runSavedFlows,runApprovedWorkflows,pollConversations,enrollConversationWorkflows,runConversationPlans,pollOutreachReplies,runOutreachAutomation,runDueMarketMonitoring,runDueSourceHealthChecks,runTestFollowups,runProductionWatch,runPageReaderChecks,runOwnPages,runStaffPages,runFreshData,runBuyingEvents,runSiteKinds};
 
 export default {
   async fetch(request,env,ctx){
@@ -170,6 +171,7 @@ export default {
       ...(jobs.runProductionWatch?[observed('production_watch',()=>jobs.runProductionWatch(env,{now:now.getTime()}))]:[]),
       ...(jobs.runPageReaderChecks?[observed('page_readers',()=>jobs.runPageReaderChecks(env,{now:now.getTime()}))]:[]),
       ...(jobs.runOwnPages?[observed('company_own_pages',()=>jobs.runOwnPages(env,{now:now.getTime()}))]:[]),
+      ...(jobs.runStaffPages?[observed('company_staff_pages',()=>jobs.runStaffPages(env,{now:now.getTime()}))]:[]),
       ...(jobs.runBuyingEvents?[observed('company_buying_events',()=>jobs.runBuyingEvents(env,{now:now.getTime()}))]:[]),
       ...(jobs.runSiteKinds?[observed('company_site_kinds',()=>jobs.runSiteKinds(env,{now:now.getTime()}))]:[]),
       ...(jobs.runFreshData?[observed('company_fresh_data',()=>jobs.runFreshData(env,{now:now.getTime()}))]:[]),

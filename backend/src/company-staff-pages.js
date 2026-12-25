@@ -1,0 +1,110 @@
+// The staff and contact pages of kept companies, read before anyone searches for buyers there (Edgars, 25 Dec 2026).
+//
+// On 25 Dec 2026 only 11 of 229 companies scored 80 or more had been read for people. A buyer search could already
+// start from a page an earlier search of the same company had saved, but nothing read those pages in advance.
+//
+// Every hour a few kept companies are read the way a buyer search reads their own site: start page, staff pages,
+// contact pages, at most six. A buyer search takes such a page for 30 days, with the day it was read, instead of
+// opening the site again. robots.txt is followed and a site that refuses us (401, 403) is left alone for a month.
+//
+// The reading is free. Firecrawl reads what our own reader cannot open, only for a workspace whose owner allowed a
+// number of credits (SAVED_PAGES_FIRECRAWL, "workspace:credits"), and stops when that number is used.
+import '../../customer/discovery-engine.js';
+import '../../customer/company-dossier.js';
+import {PAGE_READER_VERSION,fetchDirectPublicPage,readPublicBuyerPage} from './service-integrations.js';
+import {politeReader} from './company-fresh-data.js';
+
+const D=globalThis.LeadIntelDiscovery,C=globalThis.LeadIntelCompanyDossier,DAY=864e5;
+export const STAFF_SITES_PER_HOUR=40,STAFF_PAGES_PER_SITE=6,STAFF_PAGE_DAYS=30;
+// Two sites at once: the hourly run shares its connections. A site is read again before its pages are too old to use.
+const AT_ONCE=2,RUN_MS=3e5,SITE_MS=60000,PAGE_CHARS=60000,AGAIN_DAYS=25;
+const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v);
+const parse=(v,f=null)=>{try{return JSON.parse(v);}catch{return f;}};
+const clean=(v,max=200)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,max);
+
+async function pack(value){
+ const buffer=new Uint8Array(await new Response(new Blob([JSON.stringify(value)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());let raw='';
+ for(let i=0;i<buffer.length;i+=0x8000)raw+=String.fromCharCode(...buffer.subarray(i,i+0x8000));
+ return btoa(raw);
+}
+async function unpack(text){
+ const raw=atob(text),buffer=Uint8Array.from(raw,c=>c.charCodeAt(0));
+ return JSON.parse(await new Response(new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+}
+
+export function firecrawlAllowance(env,workspaceId){
+ const entry=String(env.SAVED_PAGES_FIRECRAWL||'').split(',').map(v=>v.trim().split(':')).find(([id])=>id===workspaceId);
+ return Math.max(0,Math.floor(Number(entry?.[1])||0));
+}
+
+// A site can print a hundred people and thirty are kept: who buys first, then who leads the company or its production,
+// then other managers. "CEO" and "CFO" on their own are no management title to the page reader, so they are named here.
+const rank=person=>D.namesPurchasing(person)?0:D.isExecutiveBuyer(person)||D.buyerFunction(person.title)==='Operations'?1:D.managementTitle(person.title)||/\bC[A-Z]O\b/.test(person.title)?2:3;
+
+// One company, read by the same route a buyer search follows on the company's own site.
+export async function readStaffPages(company,{now=Date.now(),read}={}){
+ const pages=[],candidate={company:company.company||company.domain,domain:company.domain,website:'https://'+company.domain+'/',market:company.market||'',people:[],buyerDiscovery:{}};
+ let refused=false;
+ const readPage=async url=>{
+  try{
+   const result=await read(url),page=result?.data||result,actual=C.url(page?.url||page?.metadata?.sourceURL||url),markdown=D.withoutInlineData(String(page?.markdown||'')).slice(0,PAGE_CHARS);
+   const saved={url:actual,markdown,links:(page?.links||[]).slice(0,100),metadata:{sourceURL:actual,statusCode:200,source:page?.metadata?.source||'direct-fallback'},sourceRead:true,extractedAt:new Date(now).toISOString(),readerVersion:PAGE_READER_VERSION};
+   if(markdown.trim().length>=40&&D.canonicalDomain(actual)===company.domain)pages.push({asked:C.url(url),...saved});
+   return saved;
+  }catch(error){if([401,403].includes(error?.status))refused=true;throw error;}
+ };
+ await D.runOfficialContactResearch(candidate,{rows:[],search:async()=>[],readPage,siteOnly:true,peopleFirst:true,maxPages:STAFF_PAGES_PER_SITE,maxDurationMs:SITE_MS}).catch(()=>{});
+ const people=pages.length?D.discoverCompanyContacts(pages.map(({asked,...page})=>page),candidate,[]):[];
+ return {status:pages.length?'read':refused?'refused':'failed',at:new Date(now).toISOString(),pages,
+  people:[...people].sort((a,b)=>rank(a)-rank(b)).slice(0,30).map(p=>({name:clean(p.publicName||p.name,120),title:clean(p.title,160),url:p.publicNameUrl||''})),purchasing:people.filter(D.namesPurchasing).length};
+}
+const nextRead=(status,now)=>new Date(now+(status==='refused'?30:status==='failed'?3:AGAIN_DAYS)*DAY).toISOString();
+
+export async function runStaffPages(env,{now=Date.now(),limit=STAFF_SITES_PER_HOUR,robots,readFree=url=>fetchDirectPublicPage(url,{signal:AbortSignal.timeout(10000)}),readPaid=(workspaceId,url)=>readPublicBuyerPage(env,workspaceId,url,{purpose:'saved_staff_pages',stopOnRefusal:true,traceUsage:true})}={}){
+ const at=new Date(now).toISOString(),started=Date.now(),count={},left=new Map();
+ // Never read before read again; the country with the most kept companies first, then the best score.
+ const due=(await sql(env,`SELECT m.workspace_id,m.domain,m.market,MAX(m.score) score,json_extract(m.row_json,'$.company') company,p.row_json old,
+   (SELECT COUNT(*) FROM company_market_map n WHERE n.workspace_id=m.workspace_id AND n.market=m.market AND n.state='graded' AND n.score>=80) size
+  FROM company_market_map m LEFT JOIN company_staff_pages p ON p.workspace_id=m.workspace_id AND p.domain=m.domain
+  WHERE m.state='graded' AND m.score>=80 AND (p.next_at IS NULL OR p.next_at<=?) AND EXISTS(SELECT 1 FROM company_lists l WHERE l.workspace_id=m.workspace_id AND l.updated_at>=datetime(?,'-45 days'))
+  GROUP BY m.workspace_id,m.domain ORDER BY p.next_at IS NOT NULL,size DESC,score DESC,m.domain LIMIT ?`,at,at,limit).all()).results||[];
+ for(const id of new Set(due.map(item=>item.workspace_id))){
+  const allowed=firecrawlAllowance(env,id);if(!allowed)continue;
+  const used=(await sql(env,'SELECT COALESCE(SUM(credits),0) n FROM company_staff_pages WHERE workspace_id=?',id).first())?.n||0;
+  left.set(id,allowed-used);
+ }
+ let next=0;
+ await Promise.all(Array.from({length:Math.min(AT_ONCE,due.length)},async()=>{
+  for(let item;Date.now()-started<RUN_MS&&(item=due[next++]);){
+   let credits=0;
+   const spend=trace=>{const n=(trace||[]).filter(e=>e.provider==='firecrawl'&&e.sent).reduce((sum,e)=>sum+(e.reportedCredits??1),0);credits+=n;left.set(item.workspace_id,(left.get(item.workspace_id)||0)-n);};
+   const read=politeReader({...(robots?{robots}:{}),read:async url=>{
+    if(!((left.get(item.workspace_id)||0)>0))return readFree(url);
+    try{const result=await readPaid(item.workspace_id,url);spend(result.researchTrace);return result;}
+    catch(error){spend(error?.researchTrace);throw error;}
+   }});
+   const row=await readStaffPages(item,{now,read}),old=parse(item.old);
+   // A site that does not answer today keeps the pages of last time; their own date decides how long they are used.
+   const kept=row.status==='failed'&&old?.pages?{...old,status:'stale'}:{...row,pages:row.pages.length?await pack(row.pages):''};
+   count[row.status==='failed'?'unanswered':row.status]=(count[row.status==='failed'?'unanswered':row.status]||0)+1;count.credits=(count.credits||0)+credits;
+   try{await sql(env,`INSERT INTO company_staff_pages(workspace_id,domain,next_at,credits,row_json) VALUES(?,?,?,?,?)
+    ON CONFLICT(workspace_id,domain) DO UPDATE SET next_at=excluded.next_at,credits=company_staff_pages.credits+excluded.credits,row_json=excluded.row_json,updated_at=CURRENT_TIMESTAMP`,item.workspace_id,item.domain,nextRead(row.status,now),credits,JSON.stringify(kept)).run();}
+   catch(error){count.unsaved=(count.unsaved||0)+1;console.warn('[staff-pages] not saved',clean(error?.message||error));}
+  }
+ }));
+ return {status:count.unsaved?'partial':'completed',due:due.length,...count};
+}
+
+// The saved pages of one company for a buyer search, by address. Empty when none is young enough.
+export async function savedStaffPages(env,workspaceId,domain,now=Date.now()){
+ const found=new Map();
+ try{
+  const row=parse((await sql(env,'SELECT row_json FROM company_staff_pages WHERE workspace_id=? AND domain=?',workspaceId,domain).first())?.row_json);
+  for(const {asked,...page} of row?.pages?await unpack(row.pages):[]){
+   const age=now-Date.parse(page.extractedAt);
+   if(page.readerVersion!==PAGE_READER_VERSION||!(age>=0&&age<=STAFF_PAGE_DAYS*DAY))continue;
+   for(const key of [asked,page.url])if(key&&!found.has(key))found.set(key,page);
+  }
+ }catch(error){console.warn('[staff-pages] not used',clean(error?.message||error));}
+ return found;
+}

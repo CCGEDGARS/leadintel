@@ -35,3 +35,10 @@ Not proven by the controlled tests: how good the answers are with real sources. 
 - A saved Flow is optional. "Current setup" is the workspace's own Profile and Strategy, frozen at review.
 - The review card fills in 10 companies, in-app output, decision-makers per company and the country named in the
   request. Paid contact research is off unless the user asks for it, and phone requests still ask.
+
+## 25 December 2026: first live exam (SAF Tehnika question)
+
+Deep research scored 7 of 10 benchmark facts for $0.41 (plus $0.11 for the quick answer before it). It missed the seller's existing distributor and two public buyers, and it printed four sourced figures as "not in the saved sources".
+
+- The planner now adds a part for existing distributors, resellers and partners when the request is about where to sell, exhibit or find partners or buyers.
+- The figure check joins thousands on one line only, and accepts "$245.4M" for a source that prints "$245,423,481.58".
