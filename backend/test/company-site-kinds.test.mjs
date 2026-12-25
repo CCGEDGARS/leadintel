@@ -39,7 +39,7 @@ async function world(t,{kept=22,refused=22}={}){
  const found={status:'checked',sites:['legetoej.example','nej.example','lukket.example','tanker.example','robot.example'],groups:[new Map([['606',new Set(['legetoej.example','nej.example','lukket.example','tanker.example','robot.example','skib1.example'])]])]};found.sites.push('skib1.example');
  const read=async url=>{const d=new URL(url).hostname;opened.push(d);if(d==='nej.example')throw Object.assign(new Error('403'),{status:403});if(d==='lukket.example')throw new Error('timeout');return {data:page(/^(?:skib|tanker)/.test(d)?SHIP:SHOP)};};
  const run=(now=NOW,more={})=>runSiteKinds(f.env,{now,read,robots:async d=>d==='robot.example'?'User-agent: *\nDisallow: /':'',winners:async c=>{asked.push(c);return found;},...more});
- return {f,opened,asked,run,found,row:()=>JSON.parse(f.DB.raw.prepare('SELECT row_json FROM company_site_kinds WHERE workspace_id=?').get(workspaceId)?.row_json||'null')};
+ return {f,opened,asked,run,found,row:()=>JSON.parse(f.DB.raw.prepare("SELECT row_json FROM company_site_kinds WHERE workspace_id=? AND market='denmark'").get(workspaceId)?.row_json||'null')};
 }
 
 test('the hourly run learns from what the company is judged to be, scores the unread winners and sorts them',async t=>{
@@ -78,6 +78,12 @@ test('a run keeps to its number of sites, goes on the next hour, and starts anew
  await w.run(NOW+HOUR,{limit:30});assert.equal(w.row().model.kept,22);assert.equal(new Set(w.opened).size,w.opened.length,'no site twice');
  w.f.DB.raw.prepare('DELETE FROM company_lists').run();list(w.f,{profiles:[{id:'icp-other'}]});
  await w.run(NOW+2*HOUR);assert.deepEqual([w.row().definition,w.row().model.kept],['icp-other',1]);
+});
+test('reads that one country does not need go to the others in the same run',async t=>{
+ const w=await world(t);list(w.f);list(w.f,{markets:['Sweden']});
+ const run=await w.run(NOW,{limit:50});
+ assert.equal(run.places,2);assert.deepEqual([w.opened.length+1>=49,w.row().model.kept,w.row().model.refused],[true,22,22],JSON.stringify(run));
+ assert.equal(new Set(w.opened).size,w.opened.length,'no site twice');
 });
 test('the scheduler runs it every hour',async t=>{
  const w=await world(t),pending=[],ran=[],jobs=new Proxy({},{get:(_,name)=>async()=>{ran.push(name);return {status:'completed'};}});

@@ -17,7 +17,7 @@ import {scoutPublisher} from './scout-primary.js';
 import {contractWinnerSites,winnersInOrder} from './public-contract-winners.js';
 
 const DAY=864e5,RUN_MS=3e5,PAGE_MS=10000,AT_ONCE=3,WORDS=8000,STRONGEST=25;
-export const SITE_KINDS_PER_HOUR=80;
+export const SITE_KINDS_PER_HOUR=160;
 // Fewer examples than this say nothing yet, and the order stays as it is.
 export const ENOUGH=20;
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v);
@@ -92,7 +92,8 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
  let left=limit;
  for(const [i,{workspaceId,market,criteria}] of queue.entries()){
   if(left<=0||late())break;
-  // What one place does not use the next ones may.
+  // What one place does not use the others may: one that used up its share comes back at the end of the queue. The first
+  // live run gave half of its eighty reads to two workspaces that had nothing to read (25 Dec 2026).
   let share=Math.max(20,Math.ceil(left/(queue.length-i)));
   const who=definition(criteria),old=await saved(env,workspaceId,market);
   const row=old?.definition===who?old:{definition:who,model:{kept:0,refused:0,words:{}},learned:{},sites:{}};
@@ -134,7 +135,8 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
    const due=Object.entries(row.sites).filter(([,s])=>s.x?Date.parse(s.at)<=now-30*DAY:!Number.isFinite(s.s)||known>=1.5*s.n).sort(([,a],[,b])=>Number(Number.isFinite(a.s))-Number(Number.isFinite(b.s))).map(([d])=>d);
    await open(due,(domain,words,why)=>{row.sites[domain]=why?{x:why,at}:{s:likeness(row.model,words),n:known};if(!why)count.scored++;});
   }
-  row.model.words=trimmed(row.model.words);count.places++;
+  if(share<=0)queue.push(queue[i]);
+  row.model.words=trimmed(row.model.words);if(i<places.size)count.places++;
   try{await sql(env,`INSERT INTO company_site_kinds(workspace_id,market,row_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(workspace_id,market) DO UPDATE SET row_json=excluded.row_json,updated_at=excluded.updated_at`,workspaceId,market,JSON.stringify(row),at).run();}
   catch(error){count.unsaved++;console.warn('[site-kinds] not saved',clean(error?.message||error));}
  }
