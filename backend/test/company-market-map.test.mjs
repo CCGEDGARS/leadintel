@@ -359,3 +359,13 @@ test('a company kept without its register entry gets it once from its own saved 
  f.DB.raw.prepare("UPDATE company_market_map SET row_json=json_remove(row_json,'$.register')").run();
  await backfillMarketMap(f.env,workspaceId);assert.equal(register('own.example'),undefined);
 });
+test('sites found outside a list are unread in the map, and change nothing a list has settled',async t=>{
+ const f=await fixture(t),call=body=>app.fetch(new Request('https://app.fixture.test/api/company-lists?workspace_id='+workspaceId,{method:'POST',headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN,'Content-Type':'application/json'},body:JSON.stringify(body)}),f.env,{waitUntil(){}});
+ await recordMarketMap(f.env,workspaceId,'l1',criteria,state({results:[{domain:'hal.example',company:'Hal A/S',score:84,checkedAt:'2026-12-20T10:00:00Z'}]}));
+ const kept=()=>mapRows(f).filter(r=>r.domain==='hal.example').map(r=>[r.state,r.score,JSON.parse(r.row_json).listId]),before=kept(),sites=['hal.example','ny.example','https://www.ny.example/kontakt'];
+ assert.deepEqual(await (await call({action:'offer_sites',market:'Denmark',sites})).json(),{added:1,known:1,notCompanies:0});
+ assert.deepEqual(kept(),before,'the kept company is untouched');
+ assert.deepEqual(mapRows(f).find(r=>r.domain==='ny.example').state,'seen');
+ assert.deepEqual(await (await call({action:'offer_sites',market:'Denmark',sites})).json(),{added:0,known:2,notCompanies:0});
+ for(const wrong of [{market:'',sites},{market:'Denmark',sites:[]},{market:'Denmark',sites:'ny.example'},{market:'Denmark',sites:Array(501).fill('a.example')}])assert.equal((await call({action:'offer_sites',...wrong})).status,400);
+});

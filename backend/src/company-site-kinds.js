@@ -12,7 +12,8 @@
 // and never crosses to another workspace. Free: our own reader, no AI, no provider. The site's robots.txt is followed.
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {readRobots,robotsAllow} from './company-own-pages.js';
-import {metDomains} from './company-market-map.js';
+import {metDomains,unreadSites} from './company-market-map.js';
+import {scoutPublisher} from './scout-primary.js';
 import {contractWinnerSites,winnersInOrder} from './public-contract-winners.js';
 
 const DAY=864e5,RUN_MS=3e5,PAGE_MS=10000,AT_ONCE=3,WORDS=8000,STRONGEST=25;
@@ -61,6 +62,11 @@ export function byKind(domains,sites){
 const marketOf=criteria=>{const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean);return markets.length===1?markets[0]:'';};
 const definition=criteria=>(criteria?.profiles||[]).map(p=>p?.id).filter(Boolean).sort().join('+');
 const saved=async(env,workspaceId,market)=>parse((await sql(env,'SELECT row_json FROM company_site_kinds WHERE workspace_id=? AND market=?',workspaceId,market).first())?.row_json);
+// The scores of one country, for the start of a list; none when it was sorted for other customers.
+export async function siteScores(env,workspaceId,criteria){
+ try{const market=marketOf(criteria),row=market?await saved(env,workspaceId,market):null;return row&&row.definition===definition(criteria)?row.sites||{}:{};}
+ catch(error){console.warn('[site-kinds] scores not read',clean(error?.message||error));return {};}
+}
 // For the start of a list. It never stops one: without an answer the order stays as it is.
 export async function sortedByKind(env,workspaceId,domains,criteria){
  try{
@@ -69,8 +75,8 @@ export async function sortedByKind(env,workspaceId,domains,criteria){
  }catch(error){console.warn('[site-kinds] order not read',clean(error?.message||error));return domains;}
 }
 
-// Every hour: first the judged sites of a workspace and country are learned from, then its unread contract winners are
-// scored. A winner is scored again once half as many examples more are known. The order asked for is the newest
+// Every hour: first the judged sites of a workspace and country are learned from, then its unread contract winners
+// and the unread sites of its map are scored. A site is scored again once half as many examples more are known. The order asked for is the newest
 // list's: its industries say which contracts, its customer profiles say whose verdicts count.
 export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR,robots=readRobots,read=(url,signal)=>fetchDirectPublicPage(url,{signal}),winners=contractWinnerSites}={}){
  const at=new Date(now).toISOString(),started=Date.now(),late=()=>Date.now()-started>RUN_MS,count={places:0,learned:0,scored:0,unopened:0,unsaved:0};
@@ -123,6 +129,8 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
      row.sites=Object.fromEntries(sites.map(d=>[d,row.sites[d]||{}]));if(found.status==='checked')row.asked=at;
     }
    }
+   // Sites found by a search or brought by a person, and read by no list yet, are sorted with them.
+   for(const d of await unreadSites(env,workspaceId,criteria))if(!Object.hasOwn(row.sites,d)&&scoutPublisher('https://'+d+'/'))row.sites[d]={};
    const due=Object.entries(row.sites).filter(([,s])=>s.x?Date.parse(s.at)<=now-30*DAY:!Number.isFinite(s.s)||known>=1.5*s.n).sort(([,a],[,b])=>Number(Number.isFinite(a.s))-Number(Number.isFinite(b.s))).map(([d])=>d);
    await open(due,(domain,words,why)=>{row.sites[domain]=why?{x:why,at}:{s:likeness(row.model,words),n:known};if(!why)count.scored++;});
   }

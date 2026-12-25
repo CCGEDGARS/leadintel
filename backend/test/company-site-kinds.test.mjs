@@ -56,6 +56,10 @@ test('the hourly run learns from what the company is judged to be, scores the un
  // The next hour nothing is read again; a day later the winners are asked for, and nothing known is reopened.
  w.opened.length=0;await w.run(NOW+HOUR);assert.equal(w.asked.length,1);await w.run(NOW+DAY);assert.equal(w.asked.length,2);assert.deepEqual(w.opened,[]);
 });
+test('unread sites of the map are sorted with the winners, and also when no winner is known',async t=>{
+ const w=await world(t);list(w.f);put(w.f,'fundet.example','seen');put(w.f,'gave.example','seen',{},'germany');w.found.sites.length=0;
+ assert.equal((await w.run()).scored,1);assert.deepEqual(Object.keys(w.row().sites),['fundet.example']);assert.ok(!w.opened.includes('gave.example'));
+});
 test('a site that did not open is tried again after a month, and all are scored anew when half as many more are known',async t=>{
  const w=await world(t);list(w.f);await w.run();w.opened.length=0;
  w.f.DB.raw.prepare("UPDATE company_lists SET updated_at='2027-01-24 10:00:00'").run();

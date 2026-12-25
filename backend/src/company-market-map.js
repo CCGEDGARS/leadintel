@@ -5,6 +5,7 @@ import {marketNames} from './search-places.js';
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v);
 const parse=(v,f={})=>{try{return JSON.parse(v);}catch{return f;}};
 const host=value=>{try{return new URL(/^https?:\/\//i.test(String(value))?String(value):'https://'+value).hostname.replace(/^www\./,'').toLowerCase();}catch{return '';}};
+export const OFFERED=500;
 const RANK={seen:0,read:1,graded:3,refused:2};
 // A refusal that says "the proof was not in the right form" or "the page could not be read" is worth one more try
 // when the code that reads or checks improves. A refusal about the company itself (closed, wrong kind, duplicate) is not.
@@ -433,6 +434,25 @@ export async function metDomains(env,workspaceId,domains,criteria){
   }
  }
  return met;
+}
+// Sites a search or a person found that no list has read yet.
+export async function unreadSites(env,workspaceId,criteria){
+ const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean);
+ if(!workspaceId||markets.length!==1)return [];
+ return ((await sql(env,"SELECT domain FROM company_market_map WHERE workspace_id=? AND market=? AND state='seen' ORDER BY updated_at DESC,domain LIMIT 1500",workspaceId,markets[0]).all()).results||[]).map(r=>r.domain);
+}
+// Sites brought from outside a list: a search made elsewhere, a member directory, a person's own notes. They stand in
+// the map as found and not read, so the next list reads the likest of them first and checks each like any other. A site
+// the map knows stays as it is: nothing given here can change what a list has proved or refused.
+export async function offerSites(env,workspaceId,market,urls,{ownSite=()=>true,now=new Date().toISOString()}={}){
+ const place=String(market||'').trim().toLowerCase(),given=[...new Set((Array.isArray(urls)?urls:[]).slice(0,OFFERED).map(host).filter(d=>d.includes('.')))],own=given.filter(d=>ownSite('https://'+d+'/'));
+ let added=0;
+ for(let i=0;i<own.length;i+=20){
+  const part=own.slice(i,i+20),row=JSON.stringify({at:'',first:now,offered:now});
+  const done=await sql(env,`INSERT OR IGNORE INTO company_market_map(workspace_id,market,domain,state,score,row_json) VALUES ${part.map(()=>"(?,?,?,'seen',NULL,?)").join(',')}`,...part.flatMap(d=>[workspaceId,place,d,row])).run();
+  added+=Number(done?.meta?.changes)||0;
+ }
+ return {added,known:own.length-added,notCompanies:given.length-own.length};
 }
 // Companies that had their second try and were refused again since: a new list does not read them for 30 days.
 // On 24 Dec 2026 a paid Danish list spent 85 of its 149 checks on 32 sites that earlier lists had already refused.
