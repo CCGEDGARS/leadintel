@@ -409,3 +409,13 @@ The check now asks like the list's contract winners do: up to three times, after
 In the same minute the production watch reported three new hourly jobs as "keeps starting but has not finished a run in 26 hours". They had started for the first time seconds before and all finished. A first start within the last three hours is no longer an alarm.
 
 Rule: a background job that can end without a result writes down that it did and why, before it goes live.
+
+## 2026-12-25 · Headlines read as buying signals: four wrong ones and six missed on the first night
+
+After two hourly runs 65 company sites had given their headlines. Read by hand, 4 of the 19 taken as signals were wrong ("craftsmen do not build themselves", researchers, pupils, a delivery to a motorway extension): "bygger" also matched inside "byggeriets", and an extension was always taken for the company's own. Six real ones were missed: a won project, "in the order book", "chosen as main contractor", "under construction", new production buildings, an extension the company is going to build.
+
+The words are now whole words with these forms added. On the same headlines 21 are taken and none is wrong; that is the material the words were corrected on, not a fresh test.
+
+Two silent sites of forty also wrote the whole hourly run down as failed, which after three hours is a critical alarm. A silent site is now counted as unanswered.
+
+Rule: read the first live night of a new reader by hand; saved test pages do not show which words really occur.

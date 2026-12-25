@@ -156,21 +156,22 @@ export async function runOwnPages(env,{now=Date.now(),limit=OWN_PAGES_PER_HOUR,r
  const count={},started=Date.now();let next=0;
  await Promise.all(Array.from({length:Math.min(AT_ONCE,due.length)},async()=>{
   for(let item;Date.now()-started<RUN_MS&&(item=due[next++]);){
-   const row=await readOwnPages(item.domain,{now,old:parse(item.old),...(robots?{robots}:{}),...(read?{read}:{})});count[row.status]=(count[row.status]||0)+1;
+   const row=await readOwnPages(item.domain,{now,old:parse(item.old),...(robots?{robots}:{}),...(read?{read}:{})});// A site that does not answer is an ordinary outcome of a run, not a failed run: "failed" would say so to the watch.
+   const kind=row.status==='failed'?'unanswered':row.status;count[kind]=(count[kind]||0)+1;
    try{await sql(env,`INSERT INTO company_own_pages(workspace_id,domain,next_at,row_json) VALUES(?,?,?,?)
     ON CONFLICT(workspace_id,domain) DO UPDATE SET next_at=excluded.next_at,row_json=excluded.row_json,updated_at=CURRENT_TIMESTAMP`,item.workspace_id,item.domain,nextRead(row.status,now),JSON.stringify(row)).run();}
    catch(error){count.unsaved=(count.unsaved||0)+1;console.warn('[own-pages] not saved',clean(error?.message||error,200));}
   }
  }));
- return {status:'completed',due:due.length,...count};
+ return {status:count.unsaved?'partial':'completed',due:due.length,...count};
 }
 
 // Which of the profile's signals a title speaks to. Local words name the kind of event, never a trade; the words for
 // trades and jobs are the customer's own keywords.
 const HIRING=/hiring|vacanc|recruit|staff|workforce|personnel|labou?r|shortage|jobs?\b|vakanc|darbinie/i,GROWTH=/expan|facilit|new site|new plant|warehouse|building|relocat|investment|paplašin/i,PROJECT=/project|contract|order|award|tender|building/i;
-const GROWTH_WORDS=/udvider|udvidelse|ny (?:afdeling|fabrik|hal|produktionshal|filial|lokation)|nyt (?:domicil|værksted|hovedkontor|produktionsanlæg)|nye lokaler|större lokaler|bygger ut|nya lokaler|ny fabrik|utvider|erweiter|neue[rsn]? (?:standort|werk|halle|produktionshalle|niederlassung)|neubau|expand|new (?:factory|plant|facility|site|office)|laajen|uus tehas|jauna (?:ražotne|rūpnīca)/iu;
-const PROJECT_WORDS=/(?:^|[^\p{L}]|rekord|stor|million)ordre(?:n|r)?(?!\p{L})|kontrakt|spadestik|rejsegilde|skal (?:bygge|opføre|levere)|bygger|opfører|totalentreprise|auftrag|vertrag|spatenstich|richtfest|grundsteinlegung|baut|\border\b|kontrakt|första spadtag|tilaus|urakka|contract|awarded|breaks ground|l[iī]gum|leping/iu;
-const NOT_BUSINESS=/praktik|lærling|studie|\baward|\bpris(?:en)?\b|nomine|jubil|sponsor|\besg\b|leverandørdag|konference|messe|relation|omsætning|regnskab|holdet|kolleg|velkommen|byggeleder|aflever|hvad koster|umsatz|kollege|übergeben|turnover|colleague|handed over/iu;
+const GROWTH_WORDS=/udvider|(?<!til )udvidelse|(?:ny|nye) (?:afdeling|produktionsbygning(?:er)?|fabrik|hal|produktionshal|filial|lokation)|nyt (?:domicil|værksted|hovedkontor|produktionsanlæg)|nye lokaler|större lokaler|bygger ut|nya lokaler|ny fabrik|utvider|erweiter|neue[rsn]? (?:standort|werk|halle|produktionshalle|niederlassung)|neubau|expand|new (?:factory|plant|facility|site|office)|laajen|uus tehas|jauna (?:ražotne|rūpnīca)/iu;
+const PROJECT_WORDS=/(?:^|[^\p{L}]|rekord|stor|million)ordre(?:n|r)?(?!\p{L})|ordrebog|kontrakt|spadestik|rejsegilde|skal (?:bygge|opføre|levere|udvide|renovere)|(?<!\p{L})(?:bygger(?! (?:ikke|bro|videre|på))|opfører)(?!\p{L})|totalentreprise|(?:vinder|vundet) .*(?:projekt|entreprise|udbud|opgave)|valgt som (?:total|hoved)entreprenør|under opførelse|auftrag|vertrag|spatenstich|richtfest|grundsteinlegung|(?<!\p{L})baut(?!\p{L})|\border\b|kontrakt|första spadtag|tilaus|urakka|contract|awarded|breaks ground|l[iī]gum|leping/iu;
+const NOT_BUSINESS=/praktik|\belever\b|forsker|lærling|studie|\baward|\bpris(?:en)?\b|nomine|jubil|sponsor|\besg\b|leverandørdag|konference|messe|relation|omsætning|regnskab|holdet|kolleg|velkommen|byggeleder|aflever|hvad koster|umsatz|kollege|übergeben|turnover|colleague|handed over/iu;
 const GENERAL_HIRING=/^(?:all|new )?(?:hiring|vacanc(?:y|ies)|recruit(?:ment|ing)?|staff(?:ing)?|workforce|personnel|jobs?|job ads?|bemanding|ubesatte stillinger|ledige stillinger|shortage|labou?r)(?: .*)?$/i;
 const tokens=text=>clean(text,400).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 // "smed" is named by "Smede", "smeden" and "klejnsmed", not by "smedearbejde"; "svejser" not by "svejsning".
