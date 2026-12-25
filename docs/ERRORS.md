@@ -616,6 +616,12 @@ All of these are read now. On the 157 saved sites the count goes from 1,621 to 1
 
 Rule: "nobody found" is a result to check on the page itself, not a fact about the company.
 
+## 25 Dec 2026: Step 2 still depended on Firecrawl in three places
+
+Checked before Firecrawl's plan ends (3 Jan 2027). The Step 2 scan reads pages with our own reader, but: a contact page built by script was read by nobody else (the setting that allows our own browser named company lists, buyer searches and saved staff pages only), the "who owns this company" search went from the free index, which refused 12 of 12 searches in November, straight to Firecrawl, and the lookup of a website for a company named in a directory asked Firecrawl only. Our own browser now opens such pages and Perplexity answers both searches when Firecrawl is missing or has no credits.
+
+Rule: when a provider is about to end, list every place that names it and test each with the provider refused, not only the search that was asked about.
+
 ## 25 Dec 2026: the technical director was left out of the ten
 
 A buyer search at a Danish contractor put five project managers among its ten people and left out the technical director, whose direct phone stood on the same page. The score for authority knew "director" and "direktör", not the Danish "direktør", the German "Direktor" or "Leiter", nor the Dutch, Finnish and Polish words. A department head was refused because the LinkedIn profile named the company's own regional branch ("… Øst A/S") as employer. "Yes No" (the answers of a cookie box) and two project headings were saved as people.

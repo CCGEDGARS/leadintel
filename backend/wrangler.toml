@@ -56,7 +56,7 @@ APOLLO_WEBHOOK_URL = "https://leadintel-api.edgars-7e7.workers.dev/api/webhooks/
 SCRAPLING_SERVICE_URL = "https://leadintel-scrapling.onrender.com/api/scrapling"
 # LeadIntel's own browser page reader (src/browser-reader.js): which kinds of research may use it. Its browser time is
 # capped in code at 9 minutes a UTC day, inside the browser time the Workers plan includes; this setting cannot raise it.
-BROWSER_READER_PURPOSES = "company_list,buyer_research,saved_staff_pages"
+BROWSER_READER_PURPOSES = "company_list,buyer_research,saved_staff_pages,website_scan,website_contacts"
 
 # Secrets are configured with `wrangler secret put` and are never committed:
 # GOOGLE_OAUTH_CLIENT_ID

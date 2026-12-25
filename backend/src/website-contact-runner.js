@@ -8,7 +8,8 @@ import {reconcileWebsiteContactIdentities} from './website-contact-identity.js';
 import {storageFailure} from './workspace-storage.js';
 import {contactSql as sql,contactParse as parse,contactAuthority as authority,contactError,contactActive,archiveWebsiteContactBody as archiveBody,fitWebsiteContactState} from './website-contact-store.js';
 import {createBuyerSourceSearch} from './buyer-source-search.js';
-import {apolloCapabilities,resolveWorkspaceServiceCredential,fetchDirectPublicPage,readPublicBuyerPage,searchWorkspaceApolloPeople} from './service-integrations.js';
+import {peopleCheck} from './company-staff-pages.js';
+import {apolloCapabilities,resolveWorkspaceServiceCredential,fetchDirectPublicPage,readCompanyPage,searchWorkspaceApolloPeople} from './service-integrations.js';
 import {searchWorkspaceBuyerContact} from './ai-routes.js';
 import '../../customer/discovery-engine.js';
 import S from '../../customer/website-scanning.js';
@@ -148,6 +149,7 @@ export async function runWebsiteContactJobs(env,{jobId,now=Date.now(),windowMs=4
   return receipt?parse(receipt.result_json):null;
  }
  const establishes=(page,officialContactPage=false)=>page&&sameHost(page.url,input.domain)&&S.assessIdentity({name:input.company,website:input.website},{url:page.url,text:page.markdown,title:page.title},{officialContactPage}).verified;
+ const enoughPeople=peopleCheck(candidateFor(input));
  const read=async (url,{confirmCompany=false}={})=>task('read',S.safeUrl(url),async(signal,operationMs)=>{
   const saved=sameHost(url,input.domain)?await priorFullTask('read',S.safeUrl(url)):null;
   const age=Date.now()-Date.parse(saved?.extractedAt);
@@ -155,7 +157,7 @@ export async function runWebsiteContactJobs(env,{jobId,now=Date.now(),windowMs=4
    observe({provider:'saved',operation:'extract',status:'reused',results:1});
    return saved;
   }
-  let raw;try{raw=await (services.read||(input.managementLimit?((url,signal)=>fetchDirectPublicPage(url,{signal})):null)||((url,signal)=>readPublicBuyerPage(env,row.workspace_id,url,{purpose:'website_contacts',signal,totalTimeoutMs:Math.min(18000,operationMs)})))(url,signal);}catch(error){
+  let raw;try{raw=await (services.read||((url,signal)=>readCompanyPage(env,row.workspace_id,url,{enough:enoughPeople(url),free:Boolean(input.managementLimit),purpose:'website_contacts',signal,totalTimeoutMs:Math.min(18000,operationMs)})))(url,signal);}catch(error){
    for(const entry of error.researchTrace||[])observe(entry);
    const details=(error.researchTrace||[]).map(entry=>[entry.provider,entry.reason].filter(Boolean).join(' · ')).join(', ');
    if(details&&!signal.aborted)error.message=error.message+' ('+details+')';

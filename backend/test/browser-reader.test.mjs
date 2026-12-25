@@ -162,3 +162,27 @@ test('a staff page that our direct reader opens without its people is opened by 
   assert.equal(result.data.metadata.source,'browser-reader');assert.equal(calls.length,1);
   assert.ok(!asked.includes('api.firecrawl.dev'));
 });
+
+test('Step 2 management scan: a contact page built by script is opened once more by our own browser, never by a paid reader',async()=>{
+  const calls=[],asked=[],env=envWith(browser(rendered(),calls),{BROWSER_READER_PURPOSES:'website_contacts',FIRECRAWL_API_KEY:'fc-test'});
+  const read=(options={})=>withFetch(async url=>{asked.push(new URL(String(url)).hostname);return shellSite();},
+   ()=>readCompanyPage(env,'w1','https://nordhal-byg.example/kontakt',{free:true,purpose:'website_contacts',enough:page=>/Østergård/.test(page.markdown),...options}));
+  const result=await read();
+  assert.match(result.data.markdown,/Mette Østergård/);assert.equal(calls.length,1);
+  assert.deepEqual([...new Set(asked)],['nordhal-byg.example']);
+  await read({purpose:'other'}).catch(()=>{});assert.equal(calls.length,1,'only where the setting allows it');
+});
+
+test('Step 2 management scan: a readable page is not opened twice, and a site that refuses us is not asked by the browser',async()=>{
+  const calls=[],env=envWith(browser(rendered(),calls),{BROWSER_READER_PURPOSES:'website_contacts'}),options={free:true,purpose:'website_contacts'};
+  const page='<html><head><title>Kontakt</title></head><body><h1>Kontakt</h1><p>Ring til Mette Østergård på kontoret i dag.</p></body></html>';
+  const result=await withFetch(async()=>new Response(page,{headers:{'content-type':'text/html'}}),()=>readCompanyPage(env,'w1','https://nordhal-byg.example/kontakt',options));
+  assert.match(result.data.markdown,/Mette Østergård/);
+  await assert.rejects(withFetch(async()=>new Response('no',{status:403}),()=>readCompanyPage(env,'w1','https://nordhal-byg.example/kontakt',options)));
+  assert.equal(calls.length,0);
+});
+
+test('every kind of research that opens company pages may use our own browser, Step 2 included',()=>{
+  const setting=readFileSync(new URL('../wrangler.toml',import.meta.url),'utf8').match(/BROWSER_READER_PURPOSES = "([^"]+)"/)[1].split(',');
+  for(const purpose of ['company_list','buyer_research','saved_staff_pages','website_scan','website_contacts'])assert.ok(setting.includes(purpose),purpose);
+});
