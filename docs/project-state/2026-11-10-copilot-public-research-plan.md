@@ -24,3 +24,14 @@ Measured before the change with a free dry run: "Which US trade show should SAF 
 - The chat offers "Research deeper" for questions with several parts or about a trade show, competitors, tenders or public buyers. The click always starts the research. A "find companies" request about a trade show is no longer turned into a company list, because a list has no field for the show.
 
 Not proven by the controlled tests: how good the answers are with real sources. That is measured with one paid question after release (SAF Tehnika question, at most $5, 8 of 10 key facts).
+
+## Lists started from Ask LeadIntel (25 Dec 2026)
+
+- A reviewed list task researches like a list started in Companies: Scout, contract winners, second tries, AI web
+  searches on the $5 ledger, no 45-minute window (`backend/src/company-list-task.js`). Lists saved earlier and
+  workspaces on free research only keep the bounded route.
+- An operation allowance the user typed stays a hard limit. The recommended one is a gauge; the brake is $5 of AI
+  research, and every further $5 is its own approved step on the task card.
+- A saved Flow is optional. "Current setup" is the workspace's own Profile and Strategy, frozen at review.
+- The review card fills in 10 companies, in-app output, decision-makers per company and the country named in the
+  request. Paid contact research is off unless the user asks for it, and phone requests still ask.
