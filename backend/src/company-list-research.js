@@ -1,6 +1,7 @@
 import {swedishIdentity,sameSwedishEmployer} from './scout-company-key.js';
 import {contentFirst} from './page-main-content.js';
 import {siteOwner} from './list-site-owner.js';
+import {publicBuyerList,publicBuyersListed,publicBuyer,publicBuyerSource,publicBuyerSite,withoutWildcardSites} from './list-public-buyers.js';
 import {discoveryDocument} from './scout-discovery.js';
 import {allowFullResearch} from './research-strategy.js';
 import {boundedTaskList} from './company-list-task.js';
@@ -156,7 +157,7 @@ function profileNamedCompanies(names,criteria){
 function newQueries(plan,previous){
  const queries=[],seen=new Set(previous.map(q=>clean(q,350).toLowerCase()));
  for(const raw of Array.isArray(plan.queries)?plan.queries:[]){
-  const query=clean(raw,350),key=query.toLowerCase();
+  const query=clean(withoutWildcardSites(raw),350),key=query.toLowerCase();
   if(!key||seen.has(key))continue;
   queries.push(query);seen.add(key);
   if(queries.length===8)break;
@@ -224,7 +225,8 @@ const profilePlanning='Return {queries:[strings]}. Plan at most eight distinct s
 const listedCompanies=' When the supplied page is not one company\'s own page but a list of several companies, such as a member list, a supplier directory or a register extract, return company:"" and website:"" and add listed:[{company,website}]: at most '+LISTED_PER_PAGE+' of the listed companies that could fit the selected profiles and markets, each name copied exactly as the page writes it, and website only when the page itself links that company\'s own site. Never return as listed the customers, partners or suppliers named on a company\'s own page. A company\'s own website (its home, about, services, expertise, projects, contact or careers pages) is never a list page, even when it names projects, subsidiaries, customers or partners: assess the company that owns the site.';
 const ownSitePage=' The previous answer named no company for these pages and listed none. These pages are not a list of companies and the company is not the seller: they are one company\'s own website. Return that company as the prospect, with its evidence, or the exact gaps that stop it.';
 // The second question names the company the site belongs to, as its own pages print it (list-site-owner.js).
-const ownSiteQuestion=pages=>{
+const ownSiteQuestion=read=>{
+ const pages=read.filter(page=>M.domain(page.url)===M.domain(read.at(-1).url));
  const owner=siteOwner(pages);
  return ownSitePage+(owner.name?' On these pages the owner of this website is called "'+owner.name+'". Set company to that company\'s name as the pages print it and website to '+new URL('/',pages[0].url).href+'. If proof is missing, still return company and website and list what is missing in gaps.':'');
 };
@@ -1116,15 +1118,16 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    }
    const names=new Set(s.listedNames||[]),additions=[];let named=0;
    for(const entry of raw.listed.slice(0,LISTED_PER_PAGE)){
-    const company=clean(entry?.company,180),key=nameWords(company).join('');
+    const buyer=publicBuyerList(criteria)?publicBuyer(entry,page):null,source=buyer&&publicBuyerSource(buyer,page);
+    const company=clean(entry?.company,180),key=nameWords(buyer?buyer.fullName+' '+buyer.place:company).join('');
     if(key.length<2||!text.includes(company.toLowerCase()))continue;
     named++;
     if(names.has(key)||s.seen.length+additions.length>=4000)continue;
     names.add(key);
     const site=M.domain(entry?.website),url=linked.get(site);
-    if(!url)additions.push({origin:task.origin,...inherit(task),url:task.url,find:{company},listed:true,...handed});
+    if(!url)additions.push({origin:task.origin,...inherit(task),url:task.url,find:{company:buyer?.fullName||company,...(buyer?.place?{place:buyer.place}:{}),...(source?{source}:{})},listed:true,...handed});
     else if(knownDomains.has(site))knownSkip(url);
-    else if(!sitePages.has(site)&&!s.results.some(r=>r.domain===site)){see(url);additions.push({url,origin:task.origin,...inherit(task),listed:true,...handed});}
+    else if(!sitePages.has(site)&&!s.results.some(r=>r.domain===site)){see(url);additions.push({url,origin:task.origin,...inherit(task),listed:true,...(source?{context:[source]}:{}),...handed});}
    }
    s.listedNames=[...names].slice(-2000);
    s.pending.splice(s.pending.indexOf(task)+1,0,...additions);
@@ -1133,12 +1136,13 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // A listed company without a link: one search by its name and the list's markets, and the hit that is its own website
   // (`ownSite`) takes its place in the queue. Nothing is read when the search does not return such a site.
   const findListed=async(task,run)=>{
-   const company=task.find.company,query=clean(company+' '+criteria.markets.join(' '),350);
+   const company=task.find.company,place=task.find.place||'',query=clean([company,place,...criteria.markets].filter(Boolean).join(' '),350);
+   const siteOf=rows=>publicBuyerList(criteria)?publicBuyerSite({fullName:company,place},rows):ownSite(company,rows);
    const found=await run('search',query,async(signal,receipt,events)=>{
     const lookup=events?makeSearch(r=>events.push(safeEvent(r))):search;
     return lookup(query,{limit:5,signal});
    });
-   let url=ownSite(company,Array.isArray(found)?found:found?.results||[]);
+   let url=siteOf(Array.isArray(found)?found:found?.results||[]);
    // A search answered by Perplexity or an AI web search often lists only directories for a company name; ask
    // Firecrawl's web index once before giving up (see websiteLookup in buyer-source-search).
    const providers=found?.searchProviders||found?.results?.searchProviders||[];
@@ -1147,12 +1151,12 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      const lookup=events?makeSearch(r=>events.push(safeEvent(r))):search;
      return lookup(query,{limit:5,signal,websiteLookup:true});
     });
-    url=ownSite(company,Array.isArray(again)?again:again?.results||[]);
+    url=siteOf(Array.isArray(again)?again:again?.results||[]);
    }
    const site=M.domain(url),at=s.pending.indexOf(task);
    if(!url)recordGap({url:task.url,candidate:{company}},'The page lists this company without a link, and a search by its name did not return its own website.','needs_evidence','listed_site_not_found');
    else if(knownDomains.has(site))knownSkip(url);
-   else if(at>=0&&site!==M.domain(task.url)&&!sitePages.has(site)&&s.seen.length<4000&&!s.results.some(r=>r.domain===site)){see(url);s.pending.splice(at+1,0,{url,origin:task.origin,...inherit(task),listed:true,...(task.scoutHandover?{scoutHandover:true}:{})});}
+   else if(at>=0&&site!==M.domain(task.url)&&!sitePages.has(site)&&s.seen.length<4000&&!s.results.some(r=>r.domain===site)){see(url);s.pending.splice(at+1,0,{url,origin:task.origin,...inherit(task),listed:true,...(task.find.source?{context:[task.find.source]}:{}),...(task.scoutHandover?{scoutHandover:true}:{})});}
    drop(task);
   };
   // Lists of the largest companies of each selected industry and market, searched before the plan's first queries. The
@@ -1285,14 +1289,14 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   };
   const unreadable=(task,raw)=>{
    let home='';
-   try{const u=new URL(task.url);if(u.pathname.replace(/\/+$/,'')&&!task.depth&&!task.context&&!task.homeRetry)home=M.url(u.origin+'/');}catch{}
+   try{const u=new URL(task.url);if(u.pathname.replace(/\/+$/,'')&&!task.depth&&(!task.context||task.listed)&&!task.homeRetry)home=M.url(u.origin+'/');}catch{}
    const retry=home&&!seenSources.has(comparisonKey(home))&&s.seen.length<4000&&!siteFull(home)&&(!scoutEnabled||scoutPublisher(home));
    recordGap(task,'Source redirected to another domain or returned no readable evidence.'+(retry?' The home page of the same site is read next.':''),retry?'resolved':'needs_evidence',retry?'unreadable_page_home_next':'unreadable_page');
    s.reviews.at(-1).cause=unreadCause(task,raw);
    // The backup reader never tried this page (no credits), so the cause above is the first reader's only: the market
    // map can keep the site's second try for a day when the backup reader is paid for again.
    if((raw?.researchTrace||[]).some(t=>t?.provider==='firecrawl'&&Number(t?.httpStatus)===402))s.reviews.at(-1).backupReader='no_credits';
-   if(retry){see(home);s.pending.push({url:home,origin:task.origin,...inherit(task),homeRetry:true,...(task.scoutReceiptId?{scoutReceiptId:task.scoutReceiptId}:{}),...(task.scoutHandover?{scoutHandover:true}:{})});}
+   if(retry){see(home);s.pending.push({url:home,origin:task.origin,...inherit(task),homeRetry:true,...(task.context?{context:task.context}:{}),...(task.scoutReceiptId?{scoutReceiptId:task.scoutReceiptId}:{}),...(task.scoutHandover?{scoutHandover:true}:{})});}
   };
   const finishTask=(task,reason,status,check,answer,raw,proof)=>{if(reason)recordGap(task,reason,status,check,answer,raw,proof);s.checked++;drop(task);s.reason=`${s.results.length} of ${criteria.count} companies matched`;};
   const rejectNamed=(task,candidate)=>{
@@ -1461,7 +1465,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      if(review.decision!=='reject')followup(task,review,pages);
      finishTask(task,(review.gaps||[]).map(g=>clean(g)).join(' · ')||clean(review.reason)||'Required evidence review did not pass.',review.decision==='reject'?'rejected':'needs_evidence');
     }else{
-     const instructions=profileAssessment+listedCompanies+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:'');
+     const instructions=profileAssessment+listedCompanies+(publicBuyerList(criteria)?publicBuyersListed:'')+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:'');
      let raw=await laneAsk(lane,{stage:'assess',criteria:modelCriteria(criteria),pages,instructions},task),result=M.assess(raw,criteria,pages);
      if(!result&&ownSiteMisread(task,raw,M.refusedCheck(raw,criteria,pages),pages)){
       task.ownSiteRetry=true;
@@ -1729,7 +1733,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
         if(retain(result,task)!==false)finishTask(task);
        }else{if(review.decision!=='reject')followup(task,review,pages);finishTask(task,(review.gaps||[]).map(g=>clean(g)).join(' · ')||clean(review.reason)||'Required evidence review did not pass.',review.decision==='reject'?'rejected':'needs_evidence');}
       }else{
-       const instructions=profilePolicy?profileAssessment+listedCompanies+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:''):assessmentInstructions+tradeInstructions;
+       const instructions=profilePolicy?profileAssessment+listedCompanies+(publicBuyerList(criteria)?publicBuyersListed:'')+registerInstructions+(criteria.target?revenueInstructions:'')+(criteria.target?.industries?.length?industryStatement:''):assessmentInstructions+tradeInstructions;
        let raw=await generate({stage:'assess',criteria:modelCriteria(criteria),pages,instructions}),match=M.assess(raw,profilePolicy?criteria:{...criteria,mode:'any'},pages);
        if(!match&&profilePolicy&&ownSiteMisread(task,raw,M.refusedCheck(raw,criteria,pages),pages)){
         task.ownSiteRetry=true;
