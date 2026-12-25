@@ -48,6 +48,14 @@ The free directory gives a first name and one letter; a search then finds the fu
 
 Rule: a new country is tested through the whole chain, to a confirmed name, with the register name of the company. Finding a person is not the result; count at each step how many are left.
 
+## 2026-12-25 · Sites that answer only at another of their addresses were given up as unreadable
+
+A list and a buyer search open a company at `https://<domain>/`. The front pages of 484 public contract winners were read from the live Worker: 11 refuse us, 418 opened, 55 did not. For 26 of those 55 the same page opens at `www.` or at plain `http`: the certificate names only the www host, the bare domain has no server, or https was never set up. They were sent to the slower backup readers, and the paid one refuses a broken certificate as well.
+
+The direct reader now asks the other addresses itself, together and for at most 3 seconds, when the server or its certificate failed, or when a front page is not found or does not answer (`otherAddresses`, `readPublicBuyerPage`). A refusal at any address stays final. Of the 28 pages nobody of ours opened, the paid reader opened 8.
+
+Rule: before a second reader is asked for a page, the same reader tries the addresses the page may have. "Unreadable" is counted by cause on fresh sites, not on the few a list happened to meet.
+
 ## 2026-12-24 — Company lists: searches for the largest companies brought data sellers
 
 The four "largest … companies in Germany" searches of a list are written in English. For Germany they returned Statista, LeadIQ, Prospeo, companydata and similar sites, and the list then read those sites' contact and about pages as well. The same question in German returns the ranking of the trade association, trade papers and Wikipedia, which name the companies. Industries whose local wording was tried and brought better pages now use it (`backend/src/list-size-searches.js`); the rest keep the English one.
