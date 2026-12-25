@@ -324,3 +324,65 @@ for(const [status,detail,code] of [[402,'Insufficient credits','provider_credits
  const credit=f.db.raw.prepare("SELECT count(*) n FROM audit_events WHERE event_type='provider.credit_exhausted'").get().n;assert.equal(credit,status===402?1:0,'a rate limit must not be labelled as exhausted credits');
  }finally{globalThis.fetch=oldFetch;}
 });
+
+// Market monitoring had one tool, Firecrawl. These runs go through the same HTTP route without it.
+// The fixture's table is from the first migration, whose provider list is older than Perplexity.
+async function connectPerplexity(f){f.db.raw.exec('PRAGMA ignore_check_constraints=ON');f.db.raw.prepare("INSERT INTO workspace_service_integrations(workspace_id,provider,encrypted_api_key,key_hint) VALUES('w1','perplexity',?,'fixture')").run(await encryptSecret('pplx-fixture-only',await importAesKey(f.env.OAUTH_TOKEN_ENCRYPTION_KEY)));}
+const htmlPage=(title,text)=>new Response(`<html><head><title>${title}</title></head><body><h1>${title}</h1><p>${text}</p></body></html>`,{headers:{'Content-Type':'text/html'}});
+const relocation='The company announced a new office relocation to a larger building next year.';
+function webWithoutFirecrawl({firecrawl=()=>Response.json({error:'Insufficient credits'},{status:402}),perplexity,page=()=>htmlPage('New office relocation',relocation)}){
+ const old=globalThis.fetch,sent={firecrawl:0,perplexity:[],pages:[]};
+ globalThis.fetch=async(input,options)=>{const url=String(input?.url||input);
+  if(url.includes('api.firecrawl.dev')){sent.firecrawl++;return firecrawl();}
+  if(url.includes('api.perplexity.ai')){const body=JSON.parse(options.body);sent.perplexity.push(body);return perplexity(body);}
+  sent.pages.push(url);return page(url);};
+ return {sent,restore(){globalThis.fetch=old;}};
+}
+const usedTools=f=>JSON.parse(f.db.raw.prepare('SELECT snapshot_json FROM market_monitoring_runs ORDER BY rowid DESC').get().snapshot_json).tools;
+
+sqliteTest('without Firecrawl credits a search is answered by Perplexity and its pages are read by our own reader',async()=>{
+ const f=await connectedFixture();await connectPerplexity(f);
+ const web=webWithoutFirecrawl({perplexity:()=>Response.json({results:[{url:'https://news.example/story',title:'New office relocation',snippet:'A new office'}]})});
+ try{
+  const result=(await (await run(f)).json()).run;
+  assert.equal(result.status,'completed',result.reason);assert.equal(result.sourceCount,1);
+  assert.equal(web.sent.firecrawl,1,'an account without credits is asked once per run');assert.equal(web.sent.perplexity.length,result.queryCount);
+  const saved=f.db.raw.prepare('SELECT event_json FROM monitoring_findings').get();assert.equal(JSON.parse(saved.event_json).access,'read','the page itself was read, not only its search text');
+  assert.deepEqual(usedTools(f),{perplexity:result.queryCount,own_reader:result.queryCount});
+ }finally{web.restore();}
+});
+
+sqliteTest('a watched website needs no paid tool: its page is read directly, and results from other websites are not taken',async()=>{
+ for(const withPerplexity of [false,true]){const f=await connectedFixture();if(withPerplexity)await connectPerplexity(f);
+  assert.equal((await configure(f,{custom_sources:['https://watched.example/news'],source_types:[],revision:1})).status,200);
+  const web=webWithoutFirecrawl({perplexity:()=>Response.json({results:[{url:'https://other.example/story',title:'New office relocation elsewhere',snippet:relocation}]})});
+  try{
+   const result=(await (await run(f)).json()).run,custom=web.sent.pages.filter(url=>url.startsWith('https://watched.example/news'));
+   assert.ok(custom.length,'the watched page is read');assert.notEqual(result.status,'failed',result.reason);
+   assert.ok(f.db.raw.prepare("SELECT count(*) n FROM market_monitoring_evidence WHERE source_url='https://watched.example/news'").get().n);
+   if(withPerplexity)assert.ok(web.sent.perplexity.some(body=>body.search_domain_filter?.[0]==='watched.example'));
+   assert.equal(f.db.raw.prepare("SELECT count(*) n FROM market_monitoring_evidence WHERE source_type='custom' AND source_url LIKE '%other.example%'").get().n,0);
+  }finally{web.restore();}
+ }
+});
+
+sqliteTest('a website that refuses the read goes to no other reader, and a run in which nothing opened names the missing credits',async()=>{
+ const f=await connectedFixture();assert.equal((await configure(f,{custom_sources:['https://closed.example/news'],source_types:[],revision:1})).status,200);
+ f.env.SCRAPLING_SERVICE_URL='https://reader.example';f.env.SCRAPLING_SERVICE_TOKEN='fixture';
+ const web=webWithoutFirecrawl({page:url=>url.startsWith('https://reader.example')?Response.json({status:'ok'}):new Response('no',{status:403})});
+ try{
+  const result=(await (await run(f)).json()).run;assert.equal(result.status,'failed');assert.equal(result.reason,'provider_credits_exhausted');
+  assert.equal(web.sent.firecrawl,1);assert.equal(web.sent.pages.filter(url=>url.startsWith('https://reader.example')&&!url.endsWith('/health')).length,0);
+  assert.equal(f.db.raw.prepare('SELECT count(*) n FROM market_monitoring_evidence').get().n,0);
+ }finally{web.restore();}
+});
+
+sqliteTest('a check of a saved source keeps its "always check" mark when only Firecrawl is unavailable',async()=>{
+ const {handleIntelligenceSourceRoute}=await import('../src/intelligence-sources.js'),f=await connectedFixture();
+ f.db.raw.exec("INSERT INTO intelligence_sources(id,workspace_id,name,canonical_url,host,source_type,monitoring_enabled,mandatory,access_status,created_by) VALUES('s1','w1','Registry','https://registry.example/','registry.example','registry',1,1,'full','u1')");
+ for(const [page,mandatory] of [[()=>htmlPage('Registry',relocation.repeat(12)),1],[()=>new Response('no',{status:403}),0]]){
+  const web=webWithoutFirecrawl({page});
+  try{const response=await handleIntelligenceSourceRoute(request('/api/intelligence-sources/s1/audit?workspace_id=w1',{method:'POST',token:f.token}),f.env,{});assert.equal(response.status,200);
+   assert.equal(f.db.raw.prepare("SELECT mandatory FROM intelligence_sources WHERE id='s1'").get().mandatory,mandatory);}finally{web.restore();}
+ }
+});
