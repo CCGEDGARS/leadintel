@@ -48,7 +48,9 @@
   const ROLE_GENERIC_WORDS=new Set(["chief","officer","director","manager","managing","head","vice","president","vp","senior","lead","leader","executive","global","regional","group","and","or","the","of","for","with","at"]);
   const SENIORITY_SCORE={owner:45,founder:45,c_suite:40,partner:35,vp:32,head:30,director:25,manager:15,senior:8};
 
-  function clean(value){return String(value??"").replace(/\s+/g," ").trim();}
+  // Saved text is nearly always clean already. Asking whether there is anything to change costs a fraction of rewriting it.
+  const UNEVEN_SPACE=/\s\s|[^\S ]|^ | $/;
+  function clean(value){const text=String(value??"");return UNEVEN_SPACE.test(text)?text.replace(/\s+/g," ").trim():text;}
   function clamp(value,min,max,fallback=min){const n=Number(value);return Number.isFinite(n)?Math.max(min,Math.min(max,n)):fallback;}
   function splitList(value){
     if(Array.isArray(value))return [...new Set(value.map(clean).filter(Boolean))];
@@ -108,9 +110,15 @@
   function linkedInProfileKey(value){const url=normalizeLinkedInUrl(value);return url?url.replace(/^https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\//i,'https://www.linkedin.com/').toLowerCase().replace(/(\/in\/[^/]+)\/[a-z]{2}(?:[-_][a-z]{2})?$/,'$1'):"";}
   // "Søren V. Andersen", "Søren Vestergaard Andersen" and "Soeren Andersen" can be one person: the same first and last
   // name (ø/oe, å/aa, æ/ae read alike) with a middle name missing or given as its initial.
+  // Every person of a company is compared with every other, so a name's words are kept by the name itself.
+  const namePartsByName=new Map();
+  function nameParts(value){
+    const name=String(value??''),known=namePartsByName.get(name);if(known)return known;
+    const parts=clean(name).toLowerCase().replace(/ø/g,'oe').replace(/å/g,'aa').replace(/æ/g,'ae').split(/\s+/).map(part=>part.replace(/\.$/,'')).filter(Boolean);
+    if(namePartsByName.size>=2000)namePartsByName.clear();namePartsByName.set(name,parts);return parts;
+  }
   function buyerNameVariant(a,b){
-    const parts=value=>clean(value).toLowerCase().replace(/ø/g,'oe').replace(/å/g,'aa').replace(/æ/g,'ae').split(/\s+/).map(part=>part.replace(/\.$/,'')).filter(Boolean);
-    const x=parts(a),y=parts(b);
+    const x=nameParts(a),y=nameParts(b);
     if(x.length<2||y.length<2||x.join(' ')===y.join(' ')||x[0]!==y[0]||x[x.length-1]!==y[y.length-1])return false;
     const mx=x.slice(1,-1),my=y.slice(1,-1);
     if(!mx.length||!my.length)return true;
@@ -129,8 +137,7 @@
   // of "Hovmand-Olsen" and stays separate, so a common Danish surname cannot over-merge two distinct people. The merge
   // condition still requires the same employer, no conflicting LinkedIn profile, and a corroborating role signal.
   function surnamePrefixVariant(a,b){
-    const split=value=>clean(value).toLowerCase().replace(/ø/g,'oe').replace(/å/g,'aa').replace(/æ/g,'ae').split(/\s+/).map(part=>part.replace(/\.$/,'')).filter(Boolean);
-    const x=split(a),y=split(b);
+    const x=nameParts(a),y=nameParts(b);
     if(x.length<2||y.length<2||x[0]!==y[0]||x.join(' ')===y.join(' '))return false;
     const surnameTokens=parts=>parts.slice(1).join('-').split('-').map(part=>part.trim()).filter(Boolean);
     const sx=surnameTokens(x),sy=surnameTokens(y);
@@ -3140,13 +3147,16 @@
   }
   function mergeBuyerPool(previous=[],incoming=[],profile={}){
     const merged=new Map(),aliases=new Map();
+    // Each person is compared with all earlier ones: their names and profile addresses are read once per text.
+    const once=read=>{const known=new Map();return value=>{if(!known.has(value))known.set(value,read(value));return known.get(value);};};
+    const fullName=once(value=>withoutDegrees(clean(value)).toLowerCase()),profileKey=once(linkedInProfileKey);
     for(const person of [...previous,...incoming]){
       if(malformedBuyerRole(person.title)||isNonPersonBuyerHeading(person.publicName||person.name)||isOfficeContactRole(person.title)||untitledPageIdentity(person))continue;
       let key=buyerIdentity(person);if(!key)continue;
-      const full=withoutDegrees(clean(person.publicName||person.name)).toLowerCase(),url=linkedInProfileKey(person.publicLinkedinUrl||person.linkedin_url);
+      const full=fullName(person.publicName||person.name),url=profileKey(person.publicLinkedinUrl||person.linkedin_url);
       const same=[...merged.entries()].filter(([oldKey,old])=>{
-        if(person.id&&(old.id===person.id||(aliases.get(oldKey)?.has(person.id)||(old.identitySourceIds||[]).includes(person.id)||(person.identitySourceIds||[]).includes(old.id))&&full===clean(old.publicName||old.name).toLowerCase())){const oldProfile=linkedInProfileKey(old.publicLinkedinUrl||old.linkedin_url);return (!url||!oldProfile||url===oldProfile)&&(!person.organization||!old.organization||companyNameMatches(person.organization,old.organization));}
-        const oldUrl=linkedInProfileKey(old.publicLinkedinUrl||old.linkedin_url),oldFull=withoutDegrees(clean(old.publicName||old.name)).toLowerCase();
+        if(person.id&&(old.id===person.id||(aliases.get(oldKey)?.has(person.id)||(old.identitySourceIds||[]).includes(person.id)||(person.identitySourceIds||[]).includes(old.id))&&full===clean(old.publicName||old.name).toLowerCase())){const oldProfile=profileKey(old.publicLinkedinUrl||old.linkedin_url);return (!url||!oldProfile||url===oldProfile)&&(!person.organization||!old.organization||companyNameMatches(person.organization,old.organization));}
+        const oldUrl=profileKey(old.publicLinkedinUrl||old.linkedin_url),oldFull=fullName(old.publicName||old.name);
         const sameEmployer=!person.organization||!old.organization||companyNameMatches(person.organization,old.organization);
         // A name variant (middle name missing or an initial) needs the same profile or two compatible roles; a
         // missing title is never enough for it.
