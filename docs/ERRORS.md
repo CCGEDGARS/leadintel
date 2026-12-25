@@ -539,6 +539,14 @@ The strength now travels with the signal and is used in all of these. A kind of 
 
 Rule: a setting the customer can change needs a test that changes it and sees the result change, in every place that uses it.
 
+## 2026-12-25 · Market monitoring had one tool, and it ends on 3 January
+
+Monitoring searched and read only with Firecrawl. Without its key or credits every run stopped at the first check, and the daily check of saved sources would have taken away their "always check" mark one by one. Nobody was hurt: no monitor was switched on in production on 25 December.
+
+Firecrawl still goes first. When it has no key, no credits or no answer, searches go to the workspace's own Perplexity key and pages to LeadIntel's own free readers. Once Firecrawl is out it is not asked again in that run. A watched website is read directly when a search finds none of its pages, so it needs no paid tool. A site that refuses us goes to no other reader. There is no AI web search in this path, because a schedule must not start AI spending. Each run saves which tools answered (`tools` in its snapshot).
+
+Rule: a feature that depends on one outside service names its second tool, or says plainly that it stops.
+
 ## 2026-12-25 · A buyer search paid to look for numbers the company's staff page already prints
 
 The first search at a company never searched before kept ten people. The staff page prints a mobile number for all ten; the search accepted none, and it looked for each on the web. The page prints them as "**Mobil** 51 17 .. ..", and the reader knew a handful of other forms. The addresses stand at the firm's second domain (site .dk, mail .as), so they were not accepted as work e-mails, which started the same searches again.

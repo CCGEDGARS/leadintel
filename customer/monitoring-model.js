@@ -224,12 +224,12 @@
  }
  function runIssue(code){return ({
   strategy_approval_stale:'Strategy changed. Review and activate it, then enable this monitor again.',
-  provider_credits_exhausted:'Firecrawl credits are exhausted. Add credits to the connected account, then run the check again.',
-  provider_auth_failed:'Firecrawl rejected the connection. Check its API key in Connections before retrying.',
+  provider_credits_exhausted:'Firecrawl credits are exhausted, and no page could be read without it. Connect Perplexity or add Firecrawl credits in Connections, then run the check again.',
+  provider_auth_failed:'Firecrawl rejected its key, and no page could be read without it. Check the key or connect Perplexity in Connections before retrying.',
   provider_rate_limited:'Firecrawl is temporarily rate limited. Wait before running another check.',
   provider_timeout:'The source provider took too long to respond. Saved evidence is retained; try another check later.',
   provider_query_failed:'The source provider could not complete a check. Saved evidence is retained.',
-  CUSTOMER_SERVICE_KEY_REQUIRED:'Connect Firecrawl in Connections before running monitoring.',
+  CUSTOMER_SERVICE_KEY_REQUIRED:'Connect Firecrawl or Perplexity in Connections before running monitoring.',
   monitoring_already_running_or_changed:'A check is already running or its settings changed. Refresh status before starting another.',
   monitoring_configuration_changed:'Settings changed during this check. Refresh status to see the saved configuration.',
   monitoring_category_changed:'This category changed. Review the monitor and its matching rules before enabling it again.',
