@@ -2,6 +2,17 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-25 · One search opened 13 pages twice, missed two printed addresses and lost its final review
+
+Measured on the first full search after the change below (13 min 50 s, 105 page reads):
+
+- A site prints a page as `/projekt/x/`, search results as `/projekt/x`. They counted as two pages. The form read first now answers for the other. A page of jobs that links its sections as `/karriere//#jobs` gained one slash per read and was opened five times.
+- The company prints two managers in full with their address; LinkedIn shortens both names, and the searches looked for the short form. The full form is now taken when it is the only one on the company's own pages that can be this person. A dropped middle name also needs the person's title beside it, or the full name on the person's own profile.
+- An address printed as a link right after the name (`Name [address](mailto:address)`) was not accepted from the company's own page unless it resembled the name, so initials (`dkm@`) were searched for again although they were printed there.
+- A worker was cut off during the final AI review. Its lease held the search for 3.5 minutes, and the review was never asked again. The review turn now has a lease of two minutes, and a review without an answer is asked once more. Why the worker was cut off is not known: no release, and the work before the review takes under a second of processor time.
+
+Rule: after a full search, list the pages it opened and count each address once.
+
 ## 2026-12-25 · Every buyer search read the company's website from the start
 
 A page was reused only when an earlier search of the same CRM company had read it. Of the 229 Danish and German companies kept at 80 or more, 11 had one from the last 30 days, so a first search spent its first two to three minutes and a large part of its page credits on staff and contact pages.

@@ -55,6 +55,9 @@ export const FULL_FINISH_MARGIN_MS=180000,FULL_DOSSIER_MS=180000;
 // take no new request, so under half of each minute was work (Vesti Olsen, 24 Dec 2026: 26 min 46 s). A step that ends
 // early hands the rest of the slice to the next step; FULL_STEP_MIN_MS is what a step needs to be worth starting.
 export const FULL_SLICE_MS=170000,FULL_STEP_MIN_MS=50000,BACKGROUND_MIN_MS=90000;
+// The final review is one AI answer of at most 45 seconds. Its turn is short, so when a worker is cut off during it the
+// next one takes over after two minutes instead of three and a half (Raundahl & Moesby, 25 Dec 2026).
+const FULL_REVIEW_SLICE_MS=75000;
 const fullSliceSql="json_extract(input_json,'$.fullResearch')=1 AND COALESCE(json_extract(input_json,'$.shortlistOnly'),0)=0 AND COALESCE(json_extract(input_json,'$.decisionMakers'),0)=0 AND json_extract(input_json,'$.recheck') IS NULL";
 const standardPhaseOrder={official:'dossier',dossier:'identities',identities:'contacts',contacts:'review',review:'paid',paid:'done'};
 // A provider that rejects its key or refuses for billing will reject every retry
@@ -85,7 +88,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   if(invocationBudget&&!invocationBudget.admit(160))break;
   try{
   const start=clock(),lease=crypto.randomUUID(),leaseEnd=ms=>start+Math.max(90000,ms+45000);
-  const claim=()=>stmt(env,`UPDATE buyer_research_jobs SET status='running',lease_token=?,lease_until=CASE WHEN ${fullSliceSql} THEN ? ELSE ? END,updated_at=CURRENT_TIMESTAMP WHERE id=(SELECT id FROM buyer_research_jobs WHERE status IN ('queued','running') AND lease_until<? AND next_at<=? ${jobId?'AND id=?':''} ORDER BY next_at,created_at LIMIT 1) AND lease_until<? RETURNING *`,lease,leaseEnd(fullWindowMs),leaseEnd(sliceMs),now,now,...(jobId?[jobId]:[]),now).first();
+  const claim=()=>stmt(env,`UPDATE buyer_research_jobs SET status='running',lease_token=?,lease_until=CASE WHEN ${fullSliceSql} AND phase='review' THEN ? WHEN ${fullSliceSql} THEN ? ELSE ? END,updated_at=CURRENT_TIMESTAMP WHERE id=(SELECT id FROM buyer_research_jobs WHERE status IN ('queued','running') AND lease_until<? AND next_at<=? ${jobId?'AND id=?':''} ORDER BY next_at,created_at LIMIT 1) AND lease_until<? RETURNING *`,lease,leaseEnd(Math.min(FULL_REVIEW_SLICE_MS,fullWindowMs)),leaseEnd(fullWindowMs),leaseEnd(sliceMs),now,now,...(jobId?[jobId]:[]),now).first();
   let row=await claim();
   // Only one lane of a minute repairs interrupted jobs: two at once could requeue the same saved request twice.
   if(!row&&recover&&await recoverInterruptedContactJob(env,{jobId}))row=await claim();
@@ -96,7 +99,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   // Results are saved when a slice ends. Until the first people are saved the slices stay short, so the names on the
   // company's own pages show within the first minute; the next slice follows on directly.
   const firstNames=longSlice&&row.phase==='official'&&!originalCandidate.people?.length;
-  if(longSlice)windowMs=firstNames?Math.min(sliceMs,fullWindowMs):fullWindowMs;
+  if(longSlice)windowMs=firstNames?Math.min(sliceMs,fullWindowMs):row.phase==='review'?Math.min(FULL_REVIEW_SLICE_MS,fullWindowMs):fullWindowMs;
   const reconciledCandidate=D.reconcileBuyerEvidence(originalCandidate,{trustedAgentSources:true});
   // A Scout-first job (any company, not from a Scout list) runs one Scout pass over the employer's own pages, then the
   // ordinary search over the same candidate, which fills only the gaps Scout left.
@@ -237,13 +240,16 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    // off is sent once more; that costs at most one page credit (seen live on 30 Nov 2026: the contact page was in flight
    // when the first slice ended and was never read). A second cut-off, a PDF file and every other dispatch stay retained.
    const ownPageRetry=!scoutBuyer&&kind==='read'&&prior?.status==='running'&&Number(prior.attempts||0)<2&&ownHtmlPage(value);
-   if(potentiallyMetered&&prior?.status==='running'&&!ownPageRetry){
+   // The final review is asked once more when its worker was cut off: one AI answer over evidence already saved. Kept back,
+   // the search ended without a review and nothing on a later turn could add it (live, 25 Dec 2026).
+   const reviewRetry=kind==='independent'&&taskPhase==='review'&&prior?.status==='running'&&Number(prior.attempts||0)<2;
+   if(potentiallyMetered&&prior?.status==='running'&&!ownPageRetry&&!reviewRetry){
     throw Object.assign(Error('A prior provider request has no confirmed outcome. Its dispatch was retained.'),{code:'UNCERTAIN_DISPATCH'});
    }
    // A running row belongs to the previous expired/canceled slice. It is not
    // a provider-failure receipt. Keep earlier real failures, but restore the
    // interrupted dispatch; bounded tasks and consecutive idle slices still bound work.
-   const attempts=prior?.status==='pruned'?0:ownPageRetry?Math.max(1,Number(prior.attempts||1)):prior?.status==='running'?(prior.error&&!/time budget reached/i.test(prior.error)?Math.max(0,Number(prior.attempts||0)-1):0):Number(prior?.attempts||0);
+   const attempts=prior?.status==='pruned'?0:ownPageRetry||reviewRetry?Math.max(1,Number(prior.attempts||1)):prior?.status==='running'?(prior.error&&!/time budget reached/i.test(prior.error)?Math.max(0,Number(prior.attempts||0)-1):0):Number(prior?.attempts||0);
    if(attempts>=2)throw Object.assign(Error('Source task attempt limit reached'+(prior?.error?' ('+prior.error+')':'')),{code:'TASK_LIMIT'});
    // Grounded contact search owns a 25s deadline. Do not dispatch it into the
    // final seconds of a slice where it cannot return and save a receipt.
@@ -325,7 +331,17 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   };
   let remembered=[],staffPages;
   const directMapRoutes=new Set();
-  const readTask=async(url,options)=>task('read',C.url(url),async({slowRetry=false}={})=>{
+  // "/projekt/x" and "/projekt/x/" are one page: a site prints both and search results drop the slash. 13 of 105 page reads of
+  // one search opened a page it already had (25 Dec 2026). The form read first answers for the other.
+  const otherSlash=value=>{const url=new URL(value);if(url.search||url.pathname==='/'||/\.[a-z0-9]{2,5}$/i.test(url.pathname))return '';url.pathname=url.pathname.endsWith('/')?url.pathname.slice(0,-1):url.pathname+'/';return url.href;};
+  const readTask=async(requested,options)=>{
+   let url=requested;
+   try{const asked=C.url(requested),other=otherSlash(asked);
+    if(other){const known=await taskReceipts();if(known.get(await sha256('read|'+asked))?.status!=='complete'&&known.get(await sha256('read|'+other))?.status==='complete')url=other;}
+   }catch(error){if(!(error instanceof TypeError))throw error;}
+   return readPage(url,options);
+  };
+  const readPage=async(url,options)=>task('read',C.url(url),async({slowRetry=false}={})=>{
    if(scoutBuyer&&!scoutEmployerPage(url,row.domain))return {url,sourceRead:false,scoutHold:'unread_or_external'};
    const reuseScout=!remembered.includes(url)&&scoutBuyer&&env.SCOUT_DISCOVERY_V2==='on'&&candidate.crmId&&!input.recheck&&!input.refresh&&!input.paidResearch;
    const revalidating=directoryPass&&remembered.includes(url)&&/^(norway|norge|no)$/i.test(candidate.market);
