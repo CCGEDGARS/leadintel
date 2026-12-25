@@ -1,3 +1,4 @@
+import {searchMarket} from './site-index.js';
 import {indexCheck} from './scout-index-check.js';
 import {linkedinProbe} from './buyer-source-search.js';
 import {braveProbe,purgeSecondIndex} from './brave-request.js';
@@ -408,6 +409,8 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    }
    // What the free re-checks of saved companies and people found: closed, changed, no longer on the page.
    if(u.searchParams.has('fresh_data'))return respond({freshData:await freshData(env,workspaceId,clean(u.searchParams.get('fresh_data'),90))});
+   // Scout's own search engine: the companies of a country by the words of their own websites. Free, and nothing is written.
+   if(u.searchParams.has('site_search'))return respond({siteSearch:await searchMarket(env,workspaceId,{query:clean(u.searchParams.get('site_search'),300),market:clean(u.searchParams.get('market'),90),offset:Math.max(0,Math.min(5000,Math.trunc(Number(u.searchParams.get('offset')))||0))})});
    if(u.searchParams.has('market_map'))return respond(u.searchParams.has('page')?{marketMapPage:await marketMapPage(env,workspaceId,clean(u.searchParams.get('market_map'),90),{minimumScore:u.searchParams.get('minimum_score')||80,offset:u.searchParams.get('page'),profiles:clean(u.searchParams.get('profiles'),400),signals:u.searchParams.getAll('signal').slice(0,20),strengths:signalStrengths(u.searchParams)})}
     :{marketMap:await marketMapSummary(env,workspaceId,clean(u.searchParams.get('market_map'),90))});
    if(u.searchParams.has('id'))return respond({list:await withManagers(env,workspaceId,await readCompanyList(env,workspaceId,u.searchParams.get('id')))});

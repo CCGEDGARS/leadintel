@@ -2,6 +2,15 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-25 — Scout has its own search engine, and its public pages are shared
+
+Edgars asked for a search engine of our own, built for any country and tested on Denmark. The main pages of company websites (what they do, projects, about, staff, contact; up to eight a site) are read with our own free reader every month and kept with all their words (`backend/src/site-index.js`).
+
+- They live in a database of their own, `leadintel-site-index`: it grows with the markets and not with a customer, takes nothing of a workspace's storage, and keeps search tables out of the main database, whose export must stay importable. Its migrations are in `backend/migrations-site-index` and the deployment applies them with their own ledger.
+- Edgars chose to share these public pages between all customers. Scores, states, lists and names a workspace gave stay in its own market map and are never shown to another.
+- robots.txt is followed. A site that refuses us is left alone for a month and its saved pages are deleted. LinkedIn pages and Brave results are never stored here.
+- The engine only answers questions. No company is accepted, refused or scored by it.
+
 ## 2026-12-21 — [Scout below-target recovery](project-state/2026-12-21-scout-recovery.md)
 
 Learn bounded page-category preferences from scoped job receipts. Record misses without changing source criteria, company scores or paid permissions. Keep the three-person operational target distinct from frozen benchmark results.

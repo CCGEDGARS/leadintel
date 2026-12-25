@@ -95,6 +95,13 @@ database_name = "leadintel"
 database_id = "79f8c0fb-82f9-4ff8-9ab7-38bf5742fc50"
 migrations_dir = "migrations"
 
+# Scout's own search engine (src/site-index.js): public pages of company websites, searchable. No customer data.
+[[d1_databases]]
+binding = "SITE_INDEX"
+database_name = "leadintel-site-index"
+database_id = "8b30ea6a-f651-434c-b18d-e797f2ffb976"
+migrations_dir = "migrations-site-index"
+
 [[r2_buckets]]
 binding = "WRITING_REFERENCES_BUCKET"
 bucket_name = "leadintel-writing-reference"
