@@ -80,6 +80,25 @@ function day(v) {
   );
   return v;
 }
+// Facts that differ per person (their project, what they said at the stand) come from the list's own columns.
+export const fieldKey = (k) =>
+  String(k).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+const BUILT_IN = ["firstname", "buyername", "buyercompany", "company", "role", "sender"];
+function personFields(input) {
+  const out = {};
+  for (const [k, v] of Object.entries(input || {})) {
+    const key = fieldKey(field(k, 60)),
+      value = field(v, 500);
+    if (!value) continue;
+    check(
+      key && !BUILT_IN.includes(key) && !Object.hasOwn(out, key),
+      "Rename the list column " + k,
+    );
+    out[key] = value;
+  }
+  check(Object.keys(out).length <= 8, "Use up to 8 extra columns per person");
+  return Object.keys(out).length ? { fields: out } : {};
+}
 function normalize(input, kind) {
   const name = field(input.name, 100),
     category = field(input.category, 80) || "Email";
@@ -118,6 +137,7 @@ function normalize(input, kind) {
       company: field(r.company),
       role: field(r.role),
       contactId: field(r.contactId),
+      ...personFields(r.fields),
     };
   });
   const targets = Object.entries(input.targets || {});
@@ -146,9 +166,16 @@ export function renderCopy(data, person, i) {
   };
   function fill(t) {
     const v = t.replace(/{{([^{}]+)}}/g, (_, k) => {
-      if (!Object.hasOwn(fields, k) || !fields[k])
+      const own = person.fields || {},
+        key = fieldKey(k),
+        value = Object.hasOwn(fields, k)
+          ? fields[k]
+          : Object.hasOwn(own, key)
+            ? own[key]
+            : "";
+      if (!value)
         fail("Missing or unsupported field " + k + " for " + person.email);
-      return fields[k];
+      return value;
     });
     if (/{{|}}/.test(v)) fail("Unresolved message fields");
     return v;

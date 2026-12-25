@@ -34,6 +34,25 @@ document.body.append(dialog);
 const find = (s) => dialog.querySelector(s);
 const val = (k) => find('[data-field="' + k + '"]')?.value;
 const button = (a) => find('[data-do="' + a + '"]');
+// List columns beyond these are facts about one person, used in the message as {{column}}.
+const LIST_COLUMNS =
+  "email name title role company website firstname buyername buyercompany sender".split(
+    " ",
+  );
+const extraFields = (row) =>
+  Object.fromEntries(
+    Object.entries(row)
+      .map(([k, v]) => [
+        k.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "").slice(0, 60),
+        String(v ?? "").replace(/\s+/g, " ").trim(),
+      ])
+      .filter(([k]) => k && !LIST_COLUMNS.includes(k))
+      .slice(0, 8)
+      .filter(([, v]) => v && v.length <= 500),
+  );
+const listFields = (people) => [
+  ...new Set(people.flatMap((r) => Object.keys(r.fields || {}))),
+];
 const blank = () => ({ subject: "", body: "", delay: 3 });
 let lib,
   record,
@@ -189,10 +208,10 @@ function audience(d) {
      : ""
  }
  <details><summary>External list · Paste emails or import CSV / Excel</summary>
- <p>Use an email column with optional name, company and title. External customers stay separate from the CRM.</p>
+ <p>Use an email column with optional name, company and title. Add up to 8 columns of your own for facts that differ per person, such as project, and write {{project}} in the message. External customers stay separate from the CRM.</p>
  <label>Customer file<input type="file" accept=".csv,.xlsx" id="studio-file"></label>
  <label>Or paste addresses or CSV<textarea rows="3" id="studio-paste"></textarea></label>${btn("import", "Add customers")}</details>
- <div class="scroll">${d.people.map((r, i) => `<div class="item"><div>${h(r.email)}<small>${r.contactId ? "LeadIntel" : "External"} · ${h([r.name, r.company].filter(Boolean).join(" · "))}</small></div>${btn("remove", "Remove", i)}</div>`).join("")}</div></section>`;
+ <div class="scroll">${d.people.map((r, i) => `<div class="item"><div>${h(r.email)}<small>${r.contactId ? "LeadIntel" : "External"} · ${h([r.name, r.company].filter(Boolean).join(" · "))}${Object.entries(r.fields || {}).map(([k, v]) => "<br>" + h(k + ": " + v)).join("")}</small></div>${btn("remove", "Remove", i)}</div>`).join("")}</div></section>`;
 }
 function schedule(d) {
   return `<section><h3>Sending plan</h3>${limits()}
@@ -253,7 +272,7 @@ function edit(top = false) {
  <div class="line">${d.steps.map((_, i) => btn("step", i ? "Follow-up " + i : "First email", i, i === focusStep)).join("")}${d.steps.length < 11 ? btn("more", "+ Follow-up") : ""}</div>
  ${focusStep ? `<div class="line">${field("delay", "Working days after previous send", m.delay, "number", 'min="1" max="365"')}${btn("drop", "Remove step")}</div>` : ""}
  ${field("subject", "Subject", m.subject)}<label>Message<textarea rows="7" data-field="body">${h(m.body)}</textarea></label>
- <small>{{firstName}} · {{buyerName}} · {{company}} · {{role}} · {{sender}}</small>
+ <small>{{firstName}} · {{buyerName}} · {{company}} · {{role}} · {{sender}}${c ? listFields(d.people).map((k) => " · {{" + h(k) + "}}").join("") : ""}</small>
  <details ${ai ? "open" : ""}><summary>AI writing assistant</summary>
  ${(refs?.skills || [])
    .filter((s) => s.enabled && s.status === "Ready")
@@ -302,13 +321,18 @@ function merge(rows) {
     const email = r.email?.trim().toLowerCase();
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
       throw Error("Check every email address before import.");
-    if (!map.has(email) || r.contactId)
+    const known = map.get(email),
+      fields = { ...known?.fields, ...r.fields };
+    if (known && !r.contactId) {
+      if (Object.keys(fields).length) map.set(email, { ...known, fields });
+    } else
       map.set(email, {
         email,
         contactId: r.contactId || "",
         name: r.name || "",
         company: r.company || "",
         role: r.title || r.role || "",
+        ...(Object.keys(fields).length ? { fields } : {}),
       });
   }
   if (map.size > 500)
@@ -344,11 +368,12 @@ async function importList() {
           .map((email) => ({ email }));
   if (!rows.length) throw Error("Add email addresses.");
   merge(
-    rows.map(({ email, name, title, company }) => ({
+    rows.map(({ email, name, title, role, company, ...rest }) => ({
       email,
       name,
-      title,
+      title: title || role,
       company,
+      fields: extraFields(rest),
     })),
   );
 }
