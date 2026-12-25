@@ -118,3 +118,20 @@ test('a full search asks one plain question when nobody in purchasing or product
   assert.equal(saved.people.some(person=>person.name==='Sara Holm'),!known,JSON.stringify(saved.people.map(p=>[p.name,p.title])));
  }
 });
+
+test('a full search reads the company\'s own job adverts when nobody in purchasing or production is known',async t=>{
+ const home={url:'https://forge.example/',title:'Forge Industries',markdown:'# Forge Industries\n\n[Karriere](https://forge.example/karriere/)',sourceRead:true};
+ const pages={'https://forge.example/karriere/':'# Karriere\n\n[Smed](https://forge.example/karriere/smed/)\n\n[Praktik](https://forge.example/karriere/praktik/)','https://forge.example/karriere/smed/':'# Vi søger en smed\n\nSpørgsmål til stillingen kan rettes til Driftschef Anna Holm – telefon 22 33 44 55 eller via mail til [ah@forge.example](mailto:ah@forge.example)\n\nSend din ansøgning til [job@forge.example](mailto:job@forge.example)'};
+ for(const known of [false,true]){
+  const f=await buyerJobsFixture(t),opened=[];
+  const people=known?f.body.candidate.people:[{id:'ola',name:'Ola Berg',publicName:'Ola Berg',title:'CEO',organization:'Forge Industries',publicNameUrl:'https://forge.example/team'}];
+  const job=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,peopleFirst:true,fullResearch:true,candidate:{...f.body.candidate,people}});
+  f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='identities' WHERE id=?").run(job.id);
+  f.DB.raw.prepare("INSERT INTO buyer_research_tasks(job_id,task_key,kind,phase,request_value,status,attempts,result_json) VALUES(?,'home','read','official',?,'complete',1,?)").run(job.id,home.url,JSON.stringify(home));
+  const read=async url=>{opened.push(url);if(pages[url])return {url,title:'',markdown:pages[url],sourceRead:true,providers:['firecrawl']};throw Object.assign(new Error('not found'),{status:404});};
+  await run(f.env,{jobId:job.id,services:services({read,peopleSearch:async()=>[],plan:async()=>({queries:[],findMorePeople:false,provider:'fixture'})})});
+  const saved=JSON.parse((await readBuyerJob(f.env,workspaceId,{id:job.id})).result_json),anna=saved.people.find(person=>person.name==='Anna Holm');
+  assert.equal(opened.filter(url=>/karriere/.test(url)).length,known?0:2,JSON.stringify(opened));
+  if(!known){assert.equal(anna?.title,'Driftschef',JSON.stringify(saved.people.map(p=>[p.name,p.title])));assert.equal(anna.publicNameUrl,'https://forge.example/karriere/smed/');assert.match(anna.publicPhone,/22 33 44 55/);}
+ }
+});

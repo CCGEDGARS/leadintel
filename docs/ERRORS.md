@@ -390,6 +390,10 @@ The step now also accepts the shared local title words and any word that ends in
 
 Rule: when a new title word is added, it is checked in every step that can drop a person: search, reading, merging and ranking. The word library is the shared list for that check.
 
+## 2026-12-24 · The manager named in a firm's own job advert was never read
+
+All five Danish firms with an open job named the manager who hires, with a direct number or address ("Spørgsmål til Driftschef … – telefon …"). The readers know staff cards and lists, not a person inside a sentence, and no search opened the adverts. A full search that knows nobody in purchasing or production now opens the company's own list of jobs and up to three adverts, and reads a person only with a printed job title beside a number or an address on the company's domain. Adverts on job portals are not read.
+
 ## 2026-12-24 · Three of four database statements of a buyer search asked the same question again
 
 After the slices were lengthened, 1,656 of about 2,300 statements still asked whether the job was still ours: before every search, after it, and again before each save, although every save carries that check itself. One answer now serves the steps that follow it directly, until the next provider answer, a refused save or one second.
