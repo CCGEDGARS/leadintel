@@ -17,7 +17,7 @@ import {politeReader} from './company-fresh-data.js';
 const D=globalThis.LeadIntelDiscovery,C=globalThis.LeadIntelCompanyDossier,DAY=864e5;
 // Raised when the page reader reads names or titles better: the people of every saved company are then read again from its
 // saved pages, without opening a site.
-export const STAFF_PEOPLE_VERSION=3;
+export const STAFF_PEOPLE_VERSION=4;
 export const STAFF_SITES_PER_HOUR=40,STAFF_PAGES_PER_SITE=6,STAFF_PAGE_DAYS=30;
 // Two sites at once: the hourly run shares its connections. A site is read again before its pages are too old to use.
 const AT_ONCE=2,RUN_MS=3e5,SITE_MS=60000,PAGE_CHARS=60000,AGAIN_DAYS=25;
