@@ -144,7 +144,17 @@ test('explicit Writing Assistant profile review saves exact copy, approves and r
   await p.waitForFunction(()=>/commercial profile changed/.test(document.getElementById('toast')?.textContent||''));
   const stale=await p.evaluate(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_outreach')).items.find(i=>i.selectedPersonId==='robert'));assert.equal(stale.approved,false);assert.equal(stale.contextNeedsRefresh,true);
   const callsBefore=f.providerRequests.length;
-  await p.locator('[data-wa-open]').click();await p.locator('dialog.wa-dialog').waitFor();await p.locator('[data-wa-continue]').click();await p.waitForFunction(()=>!document.querySelector('dialog.wa-dialog')?.open);
+  await p.locator('[data-wa-open]').click();await p.locator('dialog.wa-dialog').waitFor();
+  // The recipient is checked again just as Continue is clicked (seen online on 24 and 25 Dec 2026): the click waits for
+  // the check. It used to be dropped, with the note of the Delivery button shown as if it were the reason.
+  await p.evaluate(()=>{
+   const b=LeadIntelServerBridge,choice=JSON.parse(localStorage.getItem('leadintel_customer_v2_discovery_meta')).scriptBuyer,get=b.getCrmRecipient;
+   b.getCrmRecipient=async(...args)=>{b.getCrmRecipient=get;await new Promise(done=>setTimeout(done,1500));return get.apply(b,args);};
+   dispatchEvent(new CustomEvent('leadintel:company-records-changed',{detail:{workspaceId:b.workspace.id,domain:choice.domain}}));
+   document.querySelector('[data-wa-continue]').click();
+  });
+  assert.match(await p.locator('[data-wa-work-status]').textContent(),/then continuing/);
+  await p.waitForFunction(()=>!document.querySelector('dialog.wa-dialog')?.open);
   assert.equal(f.providerRequests.length,callsBefore,'explicit review/save uses the existing exact draft without another AI generation');
   const reviewed=await p.evaluate(()=>JSON.parse(localStorage.getItem('leadintel_customer_v2_outreach')).items.find(i=>i.selectedPersonId==='robert'));
   assert.equal(reviewed.contextNeedsRefresh,false);assert.equal(reviewed.reapprovalRequired,false);assert.equal(reviewed.approved,false);assert.equal(reviewed.drafts.emailBody,draft.message);assert.deepEqual(reviewed.messageStudioDraft.tailoredOriginal,original);
