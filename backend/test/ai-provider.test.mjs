@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {AI_PROVIDERS,normalizeAiProvider,defaultAiModel,generateText,verifyProviderCredential,searchWeb} from '../src/ai-provider.js';
+import {AI_PROVIDERS,normalizeAiProvider,defaultAiModel,generateText,verifyProviderCredential,searchWeb,openAiSiteQuery} from '../src/ai-provider.js';
 
 test('supports exactly the three customer AI providers',()=>{
   assert.deepEqual(AI_PROVIDERS,['openai','anthropic','gemini']);
@@ -374,4 +374,19 @@ test('book analysis and skill generation still retry an answer that ran out of t
     const error=await generateText({provider,apiKey:'fixture',model:provider==='openai'?'gpt-6-luna':provider==='anthropic'?'claude-haiku-5-5':'gemini-3.8-flash',prompt:'p',fetchImpl}).catch(e=>e);
     assert.deepEqual(skillFailure(error,'generate_section'),{code:'AI_EMPTY_RESPONSE',message:'The AI provider returned no usable section content.',retryable:true},provider);
   }
+});
+
+test('a site: search reaches OpenAI as its own domain filter or as words, never as site:',async()=>{
+  assert.deepEqual(openAiSiteQuery('site:.gov county radio system official website United States'),{query:'county radio system official website United States .gov websites'});
+  assert.deepEqual(openAiSiteQuery('site:*.gov OR site:.us county radio'),{query:'county radio .gov .us websites'});
+  assert.deepEqual(openAiSiteQuery('"Jane Doe" "Example County" (site:example.gov OR site:linkedin.com/in/) role'),{query:'"Jane Doe" "Example County" role',filters:{allowed_domains:['example.gov','linkedin.com']}});
+  assert.deepEqual(openAiSiteQuery('radio grants -site:news.example'),{query:'radio grants',filters:{blocked_domains:['news.example']}});
+  assert.deepEqual(openAiSiteQuery('steel tender OR contract Denmark'),{query:'steel tender OR contract Denmark'});
+  const sent=[],payload={status:'completed',output:[{type:'web_search_call',id:'ws_1',status:'completed',action:{type:'search',sources:[{type:'url',url:'https://www.example.gov/radio'}]}}]};
+  const ask=query=>searchWeb({apiKey:'sk-test',query,scoutDiscovery:true,sourceOnly:true,maxResults:10,fetchImpl:async(_url,options)=>{sent.push(JSON.parse(options.body));return new Response(JSON.stringify(payload));}});
+  assert.equal((await ask('site:.gov county radio system')).results[0].url,'https://www.example.gov/radio');
+  await ask('site:example.gov staff directory');await ask('steel contractor Denmark');
+  assert.doesNotMatch(JSON.stringify(sent),/site:/);
+  assert.deepEqual(sent[1].tools,[{type:'web_search',filters:{allowed_domains:['example.gov']},search_context_size:'low'}]);
+  assert.deepEqual([sent[2].input,sent[2].tools],['steel contractor Denmark',[{type:'web_search',search_context_size:'low'}]]);
 });

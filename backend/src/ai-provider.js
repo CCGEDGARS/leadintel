@@ -155,11 +155,29 @@ async function openAiRequest(options,fetchImpl){
   return {provider:'openai',model:options.model,text,usage:usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens)};
 }
 
+// OpenAI's web search does not understand `site:`. The searches for US public buyers carried `site:.gov`: 6 of 6 came
+// back empty, while 31 of 31 list searches without it were answered (lists of 24 and 25 Dec 2026), and each empty one
+// was still billed. A named website becomes the tool's own domain filter; a whole ending such as .gov cannot be
+// filtered, so it is asked for in words.
+export function openAiSiteQuery(query){
+  const original=String(query??''),allowed=new Set(),blocked=new Set(),endings=new Set();
+  const text=original.replace(/(^|[\s(])(-?)site:\s*([^\s()]+)/gi,(_,before,minus,site)=>{
+    const host=site.replace(/^https?:\/\//i,'').replace(/^\*?\./,'').split(/[/?#]/)[0].toLowerCase();
+    if(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host)&&!/^\*?\./.test(site))(minus?blocked:allowed).add(host);
+    else if(!minus&&/^[a-z0-9.-]+$/.test(host))endings.add(host);
+    return before;
+  }).replace(/\(\s*(?:OR\s*)*\)/g,' ').replace(/(?:\s+OR)+\s*(?=\)|$)/g,'').replace(/(^|\()\s*(?:OR\s+)+/g,'$1').replace(/\s+/g,' ').trim();
+  if(!text)return {query:original};
+  // One ending among the choices means any site with that ending is wanted, so the named sites are no limit then.
+  const filters=blocked.size||allowed.size&&!endings.size?{...(allowed.size&&!endings.size?{allowed_domains:[...allowed]}:{}),...(blocked.size?{blocked_domains:[...blocked]}:{})}:null;
+  return {query:endings.size?`${text} ${[...endings].map(ending=>'.'+ending).join(' ')} websites`:text,...(filters?{filters}:{})};
+}
+
 export async function searchWeb({apiKey,model,query,maxResults=5,purpose='general',signal,fetchImpl=fetch,scoutDiscovery=false,sourceOnly=false}){
   // Only a scoped Companies discovery can use the full ten-row page.
   // Ordinary searches keep their eight-result ceiling and tool allowance.
   const limit=scoutDiscovery&&Number.isSafeInteger(maxResults)&&maxResults>8?Math.min(10,maxResults):clampResults(maxResults);
-  const options=validatedOptions({provider:'openai',apiKey,model,prompt:query,maxOutputTokens:2400});
+  const asked=openAiSiteQuery(query),options=validatedOptions({provider:'openai',apiKey,model,prompt:asked.query,maxOutputTokens:2400});
   const compact=scoutDiscovery&&sourceOnly;
   const sourceAccessAudit=purpose==='source_access_audit';
   try{
@@ -184,7 +202,7 @@ export async function searchWeb({apiKey,model,query,maxResults=5,purpose='genera
           ?'Search the public web for professional identity and business contact evidence requested in the query. Return only source URLs actually found and cited, prefer official company pages and public professional profiles, and do not invent email addresses or phone numbers. A snippet is a lead to check, not proof of a working contact method.'
           :'Search the public web for current, source-backed commercial signals relevant to the query. Return only results supported by sources you actually found. Use each source URL exactly. Prefer recent, company-specific evidence and do not invent URLs.',
         input:options.prompt,
-        tools:[{type:'web_search',...(scoutDiscovery?{search_context_size:'low'}:{})}],tool_choice:'required',include:['web_search_call.action.sources'],
+        tools:[{type:'web_search',...(asked.filters?{filters:asked.filters}:{}),...(scoutDiscovery?{search_context_size:'low'}:{})}],tool_choice:'required',include:['web_search_call.action.sources'],
         ...(compact?{}:{text:{format:{type:'json_schema',name:'leadintel_web_signal_results',strict:true,schema:webSearchSchema(limit)}}}),
         store:false
       })
