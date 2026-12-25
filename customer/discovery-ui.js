@@ -267,8 +267,16 @@ function canonicalDiscovery(value){
   // diagnostic supports (Codex P1 on #1314), so the merge result is the loaded form.
   // Recovering normalises first, so the section is normalised once, not twice (the second pass never changed anything).
   const state=(LeadIntelDiscovery.recoverInterruptedDiscoveryState||LeadIntelDiscovery.normalizeDiscoveryState)(value);
-  for(const candidate of state.selectedProspects||[]){
-      const roles=LeadIntelDiscovery.buyerRolesForTarget(mainState(),candidate);
+  // The Profile and Strategy are read once for the whole section. Outside a page render each read parses them again.
+  const main=state.selectedProspects?.length?mainState():{},hour=Math.floor(Date.now()/3600000);
+  const settled=canonicalDiscovery.companies||=new Map();
+  for(const [index,candidate] of (state.selectedProspects||[]).entries()){
+      const roles=LeadIntelDiscovery.buyerRolesForTarget(main,candidate);
+      // A page load settles this section three times (one load and two CRM repairs) and a repair changes one or two
+      // companies. A company's settled form depends only on its own text, the roles asked for and how old its evidence
+      // is, so an unchanged company is reused. Both the text read from storage and the one held in memory are kept.
+      const key=JSON.stringify([hour,roles||'',candidate]),kept=settled.get(candidate.domain)||[],known=kept.find(row=>row.key===key);
+      if(known){state.selectedProspects[index]=JSON.parse(known.form);continue;}
       const selectionKey=value=>LeadIntelDiscovery.buyerSelectionRoles({decisionMakers:value}).map(role=>role.toLowerCase()).sort().join(';');
       if(roles&&selectionKey(roles)!==selectionKey(candidate.buyerRoles)){
         const researched=selectionKey(candidate.buyerDiscovery?.opportunityRoles).split(';');
@@ -300,7 +308,10 @@ function canonicalDiscovery(value){
         const copies=retainedReceipts.filter(row=>row.buyerQualification&&String(row.id)===String(person.id)&&LeadIntelDiscovery.buyerResearchIdentityKey(candidate,row)===LeadIntelDiscovery.buyerResearchIdentityKey(candidate,person)&&String(row.publicNameUrl||'')===String(person.publicNameUrl||''));
         for(const copy of copies){const kept=LeadIntelDiscovery.retainedBuyerQualification({...person,buyerQualification:copy.buyerQualification},profile,candidate);if(kept===copy.buyerQualification){person.buyerQualification=kept;break;}}
       }
+      settled.set(candidate.domain,[{key,form:JSON.stringify(candidate)},...kept].slice(0,2));
   }
+  // Companies that left the list are forgotten.
+  if(settled.size>(state.selectedProspects||[]).length){const listed=new Set(state.selectedProspects.map(row=>row.domain));for(const domain of settled.keys())if(!listed.has(domain))settled.delete(domain);}
   return state;
 }
 let canonicalDiscoveryCache={stored:null,storedForm:null,raw:null,rawForm:null};
@@ -434,7 +445,7 @@ function normalizedDiscoveryTarget(value,fallback=DEFAULT_DISCOVERY_TARGET){cons
 function selectedDiscoveryTarget(){const control=$("discovery-target-count");const custom=$("discovery-target-custom");const meta=loadMeta();if(control?.value==="custom")return normalizedDiscoveryTarget(custom?.value,normalizedDiscoveryTarget(meta.targetCount,DEFAULT_DISCOVERY_TARGET));return normalizedDiscoveryTarget(control?.value||meta.targetCount,DEFAULT_DISCOVERY_TARGET);}
 function persistDiscoveryTarget(){const control=$("discovery-target-count");const target=selectedDiscoveryTarget();saveMeta({...loadMeta(),companyGoal:'strong_fit',targetCount:target,targetMode:control?.value==="custom"?"custom":"preset"});window.LeadIntelJourney?.refresh?.();return target;}
 function resetLocalDownstreamState(){
-  if(typeof canonicalDiscoveryCache!=='undefined')canonicalDiscoveryCache={};
+  if(typeof canonicalDiscoveryCache!=='undefined')canonicalDiscoveryCache={};canonicalDiscovery.companies=null;
   discovery=LeadIntelDiscovery.normalizeDiscoveryState({});
   enrichmentResults.clear();enrichmentPending.clear();
   localStorage.removeItem(DISCOVERY_STORAGE_KEY);
