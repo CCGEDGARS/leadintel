@@ -40,6 +40,9 @@ The words themselves stay where the product reads them: `LOCAL_TITLE_WORDS`, `LO
    replay scripts and the list of saved pages are with the Scout work (`/mnt/project-files/tools/scout-replay/`).
 4. Mark the case `live` and name the pull request in `fixedIn`. Both changes go in the same pull request.
 
+A title that only a people directory prints (a machine translation) carries `"readFrom":"directory"`: it is ranked, but the
+staff page reader is not asked to read it.
+
 ## Finding candidates before they cost a buyer
 
 Saved buyer runs keep the title of every person a page named, also those the ranking dropped. Read the titles (never

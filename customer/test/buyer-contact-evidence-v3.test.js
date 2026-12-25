@@ -14,6 +14,7 @@ test('independent contact checks and reasons survive durable snapshot normalizat
 test('buyer titles are concise without altering original source text',()=>{
  assert.equal(D.buyerDisplayTitle('Head of Procurement Development på'),'Head of Procurement Development');
  assert.equal(D.buyerDisplayTitle('Projektchef process och produktutveckling'),'Project Director · Process & Product Development');
+ assert.equal(D.buyerDisplayTitle('Einkauf \\| Disposition'),'Einkauf | Disposition');
 });
 const fs=require('node:fs'),vm=require('node:vm'),ui=fs.readFileSync(require.resolve('../discovery-ui.js'),'utf8');
 function contactRuntime(){const ctx={LeadIntelDiscovery:D,canonicalDomain:D.canonicalDomain,esc:String,emailPatternCandidates:D.rankedEmailGuesses};vm.runInNewContext(ui.slice(ui.indexOf('function buyerContactRows('),ui.indexOf('function emailPatternCandidates('))+';globalThis.render=buyerContactRows;',ctx);return ctx;}
