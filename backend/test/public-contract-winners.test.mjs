@@ -83,13 +83,18 @@ test('a list reads unmet contract winners through its ordinary checks, before se
  await recordMarketMap(f.env,workspaceId,'earlier',{markets:['Sweden'],profiles:[{id:'icp-core'}]},{seen:[],results:[],reviews:[
   {url:'https://factory1.example/',company:'Factory1',status:'rejected',check:'commercial_not_supported',reason:'Another trade',at:'2026-12-13T10:00:00Z'},
   {url:'https://factory2.example/',company:'Factory2',status:'needs_evidence',check:'identity_page_not_read',at:'2026-12-13T10:00:00Z'}]});
+ // Factory4 looks more like the companies kept here (company-site-kinds.js), so it is read before Factory3.
+ f.DB.raw.prepare("INSERT INTO company_site_kinds(workspace_id,market,row_json) VALUES(?,'sweden',?)").run(workspaceId,JSON.stringify({definition:'icp-core',model:{},learned:{},sites:{'factory3.example':{s:-1},'factory4.example':{s:1},'factory5.example':{s:2},'factory6.example':{s:-2}}}));
  const won=['factory1','factory3','factory4'].map(name=>notice('www.'+name+'.example',{'main-classification-proc':['42000000'],'winner-country':['SWE']}));
  f.env.COMPANY_LIST_TEST_SERVICES={...base,registry:async({company})=>({status:'found',id:company,industry:{code:'280000'}}),
   generate:p=>p.stage==='plan'?{queries:[]}:base.generate(p),search:async()=>[],read:async u=>{reads.push(u);return base.read(u);},
   contractNotices:async(url,init)=>{asked.push(JSON.parse(init.body));return Response.json({totalNoticeCount:3,notices:asked.length===1?won:[]});}};
  const send=(params={},body,waits=[])=>app.fetch(new Request(f.env.APP_ORIGIN+'/api/company-lists?'+new URLSearchParams({workspace_id:workspaceId,...params}),{method:body?'POST':'GET',headers:{Cookie:'leadintel_session='+f.users.owner.token,Origin:f.env.APP_ORIGIN,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),f.env,{waitUntil:p=>waits.push(p)});
+ // Two sites found outside a list: the one that looks like the kept companies is read with the winners.
+ const offered=await (await send({},{action:'offer_sites',market:'Sweden',sites:['https://www.factory5.example/om-os','factory6.example','factory1.example','http://localhost/','']})).json();
+ assert.deepEqual(offered,{added:2,known:1,notCompanies:0});
  const {options}=await (await send({options:'1'})).json(),waits=[];
- const reply=await send({},{action:'start',name:'Winners',count:3,budget:200,minimumScore:80,target:{industries:['28']},profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Sweden'],contextFingerprint:options.contextFingerprint},waits);
+ const reply=await send({},{action:'start',name:'Winners',count:4,budget:200,minimumScore:80,target:{industries:['28']},profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Sweden'],contextFingerprint:options.contextFingerprint},waits);
  assert.ok(reply.ok,JSON.stringify(await reply.clone().json()));
  const {list:{id}}=await reply.json();await Promise.all(waits);
  let list;const noop=async()=>{};
@@ -101,9 +106,11 @@ test('a list reads unmet contract winners through its ordinary checks, before se
  }
  const state=JSON.parse(f.DB.raw.prepare('SELECT state_json FROM company_lists WHERE id=?').get(id).state_json);
  assert.match(asked[0].query,/^winner-country=SWE AND classification-cpv IN \(42000000 43000000\)/);
- assert.deepEqual(state.results.map(r=>r.company).sort(),['Factory2','Factory3','Factory4']);
+ assert.deepEqual(state.results.map(r=>r.company).sort(),['Factory2','Factory3','Factory4','Factory5']);
  assert.ok(!reads.some(u=>/factory1/.test(u)),'a winner an earlier list refused for what it is, is not read');
  const first=name=>reads.findIndex(u=>u.includes(name));
+ assert.ok(first('factory5')>=0&&first('factory5')<first('factory4'),'a site found elsewhere takes its place by kind: '+reads);
+ assert.ok(first('factory4')<first('factory3'),'the likest first: '+reads);
  assert.ok(first('factory3')<first('factory2')&&first('factory4')<first('factory2'),'unread winners come before a second try: '+reads);
  assert.deepEqual(state.searchYield[0],{source:'public_contracts',query:CONTRACT_WINNERS,found:3,unseen:2,kept:2});
 });

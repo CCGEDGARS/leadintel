@@ -21,8 +21,9 @@ import {scoutPublisher} from './scout-primary.js';
 import {isSizeListSearch} from './list-size-searches.js';
 import {searchForm} from './search-places.js';
 import {strategyMarketsLeftOut} from './list-country.js';
-import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,gradedAgain,retryCandidates,restingRefusals,metDomains,keptDomains,keptRegisters,recordMarketMap} from './company-market-map.js';
+import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,gradedAgain,retryCandidates,restingRefusals,metDomains,unreadSites,offerSites,OFFERED,keptDomains,keptRegisters,recordMarketMap} from './company-market-map.js';
 import {contractWinnerSites,winnersInOrder,CONTRACT_WINNERS} from './public-contract-winners.js';
+import {sortedByKind,byKind,siteScores} from './company-site-kinds.js';
 import {lookupCompanyFacts} from './company-registry.js';
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {governmentSources} from './government-sources.js';
@@ -224,7 +225,8 @@ export async function priorListKnowledge(env,workspaceId,criteria){
  return {candidates:[...candidates,...snapshotSeeds].filter(c=>!known.has(M.domain(c.url))).slice(0,30),exhaustedListPages:[...exhausted].slice(0,200),knownDomains:[...known],listedNames:[...listed],askedQueries:[...asked.values()],drySearches:[...lastYield.values()].filter(y=>!y.unseen).map(y=>y.query).slice(0,120),...(gave.length||none.length?{searchMemory:{gave,none}}:{})};
 }
 // A source must never stop a list: when the map does not answer, the list starts without it.
-const newWinners=async(env,workspaceId,found,criteria)=>{try{const {sites,trades}=winnersInOrder(found,await metDomains(env,workspaceId,found.sites,criteria));return {sites:sites.filter(d=>scoutPublisher('https://'+d+'/')),trades};}catch(error){console.warn('[contract-winners] not compared',clean(error?.message||error,200));return {sites:[]};}};
+// Those that look like the companies kept here come first (company-site-kinds.js).
+const newWinners=async(env,workspaceId,found,criteria)=>{try{const {sites,trades}=winnersInOrder(found,await metDomains(env,workspaceId,found.sites,criteria));return {sites:(await sortedByKind(env,workspaceId,sites,criteria)).filter(d=>scoutPublisher('https://'+d+'/')),trades};}catch(error){console.warn('[contract-winners] not compared',clean(error?.message||error,200));return {sites:[]};}};
 export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  if(!trusted?.taskId)await allowFullResearch(env,workspaceId);
  const options=trusted?.options||await companyListOptions(env,workspaceId);
@@ -277,20 +279,26 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
   const again=(await retryCandidates(env,workspaceId,criteria,{limit:Math.min(120,Math.max(20,(Number(criteria.count)||30)*4)),ownSite:scoutPublisher,listedNames:reuse.listedNames})).filter(url=>!taken.has(M.domain(url)));
   // Companies whose proof already stands and only the score was short come before everything else.
   const proven=(await gradedAgain(env,workspaceId,criteria,{limit:Math.min(90,Math.max(20,(Number(criteria.count)||30)*2)),ownSite:scoutPublisher})).filter(url=>!taken.has(M.domain(url)));
-  if(again.length){reuse.candidates=[...again.map(url=>({url,secondTry:true})),...reuse.candidates];reuse.secondTries=again.length;}
   // Winners of public contracts in the chosen industries that no list here has met (public-contract-winners.js). They
   // are read before the second tries; those left over are offered to the next list.
-  const winners=await contracts,held=new Set([...taken,...reuse.candidates.map(c=>M.domain(c.url)),...proven.map(url=>M.domain(url))]);
+  const winners=await contracts,held=new Set([...taken,...reuse.candidates.map(c=>M.domain(c.url)),...again.map(url=>M.domain(url)),...proven.map(url=>M.domain(url))]);
   const fresh=winners?.sites.length?(await newWinners(env,workspaceId,winners,criteria)).sites.filter(d=>!held.has(d)):[];
-  const winnersRead=fresh.slice(0,Math.min(40,Math.max(10,Number(criteria.count)||30)));
+  // Beside them stand the sites a search or a person found and no list read, when they look like the companies kept here
+  // (company-site-kinds.js). The likest of both are read first; past the first turn only those that do look like them.
+  const kinds=await siteScores(env,workspaceId,criteria),alike=d=>kinds[d]?.s>0,won=new Set(fresh),before=new Set([...taken,...reuse.candidates.map(c=>M.domain(c.url)),...proven.map(url=>M.domain(url))]);
+  const found=Object.values(kinds).some(k=>k.s>0)?(await unreadSites(env,workspaceId,criteria)).filter(d=>alike(d)&&!won.has(d)&&!before.has(d)&&scoutPublisher('https://'+d+'/')):[];
+  const ranked=byKind([...fresh,...found],kinds),turn=Math.min(40,Math.max(10,Number(criteria.count)||30));
+  const winnersRead=[...ranked.slice(0,turn),...ranked.slice(turn,2*turn).filter(alike)],first=new Set(winnersRead);
+  const later=again.filter(url=>!first.has(M.domain(url)));
+  if(later.length){reuse.candidates=[...later.map(url=>({url,secondTry:true})),...reuse.candidates];reuse.secondTries=later.length;}
   if(winners?.sites.length)reuse.contractWinners={source:'public_contracts',query:CONTRACT_WINNERS,found:winners.sites.length,unseen:fresh.length,kept:0};
-  if(winnersRead.length)reuse.candidates=[...winnersRead.map(d=>({url:'https://'+d+'/',via:0,noList:true})),...reuse.candidates];
+  if(winnersRead.length)reuse.candidates=[...winnersRead.map(d=>({url:'https://'+d+'/',...(won.has(d)?{via:0}:{}),noList:true})),...reuse.candidates];
   // Denmark test 7 (24 Dec 2026) filled 30 of 30 from 117 leftovers and ran no search, so the map got no new sites
   // and the next list would have had less to start from. A list that can fill from leftovers searches beside them
   // (company-list-research.js toppingUp) and reads what they find first; what it does not read stays in the map.
   if(proven.length)reuse.regrade=proven.map(url=>M.domain(url));
   if(proven.length)reuse.candidates=[...proven.map(url=>({url,secondTry:true,proven:true})),...reuse.candidates];
-  if(criteria.runToTarget&&again.length+winnersRead.length>=(Number(criteria.count)||30))reuse.topUp={left:TOP_UP_SEARCHES};
+  if(criteria.runToTarget&&later.length+winnersRead.length>=(Number(criteria.count)||30))reuse.topUp={left:TOP_UP_SEARCHES};
   const queued=new Set(reuse.candidates.map(c=>M.domain(c.url)));
   reuse.resting=(await restingRefusals(env,workspaceId,criteria)).filter(d=>!queued.has(d)&&!reuse.knownDomains.includes(d));
  }
@@ -403,6 +411,12 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    return respond({rechecked:await recheckMarketMap(env,workspaceId,clean(body.market,90),{limit:body.limit,contains:M.quoteOnPage,
     read:services.read||(url=>fetchDirectPublicPage(url,{signal:AbortSignal.timeout(8000)})),
     registry:services.registry||(input=>lookupCompanyFacts(input,{signal:AbortSignal.timeout(12000)}))})});
+  }
+  // Company sites found outside a list, up to 500 a call: unread in the map until a list reads and checks them.
+  if(body.action==='offer_sites'){
+   const market=clean(body.market,90);if(!market||!Array.isArray(body.sites)||!body.sites.length)throw fail('Name the country and the company websites.',400);
+   if(body.sites.length>OFFERED)throw fail(`Up to ${OFFERED} websites at a time.`,400);
+   await backfillMarketMap(env,workspaceId);return respond(await offerSites(env,workspaceId,market,body.sites,{ownSite:scoutPublisher}));
   }
   let list,nextCursor=null;if(body.action==='snapshot')list=await saveSearchSnapshot(env,workspaceId,user,body);
   else if(body.action==='start')list=await startCompanyList(env,workspaceId,user,body);
