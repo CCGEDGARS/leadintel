@@ -1,0 +1,26 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import app from '../src/app.js';import {runBuyerResearchJobs} from '../src/buyer-research-runner.js';import {startBuyerJob,readBuyerJob} from '../src/buyer-research-store.js';
+import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
+// A US state agency (25 Dec 2026): the page that put it on the list was its radio programme page. It names both radio
+// managers with their addresses as "Title: Name — address", and the buyer search never opened it. Names here are invented.
+const D=globalThis.LeadIntelDiscovery;
+const page=(domain,lines)=>[{url:'https://'+domain+'/programs/radio',markdown:'# Radio\n\nWe run the statewide radio network. E-mail noc@'+domain+'.\n\n## Unit Leadership\n\n'+lines.join('\n\n')+'\n\n## How to join\n\nWrite to radio@'+domain+'.',sourceRead:true}];
+const people=lines=>D.discoverCompanyContacts(page('radio.example.gov',lines),{company:'Example Department of Technology',domain:'radio.example.gov',website:'https://radio.example.gov/',market:'United States',people:[]}).map(p=>[p.name,p.title,p.publicEmail||'']);
+
+test('a line "Title: Name — address" is a person with a title and an address',()=>{
+ const expected=[['Lucas Sandoval','Maintenance Operations Manager','lucas.sandoval@radio.example.gov'],['Christopher Perry','Network Operations Manager','chris.perry@radio.example.gov']];
+ assert.deepEqual(people(['- Maintenance Operations Manager: Lucas Sandoval — lucas.sandoval@radio.example.gov','- Network Operations Manager: Christopher Perry — chris.perry@radio.example.gov']),expected);
+ assert.deepEqual(people(['- **Maintenance Operations Manager:** Lucas Sandoval — [lucas.sandoval@radio.example.gov](mailto:lucas.sandoval@radio.example.gov)']),expected.slice(0,1));
+});
+test('a department mailbox or another person\'s address makes no person',()=>{
+ assert.deepEqual(people(['- Dispatch Center: Santa Fe Control — dispatch@radio.example.gov','- Network Operations Manager: Christopher Perry — lucas.sandoval@radio.example.gov','- Contact: Enterprise Support Desk — support@radio.example.gov']),[]);
+});
+for(const [company,publicBody] of [['Forge County',true],['Forge Industries AB',false]])test(`${company}: the page that proved the fit is ${publicBody?'read first':'left in the usual order'}`,async t=>{
+ const f=await buyerJobsFixture(t),proof='https://forge.example/programs/radio',candidate={...structuredClone(f.candidate),company,crmId:'crm-1',market:'United States',people:[],evidence:[{url:proof,excerpt:'Statewide radio network',sourceRead:true},{url:'https://news.example/story',sourceRead:true}]};
+ const job=await startBuyerJob(f.env,workspaceId,f.users.owner,{action:'start',candidate}),reads=[],noop=async()=>({completed:0});
+ const services={search:async()=>[],read:async url=>{reads.push(url);return {url,markdown:url===proof?'# Radio\n\n- Network Operations Manager: Lucas Sandoval — lucas.sandoval@forge.example':'# '+company+'\n\n### Robert Lund\n\nCommunications Director\n\nrobert.lund@forge.example',metadata:{sourceURL:url}};},dossier:async()=>({status:'complete',people:[],facts:[],channels:[],passes:[]})};
+ for(let i=0;i<4;i++){const pending=[];await app.scheduled({cron:'* * * * *',scheduledTime:Date.now()},f.env,{waitUntil:p=>pending.push(p)},{runBuyerResearchJobs:(env,options)=>runBuyerResearchJobs(env,{...options,jobId:job.id,maxJobs:1,services}),runWritingReferenceJobs:noop,runWorkspaceSkillJobs:noop,runCompanyMaterialJobs:noop,runLanguagePackJobs:noop});await Promise.all(pending);}
+ const saved=await readBuyerJob(f.env,workspaceId,{id:job.id}),found=(JSON.parse(saved.result_json).people||[]).map(p=>p.name);
+ assert.equal(reads.indexOf(proof)===0,publicBody,reads.join(' '));assert.ok(!reads.includes('https://news.example/story'));
+ assert.deepEqual(found.slice(0,2),publicBody?['Lucas Sandoval','Robert Lund']:['Robert Lund']);
+});
