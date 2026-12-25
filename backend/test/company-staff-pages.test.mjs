@@ -102,3 +102,14 @@ test('people read by an earlier reader are read again from the saved pages, with
  assert.equal((await run(NOW+DAY)).readAgain,1);
  assert.deepEqual(JSON.parse(row().row_json),first);assert.equal(opened,before);assert.equal((await run(NOW+2*DAY)).readAgain,undefined);
 });
+
+test('a company where an improved reader still finds nobody gets its site opened once more',async t=>{
+ const f=await buyerJobsFixture(t);await recordMarketMap(f.env,workspaceId,'l1',{name:'L',markets:['Denmark'],profiles:[{id:'icp-core'}]},{seen:[],reviews:[],results:[{domain:D,company:'Hal A/S',score:90,checkedAt:new Date(NOW).toISOString()}]});
+ f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json) VALUES('l1',?,?,'x','complete','{}','{}')").run(workspaceId,f.users.owner.id);
+ let opened=0;const run=now=>runStaffPages(f.env,{now,robots:none,readFree:async url=>{opened++;return {url,markdown:'Hal A/S bygger stålhaller til erhverv og landbrug i hele landet.',links:[],metadata:{sourceURL:url,statusCode:200}};}}),row=()=>f.DB.raw.prepare('SELECT * FROM company_staff_pages WHERE domain=?').get(D);
+ await run(NOW);const first=opened;assert.equal(JSON.parse(row().row_json).people.length,0);assert.ok(first>0);
+ await run(NOW+DAY);assert.equal(opened,first);
+ f.DB.raw.prepare("UPDATE company_staff_pages SET row_json=json_set(row_json,'$.v',1) WHERE domain=?").run(D);
+ assert.equal((await run(NOW+2*DAY)).readAgain,1);const second=opened;assert.ok(second>first);
+ await run(NOW+3*DAY);assert.equal(opened,second);
+});
