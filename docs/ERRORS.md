@@ -459,3 +459,11 @@ A second fault would have saved a wrong record: a person keeps the address of on
 In an ordinary full search a saved copy now counts, and a page counts as giving a person when it prints the full name. A later company still takes one vote per employer, so searching the same company again adds nothing extra. Scout's own pass keeps its stricter rule.
 
 Rule: what a search saves is tested on a company searched for the second time as well, because that is what most live searches are.
+
+## 2026-12-25 · A buyer search paid to look for numbers the company's staff page already prints
+
+The first search at a company never searched before kept ten people. The staff page prints a mobile number for all ten; the search accepted none, and it looked for each on the web. The page prints them as "**Mobil** 51 17 .. ..", and the reader knew a handful of other forms. The addresses stand at the firm's second domain (site .dk, mail .as), so they were not accepted as work e-mails, which started the same searches again.
+
+One reader now goes through a person's own card line by line, whatever the label or link. A number that is also printed elsewhere on the page is the company's. On 72 saved company sites 929 of 1,072 people have a number with its proof, before 609; none was lost or changed, and every new pair was compared with its page. An address at another domain on a person's own card now ends the search for one. It is shown as before and is still not accepted for sending by itself. In a replay on the saved page seven people need 12 outside calls instead of 51.
+
+Rule: count what a page prints against what was accepted from it, for phone and e-mail as well as for names.

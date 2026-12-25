@@ -778,10 +778,64 @@
     for(const at of copies){const proof=proofAt(at);if(proof)return proof;}
     return null;
   }
+  // The number a staff page prints on a person's own card, whatever the page's way of printing it. The layouts above know a
+  // handful of forms; on 84 saved Danish sites (25 Dec 2026) about 400 people had a printed number none of them read
+  // ("**Mobil** 51 17 78 24", "Mobil: 91 37 68 27", "93 63 19 64" alone on a line, "[Projektleder [+45 ..](tel:..)"), and a
+  // buyer search then asked the web for it, person by person. The card runs from the name's own line to the next heading,
+  // portrait or name. A line counts only when nothing but numbers, addresses, their labels and the title stand on it. A
+  // number that is also printed outside the person's card is the company's, unless the card calls it a mobile.
+  const CARD_LABELS=/(?<![\p{L}])(?:mobiltelefon|mobilnummer|mobil|mobile|mob|smartphone|telefon|telephone|phone|tel|tlf|direkte|direct|dir|e-?mail|e-?post|mail|download kontakt|hent vcard|vcard|og|nr|[dmte])(?![\p{L}])/giu;
+  function ownCardNumber(person={},row={},domain=''){
+    const name=clean(person.publicName||person.name).toLowerCase(),title=clean(person.title).toLowerCase(),url=normalizeUrl(row.url||row.metadata?.sourceURL),host=companyIdentityDomain(domain||url);
+    if(!url||row.sourceRead!==true||!hasFullBuyerName(person.publicName||person.name)||!EvidencePolicy.firstParty(url,host))return null;
+    const digits=value=>String(value).replace(/\D/g,'').slice(-8),nordic=/\.(?:dk|no)$/i.test(host);
+    const number=/(?<![\d\p{L}/.,-])(?:\+ ?\d{2,3} ?)?\d(?:[ .]?\d){7,11}(?![\d\p{L}]|[.,-]\d)/gu;
+    const lines=withoutInlineData(String(row.markdown||row.content||'')).replace(/<br\s*\/?>/gi,'\n').replace(/[\u00a0\u202f\u2009]/g,' ').split(/\r?\n/).map(raw=>{
+      const picture=/^\s*(?:[-*]\s+)?\[?!\[/.test(raw),heading=/^\s*#{1,6}\s/.test(raw)||/^\s*\*\*[^*\d@]{3,60}\*\*\s*$/.test(raw);
+      const text=raw.replace(/!\[[^\]]*\]\([^)]*\)/g,' ').replace(/\[([^\]]*)\]\(\s*tel(?:to)?:([^)]*)\)/gi,(all,label,target)=>{let value=target;try{value=decodeURIComponent(target);}catch{}return ' '+(digits(label).length===8?label:value)+' ';}).replace(/\[([^\]]*)\]\([^)]*\)/g,' $1 ').replace(/[*_\\|→]/g,' ').replace(/^\s*#{1,6}\s/,'').replace(/^\s*[-•]\s+/,'').replace(/\(\s*(\+ ?\d{2,3})\s*\)/g,'$1').replace(/\+ (?=\d)/g,'+').replace(/\s+/g,' ').trim();
+      return {text,picture,heading};
+    }).filter(line=>line.text||line.picture);
+    const nameLine=line=>/^\p{Lu}[\p{L}’'.-]*(?: \p{Lu}[\p{L}’'.-]*| (?:van|von|de|der|den|af|ten|ter)){1,4}$/u.test(line.text)&&hasFullBuyerName(line.text)&&!printsJobTitle(line.text)&&line.text.toLowerCase()!==title;
+    const cards=[];
+    lines.forEach((line,at)=>{
+      if(line.text.toLowerCase()!==name)return;
+      const own=[];
+      for(let i=at+1;i<lines.length&&own.length<7;i++){
+        const next=lines[i];if(next.text.toLowerCase()===name)break;
+        // A section or a postal address starts an office's own lines, and "Name, address" the next person: on one page the
+        // number of the safety manager stood nine lines under the HR director's name.
+        if(next.picture||next.heading&&next.text.toLowerCase()!==title||nameLine(next)||/^\d{4} ?\p{Lu}/u.test(next.text)||/^\p{Lu}[\p{L}’'.-]+(?: \p{Lu}[\p{L}’'.-]+){1,3},/u.test(next.text)&&next.text.toLowerCase()!==title)break;
+        own.push(i);
+      }
+      cards.push(own);
+    });
+    const inside=new Set(cards.flat()),outside=new Set(lines.flatMap((line,at)=>inside.has(at)?[]:[...line.text.matchAll(number)].map(match=>digits(match[0]))));
+    const found=[];
+    for(const card of cards)for(const at of card){
+      const text=lines[at].text,numbers=[...text.matchAll(number)];if(!numbers.length)continue;
+      const rest=text.replace(number,' ').replace(/[\w.%+-]+@[\w.-]+\.[a-z]{2,}/gi,' ').toLowerCase().replace(title,' ').replace(CARD_LABELS,' ').replace(/[^\p{L}\d]/gu,'');if(rest)continue;
+      let from=0;
+      for(const match of numbers){
+        const label=text.slice(from,match.index),mobile=/(?<!\p{L})(?:mobil\p{L}*|mob|m|smartphone)[ .:]*$/iu.test(label),value=match[0].trim();from=match.index+match[0].length;
+        const national=value.replace(/^\+\d{2,3} /,'').replace(/\D/g,'');
+        // Eight digits without a country code are a Danish or Norwegian number: on such a site, or after a Danish label.
+        if(!validPublishedPhone(value)||!value.startsWith('+')&&(national.length!==8||/^[01]/.test(national)||!nordic&&!/(?<!\p{L})(?:mobil|tlf)[ .:]*$/iu.test(label)))continue;
+        if(!mobile&&outside.has(digits(value)))continue;
+        found.push({value,mobile,quote:clean([person.publicName||person.name,...card.filter(line=>line<=at).map(line=>lines[line].text)].join(' ')).slice(0,700)});
+      }
+    }
+    const best=found.find(item=>item.mobile)||found[0];
+    return best&&best.quote.includes(best.value)?{phone:best.value,url,quote:best.quote}:null;
+  }
   // Attach a card's own number with its proof, or keep the person as they were.
-  function withOwnCardPhone(person,results){
+  function withOwnCardPhone(person,results,domain=''){
     for(const row of results){
       if(row.sourceRead!==true||!(row.markdown||row.content))continue;
+      const own=validPublishedPhone(person.publicPhone)&&phoneOnOwnCard(person,row)?null:ownCardNumber(person,row,domain);
+      if(own&&(!person.publicPhone||own.phone.replace(/\D/g,'').slice(-8)===clean(person.publicPhone).replace(/\D/g,'').slice(-8))){
+        const checkedAt=Number.isFinite(Date.parse(row.extractedAt))?row.extractedAt:new Date().toISOString();
+        return {...person,publicPhone:own.phone,publicPhoneUrl:own.url,publicPhoneEvidence:{version:2,url:own.url,quote:own.quote,sourceKind:'official',sourceRead:true,checkedAt},publicPhoneSourceCheck:{version:2,status:'attributed',url:own.url,checkedAt}};
+      }
       const proof=phoneOnOwnCard(person,row);
       if(proof)return {...person,publicPhoneEvidence:proof,publicPhoneSourceCheck:{version:2,status:'attributed',url:proof.url,checkedAt:proof.checkedAt}};
     }
@@ -843,13 +897,13 @@
       }
       const names=[...new Set(matches.map(match=>match.name.toLowerCase()))];
       if(names.length!==1){
-        const own=withOwnCardPhone(person,results);if(own)return own;
+        const own=withOwnCardPhone(person,results,domain);if(own)return own;
         const rechecked=results.some(row=>normalizeUrl(row.url||row.metadata?.sourceURL)===person.publicPhoneUrl&&Boolean(row.markdown||row.content)&&row.sourceRead===true);
         return rechecked?{...person,publicPhone:'',publicPhoneUrl:'',publicPhoneEvidence:null,publicPhoneSourceCheck:{version:2,status:'not_attributed',url:person.publicPhoneUrl,checkedAt:new Date().toISOString()}}:person;
       }
       const match=matches.find(item=>item.email||item.phone)||matches[0];
       const identityMatch=matches.find(item=>item.roleSupported)||(!person.publicNameUrl?match:null);
-      const phoneMatch=matches.find(item=>item.phone),ownCard=phoneMatch?null:withOwnCardPhone(person,results),previousPhoneRechecked=!ownCard&&results.some(row=>normalizeUrl(row.url||row.metadata?.sourceURL)===person.publicPhoneUrl&&Boolean(row.markdown||row.content)&&row.sourceRead===true);
+      const phoneMatch=matches.find(item=>item.phone),ownCard=phoneMatch?null:withOwnCardPhone(person,results,domain),previousPhoneRechecked=!ownCard&&results.some(row=>normalizeUrl(row.url||row.metadata?.sourceURL)===person.publicPhoneUrl&&Boolean(row.markdown||row.content)&&row.sourceRead===true);
       const previous=clean(person.publicName);
       if(previous&&previous.toLowerCase()!==match.name.toLowerCase()&&!match.name.toLowerCase().startsWith(previous.toLowerCase()))return person;
       const attribution=(item,kind)=>item?{version:2,url:item.url,quote:kind==='email'?item.emailQuote:item.quote,sourceKind:item.sourceKind,checkedAt:item.checkedAt,...(typeof item.sourceRead==='boolean'?{sourceRead:item.sourceRead}:{})}:null;
@@ -3552,11 +3606,20 @@
   // The company's own page already prints this person's work email or phone, so searching the web for it again cannot
   // add anything. Measured 24 Dec 2026: the full search at vesti-olsen.dk spent 12 minutes asking 48 questions about
   // people whose email and phone its contact page had given in the first ten seconds, and ran into the 30-minute limit.
+  // The one address on the person's own card on the company's site, at another domain than the site's: the firm's mail
+  // domain (site knudsgaard.dk, mail knudsgaard.as; site richard-thomsen.dk, mail rtas.dk). The buyer's card already shows it
+  // as "Published on the company staff page"; it is no accepted work email, but there is nothing left to search for.
+  function ownCardListing(candidate={},person={}){
+    const domain=companyIdentityDomain(candidate.domain),name=clean(person.publicName||person.name).toLowerCase();
+    if(!domain||!hasFullBuyerName(name))return '';
+    const listed=new Set((person.companyChannels||[]).filter(row=>row?.kind==='email'&&row.type==='named_work_listing'&&row.sourceKind==='official'&&/^https:\/\//i.test(row.url||'')&&EvidencePolicy.firstParty(row.url,domain)&&!/@(?:gmail|googlemail|outlook|hotmail|yahoo|icloud)\./i.test(row.value)&&clean(row.quote).toLowerCase().startsWith(name)&&clean(row.quote).toLowerCase().includes(clean(row.value).toLowerCase())).map(row=>clean(row.value).toLowerCase()));
+    return listed.size===1?[...listed][0]:'';
+  }
   function ownPageAnswers(candidate={},person={},key,options={}){
-    if(!['official','public','direct_email','phone'].includes(key))return false;
-    const email=()=>Boolean(acceptedOfficialBuyerEmail(candidate,person,options));
+    if(!['official','public','direct_email','phone','deep'].includes(key))return false;
+    const email=()=>Boolean(acceptedOfficialBuyerEmail(candidate,person,options)||ownCardListing(candidate,person));
     const phone=()=>person.publicPhoneEvidence?.sourceKind==='official'&&Boolean(confirmedBuyerPhone(candidate,person,{},options));
-    return key==='direct_email'?email():key==='phone'?phone():email()&&phone();
+    return key==='direct_email'||key==='deep'?email():key==='phone'?phone():email()&&phone();
   }
   function buyerResearchCheckPassed(candidate={},person={},key,options={}){
     const now=Date.parse(options.now||new Date().toISOString()),fresh=stamp=>{const age=now-Date.parse(stamp||'');return age>=0&&age<30*86400000;},check=person.contactResearch?.checks?.[key],rows=check?.queryLog,queries=buyerResearchQueryPlan(candidate,person)[key];
@@ -3657,6 +3720,7 @@
       try{return await Promise.race([Promise.resolve().then(operation),stopped]);}finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
     };
     const attributable=person=>Boolean(acceptedOfficialBuyerEmail(candidate,person));
+    const answered=person=>attributable(person)||Boolean(ownCardListing(candidate,person));
     const researchPriorities=()=>mandatoryBuyerResearchPriorities(people,candidate,{forExecution:true,confirmedFirst:options.rankedPriorities!==true,contactOptions:options.contactOptions});
     let priorities=researchPriorities();
     const observePage=page=>{for(const entry of page?.researchTrace||[])recordBuyerResearchTool(report,entry);};
@@ -3715,7 +3779,7 @@
     const currentChecks=person=>equivalentBuyerResearchIdentity(person.contactResearch?.identityKey,buyerResearchIdentityKey(candidate,person))?person.contactResearch.checks||{}:{};
     const completedWork=person=>{
       const checks=currentChecks(person),plan=buyerResearchQueryPlan(candidate,person);
-      return policy.requiredChecks.every(key=>reusableQueryCheck(checks[key],key,plan[key])||checks[key]?.status==='not_needed'&&ownPageAnswers(candidate,person,key))&&(!options.buyerAgentContext||reusableQueryCheck(checks.buyer_agent,'buyer_agent',buyerAgentQueries(candidate,person,options.buyerAgentContext)))&&(!checks.independent||checks.independent.status==='not_needed'||reusableQueryCheck(checks.independent,'independent',[`Independent grounded check: ${clean(person.publicName||person.name)} | ${clean(candidate.company)} | ${person.title}`]))&&(!priorities.includes(person)||attributable(person)||reusableQueryCheck(checks.deep,'deep',plan.deep));
+      return policy.requiredChecks.every(key=>reusableQueryCheck(checks[key],key,plan[key])||checks[key]?.status==='not_needed'&&ownPageAnswers(candidate,person,key))&&(!options.buyerAgentContext||reusableQueryCheck(checks.buyer_agent,'buyer_agent',buyerAgentQueries(candidate,person,options.buyerAgentContext)))&&(!checks.independent||checks.independent.status==='not_needed'||reusableQueryCheck(checks.independent,'independent',[`Independent grounded check: ${clean(person.publicName||person.name)} | ${clean(candidate.company)} | ${person.title}`]))&&(!priorities.includes(person)||answered(person)||reusableQueryCheck(checks.deep,'deep',plan.deep));
     };
     // Resume unfinished work before spending a slice reconciling its completed
     // prefix. These are scheduling choices, never new completion/identity proof.
@@ -3726,7 +3790,7 @@
     const syncContactChannels=person=>{
       const research=person.contactResearch;if(!research||!equivalentBuyerResearchIdentity(research.identityKey,buyerResearchIdentityKey(candidate,person)))return;const checks=research.checks||{},plan=buyerResearchQueryPlan(candidate,person),started=['official','public','direct_email','deep'].some(key=>checks[key]&&checks[key].status!=='not_searched');
       const complete=key=>queryCheckPassed(checks[key],key,plan[key])||ownPageAnswers(candidate,person,key),channel=key=>{const row=checks[key];if(!row)return {status:'not_searched'};const summary={status:row.status,reason:row.reason||''};return row.status==='complete'&&!complete(key)?{...summary,status:'partial',reason:'Saved searches need current query and source checks; use Recheck to continue.'}:summary;};
-      research.channels={...research.channels,company:{status:!started?'not_searched':['official','public','direct_email'].every(complete)&&(!priorities.includes(person)||attributable(person)||complete('deep'))?'complete':'partial'},phone:channel('phone'),linkedin:channel('linkedin'),gmail:{status:'not_needed',reason:'Private addresses are not searched for'}};
+      research.channels={...research.channels,company:{status:!started?'not_searched':['official','public','direct_email'].every(complete)&&(!priorities.includes(person)||answered(person)||complete('deep'))?'complete':'partial'},phone:channel('phone'),linkedin:channel('linkedin'),gmail:{status:'not_needed',reason:'Private addresses are not searched for'}};
     };
     const coreWork=publicWork.filter(person=>{
       const checks=currentChecks(person),plan=buyerResearchQueryPlan(candidate,person);
@@ -3797,7 +3861,7 @@
         return;
       }
       if(options.recheckPlans?.[String(person.id)]?.queries?.length)await run('followup',options.recheckPlans[String(person.id)].queries);
-      if(options.crossCheck&&(!attributable(person)||!person.publicPhone))await run('independent',[`Independent grounded check: ${name} | ${company} | ${person.title}`],async()=>{
+      if(options.crossCheck&&(!answered(person)||!person.publicPhone))await run('independent',[`Independent grounded check: ${name} | ${company} | ${person.title}`],async()=>{
         let result;try{result=await options.crossCheck(person);}catch(error){error.researchTrace=[{provider:'grounded',status:'failed',reason:'Independent grounded check failed'}];throw error;}await guard();
         const provider=BUYER_RESEARCH_TOOLS.includes(result?.provider)?result.provider:'grounded';
         const rows=(result?.results||[]).map(row=>({...row,searchProvider:provider}));
@@ -3807,11 +3871,11 @@
         return rows;
       });
       if(options.buyerAgentContext)await run('buyer_agent',buyerAgentQueries(candidate,person,options.buyerAgentContext));
-      if(priorities.includes(person)&&!attributable(person)){report.deepPeople++;await run('deep',buyerDeepContactQueries(candidate,person));}
-      else if(!research.checks.deep||research.checks.deep.status!=='complete')research.checks.deep={status:'not_needed',reason:attributable(person)?'Published company email already found':'Outside the four priority escalation places',attempts:0,checkedAt:new Date().toISOString()};
+      if(priorities.includes(person)&&!answered(person)){report.deepPeople++;await run('deep',buyerDeepContactQueries(candidate,person));}
+      else if(!research.checks.deep||research.checks.deep.status!=='complete')research.checks.deep={status:'not_needed',reason:attributable(person)?'Published company email already found':answered(person)?'Address printed on the person’s own staff card; no search needed':'Outside the four priority escalation places',attempts:0,checkedAt:new Date().toISOString()};
       research.policyVersion=policy.version;
       syncContactChannels(person);
-      const checks=[...policy.requiredChecks.map(key=>research.checks[key]),...(research.checks.independent&&research.checks.independent.status!=='not_needed'?[research.checks.independent]:[]),...(priorities.includes(person)&&!attributable(person)?[research.checks.deep]:[])];
+      const checks=[...policy.requiredChecks.map(key=>research.checks[key]),...(research.checks.independent&&research.checks.independent.status!=='not_needed'?[research.checks.independent]:[]),...(priorities.includes(person)&&!answered(person)?[research.checks.deep]:[])];
       person.emailResearch={...(person.emailResearch||{}),status:!failed&&!failedPages.size&&checks.every(row=>row?.status==='complete'||row?.status==='not_needed')?'complete':!successfulSearches&&failed?'unavailable':'partial',searches:(person.emailResearch?.searches||0)+searches,failed:failed+failedPages.size,checkedAt:new Date().toISOString()};
       onProgress?.({label:`Verifying public contact evidence · ${people.filter(p=>p.emailResearch?.status==='complete').length}/${people.length} people checked`});
     };
@@ -3855,7 +3919,7 @@
       if(url&&row.sourceRead===true&&row.evidenceKind!=='model_summary'&&String(row.markdown||row.content||'').trim()&&companyIdentityDomain(url)===companyIdentityDomain(candidate.domain)&&age>=0&&age<30*86400000)officialReads.set(url,{url,sourceRead:true,checkedAt});
     }
     report.officialPageReads=[...officialReads.values()].slice(-policy.maxSourcePages);report.officialPages=report.officialPageReads.length;
-    const finished=person=>!person.emailResearch?.failed&&person.contactResearch?.policyVersion===policy.version&&policy.requiredChecks.every(key=>buyerResearchCheckPassed(candidate,person,key))&&(!person.contactResearch.checks.independent||['complete','not_needed'].includes(person.contactResearch.checks.independent.status))&&(!priorities.includes(person)||attributable(person)||buyerResearchCheckPassed(candidate,person,'deep'));
+    const finished=person=>!person.emailResearch?.failed&&person.contactResearch?.policyVersion===policy.version&&policy.requiredChecks.every(key=>buyerResearchCheckPassed(candidate,person,key))&&(!person.contactResearch.checks.independent||['complete','not_needed'].includes(person.contactResearch.checks.independent.status))&&(!priorities.includes(person)||answered(person)||buyerResearchCheckPassed(candidate,person,'deep'));
     for(const person of people)if(hasFullBuyerName(person.publicName||person.name)&&!finished(person))person.emailResearch={...(person.emailResearch||{}),status:person.emailResearch?.status==='unavailable'?'unavailable':'partial',checkedAt:new Date().toISOString()};
     report.checkedPeople=people.filter(finished).length;
     if(!report.officialPages)report.gaps.push('No underlying official page was read');
