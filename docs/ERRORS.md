@@ -542,3 +542,11 @@ The first hour of saved staff pages read 40 Danish companies and 457 people. Fiv
 These lines are now refused where every reader checks a name, so a buyer search refuses them too. A title is shown without the label, dash, address and number; the saved title still matches its page. Rows saved earlier are checked again when they are shown.
 
 Rule: after the first run of a job that saves people, read every saved name before it is shown to the customer.
+
+## 2026-12-25 · Customers' managers were read as a company's own staff
+
+The second hour of saved staff pages (80 companies, 881 people) held two sales managers of other companies. A contact page printed customers' quotes apart from the names, under "Hvad siger vores kunder om os?". The existing check looks for a quotation directly above a name, so it did not see them. One company's own address was also saved as the title of its name.
+
+The part of a page under a heading of customers' words is now left out in every reader, unless a card there prints its own phone or address. People already saved are read again from their saved pages when the reader improves (STAFF_PEOPLE_VERSION), so an old mistake does not stay for 25 days.
+
+Rule: when a reader rule changes, whatever it already saved is read again, and the version number is raised in the same change.

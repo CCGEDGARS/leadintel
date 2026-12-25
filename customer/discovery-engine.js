@@ -2285,7 +2285,7 @@
     // Lines of a site's own text beside a job word, read as people in the first hour of saved staff pages (40 Danish
     // companies, 25 Dec 2026): "We support" over the partner logos, a gravel pit, a campus, a foreign branch. "Vi" is also a
     // first name, so only a verb after it makes it a sentence.
-    if(/^(?:(?:we|wir)\s|vi\s+(?:støtter|støtte|stöder|stöttar|er|är|har|kan|tilbyder|tilbyr|erbjuder|bygger|udfører|utför|leverer|levererar|hjælper|hjälper|samarbejder|samarbetar|sponsorerer|sponsrar|søger|söker)(?=\s|$))|(?:^|\s)(?:grusgrav|asfaltfabrik|betonfabrik|kaserne|campus)(?=\s|$)|\s(?:danmark|denmark|sverige|sweden|norge|norway|finland|deutschland|germany)$/iu.test(clean(value)))return true;
+    if(/^(?:(?:we|wir)\s|vi\s+(?:støtter|støtte|stöder|stöttar|er|är|har|kan|tilbyder|tilbyr|erbjuder|bygger|udfører|utför|leverer|levererar|hjælper|hjälper|samarbejder|samarbetar|sponsorerer|sponsrar|søger|söker)(?=\s|$))|(?:^|\s)(?:grusgrav|asfaltfabrik|betonfabrik|kaserne|campus)(?=\s|$)|^(?:om|pressefotos?|pressebilleder)\s|\s(?:danmark|denmark|sverige|sweden|norge|norway|finland|deutschland|germany)$/iu.test(clean(value)))return true;
     // Section headings of a contact page, saved as buyers on 1 Dec 2026 ("Reach Out", "Project Managers", "Surface
     // Treatment", "Sales and Marketing", "Partnership Manufacturing"): a heading that ends in a role in the plural, or
     // whose every word names a function, is not a person. One such word beside a name stays a name ("Jordan Sales").
@@ -4870,7 +4870,28 @@
     }
     return changed?lines.join('\n'):text;
   }
+  // Names under a heading that says these are customers' words ("Hvad siger vores kunder om os?") are not staff. One Danish
+  // contact page printed its quotes apart from the names, and two customers' sales managers were read as its own (25 Dec
+  // 2026). The part ends at the next heading that is no name, or at a card with a phone or an address of its own.
+  // The heading is read without spaces: a page builder may join its words ("Hvad siger voreskunderomos?").
+  const CUSTOMER_VOICES=/(?:siger|synes|mener|sier|säger|tycker|sagen|meinen|say|think)(?:de|die)?(?:vores|våre|våra|unsere|our)?(?:kunde|customer|client)|(?:kunderne|kunder|kunden|customers|clients)(?:siger|sier|säger|sagen|say)|kunde(?:udtalelse|anmeldelse|citat|uttalelse|nstimmen|nmeinung|nbewertung)|kund(?:omdöme|citat|röster)|testimonial|(?:customer|client)(?:review|quote|voice)/i;
+  function withoutCustomerVoices(row){
+    const key=row?.markdown?'markdown':'content',text=String(row?.[key]||''),heading=/^\s*#{1,6}\s+(.*)$/,voices=line=>{const m=line.match(heading);return Boolean(m&&m[1].length<=120&&CUSTOMER_VOICES.test(m[1].replace(/[^\p{L}]/gu,'')));};
+    if(!text.split('\n').some(voices))return row;
+    const kept=[],lines=text.split('\n');let inside=false;
+    lines.forEach((line,index)=>{
+      const m=line.match(heading);
+      if(voices(line))inside=true;
+      else if(inside&&m){
+        const end=lines.findIndex((next,at)=>at>index&&heading.test(next));
+        if(!hasFullBuyerName(m[1].replace(/[*_]/g,''))||/\]\((?:tel|mailto):|[\w.+-]+@[\w-]+\.\w/i.test(lines.slice(index+1,end<0?undefined:end).join(' ')))inside=false;
+      }
+      if(!inside)kept.push(line);
+    });
+    return {...row,[key]:kept.join('\n')};
+  }
   function officialCompanyContactInventory(rows=[],candidate={}){
+    rows=rows.map(withoutCustomerVoices);
     const domain=companyIdentityDomain(candidate.domain),contacts=new Map(),channels=new Map(),routes=new Map(),sourcePages=[],sourceEvidence=[];
     const shared=/^(?:ir|media|sustainability|info|sales|support|contact|office|hello|team|press|procurement|purchasing|reception|enquiries|inquiries|accounts|accounting|invoice|invoices|web)(?:[._+-]|$)/i;
     const emailValid=value=>/^[a-z0-9]+(?:[._+-][a-z0-9]+)*@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value)&&value.length<=254&&!/@(?:gmail|googlemail|outlook|hotmail|yahoo)\./i.test(value);
@@ -5337,7 +5358,7 @@
     finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
   }
   function discoverCompanyContacts(rows=[],candidate={},previous=[]){
-    const official=rows.filter(row=>row.sourceRead===true&&companyIdentityDomain(row.url||row.metadata?.sourceURL)===companyIdentityDomain(candidate.domain)).map(row=>{
+    const official=rows.filter(row=>row.sourceRead===true&&companyIdentityDomain(row.url||row.metadata?.sourceURL)===companyIdentityDomain(candidate.domain)).map(withoutCustomerVoices).map(row=>{
       const text=row.markdown||row.content||'',titled=labelledTitleLines(text);return titled===text?row:{...row,[row.markdown?'markdown':'content']:titled};
     });
     const staff=tracePublicBuyers(official,candidate.company,{companyDomain:candidate.domain,collectAllCompanyContacts:true}).people;
@@ -5392,7 +5413,8 @@
   // Words in such a sentence that speak of leaving or of another relation to the company. Where they occur the
   // title's role is not kept over the sentence and the row is read as before.
   const LEFT_OR_RELATED=/(?<![\p{L}\p{N}])(?:left|leav\p{L}*|last\s+day|farewell|goodbye|retir\p{L}*|pension\p{L}*|resign\p{L}*|step(?:s|ping|ped)?\s+down|replac\p{L}*|successor\p{L}*|afsked\p{L}*|fratr\p{L}*|forlad\p{L}*|forlod|stopp\p{L}*|slut\p{L}*|lämna\p{L}*|avsked\p{L}*|verl(?:ässt|assen|ieß)\p{L}*|abschied\p{L}*|customers?|kunde\p{L}*|kund\p{L}*|suppliers?|leverand\p{L}*|leverant\p{L}*|partners?|clients?|cases?|referenc\p{L}*|alumn\p{L}*)(?![\p{L}\p{N}])/iu;
-  function malformedBuyerRole(value){return /https?:\/\/|\]\(|#{2,}|\*\*|\b[\w-]+\.(?:com|org|net|se|lv|uk)\//i.test(clean(value));}
+  // A street and postal code beside a company name is an address ("Værkstedsvej 17, 4600 Køge").
+  function malformedBuyerRole(value){return /\s\d{1,4}\s?[a-z]?,\s*(?:[A-Z]{1,2}-)?\d{4,5}\s+\p{Lu}/u.test(clean(value))||/https?:\/\/|\]\(|#{2,}|\*\*|\b[\w-]+\.(?:com|org|net|se|lv|uk)\//i.test(clean(value));}
   // Legal forms printed after a brand ("EXACO Trading Co.", "Exaco Sp. z o.o."). When the company's own pages print one
   // form and a public source prints only another, that source is about a namesake (live EXACO run, 30 Nov 2026).
   const NAMESAKE_FORMS='sp\\. ?z ?o\\.? ?o\\.?|s\\.r\\.o\\.?|a\\/s|aps|gmbh|ag|kg|ltd|limited|llc|inc|plc|corp|corporation|bv|nv|sas|sarl|srl|spa|sia|uab|oü|oyj|oy|ab|asa|as|co|company';
@@ -5408,6 +5430,7 @@
   // The word a profile prints for "until now" in a job entry, per language (word library: profile-current-job).
   const CURRENT_JOB_WORDS='present|nu|i dag|nå|heute|nykyinen|heden|obecnie|aujourd’hui|actualidad';
   function tracePublicBuyers(rows=[],company='',profile={}){
+    rows=rows.map(withoutCustomerVoices);
     const people=[],diagnostics=[],seen=new Set(),companyText=clean(company);
     const escaped=companyText.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
     // A German company is printed with or without its legal form, so either is a mention of it.
