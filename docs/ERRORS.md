@@ -556,6 +556,7 @@ Monitoring searched and read only with Firecrawl. Without its key or credits eve
 Firecrawl still goes first. When it has no key, no credits or no answer, searches go to the workspace's own Perplexity key and pages to LeadIntel's own free readers. Once Firecrawl is out it is not asked again in that run. A watched website is read directly when a search finds none of its pages, so it needs no paid tool. A site that refuses us goes to no other reader. There is no AI web search in this path, because a schedule must not start AI spending. Each run saves which tools answered (`tools` in its snapshot).
 
 Rule: a feature that depends on one outside service names its second tool, or says plainly that it stops.
+
 ## 2026-12-25 · The paid e-mail window offered Firecrawl before Apollo
 
 The owner's order for a clicked paid e-mail is Apollo, then Treg only if Apollo finds nothing. The lookup itself followed it. The window in front of it, added when Firecrawl became a third choice, had Firecrawl on its main button and "Apollo, then Treg" on the second one. The main button now starts Apollo, then Treg, and Firecrawl is the other choice.
