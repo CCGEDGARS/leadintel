@@ -21,17 +21,22 @@ const samePage=(left,right)=>{const key=value=>{try{const url=new URL(value);ret
 const kinds=['contact','staff','procurement'];
 // Input comes from the final first-party verification gate. Count only
 // roles actually requested. Do not treat unreadable pages as failed tactics.
-// An ordinary search marks no page as first party; its caller passes only the company's own read pages (ownPages).
+// An ordinary search marks no page as first party; its caller passes only the company's own read pages (ownPages). A saved
+// copy counts there: a later company takes one vote per employer, so a repeated search never adds a second one.
+// A company prints the same staff cards on several pages, and a person keeps the address of only one of them. The page that
+// prints the full name gave that person too.
+const words=value=>String(value||'').normalize('NFKC').toLocaleLowerCase('en').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const printsName=(text,name)=>{const wanted=words(name);return wanted.includes(' ')&&(' '+text+' ').includes(' '+wanted+' ');};
 export function routeObservations(candidate,pages,kindOf,{ownPages=false}={}){
  const wanted=matches(candidate.buyerRoles),signals=new Map();
  for(const p of pages){
-  if(!(p.scoutFirstParty||ownPages)||!p.sourceRead||p.scoutHold||p.navigationOnly||p.reused||!p.url)continue;
+  if(!(p.scoutFirstParty||ownPages)||!p.sourceRead||p.scoutHold||p.navigationOnly||p.reused&&!ownPages||!p.url)continue;
   const kind=kindOf(p.url);
   if(!kinds.includes(kind))continue;
-  const shape=structure(p.url);
+  const shape=structure(p.url),text=ownPages?words(p.markdown):'';
   for(const family of wanted){
    const key=[family,kind,shape].join('/');
-   const hit=(candidate.people||[]).some(t=>(ownPages?t.identityStatus!=='pending':t.identityStatus==='confirmed')&&samePage(t.publicNameUrl,p.url)&&holds[family].test(t.title));
+   const hit=(candidate.people||[]).some(t=>(ownPages?t.identityStatus!=='pending':t.identityStatus==='confirmed')&&(samePage(t.publicNameUrl,p.url)||ownPages&&printsName(text,t.publicName))&&holds[family].test(t.title));
    signals.set(key,Number(hit||signals.get(key)||0));
   }
  }
