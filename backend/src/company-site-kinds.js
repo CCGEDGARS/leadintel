@@ -12,14 +12,18 @@
 // and never crosses to another workspace. Free: our own reader, no AI, no provider. The site's robots.txt is followed.
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {readRobots,robotsAllow} from './company-own-pages.js';
-import {metDomains,unreadSites} from './company-market-map.js';
+import {metDomains,offerSites,unreadSites} from './company-market-map.js';
 import {scoutPublisher} from './scout-primary.js';
 import {contractWinnerSites,winnersInOrder} from './public-contract-winners.js';
+import {apolloCompanySites} from './apollo-companies.js';
 
 const DAY=864e5,RUN_MS=3e5,PAGE_MS=10000,AT_ONCE=3,WORDS=8000,STRONGEST=25;
 export const SITE_KINDS_PER_HOUR=160;
 // Fewer examples than this say nothing yet, and the order stays as it is.
 export const ENOUGH=20;
+// Apollo is asked for more only while fewer sites than this wait for a score, and fewer than this stand unread: a list
+// reads some sixty of them, so a larger stock would only push out what searches and people found.
+const WAITING=300,STOCK=1000;
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v);
 const parse=(v,f=null)=>{try{return JSON.parse(v)??f;}catch{return f;}};
 const clean=(v,max=200)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,max);
@@ -78,8 +82,8 @@ export async function sortedByKind(env,workspaceId,domains,criteria){
 // Every hour: first the judged sites of a workspace and country are learned from, then its unread contract winners
 // and the unread sites of its map are scored. A site is scored again once half as many examples more are known. The order asked for is the newest
 // list's: its industries say which contracts, its customer profiles say whose verdicts count.
-export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR,robots=readRobots,read=(url,signal)=>fetchDirectPublicPage(url,{signal}),winners=contractWinnerSites}={}){
- const at=new Date(now).toISOString(),started=Date.now(),late=()=>Date.now()-started>RUN_MS,count={places:0,learned:0,scored:0,unopened:0,unsaved:0};
+export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR,robots=readRobots,read=(url,signal)=>fetchDirectPublicPage(url,{signal}),winners=contractWinnerSites,apollo=apolloCompanySites}={}){
+ const at=new Date(now).toISOString(),started=Date.now(),late=()=>Date.now()-started>RUN_MS,count={places:0,learned:0,scored:0,unopened:0,unsaved:0,apollo:0};
  const lists=(await sql(env,`SELECT workspace_id,json_extract(input_json,'$.markets') markets,json_extract(input_json,'$.profiles') profiles,json_extract(input_json,'$.target.industries') industries FROM company_lists
   WHERE updated_at>=datetime(?,'-45 days') AND json_array_length(input_json,'$.markets')=1 AND json_array_length(input_json,'$.target.industries')>0 AND json_extract(input_json,'$.taskId') IS NULL ORDER BY updated_at DESC LIMIT 400`,at).all()).results||[];
  const places=new Map();
@@ -96,7 +100,7 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
   // live run gave half of its eighty reads to two workspaces that had nothing to read (25 Dec 2026).
   let share=Math.max(20,Math.ceil(left/(queue.length-i)));
   const who=definition(criteria),old=await saved(env,workspaceId,market);
-  const row=old?.definition===who?old:{definition:who,model:{kept:0,refused:0,words:{}},learned:{},sites:{}};
+  const row=old?.definition===who?old:{definition:who,model:{kept:0,refused:0,words:{}},learned:{},sites:{},...(old?.apollo?{apollo:old.apollo}:{})};
   const open=async(domains,use)=>{
    let next=0;
    await Promise.all(Array.from({length:Math.min(AT_ONCE,domains.length)},async()=>{
@@ -122,16 +126,27 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
   await open([...kept.keys()],(domain,words,why)=>{row.learned[domain]=why?0:1;if(!why){learn(row.model,words,kept.get(domain));count.learned++;}});
   const known=row.model.kept+row.model.refused,ready=row.model.kept>=ENOUGH&&row.model.refused>=ENOUGH;
   if(ready&&share>0&&!late()){
+   // The scores so far: the day's new winners replace the list of sites, not what is known of a site that stays unread.
+   const before=row.sites;
    if(!row.asked||Date.parse(row.asked)<=now-DAY){
     const found=await winners(criteria,{now}).catch(()=>null);
     // An incomplete answer is used, and asked for again the next hour.
     if(found?.sites?.length){
      const {sites}=winnersInOrder(found,await metDomains(env,workspaceId,found.sites,criteria));
-     row.sites=Object.fromEntries(sites.map(d=>[d,row.sites[d]||{}]));if(found.status==='checked')row.asked=at;
+     row.sites=Object.fromEntries(sites.map(d=>[d,before[d]||{}]));if(found.status==='checked')row.asked=at;
     }
    }
    // Sites found by a search or brought by a person, and read by no list yet, are sorted with them.
-   for(const d of await unreadSites(env,workspaceId,criteria))if(!Object.hasOwn(row.sites,d)&&scoutPublisher('https://'+d+'/'))row.sites[d]={};
+   let unread=await unreadSites(env,workspaceId,criteria);
+   const take=()=>{for(const d of unread)if(!Object.hasOwn(row.sites,d)&&scoutPublisher('https://'+d+'/'))row.sites[d]=before[d]||{};};take();
+   // Once a day the customer's own Apollo account names more companies of the chosen industries, without credits.
+   if((!row.apollo?.at||Date.parse(row.apollo.at)<=now-DAY)&&unread.length<STOCK&&Object.values(row.sites).filter(s=>!s.x&&!Number.isFinite(s.s)).length<WAITING){
+    const found=await apollo(env,workspaceId,criteria,{next:row.apollo?.next}).catch(error=>({status:'unreachable',sites:[],next:row.apollo?.next||{},problem:clean(error?.message||error)}));
+    const {added}=found.sites.length?await offerSites(env,workspaceId,market,found.sites,{ownSite:scoutPublisher,via:'apollo',now:at}):{added:0};
+    // Without an answer it is asked again the next hour.
+    row.apollo={...(found.status==='unreachable'?{}:{at}),triedAt:at,status:found.status,next:found.next,added:(row.apollo?.added||0)+added,...(found.problem?{problem:found.problem}:{})};
+    count.apollo+=added;if(added){unread=await unreadSites(env,workspaceId,criteria);take();}
+   }
    const due=Object.entries(row.sites).filter(([,s])=>s.x?Date.parse(s.at)<=now-30*DAY:!Number.isFinite(s.s)||known>=1.5*s.n).sort(([,a],[,b])=>Number(Number.isFinite(a.s))-Number(Number.isFinite(b.s))).map(([d])=>d);
    await open(due,(domain,words,why)=>{row.sites[domain]=why?{x:why,at}:{s:likeness(row.model,words),n:known};if(!why)count.scored++;});
   }

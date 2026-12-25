@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "db:local": "wrangler d1 migrations apply leadintel --local",
+    "db:local": "wrangler d1 migrations apply leadintel --local && wrangler d1 migrations apply leadintel-site-index --local",
     "db:remote": "node scripts/migrate-d1-files.mjs",
     "test": "node --import ./test/register-wasm-loader.mjs --test ${TEST_SHARD:+--test-shard=$TEST_SHARD} test/*.test.js test/*.test.mjs"
   },

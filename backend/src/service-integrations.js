@@ -453,7 +453,7 @@ export async function readCompanyPage(env,workspaceId,url,{enough=()=>true,...op
 const MIN_SECOND_READ_MS=4000;
 // LinkedIn is known only from what a search provider prints about a profile. Our own readers never open it.
 const searchOnlySite=value=>{try{return /(?:^|\.)linkedin\.com$/i.test(new URL(value).hostname);}catch{return false;}};
-export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortController().signal,totalTimeoutMs=25000,directTimeoutMs=10000,firecrawlTimeoutMs=20000,slowSite=false,purpose='buyer_research',preferFirecrawl=false,contactDocument=false,longDocument=false,scriptedOnly=false,meter,respectPublisherRefusal=false,stopOnRefusal=respectPublisherRefusal,directPublisher,traceUsage=respectPublisherRefusal}={}){
+export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortController().signal,totalTimeoutMs=25000,directTimeoutMs=10000,firecrawlTimeoutMs=20000,slowSite=false,purpose='buyer_research',preferFirecrawl=false,contactDocument=false,longDocument=false,scriptedOnly=false,meter,respectPublisherRefusal=false,stopOnRefusal=respectPublisherRefusal,directPublisher,skipFirecrawl=false,traceUsage=respectPublisherRefusal}={}){
   if(!publicResearchUrl(url))throw Object.assign(new Error('A valid public research URL is required'),{status:400});
   const totalBudget=Math.max(100,Math.min(55000,Math.floor(Number(totalTimeoutMs)||25000))),deadline=Date.now()+totalBudget;
   const pageSignal=AbortSignal.any([signal,AbortSignal.timeout(totalBudget)]),remaining=()=>Math.max(0,deadline-Date.now());
@@ -544,7 +544,8 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
   if(directPublisher)throw Object.assign(Error('No readable first-party evidence'),{code:'SCOUT_NO_PAGE',researchTrace});
   if(scriptedOnly){const result=await browser();if(result)return result;}
   let credential;
-  try{credential=await requireWorkspaceServiceCredential(env,workspaceId,'firecrawl');}catch{researchTrace.push({provider:'firecrawl',operation:'extract',status:'skipped',results:0,reason:'Workspace Firecrawl credential unavailable'});}
+  if(skipFirecrawl)researchTrace.push({provider:'firecrawl',operation:'extract',status:'skipped',results:0,reason:'Firecrawl could not be used for this check'});
+  else try{credential=await requireWorkspaceServiceCredential(env,workspaceId,'firecrawl');}catch{researchTrace.push({provider:'firecrawl',operation:'extract',status:'skipped',results:0,reason:'Workspace Firecrawl credential unavailable'});}
   if(credential){
     let sent=false,reportedCredits=null;
     check();budget=Math.max(1,Math.min(Number(firecrawlTimeoutMs)||20000,slowSite?30000:20000,remaining()-(early?0:reserve)));attempt=attemptSignal(budget);started=Date.now();

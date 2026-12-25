@@ -1,3 +1,4 @@
+import {searchMarket} from './site-index.js';
 import {indexCheck} from './scout-index-check.js';
 import {linkedinProbe} from './buyer-source-search.js';
 import {braveProbe,purgeSecondIndex} from './brave-request.js';
@@ -23,6 +24,7 @@ import {isSizeListSearch} from './list-size-searches.js';
 import {searchForm} from './search-places.js';
 import {strategyMarketsLeftOut} from './list-country.js';
 import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,gradedAgain,retryCandidates,restingRefusals,metDomains,unreadSites,offerSites,OFFERED,keptDomains,keptRegisters,recordMarketMap} from './company-market-map.js';
+import {apolloCompanySites} from './apollo-companies.js';
 import {contractWinnerSites,winnersInOrder,CONTRACT_WINNERS} from './public-contract-winners.js';
 import {sortedByKind,byKind,siteScores} from './company-site-kinds.js';
 import {lookupCompanyFacts} from './company-registry.js';
@@ -392,6 +394,13 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
     const {sites,trades}=await newWinners(env,workspaceId,found,last?parse(last.input_json):{});
     return respond({contractWinners:{status:found.status,...(found.problem?{problem:found.problem}:{}),found:found.sites.length,unseen:sites,...(trades?{trades}:{})}});
    }
+   // What the customer's own Apollo account names without credits, read-only: the first page of up to five industries.
+   if(u.searchParams.has('apollo_companies')){
+    if(user.role!=='owner')throw fail('Only the workspace owner can check this source.',403);
+    const market=clean(u.searchParams.get('apollo_companies'),90),found=await apolloCompanySites(env,workspaceId,{markets:[market],target:{industries:clean(u.searchParams.get('industries'),300).split(',').filter(code=>/^\d{2}$/.test(code))}});
+    const own=found.sites.filter(d=>scoutPublisher('https://'+d+'/')),met=await metDomains(env,workspaceId,own,{markets:[market]});
+    return respond({apolloCompanies:{status:found.status,...(found.problem?{problem:found.problem}:{}),found:own.length,unseen:own.filter(d=>!met.has(d))}});
+   }
    if(u.searchParams.has('search_snapshot')){const fingerprint=u.searchParams.get('search_snapshot');if(!/^[a-f0-9]{64}$/.test(fingerprint))throw fail('Invalid saved-list reference.',400);return respond({list:await readCompanyList(env,workspaceId,'search_'+await sha256(workspaceId+'\0'+fingerprint))});}
    // Which kept companies have a dated buying event, freshest first. Free: saved signals and public contract awards.
    if(u.searchParams.has('buying_now')){
@@ -400,6 +409,8 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    }
    // What the free re-checks of saved companies and people found: closed, changed, no longer on the page.
    if(u.searchParams.has('fresh_data'))return respond({freshData:await freshData(env,workspaceId,clean(u.searchParams.get('fresh_data'),90))});
+   // Scout's own search engine: the companies of a country by the words of their own websites. Free, and nothing is written.
+   if(u.searchParams.has('site_search'))return respond({siteSearch:await searchMarket(env,workspaceId,{query:clean(u.searchParams.get('site_search'),300),market:clean(u.searchParams.get('market'),90),offset:Math.max(0,Math.min(5000,Math.trunc(Number(u.searchParams.get('offset')))||0))})});
    if(u.searchParams.has('market_map'))return respond(u.searchParams.has('page')?{marketMapPage:await marketMapPage(env,workspaceId,clean(u.searchParams.get('market_map'),90),{minimumScore:u.searchParams.get('minimum_score')||80,offset:u.searchParams.get('page'),profiles:clean(u.searchParams.get('profiles'),400),signals:u.searchParams.getAll('signal').slice(0,20),strengths:signalStrengths(u.searchParams)})}
     :{marketMap:await marketMapSummary(env,workspaceId,clean(u.searchParams.get('market_map'),90))});
    if(u.searchParams.has('id'))return respond({list:await withManagers(env,workspaceId,await readCompanyList(env,workspaceId,u.searchParams.get('id')))});

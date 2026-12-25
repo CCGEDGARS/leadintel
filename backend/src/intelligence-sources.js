@@ -1,6 +1,7 @@
 import {requestFirecrawl} from './firecrawl-request.js';
 import {sha256,cookieValue} from './security.js';
 import {requireWorkspaceServiceCredential,resolveWorkspaceServiceCredential} from './service-integrations.js';
+import {readPageWithoutFirecrawl} from './monitoring-backup.js';
 import {creditFailure,recordProviderCredit} from './provider-credit-health.js';
 import {normalizeSourceInput,validateSourceUrl,gradeAccessAudit,inferExtractableData} from './intelligence-sources-engine.js';
 
@@ -27,7 +28,11 @@ async function publicScrape(env,workspaceId,url){
 
 async function auditSource(env,row){
   const attemptedAt=new Date().toISOString();let result;
-  try{result=await publicScrape(env,row.workspace_id,row.canonical_url);}catch(cause){result={ok:false,text:'',provider:cause?.provider||'firecrawl',method:'public_scrape',error:clean(cause?.message||cause,500)};}
+  try{result=await publicScrape(env,row.workspace_id,row.canonical_url);}catch(cause){
+    // A source whose check fails loses its "always check" mark, so Firecrawl being unavailable must not decide it alone.
+    try{const page=await readPageWithoutFirecrawl(env,row.workspace_id,row.canonical_url,{purpose:'source_health'});result={ok:true,text:page.markdown.trim(),title:clean(page.title,300),provider:'own_reader',method:'public_read'};}
+    catch{result={ok:false,text:'',provider:cause?.provider||'firecrawl',method:'public_scrape',error:clean(cause?.message||cause,500)};}
+  }
   const grade=gradeAccessAudit(result);const fields=inferExtractableData(result.text||'');const coverage={contentChars:grade.contentChars,title:clean(result.title,300),dataTypeCount:fields.length};const previous=row.access_status||'not_tested';const useful=['full','partial'].includes(grade.status);const failures=useful?0:Number(row.consecutive_failures||0)+1;const health=useful?(grade.status==='full'?'healthy':'degraded'):(failures>=3?'failing':'degraded');
   const auditId=`ISA-${uuid()}`;
   await env.DB.batch([
