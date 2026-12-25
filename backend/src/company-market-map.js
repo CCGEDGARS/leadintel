@@ -313,6 +313,19 @@ export function companyWords(names,market){
  const shared=[...tokens].filter(word=>new Set(joined.filter(([,text])=>text.includes(word)).map(([name])=>name)).size>=3);
  return shared.filter(word=>!shared.some(other=>other!==word&&word.includes(other)));
 }
+// Whether an address is made of a name that a page listing companies printed: `names` as company-list-research.js keeps
+// them, one word without legal form ("maxboegl", "porrdeutschland"). The address may carry words of its own after a
+// hyphen ("koester-bau") and both sides may carry the country or a filler ("porr-group"). Three letters say too little.
+export function listedNameCheck(names,market){
+ const fillers=[...COMMON_WORDS,...marketNames(market).flatMap(spellings).map(word=>word.replace(/[^a-z0-9]/g,''))].filter(word=>word.length>3);
+ const bare=text=>{const end=fillers.find(word=>text.endsWith(word)&&text.length-word.length>3);return end?text.slice(0,-end.length):text;};
+ const known=new Set((names||[]).flatMap(name=>[String(name),bare(String(name))]).filter(name=>name.length>3));
+ return domain=>{
+  const labels=String(domain).split('.'),label=labels.at(-2)||'';
+  const parts=(label.length<4&&labels.length>2?labels.at(-3):label).split('-');
+  return parts.some((_,i)=>{const text=parts.slice(0,i+1).join('');return known.has(text)||known.has(bare(text));});
+ };
+}
 // The page a company was graded on, from the list that graded it. A second look that starts at the home page may not see
 // the work the grade was given for: on 24 Dec 2026 Rasmus Friis (graded on its references page) and LPM Production (on an
 // article about two new halls) came back without a grade. The newest page with the same score is taken.
@@ -342,7 +355,7 @@ export async function gradedAgain(env,workspaceId,criteria,{limit=60,ownSite=()=
   return chosen.map(r=>{const page=pages.get(r.domain);return page&&ownSite(page)?page:'https://'+r.domain+'/';});
  }catch{return [];}
 }
-export async function retryCandidates(env,workspaceId,criteria,{limit=100,ownSite=()=>true,now=new Date().toISOString()}={}){
+export async function retryCandidates(env,workspaceId,criteria,{limit=100,ownSite=()=>true,listedNames=[],now=new Date().toISOString()}={}){
  try{
   const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean);
   if(!workspaceId||markets.length!==1||!(limit>0))return [];
@@ -355,12 +368,16 @@ export async function retryCandidates(env,workspaceId,criteria,{limit=100,ownSit
   // sub-address (job., karriere., career. hosts are seldom a company's own pages), the country's own domain ending
   // before others, then the newest.
   const tld=countryDomain(markets[0]);
-  const key=r=>{const row=parse(r.row_json);return {r,named:r.state==='refused'&&row.company?0:1,k:[r.domain.split('.').length>2?1:0,tld&&r.domain.endsWith('.'+tld)?0:1,String(row.at||'')]};};
+  const key=r=>{const row=parse(r.row_json);return {r,named:r.state==='refused'&&(row.company||listed(r))?0:1,k:[r.domain.split('.').length>2?1:0,tld&&r.domain.endsWith('.'+tld)?0:1,String(row.at||'')]};};
   const order=(x,y)=>x.k[0]-y.k[0]||x.k[1]-y.k[1]||(x.k[2]<y.k[2]?1:x.k[2]>y.k[2]?-1:0)||(x.r.domain<y.r.domain?-1:1);
   const kept=await sql(env,`SELECT json_extract(row_json,'$.company') company FROM company_market_map WHERE workspace_id=? AND market=? AND state='graded' ORDER BY domain LIMIT 2000`,workspaceId,markets[0]).all();
   const words=companyWords((kept.results||[]).map(r=>r.company).filter(Boolean),markets[0]);
+  // A page that lists companies by name says the same of an address: this is a company. On 24 Dec 2026 the check answered
+  // without a name on zueblin.de, koester-bau.de, max-boegl.de and porr-group.com, four of the largest German builders.
+  // The answer was repaired the same evening, yet the next list left them alone, because "zueblin" is no trade word.
+  const printed=listedNameCheck(listedNames,markets[0]),listed=r=>r.state==='refused'&&printed(r.domain);
   // Until enough companies are kept to show such words, every refused site has its second try as before.
-  const worth=r=>{const row=parse(r.row_json);return !words.length||r.state!=='refused'||Boolean(row.company)||row.check!=='company_or_website_missing'||words.some(word=>r.domain.replace(/-/g,'').includes(word));};
+  const worth=r=>{const row=parse(r.row_json);return !words.length||r.state!=='refused'||Boolean(row.company)||row.check!=='company_or_website_missing'||words.some(word=>r.domain.replace(/-/g,'').includes(word))||listed(r);};
   const all=(found.results||[]).filter(worth).map(key),named=all.filter(x=>!x.named).sort(order);
   const unread=all.filter(x=>x.r.state==='seen').sort(order),unnamed=all.filter(x=>x.named&&x.r.state==='refused').sort(order),turns=[];
   for(let i=0;i<Math.max(unread.length,unnamed.length);i++){if(unread[i])turns.push(unread[i]);if(unnamed[i])turns.push(unnamed[i]);}
@@ -399,14 +416,20 @@ export async function keptDomains(env,workspaceId,criteria){
 export async function keptRegisters(env,workspaceId,criteria){
  try{return [...new Set((await keptRows(env,workspaceId,criteria)).filter(r=>r.state==='graded').map(r=>String(r.register||'')).filter(key=>/^[^:]+:.+/.test(key)))];}catch{return [];}
 }
-// The sites among these that no list of the workspace has met, in any state, for any country, in the order given.
-export async function unmetDomains(env,workspaceId,domains){
- const met=new Set();
+// Which of these sites a list of the workspace has met, in any state and for any country.
+// `metDomains` says how the met ones ended: true for a kept company, false for one read and refused for what it is, null
+// for one not judged (never read, unreadable, only a proof missing, or graded for another customer definition).
+const JUDGED=new Set(['excluded','commercial_not_supported','company_or_website_missing']);
+export async function metDomains(env,workspaceId,domains,criteria){
+ const met=new Map();
  for(let i=0;i<domains.length;i+=90){
-  const part=domains.slice(i,i+90),found=await sql(env,`SELECT DISTINCT domain FROM company_market_map WHERE workspace_id=? AND domain IN (${part.map(()=>'?').join(',')})`,workspaceId,...part).all();
-  for(const r of found.results||[])met.add(r.domain);
+  const part=domains.slice(i,i+90),found=await sql(env,`SELECT domain,state,row_json FROM company_market_map WHERE workspace_id=? AND domain IN (${part.map(()=>'?').join(',')})`,workspaceId,...part).all();
+  for(const r of found.results||[]){
+   const row=parse(r.row_json),kept=r.state==='graded'&&row.below==null,was=!sameProfiles(criteria,row)?null:kept?true:r.state==='graded'||r.state==='refused'&&JUDGED.has(row.check)?false:null;
+   if(!met.has(r.domain)||was===true||was===false&&met.get(r.domain)===null)met.set(r.domain,was);
+  }
  }
- return domains.filter(d=>!met.has(d));
+ return met;
 }
 // Companies that had their second try and were refused again since: a new list does not read them for 30 days.
 // On 24 Dec 2026 a paid Danish list spent 85 of its 149 checks on 32 sites that earlier lists had already refused.

@@ -5,7 +5,7 @@ import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {readCompanyList,runCompanyListJobs} from '../src/company-lists.js';
 import {recordMarketMap} from '../src/company-market-map.js';
-import {contractQuery,contractTrades,contractWinnerSites,winnerSites,CONTRACT_WINNERS} from '../src/public-contract-winners.js';
+import {contractQuery,contractTrades,contractWinnerSites,winnerSites,winnersInOrder,CONTRACT_WINNERS} from '../src/public-contract-winners.js';
 import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 import '../../customer/target-criteria.js';
 
@@ -29,6 +29,18 @@ test('winners in a chosen trade or of a whole project come first, one trade in t
   ['school1.example','steel.example','whole.example','school2.example','station.example','painter.example','floor.example']);
  // One broad trade alone has nothing to put last.
  assert.deepEqual(sites([won('painter','45442100'),won('school','45214200')],['45']),['painter.example','school.example']);
+});
+test('a trade whose winners became companies here is read more often than one whose winners did not',()=>{
+ const group=(trade,n)=>[trade,new Set(Array.from({length:n},(_,i)=>trade+'-'+i+'.example'))],groups=[new Map([group('38',12),group('45',12),group('71',12),['rest',new Set(['rest.example'])]])];
+ const met=new Map([...[0,1,2,3].map(i=>['38-'+i+'.example',false]),...[0,1,2].map(i=>['45-'+i+'.example',true]),['45-3.example',false],['71-0.example',null]]);
+ const {sites,trades}=winnersInOrder({groups},met),count=trade=>sites.slice(0,12).filter(site=>site.startsWith(trade)).length;
+ assert.deepEqual([count('45'),count('71'),count('38')],[6,5,1]);
+ assert.deepEqual(trades['38'],{kept:0,read:4,unread:8});
+ assert.deepEqual(trades['71'],{kept:0,read:0,unread:11},'met but not judged says nothing about the trade');
+ assert.equal(sites.at(-1),'rest.example');
+ assert.equal(sites.length,8+8+11+1,'every unread site is still offered, and none that was met');
+ // Nothing known: the plain order, one trade in turn.
+ assert.deepEqual(winnersInOrder({groups},new Map()).sites.slice(0,4),['38-0.example','45-0.example','71-0.example','38-1.example']);
 });
 test('every kind of seller has trades of its own and unknown industries have none',()=>{
  assert.deepEqual(contractTrades(['41','43']),['4521','45']);
