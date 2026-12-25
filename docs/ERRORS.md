@@ -2,6 +2,16 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-25 · Without Firecrawl a LinkedIn search found almost nobody
+
+LinkedIn profile searches go to Firecrawl first, because its titles read "Name - Role - Company". When it has no key or no credits, Perplexity answers. Its titles read only "Name | LinkedIn", and the buyer reader takes the job and the employer from the title. Of 544 saved Perplexity profile rows the reader took 2 people; with the job read from the profile's own text it takes 66.
+
+- The text of such a row holds the current job, the headline and dated jobs. The row now gets the title "Name - Role at Company" from it: the job held now, or "formerly" when the job at the company has ended.
+- The search was sent with web operators ("site:", quotes, OR), which Perplexity does not read. It now goes to Perplexity's people index in plain words, up to five wordings for the price of one search. The web index is asked only when the people index has nobody.
+- A hyphen inside a company's name ("Berg-Holm A/S") was read as a separator, so "Projektleder hos Berg-Holm A/S" named no known employer, from any provider.
+
+Rule: a fallback provider is tested on what the reader makes of its answer, not on whether it answers.
+
 ## 2026-12-25 · The first list of US public buyers kept 2 of 10
 
 Measured on the first paid list for a seller to counties and utilities (600 operations, 215 pages, $1.32):

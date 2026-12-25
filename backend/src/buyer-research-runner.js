@@ -302,7 +302,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    let rows;try{rows=await nativeSearch(query,{signal:controller.signal,diversify:Boolean(input.recheck&&Object.values(input.recheck.plans).some(plan=>plan.queries.includes(query)))});}catch(error){if(services.search)for(const entry of error.researchTrace||[])observe(entry);throw error;}
    if(!Array.isArray(rows))throw Error('Search response is invalid');
    if(services.search){const trace=rows.researchTrace||[];if(trace.length)trace.forEach(observe);else for(const provider of new Set([...(rows.searchProviders||[]),...rows.map(r=>r.searchProvider||r.buyerSource)].filter(Boolean)))observe({provider,operation:'search',status:'succeeded',results:rows.length});}
-   const normalized=searchRows(rows);
+   const normalized=searchRows(rows,linkedinTarget(query)?20:8);
    return {rows:normalized,providers:rows.searchProviders||[],researchTrace:rows.researchTrace||[]};
   }));
   // B3, 26 Nov 2026: the company's public people queries, each on its own with the target's country bias, answered with
