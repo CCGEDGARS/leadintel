@@ -1,6 +1,7 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.LeadIntelEvidencePolicy=api;})(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
-  const clean=value=>String(value??'').replace(/\s+/g,' ').trim();
+  const UNEVEN_SPACE=/\s\s|[^\S ]|^ | $/;
+  const clean=value=>{const text=String(value??'');return UNEVEN_SPACE.test(text)?text.replace(/\s+/g,' ').trim():text;};
   const MARKET_RULES=[
     {code:"kz",suffixes:[".kz",".xn--80ao21a",".қаз"],searchNames:["Kazakhstan","Қазақстан","Казахстан"],aliases:["kazakhstan","kazakstan","kazahstan","kazakh","қазақстан","қазақстанда","казахстан","казахстане","kazahstāna","kazahstānas"]},
     {code:"se",suffixes:[".se"],searchNames:["Sweden","Sverige"],aliases:["sweden","swedish","sverige","svenska","zviedrija","zviedrijas","zviedru"]},
