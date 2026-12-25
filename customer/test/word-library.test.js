@@ -9,7 +9,7 @@ const profile={decisionMakers:library.profileRoles};
 // asks for it. Such a case expects "any" (the title fills one of those roles) or "none".
 const role=(title,roles)=>D.selectDecisionMakers([{id:'p',name:'Anna Eksempel',title}],roles?{decisionMakers:roles}:profile,20)[0]?.matchedBuyerRole||'';
 const families={Executive:/Executive leadership/,Procurement:/Procurement/,Operations:/Operations|Production|Workshop/,Project:/Project|Site|Installation/,Technical:/Technical/};
-const page={'staff-page':pathname=>D.localStaffPath(pathname)?'staff':'none','contact-page':pathname=>D.localContactPath(pathname)?'contact':'none',management:title=>D.managementTitle(title)?'management':'none',
+const page={'staff-page':pathname=>D.localStaffPath(pathname)?'staff':'none','contact-page':pathname=>D.localContactPath(pathname)?'contact':'none','about-page':pathname=>D.localAboutPath(pathname)?'about':'none',management:title=>D.managementTitle(title)?'management':'none',
   heading:text=>D.hasFullBuyerName(text)?'none':'not-a-name',
   // The words a public profile snippet prints around the current job: the label before the employer ("Erfaring: X")
   // and the word for "until now" in a job entry ("feb. 2021 – nu"). Read on an invented person and company.
@@ -24,9 +24,9 @@ test('every case in the word library is complete and names no person or contact'
   const ids=new Set();
   for(const entry of library.cases){
     assert.match(entry.id||'',/^[a-z0-9-]{3,60}$/,'id: '+entry.id);assert.ok(!ids.has(entry.id),'duplicate id '+entry.id);ids.add(entry.id);
-    assert.ok(['title','staff-page','contact-page','management','heading','profile-label','profile-current-job'].includes(entry.kind),entry.id+': kind');
+    assert.ok(['title','staff-page','contact-page','about-page','management','heading','profile-label','profile-current-job'].includes(entry.kind),entry.id+': kind');
     assert.ok(['live','waiting'].includes(entry.status),entry.id+': status');
-    assert.ok(entry.kind==='title'?entry.expect==='none'||(entry.roles?entry.expect==='any':Boolean(families[entry.expect])):['staff','contact','management','not-a-name','employer','current','none'].includes(entry.expect),entry.id+': expect');
+    assert.ok(entry.kind==='title'?entry.expect==='none'||(entry.roles?entry.expect==='any':Boolean(families[entry.expect])):['staff','contact','about','management','not-a-name','employer','current','none'].includes(entry.expect),entry.id+': expect');
     assert.ok(Array.isArray(entry.examples)&&entry.examples.length,entry.id+': examples');
     for(const field of ['language','seen','mistake'])assert.ok(String(entry[field]||'').trim(),entry.id+': '+field);
     if(entry.status==='live')assert.ok(String(entry.fixedIn||'').trim(),entry.id+': a live case names the change that fixed it');
@@ -68,7 +68,7 @@ test('every search-word entry is complete, uses a known partner kind and names n
   for(const entry of searchWords.entries){
     assert.match(entry.id||'',/^[a-z0-9-]{3,80}$/,'id: '+entry.id);assert.ok(!ids.has(entry.id),'duplicate id '+entry.id);ids.add(entry.id);
     assert.match(entry.language||'',/^[a-z]{2}$/,entry.id+': language');
-    assert.ok(['partner-name','partner-page','partner-signal','deal-term','profile-term','buyer-type','event-term','call-us','guard'].includes(entry.use),entry.id+': use');
+    assert.ok(['partner-name','partner-page','partner-signal','deal-term','profile-term','buyer-type','event-term','call-us','size-list','guard'].includes(entry.use),entry.id+': use');
     if(entry.partnerKind)assert.ok(Object.hasOwn(Market.PARTNER_KINDS,entry.partnerKind),entry.id+': partner kind must be one the Setup step offers');
     assert.ok(['draft','sourced','live'].includes(entry.status),entry.id+': status');
     assert.ok(String(entry.source||'').trim(),entry.id+': source');

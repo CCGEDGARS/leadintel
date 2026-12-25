@@ -98,3 +98,51 @@ test('the selected buying signals are sent along, and a company under the score 
  assert.match(row.querySelector('.cl-market-map-proof').textContent,/scored under the 80 asked then · not reread since$/);
  assert.equal(row.querySelectorAll('.cl-market-map-why').length,2);
 });
+
+test('the companies with a fresh buying event stand above the ranked view, with the fact, its date and its source',async t=>{
+ const event=over=>({kind:'contract_award',date:'2026-12-16',title:'Ny skole',buyer:'Prøveby Kommune',winners:1,url:'https://ted.europa.eu/en/notice/-/detail/1-2026',match:'register',...over});
+ let reply={buyingNow:{market:'denmark',days:180,kept:40,withEvent:12,contracts:{status:'checked',checkedAt:'2026-12-24T10:00:00Z'},pagesChecked:25,companies:[
+  {domain:'hal.example',company:'Hal A/S',score:85,events:[event({value:127927965,currency:'DKK'}),{kind:'signal:hall',name:'New hall',date:'2026-11-20',quote:'A new <b>hall</b> starts.',url:'https://hal.example/nyt'},{kind:'signal:w',name:'Workforce shortage',date:'2026-12-01',seen:'2026-12-22',quote:'Svejser søges',url:'https://hal.example/job'},{kind:'signal:w',name:'Workforce shortage',date:'2026-12-22',seen:'2026-12-22',quote:'Smed søges',url:'https://hal.example/job'}]},
+  {domain:'berg.example',company:'Berg',score:82,events:[event({winners:3,framework:true,match:'name',value:1000,currency:'EUR'}),event({url:'javascript:alert(1)'})]}]}};
+ const h=setup(t,params=>params.has('buying_now')?reply:{});
+ await h.click('new');await h.flush();
+ const box=h.find('#cl-buying-now');
+ assert.equal(box.hidden,false);
+ assert.equal(box.querySelector('.cl-market-map-summary').textContent,'Buying now in Denmark: 12 of 40 checked companies have a dated event in the last 180 days. Call these 2 first.');
+ const lines=[...box.querySelectorAll('.cl-market-map-why')].map(p=>p.textContent);
+ assert.equal(lines.length,5,'an event without a web source is not shown');
+ assert.match(lines[0],/^Won a public contract \(.*2026\): Ny skole · Prøveby Kommune · 127,927,965 DKK in total source$/);
+ assert.match(lines[1],/^New hall \(.*2026\): A new <b>hall<\/b> starts\. source$/);
+ assert.match(lines[2],/^Workforce shortage \(open since at least .*2026\): Svejser søges source$/);
+ assert.match(lines[3],/^Workforce shortage \(open on .*2026\): Smed søges source$/,'the day we read it, not a made-up opening date');
+ assert.match(lines[4],/^Won a place on a public framework .* 1,000 EUR for all 3 winners together · matched by company name source$/);
+ assert.match(box.textContent,/© European Union, ted\.europa\.eu/);
+ assert.match(box.lastElementChild.textContent,/Checked so far: 25 of 40 companies/);
+ reply={buyingNow:{...reply.buyingNow,withEvent:0,companies:[],contracts:{status:'unreachable'}}};
+ const field=h.find('#company-list-form [name="minimumScore"]');field.value='70';field.dispatchEvent(new h.w.Event('change',{bubbles:true}));await h.flush();
+ assert.match(box.textContent,/No dated buying event found.*did not answer fully/,'a silent source is said, not passed over');
+ reply={buyingNow:{...reply.buyingNow,contracts:{status:'checked'}}};
+ field.value='80';field.dispatchEvent(new h.w.Event('change',{bubbles:true}));await h.flush();
+ assert.equal(box.hidden,true);
+});
+
+test('what the free re-checks found is told per company, with the page and the day, and nothing is shown when nothing changed',async t=>{
+ const at='2026-12-24T10:00:00Z';
+ let reply={freshData:{market:'denmark',companies:{total:40,checked:31},people:{checked:9,there:7},more:0,changes:[
+  {kind:'person_gone',domain:'hal.example',company:'Hal A/S',person:'Asger Fiktivsen',title:'Indkøbschef',at,url:'https://hal.example/medarbejdere/'},
+  {kind:'title_changed',domain:'hal.example',company:'Hal A/S',person:'Birthe Opdigtet',title:'Produktionschef',now:'<i>Direktør</i>',at,url:'javascript:alert(1)'},
+  {kind:'company_closed',domain:'berg.example',company:'Berg',label:'Under konkurs',at},{kind:'proof_changed',domain:'dal.example',company:'Dal',at},{kind:'something_new',domain:'x.example',company:'X',at}]}};
+ const h=setup(t,params=>params.has('fresh_data')?reply:{});
+ await h.click('new');await h.flush();
+ const box=h.find('#cl-fresh-data'),lines=[...box.querySelectorAll('.cl-market-map-why')];
+ assert.equal(box.hidden,false);
+ assert.equal(lines.length,4);
+ assert.match(lines[0].textContent,/^Asger Fiktivsen \(Indkøbschef\) is no longer named on the page where we found them\. Check before you write\. Seen .*2026\. page$/);
+ assert.match(lines[1].textContent,/^Birthe Opdigtet is now "<i>Direktør<\/i>" on the company page, saved as "Produktionschef"\./);
+ assert.equal(lines[1].querySelector('a'),null,'an address that is not a web page is no link');
+ assert.match(lines[2].textContent,/The register lists it as "Under konkurs"/);
+ assert.match(box.lastElementChild.textContent,/^Checked in the last 30 days: 31 of 40 companies, and 9 saved people .* 7 still there as saved\. Nothing saved was changed\.$/);
+ reply={freshData:{...reply.freshData,changes:[]}};
+ const field=h.find('#company-list-form [name="minimumScore"]');field.value='70';field.dispatchEvent(new h.w.Event('change',{bubbles:true}));await h.flush();
+ assert.equal(box.hidden,true);
+});

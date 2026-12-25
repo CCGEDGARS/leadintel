@@ -32,6 +32,10 @@ test('mandatory research caps concurrent person searches at two',async()=>{
  const c=company();c.people=['Anna Andersson','Bob Smith','Chris Brown','Diana Jones','Erika Green'].map(buyer);let active=0,maximum=0;
  await D.runMandatoryBuyerResearch(c,{search:async()=>{active++;maximum=Math.max(maximum,active);await new Promise(resolve=>setTimeout(resolve,1));active--;return [];}});assert.equal(maximum,2);assert.equal(c.publicResearch.accountability.checkedPeople,5);
 });
+test('the background worker may check four people at a time, never more',async()=>{
+ const c=company();c.people=['Anna Andersson','Bob Smith','Chris Brown','Diana Jones','Erika Green','Finn Hall'].map(buyer);let active=0,maximum=0;
+ await D.runMandatoryBuyerResearch(c,{concurrency:9,search:async()=>{active++;maximum=Math.max(maximum,active);await new Promise(resolve=>setTimeout(resolve,1));active--;return [];}});assert.equal(maximum,4);assert.equal(c.publicResearch.accountability.checkedPeople,6);
+});
 test('a zero-result search still reads the known official website when identities came from external profiles',async()=>{
  const c=company();c.people[0].publicNameUrl='https://linkedin.com/in/anna-andersson';const reads=[];
  await D.runMandatoryBuyerResearch(c,{search:async()=>[],readPage:async url=>{reads.push(url);return {markdown:'Example company official business website and contact information.',metadata:{sourceURL:url,source:'direct-fallback'}};}});

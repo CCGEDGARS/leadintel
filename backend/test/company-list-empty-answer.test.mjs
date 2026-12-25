@@ -16,7 +16,7 @@ import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 // out of tokens before any text (Edgars, 11 Dec 2026: the fix must hold for OpenAI and Gemini as main driver too).
 const engines={
  anthropic:{selected:'claude-sonnet-5-5',bulk:'claude-haiku-5-5',url:/^https:\/\/api\.anthropic\.com\/v1\/messages$/,
-  prompt:body=>JSON.parse(body.messages[0].content),model:(_url,body)=>body.model,
+  prompt:body=>JSON.parse([body.messages[0].content].flat().map(part=>part.text??part).join('')),model:(_url,body)=>body.model,
   empty:()=>Response.json({content:[{type:'thinking',thinking:''}],stop_reason:'max_tokens',usage:{input_tokens:9000,output_tokens:3500}}),
   text:t=>Response.json({content:[{type:'text',text:t}],stop_reason:'end_turn',usage:{input_tokens:1000,output_tokens:100}}),
   // Live run 11 Dec 2026, 20:41 UTC: adaptive/low Haiku still hit the 3,500 cap on 43 of 108 calls, so bulk JSON work

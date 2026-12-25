@@ -34,7 +34,7 @@ async function setup(t,provider,answer){
  const services=profileServices({count:1});let calls=0;
  f.env.COMPANY_LIST_TEST_SERVICES={search:services.search,read:services.read};
  f.env.COPILOT_FETCH_IMPL=async(url,init={})=>{
-  const request=JSON.parse(init.body),prompt=JSON.parse(provider==='openai'?request.input:request.messages[0].content);
+  const request=JSON.parse(init.body),prompt=JSON.parse(provider==='openai'?request.input:[request.messages[0].content].flat().map(part=>part.text??part).join(''));
   const [status,body]=answer(calls++,prompt)||[200,null];
   if(status!==200)return new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});
   const text=JSON.stringify(await services.generate(prompt));

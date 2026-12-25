@@ -4,7 +4,8 @@ import {siteOwner} from './list-site-owner.js';
 import {discoveryDocument} from './scout-discovery.js';
 import {allowFullResearch} from './research-strategy.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
-import {spendLedger,scoutReviewModel,reserveReasoning,reserveGroundedSearch,settleGroundedSearch,researchPrompt,routeStageModel} from './company-list-spend.js';
+import {readModelJson} from './model-json.js';
+import {spendLedger,scoutReviewModel,reserveReasoning,reserveGroundedSearch,settleGroundedSearch,researchPrompt,sharedResearchPrefix,routeStageModel} from './company-list-spend.js';
 import '../../customer/us-market.js';
 import '../../customer/evidence-policy.js';
 import '../../customer/discovery-engine.js';
@@ -16,6 +17,7 @@ import {readPublicBuyerPage} from './service-integrations.js';
 import {productionProvider} from './copilot-service.js';
 import {placeQueries,searchForm} from './search-places.js';
 import {forListCountry,searchesForList} from './list-country.js';
+import {sizeListSearch} from './list-size-searches.js';
 import {withBraveSearch,listSearchCountry,secondIndexRead,dropUnreadSecondIndex,purgeSecondIndex} from './brave-request.js';
 import {GRADE_RULE,recordMarketMap,backfillMarketMap} from './company-market-map.js';
 import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch,settlePendingReasoning} from './scout-discovery.js';
@@ -806,7 +808,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     // brakes. The baseline is kept so progress stays visible in the state.
     const baseline=s.yieldBaseline||{checked:0,matches:0};
     if(s.results.length>baseline.matches)s.yieldBaseline={checked:s.checked,matches:s.results.length};
-    const payload=JSON.stringify(prompt);
+    const payload=JSON.stringify(prompt),sharedPrefix=sharedResearchPrefix(prompt,payload);
     const holdUsage=()=>{
      if(s.scoutAudit)s.scoutAudit.stop='scout_spend_unknown';else s.scoutReasoningHold=true;
      return error('Reasoning usage was not confirmed. The reservation has been retained.','scout_spend_unknown');
@@ -837,7 +839,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     signal.throwIfAborted();
     let result;
     try{
-     result=await provider.generate({system,prompt:payload,maxOutputTokens:3500,reasoningEffort:'low',...(route.tier==='bulk'?{thinking:'off'}:{}),signal,model,...(stream?{onDelta(){}}:{})});
+     result=await provider.generate({system,prompt:payload,sharedPrefix,maxOutputTokens:3500,reasoningEffort:'low',...(route.tier==='bulk'?{thinking:'off'}:{}),signal,model,...(stream?{onDelta(){}}:{})});
     }catch(cause){
      // A bulk-tier answer with no text (live run 11 Dec 2026: Haiku spent its whole allowance thinking) is handled
      // like an answer that does not parse: retried once on the selected model below, not reported as an outage.
@@ -852,19 +854,19 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     // A bulk-tier answer that does not parse is retried once on the selected
     // model inside the same operation, with both attempts on the ledger.
     if(route.tier==='bulk'){
-     let parsed;try{parsed=JSON.parse(String(result.text||'').replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,''));}catch{}
+     const {value:parsed,shape}=readModelJson(result.text);
      if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)){
       // The unusable bulk attempt was still paid for: count it per model and
       // keep its tokens on the receipt beside the escalated attempt's.
       {const used=result.usage||{},spent={input:Number(used.input_tokens)||0,output:Number(used.output_tokens)||0};
        const total=(s.modelUse||={})[clean(result.provider,40)+':'+clean(result.model,100)]||={calls:0,input:0,output:0};
        total.calls++;total.input+=spent.input;total.output+=spent.output;
-       receipt.bulkInput=spent.input;receipt.bulkOutput=spent.output;}
+       receipt.bulkInput=spent.input;receipt.bulkOutput=spent.output;receipt.bulkAnswer=shape==='json'?'not_an_object':shape;}
       model=selectedModel;receipt.model=model;receipt.routing='escalated';
       const settleRetry=reserve(model);
       if(scoutEnabled)await checkpoint();
       signal.throwIfAborted();
-      try{result=await provider.generate({system,prompt:payload,maxOutputTokens:3500,reasoningEffort:'low',signal,model,...(stream?{onDelta(){}}:{})});}
+      try{result=await provider.generate({system,prompt:payload,sharedPrefix,maxOutputTokens:3500,reasoningEffort:'low',signal,model,...(stream?{onDelta(){}}:{})});}
       catch(cause){if(scoutEnabled)keepReservation();throw cause;}
       settleRetry(result.usage);
      }
@@ -872,10 +874,13 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     receipt.provider=clean(result.provider,40);receipt.model=clean(result.model,100);
     // What the call used, as the provider reported it: on its receipt, and summed per model for the whole list, because
     // only the last 250 receipts are kept. An answer that turns out unusable below was still paid for.
-    const used=result.usage||{},spent={input:Number(used.input_tokens)||0,output:Number(used.output_tokens)||0,...(Number(used.reasoning_tokens)>0?{reasoning:Number(used.reasoning_tokens)}:{})};
+    const used=result.usage||{},spent={input:Number(used.input_tokens)||0,output:Number(used.output_tokens)||0,...(Number(used.reasoning_tokens)>0?{reasoning:Number(used.reasoning_tokens)}:{}),
+     ...(Number(used.cache_write_tokens)>0?{cacheWrite:Number(used.cache_write_tokens)}:{}),...(Number(used.cache_read_tokens)>0?{cacheRead:Number(used.cache_read_tokens)}:{})};
     const total=(s.modelUse||={})[receipt.provider+':'+receipt.model]||={calls:0,input:0,output:0};
     Object.assign(receipt,spent);total.calls++;for(const key of Object.keys(spent))total[key]=(total[key]||0)+spent[key];
-    try{value=JSON.parse(String(result.text||'').replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,''));}catch{throw unusable(String(result.text||'').trim()?'not_json':'empty_answer');}
+    const reading=readModelJson(result.text);
+    if(!('value' in reading)){if(reading.shape!=='empty_answer')receipt.answer=reading.shape;throw unusable(reading.shape==='empty_answer'?'empty_answer':'not_json');}
+    value=reading.value;
    }
    if(Array.isArray(value))throw unusable('top_level_list');
    if(!value||typeof value!=='object')throw unusable('not_an_object');
@@ -1038,7 +1043,10 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const out={company:clean(raw.company,180),website:M.url(raw.website)||'',identity:proofPart(raw.identity),location:raw.location&&typeof raw.location==='object'?{market:clean(raw.location.market,60),label:clean(raw.location.label,80),...proofPart(raw.location)}:undefined,commercialFit:raw.commercialFit&&typeof raw.commercialFit==='object'?{status:clean(raw.commercialFit.status,30),...proofPart(raw.commercialFit)}:undefined,...(matches.length?{matches}:{})};
    return JSON.stringify(out).length<=2400?out:{company:out.company,website:out.website,identity:out.identity};
   };
-  const recordGap=(task,reason,status='needs_evidence',check='',answer='',raw=null,proof=null)=>{if(scoutEnabled)scoutGap(s,task,status,check);const kept=check&&raw?claimed(raw):null;if(kept){let n=0;for(let i=s.reviews.length-1;i>=0;i--)if(s.reviews[i].claimed&&++n>=60)delete s.reviews[i].claimed;}s.reviews.push({...(kept?{claimed:kept}:{}),url:task.url,company:clean(task.candidate?.company||task.assessedCompany,180),...(!task.candidate&&task.assessedCompany?{stage:'assessment'}:{}),status,reason:clean(reason,700),...(check?{check:clean(check,60)}:{}),...(answer?{answer:clean(answer,120)}:{}),...(proof?{proof}:{}),at:new Date().toISOString()});s.reviews=s.reviews.slice(-500);s.lastGaps=clean(reason,700);};
+  // The small model's score stays beside the reviewer's decision, so that saved lists can show how low a first score
+  // never passes, before any such company is kept from the strong model.
+  const firstScore=task=>Number.isFinite(task.candidate?.score)?{firstScore:task.candidate.score}:{};
+  const recordGap=(task,reason,status='needs_evidence',check='',answer='',raw=null,proof=null)=>{if(scoutEnabled)scoutGap(s,task,status,check);const kept=check&&raw?claimed(raw):null;if(kept){let n=0;for(let i=s.reviews.length-1;i>=0;i--)if(s.reviews[i].claimed&&++n>=60)delete s.reviews[i].claimed;}s.reviews.push({...(kept?{claimed:kept}:{}),url:task.url,company:clean(task.candidate?.company||task.assessedCompany,180),...(!task.candidate&&task.assessedCompany?{stage:'assessment'}:{}),status,reason:clean(reason,700),...(check?{check:clean(check,60)}:{}),...(answer?{answer:clean(answer,120)}:{}),...(proof?{proof}:{}),...firstScore(task),at:new Date().toISOString()});s.reviews=s.reviews.slice(-500);s.lastGaps=clean(reason,700);};
   const followup=(task,raw,pages)=>{
    if((task.depth||0)>=3)return false;
    const allowed=new Set(pages.flatMap(p=>[...(p.links||[]),...(p.text.match(/https?:\/\/[^\s<>"\]\)]+/g)||[])]).map(M.url).filter(Boolean));
@@ -1150,8 +1158,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // plan itself is told to search for companies' own websites and stays so; these lists are read by `queueListed`.
   const industrySeeds=(recovery=false)=>{
    if(!profilePolicy||s.round&&!recovery||!criteria.target?.industries?.length)return [];
-   const labels=seedOrder(T.DIVISIONS.filter(d=>criteria.target.industries.includes(d.code)),criteria.profiles).map(d=>d.label),known=new Set(s.queries.map(q=>clean(q,350).toLowerCase()));
-   return labels.flatMap(label=>criteria.markets.map(market=>`largest ${label} companies in ${market} list by number of employees`)).filter(q=>!known.has(q.toLowerCase())).slice(0,4);
+   const divisions=seedOrder(T.DIVISIONS.filter(d=>criteria.target.industries.includes(d.code)),criteria.profiles),known=new Set(s.queries.map(q=>clean(q,350).toLowerCase()));
+   return divisions.flatMap(division=>criteria.markets.map(market=>sizeListSearch(division,market))).filter(q=>!known.has(q.toLowerCase())).slice(0,4);
   };
   // Scout uses only the existing first-plan operation. The ordinary planner is
   // not disabled or asked before the local results and linked evidence settle.
@@ -1253,6 +1261,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    task.eventRecheck=true;
    recordGap(task,'Optional event treated as mandatory. Rechecking the profile grade once.','needs_evidence','optional_event_grade',
     review.gaps?.[0]||(Array.isArray(review.profileStrengths)&&review.profileStrengths.find(g=>missingEvent(g?.reason))?.reason)||review.reason);
+   if(Number.isFinite(result?.score))s.reviews.at(-1).reviewScore=result.score;
    return true;
   };
   // Denmark runs 3 to 5 (23 Dec 2026): a search hit deep inside a company's site (.../lagerhaller) could not be read,
@@ -1438,7 +1447,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       save();return;
      }
      if(result){
-      result.audit={...(scoutEnabled?{readingTranslations:scoutReadingTranslations(result,review,pages)}:{}),reads:pages.map(p=>({url:p.url,readAt:p.readAt,operationId:p.receipt?.id,providers:p.receipt?.providers||[]})),assessment:task.assessment,review:{...lane.last}};
+      result.audit={...(scoutEnabled?{readingTranslations:scoutReadingTranslations(result,review,pages)}:{}),reads:pages.map(p=>({url:p.url,readAt:p.readAt,operationId:p.receipt?.id,providers:p.receipt?.providers||[]})),assessment:task.assessment,...firstScore(task),review:{...lane.last}};
       // Kept and written in one turn of the writer. Another lane may have completed the list while this review ran:
       // nothing beyond the requested number is kept.
       await commit(()=>{
@@ -1714,7 +1723,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
         await checkpoint();continue;
        }
        if(result){
-        result.audit={...(scoutEnabled?{readingTranslations:scoutReadingTranslations(result,review,pages)}:{}),reads:pages.map(p=>({url:p.url,readAt:p.readAt,operationId:p.receipt?.id,providers:p.receipt?.providers||[]})),assessment:task.assessment,review:{...lastOperation}};
+        result.audit={...(scoutEnabled?{readingTranslations:scoutReadingTranslations(result,review,pages)}:{}),reads:pages.map(p=>({url:p.url,readAt:p.readAt,operationId:p.receipt?.id,providers:p.receipt?.providers||[]})),assessment:task.assessment,...firstScore(task),review:{...lastOperation}};
         for(const prior of s.reviews)if(prior.status==='needs_evidence'&&M.domain(prior.url)===result.domain)prior.status='resolved';
         if(retain(result,task)!==false)finishTask(task);
        }else{if(review.decision!=='reject')followup(task,review,pages);finishTask(task,(review.gaps||[]).map(g=>clean(g)).join(' · ')||clean(review.reason)||'Required evidence review did not pass.',review.decision==='reject'?'rejected':'needs_evidence');}
