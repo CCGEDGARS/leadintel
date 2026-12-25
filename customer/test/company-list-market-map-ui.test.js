@@ -49,6 +49,15 @@ test('a checked company shows who buys and who leads there, as its own page prin
  assert.equal(rows[2].querySelector('.cl-market-map-why'),null,'a site not read yet says nothing');
 });
 
+test('the form says why the free Apollo source was skipped, and nothing when it worked',async t=>{
+ for(const [status,words] of [['not_allowed',/^Apollo’s free company data, .*2026: skipped, Apollo refused the connected key/],['enough_waiting',/not asked, enough new companies/],['checked',null],[undefined,null]]){
+  const h=setup(t,params=>params.has('market_map')?{marketMapPage:{market:'denmark',minimumScore:80,offset:0,next:null,totals:{atOrAbove:1,below:0,retry:0,refused:0,unchecked:0},companies:[company(1,88)]},apolloSource:status?{status,triedAt:'2026-12-25T21:00:00Z',added:0}:null}:{});
+  await h.click('new');await h.flush();
+  const last=h.find('#cl-market-map').lastElementChild;
+  if(words)assert.match(last.textContent,words);else assert.doesNotMatch(h.find('#cl-market-map').textContent,/Apollo/);
+ }
+});
+
 test('the list form shows what is already checked in the country, strongest first, ten at a time',async t=>{
  const asked=[];
  const h=setup(t,params=>{
