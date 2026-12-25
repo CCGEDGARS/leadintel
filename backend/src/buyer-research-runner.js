@@ -42,6 +42,12 @@ const D=globalThis.LeadIntelDiscovery,C=globalThis.LeadIntelCompanyDossier;
 const phaseBudget={official:180000,dossier:360000,identities:90000,contacts:180000,review:45000,paid:360000};
 // The public engine's 180s deadline bounds one pass. Scheduler slices resume
 // that same finite task plan; their accumulated wall time is not completion.
+const publicBody=candidate=>/\.(?:gov|mil)(?:\.[a-z]{2})?$|\.(?:state|county|city|co|ci)\.[a-z-.]*us$/i.test(String(candidate.domain||''))||/\b(?:county|city of|town of|sheriff|police department|department of public safety)\b/i.test(String(candidate.company||''));
+// The people a public body names on the page that proved the fit run the unit that buys. They go before the leaders of
+// the whole organisation: a radio maker's first contact is the radio network manager, not the press director.
+const proofPages=candidate=>publicBody(candidate)?[...new Set((candidate.evidence||[]).map(row=>row.url).filter(url=>url&&D.canonicalDomain(url)===candidate.domain&&!/\.(?:pdf|docx?|xlsx?)(?:$|\?)/i.test(url)))].slice(0,2):[];
+const pageKey=url=>String(url||'').replace(/^https?:\/\/(?:www\.)?/i,'').replace(/[?#].*$/,'').replace(/\/$/,'').toLowerCase();
+const provingUnitFirst=(people,candidate)=>{const pages=new Set(proofPages(candidate).map(pageKey)),first=people.filter(person=>pages.has(pageKey(person.publicNameUrl)));return first.length?[...first,...people.filter(person=>!first.includes(person))]:people;};
 const phaseExhausted=(phase,ms,runs,budget=phaseBudget[phase])=>runs>=18||(!['official','contacts'].includes(phase)&&ms>=budget);
 // Website Find buyers (owner, 2 Dec 2026: "make sure it is not going to stick on 8 min again"): the contact stage
 // gets its own budget. Names, the Firecrawl e-mail lookup and the company pattern run first; when this budget is
@@ -458,7 +464,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    const reconciled=D.reconcileBuyerEvidence({...candidate,people:merged},{trustedAgentSources:true});candidate.buyerDiscovery=reconciled.buyerDiscovery;candidate.publicResearch=reconciled.publicResearch;
    reassessRoles(merged);
    const eligible=D.retainBuyerIdentities(reconciled.people,input.profile,candidate);
-   candidate.people=(directoryPass?rankScoutStaff(eligible,candidate,true):eligible).filter(person=>input.scope!=='selected_buyers'||input.personIds.includes(String(person.id))).slice(0,10);
+   candidate.people=provingUnitFirst(directoryPass?rankScoutStaff(eligible,candidate,true):eligible,candidate).filter(person=>input.scope!=='selected_buyers'||input.personIds.includes(String(person.id))).slice(0,10);
    candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),pool:reconciled.people.slice(0,30),opportunityRoles:input.roles};confirmNamed();
   };
   const addIdentities=people=>{
@@ -680,6 +686,10 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     }
     const seedUrls=(candidate.people||[]).flatMap(p=>[p.publicNameUrl,p.publicEmailUrl,p.publicPhoneUrl]).filter(url=>D.canonicalDomain(url)===candidate.domain);
     seedUrls.unshift(...remembered);
+    // A public body is large, and the page that proved it buys is often the page of the very unit that buys: the radio
+    // programme page of a US state agency named both radio managers with their addresses and was never read (25 Dec
+    // 2026). For public bodies those pages, at most two, are read first. Other companies keep their page order.
+    seedUrls.unshift(...proofPages(candidate));
     if(decisionMakers){
      const strategy=await planResearch(D.buyerResearchPlan(candidate,input.profile),rows);
      // At most three independent searches. Wait for every dispatched receipt before releasing the lease.
