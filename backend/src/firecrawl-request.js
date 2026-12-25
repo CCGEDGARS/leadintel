@@ -65,6 +65,9 @@ export function firecrawlRequestCeiling(kind,payload={}){
 // billed per page, and the Scrapling fallback cannot parse it.
 export const pdfAddress=url=>{try{return /\.pdf$/i.test(new URL(String(url||'')).pathname);}catch{return false;}};
 const unreportedRequestEstimate=(kind,payload)=>kind==='scrape'&&pdfAddress(payload?.url)?firecrawlRequestCeiling(kind,payload):firecrawlRequestEstimate(kind,payload);
+// One buyer search as it will run when the plan has no credits left: every request is answered the way Firecrawl answers
+// then, nothing is sent, and the workspace is not marked as out of credits. Only for that search (withoutFirecrawl).
+export const withoutFirecrawl=env=>({...env,FIRECRAWL_OFF:true});
 // The only metered Firecrawl transport. No automatic provider retries or inferred charges.
 // `meter` (optional) is told what each sent request cost: the reported credits, or none with the request's worst
 // case when a request succeeded or was given up on without a reported cost. Firecrawl bills a returned document,
@@ -81,6 +84,10 @@ export async function requestFirecrawl(env,workspaceId,kind,{credential,payload:
   const fingerprint=await sha256(JSON.stringify([workspaceId,kind,ordered(payload)]));
   const base={version:1,id,at,kind,purpose:FIRECRAWL_PURPOSES.includes(purpose)?purpose:'interactive_research',fingerprint,requestedResults:kind==='search'?Math.max(1,Math.min(100,Math.floor(Number(payload.limit)||4))):null,scrapeResults:kind==='search'&&Boolean(payload.scrapeOptions),estimateBasis:'standard-search-and-scrape-20261023; estimate only, not a provider invoice'};
   const save=async values=>{const minute=Math.floor(started/60000),prune=lastPruned.get(workspaceId)!==minute;if(prune){if(lastPruned.size>=1000)lastPruned.clear();lastPruned.set(workspaceId,minute);}await receipt(env,workspaceId,{...base,...values,elapsedMs:Math.max(0,Date.now()-started),prune},requireReceipt);};
+  if(env.FIRECRAWL_OFF){
+    await save({sent:false,outcome:'credits_exhausted',httpStatus:402,reportedCredits:null,estimatedCredits:0,results:0});
+    return Response.json({success:false,error:'Insufficient credits to perform this request.'},{status:402});
+  }
   {
     const plan=firecrawlPlanFromRow(credential.row),gate=await acquireFirecrawlSlot(env,workspaceId,endpoint,{limit:plan?.[endpoint]??null,signal:requestSignal,deadlineMs:waitBudgetMs});
     requestSignal.throwIfAborted();

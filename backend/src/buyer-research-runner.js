@@ -15,6 +15,7 @@ import {documentReceiptText,reviewShortlistDocuments} from './shortlist-document
 import {PRUNED_TASK_BODY,TASK_BODY_SQL} from './buyer-task-retention.js';
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimitMessage} from './buyer-checkpoint.js';
 import {checkFreeEmails} from './firecrawl-buyer-email.js';
+import {withoutFirecrawl} from './firecrawl-request.js';
 import {websiteStaffCards,officialStaffRoster,restoreDirectHeadings,publishedDirectoryLinks,readPublishedRoster,mergePublishedStaff} from './website-contact-staff.js';
 import {savedStaffPages,peopleCheck} from './company-staff-pages.js';
 import {fastCompanyPage,savedFastResearch} from './fast-research-evidence.js';
@@ -85,9 +86,10 @@ const jsonSize=value=>new TextEncoder().encode(JSON.stringify(value)).byteLength
 const resultRows=result=>Array.isArray(result)?result:result?.results||[];
 const searchRows=(rows,limit=8)=>rows.slice(0,limit).map(r=>({url:C.url(r.url),title:String(r.title||'').slice(0,400),description:String(r.description||r.text||'').slice(0,1800),markdown:String(r.markdown||r.content||'').slice(0,6000),evidenceKind:r.evidenceKind||'search_excerpt',buyerSource:r.buyerSource,searchProvider:r.searchProvider,...(r.sourceRead===true?{sourceRead:true,extractedAt:r.extractedAt||new Date().toISOString()}:{}),...(r.metadata?{metadata:{sourceURL:r.metadata.sourceURL,url:r.metadata.url,statusCode:r.metadata.statusCode}}:{})})).filter(r=>r.url);
 function restoreSearch(value){const rows=value.rows||[];Object.defineProperty(rows,'searchProviders',{value:value.providers||[]});if(value.researchTrace)Object.defineProperty(rows,'researchTrace',{value:value.researchTrace});return rows;}
-export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowMs:sliceMs=50000,fullWindowMs=sliceMs,services={},clock=Date.now,jobId,recover=true}={}){
- const results=[];
+export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,windowMs:sliceMs=50000,fullWindowMs=sliceMs,services={},clock=Date.now,jobId,recover=true}={}){
+ const results=[];let env=workerEnv;
  for(let n=0;n<maxJobs;n++){
+  env=workerEnv;
   let windowMs=sliceMs;
   let continuation;
   const invocationBudget=env.bookInvocationBudget;
@@ -100,6 +102,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   if(!row&&recover&&await recoverInterruptedContactJob(env,{jobId}))row=await claim();
   if(!row)break;
   const input=parse(row.input_json);
+  if(input.withoutFirecrawl)env=withoutFirecrawl(workerEnv);
   const longSlice=Boolean(input.fullResearch&&!input.shortlistOnly&&!input.decisionMakers&&input.recheck==null);
   const originalCandidate=readBuyerCheckpoint(row.result_json,input.candidate);
   // Results are saved when a slice ends. Until the first people are saved the slices stay short, so the names on the
@@ -350,10 +353,11 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   };
   const readPage=async(url,options)=>task('read',C.url(url),async({slowRetry=false}={})=>{
    if(scoutBuyer&&!scoutEmployerPage(url,row.domain))return {url,sourceRead:false,scoutHold:'unread_or_external'};
-   const reuseScout=!remembered.includes(url)&&scoutBuyer&&env.SCOUT_DISCOVERY_V2==='on'&&candidate.crmId&&!input.recheck&&!input.refresh&&!input.paidResearch;
+   // A search without Firecrawl reads every page itself: a saved copy may come from Firecrawl.
+   const reuseScout=!input.withoutFirecrawl&&!remembered.includes(url)&&scoutBuyer&&env.SCOUT_DISCOVERY_V2==='on'&&candidate.crmId&&!input.recheck&&!input.refresh&&!input.paidResearch;
    const revalidating=directoryPass&&remembered.includes(url)&&/^(norway|norge|no)$/i.test(candidate.market);
    let previousCapture;
-   if(input.websiteScanId||reuseScout||revalidating){
+   if(!input.withoutFirecrawl&&(input.websiteScanId||reuseScout||revalidating)){
     // Archive-aware (11 Dec 2026): retention may have moved a still-fresh page into buyer_research_task_archive.
     const receipt=await stmt(env,`SELECT r.result_json FROM (SELECT t.updated_at,${TASK_BODY_SQL} result_json FROM buyer_research_jobs j JOIN buyer_research_tasks t ON t.job_id=j.id
      WHERE j.workspace_id=? AND j.domain=? AND j.id<>? AND json_extract(j.input_json,'$.candidate.crmId')=?
@@ -382,7 +386,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    }
    // The company's own staff and contact pages may have been read in advance (company-staff-pages.js). A recheck, a
    // refresh and a route under revalidation open the site itself.
-   if(!input.recheck&&!input.refresh&&!input.paidResearch&&!revalidating&&D.canonicalDomain(url)===row.domain){
+   if(!input.withoutFirecrawl&&!input.recheck&&!input.refresh&&!input.paidResearch&&!revalidating&&D.canonicalDomain(url)===row.domain){
     const page=(await(staffPages??=savedStaffPages(env,row.workspace_id,row.domain))).get(C.url(url));
     if(page&&(!scoutBuyer||scoutPublicCapture(page,url))&&D.buyerSourceReadLocation(candidate,url,page)){
      const trace={provider:'saved',operation:'extract',status:'reused',results:1};observe(trace);
@@ -1184,7 +1188,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
   }
   }finally{invocationBudget?.release(160);}
   if(continuation){
-   const [next]=await runBuyerResearchJobs(env,{...continuation,maxJobs:1,now:clock(),clock,services});
+   const [next]=await runBuyerResearchJobs(workerEnv,{...continuation,maxJobs:1,now:clock(),clock,services});
    if(next){
     const prior=results.pop();
     results.push({...next,completedTasks:prior.completedTasks+next.completedTasks});

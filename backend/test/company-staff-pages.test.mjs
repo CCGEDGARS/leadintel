@@ -69,21 +69,30 @@ test('the hourly run saves the pages, a buyer search takes them for 30 days, and
  assert.equal((await savedStaffPages(f.env,workspaceId,D,NOW+79*DAY)).get(at('/medarbejdere')).extractedAt,new Date(NOW+52*DAY).toISOString());
 });
 
-test('a buyer search starts from the saved staff page; a refresh opens the site itself',async t=>{
+test('a buyer search starts from the saved staff page; a refresh and a search without Firecrawl open the site itself',async t=>{
  const {startBuyerJob}=await import('../src/buyer-research-store.js'),{runBuyerResearchJobs}=await import('../src/buyer-research-runner.js');
  const team='https://forge.example/team',text='### Robert Lund\nHead of Procurement\nPhone: +46 70 123 45 67\n[robert.lund@forge.example](mailto:robert.lund@forge.example)\nForge Industries';
- for(const refresh of [false,true]){
+ for(const mode of ['saved','refresh','withoutFirecrawl']){
+  const refresh=mode==='refresh';
   const f=await buyerJobsFixture(t),now=Date.now();
   await recordMarketMap(f.env,workspaceId,'l1',{name:'L',markets:['Sweden'],profiles:[{id:'icp-core'}]},{seen:[],reviews:[],results:[{domain:'forge.example',company:'Forge Industries',score:85,checkedAt:new Date(now).toISOString()}]});
   f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json) VALUES('l1',?,?,'x','complete','{}','{}')").run(workspaceId,f.users.owner.id);
   const pages={'https://forge.example/':`# Forge Industries\n[Team](${team})\nWe build halls in the whole country with our own people.`,[team]:text};
   await runStaffPages(f.env,{now,robots:none,readFree:async url=>{if(!pages[url])throw Object.assign(new Error('HTTP 404'),{status:404});return {data:{url,markdown:pages[url],links:[team],metadata:{sourceURL:url,source:'direct-fallback'}}};}});
   const reads=[],job=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,...(refresh?{refresh:true}:{})});
-  if(refresh)f.DB.raw.prepare("UPDATE buyer_research_jobs SET input_json=json_set(input_json,'$.refresh',json('true')) WHERE id=?").run(job.id);
+  if(mode!=='saved')f.DB.raw.prepare("UPDATE buyer_research_jobs SET input_json=json_set(input_json,?,json('true')) WHERE id=?").run('$.'+mode,job.id);
   await runBuyerResearchJobs(f.env,{maxJobs:1,windowMs:2000,jobId:job.id,services:{search:async()=>Object.assign([],{searchProviders:['grounded'],researchTrace:[]}),read:async url=>{reads.push(url);return {url,markdown:pages[url]||'Forge Industries',metadata:{sourceURL:url,source:'direct-fallback'}};},dossier:async()=>({status:'complete',people:[],facts:[],channels:[],sources:[],passes:[]}),independent:async()=>({status:'not_configured'})}});
-  assert.equal(reads.includes(team),refresh,JSON.stringify(reads));
+  assert.equal(reads.includes(team),mode!=='saved',mode+JSON.stringify(reads));
   const saved=JSON.parse(f.DB.raw.prepare('SELECT result_json FROM buyer_research_jobs WHERE id=?').get(job.id).result_json);
   assert.equal(saved.people.find(p=>p.id==='robert').publicEmail,'robert.lund@forge.example');
+ }
+});
+
+test('only a full buyer search can be asked to run without Firecrawl',async t=>{
+ const {startBuyerJob}=await import('../src/buyer-research-store.js');
+ for(const [asked,kept] of [[{peopleFirst:true,fullResearch:true},true],[{},undefined]]){
+  const f=await buyerJobsFixture(t),job=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,...asked,withoutFirecrawl:true});
+  assert.equal(JSON.parse(f.DB.raw.prepare('SELECT input_json FROM buyer_research_jobs WHERE id=?').get(job.id).input_json).withoutFirecrawl,kept);
  }
 });
 
