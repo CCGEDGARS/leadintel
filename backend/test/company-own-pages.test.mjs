@@ -82,6 +82,9 @@ test('news counts for the signal it speaks to; prizes, results, handovers and co
  assert.deepEqual(of('Hal udvider med ny fabrik',HALL),['signal:h']);
  for(const t of ['Hal øger omsætningen til 40 millioner','Hal bygger relationer','Mange udfordrende og spændende projekter','Hvad koster det at bygge en hal','Aflevering af kontrakthus','Ny byggeleder på holdet'])assert.deepEqual(of(t,PROJECT,HALL),[],t);
  assert.deepEqual(of('Første spadestik på logistikcenter',WORKERS),[]);
+ // Shapes of the headlines 65 live company sites gave on the first night (25 Dec 2026); names are invented.
+ for(const t of ['Hal vinder stort gas-konverteringsprojekt ved Vejle','Nyhed Nyt projekt i ordrebogen','Hal er endnu en gang valgt som totalentreprenør','56.000 m² parkeringshus under opførelse i Vejle','Vi skal udvide motorvejen for 365 millioner kroner'])assert.deepEqual(of(t,PROJECT),['signal:p'],t);
+ for(const t of ['Fremtidens håndværkere bygger ikke sig selv','Forskere undersøger byggeriets udfordringer','Elever bygger et nyt rum til deres kammerater','16 km autoværn til udvidelsen af motorvejen'])assert.deepEqual(of(t,PROJECT,HALL),[],t);
 });
 
 test('the hourly run reads kept companies of active workspaces once a week, and the hot list shows what it found',async t=>{
@@ -99,4 +102,8 @@ test('the hourly run reads kept companies of active workspaces once a week, and 
  const hot=await buyingNow(f.env,workspaceId,'Denmark',{signals:[{...WORKERS}],now:NOW+8*864e5,fetch:async()=>assert.fail('no contract signal')});
  assert.deepEqual([hot.pagesChecked,hot.withEvent,hot.companies[0].events[0]],[2,1,{kind:'signal:w',name:'Workforce shortages',date:'2026-12-24',seen:'2027-01-01',quote:'Svejser søges',url:at('/job/ledige')}]);
  assert.equal((await buyingNow(f.env,'another-workspace','Denmark',{signals:[WORKERS],now:NOW})).withEvent,0);
+ // 25 Dec 2026, 01:01: two silent sites of forty wrote the whole run down as failed, and three such hours are a critical alarm.
+ f.DB.raw.prepare('DELETE FROM company_own_pages').run();
+ const silent=await runOwnPages(f.env,{now:NOW,robots:none,read:site({'https://shut.example/':503,['https://'+D+'/']:503},[])});
+ assert.deepEqual(silent,{status:'completed',due:2,unanswered:2});
 });
