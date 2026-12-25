@@ -13,6 +13,12 @@ Measured on the first full search after the change below (13 min 50 s, 105 page 
 
 Rule: after a full search, list the pages it opened and count each address once.
 
+## 2026-12-25 · Every buyer search read the company's website from the start
+
+A page was reused only when an earlier search of the same CRM company had read it. Of the 229 Danish and German companies kept at 80 or more, 11 had one from the last 30 days, so a first search spent its first two to three minutes and a large part of its page credits on staff and contact pages.
+
+An hourly job now reads up to six staff and contact pages of each kept company ahead of time (`backend/src/company-staff-pages.js`), stores them packed, and a buyer search starts from them and shows the date they were read. A site that refuses is not read another way. A recheck or refresh still opens the site.
+
 ## 2026-12-25 · A buyer search stood still for a third of its time
 
 A full search took 13.5 minutes, and for about 4 of them no turn was at work (scheduler receipts and the times of the saved tasks). A search works in turns started by the minute trigger. A trigger that found the search busy left at once, so when the turn ended seconds later nothing started the next one until the following minute: five waits of 33 to 58 seconds. The long turns of 24 December had made each turn longer and left the waits in place.

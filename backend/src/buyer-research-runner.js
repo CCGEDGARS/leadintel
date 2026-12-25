@@ -16,6 +16,7 @@ import {PRUNED_TASK_BODY,TASK_BODY_SQL} from './buyer-task-retention.js';
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimitMessage} from './buyer-checkpoint.js';
 import {checkFreeEmails} from './firecrawl-buyer-email.js';
 import {websiteStaffCards,officialStaffRoster,restoreDirectHeadings,publishedDirectoryLinks,readPublishedRoster,mergePublishedStaff} from './website-contact-staff.js';
+import {savedStaffPages} from './company-staff-pages.js';
 import {fastCompanyPage,savedFastResearch} from './fast-research-evidence.js';
 import {planBuyerSearch} from './buyer-search-plan.js';
 import {buyerRunWindow,BUYER_RUN_WINDOW_REASON} from './buyer-research-window.js';
@@ -328,7 +329,7 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
    const total=Math.max(18000,Math.min(40000,windowMs-(clock()-start)-3000));
    return {totalTimeoutMs:total,firecrawlTimeoutMs:Math.max(12000,total-10000),slowSite:true};
   };
-  let remembered=[];
+  let remembered=[],staffPages;
   const directMapRoutes=new Set();
   // "/projekt/x" and "/projekt/x/" are one page: a site prints both and search results drop the slash. 13 of 105 page reads of
   // one search opened a page it already had (25 Dec 2026). The form read first answers for the other.
@@ -370,6 +371,16 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
     if(cached&&scoutPublicCapture(cached.data,url)&&D.buyerSourceReadLocation(candidate,url,cached.data)){
      observe(cached.researchTrace[0]);
      return {...cached.data,reused:true,researchTrace:cached.researchTrace};
+    }
+   }
+   // The company's own staff and contact pages may have been read in advance (company-staff-pages.js). A recheck, a
+   // refresh and a route under revalidation open the site itself.
+   if(!input.recheck&&!input.refresh&&!input.paidResearch&&!revalidating&&D.canonicalDomain(url)===row.domain){
+    const page=(await(staffPages??=savedStaffPages(env,row.workspace_id,row.domain))).get(C.url(url));
+    if(page&&(!scoutBuyer||scoutPublicCapture(page,url))&&D.buyerSourceReadLocation(candidate,url,page)){
+     const trace={provider:'saved',operation:'extract',status:'reused',results:1};observe(trace);
+     if(!diagnostics.some(d=>d.code==='staff_pages_saved'))diagnostics.push({phase,code:'staff_pages_saved',reason:"The company's own pages were read on "+page.extractedAt.slice(0,10)+' and used from there.',at:new Date().toISOString()});
+     return {...page,reused:true,researchTrace:[trace]};
     }
    }
    const contactDocument=Boolean(input.shortlistOnly&&D.canonicalDomain(url)===candidate.domain&&/\.pdf$/i.test(new URL(url).pathname));
