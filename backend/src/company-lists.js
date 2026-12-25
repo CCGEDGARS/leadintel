@@ -107,7 +107,7 @@ async function withCrmAvailability(env,workspaceId,list){
  if(blocked.size)list.results=list.results.map(r=>blocked.has(r.domain)?{...r,crmArchived:true}:r);
  return list;
 }
-// Beside Find buyers: who buys and who leads at each company, as its own page prints it. A running list is asked for every
+// In the row with Find buyers: who buys and who leads at each company, as its own page prints it. A running list is asked for every
 // few seconds and does not carry them.
 async function withManagers(env,workspaceId,list){
  if(!list||active(list.status))return list;

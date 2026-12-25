@@ -56,8 +56,8 @@ test('the normal handoff opens Buyers with the saved CRM identity and leaves no 
  assert.deepEqual(opened,[['crm-zinc',true]]);
  assert.equal(notice(document),'');
 });
-test('beside Find buyers stands who the company already names on its own site, with the page',async t=>{
- const {document}=await open(t,null),line=document.querySelector('.cl-buyer-action .cl-own-managers');
+test('in the row with Find buyers stands who the company already names on its own site, with the page',async t=>{
+ const {document}=await open(t,null),line=document.querySelector('.cl-ranked-name .cl-own-managers');
  assert.match(line.textContent,/^Named on its own site: Mette <b>Hallager, Purchasing Manager · Jens Hallager, CEO · and 1 more person \(read .*2026\)$/);
  assert.deepEqual([...line.querySelectorAll('a')].map(a=>a.href),[team,team]);
 });

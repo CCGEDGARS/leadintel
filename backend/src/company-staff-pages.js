@@ -104,7 +104,7 @@ export async function printedManagers(env,workspaceId,domains,now=Date.now()){
   for(const row of rows){
    const age=now-Date.parse(row.at),named=(parse(row.people,[])||[]).filter(p=>p?.name&&p.title&&/^https?:\/\//i.test(p.url||''));
    if(!(age>=0&&age<=STAFF_PAGE_DAYS*DAY)||!named.length)continue;
-   const managers=named.filter(p=>rank(p)<2);
+   const managers=named.filter(p=>rank(p)<3);
    found.set(row.domain,{readAt:row.at,people:managers.slice(0,4).map(p=>({name:p.name,title:p.title,url:p.url,...(D.namesPurchasing(p)?{purchasing:true}:{})})),more:named.length-Math.min(4,managers.length)});
   }
  }catch(error){console.warn('[staff-pages] managers not shown',clean(error?.message||error));}
