@@ -5472,8 +5472,9 @@
     // Employer evidence inside a title part: the phrase after the last employment preposition or separator
     // must be the target company by exact name or by registered-domain brand. A bare suffix match is only
     // trusted for multi-word company names, where it cannot be the tail of a different employer.
-    const employmentLead='(?:\\s(?:at|hos|på|@|with|for|of|från|from|bei|chez)\\s+|[-–—|·:]\\s*)';
-    const employerPhrase=part=>{const match=clean(part).match(new RegExp('^(?:.*'+employmentLead+')?([^-–—|·:]{2,120}?)\\s*$','iu'));return match?clean(match[1]):'';};
+    // A hyphen inside a name ("Berg-Holm A/S") separates nothing.
+    const employmentLead='(?:\\s(?:at|hos|på|@|with|for|of|från|from|bei|chez)\\s+|(?:[–—|·:]|(?<!\\S)-|-(?!\\S))\\s*)';
+    const employerPhrase=part=>{const match=clean(part).match(new RegExp('^(?:.*'+employmentLead+')?((?:[^-–—|·:]|(?<=\\S)-(?=\\S)){2,120}?)\\s*$','iu'));return match?clean(match[1]):'';};
     const supportedEmployer=phrase=>Boolean(phrase)&&!/(?:supplier|customer|partner|client|leverantör)/i.test(phrase)&&(companyNameMatches(phrase,companyText)||companyBrandMatches(phrase,profile.companyDomain||'')||german&&sameGermanEmployer(phrase,companyText));
     const multiWordTarget=companyText.split(/\s+/).length>=2,brand=domainBrand(profile.companyDomain||''),hasEmploymentLead=new RegExp(employmentLead,'iu');
     // Headline evidence: a LinkedIn profile headline that itself states a plain current role at the target,

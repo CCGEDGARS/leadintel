@@ -2,6 +2,7 @@ import {requestFirecrawl} from './firecrawl-request.js';
 import {requestPerplexitySearch,PERPLEXITY_MAX_RESULTS} from './perplexity-request.js';
 import {requireWorkspaceServiceCredential} from './service-integrations.js';
 import {searchWorkspaceWeb} from './ai-routes.js';
+import {profileSearchParts,peopleQueries,peopleRows,PEOPLE_MAX_RESULTS} from './linkedin-people-search.js';
 const LINKEDIN_PROFILE_SEARCH=/\bsite:\s*(?:[a-z]{2,3}\.)?linkedin\.com\b/i;
 // Public research only. This boundary never invokes paid contact reveal APIs.
 // Owner decision, 26 Nov 2026: Perplexity searches, Firecrawl reads pages, the AI engine reasons. A workspace that
@@ -49,7 +50,8 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
   await check();let empty=false,primaryRows=[],primaryProvider='firecrawl',perplexityEmpty=false;
   // Answers with rows to return at once, or nothing when the search goes on (rows kept for a diversified merge, an
   // empty answer, a failure, or no key).
-  const askPerplexity=async()=>{
+  const profile=profileSearchParts(query);
+  const askPerplexity=async(people=null)=>{
    if(perplexityUnavailable)return;
    if(!perplexity)try{perplexity=await perplexityCredential(env,workspaceId,'perplexity');}catch{perplexityUnavailable=true;}
    await check();
@@ -57,13 +59,13 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
    let httpStatus;
    try{
     const timeout=Math.min(10000,Math.max(1000,primaryTimeoutMs));
-    const response=await requestPerplexitySearch(env,workspaceId,{credential:perplexity,query,maxResults:Math.min(limit,PERPLEXITY_MAX_RESULTS),...(place?{country:place.code}:{}),signal:querySignal?AbortSignal.any([querySignal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout),fetchImpl,purpose});
+    const response=await requestPerplexitySearch(env,workspaceId,{credential:perplexity,...(people?{query:peopleQueries(people),searchType:'people',maxResults:PEOPLE_MAX_RESULTS}:{query,maxResults:Math.min(limit,PERPLEXITY_MAX_RESULTS)}),...(place?{country:place.code}:{}),signal:querySignal?AbortSignal.any([querySignal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout),fetchImpl,purpose});
     await check();
     // A rejected or exhausted key is not asked again by this search owner; other failures fall back per query.
     if(!response.ok){httpStatus=response.status;if([401,402,403].includes(response.status))perplexityUnavailable=true;throw Error(`Perplexity search HTTP ${response.status}`);}
     const payload=await response.json();
     if(!Array.isArray(payload?.results))throw Error('Perplexity search returned an invalid result list');
-    const rows=perplexityRows(payload.results);
+    const found=perplexityRows(payload.results),profiles=profile?peopleRows(found,profile):[],rows=profiles.length||people?profiles:found;
     await check();observe({provider:'perplexity',operation:'search',status:'succeeded',results:rows.length});
     if(rows.length&&!diversify)return rowsWithSource(rows,'perplexity');
     if(rows.length){primaryRows=rowsWithSource(rows,'perplexity');primaryProvider='perplexity';}else perplexityEmpty=true;
@@ -122,9 +124,8 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
    if(answer?.length)return answer;
    if(answer)groundedEmpty=answer;
   }
-  // LinkedIn profile searches keep Firecrawl first. Perplexity titles a profile "<name> | LinkedIn" without the role
-  // and company that the headline reader needs (live run 26 Nov 2026: 40 such rows, none with a role or company;
-  // Firecrawl titles carry "Name - Role - Company"). Perplexity answers them only when Firecrawl cannot.
+  // LinkedIn profile searches keep Firecrawl first; its titles carry "Name - Role - Company". Perplexity answers them
+  // when Firecrawl cannot (no key, no credits, a refusal) or finds nobody.
   if(!linkedInProfiles&&!websiteLookup){const answer=await askPerplexity();if(answer)return answer;}
   if(!unavailable&&!primaryRows.length){
    if(!connection)try{connection=await credential(env,workspaceId,'firecrawl');}catch{unavailable=true;observe({provider:'firecrawl',operation:'search',status:'skipped',reason:'Workspace Firecrawl credential unavailable'});}
@@ -142,7 +143,12 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
     if(rows.length&&!diversify)return rowsWithSource(rows,'firecrawl');primaryRows=rowsWithSource(rows,'firecrawl');empty=rows.length===0;
    }catch(error){if(error?.code==='CREDIT_LIMIT')throw error;await check();observe({provider:'firecrawl',operation:'search',status:'failed',reason:String(error.message||'Public search unavailable').slice(0,180)});}
   }
-  if(linkedInProfiles&&!primaryRows.length){const answer=await askPerplexity();if(answer)return answer;}
+  // Without Firecrawl the profile search goes to Perplexity's people index, whose rows are given the same titles
+  // ("Name - Role at Company"); the web index is asked only when the people index has nobody.
+  if(linkedInProfiles&&!primaryRows.length){
+   const answer=profile&&await askPerplexity(profile)||(primaryRows.length?undefined:await askPerplexity());
+   if(answer)return answer;
+  }
   await check();
   if(websiteLookup)return primaryRows.length?primaryRows:rowsWithSource([],'firecrawl');
   let secondaryTicket;
@@ -179,4 +185,17 @@ export async function searchPublicPeople(env,workspaceId,query,{credential,count
  const rows=rowsWithSource(perplexityRows(payload.results),'perplexity');
  observe({provider:'perplexity',operation:'search',status:'succeeded',results:rows.length});
  return rows;
+}
+
+// Owner check: the same profile searches answered with Firecrawl or as they are when it has no credits. Nothing is saved
+// but the usage receipts, and no AI search is ever asked.
+export async function linkedinProbe(env,workspaceId,{queries,without}={}){
+ const results=[],list=(Array.isArray(queries)?queries:[]).map(value=>String(value??'').trim()).filter(profileSearchParts).slice(0,8);
+ const refuse=async()=>{throw Error('Not used in this check');};
+ for(const query of list){
+  const trace=[],search=createBuyerSourceSearch(env,workspaceId,{purpose:'interactive_research',scrapeResults:false,grounded:refuse,observe:entry=>trace.push(entry),...(without==='firecrawl'?{credential:refuse}:{perplexityCredential:refuse})});
+  let rows=[],error='';try{rows=await search(query);}catch(cause){error=String(cause.message||'').slice(0,180);}
+  results.push({query,error,trace,rows:rows.map(row=>({url:row.url,title:row.title,description:String(row.description||'').slice(0,300),text:String(row.markdown||'').slice(0,1500),provider:row.searchProvider}))});
+ }
+ return {results};
 }
