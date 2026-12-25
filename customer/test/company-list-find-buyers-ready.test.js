@@ -12,7 +12,8 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const settle=async()=>{for(let i=0;i<10;i++)await tick();};
 const options=M.options({targetMarkets:['Denmark'],answers:{ideal_customer:'Manufacturers'},market:{icps:[{id:'core',type:'core',active:true}],signals:[]}});
 const criteria=M.configuration({profileIds:['core'],signalMode:'off',count:10,markets:['Denmark']},options);
-const list=()=>({id:'one',name:'Manufacturers',criteria,status:'complete',revision:1,results:[{company:'Zinc',domain:'zinc.example',website:'https://zinc.example/',score:84,fitScore:84,signalBonus:0,matches:[{name:'Core',kind:'profile',strength:84,score:84,url:'https://source.example/'}],checkedAt:'2026-12-12T12:00:00Z'}],receipts:[],progress:{count:1,target:10,checked:1,operations:8,allowance:100}});
+const team='https://zinc.example/team',managers={readAt:'2026-12-25T15:00:00Z',people:[{name:'Mette <b>Hallager',title:'Purchasing Manager',url:team},{name:'Jens Hallager',title:'CEO',url:team}],more:1};
+const list=()=>({id:'one',name:'Manufacturers',criteria,status:'complete',revision:1,results:[{company:'Zinc',domain:'zinc.example',website:'https://zinc.example/',score:84,fitScore:84,signalBonus:0,managers,matches:[{name:'Core',kind:'profile',strength:84,score:84,url:'https://source.example/'}],checkedAt:'2026-12-12T12:00:00Z'}],receipts:[],progress:{count:1,target:10,checked:1,operations:8,allowance:100}});
 async function open(t,discoveryUI){
  const w=new JSDOM('<main id="step-5"><section class="discovery-panel"><div id="company-search-context"></div></section></main>',{runScripts:'outside-only',url:'https://app.example/'}).window;
  t.after(()=>w.close());
@@ -54,4 +55,9 @@ test('the normal handoff opens Buyers with the saved CRM identity and leaves no 
  document.querySelector('[data-cl="buyer"]').click();await settle();
  assert.deepEqual(opened,[['crm-zinc',true]]);
  assert.equal(notice(document),'');
+});
+test('in the row with Find buyers stands who the company already names on its own site, with the page',async t=>{
+ const {document}=await open(t,null),line=document.querySelector('.cl-ranked-name .cl-own-managers');
+ assert.match(line.textContent,/^Named on its own site: Mette <b>Hallager, Purchasing Manager · Jens Hallager, CEO · and 1 more person \(read .*2026\)$/);
+ assert.deepEqual([...line.querySelectorAll('a')].map(a=>a.href),[team,team]);
 });

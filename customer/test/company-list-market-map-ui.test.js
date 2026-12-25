@@ -36,6 +36,19 @@ function setup(t,respond,choices=options){
 }
 const company=(i,score,extra={})=>({domain:`firm${i}.example`,company:'Firm '+i,score,meetsScore:score>=80,proofAt:'2026-12-20T10:00:00Z',listId:'l1',recheck:null,...extra});
 
+test('a checked company shows who buys and who leads there, as its own page prints it',async t=>{
+ const url='https://firm1.example/medarbejdere',readAt='2026-12-25T15:00:00Z';
+ const h=setup(t,params=>params.has('market_map')?{marketMapPage:{market:'denmark',minimumScore:80,offset:0,next:null,totals:{atOrAbove:3,below:0,retry:0,refused:0,unchecked:0},companies:[
+  company(1,88,{managers:{readAt,people:[{name:'Mette Hallager',title:'Indkøbschef',url,purchasing:true},{name:'Jens Hallager',title:'Direktør',url},{name:'No Page',title:'CEO',url:'javascript:alert(1)'}],more:7}}),
+  company(2,84,{managers:{readAt,people:[],more:1}}),company(3,82)]}}:{});
+ await h.click('new');await h.flush();
+ const rows=[...h.find('#cl-market-map').querySelectorAll('li')],line=rows[0].querySelector('.cl-market-map-why');
+ assert.match(line.textContent,/^Named on its own site: Mette Hallager, Indkøbschef · Jens Hallager, Direktør · and 7 more people \(read .*2026\)$/);
+ assert.deepEqual([...line.querySelectorAll('a')].map(link=>[link.href,link.rel]),[[url,'noopener noreferrer'],[url,'noopener noreferrer']]);
+ assert.match(rows[1].querySelector('.cl-market-map-why').textContent,/^Named on its own site: 1 person, no manager or purchaser among them \(read .*2026\)$/);
+ assert.equal(rows[2].querySelector('.cl-market-map-why'),null,'a site not read yet says nothing');
+});
+
 test('the list form shows what is already checked in the country, strongest first, ten at a time',async t=>{
  const asked=[];
  const h=setup(t,params=>{

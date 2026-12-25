@@ -29,6 +29,7 @@ import {fetchDirectPublicPage} from './service-integrations.js';
 import {governmentSources} from './government-sources.js';
 import {buyingNow} from './company-buying-events.js';
 import {freshData} from './company-fresh-data.js';
+import {printedManagers} from './company-staff-pages.js';
 const M=globalThis.LeadIntelCompanyLists;
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v),parse=(v,f={})=>{try{return JSON.parse(v);}catch{return f;}};
 // Searches a list runs beside its leftovers (reuse.topUp below).
@@ -106,6 +107,13 @@ async function withCrmAvailability(env,workspaceId,list){
  list.crm={available:domains.filter(d=>saved.has(d)).length,archived:blocked.size,notSaved:domains.filter(d=>!saved.has(d)&&!blocked.has(d)).length};
  if(blocked.size)list.results=list.results.map(r=>blocked.has(r.domain)?{...r,crmArchived:true}:r);
  return list;
+}
+// In the row with Find buyers: who buys and who leads at each company, as its own page prints it. A running list is asked for every
+// few seconds and does not carry them.
+async function withManagers(env,workspaceId,list){
+ if(!list||active(list.status))return list;
+ const managers=await printedManagers(env,workspaceId,list.results.map(r=>r.domain));
+ return managers.size?{...list,results:list.results.map(r=>managers.has(r.domain)?{...r,managers:managers.get(r.domain)}:r)}:list;
 }
 export async function readCompanyList(env,workspaceId,id){
  // Re-read the owner once if a replacement or deletion raced the evidence read.
@@ -386,7 +394,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    if(u.searchParams.has('fresh_data'))return respond({freshData:await freshData(env,workspaceId,clean(u.searchParams.get('fresh_data'),90))});
    if(u.searchParams.has('market_map'))return respond(u.searchParams.has('page')?{marketMapPage:await marketMapPage(env,workspaceId,clean(u.searchParams.get('market_map'),90),{minimumScore:u.searchParams.get('minimum_score')||80,offset:u.searchParams.get('page'),profiles:clean(u.searchParams.get('profiles'),400),signals:u.searchParams.getAll('signal').slice(0,20),strengths:signalStrengths(u.searchParams)})}
     :{marketMap:await marketMapSummary(env,workspaceId,clean(u.searchParams.get('market_map'),90))});
-   if(u.searchParams.has('id'))return respond({list:await readCompanyList(env,workspaceId,u.searchParams.get('id'))});
+   if(u.searchParams.has('id'))return respond({list:await withManagers(env,workspaceId,await readCompanyList(env,workspaceId,u.searchParams.get('id')))});
    // Draft hygiene (owner decision, 4 Dec 2026): a dead start — no companies,
    // no research operations, not running, never saved — vanishes after 3
    // minutes. Anything with matches or spent operations holds knowledge for
@@ -434,7 +442,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    // way to stop an uncapped run was disconnecting a provider). Stopping is idempotent and loses
    // nothing, so pause skips the revision gate; every other action stays strict.
    if(body.action==='pause'){
-    if(!active(row.status))return respond({list:await readCompanyList(env,workspaceId,row.id),nextCursor:null});
+    if(!active(row.status))return respond({list:await withManagers(env,workspaceId,await readCompanyList(env,workspaceId,row.id)),nextCursor:null});
     const paused=await sql(env,`UPDATE company_lists SET last_error=NULL,status='canceled',state_json=json_set(state_json,'$.reason','Paused by you; completed research is retained','$.inFlight',json('null'),'$.nextAttemptAt',0),lease_token=NULL,lease_until=0,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND workspace_id=? AND status IN ('queued','running') AND EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.user_id=? AND m.workspace_id=? AND m.role IN ('owner','researcher','sales'))`,String(body.id||''),workspaceId,user.hash,user.id,workspaceId).run();
     await purgeSecondIndex(env,workspaceId,row.id);
     void paused; // A list that stopped by itself in the race is already paused: either way, success.
@@ -442,7 +450,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
     // the same companies again (b65057c5, 24 Dec 2026: fifteen new companies missing from the map until a recheck).
     const stopped=await sql(env,'SELECT input_json,state_json FROM company_lists WHERE id=? AND workspace_id=?',row.id,workspaceId).first();
     if(stopped)await recordMarketMap(env,workspaceId,row.id,parse(stopped.input_json),parse(stopped.state_json));
-    return respond({list:await readCompanyList(env,workspaceId,row.id),nextCursor:null});
+    return respond({list:await withManagers(env,workspaceId,await readCompanyList(env,workspaceId,row.id)),nextCursor:null});
    }
    if(row.revision!==body.revision)throw fail('The list progressed in another session. Refresh and try again.');
    if(!['extend','pause','resume','save','delete','buyer'].includes(body.action))throw fail('Unknown list action.',400);
@@ -540,7 +548,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
     else s.reason='Paused by you; completed research is retained';
     const result=await sql(env,`UPDATE company_lists SET last_error=NULL,saved=0,input_json=?,status=?,state_json=?,requested_by=?,session_hash=?,lease_token=NULL,lease_until=0,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND workspace_id=? AND revision=? AND EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.user_id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND m.user_id=? AND m.workspace_id=? AND m.role IN ('owner','researcher','sales'))`,JSON.stringify(criteria),body.action==='resume'||extending?'queued':'canceled',JSON.stringify(s),user.id,user.hash,row.id,workspaceId,row.revision,user.hash,user.id,workspaceId).run();if(!result.meta.changes)throw fail('The list changed. Refresh and try again.');
    }
-   list=await readCompanyList(env,workspaceId,row.id);
+   list=await withManagers(env,workspaceId,await readCompanyList(env,workspaceId,row.id));
   }
   if(active(list.status)&&ctx?.waitUntil)ctx.waitUntil(runCompanyListJobs(env,{jobId:list.id,windowMs:25000}).catch(()=>{}));return respond({list,nextCursor});
  }catch(e){return storageErrorResponse(e,cors)||respond({error:e.status?e.message:'Company list could not be updated. Saved results are retained.'},e.status||503);}
