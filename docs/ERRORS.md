@@ -2,6 +2,17 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-25 · Find buyers read the company's own site with a paid reader first
+
+In two full buyer searches Firecrawl read 102 pages and Scout's own reader 16, so the search would have lost its main page reader on 3 January. When Firecrawl had no credits, the browser reader was asked before the plain one, and its time is limited to 9 minutes a day.
+
+- Measured on 19 pages of six Danish companies read by both: the same people, telephone numbers and email addresses. Scout's own reader now goes first.
+- A page built by script opens without its people: two of 27 staff and contact pages. A staff or contact page that names nobody is opened once more by a reader that runs scripts, our own browser and then Firecrawl, for at most three pages of a company. If that finds nobody either, the first reading stands.
+- The browser reader is now allowed for buyer searches and for the hourly staff pages. It used about half a minute of its 9 a day.
+- Menu words "Firmaprofil Bæredygtighed Indsatsområder" were read as a person.
+
+Rule: before a paid reader goes first, compare it with our own on the same pages, by the people found and not by the length of the text.
+
 ## 2026-12-25 · Without Firecrawl a LinkedIn search found almost nobody
 
 LinkedIn profile searches go to Firecrawl first, because its titles read "Name - Role - Company". When it has no key or no credits, Perplexity answers. Its titles read only "Name | LinkedIn", and the buyer reader takes the job and the employer from the title. Of 544 saved Perplexity profile rows the reader took 2 people; with the job read from the profile's own text it takes 66.

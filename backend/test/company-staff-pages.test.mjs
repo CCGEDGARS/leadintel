@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {marketMapPage,recordMarketMap} from '../src/company-market-map.js';
-import {printedManagers,readStaffPages,runStaffPages,savedStaffPages,firecrawlAllowance} from '../src/company-staff-pages.js';
+import {peopleCheck,printedManagers,readStaffPages,runStaffPages,savedStaffPages,firecrawlAllowance} from '../src/company-staff-pages.js';
 
 // Page shapes are those of Danish staff pages; the company and its people are invented.
 const NOW=Date.parse('2026-12-25T12:00:00Z'),DAY=864e5,D='hal.example',at=path=>'https://'+D+path;
@@ -112,4 +112,17 @@ test('a company where an improved reader still finds nobody gets its site opened
  f.DB.raw.prepare("UPDATE company_staff_pages SET row_json=json_set(row_json,'$.v',1) WHERE domain=?").run(D);
  assert.equal((await run(NOW+2*DAY)).readAgain,1);const second=opened;assert.ok(second>first);
  await run(NOW+3*DAY);assert.equal(opened,second);
+});
+
+test('only a staff or contact page without a name asks for a second reading, three of a company at most',()=>{
+ const empty={markdown:'# Kontakt\n'+filler},staff={markdown:site[at('/medarbejdere')]},check=()=>peopleCheck({domain:D,company:'Hal A/S',people:[],buyerDiscovery:{}});
+ const enough=check();
+ assert.equal(enough(at('/projekter'))(empty),true,'a project page');
+ assert.equal(enough('https://other.example/kontakt')(empty),true,'another site');
+ const contact=enough(at('/kontakt'));
+ assert.equal(contact(empty),false);assert.equal(contact(empty),false,'the second reading finds nobody either');
+ assert.equal(contact(staff),true);
+ assert.equal(enough(at('/medarbejdere'))(empty),true,'the company has named somebody by now');
+ const silent=check();
+ assert.deepEqual(['/kontakt','/medarbejdere','/kontakt-os','/ansatte'].map(path=>silent(at(path))(empty)),[false,false,false,true]);
 });

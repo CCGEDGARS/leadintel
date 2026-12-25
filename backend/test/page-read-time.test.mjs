@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {importAesKey,encryptSecret} from '../src/oauth.js';
-import {readPublicBuyerPage} from '../src/service-integrations.js';
+import {readPublicBuyerPage,readCompanyPage} from '../src/service-integrations.js';
 // These tests count the requests one page read makes. The wake-up call to the fallback service has its own test
 // (scrapling-wake.test.mjs) and is marked as just made here, so it adds no request to the counts.
 import {beforeEach as beforeEachPageRead} from 'node:test';
@@ -133,4 +133,37 @@ test('a handed-over site that is slow or broken still reaches Firecrawl, before 
 test('company lists end a refused read for every Scout task',()=>{
   const source=readFileSync(new URL('../src/company-list-research.js',import.meta.url),'utf8');
   assert.match(source,/respectPublisherRefusal:scoutEnabled&&!task\?\.scoutHandover,stopOnRefusal:scoutEnabled,/);
+});
+
+// 25 Dec 2026: 102 pages of two buyer searches were read by Firecrawl, whose plan ends on 3 January, and 16 by our own reader.
+// On the same pages both print the same people; only a page built by script comes back without its people.
+const html=body=>()=>new Response('<html><body><h1>Medarbejdere</h1>'+body+'</body></html>',{headers:{'content-type':'text/html'}});
+async function readCompany(readers){
+  const {env,close}=await workspace(),original=globalThis.fetch,asked=[];
+  globalThis.fetch=async(target,{signal}={})=>{const name=who(target);asked.push(name);return readers[name](signal);};
+  try{return {result:await readCompanyPage(env,'w1','https://company.example/medarbejdere',{enough:page=>/Berta Kvist/.test(page.markdown)}),asked};}
+  finally{globalThis.fetch=original;close();}
+}
+const filler='<p>'+TEXT+'</p>';
+const firecrawlTeam=()=>new Response(JSON.stringify({success:true,data:{markdown:'#### Berta Kvist\nIndkøbschef\n'+TEXT,links:[],metadata:{statusCode:200}}}));
+
+test("the company's own page is read by our own reader, and Firecrawl is not asked when it names people",async()=>{
+  const outcome=await readCompany({direct:html('<h4>Berta Kvist</h4><p>Indkøbschef</p>'+filler),firecrawl:()=>{throw Error('must not be asked');}});
+  assert.deepEqual(outcome.asked,['direct']);
+  assert.match(outcome.result.data.markdown,/Berta Kvist/);
+});
+
+test('a staff page built by script is opened once more by a reader that runs scripts',async()=>{
+  const outcome=await readCompany({direct:html(filler),firecrawl:firecrawlTeam});
+  assert.deepEqual(outcome.asked,['direct','firecrawl']);
+  assert.match(outcome.result.data.markdown,/Berta Kvist/);
+  assert.deepEqual(outcome.result.researchTrace.filter(row=>row.status!=='skipped').map(row=>[row.provider,row.status]),[['direct','succeeded'],['firecrawl','succeeded']]);
+});
+
+test('when the second reader fails, has no credits or finds nobody either, the first reading stands',async()=>{
+  for(const firecrawl of [()=>new Response('{}',{status:402}),unavailable,firecrawlPage]){
+    const outcome=await readCompany({direct:html(filler),firecrawl});
+    assert.deepEqual(outcome.asked,['direct','firecrawl']);
+    assert.equal(outcome.result.data.metadata.source,'direct-fallback');
+  }
 });

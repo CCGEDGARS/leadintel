@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {beforeEach} from 'node:test';
 import {readPublicBuyerPage,renderedHtmlPage} from '../src/service-integrations.js';
+import {readCompanyPage} from '../src/service-integrations.js';
 import {fetchWithBrowser,browserReaderConfigured,browserDayLimit,BROWSER_DAY_LIMIT_MS} from '../src/browser-reader.js';
 import {resetScraplingWake} from '../src/scrapling.js';
 beforeEach(()=>resetScraplingWake(Date.now()));
@@ -151,4 +152,13 @@ test('the browser\'s own error page is never taken for the website',async()=>{
   const page='<html><body><p>Your connection is not private. Attackers might be trying to steal your information from this site.</p></body></html>';
   const env=envWith(browser(()=>answer(marked(page,'chrome-error://chromewebdata/',0))));
   await assert.rejects(fetchWithBrowser(env,'https://broken.example/'),{code:'BROWSER_READER_UNCONFIRMED'});
+});
+
+test('a staff page that our direct reader opens without its people is opened by the browser before any paid reader',async()=>{
+  const page='<html><head><title>Team</title></head><body><h1>Medarbejdere</h1><p>Her finder du alle vores medarbejdere på kontoret.</p></body></html>';
+  const calls=[],asked=[],env=envWith(browser(rendered(),calls),{BROWSER_READER_PURPOSES:'buyer_research'});
+  const result=await withFetch(async url=>{asked.push(new URL(String(url)).hostname);return new Response(page,{headers:{'content-type':'text/html'}});},
+   ()=>readCompanyPage(env,'w1','https://nordhal-byg.example/medarbejdere',{enough:read=>/Østergård/.test(read.markdown)}));
+  assert.equal(result.data.metadata.source,'browser-reader');assert.equal(calls.length,1);
+  assert.ok(!asked.includes('api.firecrawl.dev'));
 });

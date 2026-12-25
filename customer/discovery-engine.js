@@ -2269,7 +2269,7 @@
     // names a company form, or contains a German page-section noun is not a person.
     if(/^(?:unser|unsere|unserer|ihr|ihre|ihren|our|your|vores|vår|våre|våra|jeres)\s/iu.test(clean(value)))return true;
     if(/(?:^|\s)(?:gmbh|mbh|ag|kg|ug|ohg|gbr|e\.\s?k\.|a\/s|aps|ab|oy|ltd|inc|llc|sp\.?\s?z\s?o\.?o\.?)\.?(?:\s*&\s*co\.?(?:\s*kg)?)?$/iu.test(clean(value)))return true;
-    if(/(?:^|\s)(?:ansprechpartner(?:in|innen)?|leistungsportfolio|leistungen|planung|werdegang|beruflicher|galerie|startseite|impressum|datenschutz|geschäftsführung|geschäftsleitung|referenzen|karriere|aktuelles|standorte?|unternehmen|kontaktformular|öffnungszeiten|anfahrt)(?=\s|$)/iu.test(clean(value)))return true;
+    if(/(?:^|\s)(?:ansprechpartner(?:in|innen)?|leistungsportfolio|leistungen|planung|werdegang|beruflicher|galerie|startseite|impressum|datenschutz|geschäftsführung|geschäftsleitung|referenzen|karriere|aktuelles|firmaprofil|bæredygtighed|indsatsområder|standorte?|unternehmen|kontaktformular|öffnungszeiten|anfahrt)(?=\s|$)/iu.test(clean(value)))return true;
     // Seven of 40 German contractors got such a "person" (read 24 Dec 2026): "Friedrich Logo", "Anfrage Anrede" (a form's
     // first field), "Büro Berlin", "Zum Kontakformular", "Allgemeine Hinweise", "Schlüsselfertiges Bauen".
     if(/^(?:zum|zur|büro|allgemeine[rs]?)\s|(?:^|\s)(?:logo|anrede|anfrage|hinweise|bauen|schlüsselfertig\p{L}*|gesprächspartner|gesellschafter(?:in)?|\p{L}*formular)(?=\s|$)/iu.test(clean(value)))return true;

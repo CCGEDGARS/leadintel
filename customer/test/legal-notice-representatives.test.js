@@ -114,7 +114,7 @@ test('the representative label supports the role, leads the company, and gives w
   for(const order of [[card,legal],[legal,card]])assert.deepEqual(D.mergeBuyerPool([],order,{decisionMakers:['Managing Director']}).map(p=>p.title),['Projektleiter']);
 });
 test('page parts that stood where names stand are nobody',()=>{
-  for(const name of ['Friedrich Logo','Anfrage Anrede','Büro Berlin','Zum Kontakformular','Allgemeine Hinweise','Schlüsselfertiges Bauen'])assert.equal(D.isNonPersonBuyerHeading?.(name)??!D.hasFullBuyerName(name),true,name);
+  for(const name of ['Friedrich Logo','Anfrage Anrede','Büro Berlin','Zum Kontakformular','Allgemeine Hinweise','Schlüsselfertiges Bauen','Firmaprofil Bæredygtighed Indsatsområder'])assert.equal(D.isNonPersonBuyerHeading?.(name)??!D.hasFullBuyerName(name),true,name);
 });
 test('linked leader and contact-person pages are opened, a careers or product page is not',async()=>{
   const home='https://www.muster-stahlbau.de/',links={'Ansprechpartner':'ansprechpartner/','Ihre Ansprechpartner*innen':'kontakt/ihre-ansprechpartner-innen/','Geschäftsführung':'unternehmen/ueber-uns/geschaeftsfuehrung','Mitarbeiter':'firma/wir-sind.html','Karriere':'karriere/','Mitarbeiter gesucht':'mitarbeiter-gesucht/','Hallenbau':'hallenbau/'},seen=[];

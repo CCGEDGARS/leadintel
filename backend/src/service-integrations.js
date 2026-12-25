@@ -431,14 +431,34 @@ function addressFault(url,cause,attempt){
   return new URL(url).pathname==='/'&&(status===404||!status&&!cause?.failureKind&&(attempt.aborted?attempt.reason?.name==='TimeoutError':cause?.name==='TypeError'));
 }
 const OTHER_ADDRESS_MS=3000,REFUSED=[401,403,429,451];
-export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortController().signal,totalTimeoutMs=25000,directTimeoutMs=10000,firecrawlTimeoutMs=20000,slowSite=false,purpose='buyer_research',preferFirecrawl=false,contactDocument=false,longDocument=false,meter,respectPublisherRefusal=false,stopOnRefusal=respectPublisherRefusal,directPublisher,traceUsage=respectPublisherRefusal}={}){
+// Our own reader first, for the pages of the company itself. Measured 25 Dec 2026 on 19 pages of six Danish companies read by
+// both: the same people, telephone numbers and email addresses as Firecrawl. On the staff or contact page of 27 sites where
+// nobody was found, Firecrawl found people our reader missed at two, both built by script, and missed 66 people it had at two.
+// So a page on which `enough` finds too little is opened once more by a reader that runs scripts: our own browser, then
+// Firecrawl. When that finds no more, or fails, the first reading stands.
+export async function readCompanyPage(env,workspaceId,url,{enough=()=>true,...options}={}){
+  const started=Date.now(),first=await readPublicBuyerPage(env,workspaceId,url,options);
+  if(first.data?.metadata?.source!=='direct-fallback'||pdfAddress(url)||options.contactDocument||enough(first.data))return first;
+  const totalTimeoutMs=(Number(options.totalTimeoutMs)||25000)-(Date.now()-started);if(totalTimeoutMs<MIN_SECOND_READ_MS)return first;
+  let researchTrace=first.researchTrace.filter(entry=>entry.status!=='skipped');
+  try{
+    const second=await readPublicBuyerPage(env,workspaceId,url,{...options,totalTimeoutMs,scriptedOnly:true});
+    researchTrace=[...researchTrace,...second.researchTrace];
+    return {...(enough(second.data)?second:first),researchTrace};
+  }catch(error){
+    if(options.signal?.aborted)throw error;
+    return {...first,researchTrace:[...researchTrace,...(error.researchTrace||[])]};
+  }
+}
+const MIN_SECOND_READ_MS=4000;
+export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortController().signal,totalTimeoutMs=25000,directTimeoutMs=10000,firecrawlTimeoutMs=20000,slowSite=false,purpose='buyer_research',preferFirecrawl=false,contactDocument=false,longDocument=false,scriptedOnly=false,meter,respectPublisherRefusal=false,stopOnRefusal=respectPublisherRefusal,directPublisher,traceUsage=respectPublisherRefusal}={}){
   if(!publicResearchUrl(url))throw Object.assign(new Error('A valid public research URL is required'),{status:400});
   const totalBudget=Math.max(100,Math.min(55000,Math.floor(Number(totalTimeoutMs)||25000))),deadline=Date.now()+totalBudget;
   const pageSignal=AbortSignal.any([signal,AbortSignal.timeout(totalBudget)]),remaining=()=>Math.max(0,deadline-Date.now());
   // Time held back from Firecrawl for the Scrapling fallback after it: a third of the page's time (it was 60 %, which
   // left Firecrawl 4-7 of 18 seconds; it was cut off and still charged, while the fallback answers in a few seconds).
   // The fallback returns a PDF's bytes, not its text, so for an address that names a PDF it is not asked and nothing is held back.
-  const hasScrapling=scraplingConfigured(env),fallback=hasScrapling&&!pdfAddress(url),reserve=fallback?Math.min(6000,Math.floor(totalBudget/3)):0;
+  const hasScrapling=scraplingConfigured(env)&&!scriptedOnly,fallback=hasScrapling&&!pdfAddress(url),reserve=fallback?Math.min(6000,Math.floor(totalBudget/3)):0;
   // The first page read of a piece of research starts the sleeping fallback service; nothing waits for it.
   wakeScrapling(env);
   const researchTrace=[],unused=provider=>researchTrace.push({provider,operation:'extract',status:'skipped',results:0,reason:'Earlier extractor succeeded'});
@@ -480,7 +500,27 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
      researchTrace.push({provider:'direct',operation:'extract',status:'succeeded',results:1,address:found.address});
      if(!preferFirecrawl)unused('firecrawl');unused('scrapling');return {...found.result,researchTrace};}
   };
-  if(!preferFirecrawl){const result=await direct();if(result)return result;}
+  // LeadIntel's own browser, for a page no other reader has opened so far (typically one built by script). It is not
+  // asked after any reader got a 4xx from the site: a site that refuses us is never sent to another reader. Its time
+  // is capped per day inside the plan's included browser time (browser-reader.js); when that is used, it is skipped.
+  const browser=async()=>{
+    if(browserReaderConfigured(env,purpose)&&!pdfAddress(url)&&!contactDocument&&
+       !researchTrace.some(e=>e.provider!=='firecrawl'&&e.httpStatus>=400&&e.httpStatus<500)){
+      budget=Math.max(1,Math.min(15000,scriptedOnly?remaining()/2:remaining()-reserve));attempt=attemptSignal(budget);started=Date.now();
+      try{
+        const rendered=await fetchWithBrowser(env,url,{signal:attempt,timeoutMs:budget});check();attempt.throwIfAborted();
+        const result=renderedHtmlPage(rendered.html,rendered.url);
+        if(challenged(result.data)||!valid(result.data))throw blocked();
+        researchTrace.push({provider:'browser',operation:'extract',status:'succeeded',results:1,browserMs:rendered.browserMs});
+        return {...result,researchTrace};
+      }catch(cause){
+        if(cause?.failureKind==='allowance'||cause?.code==='BROWSER_READER_NO_TIME')researchTrace.push({provider:'browser',operation:'extract',status:'skipped',results:0,reason:cause.message});
+        else{failed('browser',cause,started,budget,attempt);if(cause?.detail&&!attempt.aborted)researchTrace.at(-1).reason=`Browser service answered ${cause.detail}`;}
+        check();
+      }
+    }
+  };
+  if(!preferFirecrawl&&!scriptedOnly){const result=await direct();if(result)return result;}
   // The cheap reader gets one bounded opportunity after a direct miss.
   // Never send a declined publisher to another reader or revisit it after Firecrawl.
   const early=env.SCOUT_DISCOVERY_V2==='on'&&respectPublisherRefusal&&fallback&&!directPublisher&&!preferFirecrawl;
@@ -500,6 +540,7 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
     }
   }
   if(directPublisher)throw Object.assign(Error('No readable first-party evidence'),{code:'SCOUT_NO_PAGE',researchTrace});
+  if(scriptedOnly){const result=await browser();if(result)return result;}
   let credential;
   try{credential=await requireWorkspaceServiceCredential(env,workspaceId,'firecrawl');}catch{researchTrace.push({provider:'firecrawl',operation:'extract',status:'skipped',results:0,reason:'Workspace Firecrawl credential unavailable'});}
   if(credential){
@@ -514,25 +555,8 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
     }catch(cause){if(cause?.code==='CREDIT_LIMIT')throw cause;failed('firecrawl',cause,started,budget,attempt);if(traceUsage)Object.assign(researchTrace.at(-1),{sent,reportedCredits});check();}
   }
   check();
-  // LeadIntel's own browser, for a page no other reader has opened so far (typically one built by script). It is not
-  // asked after any reader got a 4xx from the site: a site that refuses us is never sent to another reader. Its time
-  // is capped per day inside the plan's included browser time (browser-reader.js); when that is used, it is skipped.
-  if(browserReaderConfigured(env,purpose)&&!pdfAddress(url)&&!contactDocument&&
-     !researchTrace.some(e=>e.provider!=='firecrawl'&&e.httpStatus>=400&&e.httpStatus<500)){
-    budget=Math.max(1,Math.min(15000,remaining()-reserve));attempt=attemptSignal(budget);started=Date.now();
-    try{
-      const rendered=await fetchWithBrowser(env,url,{signal:attempt,timeoutMs:budget});check();attempt.throwIfAborted();
-      const result=renderedHtmlPage(rendered.html,rendered.url);
-      if(challenged(result.data)||!valid(result.data))throw blocked();
-      researchTrace.push({provider:'browser',operation:'extract',status:'succeeded',results:1,browserMs:rendered.browserMs});
-      return {...result,researchTrace};
-    }catch(cause){
-      if(cause?.failureKind==='allowance'||cause?.code==='BROWSER_READER_NO_TIME')researchTrace.push({provider:'browser',operation:'extract',status:'skipped',results:0,reason:cause.message});
-      else{failed('browser',cause,started,budget,attempt);if(cause?.detail&&!attempt.aborted)researchTrace.at(-1).reason=`Browser service answered ${cause.detail}`;}
-      check();
-    }
-  }
-  if(preferFirecrawl){const result=await direct();if(result)return result;}
+  if(!scriptedOnly){const result=await browser();if(result)return result;}
+  if(preferFirecrawl&&!scriptedOnly){const result=await direct();if(result)return result;}
   if(fallback&&!early){budget=Math.max(1,Math.min(35000,remaining()));attempt=attemptSignal(budget);started=Date.now();try{const result=await fetchWithScrapling(env,url,{signal:attempt,timeoutMs:budget});check();if(!valid(result.data))throw blocked();researchTrace.push({provider:'scrapling',operation:'extract',status:'succeeded',results:1});return {...result,researchTrace};}catch(cause){failed('scrapling',cause,started,budget,attempt);check();}}
   else if(!early)researchTrace.push({provider:'scrapling',operation:'extract',status:'skipped',results:0,reason:hasScrapling?'Fallback does not read PDF documents':'Fallback not configured'});
   throw Object.assign(new Error('Public source extraction unavailable'),{status:502,researchTrace});
