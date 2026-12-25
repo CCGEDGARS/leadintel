@@ -114,3 +114,25 @@ test('a budget of more than 40 pages is read for a question and says how far; ot
  const whole=await fetchDirectPublicPage(url,{longDocument:true});assert.match(whole.data.markdown,/Budget page 60/);assert.equal(whole.data.metadata.title,'cip.pdf');
  pages=170;const part=await fetchDirectPublicPage(url,{longDocument:true});assert.match(part.data.markdown,/Budget page 150/);assert.doesNotMatch(part.data.markdown,/Budget page 151/);assert.match(part.data.metadata.title,/pages 1 to 150 of 170 read/);
 });
+
+// The shape of a footer that a page note dropped on 25 December 2026; the companies are fictional.
+test('the country of a seller printed in the footer reaches the review and the answer',async t=>{
+ const footer='Nordic Radio links are in stock.\n[+44 (0)1635 000000](tel:+441635000000)\nWest Tower Supply Ltd is a distributor, operating across the UK and Ireland.\nRegistered in England & Wales\nRegistered Office: 1 Kennet Side, Newbury, RG14 5PX';
+ const {log}=await run(t,{read:async url=>url===LIST?{url,title:'Exhibitors',markdown:FULL.slice(0,60000)}:{url,title:'Page',markdown:url.includes('dealers')?footer:'The county plans $1,890,000 for microwave radio replacement in 2027.'},
+  extract:async prompt=>({quotes:[prompt.page.text.split('\n')[0]],links:[]})});
+ for(const text of [log.review.sources.find(item=>item.url.includes('dealers')).text,log.evidence.results.find(item=>item.url.includes('dealers')).description]){
+  assert.match(text,/Registered Office: 1 Kennet Side, Newbury, RG14 5PX/);assert.match(text,/operating across the UK and Ireland/);assert.match(text,/country code \+44\b/);assert.match(text,/Nordic Radio links are in stock/);
+ }
+});
+test('a printed base is copied only where a page prints one',()=>{
+ const base=(body,url='https://dealer.example/')=>S.printedBase(url,body);
+ assert.match(base('West Tower\n12 Main Street, Plano, TX 75074'),/Plano, TX 75074/);
+ assert.match(base('2395 Meadow Blvd.\nMississauga, Ontario L5N 7W6'),/Ontario L5N 7W6/);
+ assert.match(base('[Call](tel:+19205550100)'),/country code \+1\./);assert.match(base('Tel. +371 67000000'),/country code \+371\./);
+ assert.equal(base('Radios operating in the 11 GHz band, based in part on open standards. Order 12345.'),'');
+ assert.equal(base('12 Main Street, Plano, TX 75074','https://county.example.gov/bid'),'');assert.equal(base('12 Main Street, Plano, TX 75074','https://dealer.example/list.pdf'),'');
+});
+test('the report keeps a decision apart from the purchase it pays for, and a partner in its own country',()=>{
+ assert.match(P.REPORT_SYSTEM,/request for reimbursement are different decisions/);assert.match(P.REPORT_SYSTEM,/based elsewhere counts for that country only when a source says/);
+ assert.match(P.EXTRACT_SYSTEM,/exactly what was voted on or approved/);assert.match(P.REVIEW_SYSTEM,/country it is based in or sells to/);
+});

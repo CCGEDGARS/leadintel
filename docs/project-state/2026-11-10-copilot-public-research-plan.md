@@ -55,3 +55,12 @@ The second live exam scored 6 of 10. Measured cause: the show's exhibitor list w
 - Limits are now 44 searches, 60 reads and 48 sources. The $5 checkpoint is unchanged.
 
 Limits: a list is recognised only when it prints at least five companies with a website of their own. Lists built by script or behind a login still give ordinary page notes. There is no open nationwide register of US state and local tenders, so a buyer that prints nothing findable stays unknown.
+
+## Where a partner is based, and what a board decided (25 December 2026)
+
+The third SAF Tehnika run scored 9 of 10 and made two mistakes.
+
+- A British distributor was listed as a US partner. The page prints its registered office, "operating across the UK and Ireland" and a +44 number, but a page note keeps only passages that answer a question, so the review and the report never saw them. `printedBase` now copies up to three such passages and the phone country codes from the page itself and puts them first in the note. Public papers and PDF files are left out, because they name many addresses. The report lists a partner under a country only when a source says that it sells there.
+- A board's approval of a reimbursement request was written up as the date of the purchase. The note held both facts; the report format had no place for a decision that is not a purchase. The report now says what was decided in the paper's own words.
+
+The first fix is tested with code on the exam's own pages. The second is an instruction to the model and has not been measured, because no further paid run was approved.

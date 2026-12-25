@@ -14,7 +14,7 @@ import {usageCostUsd,groundedAttemptUsd} from './company-list-spend.js';
 import {referenceResearchRequested,resolveReferenceResearchScope,researchDeclined} from './copilot-research-scope.js';
 import '../../customer/discovery-engine.js';
 const D=globalThis.LeadIntelDiscovery;
-export const COPILOT_RESEARCH_VERSION='public-research-20261225-v4';
+export const COPILOT_RESEARCH_VERSION='public-research-20261225-v5';
 // The job stops at a spend checkpoint, not a wall clock: slow providers no longer cut research
 // short. windowMs is only a zombie guard for an abandoned job. budgetUsd mirrors the Step 4
 // company-list $5 AI checkpoint; every resume approves another increment.
@@ -242,7 +242,7 @@ export async function runCopilotResearchJobs(env,{jobId,now=Date.now(),windowMs=
       if(state.plan&&await exhibitorList(actual,fullText,p,task.part)){for(const trace of raw.researchTrace||[])record(trace);task.status='complete';delete task.error;return;}
       // The planner guessed the company's website: a page that never names the company is somebody else's.
       if(state.plan&&state.target.companyName&&task.value==='https://'+state.target.companyDomain+'/'&&!(input.urls||[]).includes(task.value)&&!S.namesCompany(fullText+' '+(p.title||p.metadata?.title||''),state.target.companyName)){state.target.companyDomain='';record({operation:'read_public_page',provider:'public_extraction',status:'not_this_company',url:actual});task.status='complete';delete task.error;return;}
-      const planned=state.plan&&rawText.trim().length>=40?await planNotes(p,rawText,actual,task.part):'';if(planned===null){record({operation:'read_public_page',provider:'public_extraction',status:'no_evidence',url:actual});task.status='complete';delete task.error;return;}const text=sourceText(state.plan?planned:state.target.personName?D.buyerEvidenceExcerpt({markdown:rawText},[{name:state.target.personName}],7000):rawText);if(text.length<40)throw Object.assign(Error('Source did not return readable evidence'),{code:'PUBLIC_SOURCE_UNREADABLE'});
+      const planned=state.plan&&rawText.trim().length>=40?await planNotes(p,rawText,actual,task.part):'';if(planned===null){record({operation:'read_public_page',provider:'public_extraction',status:'no_evidence',url:actual});task.status='complete';delete task.error;return;}const base=planned?S.printedBase(actual,rawText):'',text=sourceText(state.plan?(base?base+'\n':'')+planned:state.target.personName?D.buyerEvidenceExcerpt({markdown:rawText},[{name:state.target.personName}],7000):rawText);if(text.length<40)throw Object.assign(Error('Source did not return readable evidence'),{code:'PUBLIC_SOURCE_UNREADABLE'});
       const source={...p,url:actual,description:text,evidenceKind:'page_extract',accessed_at:p.accessed_at||new Date().toISOString()};acceptSource(state,source);if(!state.plan)discoveredLinks(state,source);
       for(const trace of raw.researchTrace||[])record(trace);record({operation:'read_public_page',provider:'public_extraction',status:'succeeded',url:actual});
       const t=state.target;if(!input.scope&&!state.plan&&t.companyDomain===new URL(actual).hostname.replace(/^www\./,'')&&t.companyName&&text.toLowerCase().includes(t.companyName.toLowerCase()))addTask(state,'apollo',t.companyDomain);
