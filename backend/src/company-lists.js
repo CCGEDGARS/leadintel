@@ -17,6 +17,7 @@ import {upsertCrmCompany} from './crm.js';
 import {namedCompanyExclusion} from './company-list-named-exclusions.js';
 import {marketSizeEstimate} from './market-size.js';
 import {scoutPublisher} from './scout-primary.js';
+import {isSizeListSearch} from './list-size-searches.js';
 import {searchForm} from './search-places.js';
 import {strategyMarketsLeftOut} from './list-country.js';
 import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,gradedAgain,retryCandidates,restingRefusals,unmetDomains,keptDomains,keptRegisters,recordMarketMap} from './company-market-map.js';
@@ -25,6 +26,7 @@ import {lookupCompanyFacts} from './company-registry.js';
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {governmentSources} from './government-sources.js';
 import {buyingNow} from './company-buying-events.js';
+import {freshData} from './company-fresh-data.js';
 const M=globalThis.LeadIntelCompanyLists;
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v),parse=(v,f={})=>{try{return JSON.parse(v);}catch{return f;}};
 // Searches a list runs beside its leftovers (reuse.topUp below).
@@ -144,7 +146,7 @@ export async function priorListKnowledge(env,workspaceId,criteria){
  const rows=await sql(env,'SELECT input_json,state_json FROM company_lists WHERE workspace_id=? ORDER BY updated_at DESC LIMIT 20',workspaceId).all();
  const candidates=[],snapshotSeeds=[],seen=new Set(),exhausted=new Set(),known=new Set(),searches=new Map(),asked=new Map(),lastYield=new Map();
  // Searches the application writes itself; the planner learns nothing from them.
- const planned=query=>/^largest .+ companies in .+ list by number of employees$/i.test(query)||/^"[^"]+"/.test(query);
+ const planned=query=>isSizeListSearch(query)||/^"[^"]+"/.test(query);
  const profileIds=list=>new Set((list.profiles||[]).map(p=>p?.id).filter(Boolean)),wanted=profileIds(criteria);
  for(const r of rows.results||[]){
   let prior,st;try{prior=parse(r.input_json);st=parse(r.state_json);}catch{continue;}
@@ -345,7 +347,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    if(u.searchParams.has('contract_winners')){
     if(user.role!=='owner')throw fail('Only the workspace owner can check this source.',403);
     const found=await contractWinnerSites({markets:[clean(u.searchParams.get('contract_winners'),90)],target:{industries:clean(u.searchParams.get('industries'),300).split(',').filter(code=>/^\d{2}$/.test(code))}});
-    return respond({contractWinners:{status:found.status,found:found.sites.length,unseen:await newWinners(env,workspaceId,found.sites)}});
+    return respond({contractWinners:{status:found.status,...(found.problem?{problem:found.problem}:{}),found:found.sites.length,unseen:await newWinners(env,workspaceId,found.sites)}});
    }
    if(u.searchParams.has('search_snapshot')){const fingerprint=u.searchParams.get('search_snapshot');if(!/^[a-f0-9]{64}$/.test(fingerprint))throw fail('Invalid saved-list reference.',400);return respond({list:await readCompanyList(env,workspaceId,'search_'+await sha256(workspaceId+'\0'+fingerprint))});}
    // Which kept companies have a dated buying event, freshest first. Free: saved signals and public contract awards.
@@ -353,6 +355,8 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
     const ids=u.searchParams.getAll('signal').slice(0,20),active=(M.options((await getCustomerState(env,workspaceId)).payload?.main||{}).signals||[]),chosen=ids.length?active.filter(s=>ids.includes(String(s.id))):active;
     return respond({buyingNow:await buyingNow(env,workspaceId,clean(u.searchParams.get('buying_now'),90),{minimumScore:u.searchParams.get('minimum_score')||80,signals:chosen,...(env.COMPANY_LIST_TEST_SERVICES?.awards?{fetch:env.COMPANY_LIST_TEST_SERVICES.awards}:{})})});
    }
+   // What the free re-checks of saved companies and people found: closed, changed, no longer on the page.
+   if(u.searchParams.has('fresh_data'))return respond({freshData:await freshData(env,workspaceId,clean(u.searchParams.get('fresh_data'),90))});
    if(u.searchParams.has('market_map'))return respond(u.searchParams.has('page')?{marketMapPage:await marketMapPage(env,workspaceId,clean(u.searchParams.get('market_map'),90),{minimumScore:u.searchParams.get('minimum_score')||80,offset:u.searchParams.get('page'),profiles:clean(u.searchParams.get('profiles'),400),signals:u.searchParams.getAll('signal').slice(0,20)})}
     :{marketMap:await marketMapSummary(env,workspaceId,clean(u.searchParams.get('market_map'),90))});
    if(u.searchParams.has('id'))return respond({list:await readCompanyList(env,workspaceId,u.searchParams.get('id'))});
