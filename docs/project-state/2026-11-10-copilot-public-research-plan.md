@@ -42,3 +42,16 @@ Deep research scored 7 of 10 benchmark facts for $0.41 (plus $0.11 for the quick
 
 - The planner now adds a part for existing distributors, resellers and partners when the request is about where to sell, exhibit or find partners or buyers.
 - The figure check joins thousands on one line only, and accepts "$245.4M" for a source that prints "$245,423,481.58".
+
+## 25 December 2026: whole exhibitor lists and US public buyers (owner-approved)
+
+The second live exam scored 6 of 10. Measured cause: the show's exhibitor list was opened three times, but a page note holds at most 14 passages, so about 10 of 185 exhibitors reached the answer. US buyers came from general searches and differed on every run. Code: `backend/src/copilot-research-sources.js`.
+
+- An exhibitor list page is parsed whole with the reader the event campaigns use (`printedExhibitors`), up to 300,000 characters. A list longer than the ordinary 60,000 characters is read once more, directly and free. Every company is saved with its booth in one source of at most 14,000 characters.
+- The AI then sorts the list: up to 30 companies that matter get their full entry, and up to 6 that sell several makers' products are searched together with the subject company. Code matches the list against the other sources, so an existing partner on the list is named.
+- When the request asks for public buyers in the US, the planner gives the words buyers use for the product. Fixed searches cover each kind of public paper: request for proposals, capital plan, board decision, bid. The buyer's own site is read before portals.
+- A budget or tender PDF is read up to 150 pages and 300,000 characters. Before, more than 40 pages was an error and the paid reader gave the first ten pages. The source title says how many pages were read. The model gets the stretches that share most words with the question; copied passages are checked against the whole document.
+- A website the planner guessed that never names the company is not used as evidence.
+- Limits are now 44 searches, 60 reads and 48 sources. The $5 checkpoint is unchanged.
+
+Limits: a list is recognised only when it prints at least five companies with a website of their own. Lists built by script or behind a login still give ordinary page notes. There is no open nationwide register of US state and local tenders, so a buyer that prints nothing findable stays unknown.
