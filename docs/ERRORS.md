@@ -539,6 +539,12 @@ The strength now travels with the signal and is used in all of these. A kind of 
 
 Rule: a setting the customer can change needs a test that changes it and sees the result change, in every place that uses it.
 
+## 2026-12-25 · The paid e-mail window offered Firecrawl before Apollo
+
+The owner's order for a clicked paid e-mail is Apollo, then Treg only if Apollo finds nothing. The lookup itself followed it. The window in front of it, added when Firecrawl became a third choice, had Firecrawl on its main button and "Apollo, then Treg" on the second one. The main button now starts Apollo, then Treg, and Firecrawl is the other choice.
+
+Rule: when a choice is added in front of an approved order, the main button keeps the approved order.
+
 ## 2026-12-25 · A buyer search paid to look for numbers the company's staff page already prints
 
 The first search at a company never searched before kept ten people. The staff page prints a mobile number for all ten; the search accepted none, and it looked for each on the web. The page prints them as "**Mobil** 51 17 .. ..", and the reader knew a handful of other forms. The addresses stand at the firm's second domain (site .dk, mail .as), so they were not accepted as work e-mails, which started the same searches again.
