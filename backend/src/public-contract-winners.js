@@ -62,7 +62,7 @@ export function winnerSites(notices,{alpha3,trades}){
 // to three of three pages asked at the same moment, a different number each time (24 Dec 2026). So the pages are asked
 // one after the other, and one refused for the moment (429 or a server fault) is asked again after the wait TED
 // names. Any other refusal is final.
-async function tedPage(body,{fetch,url,signal,pause}){
+export async function tedPage(body,{fetch,url,signal,pause}){
  for(let attempt=1;;attempt++){
   const response=await fetch(url,{method:'POST',signal,headers:{'Content-Type':'application/json',Accept:'application/json','User-Agent':'LeadIntel market research'},body:JSON.stringify(body)});
   if(response.ok){const payload=await response.json();if(!Array.isArray(payload?.notices))throw new Error('unexpected answer');return payload;}

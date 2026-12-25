@@ -86,6 +86,14 @@ test('a task that keeps starting but never finishes is not reported healthy',()=
   assert.equal(evaluateProductionWatch({scheduler:never},{now}).tasks.outreach_delivery.state,'not_finishing');
 });
 
+// 25 Dec 2026, 00:01: three new hourly tasks were reported as hanging seconds after their very first start; all finished.
+test('a task that started for the first time moments ago is not reported as hanging; one that never finished for hours is',()=>{
+  const first=minutes=>healthy().map(row=>row.task==='company_own_pages'?{...row,first_seen:at(minutes),last_seen:at(1),last_finished:null,last_ok:null,finished_3h:0}:row);
+  const fresh=evaluateProductionWatch({scheduler:first(1)},{now});
+  assert.equal(fresh.tasks.company_own_pages.state,'first_run');assert.equal(fresh.status,'ok');
+  assert.equal(evaluateProductionWatch({scheduler:first(200)},{now}).tasks.company_own_pages.state,'not_finishing');
+});
+
 test('a task with no receipts while others run is reported, so the alert cannot close on it',()=>{
   const rows=healthy().filter(row=>row.task!=='source_health');
   const result=evaluateProductionWatch({scheduler:rows},{now});
