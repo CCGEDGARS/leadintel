@@ -22,6 +22,7 @@ import {isSizeListSearch} from './list-size-searches.js';
 import {searchForm} from './search-places.js';
 import {strategyMarketsLeftOut} from './list-country.js';
 import {marketMapSummary,marketMapPage,recheckMarketMap,backfillMarketMap,gradedAgain,retryCandidates,restingRefusals,metDomains,unreadSites,offerSites,OFFERED,keptDomains,keptRegisters,recordMarketMap} from './company-market-map.js';
+import {apolloCompanySites} from './apollo-companies.js';
 import {contractWinnerSites,winnersInOrder,CONTRACT_WINNERS} from './public-contract-winners.js';
 import {sortedByKind,byKind,siteScores} from './company-site-kinds.js';
 import {lookupCompanyFacts} from './company-registry.js';
@@ -383,6 +384,13 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
     const last=await sql(env,'SELECT input_json FROM company_lists WHERE workspace_id=? ORDER BY updated_at DESC LIMIT 1',workspaceId).first();
     const {sites,trades}=await newWinners(env,workspaceId,found,last?parse(last.input_json):{});
     return respond({contractWinners:{status:found.status,...(found.problem?{problem:found.problem}:{}),found:found.sites.length,unseen:sites,...(trades?{trades}:{})}});
+   }
+   // What the customer's own Apollo account names without credits, read-only: the first page of up to five industries.
+   if(u.searchParams.has('apollo_companies')){
+    if(user.role!=='owner')throw fail('Only the workspace owner can check this source.',403);
+    const market=clean(u.searchParams.get('apollo_companies'),90),found=await apolloCompanySites(env,workspaceId,{markets:[market],target:{industries:clean(u.searchParams.get('industries'),300).split(',').filter(code=>/^\d{2}$/.test(code))}});
+    const own=found.sites.filter(d=>scoutPublisher('https://'+d+'/')),met=await metDomains(env,workspaceId,own,{markets:[market]});
+    return respond({apolloCompanies:{status:found.status,...(found.problem?{problem:found.problem}:{}),found:own.length,unseen:own.filter(d=>!met.has(d))}});
    }
    if(u.searchParams.has('search_snapshot')){const fingerprint=u.searchParams.get('search_snapshot');if(!/^[a-f0-9]{64}$/.test(fingerprint))throw fail('Invalid saved-list reference.',400);return respond({list:await readCompanyList(env,workspaceId,'search_'+await sha256(workspaceId+'\0'+fingerprint))});}
    // Which kept companies have a dated buying event, freshest first. Free: saved signals and public contract awards.
