@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const Journey=require('../journey-progress.js');
 const source=fs.readFileSync(require('node:path').join(__dirname,'../process-map.js'),'utf8');
 const availabilityFunction=source.slice(source.indexOf('function stageAvailability(){'),source.indexOf('function currentProcessStep(){'));
-function availability(main,previous=false){const context={readProcessState:()=>main,contextReady:()=>true,window:{LeadIntelWorkspaceIsolation:{hasPreviousDiscovery:()=>previous}},localStorage:{},hasPipelineOpportunity:()=>false,hasOutreachContent:()=>false};vm.createContext(context);return vm.runInContext(availabilityFunction+'stageAvailability()',context);}
+function availability(main,previous=false){const context={readProcessState:()=>main,contextReady:()=>true,window:{LeadIntelWorkspaceIsolation:{hasPreviousDiscovery:()=>previous}},localStorage:{},savedSections:{},hasPipelineOpportunity:()=>false,hasOutreachContent:()=>false};vm.createContext(context);return vm.runInContext(availabilityFunction+'stageAvailability()',context);}
 test('saved target research remains reachable before profile approval',()=>{
   const result=availability({profile:{},approved:false,targetCompanies:[{companyName:'Sandvik'}]});
   assert.equal(result[4],true);assert.equal(result[5],true);assert.equal(result[6],false);assert.equal(result[7],true);

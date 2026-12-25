@@ -31,3 +31,14 @@ test('a source change during presentation invalidates the editor scope before th
 test('background refresh retains the writing-style button and keyboard focus',()=>{
  const h=fixture();try{const before=h.w.document.querySelector('[data-writing-style="curiosity"]');before.focus();h.w.renderMessagePanel();assert.equal(h.w.document.querySelector('[data-writing-style="curiosity"]'),before,'refresh must not replace the button under a pointer or keyboard focus');assert.equal(h.w.document.activeElement,before);}finally{h.w.close();}
 });
+test('starting Messages and its page check parse the unchanged workspace once each',()=>{
+ const source=require('node:fs').readFileSync(require.resolve('../outreach-ui.js'),'utf8');
+ assert.match(source,/function initOutreach\(\)\{withMessageReadSnapshot\(startOutreach\);\}/);
+ const h=mounted({selected:'professional',runtimeSetup:'window.LeadIntelPageQuality={check:(id,label,passed)=>({id,passed:passed===true}),refresh(){}};window.checkMessagePage=()=>withMessageReadSnapshot(messageQualityContext);window.checkAlone=messageQualityContext;'}),raw=h.w.localStorage.getItem(MAIN),parse=h.w.JSON.parse;let reads=0;
+ try{
+  h.w.JSON.parse=function(value,...args){if(value===raw)reads++;return parse.call(this,value,...args);};
+  const alone=h.w.checkAlone(),before=reads;reads=0;const shared=h.w.checkMessagePage();
+  assert.equal(reads,1);assert.ok(before>1,'the check asks more than once on its own');
+  assert.equal(JSON.stringify(shared),JSON.stringify(alone),'sharing the reading does not change the answer');
+ }finally{h.w.JSON.parse=parse;h.w.close();}
+});

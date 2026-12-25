@@ -1609,7 +1609,10 @@ async function translateMessageLanguage(language){
   session.preview=globalThis.LeadIntelTranslationPreview.create(readDraftEdits(),language,finalDraft,metadata,{workspaceId:workspace});session.previewCurrent=current;messageTranslationError='Translation ready. Apply to edit, or Cancel to keep your current script.';renderMessageWorkspace();
  }catch(error){if(current())messageTranslationError='Original unchanged. '+(error.name==='AbortError'?'Translation timed out; retry.':error.message);}finally{clearTimeout(timeout);if(owner===messageTranslationOwner){messageTranslationBusy=false;messageTranslationController=null;if(workspace===crmBridge()?.workspace?.id)renderMessageWorkspace();}}
 }
-function initOutreach(){injectOutreachUI();installMessageStudio();window.LeadIntelPageQuality?.register('messages',{read:messageQualityContext,prepare:prepareMessagePageQuality});bindOutreach();renderAll();if(mainState().step===6)showOutreachStep();preloadDelivery();}
+// Building the page asks the Profile and Strategy several dozen questions. They share one parsed copy, checked against
+// the saved text at every read (live 25 Dec 2026: 3.1 s stall while this module starts).
+function initOutreach(){withMessageReadSnapshot(startOutreach);}
+function startOutreach(){injectOutreachUI();installMessageStudio();window.LeadIntelPageQuality?.register('messages',{read:()=>withMessageReadSnapshot(messageQualityContext),prepare:prepareMessagePageQuality});bindOutreach();renderAll();if(mainState().step===6)showOutreachStep();preloadDelivery();}
 initOutreach();
 import './content-variants.js?v=20260929-public-first-email-v1&app-dialogs=20261017-v1';
 

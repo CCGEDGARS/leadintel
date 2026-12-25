@@ -3574,6 +3574,12 @@
     const people=(candidate.people||[]).slice(0,10),report=safeBuyerResearchAccountability(candidate.publicResearch?.accountability),now=Date.parse(options.now||new Date().toISOString());
     const fresh=stamp=>{const age=now-Date.parse(stamp||'');return age>=0&&age<30*86400000;};
     const researchPassed=buyerResearchCoveragePassed(candidate,options);
+    // The page check and the progress map only ask whether a company passes, for every selected company on each redraw.
+    // Every requirement below must pass, so a company that misses a cheap one is not ranked and priced in full.
+    if(options.passOnly===true){
+      const review=safeBuyerAiReview(candidate.publicResearch?.aiReview);
+      if(!researchPassed||review?.status!=='complete'||review.findings?.length||review.conflicts?.length||candidate.publicResearch?.conflicts?.length||!fresh(review.checkedAt)||!officialContactCoveragePassed(candidate,options))return {version:BUYER_QUALITY_VERSION,passed:false,partial:true};
+    }
     const contactOptions=options.contactOptions||options;
     const email=typeof contactOptions.confirmedEmail==='function'?contactOptions.confirmedEmail:person=>acceptedOfficialBuyerEmail(candidate,person,{now})||listedBuyerEmailSource(candidate,person)?.email;
     const contact=person=>Object.values(confirmedBuyerContactData(candidate,person,{...contactOptions,confirmedEmail:email,now})).some(Boolean);

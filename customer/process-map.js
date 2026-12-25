@@ -53,7 +53,22 @@ const DELIVERY_STORAGE_KEY="leadintel_customer_v2_delivery";
 const processMap=document.getElementById("commercial-process-map");
 let expandedSidebarStage=0;
 
-function readProcessState(){try{return JSON.parse(localStorage.getItem(PROCESS_STORAGE_KEY)||"{}");}catch{return {};}}
+// One redraw asks the saved sections about ten questions, and each one parsed its section again: the 6 MB Companies
+// section four times (live 25 Dec 2026: 7 redraws, 2.3 s while a page loads). Within one redraw a section is parsed
+// once. Its text is still read from storage for every question, so a write in between is always seen. Readers only.
+let sharedReadings=null;
+function withSharedReadings(callback){
+  if(sharedReadings)return callback();
+  sharedReadings=new Map();try{return callback();}finally{sharedReadings=null;}
+}
+function readSaved(key){
+  const raw=localStorage.getItem(key)||"{}",known=sharedReadings?.get(key);
+  if(known?.raw===raw)return known.value;
+  const value=JSON.parse(raw);sharedReadings?.set(key,{raw,value});return value;
+}
+// LeadIntelWorkspaceIsolation reads through a storage object and accepts sections that are already parsed.
+const savedSections={getItem:key=>{try{return readSaved(key);}catch{return null;}}};
+function readProcessState(){try{return readSaved(PROCESS_STORAGE_KEY);}catch{return {};}}
 function ensureReferenceCustomerTool(){
   const step=document.getElementById("step-2");if(!step)return;const existing=step.querySelector("[data-reference-intelligence-card]"),home=document.getElementById("campaign-planning-host");if(existing){const next=document.getElementById("website-scanning-card")||home;if(next&&next.parentNode===step&&existing.nextElementSibling!==next)next.before(existing);return;}
   const actions=step.querySelector(".step-actions");if(!actions)return;
@@ -80,7 +95,7 @@ function contextReady(){
 }
 function readStageJson(key){
   try{
-    const value=JSON.parse(localStorage.getItem(key)||"{}");
+    const value=readSaved(key);
     return value&&typeof value==="object"&&!Array.isArray(value)?value:{};
   }catch{return {};}
 }
@@ -102,10 +117,10 @@ function stageAvailability(){
   const profile=Boolean(current.profile);
   const approved=Boolean(current.approved);
   const strategy=Boolean(current.market?.strategyApproved);
-  const previousDiscovery=Boolean(window.LeadIntelWorkspaceIsolation?.hasPreviousDiscovery?.(localStorage,current));
+  const previousDiscovery=Boolean(window.LeadIntelWorkspaceIsolation?.hasPreviousDiscovery?.(savedSections,current));
   const savedTargets=Array.isArray(current.targetCompanies)&&current.targetCompanies.length>0;
   const pipeline=hasPipelineOpportunity();
-  const handoff=Boolean(window.LeadIntelWorkspaceIsolation?.hasSavedMessageHandoff?.(localStorage,current,window.LeadIntelServerBridge?.workspace?.id));
+  const handoff=Boolean(window.LeadIntelWorkspaceIsolation?.hasSavedMessageHandoff?.(savedSections,current,window.LeadIntelServerBridge?.workspace?.id));
   return {
     1:true,
     2:ready,
@@ -120,7 +135,7 @@ function currentProcessStep(){
   const visible=Number(document.querySelector('.step-view.active')?.dataset.step);
   if(visible>=1&&visible<=7)return visible;
   const state=readProcessState();
-  return window.LeadIntelWorkspaceIsolation?.safeStep?.(localStorage,state,state.step)||Number(state.step)||1;
+  return window.LeadIntelWorkspaceIsolation?.safeStep?.(savedSections,state,state.step)||Number(state.step)||1;
 }
 // Journey and sidebar redraw frequently. Reuse the integrity assessment only
 // while the exact saved workspace data and its assessment function still match.
@@ -129,10 +144,10 @@ function readJourneyState(){
   let raw;try{raw=localStorage.getItem(PROCESS_STORAGE_KEY)||"{}";}catch{raw="{}";}
   const assessStrategy=window.LeadIntelStrategyIntegrity?.status,checkSignals=window.LeadIntelCompanyBrain?.unrelatedSignals;
   if(!journeyStrategySnapshot||raw!==journeyStrategySnapshot.raw||assessStrategy!==journeyStrategySnapshot.assessStrategy||checkSignals!==journeyStrategySnapshot.checkSignals){
-    let main;try{main=JSON.parse(raw)||{};}catch{main={};}
+    let main;try{main=readSaved(PROCESS_STORAGE_KEY)||{};}catch{main={};}
     journeyStrategySnapshot={raw,main,assessStrategy,checkSignals,strategyStatus:assessStrategy?.(main)};
   }
-  const discovery=readStageJson(DISCOVERY_STORAGE_KEY),assess=window.LeadIntelDiscoveryUI?.assessCompany;
+  const discovery={...readStageJson(DISCOVERY_STORAGE_KEY)},assess=window.LeadIntelDiscoveryUI?.assessCompany;
   discovery.candidates=typeof assess==='function'?(discovery.candidates||[]).map(candidate=>({...candidate,qualification:assess(candidate,{researchedAt:discovery.lastRunAt})})):[];
   return {
     companyOutcome:window.LeadIntelDiscoveryUI?.getCompanyOutcome?.(),main:journeyStrategySnapshot.main,strategyStatus:journeyStrategySnapshot.strategyStatus,discovery,discoveryMeta:window.LeadIntelDiscoveryUI?.loadMeta?.()||readStageJson(`${DISCOVERY_STORAGE_KEY}_meta`),outreach:readStageJson(OUTREACH_STORAGE_KEY),delivery:readStageJson(DELIVERY_STORAGE_KEY)
@@ -155,7 +170,7 @@ function journeyModel(availability,current){
   let buyerReport;
   const buyerQualityPassed=typeof quality==='function'&&rows.some(candidate=>{
     if(!candidate?.people?.length||candidate.peopleStatus==='loading'||candidate.publicContactStatus==='loading'||['queued','running'].includes(candidate.buyerResearchJob?.status))return false;
-    const report=quality(candidate);
+    const report=quality(candidate,{passOnly:candidate!==buyerCandidate});
     if(candidate===buyerCandidate)buyerReport=report;
     return report?.passed===true;
   });
@@ -258,8 +273,8 @@ function processToast(message){
   toast.textContent=message;toast.classList.add("show");
   clearTimeout(processToast.timer);processToast.timer=setTimeout(()=>toast.classList.remove("show"),2600);
 }
-function syncProcessMap(){
-  if(!processMap)return;
+function syncProcessMap(){if(processMap)withSharedReadings(drawProcessMap);}
+function drawProcessMap(){
   const availability=stageAvailability();const current=currentProcessStep();
   const model=journeyModel(availability,current);
   const currentStage=model.find(stage=>stage.active)||model[0];
@@ -403,7 +418,7 @@ if(processMap){
   window.addEventListener('resize',scheduleProcessMap);
   window.addEventListener("storage",event=>{if([PROCESS_STORAGE_KEY,DISCOVERY_STORAGE_KEY,DISCOVERY_STORAGE_KEY+'_meta',OUTREACH_STORAGE_KEY,DELIVERY_STORAGE_KEY].includes(event.key))scheduleProcessMap();});
   syncContextArchitecture();syncProcessMap();
-  window.LeadIntelJourney={refresh:syncProcessMap,open:openProcessStep,openWorkflowStage:openProcessStep,reviewMiniStep,getModel:()=>journeyModel(stageAvailability(),currentProcessStep())};
+  window.LeadIntelJourney={refresh:syncProcessMap,open:openProcessStep,openWorkflowStage:openProcessStep,reviewMiniStep,getModel:()=>withSharedReadings(()=>journeyModel(stageAvailability(),currentProcessStep()))};
 }
 }
 if(window.LeadIntelAccountCache)window.LeadIntelAccountCache.afterVerification(initializeVerifiedProcessMap);else initializeVerifiedProcessMap();

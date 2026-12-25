@@ -239,3 +239,30 @@ test('a stale edit cannot replace another workspace or an overlapping manual edi
  assert.throws(()=>first.ctx.saveDiscovery(),{code:'DISCOVERY_EDIT_CONFLICT'});
  assert.equal(first.store.get(key),stored);
 });
+// Live 24 Dec 2026: one page load settled the 6 MB section three times (one load, two CRM repairs), ~0.9 s each, and
+// parsed the 2.6 MB Profile and Strategy once per company while doing it.
+test('settling the section again works only on the companies that changed, with the same result',()=>{
+ const page=pageHarness();let reads=0,merges=0;
+ page.ctx.mainState=()=>{reads++;return {profile:{decisionMakers:'CEO'}};};
+ page.ctx.LeadIntelDiscovery={...D,mergeBuyerPool:(...args)=>{merges++;return D.mergeBuyerPool(...args);}};
+ const company=n=>({...arnborgShape(),company:`Example ${n} A/S`,domain:`example${n}.dk`,website:`https://example${n}.dk/`});
+ const section={selectedProspects:[1,2,3,4].map(company),candidates:[],potentialMatches:[],pipeline:[]};
+ const settle=value=>JSON.parse(JSON.stringify(page.ctx.canonicalDiscovery(structuredClone(value))));
+ const clockless=value=>JSON.stringify(value).replace(/"assessedAt":"[^"]*"/g,'');
+ const first=settle(section);assert.equal(merges,4);assert.equal(reads,1,'Profile and Strategy are read once for the section');
+ const again=settle(section);assert.equal(merges,4,'an unchanged section reuses every company');assert.deepEqual(again,first);
+ // A reused company is a copy: changing the result never changes the next reading.
+ const live=page.ctx.canonicalDiscovery(structuredClone(section));live.selectedProspects[0].people.length=0;live.selectedProspects[0].buyerRoles='x';
+ assert.deepEqual(settle(section),first);
+ const edited=structuredClone(section);edited.selectedProspects[2].people[3].kept=true;
+ merges=0;const next=settle(edited);assert.equal(merges,1,'only the edited company is settled again');
+ const fresh=pageHarness();
+ assert.equal(clockless(next),clockless(fresh.ctx.canonicalDiscovery(structuredClone(edited))),'reuse gives what a full reading gives');
+ assert.ok(next.selectedProspects[2].people.some(person=>person.kept));
+ // Other buyer roles in the Strategy settle every company again.
+ page.ctx.mainState=()=>({profile:{decisionMakers:'Production Manager'},market:{}});merges=0;
+ const rolesNow=structuredClone(edited);for(const row of rolesNow.selectedProspects)delete row.buyerRoles;
+ const other=settle(rolesNow);assert.equal(merges,4);assert.equal(other.selectedProspects[0].buyerRoles,'Production Manager');
+ // A company that left the list is forgotten.
+ settle({...section,selectedProspects:[company(1)]});assert.deepEqual([...page.ctx.canonicalDiscovery.companies.keys()],['example1.dk']);
+});

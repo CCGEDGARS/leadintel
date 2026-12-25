@@ -121,8 +121,15 @@
   }
   return false;
  }
+ // Asked about 25 times in a page load for the same Strategy, by the approval check of every saved message and page.
+ // The digest depends on the scope alone, so it is remembered by the scope's full text.
+ const scopeSignatures=recent(4);
+ function scopeSignature(scope){
+  const key=JSON.stringify(scope);
+  return (scopeSignatures.find(row=>row.key===key)||scopeSignatures.add({key,value:scopeDigest(normalizedScope(scope))})).value;
+ }
  function signature(state={}){
-  const scope=material(state),current=scopeDigest(normalizedScope(scope)),saved=state.market?.strategyApproval;
+  const scope=material(state),current=scopeSignature(scope),saved=state.market?.strategyApproval;
   // Company scores carry the approved digest. Keep its original identifier
   // across a compatible migration so a reload also preserves checked scores.
   if(saved?.version===1&&saved.signature&&saved.signature!==current&&matchesSavedScope(scope,saved.signature))return saved.signature;
