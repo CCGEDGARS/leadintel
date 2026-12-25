@@ -347,7 +347,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    if(u.searchParams.has('contract_winners')){
     if(user.role!=='owner')throw fail('Only the workspace owner can check this source.',403);
     const found=await contractWinnerSites({markets:[clean(u.searchParams.get('contract_winners'),90)],target:{industries:clean(u.searchParams.get('industries'),300).split(',').filter(code=>/^\d{2}$/.test(code))}});
-    return respond({contractWinners:{status:found.status,found:found.sites.length,unseen:await newWinners(env,workspaceId,found.sites)}});
+    return respond({contractWinners:{status:found.status,...(found.problem?{problem:found.problem}:{}),found:found.sites.length,unseen:await newWinners(env,workspaceId,found.sites)}});
    }
    if(u.searchParams.has('search_snapshot')){const fingerprint=u.searchParams.get('search_snapshot');if(!/^[a-f0-9]{64}$/.test(fingerprint))throw fail('Invalid saved-list reference.',400);return respond({list:await readCompanyList(env,workspaceId,'search_'+await sha256(workspaceId+'\0'+fingerprint))});}
    // Which kept companies have a dated buying event, freshest first. Free: saved signals and public contract awards.
