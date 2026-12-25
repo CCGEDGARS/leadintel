@@ -56,6 +56,30 @@ export function exhibitorMatches(rows,sources){
 export function namesCompany(body,name){const words=flat(name).trim().split(' ').filter(word=>word.length>=2),page=flat(body);return !words.length||page.includes(' '+words[0]+' ')||page.replace(/ /g,'').includes(words.join(''));}
 const hostOf=url=>{try{return new URL(url).hostname.replace(/^www\./,'').toLowerCase();}catch{return '';}};
 
+// ---- Where the company behind a page is based ----
+// A page note keeps only passages that answer a question, so the footer with the address and phone was dropped and a
+// British distributor was written up as a US partner (measured 25 December 2026). Code copies what the page prints.
+const BASED=/\b(?:[Rr]egistered (?:[Oo]ffice|in (?:the )?[A-Z])|[Ii]ncorporated in (?:the )?[A-Z]|[Hh]ead ?[Oo]ffice|[Hh]eadquarter(?:s|ed)\b|[Bb]ased in (?:the )?[A-Z]|(?:[Oo]perating|[Cc]ustomers|[Dd]istribut(?:es|ing|or|ion)[^.\n]{0,60}?) (?:across|throughout|in) (?:the )?[A-Z])/;
+// The last line of an address: a US state with its ZIP code, a Canadian or a British postcode.
+const ADDRESS=/\b(?:(?:A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY]),? \d{5}(?:-\d{4})?|[A-Z]\d[A-Z] \d[A-Z]\d|[A-Z]{1,2}\d[A-Z\d]? \d[A-Z]{2})\b/;
+// Country calling codes: 1 and 7 have one digit, these have two, all others have three.
+const PHONE=/(?<![\d+])\+\s?\(?(1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|\d{3})(?=[\d ().-]{7,})/g;
+export const BASE_HEAD='What this page prints about where a company is based or works (check which company each passage names): ';
+export function printedBase(url,body){
+ if(OFFICIAL.test(hostOf(url))||/\.pdf(?:$|[?#])/i.test(url))return '';   // a public paper names many addresses, none of them a seller's
+ const raw=String(body||''),lines=raw.replace(/!?\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_`#>|\\]+/g,' ').split(/\n+/).map(value=>value.replace(/\s+/g,' ').trim()).filter(Boolean),found=[];
+ // From the end: the footer speaks for the company itself, the text above it also names makers and customers.
+ for(const value of [...lines].reverse()){
+  const at=[value.search(BASED),value.search(ADDRESS)].filter(index=>index>=0);if(!at.length)continue;
+  const hit=Math.min(...at),start=value.lastIndexOf('. ',hit)+1,passage=text(value.slice(hit-start>120?value.indexOf(' ',hit-120):start),240);
+  if(passage.length<25)continue;   // a menu line
+  if(!found.some(other=>other.includes(passage)||passage.includes(other)))found.push(passage);if(found.length===3)break;
+ }
+ const codes=[...new Set([...raw.matchAll(PHONE)].map(match=>'+'+match[1]))].slice(0,4);
+ const parts=[...found.map(value=>`"${value}"`),...(codes.length?['phone numbers with country code '+codes.join(', ')]:[])];
+ return parts.length?BASE_HEAD+parts.join('; ')+'.':'';
+}
+
 // ---- US public buyers ----
 // There is no open nationwide register of state and local tenders. Counties, cities and utilities print the same
 // purchase in up to four papers: the request for proposals, the capital plan, the board's decision and the award.
