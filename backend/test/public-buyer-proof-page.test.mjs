@@ -21,6 +21,10 @@ test('a heading with name and title, and a title standing over a bare name, are 
  assert.deepEqual(people(['## Contacts for the Procurement Manager\nCentral Purchasing\n[purchasing@radio.example.gov](mailto:purchasing@radio.example.gov)']),[]);
  assert.deepEqual(people(['### Communications Director\nRadio Operations\n[noc@radio.example.gov](mailto:noc@radio.example.gov)']),[]);
 });
+test('a department of a public body is no person, a person who works there is',()=>{
+ for(const name of ['Fire Rescue','Motor Vehicle','Legal Affairs','Veterans Affairs','Human Resources','Tourist Development','Finance Divison','Environmental Health',"Recorder's Office",'Public Record Requests','Broadband About DoIT'])assert.equal(D.hasFullBuyerName(name),false,name);
+ for(const name of ['Rose Record','Holly Albany','Jason Health','Captain Matthew Lund'])assert.equal(D.hasFullBuyerName(name),true,name);
+});
 for(const [company,publicBody] of [['Forge County',true],['Forge Industries AB',false]])for(const scout of [false,true,'list'])test(`${company}${scout==='list'?', from a Scout list':scout?', Scout first':''}: the page that proved the fit is ${publicBody?'read first':'left in the usual order'}`,async t=>{
  const f=await buyerJobsFixture(t);if(scout)Object.assign(f.env,{SCOUT_DISCOVERY_MODE:'scout_first',SCOUT_DISCOVERY_WORKSPACE:workspaceId,SCOUT_DISCOVERY_V2:'on'});
  const proof='https://forge.example/programs/radio',candidate={...structuredClone(f.candidate),company,crmId:'crm-1',market:'United States',people:[],evidence:[{url:proof,excerpt:'Statewide radio network',sourceRead:true},{url:'https://news.example/story',sourceRead:true}]};

@@ -2292,6 +2292,9 @@
     // companies, 25 Dec 2026): "We support" over the partner logos, a gravel pit, a campus, a foreign branch. "Vi" is also a
     // first name, so only a verb after it makes it a sentence.
     if(/^(?:(?:we|wir)\s|vi\s+(?:støtter|støtte|stöder|stöttar|er|är|har|kan|tilbyder|tilbyr|erbjuder|bygger|udfører|utför|leverer|levererar|hjælper|hjälper|samarbejder|samarbetar|sponsorerer|sponsrar|søger|söker)(?=\s|$))|(?:^|\s)(?:grusgrav|asfaltfabrik|betonfabrik|kaserne|campus)(?=\s|$)|^(?:om|pressefotos?|pressebilleder)\s|\s(?:danmark|denmark|sverige|sweden|norge|norway|finland|deutschland|germany)$/iu.test(clean(value)))return true;
+    // Departments of American public bodies, saved as people from five of ten sites on 25 Dec 2026 ("Fire Rescue", "Motor
+    // Vehicle", "Legal Affairs", "Recorder's Office", "Broadband About DoIT"). None of these words is a surname.
+    if(/(?:^|\s)(?:affairs|vehicles?|rescue|resources|requests?|records|office|divisi?on|development|environmental|about)(?=\s|:|$)|^(?:public|environmental|behavioral|community)\s+(?:health|safety|works|records?|information)$/iu.test(clean(value)))return true;
     // Section headings of a contact page, saved as buyers on 1 Dec 2026 ("Reach Out", "Project Managers", "Surface
     // Treatment", "Sales and Marketing", "Partnership Manufacturing"): a heading that ends in a role in the plural, or
     // whose every word names a function, is not a person. One such word beside a name stays a name ("Jordan Sales").
