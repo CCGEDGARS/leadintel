@@ -465,6 +465,15 @@
    };
    reason('Why: ',c.why);
    reason((c.signal?.name||'Buying signal')+(c.signal?.date?' ('+c.signal.date+')':'')+': ',c.signal);
+   // Who buys and who leads there, as the company's own page prints it: seen before anyone pays for a buyer search.
+   if(c.managers){
+    const line=el('p','','cl-market-map-why'),day=mapDay(c.managers.readAt),people=(c.managers.people||[]).filter(p=>/^https?:\/\//i.test(p.url||''));
+    line.append(el('b','Named on its own site: '));
+    people.forEach((p,i)=>{const source=el('a',p.name);source.href=p.url;source.target='_blank';source.rel='noopener noreferrer';line.append(document.createTextNode(i?' · ':''),source,document.createTextNode(', '+p.title));});
+    const more=c.managers.more>0?(people.length?'and ':'')+n(c.managers.more,people.length?'more person':'person',people.length?'more people':'people')+(people.length?'':', no manager or purchaser among them'):'';
+    line.append(document.createTextNode((people.length&&more?' · ':'')+more+(day?' (read '+day+')':'')));
+    item.append(line);
+   }
    list.append(item);
   }
   box.replaceChildren(head,list);
