@@ -2,7 +2,8 @@ import {requestFirecrawl} from './firecrawl-request.js';
 import {requestPerplexitySearch,PERPLEXITY_MAX_RESULTS} from './perplexity-request.js';
 import {requireWorkspaceServiceCredential} from './service-integrations.js';
 import {searchWorkspaceWeb} from './ai-routes.js';
-import {profileSearchParts,peopleQueries,peopleRows,PEOPLE_MAX_RESULTS} from './linkedin-people-search.js';
+import {readPublicProfilePeople} from './public-profile-people.js';
+import {profileSearchParts,peopleQueries,peopleRows,namesCompany,PEOPLE_MAX_RESULTS} from './linkedin-people-search.js';
 const LINKEDIN_PROFILE_SEARCH=/\bsite:\s*(?:[a-z]{2,3}\.)?linkedin\.com\b/i;
 // Public research only. This boundary never invokes paid contact reveal APIs.
 // Owner decision, 26 Nov 2026: Perplexity searches, Firecrawl reads pages, the AI engine reasons. A workspace that
@@ -111,7 +112,7 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
    }}));
    return values;
   };
-  // An AI-first owner still sends LinkedIn profile searches to Firecrawl first: its titles carry the role and company.
+  // An AI-first owner still sends LinkedIn profile searches to the people index and Firecrawl (below), not to the AI.
   // websiteLookup: a second try at one named company's own website, asked of Firecrawl's web index only. Live list
   // dfde3f97 (13 Dec 2026): Perplexity answered "NCC DANMARK A/S Denmark" with directory and news pages only, so
   // 28 listed companies (NCC, Elcon, BASE Entreprenør...) were never checked; Firecrawl's first hits for the same
@@ -124,8 +125,14 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
    if(answer?.length)return answer;
    if(answer)groundedEmpty=answer;
   }
-  // LinkedIn profile searches keep Firecrawl first; its titles carry "Name - Role - Company". Perplexity answers them
-  // when Firecrawl cannot (no key, no credits, a refusal) or finds nobody.
+  // LinkedIn profile searches go to Perplexity's people index first. Measured live on 25 Dec 2026, 69 searches at 16
+  // Danish companies: 135 people at the company against 44 from Firecrawl, about 0.5 seconds a search against 3 to 6,
+  // for $0.005. Firecrawl is asked when the index has nobody at the company; its answer is used when it has rows.
+  let indexed;
+  if(profile&&!diversify&&!websiteLookup){
+   indexed=await askPerplexity(profile);
+   if(indexed?.some(row=>namesCompany(row,profile.company)))return indexed;
+  }
   if(!linkedInProfiles&&!websiteLookup){const answer=await askPerplexity();if(answer)return answer;}
   if(!unavailable&&!primaryRows.length){
    if(!connection)try{connection=await credential(env,workspaceId,'firecrawl');}catch{unavailable=true;observe({provider:'firecrawl',operation:'search',status:'skipped',reason:'Workspace Firecrawl credential unavailable'});}
@@ -143,10 +150,9 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
     if(rows.length&&!diversify)return rowsWithSource(rows,'firecrawl');primaryRows=rowsWithSource(rows,'firecrawl');empty=rows.length===0;
    }catch(error){if(error?.code==='CREDIT_LIMIT')throw error;await check();observe({provider:'firecrawl',operation:'search',status:'failed',reason:String(error.message||'Public search unavailable').slice(0,180)});}
   }
-  // Without Firecrawl the profile search goes to Perplexity's people index, whose rows are given the same titles
-  // ("Name - Role at Company"); the web index is asked only when the people index has nobody.
+  // Nobody at the company anywhere: the index's namesakes, or its web index when the people index was empty or not asked.
   if(linkedInProfiles&&!primaryRows.length){
-   const answer=profile&&await askPerplexity(profile)||(primaryRows.length?undefined:await askPerplexity());
+   const answer=indexed||(profile&&diversify?await askPerplexity(profile):undefined)||(primaryRows.length?undefined:await askPerplexity());
    if(answer)return answer;
   }
   await check();
@@ -193,9 +199,9 @@ export async function linkedinProbe(env,workspaceId,{queries,without}={}){
  const results=[],list=(Array.isArray(queries)?queries:[]).map(value=>String(value??'').trim()).filter(profileSearchParts).slice(0,8);
  const refuse=async()=>{throw Error('Not used in this check');};
  for(const query of list){
-  const trace=[],search=createBuyerSourceSearch(env,workspaceId,{purpose:'interactive_research',scrapeResults:false,grounded:refuse,observe:entry=>trace.push(entry),...(without==='firecrawl'?{credential:refuse}:{perplexityCredential:refuse})});
+  const trace=[],search=createBuyerSourceSearch(env,workspaceId,{purpose:'interactive_research',scrapeResults:false,grounded:refuse,observe:entry=>trace.push(entry),...(without==='firecrawl'?{credential:refuse}:without==='perplexity'?{perplexityCredential:refuse}:{})});
   let rows=[],error='';try{rows=await search(query);}catch(cause){error=String(cause.message||'').slice(0,180);}
-  results.push({query,error,trace,rows:rows.map(row=>({url:row.url,title:row.title,description:String(row.description||'').slice(0,300),text:String(row.markdown||'').slice(0,1500),provider:row.searchProvider}))});
+  results.push({query,error,trace,people:readPublicProfilePeople(rows,{company:profileSearchParts(query).company}).people.map(({name,title})=>({name,title})),rows:rows.map(row=>({url:row.url,title:row.title,description:String(row.description||'').slice(0,300),text:String(row.markdown||'').slice(0,1500),provider:row.searchProvider}))});
  }
  return {results};
 }

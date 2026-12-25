@@ -294,6 +294,8 @@ export async function startBuyerJob(env,workspaceId,user,body,trusted=null){
  // Website Find buyers: decision-makers with free contact details only (no dossier, no paid lookups). See
  // docs/project-state/2026-11-30-website-decision-makers.md.
  if(body.decisionMakers===true&&input.fullResearch&&input.scope==='all_buyers')input.decisionMakers=true;
+ // The search as it runs when the Firecrawl plan has no credits (owner's proof run, 25 Dec 2026). See firecrawl-request.js.
+ if(body.withoutFirecrawl===true&&input.fullResearch&&!trusted)input.withoutFirecrawl=true;
  input.emailWaterfallVersion=1;
  input.executionWindowStartedAt=new Date().toISOString();
  input.contactContinuationVersion=1;

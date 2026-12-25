@@ -145,8 +145,8 @@ export async function runCopilotResearchJobs(env,{jobId,now=Date.now(),windowMs=
   const budgetStop=async()=>{const spend=state.spend||{budget_usd:LIMITS.budgetUsd,estimated_usd:0};state.label='Budget checkpoint reached; completed checks are saved';state.answer=`Public research reached its $${spend.budget_usd} AI budget checkpoint (about $${spend.estimated_usd.toFixed(2)} spent). Saved sources are retained; continue to approve another $${LIMITS.budgetUsd}.`;await checkpoint('incomplete');};
   const record=tool=>{state.tools.push({...tool,at:new Date().toISOString()});state.tools=state.tools.slice(-90);};
   // 11 Dec 2026 (Edgars chose "deep jobs AI-first"): like Step 4, the workspace's AI researcher searches first when the
-  // main researcher is an AI; Perplexity and Firecrawl follow only when it finds nothing. LinkedIn profile searches keep
-  // Firecrawl first (buyer-source-search.js). AI searches join the job spend, so the $5 checkpoint still holds.
+  // main researcher is an AI; Perplexity and Firecrawl follow only when it finds nothing. LinkedIn profile searches go
+  // to Perplexity's people index, then Firecrawl (buyer-source-search.js). AI searches join the job spend, so the $5 checkpoint still holds.
   const aiFirst=!services.search&&await workspaceResearchRoles(env,row.workspace_id).then(roles=>Boolean(roles.main&&roles.main!=='perplexity'&&roles.connected.includes(roles.main))).catch(()=>false);
   const search=services.search||createBuyerSourceSearch(env,row.workspace_id,{purpose:'assistant_research',guard,observe:record,signal:controller.signal,afterGrounded:groundedSpendHook(state),preferGrounded:aiFirst});
   try{

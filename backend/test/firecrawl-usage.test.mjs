@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
-import {requestFirecrawl,reportedFirecrawlCredits,FIRECRAWL_RECEIPT_EVENT,firecrawlFileLimits} from '../src/firecrawl-request.js';
+import {requestFirecrawl,withoutFirecrawl,reportedFirecrawlCredits,FIRECRAWL_RECEIPT_EVENT,firecrawlFileLimits} from '../src/firecrawl-request.js';
 import {readFirecrawlUsage,isFirecrawlUsageQuestion,firecrawlUsageAnswer,firecrawlUsageWindow} from '../src/firecrawl-usage.js';
 import {providerCreditIssue} from '../src/provider-credit-health.js';
 import {runCopilotTurn,shouldUseExternalResearch} from '../src/copilot-service.js';
@@ -103,3 +103,11 @@ test('the limit is what actually reaches Firecrawl, and the receipt fingerprint 
   assert.equal(receipts.length,3);assert.equal(new Set(receipts.map(row=>row.fingerprint)).size,3);
 });
 
+
+test('a search run without Firecrawl gets the out-of-credits answer; nothing is sent and the workspace is not marked as out of credits',async t=>{
+  const {env,credential}=fixture(t);let calls=0;const fetchImpl=async()=>{calls++;return result(1);};
+  const refused=await requestFirecrawl(withoutFirecrawl(env),'one','scrape',{credential,payload:{url:'https://example.test/team'},purpose:'buyer_research',fetchImpl});
+  assert.equal(refused.status,402);assert.equal(calls,0);assert.equal(await providerCreditIssue(env,'one','firecrawl'),null);
+  const report=await readFirecrawlUsage(env,'one');assert.equal(report.selected.requests,0);assert.equal(report.selected.reportedCredits,0);
+  assert.equal((await requestFirecrawl(env,'one','scrape',{credential,payload:{url:'https://example.test/team'},fetchImpl})).status,200);assert.equal(calls,1);
+});

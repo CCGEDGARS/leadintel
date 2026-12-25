@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import '../../customer/discovery-engine.js';
 import {createBuyerSourceSearch,linkedinProbe} from '../src/buyer-source-search.js';
 import {profileSearchParts,peopleQueries,peopleRows,profileTitle} from '../src/linkedin-people-search.js';
+import {readPublicProfilePeople,unbroken} from '../src/public-profile-people.js';
 import {requestPerplexitySearch} from '../src/perplexity-request.js';
 
 // All people and companies here are invented. The layouts are those of live answers (22 to 25 Dec 2026).
@@ -49,7 +50,7 @@ test('profiles of the company come first, then namesakes; strangers only when th
  assert.deepEqual(peopleRows([rows[0]],{name:'',company:'Berg-Holm A/S'}).length,1);
 });
 
-test('when Firecrawl has no credits left the people index answers, without an AI search',async()=>{
+test('the people index answers first; Firecrawl and an AI search are not asked',async()=>{
  const sent=[],trace=[];
  const search=createBuyerSourceSearch({},'w',{credential:async()=>({apiKey:'fixture'}),perplexityCredential:async()=>KEY,observe:row=>trace.push(row),grounded:async()=>assert.fail('No AI search expected'),fetchImpl:async(url,init)=>{
   if(String(url).includes('firecrawl')){sent.push('firecrawl');return new Response('{}',{status:402});}
@@ -58,9 +59,9 @@ test('when Firecrawl has no credits left the people index answers, without an AI
  const rows=await search('site:linkedin.com/in/ "Berg-Holm A/S" ("Head of Procurement" OR "Indkøbschef")');
  assert.deepEqual(rows.map(row=>row.title),['Mette Holmgaard - Indkøbschef at Berg-Holm A/S','Jens Ravnkilde - Projektleder at Andetfirma ApS','Karla Tofte - formerly Entrepriseleder at Berg-Holm A/S']);
  assert.equal(rows[0].searchProvider,'perplexity');
- assert.deepEqual(sent,['firecrawl',{query:['Indkøbschef Berg-Holm','Head of Procurement Berg-Holm'],max_results:20,search_type:'people'}]);
+ assert.deepEqual(sent,[{query:['Indkøbschef Berg-Holm','Head of Procurement Berg-Holm'],max_results:20,search_type:'people'}]);
  await search('site:linkedin.com/in/ "Mette Holmgaard" "Berg-Holm A/S"');
- assert.deepEqual(sent.slice(2),[{query:['Mette Holmgaard Berg-Holm'],max_results:20,search_type:'people'}]);
+ assert.deepEqual(sent.slice(1),[{query:['Mette Holmgaard Berg-Holm'],max_results:20,search_type:'people'}]);
 });
 
 test('when the people index has nobody the web index is asked once',async()=>{
@@ -78,4 +79,24 @@ test('only a people search may ask for more than twenty results',async()=>{
 
 test('the owner check runs profile searches only',async()=>{
  assert.deepEqual(await linkedinProbe({},'w',{queries:['"Berg-Holm" direktør','site:linkedin.com/company/ "x"'],without:'firecrawl'}),{results:[]});
+});
+
+test('Firecrawl is asked when the people index knows nobody at the company, and the namesakes stay when it finds nothing',async()=>{
+ for(const found of [true,false]){
+  const sent=[];
+  const search=createBuyerSourceSearch({},'w',{credential:async()=>({apiKey:'fixture'}),perplexityCredential:async()=>KEY,grounded:async()=>assert.fail('No AI search expected'),fetchImpl:async(url,init)=>{
+   if(String(url).includes('firecrawl')){sent.push('firecrawl');return Response.json({success:true,data:{web:found?[{url:'https://dk.linkedin.com/in/ida-fixture',title:'Ida Fixture - CEO - Nordlyng A/S',description:'CEO at Nordlyng A/S'}]:[]}});}
+   sent.push(JSON.parse(init.body).search_type||'web');return Response.json({results:sent.at(-1)==='people'?LIVE:[]});
+  }});
+  const rows=await search('site:linkedin.com/in/ "Nordlyng A/S" ("CEO")');
+  assert.deepEqual(sent.slice(0,2),['people','firecrawl']);
+  assert.equal(rows[0].searchProvider,found?'firecrawl':'perplexity');
+ }
+});
+
+test('a job title broken over two lines after a dot is still read',()=>{
+ assert.equal(unbroken('**Adm.\ndirektør** for driften\n\n**Dansk**'),'**Adm. direktør** for driften\n\n**Dansk**');
+ assert.equal(unbroken('**Ida**\n\n**Bo**'),'**Ida**\n\n**Bo**');
+ const rows=[profile('ida-fixture','**Ida Fixture**','**Adm.','direktør**','### Experience','- **Adm.','direktør**','**Berg-Holm A/S**','March 2019 - Present')].map(row=>({...row,markdown:row.snippet}));
+ assert.deepEqual(readPublicProfilePeople(rows,{company:'Berg-Holm A/S'}).people.map(({name,title})=>[name,title]),[['Ida Fixture','Adm. direktør']]);
 });

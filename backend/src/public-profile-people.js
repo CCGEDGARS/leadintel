@@ -15,6 +15,8 @@ function directoryEntry(row){
   const match=title.match(/^(.{3,80}?)\s+[-–—]\s+(.{2,100})\s+at\s+(.{2,120}?)$/i);
   return match?{name:clean(match[1]),role:clean(match[2]),employer:clean(match[3]),quote:title}:null;
 }
+// The people index breaks a bold line after a dot: "**Adm.\ndirektør**", "**Beispiel GmbH & Co.\nKG**".
+export const unbroken=value=>String(value||'').replace(/\r/g,'').replace(/\*\*([^*\n]{2,120})\n([^*\n]{1,80})\*\*/g,'**$1 $2**');
 const PERIOD='(?:\\p{L}{3,10}\\.?[ \\t]+)?(?:19|20)\\d{2}';
 // "- **Role**" (or "**Role**" after a dash on an earlier line) / "**Employer**" / "March 2023 - Present", as profile
 // excerpts print an experience entry.
@@ -137,7 +139,7 @@ export function readPublicProfilePeople(rows=[],candidate={},{D=globalThis.LeadI
     }
     // One profile whatever the LinkedIn host ("dk.", "www."); one person per name at the target.
     const key=url.toLowerCase().replace(/^.*\/in\//,'/in/').replace(/\/+$/,'');if(people.has(key))continue;
-    const text=String(row.markdown||row.description||'').replace(/\r/g,'');
+    const text=unbroken(row.markdown||row.description);
     const name=profileName(row,text);
     if(!fullName(name)||names.has(name.toLowerCase()))continue;
     const entries=[...text.matchAll(ENTRY)].map(match=>({role:clean(match[1]),employer:clean(match[2]),since:clean(match[3]),until:clean(match[4]),quote:match[0].replace(/^\n/,'').trim()}));

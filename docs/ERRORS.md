@@ -2,6 +2,16 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-25 · LinkedIn searches asked the weaker index first
+
+Measured live on 69 searches at 16 Danish companies (three role searches a company and 21 named people), read by the same buyer reader: Perplexity's people index gave 135 people at the companies, Firecrawl 44. Firecrawl came back empty for 18 searches, the people index for none, and it answered in about half a second against 3 to 6.
+
+- LinkedIn profile searches now ask the people index first. Firecrawl is asked when the index knows nobody at the company.
+- The index breaks a bold line after a dot ("**Adm." / "direktør**"). A managing director, an owner and a CEO stood in the answers and were not read. The lines are joined before reading.
+- Not solved: 14 people, mostly project managers at three large contractors, came only from Firecrawl.
+
+Rule: the order of providers follows a measurement on the same searches, counted in people, and is measured again when a provider changes.
+
 ## 2026-12-25 · Find buyers read the company's own site with a paid reader first
 
 In two full buyer searches Firecrawl read 102 pages and Scout's own reader 16, so the search would have lost its main page reader on 3 January. When Firecrawl had no credits, the browser reader was asked before the plain one, and its time is limited to 9 minutes a day.
@@ -15,7 +25,7 @@ Rule: before a paid reader goes first, compare it with our own on the same pages
 
 ## 2026-12-25 · Without Firecrawl a LinkedIn search found almost nobody
 
-LinkedIn profile searches go to Firecrawl first, because its titles read "Name - Role - Company". When it has no key or no credits, Perplexity answers. Its titles read only "Name | LinkedIn", and the buyer reader takes the job and the employer from the title. Of 544 saved Perplexity profile rows the reader took 2 people; with the job read from the profile's own text it takes 66.
+LinkedIn profile searches went to Firecrawl first, because its titles read "Name - Role - Company". When it has no key or no credits, Perplexity answers. Its titles read only "Name | LinkedIn", and the buyer reader takes the job and the employer from the title. Of 544 saved Perplexity profile rows the reader took 2 people; with the job read from the profile's own text it takes 66.
 
 - The text of such a row holds the current job, the headline and dated jobs. The row now gets the title "Name - Role at Company" from it: the job held now, or "formerly" when the job at the company has ended.
 - The search was sent with web operators ("site:", quotes, OR), which Perplexity does not read. It now goes to Perplexity's people index in plain words, up to five wordings for the price of one search. The web index is asked only when the people index has nobody.
