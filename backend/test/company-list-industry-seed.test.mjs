@@ -4,6 +4,7 @@ import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
 import app from '../src/app.js';
+import {isSizeListSearch} from '../src/list-size-searches.js';
 import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 
 async function setup(t,lanes){const f=await buyerJobsFixture(t);f.payload.main={...f.payload.main,...profileMain()};f.version=1;await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:f.version++,payload:f.payload});if(lanes)f.env.COMPANY_LIST_LANES=String(lanes);return f;}
@@ -58,7 +59,7 @@ test('industry lists are seeded in the order the selected profile names them, no
  await putCustomerState(f.env,{workspaceId,userId:f.users.owner.id,expectedVersion:f.version++,payload:f.payload});
  f.env.COMPANY_LIST_TEST_SERVICES=services;
  const list=await finish(f,(await start(f,{target:{industries:['08','25','28','41','42','43'],registryOnly:true}})).id),state=stateOf(f,list.id);
- const seeded=state.queries.filter(q=>q.startsWith('largest '));
- assert.deepEqual(seeded,['Construction of buildings','Specialised construction activities','Civil engineering','Other mining and quarrying'].map(label=>`largest ${label} companies in Sweden list by number of employees`));
+ const seeded=state.queries.filter(isSizeListSearch);
+ assert.deepEqual(seeded,['största byggföretag i Sverige lista antal anställda',...['Specialised construction activities','Civil engineering','Other mining and quarrying'].map(label=>`largest ${label} companies in Sweden list by number of employees`)]);
  assert.equal(searches[0],seeded[0]);
 });

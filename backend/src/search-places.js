@@ -1,3 +1,5 @@
+import {isSizeListSearch} from './list-size-searches.js';
+
 // The wording of a repeat search. Denmark test 8 (24 Dec 2026) sent word for word two searches earlier lists had
 // already sent and a third with the same words in another order; the two brought no new site. Measured the same day by
 // sending that list's own seven searches to one web index, top ten hits each: about 10 unseen companies of the right
@@ -30,7 +32,7 @@ const escaped=text=>text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 const without=(query,names)=>names.reduce((text,name)=>text.replace(new RegExp(`(^|\\s)(?:(?:in|i)\\s+)?${escaped(name)}(?=[\\s,]|$)`,'giu'),'$1'),query).replace(/\s+/g,' ').trim();
 const holds=(text,place)=>(' '+text+' ').includes(' '+phrase(place)+' ');
 // A search for one named company, for one website, or for a country's largest companies is not a town's search.
-const fixed=query=>/["“”]|\bsite:/u.test(query)||/^largest .+ companies in .+ list by number of employees$/i.test(query);
+const fixed=query=>/["“”]|\bsite:/u.test(query)||isSizeListSearch(query);
 
 // The listed markets a search names: by the English name, the local one, or one of its towns above.
 export function marketsNamed(query,markets=[]){

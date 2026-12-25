@@ -80,12 +80,46 @@ test('the short search and a full search started from a page visit keep the shor
  assert.equal(visit.leases.length,1);assert.equal(visit.leases[0].held,90000);
 });
 
-test('a new search costs few database statements (28 each before, now 12)',async t=>{
+test('a new search costs few database statements (28 each before, now 4)',async t=>{
  const f=await buyerJobsFixture(t);let statements=0,searches=0;const prepare=f.DB.prepare.bind(f.DB);
  const job=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,peopleFirst:true,fullResearch:true});
  f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='contacts' WHERE id=?").run(job.id);
  f.DB.prepare=sql=>{statements++;return prepare(sql);};
  const services={search:async()=>{searches++;return [];},read:async url=>({url,markdown:'x',metadata:{sourceURL:url}}),independent:async()=>({status:'not_configured'}),apollo:async()=>({people:[]}),registry:async()=>({status:'unavailable'}),plan:async()=>({queries:[],findMorePeople:false,provider:'fixture'})};
  await runBuyerResearchJobs(f.env,{jobId:job.id,maxJobs:1,services});
- assert.ok(searches>=5,String(searches));assert.ok(statements/searches<=14,statements+' statements for '+searches+' searches');
+ assert.ok(searches>=5,String(searches));assert.ok(statements/searches<=6,statements+' statements for '+searches+' searches');
+});
+
+test('the company background is read beside the contact checks and saved once',async t=>{
+ const f=await buyerJobsFixture(t);let running=0,beside=0,calls=0,now=Date.now();
+ const services={search:async()=>{if(running)beside++;now+=1000;await new Promise(resolve=>setTimeout(resolve,2));return [];},read:async url=>({url,markdown:'x',metadata:{sourceURL:url}}),independent:async()=>({status:'not_configured'}),apollo:async()=>({people:[]}),registry:async()=>({status:'unavailable'}),plan:async()=>({queries:[],findMorePeople:false,provider:'fixture'}),review:async()=>({supervisor:{status:'complete'},provider:'fixture'}),
+  dossier:async()=>{calls++;running++;await new Promise(resolve=>setTimeout(resolve,20));running--;return {version:1,domain:f.candidate.domain,status:'partial',checkedAt:new Date().toISOString(),continuation:false,passes:[],conflicts:[],people:[]};}};
+ const job=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,peopleFirst:true,fullResearch:true});
+ f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='contacts' WHERE id=?").run(job.id);
+ await runBuyerResearchJobs(f.env,{jobId:job.id,maxJobs:1,services,clock:()=>now,fullWindowMs:FULL_SLICE_MS});
+ const row=f.DB.raw.prepare('SELECT phase,result_json FROM buyer_research_jobs WHERE id=?').get(job.id);
+ assert.ok(beside>0,'searches ran while the background was being read');
+ assert.equal(calls,1,'the background step that follows does not read it again');
+ assert.equal(JSON.parse(row.result_json).buyerDiscovery.companyDossier.status,'partial');assert.ok(['review','done'].includes(row.phase),row.phase);
+});
+
+test('a failing background never costs the contact checks beside it',async t=>{
+ const f=await buyerJobsFixture(t);let searches=0,now=Date.now();
+ const services={search:async()=>{searches++;now+=1000;return [];},read:async url=>({url,markdown:'x',metadata:{sourceURL:url}}),independent:async()=>({status:'not_configured'}),apollo:async()=>({people:[]}),registry:async()=>({status:'unavailable'}),plan:async()=>({queries:[],findMorePeople:false,provider:'fixture'}),review:async()=>({supervisor:{status:'complete'},provider:'fixture'}),dossier:async()=>{throw Error('controlled background failure');}};
+ const job=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,peopleFirst:true,fullResearch:true});
+ f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='contacts' WHERE id=?").run(job.id);
+ await runBuyerResearchJobs(f.env,{jobId:job.id,maxJobs:1,services,clock:()=>now,fullWindowMs:FULL_SLICE_MS});
+ const row=f.DB.raw.prepare('SELECT phase,status,diagnostic_json,result_json FROM buyer_research_jobs WHERE id=?').get(job.id);
+ assert.ok(searches>=5);assert.ok(['review','done'].includes(row.phase),row.phase);assert.ok(JSON.parse(row.diagnostic_json).some(entry=>entry.phase==='dossier'));
+ assert.equal(JSON.parse(row.result_json).publicResearch.accountability.checkedPeople,1);
+});
+
+test('a permission withdrawn between two searches stops the next save',async t=>{
+ const f=await buyerJobsFixture(t);let searches=0;
+ const services={search:async()=>{if(++searches===2)f.DB.raw.prepare("UPDATE workspace_members SET role='viewer' WHERE workspace_id=? AND user_id=?").run(workspaceId,f.users.owner.id);return [];},read:async url=>({url,markdown:'x',metadata:{sourceURL:url}}),independent:async()=>({status:'not_configured'}),apollo:async()=>({people:[]}),registry:async()=>({status:'unavailable'}),plan:async()=>({queries:[],findMorePeople:false,provider:'fixture'}),dossier:async()=>({status:'complete',people:[],passes:[]})};
+ const job=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,peopleFirst:true,fullResearch:true});
+ f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='contacts' WHERE id=?").run(job.id);
+ await runBuyerResearchJobs(f.env,{jobId:job.id,maxJobs:1,services,clock:Date.now});
+ const states=f.DB.raw.prepare("SELECT status FROM buyer_research_tasks WHERE job_id=? AND phase='contacts' AND kind='search' ORDER BY rowid").all(job.id).map(entry=>entry.status);
+ assert.deepEqual(states,['complete','running'],'the answer that arrived after the withdrawal is not saved');assert.equal(searches,2,'and no further search starts');
 });

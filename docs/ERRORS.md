@@ -2,6 +2,19 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-24 — Company lists: searches for the largest companies brought data sellers
+
+The four "largest … companies in Germany" searches of a list are written in English. For Germany they returned Statista, LeadIQ, Prospeo, companydata and similar sites, and the list then read those sites' contact and about pages as well. The same question in German returns the ranking of the trade association, trade papers and Wikipedia, which name the companies. Industries whose local wording was tried and brought better pages now use it (`backend/src/list-size-searches.js`); the rest keep the English one.
+
+Rule: a search for a country's pages is written in the country's words, and a new wording is compared with the old one on the same index before it ships.
+## 2026-12-24 — German staff pages: people lost, and one page read one person off
+
+On the own pages of 40 German builders four layouts lost people. (1) "Section heading / portrait / name / title" cards: a portrait between a title and the next name was skipped, so every title went to the next person. (2) Given name and surname on two plain lines: nobody was read on a contact page with 60 people. (3) People on "Über uns" and "Unternehmen" pages: the pages were not opened and not read. (4) A page with more than sixty people was cut in page order, and the purchasing head stood sixtieth, behind estimators.
+
+The first version of the fix for (3) also read five customers' directors from the praise on a builder's page as its own managers. It was found by checking every new name against its page, not by a test; a section headed by a company, or running text above the portrait, is now no staff card.
+
+Rule: every name a reader change adds is checked against the page it came from, including whose company the person works for. A cap on a list keeps the people the search is for, never page order.
+
 ## 2026-12-24 — Company lists: a company's own website answered without a company name
 
 In the first full list for Germany, 60 of about 210 checks came back with no company name. Most were portals, but the sites of eight right-kind firms were among them, four of the country's largest contractors included. This was the third sighting (13 and 22 December): the second question told the model that the page is one company's own site, not which company, and it left the name empty again. Code now reads the owner's name from the pages (`backend/src/list-site-owner.js`: a name with a legal form, or words that spell the address) and the second question names it. A first page with such a name is asked about once more whatever gap the first answer gave. The name is a hint only: every quote, place, industry and exclusion check stays, and an answer that still leaves it out is refused. On the 14 refused company sites the owner is found on 13. Not yet proven with a real model answer.
@@ -364,3 +377,13 @@ Rule: when a new title word is added, it is checked in every step that can drop 
 ## 2026-12-24 · The manager named in a firm's own job advert was never read
 
 All five Danish firms with an open job named the manager who hires, with a direct number or address ("Spørgsmål til Driftschef … – telefon …"). The readers know staff cards and lists, not a person inside a sentence, and no search opened the adverts. A full search that knows nobody in purchasing or production now opens the company's own list of jobs and up to three adverts, and reads a person only with a printed job title beside a number or an address on the company's domain. Adverts on job portals are not read.
+
+## 2026-12-24 · Three of four database statements of a buyer search asked the same question again
+
+After the slices were lengthened, 1,656 of about 2,300 statements still asked whether the job was still ours: before every search, after it, and again before each save, although every save carries that check itself. One answer now serves the steps that follow it directly, until the next provider answer, a refused save or one second.
+
+Contact checks ran two people at a time and now run four. A contact step that ends early goes on in the same slice. The company background, which needs nothing from the contacts, is read beside them.
+
+Simulated with the database delay measured live: 15.4 to 5.7 minutes, about 820 statements, at most 441 in one run. The same simulation gives 27.6 minutes for the old code; the live search took 26.8. Not proven live yet.
+
+Rule: a simulation of parallel work needs a clock that lets waits overlap. The first version added them up and showed no gain from running four people at once.

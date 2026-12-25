@@ -197,10 +197,10 @@ export async function recheckProof(evidence,{read,registry,contains,market='',no
 // Rechecks the kept companies of one country whose proof was never re-read or was re-read longest ago, a few at a
 // time. A company the register reports closed leaves the kept set; a company whose page changed keeps its row and
 // says so, so a list can grade it again instead of showing old proof as current.
-export async function recheckMarketMap(env,workspaceId,market,{limit=3,read,registry,contains,now}={}){
+export async function recheckMarketMap(env,workspaceId,market,{limit=3,before='',read,registry,contains,now}={}){
  const key=String(market||'').trim().toLowerCase(),max=Math.max(1,Math.min(5,Number(limit)||3));
  const due=await sql(env,`SELECT domain,state,score,row_json FROM company_market_map WHERE workspace_id=? AND market=? AND state='graded' AND json_extract(row_json,'$.below') IS NULL
-  ORDER BY COALESCE(json_extract(row_json,'$.recheck.at'),'') ASC,domain ASC LIMIT ?`,workspaceId,key,max).all();
+  ${before?"AND COALESCE(json_extract(row_json,'$.recheck.at'),json_extract(row_json,'$.at'),'')<?":''} ORDER BY COALESCE(json_extract(row_json,'$.recheck.at'),${before?"json_extract(row_json,'$.at'),":''}'') ASC,domain ASC LIMIT ?`,workspaceId,key,...(before?[before]:[]),max).all();
  const out=[];
  for(const r of due.results||[]){
   const row=restore(r);
@@ -219,6 +219,14 @@ export async function recheckMarketMap(env,workspaceId,market,{limit=3,read,regi
 // proven and higher score first. A name of its own keeps a row apart: the number can be the parent company's.
 const ONE_ROW_PER_COMPANY=`(SELECT * FROM (SELECT *,ROW_NUMBER() OVER (PARTITION BY state,CASE WHEN state='graded' AND COALESCE(json_extract(row_json,'$.register'),'')<>'' THEN json_extract(row_json,'$.register')||' '||COALESCE(json_extract(row_json,'$.company'),'') ELSE domain END
   ORDER BY (json_extract(row_json,'$.below') IS NULL) DESC,COALESCE(score,0) DESC,domain ASC) copy FROM company_market_map WHERE workspace_id=?1 AND market=?3) WHERE copy=1)`;
+
+// The kept companies of one country at or above a score, best first: who to look for dated buying events about.
+export async function keptCompanies(env,workspaceId,market,{minimumScore=80,limit=300}={}){
+ const min=[60,70,80].includes(Number(minimumScore))?Number(minimumScore):80;
+ const found=await sql(env,`SELECT domain,score,json_extract(row_json,'$.company') company,json_extract(row_json,'$.register') register,json_extract(row_json,'$.signals') signals
+  FROM ${ONE_ROW_PER_COMPANY} WHERE state='graded' AND score>=?2 ORDER BY score DESC,domain ASC LIMIT ?4`,workspaceId,min,String(market||'').trim().toLowerCase(),limit).all();
+ return (found.results||[]).map(r=>({domain:r.domain,score:r.score,company:r.company||'',register:r.register||'',signals:parse(r.signals,[])||[]}));
+}
 
 // The ranked view the owner asked for (23 Dec 2026): companies at or above the chosen score first, then the rest by
 // score, ten at a time. Read only, and nothing is graded for it: each row says when its proof was read, what the
@@ -390,6 +398,15 @@ export async function keptDomains(env,workspaceId,criteria){
 // finds them under. A company the register did not name has none.
 export async function keptRegisters(env,workspaceId,criteria){
  try{return [...new Set((await keptRows(env,workspaceId,criteria)).filter(r=>r.state==='graded').map(r=>String(r.register||'')).filter(key=>/^[^:]+:.+/.test(key)))];}catch{return [];}
+}
+// The sites among these that no list of the workspace has met, in any state, for any country, in the order given.
+export async function unmetDomains(env,workspaceId,domains){
+ const met=new Set();
+ for(let i=0;i<domains.length;i+=90){
+  const part=domains.slice(i,i+90),found=await sql(env,`SELECT DISTINCT domain FROM company_market_map WHERE workspace_id=? AND domain IN (${part.map(()=>'?').join(',')})`,workspaceId,...part).all();
+  for(const r of found.results||[])met.add(r.domain);
+ }
+ return domains.filter(d=>!met.has(d));
 }
 // Companies that had their second try and were refused again since: a new list does not read them for 30 days.
 // On 24 Dec 2026 a paid Danish list spent 85 of its 149 checks on 32 sites that earlier lists had already refused.

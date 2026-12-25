@@ -2151,7 +2151,7 @@
     if(/(?:^|\s)(?:ansprechpartner(?:in|innen)?|leistungsportfolio|leistungen|planung|werdegang|beruflicher|galerie|startseite|impressum|datenschutz|geschäftsführung|geschäftsleitung|referenzen|karriere|aktuelles|standorte?|unternehmen|kontaktformular|öffnungszeiten|anfahrt)(?=\s|$)/iu.test(clean(value)))return true;
     // Seven of 40 German contractors got such a "person" (read 24 Dec 2026): "Friedrich Logo", "Anfrage Anrede" (a form's
     // first field), "Büro Berlin", "Zum Kontakformular", "Allgemeine Hinweise", "Schlüsselfertiges Bauen".
-    if(/^(?:zum|zur|büro|allgemeine[rs]?)\s|(?:^|\s)(?:logo|anrede|anfrage|hinweise|bauen|schlüsselfertig\p{L}*|gesprächspartner|\p{L}*formular)(?=\s|$)/iu.test(clean(value)))return true;
+    if(/^(?:zum|zur|büro|allgemeine[rs]?)\s|(?:^|\s)(?:logo|anrede|anfrage|hinweise|bauen|schlüsselfertig\p{L}*|gesprächspartner|gesellschafter(?:in)?|\p{L}*formular)(?=\s|$)/iu.test(clean(value)))return true;
     // A contact-page label can appear in the same heading level as staff names.
     if(/^(?:kontakt(?:a)?|contact(?:s)?|contactez)(?=$|[\s:|–—-])/iu.test(clean(value)))return true;
     // A product or department heading ("SORTING SYSTEM", "Conveyor Solutions") sits where staff names do; these words
@@ -2310,7 +2310,7 @@
     // These families only fill a role the profile itself asks for (LOCAL_FAMILY_ROLES); an industrial profile still
     // reads a bookkeeper or a marketing head as no buyer. An entry ending in "=" is a whole word ("hr=", "cio=").
     legal:['general counsel','legal','chief legal','jurid','juríd','jurist','chefjurist','chefsjurist','bolagsjurist','koncernjurist','leiter recht=','leiterin recht=','leitung recht=','rechtsabteilung','syndikus','justiziar','bedrijfsjurist','lakiasiain','lakimies','päälakimies','dyrektor prawny','radca prawny','teisės','õigus','asesor jurídico','ufficio legale'],
-    finance:['cfo=','chief financial','financ','finans','finanš','finants','finanz','økonomichef','økonomidirektør','økonomisjef','økonomileder','økonomiansvarlig','ekonomichef','ekonomidirektör','ekonomiansvarig','kaufmännisch','talousjoht','talouspäällik','dyrektor finansowy','główny księgow','daf=','treasurer','head of accounting','regnskabschef','regnskapssjef','redovisningschef'],
+    finance:['cfo=','chief financial','financ','finans','finanš','finants','finanz','økonomichef','økonomidirektør','økonomisjef','økonomileder','økonomiansvarlig','ekonomichef','ekonomidirektör','ekonomiansvarig','kaufmännisch','talousjoht','talouspäällik','dyrektor finansowy','główny księgow','daf=','treasurer','head of accounting','regnskabschef','regnskapssjef','redovisningschef','leiter buchhaltung','leiterin buchhaltung','leitung buchhaltung'],
     people:['hr=','human resources','head of people','people director','chief people','people & culture','people and culture','personalechef','personaledirektør','personalchef','personaldirektör','personalsjef','personaldirektør','personalleit','leiter personal','leiterin personal','leitung personal','henkilöstöjoht','henkilöstöpäällik','personeelszaken','hoofd p&o','directeur rh=','directrice rh=','responsable rh=','drh=','ressources humaines','dyrektor personalny','dyrektor kadr','personāla vadītāj','personāla direktor','personalo vadov','personalijuht','recursos humanos','risorse umane','direttore del personale'],
     it:['it-chef','it chef','it-direktør','it direktør','it-direktör','it-sjef','it-leder','it-ansvarlig','it-ansvarig','it manager','it-manager','it director','head of it=','director of it=','it-leiter','it-leitung','leiter it=','leiterin it=','leitung it=','cio=','cto=','chief information','chief technology','chief digital','information technology','digitaliseringschef','digitalchef','it-päällik','it-johtaja','tietohallinto','hoofd ict','hoofd it=','ict-manager','ict manager','directeur informatique','directrice informatique','responsable informatique','dsi=','dyrektor it=','kierownik it=','it direktor','it vadītāj','it vadov','it-juht','director de sistemas','responsabile it=','direttore it='],
     marketing:['marketing','mārketing','markedsføring','markedschef','markedsdirektør','markedssjef','marknadschef','marknadsdirektör','marknadsföring','markkinointi','rinkodar','turundus','cmo=','kommunikationschef','kommunikationsdirektør','kommunikasjonssjef','kommunikationsdirektör','head of communications','communications director','head of brand','brand director'],
@@ -2321,20 +2321,23 @@
     // Dutch and Polish 4. As above, a family only fills a role the profile itself asks for (PARTNER_FAMILY_ROLES).
     range:['category manager','category director','head of category','kategorichef','kategoriansvarlig','kategorisjef','kategoriansvarig','kategoriapäällik','categoriemanager','category-manager','warengruppenmanager','warengruppenleit','kierownik kategorii','chef de catégorie','responsable catégorie','kategoriju vadītāj','kategorijos vadov','kategooriajuht','jefe de categoría','assortment','sortimentschef','sortimentsansvarlig','sortimentssjef','sortimentsansvarig','sortimentsmanager','sortimentsleit','valikoimapäällik','valikoimajoht','assortimentsmanager','kierownik asortymentu','sortimenta vadītāj','asortimento vadov','product manager','head of product management','produktchef','produktsjef','produktansvarlig','produktansvarig','produktmanager','produktleiter','leiter produktmanagement','tuotepäällik','productmanager','kierownik produktu','chef de produit','produktu vadītāj','produkto vadov','tootejuht','jefe de producto','merchandis'],
     importing:['import manager','head of import','import director','importchef','importsjef','importleder','importansvarlig','importansvarig','importleiter','leiter import=','leiterin import=','leitung import=','tuontipäällik','tuontijoht','importmanager','hoofd import','kierownik importu','dyrektor importu','responsable import','importa vadītāj','importo vadov','impordijuht','jefe de importación','responsabile import'],
-    sales:['sales director','head of sales','chief sales','chief commercial','commercial director','business development','business developer','salgsdirektør','salgschef','salgssjef','salgsleder','kommerciel direktør','kommersiell direktør','försäljningschef','försäljningsdirektör','kommersiell chef','vertriebsleit','leiter vertrieb=','leiterin vertrieb=','leitung vertrieb=','vertriebsdirektor','verkaufsleit','myyntijoht','myyntipäällik','kaupallinen joht','verkoopdirecteur','verkoopleider','salesmanager','commercieel directeur','commercieel manager','dyrektor sprzedaży','dyrektor handlowy','kierownik sprzedaży','directeur commercial','directrice commerciale','directeur des ventes','pārdošanas vadītāj','pārdošanas direktor','komercdirektor','pardavimų vadov','pardavimų direktor','komercijos direktor','müügijuht','müügidirektor','director comercial','directora comercial','director de ventas','direttore commerciale','direttore vendite','forretningsudvikl','forretningsutvikl','affärsutveckl','geschäftsentwicklung','liiketoiminnan kehit','rozwoju biznesu','biznesa attīstības','verslo plėtros','äriarendus'],
-    brand:['brand manager','brand director','head of brand','varumærkechef','varumärkeschef','varumärkesansvarig','merkevaresjef','merkevareansvarlig','markenmanager','markenleit','brändipäällik','brändijoht','merkmanager','kierownik marki','chef de marque','zīmola vadītāj','prekės ženklo vadov','brändijuht','jefe de marca']
+    sales:['säljchef','säljdirektör','salgs- og m','salgs- & m','sälj- och m','sälj- & m','vertriebs- und marketingleit','vertriebs- & marketingleit','sales director','head of sales','chief sales','chief commercial','commercial director','business development','business developer','salgsdirektør','salgschef','salgssjef','salgsleder','kommerciel direktør','kommersiell direktør','försäljningschef','försäljningsdirektör','kommersiell chef','vertriebsleit','leiter vertrieb=','leiterin vertrieb=','leitung vertrieb=','vertriebsdirektor','verkaufsleit','myyntijoht','myyntipäällik','kaupallinen joht','verkoopdirecteur','verkoopleider','salesmanager','commercieel directeur','commercieel manager','dyrektor sprzedaży','dyrektor handlowy','kierownik sprzedaży','directeur commercial','directrice commerciale','directeur des ventes','pārdošanas vadītāj','pārdošanas direktor','komercdirektor','pardavimų vadov','pardavimų direktor','komercijos direktor','müügijuht','müügidirektor','director comercial','directora comercial','director de ventas','direttore commerciale','direttore vendite','forretningsudvikl','forretningsutvikl','affärsutveckl','geschäftsentwicklung','liiketoiminnan kehit','rozwoju biznesu','biznesa attīstības','verslo plėtros','äriarendus'],
+    brand:['brand manager','brand director','head of brand','varumærkechef','varumärkeschef','varumärkesansvarig','merkevaresjef','merkevareansvarlig','markenmanager','markenleit','brändipäällik','brändijoht','merkmanager','kierownik marki','chef de marque','zīmola vadītāj','prekės ženklo vadov','brändijuht','jefe de marca'],
+    // Who keeps the lines running buys machines, spare parts and service. A seller of packaging machines asks for a
+    // "Maintenance Manager"; no local title for it matched on 15 staff pages in three countries (24 Dec 2026).
+    maintenance:['maintenance manager','maintenance director','head of maintenance','vedligeholdelseschef','vedligeholdschef','vedligeholdelsesleder','vedligeholdsleder','vedligeholdelsesansvarlig','vedligeholdsansvarlig','vedlikeholdssjef','vedlikeholdsleder','vedlikeholdsansvarlig','underhållschef','underhållsansvarig','underhållsledare','instandhaltungsleit','leiter instandhaltung=','leiterin instandhaltung=','leitung instandhaltung=','kunnossapitopäällik','hoofd onderhoud','kierownik utrzymania ruchu','responsable maintenance','jefe de mantenimiento','responsabile manutenzione']
   };
   // The profile role that each of the newer families answers, read from the role as the user wrote it (English or local).
   const LOCAL_FAMILY_ROLES={legal:/general counsel|legal|counsel(?!l)|lawyer|attorney|solicitor/i,finance:/\bcfo\b|financ|treasur|accounting/i,people:/\bhr\b|human resources|people|personnel|\bchro\b/i,
     it:/\b(?:it|ict|cio|cto)\b|information technology|chief information|chief technology|digital/i,marketing:/marketing|\bcmo\b|brand|communications?\b/i,compliance:/compliance|\brisk\b|data protection|\bdpo\b|privacy/i};
   // The partner-side functions, kept apart from the list above so that the rule which leaves purchasing out of a
   // services-only buyer list reads exactly the roles it read before.
-  const PARTNER_FAMILY_ROLES={range:/categor|assortment|product (?:manager|director|lead)|merchandis/i,importing:/\bimport/i,sales:/\bsales\b|commercial (?:director|manager)|business develop/i,brand:/\bbrand (?:manager|director)|head of brand/i};
+  const PARTNER_FAMILY_ROLES={range:/categor|assortment|product (?:manager|director|lead)|merchandis/i,importing:/\bimport/i,sales:/\bsales\b|commercial (?:director|manager)|business develop/i,brand:/\bbrand (?:manager|director)|head of brand/i,maintenance:/maintenance/i};
   const FUNCTION_FAMILY_ROLES={...LOCAL_FAMILY_ROLES,...PARTNER_FAMILY_ROLES};
   // Roles that buy goods, capacity or site work: with one of these named, purchasing stays in the buyer search.
   const INDUSTRIAL_BUYER_ROLE=/procure|purchas|sourc|supply chain|buyer|categor|merchandis|production|operations|plant|factory|workshop|maintenance|project|site manager|construction|installation|technical|engineer|quality|logistic|warehouse|facilit|capex|investment/i;
   // A specialist, coordinator or support technician works in the function without choosing its suppliers.
-  const LOCAL_FAMILY_STAFF=/coordinator|koordinator|specialist|spezialist|supporter|technician|tekniker|techniker|konsulent|consultant|referent|controller(?!\p{L})|bogholder|boekhouder|buchhalter|kirjanpitäjä/iu;
+  const LOCAL_FAMILY_STAFF=/coordinator|koordinator|administrat[oö]r(?!\p{L})|specialist|spezialist|supporter|technician|tekniker|techniker|konsulent|consultant|referent|controller(?!\p{L})|bogholder|boekhouder|buchhalter|kirjanpitäjä/iu;
   // A trainee, assistant or shop-floor worker in the department is not its buyer.
   const LOCAL_TITLE_JUNIOR=/assisten|assistant|(?<!\p{L})elev(?!\p{L})|lærling|lärling|trainee|praktikant|student|harjoittelija|stagiair|medewerker|asystent|stażyst|apprenti|medarbejder|medarbeider|medarbetare|työntekijä|operatør|operatör|operator(?!\p{L})/iu;
   const LOCAL_TITLE_PATTERNS=Object.fromEntries(Object.entries(LOCAL_TITLE_WORDS).map(([family,words])=>[family,new RegExp('(?<!\\p{L})(?:'+words.map(word=>word.replace(/=$/,'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/ /g,'\\s+')+(word.endsWith('=')?'(?!\\p{L})':'')).join('|')+')','iu')]));
@@ -2366,6 +2369,10 @@
     return (last?segments.slice(-1):segments).some(segment=>words.has(segment)||words.has(segment.replace(LOCAL_OUR_PREFIX,'')));
   }
   // last: only the final segment counts ("/kontakt/" yes, "/kontakt/presse/" no).
+  // "About us" and "The company" in the languages the markets use. Danish, Norwegian and Swedish stood in the reader from
+  // the start; German firms print their prokurists, purchasing and site managers there as well (24 Dec 2026).
+  const LOCAL_ABOUT_PAGE_WORDS=['ueber-uns','uber-uns','wir-ueber-uns','wir-uber-uns','unternehmen','das-unternehmen','firma','over-ons','tietoa-meista','yritys'];
+  function localAboutPath(pathname){const segments=String(pathname||'').replace(/\.(?:html?|php|aspx?)$/i,'').split('/').filter(Boolean).map(value=>value.toLowerCase());return segments.length>0&&segments.length<=3&&segments.some(segment=>LOCAL_ABOUT_PAGE_WORDS.includes(segment)||/^(?:about|about-us|company|om|om-os|om-oss|foretag)$/.test(segment));}
   function localStaffPath(pathname,{last=false}={}){return localPageSegment(pathname,LOCAL_STAFF_PAGE_WORDS,last);}
   function localContactPath(pathname,{last=false}={}){return localPageSegment(pathname,LOCAL_CONTACT_PAGE_WORDS,last);}
   function localTitleFamily(title=''){
@@ -2382,13 +2389,19 @@
   // "Myyntijohtaja" are not read as leading the company.
   const REPRESENTATIVE='Gesetzliche Vertretung';
   const LOCAL_LEADER=/^(?:gesetzliche vertretung|vd|vvd|vice vd|vice verkställande direktör|ägare|delägare|daglig leder|administrerende direktør|adm\.?\s*dir\.?|styreleder|eier|medeier|innehaver|toimitusjohtaja|omistaja|yrittäjä|hallituksen puheenjohtaja|directeur|algemeen directeur|directeur-eigenaar|eigenaar|mede-eigenaar|dga|prezes(?: zarządu)?|dyrektor generalny|właściciel(?:ka)?|współwłaściciel(?:ka)?|directeur général|directrice générale|gérante?|présidente?|pdg|président-directeur général|dirigeante?|valdes priekšsēdētāj[sa]|valdes loceklis|valdes locekle|īpašnie(?:ks|ce)|direktor[se]|ģenerāldirektor[se]|generalinis direktorius|generalinė direktorė|direktorius|direktorė|savinink(?:as|ė)|tegevjuht|juhataja|juhatuse liige|juhatuse esimees|omanik|director general|directora general|gerente|propietari[oa]|consejer[oa] delegad[oa]|amministratore delegato|amministratrice delegata|titolare|direttore generale|direttrice generale)$/iu;
+  // "VD, Eksempel Group Holding": a leader's title followed by a legal entity is still that title. Only a last part that
+  // names an entity (a legal form, group, holding) is left out; "Direktør, Europa" and "Directeur, Benelux" keep it,
+  // because there the last part is what the person leads. A heading used as the title loses its colon.
+  function leaderTitle(value=''){
+    return clean(value).replace(/\s*:$/,'').replace(/^([^,]{2,60}),\s+(?=\p{Lu})[^,;|\/]{0,50}(?<![\p{L}\/])(?:group|gruppen|koncernen|konzern|holding|a\/s|aps|ab|as|asa|oy|oyj|gmbh|ag|kg|se|bv|b\.v\.|nv|ltd|inc)\.?$/iu,'$1');
+  }
   function isLocalCompanyLeader(title=''){
-    const parts=String(title).split(/\s*[\/,()|+–—]\s*|\s+-\s+|\s+(?:og|och|and|und|en|et|ja|i|un|ir|y|e|&)\s+/iu).map(part=>part.trim()).filter(Boolean);
+    const parts=leaderTitle(title).split(/\s*[\/,()|+–—]\s*|\s+-\s+|\s+(?:og|och|and|und|en|et|ja|i|un|ir|y|e|&)\s+/iu).map(part=>part.trim()).filter(Boolean);
     return parts.some(part=>LOCAL_LEADER.test(part))&&parts.every(part=>LOCAL_LEADER.test(part)||/^(?:partner|stifter|founder|co-founder|grundare|gründer|perustaja|oprichter|ceo|owner)$/iu.test(part));
   }
   function isExecutiveBuyer(person={}){
     if(formerBuyerRole(person))return false;
-    const title=currentBuyerTitle(person.title);
+    const title=leaderTitle(currentBuyerTitle(person.title));
     if(/\b(assistant|associate|advisor|adviser|former|previous|past|tidigare|tidligere|assistent|fhv)\b|forhenværende|assistant to|executive assistant|\b(?:CEO|COO)\s+(?:staff|office|support)\b|chief of staff/i.test(title))return false;
     // Danish company leadership. Every part of the title must itself be a leadership form (or a neutral
     // companion such as "partner"), so "Salgsdirektør", "Sekretær for adm. direktør", "Tidl. adm. direktør",
@@ -2399,7 +2412,7 @@
     // title must be the leadership form itself, so "Ass. Geschäftsführung", "Assistenz der Geschäftsführung" and
     // "Sekretariat / Geschäftsführung" are not read as leading the company. No German title matched any role before
     // (elf-hallen.de and hallenbau-merkl.de, live 22 Dec 2026: both managing directors unranked).
-    const germanParts=title.split(/\s*[\/,()|+–—]\s*|\s+-\s+|\s+(?:und|and|&)\s+/iu).map(part=>part.trim()).filter(Boolean),germanLeader=/^(?:(?:allein|haupt|mit)?geschäftsführer(?:in)?|geschäftsführende[rn]?(?:\s+gesellschafter(?:in)?)?|geschäftsführung|geschäftsleitung|inhaber(?:in)?|firmeninhaber(?:in)?|vorstand|vorstandsvorsitzende[rn]?)$/iu;
+    const germanParts=title.split(/\s*[\/,()|+–—]\s*|\s+-\s+|\s+(?:und|and|&)\s+/iu).map(part=>part.trim()).filter(Boolean),germanLeader=/^(?:(?:allein|haupt|mit)?geschäftsführer(?:in)?|geschäftsführende[rn]?(?:\s+gesellschafter(?:in)?)?|geschäftsführung|(?:mitglied\s+der\s+)?geschäftsleitung|gesellschafter(?:in)?|inhaber(?:in)?|firmeninhaber(?:in)?|vorstand|vorstandsvorsitzende[rn]?)$/iu;
     if(germanParts.some(part=>germanLeader.test(part))&&!/sekretariat|assistenz|\bass\.|büro|office|stellv/iu.test(title))return true;
     // A Prokurist holds registered signing power for the company. Only the plain title counts: "Prokurist – Gebietsverkaufsleiter"
     // is a sales head with signing power (word library case de-prokurist, saved German runs 23 Dec 2026).
@@ -2478,7 +2491,7 @@
       // "Bauleitung"); none of these shared a word with an English role, so thirty-one staff were ranked in page order
       // and ten sales reps filled the list. A worker, trainee or assistant in the department is not its buyer.
       const germanJunior=/mitarbeiter|helfer|azubi|auszubildende|assisten|sachbearbeit|praktikant|werkstudent/iu.test(title);
-      const germanBuying=/(?<!\p{L})(?:einkauf(?!\p{L})|einkaufs?leit\p{L}*|einkäufer(?:in)?|\p{L}*einkäufer(?:in)?|beschaffung(?!\p{L})|beschaffungsleit\p{L}*|materialwirtschaft)/iu;
+      const germanBuying=/(?<!\p{L})(?:einkauf(?!\p{L})|einkaufs?leit\p{L}*|\p{L}{3,}einkauf(?!\p{L})|einkäufer(?:in)?|\p{L}*einkäufer(?:in)?|beschaffung(?!\p{L})|beschaffungsleit\p{L}*|materialwirtschaft)/iu;
       const germanOperations=/(?<!\p{L})(?:produktion(?!\p{L})|produktionsleit\p{L}*|fertigung(?!\p{L})|fertigungsleit\p{L}*|fertigungssteuerung|produktionsplanung|arbeitsvorbereitung|betriebsleit\p{L}*|werks?leit\p{L}*|werkstattleit\p{L}*)/iu;
       const germanProject=/(?<!\p{L})(?:projektleit\p{L}*|bauleit\p{L}*|montageleit\p{L}*|oberbauleit\p{L}*)/iu;
       const germanTechnical=/(?<!\p{L})(?:technische[rn]?\s+(?:leit\p{L}*|betriebsleit\p{L}*|direktor(?:in)?)|leit\p{L}*\s+technik|technikleit\p{L}*|technische\s+leitung)/iu;
@@ -2509,10 +2522,15 @@
     });
     return best;
   }
+  // A title that itself names purchasing. Estimators and tender managers fill the purchasing role too (owner decision 9 Dec 2026).
+  const namesPurchasing=person=>/einkauf|einkäufer|beschaffung|materialwirtschaft|purchas|procure|(?<!\p{L})buyer(?!\p{L})|sourcing|indkøb|innkjøp|inköp/iu.test(clean(person?.title))||LOCAL_TITLE_PATTERNS.buying.test(clean(person?.title));
   function selectDecisionMakers(people=[],profile={},limit=4){
     const roles=buyerSelectionRoles(profile);
     const cap=Math.max(1,Math.min(20,Number(limit)||4));
-    const ranked=(Array.isArray(people)?people:[]).map((person,index)=>({person,relevance:roleRelevance(person,roles),priority:cap>=20?(qualifyBuyer(person,profile,{}).total||0):0,index})).filter(item=>item.relevance).sort((a,b)=>b.priority-a.priority||b.relevance.score-a.relevance.score||a.index-b.index);
+    // With equal points the person whose title names purchasing stands before estimators: on a contractor's contact page
+    // with 60 people (read 24 Dec 2026) nine estimators were printed first and the purchasing head fell out of the pool.
+    const purchasingFirst=item=>buyerFunction(item.relevance.role)==='Procurement / sourcing'&&!namesPurchasing(item.person)?1:0;
+    const ranked=(Array.isArray(people)?people:[]).map((person,index)=>({person,relevance:roleRelevance(person,roles),priority:cap>=20?(qualifyBuyer(person,profile,{}).total||0):0,index})).filter(item=>item.relevance).sort((a,b)=>b.priority-a.priority||b.relevance.score-a.relevance.score||purchasingFirst(a)-purchasingFirst(b)||a.index-b.index);
     const diverse=[],families=new Set();
     if(cap>=20)for(const item of ranked){const family=buyerFunction(item.relevance.role);if(!families.has(family)){diverse.push(item);families.add(family);}}
     // Keep a supported dated lead for each function as well as its authority lead.
@@ -2585,12 +2603,12 @@
     // The same for the partner-side functions, in the order of PARTNER_FAMILY_ROLES.
     const partnerFamily=Object.keys(PARTNER_FAMILY_ROLES).findIndex(key=>PARTNER_FAMILY_ROLES[key].test(value));
     if(partnerFamily>=0)for(const [country,terms] of [
-      [/^(Denmark|Danmark|DK)$/i,[['Kategorichef','Produktchef','Sortimentschef'],['Importchef'],['Salgsdirektør','Salgschef'],['Brand Manager']]],
-      [/^(Norway|Norge|NO)$/i,[['Kategorisjef','Produktsjef','Sortimentssjef'],['Importsjef'],['Salgsdirektør','Salgssjef'],['Merkevaresjef']]],
-      [/^(Sweden|Sverige|SE)$/i,[['Kategorichef','Produktchef','Sortimentschef'],['Importchef'],['Försäljningschef','Försäljningsdirektör'],['Varumärkeschef']]],
-      [/^(Germany|Deutschland|DE)$/i,[['Category Manager','Produktmanager','Sortimentsmanager'],['Leiter Import'],['Vertriebsleiter','Leiter Vertrieb'],['Markenmanager']]],
-      [/^(Netherlands|Nederland|NL)$/i,[['Categoriemanager','Productmanager','Assortimentsmanager'],['Importmanager'],['Verkoopdirecteur','Commercieel directeur'],['Merkmanager']]],
-      [/^(Finland|Suomi|FI)$/i,[['Kategoriapäällikkö','Tuotepäällikkö','Valikoimapäällikkö'],['Tuontipäällikkö'],['Myyntijohtaja','Myyntipäällikkö'],['Brändipäällikkö']]]
+      [/^(Denmark|Danmark|DK)$/i,[['Kategorichef','Produktchef','Sortimentschef'],['Importchef'],['Salgsdirektør','Salgschef'],['Brand Manager'],['Vedligeholdelseschef','Vedligeholdschef']]],
+      [/^(Norway|Norge|NO)$/i,[['Kategorisjef','Produktsjef','Sortimentssjef'],['Importsjef'],['Salgsdirektør','Salgssjef'],['Merkevaresjef'],['Vedlikeholdssjef','Vedlikeholdsleder']]],
+      [/^(Sweden|Sverige|SE)$/i,[['Kategorichef','Produktchef','Sortimentschef'],['Importchef'],['Försäljningschef','Försäljningsdirektör'],['Varumärkeschef'],['Underhållschef','Underhållsansvarig']]],
+      [/^(Germany|Deutschland|DE)$/i,[['Category Manager','Produktmanager','Sortimentsmanager'],['Leiter Import'],['Vertriebsleiter','Leiter Vertrieb'],['Markenmanager'],['Instandhaltungsleiter','Leiter Instandhaltung']]],
+      [/^(Netherlands|Nederland|NL)$/i,[['Categoriemanager','Productmanager','Assortimentsmanager'],['Importmanager'],['Verkoopdirecteur','Commercieel directeur'],['Merkmanager'],['Hoofd Onderhoud','Hoofd Technische Dienst']]],
+      [/^(Finland|Suomi|FI)$/i,[['Kategoriapäällikkö','Tuotepäällikkö','Valikoimapäällikkö'],['Tuontipäällikkö'],['Myyntijohtaja','Myyntipäällikkö'],['Brändipäällikkö'],['Kunnossapitopäällikkö']]]
     ])if(country.test(clean(market)))aliases.push(...terms[partnerFamily]);
     return [...new Set(aliases)].slice(0,8);
   }
@@ -2655,9 +2673,7 @@
     ];
     return {target:30,roles,expandedRoles:expanded,opportunityTerms:terms,dossierFormulas,queries:[...new Set(queries)].slice(0,30),followUp:'Find current professionals at '+company+' ('+domain+') relevant to this specific opportunity: '+clean(candidate.buyerFit?.purchase||candidate.buyerFit?.reason||candidate.fitDescription||'current commercial opportunity')+'. Prioritize: '+roles.join('; ')+'. Opportunity/location terms: '+(terms.join('; ')||'none identified')+'. Search official company/project pages, news, procurement documents, associations, interviews and publicly indexed professional profiles. Return full names, current titles, source URLs and evidence of current employment. Include local-language title variants. Exclude former staff and unrelated departments.'};
   }
-  const PURCHASING_TITLE=/einkauf|einkäufer|beschaffung|materialwirtschaft|purchas|procure|(?<!\p{L})buyer(?!\p{L})|sourcing|indkøb|innkjøp|inköp/iu;
   const PRODUCTION_TITLE=/produktion|production|produksjon|fertigung|værk|verkst|werk|fabrik|(?<!\p{L})drifts|operations|(?<!\p{L})plant(?!\p{L})/iu;
-  const namesPurchasing=person=>PURCHASING_TITLE.test(clean(person?.title))||LOCAL_TITLE_PATTERNS.buying.test(clean(person?.title));
   const namesProduction=person=>PRODUCTION_TITLE.test(clean(person?.title))||LOCAL_TITLE_PATTERNS.operations.test(clean(person?.title));
   // One plain question for a company where nobody in purchasing or production is known yet. The planned questions ask
   // LinkedIn only; on 24 Dec 2026 a plain one found such a person at 3 of 28 Danish firms on other public pages
@@ -3580,6 +3596,8 @@
   }
   async function runMandatoryBuyerResearch(candidate={},options={}){
     const {search,readPage,signal,onProgress}=options,policy=BUYER_CONTACT_RESEARCH_POLICY;
+    // The background worker may check four people at a time; a page or a short search keeps two.
+    const atOnce=Math.max(1,Math.min(4,Number(options.concurrency)||policy.concurrency));
     const previousReport=safeBuyerResearchAccountability(candidate.publicResearch?.accountability);
     // Explicit refresh accepts cached bodies only when the caller acquired them
     // in this research generation. Historical rows remain available to the caller.
@@ -3763,7 +3781,7 @@
     try{
       // Search every retained identity before slow email/source extraction can
       // consume the shared budget. Persist indexed matches as profile evidence.
-      for(let i=0;i<profileWork.length;i+=policy.concurrency){await guard();const outcomes=await Promise.allSettled(profileWork.slice(i,i+policy.concurrency).map(person=>researchPerson(person,{profilesOnly:true})));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
+      for(let i=0;i<profileWork.length;i+=atOnce){await guard();const outcomes=await Promise.allSettled(profileWork.slice(i,i+atOnce).map(person=>researchPerson(person,{profilesOnly:true})));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
       // External profile identities and empty search indexes still have a known company website.
       if(readPage&&people.length&&!sourceRows.some(row=>row.sourceRead===true&&companyIdentityDomain(row.url)===companyIdentityDomain(candidate.domain))&&!people.some(person=>companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain))){
         try{await extract(people[0],[{url:`https://${companyIdentityDomain(candidate.domain)}/`}]);}catch(error){if(error.code||signal?.aborted)throw error;}
@@ -3776,8 +3794,8 @@
       // Gmail or alternative expansion can consume the shared contact window.
       for(const cohort of [publicWork.filter(person=>!completedWork(person)&&priorities.includes(person)),publicWork.filter(person=>!completedWork(person)&&!priorities.includes(person)),publicWork.filter(person=>completedWork(person)&&priorities.includes(person)),publicWork.filter(person=>completedWork(person)&&!priorities.includes(person))]){
         const core=cohort.filter(person=>coreWork.includes(person)||!equivalentBuyerResearchIdentity(coreWaveIdentity.get(person),buyerResearchIdentityKey(candidate,person)));
-        for(let i=0;i<core.length;i+=policy.concurrency){await guard();const outcomes=await Promise.allSettled(core.slice(i,i+policy.concurrency).map(person=>researchPerson(person,{coreOnly:true})));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
-        for(let i=0;i<cohort.length;i+=policy.concurrency){await guard();const outcomes=await Promise.allSettled(cohort.slice(i,i+policy.concurrency).map(person=>researchPerson(person)));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
+        for(let i=0;i<core.length;i+=atOnce){await guard();const outcomes=await Promise.allSettled(core.slice(i,i+atOnce).map(person=>researchPerson(person,{coreOnly:true})));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
+        for(let i=0;i<cohort.length;i+=atOnce){await guard();const outcomes=await Promise.allSettled(cohort.slice(i,i+atOnce).map(person=>researchPerson(person)));const stopped=outcomes.find(row=>row.status==='rejected');if(stopped)throw stopped.reason;}
       }}
     catch(error){report.stopReason=signal?.aborted||error.code==='CANCELED'?'canceled':error.code==='TIME_BUDGET'?'time_budget':'provider_unavailable';report.gaps.push(clean(error.message).slice(0,220));}
     // A returned checkpoint has no active provider. Retain completed receipts
@@ -4330,7 +4348,7 @@
   // (Beregner, Kalkulationschef, Tilbudsansvarlig), site and design staff (Byggeleder, Konstruktør) and foremen (Formand,
   // Sjakbajs). Read on kajbech.dk, cphsteel.dk and vesti-olsen.dk on 9 Dec 2026, where the purchasing manager was dropped.
   const NORDIC_STAFF_ROLE=/(?:montageledning|arbetschef|verkstadschef|driftchef|produktionschef|leder|ledare|sjef|ansvarlig|ansvarig|beregner|kalkulat\p{L}*|tilbud\p{L}*|indkøb\p{L}*|innkjøp\p{L}*|inköp\p{L}*|konstruktør|konstruktör|ingeniør|ingenjör|tekniker|koordinator|assistent|formand|formann|förman|sjakbajs|controller|projektering|projekterende|sælger|selger|säljare|salg)(?![\p{L}])/iu;
-  const SECTION_HEADING_WORD=/(?:^|[\s'’-])(?:about|our|meet|staff|founders|history|welcome|story|mission|values|careers|news|customers|services|products|people|leadership|executives|marketing|support|inventory|accounting)(?=$|[\s'’-])/i;
+  const SECTION_HEADING_WORD=/(?:^|[\s'’-])(?:about|our|meet|staff|founders|history|welcome|story|mission|values|careers|news|customers|services|products|people|privacy|datenschutz|leadership|executives|marketing|support|inventory|accounting)(?=$|[\s'’-])/i;
   // A staff-card role is a short label: not a heading such as "Meet the Founders" and not a sentence such as
   // "As the founder of Exaco, Andrew Cook has made it his mission ...".
   // German staff cards ("#### **Thilo Herrmann**" / "Geschäftsführer", herrmann-industriemontagen.de/unternehmen, read
@@ -4400,6 +4418,14 @@
   function isSelectedCompanyContact(person={},candidate={}){
     return person.kept===true&&person.contactPurpose==='company_contact'&&companyNameMatches(person.organization,candidate.company)&&companyIdentityDomain(person.publicEmailUrl)===companyIdentityDomain(candidate.domain)&&validResearchEmail(person.publicEmail,candidate.domain)&&qualifyBuyer(person,{decisionMakers:person.title},candidate).eligible;
   }
+  // At most sixty people per company. A page may list more, and page order then cut the purchasing head, who stood sixtieth
+  // behind estimators and site managers (a German contractor's contact page, read 24 Dec 2026). Purchasing, then the
+  // managers, keep their places; the others follow in page order, and the list itself stays in page order.
+  function sixtyContacts(people=[]){
+    if(people.length<=60)return people;
+    const rank=person=>person.kept?0:namesPurchasing(person)?1:managementTitle(person.title)?2:3;
+    return people.map((person,index)=>({person,index,rank:rank(person)})).sort((a,b)=>a.rank-b.rank||a.index-b.index).slice(0,60).sort((a,b)=>a.index-b.index).map(row=>row.person);
+  }
   function mergeCompanyContacts(previous=[],incoming=[],candidate={}){
     const contacts=new Map();
     for(const person of [...previous,...incoming]){
@@ -4415,7 +4441,7 @@
       next.companyChannels=[...new Map([...(old.companyChannels||[]),...(person.companyChannels||[])].map(row=>[row.value+'|'+row.url,row])).values()];
       contacts.set(key,next);
     }
-    return [...contacts.values()].slice(0,60);
+    return sixtyContacts([...contacts.values()]);
   }
   function contactResearchUrl(value){
     try{const u=new URL(value);if(/^\/cdn-cgi\/l\/email-protection(?:\/|$)/i.test(u.pathname)||!['https:','http:'].includes(u.protocol)||u.username||u.password||u.port&&u.port!=='443'||!u.hostname.includes('.')||/^(?:\d+\.){3}\d+$|[:\[\]]|(?:^|\.)(?:localhost|local|internal|test)$/i.test(u.hostname)||[...u.searchParams.keys()].some(key=>/token|credential|signature|api.?key|authorization/i.test(key)))return '';u.hash='';u.searchParams.delete('nav');u.searchParams.delete('cookie-settings');if(u.searchParams.get('search')==='true')u.searchParams.delete('search');return u.href;}catch{return '';}
@@ -4610,6 +4636,29 @@
     for(let next=at+1;next<lines.length&&next<at+4;next++){const text=String(lines[next]||'').replace(/\*\*/g,'').trim();if(!text)continue;return text.toLowerCase()===String(name||'').toLowerCase();}
     return false;
   }
+  // A card can label its title and print the department first: "Name / Produktion / Stilling: Produktionschef / Telefon: …"
+  // (a Danish food producer's staff page, read 24 Dec 2026: the department became the title, so its chief executive,
+  // production chief and sales director filled no role). The labelled line is the title: the label goes, and so does the
+  // one plain line between it and the name. Without a full name one or two lines above, the text stays as it is.
+  const TITLE_LABEL=/^[ \t]*(?:[*_]{1,2})?(?:stilling|stillingsbetegnelse|titel|tittel|title|job title|position|funktion|befattning|rolle|roll|role|tehtävänimike|functie|stanowisko)(?:[*_]{1,2})?[ \t]*:[ \t]*(?:[*_]{1,2})?[ \t]*(\p{L}[^\n\d@\[\]|]{1,79}?)[ \t]*$/iu;
+  function labelledTitleLines(value){
+    const text=String(value||'');if(!/^[ \t]*[*_]{0,2}[\p{L} ]{4,20}[*_]{0,2}[ \t]*:/mu.test(text))return text;
+    const lines=text.split(/\r?\n/),plain=line=>clean(line.replace(/^\s*#{1,6}\s*|\*\*/g,'').replace(/^\[([^\]]+)\]\([^)]*\)$/,'$1'));
+    const person=line=>{const name=plain(line);return !/[\d@:|]/.test(name)&&hasFullBuyerName(name)&&!isNonPersonBuyerHeading(name)&&!SECTION_HEADING_WORD.test(name);};
+    const purchasing=words=>/einkauf|beschaffung|purchas|procure|indkøb|innkjøp|inköp/iu.test(words)||LOCAL_TITLE_PATTERNS.buying.test(words);
+    let changed=false;
+    for(let index=0;index<lines.length;index++){
+      const title=lines[index].match(TITLE_LABEL)?.[1];if(!title)continue;
+      const above=[];for(let at=index-1;at>=0&&above.length<2;at--)if(lines[at].trim())above.push(at);
+      const department=above.length===2&&plain(lines[above[0]]).length<=60&&!/[\d@:]|\]\(|^\s*#/.test(lines[above[0]])&&person(lines[above[1]]);
+      if(!department&&!(above.length&&person(lines[above[0]])))continue;
+      let own=clean(title.replace(/[*_]+$/,''));
+      // A purchasing department stays with a title that does not say it: "Disponent råvare & emballage" in "Indkøb".
+      if(department){const unit=plain(lines[above[0]]);lines[above[0]]='';if(purchasing(unit)&&!purchasing(own))own+=', '+unit;}
+      lines[index]=own;changed=true;
+    }
+    return changed?lines.join('\n'):text;
+  }
   function officialCompanyContactInventory(rows=[],candidate={}){
     const domain=companyIdentityDomain(candidate.domain),contacts=new Map(),channels=new Map(),routes=new Map(),sourcePages=[],sourceEvidence=[];
     const shared=/^(?:ir|media|sustainability|info|sales|support|contact|office|hello|team|press|procurement|purchasing|reception|enquiries|inquiries|accounts|accounting|invoice|invoices|web)(?:[._+-]|$)/i;
@@ -4644,6 +4693,7 @@
       // A card may sit in one table cell with its lines joined by breaks: "| **Name**<br>Salgsdirektør<br>[address](mailto:…) |"
       // (two Danish contact pages read 24 Dec 2026, 0 people read). Such a row is not a table of staff, so each cell's
       // lines stand on their own. A row without a break in any cell is left as it is for the table reader.
+      const germanLetters=text=>String(text||'').toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z]/g,'');
       const cellLines=body.replace(/^[ \t]*\|[^\n]*<br\s*\/?>[^\n]*\|[ \t]*$/gim,row=>row.trim().replace(/^\||\|$/g,'').split('|').map(cell=>cell.trim()).filter(Boolean).map(cell=>cell.split(/<br\s*\/?>/i).map(part=>part.trim()).filter(Boolean).join('\n\n')).join('\n\n'));
       const splitCards=cellLines.replace(/^([ \t]*#{1,6}[ \t]+)(\p{Lu}[^\n]*?\S)[ \t]{2,}(\S[^\n]*)$/gmu,(whole,mark,name,title)=>nameValid(name.trim())&&!nameValid(title.trim())?mark+name+'\n\n'+title:whole)
         .replace(/^[ \t]*\[(\p{Lu}[^\]\n·]*?) · ([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)[ \t]*$/gmu,(whole,name,title,href)=>nameValid(name.trim())&&!nameValid(title.split(' · ')[0].trim())&&profileNamed(href,name)?'### ['+name.trim()+']('+href+')\n\n'+title:whole)
@@ -4651,7 +4701,14 @@
         // title on the line above and the phone below (a Danish contractor's contact page, read 24 Dec 2026: 0 of 30
         // people were read). The name gets a line of its own, so the card is read like every other one.
         .replace(/^([ \t]*)(\p{Lu}[^\n,\[\]|]{3,60}),[ \t]+(\[[^\]\n]+\]\(mailto:[^)\s]+\))[ \t]*$/gmu,(whole,lead,name,mail)=>nameValid(name.trim())?lead+name.trim()+'\n\n'+mail:whole);
-      const lines=splitCards.replace(/^([ \t]*#{1,6})[ \t]*\n+[ \t]*([^\n]+)/gm,'$1 $2').split(/\r?\n/),plain=line=>line.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|\*\*/g,'').trim().replace(/^_+(.*?)_+$/,'$1').replace(/^(\p{Lu}[\p{L}'’.-]+(?: [\p{L}'’.-]+){1,3}) \((?:MBA|LL\.?M\.?|(?:Dipl|Dr|Prof|B|M)\.[\p{L}. ()-]{0,30}|[BM]\.? ?(?:Sc|Eng|A)\.?)\)$/u,'$1');
+      const joinedCards=splitCards.replace(/^[ \t]*(\p{Lu}[\p{L}’'-]+)[ \t]*\n\s*(\p{Lu}[\p{L}’'-]+)[ \t]*\n\s*([^\n]{3,100})\n((?:\s*[^\n]+\n?){1,3})/gmu,(whole,given,family,title,below)=>{
+        // A card may print the given name and the surname as two plain lines, the title below and the person's own phone and
+        // address after it (a German contractor's contact page, read 24 Dec 2026: 0 of 15 people read). The two lines are one
+        // name only when an address in that card carries the surname.
+        const surname=folded(family).replace(/[^a-z]/g,''),own=(below.match(/[\w.+-]+(?=@)/g)||[]).some(local=>{const text=local.toLowerCase().replace(/[^a-z]/g,'');return [surname,germanLetters(family)].some(form=>form.length>2&&text.includes(form));});
+        return own&&nameValid(given+' '+family)&&roleValid(title.trim())?given+' '+family+'\n\n'+title+'\n'+below:whole;
+      });
+      const lines=joinedCards.replace(/^([ \t]*#{1,6})[ \t]*\n+[ \t]*([^\n]+)/gm,'$1 $2').split(/\r?\n/),plain=line=>line.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^\s*#{1,6}\s*|\*\*/g,'').trim().replace(/^_+(.*?)_+$/,'$1').replace(/^(\p{Lu}[\p{L}'’.-]+(?: [\p{L}'’.-]+){1,3}) \((?:MBA|LL\.?M\.?|(?:Dipl|Dr|Prof|B|M)\.[\p{L}. ()-]{0,30}|[BM]\.? ?(?:Sc|Eng|A)\.?)\)$/u,'$1');
       const roleStart=/\b(?:Senior(?: Executive)? (?:Vice )?President|Vice President|President|Chief|CEO|CFO|COO|CTO|CIO|CMO|CHRO|General Counsel|Head of|Managing Director|Director|Manager)\b/i;
       // One contact line of a card, however the page marks it: a phone or mail link, a printed address, a printed number
       // with or without its label ("D 96 27 21 47", "Mobil: …", "+45 …"), or the person's own contact file (vCard).
@@ -4661,6 +4718,15 @@
       // phone or mail link, a printed address, a printed number, or a label ("e-mail", "direkte", "mobil") that the
       // number or address follows.
       const ownContactBelow=index=>{for(let at=index+1,seen=0;at<lines.length&&seen<4;at++){const text=plain(lines[at]);if(!text)continue;seen++;if(/^\s*#{1,6}\s/.test(lines[at])||nameValid(text))return false;if(ownContactLine(lines[at]))return true;}return false;};
+      // An "about us" page is no staff page as a whole, but a portrait whose own text or file name is the person's name, right
+      // above that name, is a staff card ("![…](…/team/anna-beispiel.jpg) / Anna Beispiel / Prokuristin"; two German
+      // builders' pages read 24 Dec 2026, 0 of 10 people read). The title is a role in the lines up to the next picture or heading.
+      const portraitNames=index=>{const above=lines.slice(Math.max(0,index-4),index).reverse().find(line=>line.trim())||'',picture=above.match(/!\[([^\]]*)\]\(([^)\s]*)/);if(!picture)return false;let file=picture[2];try{file=decodeURIComponent(file);}catch{}const parts=plain(lines[index]).split(/\s+/),carries=text=>{const plainText=folded(text).replace(/[^a-z]/g,'');return parts.every(part=>[folded(part).replace(/[^a-z]/g,''),germanLetters(part)].some(form=>form.length>1&&plainText.includes(form)));};return carries(picture[1])||carries(file.split('/').pop());};
+      // The same page may carry its customers' praise with their portraits: "### Beispiel GmbH & Co. KG / praise / portrait /
+      // Name / Geschäftsführer" (five customers' directors on one builder's page, read 24 Dec 2026). A section headed by a
+      // company, or running text right above the portrait, is no staff card.
+      const customerPortrait=index=>{let picture=index-1;while(picture>=0&&!lines[picture].trim())picture--;let above=picture-1;while(above>=0&&!lines[above].trim())above--;if(above>=0&&!/^\s*#{1,6}\s/.test(lines[above])&&plain(lines[above]).length>=80)return true;const heading=lines.slice(0,index).reverse().find(line=>/^\s*#{1,6}\s/.test(line))||'';return /\b(?:GmbH|AG|KG|SE|UG|A\/S|ApS|AB|AS|Oy|Ltd|Inc|LLC)\b|e\.\s?K\.|kunden|referen[zc]|testimonial|feedback|anbefal|udtal/iu.test(plain(heading));};
+      const portraitRole=index=>{let found='';for(let at=index+1,seen=0;at<lines.length&&seen<3;at++){const text=plain(lines[at]);if(!text){if(/!\[/.test(lines[at]))break;continue;}if(/^\s*#{1,6}\s/.test(lines[at])||nameValid(text)&&!managementTitle(text))break;seen++;if(roleValid(text)&&(!found||managementTitle(text)&&!managementTitle(found)))found=text;}return found;};
       for(let index=0;index<lines.length;index++){
         // A staff card can be one link whose label holds the bold name, the role and a phone:
         // "[**Mike Madsen** Projektleder 20 45 85 67](…/medarbejdere/mike-madsen/)" (the direct reader's output for
@@ -4675,16 +4741,17 @@
           continue;
         }
         if(!/^\s*(?:#{2,6}\s+|\*\*)/.test(lines[index])){
-          const pathname=new URL(url).pathname,staffPage=/medarbejdere|ledelse|team|staff|ansprechpartner|mitarbeiter|contact-person|(?:^|\/)b(?:ü|ue)ro(?:\/|$)/i.test(pathname)||localStaffPath(pathname),contactPage=!staffPage&&(/kontakt|contact|yhteys/i.test(pathname)||localContactPath(pathname));
+          const pathname=new URL(url).pathname,staffPage=/medarbejdere|ledelse|team|staff|ansprechpartner|mitarbeiter|contact-person|(?:^|\/)b(?:ü|ue)ro(?:\/|$)/i.test(pathname)||localStaffPath(pathname),portraitCard=!staffPage&&localAboutPath(pathname)&&portraitNames(index)&&!customerPortrait(index),contactPage=!staffPage&&!portraitCard&&(/kontakt|contact|yhteys/i.test(pathname)||localContactPath(pathname));
           // Inside a card that already has its name as a heading, a later plain line is the card's own text: a two-word
           // qualification ("Metallbauer Konstruktionstechnik") or the employer ("Seitz Stahlbau GmbH") is no second person.
           const insideNamedCard=()=>{for(let at=index-1,seen=0;at>=0&&seen<4;at--){if(!lines[at].trim())continue;seen++;if(/^\s*#{1,6}\s/.test(lines[at])){const text=plain(lines[at]);return nameValid(text)&&!roleValid(text);}}return false;};
-          if(provenance.kind==='official'&&(staffPage||contactPage)&&nameValid(plain(lines[index]))&&!/\b(?:GmbH|AG|KG|SE|UG|A\/S|ApS|AB|Oy|Ltd|Inc|LLC)\b/.test(plain(lines[index]))&&!/[.!?]\s*$/.test(plain(lines[index]))&&!insideNamedCard()){
+          if(provenance.kind==='official'&&(staffPage||portraitCard||contactPage)&&nameValid(plain(lines[index]))&&!/\b(?:GmbH|AG|KG|SE|UG|A\/S|ApS|AB|Oy|Ltd|Inc|LLC)\b/.test(plain(lines[index]))&&!/[.!?]\s*$/.test(plain(lines[index]))&&!insideNamedCard()){
             let next=index+1;
             while(next<lines.length&&!lines[next].trim())next++;
             // Contact pages also carry testimonials and addresses: a plain name and role become a person only with a phone or e-mail in the card.
             const reachable=()=>{for(let at=next+1,seen=0;at<lines.length&&seen<4;at++){if(!lines[at].trim())continue;seen++;if(/\]\((?:tel|mailto):/i.test(lines[at])||/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.test(lines[at])||/^(?:tlf|tel|telefon|phone|mobil|mob|direct)\.?\s*:?\s*\+?\d/i.test(plain(lines[at]))||ownContactLine(lines[at]))return true;}return false;};
-            if(roleValid(plain(lines[next]||''))&&(staffPage||reachable()))headings.push({index,endIndex:index,name:plain(lines[index])});
+            if(portraitCard){const title=portraitRole(index);if(title)headings.push({index,endIndex:index,name:plain(lines[index]),inlineTitle:title});}
+            else if(roleValid(plain(lines[next]||''))&&(staffPage||reachable()))headings.push({index,endIndex:index,name:plain(lines[index])});
             // A leader may carry no role line of their own, only the section heading right above the name and a phone below:
             // "## Geschäftsführung / Timo Böttcher / Telefon: …" (dena-stahlform.de, read 22 Dec 2026). The heading is the title.
             else if(staffPage&&/^\s*#{2,6}\s/.test(lines.slice(0,index).reverse().find(line=>line.trim())||'')&&roleValid(plain(lines.slice(0,index).reverse().find(line=>line.trim())))&&/^(?:tel|telefon|phone|mobil|tlf)\b/i.test(plain(lines[next]||''))){next=index-1;while(next>=0&&!lines[next].trim())next--;headings.push({index,endIndex:index,name:plain(lines[index]),inlineTitle:plain(lines[next])});}
@@ -4740,7 +4807,11 @@
       // 2026: 4 of 11 people were read, each titled by department). A line made only of links is skipped when the next
       // line is a role.
       const firstAfter=item=>{const after=adjacent(item.endIndex,1);if(after.index>=0&&/^\s*(?:\[[^\]]+\]\(https?:[^)]+\)[\s,|·]*)+$/.test(lines[after.index])){const second=adjacent(after.index,1);if(roleValid(second.text)&&!nameValid(second.text))return second;}return after;};
-      const ownRoleAfter=item=>{const after=firstAfter(item);return !item.inlineTitle&&roleValid(after.text)&&!headingAt.has(adjacent(after.index,1).index);};
+      // A portrait between a role and the next name starts the next card, so that role belongs to the name before it. Without
+      // this a page of "portrait / name / title" cards under one section heading was read one person off: every title went
+      // to the next person (a German steel builder's team page, read 24 Dec 2026).
+      const portraitBetween=(from,to)=>lines.slice(from+1,to).some(line=>/^\s*\[?!\[/.test(line));
+      const ownRoleAfter=item=>{const after=firstAfter(item);if(item.inlineTitle||!roleValid(after.text))return false;const following=adjacent(after.index,1).index;return !headingAt.has(following)||portraitBetween(after.index,following);};
       const ownRoleBefore=item=>!item.inlineTitle&&roleValid(adjacent(item.index,-1).text);
       // The first heading that looks like a name may be something else (a division above the team section; seen live on
       // 30 Nov 2026, one "person" found on a page of 36). Then the layout shows in the cards themselves: a role above the
@@ -4864,7 +4935,7 @@
     // People are listed in the order the pages print them, whichever reading found them.
     const printedAt=person=>{const at=rows.findIndex(row=>normalizeUrl(row.url||row.metadata?.sourceURL)===person.publicNameUrl);const body=at<0?'':String(rows[at].markdown||rows[at].content||rows[at].text||'');const index=body.indexOf(person.name);return (at<0?rows.length:at)*1e7+(index<0?9e6:index);};
     const ordered=[...contacts.values()].map((person,order)=>({person,order,at:printedAt(person)})).sort((a,b)=>a.at-b.at||a.order-b.order).map(row=>row.person);
-    return {version:1,domain,companyName:clean(candidate.company).slice(0,120),checkedAt:new Date().toISOString(),sourcePages:[...new Set(sourcePages)].slice(0,24),sourceEvidence,contacts:ordered.slice(0,60),channels:[...unique.values()].slice(0,80),routes:[...routes.values()].slice(0,60)};
+    return {version:1,domain,companyName:clean(candidate.company).slice(0,120),checkedAt:new Date().toISOString(),sourcePages:[...new Set(sourcePages)].slice(0,24),sourceEvidence,contacts:sixtyContacts(ordered),channels:[...unique.values()].slice(0,80),routes:[...routes.values()].slice(0,60)};
   }
   function safeOfficialContactInventory(value,domain){
     if(value?.version!==1||value.domain!==companyIdentityDomain(domain))return null;
@@ -4948,9 +5019,9 @@
       return !financialArchive(url,label)&&contactIntent.test(normalizeIntent(terminal));
     };
     const contactContainer=url=>{
-      const u=new URL(buyerContactSourceUrl(url)),parts=navigationPath(u.pathname).split('/').filter(Boolean).map(normalizeIntent);
+      const u=new URL(buyerContactSourceUrl(url)),parts=navigationPath(u.pathname).replace(/\.(?:html?|php|aspx?)$/i,'').split('/').filter(Boolean).map(normalizeIntent);
       if(parts.length>1&&/^[a-z]{2}(?:-[a-z]{2})?$/.test(parts[0]))parts.shift();
-      const sections=new Set(['about','about-us','company','corporate','investor','investors','investor-relations','governance','sustainability','media','media-news','news','press','press-releases','om','om-os','om-oss','foretag','bolagsstyrning','hallbarhet','media-nyheter','nyheter','pressmeddelanden']);
+      const sections=new Set(['about','about-us','company',...LOCAL_ABOUT_PAGE_WORDS,'corporate','investor','investors','investor-relations','governance','sustainability','media','media-news','news','press','press-releases','om','om-os','om-oss','foretag','bolagsstyrning','hallbarhet','media-nyheter','nyheter','pressmeddelanden']);
       return !u.search&&parts.length>0&&parts.length<=2&&parts.every(part=>sections.has(part));
     };
     // A contractor can print each department on its own page under the contact page (/kontakt/entreprise/), and the
@@ -4964,7 +5035,7 @@
     const contactNavigation=(url,label='')=>contactDestination(url,label)||departmentPage(url)||!financialArchive(url,label)&&contactContainer(url);
     // A contact-card download repeats the staff card it stands beside, and one card per person can use up every page
     // read (nem-byg.dk, read 24 Dec 2026: seven of ten planned pages).
-    const contactCardFile=url=>{try{const u=new URL(url);return /\.vcf$/i.test(u.pathname)||/(?:^|[\/_-])v-?card(?:[\/._-]|$)/i.test(u.pathname);}catch{return false;}};
+    const contactCardFile=url=>{try{const u=new URL(url);return /\.vcf$/i.test(u.pathname)||/(?:^|[\/_-])v-?card(?:[\/._-]|$)/i.test(u.pathname)||/=v-?card(?:&|$)/i.test(u.search);}catch{return false;}};
     // A site in several languages links the same staff page once per language, and the copies went ahead of its own
     // organisation page (givesteel.com, read 24 Dec 2026). They are still read, after the pages in the site's language.
     const localeOf=url=>/^\/(da|dk|de|at|en|gb|uk|us|sv|se|no|nb|nn|fi|nl|fr|es|it|pl|pt|cs|cz|et|lv|lt|ru)(?:-[a-z]{2})?\//i.exec(new URL(url).pathname)?.[1]?.toLowerCase()||'';
@@ -5055,7 +5126,9 @@
     finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
   }
   function discoverCompanyContacts(rows=[],candidate={},previous=[]){
-    const official=rows.filter(row=>row.sourceRead===true&&companyIdentityDomain(row.url||row.metadata?.sourceURL)===companyIdentityDomain(candidate.domain));
+    const official=rows.filter(row=>row.sourceRead===true&&companyIdentityDomain(row.url||row.metadata?.sourceURL)===companyIdentityDomain(candidate.domain)).map(row=>{
+      const text=row.markdown||row.content||'',titled=labelledTitleLines(text);return titled===text?row:{...row,[row.markdown?'markdown':'content']:titled};
+    });
     const staff=tracePublicBuyers(official,candidate.company,{companyDomain:candidate.domain,collectAllCompanyContacts:true}).people;
     const inventory=officialCompanyContactInventory(official,candidate),cached=safeOfficialContactInventory(candidate.buyerDiscovery?.officialContactInventory,candidate.domain),age=Date.now()-Date.parse(cached?.checkedAt||''),cachedContacts=cached?.research?.policyVersion===OFFICIAL_CONTACT_RESEARCH_POLICY.version&&age>=0&&age<30*86400000?cached.contacts:[];
     const matched=matchPublicBuyerDetails(mergeCompanyContacts(staff,[...cachedContacts,...inventory.contacts],candidate),official,candidate.domain,candidate.company);
@@ -5879,6 +5952,6 @@
     const q=assessCompanyQualification(candidate,profile,marketState,settings,now);
     return {...q,eligible:q.automaticEligible,gaps:q.automaticGaps};
   }
-  return {vacancyPages,vacancyContacts,missingBuyerQuery,localStaffPath,localContactPath,managementTitle,scoutCommitteeRows,scoutCommitteeName,scoutProfileUrl,scoutProfileRows,purchasingReviewRows,directoryReviewStaff,scoutCommittee,directoryHeadings,registerEntryUrl,safeCompanyListHandoff,companyNameVariants,probableSurnameQuery,probableBuyerSurname,documentContactLine,normalizeOfficialStaffRoster,withoutInlineData,fitProjectKey,fitEvidenceKey,projectFactRules,projectFactChecks,preferenceMatches,localBusinessQuery,localBusinessHosts,businessRecordHost,compactBusinessRecord,publicationRole,companyVerificationEvidence,sourcedBuyerIdentity,readableOfficialCompanyPage,listedBuyerEmailSource,buyerResearchRoles,normalizeCompanyResearchAudit,companyResearchAuditSummary,companyEvidencePlan,restoreBuyerResearchReceipts,mandatoryBuyerResearchPriorities,buyerSourceReadLocation,reconcileBuyerEvidence,safeBuyerPaidResearch,mergeOfficialContactInventory,mergeRetainedBuyerResearch,confirmedBuyerContactData,confirmedBuyerShortlist,retainBuyerIdentities,canReassessSavedBuyerRoles,acceptedOfficialBuyerEmail,effectiveBuyerRoles,safeBuyerReviewEvidence,buyerResearchCheckPassed,officialContactResearchQueries,officialContactCoveragePassed,buyerResearchDiagnostic,buyerResearchIdentityKey,buyerResearchQueryPlan,buyerRecheckPlan,buyerPhoneContact,confirmedBuyerPhone,safePhoneEnrichment,phoneLookupState,BUYER_AGENT_VERSION,buyerAgentContext,buyerAgentQueries,assessBuyerAgent,safeBuyerAgent,safeContactData,OFFICIAL_CONTACT_RESEARCH_POLICY,officialCompanyContactInventory,safeOfficialContactInventory,runOfficialContactResearch,BUYER_QUALITY_VERSION,buyerResearchCoveragePassed,buyerReviewSignature,safeBuyerAiReview,buyerQualityAssessment,BUYER_CONTACT_RESEARCH_POLICY,createBuyerResearchAccountability,recordBuyerResearchTool,safeBuyerResearchAccountability,buyerDeepContactQueries,buyerDirectEmailQueries,ownPageAnswers,gmailResearchMatches,runMandatoryBuyerResearch,isSelectedCompanyContact,discoverCompanyContacts,mergeCompanyContacts,registeredCompanyContacts,searchPlanningVersion:2,searchLocation:market=>marketRule(market)?.searchNames?.[0]||clean(market),prioritizeCompanyMentions,normalizeSearchFeedback,recordSearchFeedback,searchFeedbackForProfile,searchContextKey,buyerSupervisorEvidence,buyerReviewEvidence,buyerEvidenceExcerpt,matchBuyerRoleEvidence,effectiveTargetingProfile,matchBuyerDecisionEvidence,buyerDecisionEvidence,isExecutiveBuyer,buyerSelectionRoles,linkedInVerification,buyerDisplayTitle,confirmedLinkedInBuyer,buyerResearchCandidates,topFourResearchCandidates,companyQualificationPresentation,matchBuyerScopeEvidence,rankedEmailGuesses,sourcedBuyerEmails,validResearchEmail,buyerResearchAssessment,buyerMarketEvidenceStatus,qualifyBuyer,retainedBuyerQualification,buyerCoveragePlan,buyerFunction,buyerFitContext,buyerFitPrompt,parseBuyerFit,researchBuyerFit,verifiedBuyerFit,rankCompanyResults,rankQualifiedCompanies,qualificationRules,verifiedReferenceMatch,assessAutomaticQualification,assessAutomaticCompanyQualification,assessCompanyQualification,companyListReview,companyIdentityDomain,evidenceDate,commercialFit,currentSignals,domainMatchesCompany,matchedSignalsForEvidence,dedupeCompanyEvidence,evaluateExclusions,companyFitSummary,companyOperatingEvidence,CRM_STAGES,DEFAULT_DISCOVERY_STATE,DISCOVERY_QUALITY_VERSION,discoveryLimits,estimateDiscoveryCalls,discoveryCallBudget,DISCOVERY_COST_MODEL,companyMentionKey,buyerRolesForTarget,buyerRoleSelectionContext,buildDiscoveryQueries,buildDiscoveryFollowUpQueries,extractCompanyMentions,extractPublicContacts,matchPublicBuyerDetails,matchPublicLinkedInProfiles,parseCompanyExtraction,describeCompanyExtractionOutcome,buildCompanyResolutionQueries,buildCandidateVerificationQueries,buildCandidateNarrative,normalizeCompanySearchResults,attachSourceEvidenceToResolvedCompanies,mergeCompanyCandidates,buildPotentialCompanyCandidates,buildApolloPeopleSearchPayload,normalizeApolloPeople,hasFullBuyerName,selectDecisionMakers,discoverPublicBuyers,tracePublicBuyers,traceIdentityBuyers,opportunityBuyerRoles,localBuyerRoleAliases,buyerOpportunityTerms,buyerResearchPlan,buyerIdentity,resolvePendingBuyerIdentities,mergeBuyerPool,recommendedBuyers,rankedBuyerShortlist,upsertPipelineItem,normalizeDiscoveryState,retainLastSuccessfulDiscoveryCandidates,recoverInterruptedDiscoveryState,discoveryOutcomeStatus,zeroResultGuidance,canonicalDomain,normalizeLinkedInUrl,normalizeProfessionalLinkedInUrl,hasContactEmploymentSubject,isIndependentContactPerson,isBlockedDomain,isLowQualityDiscoveryEvidence,hasActiveSignals,isActionableCandidate,isPotentialBuyerSearchAllowed};
+  return {vacancyPages,vacancyContacts,missingBuyerQuery,localStaffPath,localContactPath,localAboutPath,managementTitle,scoutCommitteeRows,scoutCommitteeName,scoutProfileUrl,scoutProfileRows,purchasingReviewRows,directoryReviewStaff,scoutCommittee,directoryHeadings,registerEntryUrl,safeCompanyListHandoff,companyNameVariants,probableSurnameQuery,probableBuyerSurname,documentContactLine,normalizeOfficialStaffRoster,withoutInlineData,fitProjectKey,fitEvidenceKey,projectFactRules,projectFactChecks,preferenceMatches,localBusinessQuery,localBusinessHosts,businessRecordHost,compactBusinessRecord,publicationRole,companyVerificationEvidence,sourcedBuyerIdentity,readableOfficialCompanyPage,listedBuyerEmailSource,buyerResearchRoles,normalizeCompanyResearchAudit,companyResearchAuditSummary,companyEvidencePlan,restoreBuyerResearchReceipts,mandatoryBuyerResearchPriorities,buyerSourceReadLocation,reconcileBuyerEvidence,safeBuyerPaidResearch,mergeOfficialContactInventory,mergeRetainedBuyerResearch,confirmedBuyerContactData,confirmedBuyerShortlist,retainBuyerIdentities,canReassessSavedBuyerRoles,acceptedOfficialBuyerEmail,effectiveBuyerRoles,safeBuyerReviewEvidence,buyerResearchCheckPassed,officialContactResearchQueries,officialContactCoveragePassed,buyerResearchDiagnostic,buyerResearchIdentityKey,buyerResearchQueryPlan,buyerRecheckPlan,buyerPhoneContact,confirmedBuyerPhone,safePhoneEnrichment,phoneLookupState,BUYER_AGENT_VERSION,buyerAgentContext,buyerAgentQueries,assessBuyerAgent,safeBuyerAgent,safeContactData,OFFICIAL_CONTACT_RESEARCH_POLICY,officialCompanyContactInventory,safeOfficialContactInventory,runOfficialContactResearch,BUYER_QUALITY_VERSION,buyerResearchCoveragePassed,buyerReviewSignature,safeBuyerAiReview,buyerQualityAssessment,BUYER_CONTACT_RESEARCH_POLICY,createBuyerResearchAccountability,recordBuyerResearchTool,safeBuyerResearchAccountability,buyerDeepContactQueries,buyerDirectEmailQueries,ownPageAnswers,gmailResearchMatches,runMandatoryBuyerResearch,isSelectedCompanyContact,discoverCompanyContacts,mergeCompanyContacts,registeredCompanyContacts,searchPlanningVersion:2,searchLocation:market=>marketRule(market)?.searchNames?.[0]||clean(market),prioritizeCompanyMentions,normalizeSearchFeedback,recordSearchFeedback,searchFeedbackForProfile,searchContextKey,buyerSupervisorEvidence,buyerReviewEvidence,buyerEvidenceExcerpt,matchBuyerRoleEvidence,effectiveTargetingProfile,matchBuyerDecisionEvidence,buyerDecisionEvidence,isExecutiveBuyer,buyerSelectionRoles,linkedInVerification,buyerDisplayTitle,confirmedLinkedInBuyer,buyerResearchCandidates,topFourResearchCandidates,companyQualificationPresentation,matchBuyerScopeEvidence,rankedEmailGuesses,sourcedBuyerEmails,validResearchEmail,buyerResearchAssessment,buyerMarketEvidenceStatus,qualifyBuyer,retainedBuyerQualification,buyerCoveragePlan,buyerFunction,buyerFitContext,buyerFitPrompt,parseBuyerFit,researchBuyerFit,verifiedBuyerFit,rankCompanyResults,rankQualifiedCompanies,qualificationRules,verifiedReferenceMatch,assessAutomaticQualification,assessAutomaticCompanyQualification,assessCompanyQualification,companyListReview,companyIdentityDomain,evidenceDate,commercialFit,currentSignals,domainMatchesCompany,matchedSignalsForEvidence,dedupeCompanyEvidence,evaluateExclusions,companyFitSummary,companyOperatingEvidence,CRM_STAGES,DEFAULT_DISCOVERY_STATE,DISCOVERY_QUALITY_VERSION,discoveryLimits,estimateDiscoveryCalls,discoveryCallBudget,DISCOVERY_COST_MODEL,companyMentionKey,buyerRolesForTarget,buyerRoleSelectionContext,buildDiscoveryQueries,buildDiscoveryFollowUpQueries,extractCompanyMentions,extractPublicContacts,matchPublicBuyerDetails,matchPublicLinkedInProfiles,parseCompanyExtraction,describeCompanyExtractionOutcome,buildCompanyResolutionQueries,buildCandidateVerificationQueries,buildCandidateNarrative,normalizeCompanySearchResults,attachSourceEvidenceToResolvedCompanies,mergeCompanyCandidates,buildPotentialCompanyCandidates,buildApolloPeopleSearchPayload,normalizeApolloPeople,hasFullBuyerName,selectDecisionMakers,discoverPublicBuyers,tracePublicBuyers,traceIdentityBuyers,opportunityBuyerRoles,localBuyerRoleAliases,buyerOpportunityTerms,buyerResearchPlan,buyerIdentity,resolvePendingBuyerIdentities,mergeBuyerPool,recommendedBuyers,rankedBuyerShortlist,upsertPipelineItem,normalizeDiscoveryState,retainLastSuccessfulDiscoveryCandidates,recoverInterruptedDiscoveryState,discoveryOutcomeStatus,zeroResultGuidance,canonicalDomain,normalizeLinkedInUrl,normalizeProfessionalLinkedInUrl,hasContactEmploymentSubject,isIndependentContactPerson,isBlockedDomain,isLowQualityDiscoveryEvidence,hasActiveSignals,isActionableCandidate,isPotentialBuyerSearchAllowed};
 });
 
