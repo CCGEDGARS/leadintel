@@ -126,7 +126,7 @@ function mainState(){
     const raw=localStorage.getItem(MAIN_STORAGE_KEY)||"{}";
     // Only share a parsed seller record inside one synchronous presentation.
     // Re-read storage even then, so a change invalidates this snapshot.
-    if(typeof qualificationPresentationDepth!=='number'||!qualificationPresentationDepth)return JSON.parse(raw);
+    if(!mainState.shared&&(typeof qualificationPresentationDepth!=='number'||!qualificationPresentationDepth))return JSON.parse(raw);
     if(mainState.presentation?.raw!==raw)mainState.presentation={raw,value:JSON.parse(raw)};
     return mainState.presentation.value;
   }catch{return {};}
@@ -434,7 +434,17 @@ function sameStrategyFingerprint(previous,current){try{const a=JSON.parse(previo
 // the workspace dirty and uploads the whole workspace for no user change. Every
 // saveMeta spreads loadMeta(), so the defaults persist with the next real edit.
 function withDiscoveryMetaDefaults(meta){let next=meta&&typeof meta==='object'&&!Array.isArray(meta)?meta:{};if(!next.smallStartVersion)next={...next,smallStartVersion:1,...(next.targetMode!=='custom'&&(!next.targetCount||Number(next.targetCount)===10)?{targetCount:5,targetMode:'preset'}:{})};if(next.companyGoal!=='strong_fit')next={...next,companyGoal:'strong_fit'};return next;}
-function loadMeta(){let raw;try{raw=JSON.parse(localStorage.getItem(`${DISCOVERY_STORAGE_KEY}_meta`)||"{}" );}catch{raw={};}return withDiscoveryMetaDefaults(raw);}
+function loadMeta(){
+  let raw;
+  try{
+    const text=localStorage.getItem(`${DISCOVERY_STORAGE_KEY}_meta`)||"{}";
+    // Every company card asks for this record while a page is drawn. Within one drawing the same text is parsed once;
+    // the caller gets its own top level, so setting a field on it changes nothing for the next one.
+    if(typeof qualificationPresentationDepth!=='number'||!qualificationPresentationDepth)raw=JSON.parse(text);
+    else{if(loadMeta.presentation?.text!==text)loadMeta.presentation={text,value:JSON.parse(text)};raw=loadMeta.presentation.value;if(raw&&typeof raw==='object'&&!Array.isArray(raw))raw={...raw};}
+  }catch{raw={};}
+  return withDiscoveryMetaDefaults(raw);
+}
 function saveMeta(meta){
   const key=`${DISCOVERY_STORAGE_KEY}_meta`,raw=JSON.stringify(meta);
   if(localStorage.getItem(key)!==raw)localStorage.setItem(key,raw);
@@ -4521,7 +4531,10 @@ function scheduleSavedBuyerPublicChecks(){
     timer=null;
     if(guards.splice(0).some(current=>current()))renderAll();
   };
-  for(const candidate of batch){
+  // The first, uninterrupted part of each check reads the same Profile twice. All companies start in one go, so they
+  // share one parsed copy; every read still compares the stored text, and each check reads afresh when it continues.
+  const shared=mainState.shared;mainState.shared=true;
+  try{for(const candidate of batch){
     let done=false;
     const finish=current=>{
       if(done)return;
@@ -4532,7 +4545,7 @@ function scheduleSavedBuyerPublicChecks(){
     };
     void runDurableBuyerResearch(candidate,{restore:true,onRestoreSettled:finish})
       .finally(()=>finish(null));
-  }
+  }}finally{mainState.shared=shared;if(!shared)delete mainState.presentation;}
   return true;
 }
 async function enrichSelectedProspect(domain,personIndex,{phoneLookup=false,confirmed=false,personId,contextGuard}={}){
@@ -5328,7 +5341,7 @@ function withQualificationPresentation(operation){
     qualificationPresentationTimer=null;qualificationPresentationContext=null;qualificationPresentationResults.clear();
   },0);
   qualificationPresentationDepth++;
-  try{return qualificationDisplay?.pass?qualificationDisplay.pass(operation):operation();}finally{qualificationPresentationDepth--;if(outermost&&typeof mainState==='function')delete mainState.presentation;}
+  try{return qualificationDisplay?.pass?qualificationDisplay.pass(operation):operation();}finally{qualificationPresentationDepth--;if(outermost){if(typeof mainState==='function')delete mainState.presentation;if(typeof loadMeta==='function')delete loadMeta.presentation;}}
 }
 function qualificationAssessment(candidate,options={}){
   const context=qualificationContext(),{profile,market}=context,rules=window.LeadIntelQualificationSettings?.get?.()||{};
