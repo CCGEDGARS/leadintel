@@ -8,6 +8,11 @@ The free directory gives a first name and one letter; a search then finds the fu
 
 Rule: a new country is tested through the whole chain, to a confirmed name, with the register name of the company. Finding a person is not the result; count at each step how many are left.
 
+## 2026-12-24 — Company lists: searches for the largest companies brought data sellers
+
+The four "largest … companies in Germany" searches of a list are written in English. For Germany they returned Statista, LeadIQ, Prospeo, companydata and similar sites, and the list then read those sites' contact and about pages as well. The same question in German returns the ranking of the trade association, trade papers and Wikipedia, which name the companies. Industries whose local wording was tried and brought better pages now use it (`backend/src/list-size-searches.js`); the rest keep the English one.
+
+Rule: a search for a country's pages is written in the country's words, and a new wording is compared with the old one on the same index before it ships.
 ## 2026-12-24 — German staff pages: people lost, and one page read one person off
 
 On the own pages of 40 German builders four layouts lost people. (1) "Section heading / portrait / name / title" cards: a portrait between a title and the next name was skipped, so every title went to the next person. (2) Given name and surname on two plain lines: nobody was read on a contact page with 60 people. (3) People on "Über uns" and "Unternehmen" pages: the pages were not opened and not read. (4) A page with more than sixty people was cut in page order, and the purchasing head stood sixtieth, behind estimators.
@@ -374,3 +379,13 @@ At 36 German contractors whose websites print no purchasing person, a free direc
 When the first page is full, names no purchaser and the profile wants purchasing, one more free search asks for purchasers by title. The English titles now fill the purchasing role.
 
 Rule: when a result is capped, check that the people the customer asked for can be inside the cap; and test every synonym of a role, not only the word the profile uses.
+
+## 2026-12-24 · Three of four database statements of a buyer search asked the same question again
+
+After the slices were lengthened, 1,656 of about 2,300 statements still asked whether the job was still ours: before every search, after it, and again before each save, although every save carries that check itself. One answer now serves the steps that follow it directly, until the next provider answer, a refused save or one second.
+
+Contact checks ran two people at a time and now run four. A contact step that ends early goes on in the same slice. The company background, which needs nothing from the contacts, is read beside them.
+
+Simulated with the database delay measured live: 15.4 to 5.7 minutes, about 820 statements, at most 441 in one run. The same simulation gives 27.6 minutes for the old code; the live search took 26.8. Not proven live yet.
+
+Rule: a simulation of parallel work needs a clock that lets waits overlap. The first version added them up and showed no gain from running four people at once.

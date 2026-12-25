@@ -23,8 +23,15 @@ test('a notice about another trade, winners from several countries and the buyer
 test('without a website the e-mail address names the company only when it carries its name',()=>{
  assert.deepEqual(sites([notice(''),notice('',{'winner-email':['nordbyg@mailprovider.example']}),notice('',{'winner-email':null})]),['nordbyg.example']);
 });
+test('winners in a chosen trade or of a whole project come first, one trade in turn, and those only the broad code covers last',()=>{
+ const won=(site,code)=>notice(site+'.example',{'main-classification-proc':[code]}),trades=contractTrades(['41','43','25']);
+ assert.deepEqual(sites([won('painter','45442100'),won('school1','45214200'),won('school2','45214200'),won('floor','45432100'),won('steel','45223210'),won('whole','45000000'),won('station','45200000'),won('school1','45400000')],trades),
+  ['school1.example','steel.example','whole.example','school2.example','station.example','painter.example','floor.example']);
+ // One broad trade alone has nothing to put last.
+ assert.deepEqual(sites([won('painter','45442100'),won('school','45214200')],['45']),['painter.example','school.example']);
+});
 test('every kind of seller has trades of its own and unknown industries have none',()=>{
- assert.deepEqual(contractTrades(['41','43']),['45']);
+ assert.deepEqual(contractTrades(['41','43']),['4521','45']);
  assert.deepEqual(contractTrades(['69']),['791','792']);
  assert.deepEqual(contractTrades(['46','99']),[]);
  for(const {code} of globalThis.LeadIntelTargetCriteria.DIVISIONS)for(const trade of contractTrades([code]))assert.match(trade,/^\d{2,5}$/);
@@ -35,7 +42,25 @@ test('no industries or a country without TED asks nothing, and no answer is said
  assert.equal((await contractWinnerSites({markets:['Denmark'],target:{industries:[]}},{fetch})).status,'not_run');
  assert.equal((await contractWinnerSites({markets:['United States'],target:{industries:['41']}},{fetch})).status,'not_run');
  assert.equal(asked,0);
- assert.deepEqual(await contractWinnerSites({markets:['Denmark'],target:{industries:['41']}},{fetch}),{status:'unreachable',sites:[]});
+ assert.deepEqual(await contractWinnerSites({markets:['Denmark'],target:{industries:['41']}},{fetch,pause:async()=>{}}),{status:'unreachable',sites:[],problem:'HTTP 503 busy'});
+ assert.equal(asked,3,'asked three times, then left');
+});
+test('pages are asked one after the other, a page refused for the moment again after the wait TED names, and a short page is the last',async()=>{
+ const full=Array.from({length:250},(_,i)=>notice('www.firm'+i+'.example')),waits=[],pages=[];let open=0,refused=false;
+ const fetch=async(_url,init)=>{
+  assert.equal(++open,1,'one request at a time');await new Promise(done=>setImmediate(done));open--;
+  const {page}=JSON.parse(init.body);pages.push(page);
+  if(page===2&&!refused){refused=true;return new Response('',{status:429,headers:{'Retry-After':'2'}});}
+  return Response.json({notices:page===1?full:[notice('www.last.example')]});
+ };
+ const found=await contractWinnerSites({markets:['Denmark'],target:{industries:['41']}},{fetch,pause:async ms=>{waits.push(ms);}});
+ assert.deepEqual([found.status,found.sites.length,found.sites.at(-1),pages,waits],['checked',251,'last.example',[1,2,2],[2000]]);
+});
+test('a refusal that is not for the moment is final and what was read before it is kept',async()=>{
+ const full=Array.from({length:250},(_,i)=>notice('www.firm'+i+'.example')),pages=[];
+ const fetch=async(_url,init)=>{const {page}=JSON.parse(init.body);pages.push(page);return page===1?Response.json({notices:full}):new Response('no',{status:403});};
+ const found=await contractWinnerSites({markets:['Denmark'],target:{industries:['41']}},{fetch,pause:async()=>{throw Error('no wait');}});
+ assert.deepEqual([found.status,found.sites.length,found.problem,pages],['partial',250,'HTTP 403 no',[1,2]]);
 });
 
 test('a list reads unmet contract winners through its ordinary checks, before second tries, and counts what they gave',async t=>{

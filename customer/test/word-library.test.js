@@ -68,7 +68,7 @@ test('every search-word entry is complete, uses a known partner kind and names n
   for(const entry of searchWords.entries){
     assert.match(entry.id||'',/^[a-z0-9-]{3,80}$/,'id: '+entry.id);assert.ok(!ids.has(entry.id),'duplicate id '+entry.id);ids.add(entry.id);
     assert.match(entry.language||'',/^[a-z]{2}$/,entry.id+': language');
-    assert.ok(['partner-name','partner-page','partner-signal','deal-term','profile-term','buyer-type','event-term','call-us','guard'].includes(entry.use),entry.id+': use');
+    assert.ok(['partner-name','partner-page','partner-signal','deal-term','profile-term','buyer-type','event-term','call-us','size-list','guard'].includes(entry.use),entry.id+': use');
     if(entry.partnerKind)assert.ok(Object.hasOwn(Market.PARTNER_KINDS,entry.partnerKind),entry.id+': partner kind must be one the Setup step offers');
     assert.ok(['draft','sourced','live'].includes(entry.status),entry.id+': status');
     assert.ok(String(entry.source||'').trim(),entry.id+': source');

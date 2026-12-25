@@ -63,7 +63,7 @@ must get a role from the ranking. On 23 December 2026 eight searched titles did 
 `search-words.json` is the one list of words the product may search with or look for on a page, per language:
 what a partner calls itself (`partner-name`), page names (`partner-page`: "Bliv forhandler", "Händlersuche"), signal
 wording (`partner-signal`), words of the deal (`deal-term`), words a seller uses in its own profile (`profile-term`),
-buyer types by sector (`buyer-type`), event words (`event-term`), invitations to ring the company (`call-us`) and guards (`guard`: words that must never switch
+buyer types by sector (`buyer-type`), event words (`event-term`), invitations to ring the company (`call-us`), industries as rankings name them (`size-list`) and guards (`guard`: words that must never switch
 partner search on, such as "distribution board"). `partnerKind` uses the same keys as the Setup step
 (`PARTNER_KINDS` in `customer/market-engine.js`), so a word can be switched on by the user's own choice of partner.
 
@@ -77,7 +77,7 @@ Status of an entry:
 
 Rules: a local form must come from a page in that language, never from translating an English phrase. A reader
 (market research, Scout, the page readers) takes its words from the `live` entries of this list and keeps no private
-list. The live entries are the English partner words and the call-us phrases; everything else waits.
+list. The live entries are the English partner words, the call-us phrases and the size-list words; everything else waits.
 
 ## Rules
 

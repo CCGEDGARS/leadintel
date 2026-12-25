@@ -181,7 +181,7 @@ function privateIpv6(hostname){
   if(mappedHex){const high=parseInt(mappedHex[1],16),low=parseInt(mappedHex[2],16);return privateIpv4([high>>8,high&255,low>>8,low&255].join('.'));}
   const mapped=host.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);return Boolean(mapped&&privateIpv4(mapped[1]));
 }
-function publicResearchUrl(value,base){
+export function publicResearchUrl(value,base){
   let url;try{url=base?new URL(String(value||''),base):new URL(String(value||''));}catch{return null;}
   if(!['http:','https:'].includes(url.protocol)||url.username||url.password)return null;
   if(url.port&&!['80','443'].includes(url.port))return null;
