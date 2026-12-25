@@ -184,3 +184,10 @@ test('an official named buyer can gain a unique public profile through its dedic
  const former=body+'\n\n## Experience\n\n- **CEO**\n**Fjord-Staal**\nMarch 2018 - October 2024';
  assert.equal(namedCompanyProfile(buyer,[official,{...page,markdown:former}],target,{D}),null);
 });
+
+test('the text a people index prints with its answer confirms the profile of a person the company names',()=>{
+ const official={url:'https://fjord-staal.example/team',sourceRead:true,markdown:'Ida Larsen, Projektleder'};
+ const buyer={name:'Ida Larsen',publicName:'Ida Larsen',title:'Projektleder',publicNameUrl:official.url},D=globalThis.LeadIntelDiscovery;
+ assert.equal(namedCompanyProfile(buyer,[official,{...projectManager,sourceRead:true}],target,{D})?.publicLinkedinUrl,projectManager.url);
+ assert.equal(namedCompanyProfile({...buyer,name:'Ole Berg',publicName:'Ole Berg'},[official,{...former,sourceRead:true}],target,{D}),null);
+});

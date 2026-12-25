@@ -487,6 +487,8 @@ export async function runBuyerResearchJobs(env,{now=Date.now(),maxJobs=2,windowM
        String(hit.title||'').split(/\s+[–—-]\s+|\s*\|/)[0].trim().normalize('NFKC').toLowerCase()===name.normalize('NFKC').toLowerCase()).slice(0,3);
      const readProfiles=[];
      for(const hit of profiles){
+      // The people index prints the whole profile with its answer: that text is the reading.
+      if(hit.searchProvider==='perplexity'&&hit.markdown){readProfiles.push({...hit,sourceRead:true});continue;}
       try{readProfiles.push(await read(hit.url));}
       catch(error){noteProviderFailure(error);if(controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error.code))throw error;}
      }

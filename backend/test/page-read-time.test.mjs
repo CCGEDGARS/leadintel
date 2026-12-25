@@ -167,3 +167,11 @@ test('when the second reader fails, has no credits or finds nobody either, the f
     assert.equal(outcome.result.data.metadata.source,'direct-fallback');
   }
 });
+
+test('our own readers never open LinkedIn: only the search provider reads a profile',async()=>{
+  const own=()=>{throw Error('own readers must not be asked');};
+  for(const url of ['https://www.linkedin.com/in/ida-larsen-1','https://dk.linkedin.com/company/fjord-staal'])for(const preferFirecrawl of [false,true]){
+    const outcome=await read(url,{direct:own,scrapling:own,firecrawl:unavailable},{...PAGE,preferFirecrawl});
+    assert.ok(outcome.error);assert.deepEqual(outcome.asked,['firecrawl']);
+  }
+});

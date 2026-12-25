@@ -451,6 +451,8 @@ export async function readCompanyPage(env,workspaceId,url,{enough=()=>true,...op
   }
 }
 const MIN_SECOND_READ_MS=4000;
+// LinkedIn is known only from what a search provider prints about a profile. Our own readers never open it.
+const searchOnlySite=value=>{try{return /(?:^|\.)linkedin\.com$/i.test(new URL(value).hostname);}catch{return false;}};
 export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortController().signal,totalTimeoutMs=25000,directTimeoutMs=10000,firecrawlTimeoutMs=20000,slowSite=false,purpose='buyer_research',preferFirecrawl=false,contactDocument=false,longDocument=false,scriptedOnly=false,meter,respectPublisherRefusal=false,stopOnRefusal=respectPublisherRefusal,directPublisher,traceUsage=respectPublisherRefusal}={}){
   if(!publicResearchUrl(url))throw Object.assign(new Error('A valid public research URL is required'),{status:400});
   const totalBudget=Math.max(100,Math.min(55000,Math.floor(Number(totalTimeoutMs)||25000))),deadline=Date.now()+totalBudget;
@@ -458,7 +460,7 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
   // Time held back from Firecrawl for the Scrapling fallback after it: a third of the page's time (it was 60 %, which
   // left Firecrawl 4-7 of 18 seconds; it was cut off and still charged, while the fallback answers in a few seconds).
   // The fallback returns a PDF's bytes, not its text, so for an address that names a PDF it is not asked and nothing is held back.
-  const hasScrapling=scraplingConfigured(env)&&!scriptedOnly,fallback=hasScrapling&&!pdfAddress(url),reserve=fallback?Math.min(6000,Math.floor(totalBudget/3)):0;
+  const searchOnly=searchOnlySite(url),hasScrapling=scraplingConfigured(env)&&!scriptedOnly&&!searchOnly,fallback=hasScrapling&&!pdfAddress(url),reserve=fallback?Math.min(6000,Math.floor(totalBudget/3)):0;
   // The first page read of a piece of research starts the sleeping fallback service; nothing waits for it.
   wakeScrapling(env);
   const researchTrace=[],unused=provider=>researchTrace.push({provider,operation:'extract',status:'skipped',results:0,reason:'Earlier extractor succeeded'});
@@ -504,7 +506,7 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
   // asked after any reader got a 4xx from the site: a site that refuses us is never sent to another reader. Its time
   // is capped per day inside the plan's included browser time (browser-reader.js); when that is used, it is skipped.
   const browser=async()=>{
-    if(browserReaderConfigured(env,purpose)&&!pdfAddress(url)&&!contactDocument&&
+    if(browserReaderConfigured(env,purpose)&&!searchOnly&&!pdfAddress(url)&&!contactDocument&&
        !researchTrace.some(e=>e.provider!=='firecrawl'&&e.httpStatus>=400&&e.httpStatus<500)){
       budget=Math.max(1,Math.min(15000,scriptedOnly?remaining()/2:remaining()-reserve));attempt=attemptSignal(budget);started=Date.now();
       try{
@@ -520,7 +522,7 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
       }
     }
   };
-  if(!preferFirecrawl&&!scriptedOnly){const result=await direct();if(result)return result;}
+  if(!preferFirecrawl&&!scriptedOnly&&!searchOnly){const result=await direct();if(result)return result;}
   // The cheap reader gets one bounded opportunity after a direct miss.
   // Never send a declined publisher to another reader or revisit it after Firecrawl.
   const early=env.SCOUT_DISCOVERY_V2==='on'&&respectPublisherRefusal&&fallback&&!directPublisher&&!preferFirecrawl;
@@ -556,7 +558,7 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
   }
   check();
   if(!scriptedOnly){const result=await browser();if(result)return result;}
-  if(preferFirecrawl&&!scriptedOnly){const result=await direct();if(result)return result;}
+  if(preferFirecrawl&&!scriptedOnly&&!searchOnly){const result=await direct();if(result)return result;}
   if(fallback&&!early){budget=Math.max(1,Math.min(35000,remaining()));attempt=attemptSignal(budget);started=Date.now();try{const result=await fetchWithScrapling(env,url,{signal:attempt,timeoutMs:budget});check();if(!valid(result.data))throw blocked();researchTrace.push({provider:'scrapling',operation:'extract',status:'succeeded',results:1});return {...result,researchTrace};}catch(cause){failed('scrapling',cause,started,budget,attempt);check();}}
   else if(!early)researchTrace.push({provider:'scrapling',operation:'extract',status:'skipped',results:0,reason:hasScrapling?'Fallback does not read PDF documents':'Fallback not configured'});
   throw Object.assign(new Error('Public source extraction unavailable'),{status:502,researchTrace});
