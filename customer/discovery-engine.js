@@ -4887,7 +4887,9 @@
     const text=String(value||'');if(!text.includes('@'))return text;
     const letters=word=>clean(word).normalize('NFKD').replace(/[^a-z]/gi,'').toLowerCase();
     const named=name=>hasFullBuyerName(name)&&!/[\d@:|\[\]]/.test(name)&&!isNonPersonBuyerHeading(name)&&!SECTION_HEADING_WORD.test(name)&&!namedStaffRole(name);
-    const owns=(name,address)=>{const surname=letters(name.split(' ').pop());return surname.length>2&&letters(String(address).split('@')[0]).includes(surname);};
+    // "Zentraler Einkauf / einkauf@": a department beside its own mailbox is no person, although the last word matches.
+    const desk=/^(?:info|contact|kontakt|einkauf|indkob|indkoeb|indkb|inkop|innkjop|innkjp|procurement|purchasing|sales|salg|vertrieb|verkauf|support|office|service|buchhaltung|accounting|personnel|media|press|dispatch|radio)$/;
+    const owns=(name,address)=>{const surname=letters(name.split(' ').pop()),local=letters(String(address).split('@')[0]);return surname.length>2&&!desk.test(surname)&&!desk.test(local)&&local.includes(surname);};
     const lines=text.split(/\r?\n/),heading=/^\s*#{1,6}\s+(.+?)\s*$/;
     const addressBeneath=(from,name,reach)=>{
       for(let at=from,seen=0;at<lines.length&&seen<reach;at++){
