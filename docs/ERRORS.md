@@ -441,3 +441,11 @@ The Danish words now stand in the shared table of company leaders that both use.
 "Gesellschafter" was tried in the same change and taken out: on a German test page it made a department into a person.
 
 Rule: a title word that the ranking knows is tested on a card that holds only a name and that word.
+
+## 2026-12-25 · A public contract shown for a company with the same short name
+
+The first complete German answer of the contract check gave one event: a framework for renting toilet cabins at a kept company called "SAM KG". Only the name matched, and legal forms were cut off before comparing, so any "SAM GmbH" counted as "SAM KG". The notice could not be opened from the test machine, so it is not proven that the winner was another company; it is proven that the check could not tell.
+
+Two names that both state a legal form now need one in common, and a name of up to four letters counts only with its form. "GmbH & Co. KG" still agrees with "KG". Companies with a register number are matched by the number as before.
+
+Rule: what is removed to compare two names must be compared by itself when the rest is short.

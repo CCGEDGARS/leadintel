@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {recordMarketMap} from '../src/company-market-map.js';
-import {nameKey,awardQuery,awardEvents,eventDate,wantsContracts,heat,buyingNow,runBuyingEvents} from '../src/company-buying-events.js';
+import {nameKey,sameCompanyName,awardQuery,awardEvents,eventDate,wantsContracts,heat,buyingNow,runBuyingEvents} from '../src/company-buying-events.js';
 import app from '../src/app.js';
 import {profileMain} from './company-list-profile-fixture.mjs';
 
@@ -20,6 +20,14 @@ test('one name in its legal forms is one company, a longer name is another',()=>
  assert.notEqual(nameKey('A/S'),'','a name that is only a legal form is not emptied');
 });
 
+test('two stated legal forms are two companies, and a very short name counts only with its form',()=>{
+ for(const [a,b] of [['ARKON A/S','Arkon Aktieselskab'],['Arkon','Arkon A/S'],['Muster GmbH & Co. KG','Muster KG'],['ABC KG','ABC GmbH & Co. KG'],['ABC ApS','ABC Anpartsselskab'],['Berg & Søn ApS','BERG & SØN']])assert.equal(sameCompanyName(a,b),true,a+' | '+b);
+ for(const [a,b] of [['ABC KG','ABC GmbH'],['ABC','ABC GmbH'],['ABC KG','ABC'],['Arkon A/S','Arkon ApS'],['Muster KG','Muster AG'],['Arkon A/S','Arkon Fundering A/S']])assert.equal(sameCompanyName(a,b),false,a+' | '+b);
+ const notice=name=>[{'publication-number':'1-2026','publication-date':'2026-07-31+02:00','winner-name':{deu:[name]},'winner-country':['DEU']}],ours=[{domain:'abc.example',company:'ABC KG'}];
+ assert.deepEqual(awardEvents(notice('ABC GmbH'),ours,{country:'DE',alpha3:'DEU'}),{});
+ assert.equal(awardEvents(notice('ABC GmbH & Co. KG'),ours,{country:'DE',alpha3:'DEU'})['abc.example'].length,1);
+});
+
 test('companies are asked for by register number, by name only without one, and the query cannot be broken by a name',()=>{
  const query=awardQuery([co('a','Hal A/S','DK-CVR:11111111'),co('b','Berg "&) OR x~(" Søn ApS'),co('c','AB')],{...dk,since:'2026-06-27'});
  assert.equal(query,'(winner-identifier IN (11111111 DK11111111) OR ((winner-name~("Berg & OR x Søn")) AND winner-country=DNK)) AND form-type=result AND publication-date>=20260627');
@@ -28,16 +36,16 @@ test('companies are asked for by register number, by name only without one, and 
 });
 
 test('a win counts for the winner itself: same register number, or same full name in the same country',()=>{
- const list=[co('hal.example','Hal A/S','DK-CVR:11111111'),co('berg.example','Berg'),co('other.example','Skov A/S','DK-CVR:22222222')];
+ const list=[co('hal.example','Hal A/S','DK-CVR:11111111'),co('berg.example','Bergholt'),co('other.example','Skov A/S','DK-CVR:22222222')];
  const of=(...n)=>awardEvents(n,list,dk);
  assert.deepEqual(of(notice(1)),{'hal.example':[{kind:'contract_award',date:'2026-12-16',title:'Denmark – Construction work – Ny skole',buyer:'Prøveby Kommune',winners:1,url:'https://ted.europa.eu/en/notice/-/detail/1-2026',value:127927965,currency:'DKK',match:'register'}]});
  assert.equal(of(notice(1,{'winner-identifier':['DK 11 11 11 11']}))['hal.example'].length,1,'the number as printed with prefix and spaces');
  assert.deepEqual(of(notice(2,{'winner-name':{dan:['Skov A/S']},'winner-identifier':['99999999']})),{},'a namesake with another number is not our company');
- const byName=notice(3,{'winner-name':{dan:['BERG A/S']},'winner-identifier':['33333333']});
+ const byName=notice(3,{'winner-name':{dan:['BERGHOLT A/S']},'winner-identifier':['33333333']});
  assert.equal(of(byName)['berg.example'][0].match,'name');
  assert.deepEqual(of({...byName,'winner-country':['SWE']}),{},'the same name in another country is another company');
  assert.deepEqual(of({...byName,'winner-country':null}),{},'an unknown country proves nothing');
- assert.deepEqual(of({...byName,'winner-name':{dan:['Berg Fundering A/S']}}),{});
+ assert.deepEqual(of({...byName,'winner-name':{dan:['Bergholt Fundering A/S']}}),{});
  assert.deepEqual(of(notice(4,{'publication-date':''}),notice('x')),{},'no date or no notice number, no event');
 });
 
