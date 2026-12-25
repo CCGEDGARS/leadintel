@@ -2,6 +2,18 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-25 · The first list of US public buyers kept 2 of 10
+
+Measured on the first paid list for a seller to counties and utilities (600 operations, 215 pages, $1.32):
+
+- Three of its first four searches used `site:*.gov`. Neither search engine answers a site wildcard, so they returned nothing. Wildcard sites are now taken out of planned searches.
+- A state's award list prints counties as "Clinton" or "Hamilton". Those bare words were searched, and any address holding the first word counted as the own website: a watch maker, a presidential library and namesake towns were opened. For lists that include public administration (division 84) the name now keeps its kind and its state, both checked against the page, and a namesake in another state is refused.
+- Eight counties were refused because their own page does not say that they run a radio network, although their state had just paid for it by name. The list page's own line about the buyer now travels with it as a source.
+
+Lists for other industries ask and search exactly as before (`backend/test/company-list-public-buyers.test.mjs`).
+
+Rule: a name taken from a list keeps the kind and place the list gives it; an official page that names the buyer and the project is evidence, but an award is not an open purchase.
+
 ## 2026-12-25 · One search opened 13 pages twice, missed two printed addresses and lost its final review
 
 Measured on the first full search after the change below (13 min 50 s, 105 page reads):
