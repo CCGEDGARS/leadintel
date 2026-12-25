@@ -153,27 +153,38 @@ export async function runBuyingEvents(env,{now=Date.now(),fetch=globalThis.fetch
 export const eventDate=value=>globalThis.LeadIntelEvidencePolicy.parseDate(String(value||'').replace(/\b(\d{1,2})-(\d{1,2})-((?:19|20)\d{2})\b/,'$1.$2.$3'));
 const ABOUT_CONTRACTS=/tender|procurement|contract|project|award|iepirk|закуп|тендер/i;
 export const wantsContracts=signals=>(signals||[]).some(s=>ABOUT_CONTRACTS.test(`${s?.name||''} ${[s?.keywords].flat().join(' ')}`));
+// The strength (1 to 10) the customer gave the signal a contract win answers to: the strongest one about contracts or
+// tenders, or, when none is, the strongest one about projects.
+const ABOUT_AWARDS=/tender|procurement|contract|award|iepirk|закуп|тендер/i;
+export function contractStrength(signals){
+ const about=(signals||[]).filter(s=>wantsContracts([s])),named=about.filter(s=>ABOUT_AWARDS.test(`${s?.name||''} ${[s?.keywords].flat().join(' ')}`));
+ return Math.max(0,...(named.length?named:about).map(s=>Number(s.weight)||10));
+}
 const freshness=days=>days<=30?1:days<=90?.8:.5;
-// A company is as hot as its strongest event; a second kind of event adds to it. A place on a framework is no order yet.
+// What one event is worth: the strength set for its signal, how fresh it is, and how sure the fact is. A public award and
+// a line on the company's own page are facts; an event the AI read has the grade it gave; a place on a framework is no
+// order yet. No kind of event is worth more than another by itself (owner, 25 Dec 2026): the settings decide that.
+const worth=(e,now)=>(Number(e.weight)||10)/10*freshness(Math.max(0,(now-Date.parse(e.date))/DAY))*(e.kind==='contract_award'?(e.framework?.6:1):Math.min(100,e.strength||0)/100);
+// A company is as hot as its strongest event; a second kind of event adds to it.
 export function heat(events,now){
  const best={};
- for(const e of events){const days=Math.max(0,(now-Date.parse(e.date))/DAY),v=freshness(days)*(e.kind==='contract_award'?(e.framework?.6:1):.9*Math.min(100,e.strength||0)/100);best[e.kind]=Math.max(best[e.kind]||0,v);}
+ for(const e of events)best[e.kind]=Math.max(best[e.kind]||0,worth(e,now));
  const [first=0,...rest]=Object.values(best).sort((a,b)=>b-a);
  return Math.round(100*(first+.3*rest.reduce((a,b)=>a+b,0)));
 }
 
-// The ten kept companies with the freshest and strongest dated events, each with its fact and source.
+// The ten kept companies whose dated events weigh most by the strengths in the profile, each with its fact and source.
 export async function buyingNow(env,workspaceId,market,{minimumScore=80,signals=[],now=Date.now(),fetch=globalThis.fetch,url}={}){
  const key=clean(market,90).toLowerCase(),companies=await keptCompanies(env,workspaceId,key,{minimumScore,limit:MAX_COMPANIES});
  const contracts=!companies.length?{status:'no_companies'}:wantsContracts(signals)?await savedAwards(env,workspaceId,key,companies,{now,fetch,url}):{status:'not_selected'};
- const wanted=new Map(signals.map(s=>[String(s.id),s])),events=new Map(companies.map(c=>[c.domain,[...(contracts.events?.[c.domain]||[])]]));
+ const wanted=new Map(signals.map(s=>[String(s.id),s])),won=contractStrength(signals),events=new Map(companies.map(c=>[c.domain,(contracts.events?.[c.domain]||[]).map(e=>({...e,weight:won}))]));
  const signalled=companies.filter(c=>c.signals.some(s=>wanted.has(s.id))).slice(0,90);
  if(signalled.length){
   const saved=await sql(env,`SELECT domain,json_extract(result_json,'$.signalMatches') matches FROM company_list_evidence WHERE workspace_id=? AND domain IN (${signalled.map(()=>'?').join(',')})`,workspaceId,...signalled.map(c=>c.domain)).all();
   for(const r of saved.results||[])for(const m of parse(r.matches,[])||[]){
    const id=String(m?.signalId||m?.id||''),date=eventDate(m?.date),quote=clean(m?.quote,300),link=/^https:\/\//i.test(m?.url||'')?String(m.url).slice(0,400):'',list=events.get(r.domain);
    if(!list||!wanted.has(id)||!date||!quote||!link||list.some(e=>e.quote===quote))continue;
-   list.push({kind:'signal:'+id,name:clean(m.name||wanted.get(id).name,120),date,quote,url:link,strength:Number(m.score)||0});
+   list.push({kind:'signal:'+id,name:clean(m.name||wanted.get(id).name,120),date,quote,url:link,strength:Number(m.score)||0,weight:Number(wanted.get(id).weight)||10});
   }
  }
  // What the companies say on their own job and news pages, read once a week by the hourly run.
@@ -182,7 +193,7 @@ export async function buyingNow(env,workspaceId,market,{minimumScore=80,signals=
  for(const p of pages){const list=events.get(p.domain);for(const e of ownPageEvents(parse(p.row_json),signals,names.get(p.domain)))if(!list.some(old=>old.quote===e.quote))list.push(e);}
  const from=new Date(now-EVENT_DAYS*DAY).toISOString().slice(0,10),today=new Date(now).toISOString().slice(0,10),rows=[],taken=new Set();
  for(const c of companies){
-  const list=events.get(c.domain).filter(e=>e.date>=from&&e.date<=today).sort((a,b)=>b.date.localeCompare(a.date));
+  const list=events.get(c.domain).filter(e=>e.date>=from&&e.date<=today).sort((a,b)=>worth(b,now)-worth(a,now)||b.date.localeCompare(a.date));
   if(!list.length)continue;
   // One company under two web addresses is called once.
   const same=nameKey(c.company)+'|'+list[0].url;if(taken.has(same))continue;taken.add(same);

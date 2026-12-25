@@ -23,6 +23,19 @@ test('profile combinations use any/all without accepting signals as a substitute
  raw.profileMatches=[];assert.equal(review(any,raw),null);
  assert.equal(review(c,candidate(),{supportedProfileIds:['icp-core']}),null);
 });
+// Owner, 25 Dec 2026: "scout must implement and obey these settings". Until then every list counted each signal as 1.
+test('a list uses the strength each signal has in Strategy unless this list says otherwise',()=>{
+ const main=workspace();main.market.signals[0].weight=9;main.market.signals[1].priority='Low';
+ assert.deepEqual(M.options(main).buyingSignals.map(s=>s.weight),[9,5]);
+ const signalIds=['hiring','expansion'],list=extra=>config({signalMode:'boost',signalIds,...extra},main),c=list();
+ assert.deepEqual(c.weights,{hiring:9,expansion:5});assert.ok(c.signals.every(s=>!('weight' in s)));
+ assert.deepEqual(list({weights:{hiring:2}}).weights,{hiring:2,expansion:5});
+ for(const w of [0,11,'x'])assert.throws(()=>list({weights:{hiring:w}}),/between 1 and 10/);
+ const one={...candidate(),signalMatches:candidate().signalMatches.filter(m=>m.signalId==='hiring')};
+ assert.ok(review(c,one).score>review(list({weights:{hiring:1,expansion:9}}),one).score,'the strong signal lifts a company more');
+ const Market=require('../market-engine.js');
+ for(const s of [{priority:'High'},{priority:'Medium'},{priority:'Low'},{},{weight:3,priority:'High'},{weight:40}]){const saved=Market.normalizeMarketState({signals:[{id:'custom-x',name:'X',...s}]}).signals[0];if(saved)assert.equal(M.options({market:{signals:[{id:'custom-x',name:'X',...saved}]}}).buyingSignals[0].weight,saved.weight);}
+});
 test('Off, Prioritize and Require have distinct inclusion and scoring with single or combined buying signals',()=>{
  const off=config({signalIds:['hiring','deleted'],weights:{hiring:5}});const a=review(off);assert.equal(a.score,90);assert.deepEqual(off.signals,[]);assert.equal(a.signalMatches.length,0);
  const boost=config({signalMode:'boost',signalIds:['hiring','expansion'],weights:{hiring:4,expansion:1}});const b=review(boost);assert.equal(b.fitScore,90);assert.equal(b.signalScore,82);assert.equal(b.score,98);

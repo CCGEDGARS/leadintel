@@ -55,6 +55,12 @@ async function enginePreflight(env,workspaceId){
   return result;
  }catch{return null;}
 }
+// "strength=<signal id>:<1 to 10>", one for each active signal of the profile, or "strength=" when none is active. The page
+// holds them already, so the ranked view does not read the whole workspace for them. Older pages send nothing.
+function signalStrengths(params){
+ if(!params.has('strength'))return null;
+ return Object.fromEntries(params.getAll('strength').slice(0,20).map(v=>[v.slice(0,v.lastIndexOf(':')).slice(0,120),Number(v.slice(v.lastIndexOf(':')+1))]).filter(([id])=>id));
+}
 export async function companyListOptions(env,workspaceId){const options=M.options((await getCustomerState(env,workspaceId)).payload?.main||{});return {...options,contextFingerprint:await sha256(JSON.stringify(options)),enginePreflight:await enginePreflight(env,workspaceId)};}
 function publicList(row,s){if(!row)return null;
  // A stopped list whose only hold was legacy pending reasoning shows as resumable, as the resume route treats it.
@@ -362,7 +368,7 @@ export async function handleCompanyListsRoute(request,env,cors={},ctx){
    }
    // What the free re-checks of saved companies and people found: closed, changed, no longer on the page.
    if(u.searchParams.has('fresh_data'))return respond({freshData:await freshData(env,workspaceId,clean(u.searchParams.get('fresh_data'),90))});
-   if(u.searchParams.has('market_map'))return respond(u.searchParams.has('page')?{marketMapPage:await marketMapPage(env,workspaceId,clean(u.searchParams.get('market_map'),90),{minimumScore:u.searchParams.get('minimum_score')||80,offset:u.searchParams.get('page'),profiles:clean(u.searchParams.get('profiles'),400),signals:u.searchParams.getAll('signal').slice(0,20)})}
+   if(u.searchParams.has('market_map'))return respond(u.searchParams.has('page')?{marketMapPage:await marketMapPage(env,workspaceId,clean(u.searchParams.get('market_map'),90),{minimumScore:u.searchParams.get('minimum_score')||80,offset:u.searchParams.get('page'),profiles:clean(u.searchParams.get('profiles'),400),signals:u.searchParams.getAll('signal').slice(0,20),strengths:signalStrengths(u.searchParams)})}
     :{marketMap:await marketMapSummary(env,workspaceId,clean(u.searchParams.get('market_map'),90))});
    if(u.searchParams.has('id'))return respond({list:await readCompanyList(env,workspaceId,u.searchParams.get('id'))});
    // Draft hygiene (owner decision, 4 Dec 2026): a dead start — no companies,
