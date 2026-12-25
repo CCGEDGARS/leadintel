@@ -119,6 +119,16 @@ test('cross-language transfer needs independent employers and stores only catego
  DB.raw.exec("UPDATE buyer_research_jobs SET updated_at=datetime('now','-31 days')");
  assert.equal((await read()).size,0);
 });
+test('a full search on saved pages learns from every own page that prints the person',()=>{
+ const contact='https://forge.example/kontakt/',card=name=>'[**'+name+'**](https://forge.example/x/) [Projektleder](https://forge.example/x/)';
+ const page=(name,extra={})=>({url:contact,sourceRead:true,reused:true,markdown:card(name),...extra});
+ const gave=(pages,person={},options={ownPages:true})=>Object.fromEntries(routeObservations({buyerRoles:'Project Manager',people:[{publicName:'Mia Holm',title:'Projektleder',identityStatus:'confirmed',publicNameUrl:'https://forge.example/haller/',...person}]},pages,routeKind,options));
+ assert.deepEqual(gave([page('Mia Holm')]),{'project/contact/flat':1});
+ assert.deepEqual(gave([page('Mia Holmgaard')]),{'project/contact/flat':0});
+ assert.deepEqual(gave([page('Mia Holm')],{publicName:'Mia'}),{'project/contact/flat':0});
+ assert.deepEqual(gave([page('Mia Holm')],{identityStatus:'pending'}),{'project/contact/flat':0});
+ assert.deepEqual(gave([page('Mia Holm',{scoutFirstParty:true})],{},{}),{});
+});
 test('Norwegian project directory outcomes reorder German links without importing a name or URL',async t=>{
  const {DB,users}=await buyerJobsFixture(t);
  const target={...c,buyerRoles:['Projektleiter']};
