@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
 import {createBuyerSourceSearch,namedProfileSearch,savedProfileTexts} from '../src/buyer-source-search.js';
 
 // Every person and company here is invented.
@@ -22,10 +24,10 @@ function owner({fail=()=>false,...options}={}){
  return {search,searches,reads};
 }
 
-test('a search for one person reads the profiles at that company, not the namesakes, once the person is among them',async()=>{
+test('a search for one person reads only that person at the company, not namesakes or colleagues',async()=>{
  const {search,searches,reads}=owner(),found=await search(query);
  assert.equal('scrapeOptions' in searches[0],false);
- assert.deepEqual(reads.sort(),[rows[0].url,rows[2].url].sort());
+ assert.deepEqual(reads,[rows[0].url]);
  assert.equal(found.length,5,'every result is still returned');
  assert.match(found[0].markdown,/mette-lindgaard-1/);assert.equal(found[0].title,rows[0].title);
  assert.equal(found[4].markdown,undefined);assert.equal(found[4].searchProvider,'firecrawl');
@@ -55,8 +57,8 @@ test('a profile that a search by role has read is not read again for its person'
 
 test('a profile that cannot be read keeps its excerpt and is tried again by the next search',async()=>{
  let down=true;const {search,reads}=owner({fail:url=>down&&/lindgaard-1/.test(url)});
- const first=await search(query);assert.equal(first[0].markdown,undefined);assert.equal(first[0].description,'Indkøbschef');assert.match(first[2].markdown,/soren-vestby/);
- down=false;assert.match((await search(query))[0].markdown,/lindgaard-1/);assert.equal(reads.length,3);
+ const first=await search(query);assert.equal(first[0].markdown,undefined);assert.equal(first[0].description,'Indkøbschef');
+ down=false;assert.match((await search(query))[0].markdown,/lindgaard-1/);assert.equal(reads.length,2);
 });
 
 test('the credit limit stops the search as before',async()=>{
@@ -73,7 +75,24 @@ test('searches by role and for other pages keep reading their results',async()=>
  }
 });
 
-test('the saved profiles of a job come from its own finished searches',async()=>{
- const seen=[];const env={LEADINTEL_DB:{prepare:sql=>({bind:(...values)=>{seen.push(sql,values);return {all:async()=>({results:[{url:'https://dk.linkedin.com/in/a',markdown:'# A'}]})};}})}};
- assert.deepEqual([...await savedProfileTexts(env,'job-1')],[['https://dk.linkedin.com/in/a','# A']]);assert.deepEqual(seen[1],['job-1']);
+test('people who share the first word of a company named after a family are not taken for its staff',()=>{
+ const list=[
+  {url:'https://dk.linkedin.com/in/karen-vestby',title:'Karen Vestby - Lærer',description:'Karen Vestby, lærer i Aarhus'},
+  {url:'https://dk.linkedin.com/in/karen-vestby-holm',title:'Karen Vestby Holm - Tilbudskoordinator',description:'Vestby-Lund A/S'},
+  {url:'https://dk.linkedin.com/in/per-dahl',title:'Per Dahl - Formand hos Vestby-Lund',description:''}
+ ];
+ const read=text=>namedProfileSearch(text)(list).map(row=>row.url.split('/').at(-1));
+ assert.deepEqual(read('site:linkedin.com/in/ "Karen" "Vestby-Lund A/S" ("Tilbudskoordinator")'),['karen-vestby-holm']);
+ assert.deepEqual(read('site:linkedin.com/in/ "Per Dahl" "Vestby-Lund A/S"'),['per-dahl']);
+});
+
+test('the saved profiles of a job come from its own finished searches in the live database binding',async()=>{
+ const sql=new DatabaseSync(':memory:');sql.exec('CREATE TABLE buyer_research_tasks (job_id TEXT,kind TEXT,status TEXT,result_json TEXT)');
+ const add=(job,kind,status,rows)=>sql.prepare('INSERT INTO buyer_research_tasks VALUES (?,?,?,?)').run(job,kind,status,JSON.stringify({rows}));
+ const row=(id,markdown,searchProvider='firecrawl')=>({url:'https://dk.linkedin.com/in/'+id,markdown,searchProvider});
+ add('job-1','search','complete',[row('a','# A'),row('b',''),row('c','# Excerpt','perplexity')]);add('job-2','search','complete',[row('d','# D')]);add('job-1','search','running',[row('e','# E')]);
+ // The Worker's database binding is DB: a fixture with any other name hides a wrong one.
+ const DB={prepare:text=>({bind:(...values)=>({all:async()=>({results:sql.prepare(text).all(...values)})})})};
+ assert.match(readFileSync(new URL('../wrangler.toml',import.meta.url),'utf8'),/binding = "DB"/);
+ assert.deepEqual([...await savedProfileTexts({DB},'job-1')],[['https://dk.linkedin.com/in/a','# A']]);
 });
