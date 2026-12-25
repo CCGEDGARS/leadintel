@@ -103,3 +103,18 @@ test('a workspace without a Perplexity key sends no people request',async t=>{
  assert.ok(!tasks.some(value=>/^Public people/.test(value)),JSON.stringify(tasks));
  assert.ok(JSON.parse((await readBuyerJob(f.env,workspaceId,{id:job.id})).result_json).people.some(person=>person.id==='robert'));
 });
+
+test('a full search asks one plain question when nobody in purchasing or production is known, and none when one is',async t=>{
+ const plainRow={url:'https://directory.example/sara-holm',title:'Sara Holm - Inköpschef at Forge Industries | Directory',description:'Sara Holm is currently the Inköpschef at Forge Industries.',buyerSource:'firecrawl',searchProvider:'firecrawl'};
+ for(const known of [false,true]){
+  const f=await buyerJobsFixture(t),asked=[];
+  const people=known?f.body.candidate.people:[{id:'ola',name:'Ola Berg',publicName:'Ola Berg',title:'CEO',organization:'Forge Industries',publicNameUrl:'https://forge.example/team'}];
+  const job=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,peopleFirst:true,fullResearch:true,candidate:{...f.body.candidate,people}});
+  f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='identities' WHERE id=?").run(job.id);
+  const search=async query=>{asked.push(query);return /^"Forge Industries" (?!\()/.test(query)&&!/site:/.test(query)?Object.assign([plainRow],{searchProviders:['firecrawl']}):emptySearch();};
+  await run(f.env,{jobId:job.id,services:services({search,peopleSearch:async()=>[],plan:async()=>({queries:[],findMorePeople:false,provider:'fixture'})})});
+  const saved=JSON.parse((await readBuyerJob(f.env,workspaceId,{id:job.id})).result_json),plain=asked.filter(query=>/^"Forge Industries" /.test(query)&&!/site:|\(/.test(query));
+  assert.equal(plain.length,known?0:1,JSON.stringify(asked));
+  assert.equal(saved.people.some(person=>person.name==='Sara Holm'),!known,JSON.stringify(saved.people.map(p=>[p.name,p.title])));
+ }
+});

@@ -13,6 +13,7 @@ Rule: a new country is tested through the whole chain, to a confirmed name, with
 The four "largest … companies in Germany" searches of a list are written in English. For Germany they returned Statista, LeadIQ, Prospeo, companydata and similar sites, and the list then read those sites' contact and about pages as well. The same question in German returns the ranking of the trade association, trade papers and Wikipedia, which name the companies. Industries whose local wording was tried and brought better pages now use it (`backend/src/list-size-searches.js`); the rest keep the English one.
 
 Rule: a search for a country's pages is written in the country's words, and a new wording is compared with the old one on the same index before it ships.
+
 ## 2026-12-24 — German staff pages: people lost, and one page read one person off
 
 On the own pages of 40 German builders four layouts lost people. (1) "Section heading / portrait / name / title" cards: a portrait between a title and the next name was skipped, so every title went to the next person. (2) Given name and surname on two plain lines: nobody was read on a contact page with 60 people. (3) People on "Über uns" and "Unternehmen" pages: the pages were not opened and not read. (4) A page with more than sixty people was cut in page order, and the purchasing head stood sixtieth, behind estimators.
@@ -36,6 +37,7 @@ Rule: a choice the user makes for one run must reach the text the model reads, n
 ## 2026-12-24 — Company lists: good companies graded 72 to 78, and paid for twice
 
 Denmark list 9 lost 8 companies the reviewer itself had placed in a customer group the profile names: it graded them on a condition the definition sets for another group only. The scale (80 and above for a named group) stood in the prompt, where it was not always followed. The reviewer now says which group a company is in and whether it does that work; the 80 is set in code (`namedSegment`), and only when the group stands in the profile text. Ten second checks were bought for optional notes alone (`settleOptionalGaps` settles them). A company graded under the minimum is not paid for again within 30 days for the same definition; one graded 70 to 79 by the old rule is measured once more (`GRADE_RULE`, `gradedAgain`). A rule that must always hold belongs in code, not only in the prompt.
+
 ## 2026-12-24 — Ask LeadIntel: an answer card stopped responding after a quick question
 
 `company-lists-journey` stalled three times (23 and 24 Dec) waiting for "Research in progress" after "Run reviewed task". Opening the assistant reads the list of earlier chats and then shows the newest. When that list answered after the user had already sent a question, the newest chat was the question itself: the chat was read again, the card in use was replaced, and a click on the old card did nothing or its answer was dropped. Reproduced by holding the list until the card is shown. A chat being read no longer replaces the screen once a question was sent (`questionsSent`).
@@ -379,6 +381,14 @@ At 36 German contractors whose websites print no purchasing person, a free direc
 When the first page is full, names no purchaser and the profile wants purchasing, one more free search asks for purchasers by title. The English titles now fill the purchasing role.
 
 Rule: when a result is capped, check that the people the customer asked for can be inside the cap; and test every synonym of a role, not only the word the profile uses.
+
+## 2026-12-24 · A production head found on a public page was read and then thrown away
+
+A person found on a public page is kept only when the title contains a word for a job. That list held whole words ("chef", "leder", "Leiter"), and Danish, German, Swedish, Norwegian, Dutch and Finnish write the job as one word. "Produktionschef", "Driftschef", "Fabrikschef", "Produktionsleiter" and "Inkoper" were therefore no job: 31 of 49 ordinary titles. The ranking knew them, the search asked for them, and the reader found them; the last step dropped them without a trace.
+
+The step now also accepts the shared local title words and any word that ends in a word for head, manager or buyer. A test runs every purchasing, production and project title in the word library through it. Two excerpt forms are read as well ("Name. Produktionschef ved Firma ApS." and "is currently a Produktionschef at Firma A/S"), and a full search that knows nobody in purchasing or production asks one plain question over all public pages.
+
+Rule: when a new title word is added, it is checked in every step that can drop a person: search, reading, merging and ranking. The word library is the shared list for that check.
 
 ## 2026-12-24 · Three of four database statements of a buyer search asked the same question again
 
