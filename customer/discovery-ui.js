@@ -4880,7 +4880,8 @@ function buyerResearchProgressHtml(candidate,{companyActionVisible=false}={}){
   return `<section class="buyer-research-progress${delayed||overdue||disconnected||paused?' needs-attention':''}" role="status" aria-live="polite"><div class="buyer-research-progress-head">${terminal||delayed||overdue?'':'<span class="buyer-research-spinner" aria-hidden="true"></span>'}<div><strong>${recordsBlocked?'Buyer research paused · CRM & workspace data limit':disconnected?'Status updates stopped':paused&&terminal?'Research paused':terminal?complete?'Buyer checks finished':'Research needs attention':overdue?'Research time limit reached':delayed?'Research delayed':queued?'Research queued':'Researching decision-makers…'}</strong><span>${esc(recordsBlocked?'Resume to compact saved research and continue from the last saved check. Files have a separate allowance.':overdue?'Waiting for the worker to save the pause. You can stop research now.':queued?'Next: '+phases[active-1][1]:progress.label||'Research in progress')}</span></div><b>${(terminal||queued)&&progress.stages?`${completed} of ${phases.length} stages verified`:`Stage ${active} of ${phases.length}`}</b></div><div class="buyer-research-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${phases.length}" aria-valuenow="${completed}" aria-label="Completed buyer research stages"><span style="width:${Math.round(completed/phases.length*100)}%"></span></div><ol>${phases.map(([key,label],index)=>`<li class="${stageDone(key,index)?"done":needsReview(key,index)?"needs-review":!terminal&&!queued&&index+1===active?"active":""}"><span>${stageDone(key,index)?"✓":index+1<active?"!":index+1}</span>${label}${needsReview(key,index)?" · needs review":""}</li>`).join("")}</ol>${activity}${!terminal&&progress.jobId?`<p><strong>${Number(progress.completedChecks)||0} source checks saved</strong> · ${esc(contactStatus)} · AI evidence review: ${esc(reviewLabel)}</p>`:''}${!terminal&&progress.jobId&&Number.isFinite(deadline)?'<p>Unfinished research pauses after 30 minutes. Completed checks stay saved.</p>':''}${creditLine}<p>${terminal?complete?'Completed checks and saved evidence are ready for review.':'Saved evidence is preserved. Resume unfinished checks before proceeding.':'Completed checks are saved. Provider failures or time limits will show an action to retry.'}</p></section>`;
 }
 async function controlSavedBuyerResearch(domain,action,button){
- const candidate=selectedProspects().find(row=>canonicalDomain(row.domain)===canonicalDomain(domain));
+ const savedCompany=()=>selectedProspects().find(row=>canonicalDomain(row.domain)===canonicalDomain(domain));
+ let candidate=savedCompany();
  if(!candidate||!crmAuthenticated())return false;
  const view=button?.closest('#website-buyer-results')&&websiteBuyerPanel;
  const scanResult=view?.scanId&&view.results.get(candidate.crmId);
@@ -4890,9 +4891,14 @@ async function controlSavedBuyerResearch(domain,action,button){
  if(action==='resume'){
   const full=(scanResult?.progress||candidate.buyerResearchProgress)?.fullResearch===true;
   if(full){
-   const owner=discoveryOperationContext(),id=candidate.buyerResearchJob?.id;
+   const account=discoveryAccountContext(),strategy=fingerprint(),id=candidate.buyerResearchJob?.id;
    const confirmed=await window.LeadIntelDialogs.confirm('Continue unfinished checks using your connected research providers?',{title:'Resume Full research?',action:'Resume metered research'});
-   if(!confirmed||scanScope.isCurrent&&!scanScope.isCurrent()||owner!==discoveryOperationContext()||!selectedProspects().includes(candidate)||candidate.buyerResearchJob?.id!==id)return;
+   if(!confirmed)return;
+   // While the question is open a status answer or a saved-workspace read can replace the company's record. The person
+   // answered for this company and this job, so both are looked up again; if they changed, the click says so.
+   candidate=savedCompany();
+   if(account!==discoveryAccountContext())return;
+   if(scanScope.isCurrent&&!scanScope.isCurrent()||!sameStrategyFingerprint(strategy,fingerprint())||!candidate||candidate.buyerResearchJob?.id!==id){showToast('This company or its research changed while the question was open. Check it and press Resume again.');return;}
   }
   return runDurableBuyerResearch(candidate,{...scanScope,resumeExisting:true,allowMeteredPublicResearch:full,personIds:(scanResult?.reference||candidate.buyerResearchJob)?.personIds||undefined});
  }

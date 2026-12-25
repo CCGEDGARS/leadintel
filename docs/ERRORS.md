@@ -2,6 +2,12 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-25 · "Resume metered research" sometimes did nothing
+
+The question before a full search resumes stays open as long as the person takes. When a status answer or a saved-workspace read replaced the company's record meanwhile, the code compared the old object with the new one, stopped, and said nothing: a dead click. It was seen three times in CI as "Buyer resume stall" (23 to 25 December) and could not be explained until the moment was forced in the browser test. The company is now looked up again by address and job; when it did change, the page says so.
+
+Rule: after a wait for the person, find the record again by its identity, never by the object held before; and no action a person confirmed ends without a word.
+
 ## 2026-12-25 · A buyer search stood still for a third of its time
 
 A full search took 13.5 minutes, and for about 4 of them no turn was at work (scheduler receipts and the times of the saved tasks). A search works in turns started by the minute trigger. A trigger that found the search busy left at once, so when the turn ended seconds later nothing started the next one until the following minute: five waits of 33 to 58 seconds. The long turns of 24 December had made each turn longer and left the waits in place.
