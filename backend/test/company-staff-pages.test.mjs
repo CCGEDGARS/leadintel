@@ -86,3 +86,9 @@ test('a buyer search starts from the saved staff page; a refresh opens the site 
   assert.equal(saved.people.find(p=>p.id==='robert').publicEmail,'robert.lund@forge.example');
  }
 });
+
+test('rows saved before a reader fix are shown without lines that are no person and with clean titles',async t=>{
+ const f=await buyerJobsFixture(t),url='https://hallager.example/kontakt',at='2026-12-25T12:00:00.000Z';
+ f.DB.raw.prepare('INSERT INTO company_staff_pages(workspace_id,domain,next_at,row_json) VALUES(?,?,?,?)').run(workspaceId,'hallager.example',at,JSON.stringify({status:'read',at,pages:'',people:[{name:'Vi Støtter',title:'Samarbejdspartnere',url},{name:'Mette Hallager',title:'– Indkøber',url},{name:'Ole Hallager',title:'Position Direktør',url}]}));
+ assert.deepEqual((await printedManagers(f.env,workspaceId,['hallager.example'],Date.parse(at)+DAY)).get('hallager.example'),{readAt:at,people:[{name:'Mette Hallager',title:'Indkøber',url,purchasing:true},{name:'Ole Hallager',title:'Direktør',url}],more:0});
+});

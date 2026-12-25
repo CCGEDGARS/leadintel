@@ -534,3 +534,11 @@ The first search at a company never searched before kept ten people. The staff p
 One reader now goes through a person's own card line by line, whatever the label or link. A number that is also printed elsewhere on the page is the company's. On 72 saved company sites 929 of 1,072 people have a number with its proof, before 609; none was lost or changed, and every new pair was compared with its page. An address at another domain on a person's own card now ends the search for one. It is shown as before and is still not accepted for sending by itself. In a replay on the saved page seven people need 12 outside calls instead of 51.
 
 Rule: count what a page prints against what was accepted from it, for phone and e-mail as well as for names.
+
+## 2026-12-25 · The first saved staff pages held five lines that are no person
+
+The first hour of saved staff pages read 40 Danish companies and 457 people. Five were not people: "Vi Støtter" (we support) over a row of partner logos, two gravel pits, a campus and a foreign branch. Each stood beside a word that is also a job word. Three sites also run a label, a dash, or the address and number into the title.
+
+These lines are now refused where every reader checks a name, so a buyer search refuses them too. A title is shown without the label, dash, address and number; the saved title still matches its page. Rows saved earlier are checked again when they are shown.
+
+Rule: after the first run of a job that saves people, read every saved name before it is shown to the customer.
