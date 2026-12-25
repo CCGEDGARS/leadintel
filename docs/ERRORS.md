@@ -423,3 +423,11 @@ The words are now whole words with these forms added. On the same headlines 21 a
 Two silent sites of forty also wrote the whole hourly run down as failed, which after three hours is a critical alarm. A silent site is now counted as unanswered.
 
 Rule: read the first live night of a new reader by hand; saved test pages do not show which words really occur.
+
+## 2026-12-25 · A public contract shown for a company with the same short name
+
+The first complete German answer of the contract check gave one event: a framework for renting toilet cabins at a kept company called "SAM KG". Only the name matched, and legal forms were cut off before comparing, so any "SAM GmbH" counted as "SAM KG". The notice could not be opened from the test machine, so it is not proven that the winner was another company; it is proven that the check could not tell.
+
+Two names that both state a legal form now need one in common, and a name of up to four letters counts only with its form. "GmbH & Co. KG" still agrees with "KG". Companies with a register number are matched by the number as before.
+
+Rule: what is removed to compare two names must be compared by itself when the rest is short.
