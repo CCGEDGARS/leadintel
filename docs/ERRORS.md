@@ -615,3 +615,9 @@ Of 157 Danish companies with saved staff pages, 30 gave no person. Their saved p
 All of these are read now. On the 157 saved sites the count goes from 1,621 to 1,745 people and from 30 to 23 companies without anybody; nobody was lost and every added line was looked at. A company where the improved reader still finds nobody gets its site opened once more.
 
 Rule: "nobody found" is a result to check on the page itself, not a fact about the company.
+
+## 25 Dec 2026: the technical director was left out of the ten
+
+A buyer search at a Danish contractor put five project managers among its ten people and left out the technical director, whose direct phone stood on the same page. The score for authority knew "director" and "direktör", not the Danish "direktør", the German "Direktor" or "Leiter", nor the Dutch, Finnish and Polish words. A department head was refused because the LinkedIn profile named the company's own regional branch ("… Øst A/S") as employer. "Yes No" (the answers of a cookie box) and two project headings were saved as people.
+
+Rule: a title rule is written for every language Scout searches in, on the same day, and tested with one title per language. A manager of one project is not raised to a head of department.

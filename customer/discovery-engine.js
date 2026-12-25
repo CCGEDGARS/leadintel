@@ -1040,7 +1040,10 @@
         const companyPattern=company.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),description=[row?.description,row?.markdown,row?.content].map(value=>String(value||'').replace(/[ \t]+/g,' ')).join('\n');
         const former=new RegExp(`\\b(?:previously|formerly|former|tidigare)\\b[^.!?\\n]{0,160}\\b${companyPattern}(?=$|[^\\p{L}])`,'iu').test(text);
         const current=description.match(/\bcurrent employer\s*:\s*([^.!?\n]+)|\b(?:currently|now)\s+(?:at|with|employed by|working (?:at|for))\s+([^.!?\n]+)/i),headlineEmployer=title.split(/\s+[–—|·-]\s*|\s*\|\s*/u).slice(1).map(part=>part.match(/\b(?:at|with|hos|på)\s+(.+)$/i)?.[1]).find(Boolean),employer=publicEmployerLabel(current?.[1]||current?.[2]||headlineEmployer);
-        if(former||employer.name&&!employerNameMatches(employer.name,companyName)&&!(employer.truncated&&truncatedEmployerAgrees(employer.name,companyName))){conflicts.push({url,reason:former?'Public profile describes previous employment at the target company':'Public profile identifies a different current employer'});continue;}
+        // "Head of department at X Øst A/S" on a profile that itself says "at X A/S": the company's own regional branch,
+        // not another employer. It took a department head with a direct phone on X's contact page out of the ten.
+        const branch=Boolean(employer.name)&&regionalBranchOf(employer.name,companyName)&&new RegExp(`(?:^|[^\\p{L}])(?:at|hos|bei|på|ved)\\s+${companyPattern}(?=$|[^\\p{L}])`,'iu').test(description);
+        if(former||employer.name&&!branch&&!employerNameMatches(employer.name,companyName)&&!(employer.truncated&&truncatedEmployerAgrees(employer.name,companyName))){conflicts.push({url,reason:former?'Public profile describes previous employment at the target company':'Public profile identifies a different current employer'});continue;}
         if(!sourcedName||extendsTruncatedName){
           const role=clean(person.title).toLowerCase();
           const roleWords=role.split(/[^\p{L}]+/u).filter(word=>word.length>=4&&!['team','chief','head','vice'].includes(word));
@@ -2266,6 +2269,8 @@
   const INVITATION_TO_MEET=/^(?:meet|mød|møt|möt|treffen sie|lernen sie|ontmoet|maak kennis|tapaa|poznaj|rencontrez|iepazīsti(?:es|eties)?|tutvu|susipažink(?:ite)?|hej|(?:skriv|ring|mail) till?|(?:write|speak|talk) to)\s/iu;
   function isNonPersonBuyerHeading(value){
     if(INVITATION_TO_MEET.test(clean(value)))return true;
+    // The two answers of a cookie question, and the headings of a builder's project page beside "Projektansvarlig".
+    if(/^(?:yes|no|ja|nej|nei|nein|accept|allow|deny)\s+(?:yes|no|ja|nej|nei|nein|thanks|tak|accept|allow|deny)$|(?:^|\s)(?:nøgletal|bymidte)(?=\s|$)/iu.test(clean(value)))return true;
     // The footer of an American public site ("Quick Links / Directory", "Site Footer / Share & Connect", 25 Dec 2026).
     if(/^(?:quick|useful|related|helpful|site|page|main|footer|social|share|popular|stay)\s+(?:links?|footer|header|menu|navigation|map|media|connected|resources?|topics?|contents?|&\s.*|and\s.*)$/i.test(clean(value)))return true;
     // German section headings were saved as people on 22 Dec 2026 ("Ihre Ansprechpartner", "Unser Leistungsportfolio",
@@ -4039,7 +4044,7 @@
   function buyerFunction(role=''){
     const value=clean(role);
     if(value==='Executive leadership'||isExecutiveBuyer({title:value}))return 'Executive';
-    return /procure|purchas|sourc|inköp|inkop|indkøb|buyer/i.test(value)?'Procurement / sourcing':/engineer|technical|tekn|ingenjör/i.test(value)?'Engineering':/operations|plant|production|maintenance|drift|anlägg|produktion|underhåll|fabrik|værkfører|vedligehold/i.test(value)?'Operations':/project|projekt|capex|investment/i.test(value)?'Projects':/ceo|chief executive|managing director|verkställande/i.test(value)?'Executive':value;
+    return /procure|purchas|sourc|inköp|inkop|indkøb|innkjøp|einkauf|einkäuf|beschaffung|buyer/i.test(value)?'Procurement / sourcing':/engineer|technical|tekn|ingenjör/i.test(value)?'Engineering':/operations|plant|production|maintenance|drift|anlägg|produktion|underhåll|fabrik|værkfører|vedligehold/i.test(value)?'Operations':/project|projekt|capex|investment/i.test(value)?'Projects':/ceo|chief executive|managing director|verkställande/i.test(value)?'Executive':value;
   }
   function buyerEntityScopeReason(person={},candidate={}){
     if(!clean(candidate.market)||!clean(candidate.company))return '';
@@ -4139,8 +4144,14 @@
     if(age!==null&&(age<0||age>365))blocked.push('Current role requires review; identity source is stale or future-dated');
     const executive=isExecutiveBuyer(person),title=currentBuyerTitle(person.title),subordinate=/\b(deputy|assistant|associate|vice head|staff|advisor|adviser)\b/i.test(title);
     const functionName=buyerFunction(title);
-    const head=/head of|avdelningschef|chief|chef|director|direktör/i.test(title);
-    const manager=/manager|sourcing|inköpare|projektledare|ansvarig/i.test(title),senior=/senior|lead|principal/i.test(title);
+    // The same titles in the other languages Scout reads. Only the English and Swedish forms were known, so a Danish
+    // "Teknisk direktør" (4 points) ranked below every "Projektchef" (18) and fell out of the ten, and a Danish
+    // "Strategisk indkøber" got a clerk's 4 points where the Swedish "inköpare" got 16 (own-site directors with direct
+    // phones left out at a Danish contractor, 25 Dec 2026). A German "Projektleiter" leads a project, not a department,
+    // and the many "Projektleder" of a builder keep their few points: raised, one of them took the place of a co-owner
+    // who runs tenders (checked list da-register-and-person-pages).
+    const head=/head of|avdelningschef|chief|chef|director|direkt(?:ö|ø|o)r|dyrektor|johtaja|geschäftsführ|prokurist|afdelingsleder|avdelingsleder|(?<!projekt|bau|team|gruppen|schicht)leit(?:er|erin|ung)(?=$|[^\p{L}])/iu.test(title);
+    const manager=/manager|sourcing|inköpare|indkøber|innkjøper|einkäufer|inkoper|ostaja|projektledare|kierownik|ansvarig|ansvarlig|(?:produktions|værksteds|verksteds|fabriks|drifts|drift|montage|planlægnings|tilbuds|logistik|lager)leder(?=$|[^\p{L}])/iu.test(title),senior=/senior|lead|principal/i.test(title);
     // Title signals are provisional: purchasing remit outranks delivery seniority,
     // while a company CEO differs from divisional or business-area leadership.
     let authority=executive?(/business area|division|affärsområde|senior vice president/i.test(title)?20:23):head?(functionName==='Procurement / sourcing'?24:functionName==='Projects'?18:functionName==='Operations'?20:19):manager?(functionName==='Procurement / sourcing'?16:senior?14:12):4;
@@ -4466,6 +4477,13 @@
     return {name:/\p{L}/u.test(text)?text:'',truncated};
   }
   function employerWords(value){return clean(value).toLowerCase().replace(/[®™]/g,'').replace(/\ba\/s\b/g,'as').replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(' ').filter(Boolean);}
+  const LEGAL_FORM_WORDS=new Set(['as','aps','ab','ag','gmbh','oy','oyj','asa','ltd','limited','inc','llc','plc','bv','nv','sa','kg']);
+  const REGION_WORDS=/^(?:øst|vest|nord|syd|sør|öst|väst|ost|west|süd|midt|mitte|north|south|east|sjælland|jylland|fyn|københavn|aarhus|århus|odense|aalborg)$/iu;
+  // The target's own name with only a compass point or region between it and the legal form.
+  function regionalBranchOf(actual,expected){
+    const bare=value=>employerWords(value).filter(word=>!LEGAL_FORM_WORDS.has(word)),a=bare(actual),e=bare(expected);
+    return e.length>0&&a.length>e.length&&e.every((word,index)=>a[index]===word)&&a.slice(e.length).every(word=>REGION_WORDS.test(word));
+  }
   // A cut label agrees when what is visible is the start of the target's name, or the target's name followed by
   // a legal form; any other visible word still conflicts.
   function truncatedEmployerAgrees(actual,expected){
