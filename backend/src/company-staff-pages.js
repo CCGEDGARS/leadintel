@@ -95,6 +95,22 @@ export async function runStaffPages(env,{now=Date.now(),limit=STAFF_SITES_PER_HO
  return {status:count.unsaved?'partial':'completed',due:due.length,...count};
 }
 
+// Who buys and who leads at these companies, as their own pages print it: shown before anyone pays for a search (Edgars,
+// 25 Dec 2026). Name, title and page only, with the day the page was read. A page too old for a search is not shown.
+export async function printedManagers(env,workspaceId,domains,now=Date.now()){
+ const found=new Map();if(!domains.length)return found;
+ try{
+  const rows=(await sql(env,"SELECT domain,json_extract(row_json,'$.at') at,json_extract(row_json,'$.people') people FROM company_staff_pages WHERE workspace_id=? AND domain IN (SELECT value FROM json_each(?))",workspaceId,JSON.stringify(domains)).all()).results||[];
+  for(const row of rows){
+   const age=now-Date.parse(row.at),named=(parse(row.people,[])||[]).filter(p=>p?.name&&p.title&&/^https?:\/\//i.test(p.url||''));
+   if(!(age>=0&&age<=STAFF_PAGE_DAYS*DAY)||!named.length)continue;
+   const managers=named.filter(p=>rank(p)<3);
+   found.set(row.domain,{readAt:row.at,people:managers.slice(0,4).map(p=>({name:p.name,title:p.title,url:p.url,...(D.namesPurchasing(p)?{purchasing:true}:{})})),more:named.length-Math.min(4,managers.length)});
+  }
+ }catch(error){console.warn('[staff-pages] managers not shown',clean(error?.message||error));}
+ return found;
+}
+
 // The saved pages of one company for a buyer search, by address. Empty when none is young enough.
 export async function savedStaffPages(env,workspaceId,domain,now=Date.now()){
  const found=new Map();

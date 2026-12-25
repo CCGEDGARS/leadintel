@@ -571,7 +571,8 @@
         if(!named.test(near)&&staffCard!==email||/e-?mail formats?|e-?mail patterns?|guessed|predicted|generated email/i.test(near))continue;
         // Generic first-name aliases and unrelated addresses in multi-person directories are ambiguous.
         if(!gmail&&!emailLocalPatterns(person).filter(item=>!['first','last'].includes(item.format)).some(item=>item.local===email.split('@')[0]||item.local===email.split('@')[0].replace(/\d{1,3}$/,''))){
-          const explicit=new RegExp(escape(name)+'\\s*(?:[|·,:-]\\s*)?(?:e-?mail\\s*:?\\s*)?'+escape(email),'iu');
+          // The second form is a linked address right after the name on one line: "| Projektansvarlig: | Dan Holm [dkm@…](mailto:dkm@…) |".
+          const explicit=new RegExp(escape(name)+'\\s*(?:[|·,:-]\\s*)?(?:e-?mail\\s*:?\\s*)?'+escape(email)+'|'+escape(name)+'[ \\t]+\\['+escape(email)+'\\]\\(mailto:','iu');
           const parts=emailNameParts(person),local=email.split('@')[0];
           const initialFormat=new RegExp('^'+escape(parts.first)+'[._-](?:[a-z][._-]){1,3}'+escape(parts.last)+'$','i');
           const labelled=new RegExp('(?:e-?mail|e-post|email)\\s*:\\s*'+escape(email)+'\\s*(?:\\n|[|·,;])\\s*(?:kontakt|contact)\\s*:\\s*'+escape(name)+'(?![\\p{L}])','iu');
@@ -863,7 +864,44 @@
     }
     return null;
   }
+  // A profile often shortens a name the company prints in full, with the address right after it: "Mads Falk" is "Mads Falk
+  // Jensen [mfj@…]" on the company's project page, "Jesper Lund" is "Jesper Bay Holt Lund [jbl@…]". Searches for the short
+  // form never met either address (live, 25 Dec 2026). The full form is taken when it is the only one on the company's own
+  // pages that can be this person. A dropped middle name alone proves nothing: the full name must also stand beside the
+  // person's title there, or on the person's own LinkedIn profile.
+  function companyPrintedFullName(person={},rows=[],domain=''){
+    const name=clean(person.publicName||person.name),short=nameParts(name),host=companyIdentityDomain(domain);
+    if(!host||short.length!==2||person.publicEmail||person.identityStatus==='pending'||person.nameVerification==='pending'||!hasFullBuyerName(name))return '';
+    const escape=value=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),first=escape(name.split(' ')[0]),forms=new Map(),texts=[];
+    const printed=new RegExp('(?<![\\p{L}])('+first+'(?:[ \\t]+\\p{Lu}[\\p{L}’\'-]+){1,4})[ \\t]*(?:[|,:–-][ \\t]*)?\\[?([a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,})','gu');
+    const profile=linkedInProfileKey(person.publicLinkedinUrl||person.linkedin_url);
+    for(const row of Array.isArray(rows)?rows:[]){
+      const url=normalizeUrl(row?.url||row?.metadata?.sourceURL),own=url&&EvidencePolicy.firstParty(url,host);
+      if(!url||row.evidenceKind==='model_summary'||!own&&!(profile&&linkedInProfileKey(url)===profile))continue;
+      const text=decodePublishedEmailText(String(row.markdown||row.content||row.description||'')).slice(0,60000);texts.push({text,own});
+      if(own&&row.sourceRead===true)for(const match of text.matchAll(printed))if(validResearchEmail(match[2].toLowerCase(),host)){const form=clean(match[1]);forms.set(nameParts(form).join(' '),form);}
+    }
+    // Someone else with the same first name and this very name, or two longer forms, leaves it open.
+    const fits=[...forms.values()].filter(form=>nameParts(form).join(' ')===short.join(' ')||surnamePrefixVariant(name,form)||buyerNameVariant(name,form));
+    if(fits.length!==1||nameParts(fits[0]).length<=short.length)return '';
+    const full=fits[0];if(surnamePrefixVariant(name,full))return full;
+    const title=clean(person.title).toLowerCase();
+    return texts.some(({text,own})=>{
+      for(let at=text.indexOf(full);at>=0;at=text.indexOf(full,at+full.length))
+        if(!own||title.length>3&&text.slice(Math.max(0,at-120),at+full.length+120).toLowerCase().includes(title))return true;
+      return false;
+    })?full:'';
+  }
   function matchPublicBuyerDetails(people=[],results=[],companyDomain="",companyName=""){
+    const matched=matchPublicBuyerDetailsAsNamed(people,results,companyDomain,companyName);
+    return matched.map((person,at)=>{
+      const full=companyPrintedFullName(person,results,companyDomain);if(!full)return person;
+      const pages=results.filter(row=>String(row?.markdown||row?.content||'').includes(full));
+      const [found]=matchPublicBuyerDetailsAsNamed([{...person,name:full,publicName:full}],pages,companyDomain,companyName);
+      return found?.publicEmail?{...found,name:people[at]?.name||found.name}:person;
+    });
+  }
+  function matchPublicBuyerDetailsAsNamed(people=[],results=[],companyDomain="",companyName=""){
     const domain=companyIdentityDomain(companyDomain);
     const generic=new Set(["contact","contacts","team","group","company","leadership","management","director","manager","president","chief","owner","email","phone","about","welcome","privacy","policy","sales"]);
     if(!domain)return people;
@@ -3125,15 +3163,18 @@
   // telefon 22 33 44 55". On 24 Dec 2026 all five Danish firms with open jobs did so, and no page reader saw a person in a
   // sentence. Read only on the company's own advert, only with a printed job title, and only beside a number or address.
   const VACANCY_PATH=/(?<![a-z])(?:jobs?|jobopslag|ledige?|stilling\w*|stillinger|karriere|careers?|vacanc\w*|vacature\w*|stellen\w*|jobb|lediga|soeger|sucht|werkenbij|werken-bij|rekry|tyopaikat)(?![a-z])/i;
-  const vacancyUrl=(value,candidate)=>{try{const url=new URL(value);url.hash='';return companyIdentityDomain(url.hostname)===companyIdentityDomain(candidate.domain)&&VACANCY_PATH.test(decodeURIComponent(url.pathname))?url.href:'';}catch{return '';}};
+  const vacancyUrl=(value,candidate)=>{try{const url=new URL(value);url.hash='';url.pathname=url.pathname.replace(/\/{2,}/g,'/');return companyIdentityDomain(url.hostname)===companyIdentityDomain(candidate.domain)&&VACANCY_PATH.test(decodeURIComponent(url.pathname))?url.href:'';}catch{return '';}};
   function vacancyPages(rows=[],candidate={}){
-    const read=new Set(rows.filter(row=>row.sourceRead).map(row=>normalizeUrl(row.url))),found=new Map();
+    // "/karriere/" links to its own sections as "/karriere//#jobs": the page read again adds one more slash each time
+    // (live, 25 Dec 2026: one page read five times). An address counts once however many slashes it is written with.
+    const pageKey=value=>normalizeUrl(value).replace(/[?#].*$/,part=>part[0]==='?'?part.replace(/#.*$/,''):'').replace(/(?<!:)\/{2,}/g,'/').replace(/\/(?=$|\?)/,'');
+    const read=new Set(rows.filter(row=>row.sourceRead).map(row=>pageKey(row.url))),found=new Map();
     for(const row of rows){
       const base=row.url||row.metadata?.sourceURL;if(!companyIdentityDomain(candidate.domain)||companyIdentityDomain(base)!==companyIdentityDomain(candidate.domain))continue;
       for(const match of String(row.markdown||row.content||'').matchAll(/\]\(\s*<?([^)\s>]+)/g)){
         let url='';try{url=vacancyUrl(new URL(match[1],base).href,candidate);}catch{continue;}
-        if(!url||/praktik|trainee|(?:^|[/-])elev|l(?:ae|æ|%c3%a6)r(?:ling|eplads)|proces|agent|diversity|student|ausbildung|azubi/i.test(url)||/\.(?:pdf|jpe?g|png|webp|svg|docx?)(?:$|\?)/i.test(url)||read.has(normalizeUrl(url))||found.has(normalizeUrl(url)))continue;
-        found.set(normalizeUrl(url),{url,depth:new URL(url).pathname.split('/').filter(Boolean).length,fromList:Boolean(vacancyUrl(base,candidate))});
+        if(!url||/praktik|trainee|(?:^|[/-])elev|l(?:ae|æ|%c3%a6)r(?:ling|eplads)|proces|agent|diversity|student|ausbildung|azubi/i.test(url)||/\.(?:pdf|jpe?g|png|webp|svg|docx?)(?:$|\?)/i.test(url)||read.has(pageKey(url))||found.has(pageKey(url)))continue;
+        found.set(pageKey(url),{url,depth:new URL(url).pathname.split('/').filter(Boolean).length,fromList:Boolean(vacancyUrl(base,candidate))});
       }
     }
     // An advert linked from the list of jobs first, then the list itself (the shortest address).

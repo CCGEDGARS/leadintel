@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
-import {recordMarketMap} from '../src/company-market-map.js';
-import {readStaffPages,runStaffPages,savedStaffPages,firecrawlAllowance} from '../src/company-staff-pages.js';
+import {marketMapPage,recordMarketMap} from '../src/company-market-map.js';
+import {printedManagers,readStaffPages,runStaffPages,savedStaffPages,firecrawlAllowance} from '../src/company-staff-pages.js';
 
 // Page shapes are those of Danish staff pages; the company and its people are invented.
 const NOW=Date.parse('2026-12-25T12:00:00Z'),DAY=864e5,D='hal.example',at=path=>'https://'+D+path;
@@ -48,6 +48,14 @@ test('the hourly run saves the pages, a buyer search takes them for 30 days, and
  const saved=await savedStaffPages(f.env,workspaceId,D,NOW+29*DAY);
  assert.match(saved.get(at('/medarbejdere')).markdown,/Mette Hallager/);assert.equal(saved.get(at('/medarbejdere')).extractedAt,'2026-12-25T12:00:00.000Z');
  assert.equal((await savedStaffPages(f.env,workspaceId,D,NOW+31*DAY)).size,0,'too old');
+ // The company list shows who buys and who leads there, with the page, before anyone searches.
+ const people=[{name:'Mette Hallager',title:'Indkøbschef',url:at('/medarbejdere'),purchasing:true},{name:'Jens Hallager',title:'Direktør',url:at('/medarbejdere')}];
+ assert.deepEqual((await printedManagers(f.env,workspaceId,[D,'shut.example'],NOW+DAY)).get(D),{readAt:'2026-12-25T12:00:00.000Z',people,more:0});
+ assert.equal((await printedManagers(f.env,workspaceId,[D],NOW+31*DAY)).size,0);assert.equal((await printedManagers(f.env,'another-workspace',[D],NOW)).size,0);
+ f.DB.raw.prepare("UPDATE company_staff_pages SET row_json=json_set(row_json,'$.at',?) WHERE domain=?").run(new Date().toISOString(),D);
+ const listed=(await marketMapPage(f.env,workspaceId,'Denmark')).companies,by=Object.fromEntries(listed.map(c=>[c.domain,c.managers]));
+ assert.deepEqual(by[D].people,people);assert.equal(by['shut.example'],undefined,'a site that refused us names nobody');
+ f.DB.raw.prepare("UPDATE company_staff_pages SET row_json=json_set(row_json,'$.at','2026-12-25T12:00:00.000Z') WHERE domain=?").run(D);
  assert.equal((await savedStaffPages(f.env,'another-workspace',D,NOW)).size,0);
  assert.equal((await run(f.env,NOW+DAY)).due,0);
  // Before the pages grow too old they are read again; now the owner allows two credits.
