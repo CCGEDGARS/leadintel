@@ -143,6 +143,13 @@ export async function upsertCrmContacts(db,context,companyId,contacts=[]){
     let staffDomain=false;
     if(emailStatus==='public_listed'&&(source!=='public_listing'||!ContactPolicy.listedSource(email,name,publicEmailUrl,company.normalized_domain)&&!(staffDomain=await provenStaffDomain(db,workspaceId,company,{email,name,url:publicEmailUrl}))))throw crmError('CRM_LISTED_EMAIL_INVALID','A listed company email needs the exact buyer name, company domain and public source. An address on another mail domain is accepted only when two staff cards on the saved company staff page show that domain.',400);
     let existing=await findContactIdentity(db,workspaceId,companyId,identity);
+    // The buyer of such a company is already saved without an address (no address stands on the website domain).
+    // The proven staff address completes that one row; a second row for the same person would leave the page
+    // holding the empty one and refuse the handoff.
+    if(!existing&&staffDomain&&externalId){
+      const rows=(await db.prepare(`SELECT * FROM crm_contacts WHERE workspace_id=? AND company_id=? AND external_person_id=? AND normalized_email IS NULL AND archived_at IS NULL`).bind(workspaceId,companyId,externalId).all()).results||[];
+      if(rows.length===1&&clean(rows[0].name).toLowerCase()===clean(name).toLowerCase())existing=rows[0];
+    }
     if(!existing){
       const id=uuid();
       const stamp=now();

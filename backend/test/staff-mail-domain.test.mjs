@@ -38,6 +38,12 @@ test('a second-domain staff address is accepted only when the saved staff page p
  // Saving the same listing again keeps it; no second row, the mark stands.
  const [again]=await upsertCrmContacts(f.env.DB,ctx,hal.id,[listed('Mette Hallager','meha@hal-post.example','hal.example')]);
  assert.equal(again.id,mette.id);assert.equal(ContactPolicy.accepted(again,hal.normalized_domain),true);
+ // A buyer already saved without an address is completed by the proven address: one row, not two.
+ const [bare]=await upsertCrmContacts(f.env.DB,ctx,hal.id,[{external_person_id:'p-rikke',name:'Rikke Lindeskov',source:'public_research',email_status:'public_unverified'}]);
+ assert.equal(bare.work_email,null);
+ const [rikke]=await upsertCrmContacts(f.env.DB,ctx,hal.id,[listed('Rikke Lindeskov','rili@hal-post.example','hal.example',{external_person_id:'p-rikke'})]);
+ assert.equal(rikke.id,bare.id);assert.equal(rikke.work_email,'rili@hal-post.example');assert.equal(ContactPolicy.accepted(rikke,hal.normalized_domain),true);
+ assert.equal(f.DB.raw.prepare("SELECT count(*) n FROM crm_contacts WHERE external_person_id='p-rikke'").get().n,1);
  // Another person's address, an address the page does not print, and a page that is not the one printing it.
  await assert.rejects(upsertCrmContacts(f.env.DB,ctx,hal.id,[listed('Jens Hallager','meha@hal-post.example','hal.example')]),{code:'CRM_LISTED_EMAIL_INVALID'});
  await assert.rejects(upsertCrmContacts(f.env.DB,ctx,hal.id,[listed('Jens Hallager','jens@hal-post.example','hal.example')]),{code:'CRM_LISTED_EMAIL_INVALID'});
