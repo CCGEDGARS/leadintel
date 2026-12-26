@@ -759,6 +759,12 @@ First full run for the demo on a site never tried before, a shipyard with about 
 
 Rule: the company's own page decides who holds which role; a directory may add, never overrule. A label or title word added in one list is looked up in every list of the same kind, in English as well.
 
+## 26 Dec 2026 · Exclude surname-only company matches before LinkedIn reads
+
+The identity queue matched the employer against the name itself. The named Firecrawl fallback did the same for single-word companies. Remove the full personal name from the employer check for those collisions. Keep family employees with separate company evidence and do not delete results.
+
+Offline regression in backend/test/scout-surname.test.mjs. Only addresses the surname collision. Ambiguous namesake matches remain possible. Separate generic extraction in customer/discovery-engine.js should use the same employer guard before spending its page slots.
+
 ## 26 Dec 2026: the storage card described a clean-up rule that no longer ran
 
 Found by the same review. The change earlier this day moved every finished Find buyers run's page texts after one idle day, but the sentence on the Settings storage card was a fixed text and still said "latest run per company in full ... 1 day, 7 days, 30 days ... restored for 30 days". Its test asserted the old words, so it stayed green.
