@@ -3,7 +3,7 @@ import {TASK_BODY_SQL} from './buyer-task-retention.js';
 import {requestPerplexitySearch,PERPLEXITY_MAX_RESULTS} from './perplexity-request.js';
 import {requireWorkspaceServiceCredential} from './service-integrations.js';
 import {searchWorkspaceWeb} from './ai-routes.js';
-import {readPublicProfilePeople} from './public-profile-people.js';
+import {readPublicProfilePeople,surnameOnly} from './public-profile-people.js';
 import {profileSearchParts,peopleQueries,peopleRows,worksAtCompany,PEOPLE_MAX_RESULTS} from './linkedin-people-search.js';
 const LINKEDIN_PROFILE_SEARCH=/\bsite:\s*(?:[a-z]{2,3}\.)?linkedin\.com\b/i;
 // Public research only. This boundary never invokes paid contact reveal APIs.
@@ -34,7 +34,7 @@ export function namedProfileSearch(query){
  const person=row=>{const words=nameWords(row);return words.has(name[0])&&words.has(name.at(-1));};
  const employer=row=>{const wanted=nameWords(row).has(company[0])?company.slice(0,2).join(' '):company[0];return wanted.length>1&&` ${foldText(row.title+' '+row.description)} `.includes(` ${wanted} `);};
  return rows=>{
-  const profiles=rows.filter(row=>profileKey(row?.url)),atCompany=profiles.filter(employer);
+  const profiles=rows.filter(row=>profileKey(row?.url)&&!surnameOnly(row,phrases[1])),atCompany=profiles.filter(employer);
   return atCompany.some(person)?atCompany.filter(person):profiles.filter(row=>employer(row)||person(row));
  };
 }

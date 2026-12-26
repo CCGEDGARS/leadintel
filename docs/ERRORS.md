@@ -2,6 +2,12 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 26 Dec 2026 · Exclude surname-only company matches before LinkedIn reads
+
+The identity queue matched the employer against the name itself. The named Firecrawl fallback did the same for single-word companies. Remove the full personal name from the employer check for those collisions. Keep family employees with separate company evidence and do not delete results.
+
+Offline regression in backend/test/scout-surname.test.mjs. Only addresses the surname collision. Ambiguous namesake matches remain possible. Separate generic extraction in customer/discovery-engine.js should use the same employer guard before spending its page slots.
+
 ## 2026-12-25 · LinkedIn searches asked the weaker index first
 
 Measured live on 69 searches at 16 Danish companies (three role searches a company and 21 named people), read by the same buyer reader: Perplexity's people index gave 135 people at the companies, Firecrawl 44. Firecrawl came back empty for 18 searches, the people index for none, and it answered in about half a second against 3 to 6.

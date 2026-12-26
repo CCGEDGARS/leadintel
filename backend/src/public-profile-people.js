@@ -79,6 +79,15 @@ function employmentHistory(text){
   return entries;
 }
 
+// Only exclude a name collision when the brand occurs in the person's
+// name and nowhere else. A family owner may genuinely work there.
+export function surnameOnly(row,company){
+ const brand=employerKey(company),name=employerKey(profileName(row,String(row.markdown||'')));
+ if(!brand||!name.includes(' ')||!(' '+name+' ').includes(' '+brand+' '))return false;
+ const mentions=value=>(' '+employerKey(value)+' ').replaceAll(' '+name+' ',' ').includes(' '+brand+' ');
+ return ![row.title,row.description,row.markdown].some(mentions);
+}
+
 export function unresolvedProfileUrls(rows,candidate,D){
  const result=readPublicProfilePeople(rows,candidate,{D}),known=new Set([
    ...result.people.map(p=>profileKey(p.publicNameUrl)),...result.former.map(p=>profileKey(p.url)),
@@ -91,7 +100,7 @@ export function unresolvedProfileUrls(rows,candidate,D){
    const key=profileKey(row.url);
    if(!key||known.has(key)||!D.hasFullBuyerName(profileName(row,String(row.markdown||''))))continue;
    const excerpt=' '+employerKey([row.title,row.description].join(' '))+' ';
-   if(!excerpt.includes(' '+company+' '))continue;
+   if(surnameOnly(row,candidate.company)||!excerpt.includes(' '+company+' '))continue;
    known.add(key);urls.push(row.url);
    if(urls.length===4)break;
  }
