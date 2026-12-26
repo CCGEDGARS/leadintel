@@ -663,6 +663,12 @@ Rule: a title is never a line that ends with a colon or opens as a contact line.
 - Fix: `backend/src/listed-address-proof.js`. For a page on the company's own website the server reads its own copy (saved staff pages, pages read by this workspace's buyer searches in the last 60 days) and accepts the address only when the reader finds it there for that person; with no copy it answers `CRM_LISTED_EMAIL_UNPROVEN`. A page on another website cannot be checked and keeps the form rule.
 - Rule: a rule about who can be mailed is checked on the server's own copy of the evidence, never on a value the browser sends.
 
+## 26 Dec 2026: the buyer card said "none published" while the company website printed an address and a number
+- Seen: a small workshop's director, found in the company register, stood on the card with no e-mail and no phone. The search had read both from the front page.
+- Root cause: the card knew only a person's own details. The company's were kept under "Company contact routes", out of the website scan's cards.
+- Fix: a person without own details shows "Company e-mail" and "Company phone" with the source. Never a colleague's, never a jobs, invoice or privacy mailbox.
+- Prevention: compare each finished card with what the site prints, not only with the people it names.
+
 ## 26 Dec 2026: the same website scored 34, 60 and 74 in the website scan
 - Seen: a steel workshop scanned four times live: 74, 60, 34 and 35 on the way. The low answers called it a competitor.
 - Root cause: the seller confirms two offers. The workshop competes on one and can use the other, and the answer depended on which one the AI weighed. The reason text also said "offer-0", the prompt's own number.
