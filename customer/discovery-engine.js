@@ -3743,15 +3743,26 @@
   // an address on that one domain and no own card prints one on the website domain. A second domain beside website
   // addresses is a sister company's staff on the same page, and one card alone is another company's contact.
   function staffMailDomain(candidate={},contacts){
-    const site=companyIdentityDomain(candidate.domain),counts=new Map();
+    const site=companyIdentityDomain(candidate.domain),list=contacts||candidate.buyerDiscovery?.officialContactInventory?.contacts||[],shared=sharedCardAddresses(candidate,list),counts=new Map();
     if(!site)return '';
-    for(const person of contacts||candidate.buyerDiscovery?.officialContactInventory?.contacts||[]){
+    for(const person of list){
       const own=ownCardListing(candidate,person),at=[own,clean(person?.publicEmail).toLowerCase()].filter(Boolean).map(value=>value.split('@')[1]||'');
       if(at.some(host=>host===site||host.endsWith('.'+site)))return '';
-      if(own)counts.set(at[0],(counts.get(at[0])||0)+1);
+      if(own&&!shared.has(own))counts.set(at[0],(counts.get(at[0])||0)+1);
     }
     const proven=[...counts].filter(([host,people])=>host&&people>=2);
     return proven.length===1?proven[0][0]:'';
+  }
+  // An address that stands on the cards of two different people is an office mailbox, not either person's own
+  // (review of 26 December 2026: one such address on two cards proved a mail domain and was offered for both people;
+  // one of 13 companies on 157 saved Danish sites). It proves no domain and is nobody's listed address.
+  function sharedCardAddresses(candidate={},contacts=[]){
+    const names=new Map();
+    for(const person of contacts||[]){
+      const own=ownCardListing(candidate,person),name=clean(person?.publicName||person?.name).toLowerCase();
+      if(own)names.set(own,(names.get(own)||new Set()).add(name));
+    }
+    return new Set([...names].filter(([,people])=>people.size>1).map(([address])=>address));
   }
   // That person's own-card address on the proven staff mail domain, with the page that prints it.
   function staffDomainListing(candidate={},person={},contacts){
@@ -3759,7 +3770,7 @@
     const cards=list.filter(row=>clean(row?.publicName||row?.name).toLowerCase()===name&&(!clean(person.title)||clean(row.title)===clean(person.title))&&EvidencePolicy.firstParty(row.publicNameUrl,site));
     if(cards.length!==1)return null;
     const own=ownCardListing(candidate,cards[0]),mail=own&&staffMailDomain(candidate,list);
-    if(!mail||own.split('@')[1]!==mail)return null;
+    if(!mail||own.split('@')[1]!==mail||sharedCardAddresses(candidate,list).has(own))return null;
     const row=(cards[0].companyChannels||[]).find(channel=>channel?.kind==='email'&&channel.type==='named_work_listing'&&clean(channel.value).toLowerCase()===own);
     return row?{email:own,url:normalizeUrl(row.url),staffDomain:true}:null;
   }
