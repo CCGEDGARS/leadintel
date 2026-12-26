@@ -44,5 +44,10 @@ test('each company is asked once, inside the dollars the owner allowed, and noth
  assert.deepEqual(after['a.example'].people,[],'the answer is not shown as staff');
  for(const domain of ['named.example','old.example','due.example','empty.example'])assert.equal(after[domain].ai,undefined,domain);
  assert.equal((await run(workspaceId+':0.10')).asked,0);assert.equal(asked.length,3);
+ // Two runs at once: what is left pays for one more call, so one call is made.
+ add('d.example',{});add('e.example',{});
+ const left=Object.values(rows()).reduce((sum,row)=>sum+(row.ai?.usd||0),0)+.0015;
+ const both=await Promise.all([run(workspaceId+':'+left),run(workspaceId+':'+left)]);
+ assert.equal(both[0].asked+both[1].asked,1);assert.equal(asked.length,4);
  assert.equal(aiTestAllowance({STAFF_AI_TEST:'x:1, '+workspaceId+':0.10'},workspaceId),.1);
 });

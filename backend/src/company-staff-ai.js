@@ -64,12 +64,13 @@ export async function runStaffAiTest(env,{now=Date.now(),version,unpack,generate
    const prompt='Company: '+flat(row.company||row.domain)+' ('+row.domain+')\n\n'+pages.map((page,i)=>`PAGE ${i+1} ${page.url}\n${page.text}`).join('\n\n');
    // Two characters a token is more than any of these languages needs, so the reserve is never too small.
    const reserve=usageCostUsd(model,{input_tokens:Math.ceil((prompt.length+SYSTEM.length)/2),output_tokens:ANSWER_TOKENS});
-   const spent=(await env.DB.prepare(`SELECT COALESCE(SUM(json_extract(row_json,'$.ai.usd')),0) usd FROM company_staff_pages WHERE workspace_id=?`).bind(workspaceId).first())?.usd||0;
-   if(reserve===null||spent+reserve>allowed){count.stopped=reserve===null?'no price':'limit';break;}
-   // Marked before the call: a call that is cut off is never paid for twice.
-   const save=(ai,where='')=>env.DB.prepare(`UPDATE company_staff_pages SET row_json=json_set(row_json,'$.ai',json(?)) WHERE workspace_id=? AND domain=?${where}`).bind(JSON.stringify(ai),workspaceId,row.domain).run();
+   if(reserve===null){count.stopped='no price';break;}
+   const save=(ai,where='',...values)=>env.DB.prepare(`UPDATE company_staff_pages SET row_json=json_set(row_json,'$.ai',json(?)) WHERE workspace_id=? AND domain=?${where}`).bind(JSON.stringify(ai),workspaceId,row.domain,...values).run();
    const mark={at:new Date(now).toISOString(),model,usd:reserve,status:'asked'};
-   if((await save(mark,` AND json_type(row_json,'$.ai') IS NULL`)).meta?.changes!==1)continue;
+   // Marked before the call, and the highest price is taken off the dollars in the same statement: two runs at once cannot
+   // both use what is left, and a call that is cut off is never paid for twice.
+   const marked=await save(mark,` AND json_type(row_json,'$.ai') IS NULL AND ?+(SELECT COALESCE(SUM(json_extract(o.row_json,'$.ai.usd')),0) FROM company_staff_pages o WHERE o.workspace_id=?)<=?`,reserve,workspaceId,allowed);
+   if(marked.meta?.changes!==1){count.stopped='limit';continue;}
    count.asked++;
    try{
     const output=await observeSpecialist(env,workspaceId,{...credential,model},'staff_page_reading',()=>generate({...credential,model,system:SYSTEM,prompt,maxOutputTokens:ANSWER_TOKENS,reasoningEffort:'low',responseFormat:'json',signal:AbortSignal.timeout(CALL_MS)}));
