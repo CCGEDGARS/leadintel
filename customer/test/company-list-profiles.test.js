@@ -189,6 +189,7 @@ test('the review grades each supported profile and that grade sets the fit score
  assert.equal(review(c,raw).score,60,'without a review grade the assessment strength stays');
  const graded=review(c,raw,{profileStrengths:[{profileId:'icp-core',strength:82}]});
  assert.equal(graded.score,82);assert.equal(graded.profileMatches[0].assessedScore,60);
+ assert.equal(graded.profileMatches[0].reviewedScore,82,'the reviewer\'s own number is kept');assert.equal('segmentRule' in graded.profileMatches[0],false);
  assert.equal(review(c,raw,{profileStrengths:[{profileId:'icp-core',strength:99}]}).score,90,'the profile cap still applies');
  assert.equal(review(c,raw,{profileStrengths:[{profileId:'icp-core',strength:40}]}).score,40,'a lower review grade lowers the score too');
  assert.equal(review(c,raw,{profileStrengths:[{profileId:'icp-core',strength:'x'},{profileId:'icp-other',strength:85}]}).score,60,'invalid or unselected grades are ignored');
