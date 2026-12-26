@@ -65,6 +65,29 @@ function profileName(row,text){
   return clean((text.match(/^# (.{3,80})$/m)||text.match(/^\s*\*\*([^*\n]{3,80})\*\*/)||[])[1]);
 }
 
+// Web indexes also print a single compact employment line. Treat only
+// the leading dated job as evidence. Later mentions can describe customers
+// or earlier employers. Require the exact same role in the result heading.
+function compactJob(row,text,candidate,now){
+ if(row.evidenceKind!=='search_excerpt')return [];
+ const match=clean(text).match(/^(?:(?:Experience|Erfaring) [·;] )?([\p{L}][\p{L} /&'’-]{1,85})\. ([^·\n]{2,130}?) ((?:[\p{L}]{3,10}\.? )?(?:19|20)\d\d) [-–—] (Present|Current|Now|Nu)(?=$| ·| \d+ (?:years?|months?|år|måneder)\b)/iu);
+ if(!match)return [];
+ const [,role,printed,since,until]=match;
+ const employer=printed.replace(/\.$/,'');
+ if(!/^(?:Experience|Erfaring) [·;] /i.test(match[0])&&!printed.endsWith('.'))return [];
+ if(!(Number(since.slice(-4))<=new Date(now).getUTCFullYear()))return [];
+ const [,heading='',suffix,...more]=clean(row.title).split('|')[0].trim().split(/\s+[-–—]\s+/);
+ if(more.length||suffix&&!(suffix.toLowerCase()===employer.toLowerCase()||
+   /\.\.\.$/.test(suffix)&&suffix.length>6&&employer.toLowerCase().startsWith(suffix.slice(0,-3).trim().toLowerCase())))return [];
+ const [work,at,...rest]=String(heading||'').split(/ (?:at|hos|ved) /i);
+ if(rest.length||at&&clean(at).toLowerCase()!==employer.toLowerCase())return [];
+ if(!work.split(/ \/ /).some(part=>part.toLowerCase()===role.toLowerCase())||/\b(?:former|previous|retired|tidligere|past|ex)\b/i.test(role))return [];
+ if(employerKey(employer)!==employerKey(candidate.company)||!employerKey(employer))return [];
+ const form=legalForm(candidate.company);
+ if(form&&legalForm(employer)&&legalForm(employer)!==form)return [];
+ return [{role,employer,since,until,quote:match[0]}];
+}
+
 // Public Firecrawl profiles group dated roles under the employer's heading.
 function employmentHistory(text){
   const history=text.split(/^## Employment History[ \t]*$/m)[1]?.split(/^## /m)[0]||'';
@@ -79,6 +102,43 @@ function employmentHistory(text){
   return entries;
 }
 
+// The same long post can head several different people's excerpts.
+// A repost alone is not employer evidence. Keep the person's own heading,
+// independent mentions later in the excerpt and any dated evidence.
+function sharedIntroductions(rows){
+ const groups=new Map();
+ for(const row of rows){
+  const key=profileKey(row.url),body=clean(row.description);
+  if(!key||body.length<160||row.sourceRead||row.evidenceKind!=='search_excerpt')continue;
+  const prefix=body.slice(0,160).toLowerCase();
+  if(!groups.has(prefix))groups.set(prefix,new Set());
+  groups.get(prefix).add(key);
+ }
+ return groups;
+}
+function onlyRepost(row,company,groups){
+ if(row.sourceRead||row.evidenceKind!=='search_excerpt')return false;
+ const prefix=clean(row.description).slice(0,160);
+ if(!(groups.get(prefix.toLowerCase())?.size>1))return false;
+ const contains=value=>(' '+employerKey(value)+' ').includes(' '+company+' ');
+ const heading=clean(row.title).split(/\s+[-–—]\s+/);
+ if(heading.length!==2||!/\s(?:A\/S|ApS|GmbH|Ltd|Inc|LLC|AB|Oy)\.?(?:\s*\|\s*LinkedIn)?$/i.test(heading[1])||contains(row.title)||!contains(prefix))return false;
+ if(/\b(?:experience|erfaring|employment|employer|current|present)\b|(?:19|20)\d\d/i.test(prefix))return false;
+ return ![row.description,row.markdown].some(text=>{
+  const body=clean(text);
+  return contains(body.startsWith(prefix)?body.slice(prefix.length):body);
+ });
+}
+
+// Only exclude a name collision when the brand occurs in the person's
+// name and nowhere else. A family owner may genuinely work there.
+export function surnameOnly(row,company){
+ const brand=employerKey(company),name=employerKey(profileName(row,String(row.markdown||'')));
+ if(!brand||!name.includes(' ')||!(' '+name+' ').includes(' '+brand+' '))return false;
+ const mentions=value=>(' '+employerKey(value)+' ').replaceAll(' '+name+' ',' ').includes(' '+brand+' ');
+ return ![row.title,row.description,row.markdown].some(mentions);
+}
+
 export function unresolvedProfileUrls(rows,candidate,D){
  const result=readPublicProfilePeople(rows,candidate,{D}),known=new Set([
    ...result.people.map(p=>profileKey(p.publicNameUrl)),...result.former.map(p=>profileKey(p.url)),
@@ -86,16 +146,43 @@ export function unresolvedProfileUrls(rows,candidate,D){
  ]);
  const company=employerKey(candidate.company);
  if(!company)return [];
- const urls=[];
+ const urls=[],groups=sharedIntroductions(rows);
  for(const row of rows){
+   if(onlyRepost(row,company,groups))continue;
    const key=profileKey(row.url);
    if(!key||known.has(key)||!D.hasFullBuyerName(profileName(row,String(row.markdown||''))))continue;
    const excerpt=' '+employerKey([row.title,row.description].join(' '))+' ';
-   if(!excerpt.includes(' '+company+' '))continue;
+   if(surnameOnly(row,candidate.company)||!excerpt.includes(' '+company+' '))continue;
    known.add(key);urls.push(row.url);
    if(urls.length===4)break;
  }
  return urls;
+}
+
+// Some public profile excerpts omit the dated jobs but name the legal
+// employer in both the result title and the profile header. This path can
+// only attach a URL to a person already printed in the employer's directory.
+function corroboratedHeader(person,page,pages,candidate){
+ const key=value=>clean(value).normalize('NFC').toLowerCase();
+ const name=key(person.publicName||person.name),company=key(candidate.company);
+ if(page.archived||page.scoutHold||page.navigationOnly||person.identityStatus!=='confirmed'||name.split(' ').length<3||
+    name.split(' ').some(word=>word.length<2||word.endsWith('.'))||
+    !legalForm(company)||employerKey(company).length<4||!person.title)return false;
+ const title=key(page.title).replace(/\s*\|\s*linkedin$/i,'').replace(/ [–—] /g,' - ');
+ if(title!==name+' - '+company)return false;
+ const body=String(page.markdown||'').replace(/\r/g,'');
+ const heading=body.match(/^# ([^\n]{3,100})$/m);
+ if(!heading||key(heading[1])!==name)return false;
+ const top=body.slice(heading.index+heading[0].length).replace(/^## (?:Se fælles forbindelser med|See (?:mutual|shared) connections with) [^\n]+$/gim,'').split(/^#{1,6}[ \t]+\S/m)[0];
+ if(top.length>900||!top.split('\n').some(line=>key(line)===company))return false;
+ // Never override a dated employer, including a different current job.
+ const work=body.replace(/^## (?:Uddannelse|Education)[ \t]*$[\s\S]*?(?=^## |(?![\s\S]))/gim,'');
+ if(/(?:19|20)\d\d\s*[-–—]\s*(?:present|current|now|nu|heute|heden|nå)\b/iu.test(work))return false;
+ if(/\b(?:former|tidligere|retired|ex[- ]employee)\b/i.test(top))return false;
+ const source=pages.find(p=>p.sourceRead===true&&p.url===person.publicNameUrl&&!p.archived&&!p.navigationOnly&&!p.scoutHold);
+ const lines=String(source?.markdown||'').split(/\r?\n/).map(s=>key(s.replace(/^#{1,6}\s+/,''))).filter(Boolean);
+ const i=lines.indexOf(name);
+ return i>=0&&i===lines.lastIndexOf(name)&&lines[i+1]===key(person.title);
 }
 
 // A profile can headline another employer while identifying the target as a company website.
@@ -105,19 +192,39 @@ export function namedCompanyProfile(person,pages,candidate,{D,now=new Date().toI
  const personKey=value=>clean(value).normalize('NFKC').toLowerCase();
  if(person.publicLinkedinUrl||person.linkedin_url||person.linkedinProfileReview||!D.hasFullBuyerName(name)||
    !pages.some(page=>page.sourceRead===true&&page.url===source&&D.canonicalDomain(page.url)===candidate.domain))return null;
- const matches=new Map();
+ const matches=new Map(),headers=new Map(),former=new Set();
  for(const page of pages){
   const key=profileKey(page.url),body=String(page.markdown||'').replace(/\r/g,'');
   if(!page.sourceRead||!key||personKey((body.match(/^# (.{3,100})$/m)||body.match(/^\s*\*\*([^*\n]{3,100})\*\*/))?.[1])!==personKey(name))continue;
   const websiteBlock=body.match(/^#{2,4}[ \t]+(?:Websites?|Websteder|Virksomhedswebsted)[ \t]*\n([\s\S]*?)(?=^#{1,4} |(?![\s\S]))/im)?.[1]||'';
   const links=websiteBlock.match(/https?:\/\/[^\s<>)]+/g)||[];
   const current=readPublicProfilePeople([page],candidate,{D,now});
-  if(current.former.length)continue;
+  if(current.former.length){former.add(key);continue;}
   if(current.people.length||links.some(url=>D.canonicalDomain(url)===candidate.domain))matches.set(key,page.url);
+  else if(corroboratedHeader(person,page,pages,candidate))headers.set(key,page.url);
+ }
+ // Existing dated or website evidence takes priority over an index header.
+ if(!matches.size&&headers.size===1){
+  const [key,url]=headers.entries().next().value;
+  if(!former.has(key))matches.set(key,url);
  }
  if(matches.size!==1)return null;
  const url=matches.values().next().value;
  return {...person,publicLinkedinUrl:url,linkedinIdentityEvidence:{url,name,organization:candidate.company,checkedAt:now}};
+}
+
+// Some people-index excerpts flatten the three bold lines into a dated job.
+// A headline on its own cannot answer this check.
+const inlineJob=new RegExp('^(.{2,100}?) (?:at|hos|bei|@) (.{2,160}?) [·|] ('+PERIOD+')[ \\t]*[-–—][ \\t]*(\\p{L}{2,10})(?: [·|] .*)?$','u');
+function indexedJob(row,name,now){
+  if(row.searchProvider!=='perplexity'||row.evidenceKind!=='search_excerpt')return [];
+  const text=String(row.markdown||'').replace(/\r/g,'').trim();
+  if(clean(text.match(/^\*\*([^*\n]+)\*\*\n/)?.[1]).toLowerCase()!==name.toLowerCase())return [];
+  const first=text.split(/^#{1,4} Experience[ \t]*\n/m)[1]?.trim().split('\n')[0].replace(/^[-•] /,'').trim();
+  const match=first?.match(inlineJob);
+  if(!match||!ONGOING.test(match[4])||Number(match[3].slice(-4))>new Date(now).getUTCFullYear()||
+     /\b(?:former\w*|previous\w*|past|ex|tidligere|ehemalig\w*)\b/i.test(match[1]))return [];
+  return [{role:match[1],employer:match[2],since:match[3],until:match[4],quote:first}];
 }
 
 export function readPublicProfilePeople(rows=[],candidate={},{D=globalThis.LeadIntelDiscovery,now=new Date().toISOString()}={}){
@@ -144,6 +251,8 @@ export function readPublicProfilePeople(rows=[],candidate={},{D=globalThis.LeadI
     if(!fullName(name)||names.has(name.toLowerCase()))continue;
     const entries=[...text.matchAll(ENTRY)].map(match=>({role:clean(match[1]),employer:clean(match[2]),since:clean(match[3]),until:clean(match[4]),quote:match[0].replace(/^\n/,'').trim()}));
     entries.push(...employmentHistory(text));
+    if(!entries.length)entries.push(...indexedJob(row,name,now));
+    if(!entries.length)entries.push(...compactJob(row,text,candidate,now));
     const atTarget=entries.filter(entry=>sameEmployer(entry.employer,candidate,forms));
     const current=atTarget.find(entry=>ONGOING.test(entry.until));
     if(current){

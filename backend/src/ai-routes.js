@@ -103,6 +103,12 @@ async function generateResearchText(options){
   if(options.provider!=='perplexity')return generateText(options);
   return {...await extractPerplexityEvidence(options),provider:'perplexity',model:options.model};
 }
+// The second researcher first, then any other connected engine. "None" means the owner wants no other engine asked.
+async function fallbackResearchCredentials(env,workspaceId,roles){
+  if(roles.second==='none')return [];
+  const providers=[...new Set([roles.second,...roles.connected])].filter(provider=>provider&&provider!==roles.main);
+  return (await Promise.all(providers.map(provider=>researchCredential(env,workspaceId,roles,provider)))).filter(Boolean);
+}
 async function boundedBuyerReview(operation,parent,timeoutMs,label='AI review'){
   const controller=new AbortController();let timer,rejectStopped;
   const stopped=new Promise((_,reject)=>{rejectStopped=reject;});
@@ -425,7 +431,7 @@ export async function handleAiRoute(request,env,cors={}){
       };
       const attempt=await generateCompanyExtraction({
         task:assistant?'writing-assistant':body.task,fallbackProvider:assistant?undefined:body.fallback_provider,primaryIntegration:integration,
-        getFallbackIntegration:()=>researchCredential(env,workspaceId,roles,roles.second),request:extractionRequest,runProvider
+        getFallbackIntegration:()=>fallbackResearchCredentials(env,workspaceId,roles),request:extractionRequest,runProvider
       });
       if(!attempt.ok){
         const message=attempt.fallback.status==='failed'?`Main-engine research failed and ${attempt.fallback.provider} fallback also failed`:String(attempt.error?.message||'AI provider request failed').slice(0,180);

@@ -275,7 +275,8 @@ async function boundedPageText(response,signal){return decodePageBytes(await bou
 const LONG_DOCUMENT={pages:150,chars:300_000};
 async function publicPdfText(response,url,signal,contactDocument,longDocument=false){
   const limit=contactDocument||longDocument?12_000_000:MAX_DIRECT_PAGE_BYTES;
-  const declared=Number(response.headers.get('content-length')||0);if(declared>limit)throw Error('Website page is too large to read safely');
+  const declared=Number(response.headers.get('content-length')||0);
+  if(declared>limit){await response.body?.cancel().catch(()=>{});throw Error('Website page is too large to read safely');}
   const bytes=await boundedPageBytes(response,signal,limit);if(new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-')throw Error('Invalid PDF signature');signal?.throwIfAborted();
   const {getDocumentProxy}=await import('unpdf');
   const pdf=await getDocumentProxy(bytes,{isEvalSupported:false,useSystemFonts:true,disableFontFace:true});
@@ -305,7 +306,17 @@ export async function fetchDirectPublicPage(value,{signal=AbortSignal.timeout(10
     // The website's own HTTP status: a refusal here is the publisher's, never a research provider key failure.
     if(!response.ok)throw Object.assign(new Error(`Website returned ${response.status}`),{status:response.status,publisher:true});
     const contentType=(response.headers.get('content-type')||'').toLowerCase();
-    if(contentType.includes('application/pdf')||/\.pdf$/i.test(current.pathname)&&contentType.includes('application/octet-stream'))return publicPdfText(response,current.href,signal,contactDocument&&current.hostname===new URL(value).hostname,longDocument);
+    if(contentType.includes('application/pdf')||/\.pdf$/i.test(current.pathname)&&contentType.includes('application/octet-stream')){
+      try{return await publicPdfText(response,current.href,signal,contactDocument&&current.hostname===new URL(value).hostname,longDocument);}
+      catch(error){
+        signal?.throwIfAborted();
+        const kind=/too large to read safely/.test(error.message)?'pdf_size':
+          /exceeds .*limit/.test(error.message)?'pdf_limit':
+          /Invalid PDF signature|PDF has no readable text/.test(error.message)||/^(InvalidPDF|Password)Exception$/.test(error.name)?'pdf_content':'';
+        if(kind)throw Object.assign(error,{failureKind:kind});
+        throw error;
+      }
+    }
     const sitemap=/\/(?:[^/]*sitemap[^/]*)\.xml$/i.test(current.pathname)&&/xml/i.test(contentType);
     if(!sitemap&&contentType&&!contentType.includes('text/html')&&!contentType.includes('application/xhtml+xml')&&!contentType.includes('text/plain'))throw new Error('Website did not return readable text');
     const declared=Number(response.headers.get('content-length')||0);if(declared>MAX_DIRECT_PAGE_BYTES)throw new Error('Website page is too large to read safely');

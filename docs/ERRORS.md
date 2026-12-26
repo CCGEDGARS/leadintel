@@ -2,6 +2,150 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 26 Dec 2026 · Scout · follow department directory links and read separated staff headings
+
+The contact index listed three key-person directories behind query parameters. Each split the heading from the person with a horizontal rule. Prefer up to three explicit same-origin directory links in Find buyers inside the existing page budget. Require repeated blocks, unique name, phone and company mailbox, and shared phone attribution. Preserve website titles. Coordinate insertion with #1651 and #1642.
+
+Regression in backend/test/scout-divisions.test.mjs.
+
+## 26 Dec 2026 · Scout · check four selected staff names and reuse saved profiles across ten
+
+The named lookup stopped at three people and did not first check fresh saved profiles for the selected roster. Reuse attributed profile evidence for up to ten eligible people, then check unresolved names in the first four, two at a time under the existing job guard and task receipts. Preserve official titles, skip assigned URLs and keep the existing employer verification gate.
+
+Regression in backend/test/scout-named-staff.test.mjs.
+
+## 26 Dec 2026 · Scout · recover staff cards headed by a job title
+
+The official directory reader missed repeated role / name, company email / phone blocks. Pass only the original contiguous block through shared attribution. Reject conflicting identities and channels, require two distinct cards on a read employer page. Add to Find buyers and shortlist inventory before roster selection. Existing staff and scan stay unchanged.
+
+Regression in backend/test/scout-role-directory.test.mjs.
+
+## 26 Dec 2026 · Scout · keep a publisher verification page out of buyer evidence
+
+A final fresh public index attempt at the Fayard directory returned only a request-verification screen. Its wording exceeded the minimum content length and escaped existing challenge detection. A synthetic HTTP 200 reproduction saved it without a refusal marker. Reject this wording on new and restored buyer reads, preserve the trace and stop a second pass retrying the page. No bypass or website scan change.
+
+Offline regression in backend/test/scout-verification-page.test.mjs. No fresh success claimed. The shared upstream detector still needs this wording in protected integration paths. The buyer change only governs data reaching this runner. No fresh attempts against a verification wall.
+
+## 26 Dec 2026 · Scout · check later employer matches in one single-role people request
+
+The first 20 results missed relevant URLs already present further down the independent retrieval. Ask for up to 50 profiles only for single-title searches without names. Retain the original first-window selection and fallback gate. Append up to ten additional unique employer headings after a successful first window. No new identity or channel acceptance rule.
+
+Offline regression in backend/test/scout-profile-window.test.mjs. Larger responses can increase processing time. Independent combined search results are not a Perplexity ranking. Actual request latency, ordering stability, unit cost, full benchmark and deployed workflow unverified. Existing named and multi-title request sizes unchanged.
+
+## 26 Dec 2026 · Scout · retain an exact staff profile heading for review without hiding contacts
+
+The independent HS Byg result had an exact two-part name and employer heading but lacked dated proof. At full free job completion only, suggest a unique matching profile for a confirmed, fresh, same-site staff card. Keep the website title. The conflict flag hid the independently confirmed phone on reopen in the first experiment. Use the existing unverified URL representation and require the shared policy to keep both channels unchanged and the link under review.
+
+Offline regression in backend/test/scout-staff-review.test.mjs. No dated role inferred. No production acceptance. Coordinate final runner hook with #1640, reuse the same savedSources list and apply stronger evidence first. The protected contact-policy conflict behavior remains unchanged.
+
+## 26 Dec 2026 · Scout · keep employer and job distinct in single-role profile queries
+
+The six comparison queries used two quoted terms. The people index treated the employer as the person and the job as the employer, dropping a matching URL. Recognize standalone occupational phrases in this narrow format. Leave grouped app queries and name-first lookups intact. An employer literally named like one of the supported job phrases remains ambiguous in that syntax.
+
+Offline regression in backend/test/scout-single-role.test.mjs. This improves candidate filtering, not employer verification. The live provider, full app and release benchmark remain untested.
+
+## 26 Dec 2026 · Skip a repeated post when the profile names a different legal employer
+
+The same long post appeared on several profiles. Its employer mention alone queued a profile headed by a different legal entity. Require duplicate text across different profile keys with no independent target attribution before skipping. Preserve dated evidence, role-only headings and direct reads.
+
+Offline regression in backend/test/scout-reposted-profile.test.mjs. A hidden current role cannot be excluded from excerpts alone. Check retained identity and contact sets with historical receipts before releasing.
+
+## 26 Dec 2026 · Scout · recover dated current roles in compact search excerpts
+
+The profile reader missed a compact dated employment record with no bold markers. Read only the leading job and require a matching title, employer, legal form when both print one and an explicit current period. The source quote stays with the person. No titles from unsupported headlines or undated social text.
+
+Offline regression in backend/test/scout-compact-job.test.mjs. The independent index omitted roles or dates and returned different people. Test actual Perplexity responses separately. The same-company match alone does not qualify purchasing authority. No historical 14-person claim.
+
+## 26 Dec 2026 · Scout · recover plain directory cards between staff blocks
+
+The official directory loses one complete card when the format drops name emphasis. A repeated name, title, international phone and work email layout can restore the boundary. Reuse shared discovery only on pages with a missing candidate and require both channels and the exact role to match. Never change existing rows or site scan.
+
+Offline regression in backend/test/scout-plain-cards.test.mjs. Direct HTTP timed out here. Measure native HTML and full provider latency separately. Two email differences remain on this plain page before other evidence. No claim that every staff member is an eligible manager.
+
+## 26 Dec 2026 · Scout · search Nordic spelling variants and keep expanded initials under review
+
+An exact three-part name can miss an indexed Nordic spelling or the full form of a middle initial. Keep the original in the same people request, plus a plain spelling or first and last names. Match only a unique profile with the exact legal employer in title and header, a confirmed staff card and matching name parts. Expanded initials attach only as an unverified suggestion. Never replace the official name, role or existing profile.
+
+Offline regression in backend/test/scout-named-variants.test.mjs. Measure actual people-index ranking, search latency and retained coverage under the provider limit. No evidence that this resolves the historic 14 or reduces end-to-end search counts. No production acceptance.
+
+## 26 Dec 2026 · Scout · corroborate a named staff member from a public profile header
+
+The named-person reader required a dedicated website field or a dated employment record. Public excerpts can leave those fields blank yet supply a full three-part name and exact legal employer in both the title and header. Require the same name and adjacent role on the official directory, reject competing URLs and ended employment, and never create a new person or infer a title. Existing date and website paths keep priority.
+
+Offline regression in backend/test/scout-profile-header.test.mjs. Measure coverage on actual people-index excerpts. No change to discovery-engine.js eligibility. Both URLs pass with all four buyer roles supplied. Without the role context the HR result needs review. This does not prove 14 historical matches or sub-minute latency.
+
+## 26 Dec 2026 · Scout · resolve paired staff emails using an official PDF and matching mobile
+
+The directory lists two mailboxes together. Existing discovery correctly withholds both from the individual. At completion of free Find buyers, use an already read same-domain PDF only if it assigns the first mailbox to the same full name (middle initials allowed) and international phone and the second to another name and number. Keep the directory title and both original sources. No mailbox guessing, changes to paid jobs or new reads.
+
+Offline regression in backend/test/scout-directory-mail.test.mjs. Requires the reader to have both sources in the supported layout. Verify native PDF extraction, full search timing and profile coverage separately. No historical 14-person identity comparison.
+
+## 26 Dec 2026 · Scout · separate directory history by seller and offer
+
+Two project-role hits for one offer promoted the same route for a different offer in the workspace. Restrict previous outcomes to the saved seller and priority offer within the existing 60-job window. Keep one vote per domain, corrections and the two-hit and three-miss thresholds. A negative outcome demotes a route only. It never labels a company a bad prospect.
+
+Offline regression in backend/test/scout-offer-history.test.mjs. Measure per-offer directory coverage separately from commercial fit. Unknown offers remain in a separate legacy group. No data migration.
+
+## 26 Dec 2026 · Scout · compare saved direct pages and profile evidence offline
+
+The historical people probe retained cost receipts without a reproducible person comparison. Feed private saved direct pages and optional Perplexity excerpts to an offline command. Labels stay outside extraction. The output separates absent, unresolved, former, conflicting and unprocessed profiles. Scoped hashes identify source versions, roster entries and dated field changes. Keep both inputs and results private.
+
+Offline regression in backend/test/scout-replay-direct.test.mjs. Run node scripts/scout-shadow/replay-direct.mjs with a private JSON export on stdin for each revision. This command does not record new probes or benchmark provider latency.
+
+## 26 Dec 2026 · Scout · filter unusable directory links before the four-link limit
+
+The navigation projection kept four links before excluding visited pages and functions outside the request. Apply those constraints before truncation, then use the same domain, existing workspace history, learned priority and three-read cap. No extra search or guess at an address.
+
+Offline regression in backend/test/scout-directory-inventory.test.mjs. Check end-to-end staff yield on companies with crowded navigation. No new stop rule or change to ranking people.
+
+## 26 Dec 2026 · Scout · recover dated evidence from regional profile duplicates
+
+The first occurrence of a LinkedIn slug suppressed a later dated copy. Prefer the richer complete row when the name matches, the first excerpt is contained in the second, the first has no job history or direct channels, and the existing buyer reader verifies current employment at the target. No joining facts across profiles.
+
+Offline regression in backend/test/scout-profile-copy.test.mjs. Compare profile slug overlap in saved search responses. Same name and employer without a shared URL cannot establish identity.
+
+## 26 Dec 2026 · Scout · fill unused people index slots with local role variants
+
+Queries stopped at the explicit variants even when the people request had spare slots. Use only remaining space for related titles when a local role is present. Preserve the existing query prefix, named searches and five-term ceiling. Query wording never assigns a title.
+
+Offline regression in backend/test/scout-role-variants.test.mjs. Repeat with saved paired index answers before claiming a real recall gain. A changed index ranking may affect which profiles fit the provider limit.
+
+## 26 Dec 2026 · Scout · retain sourced staff from employee stories
+
+The official reader found people on a career page but the roster discarded the entire page. Accept a specific employee directory path with an explicit heading and a full name and title on adjacent headings matching the same page’s contact. Rank published links behind team and contact within the existing cap.
+
+Offline regression in backend/test/scout-employee-stories.test.mjs. Compare the new roster with individually labelled profiles before attributing any historical recovery. Full end-to-end time unknown.
+
+## 26 Dec 2026 · Keep archived team titles from displacing current directory managers
+
+The earlier staff-over-directory fix left a second conflict between two first-party pages. One project card linked its mailbox through a dated web archive. The current directory printed the same full name and mailbox with a different role. On the website shortlist, use the direct card when both name and address match, keep both roster entries, protect held/manual identities and rerank with the existing engine before saving.
+
+Offline regression in backend/test/current-directory-role.test.mjs. Coordinate with the other runner drafts. Rerun a complete timed workflow before claiming live speed. An early cutoff would lose some lower-ranked evidence. Prioritize a durable four-person result while remaining research continues.
+
+## 26 Dec 2026 · Read larger official buyer PDFs and distinguish size failures from network errors
+
+The normal buyer job used a 2,000,000-byte limit where the shortlist used 12,000,000. A controlled oversized response returned PUBLIC_EXTRACTION_NETWORK. Use the existing contact budget on company PDFs, keep the same-host redirect restriction and 40-page cap, stop on refusal and classify size, limit and unreadable content separately. Skip narrowly named technical links only in speculative shortlist selection. Preserve targeted hits, saved documents and ambiguous brochures.
+
+Offline regression in backend/test/public-contact-pdf.test.mjs. Coordinate the readCompanyPage options with #1615 and runner edits with #1610 and #1620. Preserve their independent changes. A size rejection explains the misleading code in replay, not necessarily the historical 1.2s failure. Check archived response metadata. Generic PDF ranking inside protected customer/discovery-engine.js should also prefer named results while retaining source rows.
+
+## 26 Dec 2026 · Exclude surname-only company matches before LinkedIn reads
+
+The identity queue matched the employer against the name itself. The named Firecrawl fallback did the same for single-word companies. Remove the full personal name from the employer check for those collisions. Keep family employees with separate company evidence and do not delete results.
+
+Offline regression in backend/test/scout-surname.test.mjs. Only addresses the surname collision. Ambiguous namesake matches remain possible. Separate generic extraction in customer/discovery-engine.js should use the same employer guard before spending its page slots.
+
+## 26 Dec 2026 · Use dated inline Perplexity experience for buyer identity
+
+The existing parser understands bold three-line jobs but queued a read for an inline dated job. Accept only the first job in Experience with matching profile name, an explicit ongoing period and the existing exact employer checks. Retain the original quote and URL. Leave held staff, contacts and bare headlines alone.
+
+Offline regression in backend/test/scout-indexed-experience.test.mjs. This format is synthetic. Measure its frequency on archived snippets. The separate mandatory contact reader in protected customer/discovery-engine.js can still request pages independently. It should recognize resolved identity-only URLs before extract(), without treating excerpts as reads.
+
+## 26 Dec 2026 · Reuse identical successful people requests within one buyer job slice
+
+Two different search strings compiled to identical Perplexity people requests. The second returned zero new identities or channels in replay. Reuse up to 16 positive answers within one buyer search owner. Keep changed queries, retries after misses, and directory discovery. No role-count stop.
+
+Offline regression in backend/test/scout-repeat-search.test.mjs. No evidence to drop unique searches. Main still contains #1614. Coordinate with #1620 to restore the second page independently.
+
 ## 2026-12-26 · Opening waited 25 to 30 seconds for old workspace copies in the browser
 
 The browser keeps a copy of the workspace per save (IndexedDB) and deletes the previous one once nothing refers to it. That check walked every value of every copy and stopped at 250,000 values. Since 24 December the workspace is larger, so every copy counted as "not fully checked", nothing could be deleted, and each save left about 4 MB behind: 91 copies, 373 MB. Above 256 MB the inventory could no longer be finished at all, and each save at opening read and hashed the store several times inside the lock that opening needs.
@@ -9,6 +153,12 @@ The browser keeps a copy of the workspace per save (IndexedDB) and deletes the p
 Now: (1) a text that contains neither a snapshot key nor a packed form is cleared at once, at any size, and packed forms are still decoded and walked; (2) what each copy refers to is stored beside the copies, so they are not read again; (3) a save never waits for old copies: only a full browser starts a clean-up before the save; (4) the clean-up runs in the background in slices of at most 32 MB with the lock free in between; (5) a synced copy that was left behind goes under the rule used at publication: same workspace, not newer than the current one, nothing refers to it, not pending. Drafts, conflict copies, newer copies and other workspaces stay.
 
 Measured in Chrome with 91 copies of 4.3 MB: the save that holds up opening 10.5 s before, 1.2 to 1.7 s after; the copies are gone after about 3 minutes. Rule: a safety limit that ends in "keep everything" needs an alarm, because the workspace grows past it silently.
+
+## 2026-12-26 · A safety copy that could not be opened again
+
+A save conflict stores both versions twice: the first pair and the latest pair, so four copies of the workspace. Repeated parts are stored once (5.9 MB), but opening it wrote out all four (37 MB, 702,000 values) and the reader stops at 32 MB. So the copy could not be downloaded, the next conflict could not store its own copy, and the clean-up of old workspace copies kept all 106 of them, because one record could not be checked.
+
+Now: repeated parts are opened once and shared, so the limit applies to what is stored; a safety copy that cannot be opened again is never stored in packed form; the clean-up checks each part once and leaves the safety copy alone. Rule: a packer and its reader share one limit, and the packer proves the round trip before the original is let go.
 
 ## 2026-12-26 · A full browser lost edits while the bar said saved
 
@@ -704,6 +854,25 @@ Rule: a title is never a line that ends with a colon or opens as a contact line.
 - Root cause: the card knew only a person's own details. The company's were kept under "Company contact routes", out of the website scan's cards.
 - Fix: a person without own details shows "Company e-mail" and "Company phone" with the source. Never a colleague's, never a jobs, invoice or privacy mailbox.
 - Prevention: compare each finished card with what the site prints, not only with the people it names.
+
+## 26 Dec 2026: the website scan gave no score while one AI service refused its key
+
+- Seen live at 18:31 UTC: description and register facts came, then "Awaiting score · Perplexity extraction request failed (401)". Perplexity, the main researcher, had refused every request since 17:40 UTC.
+- Cause: the score moved to a second engine only after a timeout, a rate limit or an outage. A refused key (401, 403) or an empty balance (402, and 400 at Anthropic) ended it, although OpenAI and Anthropic were connected and worked.
+- Fix: a refusal now hands the same request to the second researcher and, when that one refuses too, to the next connected engine. "None" as second researcher still asks nobody else. Tests: `ai-company-extraction-route.test.mjs`.
+- Rule: each step a customer sees is tested with its main provider refused, not only slow.
+
+## 26 Dec 2026 — the managing director fell from place 1 to 10 during a buyer search
+
+**Seen:** Find buyers on a contractor's site, live 19:13 to 19:17 UTC. The right four stood there after 17 seconds; at the end the managing director was tenth and the production director fifth.
+**Cause:** (1) A directory of board seats wrote "currently works at A, as Director from 2023 and <company>, as Director". The check for a changed employer read only the first company and set "conflicting current employment", which blocks a person. (2) As soon as one person's web checks were finished, only people with finished checks could take the four places; one failed search of five removed the production director, although the company's own page lists the person with address and phone.
+**Fix:** `customer/discovery-engine.js`: a list that also names this company is no conflict; an undated line on another website does not outweigh the company's own page (the person's own profile and dated reports still do); a person the company or its register lists keeps the place while a check waits or failed, without the "Recommended" mark.
+**Test:** `customer/test/listed-manager-keeps-place.test.js` (three of five fail on the old code; the other two guard the rules that stay).
+
+## 26 Dec 2026: the reason under a website score stopped inside the offer's name
+
+- Seen live at 19:05 UTC: `... competes with the steel fabrication part of "Steel fabrication and installation.` and nothing after it. The card shows two sentences and split at every full stop, also inside the quoted offer.
+- Fix: a full stop inside quotation marks ends no sentence (`website-scanning-ui.js`; test in `website-scanning-ui.test.js`).
 
 ## 26 Dec 2026: the same website scored 34, 60 and 74 in the website scan
 - Seen: a steel workshop scanned four times live: 74, 60, 34 and 35 on the way. The low answers called it a competitor.
