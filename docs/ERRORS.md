@@ -624,6 +624,12 @@ All of these are read now. On the 157 saved sites the count goes from 1,621 to 1
 
 Rule: "nobody found" is a result to check on the page itself, not a fact about the company.
 
+## 26 Dec 2026 · Use dated inline Perplexity experience for buyer identity
+
+The existing parser understands bold three-line jobs but queued a read for an inline dated job. Accept only the first job in Experience with matching profile name, an explicit ongoing period and the existing exact employer checks. Retain the original quote and URL. Leave held staff, contacts and bare headlines alone.
+
+Offline regression in backend/test/scout-indexed-experience.test.mjs. This format is synthetic. Measure its frequency on archived snippets. The separate mandatory contact reader in protected customer/discovery-engine.js can still request pages independently. It should recognize resolved identity-only URLs before extract(), without treating excerpts as reads.
+
 ## 25 Dec 2026: Step 2 still depended on Firecrawl in three places
 
 Checked before Firecrawl's plan ends (3 Jan 2027). The Step 2 scan reads pages with our own reader, but: a contact page built by script was read by nobody else (the setting that allows our own browser named company lists, buyer searches and saved staff pages only), the "who owns this company" search went from the free index, which refused 12 of 12 searches in November, straight to Firecrawl, and the lookup of a website for a company named in a directory asked Firecrawl only. Our own browser now opens such pages and Perplexity answers both searches when Firecrawl is missing or has no credits.

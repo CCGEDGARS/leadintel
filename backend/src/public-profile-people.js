@@ -120,6 +120,20 @@ export function namedCompanyProfile(person,pages,candidate,{D,now=new Date().toI
  return {...person,publicLinkedinUrl:url,linkedinIdentityEvidence:{url,name,organization:candidate.company,checkedAt:now}};
 }
 
+// Some people-index excerpts flatten the three bold lines into a dated job.
+// A headline on its own cannot answer this check.
+const inlineJob=new RegExp('^(.{2,100}?) (?:at|hos|bei|@) (.{2,160}?) [·|] ('+PERIOD+')[ \\t]*[-–—][ \\t]*(\\p{L}{2,10})(?: [·|] .*)?$','u');
+function indexedJob(row,name,now){
+  if(row.searchProvider!=='perplexity'||row.evidenceKind!=='search_excerpt')return [];
+  const text=String(row.markdown||'').replace(/\r/g,'').trim();
+  if(clean(text.match(/^\*\*([^*\n]+)\*\*\n/)?.[1]).toLowerCase()!==name.toLowerCase())return [];
+  const first=text.split(/^#{1,4} Experience[ \t]*\n/m)[1]?.trim().split('\n')[0].replace(/^[-•] /,'').trim();
+  const match=first?.match(inlineJob);
+  if(!match||!ONGOING.test(match[4])||Number(match[3].slice(-4))>new Date(now).getUTCFullYear()||
+     /\b(?:former\w*|previous\w*|past|ex|tidligere|ehemalig\w*)\b/i.test(match[1]))return [];
+  return [{role:match[1],employer:match[2],since:match[3],until:match[4],quote:first}];
+}
+
 export function readPublicProfilePeople(rows=[],candidate={},{D=globalThis.LeadIntelDiscovery,now=new Date().toISOString()}={}){
   const people=new Map(),former=new Map(),names=new Set(),fullName=name=>Boolean(name)&&!/[\d@]/.test(name)&&(D?.hasFullBuyerName?D.hasFullBuyerName(name):/\s/.test(name));
   if(!employerKey(candidate.company))return {people:[],former:[]};
@@ -144,6 +158,7 @@ export function readPublicProfilePeople(rows=[],candidate={},{D=globalThis.LeadI
     if(!fullName(name)||names.has(name.toLowerCase()))continue;
     const entries=[...text.matchAll(ENTRY)].map(match=>({role:clean(match[1]),employer:clean(match[2]),since:clean(match[3]),until:clean(match[4]),quote:match[0].replace(/^\n/,'').trim()}));
     entries.push(...employmentHistory(text));
+    if(!entries.length)entries.push(...indexedJob(row,name,now));
     const atTarget=entries.filter(entry=>sameEmployer(entry.employer,candidate,forms));
     const current=atTarget.find(entry=>ONGOING.test(entry.until));
     if(current){
