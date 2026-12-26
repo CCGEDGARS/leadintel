@@ -28,6 +28,12 @@ Measured live on 69 searches at 16 Danish companies (three role searches a compa
 
 Rule: the order of providers follows a measurement on the same searches, counted in people, and is measured again when a provider changes.
 
+## 26 Dec 2026 · Scout · fill unused people index slots with local role variants
+
+Queries stopped at the explicit variants even when the people request had spare slots. Use only remaining space for related titles when a local role is present. Preserve the existing query prefix, named searches and five-term ceiling. Query wording never assigns a title.
+
+Offline regression in backend/test/scout-role-variants.test.mjs. Repeat with saved paired index answers before claiming a real recall gain. A changed index ranking may affect which profiles fit the provider limit.
+
 ## 2026-12-25 · Find buyers read the company's own site with a paid reader first
 
 In two full buyer searches Firecrawl read 102 pages and Scout's own reader 16, so the search would have lost its main page reader on 3 January. When Firecrawl had no credits, the browser reader was asked before the plain one, and its time is limited to 9 minutes a day.
