@@ -45,6 +45,12 @@ In two full buyer searches Firecrawl read 102 pages and Scout's own reader 16, s
 
 Rule: before a paid reader goes first, compare it with our own on the same pages, by the people found and not by the length of the text.
 
+## 26 Dec 2026 · Scout · retain an exact staff profile heading for review without hiding contacts
+
+The independent HS Byg result had an exact two-part name and employer heading but lacked dated proof. At full free job completion only, suggest a unique matching profile for a confirmed, fresh, same-site staff card. Keep the website title. The conflict flag hid the independently confirmed phone on reopen in the first experiment. Use the existing unverified URL representation and require the shared policy to keep both channels unchanged and the link under review.
+
+Offline regression in backend/test/scout-staff-review.test.mjs. No dated role inferred. No production acceptance. Coordinate final runner hook with #1640, reuse the same savedSources list and apply stronger evidence first. The protected contact-policy conflict behavior remains unchanged.
+
 ## 2026-12-25 · Without Firecrawl a LinkedIn search found almost nobody
 
 LinkedIn profile searches went to Firecrawl first, because its titles read "Name - Role - Company". When it has no key or no credits, Perplexity answers. Its titles read only "Name | LinkedIn", and the buyer reader takes the job and the employer from the title. Of 544 saved Perplexity profile rows the reader took 2 people; with the job read from the profile's own text it takes 66.
