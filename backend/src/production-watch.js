@@ -91,5 +91,31 @@ export async function runProductionWatch(env,{now=Date.now()}={}){
     if(recent)continue;
     if(await recordPlatformError(env,{source:'scheduler',category:'production_watch',errorCode:finding.code,message:finding.message,route:subject}))recorded++;
   }
-  return {status:'completed',watch:result.status,findings:result.findings.length,recorded};
+  let storage=0;
+  try{storage=await recordStorageWarnings(env);}catch(cause){console.error('Storage watch failed',cause);}
+  return {status:'completed',watch:result.status,findings:result.findings.length,recorded,...(storage?{storage}:{})};
+}
+
+// 26 Dec 2026: one workspace reached 73 of 100 MB and nobody was told; at 100 MB
+// every save is refused. A workspace at STORAGE_WARN_RATIO of its record
+// allowance (the plan it has paid for) gets one owner error-log entry a day,
+// with the numbers, until it is below the mark again. Reads two meter columns.
+export const STORAGE_WARN_RATIO=0.8;
+export const STORAGE_WARN_REPEAT_HOURS=24;
+export const STORAGE_WATCH_SQL=`SELECT workspace_id,records_bytes AS used,
+ (CASE WHEN plan_key='plus' AND paid_until>unixepoch() THEN plus_records_limit ELSE included_records_limit END) AS allowed
+ FROM workspace_storage_accounts
+ WHERE records_bytes>=${STORAGE_WARN_RATIO}*(CASE WHEN plan_key='plus' AND paid_until>unixepoch() THEN plus_records_limit ELSE included_records_limit END)
+ ORDER BY records_bytes DESC LIMIT 50`;
+export async function recordStorageWarnings(env){
+  const {results=[]}=await env.DB.prepare(STORAGE_WATCH_SQL).all();
+  let recorded=0;
+  for(const row of results){
+    const recent=await env.DB.prepare(`SELECT 1 FROM platform_errors WHERE category='storage_near_limit' AND workspace_id=? AND datetime(created_at)>=datetime('now','-${STORAGE_WARN_REPEAT_HOURS} hours') LIMIT 1`).bind(row.workspace_id).first();
+    if(recent)continue;
+    const used=Number(row.used),allowed=Number(row.allowed),mb=bytes=>(bytes/1e6).toFixed(1);
+    const message=`Workspace storage is at ${Math.floor(used/allowed*100)}% of its allowance: ${mb(used)} of ${mb(allowed)} MB. At 100% every save is refused.`;
+    if(await recordPlatformError(env,{workspaceId:row.workspace_id,source:'scheduler',category:'storage_near_limit',errorCode:used>=allowed?'full':'over_80_percent',message,route:'storage'}))recorded++;
+  }
+  return recorded;
 }

@@ -1,6 +1,7 @@
 import {learnOutcome} from './scout-recovery.js';
 import {norwegianStaffUrl} from './scout-directory.js';
 import {readBuyerCheckpoint} from './buyer-checkpoint.js';
+import {TASK_BODY_SQL} from './buyer-task-retention.js';
 import {scoutEmployerPage,retainScoutBuyers} from './scout-buyer-evidence.js';
 
 // Existing job checkpoints own the history. Only return public routes that
@@ -19,9 +20,9 @@ export async function rememberedRoutes(db,row,candidate,memory=new Map(),{anyJob
  for(const previousJob of previous.results){
   const prior=readBuyerCheckpoint(previousJob.result_json);
   if(prior?.domain!==row.domain||prior.crmId!==candidate.crmId||prior.company!==candidate.company||prior.market!==candidate.market)continue;
-  const tasks=await db.prepare(`SELECT request_value,status,json_extract(result_json,'$.url') url,
-    json_extract(result_json,'$.sourceRead') ok FROM buyer_research_tasks
-    WHERE job_id=? AND kind='read' ORDER BY updated_at DESC LIMIT 40`).bind(previousJob.id).all();
+  const tasks=await db.prepare(`SELECT t.request_value,t.status,json_extract(${TASK_BODY_SQL},'$.url') url,
+    json_extract(${TASK_BODY_SQL},'$.sourceRead') ok FROM buyer_research_tasks t
+    WHERE t.job_id=? AND t.kind='read' ORDER BY t.updated_at DESC LIMIT 40`).bind(previousJob.id).all();
   const successful=new Set();
   for(const t of tasks.results){
    if(t.status==='complete'&&t.ok&&t.url===t.request_value)successful.add(t.url);

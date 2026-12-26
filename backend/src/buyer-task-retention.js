@@ -1,34 +1,33 @@
 // Find buyers keeps every page read and search result of a run in
-// buyer_research_tasks. Once a newer finished run exists for the same company,
-// the older run's raw bodies are dead weight: the people, sources and paid
-// contact data live in buyer_research_jobs.result_json (kept), and the 30-day
-// page-read reuse prefers the newest copy. Those bodies filled ~46 MB of a
-// 63 MB workspace quota. This job copies each body to an archive (recoverable
-// for 30 days, not counted in the quota) and leaves a small marker.
+// buyer_research_tasks. Once a run is finished, its raw bodies are needed only
+// for reuse by a later run and for recovery: the people, sources and paid
+// contact data live in buyer_research_jobs.result_json (kept). Those bodies
+// filled ~46 MB of a 63 MB workspace quota. This job moves each body to an
+// archive (not counted in the quota) and leaves a small marker. Every reader of
+// a task body reads through TASK_BODY_SQL, so a moved body is still reused.
+// 26 Dec 2026: only runs replaced by a newer run of the same company were moved
+// after a day; the newest run of each company kept its bodies for 30 days, about
+// 1.6 MB a run, and one workspace reached 73 of 100 MB from 115 runs. Every
+// finished run is now moved after a day, and the archive keeps a body until its
+// run has been idle ARCHIVE_KEEP_DAYS, so nothing is removed sooner than before.
 import {compactBuyerCheckpoint} from './buyer-checkpoint.js';
 export const PRUNED_TASK_BODY='{"pruned":"superseded_run"}';
 export const ARCHIVE_DAYS=30;
+export const ARCHIVE_KEEP_DAYS=60;
 // Cross-job reuse readers select this instead of t.result_json, so a page trimmed
 // into the archive is still reused inside its 30-day window (Codex P2, PR 1258).
 export const TASK_BODY_SQL=`(CASE WHEN t.result_json='${PRUNED_TASK_BODY}' THEN (SELECT a.result_json FROM buyer_research_task_archive a WHERE a.job_id=t.job_id AND a.task_key=t.task_key) ELSE t.result_json END)`;
-export const ABANDONED_DAYS=7;
-// Trimmed when the run is not active (never queued or running) and either
-// (a) it reached phase done, a newer finished run on the same company replaced
-//     it and it has been idle a day,
-// (b) it was canceled and has been idle a day,
-// (c) it stopped before phase done (paused, partial, stopped on a limit) and has
-//     been idle ABANDONED_DAYS. 11 Dec audit: canceled and stopped runs held
-//     32 MB of one 76 MB workspace and were reached only by rule (d), or
-// (d) it has been idle longer than the 30-day page-reuse and recovery windows.
-// People, sources and paid data live in buyer_research_jobs.result_json and are
-// never touched. If a trimmed run is ever resumed, the runner restores the body
-// from the archive or redoes the task (buyer-research-runner executeTaskBody).
+// Moved when the run is not active (never queued or running) and has been idle
+// a day, whatever its end: done, canceled, or stopped before phase done (paused,
+// partial, stopped on a limit). Until 26 Dec 2026 a stopped run waited 7 days and
+// the newest finished run of a company 30 days; measured that day in one
+// workspace: 29 stopped runs held 9.3 MB and 17 finished runs 10.6 MB of a
+// 100 MB allowance. People, sources and paid data live in
+// buyer_research_jobs.result_json and are never touched. A run that is opened
+// again reads its bodies through TASK_BODY_SQL, and a task it repeats gets its
+// body back from the archive (buyer-research-runner executeTaskBody).
 const SUPERSEDED=`t.kind IN ('read','search') AND t.status='complete' AND length(t.result_json)>${PRUNED_TASK_BODY.length}
- AND EXISTS(SELECT 1 FROM buyer_research_jobs j WHERE j.id=t.job_id AND j.status NOT IN ('queued','running') AND (
-  (j.phase='done' AND datetime(j.updated_at)<datetime('now','-1 day') AND EXISTS(SELECT 1 FROM buyer_research_jobs n WHERE n.workspace_id=j.workspace_id AND n.domain=j.domain AND n.rowid>j.rowid AND n.phase='done' AND n.status IN ('complete','needs_review')))
-  OR (j.status='canceled' AND datetime(j.updated_at)<datetime('now','-1 day'))
-  OR (j.phase<>'done' AND datetime(j.updated_at)<datetime('now','-${ABANDONED_DAYS} days'))
-  OR datetime(j.updated_at)<datetime('now','-${ARCHIVE_DAYS} days')))`;
+ AND EXISTS(SELECT 1 FROM buyer_research_jobs j WHERE j.id=t.job_id AND j.status NOT IN ('queued','running') AND datetime(j.updated_at)<datetime('now','-1 day'))`;
 export async function pruneSupersededBuyerTasks(env,{limit=300}={}){
   const batch=Math.max(1,Math.min(1000,Number(limit)||300));
   const {results=[]}=await env.DB.prepare(`SELECT t.job_id,t.task_key FROM buyer_research_tasks t WHERE ${SUPERSEDED} LIMIT ${batch}`).all();
@@ -42,7 +41,11 @@ export async function pruneSupersededBuyerTasks(env,{limit=300}={}){
     ]);
     pruned++;
   }
-  await env.DB.prepare(`DELETE FROM buyer_research_task_archive WHERE datetime(archived_at)<datetime('now','-${ARCHIVE_DAYS} days')`).run();
+  // A body leaves the archive 30 days after it was moved, and not before its run
+  // has been idle ARCHIVE_KEEP_DAYS: the same moment as before the 26 Dec change,
+  // when the newest run kept its bodies 30 days and the archive 30 more.
+  await env.DB.prepare(`DELETE FROM buyer_research_task_archive WHERE datetime(archived_at)<datetime('now','-${ARCHIVE_DAYS} days')
+   AND NOT EXISTS(SELECT 1 FROM buyer_research_jobs j WHERE j.id=buyer_research_task_archive.job_id AND datetime(j.updated_at)>=datetime('now','-${ARCHIVE_KEEP_DAYS} days'))`).run();
   let packed={packed:0,freed:0};
   try{packed=await packFinishedBuyerResults(env);}catch(cause){console.error('Buyer result packing failed',cause);}
   return {pruned,...packed};

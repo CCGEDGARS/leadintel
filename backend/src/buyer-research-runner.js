@@ -431,7 +431,7 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
   const allRows=async()=>{
    // Read bodies own factual attribution. A large search index must not evict
    // the completed company/staff pages merely because task hashes sort first.
-   const tasks=await stmt(env,"SELECT kind,request_value,result_json FROM buyer_research_tasks WHERE job_id=? AND status='complete' AND kind IN ('read','search') AND result_json<>'${PRUNED_TASK_BODY}' AND (kind='read' OR json_type(result_json,'$.rows')='array') ORDER BY CASE kind WHEN 'read' THEN 0 ELSE 1 END,updated_at DESC LIMIT 160",row.id).all();
+   const tasks=await stmt(env,`SELECT r.kind,r.request_value,r.result_json FROM (SELECT t.kind,t.request_value,t.updated_at,${TASK_BODY_SQL} result_json FROM buyer_research_tasks t WHERE t.job_id=? AND t.status='complete' AND t.kind IN ('read','search')) r WHERE r.result_json IS NOT NULL AND r.result_json<>'${PRUNED_TASK_BODY}' AND (r.kind='read' OR json_type(r.result_json,'$.rows')='array') ORDER BY CASE r.kind WHEN 'read' THEN 0 ELSE 1 END,r.updated_at DESC LIMIT 160`,row.id).all();
    const savedRows=tasks.results.flatMap(r=>{const value=parse(r.result_json);return r.kind==='read'?[readProjection(value,r.request_value)]:r.kind==='search'?value.rows||[]:[];});
    const existing=new Set(savedRows.filter(r=>r.sourceRead).map(r=>r.url));
    return [...(fastEvidence?.pages.values()||[])].filter(r=>!existing.has(r.url)).concat(savedRows).slice(0,200);

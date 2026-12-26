@@ -1,3 +1,4 @@
+import {TASK_BODY_SQL} from './buyer-task-retention.js';
 import {scoutPublisher,scoutRestrictedText} from './scout-primary.js';
 import {scoutEmployerPage} from './scout-buyer-evidence.js';
 import {routeKind} from './scout-recovery.js';
@@ -124,7 +125,7 @@ export async function tenderAwards(c,signal,request=fetch,now=Date.now()){
 export async function recentNavigation(db,row,candidate,now=Date.now()){
  const paths=new Map();
  if(!candidate.crmId||!row.workspace_id||candidate.domain!==row.domain||!germanMarket(candidate))return paths;
- const prior=await db.prepare(`SELECT t.request_value,t.result_json FROM buyer_research_tasks t
+ const prior=await db.prepare(`SELECT t.request_value,${TASK_BODY_SQL} result_json FROM buyer_research_tasks t
  JOIN buyer_research_jobs j ON j.id=t.job_id
  WHERE j.workspace_id=? AND j.domain=? AND j.id<>? AND j.status IN ('complete','needs_review')
  AND j.updated_at BETWEEN datetime('now','-10 minutes') AND CURRENT_TIMESTAMP

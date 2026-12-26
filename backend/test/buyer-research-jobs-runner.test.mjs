@@ -225,7 +225,7 @@ test('a register receipt that cannot be saved leaves the job running and the ans
 
 
 for(const archived of [true,false])test('a resumed run whose page body was trimmed by retention '+(archived?'restores it from the archive':'reads the page again'),async t=>{
- const {PRUNED_TASK_BODY}=await import('../src/buyer-task-retention.js');
+ const {PRUNED_TASK_BODY,TASK_BODY_SQL}=await import('../src/buyer-task-retention.js');
  const f=await buyerJobsFixture(t),job=await startBuyerJob(f.env,workspaceId,f.users.owner,f.body),started=deferred(),held=deferred(),reads=[];let interrupted=false;
  f.DB.raw.prepare("UPDATE buyer_research_jobs SET phase='contacts' WHERE id=?").run(job.id);
  const controlled=services({search:async query=>{if(!interrupted&&query.includes('robert.lund@')){interrupted=true;started.resolve();await held.promise;}return emptySearch();},read:async url=>{reads.push(url);return page(url);}});
@@ -240,7 +240,7 @@ for(const archived of [true,false])test('a resumed run whose page body was trimm
   }
   const before=reads.length;const next=await run(f.env,{jobId:job.id,services:controlled});assert.equal(next[0].phase,'review');
   const again=reads.slice(before);
-  if(archived){assert.deepEqual(again,[],'archived bodies are reused, not fetched again');for(const task of tasks)assert.equal(f.DB.raw.prepare('SELECT result_json FROM buyer_research_tasks WHERE job_id=? AND task_key=?').get(job.id,task.task_key).result_json,task.result_json,'body restored from the archive');}
+  if(archived){assert.deepEqual(again,[],'archived bodies are reused, not fetched again');for(const task of tasks)assert.equal(f.DB.raw.prepare(`SELECT ${TASK_BODY_SQL} result_json FROM buyer_research_tasks t WHERE t.job_id=? AND t.task_key=?`).get(job.id,task.task_key).result_json,task.result_json,'the run reads the body from the archive (26 Dec 2026: in place, without copying it back into the counted storage)');}
   else{assert.ok(again.length>0,'without an archive the page is read again');assert.ok(f.DB.raw.prepare("SELECT count(*) n FROM buyer_research_tasks WHERE job_id=? AND result_json=?").get(job.id,PRUNED_TASK_BODY).n<tasks.length,'re-read replaces the marker');}
  }finally{held.resolve();await first;}
 });

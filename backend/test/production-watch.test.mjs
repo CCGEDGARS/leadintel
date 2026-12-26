@@ -139,3 +139,25 @@ test('the actual hourly cron runs the watch and records a receipt for it',async(
  assert.ok(DB.raw.prepare("SELECT COUNT(*) n FROM audit_events WHERE entity_type='production_watch' AND json_extract(metadata_json,'$.outcome')='completed'").get().n>=1);
  assert.equal(DB.raw.prepare("SELECT route FROM platform_errors WHERE category='production_watch'").get().route,'website_contacts');
 });
+
+// 26 Dec 2026: a workspace reached 73 of 100 MB unseen. At 80% of the allowance
+// the hourly watch tells the owner once a day, with the numbers.
+test('a workspace at 80% of its storage allowance is logged for the owner once a day; below the mark it is not',async()=>{
+ const {recordStorageWarnings,STORAGE_WATCH_SQL}=await import('../src/production-watch.js');
+ assert.doesNotMatch(STORAGE_WATCH_SQL,/\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE)\b/i);
+ const DB=scheduledDb();
+ DB.raw.prepare("INSERT OR IGNORE INTO workspace_storage_accounts(workspace_id) VALUES('storage-w1')").run();
+ const set=bytes=>DB.raw.prepare("UPDATE workspace_storage_accounts SET records_bytes=? WHERE workspace_id='storage-w1'").run(bytes);
+ const rows=()=>DB.raw.prepare("SELECT workspace_id,source,category,error_code,message FROM platform_errors WHERE category='storage_near_limit'").all();
+ set(79_999_999);assert.equal(await recordStorageWarnings({DB}),0);assert.equal(rows().length,0);
+ set(81_300_000);
+ const run=await runProductionWatch({DB});assert.equal(run.storage,1);assert.equal(run.watch,'ok','the scheduler verdict is not changed by a storage warning');
+ assert.deepEqual(rows().map(row=>({...row})),[{workspace_id:'storage-w1',source:'scheduler',category:'storage_near_limit',error_code:'over_80_percent',message:'Workspace storage is at 81% of its allowance: 81.3 of 100.0 MB. At 100% every save is refused.'}]);
+ assert.equal(await recordStorageWarnings({DB}),0,'not repeated within a day');
+ DB.raw.prepare("UPDATE platform_errors SET created_at=datetime('now','-25 hours') WHERE category='storage_near_limit'").run();
+ assert.equal(await recordStorageWarnings({DB}),1,'repeated the next day while it lasts');
+ // Storage Plus that is paid for moves the mark to 80% of 500 MB.
+ DB.raw.prepare("DELETE FROM platform_errors").run();
+ DB.raw.prepare("UPDATE workspace_storage_accounts SET plan_key='plus',paid_until=unixepoch()+86400 WHERE workspace_id='storage-w1'").run();
+ assert.equal(await recordStorageWarnings({DB}),0);
+});

@@ -667,6 +667,14 @@ A version-only answer no longer touches the comparison copy. When a tab has no u
 
 Rule: a size limit is tested with a workspace above it, on every way a save can start, not only on the first save after loading. An answer that carries no data must not be stored as if it were empty data.
 
+## 26 Dec 2026: a workspace reached 73 of 100 MB of storage and nobody was told
+
+The page and search texts of a Find buyers run were moved out of the counted storage after a day only when a newer run of the same company existed. The newest run of each company kept them for 30 days and a run that stopped before the end for 7 days, about 1.6 MB a run. Measured read only in one workspace: 29 stopped runs held 9.3 MB and 17 finished runs 10.6 MB; ten more runs would have filled the allowance, and at 100% every save is refused. There was no warning before that point.
+
+Every run that is not active is now moved after one idle day. Nothing is deleted: the texts go to the archive as before, and the archive keeps them until the run has been idle 60 days, the same moment they left before. Six readers of these texts (a run opened again, the profiles a run has read, the page lent to a company list, the staff roster recovery, the routes Scout remembers, the German navigation) now read the archive in place; one of them compared with a marker that was never filled in. The hourly watch writes one owner error-log entry a day for a workspace at 80% of its allowance, with the numbers.
+
+Rule: a cleanup has no exception for "the newest one" unless every reader of the newest one is named and tested; a counted limit gets its warning in the same change that adds the limit.
+
 ## 26 Dec 2026: a save that failed for good was seen only by the customer
 
 A save refused by the server or stopped by the browser's 4 MB transfer limit showed "Sync failed" or "Workspace exceeds sync limit" on the customer's screen and nothing in the owner error log. The server wrote one "near limit" row a day, which nobody read, and the browser reported only uncaught errors.

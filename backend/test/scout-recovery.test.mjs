@@ -42,6 +42,9 @@ test('learn only from scoped, completed evidence on reopening and disregard chan
  assert.deepEqual(await read(),[]);
  DB.raw.prepare("INSERT INTO buyer_research_tasks(job_id,task_key,kind,request_value,status,result_json) VALUES('old','k','read',?,'complete',?)").run(url,JSON.stringify({url,sourceRead:true}));
  assert.deepEqual(await read(),[['procurement',1]]);
+ // A finished run's bodies move to the archive after a day (26 Dec 2026): the lesson stays.
+ DB.raw.exec("INSERT INTO buyer_research_task_archive(job_id,task_key,workspace_id,result_json) SELECT t.job_id,t.task_key,j.workspace_id,t.result_json FROM buyer_research_tasks t JOIN buyer_research_jobs j ON j.id=t.job_id WHERE t.job_id='old';UPDATE buyer_research_tasks SET result_json='{\"pruned\":\"superseded_run\"}' WHERE job_id='old'");
+ assert.deepEqual(await read(),[['procurement',1]]);
  assert.deepEqual(await read({...row,workspace_id:foreignWorkspaceId}),[]);
  for(const diff of [{crmId:'other'},{market:'Austria'},{buyerRoles:['Production Manager']}])assert.deepEqual(await read(row,{...c,...diff}),[]);
  const m=new Map();
