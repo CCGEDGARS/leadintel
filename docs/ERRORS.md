@@ -669,6 +669,12 @@ Rule: a title is never a line that ends with a colon or opens as a contact line.
 - Fix: an address not made of the person's name counts on the company's own site only, and never when it is made of the company's name. Another website never replaces the address on the person's own staff card.
 - Prevention: compare the finished card with the early one; a contact detail may be added during a run, never swapped for a weaker source.
 
+## 26 Dec 2026: a former chief executive stood in place 2 of the buyers
+- Seen: Find buyers on a shipyard, live. After 27 seconds the right four stood there; at the end the former chief executive was "CEO" in place 2 and the current one had fallen to place 5.
+- Root cause: two pages of the company disagree. The contact page with 37 people gives the former chief executive a title no word list knows, so it was read as no title at all. A forgotten page with three names and telephone lists of 2015 still say "CEO", and the page read last decided. The register's general "Direktør" also replaced the titles the staff page prints.
+- Fix: the own page that lists the most people (at least five, and at least twice as many as the other) decides when two titles have no word in common. On such a page a name, a short line and a contact line are a card, whatever the title is. The buyers follow that page, too. A document with a year three or more years back in its address decides nothing, and nobody is shown from it alone when the company lists ten or more people today.
+- Prevention: compare the finished four with the early four and with the company's own staff page after every live run.
+
 ## 26 Dec 2026: the buyer card said "none published" while the company website printed an address and a number
 - Seen: a small workshop's director, found in the company register, stood on the card with no e-mail and no phone. The search had read both from the front page.
 - Root cause: the card knew only a person's own details. The company's were kept under "Company contact routes", out of the website scan's cards.

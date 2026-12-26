@@ -466,7 +466,7 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
    }
    if(input.sourceShortlistId)return;
    const sources=[...recovered,...(candidate.buyerDiscovery?.companyContacts||[]),...D.vacancyContacts(newPages,candidate),...newPages.filter(r=>r.sourceRead&&typeof r.markdown==='string'&&D.canonicalDomain(r.url)===candidate.domain).flatMap(page=>websiteStaffCards(page,candidate,{includePartial:decisionMakers||input.shortlistOnly}))],dossier=C.buyers(candidate.buyerDiscovery?.companyDossier,candidate.company);
-   const merged=D.mergeBuyerPool([...(candidate.buyerDiscovery?.pool||[]),...(candidate.people||[])],[...sources,...dossier],input.profile);
+   const merged=D.currentStaffTitles(D.mergeBuyerPool([...(candidate.buyerDiscovery?.pool||[]),...(candidate.people||[])],[...sources,...dossier],input.profile),candidate);
    const reconciled=D.reconcileBuyerEvidence({...candidate,people:merged},{trustedAgentSources:true});candidate.buyerDiscovery=reconciled.buyerDiscovery;candidate.publicResearch=reconciled.publicResearch;
    reassessRoles(merged);
    const eligible=D.retainBuyerIdentities(reconciled.people,input.profile,candidate);
