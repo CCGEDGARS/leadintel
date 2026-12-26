@@ -1,3 +1,4 @@
+import {roleDirectory} from './scout-role-directory.js';
 import {expandCommittee,scopedCard} from './scout-committee.js';
 import {scoutIntelligence,retainIntelligence} from './scout-buyer-intelligence.js';
 import {germanMarket,directoryMap,recentNavigation} from './scout-german-sources.js';
@@ -462,6 +463,7 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
    if(newPages.length){candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),companyContacts:D.discoverCompanyContacts(newPages,candidate,candidate.buyerDiscovery?.companyContacts||[])};candidate.people=D.matchPublicBuyerDetails(candidate.people||[],acquiredRows,candidate.domain,candidate.company);}
    if((decisionMakers||input.shortlistOnly)&&newPages.length){
     const discovery=candidate.buyerDiscovery;
+    discovery.companyContacts=[...discovery.companyContacts,...roleDirectory(newPages,candidate,discovery.companyContacts)];
     discovery.officialStaffRoster=officialStaffRoster(newPages,candidate,discovery.officialStaffRoster,discovery.companyContacts);
    }
    if(input.sourceShortlistId)return;
