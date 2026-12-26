@@ -134,3 +134,14 @@ test('a run opened again still reads its own archived page bodies',async t=>{
  assert.equal(seen?.markdown,text,'the archived body reaches the research step');assert.equal(seen.sourceRead,true);
  assert.ok(!reads.includes(source),'and the page is not fetched a second time');
 });
+
+// Codex review of PR 1585: once the archive copy has expired, TASK_BODY_SQL gives
+// NULL. Reopening a finished run must still answer with its saved buyers.
+test('reopening a finished run whose archived page bodies have expired does not fail',async t=>{
+ const {recoverOfficialBuyers}=await import('../src/fast-research-evidence.js');
+ const {startBuyerJob}=await import('../src/buyer-research-store.js');const {buyerJobsFixture,workspaceId}=await import('./buyer-research-jobs-fixture.mjs');
+ const f=await buyerJobsFixture(t),job=await startBuyerJob(f.env,workspaceId,f.users.owner,f.body);
+ f.DB.raw.prepare("INSERT INTO buyer_research_tasks(job_id,task_key,kind,phase,request_value,status,attempts,result_json) VALUES(?,'gone','read','official','https://forge.example/team','complete',1,?)").run(job.id,PRUNED_TASK_BODY);
+ const row={id:job.id,workspace_id:workspaceId,status:'complete',domain:'forge.example'},candidate={...f.body.candidate,people:[]};
+ await assert.doesNotReject(recoverOfficialBuyers(f.env,row,{decisionMakers:['Head of Procurement'],fullResearch:true},candidate));
+});

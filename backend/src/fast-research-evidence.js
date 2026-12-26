@@ -101,7 +101,9 @@ export async function recoverOfficialBuyers(env,row,input,candidate){
  ORDER BY t.updated_at DESC LIMIT 160`).bind(row.id,websiteRoster?1:0).all();
  const pages=new Map(saved?.pages||[]);
  for(const item of reads.results||[]){
-  const page=JSON.parse(item.result_json),age=Date.now()-Date.parse(page.extractedAt);
+  // A body whose archive copy has expired reads as NULL: nothing to recover from it.
+  const page=item.result_json?JSON.parse(item.result_json):null;if(!page)continue;
+  const age=Date.now()-Date.parse(page.extractedAt);
   if(page.sourceRead===true&&(websiteRoster||age>=0&&age<=30*86400000)&&D.canonicalDomain(page.url)===candidate.domain&&D.buyerSourceReadLocation(candidate,item.request_value,page)&&typeof page.markdown==='string')pages.set(page.url,restoreDirectHeadings(page));
  }
  if(websiteRoster){
