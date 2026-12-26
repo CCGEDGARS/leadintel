@@ -28,6 +28,21 @@ export function peopleQueries({name,company,titles}){
  // The shortest titles are the ones people print ("CEO", "Direktør"); the country's own words come before English ones.
  const byLength=[...new Set(titles)].sort((a,b)=>a.length-b.length),local=byLength.filter(title=>!ENGLISH_TITLE.test(title)),english=byLength.filter(title=>ENGLISH_TITLE.test(title));
  const wanted=[...local.slice(0,3),...english].slice(0,name||!titles.length?4:5);
+ // Use spare slots only when a local title identifies the language and
+ // responsibility. These are search terms, never assertions about a person.
+ if(!name){
+  const families=[
+   [/^(?:projektleder|projektledelse)$/i,['Projektleder','Projektchef','Senior Projektleder','Project Manager']],
+   [/^(?:medejer|indehaver|ejer|medindehaver)$/i,['Medejer','Medindehaver','Co-owner','Indehaver']],
+   [/^(?:projektleiter|projektleitung)$/i,['Projektleiter','Projektleitung','Project Manager']],
+   [/^(?:prosjektleder|prosjektsjef)$/i,['Prosjektleder','Prosjektsjef','Project Manager']],
+   [/^projektledare$/i,['Projektledare','Projektchef','Project Manager']]
+  ];
+  const seen=new Set(wanted.map(fold));
+  for(const [localRole,variants] of families)if(titles.some(title=>localRole.test(title))){
+   for(const term of variants)if(wanted.length<5&&!seen.has(fold(term))){wanted.push(term);seen.add(fold(term));}
+  }
+ }
  return [...(name||!wanted.length?[`${name} ${employer}`.trim()]:[]),...wanted.map(title=>`${name} ${title} ${employer}`.trim())];
 }
 
