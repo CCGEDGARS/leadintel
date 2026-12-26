@@ -1,0 +1,30 @@
+da|Glødefavn A/S|[Alva Rynholm] er {indkøbschef} hos Glødefavn A/S.
+de|Kranwald GmbH|Bei Kranwald GmbH ist [Mira Windsteg] für <den Einkauf> verantwortlich.
+da|Værkebro ApS|Hos Værkebro ApS har [Liva Snedvig] ansvaret for <produktionen>.
+de|Stahllicht AG|[Tomke Brückenwald] leitet den <Einkauf> bei Stahllicht AG.
+da|Hjulfjord A/S|[Ebbe Kornkær] arbejder som {driftsleder} hos Hjulfjord A/S.
+de|Wolkenbogen GmbH|[Fina Goldgrat] ist {Produktionsleiterin} bei Wolkenbogen GmbH.
+da|Vindmærke ApS|[Siv Kaldlykke] er ansvarlig for <indkøb af stål> hos Vindmærke ApS.
+de|Bergfunke AG|Bei Bergfunke AG arbeitet [Kuno Glasborn] als {Projektleiter}.
+da|Boltelund ApS|Hos Boltelund ApS er [Ena Lundsiv] {produktionschef}.
+de|Rundspindel GmbH|[Maja Dornhain] ist bei Rundspindel GmbH als {Einkaufsleiterin} tätig.
+da|Skovglimt A/S|[Rune Birkesund] er {projektleder} i Skovglimt A/S!
+de|Funkental AG|[Lena-Mia Dachquell] ist für <die Produktion> bei Funkental AG zuständig.
+da|Lysanker ApS|[Liv Nørrefalk] leder <produktionen> hos Lysanker ApS.
+de|Nordspule GmbH|Bei Nordspule GmbH leitet [Otto Kernpfad] die <Produktion>.
+da|Bueværk A/S|[Ane-Marie Fosseng] er {administrerende direktør} for Bueværk A/S.
+de|Weitwerk AG|Unser Kunde Torben Falzhof ist Einkaufsleiter bei Weitwerk AG.
+da|Stangholm ApS|Silje Grenbro er tidligere indkøbschef hos Stangholm ApS.
+de|Nachtstahl GmbH|Kundenstimmen\nJona Flachfels ist Produktionsleiter bei Nachtstahl GmbH.
+da|Syvtråd A/S|Vores leverandør Ida Løvsig er projektleder hos Syvtråd A/S.
+de|Riedhammer AG|Pia Glutbach ist Einkaufsleiterin bei Riedhammer AG Süd.
+da|Fyrkabel ApS|Forfatter: Else Granstrand er driftschef hos Fyrkabel ApS.
+de|Kegelwerk GmbH|Lino Wiesenfurt war Geschäftsführer bei Kegelwerk GmbH.
+da|Spirlys A/S|Kundeudtalelse\nJeppe Kranvig er produktionschef hos Spirlys A/S.
+de|Schmelzstern AG|Als externer Berater ist Silas Brunnstieg für den Einkauf bei Schmelzstern AG verantwortlich.
+da|Havplade ApS|Prisvinder Oda Granvik er indkøber hos Havplade ApS.
+de|Flügelkran GmbH|Verfasst von\nLotta Tannblick ist Projektleiterin bei Flügelkran GmbH.
+da|Liljefold A/S|Rie Sølveng er ikke længere direktør hos Liljefold A/S.
+de|Walzgrund AG|Kontakt zu Walzgrund AG. Jochen Kleefurt ist Einkaufsleiter bei Kupferwind AG.
+da|Englyd A/S|Mie Engstav er rådgiver for Englyd A/S.
+de|Westzahn GmbH|Preisträgerin\nFrida Eichenkamm leitet den Einkauf bei Westzahn GmbH.
