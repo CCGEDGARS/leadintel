@@ -5390,10 +5390,15 @@
       }
     }
     // The plain staff lists come last and add only people nothing above read on any page. "Anna Holm" on one page is the
-    // "ANNA B. HOLM" of another, so first and last name decide.
-    const ends=value=>{const parts=clean(value).toLowerCase().replace(/[-‐]/g,' ').split(' ');return parts[0]+' '+parts[parts.length-1];},taken=new Set([...contacts.keys()].map(ends));
+    // "ANNA B. HOLM" of another; "Anna Marie Holm" and "Anna Louise Holm" are two people.
+    const nameParts=value=>clean(value).toLowerCase().replace(/\./g,'').split(' '),samePerson=(one,two)=>{
+      if(one.replace(/[-‐]/g,' ').toLowerCase()===two.replace(/[-‐]/g,' ').toLowerCase())return true;
+      const a=nameParts(one),b=nameParts(two);if(a[0]!==b[0]||a.at(-1)!==b.at(-1))return false;
+      const [few,many]=[a.slice(1,-1),b.slice(1,-1)].sort((x,y)=>x.length-y.length);let at=0;
+      return few.every(part=>{while(at<many.length){const other=many[at++];if(part===other||(part.length===1||other.length===1)&&part[0]===other[0])return true;}return false;});
+    };
     for(const {body,url,deceased} of lastReadings)for(const found of plainStaffLists(body,url,nameValid,roleValid)){
-      const key=found.name.toLowerCase();if(taken.has(ends(key))||deceased.has(key))continue;taken.add(ends(key));
+      const key=found.name.toLowerCase();if(deceased.has(key)||[...contacts.keys()].some(known=>samePerson(known,key)))continue;
       contacts.set(key,{id:'public-'+slug(url+'|'+key),name:found.name,publicName:found.name,title:found.title,roleSourceQuote:found.quote.slice(0,300),organization:candidate.company,publicNameUrl:url,identitySource:'public',identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff'});
     }
     const unique=new Map();for(const channel of channels.values())if(!unique.has(channel.value))unique.set(channel.value,channel);

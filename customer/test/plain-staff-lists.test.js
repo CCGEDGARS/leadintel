@@ -39,3 +39,10 @@ test('a cookie banner, a language switch, a map button and a slogan are no peopl
   assert.deepEqual(people('https://eksempel-byg.dk/kontakt/',`### ${name}\n\n${title}\n\n**${name}**\n\n${title}`),[],name);
  assert.deepEqual(people('https://eksempel-byg.dk/kontakt/','### KARLA HOLM\n\nDirektør'),[['KARLA HOLM','Direktør']]);
 });
+
+test('a second person with the same first and last name is kept, a shorter form of a known name is not added twice',()=>{
+ const line=(name,title,n)=>`${name} ${title}\n\nTlf.: 11 22 33 0${n} Mail: [p${n}@eksempel-byg.dk](mailto:p${n}@eksempel-byg.dk)\n\n`;
+ const names=(...list)=>people(DK,'### Karla Marie Holm\n\nDirektør\n\n## Medarbejdere\n\n'+list.map((name,at)=>line(name,'Sælger',at+1)).join('')).map(p=>p[0]).sort();
+ assert.deepEqual(names('Karla Louise Holm','Jonas Berg','Uwe Lindner'),['Jonas Berg','Karla Louise Holm','Karla Marie Holm','Uwe Lindner']);
+ for(const short of ['Karla M. Holm','Karla Holm'])assert.deepEqual(names(short,'Jonas Berg','Uwe Lindner'),['Jonas Berg','Karla Marie Holm','Uwe Lindner'],short);
+});
