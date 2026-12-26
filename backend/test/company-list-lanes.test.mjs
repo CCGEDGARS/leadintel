@@ -761,3 +761,20 @@ for(const lanes of [4,0])test(`a list of websites its owner named checks those a
  assert.deepEqual([...new Set(state.receipts.filter(r=>r.operation!=='knowledge_reuse').map(r=>host(r.target)))].sort(),['factory2.example','factory5.example']);
  assert.deepEqual(state.queries,[]);
 });
+
+test('a named-sites list without one valid website is refused, and a named site reads no other company it links to',async t=>{
+ const f=await setup(t,4),fingerprint=(await (await request(f,null,{options:'1'})).json()).options.contextFingerprint;
+ for(const onlySites of [[],['not a site',' ']]){
+  const r=await request(f,{action:'start',name:'Named',count:3,budget:200,profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Sweden'],contextFingerprint:fingerprint,onlySites});
+  assert.equal(r.status,400,await r.clone().text());
+ }
+ f.env.SCOUT_DISCOVERY_MODE='off';
+ const read=[],base=profileServices({count:8});
+ f.env.COMPANY_LIST_TEST_SERVICES={...base,search:async()=>assert.fail('no search'),
+  read:async url=>{read.push(host(url));const page=await base.read(url);return {...page,markdown:page.markdown+' Parent: https://factory7.example/ and https://factory2.example/about'};},
+  generate:async p=>{const answer=await base.generate(p);return p.stage==='review'?{...answer,decision:'needs_evidence',reason:'More proof is needed.',gaps:['More proof'],followupUrls:['https://factory7.example/']}:answer;}};
+ const list=await finish(f,(await start(f,{count:8,onlySites:['factory2.example']})).id),state=stateOf(f,list.id);
+ assert.equal(list.status,'incomplete');
+ assert.deepEqual([...new Set(read)],['factory2.example']);
+ assert.deepEqual(state.results,[]);
+});

@@ -262,7 +262,9 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  // saved page of an earlier list. It ends when the last named site is judged (26 Dec 2026: sites sorted by hand).
  if(!trusted&&user?.role==='owner'&&Array.isArray(raw.onlySites)){
   const named=[...new Set(raw.onlySites.map(site=>M.domain(/^https?:\/\//i.test(String(site))?String(site):'https://'+clean(site,200)+'/')).filter(Boolean))].slice(0,NAMED_SITES);
-  if(named.length)criteria.onlySites=named;
+  // An empty or unreadable list of names never falls back to an ordinary list, which would search and spend beside it.
+  if(!named.length)throw fail('Name at least one company website for this list.',400);
+  criteria.onlySites=named;
  }
  if(trusted?.taskId){
   criteria.taskId=trusted.taskId;

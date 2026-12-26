@@ -1056,6 +1056,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    if((task.depth||0)>=3)return false;
    const allowed=new Set(pages.flatMap(p=>[...(p.links||[]),...(p.text.match(/https?:\/\/[^\s<>"\]\)]+/g)||[])]).map(M.url).filter(Boolean));
    if(scoutEnabled)for(const link of allowed)if(/#elementor-action/i.test(link)||!scoutPublisher(link)||M.domain(link)!==M.domain(task.url))allowed.delete(link);
+   // A list of named websites reads further pages of those websites only, never a linked partner or parent company.
+   if(criteria.onlySites)for(const link of allowed)if(!criteria.onlySites.includes(M.domain(link)))allowed.delete(link);
    const additions=[];let prioritised=false;
    const proposed=(Array.isArray(raw.followupUrls)?raw.followupUrls:[]).flatMap(value=>{
     try{const url=M.url(new URL(value,task.url).href);return allowed.has(url)?[url]:[];}catch{return [];}
