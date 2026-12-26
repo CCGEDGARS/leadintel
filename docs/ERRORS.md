@@ -2,6 +2,12 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 26 Dec 2026 · Scout · resolve paired staff emails using an official PDF and matching mobile
+
+The directory lists two mailboxes together. Existing discovery correctly withholds both from the individual. At completion of free Find buyers, use an already read same-domain PDF only if it assigns the first mailbox to the same full name (middle initials allowed) and international phone and the second to another name and number. Keep the directory title and both original sources. No mailbox guessing, changes to paid jobs or new reads.
+
+Offline regression in backend/test/scout-directory-mail.test.mjs. Requires the reader to have both sources in the supported layout. Verify native PDF extraction, full search timing and profile coverage separately. No historical 14-person identity comparison.
+
 ## 2026-12-26 · Opening waited 25 to 30 seconds for old workspace copies in the browser
 
 The browser keeps a copy of the workspace per save (IndexedDB) and deletes the previous one once nothing refers to it. That check walked every value of every copy and stopped at 250,000 values. Since 24 December the workspace is larger, so every copy counted as "not fully checked", nothing could be deleted, and each save left about 4 MB behind: 91 copies, 373 MB. Above 256 MB the inventory could no longer be finished at all, and each save at opening read and hashed the store several times inside the lock that opening needs.

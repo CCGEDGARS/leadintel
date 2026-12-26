@@ -1,3 +1,4 @@
+import {resolveDirectoryMail} from './scout-directory-mail.js';
 import {expandCommittee,scopedCard} from './scout-committee.js';
 import {scoutIntelligence,retainIntelligence} from './scout-buyer-intelligence.js';
 import {germanMarket,directoryMap,recentNavigation} from './scout-german-sources.js';
@@ -1151,6 +1152,8 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
    // One identity record is saved once, however many copies earlier slices or the browser's list carried in.
    candidate.people=collapseSameRecords(candidate.people);
    if(Array.isArray(candidate.buyerDiscovery?.pool))candidate.buyerDiscovery={...candidate.buyerDiscovery,pool:collapseSameRecords(candidate.buyerDiscovery.pool)};
+   if(input.decisionMakers&&!input.paidResearch&&!input.recheck&&!input.refresh&&input.scope==='all_buyers'&&phase==='done'&&['complete','needs_review'].includes(status))
+    resolveDirectoryMail(candidate,completedReads,clock());
    candidate.peopleStatus=candidate.people?.length?'complete':status==='queued'?'loading':'empty';
    candidate.publicContactStatus=input.shortlistOnly?'idle':['queued','running'].includes(status)?'loading':status==='complete'?'complete':'error';
    if(!input.shortlistOnly)candidate.publicContactVersion='20261021-adaptive-depth-v3';
