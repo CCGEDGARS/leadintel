@@ -3451,14 +3451,18 @@
     const compare=(a,b)=>Number(preferredMatch(b))-Number(preferredMatch(a))||b.buyerQualification.total-a.buyerQualification.total||operating(b)-operating(a)||b.buyerRelevanceScore-a.buyerRelevanceScore;
     const ranked=eligible.map(person=>{const match=roleRelevance(person,buyerSelectionRoles(profile));return match?{...person,buyerRelevanceScore:Math.max(1,Math.min(100,Math.round(match.score))),matchedBuyerRole:match.role,buyerQualification:qualifyBuyer(person,profile,candidate)}:null;}).filter(Boolean).filter(person=>person.buyerQualification.eligible).sort(compare).filter(person=>{const key=clean(person.publicName||person.name).toLowerCase()+'|'+clean(person.organization).toLowerCase();if(identities.has(key))return false;identities.add(key);return true;});
     const supportedExecutive=person=>isExecutiveBuyer(person)&&(person.identitySource==='apollo'||person.identityEvidenceDate||safeCorporateRoleEvidence(person.corporateRoleEvidence)&&companyNameMatches(person.corporateRoleEvidence.company,candidate.company)||candidate.domain&&companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain));
-    const researched=ranked.filter(person=>buyerResearchAssessment(person).status==='complete');
-    const selection=researched.length?researched:ranked;
-    const leaders=selection.filter(supportedExecutive),sponsor=leaders.find(person=>/\bCEO\b|chief executive|managing director|koncernchef|verkställande direktör|^(?:owner|business owner|managing partner)$/i.test(person.title))||leaders[0];
-    const executives=[sponsor,...leaders.filter(person=>person!==sponsor)].filter(Boolean).slice(0,2);
     const confirmedEmail=person=>{
       const check=person.publicEmailSourceCheck,email=clean(person.publicEmail).toLowerCase(),checked=Date.parse(check?.checkedAt||''),age=Date.now()-checked;
       return check?.status==='confirmed'&&validResearchEmail(email,candidate.domain)&&clean(check.email).toLowerCase()===email&&normalizeUrl(check.url)===normalizeUrl(person.publicEmailUrl)&&companyIdentityDomain(check.url)===companyIdentityDomain(candidate.domain)&&age>=0&&age<30*86400000;
     };
+    // People whose web checks are finished come first. But somebody the company itself lists, or its register names, keeps the
+    // place although a check about them failed or still waits: one failed search of five cost a contractor's production
+    // director the place among the four, and a second department head stood there instead (live, 26 Dec 2026).
+    const listed=person=>confirmedEmail(person)||person.companyContactSource==='official_staff'&&Boolean(candidate.domain)&&companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain)||Boolean(safeCorporateRoleEvidence(person.corporateRoleEvidence))&&companyNameMatches(person.corporateRoleEvidence.company,candidate.company);
+    const checks=person=>buyerResearchAssessment(person).status,researched=ranked.filter(person=>checks(person)==='complete');
+    const selection=researched.length?ranked.filter(person=>checks(person)==='complete'||checks(person)!=='review_required'&&listed(person)):ranked;
+    const leaders=selection.filter(supportedExecutive),sponsor=leaders.find(person=>/\bCEO\b|chief executive|managing director|koncernchef|verkställande direktör|^(?:owner|business owner|managing partner)$/i.test(person.title))||leaders[0];
+    const executives=[sponsor,...leaders.filter(person=>person!==sponsor)].filter(Boolean).slice(0,2);
     // Reserve each buying function for a reachable, qualified source-confirmed
     // contact when present; retain score ordering and all evidence/role gates.
     const functional=selection.filter(person=>!isExecutiveBuyer(person)).sort((a,b)=>Number(confirmedEmail(b))-Number(confirmedEmail(a)));
@@ -3613,6 +3617,11 @@
     const name=clean(person.publicName||person.name).replace(/["\\]/g,' '),company=clean(candidate.company).replace(/["\\]/g,' '),role=clean(person.title).replace(/["\\]/g,' '),trigger=clean(context.trigger?.quote).replace(/["\\]/g,' ').split(/[^\p{L}\p{N}]+/u).filter(word=>word.length>=5&&!['first','under','northern','their','there','which'].includes(word.toLowerCase())).slice(0,4).map(word=>'"'+word+'"').join(' OR ');
     return [`"${name}" "${company}" "${role}" (appointment OR leadership OR biography OR current OR employer)`,`"${name}" "${company}" ${trigger?'('+trigger+') ':''}(project OR supplier OR industry OR association OR conference OR speaker OR interview OR filetype:pdf)`];
   }
+  // "Example A" in a directory that cut "Example A/S" short is the same company; "Example Marine" is not.
+  function sameWithoutLegalForm(actual,expected){
+    const words=value=>{const list=clean(value).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);while(list.length>1&&(/^[as]$/.test(list.at(-1))||LEGAL_FORM_TOKENS.has(list.at(-1))))list.pop();return list.join(' ');};
+    return Boolean(words(expected))&&words(actual)===words(expected);
+  }
   function assessBuyerAgent(candidate={},rows=[],context=buyerAgentContext(candidate)){
     const people=(candidate.people||[]).slice(0,10).map(person=>{
       const name=clean(person.publicName||person.name).toLowerCase(),profile=normalizeLinkedInUrl(person.publicLinkedinUrl||person.linkedin_url),evidence=[],conflicts=[];
@@ -3643,13 +3652,21 @@
         const differentProfile=normalizeLinkedInUrl(url)&&profile&&normalizeLinkedInUrl(url)!==profile;
         // Another same-name profile is an excluded candidate, not proof this person changed jobs.
         if(differentProfile)continue;
-        if(employer&&!companyNameMatches(employer,candidate.company)||former&&(official||target&&lower.includes(target)))conflicts.push({url,quote:quote.slice(0,600),reason:'Current employment requires review'});
+        // A directory of board seats lists several current companies in one sentence ("currently works at A, as Director from
+        // 2023 and Example, as Director"). When this company is one of them, nothing contradicts the job here.
+        const elsewhere=Boolean(employer)&&!companyNameMatches(employer,candidate.company)&&!quote.slice(current.index).split(/[.;|]/)[0].split(/,|\band\b/i).some(part=>sameWithoutLegalForm(part,candidate.company));
+        if(elsewhere||former&&(official||target&&lower.includes(target)))conflicts.push({url,quote:quote.slice(0,600),reason:'Current employment requires review',undatedElsewhere:elsewhere&&!former&&!official&&!normalizeLinkedInUrl(url)&&!evidenceDate(row)});
         const hiring=/hiring manager|recruitment contact|rekryterande chef|job description|vacancy/i.test(quote);
         const currentText=quote.replace(/\b(former|formerly|previously|retired|no longer|tidigare)\b([^.;|]*)/gi,(_match,_kind,tail)=>{const at=tail.search(/\b(?:now|currently|then|before joining|after which)\b/i);return at>=0?tail.slice(at):'';}).toLowerCase(),literalRole=clean(person.title).toLowerCase();
         const role=roleWords.length&&roleWords.filter(word=>currentText.includes(word)).length>=Math.min(2,roleWords.length)||literalRole&&currentText.includes(literalRole)||['CEO','COO','CFO','CTO','CIO'].some(alias=>roleAliasMatch(person.title,alias)&&new RegExp('\\b'+alias+'\\b','i').test(currentText));
         if(!former&&!hiring&&role&&(official||target&&lower.includes(target)&&(!normalizeLinkedInUrl(url)||normalizeLinkedInUrl(url)===profile)))evidence.push({url,quote:quote.slice(0,600),date:evidenceDate(row),basis:official?'official_company':'published_professional'});
         }
       }
+      // The company's own page prints this person in this job today: an undated line on another website that names one more
+      // employer, often the manager's own holding company, does not outweigh it. The person's own profile does. A managing director fell from place 1 to
+      // place 10 that way (live, 26 Dec 2026). A dated source still counts.
+      const ownPage=evidence.some(row=>row.basis==='official_company'&&!outdatedDocument(row.url)),kept=conflicts.filter(row=>!(ownPage&&row.undatedElsewhere));
+      conflicts.splice(0,conflicts.length,...kept.map(({undatedElsewhere:_mark,...row})=>row));
       const check=person.contactResearch?.checks?.buyer_agent,checkComplete=check?.status==='complete',identity=conflicts.length?'conflict':evidence.length?'supported':'needs_review';
       const triggerWords=clean(context.trigger?.quote).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word=>word.length>=5&&!['first','under','northern','their','there','which'].includes(word));
       const responsibility=context.trigger&&evidence.some(row=>/responsib|leads?|oversees?|in charge|accountable|ansvar/i.test(row.quote)&&triggerWords.filter(word=>row.quote.toLowerCase().includes(word)).length>=2);

@@ -702,6 +702,13 @@ Rule: a title is never a line that ends with a colon or opens as a contact line.
 - Fix: a refusal now hands the same request to the second researcher and, when that one refuses too, to the next connected engine. "None" as second researcher still asks nobody else. Tests: `ai-company-extraction-route.test.mjs`.
 - Rule: each step a customer sees is tested with its main provider refused, not only slow.
 
+## 26 Dec 2026 — the managing director fell from place 1 to 10 during a buyer search
+
+**Seen:** Find buyers on a contractor's site, live 19:13 to 19:17 UTC. The right four stood there after 17 seconds; at the end the managing director was tenth and the production director fifth.
+**Cause:** (1) A directory of board seats wrote "currently works at A, as Director from 2023 and <company>, as Director". The check for a changed employer read only the first company and set "conflicting current employment", which blocks a person. (2) As soon as one person's web checks were finished, only people with finished checks could take the four places; one failed search of five removed the production director, although the company's own page lists the person with address and phone.
+**Fix:** `customer/discovery-engine.js`: a list that also names this company is no conflict; an undated line on another website does not outweigh the company's own page (the person's own profile and dated reports still do); a person the company or its register lists keeps the place while a check waits or failed, without the "Recommended" mark.
+**Test:** `customer/test/listed-manager-keeps-place.test.js` (three of five fail on the old code; the other two guard the rules that stay).
+
 ## 26 Dec 2026: the reason under a website score stopped inside the offer's name
 
 - Seen live at 19:05 UTC: `... competes with the steel fabrication part of "Steel fabrication and installation.` and nothing after it. The card shows two sentences and split at every full stop, also inside the quoted offer.
