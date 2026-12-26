@@ -253,6 +253,9 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  if([60,70,80].includes(raw.minimumScore))criteria.minimumScore=raw.minimumScore;
  // The second search index is asked for one list at a time, by the workspace owner, until its storage terms are settled.
  if(!trusted&&raw.secondIndex==='brave'&&user?.role==='owner')criteria.secondIndex='brave';
+ // Pages unlike the kept companies wait behind new searches only on a list whose owner asked for it: the owner's rule is
+ // that saved pages are finished before another broad search (AGENTS.md), and he has not changed it (26 Dec 2026).
+ if(!trusted&&raw.unlikeWait===true&&user?.role==='owner')criteria.unlikeWait=true;
  if(raw.includeKnown===true)criteria.includeKnown=true;
  if(trusted?.taskId){
   criteria.taskId=trusted.taskId;
