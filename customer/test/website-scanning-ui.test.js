@@ -1068,3 +1068,35 @@ test('the CVR register step follows the scanned company\'s own country, not the 
  assert.equal(S.registerIdentityRequired({website:'https://acme-steel.com/'}),true);
  assert.equal(S.registerMarket({website:'https://acme-steel.com/'},['Norway']),'');
 });
+
+const publicRow={id:'one',name:'Nordvik Toys',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:'',selected:true,siteReading:'refused',
+ publicEvidence:[{url:'https://trade.example/nordvik',title:'Nordvik Toys',text:'Nordvik Toys (www.alpha.example) designs wooden toys for children and sells them through its own shops.'}]};
+test('a website that refuses reading is scored on public sources, says so, and is not read again',async()=>{
+ const toys={companies:[{domain:'alpha.example',fit:3,relationship:'unrelated',evidenceStatus:'sufficient',offerId:null,reason:'The company designs wooden toys. It has no steel work or site crews that could use the offers.',buyerRole:'Not a buyer',needStatus:'inferred',openQuestion:'',relevantSignalUrls:[],evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]};
+ const {w,calls}=scanFitRuntime(()=>toys);
+ const plain=w.fetch;w.fetch=async(path,options)=>path.includes('/websites/contacts')&&!registerCall(options)?{ok:true,json:async()=>({url:'https://alpha.example/',fastResearch:true,rows:[publicRow]})}:plain(path,options);
+ const cell=await runScan(w);
+ assert.match(cell,/\b3\/100/);assert.match(cell,/designs wooden toys/);assert.match(cell,/does not allow automatic reading/);assert.match(cell,/Public source/);
+ assert.doesNotMatch(cell,/Company source/);
+ assert.match(calls.prompts[0],/designs wooden toys for children/);assert.match(calls.prompts[0],/salesperson in plain words/);
+ assert.deepEqual(calls.reads,[],'the site that refused us is left alone');
+ assert.equal(w.document.querySelector('[data-scan-action="buyers"]').disabled,false,'Find buyers is offered at any score');
+ w.close();
+});
+test('public sources count only for a scanned website, never for a company of another search',()=>{
+ const engine=require('../discovery-engine.js'),S=require('../website-scanning.js');
+ const [row]=S.normalizeSnapshot({url:'https://alpha.example/',rows:[publicRow]}).rows;
+ assert.equal(row.siteReading,'refused');assert.equal(row.publicEvidence.length,1);
+ const candidate=S.fitCandidate(row);
+ assert.match(engine.buyerFitPrompt([candidate],{}),/designs wooden toys for children/);
+ assert.doesNotMatch(engine.buyerFitPrompt([{...candidate,publicEvidence:undefined}],{}),/designs wooden toys for children/);
+});
+
+test('a refused website without any public source still offers Find buyers and says why no score is shown',async()=>{
+ const {w,calls}=scanFitRuntime(()=>assert.fail('nothing to score'));
+ const plain=w.fetch;w.fetch=async(path,options)=>path.includes('/websites/contacts')&&!registerCall(options)?{ok:true,json:async()=>({url:'https://alpha.example/',fastResearch:true,rows:[{...publicRow,publicEvidence:[]}]})}:plain(path,options);
+ const cell=await runScan(w);
+ assert.match(cell,/no public source/i);assert.deepEqual(calls.reads,[]);
+ assert.equal(w.document.querySelector('[data-scan-action="buyers"]').disabled,false);
+ w.close();
+});

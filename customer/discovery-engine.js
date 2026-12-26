@@ -6405,7 +6405,8 @@
   function readableOfficialCompanyPage(row,domain){
     return row?.sourceRead===true&&EvidencePolicy.firstParty(row.url,domain)&&EvidencePolicy.usable(row)&&clean(row.markdown||row.content||row.text).length>=120;
   }
-  function buyerFitSources(candidate={}){return trustedEvidence(candidate).filter(e=>EvidencePolicy.firstParty(e.url,candidate.domain)).map(e=>({...e,text:EvidencePolicy.researchText(e.text||e.description,4000)})).filter(e=>e.text.length>=40).sort((a,b)=>b.text.length-a.text.length).slice(0,5);}
+  // The company's own pages; what public sources say counts only for a scanned website that could not be read (`publicEvidence`).
+  function buyerFitSources(candidate={}){return [...trustedEvidence(candidate).filter(e=>e.evidenceKind!=='public_search'&&EvidencePolicy.firstParty(e.url,candidate.domain)),...(candidate.publicEvidence===true?(candidate.evidence||[]).filter(e=>e.evidenceKind==='public_search'&&EvidencePolicy.usable(e)):[])].map(e=>({...e,text:EvidencePolicy.researchText(e.text||e.description,4000)})).filter(e=>e.text.length>=40).sort((a,b)=>b.text.length-a.text.length).slice(0,5);}
   function buyerFitQuoteOptions(source={}){
     const text=clean(source.text||source.description).slice(0,2500),quotes=[];
     // Stable choices avoid asking the model to reproduce punctuation verbatim.
