@@ -274,15 +274,29 @@ export async function siteIndexStatus(env){
 // offers and 3 of the first 11 German ones. Its front-page title says what it is. A workspace whose own trade words
 // name that business still gets them.
 const SITE_MAKER=/\b(web ?design\w*|web ?bureau\w*|web ?agentur\w*|web ?agency|web ?udvikling|web ?entwicklung|reklamebureau\w*|werbeagentur\w*|internetagentur\w*|digitalagentur\w*|kreativagentur\w*|seo ?agentur\w*|social ?media ?agentur\w*|(online|digital\w*|internet) ?(marketing|markedsføring|werbung)|marketing ?(bureau|agentur|agency|partner)\w*|(digital\w*|kreativt) (reklame)?bureau\w*|advertising agency|hjemmesider|seo)\b/iu;
+// Every business the title names is weighed: "Webdesign & Online Marketing" is no stranger to a workspace that sells marketing.
 export function siteMaker(title,words=[]){
- // Every business the title names is weighed: "Webdesign & Online Marketing" is no stranger to a workspace that sells marketing.
  const named=[...String(title||'').matchAll(new RegExp(SITE_MAKER.source,'giu'))].map(match=>tokens(match[0]).join(' ')),own=(Array.isArray(words)?words:[]).map(word=>tokens(word).join(' ')).filter(word=>word.length>2);
  return named.length>0&&!named.some(name=>own.some(word=>name.includes(word)));
+}
+// Trade bodies, chambers, magazines, portals, fairs, schools, named web shops and a company's separate careers site write
+// about a trade without doing its work. After the agencies were gone they were about 27 of 184 German and 4 of 48 Danish
+// sites the trade words named (26 Dec 2026). The front-page title or the address says what they are; of about 1,900
+// front pages that lists had judged, the same words named 44, none of them a kept company. Two wider signs were
+// measured and left out: a shopping basket on the front page (it also stands at makers with a web shop, one kept
+// company among them) and the size of a group (lists keep large contractors).
+const NO_BUYER=/(?<![\p{L}\p{N}])(\p{L}*verband|\p{L}*vereinigung|verein|e\. ?v|(handwerks|handels|ingenieur|architekten)kammer|allianz für|initiative|\p{L}*forening|\p{L}*forbund|\p{L}*organisation|kontrolordning|\p{L}*magazine?|\p{L}*magasin\p{L}*|nachrichten\p{L}*|\p{L}*news|nyheder|\p{L}*portal|blog|\p{L}*messe|videnscent\p{L}*|\p{L}*uddannelse\p{L}*|ausbildung|berufsbildung\p{L}*|karriere\p{L}*|jobs|jobbörse|b2b[- ]?marktplatz|(online|web|profi|internet)[- ]?shop|pressebüro|media service)(?![\p{L}\p{N}])/iu;
+const NO_BUYER_HOST=/(?<![a-z0-9])(karriere|careers?|jobs?|ausbildung|shop)(?![a-z0-9])|(?<!work)shop\.[a-z.]+$/i;
+// These names are endings of longer words ("Stahlbauverband"), so a trade word inside the name excuses nothing: only a
+// workspace whose own trade words are such names (it sells to associations or to shops) keeps them.
+export function noBuyer(title,domain='',words=[]){
+ if((Array.isArray(words)?words:[]).some(word=>NO_BUYER.test(String(word||''))))return false;
+ return NO_BUYER.test(String(title||''))||NO_BUYER_HOST.test(String(domain||'').toLowerCase());
 }
 export async function unmetSites(env,workspaceId,{market,words,limit=50}={}){
  const place=marketKey(market),ideas=[...new Set((Array.isArray(words)?words:[]).map(value=>tokens(value).join(' ')).filter(Boolean))].slice(0,6).map(value=>'"'+value+'" *');
  if(!env.SITE_INDEX||!workspaceId||!place||!ideas.length)return [];
- const fit=(await rankSites(env,{ideas,place})).ranked.filter(company=>company.hits.length>=Math.min(2,ideas.length)&&!siteMaker(company.title,words)).map(company=>company.domain).slice(0,3000),found=[];
+ const fit=(await rankSites(env,{ideas,place})).ranked.filter(company=>company.hits.length>=Math.min(2,ideas.length)&&!siteMaker(company.title,words)&&!noBuyer(company.title,company.domain,words)).map(company=>company.domain).slice(0,3000),found=[];
  for(let i=0;i<fit.length&&found.length<limit;i+=300){
   const part=fit.slice(i,i+300),met=new Set((await rows(env.DB.prepare('SELECT domain FROM company_market_map WHERE workspace_id=? AND market=? AND domain IN (SELECT value FROM json_each(?))').bind(workspaceId,place,JSON.stringify(part)))).map(row=>row.domain));
   for(const domain of part)if(!met.has(domain)&&found.length<limit)found.push(domain);

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import app from '../src/app.js';
 import {buyerJobsFixture,workspaceId,foreignWorkspaceId} from './buyer-research-jobs-fixture.mjs';
-import {pageKind,pagesToRead,pageText,linkedSites,readSite,runSiteIndex,searchSites,searchMarket,siteIndexStatus,matchFor,unmetSites,siteMaker,heldFrontPages,NAMED_BY} from '../src/site-index.js';
+import {pageKind,pagesToRead,pageText,linkedSites,readSite,runSiteIndex,searchSites,searchMarket,siteIndexStatus,matchFor,unmetSites,siteMaker,noBuyer,heldFrontPages,NAMED_BY} from '../src/site-index.js';
 
 // Scout's own search engine (Edgars, 25 Dec 2026). Companies, people and pages are invented; the trades differ on purpose.
 const NOW=Date.parse('2026-12-25T12:00:00Z'),DAY=864e5;
@@ -144,6 +144,15 @@ test('companies a workspace has never met are named by its trade words, two of s
  assert.ok(!siteMaker('Nordweb – Webdesign & Online Marketing',['marketing']),'the second business named is the workspace\'s own');assert.ok(!siteMaker('Online Marketing & Webdesign',['webdesign']));assert.ok(siteMaker('Webdesign & Online Marketing',['stål','ma']));
  for(const title of ['Kompas – Dit Digitale Bureau','Full-service reklamebureau i Horsens','Marketinghus – Digitales Marketing für den Mittelstand','Werbeagentur Passau','Internetagentur | Web Design','Hjemmesider & Online Markedsføring','SEO Agentur Hamburg','Jeres marketingpartner – digitalt og på tryk'])assert.ok(siteMaker(title),title);
  for(const title of ['Engineering til metalindustrien','Vikarbureau til industrien','Norican Group: Foundry Tech & Digital Solutions','Stahlbau Müller GmbH','Strøm og datakommunikation','Museo del Acero','Hjemmeside - Nortabyg',''])assert.ok(!siteMaker(title),title);
+ // A trade body, a magazine, a school or a careers site writes about the trade without doing its work.
+ w.raw.prepare("UPDATE sites SET title='Nordisk Stålforening – brancheforening for smede' WHERE domain='halbyg.example'").run();
+ assert.deepEqual(await ask(['stål','montage','smede']),[]);assert.deepEqual(await ask(['stål','montage','forening']),['halbyg.example'],'unless such bodies are the workspace\'s own trade');
+ w.raw.prepare("UPDATE sites SET title='Halbyg A/S' WHERE domain='halbyg.example'").run();
+ for(const title of ['Fachverband des Nordhandels e.V.','Verein Norddeutscher Giesser','Wirtschaftsvereinigung Nordstahl','Handwerkskammer Nordtal','Allianz für Industrie','Initiative Leichtbau','Brancheorganisation for leverandører','Kontrolordning for trapper','Das Luftfahrtmagazin','Regionale Wirtschaftsmagazine','Industrietrends & Techniknews','Nyheder om byggeri','Jobbörse und Nachrichtenportal','Das Branchenportal für Stahlbau','BLOG | Nord Hahn','Internationale Fachmesse für Blech','Videnscentre for industrien','Find din erhvervsuddannelse','Ausbildung im Handwerk','Berufsbildungszentrum Nordtal','Home - Metallbau Nord Karriere','Jobs in Ihrer Nähe','B2B-Marktplatz für Industrie','Der Onlineshop für Profis','Pressebüro Nord','Nord Media Service'])assert.ok(noBuyer(title,'nord.example',['stål','montage']),title);
+ for(const title of ['Portalschweißanlagen und Laserzellen','Hydrauliske presser og limmaskiner','Repair Workshop for Vessels','Gesellschaft für Stahlbau mbH','Klimakammer Hersteller','Messtechnik und Messen','Pallet Dispensers & Magazines','One-stop shop for robots','Vereinte Stahlwerke','Stahlbau Müller GmbH','Smede- og montagefirma','Organisationsberatung Nord',''])assert.ok(!noBuyer(title,'nordstaal.example',['stål','montage']),title);
+ for(const domain of ['karriere-bei-nord.example','jobs-nord.example','nord-karriere.example','job.nord.example','zaun-shop.example','nord-profishop.example'])assert.ok(noBuyer('Nord GmbH',domain,['stål']),domain);
+ assert.ok(noBuyer('Deutscher Stahlbauverband','nord.example',['stahlbau','montage']),'a trade word inside the name excuses nothing');assert.ok(!noBuyer('Deutscher Stahlbauverband','nord.example',['verband']));
+ for(const domain of ['nord-workshop.example','jobsen-stahl.example','shopfitting-nord.example'])assert.ok(!noBuyer('Nord GmbH',domain,['stål']),domain);
  put(w.f,'halbyg.example','refused',{check:'excluded'});assert.deepEqual(await ask(['stål','montage']),[]);
  assert.deepEqual(await ask(['stål','montage'],workspaceId,{market:'Germany'}),[]);assert.deepEqual(await ask([]),[]);assert.deepEqual(await ask(['" OR *','(']),[]);
  const {SITE_INDEX,...without}=w.f.env;assert.deepEqual(await unmetSites(without,workspaceId,{market:'Denmark',words:['stål']}),[]);
