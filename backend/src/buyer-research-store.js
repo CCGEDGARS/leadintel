@@ -1,4 +1,5 @@
 import {scoutScope} from './scout-discovery.js';
+import {buyerAiStopUsd} from './buyer-ai-spend.js';
 import {scoutHandoff} from './scout-buyer-evidence.js';
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimit,buyerRecordLimitMessage} from './buyer-checkpoint.js';
 import {readPublishedRoster,mergePublishedStaff} from './website-contact-staff.js';
@@ -263,6 +264,14 @@ async function reuseFullResearch(env,workspaceId,user,current,input){
  if(!saved.meta.changes)throw Object.assign(Error('Research changed. Reopen the saved run.'),{status:409});
  return readBuyerJob(env,workspaceId,{id:current.id});
 }
+// The owner's dollar stop for the AI requests of one search (buyer-ai-spend.js). A resume may raise or lower it;
+// the amount already spent stays counted.
+function ownerSpendStop(input,body,user,trusted=null){
+ if(trusted||user?.role!=='owner'||body?.spendStopUsd==null)return;
+ const usd=buyerAiStopUsd(body.spendStopUsd);
+ if(!usd)throw Object.assign(Error('Choose an AI spending stop between $0.50 and $5.'),{status:400});
+ input.spendStopUsd=usd;
+}
 export async function startBuyerJob(env,workspaceId,user,body,trusted=null){
  const stored=await workspaceBuyerContext(env,workspaceId,trusted?.taskId),input=normalizeBuyerInput(body,stored.payload);
  input.peopleFirst=body.peopleFirst===true&&!trusted?.taskId&&input.scope==='all_buyers';
@@ -296,6 +305,7 @@ export async function startBuyerJob(env,workspaceId,user,body,trusted=null){
  if(body.decisionMakers===true&&input.fullResearch&&input.scope==='all_buyers')input.decisionMakers=true;
  // The search as it runs when the Firecrawl plan has no credits (owner's proof run, 25 Dec 2026). See firecrawl-request.js.
  if(body.withoutFirecrawl===true&&input.fullResearch&&!trusted)input.withoutFirecrawl=true;
+ ownerSpendStop(input,body,user,trusted);
  input.emailWaterfallVersion=1;
  input.executionWindowStartedAt=new Date().toISOString();
  input.contactContinuationVersion=1;
@@ -506,6 +516,7 @@ export async function commandBuyerJob(env,workspaceId,user,body){
   if(other)throw Object.assign(Error('Wait for the active buyer run for this company before resuming this saved run.'),{status:409});
   const input=parse(row.input_json),context=await workspaceBuyerContext(env,workspaceId,input.taskId);
   if(input.workspaceContext!==context.hash)throw Object.assign(Error('The company profile changed. Start research with the updated context.'),{status:409});
+  ownerSpendStop(input,body,user);
   if(meteredCompanyResearch(input)&&body.resumeFreeCompany&&body.allowMeteredPublicResearch!==true)return row;
   if(meteredCompanyResearch(input)||body.allowMeteredPublicResearch===true)await allowFullResearch(env,workspaceId);
   const freeResume=!input.fullResearch&&standaloneBuyerDiscovery(input)&&(

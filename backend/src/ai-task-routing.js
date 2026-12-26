@@ -1,4 +1,5 @@
 import {researchProviderPair} from './research-provider-order.js';
+import {countedAiRequest,isSearchTask} from './buyer-ai-spend.js';
 import {resolveWorkspaceServiceCredential} from './service-integrations.js';
 import {searchPerplexityWeb} from './perplexity-request.js';
 import {importAesKey,decryptSecret} from './oauth.js';
@@ -45,13 +46,13 @@ export async function workspaceCredential(env,workspaceId,provider){
 }
 export async function observeSpecialist(env,workspaceId,credential,task,run,{guard=()=>{},signal}={}){
  let result;
- try{await guard();cancelled(signal);result=await run();await recordProviderCredit(env,{workspaceId,provider:credential.provider,kind:'recovered'});}
+ try{await guard();cancelled(signal);result=await countedAiRequest(env,{provider:credential.provider,model:credential.model,search:isSearchTask(task)},run);await recordProviderCredit(env,{workspaceId,provider:credential.provider,kind:'recovered'});}
  catch(e){if(creditFailure(0,e?.message))await recordProviderCredit(env,{workspaceId,provider:credential.provider,kind:'failed'});throw e;}
  // Retain the actual execution receipt, while stale/canceled work cannot update projections.
  let stopped;
  try{await guard();cancelled(signal);}catch(e){stopped=e;}
  const scout=task==='scout_company_discovery'&&credential.provider==='openai';
- const audit=await env.DB.prepare('INSERT INTO audit_events(id,workspace_id,user_id,event_type,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?,?)').bind(crypto.randomUUID(),workspaceId,null,stopped?'ai.specialist_superseded':'ai.specialist_completed',credential.provider==='perplexity'?'workspace_service_integration':'workspace_ai_integration',credential.provider,JSON.stringify({task,model:credential.model,input_tokens:result.usage?.input_tokens||0,output_tokens:result.usage?.output_tokens||0,...(scout?{responseId:result.webReceipt?.requestId,tools:result.webReceipt?.tools?.slice(0,8),status:result.webReceipt?.status,cacheWrite:result.webReceipt?.cacheWrite}:{}),...(stopped?{outcome:'completed_after_context_stopped'}:{})})).run();
+ const audit=await env.DB.prepare('INSERT INTO audit_events(id,workspace_id,user_id,event_type,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?,?)').bind(crypto.randomUUID(),workspaceId,null,stopped?'ai.specialist_superseded':'ai.specialist_completed',credential.provider==='perplexity'?'workspace_service_integration':'workspace_ai_integration',credential.provider,JSON.stringify({task,model:credential.model,input_tokens:result.usage?.input_tokens||0,output_tokens:result.usage?.output_tokens||0,...(Number.isSafeInteger(result.search_calls)?{search_calls:result.search_calls}:{}),...(scout?{responseId:result.webReceipt?.requestId,tools:result.webReceipt?.tools?.slice(0,8),status:result.webReceipt?.status,cacheWrite:result.webReceipt?.cacheWrite}:{}),...(stopped?{outcome:'completed_after_context_stopped'}:{})})).run();
  if(scout&&audit?.meta?.changes!==1)throw Object.assign(Error('Missing web usage receipt.'),{code:'scout_spend_unknown'});
  if(stopped)throw stopped;
  const table=credential.provider==='perplexity'?'workspace_service_integrations':'workspace_ai_integrations';
@@ -93,7 +94,7 @@ export async function searchWorkspaceResearch(env,workspaceId,{query,maxResults=
    await guard();cancelled(signal);
    if(result.web_search!==true)throw Error(provider+' did not complete grounded web search');
    // Model and token usage go on the receipt so a caller with a spend ledger can settle the real cost.
-   receipt.model=connection.model;if(result.usage)receipt.usage={input_tokens:Number(result.usage.input_tokens)||0,output_tokens:Number(result.usage.output_tokens)||0};
+   receipt.model=connection.model;if(Number.isSafeInteger(result.search_calls))receipt.searchCalls=result.search_calls;if(result.usage)receipt.usage={input_tokens:Number(result.usage.input_tokens)||0,output_tokens:Number(result.usage.output_tokens)||0};
    receipt.resultCount=result.results?.length||0;receipt.status=result.status==='partial'?'partial':receipt.resultCount?'complete':'zero_results';
    return result;
   }catch(error){receipt.status='failed';receipt.reason=/request failed \(\d{3}\)/.test(error.message)?String(error.message).slice(0,300):provider+' search unavailable';throw error;}

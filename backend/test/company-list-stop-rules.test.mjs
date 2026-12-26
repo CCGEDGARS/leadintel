@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {handleCompanyListsRoute,runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
-import {reserveGroundedSearch,settleGroundedSearch,groundedSearchFee,spendLedger,resumeReasoningStep} from '../src/company-list-spend.js';
+import {reserveGroundedSearch,settleGroundedSearch,groundedSearchFee,searchCallFee,groundedSearchesMost,spendLedger,resumeReasoningStep} from '../src/company-list-spend.js';
 import {createBuyerSourceSearch} from '../src/buyer-source-search.js';
 import app from '../src/app.js';
 
@@ -26,15 +26,32 @@ test('AI web searches settle at measured cost; no pause at a search count, a pau
  assert.equal(spendLedger(s).used,20*(450+groundedSearchFee),'a search that never called a provider costs nothing');
 });
 
+test('a request that made several web searches is charged for each of them',()=>{
+ const s={};
+ // gpt-6.1-sol: $2 / $10 per million. 28,000 in + 1,200 out = $0.068; four searches at $0.01 = $0.04, not one flat $0.035.
+ const four=reserveGroundedSearch(s,['gpt-6.1-sol']);
+ settleGroundedSearch(s,four,[{provider:'openai',model:'gpt-6.1-sol',status:'complete',searchCalls:4,usage:{input_tokens:28000,output_tokens:1200}}]);
+ assert.equal(spendLedger(s).used,68000+4*searchCallFee);
+ // Anthropic can search fifteen times in one request: the reservation holds that much before the call.
+ const many=reserveGroundedSearch(s,['claude-sonnet-5-5']);
+ assert.ok(many.reserved>=groundedSearchesMost*searchCallFee);
+ settleGroundedSearch(s,many,[{provider:'anthropic',model:'claude-sonnet-5-5',status:'complete',searchCalls:15,usage:{input_tokens:1000,output_tokens:100}}]);
+ assert.equal(spendLedger(s).used,68000+4*searchCallFee+3000+15*searchCallFee);
+ // A request that searched once costs one search, and one that reports no count keeps the flat fee.
+ const one=reserveGroundedSearch(s,['gpt-6-luna']);
+ settleGroundedSearch(s,one,[{provider:'openai',model:'gpt-6-luna',searchCalls:1,usage:{input_tokens:2000,output_tokens:500}},{provider:'gemini',model:'gpt-6-luna',usage:{input_tokens:2000,output_tokens:500}}]);
+ assert.equal(spendLedger(s).used,68000+4*searchCallFee+3000+15*searchCallFee+450+searchCallFee+450+groundedSearchFee);
+});
+
 test('an expensive research model is reserved at its worst case, and an unmeasured attempt keeps it, so $5 is never overrun',()=>{
  const s={};
  // claude-fable-5-1 worst case: 30k in x $10 + 15k out x $50 = $1.05, plus the fee; main + fallback reserve both.
  const ticket=reserveGroundedSearch(s,['claude-fable-5-1','gpt-6-luna']);
  assert.ok(ticket.reserved>1050000,'the reservation covers three 5k-token turns on the selected model');
  settleGroundedSearch(s,ticket,[{provider:'anthropic',model:'claude-fable-5-1',status:'failed'}]);
- assert.equal(spendLedger(s).used,1050000+groundedSearchFee,'a cut-off attempt with no usage keeps its worst case');
+ assert.equal(spendLedger(s).used,1050000+groundedSearchesMost*searchCallFee,'a cut-off attempt with no usage keeps its worst case, the most searches one request can make included');
  settleGroundedSearch(s,ticket,[]);
- assert.equal(spendLedger(s).used,1050000+groundedSearchFee,'a ticket settles only once');
+ assert.equal(spendLedger(s).used,1050000+groundedSearchesMost*searchCallFee,'a ticket settles only once');
  for(let i=0;i<3;i++){const t=reserveGroundedSearch(s,['claude-fable-5-1']);settleGroundedSearch(s,t,[{model:'claude-fable-5-1',usage:{input_tokens:30000,output_tokens:15000}}]);}
  assert.throws(()=>reserveGroundedSearch(s,['claude-fable-5-1']),e=>e.code==='research_spend','the next worst case would pass $5: the run pauses at the checkpoint');
  assert.ok(spendLedger(s).used<=resumeReasoningStep,'spend never passed the approved $5');

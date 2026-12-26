@@ -32,6 +32,7 @@ import {findPublicBuyerContactPages,searchManagementIndex} from './website-manag
 import {createBuyerSourceSearch,savedProfileTexts,searchPublicPeople} from './buyer-source-search.js';
 import {unheldProfilePeople,unresolvedProfileUrls,publicPeopleQueries,publicPeopleCountry,isPublicProfileRow,collapseSameRecords,namedCompanyProfile} from './public-profile-people.js';
 import {PERPLEXITY_MAX_RESULTS} from './perplexity-request.js';
+import {createBuyerAiSpend,withBuyerAiSpend} from './buyer-ai-spend.js';
 import {buyerCreditWindowKey,buyerCreditLimitFor,createBuyerCreditMeter,readBuyerCredits} from './buyer-research-credits.js';
 import {PAGE_READER_VERSION,fetchDirectPublicPage,readCompanyPage,searchWorkspaceApolloPeople,requireWorkspaceServiceCredential} from './service-integrations.js';
 import {discoverApolloBuyerIdentities} from './buyer-apollo-discovery.js';
@@ -196,6 +197,10 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
   const creditWindow=buyerCreditWindowKey(row,input);let creditSpent=0;
   try{creditSpent=(await readBuyerCredits(env,row.id,creditWindow)).window.counted;}catch{ /* counting never stops a job */ }
   const creditMeter=createBuyerCreditMeter(env,row.id,creditWindow,{spent:creditSpent,limit:()=>buyerCreditLimitFor(env,row.workspace_id,input.scope==='selected_buyers'?(input.personIds||[]).length:(candidate.people||[]).length),onLimit:error=>controller.abort(error)});
+  // What this job's AI requests cost is counted in dollars over the whole job, and held under the owner's stop
+  // when the search was started with one (buyer-ai-spend.js). Every helper below sends with this environment.
+  const aiSpend=createBuyerAiSpend(env,{jobId:row.id,workspaceId:row.workspace_id,used:input.aiSpendMicros,stopUsd:input.spendStopUsd,onStop:error=>controller.abort(error)});
+  env=withBuyerAiSpend(env,aiSpend);
   const nativeSearch=freeContactChecks?((query,{signal})=>(services.publicIndex||searchManagementIndex)(query,AbortSignal.any([signal,AbortSignal.timeout(6000)]),fetchDirectPublicPage)):services.search||createBuyerSourceSearch(env,row.workspace_id,{guard,observe,signal:controller.signal,meter:creditMeter,savedProfiles:()=>savedProfileTexts(env,row.id)});
   const scopedWrite=async(build,checkpoint=false)=>{
    for(let attempt=0;attempt<3;attempt++){
@@ -1090,7 +1095,7 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
    else if(controller.signal.aborted||error.code==='TIME_BUDGET'){status='queued';if(!phaseAdvanced){phaseMs+=Math.max(1,clock()-start);phaseRuns=phase==='contacts'&&changed>0?0:phaseRuns+1;if(shortlistContactsDone()){diagnostics.push({phase,code:'shortlist_contacts_finished',reason:'Contact checks finished within the search time; deeper per-person searches were skipped',at:new Date().toISOString()});phase=nextPhase[phase]||'done';phaseMs=0;phaseRuns=0;}else if(fullFinishDue()){diagnostics.push({phase,code:'full_search_finishing',reason:'Search time is nearly used; reviewing the saved contacts now. Unfinished checks stay listed.',at:new Date().toISOString()});phase='review';phaseMs=0;phaseRuns=0;}else if((phaseExhausted(phase,phaseMs,phaseRuns,phase==='dossier'?dossierBudget:undefined)||input.recheck&&phase==='contacts'&&phaseMs>=input.recheck.maxActiveMs)){diagnostics.push({phase,reason:'Phase time budget reached; saved work retained',at:new Date().toISOString()});phase=nextPhase[phase]||'done';phaseMs=0;phaseRuns=0;}}}
    else{status='needs_review';diagnostics.push({phase,reason:['TASK_REQUIRED_CHECK','UNCERTAIN_DISPATCH'].includes(error.code)?error.message:errorReason(error,phase),at:new Date().toISOString()});}
   }finally{
-   accepting=false;clearTimeout(timer);controller.abort();await creditMeter.flush();
+   accepting=false;clearTimeout(timer);controller.abort();await creditMeter.flush();await aiSpend.flush();
    // Count only actual completed read tasks in this job, including the official
    // phase before person research starts. Retained history is not a new read.
    const completedReads=(await allRows()).filter(r=>r.sourceRead===true&&D.canonicalDomain(r.url)===row.domain);
