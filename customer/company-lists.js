@@ -459,9 +459,12 @@
   // The selected model's independent grade decides the fit score when it gives one. Since the 4 Dec cost routing the
   // assessment (and its strength) comes from the bulk tier; live Ercon Denmark run, 11 Dec 2026: Sonnet passed 12
   // Danish metalworking companies and every one was then dropped on Haiku's strength (55–78) against the 80 minimum.
-  const graded=new Map((Array.isArray(review.profileStrengths)?review.profileStrengths:[]).map(g=>{const v=matchStrength(g?.strength);return [g?.profileId,v>=70&&v<80&&namedSegment(c.profiles.find(p=>p.id===g?.profileId),g)?80:v];}).filter(([id,v])=>profiles.has(id)&&v));
+  const graded=new Map((Array.isArray(review.profileStrengths)?review.profileStrengths:[]).map(g=>{const v=matchStrength(g?.strength);const rule=v>=70&&v<80&&namedSegment(c.profiles.find(p=>p.id===g?.profileId),g);return [g?.profileId,{grade:rule?80:v,reviewed:v,rule}];}).filter(([id,g])=>profiles.has(id)&&g.grade));
   const profileMatches=candidate.profileMatches.filter(m=>profiles.has(m.profileId)&&matchStrength(m.score)&&(m.type!=='trigger-led'||eventsSupported))
-   .map(m=>graded.has(m.profileId)?{...m,assessedScore:m.score,score:Math.min(90,graded.get(m.profileId))}:m);
+   // The reviewer's own number and whether the group rule made it 80 stay with the company. On 26 Dec 2026 a paid list
+   // kept 20 of 30 companies whose first assessment was under 80, and the saved result could not say for which of them
+   // the reviewer had itself said 80 and for which the rule had.
+   .map(m=>{const g=graded.get(m.profileId);return g?{...m,assessedScore:m.score,score:Math.min(90,g.grade),reviewedScore:g.reviewed,...(g.rule?{segmentRule:true}:{})}:m;});
   if(!profileMatches.length||c.profileMode==='all'&&profileMatches.length!==c.profiles.length)return null;
   const result=profileScores({...candidate,profileMatches,signalMatches},c);
   return {...result,quality:{version:PROFILE_VERSION,status:'reviewed',reason:clean(review.reason,1000),checkedAt:new Date(now).toISOString(),checks:['identity','market','selected_profiles','commercial_fit','exclusions',...(c.signalMode==='off'?[]:['selected_buying_signals'])],sourceCount:new Set([result.identity.url,result.locationEvidence.url,result.commercialFit.url,...result.matches.map(m=>m.url)]).size}};

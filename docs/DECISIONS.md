@@ -2,6 +2,10 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-26 — A list can check only the websites its owner names
+
+The owner asked for a score check of 64 Danish companies that had been sorted by hand from their front pages, and of nothing else. A list always searched beside what it was given and read the saved pages of earlier lists first, so it could not be held to a set of sites. A list started by the workspace owner with `onlySites` (up to 100 websites) now reads and checks those sites only: no search plan, no search, no contract winners, no second tries. Sites the workspace already kept are left out. The list ends as incomplete with "Every named website is checked. No search was run." when the last one is judged, or as complete when the requested number is reached. Every check is the ordinary one, so nothing weaker is kept. The form does not show the option.
+
 ## 2026-12-26 — The search engine finds companies by itself and gives them to lists
 
 Tested on Denmark with the 1,001 sites it had read. Asked for steel halls and turnkey building, none of the first 50 companies was one the lists had refused for its kind and 23 were ones they had kept. With the three trade words learned from the kept companies ("stål", "smede", "montage"), the sites carrying two or three of them had been kept 103 times and refused 32; those with one or none, 65 and 154. Three changes follow from that:
