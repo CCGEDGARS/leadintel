@@ -110,7 +110,7 @@ const LINKED={
 };
 test('the engine follows the links of the map\'s sites one step, to plain addresses of the same country',async t=>{
  const w=await world(t),read=reader(w.opened,LINKED),run=(now=NOW)=>w.run(now,{read});
- for(const d of ['halbyg.dk','smed.dk','maler.dk','murer.dk','toemrer.dk'])put(w.f,d);put(w.f,'portal.dk','refused',{check:'own_or_reference_site'});
+ for(const d of ['halbyg.dk','smed.dk','maler.dk','murer.dk','toemrer.dk'])put(w.f,d);put(w.f,'portal.dk','refused',{check:'company_or_website_missing'});
  const first=await run();assert.deepEqual([first.read,first.followed,first.found,first.linked],[5,0,0,0],'links are followed once a site is read');
  w.opened.length=0;const second=await run(NOW+3e5);assert.deepEqual([second.followed,second.found,second.linked],[5,3,2],JSON.stringify(second));
  const found=Object.fromEntries(w.raw.prepare('SELECT domain,market,sources_json FROM found_sites').all().map(r=>[r.domain,[r.market,JSON.parse(r.sources_json).length]]));
@@ -130,6 +130,21 @@ test('the engine follows the links of the map\'s sites one step, to plain addres
  w.raw.prepare("UPDATE sites SET followed_at=NULL,links_json=json_insert(links_json,'$[#]',json_object('d','nordfrost.dk','k','home')) WHERE domain IN ('smed.dk','maler.dk','murer.dk')").run();await run(NOW+32*DAY+3e5);
  assert.equal(w.raw.prepare("SELECT json_array_length(sources_json) n FROM found_sites WHERE domain='nordfrost.dk'").get().n,4);
 });
+test('countries take turns when more sites wait than one run reads, and the run says how many still wait',async t=>{
+ const w=await world(t);for(let i=0;i<6;i++)put(w.f,'a'+i+'.example');put(w.f,'z1.example','seen',{},foreignWorkspaceId,'germany');put(w.f,'z2.example','seen',{},foreignWorkspaceId,'germany');
+ w.f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json,updated_at) VALUES(?,?,?,'x','complete','{}','{}','2026-12-24 10:00:00')").run(crypto.randomUUID(),foreignWorkspaceId,w.f.users.foreign.id);
+ const first=await w.run(NOW,{limit:4});assert.deepEqual([first.due,first.waiting],[8,4]);
+ assert.deepEqual([...new Set(w.opened.map(p=>p.split('/')[0]))].sort(),['a0.example','a1.example','z1.example','z2.example'],'the small country is not left behind the large one');
+});
+test('a seller\'s own reference customer is still found and read for the other workspaces, and never offered to that seller',async t=>{
+ const w=await world(t),read=reader(w.opened,LINKED),run=(now=NOW)=>w.run(now,{read});
+ put(w.f,'halbyg.dk');put(w.f,'nordfrost.dk','refused',{check:'own_or_reference_site'});put(w.f,'kran.dk','refused',{check:'register_inactive'});
+ await run();await run(NOW+3e5);await run(NOW+6e5);
+ assert.ok(w.opened.includes('nordfrost.dk/'),'one workspace\'s reference customer is a company like any other for the rest');
+ assert.ok(!w.opened.includes('kran.dk/'),'a closed company is closed for everyone');
+ const offer=id=>unmetSites(w.f.env,id,{market:'Denmark',words:['montage','stålreoler']});
+ assert.deepEqual(await offer(foreignWorkspaceId),['nordfrost.dk']);assert.deepEqual(await offer(workspaceId),[]);
+});
 test('companies a workspace has never met are named by its trade words, two of several at least, and never its own',async t=>{
  const w=await world(t);for(const d of Object.keys(SITES))put(w.f,d,'seen',{},foreignWorkspaceId);
  w.f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json,updated_at) VALUES(?,?,?,'x','complete','{}','{}','2026-12-24 10:00:00')").run(crypto.randomUUID(),foreignWorkspaceId,w.f.users.owner.id);await w.run();
@@ -143,6 +158,10 @@ test('companies a workspace has never met are named by its trade words, two of s
  assert.deepEqual(await ask(['smede'],workspaceId,{strong:[['stål'],['svejs'],['total'],['smede'],['altan'],['erhverv']]}),[],'a learned word is a whole word, not a beginning');
  assert.deepEqual(await ask(['stål','montage','smede'],workspaceId,{strong:learned.slice(0,5)}),['halbyg.example'],'too few learned words: the trade words are asked as before');
  assert.deepEqual(await ask(['smede'],workspaceId,{strong:learned.slice(0,5)}),['smed.example']);
+ // The second choice: companies that carry exactly two of the learned words, asked for when those with three run out.
+ const more=[...learned,['trapper']];
+ assert.deepEqual(await ask(['smede'],workspaceId,{strong:more}),['halbyg.example']);assert.deepEqual(await ask(['smede'],workspaceId,{strong:more,second:true}),['smed.example'],'two learned words, not three');
+ assert.deepEqual(await ask(['smede'],workspaceId,{strong:learned,second:true}),[],'one learned word is in neither group');assert.deepEqual(await ask(['stål','montage','smede'],workspaceId,{strong:learned.slice(0,5),second:true}),[],'no second choice among trade words');
  // A web or advertising firm names its clients' trades; its title tells, unless that business is the workspace's own trade.
  w.raw.prepare("UPDATE sites SET title='Nordweb – Webdesign & Online Marketing' WHERE domain='halbyg.example'").run();
  assert.deepEqual(await ask(['stål','montage','smede']),[]);assert.deepEqual(await ask(['stål','montage','webdesign']),['halbyg.example']);

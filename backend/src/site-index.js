@@ -163,7 +163,11 @@ async function followLinks(env,{inMap,known,never,at}){
 }
 
 // Refusals that say the address is no company's own site: a directory, a list page, a second address, a closed company.
-const NO_SITE="'company_or_website_missing','listed_site_not_found','own_or_reference_site','same_register_entry','known_register_entry','register_inactive'";
+// These are facts about the address, the same for every customer. A seller's own site or its reference customer
+// (own_or_reference_site) is not one of them: it is a real company that only this seller must not be offered, and its
+// own market map already keeps it from that seller (unmetSites). Until 26 Dec 2026 it stood in this list, so one
+// workspace's reference customers were never read for any other workspace.
+const NO_SITE="'company_or_website_missing','listed_site_not_found','same_register_entry','known_register_entry','register_inactive'";
 // Every few minutes: company sites of the market maps that are not in the engine yet or are due again. Kept companies
 // first, then the unread ones, in workspaces that used company lists in the last 45 days. What room is left goes to
 // the sites those link to.
@@ -193,8 +197,12 @@ export async function runSiteIndex(env,{now=Date.now(),limit=INDEX_SITES_PER_RUN
    if(!taken.has(row.domain)&&!never.has(row.domain)&&scoutPublisher('https://'+row.domain+'/')){taken.add(row.domain);due.push({domain:row.domain,market:row.market,again:row.held?1:0,linked:1});}
   }
  }
- // The customers' own sites before those found by a link, and sites never read before those read a month ago.
- due.sort((a,b)=>(a.linked||0)-(b.linked||0)||a.again-b.again);
+ // The customers' own sites before those found by a link, and sites never read before those read a month ago. Within
+ // that the countries take turns: the map is read in the order of its addresses, so without turns a country with
+ // thousands of waiting sites would be read out before a small one got its first (26 Dec 2026: no site was waiting, the
+ // engine had read 4,000 in eleven hours; the turns are for the day several customers start at once).
+ const turns=new Map();for(const item of due){const key=(item.linked||0)+'|'+item.again+'|'+item.market,turn=turns.get(key)||0;item.turn=turn;turns.set(key,turn+1);}
+ due.sort((a,b)=>(a.linked||0)-(b.linked||0)||a.again-b.again||a.turn-b.turn);
  let next=0;
  const batch=due.slice(0,limit);
  await Promise.all(Array.from({length:Math.min(AT_ONCE,batch.length)},async()=>{
@@ -212,7 +220,7 @@ export async function runSiteIndex(env,{now=Date.now(),limit=INDEX_SITES_PER_RUN
    }catch(error){count.unsaved++;console.warn('[site-index] not saved',clean(error?.message||error,200));}
   }
  }));
- return {status:count.unsaved?'partial':'completed',due:due.length,...count};
+ return {status:count.unsaved?'partial':'completed',due:due.length,waiting:Math.max(0,due.length-batch.length),...count};
 }
 
 // Small words that stand in every page and ask for nothing.
@@ -298,13 +306,19 @@ export function noBuyer(title,domain='',words=[]){
 // company needs three. Measured on the judged Danish sites of one workspace (26 Dec 2026): two of the three trade
 // words named 117 of 189 kept and 42 of 168 wrong-kind companies, three of the nine learned words 89 and 16; among the
 // unmet sites the shops, trade bodies and agencies fell away. Germany: 40 of 56 and 8 of 28 became 38 and 4.
+// Checked again the same day on sites the words were NOT learned from (five parts, each judged with words learned from
+// the other four, twenty shuffles; an outside review had rightly said the numbers above came from the learning sites
+// themselves). Denmark: three words name 35% of the kept and 8% of the wrong-kind companies, two words 61% and 17%, so
+// of ten companies named seven to eight are right either way and the third word loses four kept companies in ten.
+// Germany: three words 73% and 21%, two words 82% and 33%. So the companies with three words are offered first and,
+// when those run out, the ones with exactly two (`second`), which the caller marks as its second choice.
 export const STRONG_WORDS=6;
-export async function unmetSites(env,workspaceId,{market,words,strong,limit=50}={}){
+export async function unmetSites(env,workspaceId,{market,words,strong,second=false,limit=50}={}){
  const place=marketKey(market),learned=(Array.isArray(strong)?strong:[]).map(forms=>[...new Set((Array.isArray(forms)?forms:[forms]).map(form=>tokens(form).join(' ')).filter(Boolean))]).filter(forms=>forms.length).slice(0,12);
  const ideas=learned.length>=STRONG_WORDS?learned.map(forms=>forms.map(form=>'"'+form+'"').join(' OR ')):[...new Set((Array.isArray(words)?words:[]).map(value=>tokens(value).join(' ')).filter(Boolean))].slice(0,6).map(value=>'"'+value+'" *');
- if(!env.SITE_INDEX||!workspaceId||!place||!ideas.length)return [];
+ if(!env.SITE_INDEX||!workspaceId||!place||!ideas.length||second&&learned.length<STRONG_WORDS)return [];
  const need=learned.length>=STRONG_WORDS?3:Math.min(2,ideas.length),own=[...(Array.isArray(words)?words:[]),...learned.flat()];
- const fit=(await rankSites(env,{ideas,place})).ranked.filter(company=>company.hits.length>=need&&!siteMaker(company.title,own)&&!noBuyer(company.title,company.domain,own)).map(company=>company.domain).slice(0,3000),found=[];
+ const fit=(await rankSites(env,{ideas,place})).ranked.filter(company=>(second?company.hits.length===need-1:company.hits.length>=need)&&!siteMaker(company.title,own)&&!noBuyer(company.title,company.domain,own)).map(company=>company.domain).slice(0,3000),found=[];
  for(let i=0;i<fit.length&&found.length<limit;i+=300){
   const part=fit.slice(i,i+300),met=new Set((await rows(env.DB.prepare('SELECT domain FROM company_market_map WHERE workspace_id=? AND market=? AND domain IN (SELECT value FROM json_each(?))').bind(workspaceId,place,JSON.stringify(part)))).map(row=>row.domain));
   for(const domain of part)if(!met.has(domain)&&found.length<limit)found.push(domain);
