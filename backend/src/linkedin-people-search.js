@@ -20,6 +20,12 @@ export function profileSearchParts(query){
  // The company's own domain is added to some searches to tell namesakes apart; it is not a word of a profile.
  const phrases=quoted(text.replace(/\([^)]*"\s*\)/g,' ')).filter(phrase=>!/^[\w-]+(?:\.[\w-]+)+$/.test(phrase));
  if(!phrases.length)return null;
+ // A leading profile operator followed by employer + one occupational
+ // phrase has the same meaning as a one-item OR group. Keep ambiguous
+ // labels (e.g. Owner), name-first lookups and longer queries unchanged.
+ if(!groups&&phrases.length===2&&/^\s*site:(?:[a-z]{2,3}\.)?linkedin\.com\/in\/?\s+"[^"]+"\s+"[^"]+"\s*$/i.test(text)&&
+    /^(?:projektleder|projektchef|byggeleder|entrepriseleder|indkøbschef|medejer|(?:project|purchasing|procurement|operations|hr) manager|head of (?:purchasing|procurement|operations|sales|hr))$/iu.test(phrases[1]))
+  return {name:'',company:phrases[0],titles:[phrases[1]]};
  return phrases.length>1?{name:phrases[0],company:phrases[1],titles:[...phrases.slice(2),...quoted(groups)]}:{name:'',company:phrases[0],titles:quoted(groups)};
 }
 export function peopleQueries({name,company,titles}){

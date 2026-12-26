@@ -24,6 +24,12 @@ Reproduced in Chrome: with the site's storage full, a company edit threw `QuotaE
 - A change that still cannot be stored shows "Last change not saved" and reaches the owner error log.
 - Rule: a browser storage limit counts characters, so measure stored characters, not bytes; a refused write always changes the save status.
 
+## 26 Dec 2026 · Scout · keep employer and job distinct in single-role profile queries
+
+The six comparison queries used two quoted terms. The people index treated the employer as the person and the job as the employer, dropping a matching URL. Recognize standalone occupational phrases in this narrow format. Leave grouped app queries and name-first lookups intact. An employer literally named like one of the supported job phrases remains ambiguous in that syntax.
+
+Offline regression in backend/test/scout-single-role.test.mjs. This improves candidate filtering, not employer verification. The live provider, full app and release benchmark remain untested.
+
 ## 2026-12-25 · LinkedIn searches asked the weaker index first
 
 Measured live on 69 searches at 16 Danish companies (three role searches a company and 21 named people), read by the same buyer reader: Perplexity's people index gave 135 people at the companies, Firecrawl 44. Firecrawl came back empty for 18 searches, the people index for none, and it answered in about half a second against 3 to 6.
