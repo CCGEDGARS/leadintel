@@ -1,4 +1,5 @@
 import {PAGE_READER_VERSION} from './service-integrations.js';
+import {TASK_BODY_SQL} from './buyer-task-retention.js';
 import {scoutPublicCapture} from './scout-primary.js';
 import {scoutScope} from './scout-discovery.js';
 import {websiteIdentitySupport,websiteNameKey} from './website-contact-evidence.js';
@@ -41,7 +42,7 @@ export async function savedFastResearch(env,workspaceId,candidate,now=Date.now()
 // Borrow a completed public buyer read only for an active, unchanged CRM
 // identity. Never promote excerpts, redirects, stale pages or archived bodies.
 async function previousBuyerPage(env,workspaceId,url,domain){
- const row=await env.DB.prepare(`SELECT t.result_json FROM crm_companies c
+ const row=await env.DB.prepare(`SELECT ${TASK_BODY_SQL} result_json FROM crm_companies c
   JOIN buyer_research_jobs j ON j.workspace_id=c.workspace_id AND j.domain=c.normalized_domain
   JOIN buyer_research_tasks t ON t.job_id=j.id
   WHERE c.workspace_id=? AND c.normalized_domain=? AND c.deleted_at IS NULL
@@ -95,12 +96,14 @@ export async function recoverOfficialBuyers(env,row,input,candidate){
  if(!websiteRoster&&(candidate.people?.length||row.status!=='needs_review'))return;
  const D=globalThis.LeadIntelDiscovery;
  const saved=websiteRoster?null:await savedFastResearch(env,row.workspace_id,candidate);
- const reads=await env.DB.prepare(`SELECT request_value,result_json FROM buyer_research_tasks
- WHERE job_id=? AND kind='read' AND status='complete' AND (? OR updated_at>=datetime('now','-30 days'))
- ORDER BY updated_at DESC LIMIT 160`).bind(row.id,websiteRoster?1:0).all();
+ const reads=await env.DB.prepare(`SELECT t.request_value,${TASK_BODY_SQL} result_json FROM buyer_research_tasks t
+ WHERE t.job_id=? AND t.kind='read' AND t.status='complete' AND (? OR t.updated_at>=datetime('now','-30 days'))
+ ORDER BY t.updated_at DESC LIMIT 160`).bind(row.id,websiteRoster?1:0).all();
  const pages=new Map(saved?.pages||[]);
  for(const item of reads.results||[]){
-  const page=JSON.parse(item.result_json),age=Date.now()-Date.parse(page.extractedAt);
+  // A body whose archive copy has expired reads as NULL: nothing to recover from it.
+  const page=item.result_json?JSON.parse(item.result_json):null;if(!page)continue;
+  const age=Date.now()-Date.parse(page.extractedAt);
   if(page.sourceRead===true&&(websiteRoster||age>=0&&age<=30*86400000)&&D.canonicalDomain(page.url)===candidate.domain&&D.buyerSourceReadLocation(candidate,item.request_value,page)&&typeof page.markdown==='string')pages.set(page.url,restoreDirectHeadings(page));
  }
  if(websiteRoster){

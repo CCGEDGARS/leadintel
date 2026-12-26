@@ -1,4 +1,5 @@
 import {requestFirecrawl} from './firecrawl-request.js';
+import {TASK_BODY_SQL} from './buyer-task-retention.js';
 import {requestPerplexitySearch,PERPLEXITY_MAX_RESULTS} from './perplexity-request.js';
 import {requireWorkspaceServiceCredential} from './service-integrations.js';
 import {searchWorkspaceWeb} from './ai-routes.js';
@@ -39,7 +40,7 @@ export function namedProfileSearch(query){
 }
 // The profiles this job's earlier searches have read: {profile address: page text}.
 export async function savedProfileTexts(env,jobId){
- const {results}=await env.DB.prepare(`SELECT json_extract(r.value,'$.url') url,json_extract(r.value,'$.markdown') markdown FROM buyer_research_tasks t,json_each(t.result_json,'$.rows') r WHERE t.job_id=? AND t.kind='search' AND t.status='complete' AND json_extract(r.value,'$.searchProvider')='firecrawl' AND json_extract(r.value,'$.url') LIKE '%linkedin.com/in/%' AND length(json_extract(r.value,'$.markdown'))>0`).bind(jobId).all();
+ const {results}=await env.DB.prepare(`SELECT json_extract(r.value,'$.url') url,json_extract(r.value,'$.markdown') markdown FROM buyer_research_tasks t,json_each(${TASK_BODY_SQL},'$.rows') r WHERE t.job_id=? AND t.kind='search' AND t.status='complete' AND json_extract(r.value,'$.searchProvider')='firecrawl' AND json_extract(r.value,'$.url') LIKE '%linkedin.com/in/%' AND length(json_extract(r.value,'$.markdown'))>0`).bind(jobId).all();
  return new Map((results||[]).map(row=>[row.url,row.markdown]));
 }
 export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},observe=()=>{},credential=requireWorkspaceServiceCredential,perplexityCredential=requireWorkspaceServiceCredential,grounded=searchWorkspaceWeb,fetchImpl=fetch,signal,scrapeResults=true,primaryTimeoutMs=25000,purpose='buyer_research',meter,beforeGrounded,afterGrounded,preferGrounded=false,countryOf=()=>undefined,savedProfiles}={}){

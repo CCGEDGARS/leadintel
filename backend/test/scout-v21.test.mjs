@@ -39,6 +39,10 @@ test('Step 2 and 4 can read a recent exact buyer page only within the same activ
  sql("INSERT INTO buyer_research_tasks(job_id,task_key,request_value,kind,status,result_json) VALUES('reuse','task',?,'read','complete',?)").run(url,JSON.stringify(full));
  const read=()=>fastCompanyPage(f.env,workspaceId,url,c.domain);
  assert.equal((await read()).data.markdown,full.markdown);
+ // A finished run's bodies move to the archive after a day (26 Dec 2026): the page is still lent.
+ f.DB.raw.exec("INSERT INTO buyer_research_task_archive(job_id,task_key,workspace_id,result_json) SELECT t.job_id,t.task_key,j.workspace_id,t.result_json FROM buyer_research_tasks t JOIN buyer_research_jobs j ON j.id=t.job_id WHERE t.job_id='reuse';UPDATE buyer_research_tasks SET result_json='{\"pruned\":\"superseded_run\"}' WHERE job_id='reuse'");
+ assert.equal((await read()).data.markdown,full.markdown);
+ f.DB.raw.exec("UPDATE buyer_research_tasks SET result_json=(SELECT result_json FROM buyer_research_task_archive WHERE job_id='reuse') WHERE job_id='reuse';DELETE FROM buyer_research_task_archive");
  assert.equal(await fastCompanyPage(f.env,'storage-w2',url,c.domain),null);
  assert.equal(await fastCompanyPage(f.env,workspaceId,url+'other',c.domain),null);
  for(const change of [{sourceRead:false},{readerVersion:'legacy'},{extractedAt:'2020-01-01'},{url:url+'other'},{scoutHold:'employer_conflict'}]){

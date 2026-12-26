@@ -72,6 +72,8 @@ test('short-lived navigation belongs to the same legal identity, CRM and workspa
  VALUES('old',?,?,?,?,'x',?,'{}','needs_review','[]')`).run(workspaceId,users.owner.id,users.owner.sessionTokenHash,c.domain,JSON.stringify({candidate:c}));
  DB.raw.prepare("INSERT INTO buyer_research_tasks(job_id,task_key,kind,request_value,status,result_json) VALUES('old','k','search','Free public index | DE | press','complete',?)").run(JSON.stringify({links:[],checked:now}));
  assert.equal((await recentNavigation(DB,row,c,now)).size,1);
+ DB.raw.exec("INSERT INTO buyer_research_task_archive(job_id,task_key,workspace_id,result_json) SELECT t.job_id,t.task_key,j.workspace_id,t.result_json FROM buyer_research_tasks t JOIN buyer_research_jobs j ON j.id=t.job_id WHERE t.job_id='old';UPDATE buyer_research_tasks SET result_json='{\"pruned\":\"superseded_run\"}' WHERE job_id='old'");
+ assert.equal((await recentNavigation(DB,row,c,now)).size,1,'read from the archive too');
  assert.equal((await recentNavigation(DB,row,c,now+600000)).size,0);
  assert.equal((await recentNavigation(DB,{...row,workspace_id:foreignWorkspaceId},c,now)).size,0);
  assert.equal((await recentNavigation(DB,row,{...c,crmId:'other'},now)).size,0);

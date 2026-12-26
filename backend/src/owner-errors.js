@@ -64,6 +64,7 @@ export const FIX_HINTS=Object.freeze({
   provider_error:'Provider check or save failed (timeout, 5xx or rejected request). Retry once; if it repeats, check the provider\u2019s status page and the stored key.',
   delivery_unconfirmed:'A send left in an unknown state. Follow the reconciliation steps in the reliability runbook before any retry, so nothing is sent twice.',
   save_size:'Check the failed transfer and the request size. Preserve local changes before recovery.',
+  storage_near_limit:'The workspace is close to its storage allowance; at 100% saves are refused. Open Settings \u2192 Storage for what fills it. Finished Find buyers runs are packed after a day; if it keeps rising, reduce stored research or move the workspace to Storage Plus.',
   slow_save:'Check the save response and phase timings before retrying.',
   buyer_run_failed:'Inspect the saved buyer job and its last error. Keep completed evidence and retry only unfinished checks.',
   buyer_review:'Open the saved buyer evidence and review gaps before any further lookup. A paid search requires separate approval.',
@@ -77,7 +78,7 @@ export const FIX_HINTS=Object.freeze({
 
 const CATEGORY_STEP=Object.freeze({
   buyer_review:'Buyers',run_failed:'Research',run_incomplete:'Companies',buyer_run_failed:'Buyers',provider_auth:'Providers',provider_quota:'Providers',provider_error:'Providers',
-  delivery_unconfirmed:'Delivery',outreach_failed:'Delivery',sync_conflict:'Workspace sync',slow_save:'Workspace sync',save_size:'Workspace sync',uncaught_exception:'Platform',scheduler_failed:'Platform',production_watch:'Platform',monitoring_failed:'Monitoring'
+  delivery_unconfirmed:'Delivery',outreach_failed:'Delivery',sync_conflict:'Workspace sync',slow_save:'Workspace sync',save_size:'Workspace sync',storage_near_limit:'Workspace storage',uncaught_exception:'Platform',scheduler_failed:'Platform',production_watch:'Platform',monitoring_failed:'Monitoring'
 });
 
 const PROVIDER_EVENT_CATEGORY=Object.freeze({

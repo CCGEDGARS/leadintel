@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test from 'node:test';import {PRUNED_TASK_BODY} from '../src/buyer-task-retention.js';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
@@ -87,12 +87,16 @@ test('people who share the first word of a company named after a family are not 
 });
 
 test('the saved profiles of a job come from its own finished searches in the live database binding',async()=>{
- const sql=new DatabaseSync(':memory:');sql.exec('CREATE TABLE buyer_research_tasks (job_id TEXT,kind TEXT,status TEXT,result_json TEXT)');
- const add=(job,kind,status,rows)=>sql.prepare('INSERT INTO buyer_research_tasks VALUES (?,?,?,?)').run(job,kind,status,JSON.stringify({rows}));
+ const sql=new DatabaseSync(':memory:');sql.exec('CREATE TABLE buyer_research_tasks (job_id TEXT,task_key TEXT,kind TEXT,status TEXT,result_json TEXT);CREATE TABLE buyer_research_task_archive (job_id TEXT,task_key TEXT,result_json TEXT)');
+ let key=0;const add=(job,kind,status,rows)=>sql.prepare('INSERT INTO buyer_research_tasks VALUES (?,?,?,?,?)').run(job,'k'+(++key),kind,status,JSON.stringify({rows}));
  const row=(id,markdown,searchProvider='firecrawl')=>({url:'https://dk.linkedin.com/in/'+id,markdown,searchProvider});
  add('job-1','search','complete',[row('a','# A'),row('b',''),row('c','# Excerpt','perplexity')]);add('job-2','search','complete',[row('d','# D')]);add('job-1','search','running',[row('e','# E')]);
  // The Worker's database binding is DB: a fixture with any other name hides a wrong one.
  const DB={prepare:text=>({bind:(...values)=>({all:async()=>({results:sql.prepare(text).all(...values)})})})};
  assert.match(readFileSync(new URL('../wrangler.toml',import.meta.url),'utf8'),/binding = "DB"/);
+ assert.deepEqual([...await savedProfileTexts({DB},'job-1')],[['https://dk.linkedin.com/in/a','# A']]);
+ // 26 Dec 2026: a finished run's bodies move to the archive after a day. A run
+ // opened again must still know the profiles it has read, or it pays to read them twice.
+ sql.exec("INSERT INTO buyer_research_task_archive SELECT job_id,task_key,result_json FROM buyer_research_tasks WHERE job_id='job-1';UPDATE buyer_research_tasks SET result_json='"+PRUNED_TASK_BODY+"' WHERE job_id='job-1'");
  assert.deepEqual([...await savedProfileTexts({DB},'job-1')],[['https://dk.linkedin.com/in/a','# A']]);
 });
