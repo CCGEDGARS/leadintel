@@ -689,6 +689,13 @@ Rule: a title is never a line that ends with a colon or opens as a contact line.
 - Fix: a person without own details shows "Company e-mail" and "Company phone" with the source. Never a colleague's, never a jobs, invoice or privacy mailbox.
 - Prevention: compare each finished card with what the site prints, not only with the people it names.
 
+## 26 Dec 2026: the website scan gave no score while one AI service refused its key
+
+- Seen live at 18:31 UTC: description and register facts came, then "Awaiting score · Perplexity extraction request failed (401)". Perplexity, the main researcher, had refused every request since 17:40 UTC.
+- Cause: the score moved to a second engine only after a timeout, a rate limit or an outage. A refused key (401, 403) or an empty balance (402, and 400 at Anthropic) ended it, although OpenAI and Anthropic were connected and worked.
+- Fix: a refusal now hands the same request to the second researcher and, when that one refuses too, to the next connected engine. "None" as second researcher still asks nobody else. Tests: `ai-company-extraction-route.test.mjs`.
+- Rule: each step a customer sees is tested with its main provider refused, not only slow.
+
 ## 26 Dec 2026: the same website scored 34, 60 and 74 in the website scan
 - Seen: a steel workshop scanned four times live: 74, 60, 34 and 35 on the way. The low answers called it a competitor.
 - Root cause: the seller confirms two offers. The workshop competes on one and can use the other, and the answer depended on which one the AI weighed. The reason text also said "offer-0", the prompt's own number.

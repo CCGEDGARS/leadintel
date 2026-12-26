@@ -204,3 +204,50 @@ test('Perplexity reviews passages and searches buyer sources using separate APIs
     assert.deepEqual(calls,['/v1/agent','/v1/agent','/search']);
   }finally{globalThis.fetch=original;}
 });
+
+// 26 Dec 2026: the main researcher refused every request with 401 and the website scan ended without a score.
+async function refusedPerplexityEnv(){
+  const env=await makeEnv('anthropic'),db=env.DB;
+  delete db.integrations.gemini;
+  db.settings={primary_provider:'perplexity',secondary_provider:null};
+  db.services={perplexity:{provider:'perplexity',encrypted_api_key:await encryptSecret('perplexity-test-key',await importAesKey(ENCRYPTION_KEY))}};
+  return env;
+}
+const hosts=calls=>calls.map(url=>new URL(url).hostname);
+
+test('a main researcher that refuses the key hands the fit score to the next connected engine',async()=>{
+  for(const status of [401,402,403]){
+    const originalFetch=globalThis.fetch,calls=[],env=await refusedPerplexityEnv();
+    globalThis.fetch=async url=>{
+      calls.push(String(url));
+      if(String(url).includes('perplexity'))return new Response('{}',{status});
+      return Response.json({output_text:'{"companies":[{"domain":"northstar.example","fit":62}]}'});
+    };
+    try{
+      const response=await handleAiRoute(generationRequest('buyer-fit'),env,{}),payload=await response.json();
+      assert.equal(response.status,200,JSON.stringify(payload));
+      assert.match(payload.text,/62/);
+      assert.deepEqual(payload.fallback,{status:'used',used:true,from:'perplexity',provider:'openai',reason:'provider_refused'});
+      assert.deepEqual(hosts(calls),['api.perplexity.ai','api.openai.com']);
+    }finally{globalThis.fetch=originalFetch;}
+  }
+});
+
+test('a third connected engine answers when the first two are refused, and "none" asks nobody else',async()=>{
+  const originalFetch=globalThis.fetch,calls=[],env=await refusedPerplexityEnv();
+  globalThis.fetch=async url=>{
+    calls.push(String(url));
+    if(String(url).includes('perplexity'))return new Response('{}',{status:401});
+    if(String(url).includes('openai'))return Response.json({error:{code:'insufficient_quota'}},{status:429});
+    return Response.json({content:[{type:'text',text:'{"companies":[]}'}],stop_reason:'end_turn'});
+  };
+  try{
+    const response=await handleAiRoute(generationRequest('buyer-fit'),env,{}),payload=await response.json();
+    assert.equal(response.status,200,JSON.stringify(payload));
+    assert.equal(payload.provider,'anthropic');
+    assert.deepEqual([...new Set(hosts(calls))],['api.perplexity.ai','api.openai.com','api.anthropic.com']);
+    calls.length=0;env.DB.settings={primary_provider:'perplexity',secondary_provider:'none'};
+    const refused=await handleAiRoute(generationRequest('buyer-fit'),env,{});
+    assert.equal(refused.status,502);assert.deepEqual(hosts(calls),['api.perplexity.ai']);
+  }finally{globalThis.fetch=originalFetch;}
+});
