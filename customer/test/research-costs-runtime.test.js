@@ -73,3 +73,22 @@ test('mismatched workspace payload is refused and Response-shaped results are su
   const response=harness(async()=>Response.json(data()));try{await response.view.ready;assert.match(response.host.textContent,/0\.016119/);}finally{response.close();}
   const bridge=harness(async()=>({response:{ok:true},payload:data()}));try{await bridge.view.ready;assert.match(bridge.host.textContent,/0\.016119/);}finally{bridge.close();}
 });
+
+test('search detail distinguishes estimated AI units from unknown credits and loads older searches',async()=>{
+  const requests=[];
+  const f=harness(async path=>{
+    requests.push(path);
+    return {...data(),bySearch:{rows:[{kind:'companies',id:requests.length===1?'fixture-list':'older-list',status:'complete',
+      outputs:{status:'measured',value:2},aiUsdMicrosPerOutput:{status:'estimated',value:125000},
+      firecrawlCredits:{status:'unknown',value:null},providers:[]}],next:requests.length===1?'sample-cursor':null}};
+  });
+  try{
+    await f.view.ready;
+    assert.match(f.host.textContent,/fixture-list/);
+    assert.match(f.host.textContent,/\$0\.125 · estimated/);
+    assert.match(f.host.textContent,/Firecrawl creditsUnknown/);
+    f.host.querySelector('[data-older-searches]').click();await tick();
+    assert.match(requests[1],/before=sample-cursor/);
+    assert.match(f.host.textContent,/older-list/);
+  }finally{f.close();}
+});
