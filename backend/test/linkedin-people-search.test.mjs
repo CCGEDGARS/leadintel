@@ -27,6 +27,16 @@ test('a profile search is put into plain words: name, company and the titles peo
  assert.deepEqual(many,['Ejer Berg-Holm','Medejer Berg-Holm','Direktør Berg-Holm','CEO Berg-Holm','Owner Berg-Holm']);
 });
 
+// Review of 26 Dec 2026 (finding 10): a profile that only mentions the company (a job that ended there) counted as
+// "somebody at the company", so the web search for today's staff was skipped.
+test('only a job held at the company now answers a profile search',async()=>{
+ const {worksAtCompany,namesCompany}=await import('../src/linkedin-people-search.js');
+ const rows=peopleRows(LIVE.map(row=>({...row,markdown:row.snippet})),{name:'',company:'Berg-Holm A/S'});
+ assert.deepEqual(rows.map(row=>worksAtCompany(row,'Berg-Holm A/S')),rows.map(row=>/^Mette Holmgaard/.test(row.title)));
+ assert.equal(rows.filter(row=>!/^Mette/.test(row.title)).some(row=>namesCompany(row,'Berg-Holm A/S')),true,'the former colleague still names the company');
+ assert.equal(worksAtCompany({title:'Karla Tofte'},'Berg-Holm A/S'),false);
+});
+
 test('the title names the job held now, never one that has ended',()=>{
  const title=row=>profileTitle({...row,markdown:row.snippet},'Berg-Holm A/S');
  assert.deepEqual(LIVE.map(title),['Mette Holmgaard - Indkøbschef at Berg-Holm A/S','Jens Ravnkilde - Projektleder at Andetfirma ApS','Karla Tofte - formerly Entrepriseleder at Berg-Holm A/S','Ulla Fremmed - Direktør hos Noget Helt Andet A/S']);

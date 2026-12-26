@@ -129,7 +129,7 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
   [decoy,'# Lars Jensen\n\n## Aktivitet\n\nShared a post linking to '+home],
   [profile,'# Karl Vester\n\n**Projektleder**\n\n## Employment History\n\n### [Fjord Form](https://www.linkedin.com/company/fjord-form)\n\n- 2023-02-01 - now: Projektleder']
  ]);
- const batch=[],sequence=[];
+ const batch=[],sequence=[],registerMarkets=[];
  const f=await journeyFixture({
   durableJobs:true,durableWebsite:true,
   initialCandidate:{company:'Existing Company',domain:'existing.example',buyerRoles:['CEO','Production Director','Project Manager'],people:[]},
@@ -151,7 +151,7 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
     }
     return [];
    },
-   registry:async()=>({status:'unsupported'}),apollo:async()=>{sequence.push('Apollo identities');return {people:[{
+   registry:async({market})=>{registerMarkets.push(market);return {status:'unsupported'};},apollo:async()=>{sequence.push('Apollo identities');return {people:[{
     id:'pending-project-manager',first_name:'Claus',last_name_obfuscated:'Ma***n',title:'Project Manager',organization:{name:company},has_email:true
    }]};},
    plan:async(_env,_workspace,{queries})=>{
@@ -226,6 +226,8 @@ test('a fresh Danish website scan ranks three sourced buyers and preserves each 
  await page.waitForFunction(()=>discovery?.selectedProspects?.some(c=>c.buyerResearchJob?.id&&!['queued','running'].includes(c.buyerResearchJob.status)));
  await assertResults();
  const first=stage=>{assert.ok(sequence.includes(stage),stage+' must run');return sequence.indexOf(stage);};
+ // The scanned address names the country, so the national register and the local titles are searched.
+ assert.deepEqual([...new Set(registerMarkets)],['Denmark']);
  assert.ok(first('company website')<first('Apollo identities'));
  assert.ok(first('AI search plan')<first('company website'));
  assert.ok(first('public people search')<first('Apollo identities'));

@@ -2,6 +2,178 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 26 Dec 2026 · Scout · separate fresh measurements from replay
+
+The previous staff replay established extraction on supplied pages only. Ordinary buyer jobs can reuse evidence and consult other providers. The owner diagnostic now reserves each site before network activity, reads fresh official pages and reports the selected people and field sources separately from provider receipts. A missing ID on a newly parsed directory card suppressed published phones during the controlled replay. Assign a report-local ID before applying the existing contact policy.
+
+Regression in backend/test/scout-benchmark.test.mjs. A fresh diagnostic does not establish ordinary Find buyers latency or CRM readiness.
+
+## 26 Dec 2026 · Scout · follow department directory links and read separated staff headings
+
+The contact index listed three key-person directories behind query parameters. Each split the heading from the person with a horizontal rule. Prefer up to three explicit same-origin directory links in Find buyers inside the existing page budget. Require repeated blocks, unique name, phone and company mailbox, and shared phone attribution. Preserve website titles. Coordinate insertion with #1651 and #1642.
+
+Regression in backend/test/scout-divisions.test.mjs.
+
+## 26 Dec 2026 · Scout · check four selected staff names and reuse saved profiles across ten
+
+The named lookup stopped at three people and did not first check fresh saved profiles for the selected roster. Reuse attributed profile evidence for up to ten eligible people, then check unresolved names in the first four, two at a time under the existing job guard and task receipts. Preserve official titles, skip assigned URLs and keep the existing employer verification gate.
+
+Regression in backend/test/scout-named-staff.test.mjs.
+
+## 26 Dec 2026 · Scout · recover staff cards headed by a job title
+
+The official directory reader missed repeated role / name, company email / phone blocks. Pass only the original contiguous block through shared attribution. Reject conflicting identities and channels, require two distinct cards on a read employer page. Add to Find buyers and shortlist inventory before roster selection. Existing staff and scan stay unchanged.
+
+Regression in backend/test/scout-role-directory.test.mjs.
+
+## 26 Dec 2026 · Scout · keep a publisher verification page out of buyer evidence
+
+A final fresh public index attempt at the Fayard directory returned only a request-verification screen. Its wording exceeded the minimum content length and escaped existing challenge detection. A synthetic HTTP 200 reproduction saved it without a refusal marker. Reject this wording on new and restored buyer reads, preserve the trace and stop a second pass retrying the page. No bypass or website scan change.
+
+Offline regression in backend/test/scout-verification-page.test.mjs. No fresh success claimed. The shared upstream detector still needs this wording in protected integration paths. The buyer change only governs data reaching this runner. No fresh attempts against a verification wall.
+
+## 26 Dec 2026 · Scout · check later employer matches in one single-role people request
+
+The first 20 results missed relevant URLs already present further down the independent retrieval. Ask for up to 50 profiles only for single-title searches without names. Retain the original first-window selection and fallback gate. Append up to ten additional unique employer headings after a successful first window. No new identity or channel acceptance rule.
+
+Offline regression in backend/test/scout-profile-window.test.mjs. Larger responses can increase processing time. Independent combined search results are not a Perplexity ranking. Actual request latency, ordering stability, unit cost, full benchmark and deployed workflow unverified. Existing named and multi-title request sizes unchanged.
+
+## 26 Dec 2026 · Scout · retain an exact staff profile heading for review without hiding contacts
+
+The independent HS Byg result had an exact two-part name and employer heading but lacked dated proof. At full free job completion only, suggest a unique matching profile for a confirmed, fresh, same-site staff card. Keep the website title. The conflict flag hid the independently confirmed phone on reopen in the first experiment. Use the existing unverified URL representation and require the shared policy to keep both channels unchanged and the link under review.
+
+Offline regression in backend/test/scout-staff-review.test.mjs. No dated role inferred. No production acceptance. Coordinate final runner hook with #1640, reuse the same savedSources list and apply stronger evidence first. The protected contact-policy conflict behavior remains unchanged.
+
+## 26 Dec 2026 · Scout · keep employer and job distinct in single-role profile queries
+
+The six comparison queries used two quoted terms. The people index treated the employer as the person and the job as the employer, dropping a matching URL. Recognize standalone occupational phrases in this narrow format. Leave grouped app queries and name-first lookups intact. An employer literally named like one of the supported job phrases remains ambiguous in that syntax.
+
+Offline regression in backend/test/scout-single-role.test.mjs. This improves candidate filtering, not employer verification. The live provider, full app and release benchmark remain untested.
+
+## 26 Dec 2026 · Skip a repeated post when the profile names a different legal employer
+
+The same long post appeared on several profiles. Its employer mention alone queued a profile headed by a different legal entity. Require duplicate text across different profile keys with no independent target attribution before skipping. Preserve dated evidence, role-only headings and direct reads.
+
+Offline regression in backend/test/scout-reposted-profile.test.mjs. A hidden current role cannot be excluded from excerpts alone. Check retained identity and contact sets with historical receipts before releasing.
+
+## 26 Dec 2026 · Scout · recover dated current roles in compact search excerpts
+
+The profile reader missed a compact dated employment record with no bold markers. Read only the leading job and require a matching title, employer, legal form when both print one and an explicit current period. The source quote stays with the person. No titles from unsupported headlines or undated social text.
+
+Offline regression in backend/test/scout-compact-job.test.mjs. The independent index omitted roles or dates and returned different people. Test actual Perplexity responses separately. The same-company match alone does not qualify purchasing authority. No historical 14-person claim.
+
+## 26 Dec 2026 · Scout · recover plain directory cards between staff blocks
+
+The official directory loses one complete card when the format drops name emphasis. A repeated name, title, international phone and work email layout can restore the boundary. Reuse shared discovery only on pages with a missing candidate and require both channels and the exact role to match. Never change existing rows or site scan.
+
+Offline regression in backend/test/scout-plain-cards.test.mjs. Direct HTTP timed out here. Measure native HTML and full provider latency separately. Two email differences remain on this plain page before other evidence. No claim that every staff member is an eligible manager.
+
+## 26 Dec 2026 · Scout · search Nordic spelling variants and keep expanded initials under review
+
+An exact three-part name can miss an indexed Nordic spelling or the full form of a middle initial. Keep the original in the same people request, plus a plain spelling or first and last names. Match only a unique profile with the exact legal employer in title and header, a confirmed staff card and matching name parts. Expanded initials attach only as an unverified suggestion. Never replace the official name, role or existing profile.
+
+Offline regression in backend/test/scout-named-variants.test.mjs. Measure actual people-index ranking, search latency and retained coverage under the provider limit. No evidence that this resolves the historic 14 or reduces end-to-end search counts. No production acceptance.
+
+## 26 Dec 2026 · Scout · corroborate a named staff member from a public profile header
+
+The named-person reader required a dedicated website field or a dated employment record. Public excerpts can leave those fields blank yet supply a full three-part name and exact legal employer in both the title and header. Require the same name and adjacent role on the official directory, reject competing URLs and ended employment, and never create a new person or infer a title. Existing date and website paths keep priority.
+
+Offline regression in backend/test/scout-profile-header.test.mjs. Measure coverage on actual people-index excerpts. No change to discovery-engine.js eligibility. Both URLs pass with all four buyer roles supplied. Without the role context the HR result needs review. This does not prove 14 historical matches or sub-minute latency.
+
+## 26 Dec 2026 · Scout · resolve paired staff emails using an official PDF and matching mobile
+
+The directory lists two mailboxes together. Existing discovery correctly withholds both from the individual. At completion of free Find buyers, use an already read same-domain PDF only if it assigns the first mailbox to the same full name (middle initials allowed) and international phone and the second to another name and number. Keep the directory title and both original sources. No mailbox guessing, changes to paid jobs or new reads.
+
+Offline regression in backend/test/scout-directory-mail.test.mjs. Requires the reader to have both sources in the supported layout. Verify native PDF extraction, full search timing and profile coverage separately. No historical 14-person identity comparison.
+
+## 26 Dec 2026 · Scout · separate directory history by seller and offer
+
+Two project-role hits for one offer promoted the same route for a different offer in the workspace. Restrict previous outcomes to the saved seller and priority offer within the existing 60-job window. Keep one vote per domain, corrections and the two-hit and three-miss thresholds. A negative outcome demotes a route only. It never labels a company a bad prospect.
+
+Offline regression in backend/test/scout-offer-history.test.mjs. Measure per-offer directory coverage separately from commercial fit. Unknown offers remain in a separate legacy group. No data migration.
+
+## 26 Dec 2026 · Scout · compare saved direct pages and profile evidence offline
+
+The historical people probe retained cost receipts without a reproducible person comparison. Feed private saved direct pages and optional Perplexity excerpts to an offline command. Labels stay outside extraction. The output separates absent, unresolved, former, conflicting and unprocessed profiles. Scoped hashes identify source versions, roster entries and dated field changes. Keep both inputs and results private.
+
+Offline regression in backend/test/scout-replay-direct.test.mjs. Run node scripts/scout-shadow/replay-direct.mjs with a private JSON export on stdin for each revision. This command does not record new probes or benchmark provider latency.
+
+## 26 Dec 2026 · Scout · filter unusable directory links before the four-link limit
+
+The navigation projection kept four links before excluding visited pages and functions outside the request. Apply those constraints before truncation, then use the same domain, existing workspace history, learned priority and three-read cap. No extra search or guess at an address.
+
+Offline regression in backend/test/scout-directory-inventory.test.mjs. Check end-to-end staff yield on companies with crowded navigation. No new stop rule or change to ranking people.
+
+## 26 Dec 2026 · Scout · recover dated evidence from regional profile duplicates
+
+The first occurrence of a LinkedIn slug suppressed a later dated copy. Prefer the richer complete row when the name matches, the first excerpt is contained in the second, the first has no job history or direct channels, and the existing buyer reader verifies current employment at the target. No joining facts across profiles.
+
+Offline regression in backend/test/scout-profile-copy.test.mjs. Compare profile slug overlap in saved search responses. Same name and employer without a shared URL cannot establish identity.
+
+## 26 Dec 2026 · Scout · fill unused people index slots with local role variants
+
+Queries stopped at the explicit variants even when the people request had spare slots. Use only remaining space for related titles when a local role is present. Preserve the existing query prefix, named searches and five-term ceiling. Query wording never assigns a title.
+
+Offline regression in backend/test/scout-role-variants.test.mjs. Repeat with saved paired index answers before claiming a real recall gain. A changed index ranking may affect which profiles fit the provider limit.
+
+## 26 Dec 2026 · Scout · retain sourced staff from employee stories
+
+The official reader found people on a career page but the roster discarded the entire page. Accept a specific employee directory path with an explicit heading and a full name and title on adjacent headings matching the same page’s contact. Rank published links behind team and contact within the existing cap.
+
+Offline regression in backend/test/scout-employee-stories.test.mjs. Compare the new roster with individually labelled profiles before attributing any historical recovery. Full end-to-end time unknown.
+
+## 26 Dec 2026 · Keep archived team titles from displacing current directory managers
+
+The earlier staff-over-directory fix left a second conflict between two first-party pages. One project card linked its mailbox through a dated web archive. The current directory printed the same full name and mailbox with a different role. On the website shortlist, use the direct card when both name and address match, keep both roster entries, protect held/manual identities and rerank with the existing engine before saving.
+
+Offline regression in backend/test/current-directory-role.test.mjs. Coordinate with the other runner drafts. Rerun a complete timed workflow before claiming live speed. An early cutoff would lose some lower-ranked evidence. Prioritize a durable four-person result while remaining research continues.
+
+## 26 Dec 2026 · Read larger official buyer PDFs and distinguish size failures from network errors
+
+The normal buyer job used a 2,000,000-byte limit where the shortlist used 12,000,000. A controlled oversized response returned PUBLIC_EXTRACTION_NETWORK. Use the existing contact budget on company PDFs, keep the same-host redirect restriction and 40-page cap, stop on refusal and classify size, limit and unreadable content separately. Skip narrowly named technical links only in speculative shortlist selection. Preserve targeted hits, saved documents and ambiguous brochures.
+
+Offline regression in backend/test/public-contact-pdf.test.mjs. Coordinate the readCompanyPage options with #1615 and runner edits with #1610 and #1620. Preserve their independent changes. A size rejection explains the misleading code in replay, not necessarily the historical 1.2s failure. Check archived response metadata. Generic PDF ranking inside protected customer/discovery-engine.js should also prefer named results while retaining source rows.
+
+## 26 Dec 2026 · Exclude surname-only company matches before LinkedIn reads
+
+The identity queue matched the employer against the name itself. The named Firecrawl fallback did the same for single-word companies. Remove the full personal name from the employer check for those collisions. Keep family employees with separate company evidence and do not delete results.
+
+Offline regression in backend/test/scout-surname.test.mjs. Only addresses the surname collision. Ambiguous namesake matches remain possible. Separate generic extraction in customer/discovery-engine.js should use the same employer guard before spending its page slots.
+
+## 26 Dec 2026 · Use dated inline Perplexity experience for buyer identity
+
+The existing parser understands bold three-line jobs but queued a read for an inline dated job. Accept only the first job in Experience with matching profile name, an explicit ongoing period and the existing exact employer checks. Retain the original quote and URL. Leave held staff, contacts and bare headlines alone.
+
+Offline regression in backend/test/scout-indexed-experience.test.mjs. This format is synthetic. Measure its frequency on archived snippets. The separate mandatory contact reader in protected customer/discovery-engine.js can still request pages independently. It should recognize resolved identity-only URLs before extract(), without treating excerpts as reads.
+
+## 26 Dec 2026 · Reuse identical successful people requests within one buyer job slice
+
+Two different search strings compiled to identical Perplexity people requests. The second returned zero new identities or channels in replay. Reuse up to 16 positive answers within one buyer search owner. Keep changed queries, retries after misses, and directory discovery. No role-count stop.
+
+Offline regression in backend/test/scout-repeat-search.test.mjs. No evidence to drop unique searches. Main still contains #1614. Coordinate with #1620 to restore the second page independently.
+
+## 2026-12-26 · Opening waited 25 to 30 seconds for old workspace copies in the browser
+
+The browser keeps a copy of the workspace per save (IndexedDB) and deletes the previous one once nothing refers to it. That check walked every value of every copy and stopped at 250,000 values. Since 24 December the workspace is larger, so every copy counted as "not fully checked", nothing could be deleted, and each save left about 4 MB behind: 91 copies, 373 MB. Above 256 MB the inventory could no longer be finished at all, and each save at opening read and hashed the store several times inside the lock that opening needs.
+
+Now: (1) a text that contains neither a snapshot key nor a packed form is cleared at once, at any size, and packed forms are still decoded and walked; (2) what each copy refers to is stored beside the copies, so they are not read again; (3) a save never waits for old copies: only a full browser starts a clean-up before the save; (4) the clean-up runs in the background in slices of at most 32 MB with the lock free in between; (5) a synced copy that was left behind goes under the rule used at publication: same workspace, not newer than the current one, nothing refers to it, not pending. Drafts, conflict copies, newer copies and other workspaces stay.
+
+Measured in Chrome with 91 copies of 4.3 MB: the save that holds up opening 10.5 s before, 1.2 to 1.7 s after; the copies are gone after about 3 minutes. Rule: a safety limit that ends in "keep everything" needs an alarm, because the workspace grows past it silently.
+
+## 2026-12-26 · A safety copy that could not be opened again
+
+A save conflict stores both versions twice: the first pair and the latest pair, so four copies of the workspace. Repeated parts are stored once (5.9 MB), but opening it wrote out all four (37 MB, 702,000 values) and the reader stops at 32 MB. So the copy could not be downloaded, the next conflict could not store its own copy, and the clean-up of old workspace copies kept all 106 of them, because one record could not be checked.
+
+Now: repeated parts are opened once and shared, so the limit applies to what is stored; a safety copy that cannot be opened again is never stored in packed form; the clean-up checks each part once and leaves the safety copy alone. Rule: a packer and its reader share one limit, and the packer proves the round trip before the original is let go.
+
+## 2026-12-26 · A full browser lost edits while the bar said saved
+
+Reproduced in Chrome: with the site's storage full, a company edit threw `QuotaExceededError` inside the save and no screen said so. The largest workspace used about 70% of the 5.23 million characters a site gets.
+
+- Large sections are stored 2.5 times shorter when space runs low (15 bits in a character instead of 6).
+- A change that still cannot be stored shows "Last change not saved" and reaches the owner error log.
+- Rule: a browser storage limit counts characters, so measure stored characters, not bytes; a refused write always changes the save status.
+
 ## 2026-12-25 · LinkedIn searches asked the weaker index first
 
 Measured live on 69 searches at 16 Danish companies (three role searches a company and 21 named people), read by the same buyer reader: Perplexity's people index gave 135 people at the companies, Firecrawl 44. Firecrawl came back empty for 18 searches, the people index for none, and it answered in about half a second against 3 to 6.
@@ -648,6 +820,62 @@ On 157 saved Danish company sites: a contact page listed the management as plain
 Rule: a title is never a line that ends with a colon or opens as a contact line. Section words (Medarbejdere, Direktion, Ledelse, Administration) are never a name. A bold name under running text with no contact line of its own is a quote's signature, not staff. After every reader change, list the most frequent titles per site: one title on every person of a site is a reading fault.
 
 
+## 26 Dec 2026: a listed address on the website domain was saved on the browser's word
+
+- Found by: outside review of 26 Dec 2026 (finding 2), reproduced on main. No saved contact was affected (0 `public_listed` contacts in any workspace).
+- Fault: `upsertCrmContacts` accepted `public_listed` when the address had the company's domain, the name had two words and the source was any https page. Whether the page prints the address beside that person was never checked by the server.
+- Fix: `backend/src/listed-address-proof.js`. For a page on the company's own website the server reads its own copy (saved staff pages, pages read by this workspace's buyer searches in the last 60 days) and accepts the address only when the reader finds it there for that person; with no copy it answers `CRM_LISTED_EMAIL_UNPROVEN`. A page on another website cannot be checked and keeps the form rule.
+- Rule: a rule about who can be mailed is checked on the server's own copy of the evidence, never on a value the browser sends.
+
+## 26 Dec 2026: a manager's own address was replaced by the company's general mailbox
+- Seen: Find buyers on a large contractor, live. The tender manager's address from the staff card stood for two minutes, then a general mailbox named after the company stood there as "verified".
+- Root cause: a public tender notice prints "Contact: <person>, E-mail: <company mailbox>". The reader took any address right after a name, from any website, and the newest finding replaced the one from the company's own staff card.
+- Fix: an address not made of the person's name counts on the company's own site only, and never when it is made of the company's name. Another website never replaces the address on the person's own staff card.
+- Prevention: compare the finished card with the early one; a contact detail may be added during a run, never swapped for a weaker source.
+
+## 26 Dec 2026: a former chief executive stood in place 2 of the buyers
+- Seen: Find buyers on a shipyard, live. After 27 seconds the right four stood there; at the end the former chief executive was "CEO" in place 2 and the current one had fallen to place 5.
+- Root cause: two pages of the company disagree. The contact page with 37 people gives the former chief executive a title no word list knows, so it was read as no title at all. A forgotten page with three names and telephone lists of 2015 still say "CEO", and the page read last decided. The register's general "Direktør" also replaced the titles the staff page prints.
+- Fix: the own page that lists the most people (at least five, and at least twice as many as the other) decides when two titles have no word in common. On such a page a name, a short line and a contact line are a card, whatever the title is. The buyers follow that page, too. A document with a year three or more years back in its address decides nothing, and nobody is shown from it alone when the company lists ten or more people today.
+- Prevention: compare the finished four with the early four and with the company's own staff page after every live run.
+
+## 26 Dec 2026: the buyer card said "none published" while the company website printed an address and a number
+- Seen: a small workshop's director, found in the company register, stood on the card with no e-mail and no phone. The search had read both from the front page.
+- Root cause: the card knew only a person's own details. The company's were kept under "Company contact routes", out of the website scan's cards.
+- Fix: a person without own details shows "Company e-mail" and "Company phone" with the source. Never a colleague's, never a jobs, invoice or privacy mailbox.
+- Prevention: compare each finished card with what the site prints, not only with the people it names.
+
+## 26 Dec 2026: the website scan gave no score while one AI service refused its key
+
+- Seen live at 18:31 UTC: description and register facts came, then "Awaiting score · Perplexity extraction request failed (401)". Perplexity, the main researcher, had refused every request since 17:40 UTC.
+- Cause: the score moved to a second engine only after a timeout, a rate limit or an outage. A refused key (401, 403) or an empty balance (402, and 400 at Anthropic) ended it, although OpenAI and Anthropic were connected and worked.
+- Fix: a refusal now hands the same request to the second researcher and, when that one refuses too, to the next connected engine. "None" as second researcher still asks nobody else. Tests: `ai-company-extraction-route.test.mjs`.
+- Rule: each step a customer sees is tested with its main provider refused, not only slow.
+
+## 26 Dec 2026 — the managing director fell from place 1 to 10 during a buyer search
+
+**Seen:** Find buyers on a contractor's site, live 19:13 to 19:17 UTC. The right four stood there after 17 seconds; at the end the managing director was tenth and the production director fifth.
+**Cause:** (1) A directory of board seats wrote "currently works at A, as Director from 2023 and <company>, as Director". The check for a changed employer read only the first company and set "conflicting current employment", which blocks a person. (2) As soon as one person's web checks were finished, only people with finished checks could take the four places; one failed search of five removed the production director, although the company's own page lists the person with address and phone.
+**Fix:** `customer/discovery-engine.js`: a list that also names this company is no conflict; an undated line on another website does not outweigh the company's own page (the person's own profile and dated reports still do); a person the company or its register lists keeps the place while a check waits or failed, without the "Recommended" mark.
+**Test:** `customer/test/listed-manager-keeps-place.test.js` (three of five fail on the old code; the other two guard the rules that stay).
+
+## 26 Dec 2026: the reason under a website score stopped inside the offer's name
+
+- Seen live at 19:05 UTC: `... competes with the steel fabrication part of "Steel fabrication and installation.` and nothing after it. The card shows two sentences and split at every full stop, also inside the quoted offer.
+- Fix: a full stop inside quotation marks ends no sentence (`website-scanning-ui.js`; test in `website-scanning-ui.test.js`).
+
+## 26 Dec 2026: the same website scored 34, 60 and 74 in the website scan
+- Seen: a steel workshop scanned four times live: 74, 60, 34 and 35 on the way. The low answers called it a competitor.
+- Root cause: the seller confirms two offers. The workshop competes on one and can use the other, and the answer depended on which one the AI weighed. The reason text also said "offer-0", the prompt's own number.
+- Fix: the scan asks to weigh every confirmed offer on its own and to call a company a competitor only when no offer has a use there. Ten trials on the live AI gave 64 to 68, always a buyer. The reason names the offer.
+- Prevention: a score is checked on repeated scans of one site, not on one.
+
+## 26 Dec 2026: a company that is clearly no match got no score in the website scan
+- Seen: a bakery scanned live stayed on "Awaiting score" after three checks. Every step 2 scan of a plain non-fit could end this way.
+- Root cause: the first answer called clear pages "insufficient"; the second said fit 0, unrelated, with quotes, and was refused because the buyer category was empty. A company that buys nothing has no buyer category.
+- Fix: a stated non-buyer needs no buyer category and no offer (quotes and reason still required), the scan asks for a number whenever the pages say what the company does, and an unreadable answer is asked once more.
+- Prevention: `company-fit-classification.test.js` and `website-scanning-ui.test.js` cover the non-buyer answer as the live AI gave it.
+
 ## 26 Dec 2026: customers' purchasing people were saved as a supplier's staff
 
 A machining supplier's front page quotes three customers, each signed "**Name** / Title - Customer A/S" above the customer's words. All three (purchasing people of two large groups) were saved as the supplier's own staff, with purchasing titles that rank high in a buyer search. The quote rule only knew a signature below words that end with a quotation mark.
@@ -672,6 +900,21 @@ Rule: the card from the site's own language stands; a translated copy only adds 
 The night's release read 71 more addresses from people's own cards, and the check that later decides whether an address may be used did not know the new rule: on 157 saved Danish sites 1,302 people had an address and only 1,225 of them passed that check. Causes: the proof check kept its own list of accepted address forms, without the name beginnings ("sifo" for a Sigurd Foldager) added to the reader; the proof text glued a phone number to the address when the page prints them as two links with nothing between; and the proof text ran into the next card's leading mail link. After the fix 1,295 of 1,308 pass; the other 13 are addresses that do not resemble the name, or foremen's titles the role list leaves out on purpose. The review also found three smaller faults of the same night: a language folder was always taken as a translated copy, also "/de/" on a German site; the last person of a management list lost the phone and address under the name; an employee introduced by a sentence above the bold name was taken for a customer's signature.
 
 Rule: when a reader learns a new form, every later check of the same fact is run on the reader's own output the same day (read, save, load, approve), and the count of "read" against "usable" is part of the replay. A rule about a site's language asks which language is the site's own before it calls a folder a copy.
+
+## 26 Dec 2026: a buyer search asked to run without Firecrawl could reopen the run that used it
+
+An outside review of Scout (26 Dec) named three faults in the buyer search, each reproduced on main. A full search started with Firecrawl off had the same input key as the earlier search with Firecrawl on, so the old run was reopened and its result shown as the new one. A page whose publisher refused Scout was asked again by the ordinary pass of the same run. And a LinkedIn profile search answered a person whose profile names another employer when only the name fitted.
+
+Change: the Firecrawl switch is part of a run's input key and of the "same full search" test; the ordinary pass skips a page held as refused by its publisher; a profile answers only when it holds the job at the company.
+
+Rule: a switch that changes which tools a run may use is part of the run's identity the day it is added; a refusal recorded by one pass is read by every later pass of the same run.
+## 26 Dec 2026: a colleague's address was attached to the person printed above her
+
+A Danish contact page prints about 25 plain cards, name, title, phone, address. One colleague's surname begins with "van". The reader's test for a name accepted only capitalised words, so her line did not start a card, she was not read, and her address became a second address of the colleague above: a wrong address on a real person. It was shown on his card; it was not offered for approval, because a card with two listed addresses offers none. Found by the thread that measures free sources, on LeadIntel's own reader. On another site an "Om os" page printed the owner's card, name, "Indehaver", phone, address, and nobody was read: a plain name with a title was read on staff and contact pages only.
+
+Change: a name may carry the particles van, von, de, der, den, af, ten, ter between capitalised parts, never at the end. An about page counts like a contact page: a plain name and title become a person only with a phone or address of their own in the card. On 157 saved Danish sites nobody is lost or added and one title is completed; the two pages now read right. Saved people are read again (version 12).
+
+Rule: a test for "is this a name" is tried with the name forms of the market's neighbours (van, von, de, af) before a reader that cuts cards by names ships; and a card rule tied to a page kind is tried on every page kind where a small firm prints its one person.
 
 ## 26 Dec 2026: 33 of 225 saved company sites gave no real person although most print one
 
@@ -702,6 +945,46 @@ Found by an outside review and reproduced. The hourly run that saves staff pages
 The most one paid reading can cost (two credits) is now taken off the allowance before the reading is sent, in the same step as the check, and what it did not use is given back after. A workspace with fewer than two credits left reads free. The run can stop one credit under the allowance and never over it.
 
 Rule: an allowance is checked and reduced in one step before the money is sent, with the most the request can cost, and corrected after. A test of a limit asserts "never more than", with requests in flight at the same time; a range that includes one more than the limit is a failing test written as a passing one. Same shape checked elsewhere: a company list's AI ledger, the browser reader, Radar writing and Apollo CRM lookups already reserve first.
+
+## 26 Dec 2026: an ordinary company website ended as "No companies found"
+
+Step 2 took a company's name only from a part of the page title that spells the web address, split at a dash or "|". A workshop titled "trade words · name", with an address made of the name's first letters, matched nothing; the AI answer had to pass the same rule, and the customer read "No companies found". Replayed on 300 saved front pages of the search engine, the rule named 191.
+
+**Fix:** `homepageName` in `backend/src/website-scan.js`: title part, legal name in the address, legal name in the title, words that spell the address (`spellsDomain`, also for "xn--" addresses), then the one legal name that stands with its own contact details. It names 276 of the same 300. For the rest the AI's answer counts, and without one the address itself is the name. A page inside a company's site leads to its front page, "firm.dk" that moved to "firm.com" is followed, and a company saved under another spelling no longer stops the scan.
+
+Rule: a step that every customer starts with is measured on some hundred real inputs, by its result (a named company) and not by "the page was readable". Forty-two readable homepages had been counted as passed the same day.
+
+## 26 Dec 2026: Find buyers on a scanned website never knew the company's country
+
+- **What happened:** a small Danish workshop whose site names nobody gave 0 buyers, although the Danish register names its director.
+- **Cause:** `openWebsiteBuyers` created the company without a market. Every buyer search started from Step 2 since 22 December (22 of 22 in the live table) therefore skipped the national register ("unsupported"), used no Danish or German titles and put Swedish ones into the search. Our own test runs passed the market by hand and never showed it.
+- **Fix:** `websiteMarket`: the country domain, or the register entry found for a generic domain. The seller's target market is never assumed.
+- **Rule:** a proof run starts from the button the customer presses, with the input the page builds, never with a body written by hand.
+
+## 26 Dec 2026: a registered company was shown as "not registered in CVR"
+
+- **What happened:** the website scan of a small Danish workshop said "no company with this name is registered in CVR", although the workshop prints its CVR number on every page.
+- **Cause:** the scan sends the register lookup only the first 3,000 characters of the front page. Danish companies print the number in the footer: of 88 saved front pages with a number, 37 had it in that part. The lookup then searched by name, and "T.C." in the legal name did not equal "TC" on the site.
+- **Fix:** `leadingText` keeps the lines that print a CVR number wherever they stand (87 of 88), dots between initials no longer make two names, and a search without a match says that no entry was found under this exact name.
+- **Rule:** a search that finds nothing says what was searched, never that the thing does not exist.
+
+## 26 Dec 2026: a click on "Find buyers" right after a scan hit nothing
+
+Live rerun of the demo path. After a finished website scan every sentence, English ones too, carried "Translating…" for some seconds; when the marks went, the buttons under the result moved up by a line or two and the click landed beside them. The reason under the score was in the page but cut off after three lines. And between the second and the third minute of the buyer search the operations head left the first four: a people site with the same title replaced the company's contact page as the source, because two undated pages were decided by the spelling of their addresses.
+
+**Fix:** text that already reads as English gets no waiting mark; the four next-step buttons stay in view at the bottom of the window; the reason is shown whole; the company's own staff page stands before any other site as the source of a name.
+
+Rule: a demo path is checked by clicking where a person clicks, the moment the page says it is ready, and by reading the screen, not only the page text. A tie between sources is decided by what the source is, never by how its address is spelled.
+
+## 26 Dec 2026: a former chief executive stood among the first four buyers
+
+First full run for the demo on a site never tried before, a shipyard with about 45 staff on one English contact page. Three of the four people were right after 25 seconds; two minutes later the outside checks had put a former chief executive and a dock foreman in the place of the operations head and the HR head, the present chief executive was listed twice, and the head of procurement had no address although the page prints it.
+
+**Causes:** (1) a person whom a directory calls "CEO" and the company's own page calls "Shipbuilder" stayed as two rows, and the outdated one ranked higher; "Møller" and "Moller" also stayed two rows. (2) The staff card reader knew "Mob" and "Mobil" but not the English "Mobile", so more than eight cards failed. (3) A card whose neighbour was not listed ran on into the next card and lost its address. (4) "CTO" matched no asked role. (5) The scan's short description was a menu link with its markup, and the line under the score said what the company does, not why it fits.
+
+**Fix:** a row from elsewhere that names exactly one person on the company's own staff page becomes that person: the page gives name, title and source, the other row only adds its profile. A bold card ends at the next bold name. A chief or director of a new function comes before one more project manager. The description is a sentence, and the line under the score gives the reason.
+
+Rule: the company's own page decides who holds which role; a directory may add, never overrule. A label or title word added in one list is looked up in every list of the same kind, in English as well.
 
 ## 26 Dec 2026: the storage card described a clean-up rule that no longer ran
 

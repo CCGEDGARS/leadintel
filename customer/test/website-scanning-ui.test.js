@@ -134,7 +134,7 @@ test('website scan uses the saved brief and 12 answers, validates the quote, and
    const body=JSON.parse(options.body);assert.equal(body.task,'buyer-fit');
    const seller=JSON.parse(body.prompt.split(' Seller: ')[1].split('. Companies: ')[0]);prompts.push(seller);
    const fit=seller.campaignRequirements.includes('dealers')?84:0;
-   return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit,buyerRole:'Distributor',relationship:'buyer',offerId:'offer-0',reason:'Official catalogue lists a US dealer network.',openQuestion:'Does the dealer accept private-label units?',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})};
+   return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit,buyerRole:'Distributor',relationship:'buyer',offerId:'offer-0',reason:'Official catalogue lists a US dealer network for 6\" pipes. It could use "Tool rental. Tool sales." at its dealers. No public price is given.',openQuestion:'Does the dealer accept private-label units?',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})};
  };
  await wait();d.querySelector('#website-scanning-open').click();
  const input=d.querySelector('#website-scanning-url');input.value='https://alpha.example';input.dispatchEvent(new w.Event('input',{bubbles:true}));
@@ -148,7 +148,8 @@ test('website scan uses the saved brief and 12 answers, validates the quote, and
  assert.equal(d.querySelector('.website-scan-score-cell .company-row-score small').textContent,'Current score');
  assert.equal(d.querySelector('.website-scan-fit-details').open,false);
  // Owner, 3 Dec 2026: the reason sits in the score cell, right under the score, not in the Review column.
- assert.match(d.querySelector('.website-scan-score-cell .website-scan-fit-why').textContent,/US dealer network/);
+ // Two sentences; a full stop inside the quoted offer ends none (seen live 26 Dec 2026: the reason stopped inside the offer's name).
+ assert.equal(d.querySelector('.website-scan-score-cell .website-scan-fit-why').textContent,'Official catalogue lists a US dealer network for 6" pipes. It could use "Tool rental. Tool sales." at its dealers.');
  assert.equal(d.querySelector('.website-scan-company-row td:last-child .website-scan-fit-details'),null);
  assert.deepEqual(prompts[0].questionnaire,answers);
  let saved=JSON.parse(w.localStorage.getItem(key)),row=saved.websiteScans.items[0].rows[0];
@@ -460,12 +461,12 @@ function scanFitRuntime(reply,{links=['https://alpha.example/privacy/']}={}){
  answers.priority_offers='Workforce and steel manufacturing';answers.ideal_customer='Steel manufacturing companies';
  w.localStorage.setItem(key,JSON.stringify({profile:{companyName:'Seller'},targetMarkets:['Denmark'],answers}));
  const homepage='Liljas Svets & Mekaniska AB erbjuder kompletta lösningar inom processanläggning och maskintillverkning för industri med allt från rörinstallationer, plattformar och komplettering av utrustning till maskinen. Vi på Liljas Svets & Mekaniska AB tillverkar legoserier med mellan 50-100 detaljer.';
- const calls={ai:0,reads:[]};
+ const calls={ai:0,reads:[],prompts:[]};
  w.fetch=async(path,options)=>{
    if(registerCall(options))return registerReply(options);
    if(path.includes('/websites/contacts'))return {ok:true,json:async()=>({url:'https://alpha.example/',fastResearch:true,rows:[{id:'one',name:'Liljas Svets',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:homepage,selected:true}]})};
    if(path.includes('/scrape')){calls.reads.push(JSON.parse(options.body).url);return {ok:true,json:async()=>({data:{metadata:{title:'Liljas Svets'},markdown:homepage,links}})};}
-   assert.equal(JSON.parse(options.body).task,'buyer-fit');
+   const sent=JSON.parse(options.body);assert.equal(sent.task,'buyer-fit');calls.prompts.push(sent.prompt);
    return {ok:true,json:async()=>({text:JSON.stringify(reply(calls.ai++))})};
  };
  return {w,calls,key};
@@ -487,6 +488,22 @@ test('an insufficient answer on rich official evidence with nothing more to read
  assert.doesNotMatch(cell,/Awaiting score/);
  assert.equal(calls.ai,2,'exactly one extra fit check');
  assert.deepEqual(calls.reads,['https://alpha.example/'],'the homepage is read once for links and nothing else is bought');
+ w.close();
+});
+test('a company that clearly buys nothing shows its low score and the reason, not "Awaiting score"',async()=>{
+ const bakery={companies:[{domain:'alpha.example',fit:0,relationship:'unrelated',evidenceStatus:'sufficient',offerId:null,reason:'The company bakes bread for its own cafes. It shows no work that could use the offers.',buyerRole:'',needStatus:'inferred',openQuestion:'',relevantSignalUrls:[],evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]};
+ const {w,calls}=scanFitRuntime(()=>bakery);
+ const cell=await runScan(w);
+ assert.match(calls.prompts[0],/Assess every confirmed offer on its own/);assert.match(calls.prompts[0],/needs a score for each/);
+ assert.match(cell,/\b0\/100/);assert.match(cell,/bakes bread for its own cafes/);
+ assert.doesNotMatch(cell,/Awaiting score|currently source/);
+ assert.equal(calls.ai,1);
+ w.close();
+});
+test('an answer that cannot be read is asked once more before the scan gives up on a score',async()=>{
+ const {w,calls}=scanFitRuntime(n=>n===0?{companies:[{...scoredReply.companies[0],fit:null}]}:scoredReply);
+ assert.match(await runScan(w),/66\/100/);
+ assert.equal(calls.ai,2);
  w.close();
 });
 test('a second insufficient answer on the same evidence stands and is not asked a third time',async()=>{

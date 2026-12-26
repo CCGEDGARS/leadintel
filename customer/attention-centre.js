@@ -217,6 +217,10 @@
     const code=typeof detail.code==='string'&&/^[a-z][a-z0-9_]{0,63}$/.test(detail.code)?detail.code:'';
     reportError({message:label+status+(code?` ${code}`:''),code:kind==='limit'?'save_over_limit':'save_failed',requestPath:'/api/customer/state',workspaceId:root.LeadIntelServerBridge?.workspace?.id||'',transient:false});
   }
+  function reportBrowserStorage(state){
+    const message={full:'Workspace save failed: browser storage is full',near:'Browser storage is over 80% full for this workspace'}[state];
+    if(message)reportError({message,code:state==='full'?'save_browser_full':'browser_storage_near_limit',requestPath:'/customer/',workspaceId:root.LeadIntelServerBridge?.workspace?.id||'',transient:false});
+  }
   function prepareCrmRecovery(workspaceId){
     const bridge=root.LeadIntelServerBridge;
     // A successful CRM read proves recovery only for the already observed,
@@ -233,6 +237,7 @@
       lastProviderStatus.ai={...lastProviderStatus.ai,research_settings:event.detail.settings};
       root.dispatchEvent(new root.CustomEvent('leadintel:provider-status',{detail:lastProviderStatus}));
     });
+    root.addEventListener('leadintel:browser-storage',event=>reportBrowserStorage(event.detail?.state));
     root.addEventListener('leadintel:workspace-reset',()=>{runtimeErrors=[];clearProviderState();root.LeadIntelJourney?.refresh?.();render();});
     root.addEventListener('storage',schedule);root.addEventListener('error',event=>rememberError(event.error,event.message));root.addEventListener('unhandledrejection',event=>rememberError(event.reason));
     document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!createDrawer().hidden)close();});document.addEventListener('input',schedule);document.addEventListener('change',schedule);

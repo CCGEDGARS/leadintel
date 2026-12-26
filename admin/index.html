@@ -59,7 +59,7 @@
   <script defer src="../customer/confirmation-dialog.js"></script>
   <script defer src="admin.js?v=20261129-v1"></script>
   <script defer src="storage-plans.js?v=20261128-inline"></script>
-  <script defer src="errors.js?v=20261217-v1"></script>
+  <script defer src="errors.js?v=20261226-v1"></script>
 </head>
 <body>
   <div class="page-shell">
@@ -83,7 +83,8 @@
     <main class="content admin">
       <p id="admin-gate" class="admin-gate" role="status" aria-live="polite">Checking your access…</p>
       <div id="admin-app" class="admin" hidden>
-        <section class="admin-card" id="errors">
+        <!-- Internal: shown only on /admin/?errors (owner request, 26 Dec 2026). Recording and the report feed are unchanged. -->
+        <section class="admin-card" id="errors" hidden>
           <h2>Errors across all workspaces</h2>
           <p>Review recorded failures across workspaces. Successful save warnings and buyer reviews appear separately as notices.</p>
           <div id="owner-errors"></div>

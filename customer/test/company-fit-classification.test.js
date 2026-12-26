@@ -100,3 +100,25 @@ test('score order keeps previous scores visible without offering current-company
  assert.deepEqual(groups.ranked.map(r=>[r.candidate.company,r.scoreState,r.actionable]),[['Strong','current',true],['Previous','previous',false],['Relevant','current',true]]);
  assert.deepEqual(groups.unranked.map(r=>r.candidate.company),['Pending']);
 });
+
+test('a stated non-buyer keeps its low score without an offer or a buyer category',()=>{
+ for(const over of [{buyerRole:''},{buyerRole:'',offerId:null},{buyerRole:undefined,offerId:null}]){
+  const result=parse({fit:0,relationship:'unrelated',evidenceStatus:'sufficient',...over});
+  assert.equal(result.buyerFit?.fit,0,JSON.stringify(over));
+  assert.equal(result.buyerFit.relationship,'unrelated');
+  assert.equal(result.buyerFit.buyerRole,'Not a buyer');
+  assert.equal(result.buyerFit.purchase,over.offerId===null?'':'warehouse automation');
+  assert.equal(D.verifiedBuyerFit(JSON.parse(JSON.stringify(result)),profile)?.fit,0,'still valid after a reload');
+  const q=D.assessCompanyQualification({...result,researchedAt:now},profile,{},{},Date.now());
+  assert.equal(q.automaticEligible,false);
+ }
+ assert.match(parse({buyerRole:''}).buyerFitIssue,/buyer category was missing/);
+ assert.match(parse({offerId:null}).buyerFitIssue,/did not select a confirmed offer/);
+ assert.match(parse({relationship:'unrelated',buyerRole:'',evidence:[]}).buyerFitIssue,/did not cite/);
+});
+
+test('the reason names the offer, never the internal offer number',()=>{
+ const fit=parse({reason:'Its warehouses support the sorting component of offer-1 in daily work.',openQuestion:'Is Offer-1 or offer-7 sourced outside?'}).buyerFit;
+ assert.equal(fit.reason,'Its warehouses support the sorting component of "warehouse automation" in daily work.');
+ assert.equal(fit.openQuestion,'Is "warehouse automation" or the offer sourced outside?');
+});

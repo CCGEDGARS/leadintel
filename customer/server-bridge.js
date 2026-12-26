@@ -444,7 +444,7 @@
     // A large inline backup can fit now yet consume the headroom needed for
     // the next evidence checkpoint. Publish it durably before filling storage.
     if(root.indexedDB&&root.LeadIntelAccountCache?.publishRecoverySnapshot&&(root.TextEncoder?new root.TextEncoder().encode(encoded).byteLength:encoded.length*2)>64*1024){
-      await root.LeadIntelAccountCache.publishRecoverySnapshot(packed,{pointerKey:RECOVERY_KEY,expectedPointer,eligibleBaseline:root.LeadIntelWorkspacePersistence?.isAcknowledgedBaseline,encodePointer:key=>JSON.stringify({format:INDEXED_RECOVERY_FORMAT,workspace_id:workspaceId,key})});
+      await root.LeadIntelAccountCache.publishRecoverySnapshot(packed,{pointerKey:RECOVERY_KEY,expectedPointer,eligibleBaseline:root.LeadIntelWorkspacePersistence?.isAcknowledgedBaseline,deferMaintenance:true,encodePointer:key=>JSON.stringify({format:INDEXED_RECOVERY_FORMAT,workspace_id:workspaceId,key})});
       if(bridge.workspace?.id!==workspaceId)throw new Error('Workspace changed during recovery');
       renderConflictActions();return;
     }
@@ -452,7 +452,7 @@
     catch(cause){
       if(cause?.name!=='QuotaExceededError'||!root.LeadIntelAccountCache?.saveRecoverySnapshot)throw cause;
       if(root.LeadIntelAccountCache.publishRecoverySnapshot){
-        await root.LeadIntelAccountCache.publishRecoverySnapshot(packed,{pointerKey:RECOVERY_KEY,expectedPointer,eligibleBaseline:root.LeadIntelWorkspacePersistence?.isAcknowledgedBaseline,encodePointer:key=>JSON.stringify({format:INDEXED_RECOVERY_FORMAT,workspace_id:workspaceId,key})});
+        await root.LeadIntelAccountCache.publishRecoverySnapshot(packed,{pointerKey:RECOVERY_KEY,expectedPointer,eligibleBaseline:root.LeadIntelWorkspacePersistence?.isAcknowledgedBaseline,deferMaintenance:true,encodePointer:key=>JSON.stringify({format:INDEXED_RECOVERY_FORMAT,workspace_id:workspaceId,key})});
         if(bridge.workspace?.id!==workspaceId)throw new Error('Workspace changed during recovery');
         renderConflictActions();return;
       }

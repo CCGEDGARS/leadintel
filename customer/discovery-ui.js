@@ -3652,10 +3652,21 @@ function finderEmail(candidate,person){
   const domain=canonicalDomain(candidate.domain),found=person.waterfallEmail;
   return Boolean(found&&found.status==='found'&&found.domain===domain&&found.identityName===(person.publicName||person.name)&&found.identityRole===person.title&&typeof found.email==='string'&&found.email.endsWith('@'+domain));
 }
+// The company's own published address and number, for a person who has none of their own. Never a colleague's, never a special-purpose mailbox.
+function companyFallbackContact(candidate){
+  const inventory=candidate?.buyerDiscovery?.officialContactInventory,digits=value=>String(value||'').replace(/\D/g,'');
+  const official=row=>row?.sourceKind==='official'&&row.purpose==='company_contact'&&window.LeadIntelWebsiteScanning.safeUrl(row.url);
+  const emails=(inventory?.channels||[]).filter(row=>official(row)&&row.type!=='named_work_listing'&&row.emailDomain===canonicalDomain(candidate.domain));
+  const general=/^(?:mail|post|info|office|kontakt|contact|reception|hello)@/i,special=/^(?:jobs?|hr|career|karriere|gdpr|privacy|dpo|faktura|invoice|bogholderi|finance|press|presse|support|service|web|webmaster|no-?reply)[._@-]/i;
+  const people=[...(inventory?.contacts||[]),...(candidate?.people||[])],own=new Set(people.map(person=>digits(person.publicPhone)).filter(Boolean)),named=new Set(people.map(person=>String(person.publicEmail||'').toLowerCase()).filter(Boolean));
+  const email=emails.find(row=>general.test(row.value))||emails.find(row=>row.type==='company_channel'&&!special.test(row.value)&&!named.has(row.value.toLowerCase()));
+  const phones=(inventory?.routes||[]).filter(row=>row.kind==='phone'&&official(row)&&!own.has(digits(row.value)));
+  return {email:email||null,phone:phones.find(row=>digits(row.value).length>=10)||phones[0]||null};
+}
 function shortlistContactLines(candidate,person,{source,profile,email,published,emailSource,searching}={}){
   const link=(url,text)=>'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(text)+'</a>';
   const safe=url=>window.LeadIntelWebsiteScanning.safeUrl(url);
-  const lines=[];
+  const lines=[],company=searching?{}:companyFallbackContact(candidate);
   if(emailSource&&published)lines.push('<strong>E-mail:</strong> '+link(emailSource,published+' ↗')+' <small>published</small>');
   else if(email)lines.push('<strong>E-mail:</strong> '+esc(email)+' <small>verified</small>');
   else if(patternEmailFor(candidate,person)){
@@ -3669,10 +3680,12 @@ function shortlistContactLines(candidate,person,{source,profile,email,published,
   else{
     const possible=(Array.isArray(person.gmailMatches)?person.gmailMatches:[]).filter(row=>row?.email).slice(0,2);
     if(possible.length)lines.push('<strong>E-mail:</strong> '+possible.map(row=>safe(row.url)?link(safe(row.url),row.email+' ↗'):esc(row.email)).join(', ')+' <small>possible match, unconfirmed</small>');
+    else if(company.email)lines.push('<strong>Company e-mail:</strong> '+link(safe(company.email.url),company.email.value+' ↗')+' <small>no personal address published</small>');
     else if(!searching)lines.push('<strong>E-mail:</strong> <small>none published</small>');
   }
   const phoneUrl=safe(person.publicPhoneUrl);
   if(person.publicPhone&&phoneUrl)lines.push('<strong>Phone:</strong> '+link(phoneUrl,person.publicPhone+' ↗'));
+  else if(company.phone)lines.push('<strong>Company phone:</strong> '+link(safe(company.phone.url),company.phone.value+' ↗')+' <small>no direct line published</small>');
   else if(!searching)lines.push('<strong>Phone:</strong> <small>no direct line published</small>');
   if(profile)lines.push('<strong>LinkedIn:</strong> '+link(profile,'Profile ↗'));
   if(source)lines.push(link(source,'Source ↗'));
@@ -5718,9 +5731,12 @@ function openWebsiteBuyers(rows,host,isCurrent,{restoreOnly=false,clickedAt,scan
   }
   for(const row of rows){
     const domain=canonicalDomain(row.website),existing=discovery.selectedProspects.find(item=>canonicalDomain(item.domain)===domain);
-    if(existing){existing.crmId=row.crmId;if(row.name)existing.company=row.name;continue;}
+    // Local titles, the national register and the local search words all follow the company's country (26 Dec 2026: every
+    // scan used to start its buyer search without one, so the Danish register was never asked).
+    const market=LeadIntelDiscovery.websiteMarket(row.website,row.register);
+    if(existing){existing.crmId=row.crmId;if(row.name)existing.company=row.name;if(!restoreOnly&&!existing.market)existing.market=market;continue;}
     const saved=(discovery.candidates||[]).find(item=>canonicalDomain(item.domain)===domain&&(!item.crmId||item.crmId===row.crmId));
-    const candidate={...saved,company:row.name,domain,website:row.website,crmId:row.crmId,people:saved?.people||[],peopleStatus:saved?.peopleStatus||'idle',buyerSearchMode:saved?.qualified?'user_selected_qualified':'user_selected_target',qualified:saved?.qualified===true,evidence:saved?.evidence||[{url:row.sourceUrl,excerpt:row.quote,sourceRead:true}]};
+    const candidate={...saved,company:row.name,domain,website:row.website,crmId:row.crmId,market:saved?.market||market,people:saved?.people||[],peopleStatus:saved?.peopleStatus||'idle',buyerSearchMode:saved?.qualified?'user_selected_qualified':'user_selected_target',qualified:saved?.qualified===true,evidence:saved?.evidence||[{url:row.sourceUrl,excerpt:row.quote,sourceRead:true}]};
     candidate.buyerRoles ||= LeadIntelDiscovery.buyerRolesForTarget(mainState(),candidate);
     discovery.selectedProspects.push(candidate);
   }

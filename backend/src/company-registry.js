@@ -18,7 +18,9 @@ export function registryMarket(market){return MARKETS.get(String(market??'').tri
 const host=value=>String(value??'').trim().toLowerCase().replace(/^[a-z]+:\/\//,'').replace(/^www\./,'').split(/[/?#]/)[0];
 const emailHost=value=>{const text=String(value??'').trim().toLowerCase(),at=text.lastIndexOf('@');return at>=0?text.slice(at+1):'';};
 const withoutLegalForm=name=>String(name??'').split(/\s+/).filter(word=>word&&!DK_LEGAL_FORM.test(word)).join(' ');
-const comparable=name=>withoutLegalForm(name).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+// "T.C. Stål" and "TC Stål" are one name: dots between single initials join them.
+const joinInitials=name=>name.replace(/(?<![\p{L}\p{N}])(\p{L})\.(?=\p{L}\.)/gu,'$1');
+const comparable=name=>joinInitials(withoutLegalForm(name)).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const isActive=entity=>['NORMAL','AKTIV'].includes(String(entity.status??'').toUpperCase())&&!entity.enddate&&entity.bankrupt!==true;
 
 function printedNumbers(pages,domain){

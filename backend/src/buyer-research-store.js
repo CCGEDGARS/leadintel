@@ -81,7 +81,7 @@ export function normalizeBuyerInput(body,stored={}){
  const personIds=normalized.people.map(p=>String(p.id));
  return {candidate:normalized,profile,roles,personIds,scope:selected.length?'selected_buyers':'all_buyers'};
 }
-export async function buyerInputKey(input){return sha256(JSON.stringify([...(input.scoutCompanyListId?['scout',input.scoutCompanyListId]:[]),...(input.scoutFirst?['scout-first']:[]),...(input.websiteScanId?[input.websiteScanId]:[]),...(input.taskId?[input.taskId]:[]),...(input.freeDiscovery?['free-discovery']:[]),input.paidResearch,input.candidate.domain,input.candidate.company,input.profile,input.roles.slice().sort(),input.personIds.slice().sort(),input.candidate.people.map(p=>[p.id,p.publicName||p.name,p.title,p.organization]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))]));}
+export async function buyerInputKey(input){return sha256(JSON.stringify([...(input.scoutCompanyListId?['scout',input.scoutCompanyListId]:[]),...(input.scoutFirst?['scout-first']:[]),...(input.websiteScanId?[input.websiteScanId]:[]),...(input.taskId?[input.taskId]:[]),...(input.freeDiscovery?['free-discovery']:[]),...(input.withoutFirecrawl?['without-firecrawl']:[]),input.paidResearch,input.candidate.domain,input.candidate.company,input.profile,input.roles.slice().sort(),input.personIds.slice().sort(),input.candidate.people.map(p=>[p.id,p.publicName||p.name,p.title,p.organization]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))]));}
 export async function readBuyerJob(env,workspaceId,{id,domain,websiteScanId,legacyScan}={}){
  if(!id&&websiteScanId)return stmt(env,"SELECT * FROM buyer_research_jobs WHERE workspace_id=? AND domain=? AND json_extract(input_json,'$.websiteScanId')=?",workspaceId,D.canonicalDomain(domain),websiteScanId).first();
  if(!id&&legacyScan)return stmt(env,"SELECT * FROM buyer_research_jobs WHERE workspace_id=? AND domain=? AND json_extract(input_json,'$.websiteScanId') IS NULL ORDER BY rowid DESC LIMIT 1",workspaceId,D.canonicalDomain(domain)).first();
@@ -233,7 +233,9 @@ export async function publicBuyerJob(env,row,{recoverRetained=false}={}){
 // Only a separate resume command authorizes another execution window.
 function sameFullScope(previous,input){
  const roles=value=>JSON.stringify([...(value.roles||[])].sort());
- return previous.scoutCompanyListId===input.scoutCompanyListId&&Boolean(previous.scoutFirst)===Boolean(input.scoutFirst)&&!previous.taskId&&!previous.paidResearch&&previous.scope==='all_buyers'
+ // A run without Firecrawl is its own run: a comparison must never be answered with the other route's result
+ // (review of 26 December 2026).
+ return previous.scoutCompanyListId===input.scoutCompanyListId&&Boolean(previous.scoutFirst)===Boolean(input.scoutFirst)&&Boolean(previous.withoutFirecrawl)===Boolean(input.withoutFirecrawl)&&!previous.taskId&&!previous.paidResearch&&previous.scope==='all_buyers'
   &&previous.candidate?.company===input.candidate.company&&previous.workspaceContext===input.workspaceContext&&roles(previous)===roles(input);
 }
 const meteredCompanyResearch=input=>Boolean(input.fullResearch||input.meteredPublicResearchApproved);

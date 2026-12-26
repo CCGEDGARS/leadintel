@@ -32,6 +32,11 @@
   const SYNC_RECOVERY_KEY='leadintel_customer_v2_sync_recovery_v1';
   const WORKSPACE_SNAPSHOT_KEY='leadintel_customer_v2_workspace_saved_snapshot_v1';
   const referenceProofCache=new Map();
+  // What each immutable snapshot refers to, kept beside the snapshots, so that
+  // an inventory does not read and hash every stored copy again.
+  const ARCHIVE_PROOFS='leadintel_archive_proofs_v1',REFERENCE_WALKER=3,MAX_REFERENCE_NODES=5000000;
+  const FOREGROUND_READ_BYTES=16*1024*1024,SLICE_READ_BYTES=32*1024*1024,SLICE_PAUSE_MS=1000,MAX_MAINTENANCE_SLICES=500;
+  let snapshotProofs=null,snapshotProofsChanged=false,maintenanceContinues=false,stagnantSlices=0;
   const WORKSPACE_KEY='leadintel_customer_v2_workspace';
   const LEGACY_CLEANUP_KEY='leadintel_customer_v2_legacy_local_cleanup_20260901_v2';
   const storage=root.localStorage,session=root.sessionStorage;
@@ -103,15 +108,15 @@
   async function verifiedArchiveIndex(frame,allowCached=true){
     const index=frame?.index;
     if(frame?.format!==ARCHIVE_GZIP_FORMAT||!Number.isSafeInteger(frame.decodedBytes)||frame.decodedBytes<0||frame.decodedBytes>MAX_ARCHIVE_BYTES||Object.prototype.toString.call(frame.data)!=='[object ArrayBuffer]'||index&&byteLength(JSON.stringify(index))>256*1024)return null;
-    if(index?.version===3&&index.consumer==='leadintel-account-archive-v3-decoded-references-v3'&&typeof index.referencesComplete==='boolean'&&typeof index.codecContract==='string'&&/^[01]{4}$/.test(index.codecContract)&&(index.referencesComplete||index.codecContract===referenceCodecContract())&&Array.isArray(index.references)&&index.references.length<=1000&&index.references.every(key=>typeof key==='string'&&key.length<=2048&&key.startsWith(SNAPSHOT_PREFIX))&&(index.baseline===null||index.baseline&&typeof index.baseline.workspaceId==='string'&&Number.isSafeInteger(index.baseline.version)&&index.baseline.version>=0)&&frame.indexHash&&await archiveIndexHash(frame,index)===frame.indexHash)return index;
+    if(index?.version===3&&index.consumer==='leadintel-account-archive-v3-decoded-references-v3'&&typeof index.referencesComplete==='boolean'&&typeof index.codecContract==='string'&&/^[01]{4}$/.test(index.codecContract)&&(index.referencesComplete||index.codecContract===referenceCodecContract()&&index.walker===REFERENCE_WALKER)&&Array.isArray(index.references)&&index.references.length<=1000&&index.references.every(key=>typeof key==='string'&&key.length<=2048&&key.startsWith(SNAPSHOT_PREFIX))&&(index.baseline===null||index.baseline&&typeof index.baseline.workspaceId==='string'&&Number.isSafeInteger(index.baseline.version)&&index.baseline.version>=0)&&frame.indexHash&&await archiveIndexHash(frame,index)===frame.indexHash)return index;
     if(!allowCached)return null;
     const identity=await archiveIndexHash(frame,{storedIndex:index||null,storedIndexHash:frame.indexHash||null});
     const cached=identity?referenceProofCache.get(identity):null;return cached&&(cached.referencesComplete||cached.codecContract===referenceCodecContract())?cached:null;
   }
   async function attachArchiveIndex(frame,text,eligibleBaseline){
-    if(root.crypto?.subtle){const record=JSON.parse(text),references=new Set(),referencesComplete=pointerReferences(record,references),baseline=eligibleBaseline?.(record)===true&&typeof record.workspace_id==='string'&&record.workspace_id.length<=512&&Number.isSafeInteger(record.server_version)?{workspaceId:record.workspace_id,version:record.server_version}:null;
+    if(root.crypto?.subtle){const record=JSON.parse(text),references=new Set(),referencesComplete=withoutReferences(text)||pointerReferences(record,references),baseline=eligibleBaseline?.(record)===true&&typeof record.workspace_id==='string'&&record.workspace_id.length<=512&&Number.isSafeInteger(record.server_version)?{workspaceId:record.workspace_id,version:record.server_version}:null;
       const bounded=[...references].filter(key=>key.length<=2048).sort().slice(0,1000);
-      frame.index={version:3,consumer:'leadintel-account-archive-v3-decoded-references-v3',codecContract:referenceCodecContract(),referencesComplete:referencesComplete&&bounded.length===references.size,references:bounded,baseline};
+      frame.index={version:3,consumer:'leadintel-account-archive-v3-decoded-references-v3',walker:REFERENCE_WALKER,codecContract:referenceCodecContract(),referencesComplete:referencesComplete&&bounded.length===references.size,references:bounded,baseline};
       if(byteLength(JSON.stringify(frame.index))>256*1024){frame.index.references=[];frame.index.referencesComplete=false;}
       frame.indexHash=await archiveIndexHash(frame,frame.index);
     }
@@ -190,7 +195,9 @@
     if(!root.indexedDB){set(storage,archiveKey,encoded);if(get(storage,archiveKey)!==encoded)throw new Error('Could not preserve the previous workspace.');return record;}
     const started=ticket,legacy=[];
     for(let index=0;index<storage.length;index++){const key=storage.key(index);if(String(key).startsWith(ARCHIVE_PREFIX))legacy.push([key,get(storage,key)]);}
-    return compactArchivesLocked({eligibleBaseline:root.LeadIntelWorkspacePersistence?.isAcknowledgedBaseline}).then(async()=>{const copies=[];for(const [key,value] of legacy)copies.push([key,parse(value)===null?value:await encodeArchiveValue(value)]);return {current:await encodeArchiveValue(encoded),copies};}).then(compacted=>archiveTransaction('readwrite',store=>{assertCurrent(started);for(const [key,value] of compacted.copies)store.put(value,key);store.put(compacted.current,archiveKey);})).then(()=>{
+    const store=()=>Promise.resolve().then(async()=>{const copies=[];for(const [key,value] of legacy)copies.push([key,parse(value)===null?value:await encodeArchiveValue(value)]);return {current:await encodeArchiveValue(encoded),copies};}).then(compacted=>archiveTransaction('readwrite',store=>{assertCurrent(started);for(const [key,value] of compacted.copies)store.put(value,key);store.put(compacted.current,archiveKey);}));
+    // Signing in or out waits for the copy itself. Old copies are cleaned up first only when space ran out.
+    return store().catch(async cause=>{if(!(cause?.name==='QuotaExceededError'||cause?.category==='quota'))throw cause;await compactArchivesLocked();return store();}).then(()=>{
       assertCurrent(started);
       // Retire a local duplicate only after every archive was committed elsewhere.
       for(const [key,value] of legacy)if(get(storage,key)===value)remove(storage,key);
@@ -207,7 +214,9 @@
     if(!root.indexedDB)throw archiveError(null,'archive_write');
     const key=SNAPSHOT_PREFIX+encodeURIComponent(record.workspace_id||'local')+':'+(record.server_version??'local')+':'+(root.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));
     const encoded=await encodeArchiveValue(JSON.stringify(record),eligibleBaseline);assertCurrent(started);
-    await archiveTransaction('readwrite',store=>{store.put(encoded,key);store.put(JSON.stringify({format:'leadintel-archive-pending-v2',key,ownerTicket:started}),SNAPSHOT_PIN_PREFIX+key);});assertCurrent(started);return key;
+    await archiveTransaction('readwrite',store=>{store.put(encoded,key);store.put(JSON.stringify({format:'leadintel-archive-pending-v2',key,ownerTicket:started}),SNAPSHOT_PIN_PREFIX+key);});assertCurrent(started);
+    if(encoded?.index){await loadSnapshotProofs();rememberSnapshotProof(key,encoded,encoded.index,{indexed:true,baselineChecked:Boolean(eligibleBaseline)});}
+    return key;
   }
   async function readRecoverySnapshot(key){
     await archiveReady();
@@ -216,13 +225,18 @@
     const record=await storedArchive(key);assertCurrent(started);if(!record)throw archiveError(null,'archive_read');return record;
   }
   function archivePointerChanged(){return Object.assign(new Error('The saved recovery pointer changed. Existing drafts were kept; retry against the current saved version.'),{code:'archive_pointer_changed',phase:'archive_write'});}
-  function pointerReferences(value,refs,depth=0,budget={remaining:250000,decodedBytes:0}){
+  // Our own JSON never escapes printable ASCII, and packed forms keep strings
+  // literal unless they are compressed. A text with neither the snapshot-key
+  // namespace nor a packed form cannot point at a snapshot, at any size.
+  const PACKED_TEXT=/leadintel-[a-z0-9-]*(?:refs|lzw|gzip|compress|trace)|encoding|\\u00[2-7]/;
+  function withoutReferences(text){return !text.includes(SNAPSHOT_PREFIX)&&!PACKED_TEXT.test(text);}
+  function pointerReferences(value,refs,depth=0,budget={remaining:MAX_REFERENCE_NODES,decodedBytes:0}){
     if(--budget.remaining<0)return false;
     const localEncoded=typeof value==='string'&&value.startsWith('leadintel-local-section-lzw-v1:'),serialized=localEncoded||typeof value==='string'&&/^[\s]*[\[{]/.test(value);
     if(depth>30)return !serialized&&(!value||typeof value!=='object');
     if(typeof value==='string'){
       if(localEncoded){if(typeof root.LeadIntelStateBudget?.restoreLocalStorageValue!=='function')return false;try{const decoded=root.LeadIntelStateBudget.restoreLocalStorageValue(value);if(typeof decoded!=='string'||decoded===value)return false;budget.decodedBytes=(budget.decodedBytes||0)+byteLength(decoded);return budget.decodedBytes<=MAX_ARCHIVE_BYTES&&pointerReferences(decoded,refs,depth+1,budget);}catch{return false;}}
-      if(!serialized)return true;const decoded=parse(value);
+      if(!serialized||withoutReferences(value))return true;const decoded=parse(value);
       // Freeform source excerpts often start with Markdown '[' or '{'. A
       // non-JSON string cannot be an operational JSON pointer; keep a hold only
       // when it actually contains our literal snapshot-key namespace.
@@ -231,6 +245,8 @@
       return pointerReferences(decoded,refs,depth+1,budget);
     }
     if(!value||typeof value!=='object')return true;
+    // A recovery copy shares repeated parts: each is checked once.
+    if(budget.seen){if(budget.seen.has(value))return true;budget.seen.add(value);}
     // Packed records encode object keys in dictionaries. Walking their tagged
     // arrays cannot establish absence of an operational {format,key} pointer.
     const format=value.format,codec=root.LeadIntelStateBudget;let decode=null;
@@ -241,7 +257,7 @@
     const packed=typeof format==='string'&&format.startsWith('leadintel-')&&(/refs|lzw|gzip|compressed|trace/.test(format)||value.encoding!==undefined)||value.main?.format==='leadintel-workspace-bundle-refs-v1';
     if(packed){
       if(typeof decode!=='function')return false;
-      try{const decoded=decode();if(decoded===value)return false;budget.decodedBytes=(budget.decodedBytes||0)+byteLength(decoded);if(budget.decodedBytes>MAX_ARCHIVE_BYTES)return false;return pointerReferences(decoded,refs,depth+1,budget);}catch{return false;}
+      try{const decoded=decode();if(decoded===value)return false;const recovery=format==='leadintel-sync-recovery-refs-v1';if(recovery)budget.seen||=new WeakSet();budget.decodedBytes=(budget.decodedBytes||0)+byteLength(recovery?value:decoded);if(budget.decodedBytes>MAX_ARCHIVE_BYTES)return false;return pointerReferences(decoded,refs,depth+1,budget);}catch{return false;}
     }
     if(POINTER_FORMATS.has(value.format)&&typeof value.key==='string'&&value.key.startsWith(SNAPSHOT_PREFIX))refs.add(value.key);
     if(value.format==='leadintel-archive-pending-v2'&&typeof value.key==='string')refs.add(value.key);
@@ -262,31 +278,94 @@
     for(const id of rootReferenceProofs.keys())if(!seen.has(id))rootReferenceProofs.delete(id);
     return complete;
   }
-  async function archiveKeys(){const keys=[];await archiveTransaction('readonly',store=>{const request=store.openKeyCursor();request.onsuccess=()=>{const cursor=request.result;if(cursor){keys.push(cursor.key);cursor.continue();}};});return keys;}
-  async function archiveInventory(eligibleBaseline){
-    const keys=await archiveKeys(),roots=localReferenceState(),references=new Set(),baselines=[],rawKeys=[],pins=new Set();let totalBytes=0,logicalBytes=0,scanned=0,rawCount=0,compressedCount=0,unknownCount=0,referencesComplete=true;
+  async function archiveKeys(){const keys=[];await archiveTransaction('readonly',store=>{const request=store.openKeyCursor();request.onsuccess=()=>{const cursor=request.result;if(cursor){if(cursor.key!==ARCHIVE_PROOFS)keys.push(cursor.key);cursor.continue();}};});return keys;}
+  function validSnapshotProof(row){return Boolean(row&&typeof row==='object'&&typeof row.complete==='boolean'&&/^[01]{4}$/.test(row.contract)&&Number.isSafeInteger(row.walker)&&(row.complete||row.walker===REFERENCE_WALKER)&&Number.isSafeInteger(row.size)&&row.size>=0&&Array.isArray(row.references)&&row.references.length<=1000&&row.references.every(key=>typeof key==='string'&&key.startsWith(SNAPSHOT_PREFIX))&&(row.baseline===null||row.baseline&&typeof row.baseline.workspaceId==='string'&&Number.isSafeInteger(row.baseline.version)));}
+  async function loadSnapshotProofs(){
+    if(snapshotProofs)return snapshotProofs;
+    const loaded=new Map();
+    try{const saved=await decodeArchiveValue(await rawArchiveValue(ARCHIVE_PROOFS));if(saved?.format==='leadintel-archive-proofs-v1')for(const [key,row] of saved.rows)if(String(key).startsWith(SNAPSHOT_PREFIX)&&validSnapshotProof(row))loaded.set(key,row);}catch{}
+    return snapshotProofs||=loaded;
+  }
+  // Snapshot keys are random and their content is never replaced by other
+  // content, so a proof stays true for as long as its key exists. The record
+  // that is about to be deleted is still read and compared in full.
+  function snapshotProof(key,eligibleBaseline){const row=snapshotProofs?.get(key);return row&&(row.complete||row.contract===referenceCodecContract())&&(row.baselineChecked||!eligibleBaseline)?row:null;}
+  function rememberSnapshotProof(key,frame,index,{indexed,baselineChecked}){
+    if(!snapshotProofs||!String(key).startsWith(SNAPSHOT_PREFIX)||frame?.format!==ARCHIVE_GZIP_FORMAT)return;
+    const owner=snapshotProofs.get(key)?.owner;
+    snapshotProofs.set(key,{walker:REFERENCE_WALKER,contract:index.codecContract,complete:index.referencesComplete,references:index.references,baseline:index.baseline,baselineChecked,indexed,size:byteLength(frame),...(owner===undefined?{}:{owner})});snapshotProofsChanged=true;
+  }
+  async function saveSnapshotProofs(keys){
+    if(!snapshotProofsChanged)return;
+    const present=new Set(keys);for(const key of snapshotProofs.keys())if(!present.has(key))snapshotProofs.delete(key);
+    // Losing this write costs a later re-read, never a snapshot.
+    try{await archiveTransaction('readwrite',store=>store.put(JSON.stringify({format:'leadintel-archive-proofs-v1',rows:[...snapshotProofs]}),ARCHIVE_PROOFS));snapshotProofsChanged=false;}catch(cause){if(cause?.code==='account_context_changed')throw cause;}
+  }
+  async function archiveInventory(eligibleBaseline,{readBytes=MAX_ARCHIVE_INDEX_BYTES,decodeBytes=MAX_ARCHIVE_BYTES}={}){
+    await loadSnapshotProofs();
+    const keys=await archiveKeys(),roots=localReferenceState(),references=new Set(),baselines=[],rawKeys=[],pins=new Set();let totalBytes=0,read=0,readRecords=0,logicalBytes=0,scanned=0,rawCount=0,compressedCount=0,unknownCount=0,referencesComplete=true;
     if(!scanRootReferences(roots,references))referencesComplete=false;
+    const addIndex=(key,index)=>{for(const reference of index.references)references.add(reference);if(!(index.referencesComplete??index.complete))referencesComplete=false;if(String(key).startsWith(SNAPSHOT_PREFIX)&&eligibleBaseline&&index.baseline)baselines.push({key,workspaceId:index.baseline.workspaceId,version:index.baseline.version});};
     // Enumerate account roots even when a large legacy snapshot set exceeds the
     // bounded scan. A partial inventory may compress, but can never collect.
-    const ordered=[...keys.filter(key=>String(key).startsWith(ARCHIVE_PREFIX)||String(key).startsWith(SNAPSHOT_PIN_PREFIX)),...keys.filter(key=>!String(key).startsWith(ARCHIVE_PREFIX)&&!String(key).startsWith(SNAPSHOT_PIN_PREFIX))];
-    for(const key of ordered){
-      if(scanned>=500)break;
+    const first=key=>String(key).startsWith(ARCHIVE_PREFIX)||String(key).startsWith(SNAPSHOT_PIN_PREFIX);
+    for(const key of [...keys.filter(first),...keys.filter(key=>!first(key))]){
+      const proof=snapshotProof(key,eligibleBaseline);
+      if(proof){scanned++;totalBytes+=proof.size;compressedCount++;addIndex(key,proof);continue;}
+      if(readRecords>=500)break;
       const raw=await rawArchiveValue(key);if(raw===undefined){scanned++;continue;}
-      const size=byteLength(raw);if(totalBytes+size>MAX_ARCHIVE_INDEX_BYTES){referencesComplete=false;break;}
+      // One record always fits, so every pass moves forward and its proof is kept.
+      const size=byteLength(raw);if(readRecords&&read+size>readBytes){referencesComplete=false;break;}
       const index=await verifiedArchiveIndex(raw),logical=index?0:raw?.format===ARCHIVE_GZIP_FORMAT?Math.max(size,Number(raw.decodedBytes)||0):size;
-      if(logicalBytes+logical>MAX_ARCHIVE_BYTES){referencesComplete=false;break;}
-      scanned++;totalBytes+=size;logicalBytes+=logical;
+      if(logicalBytes+logical>(logicalBytes?decodeBytes:MAX_ARCHIVE_BYTES)){referencesComplete=false;break;}
+      scanned++;readRecords++;read+=size;totalBytes+=size;logicalBytes+=logical;
       if(typeof raw==='string'){rawCount++;if(rawKeys.length<20&&!String(key).startsWith(SNAPSHOT_PIN_PREFIX)&&byteLength(raw)>=65536)rawKeys.push(key);}else if(raw?.format===ARCHIVE_GZIP_FORMAT)compressedCount++;else unknownCount++;
-      if(index){for(const reference of index.references)references.add(reference);if(!index.referencesComplete)referencesComplete=false;if(String(key).startsWith(SNAPSHOT_PREFIX)&&eligibleBaseline&&index.baseline)baselines.push({key,workspaceId:index.baseline.workspaceId,version:index.baseline.version});continue;}
-      let record;try{record=await decodeArchiveValue(raw);}catch{unknownCount++;referencesComplete=false;continue;}
-      if(raw?.format===ARCHIVE_GZIP_FORMAT&&root.crypto?.subtle){const proof=await attachArchiveIndex({...raw},JSON.stringify(record),eligibleBaseline),identity=await archiveIndexHash(raw,{storedIndex:raw.index||null,storedIndexHash:raw.indexHash||null});if(identity){if(referenceProofCache.size>=500)referenceProofCache.delete(referenceProofCache.keys().next().value);referenceProofCache.set(identity,proof.index);}}
+      if(index){rememberSnapshotProof(key,raw,index,{indexed:Boolean(raw.index),baselineChecked:true});addIndex(key,index);continue;}
+      let record;
+      if(raw?.format===ARCHIVE_GZIP_FORMAT&&root.crypto?.subtle){
+        let proven;try{proven=(await attachArchiveIndex({...raw},await decodeArchiveValue(raw,true),eligibleBaseline)).index;}catch{unknownCount++;referencesComplete=false;continue;}
+        const identity=await archiveIndexHash(raw,{storedIndex:raw.index||null,storedIndexHash:raw.indexHash||null});if(identity){if(referenceProofCache.size>=500)referenceProofCache.delete(referenceProofCache.keys().next().value);referenceProofCache.set(identity,proven);}
+        const indexed=Boolean(raw.index?.version===3&&raw.indexHash&&await archiveIndexHash(raw,raw.index)===raw.indexHash);
+        rememberSnapshotProof(key,raw,proven,{indexed,baselineChecked:Boolean(eligibleBaseline)});addIndex(key,proven);continue;
+      }
+      try{record=await decodeArchiveValue(raw);}catch{unknownCount++;referencesComplete=false;continue;}
       // Unknown records are retained, and their embedded pointers (including
       // conflict originals) protect referenced snapshots transitively as well.
       if(!pointerReferences(record,references))referencesComplete=false;
       if(String(key).startsWith(SNAPSHOT_PIN_PREFIX)&&record?.format==='leadintel-archive-pending-v2'){pins.add(record.key);references.add(record.key);}
       if(String(key).startsWith(SNAPSHOT_PREFIX)&&eligibleBaseline?.(record)===true&&typeof record.workspace_id==='string'&&Number.isSafeInteger(record.server_version))baselines.push({key,workspaceId:record.workspace_id,version:record.server_version});
     }
+    await saveSnapshotProofs(keys);
     return {keys,roots,references,baselines,rawKeys,pins,totalBytes,logicalBytes,scanned,rawCount,compressedCount,unknownCount,referencesComplete,scanComplete:scanned===keys.length,complete:referencesComplete&&scanned===keys.length};
+  }
+  function sameReferenceRoots(rows){const now=localReferenceState();return rows.length===now.length&&rows.every((row,index)=>row.every((value,part)=>value===now[index][part]));}
+  // A synced snapshot is written once per save and replaced by the next one.
+  // When a replacement could not be cleaned up in time it stays behind. It may
+  // go under the same rule as at publication: same workspace, not newer than
+  // the current owner, and nothing refers to it or holds it as pending.
+  async function snapshotOwner(key,raw){
+    const row=snapshotProofs?.get(key);if(row&&row.owner!==undefined)return row.owner;
+    let known=null;try{known=knownWorkspaceSnapshot(await decodeArchiveValue(raw===undefined?await rawArchiveValue(key):raw));}catch{}
+    const owner=known?{workspaceId:known.workspaceId,version:known.version,savedAt:known.savedAt}:null;
+    if(row){row.owner=owner;snapshotProofsChanged=true;}return owner;
+  }
+  async function collectSupersededSnapshots(inventory,limit){
+    const result={checked:0,removed:0,bytes:0},pointerRaw=get(storage,WORKSPACE_SNAPSHOT_KEY),pointer=parse(pointerRaw);
+    if(!root.navigator?.locks?.request||!inventory.complete||pointer?.format!=='leadintel-indexed-workspace-snapshot-v1'||!context.workspaceId||pointer.workspace_id!==context.workspaceId||inventory.pins.has(pointer.key)||!inventory.keys.includes(pointer.key)||!sameReferenceRoots(inventory.roots))return result;
+    const authority=await snapshotOwner(pointer.key);if(!authority||authority.workspaceId!==context.workspaceId)return result;
+    const superseded=owner=>owner&&owner.workspaceId===authority.workspaceId&&owner.version<=authority.version&&owner.savedAt<=authority.savedAt;
+    for(const key of inventory.keys){
+      if(result.checked>=limit)break;
+      const known=snapshotProofs?.get(key)?.owner;
+      if(!String(key).startsWith(SNAPSHOT_PREFIX)||key===pointer.key||inventory.references.has(key)||inventory.pins.has(key)||known!==undefined&&!superseded(known))continue;
+      const raw=await rawArchiveValue(key);if(raw===undefined)continue;
+      result.checked++;if(!superseded(await snapshotOwner(key,raw)))continue;
+      let removed=false;
+      await archiveTransaction('readwrite',(store,fail)=>{const request=store.get(key);request.onsuccess=()=>{if(sameArchiveValue(request.result,raw)&&get(storage,WORKSPACE_SNAPSHOT_KEY)===pointerRaw&&sameReferenceRoots(inventory.roots)){try{store.delete(key);removed=true;}catch(cause){fail(cause);}}};});
+      if(!removed)break;
+      result.removed++;result.bytes+=byteLength(raw);
+    }
+    return result;
   }
   function localStorageDiagnostics(){
     // Native localStorage accounts for stored strings, not decoded section JSON.
@@ -312,32 +391,40 @@
     root.document?.documentElement?.setAttribute('data-archive-storage-diagnostics',JSON.stringify(detail));
     if(root.CustomEvent)root.dispatchEvent?.(new root.CustomEvent('leadintel:archive-storage-diagnostics',{detail}));return detail;
   }
-  async function compactArchivesLocked({eligibleBaseline=root.LeadIntelWorkspacePersistence?.isAcknowledgedBaseline}={}){
+  async function compactArchivesLocked({eligibleBaseline=root.LeadIntelWorkspacePersistence?.isAcknowledgedBaseline,slice=false}={}){
+    // Background work runs in slices: other tabs and saves get the lock between them.
+    // The full comparison of a copy with its server version freezes the page for
+    // about 0.3 s each. Slices use the publication rule instead and leave it out.
+    const compared=slice?null:eligibleBaseline,provenBefore=(await loadSnapshotProofs()).size,bounds=slice?{readBytes:SLICE_READ_BYTES,decodeBytes:SLICE_READ_BYTES}:{};
     if(!compressionCursorLoaded){const state=parse(await rawArchiveValue(ARCHIVE_MAINTENANCE));if(Number.isSafeInteger(state?.compressionCursor)&&state.compressionCursor>=0)compressionCursor=state.compressionCursor;if(Number.isSafeInteger(state?.recoveryCursor)&&state.recoveryCursor>=0)recoveryCursor=state.recoveryCursor;compressionCursorLoaded=true;}
-    let inventory=await archiveInventory(eligibleBaseline),compressed=0,reindexed=0,reindexFailures=0,reclaimed=0,recoveryRetired=0,savedBytes=0,compressionBytes=0,compressionQuotaFailures=0,attempted=0;
+    let inventory=await archiveInventory(compared,bounds),compressed=0,reindexed=0,reindexFailures=0,reclaimed=0,recoveryRetired=0,savedBytes=0,compressionBytes=0,compressionQuotaFailures=0,attempted=0,visitedBytes=0;
     const baselineInventoryReady=inventory.complete;let recoveryVisited=0;
     // Same-key replacement never discards a unique record. Compression and its
     // round-trip verification happen outside the short compare-and-put txn.
     const compressionKeys=inventory.keys.filter(key=>!String(key).startsWith(SNAPSHOT_PIN_PREFIX)&&key!==ARCHIVE_MAINTENANCE);
-    for(let visited=0;visited<Math.min(compressionKeys.length,100)&&attempted<20;visited++){
+    for(let visited=0;visited<Math.min(compressionKeys.length,100)&&attempted<20&&(!slice||visitedBytes<SLICE_READ_BYTES);visited++){
       const key=compressionKeys[compressionCursor++%compressionKeys.length];
-      const previous=await rawArchiveValue(key),rawText=typeof previous==='string',needsIndex=previous?.format===ARCHIVE_GZIP_FORMAT&&root.crypto?.subtle&&!await verifiedArchiveIndex(previous,false);
+      if(snapshotProof(key,compared)?.indexed)continue;
+      const previous=await rawArchiveValue(key);visitedBytes+=previous===undefined?0:byteLength(previous);
+      // A packed snapshot gets its proof from the inventory; most of these go away.
+      if(slice&&typeof previous!=='string'&&String(key).startsWith(SNAPSHOT_PREFIX))continue;
+      const rawText=typeof previous==='string',needsIndex=previous?.format===ARCHIVE_GZIP_FORMAT&&root.crypto?.subtle&&!await verifiedArchiveIndex(previous,false);
       if(rawText?(byteLength(previous)<65536||parse(previous)===null):!needsIndex)continue;
       attempted++;
       const workBytes=rawText?byteLength(previous):Number(previous.decodedBytes);if(!Number.isSafeInteger(workBytes)||workBytes<0||workBytes>MAX_ARCHIVE_BYTES)continue;
-      compressionBytes+=workBytes;if(compressionBytes>MAX_ARCHIVE_BYTES)break;
+      if(slice&&compressionBytes&&compressionBytes+workBytes>SLICE_READ_BYTES)break;compressionBytes+=workBytes;if(compressionBytes>MAX_ARCHIVE_BYTES)break;
       let encoded;try{encoded=rawText?await encodeArchiveValue(previous,eligibleBaseline):await attachArchiveIndex({...previous},await decodeArchiveValue(previous,true),eligibleBaseline);}catch(cause){if(!rawText){reindexFailures++;continue;}throw cause;}if(typeof encoded==='string')continue;
       let changed=false;
       try{await archiveTransaction('readwrite',(store,fail)=>{const request=store.get(key);request.onsuccess=()=>{if(sameArchiveValue(request.result,previous)){try{store.put(encoded,key);changed=true;}catch(cause){fail(cause);}}};});}catch(cause){if(cause?.name==='QuotaExceededError'||cause?.category==='quota'){compressionQuotaFailures++;continue;}throw cause;}
-      if(changed){if(rawText)compressed++;else reindexed++;savedBytes+=Math.max(0,byteLength(previous)-byteLength(encoded));}
+      if(changed){if(encoded.index)rememberSnapshotProof(key,encoded,encoded.index,{indexed:true,baselineChecked:Boolean(eligibleBaseline)});if(rawText)compressed++;else reindexed++;savedBytes+=Math.max(0,byteLength(previous)-byteLength(encoded));}
     }
     // Failed large proof rewrites must not permanently block migration. A RAM
     // proof is reused only after hashing the exact immutable frame again. Up to
     // four further bounded scans can finish legacy references without a write.
-    for(let pass=0;pass<4&&!inventory.complete;pass++){const previousScanned=inventory.scanned,proofs=referenceProofCache.size;inventory=await archiveInventory(eligibleBaseline);if(!inventory.complete&&inventory.scanned<=previousScanned&&referenceProofCache.size<=proofs)break;}
+    for(let pass=0;pass<4&&!slice&&!inventory.complete;pass++){const previousScanned=inventory.scanned,proofs=referenceProofCache.size;inventory=await archiveInventory(eligibleBaseline);if(!inventory.complete&&inventory.scanned<=previousScanned&&referenceProofCache.size<=proofs)break;}
     // Without an origin-wide lock, or with incomplete roots, collection is
     // deliberately disabled. Compression remains a lossless CAS operation.
-    if(root.navigator?.locks?.request&&baselineInventoryReady&&inventory.complete&&eligibleBaseline&&JSON.stringify(inventory.roots)===JSON.stringify(localReferenceState())){
+    if(root.navigator?.locks?.request&&baselineInventoryReady&&inventory.complete&&compared&&JSON.stringify(inventory.roots)===JSON.stringify(localReferenceState())){
       let gcDecodedBytes=0;const newer=[];for(const row of inventory.baselines.filter(row=>inventory.references.has(row.key)&&!inventory.pins.has(row.key))){const raw=await rawArchiveValue(row.key),size=raw?.format===ARCHIVE_GZIP_FORMAT?raw.decodedBytes:byteLength(raw);if(gcDecodedBytes+size>MAX_ARCHIVE_BYTES)break;gcDecodedBytes+=size;const record=await decodeArchiveValue(raw);if(eligibleBaseline(record)===true&&record.workspace_id===row.workspaceId&&record.server_version===row.version)newer.push(row);}
       const candidates=inventory.baselines.filter(row=>!inventory.references.has(row.key)&&!inventory.pins.has(row.key)&&newer.some(next=>next.workspaceId===row.workspaceId&&next.version>row.version)).slice(0,20);
       for(const candidate of candidates){
@@ -348,15 +435,17 @@
         if(removed){reclaimed++;savedBytes+=byteLength(raw);}
       }
     }
+    const superseded=await collectSupersededSnapshots(inventory,slice?1:20);reclaimed+=superseded.removed;savedBytes+=superseded.bytes;
     // Sync recovery is one original + one latest local/server pair. Its inline
     // owner overwrites the same key; UUID overflow must not invent a history of
     // every superseded latest pair. All other schemas and lineages stay intact.
-    if(root.navigator?.locks?.request&&inventory.complete&&JSON.stringify(inventory.roots)===JSON.stringify(localReferenceState())){
+    // Opening a recovery copy is heavy: slices leave it until old snapshots are gone.
+    if(root.navigator?.locks?.request&&inventory.complete&&!(slice&&superseded.removed)&&JSON.stringify(inventory.roots)===JSON.stringify(localReferenceState())){
       const pointerRaw=get(storage,SYNC_RECOVERY_KEY),pointer=parse(pointerRaw);
       if(pointer?.format==='leadintel-indexed-sync-recovery-v1'&&pointer.workspace_id===context.workspaceId&&typeof pointer.key==='string'&&pointer.key.startsWith(SNAPSHOT_PREFIX)&&!inventory.pins.has(pointer.key)){
         const authorityRaw=await rawArchiveValue(pointer.key);let authority;try{authority=knownSyncRecovery(await decodeArchiveValue(authorityRaw));}catch{}
         if(authority&&pointer.workspace_id===authority.workspaceId){
-          let decodedBytes=byteLength(authority.record);const candidates=inventory.keys.filter(key=>String(key).startsWith(SNAPSHOT_PREFIX)&&key!==pointer.key&&!inventory.references.has(key)&&!inventory.pins.has(key));
+          let decodedBytes=byteLength(authority.record);const candidates=inventory.keys.filter(key=>String(key).startsWith(SNAPSHOT_PREFIX)&&key!==pointer.key&&!inventory.references.has(key)&&!inventory.pins.has(key)&&!snapshotProofs?.get(key)?.owner);
           for(let visited=0;visited<Math.min(20,candidates.length);visited++){
             if(decodedBytes>=MAX_ARCHIVE_BYTES)break;
             const key=candidates[recoveryCursor++%candidates.length];recoveryVisited++;
@@ -373,7 +462,12 @@
       }
     }
     let cursorPersisted=false;if(compressed||reindexed||reclaimed||recoveryRetired||recoveryVisited){try{await archiveTransaction('readwrite',store=>store.put(JSON.stringify({format:'leadintel-archive-maintenance-v2',compressionCursor,recoveryCursor}),ARCHIVE_MAINTENANCE));cursorPersisted=true;}catch{}}
-    return publishArchiveDiagnostics(await archiveInventory(eligibleBaseline),{compressionAttemptedRecordsThisPass:attempted,compressedRecordsThisPass:compressed,reindexedRecordsThisPass:reindexed,reindexFailures,reclaimedRecordsThisPass:reclaimed,recoveryCandidatesVisited:recoveryVisited,retiredRecoveryEnvelopesThisPass:recoveryRetired,savedBytesThisPass:savedBytes,compressionQuotaFailures,cursorPersisted});
+    const final=slice&&!inventory.scanComplete?inventory:await archiveInventory(compared,bounds);
+    // Continue while a slice still achieves something. A store that cannot be
+    // read to the end must not be re-read over and over after every save.
+    const moved=Boolean(compressed||reindexed||reclaimed||recoveryRetired||superseded.checked||(snapshotProofs?.size||0)>provenBefore);
+    stagnantSlices=moved?0:stagnantSlices+1;maintenanceContinues=moved||!inventory.scanComplete&&stagnantSlices<5;
+    return publishArchiveDiagnostics(final,{compressionAttemptedRecordsThisPass:attempted,compressedRecordsThisPass:compressed,reindexedRecordsThisPass:reindexed,reindexFailures,reclaimedRecordsThisPass:reclaimed,recoveryCandidatesVisited:recoveryVisited,retiredRecoveryEnvelopesThisPass:recoveryRetired,savedBytesThisPass:savedBytes,compressionQuotaFailures,cursorPersisted});
   }
   async function compactRecoveryStorage(options={}){await archiveReady();return archiveLock(()=>compactArchivesLocked(options));}
   async function getRecoveryStorageDiagnostics({eligibleBaseline=root.LeadIntelWorkspacePersistence?.isAcknowledgedBaseline}={}){await archiveReady();return archiveLock(async()=>publishArchiveDiagnostics(await archiveInventory(eligibleBaseline)));}
@@ -390,7 +484,8 @@
     else if(previousPointer?.format==='leadintel-indexed-workspace-snapshot-v1'&&typeof previousPointer.key==='string'&&previousPointer.key.startsWith(SNAPSHOT_PREFIX)&&previousPointer.key!==key){
       const authorityRaw=await rawArchiveValue(key),previous=knownWorkspaceSnapshot(await decodeArchiveValue(previousRaw)),next=knownWorkspaceSnapshot(await decodeArchiveValue(authorityRaw));
       if(previous&&next&&previous.workspaceId===context.workspaceId&&next.workspaceId===previous.workspaceId&&previousPointer.workspace_id===previous.workspaceId&&next.version>=previous.version&&next.savedAt>=previous.savedAt){
-        const inventory=await archiveInventory(root.LeadIntelWorkspacePersistence?.isAcknowledgedBaseline);
+        // A save never reads a large unproven history; maintenance collects what is left.
+        const inventory=await archiveInventory(null,deferDiagnostics?{readBytes:FOREGROUND_READ_BYTES,decodeBytes:FOREGROUND_READ_BYTES}:{});
         if(!inventory.complete)reason='incomplete_refs';
         else if(inventory.references.has(previousPointer.key)||inventory.pins.has(previousPointer.key)||inventory.pins.has(key))reason='referenced';
         else{reason='changed';await archiveTransaction('readwrite',(store,fail)=>{const authority=store.get(key);authority.onsuccess=()=>{if(!sameArchiveValue(authority.result,authorityRaw))return;const old=store.get(previousPointer.key);old.onsuccess=()=>{if(sameArchiveValue(old.result,previousRaw)&&get(storage,WORKSPACE_SNAPSHOT_KEY)===publishedPointer&&JSON.stringify(inventory.roots)===JSON.stringify(localReferenceState())){try{store.delete(previousPointer.key);retired=1;reason='retired';}catch(cause){fail(cause);}}};};});}
@@ -398,20 +493,24 @@
     }
     if(!deferDiagnostics)await publishArchiveDiagnostics(await archiveInventory(root.LeadIntelWorkspacePersistence?.isAcknowledgedBaseline),{retiredOwnedSnapshotsThisPublication:retired,ownedSnapshotRetirement:reason});
   }
-  function scheduleRecoveryMaintenance(encoded,eligibleBaseline){
+  function scheduleRecoveryMaintenance(encoded,eligibleBaseline,pointerKey=WORKSPACE_SNAPSHOT_KEY,delay=10000,slices=0){
     const expectedTicket=ticket;
     if(recoveryMaintenanceTimer!==null)root.clearTimeout?.(recoveryMaintenanceTimer);
     recoveryMaintenanceTimer=root.setTimeout?.(()=>{
       recoveryMaintenanceTimer=null;
-      if(!current()||ticket!==expectedTicket||get(storage,WORKSPACE_SNAPSHOT_KEY)!==encoded)return;
+      const unchanged=()=>current()&&ticket===expectedTicket&&get(storage,pointerKey)===encoded;
+      if(!unchanged())return;
       void archiveLock(async()=>{
         assertCurrent(expectedTicket);
-        if(get(storage,WORKSPACE_SNAPSHOT_KEY)!==encoded)return;
-        await compactArchivesLocked({eligibleBaseline});assertCurrent(expectedTicket);
+        if(!unchanged())return false;
+        await compactArchivesLocked({eligibleBaseline,slice:true});assertCurrent(expectedTicket);return maintenanceContinues;
+      }).then(more=>{
+        // A newer save has scheduled its own maintenance already.
+        if(more&&slices<MAX_MAINTENANCE_SLICES&&recoveryMaintenanceTimer===null&&unchanged())scheduleRecoveryMaintenance(encoded,eligibleBaseline,pointerKey,SLICE_PAUSE_MS,slices+1);
       }).catch(()=>{
         if(current()&&ticket===expectedTicket)root.document?.documentElement?.setAttribute('data-archive-maintenance','deferred');
       });
-    },10000);
+    },delay);
     recoveryMaintenanceTimer?.unref?.();
   }
   async function publishRecoverySnapshot(record,{pointerKey,encodePointer,expectedPointer,eligibleBaseline,deferMaintenance=false}={}){
@@ -423,8 +522,8 @@
       // Foreground saves still await the durable record, pointer CAS and pin release.
       // Historical archive maintenance is optional work; run it after publication
       // unless a real quota failure requires reclaiming space before retrying.
-      const foreground=deferMaintenance===true&&pointerKey===WORKSPACE_SNAPSHOT_KEY;
-      if(!foreground||(await archiveInventory(eligibleBaseline)).complete!==true)await compactArchivesLocked({eligibleBaseline});assertCurrent(started);if(get(storage,pointerKey)!==previous)throw archivePointerChanged();
+      const foreground=deferMaintenance===true;
+      if(!foreground)await compactArchivesLocked({eligibleBaseline});assertCurrent(started);if(get(storage,pointerKey)!==previous)throw archivePointerChanged();
       let previousRaw=pointerKey===WORKSPACE_SNAPSHOT_KEY&&pointer?.format==='leadintel-indexed-workspace-snapshot-v1'?await rawArchiveValue(pointer.key):undefined;
       if(previousRaw!==undefined)assertWorkspaceSnapshotOrder(knownWorkspaceSnapshot(await decodeArchiveValue(previousRaw)),knownWorkspaceSnapshot(record));
       let key;
@@ -455,7 +554,7 @@
           if(root.CustomEvent)root.dispatchEvent?.(new root.CustomEvent('leadintel:archive-storage-diagnostics',{detail}));
         }
       }}
-      if(foreground)scheduleRecoveryMaintenance(encoded,eligibleBaseline);
+      if(foreground)scheduleRecoveryMaintenance(encoded,eligibleBaseline,pointerKey);
       return key;
     });
   }

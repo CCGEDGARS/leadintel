@@ -393,7 +393,7 @@
     // A small picture without text in front of a phone or an address on the same line (an icon) belongs to that line.
     const plainLine=line=>line.replace(/^(?:!\[\]\([^()\s@]*\)\s*)+(?=\S)/,'').replace(/^(?:[-+*•>]|\d{1,2}[.)])\s+/,'').replace(/[*_]/g,'').replace(/\\(?=[+()\d.-])/g,'').replace(/\s+/g,' ').trim();
     const lines=open.slice(at+name.length,at+name.length+1500).replace(/^\*{1,2}/,'').trimStart().split('\n').map(plainLine).filter(Boolean);
-    const label='(?:direkte|dir|tlf|telefon|tel|mobil|mob|phone|e-?mail|mail|e-post|nr|nummer|[tme](?=\\s*[:.]))',number='[+\\d][\\d\\s().-]{5,}';
+    const label='(?:direkte|direct|dir|tlf|telefon|telephone|tel|mobile?|mob|cell|phone|e-?mail|mail|e-post|nr|nummer|[tme](?=\\s*[:.]))',number='[+\\d][\\d\\s().-]{5,}';
     const part='(?:'+label+'[\\s.:]*){0,3}(?:'+number+')?',contact=new RegExp('^'+part+'(?:(?:\\s*[/|·]\\s*|\\s+)'+part+'){0,2}$','i');
     // The title line anchors the card's shape. It is the person's saved title, or — measured on 1 Dec 2026: the saved
     // title often differs from the page's, by language or by source — any role label, when the page has one card for the
@@ -545,7 +545,7 @@
     // So is a title whose last word is a department ("Teknisk Salg", "Strategisk Indkøb"): a whole word, never the
     // beginning of a surname.
     const departmentTitle=text=>/(?:^|\s)(?:salg|indkøb|produktion|kvalitet|økonomi|regnskab|bogholderi|logistik|lager|administration|marketing|service|support|udvikling|konstruktion|montage|sales|purchasing|procurement|production|quality|finance|accounting|logistics|operations|engineering|development|management)$/i.test(text);
-    const titleCaseRole=text=>staffRoleLabel(text)&&(/(?:leder|chef|direktør|fører|designer|manager|ingeniør|tekniker|konstruktør|koordinator|assistent|ansvarlig|medarbejder|rådgiver|konsulent|sælger|indkøber|planlægger|controller|bogholder|engineer|director|officer|specialist|supervisor|planner|purchaser|coordinator|technician|accountant|developer|consultant|advisor)$/i.test(text)||departmentTitle(text));
+    const titleCaseRole=text=>staffRoleLabel(text)&&(/(?:leder|chef|direktør|fører|designer|manager|ingeniør|tekniker|konstruktør|koordinator|assistent|ansvarlig|medarbejder|rådgiver|konsulent|sælger|indkøber|planlægger|controller|bogholder|engineer|director|officer|specialist|supervisor|foreman|formand|planner|purchaser|coordinator|technician|accountant|developer|consultant|advisor)$/i.test(text)||departmentTitle(text));
     const people=new Map();
     lines.forEach((line,index)=>{
       for(const address of new Set((line.raw.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(value=>value.toLowerCase()))){
@@ -572,6 +572,14 @@
     });
     return [...people.values()];
   }
+  function nameMadeLocal(person={},local=''){
+    const bare=local.replace(/\d{1,3}$/,'');
+    return emailLocalPatterns(person).some(item=>item.local===local||item.local===bare)||staffCardLocals(person).includes(local)||staffCardHiddenInitial(person,local)||staffCardNamePrefixes(person,local)||Boolean(emailNameParts(person)&&local.split(/[._-]/).some(part=>part.length>2&&[emailNameParts(person).first,emailNameParts(person).last,emailNameParts(person).shortLast].includes(part)));
+  }
+  function companyNamedLocal(local='',host='',company=''){
+    const plain=value=>clean(value).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g,''),box=plain(local);
+    return Boolean(box)&&[host.split('.')[0],company,clean(company).replace(/\s+(?:a\/s|aps|as|ab|gmbh|ag|kg|oy|oyj|sia|uab|ltd|inc|llc|bv|b\.v\.|p\/s|i\/s)\.?$/i,'')].some(value=>plain(value)===box);
+  }
   function sourcedBuyerEmails(person={},domain='',rows=[],company=''){
     const name=clean(person.publicName||person.name),host=companyIdentityDomain(domain),findings=[];
     if(!emailNameParts(person)||!host)return findings;
@@ -589,6 +597,9 @@
         const near=text.slice(Math.max(0,match.index-160),match.index+email.length+100);
         // A card may hold a paragraph between the name and the address; the card itself ties them, not the distance.
         if(!named.test(near)&&staffCard!==email||/e-?mail formats?|e-?mail patterns?|guessed|predicted|generated email/i.test(near))continue;
+        // An address not made of this person's name is taken from the company's own site only, and never when it is made of
+        // the company's name: a tender notice prints "Contact: <person>, E-mail: <company>@…", the firm's general mailbox.
+        if(!gmail&&!nameMadeLocal(person,email.split('@')[0])&&(companyIdentityDomain(url.href)!==host||companyNamedLocal(email.split('@')[0],host,company)))continue;
         // Generic first-name aliases and unrelated addresses in multi-person directories are ambiguous.
         if(!gmail&&!emailLocalPatterns(person).filter(item=>!['first','last'].includes(item.format)).some(item=>item.local===email.split('@')[0]||item.local===email.split('@')[0].replace(/\d{1,3}$/,''))){
           // The second form is a linked address right after the name on one line: "| Projektansvarlig: | Dan Holm [dkm@…](mailto:dkm@…) |".
@@ -763,7 +774,9 @@
     if(options.complete&&isExecutiveBuyer(person)&&!safeCorporateRoleEvidence(person.corporateRoleEvidence))return {...person,roleReview:{version:1,status:'unconfirmed',reason:'Current executive role has no independent company evidence; review before recommending',checkedAt:new Date().toISOString(),sources:[]}};
     return person;
   }
-  function validPublishedPhone(value){const text=clean(value);return /^\+?[\d () .-]{7,32}$/.test(text)&&text.replace(/\D/g,'').length>=7&&text.replace(/\D/g,'').length<=15&&!/^0{3}/.test(text.replace(/\D/g,''))&&!/^(\d)\1+$/.test(text.replace(/\D/g,''))&&!/^\d{3}[-–]\d{4}[-–]\d{2}$/.test(text);}
+  // A Danish or Norwegian number has eight digits: a printed number half inside a link was joined with the link's target
+  // ("[+45 2114](tel:+45 2161 5527)0026"), and the card showed a colleague's number with four digits more (26 Dec 2026).
+  function validPublishedPhone(value){const text=clean(value);if(/^\+4[57]/.test(text)&&text.replace(/\(0\)/,'').replace(/\D/g,'').length!==10)return false;return /^\+?[\d () .-]{7,32}$/.test(text)&&text.replace(/\D/g,'').length>=7&&text.replace(/\D/g,'').length<=15&&!/^0{3}/.test(text.replace(/\D/g,''))&&!/^(\d)\1+$/.test(text.replace(/\D/g,''))&&!/^\d{3}[-–]\d{4}[-–]\d{2}$/.test(text);}
   function directPhonePassage(text,nameAt,name,person,personalEmail){
     let after=text.slice(nameAt+name.length,nameAt+name.length+260).split(/\n\s*\n|\n[-*#]|\b(?:Fackliga|Unionen|SACO|Ledarna)\b|\b(?:interviews?\s*:|for interviews|book (?:an? )?interview|press office|media enquiries|press enquiries|presskontakt|presschef)\b/i)[0];
     const allowed=new Set(clean(person.title).toLowerCase().split(/[^\p{L}]+/u));
@@ -981,7 +994,9 @@
         const rechecked=results.some(row=>normalizeUrl(row.url||row.metadata?.sourceURL)===person.publicPhoneUrl&&Boolean(row.markdown||row.content)&&row.sourceRead===true);
         return rechecked?{...person,publicPhone:'',publicPhoneUrl:'',publicPhoneEvidence:null,publicPhoneSourceCheck:{version:2,status:'not_attributed',url:person.publicPhoneUrl,checkedAt:new Date().toISOString()}}:person;
       }
-      const match=matches.find(item=>item.email||item.phone)||matches[0];
+      const match=matches.find(item=>item.email&&item.sourceKind==='official')||matches.find(item=>item.email||item.phone)||matches[0];
+      // The address the company prints on the person's own card is not replaced by one from another website.
+      if(match.email&&match.sourceKind!=='official'&&acceptedOfficialBuyerEmail({domain,company:companyName},person))match.email='';
       const identityMatch=matches.find(item=>item.roleSupported)||(!person.publicNameUrl?match:null);
       const phoneMatch=matches.find(item=>item.phone),ownCard=phoneMatch?null:withOwnCardPhone(person,results,domain),previousPhoneRechecked=!ownCard&&results.some(row=>normalizeUrl(row.url||row.metadata?.sourceURL)===person.publicPhoneUrl&&Boolean(row.markdown||row.content)&&row.sourceRead===true);
       const previous=clean(person.publicName);
@@ -1147,6 +1162,12 @@
   function domainCountryRule(domain){
     const normalized=clean(domain).toLowerCase();
     return MARKET_RULES.find(rule=>rule.suffixes.some(suffix=>normalized.endsWith(suffix)))||null;
+  }
+  // The country of a scanned website: its own country domain, or the national register that holds the company. A
+  // generic domain without a register entry stays without a country; the seller's target market is never assumed.
+  function websiteMarket(website,register){
+    const rule=domainCountryRule(canonicalDomain(website))||(register?.status==='found'?MARKET_RULES.find(item=>item.code===clean(register.country||register.registry).slice(0,2).toLowerCase()):null);
+    return rule?rule.searchNames[0]:'';
   }
   function marketSiteFilter(market){
     const rule=marketRule(market);
@@ -2678,7 +2699,10 @@
         ||localFunctionTitle(title,normalizedRole);
       const functionalExact=(/procure|purchas|sourcing/.test(normalizedRole)&&(nordicBuying.test(title)||ENGLISH_BUYING_TITLE.test(title)&&!ENGLISH_BUYING_STAFF.test(title)))
         ||(/project|operations|plant|production|site manager/.test(normalizedRole)&&nordicDepartmentHead.test(title)&&!backOffice.test(title))
-        ||(/project/.test(normalizedRole)&&nordicProjectHead.test(title));
+        ||(/project/.test(normalizedRole)&&nordicProjectHead.test(title))
+        // "CTO" shares no word with the "Technical Manager" a profile asks for, so the technical head of a shipyard stood
+        // behind six project managers and was cut (26 Dec 2026).
+        ||(/technical|engineering/.test(normalizedRole)&&/^(?:group )?(?:cto|chief techn(?:ical|ology) officer)$/.test(title));
       const exact=role==='Executive leadership'||aliases.some(alias=>title===alias||title.includes(alias))||roleAliasMatch(title,role)||functionalExact||germanExact||localExact;
       const wanted=new Set(roleSpecificTokens(role));const actual=new Set(roleSpecificTokens(title));
       const overlap=[...wanted].filter(token=>actual.has(token)).length;
@@ -3095,11 +3119,17 @@
       // it as the source of a record with another title (CVR "Administrerende direktør" under
       // a LinkedIn "CEO" row), and the next merge put it back: a save on every load (15 Dec).
       const usable=item=>{const evidence=safeCorporateRoleEvidence(item.corporateRoleEvidence);return !evidence||normalizeUrl(item.publicNameUrl)!==evidence.url||clean(evidence.title).toLowerCase()===clean(next.title).toLowerCase()?1:0;};
+      // The company's own staff page stands before any other site. Two undated pages were decided by the spelling of their
+      // addresses, so a people site took the place of the contact page and the operations head left the first four for a
+      // minute (live, 26 Dec 2026).
+      const staff=item=>item.companyContactSource==='official_staff'?1:0;
       const pick=usable(old)!==usable(person)?(usable(old)?old:person)
+        :staff(old)!==staff(person)?(staff(old)?old:person)
         :official(old)!==official(person)?(official(old)?old:person)
         :dated(old)>dated(person)?old:dated(person)>dated(old)?person
         :String(old.publicNameUrl)<String(person.publicNameUrl)?old:person;
       next.publicNameUrl=pick.publicNameUrl;
+      if(staff(pick))next.companyContactSource='official_staff';
       // A name and the page that names it are one fact. Taking the URL without its name
       // paired a LinkedIn short name with the CVR register page; loading then dropped the
       // pair as unsourced and the next merge put it back, a save on every load (15 Dec).
@@ -3248,6 +3278,44 @@
     }
     return [...people.values()];
   }
+  // The company's own staff page decides who holds which role. A people directory still named a former chief executive
+  // whom the company now lists under another title; the two roles did not match, so both rows stayed, and the outdated
+  // one took a place among the first four from the operations head (live, 26 Dec 2026). The same run listed the new chief
+  // executive twice, as "Møller" and as "Moller". A row from anywhere else that names exactly one person of the
+  // company's staff page is that person: the page gives name, title and source, the other row adds its profile.
+  function ownStaffPageFirst(people=[]){
+    const cards=people.filter(person=>person.companyContactSource==='official_staff'&&clean(person.title)&&person.identityStatus!=='pending');
+    if(!cards.length)return people;
+    const spellings=person=>{const name=withoutDegrees(clean(person.publicName||person.name)).toLowerCase().replace(/\./g,'');return [{ø:'o',æ:'ae',å:'a',ä:'a',ö:'o',ü:'u'},{ø:'oe',æ:'ae',å:'aa',ä:'ae',ö:'oe',ü:'ue'}].map(map=>name.replace(/[øæåäöü]/g,char=>map[char]).normalize('NFKD').replace(/[\u0300-\u036f]/g,''));};
+    const names=new Map(cards.map(card=>[card,spellings(card)])),absorbed=new Map(),rest=[];
+    for(const person of people){
+      if(names.has(person)||person.identityStatus==='pending'||person.companyContactSource==='official_staff'){rest.push(person);continue;}
+      const mine=spellings(person),profile=linkedInProfileKey(person.publicLinkedinUrl||person.linkedin_url);
+      const found=cards.filter(card=>names.get(card).some(name=>mine.includes(name))&&(!person.organization||!card.organization||companyNameMatches(person.organization,card.organization)));
+      const card=found.length===1?found[0]:null,cardProfile=card&&linkedInProfileKey(card.publicLinkedinUrl||card.linkedin_url);
+      // Two different profiles for one name may be two people, and a role reported as former is a warning to keep.
+      if(!card||profile&&cardProfile&&profile!==cardProfile||historicalBuyerTitle(person.title)||person.flowSelected===true||person.kept===true&&clean(person.id)&&person.linkedinConfirmedUrl){rest.push(person);continue;}
+      absorbed.set(card,[...(absorbed.get(card)||[]),person]);
+    }
+    // Two outside rows with different profiles for one staff card: which one is this person is unknown, so both stay apart.
+    for(const [card,rows] of [...absorbed]){
+      const profileOf=person=>linkedInProfileKey(person.publicLinkedinUrl||person.linkedin_url);
+      if(new Set(rows.map(profileOf).filter(Boolean)).size<2)continue;
+      rest.push(...rows.filter(profileOf));
+      const plain=rows.filter(person=>!profileOf(person));
+      if(plain.length)absorbed.set(card,plain);else absorbed.delete(card);
+    }
+    if(!absorbed.size)return people;
+    return rest.map(card=>{
+      if(!absorbed.has(card))return card;
+      let next=card;
+      for(const person of absorbed.get(card)){
+        const merged=mergeBuyerPoolRecord(person,next);
+        next={...merged,id:card.id,name:card.name,publicName:card.publicName||card.name,title:card.title,publicNameUrl:card.publicNameUrl,companyContactSource:'official_staff',identitySource:card.identitySource,...(clean(person.title)&&clean(person.title)!==clean(card.title)?{directoryTitle:clean(person.title),directorySource:person.identitySource||'public',sourceTitle:clean(card.title)}:{})};
+      }
+      return next;
+    });
+  }
   function mergeBuyerPool(previous=[],incoming=[],profile={}){
     const merged=new Map(),aliases=new Map();
     // Each person is compared with all earlier ones: their names and profile addresses are read once per text.
@@ -3288,7 +3356,7 @@
       const idConflict=[...merged.values()].find(item=>item.id&&item.id===person.id&&linkedInProfileKey(item.publicLinkedinUrl||item.linkedin_url)&&url&&linkedInProfileKey(item.publicLinkedinUrl||item.linkedin_url)!==url);
       merged.set(key,mergeBuyerPoolRecord(old,person,idConflict));
     }
-    const values=[...merged.values()].filter(person=>!malformedBuyerRole(person.title));
+    const values=ownStaffPageFirst([...merged.values()].filter(person=>!malformedBuyerRole(person.title)));
     const kept=values.filter(person=>person.kept).slice(0,10);
     const relevant=selectDecisionMakers(values.filter(person=>!person.kept&&person.identityStatus!=='pending'&&clean(person.publicName||person.name).split(/\s+/).length>=2),profile,20);
     const unresolved=values.filter(person=>!person.kept&&person.identityStatus==='pending'&&clean(person.id));
@@ -3337,6 +3405,7 @@
       ||isLocalCompanyLeader(text));
   }
   function retainBuyerIdentities(pool=[],profile={},candidate={}){
+    pool=currentStaffTitles(pool,candidate);
     const ranked=rankedBuyerShortlist(pool,profile,candidate).people,ids=new Set(ranked.map(buyerIdentity));
     const known=pool.filter(person=>hasFullBuyerName(person.publicName||person.name)&&person.identityStatus!=='pending'&&person.nameVerification!=='pending'&&!isNonPersonBuyerHeading(person.publicName||person.name)&&!malformedBuyerRole(person.title)&&!publicationRole(person.title)&&!isOfficeContactRole(person.title)&&(!candidate.company||!person.organization||targetEmployerMatches(person.organization,candidate)));
     // Past the role-matched people the order was arrival order, so a provider's floor staff ("klejnsmed",
@@ -3382,14 +3451,18 @@
     const compare=(a,b)=>Number(preferredMatch(b))-Number(preferredMatch(a))||b.buyerQualification.total-a.buyerQualification.total||operating(b)-operating(a)||b.buyerRelevanceScore-a.buyerRelevanceScore;
     const ranked=eligible.map(person=>{const match=roleRelevance(person,buyerSelectionRoles(profile));return match?{...person,buyerRelevanceScore:Math.max(1,Math.min(100,Math.round(match.score))),matchedBuyerRole:match.role,buyerQualification:qualifyBuyer(person,profile,candidate)}:null;}).filter(Boolean).filter(person=>person.buyerQualification.eligible).sort(compare).filter(person=>{const key=clean(person.publicName||person.name).toLowerCase()+'|'+clean(person.organization).toLowerCase();if(identities.has(key))return false;identities.add(key);return true;});
     const supportedExecutive=person=>isExecutiveBuyer(person)&&(person.identitySource==='apollo'||person.identityEvidenceDate||safeCorporateRoleEvidence(person.corporateRoleEvidence)&&companyNameMatches(person.corporateRoleEvidence.company,candidate.company)||candidate.domain&&companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain));
-    const researched=ranked.filter(person=>buyerResearchAssessment(person).status==='complete');
-    const selection=researched.length?researched:ranked;
-    const leaders=selection.filter(supportedExecutive),sponsor=leaders.find(person=>/\bCEO\b|chief executive|managing director|koncernchef|verkställande direktör|^(?:owner|business owner|managing partner)$/i.test(person.title))||leaders[0];
-    const executives=[sponsor,...leaders.filter(person=>person!==sponsor)].filter(Boolean).slice(0,2);
     const confirmedEmail=person=>{
       const check=person.publicEmailSourceCheck,email=clean(person.publicEmail).toLowerCase(),checked=Date.parse(check?.checkedAt||''),age=Date.now()-checked;
       return check?.status==='confirmed'&&validResearchEmail(email,candidate.domain)&&clean(check.email).toLowerCase()===email&&normalizeUrl(check.url)===normalizeUrl(person.publicEmailUrl)&&companyIdentityDomain(check.url)===companyIdentityDomain(candidate.domain)&&age>=0&&age<30*86400000;
     };
+    // People whose web checks are finished come first. But somebody the company itself lists, or its register names, keeps the
+    // place although a check about them failed or still waits: one failed search of five cost a contractor's production
+    // director the place among the four, and a second department head stood there instead (live, 26 Dec 2026).
+    const listed=person=>confirmedEmail(person)||person.companyContactSource==='official_staff'&&Boolean(candidate.domain)&&companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain)||Boolean(safeCorporateRoleEvidence(person.corporateRoleEvidence))&&companyNameMatches(person.corporateRoleEvidence.company,candidate.company);
+    const checks=person=>buyerResearchAssessment(person).status,researched=ranked.filter(person=>checks(person)==='complete');
+    const selection=researched.length?ranked.filter(person=>checks(person)==='complete'||checks(person)!=='review_required'&&listed(person)):ranked;
+    const leaders=selection.filter(supportedExecutive),sponsor=leaders.find(person=>/\bCEO\b|chief executive|managing director|koncernchef|verkställande direktör|^(?:owner|business owner|managing partner)$/i.test(person.title))||leaders[0];
+    const executives=[sponsor,...leaders.filter(person=>person!==sponsor)].filter(Boolean).slice(0,2);
     // Reserve each buying function for a reachable, qualified source-confirmed
     // contact when present; retain score ordering and all evidence/role gates.
     const functional=selection.filter(person=>!isExecutiveBuyer(person)).sort((a,b)=>Number(confirmedEmail(b))-Number(confirmedEmail(a)));
@@ -3411,7 +3484,12 @@
       priority.push(person);
     }
     priority.sort(compare);
-    const shortlist=[...priority,...ranked.filter(person=>!priority.includes(person))].slice(0,10).sort(compare);
+    // The six behind the first four: a chief or director of a function not yet named comes before one more person of
+    // a function that is. Six equal project managers had filled these places while the CTO was cut (26 Dec 2026).
+    const functionOf=person=>buyerFunction(person.matchedBuyerRole||person.title),named=new Set(priority.map(functionOf)),others=ranked.filter(person=>!priority.includes(person));
+    const heads=/(?<!\p{L})(?:C[EFOTIMCSDP]O|CHRO)(?!\p{L})|\bchief\b.*\bofficer\b|director(?!\p{L})|direkt(?:ø|o|ö)r(?!\p{L})/iu;
+    const firsts=others.filter(person=>heads.test(clean(person.title))&&!named.has(functionOf(person))&&named.add(functionOf(person)));
+    const shortlist=[...priority,...firsts,...others.filter(person=>!firsts.includes(person))].slice(0,10).sort(compare);
     const gaps=[...(executives.length<2?[`${2-executives.length} senior leadership place${executives.length===0?'s':''}`]:[]),...(!purchasing?['Purchasing leader']:[]),...(!operational?['Operational / technical buyer']:[])];
     const strongest=priority.filter(person=>buyerResearchAssessment(person).status==='complete');
     return {committeeCoverage:{format:'2+2',status:gaps.length?'incomplete':'complete',executives:executives.length,purchasing:Boolean(purchasing),operational:Boolean(operational),gaps},executiveCoverage:{status:executives.length===2?'complete':'incomplete',personId:executives[0]?.id||'',personIds:executives.map(person=>person.id||buyerIdentity(person)),reason:executives.length===2?'Two qualified senior leaders reserved in top four':'Executive coverage incomplete · '+executives.length+'/2 supported senior leaders'},people:shortlist,priorityIds:priority.map(person=>person.id||buyerIdentity(person)),recommendedIds:strongest.map(person=>person.id||buyerIdentity(person))};
@@ -3539,6 +3617,11 @@
     const name=clean(person.publicName||person.name).replace(/["\\]/g,' '),company=clean(candidate.company).replace(/["\\]/g,' '),role=clean(person.title).replace(/["\\]/g,' '),trigger=clean(context.trigger?.quote).replace(/["\\]/g,' ').split(/[^\p{L}\p{N}]+/u).filter(word=>word.length>=5&&!['first','under','northern','their','there','which'].includes(word.toLowerCase())).slice(0,4).map(word=>'"'+word+'"').join(' OR ');
     return [`"${name}" "${company}" "${role}" (appointment OR leadership OR biography OR current OR employer)`,`"${name}" "${company}" ${trigger?'('+trigger+') ':''}(project OR supplier OR industry OR association OR conference OR speaker OR interview OR filetype:pdf)`];
   }
+  // "Example A" in a directory that cut "Example A/S" short is the same company; "Example Marine" is not.
+  function sameWithoutLegalForm(actual,expected){
+    const words=value=>{const list=clean(value).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);while(list.length>1&&(/^[as]$/.test(list.at(-1))||LEGAL_FORM_TOKENS.has(list.at(-1))))list.pop();return list.join(' ');};
+    return Boolean(words(expected))&&words(actual)===words(expected);
+  }
   function assessBuyerAgent(candidate={},rows=[],context=buyerAgentContext(candidate)){
     const people=(candidate.people||[]).slice(0,10).map(person=>{
       const name=clean(person.publicName||person.name).toLowerCase(),profile=normalizeLinkedInUrl(person.publicLinkedinUrl||person.linkedin_url),evidence=[],conflicts=[];
@@ -3569,13 +3652,21 @@
         const differentProfile=normalizeLinkedInUrl(url)&&profile&&normalizeLinkedInUrl(url)!==profile;
         // Another same-name profile is an excluded candidate, not proof this person changed jobs.
         if(differentProfile)continue;
-        if(employer&&!companyNameMatches(employer,candidate.company)||former&&(official||target&&lower.includes(target)))conflicts.push({url,quote:quote.slice(0,600),reason:'Current employment requires review'});
+        // A directory of board seats lists several current companies in one sentence ("currently works at A, as Director from
+        // 2023 and Example, as Director"). When this company is one of them, nothing contradicts the job here.
+        const elsewhere=Boolean(employer)&&!companyNameMatches(employer,candidate.company)&&!quote.slice(current.index).split(/[.;|]/)[0].split(/,|\band\b/i).some(part=>sameWithoutLegalForm(part,candidate.company));
+        if(elsewhere||former&&(official||target&&lower.includes(target)))conflicts.push({url,quote:quote.slice(0,600),reason:'Current employment requires review',undatedElsewhere:elsewhere&&!former&&!official&&!normalizeLinkedInUrl(url)&&!evidenceDate(row)});
         const hiring=/hiring manager|recruitment contact|rekryterande chef|job description|vacancy/i.test(quote);
         const currentText=quote.replace(/\b(former|formerly|previously|retired|no longer|tidigare)\b([^.;|]*)/gi,(_match,_kind,tail)=>{const at=tail.search(/\b(?:now|currently|then|before joining|after which)\b/i);return at>=0?tail.slice(at):'';}).toLowerCase(),literalRole=clean(person.title).toLowerCase();
         const role=roleWords.length&&roleWords.filter(word=>currentText.includes(word)).length>=Math.min(2,roleWords.length)||literalRole&&currentText.includes(literalRole)||['CEO','COO','CFO','CTO','CIO'].some(alias=>roleAliasMatch(person.title,alias)&&new RegExp('\\b'+alias+'\\b','i').test(currentText));
         if(!former&&!hiring&&role&&(official||target&&lower.includes(target)&&(!normalizeLinkedInUrl(url)||normalizeLinkedInUrl(url)===profile)))evidence.push({url,quote:quote.slice(0,600),date:evidenceDate(row),basis:official?'official_company':'published_professional'});
         }
       }
+      // The company's own page prints this person in this job today: an undated line on another website that names one more
+      // employer, often the manager's own holding company, does not outweigh it. The person's own profile does. A managing director fell from place 1 to
+      // place 10 that way (live, 26 Dec 2026). A dated source still counts.
+      const ownPage=evidence.some(row=>row.basis==='official_company'&&!outdatedDocument(row.url)),kept=conflicts.filter(row=>!(ownPage&&row.undatedElsewhere));
+      conflicts.splice(0,conflicts.length,...kept.map(({undatedElsewhere:_mark,...row})=>row));
       const check=person.contactResearch?.checks?.buyer_agent,checkComplete=check?.status==='complete',identity=conflicts.length?'conflict':evidence.length?'supported':'needs_review';
       const triggerWords=clean(context.trigger?.quote).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word=>word.length>=5&&!['first','under','northern','their','there','which'].includes(word));
       const responsibility=context.trigger&&evidence.some(row=>/responsib|leads?|oversees?|in charge|accountable|ansvar/i.test(row.quote)&&triggerWords.filter(word=>row.quote.toLowerCase().includes(word)).length>=2);
@@ -4730,8 +4821,52 @@
     const rank=person=>person.kept?0:namesPurchasing(person)?1:managementTitle(person.title)?2:3;
     return people.map((person,index)=>({person,index,rank:rank(person)})).sort((a,b)=>a.rank-b.rank||a.index-b.index).slice(0,60).sort((a,b)=>a.index-b.index).map(row=>row.person);
   }
+  // Two of a company's own pages can disagree about one person. A shipyard's contact page with 37 people calls the former
+  // chief executive "Shipbuilder", while a forgotten page with three names and telephone lists of 2015 still say "CEO";
+  // whichever was read last decided, and the customer saw the wrong chief executive in place 2 (live, 26 Dec 2026).
+  // The page that lists the most people is the company's staff page, and it decides. A document whose address carries a
+  // year three or more years back never does.
+  function outdatedDocument(url){
+    const year=Number(String(url||'').match(/\/(20\d\d)\/(?:[^?#]*\/)?[^/?#]*\.(?:pdf|docx?|pptx?|xlsx?)(?:[?#]|$)/i)?.[1]);
+    return Boolean(year)&&year<=new Date().getFullYear()-3;
+  }
+  function staffPageSizes(people=[]){
+    const names=new Map();
+    for(const person of people){
+      if(person?.companyContactSource!=='official_staff'||!person.publicNameUrl||outdatedDocument(person.publicNameUrl))continue;
+      if(!names.has(person.publicNameUrl))names.set(person.publicNameUrl,new Set());
+      names.get(person.publicNameUrl).add(clean(person.publicName||person.name).toLowerCase());
+    }
+    return new Map([...names].map(([url,set])=>[url,set.size]));
+  }
+  // The staff page stands over a page that lists less than half as many people; two pages of similar size stay as they were.
+  function staffPageStands(sizes,url,other){const own=sizes.get(url)||0;return url!==other&&own>=5&&own>=2*(sizes.get(other)||0);}
+  // "Prokurist, Gebietsverkaufsleiter" on one page and "Gebietsverkaufsleiter" on another do not contradict each other: only
+  // two titles without a common word are a conflict that the staff page has to decide.
+  const titlesConflict=(one,two)=>{const words=value=>new Set(clean(value).toLowerCase().match(/[\p{L}]{3,}/gu)||[]),a=words(one),b=words(two);return a.size>0&&b.size>0&&![...a].some(word=>b.has(word));};
+  const nameSpelling=value=>withoutDegrees(clean(value)).toLowerCase().replace(/\./g,'').replace(/[øæåäöü]/g,char=>({ø:'o',æ:'ae',å:'a',ä:'a',ö:'o',ü:'u'}[char])).normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
+  // The buyers follow the staff page too: a register's "Direktør" or an old document's "CEO" does not replace the title the
+  // company prints there today, and a person known only from an outdated document of a company that lists its staff may have
+  // left long ago. What the customer kept or chose is never touched.
+  function currentStaffTitles(pool=[],candidate={}){
+    const contacts=[...(candidate.buyerDiscovery?.officialContactInventory?.contacts||[]),...(candidate.buyerDiscovery?.companyContacts||[])],sizes=staffPageSizes(contacts);
+    const [url,size]=[...sizes].sort((a,b)=>b[1]-a[1]||String(a[0]).localeCompare(String(b[0])))[0]||[];
+    if(!(size>=5))return pool;
+    const cards=new Map();for(const card of contacts)if(card.companyContactSource==='official_staff'&&card.publicNameUrl===url&&clean(card.title))cards.set(nameSpelling(card.publicName||card.name),card);
+    return pool.flatMap(person=>{
+      if(person.kept===true||person.flowSelected===true||person.identityStatus==='pending')return [person];
+      const card=cards.get(nameSpelling(person.publicName||person.name));
+      if(!card)return size>=10&&outdatedDocument(person.publicNameUrl)&&companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain)?[]:[person];
+      if(person.organization&&card.organization&&!companyNameMatches(person.organization,card.organization))return [person];
+      if(!titlesConflict(person.title,card.title))return [person];
+      const next={...person,title:card.title,publicName:card.publicName||card.name,publicNameUrl:card.publicNameUrl,companyContactSource:'official_staff'};
+      // The review and the match belong to the title they were made for.
+      delete next.matchedBuyerRole;delete next.buyerQualification;if(/registry publishes this role/i.test(person.roleReview?.reason||''))delete next.roleReview;
+      return [next];
+    });
+  }
   function mergeCompanyContacts(previous=[],incoming=[],candidate={}){
-    const contacts=new Map();
+    const contacts=new Map(),sizes=staffPageSizes([...previous,...incoming]);
     for(const person of [...previous,...incoming]){
       if(malformedBuyerRole(person.title)||isNonPersonBuyerHeading(person.publicName||person.name)||isOfficeContactRole(person.title))continue;
       if(!hasFullBuyerName(person.publicName||person.name)||!companyNameMatches(person.organization,candidate.company))continue;
@@ -4740,8 +4875,9 @@
       if(profile&&existingProfile&&profile!==existingProfile)key+='|'+profile;
       const old=contacts.get(key)||{};
       if(!validCompanyContactSource(person)&&!validCompanyContactSource(old))continue;
-      const next={...old,...person,id:old.id||person.id,companyContactSource:validCompanyContactSource(person)||validCompanyContactSource(old)};
-      for(const field of ['publicEmail','publicEmailUrl','publicPhone','publicPhoneUrl','publicNameUrl','publicLinkedinUrl','corporateRoleEvidence'])if(!next[field]&&old[field])next[field]=old[field];
+      const stands=old.companyContactSource==='official_staff'&&clean(old.title)&&staffPageStands(sizes,old.publicNameUrl,person.publicNameUrl)&&titlesConflict(old.title,person.title);
+      const next=stands?{...person,...old}:{...old,...person,id:old.id||person.id,companyContactSource:validCompanyContactSource(person)||validCompanyContactSource(old)};
+      for(const field of ['publicEmail','publicEmailUrl','publicPhone','publicPhoneUrl','publicNameUrl','publicLinkedinUrl','corporateRoleEvidence'])if(!next[field]&&(old[field]||person[field]))next[field]=old[field]||person[field];
       next.companyChannels=[...new Map([...(old.companyChannels||[]),...(person.companyChannels||[])].map(row=>[row.value+'|'+row.url,row])).values()];
       contacts.set(key,next);
     }
@@ -5097,11 +5233,13 @@
   }
   function officialCompanyContactInventory(rows=[],candidate={}){
     rows=rows.map(withoutCustomerVoices);
-    const domain=companyIdentityDomain(candidate.domain),contacts=new Map(),channels=new Map(),routes=new Map(),sourcePages=[],sourceEvidence=[],lastReadings=[];
+    const domain=companyIdentityDomain(candidate.domain),contacts=new Map(),channels=new Map(),routes=new Map(),sourcePages=[],sourceEvidence=[],lastReadings=[],printed=[];
     const shared=/^(?:ir|media|sustainability|info|sales|support|contact|office|hello|team|press|procurement|purchasing|reception|enquiries|inquiries|accounts|accounting|invoice|invoices|web)(?:[._+-]|$)/i;
     const emailValid=value=>/^[a-z0-9]+(?:[._+-][a-z0-9]+)*@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value)&&value.length<=254&&!/@(?:gmail|googlemail|outlook|hotmail|yahoo)\./i.test(value);
     // A middle name may be one capital letter without a full stop ("Henrik R Jensen", read on 1 Dec 2026).
-    const nameValid=name=>hasFullBuyerName(name)&&/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+\p{Lu}(?![ \t]*$)[\p{L}’'.-]*){0,3}[ \t]+\p{Lu}[\p{L}’'.-]+$/u.test(name)&&!/(?:contact|relations|president|manager|officer|director|group|board|organization|management|team|privacy|sustainability|media|governance|business)/i.test(name)&&!SECTION_HEADING_WORD.test(name);
+    // A surname may begin with a lower-case particle ("Rikke van Sandholt"). Such a card was not seen as a card, so the
+    // person was lost and her address fell to the colleague printed above her (a Danish contact page, 26 Dec 2026).
+    const nameValid=name=>hasFullBuyerName(name)&&/^\p{Lu}[\p{L}’'.-]+(?:[ \t]+(?:\p{Lu}(?![ \t]*$)[\p{L}’'.-]*|van|von|de|der|den|af|ten|ter)){0,3}[ \t]+\p{Lu}[\p{L}’'.-]+$/u.test(name)&&!/(?:contact|relations|president|manager|officer|director|group|board|organization|management|team|privacy|sustainability|media|governance|business)/i.test(name)&&!SECTION_HEADING_WORD.test(name);
     // A Nordic role word still needs a role's shape: without the brackets a homepage sentence that ends in
     // "projektering." became a person under its own heading ("VI BYGGER I HELE LANDET", vesti-olsen.dk, live 10 Dec 2026).
     // The reader kept its own list of role words, so a title the ranking knows from the shared word table was not a
@@ -5179,7 +5317,8 @@
       // The same page may carry its customers' praise with their portraits: "### Beispiel GmbH & Co. KG / praise / portrait /
       // Name / Geschäftsführer" (five customers' directors on one builder's page, read 24 Dec 2026). A section headed by a
       // company, or running text right above the portrait, is no staff card.
-      const customerPortrait=index=>{let picture=index-1;while(picture>=0&&!lines[picture].trim())picture--;let above=picture-1;while(above>=0&&!lines[above].trim())above--;if(above>=0&&!/^\s*#{1,6}\s/.test(lines[above])&&plain(lines[above]).length>=80)return true;const heading=lines.slice(0,index).reverse().find(line=>/^\s*#{1,6}\s/.test(line))||'';return /\b(?:GmbH|AG|KG|SE|UG|A\/S|ApS|AB|AS|Oy|Ltd|Inc|LLC)\b|e\.\s?K\.|kunden|referen[zc]|testimonial|feedback|anbefal|udtal/iu.test(plain(heading));};
+      const customerHeading=index=>{const heading=lines.slice(0,index).reverse().find(line=>/^\s*#{1,6}\s/.test(line))||'';return /\b(?:GmbH|AG|KG|SE|UG|A\/S|ApS|AB|AS|Oy|Ltd|Inc|LLC)\b|e\.\s?K\.|kunden|referen[zc]|testimonial|feedback|anbefal|udtal/iu.test(plain(heading));};
+      const customerPortrait=index=>{let picture=index-1;while(picture>=0&&!lines[picture].trim())picture--;let above=picture-1;while(above>=0&&!lines[above].trim())above--;if(above>=0&&!/^\s*#{1,6}\s/.test(lines[above])&&plain(lines[above]).length>=80)return true;return customerHeading(index);};
       const portraitRole=index=>{let found='';for(let at=index+1,seen=0;at<lines.length&&seen<3;at++){const text=plain(lines[at]);if(!text){if(/!\[/.test(lines[at]))break;continue;}if(/^\s*#{1,6}\s/.test(lines[at])||nameValid(text)&&!managementTitle(text))break;seen++;if(roleValid(text)&&(!found||managementTitle(text)&&!managementTitle(found)))found=text;}return found;};
       for(let index=0;index<lines.length;index++){
         // A staff card can be one link whose label holds the bold name, the role and a phone:
@@ -5203,7 +5342,7 @@
           headings.push({index,endIndex:index,name:listed.name,inlineTitle:titledRun.get(index),ownEnd:named?ownEnd:index+1});continue;
         }
         if(!/^\s*(?:#{2,6}\s+|\*\*)/.test(lines[index])){
-          const pathname=new URL(url).pathname,staffPage=/medarbejdere|ledelse|team|staff|ansprechpartner|mitarbeiter|contact-person|(?:^|\/)b(?:ü|ue)ro(?:\/|$)/i.test(pathname)||localStaffPath(pathname),portraitCard=!staffPage&&localAboutPath(pathname)&&portraitNames(index)&&!customerPortrait(index),contactPage=!staffPage&&!portraitCard&&(/kontakt|contact|yhteys/i.test(pathname)||localContactPath(pathname));
+          const pathname=new URL(url).pathname,staffPage=/medarbejdere|ledelse|team|staff|ansprechpartner|mitarbeiter|contact-person|(?:^|\/)b(?:ü|ue)ro(?:\/|$)/i.test(pathname)||localStaffPath(pathname),portraitCard=!staffPage&&localAboutPath(pathname)&&portraitNames(index)&&!customerPortrait(index),contactPage=!staffPage&&!portraitCard&&(/kontakt|contact|yhteys/i.test(pathname)||localContactPath(pathname)||localAboutPath(pathname)&&!customerHeading(index)&&!(portraitNames(index)&&customerPortrait(index)));
           // Inside a card that already has its name as a heading, a later plain line is the card's own text: a two-word
           // qualification ("Metallbauer Konstruktionstechnik") or the employer ("Seitz Stahlbau GmbH") is no second person.
           const insideNamedCard=()=>{for(let at=index-1,seen=0;at>=0&&seen<4;at--){if(!lines[at].trim())continue;seen++;if(/^\s*#{1,6}\s/.test(lines[at])){const text=plain(lines[at]);return nameValid(text)&&!roleValid(text);}}return false;};
@@ -5211,6 +5350,9 @@
             let next=index+1;
             while(next<lines.length&&!lines[next].trim())next++;
             // Contact pages also carry testimonials and addresses: a plain name and role become a person only with a phone or e-mail in the card.
+            // The company's own about page counts as one ("Om os": name / Indehaver / phone / address, the only person the
+            // site names; a Danish smith's site, 26 Dec 2026, read nobody). Never under a heading that names another company or
+            // customers' words, and never a portrait already judged a customer's.
             const reachable=()=>{for(let at=next+1,seen=0;at<lines.length&&seen<4;at++){if(!lines[at].trim())continue;seen++;if(/\]\((?:tel|mailto):/i.test(lines[at])||/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.test(lines[at])||/^(?:tlf|tel|telefon|phone|mobil|mob|direct)\.?\s*:?\s*\+?\d/i.test(plain(lines[at]))||ownContactLine(lines[at]))return true;}return false;};
             if(portraitCard){const title=portraitRole(index);if(title)headings.push({index,endIndex:index,name:plain(lines[index]),inlineTitle:title});}
             else if(roleValid(plain(lines[next]||''))&&(staffPage||reachable()))headings.push({index,endIndex:index,name:plain(lines[index])});
@@ -5379,7 +5521,7 @@
         const key=card.name.toLowerCase(),prior=contacts.get(key),merged=prior?.title&&languageRank(url)<languageRank(prior.publicNameUrl)?{...person,...prior}:{...(prior||{}),...person};
         for(const field of ['publicPhone','publicPhoneUrl','publicLinkedinUrl'])if(!merged[field]&&prior?.[field])merged[field]=prior[field];
         merged.companyChannels=[...new Map([...(prior?.companyChannels||[]),...companyChannels].map(channel=>[channel.value+'|'+channel.url,channel])).values()];
-        contacts.set(key,merged);
+        contacts.set(key,merged);printed.push(person);
       }
       // Cards the layouts above did not read, proven by their own address.
       if(provenance.kind==='official')for(const found of staffCardPeople({...row,url},candidate.domain)){
@@ -5438,6 +5580,30 @@
     for(const {body,url,deceased} of lastReadings)for(const found of plainStaffLists(body,url,nameValid,roleValid)){
       const key=found.name.toLowerCase();if(deceased.has(key)||[...contacts.keys()].some(known=>samePerson(known,key)))continue;
       contacts.set(key,{id:'public-'+slug(url+'|'+key),name:found.name,publicName:found.name,title:found.title,roleSourceQuote:found.quote.slice(0,300),organization:candidate.company,publicNameUrl:url,identitySource:'public',identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff'});
+    }
+    // On a page of at least five read cards a bold name with one short line and then its own contact line is a card as well,
+    // also when no word list knows the title ("**Name** / Shipbuilder / Mobile … / address"). Skipping it left the word of an
+    // older page about that person standing.
+    const sizesRead=staffPageSizes(printed),contactBelow=/^(?:\+?\d[\d ().-]{6,}|[\w.+-]+@[\w-]+\.\w|(?:tlf|tel|telefon|phone|mob|mobil|mobile|direkte|direct)\b[.:]?\s*\+?\d)/i;
+    for(const {body,url,deceased} of lastReadings)if(sizesRead.get(url)>=5){
+      const lines=body.split('\n').map(line=>line.trim()).filter(line=>line&&!/^!\[[^\]]*\]\([^)]*\)$/.test(line));
+      lines.forEach((line,at)=>{
+        const name=line.match(/^\*\*([^*]+)\*\*$/)?.[1]?.trim()||'',title=lines[at+1]||'',below=String(lines[at+2]||'').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1');
+        if(!nameValid(name)||deceased.has(name.toLowerCase())||!/^\p{Lu}[\p{L} &/,.-]{2,59}$/u.test(title)||nameValid(title)||malformedBuyerRole(title)||!contactBelow.test(below))return;
+        if(printed.some(card=>card.publicNameUrl===url&&card.name.toLowerCase()===name.toLowerCase()))return;
+        printed.push({id:'public-'+slug(url+'|'+name.toLowerCase()),name,publicName:name,title,organization:candidate.company,companyContactSource:'official_staff',publicNameUrl:url,publicPhone:'',publicPhoneUrl:'',publicLinkedinUrl:'',companyChannels:[]});
+      });
+    }
+    // Every page was read before this point, so the order of reading does not decide which page stands.
+    const pageSizes=staffPageSizes(printed);
+    for(const card of printed){
+      const key=card.name.toLowerCase(),shown=contacts.get(key);
+      if(!shown)contacts.set(key,card);
+      else if(shown.publicNameUrl!==card.publicNameUrl&&staffPageStands(pageSizes,card.publicNameUrl,shown.publicNameUrl)&&titlesConflict(card.title,shown.title)){
+        const next={...shown,...card,companyChannels:shown.companyChannels||[]};
+        for(const field of ['publicPhone','publicPhoneUrl','publicLinkedinUrl'])if(!next[field]&&shown[field])next[field]=shown[field];
+        contacts.set(key,next);
+      }
     }
     const unique=new Map();for(const channel of channels.values())if(!unique.has(channel.value))unique.set(channel.value,channel);
     // People are listed in the order the pages print them, whichever reading found them.
@@ -5669,12 +5835,20 @@
       // 2026): it is still a line of the card, so its heading mark is dropped and the card does not end there.
       const body=withoutInlineData(String(row.markdown||row.content||'')).replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/^[ \t]*#{1,6}[ \t]+(?=[^\n]*(?:\]\((?:mailto|tel):|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}))/gim,''),at=body.indexOf(person.name);if(at<0)continue;
       const next=[...staff,...matched].filter(other=>other.name!==person.name).map(other=>body.indexOf(other.name,at+person.name.length)).filter(index=>index>=0).sort((a,b)=>a-b)[0]??body.length;
-      const block=body.slice(at,Math.min(next,at+700)).split(/\n\s*#{1,6}\s|!\[/)[0].replace(/^([^\n\]]*?)\*{0,2}\]\([^)\s]*\)/,'$1');// a linked name: the link's close is not part of the card
+      // The next card may belong to someone the reader did not list ("Warehouse Responsible"), and then two addresses stood
+      // in this block and neither counted: a head of procurement was shown without the address printed under the title
+      // (live, 26 Dec 2026). Where this name is a bold line of its own, the next bold line that is a name ends the card.
+      const boldCard=/(?:^|\n)[ \t]*\*\*$/.test(body.slice(0,at))&&/^\*\*[ \t]*(?:\n|$)/.test(body.slice(at+person.name.length));
+      const nextBold=boldCard?[...body.slice(at+person.name.length,at+700).matchAll(/\n[ \t]*\*\*([^*\n]{4,80})\*\*[ \t]*(?=\n)/g)].find(match=>hasFullBuyerName(clean(match[1]))&&!namedStaffRole(clean(match[1]))):null;
+      const end=nextBold?at+person.name.length+nextBold.index:next;
+      const block=body.slice(at,Math.min(next,end,at+700)).split(/\n\s*#{1,6}\s|!\[/)[0].replace(/^([^\n\]]*?)\*{0,2}\]\([^)\s]*\)/,'$1');// a linked name: the link's close is not part of the card
       // Read as the visitor reads it: where a link shows an address, that address counts and not a different one in
       // its target (a copied card kept the earlier person's target on two saved sites). A mail link with no text at
       // the very end of the card is the next card's picture link ("[](mailto:next@…)" above the next name).
       const shown=block.replace(/\[([^\]]*?[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}[^\]]*)\]\(\s*mailto:[^)]*\)/gi,'$1').replace(/(?:\[\s*\]\(\s*mailto:[^)]*\)\s*)+$/i,'');
-      const blockEmails=[...new Set((shown.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(email=>email.toLowerCase()))].filter(email=>validResearchEmail(email,candidate.domain));
+      // A mail link without any text is not on the visitor's screen: beside a shown address it is a leftover of a copied card.
+      const visible=shown.replace(/\[\s*\]\(\s*mailto:[^)]*\)/gi,'');
+      const blockEmails=[...new Set(((/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(visible)?visible:shown).match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(email=>email.toLowerCase()))].filter(email=>validResearchEmail(email,candidate.domain));
       // A card may print the title on the line above the name ("Produktionschef / Name, address / number", read 24 Dec
       // 2026). The text between this name and the next then also holds the next card's title and a department mailbox,
       // so only the address the card reading itself found beside this name counts, and it must be the only one.
@@ -5723,7 +5897,8 @@
   // title's role is not kept over the sentence and the row is read as before.
   const LEFT_OR_RELATED=/(?<![\p{L}\p{N}])(?:left|leav\p{L}*|last\s+day|farewell|goodbye|retir\p{L}*|pension\p{L}*|resign\p{L}*|step(?:s|ping|ped)?\s+down|replac\p{L}*|successor\p{L}*|afsked\p{L}*|fratr\p{L}*|forlad\p{L}*|forlod|stopp\p{L}*|slut\p{L}*|lämna\p{L}*|avsked\p{L}*|verl(?:ässt|assen|ieß)\p{L}*|abschied\p{L}*|customers?|kunde\p{L}*|kund\p{L}*|suppliers?|leverand\p{L}*|leverant\p{L}*|partners?|clients?|cases?|referenc\p{L}*|alumn\p{L}*)(?![\p{L}\p{N}])/iu;
   // A street and postal code beside a company name is an address ("Værkstedsvej 17, 4600 Køge").
-  function malformedBuyerRole(value){return /\s\d{1,4}\s?[a-z]?,\s*(?:[A-Z]{1,2}-)?\d{4,5}\s+\p{Lu}/u.test(clean(value))||/https?:\/\/|\]\(|#{2,}|\*\*|\b[\w-]+\.(?:com|org|net|se|lv|uk)\//i.test(clean(value));}
+  // A phone line under a bold title ("Mobile +45 …") is no role.
+  function malformedBuyerRole(value){return /^(?:mobile?|mob|phone|telephone|telefon|tlf|tel|direct|direkte?)\b[.:]?\s*\+?[\d(]/i.test(clean(value))||/\s\d{1,4}\s?[a-z]?,\s*(?:[A-Z]{1,2}-)?\d{4,5}\s+\p{Lu}/u.test(clean(value))||/https?:\/\/|\]\(|#{2,}|\*\*|\b[\w-]+\.(?:com|org|net|se|lv|uk)\//i.test(clean(value));}
   // Legal forms printed after a brand ("EXACO Trading Co.", "Exaco Sp. z o.o."). When the company's own pages print one
   // form and a public source prints only another, that source is about a namesake (live EXACO run, 30 Nov 2026).
   const NAMESAKE_FORMS='sp\\. ?z ?o\\.? ?o\\.?|s\\.r\\.o\\.?|a\\/s|aps|gmbh|ag|kg|ltd|limited|llc|inc|plc|corp|corporation|bv|nv|sas|sarl|srl|spa|sia|uab|oü|oyj|oy|ab|asa|as|co|company';
@@ -6276,14 +6451,18 @@
       const offers=splitList(profile.priorityOffers);
       const namedOffer=value=>typeof value==='string'&&clean(value)?offers.find(o=>clean(o).toLowerCase()===clean(value).toLowerCase()):undefined;
       const offer=Object.hasOwn(row,'offerId')?buyerFitChoice(row.offerId,'offer',offers)??namedOffer(row.offerId):namedOffer(row.purchase);
-      if(!offer)return issue('The assessment did not select a confirmed offer.');
+      // A company that buys nothing the seller offers has no offer and no buyer category to name.
+      // Its researched low score stands; only a stated non-buyer may leave these two out.
+      const statedNonBuyer=['competitor','supplier','reseller','unrelated'].includes(relationshipLabel);
+      if(!offer&&!statedNonBuyer)return issue('The assessment did not select a confirmed offer.');
       const sources=buyerFitSources(candidate);
       const quotes=(Array.isArray(row.evidence)?row.evidence:[]).map(q=>q?.sourceId!==undefined?((source)=>({url:source?.url,quote:q.quoteId!==undefined?buyerFitChoice(q.quoteId,'quote',buyerFitQuoteOptions(source))?.quote:q.quote}))(buyerFitChoice(q.sourceId,'source',sources)):q).filter(q=>q&&sources.some(e=>e.url===q.url&&clean(q.quote).length>=12&&clean(q.quote).length<=360&&!EvidencePolicy.isDisclaimer(q.quote)&&e.text.toLowerCase().includes(clean(q.quote).toLowerCase()))).slice(0,4).map(q=>({url:q.url,quote:clean(q.quote)}));
       if(!quotes.length||!quotes.every(q=>!EvidencePolicy.isResearchBoilerplate(q.quote)&&sources.some(e=>e.url===q.url&&e.text.toLowerCase().includes(q.quote.toLowerCase()))))return issue('The assessment did not cite an exact official first-party quote containing operating evidence.');
-      if(typeof row.reason!=='string'||!clean(row.reason)||typeof row.buyerRole!=='string'||!clean(row.buyerRole))return issue('Purchasing reasoning or buyer category was missing.');
+      const role=typeof row.buyerRole==='string'&&clean(row.buyerRole)||(statedNonBuyer?'Not a buyer':'');
+      if(typeof row.reason!=='string'||!clean(row.reason)||!role)return issue('Purchasing reasoning or buyer category was missing.');
       // Legacy answers sometimes put the classification in buyerRole. A role
       // such as supplier quality engineer is not a classification of the firm.
-      const role=clean(row.buyerRole),category=buyerFitRelationship(role);
+      const category=buyerFitRelationship(role);
       const negative=category==='unrelated'||category==='competitor'||/\b(?:resellers?|material suppliers?)\b/i.test(role)
         ||/^(?:(?:direct|indirect|potential|local|industrial|equipment|material) )?(?:suppliers?|vendors?|distributors?|resellers?)\b(?:\s+(?:of|for|to)\b.*|[.!])?$/i.test(role);
       // A distributor can purchase an offer for resale. Treat the channel as a
@@ -6291,7 +6470,9 @@
       if(relationshipLabel==='buyer'&&(['unverified','unrelated','competitor'].includes(category)||nonBuyerLabel(role.toLowerCase())))return issue('The buyer category contradicts the stated relationship.');
       const relationship=relationshipLabel||(category==='unverified'?'unverified':negative?'unrelated':'buyer');
       if(relationship==='unverified')return issue('Insufficient operating evidence to establish a purchasing application.','insufficient_evidence');
-      return {...candidate,buyerFit:{version:2,fit:Math.round(numericFit),...(clean(row.openQuestion)?{openQuestion:clean(row.openQuestion).slice(0,320)}:{}),relationship,purchase:offer,reason:clean(row.reason).slice(0,700),buyerRole:clean(row.buyerRole).slice(0,120),relevantSignalUrls:(Array.isArray(row.relevantSignalUrls)?row.relevantSignalUrls:[]).filter(url=>(candidate.matchedSignals||[]).some(s=>(s.evidence||[]).some(e=>e.url===url))).slice(0,12),needStatus:typeof row.needStatus==='string'&&clean(row.needStatus).toLowerCase()==='evidenced'?'evidenced':'inferred',evidence:quotes,...(profile.fitAnswers||profile.usStates?.length?{projectKey:fitProjectKey(profile)}:{}),context:buyerFitContext(profile)}};
+      // The reader knows the offer by its name; "offer-0" is only the prompt's own number for it.
+      const named=value=>clean(value).replace(/\boffer-(\d+)\b/gi,(id,index)=>offers[Number(index)]?'"'+clean(offers[Number(index)])+'"':'the offer');
+      return {...candidate,buyerFit:{version:2,fit:Math.round(numericFit),...(clean(row.openQuestion)?{openQuestion:named(row.openQuestion).slice(0,320)}:{}),relationship,purchase:offer||'',reason:named(row.reason).slice(0,700),buyerRole:role.slice(0,120),relevantSignalUrls:(Array.isArray(row.relevantSignalUrls)?row.relevantSignalUrls:[]).filter(url=>(candidate.matchedSignals||[]).some(s=>(s.evidence||[]).some(e=>e.url===url))).slice(0,12),needStatus:typeof row.needStatus==='string'&&clean(row.needStatus).toLowerCase()==='evidenced'?'evidenced':'inferred',evidence:quotes,...(profile.fitAnswers||profile.usStates?.length?{projectKey:fitProjectKey(profile)}:{}),context:buyerFitContext(profile)}};
     });
   }
   async function researchBuyerFit(candidates=[],profile={},generate,{signal,onProgress,onFailure,concurrency=2,batchSize=4,retryAttempts=1}={}){
@@ -6500,6 +6681,6 @@
     const q=assessCompanyQualification(candidate,profile,marketState,settings,now);
     return {...q,eligible:q.automaticEligible,gaps:q.automaticGaps};
   }
-  return {normalizeUrl,staffMailDomain,staffDomainListing,titleNameAddressLines,headedContactLines,staffCardNamePrefixes,vacancyPages,vacancyContacts,missingBuyerQuery,companyNameMatches,sameGermanEmployer,namesPurchasing,localStaffPath,localContactPath,localAboutPath,managementTitle,scoutCommitteeRows,scoutCommitteeName,scoutProfileUrl,scoutProfileRows,purchasingReviewRows,directoryReviewStaff,scoutCommittee,directoryHeadings,registerEntryUrl,safeCompanyListHandoff,companyNameVariants,probableSurnameQuery,probableBuyerSurname,documentContactLine,normalizeOfficialStaffRoster,withoutInlineData,fitProjectKey,fitEvidenceKey,projectFactRules,projectFactChecks,preferenceMatches,localBusinessQuery,localBusinessHosts,businessRecordHost,compactBusinessRecord,publicationRole,companyVerificationEvidence,sourcedBuyerIdentity,readableOfficialCompanyPage,listedBuyerEmailSource,buyerResearchRoles,normalizeCompanyResearchAudit,companyResearchAuditSummary,companyEvidencePlan,restoreBuyerResearchReceipts,mandatoryBuyerResearchPriorities,buyerSourceReadLocation,reconcileBuyerEvidence,safeBuyerPaidResearch,mergeOfficialContactInventory,mergeRetainedBuyerResearch,confirmedBuyerContactData,confirmedBuyerShortlist,retainBuyerIdentities,canReassessSavedBuyerRoles,acceptedOfficialBuyerEmail,effectiveBuyerRoles,safeBuyerReviewEvidence,buyerResearchCheckPassed,officialContactResearchQueries,officialContactCoveragePassed,buyerResearchDiagnostic,buyerResearchIdentityKey,buyerResearchQueryPlan,buyerRecheckPlan,buyerPhoneContact,confirmedBuyerPhone,safePhoneEnrichment,phoneLookupState,BUYER_AGENT_VERSION,buyerAgentContext,buyerAgentQueries,assessBuyerAgent,safeBuyerAgent,safeContactData,OFFICIAL_CONTACT_RESEARCH_POLICY,officialCompanyContactInventory,safeOfficialContactInventory,runOfficialContactResearch,BUYER_QUALITY_VERSION,buyerResearchCoveragePassed,buyerReviewSignature,safeBuyerAiReview,buyerQualityAssessment,BUYER_CONTACT_RESEARCH_POLICY,createBuyerResearchAccountability,recordBuyerResearchTool,safeBuyerResearchAccountability,buyerDeepContactQueries,buyerDirectEmailQueries,ownPageAnswers,gmailResearchMatches,runMandatoryBuyerResearch,isSelectedCompanyContact,discoverCompanyContacts,mergeCompanyContacts,registeredCompanyContacts,searchPlanningVersion:2,searchLocation:market=>marketRule(market)?.searchNames?.[0]||clean(market),prioritizeCompanyMentions,normalizeSearchFeedback,recordSearchFeedback,searchFeedbackForProfile,searchContextKey,buyerSupervisorEvidence,buyerReviewEvidence,buyerEvidenceExcerpt,matchBuyerRoleEvidence,effectiveTargetingProfile,matchBuyerDecisionEvidence,buyerDecisionEvidence,isExecutiveBuyer,buyerSelectionRoles,linkedInVerification,buyerDisplayTitle,confirmedLinkedInBuyer,buyerResearchCandidates,topFourResearchCandidates,companyQualificationPresentation,matchBuyerScopeEvidence,rankedEmailGuesses,sourcedBuyerEmails,validResearchEmail,buyerResearchAssessment,buyerMarketEvidenceStatus,qualifyBuyer,retainedBuyerQualification,buyerCoveragePlan,buyerFunction,buyerFitContext,buyerFitPrompt,parseBuyerFit,researchBuyerFit,verifiedBuyerFit,rankCompanyResults,rankQualifiedCompanies,qualificationRules,verifiedReferenceMatch,assessAutomaticQualification,assessAutomaticCompanyQualification,assessCompanyQualification,companyListReview,companyIdentityDomain,evidenceDate,commercialFit,currentSignals,domainMatchesCompany,matchedSignalsForEvidence,dedupeCompanyEvidence,evaluateExclusions,companyFitSummary,companyOperatingEvidence,CRM_STAGES,DEFAULT_DISCOVERY_STATE,DISCOVERY_QUALITY_VERSION,discoveryLimits,estimateDiscoveryCalls,discoveryCallBudget,DISCOVERY_COST_MODEL,companyMentionKey,buyerRolesForTarget,buyerRoleSelectionContext,buildDiscoveryQueries,buildDiscoveryFollowUpQueries,extractCompanyMentions,extractPublicContacts,matchPublicBuyerDetails,matchPublicLinkedInProfiles,parseCompanyExtraction,describeCompanyExtractionOutcome,buildCompanyResolutionQueries,buildCandidateVerificationQueries,buildCandidateNarrative,normalizeCompanySearchResults,attachSourceEvidenceToResolvedCompanies,mergeCompanyCandidates,buildPotentialCompanyCandidates,buildApolloPeopleSearchPayload,normalizeApolloPeople,hasFullBuyerName,selectDecisionMakers,discoverPublicBuyers,tracePublicBuyers,traceIdentityBuyers,opportunityBuyerRoles,localBuyerRoleAliases,buyerOpportunityTerms,buyerResearchPlan,buyerIdentity,resolvePendingBuyerIdentities,mergeBuyerPool,recommendedBuyers,rankedBuyerShortlist,upsertPipelineItem,normalizeDiscoveryState,retainLastSuccessfulDiscoveryCandidates,recoverInterruptedDiscoveryState,discoveryOutcomeStatus,zeroResultGuidance,canonicalDomain,normalizeLinkedInUrl,normalizeProfessionalLinkedInUrl,hasContactEmploymentSubject,isIndependentContactPerson,isBlockedDomain,isLowQualityDiscoveryEvidence,hasActiveSignals,isActionableCandidate,isPotentialBuyerSearchAllowed};
+  return {normalizeUrl,currentStaffTitles,staffMailDomain,staffDomainListing,titleNameAddressLines,headedContactLines,staffCardNamePrefixes,vacancyPages,vacancyContacts,missingBuyerQuery,companyNameMatches,sameGermanEmployer,namesPurchasing,localStaffPath,localContactPath,localAboutPath,managementTitle,scoutCommitteeRows,scoutCommitteeName,scoutProfileUrl,scoutProfileRows,purchasingReviewRows,directoryReviewStaff,scoutCommittee,directoryHeadings,registerEntryUrl,safeCompanyListHandoff,companyNameVariants,probableSurnameQuery,probableBuyerSurname,documentContactLine,normalizeOfficialStaffRoster,withoutInlineData,fitProjectKey,fitEvidenceKey,projectFactRules,projectFactChecks,preferenceMatches,localBusinessQuery,localBusinessHosts,businessRecordHost,compactBusinessRecord,publicationRole,companyVerificationEvidence,sourcedBuyerIdentity,readableOfficialCompanyPage,listedBuyerEmailSource,buyerResearchRoles,normalizeCompanyResearchAudit,companyResearchAuditSummary,companyEvidencePlan,restoreBuyerResearchReceipts,mandatoryBuyerResearchPriorities,buyerSourceReadLocation,reconcileBuyerEvidence,safeBuyerPaidResearch,mergeOfficialContactInventory,mergeRetainedBuyerResearch,confirmedBuyerContactData,confirmedBuyerShortlist,retainBuyerIdentities,canReassessSavedBuyerRoles,acceptedOfficialBuyerEmail,effectiveBuyerRoles,safeBuyerReviewEvidence,buyerResearchCheckPassed,officialContactResearchQueries,officialContactCoveragePassed,buyerResearchDiagnostic,buyerResearchIdentityKey,buyerResearchQueryPlan,buyerRecheckPlan,buyerPhoneContact,confirmedBuyerPhone,safePhoneEnrichment,phoneLookupState,BUYER_AGENT_VERSION,buyerAgentContext,buyerAgentQueries,assessBuyerAgent,safeBuyerAgent,safeContactData,OFFICIAL_CONTACT_RESEARCH_POLICY,officialCompanyContactInventory,safeOfficialContactInventory,runOfficialContactResearch,BUYER_QUALITY_VERSION,buyerResearchCoveragePassed,buyerReviewSignature,safeBuyerAiReview,buyerQualityAssessment,BUYER_CONTACT_RESEARCH_POLICY,createBuyerResearchAccountability,recordBuyerResearchTool,safeBuyerResearchAccountability,buyerDeepContactQueries,buyerDirectEmailQueries,ownPageAnswers,gmailResearchMatches,runMandatoryBuyerResearch,isSelectedCompanyContact,discoverCompanyContacts,mergeCompanyContacts,registeredCompanyContacts,searchPlanningVersion:2,searchLocation:market=>marketRule(market)?.searchNames?.[0]||clean(market),prioritizeCompanyMentions,normalizeSearchFeedback,recordSearchFeedback,searchFeedbackForProfile,searchContextKey,buyerSupervisorEvidence,buyerReviewEvidence,buyerEvidenceExcerpt,matchBuyerRoleEvidence,effectiveTargetingProfile,matchBuyerDecisionEvidence,buyerDecisionEvidence,isExecutiveBuyer,buyerSelectionRoles,linkedInVerification,buyerDisplayTitle,confirmedLinkedInBuyer,buyerResearchCandidates,topFourResearchCandidates,companyQualificationPresentation,matchBuyerScopeEvidence,rankedEmailGuesses,sourcedBuyerEmails,validResearchEmail,buyerResearchAssessment,buyerMarketEvidenceStatus,qualifyBuyer,retainedBuyerQualification,buyerCoveragePlan,buyerFunction,buyerFitContext,buyerFitPrompt,parseBuyerFit,researchBuyerFit,verifiedBuyerFit,rankCompanyResults,rankQualifiedCompanies,qualificationRules,verifiedReferenceMatch,assessAutomaticQualification,assessAutomaticCompanyQualification,assessCompanyQualification,companyListReview,companyIdentityDomain,evidenceDate,commercialFit,currentSignals,domainMatchesCompany,matchedSignalsForEvidence,dedupeCompanyEvidence,evaluateExclusions,companyFitSummary,companyOperatingEvidence,CRM_STAGES,DEFAULT_DISCOVERY_STATE,DISCOVERY_QUALITY_VERSION,discoveryLimits,estimateDiscoveryCalls,discoveryCallBudget,DISCOVERY_COST_MODEL,companyMentionKey,buyerRolesForTarget,buyerRoleSelectionContext,buildDiscoveryQueries,buildDiscoveryFollowUpQueries,extractCompanyMentions,extractPublicContacts,matchPublicBuyerDetails,matchPublicLinkedInProfiles,parseCompanyExtraction,describeCompanyExtractionOutcome,buildCompanyResolutionQueries,buildCandidateVerificationQueries,buildCandidateNarrative,normalizeCompanySearchResults,attachSourceEvidenceToResolvedCompanies,mergeCompanyCandidates,buildPotentialCompanyCandidates,buildApolloPeopleSearchPayload,normalizeApolloPeople,hasFullBuyerName,selectDecisionMakers,discoverPublicBuyers,tracePublicBuyers,traceIdentityBuyers,opportunityBuyerRoles,localBuyerRoleAliases,buyerOpportunityTerms,buyerResearchPlan,buyerIdentity,resolvePendingBuyerIdentities,mergeBuyerPool,recommendedBuyers,rankedBuyerShortlist,upsertPipelineItem,normalizeDiscoveryState,retainLastSuccessfulDiscoveryCandidates,recoverInterruptedDiscoveryState,discoveryOutcomeStatus,zeroResultGuidance,canonicalDomain,websiteMarket,normalizeLinkedInUrl,normalizeProfessionalLinkedInUrl,hasContactEmploymentSubject,isIndependentContactPerson,isBlockedDomain,isLowQualityDiscoveryEvidence,hasActiveSignals,isActionableCandidate,isPotentialBuyerSearchAllowed};
 });
 

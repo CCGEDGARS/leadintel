@@ -46,10 +46,17 @@
     schedule();
     return language;
   }
+  // Text that already reads as English comes back unchanged. The waiting mark on it added a line to every sentence and took
+  // it away again, so the buttons under a finished website scan moved and a click on "Find buyers" hit nothing (26 Dec 2026).
+  function readsAsEnglish(text){
+    if(/[æøåäöüßāčēģīķļņšūžéèêñçа-яё]/iu.test(text.replace(/\b\p{Lu}[\p{L}/&.-]*/gu,'')))return false;
+    const words=text.toLowerCase().match(/\p{L}+/gu)||[],common=words.filter(word=>/^(?:the|and|of|with|is|are|was|for|to|by|from|on|at|a|an|its|it|has|have|this|that|in)$/.test(word)).length;
+    return common>=2&&common/words.length>=.12&&/\b(?:the|and|of|with|is|are|was|by|from|its|this|that)\b/i.test(text);
+  }
   function show(node,source,result){
     node.textContent=result?.text||source;
     if(result?.text===source)return;
-    if(!result){node.append(' · Translating…');return;}
+    if(!result){if(language!=='en'||!readsAsEnglish(source))node.append(' · Translating…');return;}
     const button=root.document.createElement('button');
     button.type='button';button.className='secondary-btn small';
     if(result.error){
