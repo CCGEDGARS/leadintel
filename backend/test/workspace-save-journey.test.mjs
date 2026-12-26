@@ -117,6 +117,7 @@ test('a workspace above the 4 MB wire limit keeps saving: version-only read, ref
   const context=await browser.newContext({viewport:{width:1440,height:1000}});
   await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.continue():route.abort());
   await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
+  const page=await context.newPage();page.setDefaultTimeout(20000);page.on('pageerror',error=>errors.push(error.message));
   page.on('response',response=>{const request=response.request(),url=new URL(request.url());if(url.pathname==='/api/customer/state'&&request.method()==='PUT')sent.push({bytes:Buffer.byteLength(request.postData()||''),status:response.status()});});
   const clean=()=>page.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&LeadIntelServerBridge.status==='synced'&&document.getElementById('save-workspace')?.disabled&&!LeadIntelWorkspacePersistence.hasUnsavedChanges()&&!localStorage.getItem('leadintel_customer_v2_server_dirty'),null,{timeout:60000});
   const edit=async value=>{await page.locator('[data-workflow-stage="1"] strong').click();await page.locator('#company-website').fill(value);await page.locator('#company-website').press('Tab');};
