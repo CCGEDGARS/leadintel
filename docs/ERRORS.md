@@ -55,6 +55,12 @@ LinkedIn profile searches went to Firecrawl first, because its titles read "Name
 
 Rule: a fallback provider is tested on what the reader makes of its answer, not on whether it answers.
 
+## 26 Dec 2026 · Scout · keep a publisher verification page out of buyer evidence
+
+A final fresh public index attempt at the Fayard directory returned only a request-verification screen. Its wording exceeded the minimum content length and escaped existing challenge detection. A synthetic HTTP 200 reproduction saved it without a refusal marker. Reject this wording on new and restored buyer reads, preserve the trace and stop a second pass retrying the page. No bypass or website scan change.
+
+Offline regression in backend/test/scout-verification-page.test.mjs. No fresh success claimed. The shared upstream detector still needs this wording in protected integration paths. The buyer change only governs data reaching this runner. No fresh attempts against a verification wall.
+
 ## 2026-12-25 · The first list of US public buyers kept 2 of 10
 
 Measured on the first paid list for a seller to counties and utilities (600 operations, 215 pages, $1.32):
