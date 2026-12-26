@@ -1079,6 +1079,7 @@ test('a website that refuses reading is scored on public sources, says so, and i
  assert.match(cell,/\b3\/100/);assert.match(cell,/designs wooden toys/);assert.match(cell,/does not allow automatic reading/);assert.match(cell,/Public source/);
  assert.doesNotMatch(cell,/Company source/);
  assert.match(calls.prompts[0],/designs wooden toys for children/);assert.match(calls.prompts[0],/salesperson in plain words/);
+ assert.match(calls.prompts[0],/one that any company with staff, buildings, production or growing sales could have, there is no match/);
  assert.deepEqual(calls.reads,[],'the site that refused us is left alone');
  assert.equal(w.document.querySelector('[data-scan-action="buyers"]').disabled,false,'Find buyers is offered at any score');
  w.close();

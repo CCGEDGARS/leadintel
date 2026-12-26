@@ -181,9 +181,16 @@ function siteRow(name,page){
 }
 const THIN_PAGE=600;
 const REFUSED_BY_SITE=[401,403,429,451];
+// "Official Brandor® Shop US" is a shop's title in a search result; the words that spell the address are the company.
+function brandInTitle(name,host){
+ const words=name.replace(/[®™©]/g,'').split(/\s+/).filter(Boolean);
+ if(!/\b(?:official|shop|store|online|website|webshop)\b/i.test(name))return name;
+ for(let size=1;size<words.length;size++)for(let from=0;from+size<=words.length;from++){const run=words.slice(from,from+size).join(' ');if(S.spellsDomain(run,host))return run;}
+ return name;
+}
 // A sentence that says what the company is, before any sentence that only names it.
 function aboutSentence(evidence,name){
- const brand=name.toLowerCase(),said=evidence.flatMap(e=>(e.text.match(/[^.!?\n]{30,350}[.!?]/g)||[]).map(text=>({url:e.url,text:text.replace(/\s+/g,' ').trim()}))).filter(s=>s.text.toLowerCase().includes(brand)&&!/[\[\]|]|\bcookie/i.test(s.text));
+ const brand=name.toLowerCase(),said=evidence.flatMap(e=>(e.text.match(/[^.!?\n]{30,350}[.!?]/g)||[]).map(text=>({url:e.url,text:text.replace(/\s+/g,' ').trim()}))).filter(s=>s.text.toLowerCase().includes(brand)&&!/[\[\]|#]|\bcookie|\bprivacy|(?: - .*){3}/i.test(s.text));
  return said.find(s=>/\s(?:is|are|er|ist|är|makes?|designs?|produces?|manufactures?|operates?|provides?|sells?|offers?)\s/i.test(s.text))||said[0]||{url:evidence[0].url,text:''};
 }
 const FRONT_PAGE=/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/?|(?:index|default|forside|home|start|startseite)(?:\.\w+)?\/?)?$/i;
@@ -217,12 +224,13 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh,moves=0}){
   const {evidence,searched:answered}=await publicEvidence();await guard();
   if(!evidence.length&&reason!=='refused')return null;
   const site=new URL('/',url).href,own=evidence.find(e=>S.domain(e.url)===domain&&FRONT_PAGE.test(new URL(e.url).pathname));
-  const name=known?.company_name||own&&homepageName({url:site,title:own.title,text:own.title+'\n'+own.text})||S.readableHost(domain);
-  const company=known||(await upsertCrmCompany(env.DB,scope,{company_name:name,website:site,domain,source:'website_scan'})).company;
+  const kept=known&&(known.source==='website_scan'?brandInTitle(known.company_name,domain):known.company_name);
+  const name=kept||own&&brandInTitle(homepageName({url:site,title:own.title,text:own.title+'\n'+own.text}),domain)||S.readableHost(domain);
+  const company=known&&kept===known.company_name?known:(await upsertCrmCompany(env.DB,scope,{company_name:name,website:site,domain,source:'website_scan'})).company;
   if(['suppressed','archived'].includes(company.lifecycle_status))throw contactError('Review the company’s CRM status before starting contact research.');
   const about=evidence.length?aboutSentence(evidence,name):{url:site,text:''},ai=await productionProvider(env,workspaceId).catch(()=>null);
   await guard();
-  const row={...siteRow(company.company_name,{url:site,text:about.text}),quote:about.text||evidence[0]?.text.slice(0,300)||company.company_name,sourceUrl:about.url,description:about.text.slice(0,400),descriptionQuote:about.text,descriptionSourceUrl:about.url,
+  const row={...siteRow(company.company_name,{url:site,text:about.text}),quote:about.text||evidence[0]?.title||company.company_name,sourceUrl:about.url,description:about.text.slice(0,400),descriptionQuote:about.text,descriptionSourceUrl:about.url,
    crmId:company.id,identityUrl:site,identityStatus:'verified',identityEvidence:'The website address you entered.',siteReading:reason,publicEvidence:evidence};
   return {url,rows:[row],fastResearch:true,fitAllowed:Boolean(ai),notice:!evidence.length?'This website does not allow automatic reading, and '+(answered?'no other public source describes the company at this address.':'the public search did not answer. Scan again in a minute, or check Integrations.')+' Without a source there is no score; Find buyers can still search.':reason==='refused'?'This website does not allow automatic reading. The result rests on what other public sources say about the company.':'This website could not be read. The result rests on what other public sources say about the company.'};
  };
