@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import app from '../src/app.js';
 import {buyerJobsFixture,workspaceId,foreignWorkspaceId} from './buyer-research-jobs-fixture.mjs';
-import {pageKind,pagesToRead,pageText,linkedSites,readSite,runSiteIndex,searchSites,searchMarket,siteIndexStatus,matchFor,unmetSites,heldFrontPages,NAMED_BY} from '../src/site-index.js';
+import {pageKind,pagesToRead,pageText,linkedSites,readSite,runSiteIndex,searchSites,searchMarket,siteIndexStatus,matchFor,unmetSites,siteMaker,heldFrontPages,NAMED_BY} from '../src/site-index.js';
 
 // Scout's own search engine (Edgars, 25 Dec 2026). Companies, people and pages are invented; the trades differ on purpose.
 const NOW=Date.parse('2026-12-25T12:00:00Z'),DAY=864e5;
@@ -137,6 +137,12 @@ test('companies a workspace has never met are named by its trade words, two of s
  assert.deepEqual(await ask(['stål','montage','smede']),['halbyg.example'],'"stål" finds "stålhaller"; the smith carries one word of three');
  assert.deepEqual(await ask(['smede']),['smed.example'],'a single word is all there is to ask');
  assert.deepEqual(await ask(['stål','montage'],foreignWorkspaceId),[],'what a workspace has met is not new to it');
+ // A web or advertising firm names its clients' trades; its title tells, unless that business is the workspace's own trade.
+ w.raw.prepare("UPDATE sites SET title='Nordweb – Webdesign & Online Marketing' WHERE domain='halbyg.example'").run();
+ assert.deepEqual(await ask(['stål','montage','smede']),[]);assert.deepEqual(await ask(['stål','montage','webdesign']),['halbyg.example']);
+ w.raw.prepare("UPDATE sites SET title='Halbyg A/S' WHERE domain='halbyg.example'").run();
+ for(const title of ['Kompas – Dit Digitale Bureau','Full-service reklamebureau i Horsens','Marketinghus – Digitales Marketing für den Mittelstand','Werbeagentur Passau','Internetagentur | Web Design','Hjemmesider & Online Markedsføring','SEO Agentur Hamburg','Jeres marketingpartner – digitalt og på tryk'])assert.ok(siteMaker(title),title);
+ for(const title of ['Engineering til metalindustrien','Vikarbureau til industrien','Norican Group: Foundry Tech & Digital Solutions','Stahlbau Müller GmbH','Strøm og datakommunikation','Museo del Acero','Hjemmeside - Nortabyg',''])assert.ok(!siteMaker(title),title);
  put(w.f,'halbyg.example','refused',{check:'excluded'});assert.deepEqual(await ask(['stål','montage']),[]);
  assert.deepEqual(await ask(['stål','montage'],workspaceId,{market:'Germany'}),[]);assert.deepEqual(await ask([]),[]);assert.deepEqual(await ask(['" OR *','(']),[]);
  const {SITE_INDEX,...without}=w.f.env;assert.deepEqual(await unmetSites(without,workspaceId,{market:'Denmark',words:['stål']}),[]);

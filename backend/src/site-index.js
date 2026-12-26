@@ -269,10 +269,19 @@ export async function siteIndexStatus(env){
 // Measured on 1,001 Danish sites, 26 Dec 2026, with the three words learned from the kept companies: of the sites that
 // carried two or three of them the lists had kept 103 and refused 32 for their kind; of those with one or none, 65 and
 // 154. So one word of several is not enough.
+// A firm that builds websites or advertising for others is linked from the foot of its clients' sites and names their
+// trades on its own pages, so trade words alone take it for one of them: on 26 Dec 2026 it was 1 of the first 10 Danish
+// offers and 3 of the first 11 German ones. Its front-page title says what it is. A workspace whose own trade words
+// name that business still gets them.
+const SITE_MAKER=/\b(web ?design\w*|web ?bureau\w*|web ?agentur\w*|web ?agency|web ?udvikling|web ?entwicklung|reklamebureau\w*|werbeagentur\w*|internetagentur\w*|digitalagentur\w*|kreativagentur\w*|seo ?agentur\w*|social ?media ?agentur\w*|(online|digital\w*|internet) ?(marketing|markedsføring|werbung)|marketing ?(bureau|agentur|agency|partner)\w*|(digital\w*|kreativt) (reklame)?bureau\w*|advertising agency|hjemmesider|seo)\b/iu;
+export function siteMaker(title,words=[]){
+ const found=SITE_MAKER.exec(String(title||''))?.[0].toLowerCase();
+ return Boolean(found)&&!(Array.isArray(words)?words:[]).some(word=>{const own=tokens(word).join(' ');return own.length>2&&tokens(found).join(' ').includes(own);});
+}
 export async function unmetSites(env,workspaceId,{market,words,limit=50}={}){
  const place=marketKey(market),ideas=[...new Set((Array.isArray(words)?words:[]).map(value=>tokens(value).join(' ')).filter(Boolean))].slice(0,6).map(value=>'"'+value+'" *');
  if(!env.SITE_INDEX||!workspaceId||!place||!ideas.length)return [];
- const fit=(await rankSites(env,{ideas,place})).ranked.filter(company=>company.hits.length>=Math.min(2,ideas.length)).map(company=>company.domain).slice(0,3000),found=[];
+ const fit=(await rankSites(env,{ideas,place})).ranked.filter(company=>company.hits.length>=Math.min(2,ideas.length)&&!siteMaker(company.title,words)).map(company=>company.domain).slice(0,3000),found=[];
  for(let i=0;i<fit.length&&found.length<limit;i+=300){
   const part=fit.slice(i,i+300),met=new Set((await rows(env.DB.prepare('SELECT domain FROM company_market_map WHERE workspace_id=? AND market=? AND domain IN (SELECT value FROM json_each(?))').bind(workspaceId,place,JSON.stringify(part)))).map(row=>row.domain));
   for(const domain of part)if(!met.has(domain)&&found.length<limit)found.push(domain);
