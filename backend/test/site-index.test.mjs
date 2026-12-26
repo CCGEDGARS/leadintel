@@ -137,6 +137,12 @@ test('companies a workspace has never met are named by its trade words, two of s
  assert.deepEqual(await ask(['stål','montage','smede']),['halbyg.example'],'"stål" finds "stålhaller"; the smith carries one word of three');
  assert.deepEqual(await ask(['smede']),['smed.example'],'a single word is all there is to ask');
  assert.deepEqual(await ask(['stål','montage'],foreignWorkspaceId),[],'what a workspace has met is not new to it');
+ // Six or more learned words replace the trade words: whole words, in any of their spellings, and three of them.
+ const learned=[['stålhaller','stålhal'],['svejsning'],['totalentreprise','totalentrepriser'],['smedearbejde'],['altaner'],['erhvervsbyggeri']];
+ assert.deepEqual(await ask(['smede'],workspaceId,{strong:learned}),['halbyg.example'],'the hall builder carries three learned words; the smith one, and its trade word no longer counts');
+ assert.deepEqual(await ask(['smede'],workspaceId,{strong:[['stål'],['svejs'],['total'],['smede'],['altan'],['erhverv']]}),[],'a learned word is a whole word, not a beginning');
+ assert.deepEqual(await ask(['stål','montage','smede'],workspaceId,{strong:learned.slice(0,5)}),['halbyg.example'],'too few learned words: the trade words are asked as before');
+ assert.deepEqual(await ask(['smede'],workspaceId,{strong:learned.slice(0,5)}),['smed.example']);
  // A web or advertising firm names its clients' trades; its title tells, unless that business is the workspace's own trade.
  w.raw.prepare("UPDATE sites SET title='Nordweb – Webdesign & Online Marketing' WHERE domain='halbyg.example'").run();
  assert.deepEqual(await ask(['stål','montage','smede']),[]);assert.deepEqual(await ask(['stål','montage','webdesign']),['halbyg.example']);
