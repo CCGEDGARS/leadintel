@@ -87,12 +87,16 @@ test('foreground owner retirement preserves bounded history without waiting for 
  }finally{finishEstimate({usage:12345,quota:99999});await saving.catch(()=>{});}
 });
 
-test('foreground publication compacts incomplete history before exact owner retirement',async()=>{
+test('foreground publication does not wait for a large unread history; background slices then compress it and retire the superseded owner',async()=>{
  const r=setup();await r.api.pending;const previous=await publish(r,ownedSnapshot(1)),timers=[];
  r.root.setTimeout=(fn,ms)=>ms===10000?(timers.push(fn),timers.length):setTimeout(fn,ms);
  const history=JSON.stringify({text:'x'.repeat(8*1024*1024)});for(let i=0;i<9;i++)await write(r.indexedDB,'history:'+i,history);
  assert.equal((await r.api.getRecoveryStorageDiagnostics({eligibleBaseline:eligible})).measurementComplete,false);
  const record=ownedSnapshot(2);await r.api.publishRecoverySnapshot(record,{pointerKey:PTR,encodePointer:pointer,expectedPointer:r.values.get(PTR),eligibleBaseline:eligible,deferMaintenance:true});
+ assert.ok(await raw(r.indexedDB,previous),'the save returned before the history was read');assert.equal(typeof await raw(r.indexedDB,'history:0'),'string');
+ r.root.setTimeout=(fn,ms)=>ms===10000||ms===1000?(timers.push(fn),timers.length):setTimeout(fn,ms);
+ for(let slice=0;slice<40&&timers.length;slice++){timers.shift()();await r.api.getRecoveryStorageDiagnostics({eligibleBaseline:eligible});await new Promise(resolve=>setTimeout(resolve,0));}
+ assert.equal(timers.length,0,'maintenance ends by itself');
  assert.equal(await raw(r.indexedDB,previous),undefined);for(let i=0;i<9;i++)assert.ok(await raw(r.indexedDB,'history:'+i));
  assert.equal(JSON.stringify((await r.api.readRecoveryPointer(PTR,{workspaceId:'w1'})).record),JSON.stringify(record));
 });
@@ -453,4 +457,39 @@ test('storage diagnostics measure raw localStorage UTF16 quota footprint by boun
  assert.ok(local.otherApp.records>=1);assert.equal(Object.values(local).filter(value=>value&&typeof value==='object').reduce((sum,row)=>sum+row.utf16Bytes,0),expected);
  assert.deepEqual(values,before);assert.doesNotMatch(JSON.stringify(diagnostic),/private|opaque|fixture|exact|leadintel_customer/);
  assert.deepEqual(JSON.parse(r.attributes.get('data-archive-storage-diagnostics')).localStorage,JSON.parse(JSON.stringify(local)));
+});
+
+test('copies left behind by a workspace too large for the old reference walk are collected in slices, and only those',async()=>{
+ const r=setup();await r.api.pending;Object.assign(r.root,{btoa,atob});vm.runInNewContext(fs.readFileSync(require.resolve('../state-budget.js'),'utf8'),r.root);
+ const rows=Array.from({length:90000},(_,id)=>({id,name:'n'+id,ok:true})),large=version=>ownedSnapshot(version,{data:{leadintel_customer_v2_discovery:JSON.stringify({rows})}});
+ const frame=async(key,record)=>{await write(r.indexedDB,key,await legacyWalkFrame(record));};
+ for(let version=1;version<=6;version++)await frame(PREFIX+'w1:'+version+':left',large(version));
+ // Everything below must survive: held as pending, referenced, newer than the owner, another workspace, a browser-only draft.
+ await frame(PREFIX+'pinned',large(1));await write(r.indexedDB,PINS+PREFIX+'pinned',JSON.stringify({format:'leadintel-archive-pending-v2',key:PREFIX+'pinned',ownerTicket:1}));
+ await frame(PREFIX+'referenced',large(2));r.values.set('leadintel_customer_v2_sync_recovery_v1',JSON.stringify({kept:JSON.parse(pointer(PREFIX+'referenced'))}));
+ await frame(PREFIX+'newer',large(9));await frame(PREFIX+'foreign',{...large(1),workspace_id:'w2'});await frame(PREFIX+'draft',{...large(1),server_synced:false});
+ await frame(PREFIX+'w1:7:owner',large(7));r.values.set(PTR,pointer(PREFIX+'w1:7:owner'));
+ const timers=[];r.root.setTimeout=(fn,ms)=>ms===10000||ms===1000?(timers.push(fn),timers.length):setTimeout(fn,ms);
+ const key=await r.api.publishRecoverySnapshot(large(8),{pointerKey:PTR,encodePointer:pointer,expectedPointer:r.values.get(PTR),eligibleBaseline:eligible,deferMaintenance:true});
+ for(let slice=0;slice<60&&timers.length;slice++){timers.shift()();await r.api.getRecoveryStorageDiagnostics({eligibleBaseline:eligible});await new Promise(resolve=>setTimeout(resolve,0));}
+ assert.equal(timers.length,0);for(let version=1;version<=7;version++)assert.equal(await raw(r.indexedDB,PREFIX+'w1:'+version+(version===7?':owner':':left')),undefined,'superseded copy '+version);
+ for(const kept of ['pinned','referenced','newer','foreign','draft'])assert.ok(await raw(r.indexedDB,PREFIX+kept),kept+' stays');
+ assert.equal((await r.api.readRecoveryPointer(PTR,{workspaceId:'w1'})).pointer.key,key);
+ // A fresh tab uses the saved proofs and does not read the stored copies again.
+ const reopened=setup({indexedDB:r.indexedDB,values:r.values,sharedLocks:r.root.navigator.locks});await reopened.api.pending;Object.assign(reopened.root,{btoa,atob});vm.runInNewContext(fs.readFileSync(require.resolve('../state-budget.js'),'utf8'),reopened.root);
+ const prototype=require('fake-indexeddb').IDBObjectStore.prototype,get=prototype.get;let reads=0;prototype.get=function(name){if(String(name).startsWith(PREFIX))reads++;return get.call(this,name);};
+ try{assert.equal((await reopened.api.getRecoveryStorageDiagnostics({eligibleBaseline:eligible})).measurementComplete,true);assert.equal(reads,0);}finally{prototype.get=get;}
+});
+// A frame as the previous version stored it when its reference walk ran out: a valid index that says "incomplete".
+async function legacyWalkFrame(record){
+ const text=JSON.stringify(record),compressed=require('node:zlib').gzipSync(text),frame={format:'leadintel-archive-gzip-v2',decodedBytes:Buffer.byteLength(text),data:Uint8Array.from(compressed).buffer,index:{version:3,consumer:'leadintel-account-archive-v3-decoded-references-v3',codecContract:'1111',referencesComplete:false,references:[],baseline:null}};
+ frame.indexHash=require('node:crypto').createHash('sha256').update(String(frame.decodedBytes)+'\0'+JSON.stringify(frame.index)).update(compressed).digest('hex');return frame;
+}
+test('the quick text check never clears a text that names a snapshot or hides one in a packed form',async()=>{
+ const r=setup();await r.api.pending;const target=PREFIX+'w1:1:held';await write(r.indexedDB,target,JSON.stringify(ownedSnapshot(1)));await write(r.indexedDB,PREFIX+'w1:3:owner',JSON.stringify(ownedSnapshot(3)));r.values.set(PTR,pointer(PREFIX+'w1:3:owner'));
+ const escaped=JSON.stringify(JSON.parse(pointer(target))).replace(/leadintel_workspace/,'\\u006ceadintel_workspace');
+ for(const holder of [JSON.stringify({deep:JSON.stringify({again:JSON.parse(pointer(target))})}),'{"note":'+escaped+'}',JSON.stringify({main:{format:'leadintel-workspace-bundle-refs-v1',encoding:'lzw16-refs-base64-v2',data:'AAAA'}})]){
+  r.values.set('leadintel_customer_v2_holder',holder);await r.api.compactRecoveryStorage({eligibleBaseline:eligible});assert.ok(await raw(r.indexedDB,target),holder.slice(0,60));
+ }
+ r.values.delete('leadintel_customer_v2_holder');await r.api.compactRecoveryStorage({eligibleBaseline:eligible});assert.equal(await raw(r.indexedDB,target),undefined);
 });
