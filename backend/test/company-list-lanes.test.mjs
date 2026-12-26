@@ -747,3 +747,17 @@ test('without learned words nothing waits and the checks run in the order found'
  assert.equal(state.unlikeLater,undefined);
  assert.ok(sites.includes('factory0.example'));
 });
+
+// 26 Dec 2026: sites sorted by hand were to be scored and nothing else. A list always searched beside what it was given.
+for(const lanes of [4,0])test(`a list of websites its owner named checks those and nothing else (${lanes||1} lane${lanes?'s':''})`,async t=>{
+ const f=await setup(t,lanes),asked={searches:0,plans:0},{services}=watched(8,{search:async()=>{asked.searches++;return Array.from({length:8},(_,i)=>({url:`https://factory${i}.example/`}));}});
+ const generate=services.generate;services.generate=p=>{if(p.stage==='plan')asked.plans++;return generate(p);};
+ f.env.COMPANY_LIST_TEST_SERVICES=services;
+ const list=await finish(f,(await start(f,{count:8,onlySites:['factory2.example','https://www.factory5.example/about','factory2.example']})).id),state=stateOf(f,list.id);
+ assert.equal(list.status,'incomplete');
+ assert.match(state.reason,/Every named website is checked/);
+ assert.deepEqual(asked,{searches:0,plans:0});
+ assert.deepEqual(state.results.map(r=>r.domain).sort(),['factory2.example','factory5.example']);
+ assert.deepEqual([...new Set(state.receipts.filter(r=>r.operation!=='knowledge_reuse').map(r=>host(r.target)))].sort(),['factory2.example','factory5.example']);
+ assert.deepEqual(state.queries,[]);
+});

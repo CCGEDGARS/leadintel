@@ -7,6 +7,7 @@ import {scoutRouteProgress} from './scout-observations.js';
 import {scoutSelectionConfirmed} from './scout-buyer-evidence.js';
 import {allowFullResearch,meteredBuyerResearchAllowed} from './research-strategy.js';
 import {boundedTaskList,FULL_TASK_RESEARCH} from './company-list-task.js';
+const NAMED_SITES=100;
 import {spendLedger,resumeReasoningStep} from './company-list-spend.js';
 import '../../customer/us-market.js';
 import '../../customer/company-lists.js';
@@ -257,6 +258,12 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  // that saved pages are finished before another broad search (AGENTS.md), and he has not changed it (26 Dec 2026).
  if(!trusted&&raw.unlikeWait===true&&user?.role==='owner')criteria.unlikeWait=true;
  if(raw.includeKnown===true)criteria.includeKnown=true;
+ // The owner names the websites one list checks, and it checks nothing else: no search, no contract winners and no
+ // saved page of an earlier list. It ends when the last named site is judged (26 Dec 2026: sites sorted by hand).
+ if(!trusted&&user?.role==='owner'&&Array.isArray(raw.onlySites)){
+  const named=[...new Set(raw.onlySites.map(site=>M.domain(/^https?:\/\//i.test(String(site))?String(site):'https://'+clean(site,200)+'/')).filter(Boolean))].slice(0,NAMED_SITES);
+  if(named.length)criteria.onlySites=named;
+ }
  if(trusted?.taskId){
   criteria.taskId=trusted.taskId;
   if(await meteredBuyerResearchAllowed(env,workspaceId)){
@@ -275,7 +282,7 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  const existing=await sql(env,"SELECT id FROM company_lists WHERE workspace_id=? AND status IN ('queued','running')",workspaceId).first();if(existing)throw fail('A company list is already building. Open it or pause it first.');
  if(trusted?.taskId&&!await sql(env,"SELECT id FROM copilot_research_tasks WHERE id=? AND workspace_id=? AND status='running'",trusted.taskId,workspaceId).first())throw fail('Task research authorization changed.',403);
  // Asked beside the reads below, so the start does not wait for one after the other.
- const services=env.COMPANY_LIST_TEST_SERVICES,contracts=boundedTaskList(criteria)||criteria.includeKnown||services&&!services.contractNotices?null:contractWinnerSites(criteria,services?{fetch:services.contractNotices}:{}).catch(()=>null);
+ const services=env.COMPANY_LIST_TEST_SERVICES,contracts=boundedTaskList(criteria)||criteria.includeKnown||criteria.onlySites||services&&!services.contractNotices?null:contractWinnerSites(criteria,services?{fetch:services.contractNotices}:{}).catch(()=>null);
  const reuse=await priorListKnowledge(env,workspaceId,criteria);
  // The newest twenty lists do not hold every company the workspace already has; the market map does.
  if(!criteria.includeKnown){
@@ -288,7 +295,10 @@ export async function startCompanyList(env,workspaceId,user,raw,trusted=null){
  // an unread page (one second try) and sites a search found that no list read (company-market-map.js
  // retryCandidates). A company refused again on its second try rests: it is not read for 30 days.
  // Not for a bounded task list (company-list-task.js), and not for one asked to re-grade known companies.
- if(!boundedTaskList(criteria)&&!criteria.includeKnown){
+ if(criteria.onlySites){
+  const kept=new Set(reuse.knownDomains);
+  reuse.candidates=criteria.onlySites.filter(d=>!kept.has(d)&&scoutPublisher('https://'+d+'/')).map(d=>({url:'https://'+d+'/',noList:true}));
+ }else if(!boundedTaskList(criteria)&&!criteria.includeKnown){
   const taken=new Set([...reuse.candidates.map(c=>M.domain(c.url)),...reuse.knownDomains]);
   const again=(await retryCandidates(env,workspaceId,criteria,{limit:Math.min(120,Math.max(20,(Number(criteria.count)||30)*4)),ownSite:scoutPublisher,listedNames:reuse.listedNames})).filter(url=>!taken.has(M.domain(url)));
   // Companies whose proof already stands and only the score was short come before everything else.
