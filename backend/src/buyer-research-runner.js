@@ -212,7 +212,13 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
   const holds=new Map(),mixedRoutes=new Map(),committeeCards=new Map();
   const hold=(reason,url)=>{if(!holds.has(reason))holds.set(reason,new Set());holds.get(reason).add(url);};
   const sourceProjection=(value,requested)=>D.buyerSourceReadLocation(candidate,requested,value)?{...restoreDirectHeadings(value),sourceRead:true}:{url:value.url,metadata:{sourceURL:value.metadata?.sourceURL,url:value.metadata?.url,statusCode:value.metadata?.statusCode},sourceRead:false};
+  // Some publishers return an HTTP 200 interstitial instead of a directory.
+  // Apply the same terminal hold to new reads and restored task bodies.
+  const verificationPage=page=>[page?.metadata?.title,page?.markdown||page?.text||page?.content].some(text=>
+   /^\s*(?:#{1,6}\s*)?please wait while your request is being verified\b/i.test(String(text||'')));
+  const publisherHold=(url,page)=>({url,sourceRead:false,scoutHold:'publisher_refused',researchTrace:page?.researchTrace||[]});
   const readProjection=(value,requested)=>{
+   if(verificationPage(value)||value?.scoutHold==='publisher_refused')return publisherHold(requested,value);
    const source=value.scoutHold&&scoutBuyer?value:sourceProjection(value,requested);
    if(!scoutBuyer)return source;
    const projected=scoutAllowedPage(source,candidate,hold,directoryPass?route=>mixedRoutes.set(route.url,route):null);
@@ -281,7 +287,9 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
    if(!reserved.meta.changes)throw lost();
    const receipt={task_key:key,phase:known.get(key)?.phase||taskPhase,status:'running',attempts:known.has(key)?attempts+1:1,error:known.get(key)?.error||''};known.set(key,receipt);
    try{
-    const result=await operation({slowRetry:ownPageRetry}).finally(unproven);if(jsonSize(result)>160000)throw Error('Source task response exceeds bounded storage');
+    const received=await operation({slowRetry:ownPageRetry}).finally(unproven);
+    const result=kind==='read'&&verificationPage(received)?publisherHold(value,received):received;
+    if(jsonSize(result)>160000)throw Error('Source task response exceeds bounded storage');
     const saved=await scopedWrite(args=>stmt(env,`UPDATE buyer_research_tasks SET status='complete',result_json=?,error='',updated_at=CURRENT_TIMESTAMP WHERE job_id=? AND task_key=? AND ${writeGuard}`,JSON.stringify(result),row.id,key,...args));
     if(!saved.meta.changes)throw lost();Object.assign(receipt,{status:'complete',error:''});changed++;return result;
    }catch(error){
@@ -417,6 +425,7 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
     throw error;
    }
    const page=raw?.data||raw||{};
+   if(verificationPage(page))return publisherHold(url,{researchTrace:page.researchTrace||raw?.researchTrace});
    if(raw?.success===false||page.error||Number(page.metadata?.statusCode)>=400)throw Error('Source read unavailable');
    const supplied=[page.url,page.metadata?.sourceURL,page.metadata?.url].filter(v=>v!==undefined&&v!==null).map(C.url),actual=supplied[0]||C.url(url),body=D.withoutInlineData(page.markdown||page.content||page.text||''),text=input.shortlistOnly&&actual?documentReceiptText(actual,body):body.slice(0,60000);
    if(!actual||!D.buyerSourceReadLocation(candidate,url,page,{move:true})||!text.trim())throw Error('Source read empty or attribution metadata conflicts');
