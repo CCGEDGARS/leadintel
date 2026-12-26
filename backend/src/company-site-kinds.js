@@ -246,8 +246,12 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
    // Every hour the search engine names companies of this country that the workspace has never met and whose pages carry
    // the trade words of the kept ones. Only while few sites wait: what was just scored is no longer waiting.
    if(words.length&&unread.length<STOCK&&waiting()<WAITING&&!late()){
-    const found=await engine(env,workspaceId,{market,words,strong:engineWords(row.model),limit:ENGINE_FINDS}).catch(error=>{console.warn('[site-kinds] engine not asked',clean(error?.message||error));return [];});
-    const {added}=found.length?await offerSites(env,workspaceId,market,found,{ownSite:scoutPublisher,via:'site_index',now:at}):{added:0};
+    // First the companies that carry three of the learned words; when fewer than an hour's share are left, the ones with
+    // two, marked as the second choice (site_index_2) so that what lists make of each group can be counted apart.
+    const strong=engineWords(row.model),ask=more=>engine(env,workspaceId,{market,words,strong,...more}).catch(error=>{console.warn('[site-kinds] engine not asked',clean(error?.message||error));return [];});
+    const found=await ask({limit:ENGINE_FINDS}),next=found.length<ENGINE_FINDS&&strong.length?await ask({second:true,limit:ENGINE_FINDS-found.length}):[];
+    let added=0;
+    for(const [sites,via] of [[found,'site_index'],[next,'site_index_2']])if(sites.length)added+=(await offerSites(env,workspaceId,market,sites,{ownSite:scoutPublisher,via,now:at})).added;
     if(added){count.engine+=added;row.engine={at,added:(row.engine?.added||0)+added};unread=await unreadSites(env,workspaceId,criteria);take();await score();}
    }
    if(again.length)count.reopened+=await markOpened(env,workspaceId,market,again,at).catch(error=>{console.warn('[site-kinds] opened sites not marked',clean(error?.message||error));return 0;});

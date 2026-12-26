@@ -715,6 +715,7 @@
     if(!bridge.session?.authenticated||!id)return {ok:false,status:401,error:'Sign in and choose a workspace.'};
     if(options.workspaceId&&options.workspaceId!==id)return {ok:false,status:409,error:'Workspace changed. Refresh the view.'};
     const query=new URLSearchParams({workspace_id:id});
+    if(path==='/api/research/costs'&&options.before)query.set('before',String(options.before));
     for(const name of ['start','end'])if(options[name])query.set(name,String(options[name]));
     const {response,payload}=await api(path+'?'+query,{method:'GET',signal:options.signal,timeoutMs:25000});
     if(root.LeadIntelServerBridge!==bridge||!bridge.session?.authenticated||bridge.workspace!==selected||bridge.workspace?.id!==id||String(bridge.session?.user?.id||'')!==userId)return {ok:false,status:409,error:'Workspace or account changed. Refresh the view.'};
