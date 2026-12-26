@@ -49,6 +49,12 @@ LinkedIn profile searches went to Firecrawl first, because its titles read "Name
 
 Rule: a fallback provider is tested on what the reader makes of its answer, not on whether it answers.
 
+## 26 Dec 2026 · Scout · recover dated evidence from regional profile duplicates
+
+The first occurrence of a LinkedIn slug suppressed a later dated copy. Prefer the richer complete row when the name matches, the first excerpt is contained in the second, the first has no job history or direct channels, and the existing buyer reader verifies current employment at the target. No joining facts across profiles.
+
+Offline regression in backend/test/scout-profile-copy.test.mjs. Compare profile slug overlap in saved search responses. Same name and employer without a shared URL cannot establish identity.
+
 ## 2026-12-25 · The first list of US public buyers kept 2 of 10
 
 Measured on the first paid list for a seller to counties and utilities (600 operations, 215 pages, $1.32):
