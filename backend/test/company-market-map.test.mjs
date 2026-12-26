@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {putCustomerState} from '../src/customer-state.js';
 import {runCompanyListJobs,readCompanyList} from '../src/company-lists.js';
-import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,recheckMarketMap,marketMapSummary,retryWorthy,proofParts,recheckProof,marketMapPage,retryCandidates,restingRefusals,keptRegisters,countryDomain} from '../src/company-market-map.js';
+import {marketMapRows,strongerRow,recordMarketMap,backfillMarketMap,recheckMarketMap,marketMapSummary,retryWorthy,proofParts,recheckProof,marketMapPage,retryCandidates,restingRefusals,keptRegisters,countryDomain,offerSites} from '../src/company-market-map.js';
 import app from '../src/app.js';
 import {profileMain,profileServices} from './company-list-profile-fixture.mjs';
 
@@ -368,4 +368,18 @@ test('sites found outside a list are unread in the map, and change nothing a lis
  assert.deepEqual(mapRows(f).find(r=>r.domain==='ny.example').state,'seen');
  assert.deepEqual(await (await call({action:'offer_sites',market:'Denmark',sites})).json(),{added:0,known:2,notCompanies:0});
  for(const wrong of [{market:'',sites},{market:'Denmark',sites:[]},{market:'Denmark',sites:'ny.example'},{market:'Denmark',sites:Array(501).fill('a.example')}])assert.equal((await call({action:'offer_sites',...wrong})).status,400);
+});
+
+// 26 Dec 2026: a paid list of 30 rewrote 60 rows that Apollo or the search engine had given, judged or only seen, and
+// none said afterwards who had given it, so the kept companies could not be counted per source.
+test('a site keeps the mark of who first gave it when a list reads, keeps or refuses it',async t=>{
+ const f=await fixture(t),mark=d=>{const r=JSON.parse(mapRows(f).find(r=>r.domain===d).row_json);return [r.via,Boolean(r.offered)];};
+ await offerSites(f.env,workspaceId,'Denmark',['kept.example','refused.example','seen.example'],{via:'apollo',now:'2026-12-25T22:00:00Z'});
+ await offerSites(f.env,workspaceId,'Denmark',['town.example'],{now:'2026-12-25T15:00:00Z'});
+ await recordMarketMap(f.env,workspaceId,'l1',criteria,state({seen:['https://seen.example/','https://kept.example/','https://refused.example/','https://town.example/','https://own.example/'],
+  reviews:[{url:'https://refused.example/',company:'Refused A/S',status:'rejected',check:'excluded',at:'2026-12-26T07:46:00Z'}],
+  results:[{domain:'kept.example',company:'Kept A/S',score:84,checkedAt:'2026-12-26T07:47:00Z'},{domain:'town.example',company:'Town A/S',score:82,checkedAt:'2026-12-26T07:47:00Z'}]}));
+ assert.deepEqual(['kept.example','refused.example','seen.example'].map(d=>[mapRows(f).find(r=>r.domain===d).state,...mark(d)]),[['graded','apollo',true],['refused','apollo',true],['seen','apollo',true]]);
+ assert.deepEqual(mark('town.example'),[undefined,true]);
+ assert.deepEqual(mark('own.example'),[undefined,false],'a site the list found itself has no mark');
 });

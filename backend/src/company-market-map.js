@@ -113,7 +113,11 @@ export async function recordMarketMap(env,workspaceId,listId,criteria,state,{his
    // A page left unread because the backup reader was out of credits was not tried: it keeps its second try, once. A
    // second such refusal counts, or a site only that reader opens would come back in every list after the plan ends.
    const retried=row.state!=='refused'||row.noCredits&&!old?.noCredits?{}:old?.retried?{retried:old.retried}:again?{retried:old.at}:{};
-   writes.push([workspaceId,market,row.domain,row.state,row.score??null,stored({...row,...recheck,...retried,first})]);
+   // Who first gave the site (Apollo, the search engine, an offered list) stays with it through every later state. On
+   // 26 Dec 2026 a paid list rewrote 60 such rows without it, judged or not, and the kept companies could no longer be
+   // counted per source.
+   const source={...(old?.offered?{offered:old.offered}:{}),...(old?.via?{via:old.via}:{})};
+   writes.push([workspaceId,market,row.domain,row.state,row.score??null,stored({...row,...recheck,...retried,...source,first})]);
   }
   for(let i=0;i<writes.length;i+=16){
    const part=writes.slice(i,i+16);
