@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import app from '../src/app.js';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
-import {pageWords,learn,likeness,byKind,sortedByKind,runSiteKinds,apolloSource,tradeWords,savedTradeWords,ENOUGH} from '../src/company-site-kinds.js';
+import {pageWords,learn,likeness,byKind,sortedByKind,runSiteKinds,apolloSource,tradeWords,engineWords,savedTradeWords,ENOUGH} from '../src/company-site-kinds.js';
 
 // Scout program, tasks 4 and 5 (25 Dec 2026). The seller is a law firm: nothing here knows steel or building.
 // Companies, sites and pages are invented.
@@ -21,6 +21,14 @@ test('a page like the kept companies scores above one like the refused, and shar
  const m=model(),score=text=>likeness(m,pageWords(page(text)));
  assert.ok(score(SHIP)>.5);assert.ok(score(SHOP)<-.5);assert.equal(score(''),0);
  assert.equal(likeness(model(ENOUGH-1),pageWords(page(SHIP))),null,'too few examples say nothing');
+});
+test('the engine\'s words are those far commoner on kept front pages than on refused ones, two spellings as one',()=>{
+ const m={kept:199,refused:238,words:{'stål':[130,40],'montage':[70,27],'smede':[44,13],'svejsning':[56,17],'kvalitet':[127,85],'stålkonstruktioner':[67,10],'stålkonstruktion':[27,4],'erhvervsbyggeri':[40,6],'altaner':[28,4],'specialopgaver':[27,5],'rustfrit':[34,8],'tegning':[24,5],'totalentreprise':[45,12],'totalentrepriser':[26,6],'hovedentreprise':[29,7],'smedearbejde':[32,8],'laserskæring':[24,8],'sjælden':[12,0]}};
+ const words=engineWords(m);
+ assert.deepEqual(words.map(forms=>forms[0]),['stålkonstruktioner','erhvervsbyggeri','altaner','specialopgaver','rustfrit','tegning','totalentreprise','hovedentreprise','smedearbejde']);
+ assert.deepEqual(words[0],['stålkonstruktioner','stålkonstruktion']);assert.deepEqual(words[6],['totalentreprise','totalentrepriser']);
+ assert.equal(engineWords(m,3).length,3);assert.deepEqual(engineWords({...m,kept:ENOUGH-1}),[],'too few examples say nothing');
+ assert.deepEqual(engineWords({kept:55,refused:36,words:{'lohnfertigung':[12,0],'fertigen':[21,0],'unsere':[51,19]}}).flat(),['fertigen'],'twelve kept pages and no refused one are too few to trust');
 });
 test('the trade words are the kept pages\' own words that the kept companies are also named by',()=>{
  const m=model();
@@ -178,11 +186,11 @@ test('a front page the search engine holds is not opened again and costs none of
 });
 test('every hour the engine names unmet companies by the trade words; they are added once and scored at once',async t=>{
  const w=await world(t);list(w.f);put(w.f,'rederi-nord.example','graded');put(w.f,'rederiet-syd.example','graded');const asked=[];
- const engine=async(_env,id,options)=>{asked.push([id,options.market,options.words]);return ['nyrederi.example','skib1.example','https://login.nyrederi.example/'];};
+ let strong;const engine=async(_env,id,options)=>{strong=options.strong;asked.push([id,options.market,options.words]);return ['nyrederi.example','skib1.example','https://login.nyrederi.example/'];};
  const read=async url=>{const d=new URL(url).hostname;w.opened.push(d);return {data:page(/^(?:skib|tanker|rederi|nyrederi)/.test(d)?SHIP:SHOP)};};
  const run=await w.run(NOW,{engine,read});assert.deepEqual([run.engine,asked[0]],[1,[workspaceId,'denmark',['rederi']]],JSON.stringify(run));
  assert.equal(w.f.DB.raw.prepare("SELECT state||':'||json_extract(row_json,'$.via') v FROM company_market_map WHERE domain='nyrederi.example'").get().v,'seen:site_index');
- assert.ok(w.row().sites['nyrederi.example'].s>.5,'scored in the same run');assert.equal(w.row().engine.added,1);
+ assert.ok(w.row().sites['nyrederi.example'].s>.5,'scored in the same run');assert.deepEqual(strong,engineWords(w.row().model),'the learned words go with the trade words');assert.ok(Array.isArray(strong));assert.equal(w.row().engine.added,1);
  assert.equal((await w.run(NOW+HOUR,{engine,read})).engine,0,'a company the map knows is not added again');assert.equal(asked.length,2,'asked every hour');
  const none=await world(t);list(none.f);let calls=0;await none.run(NOW,{engine:async()=>{calls++;return [];}});assert.equal(calls,0,'without a trade word nothing is asked');
  const full=await world(t);list(full.f);put(full.f,'rederi-nord.example','graded');put(full.f,'rederiet-syd.example','graded');for(let i=0;i<400;i++)put(full.f,`venter${i}.example`,'seen');
