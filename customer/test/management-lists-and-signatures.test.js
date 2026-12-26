@@ -35,3 +35,17 @@ test('a customer who signs with another employer after the title is not staff, t
  const own=read('# Ledelse\n\n**Tobias Elmgaard**\nAdm. direktør - Elmvang Byg A/S\nTobias har ledet virksomheden siden starten og har ansvaret for den daglige drift\n**Signe Rorholt**\nIndkøbschef - Elmvang Byg A/S\nSigne står for alle indkøb af stål og materialer til vores projekter\n','/om-os/');
  assert.deepEqual(own.map(person=>person.name).sort(),['Signe Rorholt','Tobias Elmgaard']);
 });
+const pageAt=(path,markdown)=>({url:'https://elmvang.example'+path,markdown,links:[],sourceRead:true,metadata:{sourceURL:'https://elmvang.example'+path,statusCode:200}});
+const danishCards='# Kontakt\n\n#### Tobias Elmgaard\nAnsvarlig\nTilbud og produktion\nTlf.: [+45 55 55 01 00](tel:55550100)\nE-mail: [tobias@elmvang.example](mailto:tobias@elmvang.example)\n#### Signe Rorholt\nAnsvarlig\nProduktion/drift & ordreafvikling\nTlf.:  [+45 55 55 01 00](tel:+4555550100)\nE-mail: [signe@elmvang.example](mailto:signe@elmvang.example)\n';
+const englishCopy='# Contact\n\n#### Tobias Elmgaard\nResponsible person\nOffers and production\nPhone: [+45 55 55 01 00 00](tel:55550100)\nE-mail: [tobias@elmvang.example](mailto:tobias@elmvang.example)\n#### Signe Rorholt\nResponsible person\nProduction/operations & order fulfillment\nPhone:  [+45 55 55 01 09](tel:+4555550109)\nE-mail: [signe@elmvang.example](mailto:signe@elmvang.example)\n';
+test('a bare word of responsibility takes the area on the next line as the title',()=>{
+ const people=D.discoverCompanyContacts([pageAt('/kontakt/',danishCards)],candidate,[]);
+ assert.deepEqual(titles(people),{'Tobias Elmgaard':'Tilbud og produktion','Signe Rorholt':'Produktion/drift & ordreafvikling'});
+});
+test('a translated copy of the contact page does not replace the card read from the site\'s own language',()=>{
+ const people=D.discoverCompanyContacts([pageAt('/kontakt/',danishCards),pageAt('/en/contact-us/',englishCopy)],candidate,[]);
+ assert.deepEqual(titles(people),{'Tobias Elmgaard':'Tilbud og produktion','Signe Rorholt':'Produktion/drift & ordreafvikling'});
+ for(const person of people){assert.equal(person.publicPhone,'+45 55 55 01 00',person.name);assert.equal(person.publicNameUrl,'https://elmvang.example/kontakt/',person.name);}
+ const only=D.discoverCompanyContacts([pageAt('/en/contact-us/',englishCopy)],candidate,[]);
+ assert.deepEqual(titles(only),{'Tobias Elmgaard':'Offers and production','Signe Rorholt':'Production/operations & order fulfillment'});
+});

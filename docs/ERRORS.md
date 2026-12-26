@@ -646,3 +646,9 @@ A machining supplier's front page quotes three customers, each signed "**Name** 
 
 Rule: a title that ends with another company's name and legal form, under a name with no phone or address of the person's own, is a customer's signature. The company's own name or domain in that place keeps the person.
 
+## 26 Dec 2026: the English copy of a contact page replaced the Danish cards
+
+A site with a Danish contact page and an English copy of it gave every person the English title, and at one contractor the copy's phone numbers, which differ from the Danish page (the copy also carried a misprinted number). Cause: the same person read on a later page replaced the earlier card whole. On 157 saved Danish sites this changed 104 titles at 12 companies; 16 people had no buyer role under the translated title and have one under the original. Six people at one company were all titled "Ansvarlig" because the page prints that word and the area on the next line.
+
+Rule: the card from the site's own language stands; a translated copy only adds people the own-language page does not have. A bare word of responsibility is no title when the area follows on the next line. A title word known in English is checked in the local language the same day (deputy director, project engineer).
+
