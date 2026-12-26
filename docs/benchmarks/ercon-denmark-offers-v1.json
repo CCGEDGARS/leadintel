@@ -1,0 +1,151 @@
+{
+  "version": "dk-offers-v1",
+  "companies": [
+    {
+      "id": 1,
+      "company": "NCC Danmark",
+      "website": "ncc.dk",
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    },
+    {
+      "id": 2,
+      "company": "Per Aarsleff",
+      "website": "aarsleff.dk",
+      "aliases": ["aarsleff.com"],
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    },
+    {
+      "id": 3,
+      "company": "MT Højgaard Danmark",
+      "website": "mth.dk",
+      "aliases": ["mth.com"],
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    },
+    {
+      "id": 4,
+      "company": "Nordstern",
+      "website": "nordstern.dk",
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    },
+    {
+      "id": 5,
+      "company": "A. Enggaard",
+      "website": "enggaard.dk",
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    },
+    {
+      "id": 6,
+      "company": "Pihl & Søn",
+      "website": "pihl-as.dk",
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    },
+    {
+      "id": 9,
+      "company": "DS Flexhal",
+      "website": "ds-flexhal.dk",
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    },
+    {
+      "id": 10,
+      "company": "Vesti Olsen & Hansen",
+      "website": "vesti-olsen.dk",
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    },
+    {
+      "id": 11,
+      "company": "KONCEPTHAL (TOTALHAL)",
+      "website": "koncepthal.dk",
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    },
+    {
+      "id": 12,
+      "company": "HNA Entreprise",
+      "website": "hna-entreprise.dk",
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    },
+    {
+      "id": 13,
+      "company": "CENTO",
+      "website": "cento.dk",
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    },
+    {
+      "id": 14,
+      "company": "Kaj Bech A/S",
+      "website": "kajbech.dk",
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    },
+    {
+      "id": 15,
+      "company": "SaaByg",
+      "website": "saabyg.dk",
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    },
+    {
+      "id": 16,
+      "company": "DS Stålkonstruktion",
+      "website": "ds-staal.dk",
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    },
+    {
+      "id": 18,
+      "company": "Rala Steel",
+      "website": "ralasteel.dk",
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    },
+    {
+      "id": 19,
+      "company": "JT Stål",
+      "website": "jtstaal.dk",
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    },
+    {
+      "id": 20,
+      "company": "JKL Stålteknik",
+      "website": "jklstaalteknik.dk",
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    },
+    {
+      "id": 21,
+      "company": "Vinderup Kleinsmedie",
+      "website": "vinderup-kleinsmedie.dk",
+      "workforceRental": null,
+      "steelManufacturing": null,
+      "notes": ""
+    }
+  ]
+}
