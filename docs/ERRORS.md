@@ -2,6 +2,12 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 26 Dec 2026 · Scout · separate fresh measurements from replay
+
+The previous staff replay established extraction on supplied pages only. Ordinary buyer jobs can reuse evidence and consult other providers. The owner diagnostic now reserves each site before network activity, reads fresh official pages and reports the selected people and field sources separately from provider receipts. A missing ID on a newly parsed directory card suppressed published phones during the controlled replay. Assign a report-local ID before applying the existing contact policy.
+
+Regression in backend/test/scout-benchmark.test.mjs. A fresh diagnostic does not establish ordinary Find buyers latency or CRM readiness.
+
 ## 26 Dec 2026 · Scout · follow department directory links and read separated staff headings
 
 The contact index listed three key-person directories behind query parameters. Each split the heading from the person with a horizontal rule. Prefer up to three explicit same-origin directory links in Find buyers inside the existing page budget. Require repeated blocks, unique name, phone and company mailbox, and shared phone attribution. Preserve website titles. Coordinate insertion with #1651 and #1642.

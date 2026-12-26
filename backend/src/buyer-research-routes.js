@@ -1,3 +1,4 @@
+import {benchmark} from './scout-benchmark.js';
 import {sha256,cookieValue} from './security.js';
 import {stmt,startBuyerJob,commandBuyerJob,readBuyerJob,publicBuyerJob,savedBuyerResearchReceipts,savedBuyerRoster} from './buyer-research-store.js';
 import {runBuyerResearchJobs} from './buyer-research-runner.js';
@@ -18,6 +19,18 @@ export async function handleBuyerResearchRoute(request,env,cors={},ctx){
  if(!['GET','POST'].includes(request.method))return json({error:'Method not allowed'},405,cors);
  const checked=await access(request,env,workspaceId,request.method==='POST');if(checked.error)return json({error:checked.error},checked.status,cors);
  try{
+  if(url.searchParams.get('benchmark')==='fresh-scout'){
+   if(free||checked.user.role!=='owner'||workspaceId!=='edgars-latvia')return json({error:'Benchmark access denied'},403,cors);
+   let domain=null;
+   if(request.method==='POST'){
+    if(request.headers.get('Origin')!=='https://leadintel.ccgroup.lv'||!request.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'Invalid origin'},403,cors);
+    if(Number(request.headers.get('Content-Length')||0)>512)return json({error:'Invalid command'},413,cors);
+    const command=await request.json().catch(()=>null);
+    if(command?.action!=='run_fresh_scout'||command.maxUsd!==2||typeof command.domain!=='string')return json({error:'Explicit benchmark approval required'},400,cors);
+    domain=command.domain;
+   }
+   return json({reports:await benchmark(env,workspaceId,domain)},200,cors);
+  }
   if(request.method==='GET'){
    const job=await readBuyerJob(env,workspaceId,{id:url.searchParams.get('job_id')||undefined,domain:url.searchParams.get('domain'),websiteScanId:url.searchParams.get('scan_id'),legacyScan:url.searchParams.get('legacy_scan')==='1'});
    const result=await publicBuyerJob(env,job,{recoverRetained:!url.searchParams.get('job_id')});
