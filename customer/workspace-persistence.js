@@ -401,7 +401,7 @@
     const next=withPersistenceMetadata({payload},explicitSaved).payload;
     if(!root.LeadIntelStateBudget?.prepareForSync)return next;
     const bridge=root.LeadIntelServerBridge,limit=bridge?.workspaceRecordCodec==='workspace-records-v1'?Number(bridge.workspaceMaxSyncBytes)||8*1024*1024:Number(root.LeadIntelStateBudget.MAX_SYNC_BYTES)||500*1024;
-    const options={maxSyncBytes:limit,allowSectionPacking:bridge?.workspaceStateCodec==='workspace-sections-v1',allowBundlePacking:bridge?.workspaceBundleCodec==='workspace-bundle-v1',allowCompressionPacking:bridge?.workspaceCompressionCodec==='workspace-lzw-v2',changesOnlyAvailable:Boolean(root.LeadIntelWorkspacePatch&&patchCodec==='workspace-patch-v1'&&patchBase&&patchBase.workspaceId===String(bridge?.workspace?.id||''))};
+    const options={maxSyncBytes:limit,allowSectionPacking:bridge?.workspaceStateCodec==='workspace-sections-v1',allowBundlePacking:bridge?.workspaceBundleCodec==='workspace-bundle-v1',allowCompressionPacking:bridge?.workspaceCompressionCodec==='workspace-lzw-v2',changesOnlyAvailable:Boolean(root.LeadIntelWorkspacePatch&&patchServerFor===String(bridge?.workspace?.id||'')&&patchServerFor)};
     const finish=prepared=>{lastSyncBudget={bytes:Number(prepared.bytes)||0,limit,exceeded:false,checkedAt:Date.now()};return prepared.payload;};
     const failed=error=>{lastSyncBudget={bytes:null,limit,exceeded:/500 KB|sync limit|transfer limit/i.test(String(error?.message||'')),checkedAt:Date.now()};throw error;};
     try{const prepared=runCodec('prepareForSync',next,options);return prepared&&typeof prepared.then==='function'?prepared.then(finish,failed):finish(prepared);}catch(error){return failed(error);}
@@ -427,8 +427,12 @@
   // acknowledged PUT), kept per version. A save at that version uploads only the
   // difference; the server rebuilds and hash-checks it, else we send it all.
   let patchBase=null,patchCodec='';
+  // The workspace whose server last announced changes-only saves. It outlives a lost comparison copy, because the
+  // save path can read the server's copy again; the size check before a save must not refuse what that path can send.
+  let patchServerFor='';
   function rememberPatchBase(workspaceId,version,payload,codec,restored=null){
     if(!workspaceId||!Number.isSafeInteger(version)||codec!=='workspace-patch-v1'||!isObject(payload)){patchBase=null;return;}
+    patchServerFor=workspaceId;
     try{patchBase={workspaceId,version,codec,text:restored?null:JSON.stringify(payload),restored};}catch{patchBase=null;}
   }
   // The full save body, the changed-parts diff and the acknowledgement digest
@@ -448,13 +452,13 @@
       return prepared;
     }catch{return null;}
   }
-  async function patchBodyFor(workspaceId,next,fullBody){
+  async function patchBodyFor(workspaceId,next,fullBody,{always=false}={}){
     const tools=root.LeadIntelWorkspacePatch,restore=root.LeadIntelStateBudget?.restoreFromSync;
     if(!tools||!patchBase||patchBase.workspaceId!==workspaceId||patchBase.version!==Number(next.version))return null;
     try{
       const base=patchBase.restored||(patchBase.restored=tools.normalize(restore?restore(JSON.parse(patchBase.text)):JSON.parse(patchBase.text)));patchBase.text=null;
       const target=tools.normalize(restore?restore(next.payload):next.payload),patch=await tools.createPatch(base,target),body=JSON.stringify({...next,payload:patch});
-      return body.length*2<fullBody.length?{body,target,bytes:body.length}:{body:null,target,bytes:fullBody.length};
+      return always||body.length*2<fullBody.length?{body,target,bytes:body.length}:{body:null,target,bytes:fullBody.length};
     }catch{return null;}
   }
   root.LeadIntelWorkspacePatchState={last:null};
@@ -464,6 +468,10 @@
     root.fetch=async function(input,init={}){
       const {leadintelSaveIntent=false,leadintelExplicitSave=false,leadintelPreparedSync=false,leadintelLocalDataAtSaveStart,leadintelNetworkReadComplete,leadintelSaveTiming,...requestInit}=init||{};const url=customerStateUrl(input);if(!url)return nativeFetch(input,requestInit);const method=requestMethod(input,requestInit);
       if(method==="GET"){
+        // A version-only read (meta=1) carries no workspace. Until 26 Dec 2026 it went through the workspace read below,
+        // which then threw away the last copy the server had confirmed. The next save had nothing to compare with and
+        // uploaded the whole workspace, and above the 4 MB wire limit that save failed although one field had changed.
+        if(url.searchParams.get("meta")==="1")return nativeFetch(input,requestInit);
         // Reuse the parsed body after snapshot work: its original network stream
         // may expire while a large recovery baseline is being prepared.
         const response=await nativeFetch(input,requestInit);if(!response.ok)return response;const body=await response.clone().json();if(requestInit.signal?.aborted)throw requestInit.signal.reason||new DOMException('Workspace read canceled','AbortError');const workspaceId=url.searchParams.get("workspace_id")||"";
@@ -498,11 +506,31 @@
         const offThread=await prepareSaveBodyOffThread(writeWorkspaceId,next);
         assertOwner();
         rememberAttemptedWrite(writeWorkspaceId,Number(next.version),next.payload,writeAccount,offThread?.ackHash||null);
-        const fullBody=offThread?offThread.fullBody:JSON.stringify(next),patched=offThread?offThread.patched||null:await patchBodyFor(writeWorkspaceId,next,fullBody);
+        const fullBody=offThread?offThread.fullBody:JSON.stringify(next);let patched=offThread?offThread.patched||null:await patchBodyFor(writeWorkspaceId,next,fullBody);
         const wireLimit=Number(root.LeadIntelStateBudget?.MAX_RECORD_WIRE_BYTES)||4*1024*1024,overLimit=()=>new Error(`Workspace exceeds the ${Math.floor(wireLimit/1024/1024)} MB transfer limit after lossless packing; research and edits remain preserved locally.`);
-        const fullBytes=root.TextEncoder?new root.TextEncoder().encode(fullBody).byteLength:fullBody.length;
-        if(!patched?.body&&fullBytes>wireLimit)throw overLimit();
-        const firstBytes=patched?.body?(root.TextEncoder?new root.TextEncoder().encode(patched.body).byteLength:patched.body.length):fullBytes;
+        const byteLength=text=>root.TextEncoder?new root.TextEncoder().encode(text).byteLength:text.length;
+        const fullBytes=byteLength(fullBody);
+        // A whole copy above the wire limit cannot be sent, and it never has to be: the server holds the version this
+        // save is based on. Read that copy and send only what differs from it. When the server is already at another
+        // version the save is a conflict, and it is answered as one without an upload.
+        const changesAgainstServerCopy=async()=>{
+          let body;
+          try{
+            const read=await nativeFetch(url.href,{method:'GET',credentials:requestInit.credentials,headers:{Accept:'application/json'},...(requestInit.signal?{signal:requestInit.signal}:{})});
+            if(!read.ok)return null;body=await read.json();
+          }catch(error){if(requestInit.signal?.aborted)throw error;return null;}
+          assertOwner();
+          if(body?.patch_codec!=='workspace-patch-v1'||!isObject(body?.payload)||!Number.isSafeInteger(Number(body.version)))return null;
+          patchCodec=body.patch_codec;
+          if(Number(body.version)!==Number(next.version))return {conflict:body};
+          rememberPatchBase(writeWorkspaceId,Number(body.version),body.payload,patchCodec);
+          const forced=await patchBodyFor(writeWorkspaceId,next,fullBody,{always:true});
+          return forced?.body&&byteLength(forced.body)<=wireLimit?{patched:forced}:null;
+        };
+        const conflictAnswer=current=>{const result={error:'Customer state version conflict',current};return {response:jsonResponse(result,409),result};};
+        let rescued=null;
+        if(!patched?.body&&fullBytes>wireLimit){rescued=await changesAgainstServerCopy();if(rescued?.patched)patched=rescued.patched;else if(!rescued?.conflict)throw overLimit();}
+        const firstBytes=patched?.body?byteLength(patched.body):rescued?.conflict?0:fullBytes;
         let usedPatch=Boolean(patched?.body),attempts=1;
         const sentAt=Date.now();
         const send=async body=>{
@@ -512,10 +540,16 @@
           assertOwner();
           return {response,result};
         };
-        let {response,result}=await send(patched?.body||fullBody);
+        let {response,result}=rescued?.conflict?conflictAnswer(rescued.conflict):await send(patched?.body||fullBody);
         if(usedPatch&&response.status===422&&result?.code==='patch_rejected'){
-          patchBase=null;if(fullBytes>wireLimit)throw overLimit();
-          usedPatch=false;attempts++;({response,result}=await send(fullBody));
+          patchBase=null;
+          if(fullBytes>wireLimit){
+            // The copy this tab compared with is not the server's. Compare once more with the server's own copy.
+            const again=rescued?null:await changesAgainstServerCopy();
+            if(again?.conflict)({response,result}=conflictAnswer(again.conflict));
+            else if(again?.patched){attempts++;({response,result}=await send(again.patched.body));if(response.status===422&&result?.code==='patch_rejected'){patchBase=null;throw overLimit();}}
+            else throw overLimit();
+          }else{usedPatch=false;attempts++;({response,result}=await send(fullBody));}
         }
         const receivedAt=Date.now(),duration=value=>Number.isFinite(value)?Math.max(0,Math.round(value)):0;
         // Only durations and numeric transfer metrics, in this tab, for the last save.
