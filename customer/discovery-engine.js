@@ -5147,8 +5147,9 @@
         // A customer's words end with the customer's name and title in this form ("…et langvarigt partnerskab. / **Name**
         // CEO Other Company", a Danish front page, 26 Dec 2026): running text right above (seven words or more, no link) and no
         // phone or address of the person below make the line a signature under a quote, not a staff card. Text that names the
-        // person by the first name is the company's own words about its employee, not a customer's (review of 26 Dec 2026).
-        const signature=()=>{let up=index-1;while(up>=0&&!lines[up].trim())up--;const above=up>=0?plain(lines[up]):'';if(above.split(/\s+/).length<7||/\]\(/.test(lines[up])||/^\s*(?:#{1,6}\s|\|)/.test(lines[up]))return false;if(new RegExp('(?<![\\p{L}])'+clean(bold[1]).split(/\s+/)[0].replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\p{L}])','iu').test(above))return false;for(let at=index+1,seen=0;at<lines.length&&seen<3;at++){if(!lines[at].trim())continue;seen++;if(ownContactLine(lines[at]))return false;}return true;};
+        // person by the first name (as printed, so not the Danish word "hans") is the company's own words about its employee,
+        // unless the line under it ends with a company's name and legal form (review of 26 Dec 2026).
+        const signature=()=>{let up=index-1;while(up>=0&&!lines[up].trim())up--;const above=up>=0?plain(lines[up]):'';if(above.split(/\s+/).length<7||/\]\(/.test(lines[up])||/^\s*(?:#{1,6}\s|\|)/.test(lines[up]))return false;if(new RegExp('(?<![\\p{L}])'+clean(bold[1]).split(/\s+/)[0].replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\p{L}])','u').test(above)&&!/\s(?:A\/S|ApS|GmbH|AB|AS|Oy|Ltd\.?|Inc\.?|B\.V\.)\s*$/u.test(bold[2]))return false;for(let at=index+1,seen=0;at<lines.length&&seen<3;at++){if(!lines[at].trim())continue;seen++;if(ownContactLine(lines[at]))return false;}return true;};
         if(bold&&nameValid(clean(bold[1]))&&roleValid(clean(bold[2]))){if(!signature())headings.push({index,endIndex:index,name:clean(bold[1]),inlineTitle:clean(bold[2])});continue;}
         const label=clean(plain(lines[index])),at=label.search(roleStart),inlineName=at>0?label.slice(0,at).trim():'',inlineTitle=at>0?label.slice(at).trim():'';
         // A privacy or cookie policy lists services under headings of their own ("Google Tag Manager"): there a heading is

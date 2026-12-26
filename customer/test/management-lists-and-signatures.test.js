@@ -74,4 +74,7 @@ test('the company\'s own words about an employee above the name are not a custom
  assert.deepEqual(titles(staff),{'Tobias Elmgaard':'Produktionschef'});
  const customer=inventory('# Referencer\n\nVi har i mange år haft et godt og langvarigt partnerskab med Elmvang.\n\n**Viggo Tranekjær** CEO Nordhavn Logistik A/S\n\n','/');
  assert.deepEqual(titles(customer),{});
+ // The Danish word "hans" (his) is not the first name Hans, and a line that ends with another company stays a signature.
+ const pronoun=inventory('# Referencer\n\nVi valgte Elmvang efter hans anbefaling og er meget tilfredse med resultatet.\n\n**Hans Jørgen Brohave** CEO Nordhavn Logistik A/S\n\n','/');
+ assert.deepEqual(titles(pronoun),{});
 });
