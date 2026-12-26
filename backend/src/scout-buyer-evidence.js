@@ -564,7 +564,14 @@ export function relevantScoutCount(candidate,reads){
 export function retainScoutBuyers(candidate,reads,record){
  const originals=reads.filter(r=>r.scoutFirstParty&&r.sourceRead);
  const pages=new Map(originals.map(r=>[r.url,{...linkedDirectory(D.directoryHeadings(r,candidate.domain),candidate.domain),inactive:inactiveRoster(r.markdown)}]));
- const checked=people=>(people||[]).flatMap(person=>{
+ const contacts=candidate.buyerDiscovery?.companyContacts||[];
+ // A news article that names a person can replace the staff page as their source. The article holds no card, so the
+ // page this company's own contact list has for the same name and title is checked before the person is dropped.
+ const onOwnCard=person=>publishedIdentity(person,candidate,pages)?person:contacts
+  .filter(c=>fold(c.publicName||c.name)===fold(person.publicName||person.name)&&fold(c.title)===fold(person.title)&&c.publicNameUrl!==person.publicNameUrl)
+  .map(c=>({...person,publicNameUrl:c.publicNameUrl})).find(p=>publishedIdentity(p,candidate,pages));
+ const checked=people=>(people||[]).flatMap(found=>{
+  const person=onOwnCard(found)||found;
   if(!publishedIdentity(person,candidate,pages)){record?.('role_or_employer_unconfirmed',person.publicNameUrl);return [];}
   const copy={...person};
   for(const key of ['waterfallEmail','gmailMatches','gmailCandidates','patternFindings','hunterChecks','hunterFound','publicLinkedinUrl','linkedin_url','linkedinConfirmedUrl','linkedinConfirmedAt','email','phone','directPhone','workEmail','mobile'])delete copy[key];

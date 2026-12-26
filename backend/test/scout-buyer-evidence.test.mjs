@@ -238,3 +238,19 @@ test('the date check applies to role variants across the supported languages',()
   assert.equal(check(identity,directory('## '+label,'### Bergen',listed())).result?.publicEmail,email,label);
  }
 });
+test('a news article as the newest source does not remove a person who stands on the company\'s own staff page',()=>{
+ const article={url:'https://manufacturer.example/news/new-hall',sourceRead:true,markdown:'# '+c.company+' opens a new hall\n"We are growing," said '+name+', daglig leder.'};
+ const found={...identity,publicEmail:'',publicEmailUrl:'',publicEmailEvidence:null},quoted={...found,publicNameUrl:article.url};
+ const people=(contact,person=quoted,reads=[page,article])=>{
+  const candidate={...c,people:[person],buyerDiscovery:{pool:[person],companyContacts:contact}};
+  retainScoutBuyers(candidate,reads.map(read=>scoutAllowedPage(read,c)));
+  assert.deepEqual(candidate.people,candidate.buyerDiscovery.pool);
+  return candidate.people.map(p=>[p.name,p.title,p.publicNameUrl]);
+ };
+ assert.deepEqual(people([found]),[[name,title,url]]);
+ // Another title, another person, or a staff page this run did not read proves nothing.
+ assert.deepEqual(people([found],{...quoted,title:'Innkjøpssjef'}),[]);
+ assert.deepEqual(people([{...found,name:'Other Person'}]),[]);
+ assert.deepEqual(people([found],quoted,[article]),[]);
+ assert.deepEqual(people([]),[]);
+});
