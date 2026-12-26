@@ -1689,7 +1689,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    if(laneCount>1&&profilePolicy){
     const retryProbe=/^(?:model|registry):/.test(s.retryKey||'')||s.recoveryProbe;
     delete s.recoveryProbe;
-    likeKept=services.pageLikeness||await pageLikeness(env,row.workspace_id,criteria);
+    likeKept=criteria.unlikeWait===true?services.pageLikeness||await pageLikeness(env,row.workspace_id,criteria):null;
     return await runLanes(retryProbe?1:laneCount,retryProbe);
    }
    for(let stage=0;stage<12&&clock()-start<windowMs-10000;stage++){

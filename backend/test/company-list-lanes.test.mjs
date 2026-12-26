@@ -701,7 +701,7 @@ const assessed=services=>{const sites=[],generate=services.generate;services.gen
 test('pages unlike the kept companies wait: the list fills from the likelier ones and no model check is spent on the others',async t=>{
  const f=await setup(t,4),{services}=watched(12);
  const sites=assessed(services);services.pageLikeness=scored(n=>n<6)();f.env.COMPANY_LIST_TEST_SERVICES=services;
- const list=await finish(f,(await start(f,{count:3})).id),state=stateOf(f,list.id);
+ const list=await finish(f,(await start(f,{count:3,unlikeWait:true})).id),state=stateOf(f,list.id);
  assert.equal(list.status,'complete');
  assert.equal(state.results.length,3);
  assert.ok(state.results.every(r=>Number(r.domain.match(/\d+/)[0])>=6),'kept: '+state.results.map(r=>r.domain));
@@ -713,7 +713,7 @@ test('pages unlike the kept companies wait: the list fills from the likelier one
 test('a waiting page is refused by nobody: once the searches give nothing more it is checked and kept',async t=>{
  const f=await setup(t,4),{services}=watched(6);
  const sites=assessed(services);services.pageLikeness=page=>({0:-1.5,1:-0.3,2:-0.9,3:0.4,4:-0.25,5:-2}[host(page.url).match(/\d+/)[0]]);f.env.COMPANY_LIST_TEST_SERVICES=services;
- const list=await finish(f,(await start(f,{count:6})).id),state=stateOf(f,list.id);
+ const list=await finish(f,(await start(f,{count:6,unlikeWait:true})).id),state=stateOf(f,list.id);
  assert.equal(list.status,'complete');
  assert.deepEqual(state.results.map(r=>r.company).sort(),['Factory0','Factory1','Factory2','Factory3','Factory4','Factory5']);
  assert.equal(sites[0],'factory3.example','the likelier page first');
@@ -726,17 +726,23 @@ test('waiting pages do not hold back the next search: its companies are checked 
   search:async query=>{asked.push(String(query?.query||query));return asked.length===1?Array.from({length:4},(_,i)=>({url:`https://factory${i}.example/`})):asked.length===2?Array.from({length:3},(_,i)=>({url:`https://factory${i+10}.example/`})):[];},
   generate:async p=>p.stage==='plan'?{queries:p.round===0?['Sweden production equipment manufacturers']:p.round===1?['Sweden automation equipment builders']:[]}:base.generate(p)};
  const sites=assessed(services);services.pageLikeness=scored(n=>n<10)();f.env.COMPANY_LIST_TEST_SERVICES=services;
- const list=await finish(f,(await start(f,{count:3})).id),state=stateOf(f,list.id);
+ const list=await finish(f,(await start(f,{count:3,unlikeWait:true})).id),state=stateOf(f,list.id);
  assert.equal(list.status,'complete');
  assert.deepEqual(state.results.map(r=>r.company).sort(),['Factory10','Factory11','Factory12']);
  assert.deepEqual(sites.filter(site=>Number(site.match(/\d+/)[0])<10),[]);
  assert.equal(asked.length,2);
 });
 
+test('on a normal list nothing waits, whatever the pages look like: saved pages are finished before another search',async t=>{
+ const f=await setup(t,4),{services}=watched(6);
+ const sites=assessed(services);services.pageLikeness=scored(()=>true)();f.env.COMPANY_LIST_TEST_SERVICES=services;
+ const list=await finish(f,(await start(f,{count:3})).id),state=stateOf(f,list.id);
+ assert.equal(list.status,'complete');assert.equal(state.unlikeLater,undefined);assert.ok(sites.includes('factory0.example'));
+});
 test('without learned words nothing waits and the checks run in the order found',async t=>{
  const f=await setup(t,4),{services}=watched(6);
  const sites=assessed(services);services.pageLikeness=()=>null;f.env.COMPANY_LIST_TEST_SERVICES=services;
- const list=await finish(f,(await start(f,{count:3})).id),state=stateOf(f,list.id);
+ const list=await finish(f,(await start(f,{count:3,unlikeWait:true})).id),state=stateOf(f,list.id);
  assert.equal(list.status,'complete');
  assert.equal(state.unlikeLater,undefined);
  assert.ok(sites.includes('factory0.example'));
