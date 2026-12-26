@@ -18,6 +18,14 @@ Outside review, finding 14, reproduced. On 225 saved Danish and German sites 81 
 
 Rule: a second look for thin pages belongs to every route that reads a company's pages; a route that leaves it out needs a written reason.
 
+## 2026-12-26 · A full browser lost edits while the bar said saved
+
+Reproduced in Chrome: with the site's storage full, a company edit threw `QuotaExceededError` inside the save and no screen said so. The largest workspace used about 70% of the 5.23 million characters a site gets.
+
+- Large sections are stored 2.5 times shorter when space runs low (15 bits in a character instead of 6).
+- A change that still cannot be stored shows "Last change not saved" and reaches the owner error log.
+- Rule: a browser storage limit counts characters, so measure stored characters, not bytes; a refused write always changes the save status.
+
 ## 2026-12-25 · LinkedIn searches asked the weaker index first
 
 Measured live on 69 searches at 16 Danish companies (three role searches a company and 21 named people), read by the same buyer reader: Perplexity's people index gave 135 people at the companies, Firecrawl 44. Firecrawl came back empty for 18 searches, the people index for none, and it answered in about half a second against 3 to 6.
@@ -664,6 +672,13 @@ On 157 saved Danish company sites: a contact page listed the management as plain
 Rule: a title is never a line that ends with a colon or opens as a contact line. Section words (Medarbejdere, Direktion, Ledelse, Administration) are never a name. A bold name under running text with no contact line of its own is a quote's signature, not staff. After every reader change, list the most frequent titles per site: one title on every person of a site is a reading fault.
 
 
+## 26 Dec 2026: a listed address on the website domain was saved on the browser's word
+
+- Found by: outside review of 26 Dec 2026 (finding 2), reproduced on main. No saved contact was affected (0 `public_listed` contacts in any workspace).
+- Fault: `upsertCrmContacts` accepted `public_listed` when the address had the company's domain, the name had two words and the source was any https page. Whether the page prints the address beside that person was never checked by the server.
+- Fix: `backend/src/listed-address-proof.js`. For a page on the company's own website the server reads its own copy (saved staff pages, pages read by this workspace's buyer searches in the last 60 days) and accepts the address only when the reader finds it there for that person; with no copy it answers `CRM_LISTED_EMAIL_UNPROVEN`. A page on another website cannot be checked and keeps the form rule.
+- Rule: a rule about who can be mailed is checked on the server's own copy of the evidence, never on a value the browser sends.
+
 ## 26 Dec 2026: customers' purchasing people were saved as a supplier's staff
 
 A machining supplier's front page quotes three customers, each signed "**Name** / Title - Customer A/S" above the customer's words. All three (purchasing people of two large groups) were saved as the supplier's own staff, with purchasing titles that rank high in a buyer search. The quote rule only knew a signature below words that end with a quotation mark.
@@ -688,6 +703,21 @@ Rule: the card from the site's own language stands; a translated copy only adds 
 The night's release read 71 more addresses from people's own cards, and the check that later decides whether an address may be used did not know the new rule: on 157 saved Danish sites 1,302 people had an address and only 1,225 of them passed that check. Causes: the proof check kept its own list of accepted address forms, without the name beginnings ("sifo" for a Sigurd Foldager) added to the reader; the proof text glued a phone number to the address when the page prints them as two links with nothing between; and the proof text ran into the next card's leading mail link. After the fix 1,295 of 1,308 pass; the other 13 are addresses that do not resemble the name, or foremen's titles the role list leaves out on purpose. The review also found three smaller faults of the same night: a language folder was always taken as a translated copy, also "/de/" on a German site; the last person of a management list lost the phone and address under the name; an employee introduced by a sentence above the bold name was taken for a customer's signature.
 
 Rule: when a reader learns a new form, every later check of the same fact is run on the reader's own output the same day (read, save, load, approve), and the count of "read" against "usable" is part of the replay. A rule about a site's language asks which language is the site's own before it calls a folder a copy.
+
+## 26 Dec 2026: a buyer search asked to run without Firecrawl could reopen the run that used it
+
+An outside review of Scout (26 Dec) named three faults in the buyer search, each reproduced on main. A full search started with Firecrawl off had the same input key as the earlier search with Firecrawl on, so the old run was reopened and its result shown as the new one. A page whose publisher refused Scout was asked again by the ordinary pass of the same run. And a LinkedIn profile search answered a person whose profile names another employer when only the name fitted.
+
+Change: the Firecrawl switch is part of a run's input key and of the "same full search" test; the ordinary pass skips a page held as refused by its publisher; a profile answers only when it holds the job at the company.
+
+Rule: a switch that changes which tools a run may use is part of the run's identity the day it is added; a refusal recorded by one pass is read by every later pass of the same run.
+## 26 Dec 2026: a colleague's address was attached to the person printed above her
+
+A Danish contact page prints about 25 plain cards, name, title, phone, address. One colleague's surname begins with "van". The reader's test for a name accepted only capitalised words, so her line did not start a card, she was not read, and her address became a second address of the colleague above: a wrong address on a real person. It was shown on his card; it was not offered for approval, because a card with two listed addresses offers none. Found by the thread that measures free sources, on LeadIntel's own reader. On another site an "Om os" page printed the owner's card, name, "Indehaver", phone, address, and nobody was read: a plain name with a title was read on staff and contact pages only.
+
+Change: a name may carry the particles van, von, de, der, den, af, ten, ter between capitalised parts, never at the end. An about page counts like a contact page: a plain name and title become a person only with a phone or address of their own in the card. On 157 saved Danish sites nobody is lost or added and one title is completed; the two pages now read right. Saved people are read again (version 12).
+
+Rule: a test for "is this a name" is tried with the name forms of the market's neighbours (van, von, de, af) before a reader that cuts cards by names ships; and a card rule tied to a page kind is tried on every page kind where a small firm prints its one person.
 
 ## 26 Dec 2026: 33 of 225 saved company sites gave no real person although most print one
 
@@ -718,6 +748,32 @@ Found by an outside review and reproduced. The hourly run that saves staff pages
 The most one paid reading can cost (two credits) is now taken off the allowance before the reading is sent, in the same step as the check, and what it did not use is given back after. A workspace with fewer than two credits left reads free. The run can stop one credit under the allowance and never over it.
 
 Rule: an allowance is checked and reduced in one step before the money is sent, with the most the request can cost, and corrected after. A test of a limit asserts "never more than", with requests in flight at the same time; a range that includes one more than the limit is a failing test written as a passing one. Same shape checked elsewhere: a company list's AI ledger, the browser reader, Radar writing and Apollo CRM lookups already reserve first.
+
+## 26 Dec 2026: an ordinary company website ended as "No companies found"
+
+Step 2 took a company's name only from a part of the page title that spells the web address, split at a dash or "|". A workshop titled "trade words · name", with an address made of the name's first letters, matched nothing; the AI answer had to pass the same rule, and the customer read "No companies found". Replayed on 300 saved front pages of the search engine, the rule named 191.
+
+**Fix:** `homepageName` in `backend/src/website-scan.js`: title part, legal name in the address, legal name in the title, words that spell the address (`spellsDomain`, also for "xn--" addresses), then the one legal name that stands with its own contact details. It names 276 of the same 300. For the rest the AI's answer counts, and without one the address itself is the name. A page inside a company's site leads to its front page, "firm.dk" that moved to "firm.com" is followed, and a company saved under another spelling no longer stops the scan.
+
+Rule: a step that every customer starts with is measured on some hundred real inputs, by its result (a named company) and not by "the page was readable". Forty-two readable homepages had been counted as passed the same day.
+
+## 26 Dec 2026: a click on "Find buyers" right after a scan hit nothing
+
+Live rerun of the demo path. After a finished website scan every sentence, English ones too, carried "Translating…" for some seconds; when the marks went, the buttons under the result moved up by a line or two and the click landed beside them. The reason under the score was in the page but cut off after three lines. And between the second and the third minute of the buyer search the operations head left the first four: a people site with the same title replaced the company's contact page as the source, because two undated pages were decided by the spelling of their addresses.
+
+**Fix:** text that already reads as English gets no waiting mark; the four next-step buttons stay in view at the bottom of the window; the reason is shown whole; the company's own staff page stands before any other site as the source of a name.
+
+Rule: a demo path is checked by clicking where a person clicks, the moment the page says it is ready, and by reading the screen, not only the page text. A tie between sources is decided by what the source is, never by how its address is spelled.
+
+## 26 Dec 2026: a former chief executive stood among the first four buyers
+
+First full run for the demo on a site never tried before, a shipyard with about 45 staff on one English contact page. Three of the four people were right after 25 seconds; two minutes later the outside checks had put a former chief executive and a dock foreman in the place of the operations head and the HR head, the present chief executive was listed twice, and the head of procurement had no address although the page prints it.
+
+**Causes:** (1) a person whom a directory calls "CEO" and the company's own page calls "Shipbuilder" stayed as two rows, and the outdated one ranked higher; "Møller" and "Moller" also stayed two rows. (2) The staff card reader knew "Mob" and "Mobil" but not the English "Mobile", so more than eight cards failed. (3) A card whose neighbour was not listed ran on into the next card and lost its address. (4) "CTO" matched no asked role. (5) The scan's short description was a menu link with its markup, and the line under the score said what the company does, not why it fits.
+
+**Fix:** a row from elsewhere that names exactly one person on the company's own staff page becomes that person: the page gives name, title and source, the other row only adds its profile. A bold card ends at the next bold name. A chief or director of a new function comes before one more project manager. The description is a sentence, and the line under the score gives the reason.
+
+Rule: the company's own page decides who holds which role; a directory may add, never overrule. A label or title word added in one list is looked up in every list of the same kind, in English as well.
 
 ## 26 Dec 2026: the storage card described a clean-up rule that no longer ran
 

@@ -8,10 +8,55 @@ function domain(url){try{return new URL(safeUrl(url)).hostname.replace(/^www\./,
 const blocked=/(^|\.)(linkedin\.com|facebook\.com|instagram\.com|youtube\.com|x\.com|twitter\.com|wikipedia\.org|crunchbase\.com|bloomberg\.com|apollo\.io)$/i;
 function companyWebsite(value,sourceUrl=''){const url=safeUrl(value),host=domain(url);return url&&host!==domain(sourceUrl)&&!blocked.test(host)?url:'';}
 function brandMatchesDomain(name,host){
+ if(spellsDomain(name,host))return true;
+ host=readableHost(host).replace(/[æøåäöüß]/g,c=>({æ:'ae',ø:'o',å:'a',ä:'a',ö:'o',ü:'u',ß:'ss'}[c]));
  const fold=value=>value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[øłæœß]/g,char=>({ø:'o',ł:'l',æ:'ae',œ:'oe',ß:'ss'}[char])).replace(/[^a-z0-9]/g,'');
  const tokens=clean(name).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(token=>token.length>2&&!['sia','the','group','ltd','inc','llc','limited','company'].includes(token));
  const compactHost=host.replace(/[^a-z0-9]/g,'');
  return tokens.some(token=>[fold(token),fold(token.replace(/[åøäöü]/g,char=>({å:'aa',ø:'oe',ä:'ae',ö:'oe',ü:'ue'}[char])))].some(value=>value.length>2&&compactHost.includes(value)));
+}
+// "xn--grs-zla.dk" is græs.dk: a Danish, Swedish or German address with its own letters arrives in this coded form.
+function readableHost(host){
+ return String(host||'').split('.').map(label=>{
+  if(!label.startsWith('xn--'))return label;
+  const code=label.slice(4),cut=code.lastIndexOf('-'),out=cut>0?[...code.slice(0,cut)]:[];
+  let n=128,i=0,bias=72,first=true;
+  for(let at=cut>0?cut+1:0;at<code.length;){
+   const start=i;
+   for(let weight=1,k=36;;k+=36){
+    const char=code.charCodeAt(at++),digit=char>=97&&char<123?char-97:char>=48&&char<58?char-22:NaN;
+    if(Number.isNaN(digit)||i>1e6)return label;
+    i+=digit*weight;const t=k<=bias?1:k>=bias+26?26:k-bias;if(digit<t)break;weight*=36-t;
+   }
+   const size=out.length+1;let delta=Math.floor((i-start)/(first?700:2));first=false;delta+=Math.floor(delta/size);
+   let k=0;while(delta>455){delta=Math.floor(delta/35);k+=36;}
+   bias=k+Math.floor(36*delta/(delta+38));n+=Math.floor(i/size);i%=size;
+   if(n>0x10ffff)return label;
+   out.splice(i++,0,String.fromCodePoint(n));
+  }
+  return out.join('');
+ }).join('.');
+}
+const plainLetters=value=>value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[øłæœß]/g,c=>({ø:'o',ł:'l',æ:'ae',œ:'oe',ß:'ss'}[c])).replace(/[^a-z0-9]/g,'');
+const longLetters=value=>plainLetters(value.replace(/[åøäöüæ]/g,c=>({å:'aa',ø:'oe',ä:'ae',ö:'oe',ü:'ue',æ:'ae'}[c])));
+// The address is made of the beginnings of the name's words, in their order: tc-staal.dk for "T.C. Stålindustri ApS",
+// rk-i.dk for "RK Industries", he-aps.dk for "HE ApS". One to three letters fit too many names, so they count only
+// when they are the whole name ("NIM A/S" at nim.dk) or its first letters one by one ("KS Entreprise" at kse.dk).
+function spellsDomain(name,host){
+ const labels=readableHost(domain(host)||host).split('.'),label=labels.length>2&&labels.at(-2).length<4?labels.at(-3):labels.at(-2)||'';
+ const words=clean(name).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0,8);
+ if(!label||!words.length)return false;
+ const forms=words.map(word=>[...new Set([plainLetters(word),longLetters(word)])].filter(Boolean));
+ return [...new Set([plainLetters(label),longLetters(label)])].some(site=>{
+  if(site.length<2)return false;
+  // Words may be left out only at the end ("Hansen Stål A/S" at hansenstaal.dk); each used word gives one letter or more.
+  const walk=(at,word)=>{
+   if(at===site.length)return site.length>3||word>=words.filter(w=>!/^(?:a|s|as|aps|ab|gmbh|ag|kg|oy|ltd|co|sia)$/.test(w)).length;
+   if(word===forms.length)return false;
+   return forms[word].some(form=>{let same=0;while(same<form.length&&site[at+same]===form[same])same++;for(;same>0;same--)if(walk(at+same,word+1))return true;return false;});
+  };
+  return walk(0,0);
+ });
 }
 function parseJson(value){if(value&&typeof value==='object')return value;const text=String(value||'').replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();try{return JSON.parse(text);}catch{const a=text.indexOf('{'),b=text.lastIndexOf('}');if(a>=0&&b>a)return JSON.parse(text.slice(a,b+1));throw Error('The scan response was incomplete. Try again; your previous results are preserved.');}}
 function sourceBackedWebsite(value,page){const url=companyWebsite(value,page.url),host=domain(url);return url&&((page.links||[]).some(link=>domain(typeof link==='string'?link:link.url)===host)||String(page.text||'').toLowerCase().includes(host))?url:'';}
@@ -22,6 +67,7 @@ function parseExtraction(value,page){const payload=parseJson(value),sourceUrl=sa
   rows.push({description:description.slice(0,400),descriptionQuote:description,descriptionSourceUrl:sourceUrl,id:'scan-'+rows.length+'-'+key.replace(/ /g,'-').slice(0,70),name,website:sourceBackedWebsite(item.website,page)||(payload.pageType==='company'&&assessIdentity({name},page).verified?sourceUrl:''),sourceUrl,quote,person:clean(item.person)&&norm(quote).includes(norm(item.person))?clean(item.person).slice(0,180):'',fit:'unknown',fitReason:'',identityStatus:'unchecked',identityEvidence:'',selected:true});if(rows.length===MAX_COMPANIES)break;
  }return rows;
 }
+const TITLE_PARTS=/\s+[–—-]\s+|\s*[|•›»]\s*|\s+·\s+|:\s+/;
 function assessIdentity(row,page,{officialContactPage=false}={}){
  const url=safeUrl(page.url),name=norm(row.name),title=norm(page.title),text=norm(String(page.text||'').slice(0,8000));
  const informative=name.split(' ').filter(t=>t.length>2&&!['sia','as','the','group','ltd','inc','llc','limited','company'].includes(t));
@@ -31,7 +77,7 @@ function assessIdentity(row,page,{officialContactPage=false}={}){
  const contactPath=officialContactPage&&host===domain(row.website)&&/(?:^|[\/_.-])(?:contacts?|kontakt(?:er)?|team|leadership|management|medarbejdere|ledelse)(?:$|[\/_.-])/i.test(path)&&title.includes(name);
  const directory=/claim (?:this|your) (?:profile|business)|business directory|company directory|listed in our directory|listing profile/i.test(String(page.title||'')+' '+String(page.text||'').slice(0,2000));
  const brand=name.replace(/ (?:a s|aps|ab|oy|ltd|llc|inc|gmbh|sia)$/,'');
- const titledBrand=brand!==name&&brand.length>=4&&String(page.title||'').split(/\s+[–—-]\s+|[|]/).some(part=>norm(part)===brand);
+ const titledBrand=brand!==name&&brand.length>=4&&String(page.title||'').split(TITLE_PARTS).some(part=>norm(part)===brand);
  const exactBrand=titledBrand&&(' '+text+' ').includes(' '+brand+' ');
  const verified=Boolean(url&&!blocked.test(host)&&(homepage||contactPath)&&!directory&&brandMatchesDomain(row.name,host)&&name&&(text.includes(name)&&titleMatch||exactBrand));
  return {verified,url,evidence:verified?clean(page.title||row.name).slice(0,250):'',reason:verified?'Company name matches the website title and page content.':'Company identity could not be confirmed from the website title and content.'};
@@ -238,5 +284,5 @@ function placeSavedScan(items,snapshot,{limit=5,evictId=''}={}){
  const kept=next.filter(v=>v.id!==evictId);
  return kept.length<=limit?{ok:true,items:kept,evicted:evictId}:{ok:false,items:list,evicted:'',reason:'changed'};
 }
-return {normalizeRegister,registerMarket,registerIdentityRequired,oldestSavedScan,placeSavedScan,fitCandidate,fitEvidenceKey,deepTextMissing,reusableScanFit,storedDeepPages,relevantOfficialLinks,parseScanResponse:parseJson,scanCoverage,MAX_COMPANIES,MAX_SOURCE_CHARS,safeUrl,domain,companyWebsite,parseExtraction,assessIdentity,selectedRows,normalizeSnapshot,bounded,buildPrompt,createRunner};
+return {TITLE_PARTS,readableHost,spellsDomain,brandMatchesDomain,normalizeRegister,registerMarket,registerIdentityRequired,oldestSavedScan,placeSavedScan,fitCandidate,fitEvidenceKey,deepTextMissing,reusableScanFit,storedDeepPages,relevantOfficialLinks,parseScanResponse:parseJson,scanCoverage,MAX_COMPANIES,MAX_SOURCE_CHARS,safeUrl,domain,companyWebsite,parseExtraction,assessIdentity,selectedRows,normalizeSnapshot,bounded,buildPrompt,createRunner};
 });

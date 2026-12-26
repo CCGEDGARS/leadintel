@@ -21,7 +21,7 @@
 .website-scan-brief details{margin-top:8px;font-size:13px}
 
 .website-scan-score-cell{width:16rem;min-width:12rem}
-.website-scan-fit-why{margin:8px 0 0;font-size:14px;line-height:1.4;color:#24372f;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.website-scan-fit-why{margin:8px 0 0;font-size:14px;line-height:1.4;color:#24372f}
 .website-scan-awaiting-score{color:#52665b;font-size:13px}
 .website-scan-fit-details{margin:6px 0 0;font-size:14px}
 .website-scan-fit-details summary{cursor:pointer}
@@ -39,3 +39,5 @@
 .website-scan-fact{margin:8px 0}.website-scan-fact p{margin:0}.website-scan-fact ul{margin:2px 0 0;padding-left:18px}.website-scan-fact li{font-size:13px;line-height:1.4}.website-scan-fact li[data-fact-status="mismatch"]{color:#8a2d1d}.website-scan-fact q{font-style:italic}
 .website-scan-fit-basis{margin:0 0 10px}.website-scan-fit-basis small{display:block;font-weight:600;color:#24372f}
 .website-scan-register{margin:6px 0 0;font-size:13px;line-height:1.4;color:#24372f}.website-scan-register[data-register-status="failed"],.website-scan-register[data-register-status="unavailable"]{color:#8a2d1d}
+/* The next step stays in view under a long scan result and does not move while translations above it arrive. */
+.website-scan-next{position:sticky;bottom:12px;z-index:2;padding:10px;margin-inline:-10px;border:1px solid var(--line,#d9e2dc);border-radius:14px;background:var(--surface,#fff);box-shadow:0 6px 18px #123e3514}

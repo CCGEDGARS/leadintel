@@ -336,6 +336,39 @@
     try{const parsed=JSON.parse(String(value||"{}"));return JSON.stringify(compactMain(parsed));}catch{return value;}
   }
   const LOCAL_STORAGE_PREFIX='leadintel-local-section-lzw-v1:';
+  // A browser counts characters, and base64 puts only 6 bits in each. Near the
+  // limit the same bytes are written 15 bits to a character (U+0100 to U+80FF:
+  // no surrogates, nothing JSON escapes), 2.5 times shorter. The prefix stays,
+  // so an older release refuses such a record instead of reading it as empty.
+  const DENSE_PACKING='utf16-15bit-v1',DENSE_FROM_CHARS=4000000,NEAR_FULL_CHARS=4200000;
+  function denseText(raw){
+    const out=[];let part='',buffer=0,bits=0;
+    for(let i=0;i<raw.length;i++){
+      buffer=(buffer<<8)|raw.charCodeAt(i);bits+=8;
+      if(bits>=15){bits-=15;part+=String.fromCharCode(0x100+((buffer>>>bits)&0x7fff));buffer&=(1<<bits)-1;if(part.length>=8192){out.push(part);part='';}}
+    }
+    if(bits)part+=String.fromCharCode(0x100+((buffer<<(15-bits))&0x7fff));
+    return out.join('')+part;
+  }
+  function sparseText(text,length){
+    const invalid=()=>{throw new Error('Invalid stored compressed workspace');};
+    if(typeof text!=='string'||!Number.isInteger(length)||length<1||text.length!==Math.ceil(length*8/15))invalid();
+    const bytes=new Uint8Array(length);let used=0,buffer=0,bits=0;
+    for(let i=0;i<text.length;i++){
+      const code=text.charCodeAt(i)-0x100;if(code<0||code>0x7fff)invalid();
+      buffer=(buffer<<15)|code;bits+=15;
+      while(bits>=8&&used<length){bits-=8;bytes[used++]=(buffer>>>bits)&255;}
+      buffer&=(1<<bits)-1;
+    }
+    if(buffer)invalid();
+    const parts=[];for(let i=0;i<length;i+=8192)parts.push(String.fromCharCode(...bytes.subarray(i,i+8192)));return parts.join('');
+  }
+  function denseRecord(raw){
+    if(typeof raw!=='string'||!raw.startsWith(LOCAL_STORAGE_PREFIX))return raw;
+    const frame=JSON.parse(raw.slice(LOCAL_STORAGE_PREFIX.length));if(frame.packing)return raw;
+    const binary=typeof atob==='function'?atob(frame.data):Buffer.from(frame.data,'base64').toString('binary');
+    return LOCAL_STORAGE_PREFIX+JSON.stringify({encoding:frame.encoding,packing:DENSE_PACKING,bytes:binary.length,data:denseText(binary)});
+  }
   // Decode without accessing storage or changing account/workspace ownership.
   // Reference inspection has no section owner, so it uses the largest section
   // bound; normal reads retain their existing per-section limits.
@@ -344,6 +377,10 @@
     const section=typeof key==='string'?key.replace(/^leadintel_customer_v2_/,''):'';
     const limit=key===undefined?MAX_RESTORED_DISCOVERY_BYTES:sectionRestoreLimit(section);
     const frame=JSON.parse(raw.slice(LOCAL_STORAGE_PREFIX.length));
+    if(frame.packing!==undefined){
+      if(frame.packing!==DENSE_PACKING)throw new Error('Invalid stored compressed workspace');
+      frame.data=base64Encode(sparseText(frame.data,frame.bytes));
+    }
     const decoded=decompressText(frame,limit,limit);
     return frame.encoding===LOCAL_TEXT_ENCODING?JSON.stringify(restoreNestedDiscovery(JSON.parse(decoded),limit)):decoded;
   }
@@ -375,6 +412,38 @@
       const encoded=prefix+JSON.stringify({encoding:LEGACY_TEXT_ENCODING,data});
       return encoded.length<value.length?encoded:value;
     }
+    // How full the browser is, for the save status and the owner error log.
+    let announced='';const unsaved=new Set();
+    function announce(state){
+      if(state===announced||(state==='ok'&&!announced))return;announced=state;
+      try{root.dispatchEvent?.(new root.CustomEvent('leadintel:browser-storage',{detail:{state}}));}catch{}
+    }
+    function otherChars(storage,key){let total=0;for(const name of sectionKeys)if(name!==key)total+=(originalGet.call(storage,name)||'').length;return total;}
+    function writeSection(storage,key,encoded){
+      const others=otherChars(storage,key);
+      let record=others+encoded.length>DENSE_FROM_CHARS?denseRecord(encoded):encoded,result;
+      try{result=originalSet.call(storage,key,record);}
+      catch(cause){
+        if(cause?.name!=='QuotaExceededError')throw cause;
+        // Same bytes in fewer characters, this section first, then the others.
+        record=denseRecord(encoded);
+        try{
+          try{result=originalSet.call(storage,key,record);}
+          catch(again){
+            if(again?.name!=='QuotaExceededError')throw again;
+            for(const name of sectionKeys){
+              if(name===key)continue;
+              const raw=originalGet.call(storage,name),dense=raw&&denseRecord(raw);
+              if(dense&&dense!==raw){originalSet.call(storage,name,dense);const known=cache.get(name);if(known?.raw===raw)cache.set(name,{raw:dense,value:known.value});}
+            }
+            result=originalSet.call(storage,key,record);
+          }
+        }catch(final){if(final?.name==='QuotaExceededError'){unsaved.add(key);announce('full');}throw final;}
+      }
+      unsaved.delete(key);
+      if(!unsaved.size)announce(others+record.length>NEAR_FULL_CHARS?'near':'ok');
+      return {record,result};
+    }
     function prepareWrite(encoded){
       if(encoded.startsWith(prefix)&&root.LeadIntelAccountCache){
         if(!root.LeadIntelAccountCache.prepareLocalStorageCodec||root.LeadIntelAccountCache.localCodecVersion!==2)throw new Error('Refresh to upgrade workspace storage safely.');
@@ -397,9 +466,9 @@
       const text=String(next),previous=cache.get(key);
       const encoded=previous?.value===text&&originalGet.call(this,key)===previous.raw?previous.raw:encodeLocal(text,key);
       prepareWrite(encoded);
-      const result=originalSet.call(this,key,encoded);
+      const {record,result}=writeSection(this,key,encoded);
       // Only a successful durable write may replace the cached working value.
-      cache.set(key,{raw:encoded,value:text});return result;
+      cache.set(key,{raw:record,value:text});return result;
     };
     root.Storage.prototype.__leadintelStateBudgetPatched=true;
     // Free space occupied by older expanded records before server hydration.
