@@ -6091,6 +6091,8 @@
       role=role.replace(/^.*?\b(?:is currently|currently is|currently)\s+(?:an?\s+)?/iu,'').replace(/[\s,;:]+$/u,'');
       // Leftovers around the job: the person's own name before it, "serving as", a cut title's dots.
       role=clean(afterName(role).replace(/^(?:serving|working)\s+as\s+(?:an?\s+)?/iu,'').replace(/\s*(?:\.{3}|…)$/u,''));
+      // A people directory prints its page title, then "# Name", then the job: only what follows the name is the job.
+      role=clean(role.replace(new RegExp('^.*#\\s*'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s+','isu'),''));
       if(!/\p{L}{2}/u.test(role))role='';
       if(historicalBuyerTitle(role)){reject('companyVerification','Target-company role is explicitly former or previous');continue;}
       diagnostic.parsedCompany=companyText;diagnostic.companyVerification='complete';diagnostic.parsedTitle=role;

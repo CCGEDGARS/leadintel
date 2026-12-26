@@ -894,6 +894,8 @@ The owner's rule of 26 December: any website the user picks gets a score with it
 
 Rule: a step that any customer can start with any input has a stated result for each way its source can fail (refused, unreadable, nearly empty, not there), and a refusal is answered with other sources, never with another reader.
 
+Follow-up the same evening, first live scan of such a site: the company was named after its shop title ("Official X Shop US"), a menu stood where the description belongs, a toy maker got 55 of 100 because "any large company needs staff", and one buyer card printed a people directory's page heading before the job title. Now a name from a shop title is cut to the words that spell the address, menus and privacy text are never shown as the description, a use that any company could have is no match (below 30), and the job title starts after the person's name. Rule: text from a search result is another page's text; each field taken from it is checked against what that field may hold.
+
 ## 26 Dec 2026: a company that is clearly no match got no score in the website scan
 - Seen: a bakery scanned live stayed on "Awaiting score" after three checks. Every step 2 scan of a plain non-fit could end this way.
 - Root cause: the first answer called clear pages "insufficient"; the second said fit 0, unrelated, with quotes, and was refused because the buyer category was empty. A company that buys nothing has no buyer category.

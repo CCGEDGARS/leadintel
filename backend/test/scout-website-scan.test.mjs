@@ -252,6 +252,13 @@ test('a second look that says more than the first is kept, however short',async 
  const result=await (await f.scan()).json();
  assert.match(result.rows[0].officialText,/builds steel frames for bicycles/);
 });
+test('a shop title and a menu in a search result become neither the company name nor its description',async t=>{
+ const f=await withSearch(t,()=>new Response('no',{status:403}),[{url:'https://www.northmetal.example/',title:'Official NorthMetal® Shop US',snippet:'NorthMetal - About Us - Shop - Frames - Wheels - Bags - Help ## Privacy preferences: The control is yours. NorthMetal is a maker of bicycle frames with its own factory in the north.'}]);
+ // An earlier scan had saved the shop title as the company's name.
+ await f.scan();f.DB.raw.prepare("UPDATE crm_companies SET company_name='Official NorthMetal® Shop US' WHERE normalized_domain='northmetal.example'").run();
+ const [row]=(await (await f.scan(workspaceId,home,'scan-2')).json()).rows;
+ assert.equal(row.name,'NorthMetal');assert.equal(row.description,'NorthMetal is a maker of bicycle frames with its own factory in the north.');
+});
 test('a front page with next to no text is completed from public sources for its score',async t=>{
  const f=await withSearch(t,()=>html('North Metal. Choose your country: Denmark, Sweden, Norway, Finland.'),known);
  const result=await (await f.scan()).json();
