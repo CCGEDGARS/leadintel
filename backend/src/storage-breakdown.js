@@ -1,4 +1,5 @@
 import {storageBreakdown} from './workspace-storage-management.js';
+import {BODY_IDLE_DAYS,ARCHIVE_DAYS,ARCHIVE_KEEP_DAYS} from './buyer-task-retention.js';
 // Compact summary for the Settings → Storage card: the existing per-table
 // inventory grouped into product areas, Find buyers growth per run, and what
 // automatic clean-up removed. Read only; requested with detail=1.
@@ -10,7 +11,10 @@ const AREAS=[
  ['workspace','Saved workspace',/^(customer_workspace_state|workspace_payload_records|snapshots|saved_flow)/],
  ['crm','CRM and research',/^(crm_|companies|contacts|evidence_items|signals|opportunit|intelligence_|research_runs|run_events)/]
 ];
-export const RETENTION_NOTE='Find buyers keeps the latest run per company in full. Raw page text and search results are archived after 1 day for a replaced or canceled run, after 7 days for a run that stopped before finishing, and after 30 days for any run; archived copies can be restored for 30 days. People, sources and paid emails/phones are always kept.';
+// Written from the numbers the clean-up itself uses (buyer-task-retention.js), so the text cannot say another rule than
+// the one that runs. On 26 Dec 2026 the rule changed and this text still named the old 1, 7 and 30 days.
+const days=n=>n===1?'1 day':n+' days';
+export const RETENTION_NOTE=`Find buyers keeps the people, sources and paid emails/phones of every run. The raw page text and search results of a run that has finished or stopped are moved to an archive when the run has not been used for ${days(BODY_IDLE_DAYS)}; archived text does not count toward this allowance and is still read when the run is opened again. An archived copy is deleted ${days(ARCHIVE_DAYS)} after it was moved, or ${days(ARCHIVE_KEEP_DAYS)} after the run was last used if that is later.`;
 export async function storageSummary(env,workspaceId,usedBytes){
  const groups=(await storageBreakdown(env,workspaceId)).filter(group=>group.meter!=='files_bytes');
  const totals=new Map(AREAS.map(([key,label])=>[key,{key,label,bytes:0}]));

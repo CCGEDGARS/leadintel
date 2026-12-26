@@ -48,7 +48,8 @@ test('storage summary groups usage by area and reports growth per run and cleane
  const find=summary.areas.find(a=>a.key==='find_buyers');
  assert.ok(find&&find.bytes>0);assert.equal(summary.areas.reduce((s,a)=>s+a.bytes,0),used,'areas add up to the meter');
  assert.ok(summary.find_buyers_runs_sampled>=3);assert.ok(summary.find_buyers_per_run_bytes>0);
- assert.ok(summary.cleaned_last_30_days_bytes>=15000);assert.match(summary.retention,/latest run per company/);assert.match(summary.retention,/canceled/);
+ assert.ok(summary.cleaned_last_30_days_bytes>=15000);// The text names the rule that runs: every finished or stopped run after 1 idle day, copies kept 30 and 60 days.
+ assert.match(summary.retention,/finished or stopped .* not been used for 1 day;/);assert.match(summary.retention,/deleted 30 days after it was moved, or 60 days after the run was last used/);assert.doesNotMatch(summary.retention,/latest run per company|7 days|canceled/);
 });
 
 test('canceled and stopped runs are archived after 1 day; active and fresh runs are not',async()=>{
