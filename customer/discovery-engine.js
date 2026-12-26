@@ -6351,14 +6351,18 @@
       const offers=splitList(profile.priorityOffers);
       const namedOffer=value=>typeof value==='string'&&clean(value)?offers.find(o=>clean(o).toLowerCase()===clean(value).toLowerCase()):undefined;
       const offer=Object.hasOwn(row,'offerId')?buyerFitChoice(row.offerId,'offer',offers)??namedOffer(row.offerId):namedOffer(row.purchase);
-      if(!offer)return issue('The assessment did not select a confirmed offer.');
+      // A company that buys nothing the seller offers has no offer and no buyer category to name.
+      // Its researched low score stands; only a stated non-buyer may leave these two out.
+      const statedNonBuyer=['competitor','supplier','reseller','unrelated'].includes(relationshipLabel);
+      if(!offer&&!statedNonBuyer)return issue('The assessment did not select a confirmed offer.');
       const sources=buyerFitSources(candidate);
       const quotes=(Array.isArray(row.evidence)?row.evidence:[]).map(q=>q?.sourceId!==undefined?((source)=>({url:source?.url,quote:q.quoteId!==undefined?buyerFitChoice(q.quoteId,'quote',buyerFitQuoteOptions(source))?.quote:q.quote}))(buyerFitChoice(q.sourceId,'source',sources)):q).filter(q=>q&&sources.some(e=>e.url===q.url&&clean(q.quote).length>=12&&clean(q.quote).length<=360&&!EvidencePolicy.isDisclaimer(q.quote)&&e.text.toLowerCase().includes(clean(q.quote).toLowerCase()))).slice(0,4).map(q=>({url:q.url,quote:clean(q.quote)}));
       if(!quotes.length||!quotes.every(q=>!EvidencePolicy.isResearchBoilerplate(q.quote)&&sources.some(e=>e.url===q.url&&e.text.toLowerCase().includes(q.quote.toLowerCase()))))return issue('The assessment did not cite an exact official first-party quote containing operating evidence.');
-      if(typeof row.reason!=='string'||!clean(row.reason)||typeof row.buyerRole!=='string'||!clean(row.buyerRole))return issue('Purchasing reasoning or buyer category was missing.');
+      const role=typeof row.buyerRole==='string'&&clean(row.buyerRole)||(statedNonBuyer?'Not a buyer':'');
+      if(typeof row.reason!=='string'||!clean(row.reason)||!role)return issue('Purchasing reasoning or buyer category was missing.');
       // Legacy answers sometimes put the classification in buyerRole. A role
       // such as supplier quality engineer is not a classification of the firm.
-      const role=clean(row.buyerRole),category=buyerFitRelationship(role);
+      const category=buyerFitRelationship(role);
       const negative=category==='unrelated'||category==='competitor'||/\b(?:resellers?|material suppliers?)\b/i.test(role)
         ||/^(?:(?:direct|indirect|potential|local|industrial|equipment|material) )?(?:suppliers?|vendors?|distributors?|resellers?)\b(?:\s+(?:of|for|to)\b.*|[.!])?$/i.test(role);
       // A distributor can purchase an offer for resale. Treat the channel as a
@@ -6366,7 +6370,7 @@
       if(relationshipLabel==='buyer'&&(['unverified','unrelated','competitor'].includes(category)||nonBuyerLabel(role.toLowerCase())))return issue('The buyer category contradicts the stated relationship.');
       const relationship=relationshipLabel||(category==='unverified'?'unverified':negative?'unrelated':'buyer');
       if(relationship==='unverified')return issue('Insufficient operating evidence to establish a purchasing application.','insufficient_evidence');
-      return {...candidate,buyerFit:{version:2,fit:Math.round(numericFit),...(clean(row.openQuestion)?{openQuestion:clean(row.openQuestion).slice(0,320)}:{}),relationship,purchase:offer,reason:clean(row.reason).slice(0,700),buyerRole:clean(row.buyerRole).slice(0,120),relevantSignalUrls:(Array.isArray(row.relevantSignalUrls)?row.relevantSignalUrls:[]).filter(url=>(candidate.matchedSignals||[]).some(s=>(s.evidence||[]).some(e=>e.url===url))).slice(0,12),needStatus:typeof row.needStatus==='string'&&clean(row.needStatus).toLowerCase()==='evidenced'?'evidenced':'inferred',evidence:quotes,...(profile.fitAnswers||profile.usStates?.length?{projectKey:fitProjectKey(profile)}:{}),context:buyerFitContext(profile)}};
+      return {...candidate,buyerFit:{version:2,fit:Math.round(numericFit),...(clean(row.openQuestion)?{openQuestion:clean(row.openQuestion).slice(0,320)}:{}),relationship,purchase:offer||'',reason:clean(row.reason).slice(0,700),buyerRole:role.slice(0,120),relevantSignalUrls:(Array.isArray(row.relevantSignalUrls)?row.relevantSignalUrls:[]).filter(url=>(candidate.matchedSignals||[]).some(s=>(s.evidence||[]).some(e=>e.url===url))).slice(0,12),needStatus:typeof row.needStatus==='string'&&clean(row.needStatus).toLowerCase()==='evidenced'?'evidenced':'inferred',evidence:quotes,...(profile.fitAnswers||profile.usStates?.length?{projectKey:fitProjectKey(profile)}:{}),context:buyerFitContext(profile)}};
     });
   }
   async function researchBuyerFit(candidates=[],profile={},generate,{signal,onProgress,onFailure,concurrency=2,batchSize=4,retryAttempts=1}={}){
