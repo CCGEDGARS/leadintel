@@ -36,15 +36,19 @@ export function readAccounts(xml,{cvr,from,to}){
  // The file must be this company's own: its register number stands in it.
  if(!facts.some(([,tag,,value])=>tag==='IdentificationNumberCvrOfReportingEntity'&&value===cvr))return null;
  const before=iso(Date.parse(from)-DAY).slice(0,10);
+ const figure=tag=>Object.keys(FIGURES).find(name=>FIGURES[name].includes(tag));
+ // The year before is one period: the longest one the figures use that ends the day before this year starts, at most the
+ // eighteen months the law allows. A quarter that ends on the same day is another period.
+ const earlier=facts.filter(([,tag])=>figure(tag)).map(([,,attributes])=>contexts.get(attribute(attributes,'contextRef')))
+  .filter(c=>c?.start&&c.end===before&&Date.parse(before)-Date.parse(c.start)<=550*DAY).map(c=>c.start).sort()[0]||'';
  for(const [,tag,attributes,value] of facts){
-  const key=Object.keys(FIGURES).find(name=>FIGURES[name].includes(tag)),context=key&&contexts.get(attribute(attributes,'contextRef'));
+  const key=figure(tag),context=key&&contexts.get(attribute(attributes,'contextRef'));
   if(!context||!/^-?\d+(?:\.\d+)?$/.test(value))continue;
-  const year=context.end===to&&(!context.start||context.start===from)?'now':context.end===before?'before':'';
+  const year=context.end===to&&(!context.start||context.start===from)?'now':context.end===before&&(!context.start||context.start===earlier)?'before':'';
   const currency=key==='staff'?'':units.get(attribute(attributes,'unitRef'));
   if(!year||key!=='staff'&&!currency)continue;
   const at=year+' '+key,found=values.get(at)||new Map();
   found.set(currency+' '+Number(value),{value:Number(value),currency});values.set(at,found);
-  if(year==='before'&&context.start)values.set('start',context.start);
  }
  const year=(name,start,end)=>{
   const row={from:start,to:end};
@@ -55,7 +59,7 @@ export function readAccounts(xml,{cvr,from,to}){
   }
   return Object.keys(FIGURES).some(key=>key in row)?row:null;
  };
- return [year('now',from,to),year('before',values.get('start')||'',before)].filter(Boolean);
+ return [year('now',from,to),year('before',earlier,before)].filter(Boolean);
 }
 
 async function call(fetcher,url,accept){
@@ -80,9 +84,9 @@ export async function companyAccounts(cvr,{fetcher=(...a)=>fetch(...a),now=Date.
  const of=type=>latest.files.find(f=>f.type.includes(type))?.url||'',data=latest.files.find(f=>/^(?:application|text)\/xml\b/.test(f.type))?.url||'';
  const source={url:of('pdf')||of('xhtml')||data,filedAt:latest.filedAt};
  if(!data)return {status:'file_only',at,to:latest.to,source};
- if(old?.data===data&&old.years?.length)return {status:'read',at,years:old.years,source:old.source,data};
+ if(old?.data===data){const {failure,failedAt,refusedUntil,...kept}=old;return {...kept,at};}
  const years=readAccounts(await call(fetcher,data,'application/xml'),{cvr,from:latest.from,to:latest.to});
- return years?.length?{status:'read',at,years,source,data}:{status:'unread',at,to:latest.to,source};
+ return years?.length?{status:'read',at,years,source,data}:{status:'unread',at,to:latest.to,source,data};
 }
 // Accounts come once a year. A company that has just filed is asked again eleven months later.
 function nextAt(row,now){

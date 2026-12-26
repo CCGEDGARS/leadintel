@@ -25,6 +25,16 @@ test('a figure the file gives twice with two values, or without a currency, is l
  assert.equal(readAccounts(xml(money('Revenue','now','40000000','eur')),PERIOD)[0].currency,'EUR');
  assert.equal(readAccounts(xml(money('Revenue','now','40000000','n')),PERIOD).length,0);
 });
+test('a quarter that ends with the year before is not mixed into that year',()=>{
+ const quarter=context('quarter','2024-10-01','2024-12-31'),year=money('GrossProfitLoss','before','7400100');
+ for(const facts of [year+money('AverageNumberOfEmployees','quarter','9','n'),money('AverageNumberOfEmployees','quarter','9','n')+year])
+  assert.deepEqual(readAccounts(xml(quarter+facts),PERIOD),[{from:'2024-01-01',to:'2024-12-31',gross:7400100,currency:'DKK'}]);
+});
+test('a file without readable figures is opened once and not again',async()=>{
+ const s=service({[CVR]:[filed(CVR)]},xml('')),row=await companyAccounts(CVR,{fetcher:s.fetcher,now:NOW});assert.equal(row.status,'unread');
+ assert.equal((await companyAccounts(CVR,{fetcher:s.fetcher,now:NOW+90*DAY,old:row})).status,'unread');
+ assert.equal(s.asked.filter(url=>!url.includes('_search')).length,1);
+});
 test('a file of another company gives nothing',()=>assert.equal(readAccounts(xml(FACTS,'99887766'),PERIOD),null));
 
 const file=name=>'http://regnskaber.virk.dk/1/'+name;
