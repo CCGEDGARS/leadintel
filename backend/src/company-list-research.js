@@ -5,6 +5,7 @@ import {publicBuyerList,publicBuyersListed,publicBuyer,publicBuyerSource,publicB
 import {discoveryDocument} from './scout-discovery.js';
 import {allowFullResearch} from './research-strategy.js';
 import {boundedTaskList} from './company-list-task.js';
+const NAMED_SITES_CHECKED='Every named website is checked. No search was run.';
 import {fastCompanyPage} from './fast-research-evidence.js';
 import {readModelJson} from './model-json.js';
 import {spendLedger,scoutReviewModel,reserveReasoning,reserveGroundedSearch,settleGroundedSearch,researchPrompt,sharedResearchPrefix,routeStageModel} from './company-list-spend.js';
@@ -1055,6 +1056,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    if((task.depth||0)>=3)return false;
    const allowed=new Set(pages.flatMap(p=>[...(p.links||[]),...(p.text.match(/https?:\/\/[^\s<>"\]\)]+/g)||[])]).map(M.url).filter(Boolean));
    if(scoutEnabled)for(const link of allowed)if(/#elementor-action/i.test(link)||!scoutPublisher(link)||M.domain(link)!==M.domain(task.url))allowed.delete(link);
+   // A list of named websites reads further pages of those websites only, never a linked partner or parent company.
+   if(criteria.onlySites)for(const link of allowed)if(!criteria.onlySites.includes(M.domain(link)))allowed.delete(link);
    const additions=[];let prioritised=false;
    const proposed=(Array.isArray(raw.followupUrls)?raw.followupUrls:[]).flatMap(value=>{
     try{const url=M.url(new URL(value,task.url).href);return allowed.has(url)?[url]:[];}catch{return [];}
@@ -1608,6 +1611,8 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     }catch(e){feedFailed(me,e,()=>{});await checkpoint().catch(cause=>halt({fatal:cause}));}
    };
    const refill=()=>{
+    // A list of websites its owner named searches nothing: it ends when the last of them is judged.
+    if(criteria.onlySites){if(!s.pending.length&&!held.size&&!drained)drained={end:'incomplete',code:'search_exhausted',phase:'exhausted',reason:NAMED_SITES_CHECKED};return;}
     const topping=toppingUp();
     if(shortSearchWindow()||stop||drained||feedDown||!topping&&localFirst()||(recovering&&s.pending.length))return;
     const start=work=>{const run=work().catch(cause=>halt({fatal:cause})).finally(()=>{feeders.delete(run);wake();});feeders.add(run);};
@@ -1769,6 +1774,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
       }
       await checkpoint();
      }
+    }else if(criteria.onlySites){s.failureCode='search_exhausted';s.phase='exhausted';s.reason=NAMED_SITES_CHECKED;await checkpoint('incomplete');return [row.id];
     }else if(s.queryIndex<s.queries.length){
      if(shortSearchWindow())break;
      const q=s.queries[s.queryIndex],rows=await operation('search',q,(signal,receipt)=>searchPlanned(search,q,signal,receipt));

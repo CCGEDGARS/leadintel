@@ -747,3 +747,48 @@ test('without learned words nothing waits and the checks run in the order found'
  assert.equal(state.unlikeLater,undefined);
  assert.ok(sites.includes('factory0.example'));
 });
+
+// 26 Dec 2026: sites sorted by hand were to be scored and nothing else. A list always searched beside what it was given.
+for(const lanes of [4,0])test(`a list of websites its owner named checks those and nothing else (${lanes||1} lane${lanes?'s':''})`,async t=>{
+ const f=await setup(t,lanes),asked={searches:0,plans:0},{services}=watched(8,{search:async()=>{asked.searches++;return Array.from({length:8},(_,i)=>({url:`https://factory${i}.example/`}));}});
+ const generate=services.generate;services.generate=p=>{if(p.stage==='plan')asked.plans++;return generate(p);};
+ f.env.COMPANY_LIST_TEST_SERVICES=services;
+ const list=await finish(f,(await start(f,{count:8,onlySites:['factory2.example','https://www.factory5.example/about','factory2.example']})).id),state=stateOf(f,list.id);
+ assert.equal(list.status,'incomplete');
+ assert.match(state.reason,/Every named website is checked/);
+ assert.deepEqual(asked,{searches:0,plans:0});
+ assert.deepEqual(state.results.map(r=>r.domain).sort(),['factory2.example','factory5.example']);
+ assert.deepEqual([...new Set(state.receipts.filter(r=>r.operation!=='knowledge_reuse').map(r=>host(r.target)))].sort(),['factory2.example','factory5.example']);
+ assert.deepEqual(state.queries,[]);
+});
+
+test('a named-sites list without one valid website is refused, and a named site reads no other company it links to',async t=>{
+ const f=await setup(t,4),fingerprint=(await (await request(f,null,{options:'1'})).json()).options.contextFingerprint;
+ for(const onlySites of [[],['not a site',' ']]){
+  const r=await request(f,{action:'start',name:'Named',count:3,budget:200,profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Sweden'],contextFingerprint:fingerprint,onlySites});
+  assert.equal(r.status,400,await r.clone().text());
+ }
+ f.env.SCOUT_DISCOVERY_MODE='off';
+ const read=[],base=profileServices({count:8});
+ f.env.COMPANY_LIST_TEST_SERVICES={...base,search:async()=>assert.fail('no search'),
+  read:async url=>{read.push(host(url));const page=await base.read(url);return {...page,markdown:page.markdown+' Parent: https://factory7.example/ and https://factory2.example/about'};},
+  generate:async p=>{const answer=await base.generate(p);return p.stage==='review'?{...answer,decision:'needs_evidence',reason:'More proof is needed.',gaps:['More proof'],followupUrls:['https://factory7.example/']}:answer;}};
+ const list=await finish(f,(await start(f,{count:8,onlySites:['factory2.example']})).id),state=stateOf(f,list.id);
+ assert.equal(list.status,'incomplete');
+ assert.deepEqual([...new Set(read)],['factory2.example']);
+ assert.deepEqual(state.results,[]);
+});
+
+// Before this the only stop the server held was the $5 checkpoint; a lower stop lived in the open page alone.
+test('the owner can give one list a lower AI money stop, and the server holds it',async t=>{
+ const f=await setup(t,4),{services}=watched(3);f.env.COMPANY_LIST_TEST_SERVICES=services;
+ const fingerprint=(await (await request(f,null,{options:'1'})).json()).options.contextFingerprint;
+ for(const spendStopUsd of [0.1,9,'x']){
+  const r=await request(f,{action:'start',name:'Stop',count:3,budget:200,profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Sweden'],contextFingerprint:fingerprint,spendStopUsd});
+  assert.equal(r.status,400,await r.clone().text());
+ }
+ const started=await start(f,{count:3,spendStopUsd:4.5});
+ assert.deepEqual(stateOf(f,started.id).reasoningSpend,{used:0,limit:4500000});
+ const list=await finish(f,started.id);
+ assert.equal(stateOf(f,list.id).reasoningSpend.limit,4500000);
+});
