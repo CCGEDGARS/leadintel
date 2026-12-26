@@ -1,0 +1,40 @@
+{
+  "version": "dk-offers-v1",
+  "companies": [
+    {
+      "id": 1, "company": "Fjordfixture Drift", "website": "crew.example",
+      "workforceRental": "yes", "steelManufacturing": "no",
+      "notes": "Hires external welders for shutdowns. All steel packages are supplied by the plant owner."
+    },
+    {
+      "id": 2, "company": "Rivetfixture Haller", "website": "packages.example",
+      "workforceRental": "no", "steelManufacturing": "yes",
+      "notes": "Commissions steel frames from external workshops and explicitly rules out rented crews."
+    },
+    {
+      "id": 3, "company": "Beamfixture Montage", "website": "both.example",
+      "workforceRental": "yes", "steelManufacturing": "yes",
+      "notes": "Orders prefabricated steel and rents installation teams for overlapping industrial projects."
+    },
+    {
+      "id": 4, "company": "Oakfixture Tømrer", "website": "timber.example",
+      "workforceRental": "no", "steelManufacturing": "no",
+      "notes": "Carpenter doing only domestic timber repairs with its own staff. No industrial work or steel packages."
+    },
+    {
+      "id": 5, "company": "Oakfixture Tømrer Erhverv", "website": "hybrid.example",
+      "workforceRental": null, "steelManufacturing": "yes",
+      "notes": "Carpenter contracting hybrid warehouses and commissioning external structural steel. Staffing model unknown."
+    },
+    {
+      "id": 6, "company": "Arcfixture Portal", "website": "portal.example",
+      "workforceRental": "no", "steelManufacturing": "no",
+      "notes": "Publishes welding vacancies and steel contracts on behalf of others. Only operates the listings website."
+    },
+    {
+      "id": 7, "company": "Arcfixture Værksted", "website": "overflow.example",
+      "workforceRental": "yes", "steelManufacturing": null,
+      "notes": "In-house fabricator hires temporary welders. Outsourcing of steel packages is unconfirmed."
+    }
+  ]
+}
