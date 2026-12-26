@@ -46,20 +46,32 @@ export function routeObservations(candidate,pages,kindOf,{ownPages=false}={}){
 export async function transferHints(db,row,candidate){
  const wanted=matches(candidate.buyerRoles),hints=new Map();
  if(!wanted.length||!row.workspace_id||!candidate.crmId||candidate.domain!==row.domain)return hints;
+ // A useful route for one seller or offer can be a dead end for another.
+ // Scope both sides to saved job input, including the legacy empty group.
+ // Filter inside the existing sixty-job window to bound JSON decoding.
+ let profile;
+ try{profile=JSON.parse(row.input_json??'{}')?.profile;}catch{return hints;}
+ const offer=profile?.priorityOffers??'',seller=profile?.website??'';
+ if(typeof offer!=='string'||typeof seller!=='string')return hints;
  // One latest vote per other domain and strategy. Only aggregate counts
  // leave SQLite. A host cannot create consensus by repeating the same job.
  const {results}=await db.prepare(`WITH recent AS (
-  SELECT id,domain,diagnostic_json,updated_at FROM buyer_research_jobs
+  SELECT id,domain,diagnostic_json,updated_at,input_json FROM buyer_research_jobs
   WHERE workspace_id=? AND domain<>? AND domain<>'' AND status IN ('complete','needs_review')
   AND updated_at BETWEEN datetime('now','-30 days') AND CURRENT_TIMESTAMP
   ORDER BY updated_at DESC,id DESC LIMIT 60
+ ), scoped AS (
+  SELECT id,domain,diagnostic_json,updated_at FROM recent
+  WHERE CASE WHEN json_valid(input_json) THEN
+   coalesce(json_extract(input_json,'$.profile.priorityOffers'),'')=?
+   AND coalesce(json_extract(input_json,'$.profile.website'),'')=? ELSE 0 END
  ), votes AS (
  SELECT domain, json_extract(v.value,'$[0]') strategy,json_extract(v.value,'$[1]') hit,
- row_number() OVER (PARTITION BY domain,json_extract(v.value,'$[0]') ORDER BY updated_at DESC,recent.id DESC) n
- FROM recent,json_each(CASE WHEN json_valid(diagnostic_json) THEN diagnostic_json ELSE '[]' END) d,
+ row_number() OVER (PARTITION BY domain,json_extract(v.value,'$[0]') ORDER BY updated_at DESC,scoped.id DESC) n
+ FROM scoped,json_each(CASE WHEN json_valid(diagnostic_json) THEN diagnostic_json ELSE '[]' END) d,
  json_each(d.value,'$.signals') v WHERE d.type='object' AND json_extract(d.value,'$.code')='scout_transfer_v1' AND v.type='array'
  ) SELECT strategy,count(*) samples,sum(hit) wins FROM votes WHERE n=1 AND hit IN (0,1)
- GROUP BY strategy HAVING count(*)>=2`).bind(row.workspace_id,row.domain).all();
+ GROUP BY strategy HAVING count(*)>=2`).bind(row.workspace_id,row.domain,offer,seller).all();
  for(const {strategy,samples,wins} of results){
   const [family,kind,shape,extra]=String(strategy).split('/');
   if(extra!==undefined||!wanted.includes(family)||!kinds.includes(kind)||!['flat','localized','nested'].includes(shape))continue;
