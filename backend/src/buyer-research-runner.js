@@ -1,3 +1,4 @@
+import {suggestStaffProfiles} from './scout-staff-review.js';
 import {expandCommittee,scopedCard} from './scout-committee.js';
 import {scoutIntelligence,retainIntelligence} from './scout-buyer-intelligence.js';
 import {germanMarket,directoryMap,recentNavigation} from './scout-german-sources.js';
@@ -1106,10 +1107,13 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
    accepting=false;clearTimeout(timer);controller.abort();await creditMeter.flush();
    // Count only actual completed read tasks in this job, including the official
    // phase before person research starts. Retained history is not a new read.
-   const completedReads=(await allRows()).filter(r=>r.sourceRead===true&&D.canonicalDomain(r.url)===row.domain);
+   const savedSources=await allRows();
+   const completedReads=savedSources.filter(r=>r.sourceRead===true&&D.canonicalDomain(r.url)===row.domain);
    report.officialPageReads=[...new Map([...(report.officialPageReads||[]),...completedReads.map(r=>({url:r.url,sourceRead:true,checkedAt:r.extractedAt}))].map(r=>[r.url,r])).values()].slice(0,120);
    report.officialPages=report.officialPageReads.length;
    candidate.publicResearch.accountability=report;candidate.publicResearch.officialPages=report.officialPages;
+   if(input.decisionMakers&&!input.paidResearch&&!input.refresh&&!input.recheck&&input.scope==='all_buyers'&&phase==='done'&&['complete','needs_review'].includes(status))
+    suggestStaffProfiles(candidate,savedSources,clock());
    if(peopleFirst&&row.phase==='dossier'&&phase==='review'){
     input.dossierPassFinished=true;
     // A dossier can supply another named manager. Reuse completed checks when researching that person.
