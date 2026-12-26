@@ -61,6 +61,9 @@ test('a failed free index hands the LinkedIn question to the buyer search and ke
  const none=await scoutIntelligence(c,{...opts,lookup:async()=>{throw Error('offline')},fallback:async()=>{throw Error('refused')},apollo:async()=>({people:[]})});
  assert.equal(none.checks.profiles,'unavailable');
  await assert.rejects(scoutIntelligence(c,{...opts,lookup:async()=>{throw Error('offline')},fallback:async()=>{throw Object.assign(Error('stopped'),{code:'CANCELED'})},apollo:assert.fail}),/stopped/);
+ const refused=[];
+ const paused=await scoutIntelligence(c,{...opts,lookup:async()=>{throw Object.assign(Error('refused'),{code:'SCOUT_INDEX_PAUSED'})},fallback:async q=>{refused.push(q);return [li];},apollo:async()=>({people:[]})});
+ assert.equal(refused.length,1,'a refusal at the first site still asks the buyer search once');assert.equal(paused.checks.profiles,'routes');
  const working=await scoutIntelligence(c,{...opts,lookup:async()=>[li],fallback:assert.fail,apollo:async()=>({people:[]})});
  assert.equal(working.checks.profiles,'routes','a working free index is not asked twice');
 });
