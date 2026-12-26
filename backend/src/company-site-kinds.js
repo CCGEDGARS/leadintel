@@ -43,6 +43,19 @@ export function learn(model,words,kept){
  for(const word of words){const at=Object.hasOwn(model.words,word)?model.words[word]:(model.words[word]=[0,0]);at[side]++;}
  return model;
 }
+// A lesson taken back: the company's verdict changed after its page had taught the other side. The page may have
+// changed since, so no count falls below zero.
+export function unlearn(model,words,kept){
+ const side=kept?0:1,key=kept?'kept':'refused';model[key]=Math.max(0,model[key]-1);
+ for(const word of words)if(Object.hasOwn(model.words,word))model.words[word][side]=Math.max(0,model.words[word][side]-1);
+ return model;
+}
+// What a judged site's front page taught, per domain: 2 as a kept company, 3 as a refused one, minus the day number when
+// the page could not be read. Older rows hold 1 (taught, side not noted) and 0 (not read, day not noted).
+const KEPT=2,REFUSED=3,dayOf=ms=>Math.floor(ms/DAY);
+// Due again: a page that could not be read, a month later (a company whose site was down for an hour taught nothing for
+// ever before 26 Dec 2026), and a company whose verdict changed since its page taught the other side.
+const lessonDue=(mark,kept,now)=>mark===undefined||mark===0||(mark<0?dayOf(now)+mark>=30:mark>1&&mark!==(kept?KEPT:REFUSED));
 // How much a page looks like the kept companies: the mean of its strongest words, above zero for "like kept".
 export function likeness(model,words){
  if(!(model?.kept>=ENOUGH&&model?.refused>=ENOUGH))return null;
@@ -154,7 +167,7 @@ export async function savedTradeWords(env,workspaceId,market){
 // and the unread sites of its map are scored. A site is scored again once half as many examples more are known. The order asked for is the newest
 // list's: its industries say which contracts, its customer profiles say whose verdicts count.
 export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR,robots=readRobots,read=(url,signal)=>fetchDirectPublicPage(url,{signal}),winners=contractWinnerSites,apollo=apolloCompanySites,held=heldFrontPages,engine=unmetSites}={}){
- const at=new Date(now).toISOString(),started=Date.now(),late=()=>Date.now()-started>RUN_MS,count={places:0,learned:0,scored:0,unopened:0,unsaved:0,apollo:0,reopened:0,held:0,engine:0};
+ const at=new Date(now).toISOString(),started=Date.now(),late=()=>Date.now()-started>RUN_MS,count={places:0,learned:0,relearned:0,scored:0,unopened:0,unsaved:0,unasked:0,apollo:0,reopened:0,lent:0,engine:0};
  const lists=(await sql(env,`SELECT workspace_id,json_extract(input_json,'$.markets') markets,json_extract(input_json,'$.profiles') profiles,json_extract(input_json,'$.target.industries') industries FROM company_lists
   WHERE updated_at>=datetime(?,'-45 days') AND json_array_length(input_json,'$.markets')=1 AND json_array_length(input_json,'$.target.industries')>0 AND json_extract(input_json,'$.taskId') IS NULL ORDER BY updated_at DESC LIMIT 400`,at).all()).results||[];
  const places=new Map();
@@ -175,8 +188,8 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
   // A front page the search engine holds is not opened again and costs none of the hour's reads. On 26 Dec 2026, 515
   // Danish sites waited for a score at 160 reads an hour while the engine already held the pages of nearly all of them.
   const open=async(all,use)=>{
-   const have=await held(env,all,{now}).catch(error=>{console.warn('[site-kinds] held pages not read',clean(error?.message||error));return new Map();}),domains=[];
-   for(const domain of all){const words=have.has(domain)?pageWords(have.get(domain)):[];if(words.length>=ENOUGH){count.held++;use(domain,words,'');}else domains.push(domain);}
+   const have=await held(env,all,{now}).catch(error=>{count.unasked++;console.warn('[site-kinds] held pages not read',clean(error?.message||error));return new Map();}),domains=[];
+   for(const domain of all){const words=have.has(domain)?pageWords(have.get(domain)):[];if(words.length>=ENOUGH){count.lent++;use(domain,words,'');}else domains.push(domain);}
    let next=0;
    await Promise.all(Array.from({length:Math.min(AT_ONCE,domains.length)},async()=>{
     for(let domain;share>0&&left>0&&!late()&&(domain=domains[next++]);){
@@ -195,16 +208,26 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
    OR (state='refused' AND json_extract(row_json,'$.check') IN ('excluded','commercial_not_supported'))) ORDER BY updated_at DESC,domain LIMIT 3000`,workspaceId,market).all()).results||[];
   const mine=judged.filter(ofDefinition(who));
   // One of each in turn, so that a run that stops early has examples of both.
-  const news=mine.filter(r=>!Object.hasOwn(row.learned,r.domain)),sides=[news.filter(r=>r.state==='graded'),news.filter(r=>r.state!=='graded')],lessons=[];
+  // Never met first; then changed verdicts and pages that could not be read a month ago.
+  const mark=r=>Object.hasOwn(row.learned,r.domain)?row.learned[r.domain]:undefined,met=r=>mark(r)===undefined?0:1;
+  const news=mine.filter(r=>lessonDue(mark(r),r.state==='graded',now)).sort((a,b)=>met(a)-met(b)),sides=[news.filter(r=>r.state==='graded'),news.filter(r=>r.state!=='graded')],lessons=[];
   for(let n=0;n<Math.max(sides[0].length,sides[1].length);n++)for(const side of sides)if(side[n])lessons.push(side[n]);
   const kept=new Map(lessons.map(r=>[r.domain,r.state==='graded']));
-  await open([...kept.keys()],(domain,words,why)=>{row.learned[domain]=why?0:1;if(!why){learn(row.model,words,kept.get(domain));count.learned++;}});
-  const known=row.model.kept+row.model.refused,ready=row.model.kept>=ENOUGH&&row.model.refused>=ENOUGH;
+  await open([...kept.keys()],(domain,words,why)=>{
+   const before=Object.hasOwn(row.learned,domain)?row.learned[domain]:undefined,side=kept.get(domain);
+   // A changed verdict whose page cannot be read today keeps its old lesson and is asked again the next hour.
+   if(why){if(!(before>1))row.learned[domain]=-dayOf(now);return;}
+   if(before>1){unlearn(row.model,words,before===KEPT);row.model.turned=(row.model.turned||0)+1;count.relearned++;}
+   row.learned[domain]=side?KEPT:REFUSED;learn(row.model,words,side);count.learned++;
+  });
+  // A lesson taken back and given to the other side leaves the number of examples as it was, yet changes the model
+  // twice, so it counts as two examples more: saved scores of sites are then made again like after any other growth.
+  const known=row.model.kept+row.model.refused+2*(row.model.turned||0),ready=row.model.kept>=ENOUGH&&row.model.refused>=ENOUGH;
   if(ready&&share>0&&!late()){
    // The scores so far: the day's new winners replace the list of sites, not what is known of a site that stays unread.
    const before=row.sites;
    if(!row.asked||Date.parse(row.asked)<=now-DAY){
-    const found=await winners(criteria,{now}).catch(()=>null);
+    const found=await winners(criteria,{now}).catch(error=>{count.unasked++;console.warn('[site-kinds] contract winners not asked',clean(error?.message||error));return null;});
     // An incomplete answer is used, and asked for again the next hour.
     if(found?.sites?.length){
      const {sites}=winnersInOrder(found,await metDomains(env,workspaceId,found.sites,criteria));
@@ -232,7 +255,7 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
    }
    // Sites no list could open are read first, they are few: one that opens now and looks like the kept companies is
    // given back to the next list for one more try (company-market-map.js closedSites).
-   const closed=new Set((await closedSites(env,workspaceId,market).catch(()=>[])).filter(d=>scoutPublisher('https://'+d+'/'))),again=[];
+   const closed=new Set((await closedSites(env,workspaceId,market).catch(error=>{count.unasked++;console.warn('[site-kinds] closed sites not read',clean(error?.message||error));return [];})).filter(d=>scoutPublisher('https://'+d+'/'))),again=[];
    for(const d of closed)if(!Object.hasOwn(row.sites,d))row.sites[d]=before[d]||{};
    // A closed site is tried once whatever this job noted about it before the list refused it (an old score or a failed
    // read would rest it for a month or for ever); `c` marks that this try was made.
@@ -248,18 +271,19 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
    if(words.length&&unread.length<STOCK&&waiting()<WAITING&&!late()){
     // First the companies that carry three of the learned words; when fewer than an hour's share are left, the ones with
     // two, marked as the second choice (site_index_2) so that what lists make of each group can be counted apart.
-    const strong=engineWords(row.model),ask=more=>engine(env,workspaceId,{market,words,strong,...more}).catch(error=>{console.warn('[site-kinds] engine not asked',clean(error?.message||error));return [];});
+    const strong=engineWords(row.model),ask=more=>engine(env,workspaceId,{market,words,strong,...more}).catch(error=>{count.unasked++;console.warn('[site-kinds] engine not asked',clean(error?.message||error));return [];});
     const found=await ask({limit:ENGINE_FINDS}),next=found.length<ENGINE_FINDS&&strong.length?await ask({second:true,limit:ENGINE_FINDS-found.length}):[];
     let added=0;
     for(const [sites,via] of [[found,'site_index'],[next,'site_index_2']])if(sites.length)added+=(await offerSites(env,workspaceId,market,sites,{ownSite:scoutPublisher,via,now:at})).added;
     if(added){count.engine+=added;row.engine={at,added:(row.engine?.added||0)+added};unread=await unreadSites(env,workspaceId,criteria);take();await score();}
    }
-   if(again.length)count.reopened+=await markOpened(env,workspaceId,market,again,at).catch(error=>{console.warn('[site-kinds] opened sites not marked',clean(error?.message||error));return 0;});
+   if(again.length)count.reopened+=await markOpened(env,workspaceId,market,again,at).catch(error=>{count.unasked++;console.warn('[site-kinds] opened sites not marked',clean(error?.message||error));return 0;});
   }
   if(share<=0)queue.push(queue[i]);
   row.model.words=trimmed(row.model.words);if(i<places.size)count.places++;
   try{await sql(env,`INSERT INTO company_site_kinds(workspace_id,market,row_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(workspace_id,market) DO UPDATE SET row_json=excluded.row_json,updated_at=excluded.updated_at`,workspaceId,market,JSON.stringify(row),at).run();}
   catch(error){count.unsaved++;console.warn('[site-kinds] not saved',clean(error?.message||error));}
  }
- return {status:count.unsaved?'partial':'completed',...count};
+ // A source that could not be asked is no empty answer: the hour is recorded as partial, never as a completed run.
+ return {status:count.unsaved||count.unasked?'partial':'completed',...count};
 }

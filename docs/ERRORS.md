@@ -687,6 +687,16 @@ A version-only answer no longer touches the comparison copy. When a tab has no u
 
 Rule: a size limit is tested with a workspace above it, on every way a save can start, not only on the first save after loading. An answer that carries no data must not be stored as if it were empty data.
 
+## 26 Dec 2026: the sorting of unread company sites kept a wrong lesson, never re-read a failed page and called a failed source an empty answer
+
+Found by an outside read-only review of main 028c05f (GPT 6.3, findings 11, 12 and 15); each was confirmed in `backend/src/company-site-kinds.js` before the change. The hourly job learns the words of front pages from kept and refused companies. It noted per site only "taught" or "not read", so: a company kept and later refused went on teaching the kept side; a page that failed once (a site down for an hour) was never read again; and a contract source, the search engine or the engine's held pages failing was caught and the hour was recorded as completed, the same as "nothing found".
+
+Now a site's note says which side its page taught. A changed verdict is read again, its words leave the old side and join the new. A page that could not be read is asked again after 30 days, the same wait the job already uses for unread sites it scores. A source that could not be asked is counted (`unasked`) and the hour is recorded as partial. The count of pages lent by the search engine was named `held`, which the job monitor reads as "work held back": every healthy hour with lent pages was recorded as partial. It is now `lent`.
+
+Rows saved before this change keep their lessons: a site noted as taught stays as it is (its side is not known), a site noted as not read is asked once more.
+
+Rule: a note that something was processed must say what the outcome was, or the outcome can never be corrected. A caught failure is counted where the run's status is decided.
+
 ## 26 Dec 2026: a workspace reached 73 of 100 MB of storage and nobody was told
 
 The page and search texts of a Find buyers run were moved out of the counted storage after a day only when a newer run of the same company existed. The newest run of each company kept them for 30 days and a run that stopped before the end for 7 days, about 1.6 MB a run. Measured read only in one workspace: 29 stopped runs held 9.3 MB and 17 finished runs 10.6 MB; ten more runs would have filled the allowance, and at 100% every save is refused. There was no warning before that point.
