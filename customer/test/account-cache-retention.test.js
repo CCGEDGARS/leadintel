@@ -493,3 +493,27 @@ test('the quick text check never clears a text that names a snapshot or hides on
  }
  r.values.delete('leadintel_customer_v2_holder');await r.api.compactRecoveryStorage({eligibleBaseline:eligible});assert.equal(await raw(r.indexedDB,target),undefined);
 });
+// Four copies of a workspace, about 11 MB each when opened, stored once.
+function largeRecovery(extra={}){
+ const rows=Array.from({length:21000},(_,id)=>({id,source:'https://example.com/company/'+id,evidence:('Evidence row '+id+' ').repeat(30)})),bundle=note=>({...recoveryBundle(note),discovery:{rows,note}});
+ const server=(version,note)=>({workspace_id:'w1',schema_version:1,version,payload:bundle(note)});
+ return {...recoveryEnvelope(3,{original:{local:{...bundle('first local'),...extra},server:server(1,'first server')}}),local:bundle('latest local'),server:server(3,'latest server')};
+}
+test('a safety copy of a large workspace can be opened again after it is packed',()=>{
+ const Budget=require('../state-budget.js'),record=largeRecovery(),packed=Budget.packRecoveryRecord(record);
+ assert.ok(JSON.stringify(record).length>32*1024*1024);assert.ok(JSON.stringify(packed).length<JSON.stringify(record).length/3);
+ assert.equal(JSON.stringify(Budget.restoreRecoveryRecord(packed)),JSON.stringify(record));
+});
+test('a large safety copy stays, protects what it points at and no longer blocks the clean-up',async()=>{
+ const r=setup();r.root.LeadIntelStateBudget=require('../state-budget.js');await r.api.pending;
+ const held=PREFIX+'w1:2:held',recovery=PREFIX+'w1:local:recovery';
+ for(const version of [1,3,4])await write(r.indexedDB,PREFIX+'w1:'+version+':left',await legacyWalkFrame(ownedSnapshot(version)));
+ await write(r.indexedDB,held,await legacyWalkFrame(ownedSnapshot(2)));await write(r.indexedDB,PREFIX+'w1:5:owner',await legacyWalkFrame(ownedSnapshot(5)));r.values.set(PTR,pointer(PREFIX+'w1:5:owner'));
+ await write(r.indexedDB,recovery,await legacyWalkFrame(r.root.LeadIntelStateBudget.packRecoveryRecord(largeRecovery({meta:{kept:JSON.parse(pointer(held))}}))));r.values.set(RECOVERY_PTR,recoveryPointer(recovery));
+ const before=await raw(r.indexedDB,recovery);
+ // What the previous version wrote about it: checked, and not complete.
+ await write(r.indexedDB,'leadintel_archive_proofs_v1',JSON.stringify({format:'leadintel-archive-proofs-v1',rows:[[recovery,{walker:2,contract:'1111',complete:false,references:[],baseline:null,baselineChecked:true,indexed:true,size:1}]]}));
+ const result=await r.api.compactRecoveryStorage({eligibleBaseline:eligible});assert.equal(result.collectionSkippedReason,'none');
+ for(const version of [1,3,4])assert.equal(await raw(r.indexedDB,PREFIX+'w1:'+version+':left'),undefined,'superseded copy '+version);
+ assert.ok(await raw(r.indexedDB,held),'the snapshot it points at stays');assert.deepEqual(new Uint8Array((await raw(r.indexedDB,recovery)).data),new Uint8Array(before.data));
+});

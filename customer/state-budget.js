@@ -14,6 +14,7 @@
   const TARGET_SYNC_BYTES=450*1024;
   const MAX_RESTORED_SECTION_BYTES=8*1024*1024;
   const MAX_RESTORED_DISCOVERY_BYTES=32*1024*1024;
+  const MAX_RESTORED_RECOVERY_BYTES=64*1024*1024;
   const sectionRestoreLimit=key=>key==='discovery'?MAX_RESTORED_DISCOVERY_BYTES:MAX_RESTORED_SECTION_BYTES;
   const MAIN_STORAGE_KEY="leadintel_customer_v2_state";
   const encoder=typeof TextEncoder!=="undefined"?new TextEncoder():null;
@@ -164,10 +165,10 @@
     const packed={format:NESTED_FORMAT,value:encode(value),keys,values};
     return bytes(packed)<bytes(value)?packed:value;
   }
-  function restoreNestedDiscovery(value,maxBytes=MAX_RESTORED_SECTION_BYTES){
+  function restoreNestedDiscovery(value,maxBytes=MAX_RESTORED_SECTION_BYTES,{shareRepeated=false,maxValues=20000}={}){
     const invalid=()=>{throw new Error('Invalid stored discovery research references');};
-    if(!Array.isArray(value.keys)||value.keys.length>5000||!value.keys.every(key=>typeof key==='string')||!Array.isArray(value.values)||value.values.length>20000)invalid();
-    const active=new Set(),stringSizes=new Map();let nodes=0,expandedBytes=0;
+    if(!Array.isArray(value.keys)||value.keys.length>5000||!value.keys.every(key=>typeof key==='string')||!Array.isArray(value.values)||value.values.length>maxValues)invalid();
+    const active=new Set(),stringSizes=new Map(),shared=new Map();let nodes=0,expandedBytes=0;
     function reserve(value){
       let size=8;
       if(typeof value==='string'){
@@ -183,7 +184,8 @@
       if(item[0]===0&&item.length===2){
         const index=item[1];
         if(!Number.isInteger(index)||index<0||index>=value.values.length||active.has(index))invalid();
-        active.add(index);const result=expand(value.values[index],depth+1);active.delete(index);return result;
+        if(shared.has(index))return shared.get(index);
+        active.add(index);const result=expand(value.values[index],depth+1);active.delete(index);if(shareRepeated)shared.set(index,result);return result;
       }
       if(item[0]===2){reserve(null);return item.slice(1).map(child=>expand(child,depth+1));}
       if(item[0]!==1||item.length%2!==1)invalid();
@@ -203,11 +205,17 @@
   function packRecoveryRecord(record){
     if(!record||bytes(record)<65536)return record;
     const data=packNestedDiscovery(record);
-    return data?.format===NESTED_FORMAT?{format:RECOVERY_FORMAT,workspace_id:record.workspace_id,data}:record;
+    if(data?.format!==NESTED_FORMAT)return record;
+    const packed={format:RECOVERY_FORMAT,workspace_id:record.workspace_id,data};
+    // Never store a safety copy that cannot be opened again.
+    try{restoreRecoveryRecord(packed);return packed;}catch{return record;}
   }
   function restoreRecoveryRecord(record){
     if(record?.format!==RECOVERY_FORMAT)return record;
-    const restored=restoreNestedDiscovery(record.data,32*1024*1024);
+    // It holds the workspace four times. Repeated parts are opened once and
+    // shared, so the limit applies to what is stored and not to four full copies.
+    // Read-only: readers serialize the result and never edit it in place.
+    const restored=restoreNestedDiscovery(record.data,MAX_RESTORED_RECOVERY_BYTES,{shareRepeated:true,maxValues:200000});
     if(restored.workspace_id!==record.workspace_id)throw new Error('Stored recovery workspace does not match');
     return restored;
   }
