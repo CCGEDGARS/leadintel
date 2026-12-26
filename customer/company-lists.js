@@ -303,8 +303,25 @@
   const denominator=config.signals.reduce((n,s)=>n+config.weights[s.id],0);
   const signalScore=denominator?Math.round(signalMatches.reduce((n,m)=>n+m.score*config.weights[m.signalId],0)/denominator):0;
   const signalBonus=config.signalMode==='off'?0:Math.min(10,Math.round(signalScore/10));
-  return {...candidate,fitScore,signalScore,signalBonus,score:Math.min(100,fitScore+signalBonus),matches:[...profileMatches,...signalMatches]};
+  // A company kept by the group rule keeps its place in the list, and the list shows the reviewer's own grade for it
+  // (Edgars' option of 26 Dec 2026, "Keep them, show the true grade"): on the paid Danish list of that day 11 of 38
+  // kept companies showed 80 although the reviewer had said 72 to 78. `score` stays the number that decides.
+  const pick=config.profileMode==='all'?Math.min:Math.max,reviewedFit=pick(...profileMatches.map(ownGrade));
+  const {reviewedScore:_was,segmentRule:_rule,...rest}=candidate;
+  return {...rest,fitScore,signalScore,signalBonus,score:Math.min(100,fitScore+signalBonus),...(reviewedFit<fitScore?{reviewedScore:Math.min(100,reviewedFit+signalBonus),segmentRule:true}:{}),matches:[...profileMatches,...signalMatches]};
  }
+ const ownGrade=m=>m?.segmentRule===true&&Number.isFinite(m.reviewedScore)?m.reviewedScore:m?.score;
+ // The number a list shows for a company: the reviewer's own grade when only the group rule made it 80. A list saved
+ // before the company carried that number is read from its profile matches.
+ function shownScore(r){
+  if(!r||!Number.isFinite(r.score))return r?.score;
+  if(r.segmentRule===true&&Number.isFinite(r.reviewedScore))return Math.min(r.score,r.reviewedScore);
+  const own=(Array.isArray(r.profileMatches)?r.profileMatches:[]).filter(m=>Number.isFinite(m?.score));
+  if(!own.some(m=>m.segmentRule===true)||!Number.isFinite(r.fitScore))return r.score;
+  const fit=Math.max(...own.map(ownGrade));
+  return fit<r.fitScore?Math.max(0,r.score-r.fitScore+fit):r.score;
+ }
+ const groupGraded=r=>Number.isFinite(r?.score)&&shownScore(r)<r.score;
  // Keep the literal amount and currency together. Ambiguous separators, multiple
  // amounts, stale periods and projections require a better source.
  function annualRevenue(pages,raw,host,company,now){
@@ -610,7 +627,7 @@
  // (and how many at strong fit, 80+), how many sources still wait in the queue, and — for a Danish list — the
  // official register's own total for the niche. It is a range with a stated confidence, never a promise, and it
  // says plainly when the search has run out of new sources.
- const STRONG_FIT=80;
+ const STRONG_FIT=80,GROUP_NOTE='Second-priority group: kept because it is in a group your profile names, shown with the reviewer\'s own grade.';
  function leadPool(list){
   if(!list||list.criteria?.kind==='search_snapshot'||list.criteria?.taskId)return null;
   const results=list.results||[],progress=list.progress||{};
@@ -689,11 +706,11 @@
   }
   if(list.criteria.qualityVersion===PROFILE_VERSION){
    const c=list.criteria,rows=exportOrderedRows({...list,criteria:{...c,qualityVersion:QUALITY_VERSION}});
-   rows[0][4]='Profiles and buying signals';rows[0].push('Profile fit','Buying-signal priority','Matched profiles','Matched buying signals','Profile matching','Buying signal effect','Opportunity evidence');
-   for(let i=0;i<list.results.length;i++){const r=list.results[i],row=rows[i+1];row[10]=JSON.stringify({profiles:c.profiles.map(p=>({id:p.id,name:p.name})),profileMode:c.profileMode,signalMode:c.signalMode,signals:c.signals.map(s=>({id:s.id,name:s.name})),signalMatch:c.mode,weights:c.weights,markets:c.markets,references:c.references.map(r=>r.name)});row.push(r.fitScore??'',r.signalScore??'',(r.profileMatches||[]).map(m=>m.name).join('; '),(r.signalMatches||[]).map(m=>m.name).join('; '),c.profileMode,c.signalMode,(r.profileMatches||[]).filter(m=>m.opportunityId).map(m=>[m.opportunityTitle,m.opportunityQuote,m.opportunityUrl].join(' | ')).join('\n'));}
+   rows[0][4]='Profiles and buying signals';rows[0].push('Profile fit','Buying-signal priority','Matched profiles','Matched buying signals','Profile matching','Buying signal effect','Opportunity evidence','Grade note');
+   for(let i=0;i<list.results.length;i++){const r=list.results[i],row=rows[i+1];row[10]=JSON.stringify({profiles:c.profiles.map(p=>({id:p.id,name:p.name})),profileMode:c.profileMode,signalMode:c.signalMode,signals:c.signals.map(s=>({id:s.id,name:s.name})),signalMatch:c.mode,weights:c.weights,markets:c.markets,references:c.references.map(r=>r.name)});row.push(r.fitScore??'',r.signalScore??'',(r.profileMatches||[]).map(m=>m.name).join('; '),(r.signalMatches||[]).map(m=>m.name).join('; '),c.profileMode,c.signalMode,(r.profileMatches||[]).filter(m=>m.opportunityId).map(m=>[m.opportunityTitle,m.opportunityQuote,m.opportunityUrl].join(' | ')).join('\n'),groupGraded(r)?GROUP_NOTE:'');}
    return rows;
   }
-  return [['Company','Website','Location','Relevance score','Signals','Why it matches','Sources','Checked at','Buying intent','List','Criteria','Evidence review','Candidate evidence','Reference evidence','Commercial fit'],...(list.results||[]).map(r=>[r.company,r.website,r.location,r.score,r.matches.map(m=>m.name).join('; '),r.matches.map(m=>m.reason).join('; '),[...new Set([r.identity.url,r.locationEvidence.url,...r.matches.map(m=>m.url)])].join('; '),r.checkedAt,'Unconfirmed',list.name,JSON.stringify({signals:list.criteria.signals.map(s=>s.name),mode:list.criteria.mode,markets:list.criteria.markets,references:list.criteria.references.map(r=>r.name)}),r.quality?.status==='reviewed'?r.quality.reason:'Earlier evidence policy; separate review not recorded',[r.identity,r.locationEvidence,...r.matches].map(e=>e.quote+' | '+e.url).join('\n'),r.matches.filter(m=>m.referenceQuote).map(m=>m.referenceName+': '+m.referenceQuote+' | '+(m.referenceUrl||'')).join('\n'),r.commercialFit?[r.commercialFit.reason,r.commercialFit.quote,r.commercialFit.url].join(' | '):''])];}
+  return [['Company','Website','Location','Relevance score','Signals','Why it matches','Sources','Checked at','Buying intent','List','Criteria','Evidence review','Candidate evidence','Reference evidence','Commercial fit'],...(list.results||[]).map(r=>[r.company,r.website,r.location,shownScore(r),r.matches.map(m=>m.name).join('; '),r.matches.map(m=>m.reason).join('; '),[...new Set([r.identity.url,r.locationEvidence.url,...r.matches.map(m=>m.url)])].join('; '),r.checkedAt,'Unconfirmed',list.name,JSON.stringify({signals:list.criteria.signals.map(s=>s.name),mode:list.criteria.mode,markets:list.criteria.markets,references:list.criteria.references.map(r=>r.name)}),r.quality?.status==='reviewed'?r.quality.reason:'Earlier evidence policy; separate review not recorded',[r.identity,r.locationEvidence,...r.matches].map(e=>e.quote+' | '+e.url).join('\n'),r.matches.filter(m=>m.referenceQuote).map(m=>m.referenceName+': '+m.referenceQuote+' | '+(m.referenceUrl||'')).join('\n'),r.commercialFit?[r.commercialFit.reason,r.commercialFit.quote,r.commercialFit.url].join(' | '):''])];}
  const safeCell=v=>/^[\s]*[=+@-]/.test(String(v))?"'"+v:String(v??'');
  const csv=list=>'\uFEFF'+exportRows(list).map(row=>row.map(v=>'"'+safeCell(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');
  function xlsx(list){
@@ -713,5 +730,5 @@
   for(const [name,text] of Object.entries(files)){const n=enc.encode(name),b=enc.encode(text),checksum=crc(b),h=new Uint8Array(30+n.length),d=new DataView(h.buffer);d.setUint32(0,0x04034b50,true);d.setUint16(4,20,true);d.setUint32(14,checksum,true);d.setUint32(18,b.length,true);d.setUint32(22,b.length,true);d.setUint16(26,n.length,true);h.set(n,30);chunks.push(h,b);const c=new Uint8Array(46+n.length),v=new DataView(c.buffer);v.setUint32(0,0x02014b50,true);v.setUint16(4,20,true);v.setUint16(6,20,true);v.setUint32(16,checksum,true);v.setUint32(20,b.length,true);v.setUint32(24,b.length,true);v.setUint16(28,n.length,true);v.setUint32(42,offset,true);c.set(n,46);central.push(c);offset+=h.length+b.length;}
   const size=central.reduce((n,c)=>n+c.length,0),end=new Uint8Array(22),v=new DataView(end.buffer);v.setUint32(0,0x06054b50,true);v.setUint16(8,central.length,true);v.setUint16(10,central.length,true);v.setUint32(12,size,true);v.setUint32(16,offset,true);chunks.push(...central,end);const result=new Uint8Array(offset+size+22);let i=0;for(const c of chunks){result.set(c,i);i+=c.length;}return result;
  }
- return {QUALITY_VERSION,PROFILE_VERSION,recommendedBudget,options,configuration,assess,refusedCheck,settleIndustry,reviewResult,targetOutcome,criteriaSummary,understoodCriteria,enginePreflightNotice,companyHandoff,HANDOFF_VERSION,quoteOnPage:contains,mergeResult,ranked,leadPool,STRONG_FIT,inScoreOrder,hasCompanyScore,searchSnapshot,normalizeSearchSnapshot,exportRows,csv,xlsx,safeCell,url,domain};
+ return {QUALITY_VERSION,PROFILE_VERSION,recommendedBudget,options,configuration,assess,refusedCheck,settleIndustry,reviewResult,targetOutcome,criteriaSummary,understoodCriteria,enginePreflightNotice,companyHandoff,HANDOFF_VERSION,quoteOnPage:contains,mergeResult,ranked,leadPool,STRONG_FIT,shownScore,groupGraded,GROUP_NOTE,inScoreOrder,hasCompanyScore,searchSnapshot,normalizeSearchSnapshot,exportRows,csv,xlsx,safeCell,url,domain};
 });

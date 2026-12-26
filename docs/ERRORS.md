@@ -634,6 +634,13 @@ On 157 saved Danish company sites, 208 people stood beside an e-mail address on 
 
 Rule: count what the page prints against what was read (addresses on cards against addresses saved), per site, after every reader change; a reader that finds the person but not the card's address has not read the card.
 
+## 26 Dec 2026: a company list showed 80 for companies the reviewer had graded 72 to 78
+
+- Symptom: on the paid Danish list of 64 named sites, 11 of 38 kept companies showed 80 although the reviewer's own grade was 72 to 78 (GPT 6.3 audit, finding 6).
+- Root cause: the profile ranks metalworking second, the reviewer grades the whole second-priority group in the 70s, and the group rule of 26 Dec then wrote 80 into the shown score. The rule keeps the right companies (9 of the 11 are real metal workshops, read by hand) but the list hid the true grade.
+- Fix: `score` stays the deciding number, so no company is lost; the company now carries `reviewedScore` and `segmentRule`, and the list, its order, the match detail and the export show the reviewer's own grade with the mark "Second-priority group" (`shownScore` in customer/company-lists.js).
+- Open: the market map and a company saved to Companies still show the deciding number.
+
 ## 26 Dec 2026: managing directors in a plain list were not read, customers were saved as staff
 
 On 157 saved Danish company sites: a contact page listed the management as plain lines, title then name, and nobody was read; "CEO", "COO" and "Group CEO" were not management titles, so leaders with only the short form were dropped; a front page quoting nine customers saved each customer's signature ("**Name** CEO Other Company") as the company's own staff; at one contractor all 44 people carried the label "Arbejdsområde:" as their title, because the heading "Medarbejdere" and the menu word "Direktion" below it were joined into a person's name, which turned the page into "title below the name" while it prints the title above; contact lines ("Mobil: +45 ...") became titles where the real title stood above the name; the title above is now taken.

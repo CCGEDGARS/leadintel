@@ -195,3 +195,21 @@ test('the review grades each supported profile and that grade sets the fit score
  assert.equal(review(c,raw,{profileStrengths:[{profileId:'icp-core',strength:'x'},{profileId:'icp-other',strength:85}]}).score,60,'invalid or unselected grades are ignored');
  assert.equal(review(c,raw,{supportedProfileIds:[],profileStrengths:[{profileId:'icp-core',strength:85}]}),null,'a grade never adds a profile the review did not support');
 });
+test('a company kept by the group rule stays in the list and shows the reviewer\'s own grade (paid Danish list, 26 Dec 2026)',()=>{
+ const c=config({profileIds:['icp-core'],signalMode:'off'});
+ const raw=candidate();raw.profileMatches=raw.profileMatches.map(m=>({...m,strength:60}));
+ const lifted=review(c,raw,{profileStrengths:[{profileId:'icp-core',strength:74,segment:'Manufacturers of production equipment',doesSegmentWork:true}]});
+ assert.equal(lifted.score,80,'the deciding number keeps the company');
+ assert.equal(lifted.reviewedScore,74);assert.equal(lifted.segmentRule,true);
+ assert.equal(M.shownScore(lifted),74,'the list shows what the reviewer said');assert.equal(M.groupGraded(lifted),true);
+ const {reviewedScore,segmentRule,...saved}=lifted;
+ assert.equal(M.shownScore(saved),74,'a list saved before the company carried the number is read from its match');
+ const own=review(c,raw,{profileStrengths:[{profileId:'icp-core',strength:82,segment:'Manufacturers of production equipment',doesSegmentWork:true}]});
+ assert.equal(M.shownScore(own),82);assert.equal(M.groupGraded(own),false);assert.equal('reviewedScore' in own,false);assert.equal('segmentRule' in own,false);
+ assert.equal(M.shownScore({score:80}),80);assert.equal(M.shownScore({company:'x'}),undefined);
+ const rows=M.exportRows({name:'L',criteria:c,results:[lifted,own]});
+ assert.equal(rows[0].at(-1),'Grade note');
+ const row=rows.find(r=>r[r.length-1]===M.GROUP_NOTE);
+ assert.ok(row,'the export names the second-priority group');assert.equal(row[3],74,'and carries the reviewer\'s own grade');
+ assert.equal(rows.filter(r=>r[r.length-1]===M.GROUP_NOTE).length,1);
+});
