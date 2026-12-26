@@ -89,7 +89,7 @@ export function reviewedProfiles(c,profiles,directory){
   return {...p,source:indexed&&apollo?'both':indexed?'profile':'apollo'};
  }).slice(0,10);
 }
-export async function scoutIntelligence(c,{task,signal,workspaceId,guard,interrupt,secondary,freeSource,lookup=searchManagementIndex,apollo,observed=[],record,rows=[]}){
+export async function scoutIntelligence(c,{task,signal,workspaceId,guard,interrupt,secondary,freeSource,lookup=searchManagementIndex,fallback,apollo,observed=[],record,rows=[]}){
  const profiles=currentProfiles(c,rows);
  const checks={};let successful=0,failed=0,secondaryReads=0;
  const company=clean(c.company).replace(/"/g,'');
@@ -115,7 +115,24 @@ export async function scoutIntelligence(c,{task,signal,workspaceId,guard,interru
    });
    if(result.secondary)secondaryReads++;
    successful++;profiles.push(...result.profiles);
-  }catch(error){if(interrupt(error)||signal.aborted||error.code==='UNCERTAIN_DISPATCH')throw error;failed++;if(error.code==='SCOUT_INDEX_PAUSED')break;}
+  }catch(error){
+   if(interrupt(error)||signal.aborted||error.code==='UNCERTAIN_DISPATCH')throw error;
+   // The free index failed in every saved run of this step (6 of 6, 23 to 26 Dec 2026: refused or over its 2.4 s).
+   // The buyer search's own profile search then answers the same question, quoted the way it reads titles. It
+   // returns nothing when the workspace has LinkedIn searching switched off.
+   // A paused index (refused or challenged) stops further free requests, also the LinkedIn one after XING; the
+   // buyer search is another source and is still asked, once.
+   let answered=false;
+   const paused=error.code==='SCOUT_INDEX_PAUSED';
+   if(fallback&&(site==='linkedin.com/in'||paused)){
+    try{
+     const found=await fallback('site:linkedin.com/in/ "'+company+'" ('+payload.person_titles.slice(0,5).map(title=>'"'+clean(title).replace(/"/g,'')+'"').join(' OR ')+')');
+     profiles.push(...currentProfiles(c,Array.isArray(found)?found:found?.rows||[]));successful++;answered=true;
+    }catch(again){if(interrupt(again)||signal.aborted||again.code==='UNCERTAIN_DISPATCH')throw again;}
+   }
+   if(!answered)failed++;
+   if(paused)break;
+  }
  }
  checks.profiles=profiles.length?'routes':failed?'unavailable':successful?'empty':'unavailable';
  const key='Apollo people search · Scout missing roles · '+c.domain;
