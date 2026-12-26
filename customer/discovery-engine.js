@@ -3272,6 +3272,14 @@
       if(!card||profile&&cardProfile&&profile!==cardProfile||historicalBuyerTitle(person.title)||person.flowSelected===true||person.kept===true&&clean(person.id)&&person.linkedinConfirmedUrl){rest.push(person);continue;}
       absorbed.set(card,[...(absorbed.get(card)||[]),person]);
     }
+    // Two outside rows with different profiles for one staff card: which one is this person is unknown, so both stay apart.
+    for(const [card,rows] of [...absorbed]){
+      const profileOf=person=>linkedInProfileKey(person.publicLinkedinUrl||person.linkedin_url);
+      if(new Set(rows.map(profileOf).filter(Boolean)).size<2)continue;
+      rest.push(...rows.filter(profileOf));
+      const plain=rows.filter(person=>!profileOf(person));
+      if(plain.length)absorbed.set(card,plain);else absorbed.delete(card);
+    }
     if(!absorbed.size)return people;
     return rest.map(card=>{
       if(!absorbed.has(card))return card;

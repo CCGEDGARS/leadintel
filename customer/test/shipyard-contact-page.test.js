@@ -51,6 +51,12 @@ test('a directory person the staff page does not name stays, and so does one wit
  const own=read(page),stranger={...outside[0],id:'b1',name:'Signe Ukendt',publicName:'Signe Ukendt',title:'Technical Manager'};
  assert.ok(named(D.mergeBuyerPool([stranger],own,profile),'Signe Ukendt'));
 });
+test('two outside rows with different profiles for one staff card are not joined to it',()=>{
+ const own=read(page),twin=(id,slug)=>({...outside[2],id,title:'Dock Foreman '+id.toUpperCase(),publicNameUrl:'https://www.linkedin.com/in/'+slug,publicLinkedinUrl:'https://www.linkedin.com/in/'+slug});
+ const pool=D.mergeBuyerPool([twin('t1','mikkel-one'),twin('t2','mikkel-two')],own,profile);
+ assert.equal(pool.filter(person=>person.publicName==='Mikkel Pedholt'||person.name==='Mikkel Pedholt').length,3);
+ assert.ok(!pool.find(person=>person.publicNameUrl===url&&person.name==='Mikkel Pedholt').publicLinkedinUrl);
+});
 test('the four are purchasing, the two leaders and one more; the technical head is among the ten',()=>{
  const own=read(page),pool=D.mergeBuyerPool(outside,own,profile),company={...candidate(),buyerDiscovery:{companyContacts:own}};
  const shortlist=D.rankedBuyerShortlist(pool,profile,company),four=shortlist.priorityIds.map(id=>shortlist.people.find(person=>person.id===id).name);
