@@ -122,3 +122,20 @@ test('linked leader and contact-person pages are opened, a careers or product pa
   for(const label of ['Ansprechpartner','Ihre Ansprechpartner*innen','Geschäftsführung','Mitarbeiter'])assert.ok(seen.includes(links[label]),label+' '+seen);
   for(const label of ['Karriere','Mitarbeiter gesucht','Hallenbau'])assert.ok(!seen.includes(links[label]),label+' '+seen);
 });
+// Wordings of nine German sites whose notice was read and gave nobody (26 Dec 2026). All names are invented.
+test('more ways a notice names who represents the company',()=>{
+  const at=(text,path='/impressum')=>inventory('example.de','https://example.de'+path,text),G='Geschäftsführer',R='Gesetzliche Vertretung';
+  assert.deepEqual(at('Vertretungsberechtigte Person(en)\n\nKarla Holm'),[['Karla Holm',R]]);
+  assert.deepEqual(at('Beispiel GmbH und diese vertreten durch die beiden Geschäftsführer Karla Holm & Jonas Holm.').map(p=>p[0]),['Karla Holm','Jonas Holm']);
+  assert.deepEqual(at('gesetzlich vertreten durch die Herren Geschäftsführer Jonas Berg, Uwe Lindner (ebendort)'),[['Jonas Berg',G],['Uwe Lindner',G]]);
+  assert.deepEqual(at('Geschäftsführer: Rechtsanwalt Jonas Berg, Dipl.-Ing. (Univ.) Uwe Lindner'),[['Jonas Berg',G],['Uwe Lindner',G]]);
+  assert.deepEqual(at('That one represented by:\n\nJonas M. Berg'),[['Jonas M. Berg',R]]);
+  assert.deepEqual(at('Prokurist: Uwe Lindner'),[['Uwe Lindner','Prokurist']]);
+  assert.deepEqual(at('Geschäftsführer: Jonas Berg – Uwe Lindner','/kontakt/impressum/'),[['Jonas Berg',G],['Uwe Lindner',G]]);
+  assert.deepEqual(at('Geschäftsführer: Jonas Berg','/?site=impressum'),[['Jonas Berg',G]]);
+});
+test('the represented-by block in the foot of an ordinary page counts, a policy page does not',()=>{
+  const foot='Beispiel GmbH\n\nvertreten durch:\n\nFrau Dipl.-Ing. Karla Holm';
+  assert.deepEqual(inventory('example.de','https://example.de/metallbau.html',foot),[['Karla Holm','Gesetzliche Vertretung']]);
+  assert.deepEqual(inventory('example.de','https://example.de/datenschutz',foot),[]);
+});
