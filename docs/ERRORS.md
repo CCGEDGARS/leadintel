@@ -118,6 +118,12 @@ A search for one person now returns its results unread and reads only those whos
 
 Rule: compare the cost a provider reports with the estimate for each kind of request; a kind that costs several times its estimate is a finding.
 
+## 26 Dec 2026 · Scout · recover dated current roles in compact search excerpts
+
+The profile reader missed a compact dated employment record with no bold markers. Read only the leading job and require a matching title, employer, legal form when both print one and an explicit current period. The source quote stays with the person. No titles from unsupported headlines or undated social text.
+
+Offline regression in backend/test/scout-compact-job.test.mjs. The independent index omitted roles or dates and returned different people. Test actual Perplexity responses separately. The same-company match alone does not qualify purchasing authority. No historical 14-person claim.
+
 ## 2026-12-24 — Buyers: German employer names were not understood, so named purchasers were refused
 
 The free directory gives a first name and one letter; a search then finds the full name. For eight real purchasers at six German contractors that search found at least six of the right profiles, and Scout confirmed none when the company carried its register name. Four causes. (1) `companyNameMatches` knew GmbH but not AG, SE, KG or "GmbH & Co. KG" as legal forms, and never read a company with and without its form as one, so "bei Musterbau AG" was not "Musterbau", for every job. A German company (by its name or its .de, .at or .ch domain) is now the same with and without the form; for a group from another country "Example GmbH" stays its German subsidiary, which an existing test caught in the first version. (2) The directory is asked by web domain, yet a person was dropped when the directory's name for the company ("Musterbau Firmengruppe") was not the list's name. (3) The search phrase held the full register name, which profiles do not print. (4) The words searched were English ("Shopping" for Einkauf). Now six of the eight get a full name with a public source; the other two have no current title in the results. Two different stated legal forms stay two companies, and a search by company name still proves no employer.

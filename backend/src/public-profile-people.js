@@ -65,6 +65,29 @@ function profileName(row,text){
   return clean((text.match(/^# (.{3,80})$/m)||text.match(/^\s*\*\*([^*\n]{3,80})\*\*/)||[])[1]);
 }
 
+// Web indexes also print a single compact employment line. Treat only
+// the leading dated job as evidence. Later mentions can describe customers
+// or earlier employers. Require the exact same role in the result heading.
+function compactJob(row,text,candidate,now){
+ if(row.evidenceKind!=='search_excerpt')return [];
+ const match=clean(text).match(/^(?:(?:Experience|Erfaring) [·;] )?([\p{L}][\p{L} /&'’-]{1,85})\. ([^·\n]{2,130}?) ((?:[\p{L}]{3,10}\.? )?(?:19|20)\d\d) [-–—] (Present|Current|Now|Nu)(?=$| ·| \d+ (?:years?|months?|år|måneder)\b)/iu);
+ if(!match)return [];
+ const [,role,printed,since,until]=match;
+ const employer=printed.replace(/\.$/,'');
+ if(!/^(?:Experience|Erfaring) [·;] /i.test(match[0])&&!printed.endsWith('.'))return [];
+ if(!(Number(since.slice(-4))<=new Date(now).getUTCFullYear()))return [];
+ const [,heading='',suffix,...more]=clean(row.title).split('|')[0].trim().split(/\s+[-–—]\s+/);
+ if(more.length||suffix&&!(suffix.toLowerCase()===employer.toLowerCase()||
+   /\.\.\.$/.test(suffix)&&suffix.length>6&&employer.toLowerCase().startsWith(suffix.slice(0,-3).trim().toLowerCase())))return [];
+ const [work,at,...rest]=String(heading||'').split(/ (?:at|hos|ved) /i);
+ if(rest.length||at&&clean(at).toLowerCase()!==employer.toLowerCase())return [];
+ if(!work.split(/ \/ /).some(part=>part.toLowerCase()===role.toLowerCase())||/\b(?:former|previous|retired|tidligere|past|ex)\b/i.test(role))return [];
+ if(employerKey(employer)!==employerKey(candidate.company)||!employerKey(employer))return [];
+ const form=legalForm(candidate.company);
+ if(form&&legalForm(employer)&&legalForm(employer)!==form)return [];
+ return [{role,employer,since,until,quote:match[0]}];
+}
+
 // Public Firecrawl profiles group dated roles under the employer's heading.
 function employmentHistory(text){
   const history=text.split(/^## Employment History[ \t]*$/m)[1]?.split(/^## /m)[0]||'';
@@ -144,6 +167,7 @@ export function readPublicProfilePeople(rows=[],candidate={},{D=globalThis.LeadI
     if(!fullName(name)||names.has(name.toLowerCase()))continue;
     const entries=[...text.matchAll(ENTRY)].map(match=>({role:clean(match[1]),employer:clean(match[2]),since:clean(match[3]),until:clean(match[4]),quote:match[0].replace(/^\n/,'').trim()}));
     entries.push(...employmentHistory(text));
+    if(!entries.length)entries.push(...compactJob(row,text,candidate,now));
     const atTarget=entries.filter(entry=>sameEmployer(entry.employer,candidate,forms));
     const current=atTarget.find(entry=>ONGOING.test(entry.until));
     if(current){
