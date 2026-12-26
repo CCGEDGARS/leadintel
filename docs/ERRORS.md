@@ -2,12 +2,6 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
-## 26 Dec 2026 · Exclude surname-only company matches before LinkedIn reads
-
-The identity queue matched the employer against the name itself. The named Firecrawl fallback did the same for single-word companies. Remove the full personal name from the employer check for those collisions. Keep family employees with separate company evidence and do not delete results.
-
-Offline regression in backend/test/scout-surname.test.mjs. Only addresses the surname collision. Ambiguous namesake matches remain possible. Separate generic extraction in customer/discovery-engine.js should use the same employer guard before spending its page slots.
-
 ## 2026-12-25 · LinkedIn searches asked the weaker index first
 
 Measured live on 69 searches at 16 Danish companies (three role searches a company and 21 named people), read by the same buyer reader: Perplexity's people index gave 135 people at the companies, Firecrawl 44. Firecrawl came back empty for 18 searches, the people index for none, and it answered in about half a second against 3 to 6.
@@ -756,6 +750,12 @@ First full run for the demo on a site never tried before, a shipyard with about 
 **Fix:** a row from elsewhere that names exactly one person on the company's own staff page becomes that person: the page gives name, title and source, the other row only adds its profile. A bold card ends at the next bold name. A chief or director of a new function comes before one more project manager. The description is a sentence, and the line under the score gives the reason.
 
 Rule: the company's own page decides who holds which role; a directory may add, never overrule. A label or title word added in one list is looked up in every list of the same kind, in English as well.
+
+## 26 Dec 2026 · Exclude surname-only company matches before LinkedIn reads
+
+The identity queue matched the employer against the name itself. The named Firecrawl fallback did the same for single-word companies. Remove the full personal name from the employer check for those collisions. Keep family employees with separate company evidence and do not delete results.
+
+Offline regression in backend/test/scout-surname.test.mjs. Only addresses the surname collision. Ambiguous namesake matches remain possible. Separate generic extraction in customer/discovery-engine.js should use the same employer guard before spending its page slots.
 
 ## 26 Dec 2026: the storage card described a clean-up rule that no longer ran
 
