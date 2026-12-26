@@ -42,21 +42,27 @@ function session(apiKey,fetchImpl){
   return said.result;
  };
 }
-// Which pages come next: every chosen industry in turn, the least read one first. `next` keeps the page each stands at;
-// 0 says that Apollo has no more of it.
-export function nextPages(industries,next={},count=APOLLO_PAGES_PER_RUN){
- const at=Object.fromEntries([...new Set(industries||[])].filter(code=>NAICS[code]).map(code=>[code,next[code]??1])),pages=[];
+// Which pages come next: every chosen industry and every trade word in turn, the least read one first, a word before an
+// industry. `next` keeps the page each stands at; 0 says that Apollo has no more of it. A word stands under "w:word".
+export function nextPages(industries,next={},count=APOLLO_PAGES_PER_RUN,words=[]){
+ const subjects=[...[...new Set((words||[]).map(word=>clean(word,60).toLowerCase()).filter(Boolean))].map(word=>({key:'w:'+word,word})),...[...new Set(industries||[])].filter(code=>NAICS[code]).map(code=>({key:code,code}))];
+ const at=new Map(subjects.map((subject,order)=>[subject.key,{...subject,order,page:next[subject.key]??1}])),pages=[];
  while(pages.length<count){
-  const code=Object.keys(at).filter(c=>at[c]>0&&at[c]<=LAST_PAGE).sort((a,b)=>at[a]-at[b]||a.localeCompare(b))[0];if(!code)break;
-  pages.push({code,page:at[code]++});
+  const subject=[...at.values()].filter(s=>s.page>0&&s.page<=LAST_PAGE).sort((a,b)=>a.page-b.page||a.order-b.order)[0];if(!subject)break;
+  pages.push({...(subject.word?{word:subject.word}:{code:subject.code}),page:subject.page++});
  }
  return pages;
 }
 // The sites of the next pages: {status, sites, next, problem?}. checked: every page answered; partial: some did;
 // unreachable, not_allowed (the key), not_free (Apollo changed the lookup), not_connected and off (the customer's own
 // settings) give no sites. Never throws, and what was read before a failure is kept.
-export async function apolloCompanySites(env,workspaceId,criteria,{next={},count=APOLLO_PAGES_PER_RUN,fetch:fetchImpl=fetch}={}){
- const market=clean(criteria?.markets?.[0],90),pages=criteria?.markets?.length===1?nextPages(criteria.target?.industries,next,count):[],sites=new Set(),stand={...next};
+//
+// `words` are the trade words this workspace's own kept companies carry in their names (company-site-kinds.js). Asked
+// by industry code alone, Apollo's first pages are the country's largest makers of anything in the division: of 31
+// German sites it brought on 25 Dec 2026, 21 scored unlike the kept companies and 2 like them. Asked for the word the
+// kept ones are named by, about 50 of the first 60 were the right trade (26 Dec 2026, read by hand).
+export async function apolloCompanySites(env,workspaceId,criteria,{next={},count=APOLLO_PAGES_PER_RUN,words=[],wordsOnly=false,fetch:fetchImpl=fetch}={}){
+ const market=clean(criteria?.markets?.[0],90),pages=criteria?.markets?.length===1?nextPages(wordsOnly?[]:criteria.target?.industries,next,count,words):[],sites=new Set(),stand={...next};
  const done=(status,problem)=>({status,sites:[...sites],next:stand,...(problem?{problem}:{})});
  if(!market||!pages.length)return done('not_run');
  const {apiKey}=await resolveWorkspaceServiceCredential(env,workspaceId,'apollo');
@@ -70,13 +76,14 @@ export async function apolloCompanySites(env,workspaceId,criteria,{next={},count
   let tool,cursor;
   do{const listed=await call('tools/list',cursor?{cursor}:{});tool=(listed?.tools||[]).find(t=>t?.name===APOLLO_LOOKUP_TOOL);cursor=listed?.nextCursor;}while(!tool&&cursor);
   if(!/credit cost:\W*free\b/i.test(tool?.description||''))return done('not_free',tool?'Apollo no longer calls this lookup free.':'Apollo no longer offers this lookup.');
-  for(const {code,page} of pages){
-   if(stand[code]===0)continue;
-   const result=await call('tools/call',{name:APOLLO_LOOKUP_TOOL,arguments:{organization_locations:[market],organization_naics_codes:NAICS[code].split(' '),display_mode:'fuzzy_select_mode',page,per_page:PER_PAGE}});
+  for(const {word,code,page} of pages){
+   const key=word?'w:'+word:code;
+   if(stand[key]===0)continue;
+   const result=await call('tools/call',{name:APOLLO_LOOKUP_TOOL,arguments:{organization_locations:[market],...(word?{q_organization_keyword_tags:[word]}:{organization_naics_codes:NAICS[code].split(' ')}),display_mode:'fuzzy_select_mode',page,per_page:PER_PAGE}});
    const text=(result?.content||[]).map(c=>c?.text||'').join('\n');let body=result?.structuredContent;if(!Array.isArray(body?.organizations))try{body=JSON.parse(text);}catch{body=null;}
    if(result?.isError||!Array.isArray(body?.organizations)){const key=/ACCESS_DENIED|master (?:api )?key|unauthori[sz]ed|forbidden|\b40[13]\b/i.test(text);throw failure(key?'not_allowed':'unreachable','Apollo: '+(clean(text)||'no companies in the answer'));}
    for(const o of body.organizations){const site=host(o?.domain||o?.website_url||'');if(site.includes('.'))sites.add(site);}
-   stand[code]=body.organizations.length?page+1:0;read++;
+   stand[key]=body.organizations.length?page+1:0;read++;
   }
   return done('checked');
  }catch(error){return done(read?'partial':error.outcome||'unreachable',clean(error.outcome?error.message:'Apollo could not be read.',240));}
