@@ -2,12 +2,6 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
-## 26 Dec 2026 · Reuse identical successful people requests within one buyer job slice
-
-Two different search strings compiled to identical Perplexity people requests. The second returned zero new identities or channels in replay. Reuse up to 16 positive answers within one buyer search owner. Keep changed queries, retries after misses, and directory discovery. No role-count stop.
-
-Offline regression in backend/test/scout-repeat-search.test.mjs. No evidence to drop unique searches. Main still contains #1614. Coordinate with #1620 to restore the second page independently.
-
 ## 2026-12-25 · LinkedIn searches asked the weaker index first
 
 Measured live on 69 searches at 16 Danish companies (three role searches a company and 21 named people), read by the same buyer reader: Perplexity's people index gave 135 people at the companies, Firecrawl 44. Firecrawl came back empty for 18 searches, the people index for none, and it answered in about half a second against 3 to 6.
@@ -481,6 +475,12 @@ A full search now works in slices of up to 170 seconds and goes on to its next s
 In a simulated search with eight people and the database delay measured live (250 ms) the time fell from 27.6 to 15.4 minutes and the database statements from 5,613 to 2,153. A live search has not been measured yet.
 
 Rule: when a background job is slow, first divide each minute into work, set-up and waiting, before making any single request faster.
+
+## 26 Dec 2026 · Reuse identical successful people requests within one buyer job slice
+
+Two different search strings compiled to identical Perplexity people requests. The second returned zero new identities or channels in replay. Reuse up to 16 positive answers within one buyer search owner. Keep changed queries, retries after misses, and directory discovery. No role-count stop.
+
+Offline regression in backend/test/scout-repeat-search.test.mjs. No evidence to drop unique searches. Main still contains #1614. Coordinate with #1620 to restore the second page independently.
 
 ## 2026-12-24 · The purchasers of larger companies were never asked for, and English purchasing titles had no role
 
