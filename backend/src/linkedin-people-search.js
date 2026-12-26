@@ -1,3 +1,4 @@
+import {namedVariants} from './scout-named-variants.js';
 // LinkedIn profile searches answered by Perplexity's people index (owner ask, 25 Dec 2026: finding people on LinkedIn
 // must be as good without Firecrawl as with it). `search_type: "people"` searches professional profiles by name, role
 // and company, returns up to 50 for the price of one web search, and takes up to five queries in one request
@@ -24,7 +25,7 @@ export function profileSearchParts(query){
 }
 export function peopleQueries({name,company,titles}){
  const employer=withoutLegalForm(company);
- if(name.includes(' '))return [`${name} ${employer}`];
+ if(name.includes(' '))return namedVariants(name).map(value=>`${value} ${employer}`);
  // The shortest titles are the ones people print ("CEO", "Direktør"); the country's own words come before English ones.
  const byLength=[...new Set(titles)].sort((a,b)=>a.length-b.length),local=byLength.filter(title=>!ENGLISH_TITLE.test(title)),english=byLength.filter(title=>ENGLISH_TITLE.test(title));
  const wanted=[...local.slice(0,3),...english].slice(0,name||!titles.length?4:5);

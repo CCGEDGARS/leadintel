@@ -61,6 +61,12 @@ Lists for other industries ask and search exactly as before (`backend/test/compa
 
 Rule: a name taken from a list keeps the kind and place the list gives it; an official page that names the buyer and the project is evidence, but an award is not an open purchase.
 
+## 26 Dec 2026 · Scout · search Nordic spelling variants and keep expanded initials under review
+
+An exact three-part name can miss an indexed Nordic spelling or the full form of a middle initial. Keep the original in the same people request, plus a plain spelling or first and last names. Match only a unique profile with the exact legal employer in title and header, a confirmed staff card and matching name parts. Expanded initials attach only as an unverified suggestion. Never replace the official name, role or existing profile.
+
+Offline regression in backend/test/scout-named-variants.test.mjs. Measure actual people-index ranking, search latency and retained coverage under the provider limit. No evidence that this resolves the historic 14 or reduces end-to-end search counts. No production acceptance.
+
 ## 2026-12-25 · One search opened 13 pages twice, missed two printed addresses and lost its final review
 
 Measured on the first full search after the change below (13 min 50 s, 105 page reads):
