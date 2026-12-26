@@ -719,6 +719,14 @@ Every AI web search now reports how many searches it made. The list and Ask Lead
 
 Rule: a cost is built from every line of the provider's price list for the call made, not from tokens alone; a figure given to the owner says which lines it holds.
 
+## 26 Dec 2026: a buyer search had no dollar count and nothing held the amount the owner approved
+
+Found with the entry above. A company list keeps its AI spend in dollars and stops at the owner's amount; a buyer search kept none. Its AI requests left rows with tokens only, the contact check left no tokens at all, and no part of the server could stop a search at a dollar amount. So the cost of a test was worked out by hand afterwards, and an approved amount was held by nobody.
+
+Every AI request a buyer search sends is now counted in dollars where it is sent (`buyer-ai-spend.js`): tokens at the model's rate, one cent for every web search inside a request, half a cent for a Perplexity search. The count is saved with the job (`aiSpendMicros`) and survives pauses and a resume. An owner can start a search with `spendStopUsd` (0.50 to 5, as for a list): each request first reserves the most a request of its kind has used, a request that could pass the amount waits for the ones in flight and is otherwise not sent, and the search pauses like the Firecrawl credit pause. A resume without a higher amount pauses again. The contact check's row now keeps its model and tokens. Not held by this stop: Firecrawl credits and the paid Find email and Find phone clicks, which have their own limits. Tests: `buyer-ai-spend.test.mjs`.
+
+Rule: an amount the owner approves is held by the server that spends it, before the request is sent, and never by a note or a watcher in a browser tab.
+
 ## 26 Dec 2026: "Run reviewed task" was refused although nothing had changed
 
 Ask LeadIntel refused a reviewed task with "The Flow or provider policy changed. Review the task again before running." (seen in the online tests on 23, 24 and 25 Dec). The check compared a fingerprint of the setup as it was written in the database. The page saves the same setup in another form: every unanswered Strategy question as an empty answer, keys in its own order. Any save between review and Run, from any tab, therefore changed the fingerprint. Reproduced on demand: after one save by the page, six empty answers were the only difference and Run answered 409.

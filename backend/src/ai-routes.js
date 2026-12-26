@@ -18,6 +18,7 @@ import {importAesKey,encryptSecret,decryptSecret} from './oauth.js';
 import {AI_PROVIDERS,normalizeAiProvider,defaultAiModel,generateText,verifyProviderCredential,searchWeb} from './ai-provider.js';
 import {verifyMarketResearch} from './market-research-verifier.js';
 import {contactReviewInput,reviewContactEvidence} from './contact-evidence-review.js';
+import {countedAiRequest} from './buyer-ai-spend.js';
 import {allowedContactSource,groundedContactSearch} from './grounded-contact-search.js';
 import {generateCompanyExtraction} from './company-extraction-fallback.js';
 import {creditFailure,recordProviderCredit,providerCreditIssue} from './provider-credit-health.js';
@@ -128,13 +129,13 @@ export async function reviewWorkspaceBuyerEvidence(env,workspaceId,body,{signal,
         const remaining=duration-(Date.now()-started);if(remaining<=0)break;
         const hasFallback=choices.some(provider=>!seen.has(provider)),attemptMs=hasFallback?Math.min(20000,Math.max(1,remaining*.4)):remaining;
         result=await boundedBuyerReview(async attemptSignal=>{
-          return reviewContactEvidence({body,apiKey:integration.apiKey,model:integration.model,provider:integration.provider,signal:attemptSignal,generate});
+          return countedAiRequest(env,{provider:integration.provider,model:integration.model},()=>reviewContactEvidence({body,apiKey:integration.apiKey,model:integration.model,provider:integration.provider,signal:attemptSignal,generate}));
         },signal,attemptMs);
       }catch(cause){const message=String(cause?.message||''),reason=/^(AI review (?:timed out|canceled)|(?:OpenAI|Gemini|Perplexity|Anthropic) (?:request|returned)|AI contact review returned invalid JSON)/.test(message)?message.slice(0,160):'AI evidence review unavailable';const timeout=/timed out/i.test(message),canceled=/canceled/i.test(message),httpStatus=Number(message.match(/request failed \(([45]\d\d)\)/)?.[1])||null;trace.push({provider:tool,status:'failed',reason,code:timeout?'AI_REVIEW_TIMEOUT':canceled?'AI_REVIEW_CANCELED':httpStatus?'AI_REVIEW_HTTP_ERROR':'AI_REVIEW_UNAVAILABLE',failureKind:timeout?'timeout':canceled?'cancelled':httpStatus?'http':/invalid JSON/i.test(message)?'invalid_response':'',httpStatus});continue;}
       trace.push({provider:tool,status:'succeeded',results:result.supervisor.reviewedPersonIds.length,reason:integration.provider+' evidence review; no web search'});
       try{
         await env.DB.prepare(`UPDATE ${integration.provider==='perplexity'?'workspace_service_integrations':'workspace_ai_integrations'} SET last_used_at=CURRENT_TIMESTAMP WHERE workspace_id=? AND provider=?`).bind(workspaceId,integration.provider).run();
-        await audit(env,{workspaceId,userId,type:'ai.contact_evidence_reviewed',provider:integration.provider,metadata:{evidence_count:Math.min(32,body.evidence?.length||0),conflict_count:result.conflicts.length,supervisor_status:result.supervisor.status,reviewed_people:result.supervisor.reviewedPersonIds.length}});
+        await audit(env,{workspaceId,userId,type:'ai.contact_evidence_reviewed',provider:integration.provider,metadata:{model:integration.model,input_tokens:result.usage?.input_tokens||0,output_tokens:result.usage?.output_tokens||0,evidence_count:Math.min(32,body.evidence?.length||0),conflict_count:result.conflicts.length,supervisor_status:result.supervisor.status,reviewed_people:result.supervisor.reviewedPersonIds.length}});
       }catch{}
       return {...result,researchTrace:trace};
     }

@@ -40,7 +40,17 @@ function retryWaitMs(response){
   return Math.max(0,Math.min(RETRY_WAIT_MAX_MS,ms));
 }
 const pause=(ms,signal)=>new Promise((resolve,reject)=>{const timer=setTimeout(resolve,ms);signal.addEventListener('abort',()=>{clearTimeout(timer);reject(signal.reason);},{once:true});});
-export async function requestPerplexitySearch(env,workspaceId,{credential,query,maxResults=10,country,searchType,domains,signal,fetchImpl=fetch,purpose='interactive_research',sleep=pause,requireReceipt}={}){
+// Inside a buyer search the list price of the search is reserved before it is sent and counted when it was answered
+// (buyer-ai-spend.js); with the owner's dollar stop reached, the search is not sent.
+export async function requestPerplexitySearch(env,workspaceId,options={}){
+  const meter=env?.BUYER_AI_SPEND;
+  if(!meter||!workspaceId||!options?.credential?.apiKey)return sendPerplexitySearch(env,workspaceId,options);
+  const settle=await meter.fixed(PERPLEXITY_SEARCH_PRICE_USD_MICROS);
+  let answered=false;
+  try{const response=await sendPerplexitySearch(env,workspaceId,options);answered=Boolean(response?.ok);return response;}
+  finally{await settle(answered);}
+}
+async function sendPerplexitySearch(env,workspaceId,{credential,query,maxResults=10,country,searchType,domains,signal,fetchImpl=fetch,purpose='interactive_research',sleep=pause,requireReceipt}={}){
   // A single query is sent as a string, as before; a list is sent as up to five non-blank queries.
   const queries=(Array.isArray(query)?query:[query]).map(value=>String(value??'').trim()).filter(Boolean).slice(0,PERPLEXITY_MAX_QUERIES);
   if(!workspaceId||!credential?.apiKey||!queries.length)throw Error('A workspace Perplexity connection is required');

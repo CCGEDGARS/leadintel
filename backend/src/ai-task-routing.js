@@ -1,4 +1,5 @@
 import {researchProviderPair} from './research-provider-order.js';
+import {countedAiRequest,isSearchTask} from './buyer-ai-spend.js';
 import {resolveWorkspaceServiceCredential} from './service-integrations.js';
 import {searchPerplexityWeb} from './perplexity-request.js';
 import {importAesKey,decryptSecret} from './oauth.js';
@@ -45,7 +46,7 @@ export async function workspaceCredential(env,workspaceId,provider){
 }
 export async function observeSpecialist(env,workspaceId,credential,task,run,{guard=()=>{},signal}={}){
  let result;
- try{await guard();cancelled(signal);result=await run();await recordProviderCredit(env,{workspaceId,provider:credential.provider,kind:'recovered'});}
+ try{await guard();cancelled(signal);result=await countedAiRequest(env,{provider:credential.provider,model:credential.model,search:isSearchTask(task)},run);await recordProviderCredit(env,{workspaceId,provider:credential.provider,kind:'recovered'});}
  catch(e){if(creditFailure(0,e?.message))await recordProviderCredit(env,{workspaceId,provider:credential.provider,kind:'failed'});throw e;}
  // Retain the actual execution receipt, while stale/canceled work cannot update projections.
  let stopped;
