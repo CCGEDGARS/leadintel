@@ -36,3 +36,18 @@ test('the mail link above the next card belongs to the next card, and a shown ad
  assert.equal(of(people,'Keld Wigand Thomsen').publicEmail,'keld@lindholm.example');
  assert.equal(of(people,'Anders Holt Nielsen').publicEmail,'anders@lindholm.example');
 });
+// Review of 26 Dec 2026: an address read from a card must also pass the later proof check, after the person was saved and loaded.
+const usable=(people,name)=>{const person=JSON.parse(JSON.stringify(of(people,name)));return {accepted:D.acceptedOfficialBuyerEmail(candidate,person),confirmed:D.confirmedBuyerContactData(candidate,person).email};};
+test('an address made of name beginnings is usable after the person was saved and loaded',()=>{
+ const people=read('# Kontakt\n\n#### Sigurd Foldager Riis\nProjektudviklingschef\n[sifo@lindholm.example](mailto:sifo@lindholm.example)\n+45 55 55 01 11\n\n#### Ingrid Mette Dahlerup\nØkonomidirektør\n[+45 55 55 01 12](tel:+4555550112)\n[idah@lindholm.example](mailto:idah@lindholm.example)\n');
+ assert.deepEqual(usable(people,'Sigurd Foldager Riis'),{accepted:'sifo@lindholm.example',confirmed:'sifo@lindholm.example'});
+ assert.deepEqual(usable(people,'Ingrid Mette Dahlerup'),{accepted:'idah@lindholm.example',confirmed:'idah@lindholm.example'});
+});
+test('a number printed against the address, or the next card\'s leading mail link, does not spoil the proof',()=>{
+ const glued=read('## Ledelse\n### Asger Lindholm\nDirektør og ejer\n[55 55 01 21](tel:+4555550121)[al@lindholm.example](mailto:al@lindholm.example)\n### Emil Granhave Lindholm\nMedejer\n[55 55 01 22](tel:+4555550122)[emil@lindholm.example](mailto:emil@lindholm.example)\n### Morten Aldershvile\nProduktionstekniker\n[55 55 01 23](tel:+4555550123)[morten@lindholm.example](mailto:morten@lindholm.example)\n');
+ assert.deepEqual(usable(glued,'Emil Granhave Lindholm'),{accepted:'emil@lindholm.example',confirmed:'emil@lindholm.example'});
+ assert.deepEqual(usable(glued,'Morten Aldershvile'),{accepted:'morten@lindholm.example',confirmed:'morten@lindholm.example'});
+ const leading=read('# Kontakt\n[](mailto:rune@lindholm.example)\nRune Elmekilde\nIndehaver\n[rune@lindholm.example](mailto:rune@lindholm.example)\n[55 55 01 31](tel:+4555550131)\n[](mailto:kenni@lindholm.example)\nKenni Vigsø-Thomsen\nProjektchef\n[kenni@lindholm.example](mailto:kenni@lindholm.example)\n[55 55 01 32](tel:+4555550132)\n[](mailto:jonna@lindholm.example)\nJonna Krarup\nIndkøber\n[jonna@lindholm.example](mailto:jonna@lindholm.example)\n[55 55 01 33](tel:+4555550133)\n');
+ for(const [name,email] of [['Rune Elmekilde','rune@lindholm.example'],['Kenni Vigsø-Thomsen','kenni@lindholm.example'],['Jonna Krarup','jonna@lindholm.example']])assert.deepEqual(usable(leading,name),{accepted:email,confirmed:email},name);
+});
+

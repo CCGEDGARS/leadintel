@@ -41,7 +41,10 @@ test('initials of all name words, or of the first and the last, or the first ini
  // 30 Nov 2026, live: a company wrote 20 of 36 staff addresses as the first initial with two letters of the last name.
  assert.deepEqual(found('Karla Holm','Teknisk Chef','kho'),['kho@'+domain]);
  assert.deepEqual(found('Karla Holm','Teknisk Chef','kol'),[]);
- assert.deepEqual(found('Karla Holm','Teknisk Chef','khol'),[]);
+ // 26 Dec 2026: beginnings of the first and a later name, in order, are the card reader's rule since that day ("sifo"), so
+ // the proof check accepts them too; letters that skip inside a name still are not.
+ assert.deepEqual(found('Karla Holm','Teknisk Chef','khol'),['khol@'+domain]);
+ assert.deepEqual(found('Karla Holm','Teknisk Chef','kolm'),[]);
 });
 
 test('a neighbour\'s address is never taken, even when the initials are the same',()=>{
