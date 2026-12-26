@@ -125,26 +125,45 @@ export async function freshScout(env,workspaceId,c,credential,{read=fetchDirectP
   pages:pages.map(p=>p.url),attempts,answered,listMicros:answered*rate,ceilingMicros:attempts*rate,firecrawl:0,issues:[...issues]};
 }
 
-// A durable single-use slot per workspace and domain. Even a failed write or
-// disconnected browser cannot make an ambiguous provider charge retryable.
+// Only the six unversioned reservations from the first production launch can
+// be recovered. Keep their full allowance charged. Never unlock a new claim.
+const legacy=`json_extract(row_json,'$.status')='reserved'
+ AND json_type(row_json,'$.claim') IS NULL
+ AND json_extract(row_json,'$.ceilingMicros')=50000
+ AND json_extract(row_json,'$.started') BETWEEN '2026-12-26T20:58:23.000Z' AND '2026-12-26T20:58:28.000Z'
+ AND updated_at < datetime('now','-5 minutes')`;
 export async function benchmark(env,workspaceId,domain,services={}){
  const stmt=(sql,...args)=>env.DB.prepare(sql).bind(workspaceId,...args);
  const rows=async()=>{
-  const {results}=await stmt('SELECT domain,row_json FROM scout_benchmarks WHERE workspace_id=?').all();
-  return [...cohort.keys()].map(domain=>({domain,...JSON.parse(results.find(r=>r.domain===domain)?.row_json||'{"status":"ready"}')}));
+  const {results}=await stmt(`SELECT domain,row_json,(${legacy}) AS recoverable FROM scout_benchmarks WHERE workspace_id=?`).all();
+  return [...cohort.keys()].map(domain=>{
+   const row=results.find(r=>r.domain===domain);
+   if(!row)return {domain,status:'ready'};
+   const {claim,...report}=JSON.parse(row.row_json);
+   return {domain,...report,...(row.recoverable?{status:'ready',previousReservation:report.started}:{})};
+  });
  };
  if(domain===null)return rows();
- if(!cohort.has(domain)||!Number.isSafeInteger(rate)||rate<=0||cohort.size*maxRequests*rate>limit)throw Error('Invalid benchmark');
+ if(!cohort.has(domain)||!Number.isSafeInteger(rate)||rate<=0||cohort.size*(50000+maxRequests*rate)>limit)throw Error('Invalid benchmark');
  const key=await (services.credential||requireWorkspaceServiceCredential)(env,workspaceId,'perplexity');
  if(!key?.apiKey)throw Error('Missing search connection');
- const started=new Date().toISOString();
- const claim=await stmt('INSERT INTO scout_benchmarks(workspace_id,domain,row_json) VALUES(?,?,?) ON CONFLICT DO NOTHING',domain,JSON.stringify({started,status:'reserved',ceilingMicros:rate*maxRequests})).run();
- if(claim.meta.changes===1){
+ const started=new Date().toISOString(),claim=crypto.randomUUID();
+ const reservation=JSON.stringify({started,claim,status:'reserved',ceilingMicros:rate*maxRequests});
+ // The storage trigger also changes a row. Check the returned claim, never
+ // the aggregate count of changes. The same predicate gates GET and POST.
+ const saved=await stmt(`INSERT INTO scout_benchmarks(workspace_id,domain,row_json) VALUES(?,?,?)
+  ON CONFLICT(workspace_id,domain) DO UPDATE SET
+   row_json=json_set(excluded.row_json,'$.previousReservation',json(row_json)),updated_at=CURRENT_TIMESTAMP
+  WHERE ${legacy} RETURNING row_json`,domain,reservation).first();
+ const receipt=JSON.parse(saved?.row_json||'{}');
+ if(receipt.claim===claim){
   const buyerRoles=domain==='fayard.dk'?['Head of Procurement','CEO','COO','HR Manager']:[domain==='hs-byg.dk'?'Medejer':'Projektleder','Procurement','CEO','Operations','HR Manager'];
   let report;
   try{report=await freshScout(env,workspaceId,{company:cohort.get(domain),domain,buyerRoles},key,services);}
   catch{report={status:'failed',ceilingMicros:rate*maxRequests};}
-  await env.DB.prepare('UPDATE scout_benchmarks SET row_json=? WHERE workspace_id=? AND domain=?').bind(JSON.stringify({started,...report}),workspaceId,domain).run();
+  await env.DB.prepare(`UPDATE scout_benchmarks SET row_json=?,updated_at=CURRENT_TIMESTAMP
+   WHERE workspace_id=? AND domain=? AND json_extract(row_json,'$.claim')=?`)
+   .bind(JSON.stringify({...receipt,...report}),workspaceId,domain,claim).run();
  }
  return rows();
 }
