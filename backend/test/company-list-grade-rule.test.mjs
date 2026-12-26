@@ -32,6 +32,11 @@ test('a company in a group the profile names, doing its work, is at 80; the rest
   ['an answer in the old form',{strength:78}],
  ])assert.equal(graded(steel,grade),78,why);
  assert.equal(graded(steel,{segment:'Metalworking companies',doesSegmentWork:true,strength:62}),62,'mainly other work');
+ // The kept company says what the reviewer itself gave and that the rule made it 80, so a list can be counted afterwards.
+ const kept=grade=>M.reviewResult({...candidate,profileMatches:[{kind:'profile',profileId:'p1',type:'core',score:55,strength:55,url:'https://firm.example/'}]},
+  {decision:'pass',identityConfirmed:true,marketConfirmed:true,commercialFitConfirmed:true,exclusionsChecked:true,supportedProfileIds:['p1'],supportedSignalIds:[],reason:'Checked.',gaps:[],profileStrengths:[{profileId:'p1',reason:'R.',...grade}]},config(steel),now).profileMatches[0];
+ assert.deepEqual((({assessedScore,reviewedScore,segmentRule,score})=>[assessedScore,reviewedScore,segmentRule,score])(kept({segment:'Metalworking companies',doesSegmentWork:true,strength:74})),[55,74,true,80]);
+ assert.deepEqual((({assessedScore,reviewedScore,segmentRule,score})=>[assessedScore,reviewedScore,segmentRule,score])(kept({segment:'Metalworking companies',doesSegmentWork:true,strength:84})),[55,84,undefined,84]);
  assert.equal(graded(steel,{segment:'Metalworking companies',doesSegmentWork:true,strength:76},'lookalike'),76);
 });
 
