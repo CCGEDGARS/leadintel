@@ -1,3 +1,4 @@
+import {divisionLinks,divisionCards} from './scout-divisions.js';
 import {expandCommittee,scopedCard} from './scout-committee.js';
 import {scoutIntelligence,retainIntelligence} from './scout-buyer-intelligence.js';
 import {germanMarket,directoryMap,recentNavigation} from './scout-german-sources.js';
@@ -422,6 +423,7 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
    if(!actual||!D.buyerSourceReadLocation(candidate,url,page,{move:true})||!text.trim())throw Error('Source read empty or attribution metadata conflicts');
    const trace=page.researchTrace||raw.researchTrace||[];if(trace.length)trace.forEach(observe);else{const provider=({'direct-fallback':'direct','scrapling-fallback':'scrapling',firecrawl:'firecrawl'})[page.metadata?.source];if(provider)observe({provider,operation:'extract',status:'succeeded',results:1});}
    let links=Array.isArray(page.links)?page.links:[];
+   if(decisionMakers)links=[...new Set([...divisionLinks([{url:actual,markdown:text,sourceRead:true}],candidate),...links])];
    if(input.shortlistOnly&&D.canonicalDomain(actual)===candidate.domain)links=[...new Set([...publishedDirectoryLinks({...page,url:actual},candidate.domain),...links])];
    return sourceProjection({url:actual,markdown:text,links:links.slice(0,100),metadata:{sourceURL:actual,statusCode:200,source:page.metadata?.source||'unknown'},researchTrace:page.researchTrace||raw.researchTrace||[],sourceRead:true,extractedAt:new Date().toISOString(),readerVersion:PAGE_READER_VERSION},url);
   },options?.phase?{phase:options.phase}:undefined);
@@ -462,6 +464,7 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
    if(newPages.length){candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),companyContacts:D.discoverCompanyContacts(newPages,candidate,candidate.buyerDiscovery?.companyContacts||[])};candidate.people=D.matchPublicBuyerDetails(candidate.people||[],acquiredRows,candidate.domain,candidate.company);}
    if((decisionMakers||input.shortlistOnly)&&newPages.length){
     const discovery=candidate.buyerDiscovery;
+    discovery.companyContacts=[...discovery.companyContacts,...divisionCards(newPages,candidate,discovery.companyContacts)];
     discovery.officialStaffRoster=officialStaffRoster(newPages,candidate,discovery.officialStaffRoster,discovery.companyContacts);
    }
    if(input.sourceShortlistId)return;
@@ -691,6 +694,7 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
      }
     }
     const seedUrls=(candidate.people||[]).flatMap(p=>[p.publicNameUrl,p.publicEmailUrl,p.publicPhoneUrl]).filter(url=>D.canonicalDomain(url)===candidate.domain);
+    if(decisionMakers)seedUrls.push(...divisionLinks(rows,candidate));
     seedUrls.unshift(...remembered);
     // A public body is large, and the page that proved it buys is often the page of the very unit that buys: the radio
     // programme page of a US state agency named both radio managers with their addresses and was never read (25 Dec
