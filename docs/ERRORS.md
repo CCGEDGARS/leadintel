@@ -2,6 +2,12 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 26 Dec 2026 · Reuse identical successful people requests within one buyer job slice
+
+Two different search strings compiled to identical Perplexity people requests. The second returned zero new identities or channels in replay. Reuse up to 16 positive answers within one buyer search owner. Keep changed queries, retries after misses, and directory discovery. No role-count stop.
+
+Offline regression in backend/test/scout-repeat-search.test.mjs. No evidence to drop unique searches. Main still contains #1614. Coordinate with #1620 to restore the second page independently.
+
 ## 2026-12-25 · LinkedIn searches asked the weaker index first
 
 Measured live on 69 searches at 16 Danish companies (three role searches a company and 21 named people), read by the same buyer reader: Perplexity's people index gave 135 people at the companies, Firecrawl 44. Firecrawl came back empty for 18 searches, the people index for none, and it answered in about half a second against 3 to 6.

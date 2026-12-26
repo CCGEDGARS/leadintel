@@ -44,7 +44,7 @@ export async function savedProfileTexts(env,jobId){
  return new Map((results||[]).map(row=>[row.url,row.markdown]));
 }
 export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},observe=()=>{},credential=requireWorkspaceServiceCredential,perplexityCredential=requireWorkspaceServiceCredential,grounded=searchWorkspaceWeb,fetchImpl=fetch,signal,scrapeResults=true,primaryTimeoutMs=25000,purpose='buyer_research',meter,beforeGrounded,afterGrounded,preferGrounded=false,countryOf=()=>undefined,savedProfiles}={}){
- const profiles=new Map();let restored;
+ const profiles=new Map(),peopleAnswers=new Map();let restored;
  let unavailable=false,connection,perplexityUnavailable=false,perplexity;
  return async function search(query,{limit=8,diversify=false,signal:requestSignal,websiteLookup=false}={}){
   const querySignal=requestSignal&&signal?AbortSignal.any([signal,requestSignal]):requestSignal||signal,check=async()=>{if(querySignal?.aborted)throw querySignal.reason||Error('Public source search canceled');await guard();};
@@ -131,7 +131,18 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
   // for $0.005. Firecrawl is asked when the index has nobody at the company; its answer is used when it has rows.
   let indexed;
   if(profile&&!diversify&&!websiteLookup){
+   // A named search and its title variant can compile to the same people request.
+   // Keep only successful results in this buyer job slice. A changed country,
+   // person, company or provider query always gets its own request.
+   const key=savedProfiles&&purpose==='buyer_research'&&profile.name.includes(' ')
+    ?JSON.stringify([place?.code,profile.name,profile.company,peopleQueries(profile)]):'';
+   if(key&&peopleAnswers.has(key)){
+    observe({provider:'perplexity',operation:'search',status:'skipped',reason:'Same people request answered in this job'});
+    return rowsWithSource(peopleAnswers.get(key),'perplexity');
+   }
    indexed=await askPerplexity(profile);
+   if(key&&peopleAnswers.size<16&&indexed?.some(row=>worksAtCompany(row,profile.company)))
+    peopleAnswers.set(key,indexed.map(row=>({...row})));
    if(indexed?.some(row=>worksAtCompany(row,profile.company)))return indexed;
   }
   if(!linkedInProfiles&&!websiteLookup){const answer=await askPerplexity();if(answer)return answer;}
