@@ -29,3 +29,9 @@ test('a card proven by its address takes the title above the name when the line 
  assert.deepEqual(titles(cards),{'Tobias Elmgaard':'Projektleder','Signe Rorholt':'QA/Tech support','Viggo Tranekjær':'Project Support'});
  for(const person of cards)assert.match(person.publicEmail||'',/@elmvang\.example$/,person.name);
 });
+test('a customer who signs with another employer after the title is not staff, the company\'s own people are',()=>{
+ const people=read('# Elmvang\n\n### Referencer\n## Vi har samarbejdet med internationale koncerner i over 30 år.\n**Halfdan Prøvegaard**\nAftersales Purchasing - Eksempel Process Engineering A/S\nElmvang er en af vore absolut bedste leverandører som til stadighed beviser, at de er troværdige, professionelle og fleksible.\n**Gorm Testrup**\nProcurement Regional Category Manager - Eksempel Industri A/S\nElmvang er klassificeret som Preferred Supplier, vores højeste niveau på leverandører, fordi de er professionelle\n**Esben Fiktiv**\nRegional Category Manager – Eksempel Procurement - Eksempel Industri A/S\nElmvang er en af få leverandører som har kompetencer til bearbejdning af komplekse emner i vanskelige materialer\n## Kontakt\n','/');
+ assert.deepEqual(people.map(person=>person.name),[]);
+ const own=read('# Ledelse\n\n**Tobias Elmgaard**\nAdm. direktør - Elmvang Byg A/S\nTobias har ledet virksomheden siden starten og har ansvaret for den daglige drift\n**Signe Rorholt**\nIndkøbschef - Elmvang Byg A/S\nSigne står for alle indkøb af stål og materialer til vores projekter\n','/om-os/');
+ assert.deepEqual(own.map(person=>person.name).sort(),['Signe Rorholt','Tobias Elmgaard']);
+});

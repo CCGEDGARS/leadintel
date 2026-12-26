@@ -640,3 +640,9 @@ On 157 saved Danish company sites: a contact page listed the management as plain
 
 Rule: a title is never a line that ends with a colon or opens as a contact line. Section words (Medarbejdere, Direktion, Ledelse, Administration) are never a name. A bold name under running text with no contact line of its own is a quote's signature, not staff. After every reader change, list the most frequent titles per site: one title on every person of a site is a reading fault.
 
+## 26 Dec 2026: customers' purchasing people were saved as a supplier's staff
+
+A machining supplier's front page quotes three customers, each signed "**Name** / Title - Customer A/S" above the customer's words. All three (purchasing people of two large groups) were saved as the supplier's own staff, with purchasing titles that rank high in a buyer search. The quote rule only knew a signature below words that end with a quotation mark.
+
+Rule: a title that ends with another company's name and legal form, under a name with no phone or address of the person's own, is a customer's signature. The company's own name or domain in that place keeps the person.
+
