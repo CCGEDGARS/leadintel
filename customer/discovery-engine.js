@@ -572,6 +572,14 @@
     });
     return [...people.values()];
   }
+  function nameMadeLocal(person={},local=''){
+    const bare=local.replace(/\d{1,3}$/,'');
+    return emailLocalPatterns(person).some(item=>item.local===local||item.local===bare)||staffCardLocals(person).includes(local)||staffCardHiddenInitial(person,local)||staffCardNamePrefixes(person,local)||Boolean(emailNameParts(person)&&local.split(/[._-]/).some(part=>part.length>2&&[emailNameParts(person).first,emailNameParts(person).last,emailNameParts(person).shortLast].includes(part)));
+  }
+  function companyNamedLocal(local='',host='',company=''){
+    const plain=value=>clean(value).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g,''),box=plain(local);
+    return Boolean(box)&&[host.split('.')[0],company,clean(company).replace(/\s+(?:a\/s|aps|as|ab|gmbh|ag|kg|oy|oyj|sia|uab|ltd|inc|llc|bv|b\.v\.|p\/s|i\/s)\.?$/i,'')].some(value=>plain(value)===box);
+  }
   function sourcedBuyerEmails(person={},domain='',rows=[],company=''){
     const name=clean(person.publicName||person.name),host=companyIdentityDomain(domain),findings=[];
     if(!emailNameParts(person)||!host)return findings;
@@ -589,6 +597,9 @@
         const near=text.slice(Math.max(0,match.index-160),match.index+email.length+100);
         // A card may hold a paragraph between the name and the address; the card itself ties them, not the distance.
         if(!named.test(near)&&staffCard!==email||/e-?mail formats?|e-?mail patterns?|guessed|predicted|generated email/i.test(near))continue;
+        // An address not made of this person's name is taken from the company's own site only, and never when it is made of
+        // the company's name: a tender notice prints "Contact: <person>, E-mail: <company>@…", the firm's general mailbox.
+        if(!gmail&&!nameMadeLocal(person,email.split('@')[0])&&(companyIdentityDomain(url.href)!==host||companyNamedLocal(email.split('@')[0],host,company)))continue;
         // Generic first-name aliases and unrelated addresses in multi-person directories are ambiguous.
         if(!gmail&&!emailLocalPatterns(person).filter(item=>!['first','last'].includes(item.format)).some(item=>item.local===email.split('@')[0]||item.local===email.split('@')[0].replace(/\d{1,3}$/,''))){
           // The second form is a linked address right after the name on one line: "| Projektansvarlig: | Dan Holm [dkm@…](mailto:dkm@…) |".
@@ -983,7 +994,9 @@
         const rechecked=results.some(row=>normalizeUrl(row.url||row.metadata?.sourceURL)===person.publicPhoneUrl&&Boolean(row.markdown||row.content)&&row.sourceRead===true);
         return rechecked?{...person,publicPhone:'',publicPhoneUrl:'',publicPhoneEvidence:null,publicPhoneSourceCheck:{version:2,status:'not_attributed',url:person.publicPhoneUrl,checkedAt:new Date().toISOString()}}:person;
       }
-      const match=matches.find(item=>item.email||item.phone)||matches[0];
+      const match=matches.find(item=>item.email&&item.sourceKind==='official')||matches.find(item=>item.email||item.phone)||matches[0];
+      // The address the company prints on the person's own card is not replaced by one from another website.
+      if(match.email&&match.sourceKind!=='official'&&acceptedOfficialBuyerEmail({domain,company:companyName},person))match.email='';
       const identityMatch=matches.find(item=>item.roleSupported)||(!person.publicNameUrl?match:null);
       const phoneMatch=matches.find(item=>item.phone),ownCard=phoneMatch?null:withOwnCardPhone(person,results,domain),previousPhoneRechecked=!ownCard&&results.some(row=>normalizeUrl(row.url||row.metadata?.sourceURL)===person.publicPhoneUrl&&Boolean(row.markdown||row.content)&&row.sourceRead===true);
       const previous=clean(person.publicName);

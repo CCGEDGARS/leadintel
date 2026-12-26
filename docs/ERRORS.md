@@ -663,6 +663,12 @@ Rule: a title is never a line that ends with a colon or opens as a contact line.
 - Fix: `backend/src/listed-address-proof.js`. For a page on the company's own website the server reads its own copy (saved staff pages, pages read by this workspace's buyer searches in the last 60 days) and accepts the address only when the reader finds it there for that person; with no copy it answers `CRM_LISTED_EMAIL_UNPROVEN`. A page on another website cannot be checked and keeps the form rule.
 - Rule: a rule about who can be mailed is checked on the server's own copy of the evidence, never on a value the browser sends.
 
+## 26 Dec 2026: a manager's own address was replaced by the company's general mailbox
+- Seen: Find buyers on a large contractor, live. The tender manager's address from the staff card stood for two minutes, then a general mailbox named after the company stood there as "verified".
+- Root cause: a public tender notice prints "Contact: <person>, E-mail: <company mailbox>". The reader took any address right after a name, from any website, and the newest finding replaced the one from the company's own staff card.
+- Fix: an address not made of the person's name counts on the company's own site only, and never when it is made of the company's name. Another website never replaces the address on the person's own staff card.
+- Prevention: compare the finished card with the early one; a contact detail may be added during a run, never swapped for a weaker source.
+
 ## 26 Dec 2026: the buyer card said "none published" while the company website printed an address and a number
 - Seen: a small workshop's director, found in the company register, stood on the card with no e-mail and no phone. The search had read both from the front page.
 - Root cause: the card knew only a person's own details. The company's were kept under "Company contact routes", out of the website scan's cards.
