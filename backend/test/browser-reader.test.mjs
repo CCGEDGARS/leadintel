@@ -182,6 +182,19 @@ test('Step 2 management scan: a readable page is not opened twice, and a site th
   assert.equal(calls.length,0);
 });
 
+test('Scout\'s own-site buyer search: a readable staff page without its people is opened by our browser, no paid reader, and never kept from another site',async()=>{
+  const page='<html><head><title>Team</title></head><body><h1>Medarbejdere</h1><p>Her finder du alle vores medarbejdere på kontoret.</p></body></html>';
+  const read=async answerWith=>{
+    const calls=[],asked=[],env=envWith(browser(answerWith,calls),{BROWSER_READER_PURPOSES:'buyer_research'});
+    const result=await withFetch(async url=>{asked.push(new URL(String(url)).hostname);return new Response(page,{headers:{'content-type':'text/html'}});},
+     ()=>readCompanyPage(env,'w1','https://nordhal-byg.example/medarbejdere',{respectPublisherRefusal:true,directPublisher:next=>new URL(next).hostname==='nordhal-byg.example',enough:body=>/Østergård/.test(body.markdown)}));
+    assert.deepEqual([...new Set(asked)],['nordhal-byg.example']);assert.equal(calls.length,1);
+    return result.data;
+  };
+  assert.equal((await read(rendered())).metadata.source,'browser-reader');
+  assert.match((await read(()=>answer(marked(RENDERED,'https://another.example/')))).markdown,/alle vores medarbejdere/,'the first reading stands');
+});
+
 test('every kind of research that opens company pages may use our own browser, Step 2 included',()=>{
   const setting=readFileSync(new URL('../wrangler.toml',import.meta.url),'utf8').match(/BROWSER_READER_PURPOSES = "([^"]+)"/)[1].split(',');
   for(const purpose of ['company_list','buyer_research','saved_staff_pages','website_scan','website_contacts'])assert.ok(setting.includes(purpose),purpose);

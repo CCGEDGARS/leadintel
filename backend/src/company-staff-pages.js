@@ -11,7 +11,7 @@
 // number of credits (SAVED_PAGES_FIRECRAWL, "workspace:credits"), and stops when that number is used.
 import '../../customer/discovery-engine.js';
 import '../../customer/company-dossier.js';
-import {PAGE_READER_VERSION,fetchDirectPublicPage,readCompanyPage} from './service-integrations.js';
+import {PAGE_READER_VERSION,readCompanyPage} from './service-integrations.js';
 import {politeReader} from './company-fresh-data.js';
 import {runStaffAiTest} from './company-staff-ai.js';
 
@@ -102,7 +102,7 @@ async function readPeopleAgain(env,limit,at){
  return done;
 }
 
-export async function runStaffPages(env,{now=Date.now(),limit=STAFF_SITES_PER_HOUR,robots,readFree=url=>fetchDirectPublicPage(url,{signal:AbortSignal.timeout(10000)}),readPaid=(workspaceId,url,enough)=>readCompanyPage(env,workspaceId,url,{enough,purpose:'saved_staff_pages',stopOnRefusal:true,traceUsage:true})}={}){
+export async function runStaffPages(env,{now=Date.now(),limit=STAFF_SITES_PER_HOUR,robots,readFree=(url,workspaceId,enough)=>readCompanyPage(env,workspaceId,url,{enough,free:true,purpose:'saved_staff_pages',stopOnRefusal:true}),readPaid=(workspaceId,url,enough)=>readCompanyPage(env,workspaceId,url,{enough,purpose:'saved_staff_pages',stopOnRefusal:true,traceUsage:true})}={}){
  const at=new Date(now).toISOString(),started=Date.now(),count={},left=new Map();
  const again=await readPeopleAgain(env,limit*2,at);if(again)count.readAgain=again;
  // Never read before read again; the country with the most kept companies first, then the best score.
@@ -122,7 +122,7 @@ export async function runStaffPages(env,{now=Date.now(),limit=STAFF_SITES_PER_HO
    let credits=0;
    const spend=trace=>{const n=(trace||[]).filter(e=>e.provider==='firecrawl'&&e.sent).reduce((sum,e)=>sum+(e.reportedCredits??1),0);credits+=n;left.set(item.workspace_id,(left.get(item.workspace_id)||0)-n);};
    const enough=peopleCheck(asCandidate(item)),read=politeReader({...(robots?{robots}:{}),read:async url=>{
-    if(!((left.get(item.workspace_id)||0)>0))return readFree(url);
+    if(!((left.get(item.workspace_id)||0)>0))return readFree(url,item.workspace_id,enough(url));
     try{const result=await readPaid(item.workspace_id,url,enough(url));spend(result.researchTrace);return result;}
     catch(error){spend(error?.researchTrace);throw error;}
    }});

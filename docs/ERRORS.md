@@ -2,6 +2,15 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-26 · Staff pages written by script were never opened by our own browser in two places
+
+Outside review, finding 14, reproduced. On 225 saved Danish and German sites 81 have a page only a script-running reader gave; without that reader 4 sites lose 15 people, 2 of them lose everybody.
+
+- Scout's own-site pass of a buyer search took a readable page without its people as read, and the ordinary pass after it reused that page. It now gets the same second look as an ordinary search, by our own browser only and only on the company's own site.
+- The hourly staff page run read a workspace without Firecrawl credits with the plain reader only. It now opens the page once more in our own browser.
+
+Rule: a second look for thin pages belongs to every route that reads a company's pages; a route that leaves it out needs a written reason.
+
 ## 2026-12-25 · LinkedIn searches asked the weaker index first
 
 Measured live on 69 searches at 16 Danish companies (three role searches a company and 21 named people), read by the same buyer reader: Perplexity's people index gave 135 people at the companies, Firecrawl 44. Firecrawl came back empty for 18 searches, the people index for none, and it answered in about half a second against 3 to 6.
