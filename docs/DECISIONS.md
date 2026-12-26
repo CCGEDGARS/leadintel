@@ -2,6 +2,16 @@
 
 What was decided, by whom, and why. Newest first. Each entry links its PR or commit. The full history from git and PR discussions is still to be rebuilt (manual section 10, step 2).
 
+## 2026-12-26 — The search engine finds companies by itself and gives them to lists
+
+Tested on Denmark with the 1,001 sites it had read. Asked for steel halls and turnkey building, none of the first 50 companies was one the lists had refused for its kind and 23 were ones they had kept. With the three trade words learned from the kept companies ("stål", "smede", "montage"), the sites carrying two or three of them had been kept 103 times and refused 32; those with one or none, 65 and 154. Three changes follow from that:
+
+- **It follows links one step.** The sites of the market maps named 782 Danish addresses nobody had met: customers in references, partners, suppliers. They are read like any other site, free and with robots.txt. Only a plain address with the country's own ending counts, an address named by more than three sites is taken for an agency or a portal and left, and what a list judged to be no company's site is not read. A found site's own links are not followed until a list has met it, so the engine grows around what customers found and not across the web.
+- **Its finds go to lists.** Every hour the companies a workspace has never met and whose pages carry at least two of its trade words are put in its market map as found and unread, up to 50, marked `site_index`, while few sites wait. A list checks them like any other company. The other workspace's scores and names stay where they were: only the public address crosses.
+- **The hourly sorting uses the pages it holds.** 515 Danish sites waited for a likeness score at 160 site reads an hour while the engine already held their front pages. A held page is now scored without opening the site.
+
+Not measured yet: how many of the linked sites are companies of the right kind, and how many of the offered ones a paid list keeps.
+
 ## 2026-12-25 — Scout has its own search engine, and its public pages are shared
 
 Edgars asked for a search engine of our own, built for any country and tested on Denmark. The main pages of company websites (what they do, projects, about, staff, contact; up to eight a site) are read with our own free reader every month and kept with all their words (`backend/src/site-index.js`).

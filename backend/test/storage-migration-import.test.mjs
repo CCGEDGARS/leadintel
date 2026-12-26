@@ -22,7 +22,7 @@ test('the search engine has its own database, folder and ledger, and the main on
  const run=database=>async args=>{const sql=fs.readFileSync(args[args.indexOf('--file')+1],'utf8');ran.push(args[2]);const list=ledger.get(database)||[];list.push(sql.match(/VALUES\('([^']+)'\);\s*$/)[1]);ledger.set(database,list);};
  const config=fs.readFileSync(new URL('../wrangler.toml',import.meta.url),'utf8'),ids=[...config.matchAll(/database_id = "([^"]+)"/g)].map(m=>m[1]);
  const base={environment:{CLOUDFLARE_API_TOKEN:'fixture',CLOUDFLARE_ACCOUNT_ID:'fixture-account'},fetchImpl,log(){}};
- assert.deepEqual(await applyPendingMigrations({...base,binding:'SITE_INDEX',runWrangler:run(ids[1])}),['0001_site_index.sql']);assert.deepEqual(ran,['leadintel-site-index']);
+ assert.deepEqual(await applyPendingMigrations({...base,binding:'SITE_INDEX',runWrangler:run(ids[1])}),['0001_site_index.sql','0002_found_sites.sql']);assert.deepEqual([...new Set(ran)],['leadintel-site-index']);
  assert.deepEqual(await applyPendingMigrations({...base,binding:'SITE_INDEX',runWrangler:run(ids[1])}),[]);
  ran.length=0;const main=await applyPendingMigrations({...base,runWrangler:run(ids[0])});assert.ok(!main.includes('0001_site_index.sql'));assert.deepEqual([...new Set(ran)],['leadintel']);
 });

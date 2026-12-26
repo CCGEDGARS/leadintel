@@ -11,9 +11,13 @@
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {readRobots,robotsAllow,pageLines} from './company-own-pages.js';
 import {scoutPublisher} from './scout-primary.js';
+import {countryDomain} from './company-market-map.js';
 
 const DAY=864e5,RUN_MS=150e3,PAGE_MS=10000,AT_ONCE=4,BODY=20000,LINKS=60;
 export const INDEX_SITES_PER_RUN=40,INDEX_PAGES=8;
+// How many sites have their links followed in one run, and how many sites may name an address before it is taken for
+// something every site links to: an agency, an authority, a portal.
+export const FOLLOWED_PER_RUN=300,NAMED_BY=3;
 const AGAIN={read:30,refused:30,failed:3},FORGET_DAYS=90;
 const clean=(v,max=300)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,max);
 const host=url=>{try{return new URL(url).hostname.replace(/^www\./,'').toLowerCase();}catch{return '';}};
@@ -125,13 +129,46 @@ async function saveSite(env,domain,market,site,now){
  ]);
 }
 
+// Following links (26 Dec 2026). The engine held only sites a list or a search had already met, so a question to it
+// could name no company that was new. The 1,001 Danish sites read by then linked to 782 Danish addresses nobody had
+// met: customers named in references, partners, suppliers. They are read like the others, for free, and the words on
+// their pages say which are companies of the kind asked for.
+// Only sites of the market maps are followed, so the engine grows one step around what customers found and not across
+// the whole web. An address is taken for the country of the site that names it when it carries that country's ending,
+// and it must be a plain address (name.dk): a sub-address is a service, a shop or a login.
+const plainIn=(site,ending)=>{if(!ending||!site.endsWith('.'+ending))return false;const name=site.slice(0,-ending.length-1).replace(/\.(?:co|com)$/,'');return Boolean(name)&&!name.includes('.');};
+async function followLinks(env,{inMap,known,at}){
+ const sources=await rows(q(env,"SELECT domain,markets,links_json FROM sites WHERE state='read' AND (followed_at IS NULL OR followed_at<=read_at) ORDER BY read_at,domain LIMIT ?",FOLLOWED_PER_RUN));
+ if(!sources.length)return {followed:0,found:0};
+ // What a list has judged to be no company's own site is not read because another site links to it.
+ const never=new Set((await rows(env.DB.prepare(`SELECT DISTINCT m.domain FROM company_market_map m WHERE m.state='refused' AND COALESCE(json_extract(m.row_json,'$.check'),'') IN (${NO_SITE})
+  AND EXISTS(SELECT 1 FROM company_lists l WHERE l.workspace_id=m.workspace_id AND l.updated_at>=datetime(?,'-45 days')) LIMIT 20000`).bind(at))).map(row=>row.domain));
+ const endings=new Map(),ending=market=>{if(!endings.has(market))endings.set(market,countryDomain(market));return endings.get(market);},found=new Map();
+ for(const source of sources){
+  if(!inMap.has(source.domain))continue;
+  const places=source.markets.split('|').filter(Boolean);let links=[];try{links=JSON.parse(source.links_json)||[];}catch{/* no trail */}
+  for(const link of links){
+   const site=clean(link?.d,120).toLowerCase(),market=places.find(place=>plainIn(site,ending(place)));
+   if(!market||known.has(site)||never.has(site)||!scoutPublisher('https://'+site+'/'))continue;
+   if(!found.has(site))found.set(site,{market,by:new Set()});found.get(site).by.add(source.domain);
+  }
+ }
+ const save=[...found].flatMap(([site,{market,by}])=>[...by].map(source=>q(env,`INSERT INTO found_sites(domain,market,sources_json,found_at) VALUES(?1,?2,json_array(?3),?4)
+  ON CONFLICT(domain) DO UPDATE SET sources_json=json_insert(found_sites.sources_json,'$[#]',?3)
+  WHERE json_array_length(found_sites.sources_json)<8 AND NOT EXISTS(SELECT 1 FROM json_each(found_sites.sources_json) WHERE value=?3)`,site,market,source,at)));
+ save.push(q(env,'UPDATE sites SET followed_at=?1 WHERE domain IN (SELECT value FROM json_each(?2))',at,JSON.stringify(sources.map(source=>source.domain))));
+ for(let i=0;i<save.length;i+=80)await env.SITE_INDEX.batch(save.slice(i,i+80));
+ return {followed:sources.length,found:found.size};
+}
+
 // Refusals that say the address is no company's own site: a directory, a list page, a second address, a closed company.
 const NO_SITE="'company_or_website_missing','listed_site_not_found','own_or_reference_site','same_register_entry','known_register_entry','register_inactive'";
 // Every few minutes: company sites of the market maps that are not in the engine yet or are due again. Kept companies
-// first, then the unread ones, in workspaces that used company lists in the last 45 days.
+// first, then the unread ones, in workspaces that used company lists in the last 45 days. What room is left goes to
+// the sites those link to.
 export async function runSiteIndex(env,{now=Date.now(),limit=INDEX_SITES_PER_RUN,...readers}={}){
  if(!env.SITE_INDEX)return {status:'completed',off:true};
- const at=new Date(now).toISOString(),started=Date.now(),count={read:0,refused:0,unanswered:0,pages:0,unsaved:0};
+ const at=new Date(now).toISOString(),started=Date.now(),count={read:0,refused:0,unanswered:0,pages:0,unsaved:0,followed:0,found:0,linked:0};
  const met=await rows(env.DB.prepare(`SELECT m.domain,m.market,MAX(CASE WHEN m.state='graded' THEN 2 WHEN m.state='seen' THEN 1 ELSE 0 END) rank FROM company_market_map m
   WHERE EXISTS(SELECT 1 FROM company_lists l WHERE l.workspace_id=m.workspace_id AND l.updated_at>=datetime(?,'-45 days'))
    AND NOT (m.state='refused' AND COALESCE(json_extract(m.row_json,'$.check'),'') IN (${NO_SITE}))
@@ -142,8 +179,17 @@ export async function runSiteIndex(env,{now=Date.now(),limit=INDEX_SITES_PER_RUN
   if(row&&row.next_at>at&&row.markets.includes('|'+place+'|'))continue;
   taken.add(domain);due.push({domain,market:place,again:row?1:0,only:Boolean(row&&row.next_at>at)});
  }
- // Sites never read before those read a month ago.
- due.sort((a,b)=>a.again-b.again);
+ try{Object.assign(count,await followLinks(env,{inMap:new Set(met.map(row=>row.domain)),known,at}));}
+ catch(error){console.warn('[site-index] links not followed',clean(error?.message||error,200));}
+ if(due.length<limit){
+  // An address named by many sites is left; one that did not answer is asked again when its month is over.
+  for(const row of await rows(q(env,`SELECT f.domain,f.market,s.domain held FROM found_sites f LEFT JOIN sites s ON s.domain=f.domain
+   WHERE json_array_length(f.sources_json)<=?1 AND (s.domain IS NULL OR s.next_at<=?2) ORDER BY s.domain IS NOT NULL,f.found_at,f.domain LIMIT ?3`,NAMED_BY,at,limit))){
+   if(!taken.has(row.domain)&&scoutPublisher('https://'+row.domain+'/')){taken.add(row.domain);due.push({domain:row.domain,market:row.market,again:row.held?1:0,linked:1});}
+  }
+ }
+ // The customers' own sites before those found by a link, and sites never read before those read a month ago.
+ due.sort((a,b)=>(a.linked||0)-(b.linked||0)||a.again-b.again);
  let next=0;
  const batch=due.slice(0,limit);
  await Promise.all(Array.from({length:Math.min(AT_ONCE,batch.length)},async()=>{
@@ -152,6 +198,11 @@ export async function runSiteIndex(env,{now=Date.now(),limit=INDEX_SITES_PER_RUN
     // Held already, met now in a second country: its pages are known, only the country is new.
     if(item.only){await q(env,'UPDATE sites SET markets=markets||? WHERE domain=?',item.market+'|',item.domain).run();continue;}
     const site=await readSite(item.domain,readers);await saveSite(env,item.domain,item.market,site,now);
+    if(item.linked){
+     count.linked++;
+     // A linked address that never answered is often an old link: it is asked again in a month, not in three days.
+     if(site.state==='failed')await q(env,'UPDATE sites SET next_at=? WHERE domain=? AND pages=0',new Date(now+AGAIN.read*DAY).toISOString(),item.domain).run();
+    }
     count[site.state==='failed'?'unanswered':site.state]++;count.pages+=site.pages.length;
    }catch(error){count.unsaved++;console.warn('[site-index] not saved',clean(error?.message||error,200));}
   }
@@ -172,9 +223,8 @@ const ideasOf=query=>(Array.isArray(query)?query:tokens(query).filter(t=>t.lengt
 // Companies for a question, the best first. `query` is free text, where each word is an idea, or a list of ideas, each a
 // list of words with one meaning. A company is ranked by how many ideas its whole site answers, a rare one counting
 // more, then by how well. `only` limits the answer to these sites. Every company comes with the page and words found.
-export async function searchSites(env,{query,market='',only=null,limit=30,offset=0}={}){
- const place=marketKey(market),ideas=ideasOf(query);if(!env.SITE_INDEX||!ideas.length||only&&!only.length)return {total:0,companies:[]};
- const scope=only?JSON.stringify(only):null,where=`s.state='read' AND (?1='' OR instr(s.markets,'|'||?1||'|')>0) AND (?2 IS NULL OR s.domain IN (SELECT value FROM json_each(?2)))`;
+async function rankSites(env,{ideas,place,scope=null}){
+ const where=`s.state='read' AND (?1='' OR instr(s.markets,'|'||?1||'|')>0) AND (?2 IS NULL OR s.domain IN (SELECT value FROM json_each(?2)))`;
  const size=(await q(env,`SELECT COUNT(*) n FROM sites s WHERE ${where}`,place,scope).first())?.n||0,companies=new Map();let all=0;
  for(const [at,match] of ideas.entries()){
   const found=await rows(q(env,`WITH hit AS MATERIALIZED (SELECT rowid id,bm25(page_words,4.0,1.0) rank FROM page_words WHERE page_words MATCH ?3)
@@ -185,7 +235,11 @@ export async function searchSites(env,{query,market='',only=null,limit=30,offset
    company.score+=weight*(.7+.3*(best?row.rank/best:0));company.hits.push({at,id:row.id,match,weight});
   }
  }
- const ranked=[...companies.values()].sort((a,b)=>b.score-a.score||a.domain.localeCompare(b.domain)),page=ranked.slice(offset,offset+limit);
+ return {size,all,ranked:[...companies.values()].sort((a,b)=>b.score-a.score||a.domain.localeCompare(b.domain))};
+}
+export async function searchSites(env,{query,market='',only=null,limit=30,offset=0}={}){
+ const place=marketKey(market),ideas=ideasOf(query);if(!env.SITE_INDEX||!ideas.length||only&&!only.length)return {total:0,companies:[]};
+ const {size,all,ranked}=await rankSites(env,{ideas,place,scope:only?JSON.stringify(only):null}),page=ranked.slice(offset,offset+limit);
  const shown=await Promise.all(page.map(async company=>({domain:company.domain,title:company.title,score:Math.round(100*company.score/all),ideas:company.hits.map(hit=>hit.at),
   found:(await Promise.all(company.hits.sort((a,b)=>b.weight-a.weight).slice(0,3).map(hit=>q(env,`SELECT p.url,p.kind,p.read_at readAt,snippet(page_words,1,'','','…',18) text FROM page_words JOIN pages p ON p.id=page_words.rowid WHERE page_words MATCH ? AND page_words.rowid=?`,hit.match,hit.id).first()))).filter(Boolean)})));
  return {total:ranked.length,searched:size,companies:shown};
@@ -203,4 +257,28 @@ export async function siteIndexStatus(env){
  if(!env.SITE_INDEX)return {on:false};
  const [sites,pages]=await Promise.all([rows(q(env,'SELECT markets,state,COUNT(*) n,SUM(pages) pages FROM sites GROUP BY markets,state')),q(env,'SELECT COUNT(*) n,COALESCE(SUM(length(body)),0) chars FROM pages').first()]);
  return {on:true,sites,pages:pages?.n||0,characters:pages?.chars||0};
+}
+
+// Companies of a country that this workspace has never met and whose pages carry its trade words, the best first: the
+// engine's own finds for the next list. A trade word also finds its compounds ("stål" finds "stålkonstruktioner").
+// Measured on 1,001 Danish sites, 26 Dec 2026, with the three words learned from the kept companies: of the sites that
+// carried two or three of them the lists had kept 103 and refused 32 for their kind; of those with one or none, 65 and
+// 154. So one word of several is not enough.
+export async function unmetSites(env,workspaceId,{market,words,limit=50}={}){
+ const place=marketKey(market),ideas=[...new Set((Array.isArray(words)?words:[]).map(value=>tokens(value).join(' ')).filter(Boolean))].slice(0,6).map(value=>'"'+value+'" *');
+ if(!env.SITE_INDEX||!workspaceId||!place||!ideas.length)return [];
+ const fit=(await rankSites(env,{ideas,place})).ranked.filter(company=>company.hits.length>=Math.min(2,ideas.length)).map(company=>company.domain).slice(0,3000),found=[];
+ for(let i=0;i<fit.length&&found.length<limit;i+=300){
+  const part=fit.slice(i,i+300),met=new Set((await rows(env.DB.prepare('SELECT domain FROM company_market_map WHERE workspace_id=? AND market=? AND domain IN (SELECT value FROM json_each(?))').bind(workspaceId,place,JSON.stringify(part)))).map(row=>row.domain));
+  for(const domain of part)if(!met.has(domain)&&found.length<limit)found.push(domain);
+ }
+ return found;
+}
+// The front pages the engine holds, for a job that would otherwise open the same sites again (company-site-kinds.js).
+export async function heldFrontPages(env,domains,{now=Date.now(),days=45}={}){
+ const held=new Map(),since=new Date(now-days*DAY).toISOString(),all=[...new Set(domains||[])].slice(0,4000);if(!env.SITE_INDEX||!all.length)return held;
+ for(let i=0;i<all.length;i+=100){
+  for(const row of await rows(q(env,"SELECT domain,title,body FROM pages WHERE kind='home' AND read_at>=?1 AND domain IN (SELECT value FROM json_each(?2))",since,JSON.stringify(all.slice(i,i+100)))))held.set(row.domain,{title:row.title,markdown:row.body});
+ }
+ return held;
 }
