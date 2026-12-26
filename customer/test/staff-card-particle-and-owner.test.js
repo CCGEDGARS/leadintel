@@ -45,3 +45,11 @@ test('a name and a title on an about page with no phone or address of their own 
   const markdown='# Om os\n\nVi har løst opgaver for mange kunder.\n\nBirgit Lundholm\nIndkøbschef\n\nFlot arbejde og god service fra start til slut.';
   assert.equal(D.discoverCompanyContacts([{url:'https://eksempel-metal.example/om-os/',markdown,sourceRead:true}],candidate,[]).length,0);
 });
+
+test('a customer shown on an about page under the customer\'s company name stays unread',()=>{
+  const candidate={company:'Eksempel Metal',domain:'eksempel-metal.example',website:'https://eksempel-metal.example/',market:'Denmark',people:[],buyerDiscovery:{}};
+  for(const picture of ['![Birgit Lundholm](https://eksempel-metal.example/img/birgit-lundholm.jpg)\n\n','']){
+    const markdown=['# Om os','','Vi bygger haller i hele landet og har egne montører og smede.','','## Andet Firma A/S','','Flot arbejde og god service fra start til slut, vi bruger dem igen til vores næste hal i foråret.','',picture+'Birgit Lundholm','Indkøbschef','[bl@andet-firma.example](mailto:bl@andet-firma.example)'].join('\n');
+    assert.deepEqual(D.discoverCompanyContacts([{url:'https://eksempel-metal.example/om-os/',markdown,sourceRead:true}],candidate,[]),[]);
+  }
+});

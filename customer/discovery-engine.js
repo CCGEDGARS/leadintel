@@ -5181,7 +5181,8 @@
       // The same page may carry its customers' praise with their portraits: "### Beispiel GmbH & Co. KG / praise / portrait /
       // Name / Geschäftsführer" (five customers' directors on one builder's page, read 24 Dec 2026). A section headed by a
       // company, or running text right above the portrait, is no staff card.
-      const customerPortrait=index=>{let picture=index-1;while(picture>=0&&!lines[picture].trim())picture--;let above=picture-1;while(above>=0&&!lines[above].trim())above--;if(above>=0&&!/^\s*#{1,6}\s/.test(lines[above])&&plain(lines[above]).length>=80)return true;const heading=lines.slice(0,index).reverse().find(line=>/^\s*#{1,6}\s/.test(line))||'';return /\b(?:GmbH|AG|KG|SE|UG|A\/S|ApS|AB|AS|Oy|Ltd|Inc|LLC)\b|e\.\s?K\.|kunden|referen[zc]|testimonial|feedback|anbefal|udtal/iu.test(plain(heading));};
+      const customerHeading=index=>{const heading=lines.slice(0,index).reverse().find(line=>/^\s*#{1,6}\s/.test(line))||'';return /\b(?:GmbH|AG|KG|SE|UG|A\/S|ApS|AB|AS|Oy|Ltd|Inc|LLC)\b|e\.\s?K\.|kunden|referen[zc]|testimonial|feedback|anbefal|udtal/iu.test(plain(heading));};
+      const customerPortrait=index=>{let picture=index-1;while(picture>=0&&!lines[picture].trim())picture--;let above=picture-1;while(above>=0&&!lines[above].trim())above--;if(above>=0&&!/^\s*#{1,6}\s/.test(lines[above])&&plain(lines[above]).length>=80)return true;return customerHeading(index);};
       const portraitRole=index=>{let found='';for(let at=index+1,seen=0;at<lines.length&&seen<3;at++){const text=plain(lines[at]);if(!text){if(/!\[/.test(lines[at]))break;continue;}if(/^\s*#{1,6}\s/.test(lines[at])||nameValid(text)&&!managementTitle(text))break;seen++;if(roleValid(text)&&(!found||managementTitle(text)&&!managementTitle(found)))found=text;}return found;};
       for(let index=0;index<lines.length;index++){
         // A staff card can be one link whose label holds the bold name, the role and a phone:
@@ -5205,7 +5206,7 @@
           headings.push({index,endIndex:index,name:listed.name,inlineTitle:titledRun.get(index),ownEnd:named?ownEnd:index+1});continue;
         }
         if(!/^\s*(?:#{2,6}\s+|\*\*)/.test(lines[index])){
-          const pathname=new URL(url).pathname,staffPage=/medarbejdere|ledelse|team|staff|ansprechpartner|mitarbeiter|contact-person|(?:^|\/)b(?:ü|ue)ro(?:\/|$)/i.test(pathname)||localStaffPath(pathname),portraitCard=!staffPage&&localAboutPath(pathname)&&portraitNames(index)&&!customerPortrait(index),contactPage=!staffPage&&!portraitCard&&(/kontakt|contact|yhteys/i.test(pathname)||localContactPath(pathname)||localAboutPath(pathname));
+          const pathname=new URL(url).pathname,staffPage=/medarbejdere|ledelse|team|staff|ansprechpartner|mitarbeiter|contact-person|(?:^|\/)b(?:ü|ue)ro(?:\/|$)/i.test(pathname)||localStaffPath(pathname),portraitCard=!staffPage&&localAboutPath(pathname)&&portraitNames(index)&&!customerPortrait(index),contactPage=!staffPage&&!portraitCard&&(/kontakt|contact|yhteys/i.test(pathname)||localContactPath(pathname)||localAboutPath(pathname)&&!customerHeading(index)&&!(portraitNames(index)&&customerPortrait(index)));
           // Inside a card that already has its name as a heading, a later plain line is the card's own text: a two-word
           // qualification ("Metallbauer Konstruktionstechnik") or the employer ("Seitz Stahlbau GmbH") is no second person.
           const insideNamedCard=()=>{for(let at=index-1,seen=0;at>=0&&seen<4;at--){if(!lines[at].trim())continue;seen++;if(/^\s*#{1,6}\s/.test(lines[at])){const text=plain(lines[at]);return nameValid(text)&&!roleValid(text);}}return false;};
@@ -5214,7 +5215,8 @@
             while(next<lines.length&&!lines[next].trim())next++;
             // Contact pages also carry testimonials and addresses: a plain name and role become a person only with a phone or e-mail in the card.
             // The company's own about page counts as one ("Om os": name / Indehaver / phone / address, the only person the
-            // site names; a Danish smith's site, 26 Dec 2026, read nobody).
+            // site names; a Danish smith's site, 26 Dec 2026, read nobody). Never under a heading that names another company or
+            // customers' words, and never a portrait already judged a customer's.
             const reachable=()=>{for(let at=next+1,seen=0;at<lines.length&&seen<4;at++){if(!lines[at].trim())continue;seen++;if(/\]\((?:tel|mailto):/i.test(lines[at])||/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.test(lines[at])||/^(?:tlf|tel|telefon|phone|mobil|mob|direct)\.?\s*:?\s*\+?\d/i.test(plain(lines[at]))||ownContactLine(lines[at]))return true;}return false;};
             if(portraitCard){const title=portraitRole(index);if(title)headings.push({index,endIndex:index,name:plain(lines[index]),inlineTitle:title});}
             else if(roleValid(plain(lines[next]||''))&&(staffPage||reachable()))headings.push({index,endIndex:index,name:plain(lines[index])});
