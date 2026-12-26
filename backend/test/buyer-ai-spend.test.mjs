@@ -78,6 +78,40 @@ test('a count that could not be saved goes in with the next one',async t=>{
   assert.equal(savedSpend(f,row.id),30000);
 });
 
+// Review finding on the first push: with failing writes three slices spent $0.90 on a stop of $0.50, because each
+// new slice started from the unchanged saved count.
+test('with a stop a request whose reservation cannot be saved is not sent, so a new slice never gets the amount back',async t=>{
+  const {f,row}=await job(t,{spendStopUsd:0.5});let fail=false,sent=0;
+  const DB={prepare:sql=>{if(fail&&/aiSpendMicros/.test(sql))throw Error('database busy');return f.env.DB.prepare(sql);}},broken={...f.env,DB};
+  const slice=()=>{const meter=createBuyerAiSpend(broken,{jobId:row.id,workspaceId,used:savedSpend(f,row.id),stopUsd:0.5});return withBuyerAiSpend(broken,meter);};
+  const call=env=>countedAiRequest(env,{...sol,search:true},async()=>{sent++;return {usage:{input_tokens:60000,output_tokens:2000},search_calls:4};});
+  await call(slice());assert.equal(sent,1);assert.equal(savedSpend(f,row.id),180000);
+  fail=true;
+  for(let n=0;n<3;n++)await assert.rejects(call(slice()),error=>error.code==='AI_SPEND_UNSAVED');
+  assert.equal(sent,1,'Nothing is sent while the count cannot be saved');
+  // A correction that cannot be saved leaves the larger reservation: saved is never less than spent.
+  fail=false;const env=slice();let inside;
+  const late=countedAiRequest(env,{...sol,search:true},async()=>{sent++;fail=true;inside=savedSpend(f,row.id);return {usage:{input_tokens:1000,output_tokens:100},search_calls:1};});
+  await late;fail=false;
+  assert.equal(inside,480000);assert.equal(savedSpend(f,row.id),480000);
+  await assert.rejects(call(slice()),stopError);assert.equal(sent,2);
+});
+
+test('the search planner\'s own model request is counted, and is not sent once the stop is reached',async t=>{
+  const {planBuyerSearch}=await import('../src/buyer-search-plan.js'),fs=await import('node:fs');
+  const {f,row}=await job(t,{spendStopUsd:0.5});let sent=0;
+  try{f.DB.raw.exec(fs.readFileSync(new URL('../migrations/0010_workspace_ai_integrations.sql',import.meta.url),'utf8'));}catch{}
+  f.env.OAUTH_TOKEN_ENCRYPTION_KEY=Buffer.alloc(32,7).toString('base64');
+  f.DB.raw.prepare('INSERT INTO workspace_ai_integrations(workspace_id,provider,encrypted_api_key,key_hint,model,active) VALUES(?,?,?,?,?,1)').run(workspaceId,'openai',await encryptSecret('plan-fixture-key',await importAesKey(f.env.OAUTH_TOKEN_ENCRYPTION_KEY)),'fixture','gpt-6-luna');
+  f.env.COPILOT_FETCH_IMPL=async()=>{sent++;return new Response(JSON.stringify({output_text:'{"indices":[1],"findMorePeople":true}',usage:{input_tokens:4000,output_tokens:200}}),{status:200,headers:{'Content-Type':'application/json'}});};
+  const input={candidate:{...f.candidate,people:[]},profile:{priorityOffers:'Workforce rental',decisionMakers:'CEO, Production Manager'},queries:['a','b','c','d'],pages:[]};
+  const meter=meterFor(f,row,{stopUsd:0.5}),plan=await planBuyerSearch(withBuyerAiSpend(f.env,meter),workspaceId,input);
+  assert.equal(plan.provider,'openai');assert.equal(sent,1);
+  assert.equal(meter.used,400+100,'4,000 tokens in and 200 out on gpt-6-luna');assert.equal(savedSpend(f,row.id),500);
+  const full=meterFor(f,row,{stopUsd:0.5,used:499000}),held=await planBuyerSearch(withBuyerAiSpend(f.env,full),workspaceId,input);
+  assert.equal(sent,1,'The planner sends nothing at the stop');assert.equal(held.provider,'rules');
+});
+
 test('every specialist request of a buyer search is counted, with its searches',async t=>{
   const {f,row}=await job(t),meter=meterFor(f,row),env=withBuyerAiSpend(f.env,meter);
   await observeSpecialist(env,workspaceId,{provider:'openai',model:'gpt-6.1-sol'},'primary_web_search',async()=>({usage:{input_tokens:20000,output_tokens:1000},search_calls:2}));

@@ -52,12 +52,15 @@ export function createBuyerAiSpend(env,{jobId,workspaceId,used=0,stopUsd=0,onSto
   const limit=Math.round(buyerAiStopUsd(stopUsd)*1e6);
   let settled=Math.max(0,Math.floor(Number(used)||0)),held=0,pending=0,told=false;
   const waiting=[];
+  const save=async delta=>{
+    try{await env.DB.prepare("UPDATE buyer_research_jobs SET input_json=json_set(input_json,'$.aiSpendMicros',MAX(0,COALESCE(json_extract(input_json,'$.aiSpendMicros'),0)+?)) WHERE id=? AND workspace_id=?").bind(delta,jobId,workspaceId).run();return true;}
+    catch{return false;}
+  };
   // A count that could not be written waits here and goes in with the next one, or when the slice ends.
   const write=async(delta=0)=>{
     pending+=delta;if(!pending)return;
     const batch=pending;pending=0;
-    try{await env.DB.prepare("UPDATE buyer_research_jobs SET input_json=json_set(input_json,'$.aiSpendMicros',MAX(0,COALESCE(json_extract(input_json,'$.aiSpendMicros'),0)+?)) WHERE id=? AND workspace_id=?").bind(batch,jobId,workspaceId).run();}
-    catch{pending+=batch;}
+    if(!await save(batch))pending+=batch;
   };
   const wake=()=>{for(const next of waiting.splice(0))next();};
   const stop=()=>{
@@ -74,8 +77,13 @@ export function createBuyerAiSpend(env,{jobId,workspaceId,used=0,stopUsd=0,onSto
       }
     }
     held+=worst;
-    // With a stop the reservation is saved before the request goes out, so a slice that dies cannot lose it.
-    if(limit)await write(worst);
+    // With a stop the reservation must be saved before the request goes out: a slice that dies, or a database
+    // that refuses the write, can then never give the amount back to the next slice. Unsaved means not sent.
+    // What is saved is never less than what was spent: a later correction that fails leaves the reservation.
+    if(limit&&!await save(worst)){
+      held-=worst;wake();
+      throw Object.assign(Error('AI request not sent: its cost could not be saved under the spending stop.'),{code:'AI_SPEND_UNSAVED'});
+    }
     let open=true;
     return async(result,error)=>{
       if(!open)return;open=false;
