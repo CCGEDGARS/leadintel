@@ -1,5 +1,6 @@
 import {cookieValue,sha256} from './security.js';
 import './contact-confirmation-policy.js';
+import {searchCosts} from './search-cost-report.js';
 
 const json=(value,status=200,cors={})=>new Response(JSON.stringify(value),{status,headers:{...cors,'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 const count=value=>Number.isSafeInteger(Number(value))&&Number(value)>=0?Number(value):0;
@@ -77,10 +78,11 @@ async function usableContacts(db,workspaceId,period,now){
   }catch(cause){if(!unavailable(cause))throw cause;return {status:'unavailable',newlyVerifiedUsable:null,newlyVerifiedTregUsable:null,coverage:'Usable recipient storage is unavailable.'};}
 }
 
-export async function getResearchCosts(db,workspaceId,period,{now=new Date()}={}){
+export async function getResearchCosts(db,workspaceId,period,{now=new Date(),before=''}={}){
   const [treg,usage,limits,contacts]=await Promise.all([tregSpend(db,workspaceId,period),usageActivity(db,workspaceId,period),lookupLimits(db,workspaceId,now),usableContacts(db,workspaceId,period,now)]);
+  const bySearch=await searchCosts(db,workspaceId,period,before);
   const denominator=contacts.newlyVerifiedTregUsable;
-  return {workspaceId,period,generatedAt:now.toISOString(),coverage:'incomplete',totalResearchCost:null,monetaryBudget:{status:'not_configured',amount:null,currency:null,coverage:'The saved research policy provides lookup-count limits; no monetary research cap is stored.'},confirmedSpend:treg.confirmedAmountMicro===null?[]:[{currency:treg.currency,amountMicro:treg.confirmedAmountMicro,scope:'Recorded Treg receipts only'}],providers:[treg,...usage,...['apollo','hunter'].map(provider=>({provider,status:'unmeasured',cost:null,currency:null,coverage:'Saved attempts and credits are not an authoritative monetary receipt ledger.'}))],limits,contacts,costPerUsableContact:{currency:'USD',amountMicro:treg.confirmedAmountMicro!==null&&denominator>0?treg.confirmedAmountMicro/denominator:null,denominator,coverage:'Recorded Treg receipt spend divided by newly verified, currently usable Treg recipients in this period. Includes unsuccessful and profile/phone calls; excludes unmeasured provider spend. Not an all-in acquisition cost.'},notes:['Period uses the first local recording time of each Treg call ID, not the provider billing settlement date. Replays and duplicate call IDs count once.','Zero-cost legacy receipts cannot distinguish free calls from missing cost headers and remain unknown.','No subscription allocation, account balance, price estimate or invoice is added to confirmed spend. AI, Firecrawl and other unmeasured costs remain unknown.']};
+  return {workspaceId,period,bySearch,generatedAt:now.toISOString(),coverage:'incomplete',totalResearchCost:null,monetaryBudget:{status:'not_configured',amount:null,currency:null,coverage:'The saved research policy provides lookup-count limits; no monetary research cap is stored.'},confirmedSpend:treg.confirmedAmountMicro===null?[]:[{currency:treg.currency,amountMicro:treg.confirmedAmountMicro,scope:'Recorded Treg receipts only'}],providers:[treg,...usage,...['apollo','hunter'].map(provider=>({provider,status:'unmeasured',cost:null,currency:null,coverage:'Saved attempts and credits are not an authoritative monetary receipt ledger.'}))],limits,contacts,costPerUsableContact:{currency:'USD',amountMicro:treg.confirmedAmountMicro!==null&&denominator>0?treg.confirmedAmountMicro/denominator:null,denominator,coverage:'Recorded Treg receipt spend divided by newly verified, currently usable Treg recipients in this period. Includes unsuccessful and profile/phone calls; excludes unmeasured provider spend. Not an all-in acquisition cost.'},notes:['Period uses the first local recording time of each Treg call ID, not the provider billing settlement date. Replays and duplicate call IDs count once.','Zero-cost legacy receipts cannot distinguish free calls from missing cost headers and remain unknown.','No subscription allocation, account balance, price estimate or invoice is added to confirmed spend. AI, Firecrawl and other unmeasured costs remain unknown.']};
 }
 
 export async function handleResearchCostsRoute(request,env,cors={}){
@@ -94,6 +96,6 @@ export async function handleResearchCostsRoute(request,env,cors={}){
     const member=await env.DB.prepare('SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=?').bind(workspaceId,user.id).first();
     if(!member)return json({error:'Workspace access denied'},403,cors);
     const period=researchCostPeriod(url);
-    return json(await getResearchCosts(env.DB,workspaceId,period),200,cors);
+    return json(await getResearchCosts(env.DB,workspaceId,period,{before:url.searchParams.get('before')||''}),200,cors);
   }catch(cause){return json({error:cause?.status===400?cause.message:'Research cost records are unavailable'},cause?.status===400?400:503,cors);}
 }
