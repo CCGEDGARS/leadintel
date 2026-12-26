@@ -101,6 +101,16 @@ function normalizeRegister(value){
   ...(status==='failed'?{reason:clean(value.reason).slice(0,200)}:{})};
 }
 // Denmark is the one market with a register adapter today; every Danish company in a scan goes through it.
+// The start of a page, with the lines that print a CVR number kept wherever they stand: most Danish companies print it
+// in the footer (51 of 88 saved front pages past the first 3,000 characters, 26 Dec 2026), and without it the register
+// is searched by name only.
+const CVR_LINE=/[^\n]{0,60}\bCVR\b[^\n]{0,40}\d(?:[ \t]?\d){7}(?!\d)/gi;
+function leadingText(value,limit){
+ const text=String(value||'');
+ if(text.length<=limit)return text;
+ const printed=[...new Set([...text.matchAll(CVR_LINE)].map(match=>match[0].trim()))].filter(line=>!text.slice(0,limit-600).includes(line)).slice(0,3).join('\n').slice(0,400);
+ return printed?text.slice(0,limit-printed.length-1)+'\n'+printed:text.slice(0,limit);
+}
 // A .dk website establishes the country. Another country domain (.se, .no, .lv…) rules Denmark out, whatever the
 // seller targets. A generic domain (.com, .eu…) is looked up when Denmark is a target market, but only with
 // registerIdentityRequired: the register entry must then be tied to this company, not a namesake.
@@ -214,7 +224,7 @@ function createRunner(providers){
     const inspect=async candidates=>{for(const candidate of candidates){
      const candidateUrl=companyWebsite(candidate.url);if(!candidateUrl)continue;
      const url=new URL(candidateUrl).origin+'/';if(attempted.has(url))continue;if(attempted.size===3)break;attempted.add(url);
-     try{const page=await request(()=>providers.scrape(url,options),options),check=assessIdentity(row,{...page,url:page.url||url});if(check.verified&&domain(check.url)===domain(url)){accepted=check;row.officialText=String(page.text||'').slice(0,4500);row.fitLinks=relevantOfficialLinks(page.links,domain(url));row.deepPages=(Array.isArray(row.deepPages)?row.deepPages:[]).filter(p=>domain(p.url)===domain(url));break;}}
+     try{const page=await request(()=>providers.scrape(url,options),options),check=assessIdentity(row,{...page,url:page.url||url});if(check.verified&&domain(check.url)===domain(url)){accepted=check;row.officialText=leadingText(page.text,4500);row.fitLinks=relevantOfficialLinks(page.links,domain(url));row.deepPages=(Array.isArray(row.deepPages)?row.deepPages:[]).filter(p=>domain(p.url)===domain(url));break;}}
      catch(error){assert(options);readError=clean(error.message).slice(0,400);}
     }};
     if(row.website)await inspect([{url:row.website}]);
@@ -284,5 +294,5 @@ function placeSavedScan(items,snapshot,{limit=5,evictId=''}={}){
  const kept=next.filter(v=>v.id!==evictId);
  return kept.length<=limit?{ok:true,items:kept,evicted:evictId}:{ok:false,items:list,evicted:'',reason:'changed'};
 }
-return {TITLE_PARTS,readableHost,spellsDomain,brandMatchesDomain,normalizeRegister,registerMarket,registerIdentityRequired,oldestSavedScan,placeSavedScan,fitCandidate,fitEvidenceKey,deepTextMissing,reusableScanFit,storedDeepPages,relevantOfficialLinks,parseScanResponse:parseJson,scanCoverage,MAX_COMPANIES,MAX_SOURCE_CHARS,safeUrl,domain,companyWebsite,parseExtraction,assessIdentity,selectedRows,normalizeSnapshot,bounded,buildPrompt,createRunner};
+return {TITLE_PARTS,leadingText,readableHost,spellsDomain,brandMatchesDomain,normalizeRegister,registerMarket,registerIdentityRequired,oldestSavedScan,placeSavedScan,fitCandidate,fitEvidenceKey,deepTextMissing,reusableScanFit,storedDeepPages,relevantOfficialLinks,parseScanResponse:parseJson,scanCoverage,MAX_COMPANIES,MAX_SOURCE_CHARS,safeUrl,domain,companyWebsite,parseExtraction,assessIdentity,selectedRows,normalizeSnapshot,bounded,buildPrompt,createRunner};
 });

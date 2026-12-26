@@ -572,6 +572,14 @@
     });
     return [...people.values()];
   }
+  function nameMadeLocal(person={},local=''){
+    const bare=local.replace(/\d{1,3}$/,'');
+    return emailLocalPatterns(person).some(item=>item.local===local||item.local===bare)||staffCardLocals(person).includes(local)||staffCardHiddenInitial(person,local)||staffCardNamePrefixes(person,local)||Boolean(emailNameParts(person)&&local.split(/[._-]/).some(part=>part.length>2&&[emailNameParts(person).first,emailNameParts(person).last,emailNameParts(person).shortLast].includes(part)));
+  }
+  function companyNamedLocal(local='',host='',company=''){
+    const plain=value=>clean(value).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g,''),box=plain(local);
+    return Boolean(box)&&[host.split('.')[0],company,clean(company).replace(/\s+(?:a\/s|aps|as|ab|gmbh|ag|kg|oy|oyj|sia|uab|ltd|inc|llc|bv|b\.v\.|p\/s|i\/s)\.?$/i,'')].some(value=>plain(value)===box);
+  }
   function sourcedBuyerEmails(person={},domain='',rows=[],company=''){
     const name=clean(person.publicName||person.name),host=companyIdentityDomain(domain),findings=[];
     if(!emailNameParts(person)||!host)return findings;
@@ -589,6 +597,9 @@
         const near=text.slice(Math.max(0,match.index-160),match.index+email.length+100);
         // A card may hold a paragraph between the name and the address; the card itself ties them, not the distance.
         if(!named.test(near)&&staffCard!==email||/e-?mail formats?|e-?mail patterns?|guessed|predicted|generated email/i.test(near))continue;
+        // An address not made of this person's name is taken from the company's own site only, and never when it is made of
+        // the company's name: a tender notice prints "Contact: <person>, E-mail: <company>@…", the firm's general mailbox.
+        if(!gmail&&!nameMadeLocal(person,email.split('@')[0])&&(companyIdentityDomain(url.href)!==host||companyNamedLocal(email.split('@')[0],host,company)))continue;
         // Generic first-name aliases and unrelated addresses in multi-person directories are ambiguous.
         if(!gmail&&!emailLocalPatterns(person).filter(item=>!['first','last'].includes(item.format)).some(item=>item.local===email.split('@')[0]||item.local===email.split('@')[0].replace(/\d{1,3}$/,''))){
           // The second form is a linked address right after the name on one line: "| Projektansvarlig: | Dan Holm [dkm@…](mailto:dkm@…) |".
@@ -983,7 +994,9 @@
         const rechecked=results.some(row=>normalizeUrl(row.url||row.metadata?.sourceURL)===person.publicPhoneUrl&&Boolean(row.markdown||row.content)&&row.sourceRead===true);
         return rechecked?{...person,publicPhone:'',publicPhoneUrl:'',publicPhoneEvidence:null,publicPhoneSourceCheck:{version:2,status:'not_attributed',url:person.publicPhoneUrl,checkedAt:new Date().toISOString()}}:person;
       }
-      const match=matches.find(item=>item.email||item.phone)||matches[0];
+      const match=matches.find(item=>item.email&&item.sourceKind==='official')||matches.find(item=>item.email||item.phone)||matches[0];
+      // The address the company prints on the person's own card is not replaced by one from another website.
+      if(match.email&&match.sourceKind!=='official'&&acceptedOfficialBuyerEmail({domain,company:companyName},person))match.email='';
       const identityMatch=matches.find(item=>item.roleSupported)||(!person.publicNameUrl?match:null);
       const phoneMatch=matches.find(item=>item.phone),ownCard=phoneMatch?null:withOwnCardPhone(person,results,domain),previousPhoneRechecked=!ownCard&&results.some(row=>normalizeUrl(row.url||row.metadata?.sourceURL)===person.publicPhoneUrl&&Boolean(row.markdown||row.content)&&row.sourceRead===true);
       const previous=clean(person.publicName);
@@ -1149,6 +1162,12 @@
   function domainCountryRule(domain){
     const normalized=clean(domain).toLowerCase();
     return MARKET_RULES.find(rule=>rule.suffixes.some(suffix=>normalized.endsWith(suffix)))||null;
+  }
+  // The country of a scanned website: its own country domain, or the national register that holds the company. A
+  // generic domain without a register entry stays without a country; the seller's target market is never assumed.
+  function websiteMarket(website,register){
+    const rule=domainCountryRule(canonicalDomain(website))||(register?.status==='found'?MARKET_RULES.find(item=>item.code===clean(register.country||register.registry).slice(0,2).toLowerCase()):null);
+    return rule?rule.searchNames[0]:'';
   }
   function marketSiteFilter(market){
     const rule=marketRule(market);
@@ -3386,6 +3405,7 @@
       ||isLocalCompanyLeader(text));
   }
   function retainBuyerIdentities(pool=[],profile={},candidate={}){
+    pool=currentStaffTitles(pool,candidate);
     const ranked=rankedBuyerShortlist(pool,profile,candidate).people,ids=new Set(ranked.map(buyerIdentity));
     const known=pool.filter(person=>hasFullBuyerName(person.publicName||person.name)&&person.identityStatus!=='pending'&&person.nameVerification!=='pending'&&!isNonPersonBuyerHeading(person.publicName||person.name)&&!malformedBuyerRole(person.title)&&!publicationRole(person.title)&&!isOfficeContactRole(person.title)&&(!candidate.company||!person.organization||targetEmployerMatches(person.organization,candidate)));
     // Past the role-matched people the order was arrival order, so a provider's floor staff ("klejnsmed",
@@ -4784,8 +4804,52 @@
     const rank=person=>person.kept?0:namesPurchasing(person)?1:managementTitle(person.title)?2:3;
     return people.map((person,index)=>({person,index,rank:rank(person)})).sort((a,b)=>a.rank-b.rank||a.index-b.index).slice(0,60).sort((a,b)=>a.index-b.index).map(row=>row.person);
   }
+  // Two of a company's own pages can disagree about one person. A shipyard's contact page with 37 people calls the former
+  // chief executive "Shipbuilder", while a forgotten page with three names and telephone lists of 2015 still say "CEO";
+  // whichever was read last decided, and the customer saw the wrong chief executive in place 2 (live, 26 Dec 2026).
+  // The page that lists the most people is the company's staff page, and it decides. A document whose address carries a
+  // year three or more years back never does.
+  function outdatedDocument(url){
+    const year=Number(String(url||'').match(/\/(20\d\d)\/(?:[^?#]*\/)?[^/?#]*\.(?:pdf|docx?|pptx?|xlsx?)(?:[?#]|$)/i)?.[1]);
+    return Boolean(year)&&year<=new Date().getFullYear()-3;
+  }
+  function staffPageSizes(people=[]){
+    const names=new Map();
+    for(const person of people){
+      if(person?.companyContactSource!=='official_staff'||!person.publicNameUrl||outdatedDocument(person.publicNameUrl))continue;
+      if(!names.has(person.publicNameUrl))names.set(person.publicNameUrl,new Set());
+      names.get(person.publicNameUrl).add(clean(person.publicName||person.name).toLowerCase());
+    }
+    return new Map([...names].map(([url,set])=>[url,set.size]));
+  }
+  // The staff page stands over a page that lists less than half as many people; two pages of similar size stay as they were.
+  function staffPageStands(sizes,url,other){const own=sizes.get(url)||0;return url!==other&&own>=5&&own>=2*(sizes.get(other)||0);}
+  // "Prokurist, Gebietsverkaufsleiter" on one page and "Gebietsverkaufsleiter" on another do not contradict each other: only
+  // two titles without a common word are a conflict that the staff page has to decide.
+  const titlesConflict=(one,two)=>{const words=value=>new Set(clean(value).toLowerCase().match(/[\p{L}]{3,}/gu)||[]),a=words(one),b=words(two);return a.size>0&&b.size>0&&![...a].some(word=>b.has(word));};
+  const nameSpelling=value=>withoutDegrees(clean(value)).toLowerCase().replace(/\./g,'').replace(/[øæåäöü]/g,char=>({ø:'o',æ:'ae',å:'a',ä:'a',ö:'o',ü:'u'}[char])).normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
+  // The buyers follow the staff page too: a register's "Direktør" or an old document's "CEO" does not replace the title the
+  // company prints there today, and a person known only from an outdated document of a company that lists its staff may have
+  // left long ago. What the customer kept or chose is never touched.
+  function currentStaffTitles(pool=[],candidate={}){
+    const contacts=[...(candidate.buyerDiscovery?.officialContactInventory?.contacts||[]),...(candidate.buyerDiscovery?.companyContacts||[])],sizes=staffPageSizes(contacts);
+    const [url,size]=[...sizes].sort((a,b)=>b[1]-a[1]||String(a[0]).localeCompare(String(b[0])))[0]||[];
+    if(!(size>=5))return pool;
+    const cards=new Map();for(const card of contacts)if(card.companyContactSource==='official_staff'&&card.publicNameUrl===url&&clean(card.title))cards.set(nameSpelling(card.publicName||card.name),card);
+    return pool.flatMap(person=>{
+      if(person.kept===true||person.flowSelected===true||person.identityStatus==='pending')return [person];
+      const card=cards.get(nameSpelling(person.publicName||person.name));
+      if(!card)return size>=10&&outdatedDocument(person.publicNameUrl)&&companyIdentityDomain(person.publicNameUrl)===companyIdentityDomain(candidate.domain)?[]:[person];
+      if(person.organization&&card.organization&&!companyNameMatches(person.organization,card.organization))return [person];
+      if(!titlesConflict(person.title,card.title))return [person];
+      const next={...person,title:card.title,publicName:card.publicName||card.name,publicNameUrl:card.publicNameUrl,companyContactSource:'official_staff'};
+      // The review and the match belong to the title they were made for.
+      delete next.matchedBuyerRole;delete next.buyerQualification;if(/registry publishes this role/i.test(person.roleReview?.reason||''))delete next.roleReview;
+      return [next];
+    });
+  }
   function mergeCompanyContacts(previous=[],incoming=[],candidate={}){
-    const contacts=new Map();
+    const contacts=new Map(),sizes=staffPageSizes([...previous,...incoming]);
     for(const person of [...previous,...incoming]){
       if(malformedBuyerRole(person.title)||isNonPersonBuyerHeading(person.publicName||person.name)||isOfficeContactRole(person.title))continue;
       if(!hasFullBuyerName(person.publicName||person.name)||!companyNameMatches(person.organization,candidate.company))continue;
@@ -4794,8 +4858,9 @@
       if(profile&&existingProfile&&profile!==existingProfile)key+='|'+profile;
       const old=contacts.get(key)||{};
       if(!validCompanyContactSource(person)&&!validCompanyContactSource(old))continue;
-      const next={...old,...person,id:old.id||person.id,companyContactSource:validCompanyContactSource(person)||validCompanyContactSource(old)};
-      for(const field of ['publicEmail','publicEmailUrl','publicPhone','publicPhoneUrl','publicNameUrl','publicLinkedinUrl','corporateRoleEvidence'])if(!next[field]&&old[field])next[field]=old[field];
+      const stands=old.companyContactSource==='official_staff'&&clean(old.title)&&staffPageStands(sizes,old.publicNameUrl,person.publicNameUrl)&&titlesConflict(old.title,person.title);
+      const next=stands?{...person,...old}:{...old,...person,id:old.id||person.id,companyContactSource:validCompanyContactSource(person)||validCompanyContactSource(old)};
+      for(const field of ['publicEmail','publicEmailUrl','publicPhone','publicPhoneUrl','publicNameUrl','publicLinkedinUrl','corporateRoleEvidence'])if(!next[field]&&(old[field]||person[field]))next[field]=old[field]||person[field];
       next.companyChannels=[...new Map([...(old.companyChannels||[]),...(person.companyChannels||[])].map(row=>[row.value+'|'+row.url,row])).values()];
       contacts.set(key,next);
     }
@@ -5151,7 +5216,7 @@
   }
   function officialCompanyContactInventory(rows=[],candidate={}){
     rows=rows.map(withoutCustomerVoices);
-    const domain=companyIdentityDomain(candidate.domain),contacts=new Map(),channels=new Map(),routes=new Map(),sourcePages=[],sourceEvidence=[],lastReadings=[];
+    const domain=companyIdentityDomain(candidate.domain),contacts=new Map(),channels=new Map(),routes=new Map(),sourcePages=[],sourceEvidence=[],lastReadings=[],printed=[];
     const shared=/^(?:ir|media|sustainability|info|sales|support|contact|office|hello|team|press|procurement|purchasing|reception|enquiries|inquiries|accounts|accounting|invoice|invoices|web)(?:[._+-]|$)/i;
     const emailValid=value=>/^[a-z0-9]+(?:[._+-][a-z0-9]+)*@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value)&&value.length<=254&&!/@(?:gmail|googlemail|outlook|hotmail|yahoo)\./i.test(value);
     // A middle name may be one capital letter without a full stop ("Henrik R Jensen", read on 1 Dec 2026).
@@ -5439,7 +5504,7 @@
         const key=card.name.toLowerCase(),prior=contacts.get(key),merged=prior?.title&&languageRank(url)<languageRank(prior.publicNameUrl)?{...person,...prior}:{...(prior||{}),...person};
         for(const field of ['publicPhone','publicPhoneUrl','publicLinkedinUrl'])if(!merged[field]&&prior?.[field])merged[field]=prior[field];
         merged.companyChannels=[...new Map([...(prior?.companyChannels||[]),...companyChannels].map(channel=>[channel.value+'|'+channel.url,channel])).values()];
-        contacts.set(key,merged);
+        contacts.set(key,merged);printed.push(person);
       }
       // Cards the layouts above did not read, proven by their own address.
       if(provenance.kind==='official')for(const found of staffCardPeople({...row,url},candidate.domain)){
@@ -5498,6 +5563,30 @@
     for(const {body,url,deceased} of lastReadings)for(const found of plainStaffLists(body,url,nameValid,roleValid)){
       const key=found.name.toLowerCase();if(deceased.has(key)||[...contacts.keys()].some(known=>samePerson(known,key)))continue;
       contacts.set(key,{id:'public-'+slug(url+'|'+key),name:found.name,publicName:found.name,title:found.title,roleSourceQuote:found.quote.slice(0,300),organization:candidate.company,publicNameUrl:url,identitySource:'public',identityStatus:'confirmed',nameVerification:'confirmed',companyContactSource:'official_staff'});
+    }
+    // On a page of at least five read cards a bold name with one short line and then its own contact line is a card as well,
+    // also when no word list knows the title ("**Name** / Shipbuilder / Mobile … / address"). Skipping it left the word of an
+    // older page about that person standing.
+    const sizesRead=staffPageSizes(printed),contactBelow=/^(?:\+?\d[\d ().-]{6,}|[\w.+-]+@[\w-]+\.\w|(?:tlf|tel|telefon|phone|mob|mobil|mobile|direkte|direct)\b[.:]?\s*\+?\d)/i;
+    for(const {body,url,deceased} of lastReadings)if(sizesRead.get(url)>=5){
+      const lines=body.split('\n').map(line=>line.trim()).filter(line=>line&&!/^!\[[^\]]*\]\([^)]*\)$/.test(line));
+      lines.forEach((line,at)=>{
+        const name=line.match(/^\*\*([^*]+)\*\*$/)?.[1]?.trim()||'',title=lines[at+1]||'',below=String(lines[at+2]||'').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1');
+        if(!nameValid(name)||deceased.has(name.toLowerCase())||!/^\p{Lu}[\p{L} &/,.-]{2,59}$/u.test(title)||nameValid(title)||malformedBuyerRole(title)||!contactBelow.test(below))return;
+        if(printed.some(card=>card.publicNameUrl===url&&card.name.toLowerCase()===name.toLowerCase()))return;
+        printed.push({id:'public-'+slug(url+'|'+name.toLowerCase()),name,publicName:name,title,organization:candidate.company,companyContactSource:'official_staff',publicNameUrl:url,publicPhone:'',publicPhoneUrl:'',publicLinkedinUrl:'',companyChannels:[]});
+      });
+    }
+    // Every page was read before this point, so the order of reading does not decide which page stands.
+    const pageSizes=staffPageSizes(printed);
+    for(const card of printed){
+      const key=card.name.toLowerCase(),shown=contacts.get(key);
+      if(!shown)contacts.set(key,card);
+      else if(shown.publicNameUrl!==card.publicNameUrl&&staffPageStands(pageSizes,card.publicNameUrl,shown.publicNameUrl)&&titlesConflict(card.title,shown.title)){
+        const next={...shown,...card,companyChannels:shown.companyChannels||[]};
+        for(const field of ['publicPhone','publicPhoneUrl','publicLinkedinUrl'])if(!next[field]&&shown[field])next[field]=shown[field];
+        contacts.set(key,next);
+      }
     }
     const unique=new Map();for(const channel of channels.values())if(!unique.has(channel.value))unique.set(channel.value,channel);
     // People are listed in the order the pages print them, whichever reading found them.
@@ -6345,14 +6434,18 @@
       const offers=splitList(profile.priorityOffers);
       const namedOffer=value=>typeof value==='string'&&clean(value)?offers.find(o=>clean(o).toLowerCase()===clean(value).toLowerCase()):undefined;
       const offer=Object.hasOwn(row,'offerId')?buyerFitChoice(row.offerId,'offer',offers)??namedOffer(row.offerId):namedOffer(row.purchase);
-      if(!offer)return issue('The assessment did not select a confirmed offer.');
+      // A company that buys nothing the seller offers has no offer and no buyer category to name.
+      // Its researched low score stands; only a stated non-buyer may leave these two out.
+      const statedNonBuyer=['competitor','supplier','reseller','unrelated'].includes(relationshipLabel);
+      if(!offer&&!statedNonBuyer)return issue('The assessment did not select a confirmed offer.');
       const sources=buyerFitSources(candidate);
       const quotes=(Array.isArray(row.evidence)?row.evidence:[]).map(q=>q?.sourceId!==undefined?((source)=>({url:source?.url,quote:q.quoteId!==undefined?buyerFitChoice(q.quoteId,'quote',buyerFitQuoteOptions(source))?.quote:q.quote}))(buyerFitChoice(q.sourceId,'source',sources)):q).filter(q=>q&&sources.some(e=>e.url===q.url&&clean(q.quote).length>=12&&clean(q.quote).length<=360&&!EvidencePolicy.isDisclaimer(q.quote)&&e.text.toLowerCase().includes(clean(q.quote).toLowerCase()))).slice(0,4).map(q=>({url:q.url,quote:clean(q.quote)}));
       if(!quotes.length||!quotes.every(q=>!EvidencePolicy.isResearchBoilerplate(q.quote)&&sources.some(e=>e.url===q.url&&e.text.toLowerCase().includes(q.quote.toLowerCase()))))return issue('The assessment did not cite an exact official first-party quote containing operating evidence.');
-      if(typeof row.reason!=='string'||!clean(row.reason)||typeof row.buyerRole!=='string'||!clean(row.buyerRole))return issue('Purchasing reasoning or buyer category was missing.');
+      const role=typeof row.buyerRole==='string'&&clean(row.buyerRole)||(statedNonBuyer?'Not a buyer':'');
+      if(typeof row.reason!=='string'||!clean(row.reason)||!role)return issue('Purchasing reasoning or buyer category was missing.');
       // Legacy answers sometimes put the classification in buyerRole. A role
       // such as supplier quality engineer is not a classification of the firm.
-      const role=clean(row.buyerRole),category=buyerFitRelationship(role);
+      const category=buyerFitRelationship(role);
       const negative=category==='unrelated'||category==='competitor'||/\b(?:resellers?|material suppliers?)\b/i.test(role)
         ||/^(?:(?:direct|indirect|potential|local|industrial|equipment|material) )?(?:suppliers?|vendors?|distributors?|resellers?)\b(?:\s+(?:of|for|to)\b.*|[.!])?$/i.test(role);
       // A distributor can purchase an offer for resale. Treat the channel as a
@@ -6360,7 +6453,9 @@
       if(relationshipLabel==='buyer'&&(['unverified','unrelated','competitor'].includes(category)||nonBuyerLabel(role.toLowerCase())))return issue('The buyer category contradicts the stated relationship.');
       const relationship=relationshipLabel||(category==='unverified'?'unverified':negative?'unrelated':'buyer');
       if(relationship==='unverified')return issue('Insufficient operating evidence to establish a purchasing application.','insufficient_evidence');
-      return {...candidate,buyerFit:{version:2,fit:Math.round(numericFit),...(clean(row.openQuestion)?{openQuestion:clean(row.openQuestion).slice(0,320)}:{}),relationship,purchase:offer,reason:clean(row.reason).slice(0,700),buyerRole:clean(row.buyerRole).slice(0,120),relevantSignalUrls:(Array.isArray(row.relevantSignalUrls)?row.relevantSignalUrls:[]).filter(url=>(candidate.matchedSignals||[]).some(s=>(s.evidence||[]).some(e=>e.url===url))).slice(0,12),needStatus:typeof row.needStatus==='string'&&clean(row.needStatus).toLowerCase()==='evidenced'?'evidenced':'inferred',evidence:quotes,...(profile.fitAnswers||profile.usStates?.length?{projectKey:fitProjectKey(profile)}:{}),context:buyerFitContext(profile)}};
+      // The reader knows the offer by its name; "offer-0" is only the prompt's own number for it.
+      const named=value=>clean(value).replace(/\boffer-(\d+)\b/gi,(id,index)=>offers[Number(index)]?'"'+clean(offers[Number(index)])+'"':'the offer');
+      return {...candidate,buyerFit:{version:2,fit:Math.round(numericFit),...(clean(row.openQuestion)?{openQuestion:named(row.openQuestion).slice(0,320)}:{}),relationship,purchase:offer||'',reason:named(row.reason).slice(0,700),buyerRole:role.slice(0,120),relevantSignalUrls:(Array.isArray(row.relevantSignalUrls)?row.relevantSignalUrls:[]).filter(url=>(candidate.matchedSignals||[]).some(s=>(s.evidence||[]).some(e=>e.url===url))).slice(0,12),needStatus:typeof row.needStatus==='string'&&clean(row.needStatus).toLowerCase()==='evidenced'?'evidenced':'inferred',evidence:quotes,...(profile.fitAnswers||profile.usStates?.length?{projectKey:fitProjectKey(profile)}:{}),context:buyerFitContext(profile)}};
     });
   }
   async function researchBuyerFit(candidates=[],profile={},generate,{signal,onProgress,onFailure,concurrency=2,batchSize=4,retryAttempts=1}={}){
@@ -6569,6 +6664,6 @@
     const q=assessCompanyQualification(candidate,profile,marketState,settings,now);
     return {...q,eligible:q.automaticEligible,gaps:q.automaticGaps};
   }
-  return {normalizeUrl,staffMailDomain,staffDomainListing,titleNameAddressLines,headedContactLines,staffCardNamePrefixes,vacancyPages,vacancyContacts,missingBuyerQuery,companyNameMatches,sameGermanEmployer,namesPurchasing,localStaffPath,localContactPath,localAboutPath,managementTitle,scoutCommitteeRows,scoutCommitteeName,scoutProfileUrl,scoutProfileRows,purchasingReviewRows,directoryReviewStaff,scoutCommittee,directoryHeadings,registerEntryUrl,safeCompanyListHandoff,companyNameVariants,probableSurnameQuery,probableBuyerSurname,documentContactLine,normalizeOfficialStaffRoster,withoutInlineData,fitProjectKey,fitEvidenceKey,projectFactRules,projectFactChecks,preferenceMatches,localBusinessQuery,localBusinessHosts,businessRecordHost,compactBusinessRecord,publicationRole,companyVerificationEvidence,sourcedBuyerIdentity,readableOfficialCompanyPage,listedBuyerEmailSource,buyerResearchRoles,normalizeCompanyResearchAudit,companyResearchAuditSummary,companyEvidencePlan,restoreBuyerResearchReceipts,mandatoryBuyerResearchPriorities,buyerSourceReadLocation,reconcileBuyerEvidence,safeBuyerPaidResearch,mergeOfficialContactInventory,mergeRetainedBuyerResearch,confirmedBuyerContactData,confirmedBuyerShortlist,retainBuyerIdentities,canReassessSavedBuyerRoles,acceptedOfficialBuyerEmail,effectiveBuyerRoles,safeBuyerReviewEvidence,buyerResearchCheckPassed,officialContactResearchQueries,officialContactCoveragePassed,buyerResearchDiagnostic,buyerResearchIdentityKey,buyerResearchQueryPlan,buyerRecheckPlan,buyerPhoneContact,confirmedBuyerPhone,safePhoneEnrichment,phoneLookupState,BUYER_AGENT_VERSION,buyerAgentContext,buyerAgentQueries,assessBuyerAgent,safeBuyerAgent,safeContactData,OFFICIAL_CONTACT_RESEARCH_POLICY,officialCompanyContactInventory,safeOfficialContactInventory,runOfficialContactResearch,BUYER_QUALITY_VERSION,buyerResearchCoveragePassed,buyerReviewSignature,safeBuyerAiReview,buyerQualityAssessment,BUYER_CONTACT_RESEARCH_POLICY,createBuyerResearchAccountability,recordBuyerResearchTool,safeBuyerResearchAccountability,buyerDeepContactQueries,buyerDirectEmailQueries,ownPageAnswers,gmailResearchMatches,runMandatoryBuyerResearch,isSelectedCompanyContact,discoverCompanyContacts,mergeCompanyContacts,registeredCompanyContacts,searchPlanningVersion:2,searchLocation:market=>marketRule(market)?.searchNames?.[0]||clean(market),prioritizeCompanyMentions,normalizeSearchFeedback,recordSearchFeedback,searchFeedbackForProfile,searchContextKey,buyerSupervisorEvidence,buyerReviewEvidence,buyerEvidenceExcerpt,matchBuyerRoleEvidence,effectiveTargetingProfile,matchBuyerDecisionEvidence,buyerDecisionEvidence,isExecutiveBuyer,buyerSelectionRoles,linkedInVerification,buyerDisplayTitle,confirmedLinkedInBuyer,buyerResearchCandidates,topFourResearchCandidates,companyQualificationPresentation,matchBuyerScopeEvidence,rankedEmailGuesses,sourcedBuyerEmails,validResearchEmail,buyerResearchAssessment,buyerMarketEvidenceStatus,qualifyBuyer,retainedBuyerQualification,buyerCoveragePlan,buyerFunction,buyerFitContext,buyerFitPrompt,parseBuyerFit,researchBuyerFit,verifiedBuyerFit,rankCompanyResults,rankQualifiedCompanies,qualificationRules,verifiedReferenceMatch,assessAutomaticQualification,assessAutomaticCompanyQualification,assessCompanyQualification,companyListReview,companyIdentityDomain,evidenceDate,commercialFit,currentSignals,domainMatchesCompany,matchedSignalsForEvidence,dedupeCompanyEvidence,evaluateExclusions,companyFitSummary,companyOperatingEvidence,CRM_STAGES,DEFAULT_DISCOVERY_STATE,DISCOVERY_QUALITY_VERSION,discoveryLimits,estimateDiscoveryCalls,discoveryCallBudget,DISCOVERY_COST_MODEL,companyMentionKey,buyerRolesForTarget,buyerRoleSelectionContext,buildDiscoveryQueries,buildDiscoveryFollowUpQueries,extractCompanyMentions,extractPublicContacts,matchPublicBuyerDetails,matchPublicLinkedInProfiles,parseCompanyExtraction,describeCompanyExtractionOutcome,buildCompanyResolutionQueries,buildCandidateVerificationQueries,buildCandidateNarrative,normalizeCompanySearchResults,attachSourceEvidenceToResolvedCompanies,mergeCompanyCandidates,buildPotentialCompanyCandidates,buildApolloPeopleSearchPayload,normalizeApolloPeople,hasFullBuyerName,selectDecisionMakers,discoverPublicBuyers,tracePublicBuyers,traceIdentityBuyers,opportunityBuyerRoles,localBuyerRoleAliases,buyerOpportunityTerms,buyerResearchPlan,buyerIdentity,resolvePendingBuyerIdentities,mergeBuyerPool,recommendedBuyers,rankedBuyerShortlist,upsertPipelineItem,normalizeDiscoveryState,retainLastSuccessfulDiscoveryCandidates,recoverInterruptedDiscoveryState,discoveryOutcomeStatus,zeroResultGuidance,canonicalDomain,normalizeLinkedInUrl,normalizeProfessionalLinkedInUrl,hasContactEmploymentSubject,isIndependentContactPerson,isBlockedDomain,isLowQualityDiscoveryEvidence,hasActiveSignals,isActionableCandidate,isPotentialBuyerSearchAllowed};
+  return {normalizeUrl,currentStaffTitles,staffMailDomain,staffDomainListing,titleNameAddressLines,headedContactLines,staffCardNamePrefixes,vacancyPages,vacancyContacts,missingBuyerQuery,companyNameMatches,sameGermanEmployer,namesPurchasing,localStaffPath,localContactPath,localAboutPath,managementTitle,scoutCommitteeRows,scoutCommitteeName,scoutProfileUrl,scoutProfileRows,purchasingReviewRows,directoryReviewStaff,scoutCommittee,directoryHeadings,registerEntryUrl,safeCompanyListHandoff,companyNameVariants,probableSurnameQuery,probableBuyerSurname,documentContactLine,normalizeOfficialStaffRoster,withoutInlineData,fitProjectKey,fitEvidenceKey,projectFactRules,projectFactChecks,preferenceMatches,localBusinessQuery,localBusinessHosts,businessRecordHost,compactBusinessRecord,publicationRole,companyVerificationEvidence,sourcedBuyerIdentity,readableOfficialCompanyPage,listedBuyerEmailSource,buyerResearchRoles,normalizeCompanyResearchAudit,companyResearchAuditSummary,companyEvidencePlan,restoreBuyerResearchReceipts,mandatoryBuyerResearchPriorities,buyerSourceReadLocation,reconcileBuyerEvidence,safeBuyerPaidResearch,mergeOfficialContactInventory,mergeRetainedBuyerResearch,confirmedBuyerContactData,confirmedBuyerShortlist,retainBuyerIdentities,canReassessSavedBuyerRoles,acceptedOfficialBuyerEmail,effectiveBuyerRoles,safeBuyerReviewEvidence,buyerResearchCheckPassed,officialContactResearchQueries,officialContactCoveragePassed,buyerResearchDiagnostic,buyerResearchIdentityKey,buyerResearchQueryPlan,buyerRecheckPlan,buyerPhoneContact,confirmedBuyerPhone,safePhoneEnrichment,phoneLookupState,BUYER_AGENT_VERSION,buyerAgentContext,buyerAgentQueries,assessBuyerAgent,safeBuyerAgent,safeContactData,OFFICIAL_CONTACT_RESEARCH_POLICY,officialCompanyContactInventory,safeOfficialContactInventory,runOfficialContactResearch,BUYER_QUALITY_VERSION,buyerResearchCoveragePassed,buyerReviewSignature,safeBuyerAiReview,buyerQualityAssessment,BUYER_CONTACT_RESEARCH_POLICY,createBuyerResearchAccountability,recordBuyerResearchTool,safeBuyerResearchAccountability,buyerDeepContactQueries,buyerDirectEmailQueries,ownPageAnswers,gmailResearchMatches,runMandatoryBuyerResearch,isSelectedCompanyContact,discoverCompanyContacts,mergeCompanyContacts,registeredCompanyContacts,searchPlanningVersion:2,searchLocation:market=>marketRule(market)?.searchNames?.[0]||clean(market),prioritizeCompanyMentions,normalizeSearchFeedback,recordSearchFeedback,searchFeedbackForProfile,searchContextKey,buyerSupervisorEvidence,buyerReviewEvidence,buyerEvidenceExcerpt,matchBuyerRoleEvidence,effectiveTargetingProfile,matchBuyerDecisionEvidence,buyerDecisionEvidence,isExecutiveBuyer,buyerSelectionRoles,linkedInVerification,buyerDisplayTitle,confirmedLinkedInBuyer,buyerResearchCandidates,topFourResearchCandidates,companyQualificationPresentation,matchBuyerScopeEvidence,rankedEmailGuesses,sourcedBuyerEmails,validResearchEmail,buyerResearchAssessment,buyerMarketEvidenceStatus,qualifyBuyer,retainedBuyerQualification,buyerCoveragePlan,buyerFunction,buyerFitContext,buyerFitPrompt,parseBuyerFit,researchBuyerFit,verifiedBuyerFit,rankCompanyResults,rankQualifiedCompanies,qualificationRules,verifiedReferenceMatch,assessAutomaticQualification,assessAutomaticCompanyQualification,assessCompanyQualification,companyListReview,companyIdentityDomain,evidenceDate,commercialFit,currentSignals,domainMatchesCompany,matchedSignalsForEvidence,dedupeCompanyEvidence,evaluateExclusions,companyFitSummary,companyOperatingEvidence,CRM_STAGES,DEFAULT_DISCOVERY_STATE,DISCOVERY_QUALITY_VERSION,discoveryLimits,estimateDiscoveryCalls,discoveryCallBudget,DISCOVERY_COST_MODEL,companyMentionKey,buyerRolesForTarget,buyerRoleSelectionContext,buildDiscoveryQueries,buildDiscoveryFollowUpQueries,extractCompanyMentions,extractPublicContacts,matchPublicBuyerDetails,matchPublicLinkedInProfiles,parseCompanyExtraction,describeCompanyExtractionOutcome,buildCompanyResolutionQueries,buildCandidateVerificationQueries,buildCandidateNarrative,normalizeCompanySearchResults,attachSourceEvidenceToResolvedCompanies,mergeCompanyCandidates,buildPotentialCompanyCandidates,buildApolloPeopleSearchPayload,normalizeApolloPeople,hasFullBuyerName,selectDecisionMakers,discoverPublicBuyers,tracePublicBuyers,traceIdentityBuyers,opportunityBuyerRoles,localBuyerRoleAliases,buyerOpportunityTerms,buyerResearchPlan,buyerIdentity,resolvePendingBuyerIdentities,mergeBuyerPool,recommendedBuyers,rankedBuyerShortlist,upsertPipelineItem,normalizeDiscoveryState,retainLastSuccessfulDiscoveryCandidates,recoverInterruptedDiscoveryState,discoveryOutcomeStatus,zeroResultGuidance,canonicalDomain,websiteMarket,normalizeLinkedInUrl,normalizeProfessionalLinkedInUrl,hasContactEmploymentSubject,isIndependentContactPerson,isBlockedDomain,isLowQualityDiscoveryEvidence,hasActiveSignals,isActionableCandidate,isPotentialBuyerSearchAllowed};
 });
 

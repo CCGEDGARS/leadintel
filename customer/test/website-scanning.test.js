@@ -82,3 +82,20 @@ test('a saved legal name can match an exact trading name in the title and body',
  assert.equal(S.assessIdentity({name:'Nordisk Staal A/S'},page).verified,true);
  assert.equal(S.assessIdentity({name:'Nordisk Staal Coating ApS'},page).verified,false);
 });
+test('the CVR number a company prints in its footer stays with the text the register lookup reads',()=>{
+ const text='Nordbo Smedje bygger trapper.\n'+'Vi svejser i stål og aluminium. '.repeat(260)+'\nNordbo Smedje ApS\nCVR nr.: 11 22 33 44\nTlf. 11 11 11 11';
+ const saved=S.leadingText(text,4500),sent=S.leadingText(saved,3000);
+ assert.ok(saved.length<=4500&&sent.length<=3000);
+ assert.match(sent,/^Nordbo Smedje bygger trapper\./);assert.match(sent,/CVR nr\.: 11 22 33 44$/);
+ assert.equal(S.leadingText('CVR 11223344 '+'a'.repeat(50),4500),'CVR 11223344 '+'a'.repeat(50));
+ assert.equal(S.leadingText('b'.repeat(5000),4500),'b'.repeat(4500));
+});
+
+test('a scanned website carries its country into the buyer search, and a generic domain only with a register entry',()=>{
+ require('../discovery-engine.js');const D=globalThis.LeadIntelDiscovery;
+ assert.equal(D.websiteMarket('https://www.nordbo-smedje.dk/kontakt'),'Denmark');
+ assert.equal(D.websiteMarket('https://hallenbau-nordbo.de/'),'Germany');
+ assert.equal(D.websiteMarket('https://nordbo-smedje.com/'),'');
+ assert.equal(D.websiteMarket('https://nordbo-smedje.com/',S.normalizeRegister({status:'found',registry:'DK-CVR',id:'11223344'})),'Denmark');
+ assert.equal(D.websiteMarket('https://nordbo-smedje.com/',S.normalizeRegister({status:'not_found',registry:'DK-CVR'})),'');
+});

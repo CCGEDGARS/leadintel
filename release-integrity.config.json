@@ -9156,8 +9156,8 @@
       "url": "/customer/account-cache.js",
       "status": 200,
       "contains": [
-        "const foreground=deferMaintenance===true&&pointerKey===WORKSPACE_SNAPSHOT_KEY;",
-        "scheduleRecoveryMaintenance(encoded,eligibleBaseline);",
+        "const foreground=deferMaintenance===true;",
+        "scheduleRecoveryMaintenance(encoded,eligibleBaseline,pointerKey);",
         "deferDiagnostics:foreground"
       ]
     },

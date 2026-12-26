@@ -2,21 +2,13 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
-## 26 Dec 2026: the AI staff test marked 48 companies and asked none
+## 2026-12-26 · Opening waited 25 to 30 seconds for old workspace copies in the browser
 
-- **Seen:** after two hourly runs every row said `asked`, no AI call was on record and nothing had been spent.
-- **Cause:** the step went on only when the update reported exactly one changed row. `company_staff_pages` has a storage trigger that changes a second row, and the live database counts both. The local test database counts one, so every test was green.
-- **Fix:** the update returns the row it marked (`RETURNING`), and the test database now counts the trigger's change too. Results are kept under a new key, so the 48 companies are asked for the first time.
-- **Rule:** on a table with a trigger, never compare a change count with exactly 1; ask for the row itself or test "none".
+The browser keeps a copy of the workspace per save (IndexedDB) and deletes the previous one once nothing refers to it. That check walked every value of every copy and stopped at 250,000 values. Since 24 December the workspace is larger, so every copy counted as "not fully checked", nothing could be deleted, and each save left about 4 MB behind: 91 copies, 373 MB. Above 256 MB the inventory could no longer be finished at all, and each save at opening read and hashed the store several times inside the lock that opening needs.
 
-## 2026-12-26 · Staff pages written by script were never opened by our own browser in two places
+Now: (1) a text that contains neither a snapshot key nor a packed form is cleared at once, at any size, and packed forms are still decoded and walked; (2) what each copy refers to is stored beside the copies, so they are not read again; (3) a save never waits for old copies: only a full browser starts a clean-up before the save; (4) the clean-up runs in the background in slices of at most 32 MB with the lock free in between; (5) a synced copy that was left behind goes under the rule used at publication: same workspace, not newer than the current one, nothing refers to it, not pending. Drafts, conflict copies, newer copies and other workspaces stay.
 
-Outside review, finding 14, reproduced. On 225 saved Danish and German sites 81 have a page only a script-running reader gave; without that reader 4 sites lose 15 people, 2 of them lose everybody.
-
-- Scout's own-site pass of a buyer search took a readable page without its people as read, and the ordinary pass after it reused that page. It now gets the same second look as an ordinary search, by our own browser only and only on the company's own site.
-- The hourly staff page run read a workspace without Firecrawl credits with the plain reader only. It now opens the page once more in our own browser.
-
-Rule: a second look for thin pages belongs to every route that reads a company's pages; a route that leaves it out needs a written reason.
+Measured in Chrome with 91 copies of 4.3 MB: the save that holds up opening 10.5 s before, 1.2 to 1.7 s after; the copies are gone after about 3 minutes. Rule: a safety limit that ends in "keep everything" needs an alarm, because the workspace grows past it silently.
 
 ## 2026-12-26 · A full browser lost edits while the bar said saved
 
@@ -219,6 +211,22 @@ On 4b9423af cancelled plans and an unheaded pair of companies could receive full
 ## 2026-12-17 — [Separate former employees from current executives](https://github.com/CCGEDGARS/leadintel/tree/gem/buyer-current-role)
 
 On 4b9423af the official team page fixture promoted a CEO with a closed 2018–2021 tenure. The former-role pattern missed departure wording, while a blanket former marker excluded a distinct current CEO title.
+
+## 26 Dec 2026: the AI staff test marked 48 companies and asked none
+
+- **Seen:** after two hourly runs every row said `asked`, no AI call was on record and nothing had been spent.
+- **Cause:** the step went on only when the update reported exactly one changed row. `company_staff_pages` has a storage trigger that changes a second row, and the live database counts both. The local test database counts one, so every test was green.
+- **Fix:** the update returns the row it marked (`RETURNING`), and the test database now counts the trigger's change too. Results are kept under a new key, so the 48 companies are asked for the first time.
+- **Rule:** on a table with a trigger, never compare a change count with exactly 1; ask for the row itself or test "none".
+
+## 2026-12-26 · Staff pages written by script were never opened by our own browser in two places
+
+Outside review, finding 14, reproduced. On 225 saved Danish and German sites 81 have a page only a script-running reader gave; without that reader 4 sites lose 15 people, 2 of them lose everybody.
+
+- Scout's own-site pass of a buyer search took a readable page without its people as read, and the ordinary pass after it reused that page. It now gets the same second look as an ordinary search, by our own browser only and only on the company's own site.
+- The hourly staff page run read a workspace without Firecrawl credits with the plain reader only. It now opens the page once more in our own browser.
+
+Rule: a second look for thin pages belongs to every route that reads a company's pages; a route that leaves it out needs a written reason.
 
 ## 2026-12-17 — [Bound workspace reloads during startup](https://github.com/CCGEDGARS/leadintel/tree/gem/workspace-startup-recovery)
 
@@ -679,6 +687,36 @@ Rule: a title is never a line that ends with a colon or opens as a contact line.
 - Fix: `backend/src/listed-address-proof.js`. For a page on the company's own website the server reads its own copy (saved staff pages, pages read by this workspace's buyer searches in the last 60 days) and accepts the address only when the reader finds it there for that person; with no copy it answers `CRM_LISTED_EMAIL_UNPROVEN`. A page on another website cannot be checked and keeps the form rule.
 - Rule: a rule about who can be mailed is checked on the server's own copy of the evidence, never on a value the browser sends.
 
+## 26 Dec 2026: a manager's own address was replaced by the company's general mailbox
+- Seen: Find buyers on a large contractor, live. The tender manager's address from the staff card stood for two minutes, then a general mailbox named after the company stood there as "verified".
+- Root cause: a public tender notice prints "Contact: <person>, E-mail: <company mailbox>". The reader took any address right after a name, from any website, and the newest finding replaced the one from the company's own staff card.
+- Fix: an address not made of the person's name counts on the company's own site only, and never when it is made of the company's name. Another website never replaces the address on the person's own staff card.
+- Prevention: compare the finished card with the early one; a contact detail may be added during a run, never swapped for a weaker source.
+
+## 26 Dec 2026: a former chief executive stood in place 2 of the buyers
+- Seen: Find buyers on a shipyard, live. After 27 seconds the right four stood there; at the end the former chief executive was "CEO" in place 2 and the current one had fallen to place 5.
+- Root cause: two pages of the company disagree. The contact page with 37 people gives the former chief executive a title no word list knows, so it was read as no title at all. A forgotten page with three names and telephone lists of 2015 still say "CEO", and the page read last decided. The register's general "Direktør" also replaced the titles the staff page prints.
+- Fix: the own page that lists the most people (at least five, and at least twice as many as the other) decides when two titles have no word in common. On such a page a name, a short line and a contact line are a card, whatever the title is. The buyers follow that page, too. A document with a year three or more years back in its address decides nothing, and nobody is shown from it alone when the company lists ten or more people today.
+- Prevention: compare the finished four with the early four and with the company's own staff page after every live run.
+
+## 26 Dec 2026: the buyer card said "none published" while the company website printed an address and a number
+- Seen: a small workshop's director, found in the company register, stood on the card with no e-mail and no phone. The search had read both from the front page.
+- Root cause: the card knew only a person's own details. The company's were kept under "Company contact routes", out of the website scan's cards.
+- Fix: a person without own details shows "Company e-mail" and "Company phone" with the source. Never a colleague's, never a jobs, invoice or privacy mailbox.
+- Prevention: compare each finished card with what the site prints, not only with the people it names.
+
+## 26 Dec 2026: the same website scored 34, 60 and 74 in the website scan
+- Seen: a steel workshop scanned four times live: 74, 60, 34 and 35 on the way. The low answers called it a competitor.
+- Root cause: the seller confirms two offers. The workshop competes on one and can use the other, and the answer depended on which one the AI weighed. The reason text also said "offer-0", the prompt's own number.
+- Fix: the scan asks to weigh every confirmed offer on its own and to call a company a competitor only when no offer has a use there. Ten trials on the live AI gave 64 to 68, always a buyer. The reason names the offer.
+- Prevention: a score is checked on repeated scans of one site, not on one.
+
+## 26 Dec 2026: a company that is clearly no match got no score in the website scan
+- Seen: a bakery scanned live stayed on "Awaiting score" after three checks. Every step 2 scan of a plain non-fit could end this way.
+- Root cause: the first answer called clear pages "insufficient"; the second said fit 0, unrelated, with quotes, and was refused because the buyer category was empty. A company that buys nothing has no buyer category.
+- Fix: a stated non-buyer needs no buyer category and no offer (quotes and reason still required), the scan asks for a number whenever the pages say what the company does, and an unreadable answer is asked once more.
+- Prevention: `company-fit-classification.test.js` and `website-scanning-ui.test.js` cover the non-buyer answer as the live AI gave it.
+
 ## 26 Dec 2026: customers' purchasing people were saved as a supplier's staff
 
 A machining supplier's front page quotes three customers, each signed "**Name** / Title - Customer A/S" above the customer's words. All three (purchasing people of two large groups) were saved as the supplier's own staff, with purchasing titles that rank high in a buyer search. The quote rule only knew a signature below words that end with a quotation mark.
@@ -756,6 +794,20 @@ Step 2 took a company's name only from a part of the page title that spells the 
 **Fix:** `homepageName` in `backend/src/website-scan.js`: title part, legal name in the address, legal name in the title, words that spell the address (`spellsDomain`, also for "xn--" addresses), then the one legal name that stands with its own contact details. It names 276 of the same 300. For the rest the AI's answer counts, and without one the address itself is the name. A page inside a company's site leads to its front page, "firm.dk" that moved to "firm.com" is followed, and a company saved under another spelling no longer stops the scan.
 
 Rule: a step that every customer starts with is measured on some hundred real inputs, by its result (a named company) and not by "the page was readable". Forty-two readable homepages had been counted as passed the same day.
+
+## 26 Dec 2026: Find buyers on a scanned website never knew the company's country
+
+- **What happened:** a small Danish workshop whose site names nobody gave 0 buyers, although the Danish register names its director.
+- **Cause:** `openWebsiteBuyers` created the company without a market. Every buyer search started from Step 2 since 22 December (22 of 22 in the live table) therefore skipped the national register ("unsupported"), used no Danish or German titles and put Swedish ones into the search. Our own test runs passed the market by hand and never showed it.
+- **Fix:** `websiteMarket`: the country domain, or the register entry found for a generic domain. The seller's target market is never assumed.
+- **Rule:** a proof run starts from the button the customer presses, with the input the page builds, never with a body written by hand.
+
+## 26 Dec 2026: a registered company was shown as "not registered in CVR"
+
+- **What happened:** the website scan of a small Danish workshop said "no company with this name is registered in CVR", although the workshop prints its CVR number on every page.
+- **Cause:** the scan sends the register lookup only the first 3,000 characters of the front page. Danish companies print the number in the footer: of 88 saved front pages with a number, 37 had it in that part. The lookup then searched by name, and "T.C." in the legal name did not equal "TC" on the site.
+- **Fix:** `leadingText` keeps the lines that print a CVR number wherever they stand (87 of 88), dots between initials no longer make two names, and a search without a match says that no entry was found under this exact name.
+- **Rule:** a search that finds nothing says what was searched, never that the thing does not exist.
 
 ## 26 Dec 2026: a click on "Find buyers" right after a scan hit nothing
 
