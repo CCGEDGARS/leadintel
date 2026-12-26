@@ -136,7 +136,7 @@ export async function runStaffPages(env,{now=Date.now(),limit=STAFF_SITES_PER_HO
    }});
    const row=await readStaffPages(item,{now,read}),old=parse(item.old);
    // A site that does not answer today keeps the pages of last time; their own date decides how long they are used.
-   const kept=row.status==='failed'&&old?.pages?{...old,status:'stale'}:{...row,pages:row.pages.length?await pack(row.pages):'',...(old?.ai?{ai:old.ai}:{})};
+   const kept=row.status==='failed'&&old?.pages?{...old,status:'stale'}:{...row,pages:row.pages.length?await pack(row.pages):'',...(old?.aiRead?{aiRead:old.aiRead}:{})};
    count[row.status==='failed'?'unanswered':row.status]=(count[row.status==='failed'?'unanswered':row.status]||0)+1;count.credits=(count.credits||0)+credits;
    try{await sql(env,`INSERT INTO company_staff_pages(workspace_id,domain,next_at,credits,row_json) VALUES(?,?,?,?,?)
     ON CONFLICT(workspace_id,domain) DO UPDATE SET next_at=excluded.next_at,credits=company_staff_pages.credits+excluded.credits,row_json=excluded.row_json,updated_at=CURRENT_TIMESTAMP`,item.workspace_id,item.domain,nextRead(row.status,now),credits,JSON.stringify(kept)).run();}

@@ -2,7 +2,7 @@
 //
 // Only companies where the free reader finds nobody on pages it has already opened, each of them once. The small model of
 // the workspace's own AI provider reads the saved text; no site is opened. A name, title, address or number that does not
-// stand word for word on the page is dropped. The answer is kept beside the row as `ai` and shown nowhere: it is measured
+// stand word for word on the page is dropped. The answer is kept beside the row as `aiRead` and shown nowhere: it is measured
 // first. STAFF_AI_TEST ("workspace:dollars") is the hard stop: a call starts only when its highest possible price still fits.
 import '../../customer/discovery-engine.js';
 import {generateText} from './ai-provider.js';
@@ -53,7 +53,7 @@ export async function runStaffAiTest(env,{now=Date.now(),version,unpack,generate
   // Rows whose site today's reader has already opened again, never asked before.
   const rows=(await env.DB.prepare(`SELECT p.domain,json_extract(p.row_json,'$.pages') pages,(SELECT json_extract(m.row_json,'$.company') FROM company_market_map m WHERE m.workspace_id=p.workspace_id AND m.domain=p.domain LIMIT 1) company
    FROM company_staff_pages p WHERE p.workspace_id=? AND json_extract(p.row_json,'$.v')=? AND json_array_length(p.row_json,'$.people')=0 AND json_extract(p.row_json,'$.pages')<>''
-   AND json_type(p.row_json,'$.ai') IS NULL AND p.next_at>? ORDER BY p.domain LIMIT 40`).bind(workspaceId,version,new Date(now).toISOString()).all()).results||[];
+   AND json_type(p.row_json,'$.aiRead') IS NULL AND p.next_at>? ORDER BY p.domain LIMIT 40`).bind(workspaceId,version,new Date(now).toISOString()).all()).results||[];
   if(!rows.length)continue;
   const roles=await workspaceResearchRoles(env,workspaceId,{skipPerplexity:true}),credential=roles.main&&await researchCredential(env,workspaceId,roles,roles.main);
   if(!credential)continue;
@@ -67,15 +67,17 @@ export async function runStaffAiTest(env,{now=Date.now(),version,unpack,generate
    // A token is at least one byte of text, so the reserve is never too small, whatever the language.
    const reserve=usageCostUsd(model,{input_tokens:new TextEncoder().encode(prompt+SYSTEM).length+256,output_tokens:ANSWER_TOKENS});
    if(reserve===null){count.stopped='no price';break;}
-   const save=(ai,where='',...values)=>env.DB.prepare(`UPDATE company_staff_pages SET row_json=json_set(row_json,'$.ai',json(?)) WHERE workspace_id=? AND domain=?${where}`).bind(JSON.stringify(ai),workspaceId,row.domain,...values).run();
+   // The row itself answers whether it was marked: this table's storage trigger also changes a row, so the live database
+   // counts two changes for one mark. Reading that count as "not marked" left 48 companies marked and none asked.
+   const save=(ai,where='',...values)=>env.DB.prepare(`UPDATE company_staff_pages SET row_json=json_set(row_json,'$.aiRead',json(?)) WHERE workspace_id=? AND domain=?${where} RETURNING domain`).bind(JSON.stringify(ai),workspaceId,row.domain,...values).first();
    const mark={at:new Date(now).toISOString(),model,usd:reserve,status:'asked'};
    // Marked before the call, and the highest price is taken off the dollars in the same statement: two runs at once cannot
    // both use what is left, and a call that is cut off is never paid for twice.
-   const marked=await save(mark,` AND json_type(row_json,'$.ai') IS NULL AND ?+(SELECT COALESCE(SUM(json_extract(o.row_json,'$.ai.usd')),0) FROM company_staff_pages o WHERE o.workspace_id=?)<=?`,reserve,workspaceId,allowed);
-   if(marked.meta?.changes!==1){count.stopped='limit';continue;}
+   const marked=await save(mark,` AND json_type(row_json,'$.aiRead') IS NULL AND ?+(SELECT COALESCE(SUM(json_extract(o.row_json,'$.aiRead.usd')),0) FROM company_staff_pages o WHERE o.workspace_id=?)<=?`,reserve,workspaceId,allowed);
+   if(!marked){count.stopped='limit';continue;}
    count.asked++;
    try{
-    const output=await observeSpecialist(env,workspaceId,{...credential,model},'staff_page_reading',()=>generate({...credential,model,system:SYSTEM,prompt,maxOutputTokens:ANSWER_TOKENS,reasoningEffort:'low',responseFormat:'json',signal:AbortSignal.timeout(CALL_MS)}));
+    const output=await observeSpecialist(env,workspaceId,{...credential,model},'staff_page_reading',()=>generate({...credential,model,system:SYSTEM,prompt,maxOutputTokens:ANSWER_TOKENS,reasoningEffort:'low',thinking:'off',responseFormat:'json',signal:AbortSignal.timeout(CALL_MS)}));
     const found=provenPeople(output.text,pages);if(found.people.length)count.named++;
     await save({...mark,status:'read',pages:pages.length,input:output.usage?.input_tokens||0,output:output.usage?.output_tokens||0,usd:output.usage?.input_tokens?usageCostUsd(model,output.usage):reserve,...found});
    }catch(error){await save({...mark,status:'failed',reason:flat(error?.message||error).slice(0,160)});}
