@@ -206,6 +206,17 @@
       root.fetch(`/api/client-errors?workspace_id=${encodeURIComponent(entry.workspaceId)}`,{method:'POST',credentials:'include',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({message:String(entry.message).slice(0,600),code:String(entry.code||'').slice(0,64),path:String(entry.requestPath||'').slice(0,200)})}).catch(()=>{});
     }catch{}
   }
+  // A save that fails for good (over the transfer limit, refused by the
+  // server) showed only on the customer's own screen. The owner error log
+  // gets a fixed sentence plus the status or code, never the error's own text,
+  // which can hold workspace data. Conflicts are logged by the server and
+  // network faults pass, so the caller sends neither.
+  function reportSaveFailure(kind,detail={}){
+    const label=kind==='limit'?'Workspace save failed: over the browser transfer limit':'Workspace save failed';
+    const status=Number.isInteger(detail.status)&&detail.status>=100&&detail.status<=599?` (HTTP ${detail.status})`:'';
+    const code=typeof detail.code==='string'&&/^[a-z][a-z0-9_]{0,63}$/.test(detail.code)?detail.code:'';
+    reportError({message:label+status+(code?` ${code}`:''),code:kind==='limit'?'save_over_limit':'save_failed',requestPath:'/api/customer/state',workspaceId:root.LeadIntelServerBridge?.workspace?.id||'',transient:false});
+  }
   function prepareCrmRecovery(workspaceId){
     const bridge=root.LeadIntelServerBridge;
     // A successful CRM read proves recovery only for the already observed,
@@ -225,7 +236,7 @@
     root.addEventListener('leadintel:workspace-reset',()=>{runtimeErrors=[];clearProviderState();root.LeadIntelJourney?.refresh?.();render();});
     root.addEventListener('storage',schedule);root.addEventListener('error',event=>rememberError(event.error,event.message));root.addEventListener('unhandledrejection',event=>rememberError(event.reason));
     document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!createDrawer().hidden)close();});document.addEventListener('input',schedule);document.addEventListener('change',schedule);
-    render();void refreshProviderCredits();root.setInterval(()=>{render();void refreshProviderCredits();},30000);root.LeadIntelAttention={refresh:render,recheck:()=>refreshProviderCredits({force:true}),list:()=>lastItems.slice(),open,prepareCrmRecovery,providerStatus:()=>sameProviderScope()?lastProviderStatus:null};
+    render();void refreshProviderCredits();root.setInterval(()=>{render();void refreshProviderCredits();},30000);root.LeadIntelAttention={refresh:render,recheck:()=>refreshProviderCredits({force:true}),list:()=>lastItems.slice(),open,prepareCrmRecovery,reportSaveFailure,providerStatus:()=>sameProviderScope()?lastProviderStatus:null};
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
 })(typeof window!=='undefined'?window:null);

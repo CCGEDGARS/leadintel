@@ -661,6 +661,14 @@ A version-only answer no longer touches the comparison copy. When a tab has no u
 
 Rule: a size limit is tested with a workspace above it, on every way a save can start, not only on the first save after loading. An answer that carries no data must not be stored as if it were empty data.
 
+## 26 Dec 2026: a save that failed for good was seen only by the customer
+
+A save refused by the server or stopped by the browser's 4 MB transfer limit showed "Sync failed" or "Workspace exceeds sync limit" on the customer's screen and nothing in the owner error log. The server wrote one "near limit" row a day, which nobody read, and the browser reported only uncaught errors.
+
+The save path now reports such a failure once per page load to the owner error log: a fixed sentence plus the HTTP status or error code, never the error's own text. Conflicts (the server logs them) and timeouts or network faults (they pass) are not sent.
+
+Rule: a failure the customer is shown must also reach the owner log, as a fixed sentence without workspace data.
+
 ## 26 Dec 2026: "Run reviewed task" was refused although nothing had changed
 
 Ask LeadIntel refused a reviewed task with "The Flow or provider policy changed. Review the task again before running." (seen in the online tests on 23, 24 and 25 Dec). The check compared a fingerprint of the setup as it was written in the database. The page saves the same setup in another form: every unanswered Strategy question as an empty answer, keys in its own order. Any save between review and Run, from any tab, therefore changed the fingerprint. Reproduced on demand: after one save by the page, six empty answers were the only difference and Run answered 409.

@@ -36,3 +36,24 @@ test('a failing report never raises another incident',async()=>{
   assert.equal(r.w.LeadIntelAttention.list().filter(item=>item.target.type==='runtime').length,1);
  }finally{r.w.close();}
 });
+test('a save that fails for good reaches the owner error log as a fixed sentence, never the error text',()=>{
+ const r=runtime();try{
+  r.w.LeadIntelAttention.reportSaveFailure('limit',{});
+  r.w.LeadIntelAttention.reportSaveFailure('limit',{});
+  r.w.LeadIntelAttention.reportSaveFailure('failed',{status:422,code:'invalid_state',message:'anna@example.com token=abc'});
+  assert.equal(r.sent.length,2);
+  assert.deepEqual(r.sent[0].body,{message:'Workspace save failed: over the browser transfer limit',code:'save_over_limit',path:'/api/customer/state'});
+  assert.deepEqual(r.sent[1].body,{message:'Workspace save failed (HTTP 422) invalid_state',code:'save_failed',path:'/api/customer/state'});
+  assert.equal(r.w.LeadIntelAttention.list().filter(item=>item.target.type==='runtime').length,0);
+ }finally{r.w.close();}
+});
+test('the save path reports an over-limit or refused save, and neither a conflict nor a network fault',()=>{
+ const source=fs.readFileSync(require.resolve('../workspace-persistence.js'),'utf8');
+ const line=source.split('\n').find(text=>text.includes('reportSaveFailure'));
+ assert.ok(line);
+ const labels=['Sync conflict · keep your local changes','Sync timed out · retry save','Workspace exceeds sync limit · data preserved','Could not reach LeadIntel · retry save','Sync failed · retry save'];
+ for(const label of labels)assert.ok(line.includes(label),label);
+ const gate=/exceeds sync limit|^Sync failed/;
+ assert.deepEqual(labels.filter(label=>gate.test(label)),['Workspace exceeds sync limit · data preserved','Sync failed · retry save']);
+ assert.ok(line.includes('if(/exceeds sync limit|^Sync failed/.test(saveError))'));
+});
