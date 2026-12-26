@@ -12,7 +12,7 @@ import {scoutPublicCapture} from './scout-primary.js';
 import {scoutScope} from './scout-discovery.js';
 import {directoryTimeout,readContactDirectory,directoryRoutes,officialNavigation,mayRecover,recoveryQuery} from './scout-directory.js';
 import {rankScoutStaff,relevantScoutCount,scoutEmployerPage,scoutAllowedPage,retainScoutBuyers} from './scout-buyer-evidence.js';
-import {documentReceiptText,reviewShortlistDocuments} from './shortlist-documents.js';
+import {officialBuyerPdf,documentReceiptText,reviewShortlistDocuments} from './shortlist-documents.js';
 import {PRUNED_TASK_BODY,TASK_BODY_SQL} from './buyer-task-retention.js';
 import {readBuyerCheckpoint,compactBuyerCheckpoint,buyerRecordLimitMessage} from './buyer-checkpoint.js';
 import {checkFreeEmails} from './firecrawl-buyer-email.js';
@@ -396,10 +396,10 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
      return {...page,reused:true,researchTrace:[trace]};
     }
    }
-   const contactDocument=Boolean(input.shortlistOnly&&D.canonicalDomain(url)===candidate.domain&&/\.pdf$/i.test(new URL(url).pathname));
+   const contactDocument=officialBuyerPdf(url,candidate.domain);
    const publisher=scoutBuyer?(next=>scoutEmployerPage(next,row.domain)):undefined;
    const directMapRead=directMapRoutes.has(url)?((url,signal)=>fetchDirectPublicPage(url,{allowRedirect:publisher,signal:AbortSignal.any([signal,AbortSignal.timeout(3000)])})):null;
-   let raw;try{raw=await (services.read||directMapRead||(siteOnly&&!scoutBuyer?((url,signal)=>fetchDirectPublicPage(url,{contactDocument,signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readCompanyPage(env,row.workspace_id,url,{enough:scoutBuyer?undefined:enoughPeople(url),signal,...readBudget(slowRetry),contactDocument,directTimeoutMs:contactDocument?8000:directoryPass?directoryTimeout(url,candidate.market):3000,meter:creditMeter,respectPublisherRefusal:scoutBuyer,directPublisher:publisher})))(url,controller.signal,{slowRetry,...readBudget(slowRetry)});}
+   let raw;try{raw=await (services.read||directMapRead||(siteOnly&&!scoutBuyer?((url,signal)=>fetchDirectPublicPage(url,{contactDocument,signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])})):null)||((url,signal)=>readCompanyPage(env,row.workspace_id,url,{enough:scoutBuyer?undefined:enoughPeople(url),signal,...readBudget(slowRetry),contactDocument,stopOnRefusal:scoutBuyer||contactDocument,directTimeoutMs:contactDocument?8000:directoryPass?directoryTimeout(url,candidate.market):3000,meter:creditMeter,respectPublisherRefusal:scoutBuyer,directPublisher:publisher})))(url,controller.signal,{slowRetry,...readBudget(slowRetry)});}
    catch(error){
     for(const entry of error.researchTrace||[])observe(entry);
     if(previousCapture&&!controller.signal.aborted&&directTimeoutOnly(error)){
