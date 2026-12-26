@@ -64,6 +64,10 @@ export function profileTitle(row,company){
  return line&&line!=='--'?`${shown} - ${part(line.replace(/^(?:at|bei|hos|på)\s+/i,''))}`:shown;
 }
 export const namesCompany=(row,company)=>names(row.title+' '+row.markdown,company);
+// Holds a job at the company now, by the title made above ("Name - Role at Company"). A profile that only mentions the
+// company (a job that ended, a customer) answers no search: the web search is still asked for today's staff
+// (review of 26 December 2026, finding 10).
+export const worksAtCompany=(row,company)=>{const job=String(row.title||'').split(' - ').slice(1).join(' - ');return Boolean(job)&&!/^formerly\s/i.test(job)&&names(job,company);};
 // The profiles worth keeping: those that name the company, then those of the person asked for. An index that knows
 // neither answers with the nearest strangers; the first eight of them are returned, as a web search would.
 export function peopleRows(rows,{name,company},limit=PEOPLE_MAX_RESULTS){

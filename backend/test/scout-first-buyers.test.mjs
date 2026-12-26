@@ -54,6 +54,22 @@ test('the ordinary pass repeats no Scout search or read and reads only what Scou
  assert.ok(JSON.parse(job.result_json).people?.some(p=>p.name==='Robert Lund'),'The Scout pass person is kept');
 });
 
+// Review of 26 Dec 2026 (finding 5): a page whose publisher refused Scout's own reader was asked again by the
+// ordinary pass by its retry condition. Not reproduced through the runner (other guards stop the ordinary pass
+// here, so this test also passes on the old line); it guards the outcome: a refusal is final for the whole run.
+test('a page the publisher refused in the Scout pass is not asked again by the ordinary pass',async t=>{
+ const f=await buyerJobsFixture(t);scoutEnv(f.env);
+ const started=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,candidate:{...f.candidate,people:[]},peopleFirst:true,scoutFirst:true});
+ const scoutDone=()=>JSON.parse(f.DB.raw.prepare('SELECT input_json FROM buyer_research_jobs WHERE id=?').get(started.id).input_json).scoutPassDone===true;
+ const team='https://forge.example/team',log={S:[],O:[]};
+ const job=await run(f,started.id,{search:async()=>[{url:team,title:'Forge Industries team',description:'Forge Industries Head of Procurement Robert Lund'}],read:async url=>{log[scoutDone()?'O':'S'].push(url);
+  if(url===team)throw Object.assign(new Error('Publisher refused direct access'),{code:'SCOUT_SOURCE_REFUSED',status:403,researchTrace:[]});return page(url);}});
+ assert.ok(!['queued','running'].includes(job.status),job.status);
+ assert.ok(log.S.includes(team),'the Scout pass asked once: '+JSON.stringify(log));
+ assert.equal(log.S.filter(url=>url===team).length,1);
+ assert.ok(!log.O.includes(team),'the ordinary pass leaves the refused page alone: '+JSON.stringify(log.O));
+});
+
 test('without the switch or the request flag, Find buyers stays ordinary',async t=>{
  const f=await buyerJobsFixture(t);scoutEnv(f.env);
  const started=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,peopleFirst:true});
