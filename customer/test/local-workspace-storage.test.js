@@ -95,3 +95,35 @@ test('escape-heavy sections within the cloud section bound persist without doubl
  const r=runtime();assert.doesNotThrow(()=>r.localStorage.setItem(keys[2],value));
  assert.equal(runtime(r.values).localStorage.getItem(keys[2]),value);
 });
+
+// Random words: they compress like real research text, unlike one repeated line.
+function words(count,seed){let n=seed;const next=()=>(n=(n*48271)%2147483647);return Array.from({length:count},()=>next().toString(36).slice(0,5)).join(' ');}
+const research=(count,seed)=>JSON.stringify({rows:Array.from({length:count},(_,i)=>({id:i,text:words(300,seed*1000+i)+' ÄÖå € 😀'}))});
+test('a section too big for the browser is written densely, reads back exactly and reopens',()=>{
+ const value=research(700,3),wide=runtime(new Map(),Infinity);wide.localStorage.setItem(keys[1],value);
+ const chars=wide.values.get(keys[1]).length;
+ const r=runtime(new Map(),2*Math.round(chars*0.6)),states=[];r.root.CustomEvent=class{constructor(type,init){this.type=type;this.detail=init.detail;}};r.root.dispatchEvent=event=>states.push(event.detail.state);
+ r.localStorage.setItem(keys[1],value);
+ assert.ok(r.values.get(keys[1]).length<chars*0.41,'2.5 times shorter');
+ assert.equal(r.localStorage.getItem(keys[1]),value);assert.equal(runtime(r.values).localStorage.getItem(keys[1]),value);
+ assert.deepEqual(states,[],'a write that fits needs no warning');
+});
+test('when one section grows the others make room and keep their exact content',()=>{
+ const other=research(500,5),value=research(500,9),wide=runtime(new Map(),Infinity);wide.localStorage.setItem(keys[0],other);
+ const chars=wide.values.get(keys[0]).length,r=runtime(new Map(),2*Math.round(chars*1.2));
+ r.localStorage.setItem(keys[0],other);r.localStorage.setItem(keys[1],value);
+ for(const store of [r.localStorage,runtime(r.values).localStorage]){assert.equal(store.getItem(keys[0]),other);assert.equal(store.getItem(keys[1]),value);}
+});
+test('a write that cannot fit says so, keeps the old record and clears only when that section is written',()=>{
+ const r=runtime(new Map(),300000),states=[];r.root.CustomEvent=class{constructor(type,init){this.detail=init.detail;}};r.root.dispatchEvent=event=>states.push(event.detail.state);
+ r.localStorage.setItem(keys[1],'{"notes":"Original"}');
+ assert.throws(()=>r.localStorage.setItem(keys[1],research(700,3)),{name:'QuotaExceededError'});
+ assert.equal(r.localStorage.getItem(keys[1]),'{"notes":"Original"}');assert.deepEqual(states,['full']);
+ r.localStorage.setItem(keys[2],'{"draft":"Fits"}');assert.deepEqual(states,['full'],'another section does not hide the lost change');
+ r.localStorage.setItem(keys[1],'{"notes":"Shorter"}');assert.deepEqual(states,['full','ok']);
+});
+test('a damaged dense record is refused, never read as empty',()=>{
+ const value=research(700,3),r=runtime(new Map(),1700000);r.localStorage.setItem(keys[1],value);
+ const raw=r.values.get(keys[1]);assert.match(raw.slice(0,120),/utf16-15bit-v1/);
+ r.values.set(keys[1],raw.slice(0,-3)+'"}');assert.throws(()=>r.localStorage.getItem(keys[1]),/Invalid stored compressed workspace/);
+});
