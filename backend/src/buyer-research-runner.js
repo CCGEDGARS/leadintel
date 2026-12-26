@@ -19,6 +19,7 @@ import {checkFreeEmails} from './firecrawl-buyer-email.js';
 import {withoutFirecrawl} from './firecrawl-request.js';
 import {websiteStaffCards,officialStaffRoster,restoreDirectHeadings,publishedDirectoryLinks,readPublishedRoster,mergePublishedStaff} from './website-contact-staff.js';
 import {savedStaffPages,peopleCheck} from './company-staff-pages.js';
+import {reconcileDirectoryRoles} from './current-directory-role.js';
 import {fastCompanyPage,savedFastResearch} from './fast-research-evidence.js';
 import {planBuyerSearch} from './buyer-search-plan.js';
 import {buyerRunWindow,BUYER_RUN_WINDOW_REASON} from './buyer-research-window.js';
@@ -1149,6 +1150,9 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
     diagnostics.push({phase:'done',code:'scout_first_pass',people:found,reason:'Scout read the company’s own pages first ('+found+' '+(found===1?'person':'people')+'). The ordinary search now fills the gaps.',at:new Date().toISOString()});
    }
    // One identity record is saved once, however many copies earlier slices or the browser's list carried in.
+   if(input.shortlistOnly&&!input.sourceShortlistId&&candidate.people?.length){
+    reconcileDirectoryRoles(candidate,completedReads,input.profile,D);
+   }
    candidate.people=collapseSameRecords(candidate.people);
    if(Array.isArray(candidate.buyerDiscovery?.pool))candidate.buyerDiscovery={...candidate.buyerDiscovery,pool:collapseSameRecords(candidate.buyerDiscovery.pool)};
    candidate.peopleStatus=candidate.people?.length?'complete':status==='queued'?'loading':'empty';
