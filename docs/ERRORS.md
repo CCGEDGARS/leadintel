@@ -669,6 +669,14 @@ The save path now reports such a failure once per page load to the owner error l
 
 Rule: a failure the customer is shown must also reach the owner log, as a fixed sentence without workspace data.
 
+## 26 Dec 2026: a research answer could point at the wrong source
+
+Ask LeadIntel puts the sources an answer cites first and gives them new numbers. Only single brackets ("[5]") were renumbered. Several sources in one bracket ("[5, 2]", "[2-4]") kept their old numbers and so pointed at other sources in the new list. Separately, in the 25 Dec exam one sentence joined facts from two pages and named only one of them.
+
+Each number in a shared bracket now becomes its own bracket before the renumbering; a bracket holding a number no source has stays as written. The report instruction asks for one number per bracket and both numbers when a sentence rests on two sources (an instruction to the AI, not proven on a paid run).
+
+Rule: code that rewrites references must be tested with every form the writer can produce, not only the form the prompt asks for.
+
 ## 26 Dec 2026: "Run reviewed task" was refused although nothing had changed
 
 Ask LeadIntel refused a reviewed task with "The Flow or provider policy changed. Review the task again before running." (seen in the online tests on 23, 24 and 25 Dec). The check compared a fingerprint of the setup as it was written in the database. The page saves the same setup in another form: every unanswered Strategy question as an empty answer, keys in its own order. Any save between review and Run, from any tab, therefore changed the fingerprint. Reproduced on demand: after one save by the page, six empty answers were the only difference and Run answered 409.

@@ -151,3 +151,16 @@ test('quotes are matched through markdown and spacing, figures through thousands
  const plan=P.readPlan({parts:[{question:'A question',queries:[]},{question:'A question',queries:['x']},...Array.from({length:9},(_,i)=>({question:'Part '+i,queries:['a'+i,'b'+i,'c'+i]}))]});
  assert.equal(plan.parts.length,P.PLAN_LIMITS.parts);assert.deepEqual(plan.parts[0].queries,['A question']);assert.equal(plan.parts[1].queries.length,2);assert.equal(P.readPlan({personName:'x'}),null);
 });
+
+test('several sources in one bracket follow the new order of the source list',async()=>{
+ const {citedFirst}=await import('../src/copilot-research-plan.js');
+ const sources=['a','b','c','d','e','f'].map(name=>({url:`https://example.test/${name}`,title:name}));
+ // Old behaviour kept "[5, 2]" and "[2-4]" as written while the list was put in a new order.
+ const out=citedFirst('First [6]. Then two [5, 2]. A range [2-4]. Words [3 and 6]. Staff of [5, 10] people. Unknown [9].',sources);
+ assert.equal(out.answer,'First [1]. Then two [2][3]. A range [3][4][5]. Words [4][1]. Staff of [5, 10] people. Unknown [9].');
+ assert.deepEqual(out.sources.map(source=>source.title),['f','e','b','c','d','a']);
+ assert.equal(out.cited,5);
+ // Every number in the answer names the source it named before.
+ const before={1:'f',2:'e',3:'b',4:'c',5:'d'};
+ for(const [,id] of out.answer.matchAll(/\[(\d)\]/g))if(before[id])assert.equal(out.sources[id-1].title,before[id]);
+});
