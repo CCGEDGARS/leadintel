@@ -64,3 +64,10 @@ test('the four are purchasing, the two leaders and one more; the technical head 
  assert.equal(shortlist.people.length,10);
  assert.ok(named(shortlist.people,'Jon Lomberg'),'CTO cut behind project managers');
 });
+test('a people site that repeats the title does not replace the company\'s own page as the source of the name',()=>{
+ const own=read(page),card=named(own,'Kaja Elmsted Birk'),listing={...card,id:'p1',companyContactSource:'public_identity',publicNameUrl:'https://aaa-people.example/person/kaja',publicEmail:'',publicEmailUrl:'',publicPhone:'',publicPhoneUrl:''};
+ for(const [first,second] of [[own,[listing]],[[listing],own]]){
+  const person=named(D.mergeBuyerPool(first,second,profile),'Kaja Elmsted Birk');
+  assert.deepEqual([person.publicNameUrl,person.companyContactSource,person.publicEmail],[url,'official_staff','keb@nordyard.example']);
+ }
+});

@@ -3100,11 +3100,17 @@
       // it as the source of a record with another title (CVR "Administrerende direktør" under
       // a LinkedIn "CEO" row), and the next merge put it back: a save on every load (15 Dec).
       const usable=item=>{const evidence=safeCorporateRoleEvidence(item.corporateRoleEvidence);return !evidence||normalizeUrl(item.publicNameUrl)!==evidence.url||clean(evidence.title).toLowerCase()===clean(next.title).toLowerCase()?1:0;};
+      // The company's own staff page stands before any other site. Two undated pages were decided by the spelling of their
+      // addresses, so a people site took the place of the contact page and the operations head left the first four for a
+      // minute (live, 26 Dec 2026).
+      const staff=item=>item.companyContactSource==='official_staff'?1:0;
       const pick=usable(old)!==usable(person)?(usable(old)?old:person)
+        :staff(old)!==staff(person)?(staff(old)?old:person)
         :official(old)!==official(person)?(official(old)?old:person)
         :dated(old)>dated(person)?old:dated(person)>dated(old)?person
         :String(old.publicNameUrl)<String(person.publicNameUrl)?old:person;
       next.publicNameUrl=pick.publicNameUrl;
+      if(staff(pick))next.companyContactSource='official_staff';
       // A name and the page that names it are one fact. Taking the URL without its name
       // paired a LinkedIn short name with the CVR register page; loading then dropped the
       // pair as unsourced and the next merge put it back, a save on every load (15 Dec).

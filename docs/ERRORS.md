@@ -725,6 +725,22 @@ The most one paid reading can cost (two credits) is now taken off the allowance 
 
 Rule: an allowance is checked and reduced in one step before the money is sent, with the most the request can cost, and corrected after. A test of a limit asserts "never more than", with requests in flight at the same time; a range that includes one more than the limit is a failing test written as a passing one. Same shape checked elsewhere: a company list's AI ledger, the browser reader, Radar writing and Apollo CRM lookups already reserve first.
 
+## 26 Dec 2026: an ordinary company website ended as "No companies found"
+
+Step 2 took a company's name only from a part of the page title that spells the web address, split at a dash or "|". A workshop titled "trade words · name", with an address made of the name's first letters, matched nothing; the AI answer had to pass the same rule, and the customer read "No companies found". Replayed on 300 saved front pages of the search engine, the rule named 191.
+
+**Fix:** `homepageName` in `backend/src/website-scan.js`: title part, legal name in the address, legal name in the title, words that spell the address (`spellsDomain`, also for "xn--" addresses), then the one legal name that stands with its own contact details. It names 276 of the same 300. For the rest the AI's answer counts, and without one the address itself is the name. A page inside a company's site leads to its front page, "firm.dk" that moved to "firm.com" is followed, and a company saved under another spelling no longer stops the scan.
+
+Rule: a step that every customer starts with is measured on some hundred real inputs, by its result (a named company) and not by "the page was readable". Forty-two readable homepages had been counted as passed the same day.
+
+## 26 Dec 2026: a click on "Find buyers" right after a scan hit nothing
+
+Live rerun of the demo path. After a finished website scan every sentence, English ones too, carried "Translating…" for some seconds; when the marks went, the buttons under the result moved up by a line or two and the click landed beside them. The reason under the score was in the page but cut off after three lines. And between the second and the third minute of the buyer search the operations head left the first four: a people site with the same title replaced the company's contact page as the source, because two undated pages were decided by the spelling of their addresses.
+
+**Fix:** text that already reads as English gets no waiting mark; the four next-step buttons stay in view at the bottom of the window; the reason is shown whole; the company's own staff page stands before any other site as the source of a name.
+
+Rule: a demo path is checked by clicking where a person clicks, the moment the page says it is ready, and by reading the screen, not only the page text. A tie between sources is decided by what the source is, never by how its address is spelled.
+
 ## 26 Dec 2026: a former chief executive stood among the first four buyers
 
 First full run for the demo on a site never tried before, a shipyard with about 45 staff on one English contact page. Three of the four people were right after 25 seconds; two minutes later the outside checks had put a former chief executive and a dock foreman in the place of the operations head and the HR head, the present chief executive was listed twice, and the head of procurement had no address although the page prints it.
