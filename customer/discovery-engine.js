@@ -2680,7 +2680,10 @@
         ||localFunctionTitle(title,normalizedRole);
       const functionalExact=(/procure|purchas|sourcing/.test(normalizedRole)&&(nordicBuying.test(title)||ENGLISH_BUYING_TITLE.test(title)&&!ENGLISH_BUYING_STAFF.test(title)))
         ||(/project|operations|plant|production|site manager/.test(normalizedRole)&&nordicDepartmentHead.test(title)&&!backOffice.test(title))
-        ||(/project/.test(normalizedRole)&&nordicProjectHead.test(title));
+        ||(/project/.test(normalizedRole)&&nordicProjectHead.test(title))
+        // "CTO" shares no word with the "Technical Manager" a profile asks for, so the technical head of a shipyard stood
+        // behind six project managers and was cut (26 Dec 2026).
+        ||(/technical|engineering/.test(normalizedRole)&&/^(?:group )?(?:cto|chief techn(?:ical|ology) officer)$/.test(title));
       const exact=role==='Executive leadership'||aliases.some(alias=>title===alias||title.includes(alias))||roleAliasMatch(title,role)||functionalExact||germanExact||localExact;
       const wanted=new Set(roleSpecificTokens(role));const actual=new Set(roleSpecificTokens(title));
       const overlap=[...wanted].filter(token=>actual.has(token)).length;
@@ -3443,7 +3446,12 @@
       priority.push(person);
     }
     priority.sort(compare);
-    const shortlist=[...priority,...ranked.filter(person=>!priority.includes(person))].slice(0,10).sort(compare);
+    // The six behind the first four: a chief or director of a function not yet named comes before one more person of
+    // a function that is. Six equal project managers had filled these places while the CTO was cut (26 Dec 2026).
+    const functionOf=person=>buyerFunction(person.matchedBuyerRole||person.title),named=new Set(priority.map(functionOf)),others=ranked.filter(person=>!priority.includes(person));
+    const heads=/(?<!\p{L})(?:C[EFOTIMCSDP]O|CHRO)(?!\p{L})|\bchief\b.*\bofficer\b|director(?!\p{L})|direkt(?:ø|o|ö)r(?!\p{L})/iu;
+    const firsts=others.filter(person=>heads.test(clean(person.title))&&!named.has(functionOf(person))&&named.add(functionOf(person)));
+    const shortlist=[...priority,...firsts,...others.filter(person=>!firsts.includes(person))].slice(0,10).sort(compare);
     const gaps=[...(executives.length<2?[`${2-executives.length} senior leadership place${executives.length===0?'s':''}`]:[]),...(!purchasing?['Purchasing leader']:[]),...(!operational?['Operational / technical buyer']:[])];
     const strongest=priority.filter(person=>buyerResearchAssessment(person).status==='complete');
     return {committeeCoverage:{format:'2+2',status:gaps.length?'incomplete':'complete',executives:executives.length,purchasing:Boolean(purchasing),operational:Boolean(operational),gaps},executiveCoverage:{status:executives.length===2?'complete':'incomplete',personId:executives[0]?.id||'',personIds:executives.map(person=>person.id||buyerIdentity(person)),reason:executives.length===2?'Two qualified senior leaders reserved in top four':'Executive coverage incomplete · '+executives.length+'/2 supported senior leaders'},people:shortlist,priorityIds:priority.map(person=>person.id||buyerIdentity(person)),recommendedIds:strongest.map(person=>person.id||buyerIdentity(person))};
