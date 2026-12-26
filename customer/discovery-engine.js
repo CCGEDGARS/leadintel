@@ -524,7 +524,7 @@
     // portrait line, which `bounded` above does not) and names the card's one address, which must be the initials or, when
     // `bounded` ran into the next plain card, an address that resembles the name.
     const seen={},email=staffInitialsCard(person,row,host,seen),cardLocal=email.split('@')[0];
-    if(!email||!(staffCardLocals(person).includes(cardLocal)||staffCardHiddenInitial(person,cardLocal)||cardLocal===emailNameParts(person)?.first||emailLocalPatterns(person).some(pattern=>pattern.local===cardLocal)))return null;
+    if(!email||!(staffCardLocals(person).includes(cardLocal)||staffCardHiddenInitial(person,cardLocal)||staffCardNamePrefixes(person,cardLocal)||cardLocal===emailNameParts(person)?.first||emailLocalPatterns(person).some(pattern=>pattern.local===cardLocal)))return null;
     // The proof kept for an initials address is the card's name, the person's title and the address: what the saved
     // evidence is read back as (acceptedOfficialBuyerEmail), with nothing of the card's other lines or of a neighbour.
     return {email,url:normalizeUrl(row.url||row.metadata?.sourceURL),quote:clean(name+' '+(seen.title||title)+' '+email)};
@@ -5096,7 +5096,14 @@
           if(provenance.kind==='official'&&nameValid(name)&&roleValid(role))headings.push({index,endIndex:index,name,inlineTitle:role,inlinePhone:phone.replace(/\D/g,'').length>=8?phone:''});
           continue;
         }
-        if(provenance.kind==='official'&&titledRun.has(index)){headings.push({index,endIndex:index,name:plain(lines[index]),inlineTitle:titledRun.get(index),ownEnd:index+1});continue;}
+        if(provenance.kind==='official'&&titledRun.has(index)){
+          // The lines right under a listed name are the person's own when one of them is an address made of this very
+          // name; an office's number and mailbox under the list stay nobody's (review of 26 Dec 2026).
+          let ownEnd=index+1;for(let seen=0;ownEnd<lines.length&&seen<4;ownEnd++){if(!plain(lines[ownEnd]))continue;if(!ownContactLine(lines[ownEnd]))break;seen++;}
+          const listed={name:plain(lines[index])},below=lines.slice(index+1,ownEnd).join('\n'),found=[...new Set((below.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(email=>email.toLowerCase()))],local=found.length===1?found[0].split('@')[0]:'';
+          const named=Boolean(local)&&(local===emailNameParts(listed)?.first||staffCardLocals(listed).includes(local)||emailLocalPatterns(listed).some(pattern=>pattern.local===local)||staffCardNamePrefixes(listed,local));
+          headings.push({index,endIndex:index,name:listed.name,inlineTitle:titledRun.get(index),ownEnd:named?ownEnd:index+1});continue;
+        }
         if(!/^\s*(?:#{2,6}\s+|\*\*)/.test(lines[index])){
           const pathname=new URL(url).pathname,staffPage=/medarbejdere|ledelse|team|staff|ansprechpartner|mitarbeiter|contact-person|(?:^|\/)b(?:ü|ue)ro(?:\/|$)/i.test(pathname)||localStaffPath(pathname),portraitCard=!staffPage&&localAboutPath(pathname)&&portraitNames(index)&&!customerPortrait(index),contactPage=!staffPage&&!portraitCard&&(/kontakt|contact|yhteys/i.test(pathname)||localContactPath(pathname));
           // Inside a card that already has its name as a heading, a later plain line is the card's own text: a two-word
@@ -5139,8 +5146,10 @@
         const bold=lines[index].match(/^\s*(?:#{2,5}\s+)?\*\*([^*]+)\*\*\s+(.+)$/u);
         // A customer's words end with the customer's name and title in this form ("…et langvarigt partnerskab. / **Name**
         // CEO Other Company", a Danish front page, 26 Dec 2026): running text right above (seven words or more, no link) and no
-        // phone or address of the person below make the line a signature under a quote, not a staff card.
-        const signature=()=>{let up=index-1;while(up>=0&&!lines[up].trim())up--;const above=up>=0?plain(lines[up]):'';if(above.split(/\s+/).length<7||/\]\(/.test(lines[up])||/^\s*(?:#{1,6}\s|\|)/.test(lines[up]))return false;for(let at=index+1,seen=0;at<lines.length&&seen<3;at++){if(!lines[at].trim())continue;seen++;if(ownContactLine(lines[at]))return false;}return true;};
+        // phone or address of the person below make the line a signature under a quote, not a staff card. Text that names the
+        // person by the first name (as printed, so not the Danish word "hans") is the company's own words about its employee,
+        // unless the line under it ends with a company's name and legal form (review of 26 Dec 2026).
+        const signature=()=>{let up=index-1;while(up>=0&&!lines[up].trim())up--;const above=up>=0?plain(lines[up]):'';if(above.split(/\s+/).length<7||/\]\(/.test(lines[up])||/^\s*(?:#{1,6}\s|\|)/.test(lines[up]))return false;if(new RegExp('(?<![\\p{L}])'+clean(bold[1]).split(/\s+/)[0].replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\p{L}])','u').test(above)&&!/\s(?:A\/S|ApS|GmbH|AB|AS|Oy|Ltd\.?|Inc\.?|B\.V\.)\s*$/u.test(bold[2]))return false;for(let at=index+1,seen=0;at<lines.length&&seen<3;at++){if(!lines[at].trim())continue;seen++;if(ownContactLine(lines[at]))return false;}return true;};
         if(bold&&nameValid(clean(bold[1]))&&roleValid(clean(bold[2]))){if(!signature())headings.push({index,endIndex:index,name:clean(bold[1]),inlineTitle:clean(bold[2])});continue;}
         const label=clean(plain(lines[index])),at=label.search(roleStart),inlineName=at>0?label.slice(0,at).trim():'',inlineTitle=at>0?label.slice(at).trim():'';
         // A privacy or cookie policy lists services under headings of their own ("Google Tag Manager"): there a heading is
@@ -5264,8 +5273,12 @@
         // The same person on a translated copy of the page ("/en/contact-us/") does not replace the card read from the site's
         // own language: the copy's title is a translation and may carry its own misprints (a Danish contact page and its
         // English copy, 26 Dec 2026).
-        const translatedPath=address=>{try{return /^\/(?:en|de|uk|us|gb|fr|se|sv|no|nb|fi|pl|nl|es|it|lv)(?:[-_][a-z]{2})?(?:\/|$)/i.test(new URL(address).pathname);}catch{return false;}};
-        const key=card.name.toLowerCase(),prior=contacts.get(key),merged=prior?.title&&translatedPath(url)&&!translatedPath(prior.publicNameUrl)?{...person,...prior}:{...(prior||{}),...person};
+        // A language folder is a copy only where the site's own language is known to be another one: "/de/" on a ".de" site is
+        // the original and stands over a page without a folder, and on a ".com" site only an English folder is taken as the
+        // copy (review of 26 Dec 2026).
+        const ownLanguages={dk:['da','dk'],de:['de'],at:['de'],ch:['de','fr','it'],se:['se','sv'],no:['no','nb'],fi:['fi'],pl:['pl'],nl:['nl'],be:['nl','fr'],es:['es'],it:['it'],fr:['fr'],lv:['lv'],uk:['en','uk','gb'],ie:['en'],us:['en','us']};
+        const languageRank=address=>{try{const parsed=new URL(address),code=parsed.pathname.match(/^\/(en|da|dk|de|uk|us|gb|fr|se|sv|no|nb|fi|pl|nl|es|it|lv)(?:[-_][a-z]{2})?(?:\/|$)/i)?.[1]?.toLowerCase();if(!code)return 1;const own=ownLanguages[parsed.hostname.split('.').pop().toLowerCase()];return own?(own.includes(code)?2:0):/^(?:en|uk|us|gb)$/.test(code)?0:1;}catch{return 1;}};
+        const key=card.name.toLowerCase(),prior=contacts.get(key),merged=prior?.title&&languageRank(url)<languageRank(prior.publicNameUrl)?{...person,...prior}:{...(prior||{}),...person};
         for(const field of ['publicPhone','publicPhoneUrl','publicLinkedinUrl'])if(!merged[field]&&prior?.[field])merged[field]=prior[field];
         merged.companyChannels=[...new Map([...(prior?.companyChannels||[]),...companyChannels].map(channel=>[channel.value+'|'+channel.url,channel])).values()];
         contacts.set(key,merged);
@@ -5559,6 +5572,10 @@
       // was no longer accepted. Where proof is written here, it is the card's text without markup.
       if(person.publicEmail===email&&acceptedOfficialBuyerEmail(candidate,person)===email)continue;
       person.publicEmail=email;person.publicEmailUrl=normalizeUrl(row.url);person.publicEmailEvidence={version:2,url:person.publicEmailUrl,quote:initials||titleAbove?clean(person.name+' '+person.title+' '+email):clean(block.replace(/!\[[^\]]*\]\([^)]*\)/g,' ').replace(/\[[^\]]*\]\(mailto:([^?)\s]+)[^)]*\)/gi,'$1').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/\*\*|[\u200b-\u200d\ufeff\u2060]/g,'')).slice(0,700),sourceKind:'official',sourceRead:true,checkedAt:new Date().toISOString()};
+      // The card's text may not read back as proof: a number printed against the address ("[29 93 39 01](tel:..)[emil@..](mailto:..)"
+      // becomes "01emil@..") or the next card's leading mail link inside this block (both on saved Danish pages, 26 Dec 2026:
+      // 11 addresses were shown but could not be approved). The proof is then kept in the strict card's form.
+      if(!(initials||titleAbove)&&acceptedOfficialBuyerEmail(candidate,person)!==email){const strict={...person.publicEmailEvidence,quote:clean(person.name+' '+person.title+' '+email)};if(acceptedOfficialBuyerEmail(candidate,{...person,publicEmailEvidence:strict})===email)person.publicEmailEvidence=strict;}
     }
     return mergeCompanyContacts(previous,[...matched,...registeredCompanyContacts(rows,candidate)],candidate).map(person=>matchBuyerScopeEvidence(person,official,candidate));
   }

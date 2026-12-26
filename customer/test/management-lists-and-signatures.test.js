@@ -49,3 +49,32 @@ test('a translated copy of the contact page does not replace the card read from 
  const only=D.discoverCompanyContacts([pageAt('/en/contact-us/',englishCopy)],candidate,[]);
  assert.deepEqual(titles(only),{'Tobias Elmgaard':'Offers and production','Signe Rorholt':'Production/operations & order fulfillment'});
 });
+test('a language folder that is the site\'s own language is the original, whichever page is read first',()=>{
+ const german={company:'Beispiel Stahlbau GmbH',domain:'example.de',website:'https://example.de/',market:'Germany',people:[],buyerDiscovery:{}};
+ const at=(path,markdown)=>({url:'https://example.de'+path,markdown,links:[],sourceRead:true,metadata:{sourceURL:'https://example.de'+path,statusCode:200}});
+ const english=at('/contact/','# Contact\n\n#### Jonas Winterfeld\nManaging Director\nPhone: [+49 30 5550 0100](tel:+493055500100)\nE-mail: [j.winterfeld@example.de](mailto:j.winterfeld@example.de)\n');
+ const original=at('/de/kontakt/','# Kontakt\n\n#### Jonas Winterfeld\nGeschäftsführer\nTelefon: [+49 30 5550 0177](tel:+493055500177)\nE-Mail: [j.winterfeld@example.de](mailto:j.winterfeld@example.de)\n');
+ for(const pages of [[english,original],[original,english]]){
+  const [person]=D.discoverCompanyContacts(pages,german,[]);
+  assert.equal(person.title,'Geschäftsführer');assert.equal(person.publicPhone,'+49 30 5550 0177');assert.equal(person.publicNameUrl,'https://example.de/de/kontakt/');
+ }
+ // On a site whose own language is not known from its address, a German folder is not taken as a copy: the later page stands, as before.
+ const unknown={...german,domain:'beispiel-stahlbau.example',website:'https://beispiel-stahlbau.example/'},on=(path,title)=>({url:'https://beispiel-stahlbau.example'+path,markdown:'# Kontakt\n\n#### Jonas Winterfeld\n'+title+'\nTelefon: [+49 30 5550 0177](tel:+493055500177)\nE-Mail: [j.winterfeld@beispiel-stahlbau.example](mailto:j.winterfeld@beispiel-stahlbau.example)\n',links:[],sourceRead:true,metadata:{sourceURL:'https://beispiel-stahlbau.example'+path,statusCode:200}});
+ assert.equal(D.discoverCompanyContacts([on('/contact/','Managing Director'),on('/de/kontakt/','Geschäftsführer')],unknown,[])[0].title,'Geschäftsführer');
+});
+const inventory=(markdown,path='/kontakt/')=>D.officialCompanyContactInventory([pageAt(path,markdown)],candidate).contacts;
+test('the last person of a management list keeps the address made of their own name, and an office block still belongs to nobody',()=>{
+ const signe=inventory('## Ledelse\nAdministrerende direktør\nTobias Elmgaard\nProduktionschef\nSigne Rorholt\n[+45 55 55 01 22](tel:+4555550122)\n[sr@elmvang.example](mailto:sr@elmvang.example)\n').find(person=>person.name==='Signe Rorholt');
+ assert.equal(signe.publicPhone,'+45 55 55 01 22');assert.deepEqual((signe.companyChannels||[]).map(channel=>channel.value),['sr@elmvang.example']);
+ const office=inventory('## Ledelse\nAdministrerende direktør\nTobias Elmgaard\nProduktionschef\nSigne Rorholt\nTelefon +45 55 55 01 00\nE-mail [post@elmvang.example](mailto:post@elmvang.example)\n').find(person=>person.name==='Signe Rorholt');
+ assert.equal(office.publicPhone||'','');assert.deepEqual(office.companyChannels||[],[]);
+});
+test('the company\'s own words about an employee above the name are not a customer\'s quotation',()=>{
+ const staff=inventory('# Vores team\n\nTobias leder vores produktion og har ansvaret for hele fabrikken i Prøveby.\n\n**Tobias Elmgaard** Produktionschef\n\n','/om-os/team/');
+ assert.deepEqual(titles(staff),{'Tobias Elmgaard':'Produktionschef'});
+ const customer=inventory('# Referencer\n\nVi har i mange år haft et godt og langvarigt partnerskab med Elmvang.\n\n**Viggo Tranekjær** CEO Nordhavn Logistik A/S\n\n','/');
+ assert.deepEqual(titles(customer),{});
+ // The Danish word "hans" (his) is not the first name Hans, and a line that ends with another company stays a signature.
+ const pronoun=inventory('# Referencer\n\nVi valgte Elmvang efter hans anbefaling og er meget tilfredse med resultatet.\n\n**Hans Jørgen Brohave** CEO Nordhavn Logistik A/S\n\n','/');
+ assert.deepEqual(titles(pronoun),{});
+});
