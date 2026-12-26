@@ -49,6 +49,20 @@ test('a checked company shows who buys and who leads there, as its own page prin
  assert.equal(rows[2].querySelector('.cl-market-map-why'),null,'a site not read yet says nothing');
 });
 
+test('a checked Danish company shows what it filed in its annual accounts, by year and with the file',async t=>{
+ const url='http://regnskaber.virk.dk/1/a.xhtml',filed={cvr:'11223344',url,filedAt:'2026-06-20'};
+ const h=setup(t,params=>params.has('market_map')?{marketMapPage:{market:'denmark',minimumScore:80,offset:0,next:null,totals:{atOrAbove:4,below:0,retry:0,refused:0,unchecked:0},companies:[
+  company(1,88,{accounts:{...filed,years:[{from:'2025-01-01',to:'2025-12-31',gross:8100200,result:-310400,staff:17,currency:'DKK'},{from:'2024-01-01',to:'2024-12-31',gross:7400100,currency:'DKK'}]}}),
+  company(2,84,{accounts:{cvr:'11111111',none:true}}),company(3,83,{accounts:{...filed,url:'javascript:alert(1)',to:'2025-12-31',years:[]}}),company(4,82)]}}:{});
+ await h.click('new');await h.flush();
+ const lines=[...h.find('#cl-market-map').querySelectorAll('li')].map(row=>row.querySelector('.cl-market-map-why'));
+ assert.match(lines[0].textContent,/^Annual accounts: 2025: gross profit DKK 8\.1m, result DKK -310k, 17 staff · 2024: gross profit DKK 7\.4m source, filed .*2026$/);
+ assert.equal(lines[0].querySelector('a').href,url);
+ assert.equal(lines[1].textContent,'Annual accounts: none filed (CVR 11111111). Sole traders do not have to file them.');
+ assert.match(lines[2].textContent,/^Annual accounts: filed for the year to .*2025, figures only in the document $/);assert.equal(lines[2].querySelector('a'),null);
+ assert.equal(lines[3],null,'a company not asked for yet says nothing');
+});
+
 test('the form says why the free Apollo source was skipped, and nothing when it worked',async t=>{
  for(const [status,words] of [['not_allowed',/^Apollo’s free company data, .*2026: skipped, Apollo refused the connected key/],['enough_waiting',/not asked, enough new companies/],['checked',null],[undefined,null]]){
   const h=setup(t,params=>params.has('market_map')?{marketMapPage:{market:'denmark',minimumScore:80,offset:0,next:null,totals:{atOrAbove:1,below:0,retry:0,refused:0,unchecked:0},companies:[company(1,88)]},apolloSource:status?{status,triedAt:'2026-12-25T21:00:00Z',added:0}:null}:{});

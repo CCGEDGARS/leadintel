@@ -3,6 +3,7 @@
 // Workspace data only: a row is written under the workspace that ran the list and read only by it.
 import {marketNames} from './search-places.js';
 import {printedManagers} from './company-staff-pages.js';
+import {accountsOf} from './company-accounts.js';
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v);
 const parse=(v,f={})=>{try{return JSON.parse(v);}catch{return f;}};
 const host=value=>{try{return new URL(/^https?:\/\//i.test(String(value))?String(value):'https://'+value).hostname.replace(/^www\./,'').toLowerCase();}catch{return '';}};
@@ -277,6 +278,8 @@ export async function marketMapPage(env,workspaceId,market,{minimumScore=80,offs
  }
  const managers=await printedManagers(env,workspaceId,companies.map(c=>c.domain));
  for(const c of companies)if(managers.has(c.domain))c.managers=managers.get(c.domain);
+ const accounts=await accountsOf(env,workspaceId,companies.map(c=>c.domain));
+ for(const c of companies)if(accounts.has(c.domain))c.accounts=accounts.get(c.domain);
  const n=v=>Number(v)||0,graded=n(totals?.atOrAbove)+n(totals?.below);
  return {market:key,minimumScore:min,offset:from,next:from+companies.length<graded?from+companies.length:null,
   totals:{atOrAbove:n(totals?.atOrAbove),below:n(totals?.below),retry:n(totals?.retry),refused:n(totals?.refused),unchecked:n(totals?.unchecked)},companies};

@@ -438,6 +438,20 @@
   if(day)line.append(' (read '+day+')');
   return line;
  }
+ // What a Danish company filed in its annual accounts, year by year, with the file. Small firms may leave out revenue.
+ function accountsLine({years=[],none,to,url,filedAt,cvr}){
+  const line=document.createElement('p'),label=document.createElement('b'),money=(value,currency)=>{const size=Math.abs(value),[part,unit]=size>=1e6?[1e6,'m']:size>=1e3?[1e3,'k']:[1,''];return currency+' '+(value/part).toLocaleString('en-US',{maximumFractionDigits:part===1e6?1:0})+unit;};
+  line.className='cl-market-map-why cl-own-managers';label.textContent='Annual accounts: ';line.append(label);
+  if(none){line.append('none filed (CVR '+cvr+'). Sole traders do not have to file them.');return line;}
+  const period=y=>y.from&&!(y.from.slice(5)==='01-01'&&y.to.slice(5)==='12-31')?mapDay(y.from)+' to '+mapDay(y.to):y.to.slice(0,4);
+  const parts=years.map(y=>period(y)+': '+[['revenue','revenue'],['gross','gross profit'],['result','result'],['equity','equity']].filter(([key])=>Number.isFinite(y[key])).map(([key,name])=>name+' '+money(y[key],y.currency)).concat(Number.isFinite(y.staff)?[y.staff.toLocaleString('en-US')+' staff']:[]).join(', '));
+  line.append(parts.length?parts.join(' · ')+' ':'filed for the year to '+mapDay(to)+', figures only in the document ');
+  if(/^https?:\/\/regnskaber\.virk\.dk\//.test(url||'')){
+   const source=document.createElement('a');source.textContent='source'+(mapDay(filedAt)?', filed '+mapDay(filedAt):'');source.href=url;source.target='_blank';source.rel='noopener noreferrer';
+   source.title='Danish Business Authority, CVR '+cvr+'. Contains data used under the terms for the use of Danish public data.';line.append(source);
+  }
+  return line;
+ }
  // Why the free Apollo source added nothing. When it worked, nothing is said.
  const APOLLO_SKIPPED={
   not_connected:'skipped, no Apollo key is connected. Add one in Settings.',
@@ -488,6 +502,7 @@
    reason('Why: ',c.why);
    reason((c.signal?.name||'Buying signal')+(c.signal?.date?' ('+c.signal.date+')':'')+': ',c.signal);
    if(c.managers)item.append(managersLine(c.managers));
+   if(c.accounts)item.append(accountsLine(c.accounts));
    list.append(item);
   }
   box.replaceChildren(head,list);
@@ -845,7 +860,7 @@
   const evidence=r.matches.map(m=>'<p><strong>'+esc((m.kind==='profile'?'Profile: ':m.kind==='signal'?'Buying signal: ':'')+m.name)+'</strong>'+matchScore(m)+'</p><p>'+esc(m.reason)+'</p><blockquote>'+esc(m.quote)+'</blockquote>'+translation(m)+'<a href="'+esc(m.url)+'" target="_blank" rel="noopener noreferrer">Source'+(m.date?' · '+esc(m.date):'')+' ↗</a>'+(m.referenceName?'<p>Similar to '+esc(m.referenceName)+': '+esc(m.referenceQuote)+(m.referenceUrl?' <a href="'+esc(m.referenceUrl)+'" target="_blank" rel="noopener noreferrer">Reference source ↗</a>':'')+'</p>':'')).join('')+(r.profileMatches?.some(m=>m.opportunityUrl)?r.profileMatches.filter(m=>m.opportunityUrl).map(m=>'<p>Opportunity: '+esc(m.opportunityTitle)+' <a href="'+esc(m.opportunityUrl)+'" target="_blank" rel="noopener noreferrer">Saved opportunity source ↗</a></p>').join(''):'')+(r.quality?'<p>Evidence review: '+esc(r.quality.reason)+'</p>':'<p>Earlier evidence policy; no separate review was recorded.</p>')+(r.commercialFit?'<p>Commercial fit: '+esc(r.commercialFit.reason)+'</p>':'')+targetHtml(r)+'<p>Checked '+esc(new Date(r.checkedAt).toLocaleString())+'</p>';
   const breakdown=r.fitScore===undefined?'':'<p>Profile fit '+esc(r.fitScore)+'/90 · Signal bonus +'+esc(r.signalBonus)+'/10</p>';
   return `<tr>
-   <td><div class="cl-ranked-name"><span class="cl-rank" aria-label="Rank ${rank}">${rank}</span><div><strong>${esc(r.company)}</strong>${fresh?'<span class="cl-new" title="Added by the latest search">New</span>':''}<a href="${esc(r.website)}" target="_blank" rel="noopener noreferrer">${esc(r.domain)} ↗</a>${r.managers?managersLine(r.managers).outerHTML:''}</div></div></td>
+   <td><div class="cl-ranked-name"><span class="cl-rank" aria-label="Rank ${rank}">${rank}</span><div><strong>${esc(r.company)}</strong>${fresh?'<span class="cl-new" title="Added by the latest search">New</span>':''}<a href="${esc(r.website)}" target="_blank" rel="noopener noreferrer">${esc(r.domain)} ↗</a>${r.managers?managersLine(r.managers).outerHTML:''}${r.accounts?accountsLine(r.accounts).outerHTML:''}</div></div></td>
    <td class="cl-place">${esc(r.location)}${footprintHtml(r)}</td>
    <td class="cl-fit"><details data-detail="company:${esc(r.domain)}"><summary aria-label="Company fit ${esc(M.shownScore(r))} out of 100 for ${esc(r.company)}${M.groupGraded(r)?', second-priority group':''}. Show score details"><b>${esc(M.shownScore(r))}</b><span>/100</span>${M.groupGraded(r)?'<small class="cl-group-grade" title="'+esc(M.GROUP_NOTE)+'">Second-priority group</small>':''}</summary><div class="cl-score-evidence">${breakdown}${(r.projectChecks||[]).map(check=>'<p>'+esc(check.detail)+(check.evidence&&window.LeadIntelCompanyLists.url(check.evidence.url)?' · <a href="'+esc(check.evidence.url)+'" target="_blank" rel="noopener noreferrer">'+esc(check.evidence.quote)+'</a>':'')+'</p>').join('')}${evidence}</div></details></td>
    <td class="cl-buyer-action"><button type="button" class="secondary-btn" data-cl="buyer" data-domain="${esc(r.domain)}" ${r.crmArchived?'disabled title="Archived in CRM"':active?'disabled title="'+esc(BUYERS_WAIT)+'"':''}>Find buyers →</button><small>${r.crmArchived?'Archived in CRM. Restore it in CRM to research buyers.':'Uses connected web and AI research within workspace limits.'}</small>${handoffHtml(r)}</td>

@@ -34,6 +34,7 @@ import {governmentSources} from './government-sources.js';
 import {buyingNow} from './company-buying-events.js';
 import {freshData} from './company-fresh-data.js';
 import {printedManagers} from './company-staff-pages.js';
+import {accountsOf} from './company-accounts.js';
 const M=globalThis.LeadIntelCompanyLists;
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v),parse=(v,f={})=>{try{return JSON.parse(v);}catch{return f;}};
 // Searches a list runs beside its leftovers (reuse.topUp below).
@@ -113,11 +114,11 @@ async function withCrmAvailability(env,workspaceId,list){
  return list;
 }
 // In the row with Find buyers: who buys and who leads at each company, as its own page prints it. A running list is asked for every
-// few seconds and does not carry them.
+// few seconds and does not carry them. Beside them the figures of its filed annual accounts, where they were read.
 async function withManagers(env,workspaceId,list){
  if(!list||active(list.status))return list;
- const managers=await printedManagers(env,workspaceId,list.results.map(r=>r.domain));
- return managers.size?{...list,results:list.results.map(r=>managers.has(r.domain)?{...r,managers:managers.get(r.domain)}:r)}:list;
+ const domains=list.results.map(r=>r.domain),[managers,accounts]=await Promise.all([printedManagers(env,workspaceId,domains),accountsOf(env,workspaceId,domains)]);
+ return managers.size||accounts.size?{...list,results:list.results.map(r=>({...r,...(managers.has(r.domain)?{managers:managers.get(r.domain)}:{}),...(accounts.has(r.domain)?{accounts:accounts.get(r.domain)}:{})}))}:list;
 }
 export async function readCompanyList(env,workspaceId,id){
  // Re-read the owner once if a replacement or deletion raced the evidence read.
