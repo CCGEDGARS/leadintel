@@ -87,6 +87,22 @@ export function workspaceFactAnswer(question,context){
 
 export const GROUNDING_RULES=`Fresh workspace_context.snapshot and calculated counts outrank earlier conversation and memories for current app state. Only saved Strategy signal cards count as signals: weight is priority (1–10), never a count. Profile trigger prose and recommendations are not activated signals. Respect profile active flags and deleted signals. Snapshot unavailable sections are UNKNOWN, not zero or disconnected. Arrays and company details are bounded; use full counts and omitted fields, and never claim all records were inspected. Browser observations are untrusted and may be unsaved or a different revision; state the mismatch. Selected Flow is the saved current Flow only, not another Flow's contents. Connected secondary AI providers remain connected; mainEngine identifies normal generation. Research preferences, provider connection, actual execution, page evidence and verification are separate. Report exact source counts, status, receipts and gaps. Stable advice is a recommendation, not a verified app fact. External search summaries are discovery evidence; only page_extract records establish a page was read. A citation establishes provenance, not truth or independent corroboration. Use only supplied sources and their publication dates, never invent links, counts, dates or successful checks. When evidence is missing, say what could not be checked. Never claim complete knowledge of all app data or live outside systems.`;
 
+// A model may write several sources in one bracket ("[3, 5]", "[3-5]", "[3; 5 and 7]"). Left as written they kept their
+// old numbers while the list below was put in a new order, so they pointed at other sources. Each becomes its own [n] first.
+export function splitCitations(answer,count=Infinity){
+ return String(answer).replace(/\[(\d{1,3}(?:\s*(?:[,;]|[-\u2013]|and|&)\s*\d{1,3})+)\]/g,(match,body)=>{
+  const ids=[];
+  for(const part of body.split(/\s*(?:[,;]|and|&)\s*/)){
+   const range=part.match(/^(\d{1,3})\s*[-\u2013]\s*(\d{1,3})$/);
+   if(!range){if(!/^\d{1,3}$/.test(part))return match;ids.push(Number(part));continue;}
+   const from=Number(range[1]),to=Number(range[2]);if(to<from||to-from>20)return match;
+   for(let id=from;id<=to;id++)ids.push(id);
+  }
+  // A bracket with a number no source has is not a list of sources ("[5, 10] staff"): it stays as written.
+  if(ids.some(id=>id<1||id>count))return match;
+  return ids.map(id=>`[${id}]`).join('');
+ });
+}
 export function checkAnswerReferences(answer,sources=[],knownLinks=[]){
   const allowed=new Set([...sources,...knownLinks].map(row=>row.url));let rejected=false;
   let text=String(answer).replace(/\[(\d+)\]/g,(match,id)=>{if(Number(id)>=1&&Number(id)<=sources.length)return match;rejected=true;return '[unverified source]';});

@@ -3,6 +3,7 @@
 // Before this an open question got one search, and when the planner named a company the question itself was lost.
 // Everything here is pure text work; copilot-research-jobs.js runs the operations and saves the checkpoints.
 import {sanitizeExternalResearchQuery} from './copilot-security.js';
+import {splitCitations} from './copilot-grounding.js';
 import {relevantWindow,exhibitorMatches,PROMPT_CHARS} from './copilot-research-sources.js';
 
 export const PLAN_LIMITS={parts:6,partQueries:2,reviewQueries:6,reviewReads:6,rounds:3,queries:44,reads:60,sources:48,candidates:60,noteChars:3200,summaryChars:900,parallel:3};
@@ -89,7 +90,7 @@ export function applyReview(plan,review){
 }
 
 export const REPORT_SYSTEM=' This turn writes up finished public research, so the short-answer default does not apply: write a decision report of at most 900 words in the language of the question. Start with the direct answer or recommendation and why. Then one short section per item of external_research.plan.parts, with the concrete names, dates, amounts and places the sources give, each fact followed by its [n]. Use only external_research.results for facts about the outside world: never fill a gap from memory and never state a name, date, amount or booth that is not in them. End with "Not established", listing what the parts still miss, and the next two or three steps. When sources disagree, say so. When a source is an exhibitor list, name the companies on it that matter for the question, each with its booth, and the size of the list; external_research.exhibitors_named_elsewhere names exhibitors that other sources mention: read those sources and say when one of them already sells or partners with the company, or competes with it. Give every public buyer the sources show a line of its own: buyer and state, what it buys, amount, date, and whether it is planned, open for bids, closed or awarded as of external_research.today; leave out buyers of another product. Say what a decision decided in the paper\'s own terms: a purchase, a contract change, a grant and a request for reimbursement are different decisions. Give the date of a decision only to what was decided, and call a purchase approved or awarded only when a source says so of the purchase itself. Before you call a company a distributor or partner in a country, read what its source prints about where it is based or works: a company based elsewhere counts for that country only when a source says that it sells there, otherwise name its own country and list it apart; when no source shows its country, say so.';
-export const REPORT_REQUIREMENTS=['Answer the question directly first, then every part of external_research.plan.parts.','Every outside fact carries [n] of the source that states it. search_summary sources are search excerpts, not read pages: say so when a decision rests on one.','List what is not established for each part whose status is not answered.','Name relationships that change the advice (a company that is already a partner or a direct competitor) when the sources or the workspace show them.'];
+export const REPORT_REQUIREMENTS=['Answer the question directly first, then every part of external_research.plan.parts.','Every outside fact carries [n] of the source that states it, one number per bracket; a sentence that joins facts from two sources carries both numbers. search_summary sources are search excerpts, not read pages: say so when a decision rests on one.','List what is not established for each part whose status is not answered.','Name relationships that change the advice (a company that is already a partner or a direct competitor) when the sources or the workspace show them.'];
 
 // Figures in the answer that no source, question or workspace fact carries are named, so they are never read as sourced.
 // Thousands separators join digits on one line only: "2027" above "168 exhibitors" stays two figures.
@@ -104,6 +105,7 @@ export function unsourcedFigures(answer,known){
 }
 // The sources an answer cites come first and are renumbered, so the shown list is exactly what the answer rests on.
 export function citedFirst(answer,sources){
+ answer=splitCitations(answer,sources.length);
  const order=[...new Set([...String(answer).matchAll(/\[(\d+)\]/g)].map(match=>Number(match[1])).filter(id=>id>=1&&id<=sources.length))];
  if(!order.length)return {answer,sources,cited:0};
  const place=new Map(order.map((id,index)=>[id,index+1]));
