@@ -14,7 +14,7 @@ const page=['## Contact','#### Management',
  '#### Projects',...['Ken Clavsen','Kasper Sorring','Tue Hanfeld','Lars Mollerup','Bo Jorgsen','Ras Brunfeld','Per Vestrup'].map(project),
  '#### Purchase and stock',
  card('Niels B. Aagesen','Head of Procurement','+45 1111 1127','na@nordyard.example'),
- card('Thorkil Pagh','Warehouse Responsible','+45 1111 1129','tp@nordyard.example'),
+ card('Thorkil Pilgaard','Warehouse Responsible','+45 1111 1129','tp@nordyard.example'),
  '#### Production',
  card('Tomas Anker','Shipbuilder','+45 1111 1150','ta@nordyard.example'),
  card('Mikkel Pedholt','Dock Foreman','+45 1111 1151','mp@nordyard.example')].join('\n');
