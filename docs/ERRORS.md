@@ -647,6 +647,12 @@ A machining supplier's front page quotes three customers, each signed "**Name** 
 
 Rule: a title that ends with another company's name and legal form, under a name with no phone or address of the person's own, is a customer's signature. The company's own name or domain in that place keeps the person.
 
+## 26 Dec 2026: the English copy of a contact page replaced the Danish cards
+
+A site with a Danish contact page and an English copy of it gave every person the English title, and at one contractor the copy's phone numbers, which differ from the Danish page (the copy also carried a misprinted number). Cause: the same person read on a later page replaced the earlier card whole. On 157 saved Danish sites this changed 104 titles at 12 companies; 16 people had no buyer role under the translated title and have one under the original. Six people at one company were all titled "Ansvarlig" because the page prints that word and the area on the next line.
+
+Rule: the card from the site's own language stands; a translated copy only adds people the own-language page does not have. A bare word of responsibility is no title when the area follows on the next line. A title word known in English is checked in the local language the same day (deputy director, project engineer).
+
 ## 26 Dec 2026: a look at the version number made the next save upload the whole workspace
 
 Coming back to a tab after ten minutes, and the Strategy handoff, ask the server only for the workspace's version number. The save layer treated that answer as a full read with no workspace in it and threw away the copy that saves are compared with. The next save, even of one field, then uploaded the whole workspace: 1,045,660 bytes instead of 317 in a test workspace of 1 MB. Above 4 MB the whole copy cannot be sent at all, so the save failed with "Workspace exceeds the 4 MB transfer limit" and the edit stayed in the browser only. The largest live workspace stood at 3.65 MB of that 4 MB on 24 Dec and grew by about 87 KB a day; whole-copy uploads above 3 MB were logged on 11, 13, 16, 21 and 24 Dec.
@@ -662,4 +668,3 @@ Ask LeadIntel refused a reviewed task with "The Flow or provider policy changed.
 The fingerprint is now taken over a settled form (keys sorted, nothing kept for an empty value), so the same setup gives the same fingerprint however it was saved. A real change (a Flow revision, an answer with new text, the paid contact policy) still asks for a new review. Tasks reviewed before this change stay runnable.
 
 Rule: a fingerprint that gates a click is taken over a settled form of the data, never over the text as stored. Third case of this kind (strategy signature, company stamp, now tasks): when one is found, look for the others the same day.
-
