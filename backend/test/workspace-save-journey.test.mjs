@@ -97,3 +97,60 @@ test('authenticated navigation reuses the saved revision while genuine edits, la
   t.diagnostic(JSON.stringify({navigationPuts:0,retainedRevision:before.version,genuineEditSaved:true,lateEditSaved:true,failedSaveRetried:true,freshBrowserReopen:true,providerRequests:0}));
  }finally{releaseHeld?.();await browser.close();await f.close();}
 });
+
+// 26 Dec 2026. Ercon's workspace stood at about 3.65 MB of the 4 MB wire limit, and whole-workspace uploads of that
+// size were still logged on 16, 21 and 24 Dec although saves send changes only. Cause: a version-only read (meta=1,
+// asked after a tab was away for ten minutes and by the Strategy review) went through the workspace read and threw
+// away the copy the next save compares with. Above the limit that next save failed: "Workspace exceeds the 4 MB
+// transfer limit", with one field changed. This journey holds a workspace above the limit and saves through each way
+// a tab can be left without that copy.
+test('a workspace above the 4 MB wire limit keeps saving: version-only read, refused changes, lost base, other session',{timeout:240000},async t=>{
+ try{await loadPlaywright();await fs.access(process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium');}catch(error){if(process.env.LEADINTEL_REQUIRE_BROWSER==='true')throw error;t.skip('Chromium unavailable; mandatory in customer journey CI.');return;}
+ const {randomBytes}=await import('node:crypto');
+ const f=await step7Fixture({activated:true,connected:false}),{chromium}=await loadPlaywright();
+ const browser=await chromium.launch({executablePath:process.env.LEADINTEL_CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
+ const errors=[],sent=[],WIRE_LIMIT=4*1024*1024;
+ try{
+  // Random text does not pack, so the whole copy stays above the limit after lossless packing.
+  const seeded=await f.getState();seeded.payload.main.profile={...seeded.payload.main.profile,retainedResearch:randomBytes(3300000).toString('base64')};
+  await f.replace(seeded.payload,seeded.version);
+  const context=await browser.newContext({viewport:{width:1440,height:1000}});
+  await context.route('**/*',route=>new URL(route.request().url()).origin===f.origin?route.continue():route.abort());
+  await context.addCookies([{name:'leadintel_session',value:sessionToken,url:f.origin}]);
+  const page=await context.newPage();page.setDefaultTimeout(20000);page.on('pageerror',error=>errors.push(error.message));
+  page.on('response',response=>{const request=response.request(),url=new URL(request.url());if(url.pathname==='/api/customer/state'&&request.method()==='PUT')sent.push({bytes:Buffer.byteLength(request.postData()||''),status:response.status()});});
+  const clean=()=>page.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&LeadIntelServerBridge.status==='synced'&&document.getElementById('save-workspace')?.disabled&&!LeadIntelWorkspacePersistence.hasUnsavedChanges()&&!localStorage.getItem('leadintel_customer_v2_server_dirty'),null,{timeout:60000});
+  const edit=async value=>{await page.locator('[data-workflow-stage="1"] strong').click();await page.locator('#company-website').fill(value);await page.locator('#company-website').press('Tab');};
+  const saved=async value=>{await page.waitForFunction(()=>LeadIntelWorkspacePersistence.hasUnsavedChanges()||/Saving/.test(document.getElementById('workspace-save-state')?.textContent||''),null,{timeout:10000}).catch(()=>{});await clean().catch(async error=>{throw new Error('Save did not settle: '+JSON.stringify(await page.evaluate(()=>({label:document.getElementById('workspace-save-state')?.textContent,status:LeadIntelServerBridge.status,version:LeadIntelServerBridge.stateVersion,conflict:Boolean(LeadIntelServerBridge.conflict),unsaved:LeadIntelWorkspacePersistence.hasUnsavedChanges(),last:LeadIntelWorkspacePatchState.last})).catch(e=>e.message))+' saves '+JSON.stringify(sent.slice(-4)),{cause:error});});const state=await f.getState();assert.equal(state.payload.main.setupWebsiteDraft,value,'the edit reached the server');assert.equal(state.payload.main.profile.retainedResearch.length,4400000,'the saved research is complete');return state;};
+  await page.goto(f.origin+'/customer/',{waitUntil:'domcontentloaded'});await clean();
+  const whole=await page.evaluate(async()=>{await LeadIntelWorkspacePersistence.saveWorkspace?.();return LeadIntelWorkspacePatchState.last?.full||0;});
+
+  // 1. The tab asks only for the newest version number, then the user changes one field.
+  await edit('https://seller.example/first');await saved('https://seller.example/first');
+  const size=await page.evaluate(()=>LeadIntelWorkspacePatchState.last.full);assert.ok(size>WIRE_LIMIT,'the whole copy is above the wire limit ('+size+' bytes, first read '+whole+')');
+  assert.deepEqual(await page.evaluate(()=>LeadIntelServerBridge.workspaceFreshness()).then(r=>[r.checked,r.stale]),[true,false]);
+  let before=sent.length;await edit('https://seller.example/after-version-read');await saved('https://seller.example/after-version-read');
+  assert.deepEqual(sent.slice(before).map(s=>s.status),[200],'one accepted save after a version-only read');assert.ok(sent.at(-1).bytes<5000,'only the change is uploaded, not the workspace ('+sent.at(-1).bytes+' bytes)');
+
+  // 2. The server refuses the changes once (the copy this tab compared with is not the server's).
+  let refuse=true;await page.route('**/api/customer/state?*',route=>refuse&&route.request().method()==='PUT'?(refuse=false,route.fulfill({status:422,contentType:'application/json',body:'{"error":"Changes do not match the saved workspace","code":"patch_rejected"}'})):route.continue());
+  before=sent.length;await edit('https://seller.example/after-refusal');await saved('https://seller.example/after-refusal');
+  assert.deepEqual(sent.slice(before).map(s=>s.status),[422,200],'the refused save is sent again as changes against the server copy');assert.ok(sent.at(-1).bytes<5000);
+  await page.unroute('**/api/customer/state?*');
+
+  // 3. The tab holds no confirmed copy at all (a read that does not offer changes-only saves).
+  const stateUrl='/api/customer/state?workspace_id='+encodeURIComponent(await page.evaluate(()=>LeadIntelServerBridge.workspace.id));
+  const dropBase=async()=>{await page.route('**/api/customer/state?*',async route=>{if(route.request().method()!=='GET')return route.continue();const response=await route.fetch(),body=await response.json();delete body.patch_codec;await route.fulfill({response,json:body});});await page.evaluate(url=>fetch(url,{credentials:'include'}).then(r=>r.json()),stateUrl);await page.unroute('**/api/customer/state?*');};
+  await dropBase();before=sent.length;await edit('https://seller.example/after-lost-base');await saved('https://seller.example/after-lost-base');
+  assert.deepEqual(sent.slice(before).map(s=>s.status),[200],'no whole copy is tried');assert.ok(sent.at(-1).bytes<5000);
+
+  // 4. Same, while another session saved a newer version: answered as a conflict, both changes kept.
+  await dropBase();const other=await f.getState();other.payload.main.profile={...other.payload.main.profile,otherSessionNote:'kept'};await f.replace(other.payload,other.version);
+  before=sent.length;await edit('https://seller.example/after-other-session');
+  await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&LeadIntelServerBridge.status==='synced'&&!LeadIntelWorkspacePersistence.hasUnsavedChanges(),null,{timeout:60000});await page.waitForTimeout(1500);
+  const last=await saved('https://seller.example/after-other-session');assert.equal(last.payload.main.profile.otherSessionNote,'kept','the other session\'s change survives');
+  assert.ok(sent.slice(before).every(s=>s.bytes<5000),'nothing above the limit was uploaded: '+JSON.stringify(sent.slice(before)));
+  assert.ok(sent.every(s=>s.bytes<=WIRE_LIMIT));assert.deepEqual(errors,[]);
+  t.diagnostic(JSON.stringify({wholeCopyBytes:size,saves:sent}));
+ }finally{await browser.close();await f.close();}
+});
