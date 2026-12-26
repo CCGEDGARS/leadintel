@@ -137,19 +137,20 @@ async function saveSite(env,domain,market,site,now){
 // the whole web. An address is taken for the country of the site that names it when it carries that country's ending,
 // and it must be a plain address (name.dk): a sub-address is a service, a shop or a login.
 const plainIn=(site,ending)=>{if(!ending||!site.endsWith('.'+ending))return false;const name=site.slice(0,-ending.length-1).replace(/\.(?:co|com)$/,'');return Boolean(name)&&!name.includes('.');};
-async function followLinks(env,{inMap,known,at}){
+const noCompanySites=async(env,at)=>new Set((await rows(env.DB.prepare(`SELECT DISTINCT m.domain FROM company_market_map m WHERE m.state='refused' AND COALESCE(json_extract(m.row_json,'$.check'),'') IN (${NO_SITE})
+  AND EXISTS(SELECT 1 FROM company_lists l WHERE l.workspace_id=m.workspace_id AND l.updated_at>=datetime(?,'-45 days')) LIMIT 20000`).bind(at))).map(row=>row.domain));
+async function followLinks(env,{inMap,known,never,at}){
  const sources=await rows(q(env,"SELECT domain,markets,links_json FROM sites WHERE state='read' AND (followed_at IS NULL OR followed_at<=read_at) ORDER BY read_at,domain LIMIT ?",FOLLOWED_PER_RUN));
  if(!sources.length)return {followed:0,found:0};
- // What a list has judged to be no company's own site is not read because another site links to it.
- const never=new Set((await rows(env.DB.prepare(`SELECT DISTINCT m.domain FROM company_market_map m WHERE m.state='refused' AND COALESCE(json_extract(m.row_json,'$.check'),'') IN (${NO_SITE})
-  AND EXISTS(SELECT 1 FROM company_lists l WHERE l.workspace_id=m.workspace_id AND l.updated_at>=datetime(?,'-45 days')) LIMIT 20000`).bind(at))).map(row=>row.domain));
+ // A found address stays counted after it is read: an agency met through one site first is named by many later.
+ const counted=new Set((await rows(q(env,'SELECT domain FROM found_sites LIMIT 50000'))).map(row=>row.domain));
  const endings=new Map(),ending=market=>{if(!endings.has(market))endings.set(market,countryDomain(market));return endings.get(market);},found=new Map();
  for(const source of sources){
   if(!inMap.has(source.domain))continue;
   const places=source.markets.split('|').filter(Boolean);let links=[];try{links=JSON.parse(source.links_json)||[];}catch{/* no trail */}
   for(const link of links){
    const site=clean(link?.d,120).toLowerCase(),market=places.find(place=>plainIn(site,ending(place)));
-   if(!market||known.has(site)||never.has(site)||!scoutPublisher('https://'+site+'/'))continue;
+   if(!market||known.has(site)&&!counted.has(site)||never.has(site)||!scoutPublisher('https://'+site+'/'))continue;
    if(!found.has(site))found.set(site,{market,by:new Set()});found.get(site).by.add(source.domain);
   }
  }
@@ -179,13 +180,17 @@ export async function runSiteIndex(env,{now=Date.now(),limit=INDEX_SITES_PER_RUN
   if(row&&row.next_at>at&&row.markets.includes('|'+place+'|'))continue;
   taken.add(domain);due.push({domain,market:place,again:row?1:0,only:Boolean(row&&row.next_at>at)});
  }
- try{Object.assign(count,await followLinks(env,{inMap:new Set(met.map(row=>row.domain)),known,at}));}
- catch(error){console.warn('[site-index] links not followed',clean(error?.message||error,200));}
- if(due.length<limit){
+ // What a list has judged to be no company's own site is not read because another site links to it, also when the
+ // list judged it after the link was found.
+ let never=new Set(),following=false;
+ try{never=await noCompanySites(env,at);Object.assign(count,await followLinks(env,{inMap:new Set(met.map(row=>row.domain)),known,never,at}));following=count.followed>=FOLLOWED_PER_RUN;}
+ catch(error){following=true;console.warn('[site-index] links not followed',clean(error?.message||error,200));}
+ // Found sites are read once every site's links are counted: until then an agency looks like a single reference.
+ if(due.length<limit&&!following){
   // An address named by many sites is left; one that did not answer is asked again when its month is over.
   for(const row of await rows(q(env,`SELECT f.domain,f.market,s.domain held FROM found_sites f LEFT JOIN sites s ON s.domain=f.domain
    WHERE json_array_length(f.sources_json)<=?1 AND (s.domain IS NULL OR s.next_at<=?2) ORDER BY s.domain IS NOT NULL,f.found_at,f.domain LIMIT ?3`,NAMED_BY,at,limit))){
-   if(!taken.has(row.domain)&&scoutPublisher('https://'+row.domain+'/')){taken.add(row.domain);due.push({domain:row.domain,market:row.market,again:row.held?1:0,linked:1});}
+   if(!taken.has(row.domain)&&!never.has(row.domain)&&scoutPublisher('https://'+row.domain+'/')){taken.add(row.domain);due.push({domain:row.domain,market:row.market,again:row.held?1:0,linked:1});}
   }
  }
  // The customers' own sites before those found by a link, and sites never read before those read a month ago.

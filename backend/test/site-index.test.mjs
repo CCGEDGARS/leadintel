@@ -117,6 +117,7 @@ test('the engine follows the links of the map\'s sites one step, to plain addres
  assert.deepEqual(found,{'nordfrost.dk':['denmark',1],'kran.dk':['denmark',1],'bureau.dk':['denmark',NAMED_BY+1]},'no shop address, no other country, nothing the map knows or has refused as no company');
  assert.ok(w.opened.includes('nordfrost.dk/')&&w.opened.includes('kran.dk/')&&!w.opened.some(p=>/bureau|portal|partner|shop/.test(p)),'an address every site names is not read');
  assert.deepEqual((await searchSites(w.f.env,{query:'kølehuse',market:'Denmark'})).companies.map(c=>c.domain),['nordfrost.dk']);
+ // A list then judges a found address to be no company's site: it is not read again when its month is over.
  const third=await run(NOW+6e5);assert.deepEqual([third.followed,third.found,third.linked],[1,0,0],'a found site is not followed further, and an old link is not asked for again at once');
  assert.equal(w.raw.prepare("SELECT COUNT(*) n FROM found_sites WHERE domain='reol.dk'").get().n,0);
  w.opened.length=0;await run(NOW+4*DAY);assert.ok(!w.opened.includes('kran.dk/'),'not after three days');
@@ -124,6 +125,10 @@ test('the engine follows the links of the map\'s sites one step, to plain addres
  put(w.f,'nordfrost.dk','graded');w.f.DB.raw.prepare("UPDATE company_lists SET updated_at='2027-01-24 10:00:00'").run();
  await run(NOW+31*DAY);const later=await run(NOW+31*DAY+3e5);assert.ok(later.followed>=6,JSON.stringify(later));
  assert.deepEqual(w.raw.prepare("SELECT domain,json_array_length(sources_json) n FROM found_sites WHERE domain IN ('kran.dk','reol.dk') ORDER BY domain").all().map(r=>[r.domain,r.n]),[['kran.dk',1],['reol.dk',1]]);
+ put(w.f,'kran.dk','refused',{check:'listed_site_not_found'});w.opened.length=0;w.raw.prepare("UPDATE sites SET next_at='2027-01-01T00:00:00.000Z' WHERE domain='kran.dk'").run();await run(NOW+32*DAY);assert.ok(!w.opened.includes('kran.dk/'),'refused as no company site since');
+ // A found site that is read stays counted: named by more sites later it is an agency after all.
+ w.raw.prepare("UPDATE sites SET followed_at=NULL,links_json=json_insert(links_json,'$[#]',json_object('d','nordfrost.dk','k','home')) WHERE domain IN ('smed.dk','maler.dk','murer.dk')").run();await run(NOW+32*DAY+3e5);
+ assert.equal(w.raw.prepare("SELECT json_array_length(sources_json) n FROM found_sites WHERE domain='nordfrost.dk'").get().n,4);
 });
 test('companies a workspace has never met are named by its trade words, two of several at least, and never its own',async t=>{
  const w=await world(t);for(const d of Object.keys(SITES))put(w.f,d,'seen',{},foreignWorkspaceId);
