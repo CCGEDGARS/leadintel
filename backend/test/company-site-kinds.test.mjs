@@ -58,7 +58,7 @@ async function world(t,{kept=22,refused=22}={}){
 
 test('the hourly run learns from what the company is judged to be, scores the unread winners and sorts them',async t=>{
  const w=await world(t);list(w.f);
- assert.deepEqual(await w.run(),{status:'completed',places:1,learned:44,scored:2,unopened:3,unsaved:0,apollo:0,reopened:0});
+ assert.deepEqual(await w.run(),{status:'completed',places:1,learned:44,scored:2,unopened:3,unsaved:0,apollo:0,reopened:0,held:0,engine:0});
  for(const d of ['proof.example','weak.example','other.example'])assert.ok(!w.opened.includes(d),d+' teaches nothing');
  assert.ok(!w.opened.includes('robot.example'),'robots.txt is followed');
  assert.deepEqual([w.row().model.kept,w.row().model.refused],[22,22]);assert.deepEqual(w.asked[0].target.industries,['50']);
@@ -166,4 +166,25 @@ test('the scheduler runs it every hour',async t=>{
  const w=await world(t),pending=[],ran=[],jobs=new Proxy({},{get:(_,name)=>async()=>{ran.push(name);return {status:'completed'};}});
  await app.scheduled({cron:'0 * * * *',scheduledTime:NOW},w.f.env,{waitUntil:p=>pending.push(p)},jobs);
  await Promise.allSettled(pending);assert.equal(ran.filter(name=>name==='runSiteKinds').length,1);
+});
+
+test('a front page the search engine holds is not opened again and costs none of the hour\'s reads',async t=>{
+ const w=await world(t);list(w.f);put(w.f,'fundet.example','seen');const asked=[];
+ const held=async(_env,domains)=>{asked.push(domains.length);return new Map(domains.filter(d=>/^(?:skib|butik)\d|^fundet/.test(d)).map(d=>[d,page(/^butik/.test(d)?SHOP:SHIP)]));};
+ const run=await w.run(NOW,{held,limit:20});assert.deepEqual([run.learned,run.held,w.row().model.kept,w.row().model.refused],[44,45,22,22],JSON.stringify(run));
+ assert.ok(!w.opened.some(d=>/^(?:skib|butik|fundet)/.test(d)),'none of the held sites is opened');assert.ok(w.row().sites['fundet.example'].s>.5);
+ assert.ok(w.opened.includes('tanker.example'),'what is not held is read as before');
+ const empty=await world(t);list(empty.f);await empty.run(NOW,{held:async(_env,domains)=>new Map(domains.map(d=>[d,{markdown:'Forside'}]))});assert.equal(empty.row().model.kept,22,'a held page without words is read from the site');
+});
+test('every hour the engine names unmet companies by the trade words; they are added once and scored at once',async t=>{
+ const w=await world(t);list(w.f);put(w.f,'rederi-nord.example','graded');put(w.f,'rederiet-syd.example','graded');const asked=[];
+ const engine=async(_env,id,options)=>{asked.push([id,options.market,options.words]);return ['nyrederi.example','skib1.example','https://login.nyrederi.example/'];};
+ const read=async url=>{const d=new URL(url).hostname;w.opened.push(d);return {data:page(/^(?:skib|tanker|rederi|nyrederi)/.test(d)?SHIP:SHOP)};};
+ const run=await w.run(NOW,{engine,read});assert.deepEqual([run.engine,asked[0]],[1,[workspaceId,'denmark',['rederi']]],JSON.stringify(run));
+ assert.equal(w.f.DB.raw.prepare("SELECT state||':'||json_extract(row_json,'$.via') v FROM company_market_map WHERE domain='nyrederi.example'").get().v,'seen:site_index');
+ assert.ok(w.row().sites['nyrederi.example'].s>.5,'scored in the same run');assert.equal(w.row().engine.added,1);
+ assert.equal((await w.run(NOW+HOUR,{engine,read})).engine,0,'a company the map knows is not added again');assert.equal(asked.length,2,'asked every hour');
+ const none=await world(t);list(none.f);let calls=0;await none.run(NOW,{engine:async()=>{calls++;return [];}});assert.equal(calls,0,'without a trade word nothing is asked');
+ const full=await world(t);list(full.f);put(full.f,'rederi-nord.example','graded');put(full.f,'rederiet-syd.example','graded');for(let i=0;i<400;i++)put(full.f,`venter${i}.example`,'seen');
+ await full.run(NOW,{engine:async()=>{calls++;return ['ny.example'];},limit:60});assert.equal(calls,0,'not while many sites wait for a score');
 });

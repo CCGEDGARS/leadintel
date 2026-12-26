@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import app from '../src/app.js';
 import {buyerJobsFixture,workspaceId,foreignWorkspaceId} from './buyer-research-jobs-fixture.mjs';
-import {pageKind,pagesToRead,pageText,linkedSites,readSite,runSiteIndex,searchSites,searchMarket,siteIndexStatus,matchFor} from '../src/site-index.js';
+import {pageKind,pagesToRead,pageText,linkedSites,readSite,runSiteIndex,searchSites,searchMarket,siteIndexStatus,matchFor,unmetSites,heldFrontPages,NAMED_BY} from '../src/site-index.js';
 
 // Scout's own search engine (Edgars, 25 Dec 2026). Companies, people and pages are invented; the trades differ on purpose.
 const NOW=Date.parse('2026-12-25T12:00:00Z'),DAY=864e5;
@@ -96,4 +96,55 @@ test('the minute trigger starts it every fifth minute, and without its database 
  await tick(2,w.f.env);await tick(3,w.f.env);assert.equal(started.length,1);
  const {SITE_INDEX,...without}=w.f.env;await tick(7,without);assert.equal(started.length,1);
  assert.deepEqual(await runSiteIndex(without),{status:'completed',off:true});assert.deepEqual((await searchSites(without,{query:'x'})).companies,[]);assert.deepEqual(await siteIndexStatus(without),{on:false});
+});
+
+// Danish addresses, since a linked site is taken for a country by its ending. All invented.
+const LINKED={
+ 'halbyg.dk':{'/':'# Vi bygger stålhaller\nLagerhal opført for [Nordfrost](https://www.nordfrost.dk/om) og [Kran](https://kran.dk/). Se [portalen](https://portal.dk/), [vores shop](https://shop.nordfrost.dk/), [tysk partner](https://partner.de/) og [kendt](https://smed.dk/).'},
+ 'smed.dk':{'/':'# Smedearbejde og trapper i stål\nHjemmeside fra [bureauet](https://bureau.dk/).'},
+ 'maler.dk':{'/':'# Malerarbejde til erhverv og private\nHjemmeside fra [bureauet](https://bureau.dk/).'},
+ 'murer.dk':{'/':'# Murerarbejde og facader til boliger\nHjemmeside fra [bureauet](https://bureau.dk/).'},
+ 'toemrer.dk':{'/':'# Tømrerarbejde og tage til hele byen\nHjemmeside fra [bureauet](https://bureau.dk/).'},
+ 'nordfrost.dk':{'/':'# Frostlager og kølehuse med montage af stålreoler\nVores leverandør er [Reol](https://reol.dk/).','/kontakt':'Ring til lageret på hverdage mellem 8 og 16.'},
+ 'bureau.dk':{'/':'# Hjemmesider til håndværkere i hele landet'}
+};
+test('the engine follows the links of the map\'s sites one step, to plain addresses of the same country',async t=>{
+ const w=await world(t),read=reader(w.opened,LINKED),run=(now=NOW)=>w.run(now,{read});
+ for(const d of ['halbyg.dk','smed.dk','maler.dk','murer.dk','toemrer.dk'])put(w.f,d);put(w.f,'portal.dk','refused',{check:'own_or_reference_site'});
+ const first=await run();assert.deepEqual([first.read,first.followed,first.found,first.linked],[5,0,0,0],'links are followed once a site is read');
+ w.opened.length=0;const second=await run(NOW+3e5);assert.deepEqual([second.followed,second.found,second.linked],[5,3,2],JSON.stringify(second));
+ const found=Object.fromEntries(w.raw.prepare('SELECT domain,market,sources_json FROM found_sites').all().map(r=>[r.domain,[r.market,JSON.parse(r.sources_json).length]]));
+ assert.deepEqual(found,{'nordfrost.dk':['denmark',1],'kran.dk':['denmark',1],'bureau.dk':['denmark',NAMED_BY+1]},'no shop address, no other country, nothing the map knows or has refused as no company');
+ assert.ok(w.opened.includes('nordfrost.dk/')&&w.opened.includes('kran.dk/')&&!w.opened.some(p=>/bureau|portal|partner|shop/.test(p)),'an address every site names is not read');
+ assert.deepEqual((await searchSites(w.f.env,{query:'kølehuse',market:'Denmark'})).companies.map(c=>c.domain),['nordfrost.dk']);
+ // A list then judges a found address to be no company's site: it is not read again when its month is over.
+ const third=await run(NOW+6e5);assert.deepEqual([third.followed,third.found,third.linked],[1,0,0],'a found site is not followed further, and an old link is not asked for again at once');
+ assert.equal(w.raw.prepare("SELECT COUNT(*) n FROM found_sites WHERE domain='reol.dk'").get().n,0);
+ w.opened.length=0;await run(NOW+4*DAY);assert.ok(!w.opened.includes('kran.dk/'),'not after three days');
+ // Once a list has met the found company its links are followed too, and nothing is counted twice.
+ put(w.f,'nordfrost.dk','graded');w.f.DB.raw.prepare("UPDATE company_lists SET updated_at='2027-01-24 10:00:00'").run();
+ await run(NOW+31*DAY);const later=await run(NOW+31*DAY+3e5);assert.ok(later.followed>=6,JSON.stringify(later));
+ assert.deepEqual(w.raw.prepare("SELECT domain,json_array_length(sources_json) n FROM found_sites WHERE domain IN ('kran.dk','reol.dk') ORDER BY domain").all().map(r=>[r.domain,r.n]),[['kran.dk',1],['reol.dk',1]]);
+ put(w.f,'kran.dk','refused',{check:'listed_site_not_found'});w.opened.length=0;w.raw.prepare("UPDATE sites SET next_at='2027-01-01T00:00:00.000Z' WHERE domain='kran.dk'").run();await run(NOW+32*DAY);assert.ok(!w.opened.includes('kran.dk/'),'refused as no company site since');
+ // A found site that is read stays counted: named by more sites later it is an agency after all.
+ w.raw.prepare("UPDATE sites SET followed_at=NULL,links_json=json_insert(links_json,'$[#]',json_object('d','nordfrost.dk','k','home')) WHERE domain IN ('smed.dk','maler.dk','murer.dk')").run();await run(NOW+32*DAY+3e5);
+ assert.equal(w.raw.prepare("SELECT json_array_length(sources_json) n FROM found_sites WHERE domain='nordfrost.dk'").get().n,4);
+});
+test('companies a workspace has never met are named by its trade words, two of several at least, and never its own',async t=>{
+ const w=await world(t);for(const d of Object.keys(SITES))put(w.f,d,'seen',{},foreignWorkspaceId);
+ w.f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json,updated_at) VALUES(?,?,?,'x','complete','{}','{}','2026-12-24 10:00:00')").run(crypto.randomUUID(),foreignWorkspaceId,w.f.users.owner.id);await w.run();
+ const ask=(words,id=workspaceId,more={})=>unmetSites(w.f.env,id,{market:'Denmark',words,...more});
+ assert.deepEqual(await ask(['stål','montage','smede']),['halbyg.example'],'"stål" finds "stålhaller"; the smith carries one word of three');
+ assert.deepEqual(await ask(['smede']),['smed.example'],'a single word is all there is to ask');
+ assert.deepEqual(await ask(['stål','montage'],foreignWorkspaceId),[],'what a workspace has met is not new to it');
+ put(w.f,'halbyg.example','refused',{check:'excluded'});assert.deepEqual(await ask(['stål','montage']),[]);
+ assert.deepEqual(await ask(['stål','montage'],workspaceId,{market:'Germany'}),[]);assert.deepEqual(await ask([]),[]);assert.deepEqual(await ask(['" OR *','(']),[]);
+ const {SITE_INDEX,...without}=w.f.env;assert.deepEqual(await unmetSites(without,workspaceId,{market:'Denmark',words:['stål']}),[]);
+});
+test('held front pages are given to a job that would open the same sites again, while they are fresh',async t=>{
+ const w=await world(t);put(w.f,'halbyg.example');put(w.f,'nede.example');await w.run();
+ const held=await heldFrontPages(w.f.env,['halbyg.example','nede.example','ukendt.example'],{now:NOW});
+ assert.deepEqual([...held.keys()],['halbyg.example']);assert.match(held.get('halbyg.example').markdown,/Vi bygger stålhaller/);assert.equal(held.get('halbyg.example').title,'halbyg');
+ assert.equal((await heldFrontPages(w.f.env,['halbyg.example'],{now:NOW+60*DAY})).size,0);
+ const {SITE_INDEX,...without}=w.f.env;assert.equal((await heldFrontPages(without,['halbyg.example'])).size,0);
 });

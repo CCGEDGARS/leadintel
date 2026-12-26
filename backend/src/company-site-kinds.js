@@ -16,6 +16,7 @@ import {closedSites,markOpened,metDomains,offerSites,unreadSites} from './compan
 import {scoutPublisher} from './scout-primary.js';
 import {contractWinnerSites,winnersInOrder} from './public-contract-winners.js';
 import {apolloCompanySites} from './apollo-companies.js';
+import {heldFrontPages,unmetSites} from './site-index.js';
 
 const DAY=864e5,RUN_MS=3e5,PAGE_MS=10000,AT_ONCE=3,WORDS=8000,STRONGEST=25;
 export const SITE_KINDS_PER_HOUR=160;
@@ -25,6 +26,8 @@ export const ENOUGH=20;
 // reads some sixty of them, so a larger stock would only push out what searches and people found. Companies filed under
 // the kept ones' own trade words are mostly the right kind, so those are asked for up to the largest stock.
 const WAITING=300,STOCK=1000,LARGEST=1500;   // unreadSites gives at most 1,500, a larger mark is never met
+// How many companies the engine's own search may add for a country in one hour (site-index.js unmetSites).
+export const ENGINE_FINDS=50;
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v);
 const parse=(v,f=null)=>{try{return JSON.parse(v)??f;}catch{return f;}};
 const clean=(v,max=200)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,max);
@@ -134,8 +137,8 @@ export async function savedTradeWords(env,workspaceId,market){
 // Every hour: first the judged sites of a workspace and country are learned from, then its unread contract winners
 // and the unread sites of its map are scored. A site is scored again once half as many examples more are known. The order asked for is the newest
 // list's: its industries say which contracts, its customer profiles say whose verdicts count.
-export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR,robots=readRobots,read=(url,signal)=>fetchDirectPublicPage(url,{signal}),winners=contractWinnerSites,apollo=apolloCompanySites}={}){
- const at=new Date(now).toISOString(),started=Date.now(),late=()=>Date.now()-started>RUN_MS,count={places:0,learned:0,scored:0,unopened:0,unsaved:0,apollo:0,reopened:0};
+export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR,robots=readRobots,read=(url,signal)=>fetchDirectPublicPage(url,{signal}),winners=contractWinnerSites,apollo=apolloCompanySites,held=heldFrontPages,engine=unmetSites}={}){
+ const at=new Date(now).toISOString(),started=Date.now(),late=()=>Date.now()-started>RUN_MS,count={places:0,learned:0,scored:0,unopened:0,unsaved:0,apollo:0,reopened:0,held:0,engine:0};
  const lists=(await sql(env,`SELECT workspace_id,json_extract(input_json,'$.markets') markets,json_extract(input_json,'$.profiles') profiles,json_extract(input_json,'$.target.industries') industries FROM company_lists
   WHERE updated_at>=datetime(?,'-45 days') AND json_array_length(input_json,'$.markets')=1 AND json_array_length(input_json,'$.target.industries')>0 AND json_extract(input_json,'$.taskId') IS NULL ORDER BY updated_at DESC LIMIT 400`,at).all()).results||[];
  const places=new Map();
@@ -153,7 +156,11 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
   let share=Math.max(20,Math.ceil(left/(queue.length-i)));
   const who=definition(criteria),old=await saved(env,workspaceId,market);
   const row=old?.definition===who?old:{definition:who,model:{kept:0,refused:0,words:{}},learned:{},sites:{},...(old?.apollo?{apollo:old.apollo}:{})};
-  const open=async(domains,use)=>{
+  // A front page the search engine holds is not opened again and costs none of the hour's reads. On 26 Dec 2026, 515
+  // Danish sites waited for a score at 160 reads an hour while the engine already held the pages of nearly all of them.
+  const open=async(all,use)=>{
+   const have=await held(env,all,{now}).catch(error=>{console.warn('[site-kinds] held pages not read',clean(error?.message||error));return new Map();}),domains=[];
+   for(const domain of all){const words=have.has(domain)?pageWords(have.get(domain)):[];if(words.length>=ENOUGH){count.held++;use(domain,words,'');}else domains.push(domain);}
    let next=0;
    await Promise.all(Array.from({length:Math.min(AT_ONCE,domains.length)},async()=>{
     for(let domain;share>0&&left>0&&!late()&&(domain=domains[next++]);){
@@ -193,9 +200,10 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
    const take=()=>{for(const d of unread)if(!Object.hasOwn(row.sites,d)&&scoutPublisher('https://'+d+'/'))row.sites[d]=before[d]||{};};take();
    // Once a day the customer's own Apollo account names more companies, without credits: first those filed under the
    // trade words of the kept companies, then those of the chosen industries.
+   const words=tradeWords(row.model,mine.filter(r=>r.state==='graded').map(r=>r.domain)),waiting=()=>Object.values(row.sites).filter(s=>!s.x&&!Number.isFinite(s.s)).length;
    if(!row.apollo?.at||Date.parse(row.apollo.at)<=now-DAY){
-    const words=tradeWords(row.model,mine.filter(r=>r.state==='graded').map(r=>r.domain)),stocked=unread.length>=STOCK;
-    const full=unread.length>=LARGEST||(stocked&&!words.length)||Object.values(row.sites).filter(s=>!s.x&&!Number.isFinite(s.s)).length>=WAITING;
+    const stocked=unread.length>=STOCK;
+    const full=unread.length>=LARGEST||(stocked&&!words.length)||waiting()>=WAITING;
     if(full)row.apollo={...row.apollo,full:true,triedAt:at};
     else{
       const found=await apollo(env,workspaceId,criteria,{next:row.apollo?.next,words,wordsOnly:stocked}).catch(error=>({status:'unreachable',sites:[],next:row.apollo?.next||{},problem:clean(error?.message||error)}));
@@ -214,8 +222,18 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
    // read would rest it for a month or for ever); `c` marks that this try was made.
    const retry=(d,s)=>closed.has(d)&&!s.c;
    const first=([d,s])=>retry(d,s)?0:Number.isFinite(s.s)?2:1;
-   const due=Object.entries(row.sites).filter(([d,s])=>retry(d,s)||(s.x?Date.parse(s.at)<=now-30*DAY:!Number.isFinite(s.s)||known>=1.5*s.n)).sort((a,b)=>first(a)-first(b)).map(([d])=>d);
-   await open(due,(domain,words,why)=>{row.sites[domain]={...(why?{x:why,at}:{s:likeness(row.model,words),n:known}),...(closed.has(domain)?{c:at}:{})};if(!why)count.scored++;if(closed.has(domain)&&row.sites[domain].s>0)again.push(domain);});
+   const score=async()=>{
+    const due=Object.entries(row.sites).filter(([d,s])=>retry(d,s)||(s.x?Date.parse(s.at)<=now-30*DAY:!Number.isFinite(s.s)||known>=1.5*s.n)).sort((a,b)=>first(a)-first(b)).map(([d])=>d);
+    await open(due,(domain,words,why)=>{row.sites[domain]={...(why?{x:why,at}:{s:likeness(row.model,words),n:known}),...(closed.has(domain)?{c:at}:{})};if(!why)count.scored++;if(closed.has(domain)&&row.sites[domain].s>0)again.push(domain);});
+   };
+   await score();
+   // Every hour the search engine names companies of this country that the workspace has never met and whose pages carry
+   // the trade words of the kept ones. Only while few sites wait: what was just scored is no longer waiting.
+   if(words.length&&unread.length<STOCK&&waiting()<WAITING&&!late()){
+    const found=await engine(env,workspaceId,{market,words,limit:ENGINE_FINDS}).catch(error=>{console.warn('[site-kinds] engine not asked',clean(error?.message||error));return [];});
+    const {added}=found.length?await offerSites(env,workspaceId,market,found,{ownSite:scoutPublisher,via:'site_index',now:at}):{added:0};
+    if(added){count.engine+=added;row.engine={at,added:(row.engine?.added||0)+added};unread=await unreadSites(env,workspaceId,criteria);take();await score();}
+   }
    if(again.length)count.reopened+=await markOpened(env,workspaceId,market,again,at).catch(error=>{console.warn('[site-kinds] opened sites not marked',clean(error?.message||error));return 0;});
   }
   if(share<=0)queue.push(queue[i]);
