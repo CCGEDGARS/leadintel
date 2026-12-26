@@ -79,6 +79,34 @@ function employmentHistory(text){
   return entries;
 }
 
+// The same long post can head several different people's excerpts.
+// A repost alone is not employer evidence. Keep the person's own heading,
+// independent mentions later in the excerpt and any dated evidence.
+function sharedIntroductions(rows){
+ const groups=new Map();
+ for(const row of rows){
+  const key=profileKey(row.url),body=clean(row.description);
+  if(!key||body.length<160||row.sourceRead||row.evidenceKind!=='search_excerpt')continue;
+  const prefix=body.slice(0,160).toLowerCase();
+  if(!groups.has(prefix))groups.set(prefix,new Set());
+  groups.get(prefix).add(key);
+ }
+ return groups;
+}
+function onlyRepost(row,company,groups){
+ if(row.sourceRead||row.evidenceKind!=='search_excerpt')return false;
+ const prefix=clean(row.description).slice(0,160);
+ if(!(groups.get(prefix.toLowerCase())?.size>1))return false;
+ const contains=value=>(' '+employerKey(value)+' ').includes(' '+company+' ');
+ const heading=clean(row.title).split(/\s+[-–—]\s+/);
+ if(heading.length!==2||!/\s(?:A\/S|ApS|GmbH|Ltd|Inc|LLC|AB|Oy)\.?(?:\s*\|\s*LinkedIn)?$/i.test(heading[1])||contains(row.title)||!contains(prefix))return false;
+ if(/\b(?:experience|erfaring|employment|employer|current|present)\b|(?:19|20)\d\d/i.test(prefix))return false;
+ return ![row.description,row.markdown].some(text=>{
+  const body=clean(text);
+  return contains(body.startsWith(prefix)?body.slice(prefix.length):body);
+ });
+}
+
 export function unresolvedProfileUrls(rows,candidate,D){
  const result=readPublicProfilePeople(rows,candidate,{D}),known=new Set([
    ...result.people.map(p=>profileKey(p.publicNameUrl)),...result.former.map(p=>profileKey(p.url)),
@@ -86,8 +114,9 @@ export function unresolvedProfileUrls(rows,candidate,D){
  ]);
  const company=employerKey(candidate.company);
  if(!company)return [];
- const urls=[];
+ const urls=[],groups=sharedIntroductions(rows);
  for(const row of rows){
+   if(onlyRepost(row,company,groups))continue;
    const key=profileKey(row.url);
    if(!key||known.has(key)||!D.hasFullBuyerName(profileName(row,String(row.markdown||''))))continue;
    const excerpt=' '+employerKey([row.title,row.description].join(' '))+' ';

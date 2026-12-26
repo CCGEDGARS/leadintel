@@ -67,6 +67,12 @@ Lists for other industries ask and search exactly as before (`backend/test/compa
 
 Rule: a name taken from a list keeps the kind and place the list gives it; an official page that names the buyer and the project is evidence, but an award is not an open purchase.
 
+## 26 Dec 2026 · Skip a repeated post when the profile names a different legal employer
+
+The same long post appeared on several profiles. Its employer mention alone queued a profile headed by a different legal entity. Require duplicate text across different profile keys with no independent target attribution before skipping. Preserve dated evidence, role-only headings and direct reads.
+
+Offline regression in backend/test/scout-reposted-profile.test.mjs. A hidden current role cannot be excluded from excerpts alone. Check retained identity and contact sets with historical receipts before releasing.
+
 ## 2026-12-25 · One search opened 13 pages twice, missed two printed addresses and lost its final review
 
 Measured on the first full search after the change below (13 min 50 s, 105 page reads):
