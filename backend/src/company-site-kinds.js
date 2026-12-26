@@ -58,11 +58,15 @@ export function likeness(model,words){
 const plain=text=>String(text||'').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/ß/g,'ss').replace(/ø/g,'o').replace(/æ/g,'ae').replace(/[^a-z0-9]/g,'');
 const spelled=text=>plain(String(text||'').toLowerCase().replace(/[åÅ]/g,'aa').replace(/[øöØÖ]/g,'oe').replace(/[æäÆÄ]/g,'ae').replace(/[üÜ]/g,'ue'));
 export const TRADE_WORDS=4;
+// A trade word stands on the front page of at least one kept company in seven. A surname or a company's own name is
+// in two addresses and on few pages: on 26 Dec 2026 Apollo would have been asked for "pedersen" (10 of 169 kept Danish
+// pages, two addresses) and "aarsleff" beside "stål" (68), "montage" (63) and "smede" (37).
+const SHARE=0.15;
 export function tradeWords(model,keptDomains,max=TRADE_WORDS){
  if(!(model?.kept>=ENOUGH&&model?.refused>=ENOUGH))return [];
  const names=[...new Set(keptDomains||[])].map(domain=>plain(String(domain).split('.').slice(0,-1).join('.'))).filter(Boolean),found=[];
  for(const [word,at] of Object.entries(model.words||{})){
-  if(at[0]<4||(at[0]+1)/(model.kept+2)<2*(at[1]+1)/(model.refused+2))continue;
+  if(at[0]<4||at[0]<SHARE*model.kept||(at[0]+1)/(model.kept+2)<2*(at[1]+1)/(model.refused+2))continue;
   const forms=[...new Set([plain(word),spelled(word)])].filter(form=>form.length>=5);if(!forms.length)continue;
   const named=names.filter(name=>forms.some(form=>name.includes(form))).length;
   if(named>=2)found.push({word,forms,named,pages:at[0]});
