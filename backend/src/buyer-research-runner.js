@@ -233,8 +233,9 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
    const key=await sha256(kind+'|'+value),known=await taskReceipts();let prior=known.get(key);
    if(prior?.status==='complete')prior=await stmt(env,'SELECT * FROM buyer_research_tasks WHERE job_id=? AND task_key=?',row.id,key).first();
    // Scout-first (owner, 22 Dec 2026: "make sure it won't impact speed"): the ordinary pass reuses every search and page the
-   // Scout pass already finished, and runs only what Scout held back (pages off the employer's site, refused reads).
-   if(scoutFirstFill&&kind==='read'&&prior?.status==='complete'&&Number(prior.attempts||0)<2&&parse(prior.result_json)?.scoutHold)prior={...prior,status:'pruned',attempts:0};
+   // Scout pass already finished, and runs only what Scout held back (pages off the employer's site, pages that gave
+   // no text). A page whose publisher refused us stays refused for the whole run (review of 26 Dec 2026).
+   if(scoutFirstFill&&kind==='read'&&prior?.status==='complete'&&Number(prior.attempts||0)<2&&parse(prior.result_json)?.scoutHold&&parse(prior.result_json).scoutHold!=='publisher_refused')prior={...prior,status:'pruned',attempts:0};
    if(taskPhase==='contacts')contactTasks.add(key);
    // Retention may have archived a body of a finished run that is now resumed:
    // restore it from the archive, or redo the task when the archive expired.
