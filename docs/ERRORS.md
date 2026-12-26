@@ -711,6 +711,14 @@ The most one paid reading can cost (two credits) is now taken off the allowance 
 
 Rule: an allowance is checked and reduced in one step before the money is sent, with the most the request can cost, and corrected after. A test of a limit asserts "never more than", with requests in flight at the same time; a range that includes one more than the limit is a failing test written as a passing one. Same shape checked elsewhere: a company list's AI ledger, the browser reader, Radar writing and Apollo CRM lookups already reserve first.
 
+## 26 Dec 2026: a click on "Find buyers" right after a scan hit nothing
+
+Live rerun of the demo path. After a finished website scan every sentence, English ones too, carried "Translating…" for some seconds; when the marks went, the buttons under the result moved up by a line or two and the click landed beside them. The reason under the score was in the page but cut off after three lines. And between the second and the third minute of the buyer search the operations head left the first four: a people site with the same title replaced the company's contact page as the source, because two undated pages were decided by the spelling of their addresses.
+
+**Fix:** text that already reads as English gets no waiting mark; the four next-step buttons stay in view at the bottom of the window; the reason is shown whole; the company's own staff page stands before any other site as the source of a name.
+
+Rule: a demo path is checked by clicking where a person clicks, the moment the page says it is ready, and by reading the screen, not only the page text. A tie between sources is decided by what the source is, never by how its address is spelled.
+
 ## 26 Dec 2026: a former chief executive stood among the first four buyers
 
 First full run for the demo on a site never tried before, a shipyard with about 45 staff on one English contact page. Three of the four people were right after 25 seconds; two minutes later the outside checks had put a former chief executive and a dock foreman in the place of the operations head and the HR head, the present chief executive was listed twice, and the head of procurement had no address although the page prints it.
