@@ -34,12 +34,15 @@ export function recoveryRoute(candidate,pages,attempted,memory,hints){
  // cookie banner took two of the three slots, so the linked /kontakt/ansprechpartner/ page was never read.
  const ownReads=attempted.filter(u=>{try{return scoutEmployerPage(u,candidate.domain);}catch{return false;}});
  if(ownReads.length>=3||pages.some(p=>p.scoutHold==='publisher_refused'))return;
- const allowed=u=>scoutEmployerPage(u,candidate.domain)&&!/[?#]/.test(u);
+ // The navigation projection keeps four links. Apply the history and role
+ // filters before that cut so visited links cannot hide the next useful URL.
  const seen=new Set([...attempted,...pages.map(p=>p.url)]);
- const routes=pages.flatMap(p=>p.navigationOnly||p.scoutFirstParty&&p.sourceRead?directoryRoutes(p,allowed):[]);
  const purchasing=/procure|purchas|einkauf|innkjøp|inköp|indkøb|inkoop|hankinta|sourcing|buyer/i.test(String(candidate.buyerRoles));
+ const allowed=u=>!seen.has(u)&&scoutEmployerPage(u,candidate.domain)&&!/[?#]/.test(u)&&
+  Boolean(routeKind(u))&&(purchasing||routeKind(u)!=='procurement');
  const rank=u=>transferWeight(hints,u,routeKind(u))*1.25+(memory.get(routeKind(u))||0)*4+({procurement:3,staff:2,contact:1}[routeKind(u)]||0);
- return [...new Set(routes)].filter(u=>!seen.has(u)&&routeKind(u)&&(purchasing||routeKind(u)!=='procurement')).sort((a,b)=>rank(b)-rank(a))[0];
+ const routes=pages.flatMap(p=>p.navigationOnly||p.scoutFirstParty&&p.sourceRead?directoryRoutes(p,allowed):[]);
+ return [...new Set(routes)].sort((a,b)=>rank(b)-rank(a))[0];
 }
 
 // Reserve the first slot for a published buying page. Reorder only
