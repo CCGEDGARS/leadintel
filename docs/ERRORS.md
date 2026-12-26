@@ -2,6 +2,12 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 26 Dec 2026 · Scout · corroborate a named staff member from a public profile header
+
+The named-person reader required a dedicated website field or a dated employment record. Public excerpts can leave those fields blank yet supply a full three-part name and exact legal employer in both the title and header. Require the same name and adjacent role on the official directory, reject competing URLs and ended employment, and never create a new person or infer a title. Existing date and website paths keep priority.
+
+Offline regression in backend/test/scout-profile-header.test.mjs. Measure coverage on actual people-index excerpts. No change to discovery-engine.js eligibility. The HR title with a qualification prefix still requires review. This does not prove 14 historical matches or sub-minute latency.
+
 ## 2026-12-26 · Opening waited 25 to 30 seconds for old workspace copies in the browser
 
 The browser keeps a copy of the workspace per save (IndexedDB) and deletes the previous one once nothing refers to it. That check walked every value of every copy and stopped at 250,000 values. Since 24 December the workspace is larger, so every copy counted as "not fully checked", nothing could be deleted, and each save left about 4 MB behind: 91 copies, 373 MB. Above 256 MB the inventory could no longer be finished at all, and each save at opening read and hashed the store several times inside the lock that opening needs.

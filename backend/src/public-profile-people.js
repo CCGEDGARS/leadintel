@@ -98,6 +98,32 @@ export function unresolvedProfileUrls(rows,candidate,D){
  return urls;
 }
 
+// Some public profile excerpts omit the dated jobs but name the legal
+// employer in both the result title and the profile header. This path can
+// only attach a URL to a person already printed in the employer's directory.
+function corroboratedHeader(person,page,pages,candidate){
+ const key=value=>clean(value).normalize('NFC').toLowerCase();
+ const name=key(person.publicName||person.name),company=key(candidate.company);
+ if(page.archived||page.scoutHold||page.navigationOnly||person.identityStatus!=='confirmed'||name.split(' ').length<3||
+    name.split(' ').some(word=>word.length<2||word.endsWith('.'))||
+    !legalForm(company)||employerKey(company).length<4||!person.title)return false;
+ const title=key(page.title).replace(/\s*\|\s*linkedin$/i,'').replace(/ [–—] /g,' - ');
+ if(title!==name+' - '+company)return false;
+ const body=String(page.markdown||'').replace(/\r/g,'');
+ const heading=body.match(/^# ([^\n]{3,100})$/m);
+ if(!heading||key(heading[1])!==name)return false;
+ const top=body.slice(heading.index+heading[0].length).replace(/^## (?:Se fælles forbindelser med|See (?:mutual|shared) connections with) [^\n]+$/gim,'').split(/^#{1,6}[ \t]+\S/m)[0];
+ if(top.length>900||!top.split('\n').some(line=>key(line)===company))return false;
+ // Never override a dated employer, including a different current job.
+ const work=body.replace(/^## (?:Uddannelse|Education)[ \t]*$[\s\S]*?(?=^## |(?![\s\S]))/gim,'');
+ if(/(?:19|20)\d\d\s*[-–—]\s*(?:present|current|now|nu|heute|heden|nå)\b/iu.test(work))return false;
+ if(/\b(?:former|tidligere|retired|ex[- ]employee)\b/i.test(top))return false;
+ const source=pages.find(p=>p.sourceRead===true&&p.url===person.publicNameUrl&&!p.archived&&!p.navigationOnly&&!p.scoutHold);
+ const lines=String(source?.markdown||'').split(/\r?\n/).map(s=>key(s.replace(/^#{1,6}\s+/,''))).filter(Boolean);
+ const i=lines.indexOf(name);
+ return i>=0&&i===lines.lastIndexOf(name)&&lines[i+1]===key(person.title);
+}
+
 // A profile can headline another employer while identifying the target as a company website.
 // Only match a person already named by a read target-company source, using the profile's own website field.
 export function namedCompanyProfile(person,pages,candidate,{D,now=new Date().toISOString()}){
@@ -105,15 +131,21 @@ export function namedCompanyProfile(person,pages,candidate,{D,now=new Date().toI
  const personKey=value=>clean(value).normalize('NFKC').toLowerCase();
  if(person.publicLinkedinUrl||person.linkedin_url||person.linkedinProfileReview||!D.hasFullBuyerName(name)||
    !pages.some(page=>page.sourceRead===true&&page.url===source&&D.canonicalDomain(page.url)===candidate.domain))return null;
- const matches=new Map();
+ const matches=new Map(),headers=new Map(),former=new Set();
  for(const page of pages){
   const key=profileKey(page.url),body=String(page.markdown||'').replace(/\r/g,'');
   if(!page.sourceRead||!key||personKey((body.match(/^# (.{3,100})$/m)||body.match(/^\s*\*\*([^*\n]{3,100})\*\*/))?.[1])!==personKey(name))continue;
   const websiteBlock=body.match(/^#{2,4}[ \t]+(?:Websites?|Websteder|Virksomhedswebsted)[ \t]*\n([\s\S]*?)(?=^#{1,4} |(?![\s\S]))/im)?.[1]||'';
   const links=websiteBlock.match(/https?:\/\/[^\s<>)]+/g)||[];
   const current=readPublicProfilePeople([page],candidate,{D,now});
-  if(current.former.length)continue;
+  if(current.former.length){former.add(key);continue;}
   if(current.people.length||links.some(url=>D.canonicalDomain(url)===candidate.domain))matches.set(key,page.url);
+  else if(corroboratedHeader(person,page,pages,candidate))headers.set(key,page.url);
+ }
+ // Existing dated or website evidence takes priority over an index header.
+ if(!matches.size&&headers.size===1){
+  const [key,url]=headers.entries().next().value;
+  if(!former.has(key))matches.set(key,url);
  }
  if(matches.size!==1)return null;
  const url=matches.values().next().value;
