@@ -3,7 +3,7 @@
 // and company, returns up to 50 for the price of one web search, and takes up to five queries in one request
 // (Perplexity's People Search and pricing pages, read 25 Dec 2026). It reads no search operators, so a search written
 // for a web index, 'site:linkedin.com/in/ "Name" "Company" ("Title" OR "Titel")', is put into plain words here.
-import {unbroken} from './public-profile-people.js';
+import {unbroken,readPublicProfilePeople} from './public-profile-people.js';
 const clean=value=>String(value??'').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
 const fold=value=>clean(value).normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/ø/g,'o').replace(/æ/g,'ae').replace(/ß/g,'ss').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const LEGAL_FORM=/[\s,]+(?:a\/s|aps|i\/s|k\/s|p\/s|asa?|ab|oyj?|gmbh(?:\s*&\s*co\.?\s*kg)?|ag|kg|ltd\.?|limited|llc|inc\.?|plc|b\.?v\.?|n\.?v\.?|s\.?a\.?|sia|uab|oü)$/iu;
@@ -71,11 +71,26 @@ export const worksAtCompany=(row,company)=>{const job=String(row.title||'').spli
 // The profiles worth keeping: those that name the company, then those of the person asked for. An index that knows
 // neither answers with the nearest strangers; the first eight of them are returned, as a web search would.
 export function peopleRows(rows,{name,company},limit=PEOPLE_MAX_RESULTS){
- const person=fold(name).split(' '),seen=new Set(),profiles=[];
+ const person=fold(name).split(' '),seen=new Map(),profiles=[];
+ // A regional copy may have the employment section missing from the first
+ // excerpt. Reuse the buyer reader's dated employer test. Never splice rows.
+ const current=row=>readPublicProfilePeople([row],{company}).people.length>0;
+ const display=row=>clean(row.title.split(' - ')[0]).normalize('NFC').toLowerCase();
  for(const row of rows){
   const key=String(row.url).match(PROFILE_URL)?.[0].toLowerCase().replace(/^.*\/in\//,'');
-  if(!key||seen.has(key))continue;
-  seen.add(key);profiles.push({...row,title:profileTitle(row,company)});
+  if(!key)continue;
+  const entry={...row,title:profileTitle(row,company)};
+  if(seen.has(key)){
+   const index=seen.get(key),first=profiles[index];
+   if(display(first)===display(entry)&&!current(first)&&current(entry)){
+    const prior=profileFacts(first.markdown||first.snippet);
+    const excerpt=clean(first.markdown||first.snippet||first.description);
+    if(!prior.jobs.length&&!first.publicEmail&&!first.publicPhone&&clean(entry.markdown).includes(excerpt))
+     profiles[index]=entry;
+   }
+   continue;
+  }
+  seen.set(key,profiles.length);profiles.push(entry);
  }
  const atCompany=profiles.filter(row=>namesCompany(row,company)),words=row=>fold(row.title.split(' - ')[0]).split(' ');
  const namesake=name?profiles.filter(row=>!atCompany.includes(row)&&words(row).includes(person[0])&&words(row).includes(person.at(-1))):[];
