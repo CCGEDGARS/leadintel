@@ -367,7 +367,8 @@ export async function retryCandidates(env,workspaceId,criteria,{limit=100,ownSit
   const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean);
   if(!workspaceId||markets.length!==1||!(limit>0))return [];
   const found=await sql(env,`SELECT domain,state,row_json FROM company_market_map WHERE workspace_id=? AND market=? AND (state='seen' OR (state='refused' AND json_extract(row_json,'$.retry')=1
-    AND (json_extract(row_json,'$.retried') IS NULL OR coalesce(json_extract(row_json,'$.at'),'')<=json_extract(row_json,'$.retried') OR coalesce(json_extract(row_json,'$.at'),'')<?)))
+    AND (json_extract(row_json,'$.retried') IS NULL OR coalesce(json_extract(row_json,'$.at'),'')<=json_extract(row_json,'$.retried') OR coalesce(json_extract(row_json,'$.at'),'')<?
+     OR coalesce(json_extract(row_json,'$.opened'),'')>coalesce(json_extract(row_json,'$.at'),''))))
    ORDER BY domain LIMIT 1500`,workspaceId,markets[0],restFrom(now)).all();
   // Order, measured on the Danish map (24 Dec 2026): of 416 refused rows 54 named a company; the rest and the 99
   // never-read sites are a mix of real companies and portals, job boards and news pages. A company named in its
@@ -458,6 +459,23 @@ export async function offerSites(env,workspaceId,market,urls,{ownSite=()=>true,v
  }
  return {added,known:own.length-added,notCompanies:given.length-own.length};
 }
+// Sites a list could not open, and that nothing has opened since. On 25 Dec 2026 the map of one workspace held 62 such
+// rows; about 23 of the 41 that looked like companies opened that day, after the reader had learned a site's other
+// addresses, yet 52 rested for a month because their second try had failed as well. The hourly sorting
+// (company-site-kinds.js) reads them for free and says here which ones open now and look like the kept companies:
+// only those get one more try from the next list, and the others rest as before.
+export async function closedSites(env,workspaceId,market){
+ const found=await sql(env,`SELECT domain FROM company_market_map WHERE workspace_id=? AND market=? AND state='refused' AND json_extract(row_json,'$.check')='unreadable_page'
+   AND coalesce(json_extract(row_json,'$.opened'),'')<=coalesce(json_extract(row_json,'$.at'),'') ORDER BY domain LIMIT 500`,workspaceId,String(market||'').trim().toLowerCase()).all();
+ return (found.results||[]).map(r=>r.domain);
+}
+export async function markOpened(env,workspaceId,market,domains,now=new Date().toISOString()){
+ for(let i=0;i<domains.length;i+=40){
+  const part=domains.slice(i,i+40);
+  await sql(env,`UPDATE company_market_map SET row_json=json_set(row_json,'$.opened',?) WHERE workspace_id=? AND market=? AND state='refused' AND json_extract(row_json,'$.check')='unreadable_page' AND domain IN (${part.map(()=>'?').join(',')})`,now,workspaceId,String(market||'').trim().toLowerCase(),...part).run();
+ }
+ return domains.length;
+}
 // Companies that had their second try and were refused again since: a new list does not read them for 30 days.
 // On 24 Dec 2026 a paid Danish list spent 85 of its 149 checks on 32 sites that earlier lists had already refused.
 export async function restingRefusals(env,workspaceId,criteria,{now=new Date().toISOString()}={}){
@@ -465,7 +483,8 @@ export async function restingRefusals(env,workspaceId,criteria,{now=new Date().t
   const markets=(criteria?.markets||[]).map(m=>String(m||'').trim().toLowerCase()).filter(Boolean);
   if(!workspaceId||markets.length!==1)return [];
   const found=await sql(env,`SELECT domain FROM company_market_map WHERE workspace_id=? AND market=? AND state='refused' AND json_extract(row_json,'$.retried') IS NOT NULL
-    AND coalesce(json_extract(row_json,'$.at'),'')>json_extract(row_json,'$.retried') AND coalesce(json_extract(row_json,'$.at'),'')>=? ORDER BY domain LIMIT 2000`,workspaceId,markets[0],restFrom(now)).all();
+    AND coalesce(json_extract(row_json,'$.at'),'')>json_extract(row_json,'$.retried') AND coalesce(json_extract(row_json,'$.at'),'')>=?
+    AND coalesce(json_extract(row_json,'$.opened'),'')<=coalesce(json_extract(row_json,'$.at'),'') ORDER BY domain LIMIT 2000`,workspaceId,markets[0],restFrom(now)).all();
   // A company graded under this minimum for the same customer definition, by the present rule, is not paid for again.
   const under=!Number(criteria?.minimumScore)?{}:await sql(env,`SELECT domain,row_json FROM company_market_map WHERE workspace_id=? AND market=? AND state='graded' AND json_extract(row_json,'$.below') IS NOT NULL
     AND score<? AND json_extract(row_json,'$.rule')=? AND json_extract(row_json,'$.definition')=? AND coalesce(json_extract(row_json,'$.at'),'')>=? ORDER BY domain LIMIT 2000`,workspaceId,markets[0],Number(criteria.minimumScore),GRADE_RULE,definitionKey(criteria),restFrom(now)).all();
