@@ -14,6 +14,9 @@ const DAY=864e5,filler='Vi bygger haller i hele landet og har egne montører og 
 const card=(name,title,address)=>`### ${name}\n\n${title}\n\nTlf: [+45 11 22 33 44](tel:+4511223344)\n\nMail: [${address}](mailto:${address})`;
 const sites={
  'hal.example':[card('Mette Hallager','Indkøbschef','meha@hal-post.example'),card('Jens Hallager','Direktør','jeha@hal-post.example'),card('Rikke Lindeskov','Projektleder','rili@hal-post.example')],
+ // One office mailbox printed on two people's cards (review of 26 Dec 2026): it proves no domain and is nobody's own.
+ 'kontor.example':[card('Hanne Vestermark','Indkøbschef','kontoret@kontor-post.example'),card('Poul Vestermark','Direktør','kontoret@kontor-post.example')],
+ 'delt.example':[card('Lone Brandholm','Indkøbschef','vaerksted@delt-post.example'),card('Niels Brandholm','Projektleder','vaerksted@delt-post.example'),card('Aksel Tofthave','Direktør','akto@delt-post.example'),card('Birgit Tofthave','Salgschef','bito@delt-post.example')],
  'ene.example':[card('Bent Overballe','Direktør','beov@ene-post.example')],
  'soster.example':[card('Dorte Sandholt','Indkøbschef','dosa@anden-post.example'),card('Erik Ravnskov','Direktør','erra@anden-post.example'),card('Carl Holmegaard','Salgschef','caho@soster.example')]
 };
@@ -31,7 +34,12 @@ test('a second-domain staff address is accepted only when the saved staff page p
  const hal=await company('hal.example'),ene=await company('ene.example'),soster=await company('soster.example');
  // Before the server has a saved page, nothing proves the domain.
  await assert.rejects(upsertCrmContacts(f.env.DB,ctx,hal.id,[listed('Mette Hallager','meha@hal-post.example','hal.example')]),{code:'CRM_LISTED_EMAIL_INVALID'});
- const run=await runStaffPages(f.env,{now,robots:none,readFree:reader});assert.equal(run.read,3);
+ const run=await runStaffPages(f.env,{now,robots:none,readFree:reader});assert.equal(run.read,5);
+ const kontor=await company('kontor.example'),delt=await company('delt.example');
+ for(const name of ['Hanne Vestermark','Poul Vestermark'])await assert.rejects(upsertCrmContacts(f.env.DB,ctx,kontor.id,[listed(name,'kontoret@kontor-post.example','kontor.example',{external_person_id:'p-'+name})]),{code:'CRM_LISTED_EMAIL_INVALID'});
+ // Two people with their own addresses prove the domain; the mailbox two others share stays refused for both.
+ for(const name of ['Lone Brandholm','Niels Brandholm'])await assert.rejects(upsertCrmContacts(f.env.DB,ctx,delt.id,[listed(name,'vaerksted@delt-post.example','delt.example',{external_person_id:'p-'+name})]),{code:'CRM_LISTED_EMAIL_INVALID'});
+ assert.equal((await upsertCrmContacts(f.env.DB,ctx,delt.id,[listed('Aksel Tofthave','akto@delt-post.example','delt.example')]))[0].verification_provider,'staff-page:akto@delt-post.example');
  const [mette]=await upsertCrmContacts(f.env.DB,ctx,hal.id,[listed('Mette Hallager','meha@hal-post.example','hal.example')]);
  assert.equal(mette.email_status,'public_listed');assert.equal(mette.verification_provider,'staff-page:meha@hal-post.example');assert.ok(mette.verified_at);
  assert.equal(ContactPolicy.accepted(mette,hal.normalized_domain),true);
