@@ -83,3 +83,21 @@ test('Scout-first is never set outside the Scout workspace scope',async t=>{
  const started=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,peopleFirst:true,scoutFirst:true});
  assert.equal(JSON.parse(started.input_json).scoutFirst,undefined);
 });
+
+test('a staff page whose people are written by script is opened by our own browser during the Scout pass',async t=>{
+ const f=await buyerJobsFixture(t);scoutEnv(f.env);
+ const html=body=>'<!doctype html><html><head><title>Forge Industries</title></head><body>'+body+'</body></html>',team='https://forge.example/team',opened=[];
+ const shell=html('<h1>Our team</h1><p>Forge Industries builds presses and here you find the people who work at our office.</p>');
+ f.env.BROWSER_READER_PURPOSES='buyer_research';
+ f.env.BROWSER={quickAction:async(action,{url})=>{opened.push(url);const mark='<meta name="leadintel-read" content="'+encodeURIComponent(JSON.stringify({url,status:200}))+'">';
+  return new Response(JSON.stringify({success:true,result:html(mark+'<h1>Our team</h1><h3>Robert Lund</h3><p>Head of Procurement</p><p><a href="mailto:robert.lund@forge.example">robert.lund@forge.example</a></p>')}),{headers:{'X-Browser-Ms-Used':'900'}});}};
+ const original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ globalThis.fetch=async target=>{const url=String(target);
+  if(url===team)return new Response(shell,{headers:{'content-type':'text/html'}});
+  if(url==='https://forge.example/')return new Response(html('<h1>Forge Industries</h1><p>Forge Industries builds presses for the whole country.</p><a href="/team">Team</a>'),{headers:{'content-type':'text/html'}});
+  return new Response('not found',{status:404});};
+ const started=await startBuyerJob(f.env,workspaceId,f.users.owner,{...f.body,candidate:{...f.candidate,people:[]},peopleFirst:true,scoutFirst:true});
+ const job=await run(f,started.id,{search:async()=>[]});
+ assert.ok(opened.includes(team),JSON.stringify(opened));
+ assert.ok(JSON.parse(job.result_json).people?.some(p=>p.name==='Robert Lund'));
+});

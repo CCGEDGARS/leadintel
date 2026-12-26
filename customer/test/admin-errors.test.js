@@ -117,3 +117,34 @@ test('notices do not imply failure, incomplete data never implies success and fi
   assert.match(get('coverage').textContent,/monitoring/);
   assert.equal(get('empty').hidden,true);
 });
+
+// Owner request, 26 Dec 2026: the table confused anyone who saw the admin page, so it is internal now.
+// The normal admin page shows no error card and asks the server for nothing; only /admin/?errors opens it.
+async function adminPage(address){
+  const {JSDOM}=await import('jsdom');
+  const dom=new JSDOM(read('admin','index.html'),{url:address});
+  const win=dom.window;const calls=[];
+  win.fetch=async url=>{calls.push(String(url));return {status:200,ok:true,async json(){return SNAPSHOT;}};};
+  win.document.getElementById('admin-app').hidden=false;
+  win.LeadIntelAdmin={ready:Promise.resolve()};
+  await new Function('window','document','fetch',read('admin','errors.js').replace('(async function(){','return (async function(){'))(win,win.document,win.fetch);
+  return {win,doc:win.document,calls};
+}
+
+test('the normal admin page keeps the error table hidden and does not ask for it',async t=>{
+  assert.match(read('admin','index.html'),/<section class="admin-card" id="errors" hidden>/);
+  assert.doesNotMatch(read('admin','index.html'),/href="[^"]*\?errors/);
+  const {win,doc,calls}=await adminPage('https://example.test/admin/');
+  t.after(()=>win.close());
+  assert.equal(doc.getElementById('errors').hidden,true);
+  assert.equal(doc.querySelectorAll('#errors-table').length,0);
+  assert.deepEqual(calls,[]);
+});
+
+test('the internal address /admin/?errors opens the same table for an administrator',async t=>{
+  const {win,doc,calls}=await adminPage('https://example.test/admin/?errors');
+  t.after(()=>win.close());
+  assert.equal(doc.getElementById('errors').hidden,false);
+  assert.equal(doc.querySelectorAll('#errors-table tbody tr').length,2);
+  assert.ok(calls.some(url=>url.startsWith('/api/access/errors')));
+});

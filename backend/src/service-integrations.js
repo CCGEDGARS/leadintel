@@ -528,7 +528,7 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
       try{
         const rendered=await fetchWithBrowser(env,url,{signal:attempt,timeoutMs:budget});check();attempt.throwIfAborted();
         const result=renderedHtmlPage(rendered.html,rendered.url);
-        if(challenged(result.data)||!valid(result.data))throw blocked();
+        if(challenged(result.data)||!valid(result.data)||directPublisher&&!directPublisher(rendered.url))throw blocked();
         researchTrace.push({provider:'browser',operation:'extract',status:'succeeded',results:1,browserMs:rendered.browserMs});
         return {...result,researchTrace};
       }catch(cause){
@@ -557,8 +557,9 @@ export async function readPublicBuyerPage(env,workspaceId,url,{signal=new AbortC
         throw Object.assign(Error('Publisher content refused'),{code:'SCOUT_SOURCE_REFUSED',status:403,publisher:true,researchTrace});
     }
   }
-  if(directPublisher)throw Object.assign(Error('No readable first-party evidence'),{code:'SCOUT_NO_PAGE',researchTrace});
+  // A company's own page in a Scout buyer search: our browser may open it for a second look, no other reader.
   if(scriptedOnly){const result=await browser();if(result)return result;}
+  if(directPublisher)throw Object.assign(Error('No readable first-party evidence'),{code:'SCOUT_NO_PAGE',researchTrace});
   let credential;
   if(skipFirecrawl)researchTrace.push({provider:'firecrawl',operation:'extract',status:'skipped',results:0,reason:'Firecrawl could not be used for this check'});
   else try{credential=await requireWorkspaceServiceCredential(env,workspaceId,'firecrawl');}catch{researchTrace.push({provider:'firecrawl',operation:'extract',status:'skipped',results:0,reason:'Workspace Firecrawl credential unavailable'});}
