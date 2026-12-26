@@ -2,6 +2,14 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-26 · Opening waited 25 to 30 seconds for old workspace copies in the browser
+
+The browser keeps a copy of the workspace per save (IndexedDB) and deletes the previous one once nothing refers to it. That check walked every value of every copy and stopped at 250,000 values. Since 24 December the workspace is larger, so every copy counted as "not fully checked", nothing could be deleted, and each save left about 4 MB behind: 91 copies, 373 MB. Above 256 MB the inventory could no longer be finished at all, and each save at opening read and hashed the store several times inside the lock that opening needs.
+
+Now: (1) a text that contains neither a snapshot key nor a packed form is cleared at once, at any size, and packed forms are still decoded and walked; (2) what each copy refers to is stored beside the copies, so they are not read again; (3) a save never waits for old copies: only a full browser starts a clean-up before the save; (4) the clean-up runs in the background in slices of at most 32 MB with the lock free in between; (5) a synced copy that was left behind goes under the rule used at publication: same workspace, not newer than the current one, nothing refers to it, not pending. Drafts, conflict copies, newer copies and other workspaces stay.
+
+Measured in Chrome with 91 copies of 4.3 MB: the save that holds up opening 10.5 s before, 1.2 to 1.7 s after; the copies are gone after about 3 minutes. Rule: a safety limit that ends in "keep everything" needs an alarm, because the workspace grows past it silently.
+
 ## 2026-12-26 · A full browser lost edits while the bar said saved
 
 Reproduced in Chrome: with the site's storage full, a company edit threw `QuotaExceededError` inside the save and no screen said so. The largest workspace used about 70% of the 5.23 million characters a site gets.
