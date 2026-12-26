@@ -261,3 +261,15 @@ test('a printed agency or parent number is never confirmed as the company’s ow
  const site=await lookup({pages:ownPage('CVR 11111111')},{'/11111111':json(entity({name:'NS Holding ApS',website:'www.nordstaal.example',...bankrupt}))});
  assert.equal(site.facts.ownerConfirmed,true);
 });
+
+test('dots between the initials of a legal name do not make it another company',async()=>{
+ const {facts}=await lookup({company:'NB Stålteknik ApS'},{'/search/company/NB Stålteknik':json([entity({name:'N.B. STÅLTEKNIK ApS'})])});
+ assert.equal(facts.status,'found');assert.equal(facts.id,'11111111');
+});
+
+test('the register names the director of a workshop whose site writes its initials without dots',async()=>{
+ const record=entity({name:'N.B. STÅLTEKNIK ApS',direktion:[{type:'PERSON',name:'Nils Brandtoft',role:'DIREKTØR',startdate:'2019-03-01'}]});
+ const a=api({'/11111111':json(record)});
+ const answer=await lookupCompanyManagement({market:'Denmark',company:'NB Stålteknik ApS',website:'https://nb-staal.example/',pages:[{url:'https://nb-staal.example/',text:'NB Stålteknik ApS. CVR nr.: 11 11 11 11'}]},{fetch:a.fetch});
+ assert.equal(answer.status,'found');assert.deepEqual(answer.management.map(person=>[person.name,person.role]),[['Nils Brandtoft','Direktør']]);
+});

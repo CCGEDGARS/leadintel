@@ -489,6 +489,21 @@ test('an insufficient answer on rich official evidence with nothing more to read
  assert.deepEqual(calls.reads,['https://alpha.example/'],'the homepage is read once for links and nothing else is bought');
  w.close();
 });
+test('a company that clearly buys nothing shows its low score and the reason, not "Awaiting score"',async()=>{
+ const bakery={companies:[{domain:'alpha.example',fit:0,relationship:'unrelated',evidenceStatus:'sufficient',offerId:null,reason:'The company bakes bread for its own cafes. It shows no work that could use the offers.',buyerRole:'',needStatus:'inferred',openQuestion:'',relevantSignalUrls:[],evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]};
+ const {w,calls}=scanFitRuntime(()=>bakery);
+ const cell=await runScan(w);
+ assert.match(cell,/\b0\/100/);assert.match(cell,/bakes bread for its own cafes/);
+ assert.doesNotMatch(cell,/Awaiting score|currently source/);
+ assert.equal(calls.ai,1);
+ w.close();
+});
+test('an answer that cannot be read is asked once more before the scan gives up on a score',async()=>{
+ const {w,calls}=scanFitRuntime(n=>n===0?{companies:[{...scoredReply.companies[0],fit:null}]}:scoredReply);
+ assert.match(await runScan(w),/66\/100/);
+ assert.equal(calls.ai,2);
+ w.close();
+});
 test('a second insufficient answer on the same evidence stands and is not asked a third time',async()=>{
  const {w,calls}=scanFitRuntime(()=>insufficientReply);
  const cell=await runScan(w);

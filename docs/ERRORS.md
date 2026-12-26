@@ -663,6 +663,12 @@ Rule: a title is never a line that ends with a colon or opens as a contact line.
 - Fix: `backend/src/listed-address-proof.js`. For a page on the company's own website the server reads its own copy (saved staff pages, pages read by this workspace's buyer searches in the last 60 days) and accepts the address only when the reader finds it there for that person; with no copy it answers `CRM_LISTED_EMAIL_UNPROVEN`. A page on another website cannot be checked and keeps the form rule.
 - Rule: a rule about who can be mailed is checked on the server's own copy of the evidence, never on a value the browser sends.
 
+## 26 Dec 2026: a company that is clearly no match got no score in the website scan
+- Seen: a bakery scanned live stayed on "Awaiting score" after three checks. Every step 2 scan of a plain non-fit could end this way.
+- Root cause: the first answer called clear pages "insufficient"; the second said fit 0, unrelated, with quotes, and was refused because the buyer category was empty. A company that buys nothing has no buyer category.
+- Fix: a stated non-buyer needs no buyer category and no offer (quotes and reason still required), the scan asks for a number whenever the pages say what the company does, and an unreadable answer is asked once more.
+- Prevention: `company-fit-classification.test.js` and `website-scanning-ui.test.js` cover the non-buyer answer as the live AI gave it.
+
 ## 26 Dec 2026: customers' purchasing people were saved as a supplier's staff
 
 A machining supplier's front page quotes three customers, each signed "**Name** / Title - Customer A/S" above the customer's words. All three (purchasing people of two large groups) were saved as the supplier's own staff, with purchasing titles that rank high in a buyer search. The quote rule only knew a signature below words that end with a quotation mark.
@@ -740,6 +746,20 @@ Step 2 took a company's name only from a part of the page title that spells the 
 **Fix:** `homepageName` in `backend/src/website-scan.js`: title part, legal name in the address, legal name in the title, words that spell the address (`spellsDomain`, also for "xn--" addresses), then the one legal name that stands with its own contact details. It names 276 of the same 300. For the rest the AI's answer counts, and without one the address itself is the name. A page inside a company's site leads to its front page, "firm.dk" that moved to "firm.com" is followed, and a company saved under another spelling no longer stops the scan.
 
 Rule: a step that every customer starts with is measured on some hundred real inputs, by its result (a named company) and not by "the page was readable". Forty-two readable homepages had been counted as passed the same day.
+
+## 26 Dec 2026: Find buyers on a scanned website never knew the company's country
+
+- **What happened:** a small Danish workshop whose site names nobody gave 0 buyers, although the Danish register names its director.
+- **Cause:** `openWebsiteBuyers` created the company without a market. Every buyer search started from Step 2 since 22 December (22 of 22 in the live table) therefore skipped the national register ("unsupported"), used no Danish or German titles and put Swedish ones into the search. Our own test runs passed the market by hand and never showed it.
+- **Fix:** `websiteMarket`: the country domain, or the register entry found for a generic domain. The seller's target market is never assumed.
+- **Rule:** a proof run starts from the button the customer presses, with the input the page builds, never with a body written by hand.
+
+## 26 Dec 2026: a registered company was shown as "not registered in CVR"
+
+- **What happened:** the website scan of a small Danish workshop said "no company with this name is registered in CVR", although the workshop prints its CVR number on every page.
+- **Cause:** the scan sends the register lookup only the first 3,000 characters of the front page. Danish companies print the number in the footer: of 88 saved front pages with a number, 37 had it in that part. The lookup then searched by name, and "T.C." in the legal name did not equal "TC" on the site.
+- **Fix:** `leadingText` keeps the lines that print a CVR number wherever they stand (87 of 88), dots between initials no longer make two names, and a search without a match says that no entry was found under this exact name.
+- **Rule:** a search that finds nothing says what was searched, never that the thing does not exist.
 
 ## 26 Dec 2026: a click on "Find buyers" right after a scan hit nothing
 

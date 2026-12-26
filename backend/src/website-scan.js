@@ -275,7 +275,7 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh,moves=0}){
  await guard();
  const company=(!renameKnown&&known)||(await upsertCrmCompany(env.DB,scope,{company_name:row.name,website:actual,domain,source:'website_scan'})).company;
  if(['suppressed','archived'].includes(company.lifecycle_status))throw contactError('Review the company’s CRM status before starting contact research.');
- Object.assign(row,{officialText:page.text.slice(0,4500),name:company.company_name,crmId:company.id,website:actual,identityUrl:actual,identityEvidence:page.title,identityStatus:'verified'});
+ Object.assign(row,{officialText:S.leadingText(page.text,4500),name:company.company_name,crmId:company.id,website:actual,identityUrl:actual,identityEvidence:page.title,identityStatus:'verified'});
  // Step 2 summary: business, model, size, HQ and ownership, each quoted from a checked source. Best effort: a
  // failed brief never blocks the verified company or Find buyers.
  const ai=metered?await productionProvider(env,workspaceId).catch(()=>null):null;
