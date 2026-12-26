@@ -98,6 +98,12 @@ A trigger that comes while an earlier turn is at work now stays for up to 54 sec
 
 Rule: before making steps faster or fewer, lay their times on one line and measure the gaps between them.
 
+## 26 Dec 2026 · Scout · check four selected staff names and reuse saved profiles across ten
+
+The named lookup stopped at three people and did not first check fresh saved profiles for the selected roster. Reuse attributed profile evidence for up to ten eligible people, then check unresolved names in the first four, two at a time under the existing job guard and task receipts. Preserve official titles, skip assigned URLs and keep the existing employer verification gate.
+
+Regression in backend/test/scout-named-staff.test.mjs.
+
 ## 2026-12-25 · The saving on LinkedIn reads did not remember anything, and one director was listed twice
 
 The first full search after the change below read 54 LinkedIn profiles; 6 were needed. Three causes:

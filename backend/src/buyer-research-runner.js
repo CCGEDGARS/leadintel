@@ -1,3 +1,4 @@
+import {namedStaff} from './scout-named-staff.js';
 import {expandCommittee,scopedCard} from './scout-committee.js';
 import {scoutIntelligence,retainIntelligence} from './scout-buyer-intelligence.js';
 import {germanMarket,directoryMap,recentNavigation} from './scout-german-sources.js';
@@ -31,7 +32,7 @@ import {sha256} from './security.js';
 import {researchWorkspaceDossier} from './company-dossier.js';
 import {findPublicBuyerContactPages,searchManagementIndex} from './website-management.js';
 import {createBuyerSourceSearch,savedProfileTexts,searchPublicPeople} from './buyer-source-search.js';
-import {unheldProfilePeople,unresolvedProfileUrls,publicPeopleQueries,publicPeopleCountry,isPublicProfileRow,collapseSameRecords,namedCompanyProfile} from './public-profile-people.js';
+import {unheldProfilePeople,unresolvedProfileUrls,publicPeopleQueries,publicPeopleCountry,isPublicProfileRow,collapseSameRecords} from './public-profile-people.js';
 import {PERPLEXITY_MAX_RESULTS} from './perplexity-request.js';
 import {buyerCreditWindowKey,buyerCreditLimitFor,createBuyerCreditMeter,readBuyerCredits} from './buyer-research-credits.js';
 import {PAGE_READER_VERSION,fetchDirectPublicPage,readCompanyPage,searchWorkspaceApolloPeople,requireWorkspaceServiceCredential} from './service-integrations.js';
@@ -488,11 +489,7 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
    candidate.buyerDiscovery.resultDiagnostics=[...(candidate.buyerDiscovery.resultDiagnostics||[]),...resolved.diagnostics].slice(-500);
   };
   const fillNamedWebsiteProfiles=async pages=>{
-   const eligible=(candidate.people||[]).filter(person=>!person.publicLinkedinUrl&&!person.linkedin_url&&!person.linkedinProfileReview&&
-    D.hasFullBuyerName(person.publicName||person.name)&&pages.some(page=>page.sourceRead===true&&page.url===person.publicNameUrl&&D.canonicalDomain(page.url)===candidate.domain)).slice(0,3);
-   const updates=[];
-   for(const person of eligible){
-    const name=person.publicName||person.name;
+   const updates=await namedStaff(candidate,pages,{guard,now:clock(),lookup:async name=>{
     try{
      const results=await search(websiteIdentityQuery(`"${name}" "${candidate.company}" site:linkedin.com/in`));
      const profiles=results.filter(hit=>D.normalizeLinkedInUrl(hit.url)&&
@@ -504,10 +501,9 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
       try{readProfiles.push(await read(hit.url));}
       catch(error){noteProviderFailure(error);if(controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error.code))throw error;}
      }
-     const match=namedCompanyProfile(person,[...pages,...readProfiles],candidate,{D});
-     if(match)updates.push(match);
-    }catch(error){noteProviderFailure(error);if(controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error.code))throw error;}
-   }
+     return readProfiles;
+    }catch(error){noteProviderFailure(error);if(controller.signal.aborted||['TIME_BUDGET','RUN_WINDOW','LEASE_EXPIRED','CANCELED','CONTEXT_CHANGED','CREDIT_LIMIT'].includes(error.code))throw error;return [];}
+   }});
    if(updates.length)addIdentities(updates);
   };
   const diagnostics=parse(row.diagnostic_json,[]);
