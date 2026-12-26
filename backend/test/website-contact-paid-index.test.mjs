@@ -7,7 +7,7 @@ import {runWebsiteContactJobs,PAID_INDEX_LIMIT} from '../src/website-contact-run
 
 // Edgars, 26 Dec 2026 ("Yes, up to $0.15 a scan"): the website scan's free index (DuckDuckGo) refuses our server,
 // so the managers it found stayed on "needs review". A scan the owner starts with paidSearch asks the paid search
-// instead, only for a query the free index failed on and at most 30 times a scan. The company and person are invented.
+// instead, only for a query the free index failed on (unreadable answer or an HTTP refusal) and at most 30 times a scan. The company and person are invented.
 const refused=async()=>{throw Error('Public web index unavailable. Company sources were checked.');};
 async function scan(t,body,{who='owner',publicIndex=refused}={}){
  const f=await buyerJobsFixture(t),real=globalThis.fetch,asked=[],user=f.users[who];
@@ -39,6 +39,9 @@ test('with the owner\'s switch the paid search answers only the queries the free
  assert.ok(asked.length>0&&asked.length<=PAID_INDEX_LIMIT);
  assert.equal(state.paidSearches,asked.length);assert.equal(state.paidSearchUsdMicros,asked.length*5000);
  assert.ok(state.tasks.some(task=>task.kind==='public_index'&&task.status==='complete'));
+ // An outright HTTP refusal of the free index (the real reader's error) counts as well.
+ const http=await scan(t,{paidSearch:true},{publicIndex:async()=>{throw Error('Website returned 403');}});
+ assert.ok(http.asked.length>0);assert.equal(http.state.paidSearches,http.asked.length);
  // A free index that answers is never paid for.
  const free=await scan(t,{paidSearch:true},{publicIndex:async()=>[]});
  assert.equal(free.asked.length,0);

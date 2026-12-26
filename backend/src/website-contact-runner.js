@@ -156,7 +156,9 @@ export async function runWebsiteContactJobs(env,{jobId,now=Date.now(),windowMs=4
  const managementIndex=query=>task('public_index',query,async signal=>{
   try{return await (services.publicIndex||services.search||searchManagementIndex)(query,AbortSignal.any([signal,AbortSignal.timeout(6000)]),fetchDirectPublicPage);}
   catch(error){
-   if(signal.aborted||!/Public web index unavailable/i.test(String(error?.message)))throw error;
+   // Any refusal of the free index counts (unreadable answer, HTTP 403 or 429, its own 6 s limit); the end of
+   // this pass's time does not.
+   if(signal.aborted||error?.code==='TIME_BUDGET')throw error;
    const rows=await paidIndex(query,signal);if(!rows)throw error;return rows;
   }
  });
