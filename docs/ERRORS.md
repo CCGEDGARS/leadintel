@@ -39,6 +39,12 @@ In two full buyer searches Firecrawl read 102 pages and Scout's own reader 16, s
 
 Rule: before a paid reader goes first, compare it with our own on the same pages, by the people found and not by the length of the text.
 
+## 26 Dec 2026 · Scout · retain sourced staff from employee stories
+
+The official reader found people on a career page but the roster discarded the entire page. Accept a specific employee directory path with an explicit heading and a full name and title on adjacent headings matching the same page’s contact. Rank published links behind team and contact within the existing cap.
+
+Offline regression in backend/test/scout-employee-stories.test.mjs. Compare the new roster with individually labelled profiles before attributing any historical recovery. Full end-to-end time unknown.
+
 ## 2026-12-25 · Without Firecrawl a LinkedIn search found almost nobody
 
 LinkedIn profile searches went to Firecrawl first, because its titles read "Name - Role - Company". When it has no key or no credits, Perplexity answers. Its titles read only "Name | LinkedIn", and the buyer reader takes the job and the employer from the title. Of 544 saved Perplexity profile rows the reader took 2 people; with the job read from the profile's own text it takes 66.

@@ -72,6 +72,7 @@ const staffPathOwn=/(?:^|[\/_-])(?:staff|team|management|leadership|ledelse|meda
 const contactPathOwn=/(?:^|[\/_-])(?:contacts?|kontakt|kontakta|kontakt-os|kontakt-oss|contact-us|yhteystiedot)(?=$|[\/_.-])/i;
 // Each reader keeps its own pattern and also accepts the shared address words (D.localStaffPath, discovery-engine.js).
 const staffPath={test:pathname=>staffPathOwn.test(pathname)||D.localStaffPath(pathname)},contactPath={test:pathname=>contactPathOwn.test(pathname)||D.localContactPath(pathname)};
+const employeeStories=/(?:^|\/)meet-(?:our|the)-employees\/?$/i;
 const staffHeading=/^#{1,4}\s*(?:(?:meet\s+)?(?:our|the)\s+)?(?:team|staff|founders|ledelse|medarbejdere|ledning|komanda)\s*$/imu;
 
 // This is a source inventory. A first name and a staff role can be published
@@ -88,6 +89,17 @@ export function officialStaffRoster(pages,candidate,previous=[],contacts=[]){
   // people on German pages (replay 23 Dec 2026: Merkl /buero/ 0 -> 5 rows "Kontaktmöglichkeit", Seitz /ansprechpartner/
   // 5 headings among 17). The card readers already return those pages' people; widen this only with a heading guard.
   const directoryPage=staffPathOwn.test(new URL(page.url).pathname)||staffHeading.test(page.markdown);
+  // Career stories can name real staff without publishing a mailbox. Only keep
+  // adjacent name/role headings independently recognized on this very page.
+  if(!directoryPage&&employeeStories.test(new URL(page.url).pathname)&&/^#\s+Meet (?:our|the) employees\s*$/im.test(page.markdown)){
+   const pairs=new Set(Array.from(page.markdown.matchAll(/^##[ \t]+([^\r\n]+)\s*\n###[ \t]+([^\r\n]+)/gm),m=>clean(m[1])+'\n'+clean(m[2])));
+   for(const p of contacts){
+    const name=p.publicName||p.name;
+    if(p.publicNameUrl===page.url&&D.isIndependentContactPerson(p)&&D.hasFullBuyerName(name)&&pairs.has(name+'\n'+p.title))
+     roster.push({name,title:p.title,url:page.url});
+   }
+   continue;
+  }
   if(!directoryPage&&!(contactPathOwn.test(new URL(page.url).pathname)&&reachable.length>=2))continue;
   // Alternate layouts can expose a named work address or professional profile.
   // A pair of navigation labels on the same page does not establish a staff card.
@@ -123,12 +135,13 @@ export function publishedDirectoryLinks(page,domain){
   let url;
   try{url=new URL(href,page.url);}catch{continue;}
   url.hash='';
-  if(D.canonicalDomain(url.href)===domain&&url.href!==page.url&&(staffPath.test(url.pathname)||contactPath.test(url.pathname))&&!/\.(?:pdf|jpg|jpeg|png|svg|webp|gif)$/i.test(url.pathname))links.add(url.href);
+  if(D.canonicalDomain(url.href)===domain&&url.href!==page.url&&(staffPath.test(url.pathname)||contactPath.test(url.pathname)||employeeStories.test(url.pathname))&&!/\.(?:pdf|jpg|jpeg|png|svg|webp|gif)$/i.test(url.pathname))links.add(url.href);
  }
  // Many companies (Danish contractors among them) publish their staff cards on the contact
  // page and have no separate team page. A contact link counts as a directory candidate, but
  // a true staff link keeps priority so the follow-up cap is not spent on a bare address page.
- return [...links].sort((a,b)=>Number(staffPath.test(new URL(b).pathname))-Number(staffPath.test(new URL(a).pathname)));
+ const priority=href=>{const path=new URL(href).pathname;return staffPath.test(path)?2:contactPath.test(path)?1:0;};
+ return [...links].sort((a,b)=>priority(b)-priority(a));
 }
 // A saved scan can lack a staff receipt altogether. Follow only directory links
 // published on its official homepage, using the direct reader and a single deadline.
