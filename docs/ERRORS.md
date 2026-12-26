@@ -695,6 +695,14 @@ A paid search on a US state agency read the page that names both radio managers 
 **Fix:** a lower-case "as" is an English word in English-speaking markets, and after "such", "known" or "well" everywhere. "AS" in capitals, and a lower-case legal name in the Nordic markets, still hold the page.
 **Prevention:** `public-buyer-proof-page.test.mjs` carries the line through the whole buyer search. A repair for a live miss is replayed on the full saved page before any paid retry.
 
+## 26 Dec 2026: a news article removed the head of a state agency from the buyer list
+
+A people search read the agency's top manager on its leadership page, and the last check removed the same person. The background step had found an article that quotes the manager, and joining the two records moved the person's source from the staff page to the article. The last check asks for a card with name and title on the source page; an article has none.
+
+The last check now also looks at the page the company's own contact list has for the same name and title, and keeps the person with that page as the source. The page must have been read in the same run and passes the same check. On the eight saved pages of the live run the manager is kept and nobody else changes.
+
+Rule: a step that adds evidence to a person may add a source, but a later check must not judge the person by the added source alone.
+
 ## 26 Dec 2026: a save that failed for good was seen only by the customer
 
 A save refused by the server or stopped by the browser's 4 MB transfer limit showed "Sync failed" or "Workspace exceeds sync limit" on the customer's screen and nothing in the owner error log. The server wrote one "near limit" row a day, which nobody read, and the browser reported only uncaught errors.
