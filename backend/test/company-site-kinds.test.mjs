@@ -206,7 +206,7 @@ test('a company whose verdict changed is learned again on its new side',async t=
  w.f.DB.raw.prepare("UPDATE company_market_map SET state='refused',score=NULL,row_json=? WHERE domain='skib3.example'").run(JSON.stringify({profiles:'icp-core',check:'excluded'}));
  w.opened.length=0;const run=await w.run(NOW+HOUR),after=w.row();
  assert.deepEqual([run.relearned,run.learned,w.opened.filter(d=>d==='skib3.example').length],[1,1,1]);
- assert.deepEqual([after.model.kept,after.model.refused,after.learned['skib3.example']],[21,23,3]);
+ assert.deepEqual([after.model.kept,after.model.refused,after.learned['skib3.example'],after.model.turned],[21,23,3,1],'the turn is counted, so saved site scores age by it');
  assert.equal(after.model.words.rederi[0],before.model.words.rederi[0]-1,'its words leave the kept side');assert.equal(after.model.words.rederi[1],(before.model.words.rederi[1]||0)+1);
  w.opened.length=0;assert.equal((await w.run(NOW+2*HOUR)).relearned,0);assert.ok(!w.opened.includes('skib3.example'),'once is enough');
  const m=unlearn({kept:0,refused:1,words:{a:[0,1]}},['a','b'],true);assert.deepEqual(m,{kept:0,refused:1,words:{a:[0,1]}},'no count falls below zero');

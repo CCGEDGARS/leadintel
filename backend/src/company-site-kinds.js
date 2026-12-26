@@ -217,10 +217,12 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
    const before=Object.hasOwn(row.learned,domain)?row.learned[domain]:undefined,side=kept.get(domain);
    // A changed verdict whose page cannot be read today keeps its old lesson and is asked again the next hour.
    if(why){if(!(before>1))row.learned[domain]=-dayOf(now);return;}
-   if(before>1){unlearn(row.model,words,before===KEPT);count.relearned++;}
+   if(before>1){unlearn(row.model,words,before===KEPT);row.model.turned=(row.model.turned||0)+1;count.relearned++;}
    row.learned[domain]=side?KEPT:REFUSED;learn(row.model,words,side);count.learned++;
   });
-  const known=row.model.kept+row.model.refused,ready=row.model.kept>=ENOUGH&&row.model.refused>=ENOUGH;
+  // A lesson taken back and given to the other side leaves the number of examples as it was, yet changes the model
+  // twice, so it counts as two examples more: saved scores of sites are then made again like after any other growth.
+  const known=row.model.kept+row.model.refused+2*(row.model.turned||0),ready=row.model.kept>=ENOUGH&&row.model.refused>=ENOUGH;
   if(ready&&share>0&&!late()){
    // The scores so far: the day's new winners replace the list of sites, not what is known of a site that stays unread.
    const before=row.sites;
