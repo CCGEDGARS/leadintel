@@ -2,12 +2,6 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
-## 26 Dec 2026 · Use dated inline Perplexity experience for buyer identity
-
-The existing parser understands bold three-line jobs but queued a read for an inline dated job. Accept only the first job in Experience with matching profile name, an explicit ongoing period and the existing exact employer checks. Retain the original quote and URL. Leave held staff, contacts and bare headlines alone.
-
-Offline regression in backend/test/scout-indexed-experience.test.mjs. This format is synthetic. Measure its frequency on archived snippets. The separate mandatory contact reader in protected customer/discovery-engine.js can still request pages independently. It should recognize resolved identity-only URLs before extract(), without treating excerpts as reads.
-
 ## 2026-12-25 · LinkedIn searches asked the weaker index first
 
 Measured live on 69 searches at 16 Danish companies (three role searches a company and 21 named people), read by the same buyer reader: Perplexity's people index gave 135 people at the companies, Firecrawl 44. Firecrawl came back empty for 18 searches, the people index for none, and it answered in about half a second against 3 to 6.
@@ -621,6 +615,12 @@ Of 157 Danish companies with saved staff pages, 30 gave no person. Their saved p
 All of these are read now. On the 157 saved sites the count goes from 1,621 to 1,745 people and from 30 to 23 companies without anybody; nobody was lost and every added line was looked at. A company where the improved reader still finds nobody gets its site opened once more.
 
 Rule: "nobody found" is a result to check on the page itself, not a fact about the company.
+
+## 26 Dec 2026 · Use dated inline Perplexity experience for buyer identity
+
+The existing parser understands bold three-line jobs but queued a read for an inline dated job. Accept only the first job in Experience with matching profile name, an explicit ongoing period and the existing exact employer checks. Retain the original quote and URL. Leave held staff, contacts and bare headlines alone.
+
+Offline regression in backend/test/scout-indexed-experience.test.mjs. This format is synthetic. Measure its frequency on archived snippets. The separate mandatory contact reader in protected customer/discovery-engine.js can still request pages independently. It should recognize resolved identity-only URLs before extract(), without treating excerpts as reads.
 
 ## 25 Dec 2026: Step 2 still depended on Firecrawl in three places
 
