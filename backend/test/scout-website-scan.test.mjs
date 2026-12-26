@@ -45,11 +45,15 @@ test('Scout scans for owner and sales stay separate, reuse only the same request
 });
 test('Scout rejects restricted or redirected evidence before CRM or enrichment',async t=>{
  const f=await setup(t,u=>u.pathname==='/jump'?new Response(null,{status:302,headers:{location:'https://other.example/'}}):html('<p>'+content+' Sign in to view the staff directory.</p>'));
- for(const path of ['jump','login','?token=redacted'])assert.ok(!(await f.scan(workspaceId,home+path)).ok);
+ for(const path of ['login','?token=redacted'])assert.ok(!(await f.scan(workspaceId,home+path)).ok);
  assert.equal(f.DB.raw.prepare("SELECT count(*) n FROM crm_companies WHERE normalized_domain='northmetal.example'").get().n,0);
- // The restricted front page itself: the company stands (any website gets a result), nothing of the page's text is used.
- const front=await (await f.scan()).json();
- assert.equal(front.rows[0].siteReading,'refused');assert.doesNotMatch(JSON.stringify(front),/Sign in|steel components/);
+ // The restricted front page itself, or one that leads to another restricted site: the company of the entered address
+ // stands (any website gets a result), and nothing of either page is used.
+ for(const path of ['','jump']){
+  const front=await (await f.scan(workspaceId,home+path,'scan-'+path)).json();
+  assert.equal(front.rows[0].siteReading,'refused');assert.equal(front.rows[0].website,home);
+  assert.doesNotMatch(JSON.stringify(front),/Sign in|steel components|other\.example/);
+ }
  assert.ok(!f.calls.some(u=>/login|token|api.firecrawl|api.openai/.test(u)));
 });
 test('Scout recovers an empty public homepage through the workspace Firecrawl connection once',async t=>{
