@@ -1,6 +1,6 @@
 import {requestFirecrawl} from './firecrawl-request.js';
 import {TASK_BODY_SQL} from './buyer-task-retention.js';
-import {requestPerplexitySearch,PERPLEXITY_MAX_RESULTS} from './perplexity-request.js';
+import {requestPerplexitySearch,PERPLEXITY_MAX_PEOPLE,PERPLEXITY_MAX_RESULTS} from './perplexity-request.js';
 import {requireWorkspaceServiceCredential} from './service-integrations.js';
 import {searchWorkspaceWeb} from './ai-routes.js';
 import {readPublicProfilePeople} from './public-profile-people.js';
@@ -61,13 +61,24 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
    let httpStatus;
    try{
     const timeout=Math.min(10000,Math.max(1000,primaryTimeoutMs));
-    const response=await requestPerplexitySearch(env,workspaceId,{credential:perplexity,...(people?{query:peopleQueries(people),searchType:'people',maxResults:PEOPLE_MAX_RESULTS}:{query,maxResults:Math.min(limit,PERPLEXITY_MAX_RESULTS)}),...(place?{country:place.code}:{}),signal:querySignal?AbortSignal.any([querySignal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout),fetchImpl,purpose});
+    const singleRole=people&&!people.name&&people.titles.length===1;
+    const response=await requestPerplexitySearch(env,workspaceId,{credential:perplexity,...(people?{query:peopleQueries(people),searchType:'people',maxResults:singleRole?PERPLEXITY_MAX_PEOPLE:PEOPLE_MAX_RESULTS}:{query,maxResults:Math.min(limit,PERPLEXITY_MAX_RESULTS)}),...(place?{country:place.code}:{}),signal:querySignal?AbortSignal.any([querySignal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout),fetchImpl,purpose});
     await check();
     // A rejected or exhausted key is not asked again by this search owner; other failures fall back per query.
     if(!response.ok){httpStatus=response.status;if([401,402,403].includes(response.status))perplexityUnavailable=true;throw Error(`Perplexity search HTTP ${response.status}`);}
     const payload=await response.json();
     if(!Array.isArray(payload?.results))throw Error('Perplexity search returned an invalid result list');
-    const found=perplexityRows(payload.results),profiles=profile?peopleRows(found,profile):[],rows=profiles.length||people?profiles:found;
+    const found=perplexityRows(payload.results);
+    const profiles=profile?peopleRows(singleRole?found.slice(0,PEOPLE_MAX_RESULTS):found,profile):[];
+    // Keep the original result set and fallback decision. Only extend a
+    // successful role search, never turning a late mention into a match.
+    if(singleRole&&found.length>PEOPLE_MAX_RESULTS&&profiles.some(row=>worksAtCompany(row,profile.company))){
+     const extended=peopleRows(found.slice(0,PERPLEXITY_MAX_PEOPLE),profile,PERPLEXITY_MAX_PEOPLE);
+     const kept=new Set(profiles.map(row=>profileKey(row.url)));
+     const extra=extended.filter(row=>!kept.has(profileKey(row.url))&&worksAtCompany(row,profile.company));
+     profiles.push(...extra.slice(0,10));
+    }
+    const rows=profiles.length||people?profiles:found;
     await check();observe({provider:'perplexity',operation:'search',status:'succeeded',results:rows.length});
     if(rows.length&&!diversify)return rowsWithSource(rows,'perplexity');
     if(rows.length){primaryRows=rowsWithSource(rows,'perplexity');primaryProvider='perplexity';}else perplexityEmpty=true;

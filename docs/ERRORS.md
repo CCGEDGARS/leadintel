@@ -78,6 +78,12 @@ Measured on the first full search after the change below (13 min 50 s, 105 page 
 
 Rule: after a full search, list the pages it opened and count each address once.
 
+## 26 Dec 2026 · Scout · check later employer matches in one single-role people request
+
+The first 20 results missed relevant URLs already present further down the independent retrieval. Ask for up to 50 profiles only for single-title searches without names. Retain the original first-window selection and fallback gate. Append up to ten additional unique employer headings after a successful first window. No new identity or channel acceptance rule.
+
+Offline regression in backend/test/scout-profile-window.test.mjs. Larger responses can increase processing time. Independent combined search results are not a Perplexity ranking. Actual request latency, ordering stability, unit cost, full benchmark and deployed workflow unverified. Existing named and multi-title request sizes unchanged.
+
 ## 2026-12-25 · Every buyer search read the company's website from the start
 
 A page was reused only when an earlier search of the same CRM company had read it. Of the 229 Danish and German companies kept at 80 or more, 11 had one from the last 30 days, so a first search spent its first two to three minutes and a large part of its page credits on staff and contact pages.
