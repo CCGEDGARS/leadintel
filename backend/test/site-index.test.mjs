@@ -141,6 +141,7 @@ test('companies a workspace has never met are named by its trade words, two of s
  w.raw.prepare("UPDATE sites SET title='Nordweb – Webdesign & Online Marketing' WHERE domain='halbyg.example'").run();
  assert.deepEqual(await ask(['stål','montage','smede']),[]);assert.deepEqual(await ask(['stål','montage','webdesign']),['halbyg.example']);
  w.raw.prepare("UPDATE sites SET title='Halbyg A/S' WHERE domain='halbyg.example'").run();
+ assert.ok(!siteMaker('Nordweb – Webdesign & Online Marketing',['marketing']),'the second business named is the workspace\'s own');assert.ok(!siteMaker('Online Marketing & Webdesign',['webdesign']));assert.ok(siteMaker('Webdesign & Online Marketing',['stål','ma']));
  for(const title of ['Kompas – Dit Digitale Bureau','Full-service reklamebureau i Horsens','Marketinghus – Digitales Marketing für den Mittelstand','Werbeagentur Passau','Internetagentur | Web Design','Hjemmesider & Online Markedsføring','SEO Agentur Hamburg','Jeres marketingpartner – digitalt og på tryk'])assert.ok(siteMaker(title),title);
  for(const title of ['Engineering til metalindustrien','Vikarbureau til industrien','Norican Group: Foundry Tech & Digital Solutions','Stahlbau Müller GmbH','Strøm og datakommunikation','Museo del Acero','Hjemmeside - Nortabyg',''])assert.ok(!siteMaker(title),title);
  put(w.f,'halbyg.example','refused',{check:'excluded'});assert.deepEqual(await ask(['stål','montage']),[]);

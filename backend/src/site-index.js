@@ -275,8 +275,9 @@ export async function siteIndexStatus(env){
 // name that business still gets them.
 const SITE_MAKER=/\b(web ?design\w*|web ?bureau\w*|web ?agentur\w*|web ?agency|web ?udvikling|web ?entwicklung|reklamebureau\w*|werbeagentur\w*|internetagentur\w*|digitalagentur\w*|kreativagentur\w*|seo ?agentur\w*|social ?media ?agentur\w*|(online|digital\w*|internet) ?(marketing|markedsføring|werbung)|marketing ?(bureau|agentur|agency|partner)\w*|(digital\w*|kreativt) (reklame)?bureau\w*|advertising agency|hjemmesider|seo)\b/iu;
 export function siteMaker(title,words=[]){
- const found=SITE_MAKER.exec(String(title||''))?.[0].toLowerCase();
- return Boolean(found)&&!(Array.isArray(words)?words:[]).some(word=>{const own=tokens(word).join(' ');return own.length>2&&tokens(found).join(' ').includes(own);});
+ // Every business the title names is weighed: "Webdesign & Online Marketing" is no stranger to a workspace that sells marketing.
+ const named=[...String(title||'').matchAll(new RegExp(SITE_MAKER.source,'giu'))].map(match=>tokens(match[0]).join(' ')),own=(Array.isArray(words)?words:[]).map(word=>tokens(word).join(' ')).filter(word=>word.length>2);
+ return named.length>0&&!named.some(name=>own.some(word=>name.includes(word)));
 }
 export async function unmetSites(env,workspaceId,{market,words,limit=50}={}){
  const place=marketKey(market),ideas=[...new Set((Array.isArray(words)?words:[]).map(value=>tokens(value).join(' ')).filter(Boolean))].slice(0,6).map(value=>'"'+value+'" *');
