@@ -8,6 +8,7 @@ import {rememberedRoutes,coverageWindow,contactWindow,directTimeoutOnly} from '.
 import {scoutRecoveryPlan} from './scout-recovery-plan.js';
 import {scoutReviewPass} from './scout-review-pass.js';
 import {nativePath,localQueries} from './scout-local-search.js';
+import {recoverPlainCards} from './scout-plain-cards.js';
 import {scoutPublicCapture} from './scout-primary.js';
 import {scoutScope} from './scout-discovery.js';
 import {directoryTimeout,readContactDirectory,directoryRoutes,officialNavigation,mayRecover,recoveryQuery} from './scout-directory.js';
@@ -462,6 +463,7 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
    if(newPages.length){candidate.buyerDiscovery={...(candidate.buyerDiscovery||{}),companyContacts:D.discoverCompanyContacts(newPages,candidate,candidate.buyerDiscovery?.companyContacts||[])};candidate.people=D.matchPublicBuyerDetails(candidate.people||[],acquiredRows,candidate.domain,candidate.company);}
    if((decisionMakers||input.shortlistOnly)&&newPages.length){
     const discovery=candidate.buyerDiscovery;
+    discovery.companyContacts=[...discovery.companyContacts,...recoverPlainCards(newPages,candidate,discovery.companyContacts)];
     discovery.officialStaffRoster=officialStaffRoster(newPages,candidate,discovery.officialStaffRoster,discovery.companyContacts);
    }
    if(input.sourceShortlistId)return;

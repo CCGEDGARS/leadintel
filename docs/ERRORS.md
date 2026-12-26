@@ -104,6 +104,12 @@ The same search listed one director twice and looked for him under three spellin
 
 Rule: a fixture that stands for a binding, table or route takes its name from the real configuration. A fallback that hides a failure must log it.
 
+## 26 Dec 2026 · Scout · recover plain directory cards between staff blocks
+
+The official directory loses one complete card when the format drops name emphasis. A repeated name, title, international phone and work email layout can restore the boundary. Reuse shared discovery only on pages with a missing candidate and require both channels and the exact role to match. Never change existing rows or site scan.
+
+Offline regression in backend/test/scout-plain-cards.test.mjs. Direct HTTP timed out here. Measure native HTML and full provider latency separately. Two email differences remain on this plain page before other evidence. No claim that every staff member is an eligible manager.
+
 ## 2026-12-25 · LinkedIn searches read every result, and that was most of a buyer search's Firecrawl cost
 
 The first search at a new company used 653 Firecrawl credits. A public LinkedIn profile costs 5 credits to read, a search 2, and each search for one person read all its results: namesakes at other firms, and colleagues the searches for the other people had read already. From 18 to 25 December searches took 4,059 of the 4,807 credits of all buyer searches. Nobody saw it, because the cost estimate counted one credit for a read result.
