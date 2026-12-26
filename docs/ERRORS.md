@@ -640,3 +640,20 @@ On 157 saved Danish company sites: a contact page listed the management as plain
 
 Rule: a title is never a line that ends with a colon or opens as a contact line. Section words (Medarbejdere, Direktion, Ledelse, Administration) are never a name. A bold name under running text with no contact line of its own is a quote's signature, not staff. After every reader change, list the most frequent titles per site: one title on every person of a site is a reading fault.
 
+
+## 26 Dec 2026: a look at the version number made the next save upload the whole workspace
+
+Coming back to a tab after ten minutes, and the Strategy handoff, ask the server only for the workspace's version number. The save layer treated that answer as a full read with no workspace in it and threw away the copy that saves are compared with. The next save, even of one field, then uploaded the whole workspace: 1,045,660 bytes instead of 317 in a test workspace of 1 MB. Above 4 MB the whole copy cannot be sent at all, so the save failed with "Workspace exceeds the 4 MB transfer limit" and the edit stayed in the browser only. The largest live workspace stood at 3.65 MB of that 4 MB on 24 Dec and grew by about 87 KB a day; whole-copy uploads above 3 MB were logged on 11, 13, 16, 21 and 24 Dec.
+
+A version-only answer no longer touches the comparison copy. When a tab has no usable copy and the whole workspace is too large to send (after a refused save, or when another tab moved the version on), the save reads the server's copy once and sends only the difference; when the server is already at another version it is answered as the usual conflict, without an upload. The size check before a save no longer refuses a workspace only because the tab lost its copy.
+
+Rule: a size limit is tested with a workspace above it, on every way a save can start, not only on the first save after loading. An answer that carries no data must not be stored as if it were empty data.
+
+## 26 Dec 2026: "Run reviewed task" was refused although nothing had changed
+
+Ask LeadIntel refused a reviewed task with "The Flow or provider policy changed. Review the task again before running." (seen in the online tests on 23, 24 and 25 Dec). The check compared a fingerprint of the setup as it was written in the database. The page saves the same setup in another form: every unanswered Strategy question as an empty answer, keys in its own order. Any save between review and Run, from any tab, therefore changed the fingerprint. Reproduced on demand: after one save by the page, six empty answers were the only difference and Run answered 409.
+
+The fingerprint is now taken over a settled form (keys sorted, nothing kept for an empty value), so the same setup gives the same fingerprint however it was saved. A real change (a Flow revision, an answer with new text, the paid contact policy) still asks for a new review. Tasks reviewed before this change stay runnable.
+
+Rule: a fingerprint that gates a click is taken over a settled form of the data, never over the text as stored. Third case of this kind (strategy signature, company stamp, now tasks): when one is found, look for the others the same day.
+

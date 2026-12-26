@@ -13,8 +13,13 @@ test('a workspace above the 4 MB wire limit still packs when changes-only saves 
  assert.ok(packed.bytes>budget.MAX_RECORD_WIRE_BYTES);
  assert.deepEqual(budget.restoreFromSync(packed.payload).discovery,payload.discovery);
 });
-test('the browser save path enforces the wire limit on the body it sends',()=>{
+test('the browser save path enforces the wire limit on the body it sends, after asking the server for its copy',()=>{
  const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../workspace-persistence.js'),'utf8');
- assert.match(source,/if\(!patched\?\.body&&fullBytes>wireLimit\)throw overLimit\(\);/);
- assert.match(source,/patchBase=null;if\(fullBytes>wireLimit\)throw overLimit\(\);/);
+ // A whole copy above the limit is refused only when changes against the server's own copy cannot be sent either.
+ assert.match(source,/if\(!patched\?\.body&&fullBytes>wireLimit\)\{rescued=await changesAgainstServerCopy\(\);if\(rescued\?\.patched\)patched=rescued\.patched;else if\(!rescued\?\.conflict\)throw overLimit\(\);\}/);
+ assert.match(source,/return forced\?\.body&&byteLength\(forced\.body\)<=wireLimit\?\{patched:forced\}:null;/);
+ // A version-only read carries no workspace and must not replace the copy that saves are compared with.
+ assert.match(source,/if\(url\.searchParams\.get\("meta"\)==="1"\)return nativeFetch\(input,requestInit\);/);
+ // The size check before a save follows what the server can take, not whether this tab still holds its copy.
+ assert.match(source,/changesOnlyAvailable:Boolean\(root\.LeadIntelWorkspacePatch&&patchServerFor===/);
 });

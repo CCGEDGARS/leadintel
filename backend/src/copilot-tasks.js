@@ -16,6 +16,13 @@ const authority=`EXISTS(SELECT 1 FROM sessions s JOIN workspace_members m ON m.u
 const countries=(()=>{const names=new Intl.DisplayNames(['en'],{type:'region'}),out=[];for(let a=65;a<=90;a++)for(let b=65;b<=90;b++){const code=String.fromCharCode(a,b),name=names.of(code);if(name!==code)out.push(name);}return out;})();
 // A saved Flow is optional: on 25 Dec 2026 only one live workspace had any, so everywhere else a task stopped at
 // "Which saved Flow?" with nothing to choose. The setup the user works in now is always offered.
+// Same content, same text: keys sorted, and nothing kept for a value that says nothing ('' , null, empty list or object).
+const says=v=>v!==undefined&&v!==null&&v!==''&&!(typeof v==='object'&&!Object.keys(v).length);
+function settled(v){
+ if(Array.isArray(v))return v.map(item=>{const next=settled(item);return next===undefined?null:next;});
+ if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).sort().map(k=>[k,settled(v[k])]).filter(([,item])=>says(item)));
+ return v;
+}
 export const CURRENT_SETUP={id:'current-setup',name:'Current setup'};
 export async function taskOptions(env,w,flowId){
  const {results:saved=[]}=await sql(env,'SELECT id,name,revision FROM saved_flows WHERE workspace_id=? ORDER BY created_at,id LIMIT 10',w).all(),flows=[...saved,CURRENT_SETUP];
@@ -26,8 +33,11 @@ export async function taskOptions(env,w,flowId){
   frozen.market=globalThis.LeadIntelStrategyIntegrity.executionMarketForState(main);
   frozen.market={...Object.fromEntries(['icps','deletedSignalIds','opportunities','researchContextStale'].filter(k=>Object.hasOwn(frozen.market,k)).map(k=>[k,frozen.market[k]])),signals:frozen.market.signals||[],strategy:frozen.market.strategy,positioning:frozen.market.positioning};
  }
- const fingerprint=await sha256(JSON.stringify([row?.id,row?.revision,available,frozen,policy]));
- return {flows,available,policy,main:frozen,fingerprint,flowMissing:!row,flowName:row?.name||''};
+ // The fingerprint says whether what was reviewed is still what would run. It is taken over a settled form: the page
+ // saves the same setup with empty answers added and keys in another order (measured 26 Dec 2026: six empty answer
+ // keys after any save), and that refused "Run reviewed task" although nothing the user reviewed had changed.
+ const parts=[row?.id,row?.revision,available,frozen,policy],fingerprint=await sha256(JSON.stringify(settled(parts))),earlierFingerprint=await sha256(JSON.stringify(parts));
+ return {flows,available,policy,main:frozen,fingerprint,earlierFingerprint,flowMissing:!row,flowName:row?.name||''};
 }
 function defaults(input,o){
  // Fewer questions before Run (owner decision, 25 Dec 2026): what can be shown for review is filled in, not asked.
@@ -143,7 +153,7 @@ export async function commandResearchTask(env,w,user,id,body){
   const data=await prepared(env,w,raw);input=data.input;state=data.state;status=data.status;
  }else if(body.action==='run'){
   if(status!=='ready')throw fail('Answer the task questions before running.');
-  const o=await taskOptions(env,w,input.plan.flowId);if(o.fingerprint!==input.fingerprint)throw fail('The Flow or provider policy changed. Review the task again before running.');
+  const o=await taskOptions(env,w,input.plan.flowId);if(o.fingerprint!==input.fingerprint&&o.earlierFingerprint!==input.fingerprint)throw fail('The Flow or provider policy changed. Review the task again before running.');
   if(questions(input.plan,o).length)throw fail('Task prerequisites changed. Review the task.');
   M.configuration({...input.plan,name:'Ask LeadIntel · '+input.flowName},o.available);
   // Geography overrides belong to the task only; never switch or save the active Flow.
