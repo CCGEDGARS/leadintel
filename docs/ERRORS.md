@@ -711,6 +711,16 @@ The most one paid reading can cost (two credits) is now taken off the allowance 
 
 Rule: an allowance is checked and reduced in one step before the money is sent, with the most the request can cost, and corrected after. A test of a limit asserts "never more than", with requests in flight at the same time; a range that includes one more than the limit is a failing test written as a passing one. Same shape checked elsewhere: a company list's AI ledger, the browser reader, Radar writing and Apollo CRM lookups already reserve first.
 
+## 26 Dec 2026: a former chief executive stood among the first four buyers
+
+First full run for the demo on a site never tried before, a shipyard with about 45 staff on one English contact page. Three of the four people were right after 25 seconds; two minutes later the outside checks had put a former chief executive and a dock foreman in the place of the operations head and the HR head, the present chief executive was listed twice, and the head of procurement had no address although the page prints it.
+
+**Causes:** (1) a person whom a directory calls "CEO" and the company's own page calls "Shipbuilder" stayed as two rows, and the outdated one ranked higher; "Møller" and "Moller" also stayed two rows. (2) The staff card reader knew "Mob" and "Mobil" but not the English "Mobile", so more than eight cards failed. (3) A card whose neighbour was not listed ran on into the next card and lost its address. (4) "CTO" matched no asked role. (5) The scan's short description was a menu link with its markup, and the line under the score said what the company does, not why it fits.
+
+**Fix:** a row from elsewhere that names exactly one person on the company's own staff page becomes that person: the page gives name, title and source, the other row only adds its profile. A bold card ends at the next bold name. A chief or director of a new function comes before one more project manager. The description is a sentence, and the line under the score gives the reason.
+
+Rule: the company's own page decides who holds which role; a directory may add, never overrule. A label or title word added in one list is looked up in every list of the same kind, in English as well.
+
 ## 26 Dec 2026: the storage card described a clean-up rule that no longer ran
 
 Found by the same review. The change earlier this day moved every finished Find buyers run's page texts after one idle day, but the sentence on the Settings storage card was a fixed text and still said "latest run per company in full ... 1 day, 7 days, 30 days ... restored for 30 days". Its test asserted the old words, so it stayed green.

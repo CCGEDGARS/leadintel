@@ -105,7 +105,8 @@ function fitHtml(row,key,profile){
  }
  const question=fit.openQuestion||(fit.needStatus==='inferred'?'Does the company currently source '+fit.purchase+'?':'');
  // Owner, 3 Dec 2026: the reason sits right under the score; the evidence opens below it in the same cell.
- const why=String(fit.reason||'').split(/(?<=[.!?])\s+/)[0];
+ // Two sentences: the first says what the company does, the second why that fits the offer or not (26 Dec 2026).
+ const why=String(fit.reason||'').split(/(?<=[.!?])\s+/).slice(0,2).join(' ');
  const deepened=row.deepPages?.length?'<small>Deeper check · read '+row.deepPages.length+' more official page'+(row.deepPages.length===1?'':'s')+' before scoring.</small>':'';
  const deepIssue=saved.deepIssue?'<small class="website-scan-deep-issue">Deeper research failed · '+esc(saved.deepIssue)+' Not every official page could be read; Check company fit retries the unread pages.</small>':'';
  const details='<p class="website-scan-fit-why">'+esc(why)+'</p>'+registerHtml(row)+deepIssue+'<details class="website-scan-fit-details"><summary>Why this score</summary><p>'+esc(fit.reason)+'</p><small>'+esc(criteria)+'</small>'+deepened+

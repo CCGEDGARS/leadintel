@@ -13,14 +13,38 @@ import {buildCompanyBrief} from './website-company-brief.js';
 function looksLikeDirectory(page){
  return /\b(?:directory|rankings?|member list|companies listed|top \d+ companies)\b/i.test(page.title+' '+page.text.slice(0,1200));
 }
+// A menu entry reads "[Docking for vessels](https://…)" in the page text; the customer saw that markup as the company's
+// description (live scan, 26 Dec 2026). A line that is only a link, heading or list mark gives its words. A sentence
+// with a link inside keeps its markup, since the quote must stand in the page, and is chosen last.
+function readableLine(line){
+ return line.trim().replace(/^(?:[#>*+-]+\s+)+/,'').replace(/^!?\[([^\]]*)\]\([^)]*\)$/,'$1').replace(/^\*\*([^*]+)\*\*$/,'$1').trim();
+}
+// A title part that is a slogan around the brand ("Acme: Custom Print On Demand", "Welcome to ACME Global") became the
+// company name, and every later people search used it. The words that spell the site's own domain are the name then.
+// A plain name stays whole ("Acme Steel", "Acme & Sons A/S").
+export function brandFromSlogan(name,domain){
+ const compact=s=>s.toLowerCase().replace(/ß/g,'ss').replace(/ø/g,'o').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
+ const labels=String(domain||'').toLowerCase().replace(/^www\./,'').split('.'),site=compact(labels.at(-2)?.length>3||labels.length<3?labels.at(-2)||'':labels[0]);
+ const words=name.split(/\s+/);
+ if(site.length<3||new RegExp('(?:^|\\s)'+LEGAL_SUFFIX+'$','u').test(name))return name;
+ for(let from=0;from<words.length;from++)for(let to=from+1;to<=Math.min(words.length,from+5);to++){
+  const run=words.slice(from,to).join(' ').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,'');
+  if(compact(run)!==site)continue;
+  const before=words.slice(0,from),slogan=/[:·•!?,]/.test(name.replace(run,''))||words.length>5||before.some(w=>/^\p{Ll}/u.test(w)&&!/^(?:van|von|de|der|den|af|av|the|and|og|und)$/.test(w));
+  return slogan?run:name;
+ }
+ return name;
+}
 function groundedHomepage(page){
  if(looksLikeDirectory(page))return null;
  const candidates=page.title.split(/\s+[–—-]\s+|[|]/).map(s=>s.trim());
  for(const name of candidates){
   if(/^(?:home|homepage|welcome|front page|forside|startseite)$/i.test(name)||name.includes('.')||name.length<2||name.length>100||!S.assessIdentity({name},page).verified)continue;
-  const lines=page.text.split('\n').map(s=>s.trim()).filter(s=>s.toLowerCase().includes(name.toLowerCase())&&s.length<=700);
-  const line=lines.find(s=>s.length>=name.length+25)||lines[0];
-  if(line)return {pageType:'company',companies:[{name,quote:line.trim(),website:page.url}]};
+  const brand=brandFromSlogan(name,S.domain(page.url)),named=line=>line.toLowerCase().includes(brand.toLowerCase());
+  const lines=page.text.split('\n').map(readableLine).filter(s=>named(s)&&s.length<=700);
+  // The line is shown to the customer as the description: a sentence first, then any longer line, then the bare name.
+  const line=lines.find(s=>s.length>=brand.length+25&&!s.includes('](')&&/\s\S+\s\S+\s.*[.!?]$/.test(s))||lines.find(s=>s.length>=brand.length+25)||lines[0];
+  if(line)return {pageType:'company',companies:[{name:brand,quote:line,website:page.url}]};
  }
  return null;
 }
@@ -163,6 +187,9 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh}){
  // failed brief never blocks the verified company or Find buyers.
  const ai=metered?await productionProvider(env,workspaceId).catch(()=>null):null;
  row.brief=await buildCompanyBrief(env,workspaceId,{company:{name:company.company_name,domain},homepage:{url:actual,text:page.text,links:page.links},metered,ai,signal,scout}).catch(()=>null);
+ // The short description under the company name is the checked summary line with its own source, not the first page line.
+ const what=row.brief?.fields?.whatTheyDo;
+ if(what?.text&&S.safeUrl(what.url))Object.assign(row,{description:what.text.slice(0,400),descriptionQuote:what.quote||what.text,descriptionSourceUrl:what.url});
  if(scout&&row.brief)row.brief.receipts.unshift(
   {provider:'scout',operation:'publisher_check',status:'succeeded',results:1},
   {provider:raw.scout.reader,operation:'extract',status:raw.scout.reader==='saved'?'reused':'succeeded',results:1}
