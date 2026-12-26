@@ -110,6 +110,12 @@ The same search listed one director twice and looked for him under three spellin
 
 Rule: a fixture that stands for a binding, table or route takes its name from the real configuration. A fallback that hides a failure must log it.
 
+## 26 Dec 2026 · Scout · follow department directory links and read separated staff headings
+
+The contact index listed three key-person directories behind query parameters. Each split the heading from the person with a horizontal rule. Prefer up to three explicit same-origin directory links in Find buyers inside the existing page budget. Require repeated blocks, unique name, phone and company mailbox, and shared phone attribution. Preserve website titles. Coordinate insertion with #1651 and #1642.
+
+Regression in backend/test/scout-divisions.test.mjs.
+
 ## 2026-12-25 · LinkedIn searches read every result, and that was most of a buyer search's Firecrawl cost
 
 The first search at a new company used 653 Firecrawl credits. A public LinkedIn profile costs 5 credits to read, a search 2, and each search for one person read all its results: namesakes at other firms, and colleagues the searches for the other people had read already. From 18 to 25 December searches took 4,059 of the 4,807 credits of all buyer searches. Nobody saw it, because the cost estimate counted one credit for a read result.
