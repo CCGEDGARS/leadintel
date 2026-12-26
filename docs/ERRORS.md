@@ -681,6 +681,13 @@ Every run that is not active is now moved after one idle day. Nothing is deleted
 
 Rule: a cleanup has no exception for "the newest one" unless every reader of the newest one is named and tested; a counted limit gets its warning in the same change that adds the limit.
 
+## 26 Dec 2026: "Features such as: ..." made a state agency's page another company's
+
+A paid search on a US state agency read the page that names both radio managers and showed neither, twice.
+**Cause:** the employer check of searches opened from a Scout list cuts each line at a colon and looks for a company form at the end. "Features such as" ends in "as", which it took for the Norwegian "AS", so the whole page was held as `employer_conflict`. The first repair (PR 1565) was proven on a short test page without that line.
+**Fix:** a lower-case "as" is an English word in English-speaking markets, and after "such", "known" or "well" everywhere. "AS" in capitals, and a lower-case legal name in the Nordic markets, still hold the page.
+**Prevention:** `public-buyer-proof-page.test.mjs` carries the line through the whole buyer search. A repair for a live miss is replayed on the full saved page before any paid retry.
+
 ## 26 Dec 2026: a save that failed for good was seen only by the customer
 
 A save refused by the server or stopped by the browser's 4 MB transfer limit showed "Sync failed" or "Workspace exceeds sync limit" on the customer's screen and nothing in the owner error log. The server wrote one "near limit" row a day, which nobody read, and the browser reported only uncaught errors.
