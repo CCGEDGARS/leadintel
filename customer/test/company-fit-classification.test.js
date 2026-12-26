@@ -116,3 +116,9 @@ test('a stated non-buyer keeps its low score without an offer or a buyer categor
  assert.match(parse({offerId:null}).buyerFitIssue,/did not select a confirmed offer/);
  assert.match(parse({relationship:'unrelated',buyerRole:'',evidence:[]}).buyerFitIssue,/did not cite/);
 });
+
+test('the reason names the offer, never the internal offer number',()=>{
+ const fit=parse({reason:'Its warehouses support the sorting component of offer-1 in daily work.',openQuestion:'Is Offer-1 or offer-7 sourced outside?'}).buyerFit;
+ assert.equal(fit.reason,'Its warehouses support the sorting component of "warehouse automation" in daily work.');
+ assert.equal(fit.openQuestion,'Is "warehouse automation" or the offer sourced outside?');
+});

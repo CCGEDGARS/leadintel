@@ -671,6 +671,30 @@ Rule: a title is never a line that ends with a colon or opens as a contact line.
 - Fix: `backend/src/listed-address-proof.js`. For a page on the company's own website the server reads its own copy (saved staff pages, pages read by this workspace's buyer searches in the last 60 days) and accepts the address only when the reader finds it there for that person; with no copy it answers `CRM_LISTED_EMAIL_UNPROVEN`. A page on another website cannot be checked and keeps the form rule.
 - Rule: a rule about who can be mailed is checked on the server's own copy of the evidence, never on a value the browser sends.
 
+## 26 Dec 2026: a manager's own address was replaced by the company's general mailbox
+- Seen: Find buyers on a large contractor, live. The tender manager's address from the staff card stood for two minutes, then a general mailbox named after the company stood there as "verified".
+- Root cause: a public tender notice prints "Contact: <person>, E-mail: <company mailbox>". The reader took any address right after a name, from any website, and the newest finding replaced the one from the company's own staff card.
+- Fix: an address not made of the person's name counts on the company's own site only, and never when it is made of the company's name. Another website never replaces the address on the person's own staff card.
+- Prevention: compare the finished card with the early one; a contact detail may be added during a run, never swapped for a weaker source.
+
+## 26 Dec 2026: a former chief executive stood in place 2 of the buyers
+- Seen: Find buyers on a shipyard, live. After 27 seconds the right four stood there; at the end the former chief executive was "CEO" in place 2 and the current one had fallen to place 5.
+- Root cause: two pages of the company disagree. The contact page with 37 people gives the former chief executive a title no word list knows, so it was read as no title at all. A forgotten page with three names and telephone lists of 2015 still say "CEO", and the page read last decided. The register's general "Direktør" also replaced the titles the staff page prints.
+- Fix: the own page that lists the most people (at least five, and at least twice as many as the other) decides when two titles have no word in common. On such a page a name, a short line and a contact line are a card, whatever the title is. The buyers follow that page, too. A document with a year three or more years back in its address decides nothing, and nobody is shown from it alone when the company lists ten or more people today.
+- Prevention: compare the finished four with the early four and with the company's own staff page after every live run.
+
+## 26 Dec 2026: the buyer card said "none published" while the company website printed an address and a number
+- Seen: a small workshop's director, found in the company register, stood on the card with no e-mail and no phone. The search had read both from the front page.
+- Root cause: the card knew only a person's own details. The company's were kept under "Company contact routes", out of the website scan's cards.
+- Fix: a person without own details shows "Company e-mail" and "Company phone" with the source. Never a colleague's, never a jobs, invoice or privacy mailbox.
+- Prevention: compare each finished card with what the site prints, not only with the people it names.
+
+## 26 Dec 2026: the same website scored 34, 60 and 74 in the website scan
+- Seen: a steel workshop scanned four times live: 74, 60, 34 and 35 on the way. The low answers called it a competitor.
+- Root cause: the seller confirms two offers. The workshop competes on one and can use the other, and the answer depended on which one the AI weighed. The reason text also said "offer-0", the prompt's own number.
+- Fix: the scan asks to weigh every confirmed offer on its own and to call a company a competitor only when no offer has a use there. Ten trials on the live AI gave 64 to 68, always a buyer. The reason names the offer.
+- Prevention: a score is checked on repeated scans of one site, not on one.
+
 ## 26 Dec 2026: a company that is clearly no match got no score in the website scan
 - Seen: a bakery scanned live stayed on "Awaiting score" after three checks. Every step 2 scan of a plain non-fit could end this way.
 - Root cause: the first answer called clear pages "insufficient"; the second said fit 0, unrelated, with quotes, and was refused because the buyer category was empty. A company that buys nothing has no buyer category.

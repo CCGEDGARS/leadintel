@@ -86,3 +86,30 @@ test('a saved or restored run shows no Not saved strip',()=>{
  assert.equal(doc.querySelector('.shortlist-save'),null);
  dom.window.close();
 });
+// A small firm whose director is known from the register only: its own website still prints an address and a number.
+function contactLines(inventory,person={},searching=false){
+ const ctx={URL,LeadIntelDiscovery:D,canonicalDomain:D.canonicalDomain,esc:v=>String(v??''),window:{LeadIntelWebsiteScanning:{safeUrl:v=>/^https:/.test(v||'')?v:''}}};
+ vm.createContext(ctx);
+ vm.runInContext(source.slice(source.indexOf('function patternEmailFor('),source.indexOf('// Saved buyers of the selected companies')),ctx);
+ const row={name:'Bodil Testholm',title:'Direktør',...person},candidate={domain:'example.dk',people:[row],buyerDiscovery:{officialContactInventory:inventory}};
+ const dom=new JSDOM(ctx.shortlistContactLines(candidate,row,{searching}));
+ return [...dom.window.document.querySelectorAll('li')].map(li=>li.textContent);
+}
+const mail=(value,extra={})=>({kind:'email',value,url:'https://example.dk/',type:'company_channel',purpose:'company_contact',sourceKind:'official',emailDomain:'example.dk',...extra});
+const phone=(value,extra={})=>({kind:'phone',value,url:'https://example.dk/',purpose:'company_contact',sourceKind:'official',...extra});
+test('a manager without own contact details shows the company address and number, named as such',()=>{
+ const lines=contactLines({contacts:[],channels:[mail('bt@example.dk')],routes:[phone('+45001234'),phone('+45 00 12 34 56')]});
+ assert.deepEqual(lines.slice(0,2),['Company e-mail: bt@example.dk ↗ no personal address published','Company phone: +45 00 12 34 56 ↗ no direct line published']);
+});
+test('a colleague, a special mailbox or an unofficial source never stands in for the company',()=>{
+ const contacts=[{name:'Ove Prøvesen',publicEmail:'op@example.dk',publicPhone:'+45 00 11 11 11'}];
+ const none=['E-mail: none published','Phone: no direct line published'];
+ assert.deepEqual(contactLines({contacts,channels:[mail('op@example.dk'),mail('job@example.dk'),mail('anna@example.dk',{type:'named_work_listing'}),mail('x@other.dk',{emailDomain:'other.dk'}),mail('y@example.dk',{sourceKind:'public'})],routes:[phone('+45 00 11 11 11')]}),none);
+ assert.deepEqual(contactLines(undefined),none);
+ assert.match(contactLines({contacts,channels:[mail('ab@example.dk'),mail('info@example.dk')],routes:[]})[0],/info@example\.dk/);
+});
+test('own contact details stand before the company ones, and nothing is claimed while the search runs',()=>{
+ const inventory={contacts:[],channels:[mail('info@example.dk')],routes:[phone('+45 00 12 34 56')]};
+ assert.match(contactLines(inventory,{publicPhone:'+45 00 99 99 99',publicPhoneUrl:'https://example.dk/team'})[1],/^Phone: \+45 00 99 99 99/);
+ assert.deepEqual(contactLines(inventory,{},true),[]);
+});
