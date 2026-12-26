@@ -72,6 +72,12 @@ Measured on the first full search after the change below (13 min 50 s, 105 page 
 
 Rule: after a full search, list the pages it opened and count each address once.
 
+## 26 Dec 2026 · Scout · compare saved direct pages and profile evidence offline
+
+The historical people probe retained cost receipts without a reproducible person comparison. Feed private saved direct pages and optional Perplexity excerpts to an offline command. Labels stay outside extraction. The output separates absent, unresolved, former, conflicting and unprocessed profiles. Scoped hashes identify source versions, roster entries and dated field changes. Keep both inputs and results private.
+
+Offline regression in backend/test/scout-replay-direct.test.mjs. Run node scripts/scout-shadow/replay-direct.mjs with a private JSON export on stdin for each revision. This command does not record new probes or benchmark provider latency.
+
 ## 2026-12-25 · Every buyer search read the company's website from the start
 
 A page was reused only when an earlier search of the same CRM company had read it. Of the 229 Danish and German companies kept at 80 or more, 11 had one from the last 30 days, so a first search spent its first two to three minutes and a large part of its page credits on staff and contact pages.
