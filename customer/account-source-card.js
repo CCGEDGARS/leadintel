@@ -35,7 +35,9 @@
   // Addresses that many companies share say nothing about one company's own website.
   const SOCIAL=['linkedin.com','facebook.com','instagram.com','youtube.com','x.com','twitter.com','google.com','goo.gl'];
   const MAILBOX=/^(?:gmail|googlemail|hotmail|outlook|live|msn|yahoo|ymail|icloud|me|mac|aol|gmx|web|t-online|freenet|proton|protonmail|mail|inbox|youseemail|stofanet|jubii|ofir|tdcadsl|tele2|apollo|one)\.(?:[a-z]{2,4}|co\.uk)$/;
-  const SHARED_MAIL=3;
+  // One mail domain under three different company names is a bookkeeper or a mail provider; three contacts of one
+  // company are not. Without a company column the domain is kept: the list that reads the site refuses a wrong kind.
+  const SHARED_MAIL=3,COMPANY=/^(?:cvr.*|company(?: name)?|firma(?:navn)?|firmenname|unternehmen|virksomhed(?:snavn|ens navn)?|selskab(?:snavn)?|organi[sz]ation(?: name)?|uzņēmums|uzņēmuma nosaukums|nosaukums)$/i;
   function mailHost(value){
     const found=clean(value).match(/^(?:mailto:)?[^\s@;,<>]+@([^\s@;,<>]+)/i),host=found?hostOf(found[1]):'';
     return host&&!MAILBOX.test(host)?host:'';
@@ -59,11 +61,12 @@
     }
     if(!best)return {sites:[],rows:0,fromEmail:0,without:0,repeated:0,left:0};
     const webOf=row=>site(row[best.web.index]),mailOf=row=>mail(row[best.post.index]);
-    const data=webOf(best.rows[0])||mailOf(best.rows[0])?best.rows:best.rows.slice(1);
-    const used=new Map();for(const row of data){const host=mailOf(row);if(host)used.set(host,(used.get(host)||0)+1);}
+    const start=best.rows.findIndex(row=>webOf(row)||mailOf(row)),data=start?best.rows.slice(1):best.rows;
+    const names=best.rows.slice(0,start).map(row=>row.findIndex(cell=>COMPANY.test(cell))).find(index=>index>=0)??-1;
+    const used=new Map();for(const row of names<0?[]:data){const host=mailOf(row);if(host)used.set(host,(used.get(host)||new Set()).add(row[names]||''));}
     const sites=new Set();let fromEmail=0,without=0,repeated=0;
     for(const row of data){
-      const direct=webOf(row),byMail=direct?'':mailOf(row),host=direct||(byMail&&used.get(byMail)<SHARED_MAIL?byMail:'');
+      const direct=webOf(row),byMail=direct?'':mailOf(row),host=direct||(byMail&&(used.get(byMail)?.size||0)<SHARED_MAIL?byMail:'');
       if(!host)without++;
       else if(sites.has(host))repeated++;
       else{sites.add(host);if(!direct)fromEmail++;}
@@ -122,7 +125,7 @@
   function bind(modal,host){
     const picked=new WeakMap();
     const part=(box,name)=>box.querySelector(`[data-account-${name}]`);
-    const ready=box=>{part(box,'add').disabled=!(picked.get(box)?.sites.length&&part(box,'market').value&&part(box,'right').checked)||box.dataset.busy==='1';};
+    const ready=box=>{part(box,'file').disabled=part(box,'market').disabled=box.dataset.busy==='1';part(box,'add').disabled=!(picked.get(box)?.sites.length&&part(box,'market').value&&part(box,'right').checked)||box.dataset.busy==='1';};
     const say=(box,text)=>{part(box,'status').textContent=text;};
     async function choose(box,input){
       const file=input.files?.[0],workspace=host.workspaceId();

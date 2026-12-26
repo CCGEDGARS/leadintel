@@ -53,9 +53,16 @@ test('company websites come from the website column, not from the column of prof
 
 test('a missing website is taken from the company e-mail, never from a private or shared mailbox',()=>{
   const found=A.companySites(sheet([
-    ['Navn','E-mail'],['A','kontakt@a-smede.example'],['B','b@gmail.com'],['C','c@mail.dk'],['D','d@bogholder.example'],['E','e@bogholder.example'],['F','f@bogholder.example'],['G','']
+    ['Virksomhed','E-mail'],['A','kontakt@a-smede.example'],['B','b@gmail.com'],['C','c@mail.dk'],['D','d@bogholder.example'],['E','e@bogholder.example'],['F','f@bogholder.example'],['G','']
   ]));
   assert.deepEqual(found.sites,['a-smede.example']);assert.equal(found.fromEmail,1);assert.equal(found.without,6);assert.equal(found.rows,7);
+});
+
+test('three contacts of one company still give its website',()=>{
+  for(const head of [['Virksomhed','Person','E-mail'],['Kunde','Person','E-mail']]){
+    const found=A.companySites(sheet([head,['Alfa','Anna','anna@alfa.example'],['Alfa','Bo','bo@alfa.example'],['Alfa','Carl','carl@alfa.example']]));
+    assert.deepEqual(found.sites,['alfa.example']);assert.equal(found.repeated,2);assert.equal(found.without,0);
+  }
 });
 
 test('dates, numbers and company forms are no websites, and an empty file finds nothing',()=>{
@@ -96,6 +103,13 @@ test('a changed workspace sends nothing',async()=>{
   const workspace={id:'w1'},calls=[],page=setup({workspace,api:async()=>{calls.push(1);return {};}});
   await page.file();page.market('Denmark');page.right();workspace.id='w2';await page.add();
   assert.equal(calls.length,0);assert.match(page.find('status').textContent,/workspace changed/);
+});
+
+test('the file cannot be changed while it is being sent',async()=>{
+  let answer;const page=setup({api:()=>new Promise(resolve=>{answer=resolve;})});
+  await page.file();page.market('Denmark');page.right();await page.add();
+  assert.equal(page.find('file').disabled,true);assert.equal(page.find('market').disabled,true);
+  answer({added:2});await wait();assert.equal(page.find('file').disabled,false);assert.match(page.find('status').textContent,/2 companies were added/);
 });
 
 test('a refused call is shown and can be tried again',async()=>{
