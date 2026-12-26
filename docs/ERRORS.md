@@ -10,6 +10,12 @@ Now: (1) a text that contains neither a snapshot key nor a packed form is cleare
 
 Measured in Chrome with 91 copies of 4.3 MB: the save that holds up opening 10.5 s before, 1.2 to 1.7 s after; the copies are gone after about 3 minutes. Rule: a safety limit that ends in "keep everything" needs an alarm, because the workspace grows past it silently.
 
+## 2026-12-26 · A safety copy that could not be opened again
+
+A save conflict stores both versions twice: the first pair and the latest pair, so four copies of the workspace. Repeated parts are stored once (5.9 MB), but opening it wrote out all four (37 MB, 702,000 values) and the reader stops at 32 MB. So the copy could not be downloaded, the next conflict could not store its own copy, and the clean-up of old workspace copies kept all 106 of them, because one record could not be checked.
+
+Now: repeated parts are opened once and shared, so the limit applies to what is stored; a safety copy that cannot be opened again is never stored in packed form; the clean-up checks each part once and leaves the safety copy alone. Rule: a packer and its reader share one limit, and the packer proves the round trip before the original is let go.
+
 ## 2026-12-26 · A full browser lost edits while the bar said saved
 
 Reproduced in Chrome: with the site's storage full, a company edit threw `QuotaExceededError` inside the save and no screen said so. The largest workspace used about 70% of the 5.23 million characters a site gets.

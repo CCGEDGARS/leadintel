@@ -34,7 +34,7 @@
   const referenceProofCache=new Map();
   // What each immutable snapshot refers to, kept beside the snapshots, so that
   // an inventory does not read and hash every stored copy again.
-  const ARCHIVE_PROOFS='leadintel_archive_proofs_v1',REFERENCE_WALKER=2,MAX_REFERENCE_NODES=5000000;
+  const ARCHIVE_PROOFS='leadintel_archive_proofs_v1',REFERENCE_WALKER=3,MAX_REFERENCE_NODES=5000000;
   const FOREGROUND_READ_BYTES=16*1024*1024,SLICE_READ_BYTES=32*1024*1024,SLICE_PAUSE_MS=1000,MAX_MAINTENANCE_SLICES=500;
   let snapshotProofs=null,snapshotProofsChanged=false,maintenanceContinues=false,stagnantSlices=0;
   const WORKSPACE_KEY='leadintel_customer_v2_workspace';
@@ -245,6 +245,8 @@
       return pointerReferences(decoded,refs,depth+1,budget);
     }
     if(!value||typeof value!=='object')return true;
+    // A recovery copy shares repeated parts: each is checked once.
+    if(budget.seen){if(budget.seen.has(value))return true;budget.seen.add(value);}
     // Packed records encode object keys in dictionaries. Walking their tagged
     // arrays cannot establish absence of an operational {format,key} pointer.
     const format=value.format,codec=root.LeadIntelStateBudget;let decode=null;
@@ -255,7 +257,7 @@
     const packed=typeof format==='string'&&format.startsWith('leadintel-')&&(/refs|lzw|gzip|compressed|trace/.test(format)||value.encoding!==undefined)||value.main?.format==='leadintel-workspace-bundle-refs-v1';
     if(packed){
       if(typeof decode!=='function')return false;
-      try{const decoded=decode();if(decoded===value)return false;budget.decodedBytes=(budget.decodedBytes||0)+byteLength(decoded);if(budget.decodedBytes>MAX_ARCHIVE_BYTES)return false;return pointerReferences(decoded,refs,depth+1,budget);}catch{return false;}
+      try{const decoded=decode();if(decoded===value)return false;const recovery=format==='leadintel-sync-recovery-refs-v1';if(recovery)budget.seen||=new WeakSet();budget.decodedBytes=(budget.decodedBytes||0)+byteLength(recovery?value:decoded);if(budget.decodedBytes>MAX_ARCHIVE_BYTES)return false;return pointerReferences(decoded,refs,depth+1,budget);}catch{return false;}
     }
     if(POINTER_FORMATS.has(value.format)&&typeof value.key==='string'&&value.key.startsWith(SNAPSHOT_PREFIX))refs.add(value.key);
     if(value.format==='leadintel-archive-pending-v2'&&typeof value.key==='string')refs.add(value.key);
@@ -277,7 +279,7 @@
     return complete;
   }
   async function archiveKeys(){const keys=[];await archiveTransaction('readonly',store=>{const request=store.openKeyCursor();request.onsuccess=()=>{const cursor=request.result;if(cursor){if(cursor.key!==ARCHIVE_PROOFS)keys.push(cursor.key);cursor.continue();}};});return keys;}
-  function validSnapshotProof(row){return Boolean(row&&typeof row==='object'&&typeof row.complete==='boolean'&&/^[01]{4}$/.test(row.contract)&&row.walker===REFERENCE_WALKER&&Number.isSafeInteger(row.size)&&row.size>=0&&Array.isArray(row.references)&&row.references.length<=1000&&row.references.every(key=>typeof key==='string'&&key.startsWith(SNAPSHOT_PREFIX))&&(row.baseline===null||row.baseline&&typeof row.baseline.workspaceId==='string'&&Number.isSafeInteger(row.baseline.version)));}
+  function validSnapshotProof(row){return Boolean(row&&typeof row==='object'&&typeof row.complete==='boolean'&&/^[01]{4}$/.test(row.contract)&&Number.isSafeInteger(row.walker)&&(row.complete||row.walker===REFERENCE_WALKER)&&Number.isSafeInteger(row.size)&&row.size>=0&&Array.isArray(row.references)&&row.references.length<=1000&&row.references.every(key=>typeof key==='string'&&key.startsWith(SNAPSHOT_PREFIX))&&(row.baseline===null||row.baseline&&typeof row.baseline.workspaceId==='string'&&Number.isSafeInteger(row.baseline.version)));}
   async function loadSnapshotProofs(){
     if(snapshotProofs)return snapshotProofs;
     const loaded=new Map();
@@ -437,12 +439,13 @@
     // Sync recovery is one original + one latest local/server pair. Its inline
     // owner overwrites the same key; UUID overflow must not invent a history of
     // every superseded latest pair. All other schemas and lineages stay intact.
-    if(root.navigator?.locks?.request&&inventory.complete&&JSON.stringify(inventory.roots)===JSON.stringify(localReferenceState())){
+    // Opening a recovery copy is heavy: slices leave it until old snapshots are gone.
+    if(root.navigator?.locks?.request&&inventory.complete&&!(slice&&superseded.removed)&&JSON.stringify(inventory.roots)===JSON.stringify(localReferenceState())){
       const pointerRaw=get(storage,SYNC_RECOVERY_KEY),pointer=parse(pointerRaw);
       if(pointer?.format==='leadintel-indexed-sync-recovery-v1'&&pointer.workspace_id===context.workspaceId&&typeof pointer.key==='string'&&pointer.key.startsWith(SNAPSHOT_PREFIX)&&!inventory.pins.has(pointer.key)){
         const authorityRaw=await rawArchiveValue(pointer.key);let authority;try{authority=knownSyncRecovery(await decodeArchiveValue(authorityRaw));}catch{}
         if(authority&&pointer.workspace_id===authority.workspaceId){
-          let decodedBytes=byteLength(authority.record);const candidates=inventory.keys.filter(key=>String(key).startsWith(SNAPSHOT_PREFIX)&&key!==pointer.key&&!inventory.references.has(key)&&!inventory.pins.has(key));
+          let decodedBytes=byteLength(authority.record);const candidates=inventory.keys.filter(key=>String(key).startsWith(SNAPSHOT_PREFIX)&&key!==pointer.key&&!inventory.references.has(key)&&!inventory.pins.has(key)&&!snapshotProofs?.get(key)?.owner);
           for(let visited=0;visited<Math.min(20,candidates.length);visited++){
             if(decodedBytes>=MAX_ARCHIVE_BYTES)break;
             const key=candidates[recoveryCursor++%candidates.length];recoveryVisited++;
