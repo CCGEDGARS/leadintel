@@ -109,6 +109,17 @@ async function findContactIdentity(db,workspaceId,companyId,{email,source,extern
   return existing;
 }
 
+async function provenStaffDomain(db,workspaceId,company,listing){
+  if(!ContactPolicy.staffDomainSource(listing.email,listing.name,listing.url,company.normalized_domain))return false;
+  const {staffDomainProof}=await import('./staff-mail-domain.js');
+  return staffDomainProof(db,workspaceId,company,listing);
+}
+// The mark names the proven address, so a row whose address changes later is no longer accepted.
+async function markStaffDomain(db,context,workspaceId,contactId,email){
+  const stamp=now();
+  await executeCrmWrites(db,context,[crmWrite(db,`UPDATE crm_contacts SET verification_provider=?,verified_at=?,updated_at=? WHERE id=? AND workspace_id=? AND normalized_email=? AND email_status='public_listed' AND source='public_listing' AND archived_at IS NULL`).bind(ContactPolicy.staffDomainMark(email),stamp,stamp,contactId,workspaceId,email)]);
+}
+
 export async function upsertCrmContacts(db,context,companyId,contacts=[]){
   const workspaceId=clean(context?.workspaceId,160);
   const company=await companyRow(db,workspaceId,companyId);
@@ -127,7 +138,10 @@ export async function upsertCrmContacts(db,context,companyId,contacts=[]){
     const publicNameUrl=clean(input?.public_name_url,2000)||null;
     const publicEmailUrl=clean(input?.public_email_url,2000)||null;
     const publicLinkedinUrl=clean(input?.public_linkedin_url,2000)||null;
-    if(emailStatus==='public_listed'&&(source!=='public_listing'||!ContactPolicy.listedSource(email,name,publicEmailUrl,company.normalized_domain)))throw crmError('CRM_LISTED_EMAIL_INVALID','A listed company email needs the exact buyer name, company domain and public source.',400);
+    // An address on the staff's own second mail domain: the server proves it on its saved copy of the staff page
+    // (staff-mail-domain.js) and then marks the row for exactly this address.
+    let staffDomain=false;
+    if(emailStatus==='public_listed'&&(source!=='public_listing'||!ContactPolicy.listedSource(email,name,publicEmailUrl,company.normalized_domain)&&!(staffDomain=await provenStaffDomain(db,workspaceId,company,{email,name,url:publicEmailUrl}))))throw crmError('CRM_LISTED_EMAIL_INVALID','A listed company email needs the exact buyer name, company domain and public source. An address on another mail domain is accepted only when two staff cards on the saved company staff page show that domain.',400);
     let existing=await findContactIdentity(db,workspaceId,companyId,identity);
     if(!existing){
       const id=uuid();
@@ -137,6 +151,7 @@ export async function upsertCrmContacts(db,context,companyId,contacts=[]){
       const result=await executeCrmWrites(db,context,[insert,event]);
       const inserted=Number(result?.[0]?.meta?.changes||0)>0;
       if(inserted){
+        if(staffDomain)await markStaffDomain(db,context,workspaceId,id,email);
         saved.push(await db.prepare(`SELECT * FROM crm_contacts WHERE id=? AND workspace_id=?`).bind(id,workspaceId).first());
         continue;
       }
@@ -159,6 +174,7 @@ export async function upsertCrmContacts(db,context,companyId,contacts=[]){
       if(isContactUniqueConstraint(error))throw crmError('CRM_CONTACT_CONFLICT','This contact email or external identity already exists',409);
       throw error;
     }
+    if(staffDomain)await markStaffDomain(db,context,workspaceId,existing.id,email);
     saved.push(await db.prepare(`SELECT * FROM crm_contacts WHERE id=? AND workspace_id=?`).bind(existing.id,workspaceId).first());
   }
   return saved;
