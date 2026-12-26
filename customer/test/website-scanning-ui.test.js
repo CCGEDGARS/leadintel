@@ -134,7 +134,7 @@ test('website scan uses the saved brief and 12 answers, validates the quote, and
    const body=JSON.parse(options.body);assert.equal(body.task,'buyer-fit');
    const seller=JSON.parse(body.prompt.split(' Seller: ')[1].split('. Companies: ')[0]);prompts.push(seller);
    const fit=seller.campaignRequirements.includes('dealers')?84:0;
-   return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit,buyerRole:'Distributor',relationship:'buyer',offerId:'offer-0',reason:'Official catalogue lists a US dealer network. It could use "Tool rental. Tool sales." at its dealers. No public price is given.',openQuestion:'Does the dealer accept private-label units?',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})};
+   return {ok:true,json:async()=>({text:JSON.stringify({companies:[{domain:'alpha.example',fit,buyerRole:'Distributor',relationship:'buyer',offerId:'offer-0',reason:'Official catalogue lists a US dealer network for 6\" pipes. It could use "Tool rental. Tool sales." at its dealers. No public price is given.',openQuestion:'Does the dealer accept private-label units?',evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]})})};
  };
  await wait();d.querySelector('#website-scanning-open').click();
  const input=d.querySelector('#website-scanning-url');input.value='https://alpha.example';input.dispatchEvent(new w.Event('input',{bubbles:true}));
@@ -149,7 +149,7 @@ test('website scan uses the saved brief and 12 answers, validates the quote, and
  assert.equal(d.querySelector('.website-scan-fit-details').open,false);
  // Owner, 3 Dec 2026: the reason sits in the score cell, right under the score, not in the Review column.
  // Two sentences; a full stop inside the quoted offer ends none (seen live 26 Dec 2026: the reason stopped inside the offer's name).
- assert.equal(d.querySelector('.website-scan-score-cell .website-scan-fit-why').textContent,'Official catalogue lists a US dealer network. It could use "Tool rental. Tool sales." at its dealers.');
+ assert.equal(d.querySelector('.website-scan-score-cell .website-scan-fit-why').textContent,'Official catalogue lists a US dealer network for 6" pipes. It could use "Tool rental. Tool sales." at its dealers.');
  assert.equal(d.querySelector('.website-scan-company-row td:last-child .website-scan-fit-details'),null);
  assert.deepEqual(prompts[0].questionnaire,answers);
  let saved=JSON.parse(w.localStorage.getItem(key)),row=saved.websiteScans.items[0].rows[0];
