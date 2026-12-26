@@ -2,6 +2,12 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 26 Dec 2026 · Read larger official buyer PDFs and distinguish size failures from network errors
+
+The normal buyer job used a 2,000,000-byte limit where the shortlist used 12,000,000. A controlled oversized response returned PUBLIC_EXTRACTION_NETWORK. Use the existing contact budget on company PDFs, keep the same-host redirect restriction and 40-page cap, stop on refusal and classify size, limit and unreadable content separately. Skip narrowly named technical links only in speculative shortlist selection. Preserve targeted hits, saved documents and ambiguous brochures.
+
+Offline regression in backend/test/public-contact-pdf.test.mjs. Coordinate the readCompanyPage options with #1615 and runner edits with #1610 and #1620. Preserve their independent changes. A size rejection explains the misleading code in replay, not necessarily the historical 1.2s failure. Check archived response metadata. Generic PDF ranking inside protected customer/discovery-engine.js should also prefer named results while retaining source rows.
+
 ## 2026-12-26 · A full browser lost edits while the bar said saved
 
 Reproduced in Chrome: with the site's storage full, a company edit threw `QuotaExceededError` inside the save and no screen said so. The largest workspace used about 70% of the 5.23 million characters a site gets.
