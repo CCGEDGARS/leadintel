@@ -114,6 +114,10 @@ async function provenStaffDomain(db,workspaceId,company,listing){
   const {staffDomainProof}=await import('./staff-mail-domain.js');
   return staffDomainProof(db,workspaceId,company,listing);
 }
+async function provenListedAddress(db,workspaceId,company,listing){
+  const {listedAddressProof}=await import('./listed-address-proof.js');
+  return listedAddressProof(db,workspaceId,company,listing);
+}
 // The mark names the proven address, so a row whose address changes later is no longer accepted.
 async function markStaffDomain(db,context,workspaceId,contactId,email){
   const stamp=now();
@@ -142,6 +146,9 @@ export async function upsertCrmContacts(db,context,companyId,contacts=[]){
     // (staff-mail-domain.js) and then marks the row for exactly this address.
     let staffDomain=false;
     if(emailStatus==='public_listed'&&(source!=='public_listing'||!ContactPolicy.listedSource(email,name,publicEmailUrl,company.normalized_domain)&&!(staffDomain=await provenStaffDomain(db,workspaceId,company,{email,name,url:publicEmailUrl}))))throw crmError('CRM_LISTED_EMAIL_INVALID','A listed company email needs the exact buyer name, company domain and public source. An address on another mail domain is accepted only when two staff cards on the saved company staff page show that domain.',400);
+    // An address on the website domain named on the company's own page: the server's own copy of that page must
+    // print it for this person (listed-address-proof.js). The browser's word alone is not enough.
+    if(emailStatus==='public_listed'&&!staffDomain&&await provenListedAddress(db,workspaceId,company,{email,name,url:publicEmailUrl})===false)throw crmError('CRM_LISTED_EMAIL_UNPROVEN','LeadIntel holds no copy of this company page that shows the address beside this person. Run Find buyers again and then approve the address.',409);
     let existing=await findContactIdentity(db,workspaceId,companyId,identity);
     // The buyer of such a company is already saved without an address (no address stands on the website domain).
     // The proven staff address completes that one row; a second row for the same person would leave the page
