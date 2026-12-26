@@ -111,18 +111,30 @@ export function reserveReasoning(state, model, text, maxOutput, {enforceLimit=tr
 // checkpoint, so each AI web search is charged to the same ledger instead of pausing at a three-search cap.
 // Before the call: reserve a model-aware worst case for every provider that may answer (main researcher and
 // its one fallback): 30k input tokens (query plus returned search content), 15k output tokens (Anthropic's
-// three 5k turns; OpenAI caps at 4k) and a $0.035 search fee (the highest published per-search fee among the
-// three). After the call: replace the reservation with measured usage per attempt; an attempt that ran
+// three 5k turns; OpenAI caps at 4k) and the fee of the most searches one request can make. After the call: replace the reservation with measured usage per attempt; an attempt that ran
 // without usage (failed or cut off) keeps its worst case. A model without a price reserves $1 per attempt.
 export const groundedSearchFee = 35000;            // $0.035 in millionths
+// OpenAI and Anthropic bill every search the model makes inside one request ($10 per 1,000 searches, published
+// price lists read 26 Dec 2026), and one request can make several: OpenAI up to 4 here (max_tool_calls), Anthropic
+// up to 15 (max_uses 5 on each of three turns). The flat fee above counted one request as $0.035 whatever it did,
+// and a buyer search or a website scan counted no fee at all. A request that reports its searches is charged for
+// each of them; one that does not (Gemini bills per grounded request) keeps the flat fee; the reservation before
+// the call holds the most searches a request can make.
+export const searchCallFee = 10000;                // $0.01 in millionths
+export const groundedSearchesMost = 15;
+const groundedWorstFee = groundedSearchesMost * searchCallFee;
 const groundedInput = 30000, groundedOutput = 15000;
 function groundedWorstCase(model) {
-  return (rates.has(model) ? price(model, groundedInput, groundedOutput) : spendIncrement) + groundedSearchFee;
+  return (rates.has(model) ? price(model, groundedInput, groundedOutput) : spendIncrement) + groundedWorstFee;
+}
+// The search fee of one request in millionths of a dollar.
+export function searchFeeMicros(searchCalls) {
+  return Number.isSafeInteger(searchCalls) && searchCalls >= 0 ? searchCalls * searchCallFee : groundedSearchFee;
 }
 function groundedActual(attempt) {
   const input = Number(attempt?.usage?.input_tokens) || 0, output = Number(attempt?.usage?.output_tokens) || 0;
   if (!rates.has(attempt?.model) || input + output <= 0) return groundedWorstCase(attempt?.model);
-  return price(attempt.model, input, output) + groundedSearchFee;
+  return price(attempt.model, input, output) + searchFeeMicros(attempt.searchCalls);
 }
 export function reserveGroundedSearch(state, models = []) {
   const ledger = spendLedger(state);
