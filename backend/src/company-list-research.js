@@ -22,6 +22,7 @@ import {forListCountry,searchesForList} from './list-country.js';
 import {sizeListSearch} from './list-size-searches.js';
 import {withBraveSearch,listSearchCountry,secondIndexRead,dropUnreadSecondIndex,purgeSecondIndex} from './brave-request.js';
 import {GRADE_RULE,recordMarketMap,backfillMarketMap} from './company-market-map.js';
+import {pageLikeness} from './company-site-kinds.js';
 import {createScoutDiscovery,scoutScope,scoutBillingHold,scoutFirstSearch,settlePendingReasoning} from './scout-discovery.js';
 import {scoutObservation,scoutGap,summarizeScout} from './scout-observations.js';
 import {scoutPublisher,scoutPublicCapture,scoutPrimaryPlan,scoutRecoveryQuery,rankScoutSources,scoutPublisherOrder,scoutFreshwaterPriority,scoutHasMakerReadSignal,scoutGapLink,scoutPriorityProofLink,scoutFallbackOutcome,scoutFallbackSupportsMatch} from './scout-primary.js';
@@ -1316,7 +1317,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
   // 23 Dec 2026) kept 17 of its 30 companies from them before its first search ran, so repeat lists returned the
   // same companies and new discovery competed for the places left. Only fresh local finds hold the searches;
   // saved matches are checked after the first round's finds, as on the ordinary route, where they rank last.
-  const localFirst=()=>scoutEnabled&&s.scoutFirstQueries?.length&&s.queryIndex===0&&s.pending.some(task=>!task.reused);
+  const localFirst=()=>scoutEnabled&&s.scoutFirstQueries?.length&&s.queryIndex===0&&s.pending.some(task=>!task.reused&&!waitsItsTurn(task));
   // A repeat list plans and runs its first searches before it checks the saved matches: with only saved matches
   // waiting, the first plan used to start once fewer of them were left than there are lanes.
   const searchBeforeSaved=()=>scoutEnabled&&profilePolicy&&!s.round&&!s.queries.length&&(criteria.runToTarget||criteria.budget>=100)&&
@@ -1350,6 +1351,17 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    const rank=task=>used[task.origin]??Infinity,prefer=(a,b)=>(scoutEnabled?preferRecovery(a,b):0)||rank(a)-rank(b);
    return scoutEnabled?scoutPublisherOrder(s.pending,scoutReadHosts,M.domain,prefer,proofEligible,productPriority):[...s.pending].sort(prefer);
   };
+  // A page that does not look like the companies kept here waits while likelier ones are checked (company-site-kinds.js).
+  // The model's check of a page is the list's cost, and three of four checked pages are refused: on 412 judged Danish
+  // front pages, each scored by the words of the others (26 Dec 2026), 159 of the 243 refused ones scored below this
+  // mark and 16 of the 169 kept ones: 2.2 checks for a kept company where there were 4. Nothing is refused by it: such a page does not hold back the next search, and
+  // it is checked, the likest first, once the searches have nothing more to give. One a list does not reach stays in
+  // the map for the next list. Only a company's own page found by a search waits: a saved match, a page that was
+  // handed over with a source, a company printed on a list and a candidate are checked in their turn as before.
+  const UNLIKE=-0.2;
+  let likeKept=null;
+  const ownFirstPage=task=>!task.reused&&!task.candidate&&!task.context?.length&&!task.scoutHandover&&!task.listed&&!task.find&&!task.proven&&!task.secondTry&&!task.homeRetry;
+  const waitsItsTurn=task=>Number.isFinite(task.unlike)&&Boolean(task.page)&&!task.candidate;
   // Set once a waiting company has asked the silent register in this slice: the others then wait for the next one.
   let registerAsked=false;
   const awaitingRegister=task=>Boolean(task.registerWait&&s.registerSilent&&(registerAsked||!task.candidate));
@@ -1362,13 +1374,17 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
     if(held.size>=remaining||recoveryInFlight||(!recovering&&!feedDown&&!drained&&(earlyScoutRecovery()||recoverySearchReady())))return null;
     if(!recovering&&!feedDown&&s.searchShares&&(collecting()||feeders.size&&s.queryIndex<=s.searchShares.length))return null;
     if(!recovering&&!feedDown&&searchBeforeSaved())return null;
-    let selected=null,best=-1;
+    let selected=null,best=-1,later=null;
     for(const task of shareOrder()){
      if(held.has(task)||cooled.has(task)||awaitingRegister(task)||busy.has(M.domain(task.url)))continue;
+     if(waitsItsTurn(task)){if(!later||task.unlike>later.unlike)later=task;continue;}
      const priority=task.candidate?2:task.page?1:0;
      if(priority>best){selected=task;best=priority;}
      if(s.searchShares||remaining>count||best===2)break;
     }
+    // Nothing likelier is left, none is in another lane's hands and no search is on its way: the likest of the
+    // waiting pages is checked after all.
+    if(!selected&&later&&!feeders.size&&![...held].some(task=>!waitsItsTurn(task)))selected=later;
     if(selected){held.add(selected);busy.add(M.domain(selected.url));if(selected.registerWait&&s.registerSilent)registerAsked=true;}
     return selected;
    };
@@ -1425,6 +1441,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
      if(scoutEnabled&&!task.scoutHandover&&!scoutPublisher(actual)||M.domain(actual)!==M.domain(task.url)||text.trim().length<40){unreadable(task,raw);drop(task);save();return;}
      secondIndexRead(s,actual);
      task.page={url:actual,text,...(scoutEnabled?scoutPublicationTitle(p,task.url,actual):{}),links:pageLinks(p,actual,text),readAt:p.extractedAt||new Date().toISOString(),receipt:{...lane.last}};
+     if(likeKept&&ownFirstPage(task)){const like=likeKept(p);if(Number.isFinite(like)&&like<UNLIKE){task.unlike=like;s.unlikeLater=(s.unlikeLater||0)+1;}}
      s.phase='checking';save();return;
     }
     const pages=[...(task.context||[]),task.page];
@@ -1512,7 +1529,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    // once as soon as few unclaimed pages are left, and a new plan as soon as the queries are used up. In the first live
    // run with lanes (23 Nov 2026) seven lanes stood still for two minutes while the eighth finished one company, because
    // the plan waited for every lane, and one search that timed out put the whole list to sleep for thirty seconds.
-   const unclaimed=()=>{let free=0;for(const task of s.pending)if(!held.has(task)&&!cooled.has(task)&&!awaitingRegister(task))free++;return free;};
+   const unclaimed=()=>{let free=0;for(const task of s.pending)if(!held.has(task)&&!cooled.has(task)&&!awaitingRegister(task)&&!waitsItsTurn(task))free++;return free;};
    // This list can fill from sites earlier lists found, so by the rule below it would never search and the map would
    // get no new sites (company-lists.js topUp). While enough of them wait it runs a few searches beside the reading,
    // one at a time: no lane waits for them, their sites are read as they come in (shareOrder), and a failure ends
@@ -1672,6 +1689,7 @@ export async function runCompanyListJobs(env,{jobId,now=Date.now(),windowMs=4500
    if(laneCount>1&&profilePolicy){
     const retryProbe=/^(?:model|registry):/.test(s.retryKey||'')||s.recoveryProbe;
     delete s.recoveryProbe;
+    likeKept=services.pageLikeness||await pageLikeness(env,row.workspace_id,criteria);
     return await runLanes(retryProbe?1:laneCount,retryProbe);
    }
    for(let stage=0;stage<12&&clock()-start<windowMs-10000;stage++){

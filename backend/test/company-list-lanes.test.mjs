@@ -692,3 +692,52 @@ test('a resumed list uses a previously read page for the last place before buyin
  assert.deepEqual(reads,[]);
  assert.equal(stateOf(f,list.id).pending.filter(p=>p.url.startsWith(unread)).length,1);
 });
+
+// A page that does not look like the kept companies waits while likelier ones are checked (26 Dec 2026). The score
+// comes from company-site-kinds.js; here it is given by the site's number.
+const scored=unlike=>()=>page=>unlike(Number(host(page.url).match(/\d+/)[0]))?-1:0.5;
+const assessed=services=>{const sites=[],generate=services.generate;services.generate=async p=>{if(p.stage==='assess')sites.push(host(p.pages.at(-1).url));return generate(p);};return sites;};
+
+test('pages unlike the kept companies wait: the list fills from the likelier ones and no model check is spent on the others',async t=>{
+ const f=await setup(t,4),{services}=watched(12);
+ const sites=assessed(services);services.pageLikeness=scored(n=>n<6)();f.env.COMPANY_LIST_TEST_SERVICES=services;
+ const list=await finish(f,(await start(f,{count:3})).id),state=stateOf(f,list.id);
+ assert.equal(list.status,'complete');
+ assert.equal(state.results.length,3);
+ assert.ok(state.results.every(r=>Number(r.domain.match(/\d+/)[0])>=6),'kept: '+state.results.map(r=>r.domain));
+ assert.deepEqual(sites.filter(site=>Number(site.match(/\d+/)[0])<6),[],'no unlike page was checked');
+ assert.ok(state.unlikeLater>=1);
+ assert.ok(state.pending.filter(task=>task.unlike<0).length>=1,'the waiting pages stay with the list');
+});
+
+test('a waiting page is refused by nobody: once the searches give nothing more it is checked and kept',async t=>{
+ const f=await setup(t,4),{services}=watched(6);
+ const sites=assessed(services);services.pageLikeness=page=>({0:-1.5,1:-0.3,2:-0.9,3:0.4,4:-0.25,5:-2}[host(page.url).match(/\d+/)[0]]);f.env.COMPANY_LIST_TEST_SERVICES=services;
+ const list=await finish(f,(await start(f,{count:6})).id),state=stateOf(f,list.id);
+ assert.equal(list.status,'complete');
+ assert.deepEqual(state.results.map(r=>r.company).sort(),['Factory0','Factory1','Factory2','Factory3','Factory4','Factory5']);
+ assert.equal(sites[0],'factory3.example','the likelier page first');
+ assert.equal(state.unlikeLater,5);
+});
+
+test('waiting pages do not hold back the next search: its companies are checked before them',async t=>{
+ const f=await setup(t,4),base=profileServices({count:4}),asked=[];
+ const services={...base,
+  search:async query=>{asked.push(String(query?.query||query));return asked.length===1?Array.from({length:4},(_,i)=>({url:`https://factory${i}.example/`})):asked.length===2?Array.from({length:3},(_,i)=>({url:`https://factory${i+10}.example/`})):[];},
+  generate:async p=>p.stage==='plan'?{queries:p.round===0?['Sweden production equipment manufacturers']:p.round===1?['Sweden automation equipment builders']:[]}:base.generate(p)};
+ const sites=assessed(services);services.pageLikeness=scored(n=>n<10)();f.env.COMPANY_LIST_TEST_SERVICES=services;
+ const list=await finish(f,(await start(f,{count:3})).id),state=stateOf(f,list.id);
+ assert.equal(list.status,'complete');
+ assert.deepEqual(state.results.map(r=>r.company).sort(),['Factory10','Factory11','Factory12']);
+ assert.deepEqual(sites.filter(site=>Number(site.match(/\d+/)[0])<10),[]);
+ assert.equal(asked.length,2);
+});
+
+test('without learned words nothing waits and the checks run in the order found',async t=>{
+ const f=await setup(t,4),{services}=watched(6);
+ const sites=assessed(services);services.pageLikeness=()=>null;f.env.COMPANY_LIST_TEST_SERVICES=services;
+ const list=await finish(f,(await start(f,{count:3})).id),state=stateOf(f,list.id);
+ assert.equal(list.status,'complete');
+ assert.equal(state.unlikeLater,undefined);
+ assert.ok(sites.includes('factory0.example'));
+});

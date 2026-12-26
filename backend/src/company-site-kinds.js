@@ -97,6 +97,14 @@ export async function siteScores(env,workspaceId,criteria){
  try{const market=marketOf(criteria),row=market?await saved(env,workspaceId,market):null;return row&&row.definition===definition(criteria)?row.sites||{}:{};}
  catch(error){console.warn('[site-kinds] scores not read',clean(error?.message||error));return {};}
 }
+// For a running list: how like the kept companies a page it has just read is. Null while nothing is learned for these
+// customer profiles in this country; then the list checks its pages in the order it found them, as before.
+export async function pageLikeness(env,workspaceId,criteria){
+ try{
+  const market=marketOf(criteria),row=market?await saved(env,workspaceId,market):null;
+  return row&&row.definition===definition(criteria)&&row.model?page=>likeness(row.model,pageWords(page)):null;
+ }catch(error){console.warn('[site-kinds] model not read',clean(error?.message||error));return null;}
+}
 // For the start of a list. It never stops one: without an answer the order stays as it is.
 export async function sortedByKind(env,workspaceId,domains,criteria){
  try{
