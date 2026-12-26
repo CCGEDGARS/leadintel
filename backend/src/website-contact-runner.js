@@ -9,6 +9,7 @@ import {storageFailure} from './workspace-storage.js';
 import {contactSql as sql,contactParse as parse,contactAuthority as authority,contactError,contactActive,archiveWebsiteContactBody as archiveBody,fitWebsiteContactState} from './website-contact-store.js';
 import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {peopleCheck} from './company-staff-pages.js';
+import {withoutFirecrawl} from './firecrawl-request.js';
 import {apolloCapabilities,resolveWorkspaceServiceCredential,fetchDirectPublicPage,readCompanyPage,searchWorkspaceApolloPeople} from './service-integrations.js';
 import {searchWorkspaceBuyerContact} from './ai-routes.js';
 import '../../customer/discovery-engine.js';
@@ -87,7 +88,8 @@ export async function runWebsiteContactJobs(env,{jobId,now=Date.now(),windowMs=4
  try{
  const lease=crypto.randomUUID(),start=clock(),claim=await sql(env,`UPDATE website_contact_jobs SET status='running',lease_token=?,lease_until=?,updated_at=CURRENT_TIMESTAMP WHERE id=(SELECT id FROM website_contact_jobs WHERE status IN ('queued','running') AND lease_until<? ${jobId?'AND id=?':''} ORDER BY updated_at,id LIMIT 1) RETURNING *`,lease,start+Math.max(90000,windowMs+30000),now,...(jobId?[jobId]:[])).first();
  if(!claim)return [];
- const row=claim,input=parse(row.input_json),state=parse(row.state_json),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),windowMs);let status='queued',valid=true;
+ const row=claim,input=parse(row.input_json),state=parse(row.state_json);if(state.withoutFirecrawl)env=withoutFirecrawl(env);
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),windowMs);let status='queued',valid=true;
  const focused=state.personCheck;
  const excluded=focused?[]:(state.people||[]).filter(p=>!websiteContactIdentity(p));
  if(excluded.length){state.excludedIdentities=[...(state.excludedIdentities||[]),...excluded.map(p=>({...p,exclusionReason:'Indexed publication or unsupported professional identity'}))].slice(-300);state.people=state.people.filter(websiteContactIdentity);}
