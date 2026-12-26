@@ -995,6 +995,14 @@ A paid search on a US state agency read the page that names both radio managers 
 **Fix:** a lower-case "as" is an English word in English-speaking markets, and after "such", "known" or "well" everywhere. "AS" in capitals, and a lower-case legal name in the Nordic markets, still hold the page.
 **Prevention:** `public-buyer-proof-page.test.mjs` carries the line through the whole buyer search. A repair for a live miss is replayed on the full saved page before any paid retry.
 
+## 26 Dec 2026: a directory person with ø, æ or ü in the surname stayed a first name only
+
+Measured on nine Danish buyer searches of 25 and 26 Dec: the free directory was asked in all nine and gave 25 people each time, as first name, title and a masked surname. Of the 73 who were not on the company's own website, 32 became a full name with a profile. In two of three runs opened by hand, the search results already held the one profile the mask fits, and the person still stayed "Casper" and "Soren". The directory prints its letters plain ("So***n", "Jo***n", first name "Soren"); the profile prints "Sørensen", "Jønsson", "Søren". The mask and, in two of three places, the first name were compared as printed.
+
+Mask and first name are now compared in their plain form (ø as o, æ as ae, ü as u) in the three places that join a directory person with a found full name. A surname that does not fit the shown letters is refused as before.
+
+Rule: a value that comes from a directory is compared in the directory's own spelling. When one comparison of a name is folded, grep every other comparison of the same field the same day.
+
 ## 26 Dec 2026: a save that failed for good was seen only by the customer
 
 A save refused by the server or stopped by the browser's 4 MB transfer limit showed "Sync failed" or "Workspace exceeds sync limit" on the customer's screen and nothing in the owner error log. The server wrote one "near limit" row a day, which nobody read, and the browser reported only uncaught errors.
