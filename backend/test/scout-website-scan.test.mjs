@@ -151,3 +151,42 @@ test('a slogan around the brand gives way to the brand, a plain name stays whole
   ['Steel buildings for farms','velmont.example','Steel buildings for farms'],
  ])assert.equal(brandFromSlogan(title,domain),name,title);
 });
+
+// Live, 26 Dec 2026: a workshop whose title reads "trade words · name", with an address made of the name's first letters,
+// ended as "No companies found". On 700 saved front pages the old rule named two of three.
+test('the company of a front page is read from the title, its legal name or the words that spell the address',async()=>{
+ const {homepageName}=await import('../src/website-scan.js');
+ const name=(url,title,text)=>homepageName({url,title,text,links:[]});
+ for(const [url,title,text,expected] of [
+  ['https://qv-staal.example/','Smedearbejde & smed i Prøveby · QV Stålindustri','QV Stålindustri laver trapper.\nQ.V. Stålindustri ApS\nCVR: 00000000','QV Stålindustri'],
+  ['https://zq-i.example/','Maskinfabrik i Prøveby – CNC | ZQ Industries','ZQ Industries bygger maskiner.','ZQ Industries'],
+  ['https://hvelmann.example/','Hjem','Vi bygger haller.\nHvelmann Byg A/S\nPrøvevej 1','Hvelmann Byg A/S'],
+  ['https://staalogtag.example/','Smedefirma | kontakt os her','Søren Q Stål & Montage ApS\nPrøvevej 1, 0000 Prøveby, Tlf. 00 00 00 00','Søren Q Stål & Montage ApS'],
+  ['https://xn--grnvang-r1a.example/','Forside','Grønvang ApS bygger tage.','Grønvang ApS'],
+  ['https://velmont-wind.example/','Velmont is your reliable partner in steel constructions','Velmont is your reliable partner in steel constructions','Velmont'],
+  // A firm that a news line of an authority mentions is not the owner of the site.
+  ['https://tilsynet.example/','Myndighed | Myndighed','Bøde til Hvelmann Byg A/S efter ulykke. Læs nyheden.',''],
+ ])assert.equal(name(url,title,text),expected,url);
+});
+test('a readable front page always gives its company, a page inside the site leads to it, and a moved address is followed',async t=>{
+ const words='<p>Vi laver trapper og altaner til huse i hele landet.</p>',doc=(title,body)=>new Response('<html><title>'+title+'</title><body>'+body+'</body></html>',{headers:{'content-type':'text/html'}});
+ const f=await setup(t,u=>u.hostname==='nameless-yard.example'?doc('Trapper og altaner',words):
+  u.hostname==='qvelmo.example'?u.pathname==='/kontakt/'?doc('Kontakt os',words):u.pathname==='/'?doc('Qvelmo | Forside','<p>Qvelmo bygger haller til landbrug og industri.</p>'):null:
+  u.hostname==='dralund.example'?new Response(null,{status:301,headers:{location:'https://dralund.test-site.example/'}}):
+  u.hostname==='dralund.test-site.example'?doc('Test site',words):
+  u.hostname==='tromvik.example'?new Response(null,{status:301,headers:{location:'https://www.tromvik.com/da/'}}):
+  u.hostname==='www.tromvik.com'?doc('Tromvik | Forside','<p>Tromvik bygger haller til landbrug og industri.</p>'):null);
+ const one=async(url,id)=>{const r=await f.scan(workspaceId,url,id);return {status:r.status,...await r.json()};};
+ const nameless=await one('https://nameless-yard.example/','n1');
+ assert.deepEqual([nameless.status,nameless.fastResearch,nameless.rows?.[0].name,nameless.rows?.[0].identityStatus],[200,true,'nameless-yard.example','verified'],JSON.stringify(nameless));
+ const inner=await one('https://qvelmo.example/kontakt/','n2');
+ assert.deepEqual([inner.rows?.[0].name,inner.rows?.[0].website,inner.url],['Qvelmo','https://qvelmo.example/','https://qvelmo.example/kontakt/'],JSON.stringify(inner));
+ const moved=await one('https://dralund.example/','n3');
+ assert.equal(moved.status,422);assert.match(JSON.stringify(moved),/sends visitors to dralund\.test-site\.example/);
+ const main=await one('https://tromvik.example/','n5');
+ assert.deepEqual([main.status,main.rows?.[0].name,main.rows?.[0].website],[200,'Tromvik','https://www.tromvik.com/da/'],JSON.stringify(main));
+ // A record someone saved for this address under another spelling no longer stops the scan.
+ f.DB.raw.prepare("UPDATE crm_companies SET company_name='Qv. Hallen',source='manual' WHERE normalized_domain='qvelmo.example'").run();
+ const saved=await one('https://qvelmo.example/','n4');
+ assert.deepEqual([saved.status,saved.rows?.[0].name],[200,'Qv. Hallen'],JSON.stringify(saved));
+});
