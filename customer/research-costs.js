@@ -21,6 +21,36 @@
     const status=node('p','Loading recorded research costs…','research-costs-status');status.setAttribute('role','status');
     const content=node('div');panel.append(heading,form,status,content);host.replaceChildren(panel);
     function fact(parent,label,value){const item=node('div',undefined,'research-costs-fact');item.append(node('span',label),node('strong',value));parent.append(item);}
+    function metric(item,usd=false){
+      if(!Number.isFinite(item?.value)||!['estimated','measured'].includes(item.status))return 'Unknown';
+      return (usd?money(item.value,'USD'):Number(item.value.toPrecision(6)))+' · '+item.status;
+    }
+    function searches(report){
+      if(!report)return;
+      content.append(node('h4','Cost by search'),node('p','Searches started in this period, including later resumes. AI amounts are budget estimates and can include reservations. Credits are separate. All-in cost is unknown.','research-costs-note'));
+      if(report.unavailable?.length)content.append(node('p','Unavailable records · '+report.unavailable.join(', ')));
+      for(const row of report.rows){
+        const details=node('details'),list=row.kind==='companies',unit=list?'company kept':'new buyer';
+        details.append(node('summary',(list?'Companies':'Buyers')+' · '+row.id+' · '+(row.createdAt||'')+' · '+row.status));
+        const values=node('div',undefined,'research-costs-summary');
+        fact(values,list?'Companies kept':'New buyer IDs',metric(row.outputs));
+        fact(values,'AI spend (USD)',metric(row.aiUsdMicros,true));
+        fact(values,'AI per '+unit,metric(row.aiUsdMicrosPerOutput,true));
+        fact(values,'Firecrawl credits',metric(row.firecrawlCredits));
+        fact(values,'Reported credits',metric(row.firecrawlReported));
+        fact(values,'Credits per '+unit,metric(row.firecrawlCreditsPerOutput));
+        fact(values,'All-in USD per '+unit,metric(row.allInUsdMicrosPerOutput,true));
+        details.append(values);
+        for(const entry of row.providers)details.append(node('p',entry.provider+' · '+entry.scope+' · '+metric(entry.uses),'research-costs-note'));
+        if(!row.providers.length)details.append(node('p','Provider activity unknown'));
+        content.append(details);
+      }
+      content.append(node('p','Buyer IDs are compared with the starting roster. They do not prove purchasing authority. Provider activity covers retained records only.','research-costs-note'));
+      if(report.next){
+        const older=node('button','Older searches');older.type='button';older.setAttribute('data-older-searches','');
+        older.addEventListener('click',()=>load(report.next));content.append(older);
+      }
+    }
     function render(data){
       content.replaceChildren();
       const summary=node('div',undefined,'research-costs-summary');
@@ -32,6 +62,7 @@
       fact(summary,'Treg receipts per usable Treg contact',money(unit.amountMicro,unit.currency));
       fact(summary,'Newly verified usable Treg contacts',data.contacts?.newlyVerifiedTregUsable??'Unknown');
       content.append(summary,node('p',unit.coverage||'Cost per usable contact is unknown.','research-costs-note'));
+      searches(data.bySearch);
       const limits=data.limits||{};
       content.append(node('p','Monetary budget: '+(data.monetaryBudget?.amount==null?'Not configured · saved limits count lookups, not money.':money(data.monetaryBudget.amount,data.monetaryBudget.currency)),'research-costs-note'));
       if(limits.status==='saved')content.append(node('p','Saved lookup limits: '+limits.dailyUsed+' / '+limits.dailyLimit+' today ('+limits.day+', UTC); '+limits.monthlyUsed+' / '+limits.monthlyLimit+' this month ('+limits.month+'); '+limits.maxPerCompany+' buyers per company. Paid email search '+(limits.enabled?'on':'off')+'.','research-costs-note'));
@@ -48,7 +79,7 @@
       for(const note of data.notes||[])content.append(node('p',note,'research-costs-note'));
       status.textContent='Incomplete cost coverage · '+String(data.period?.start||'').slice(0,10)+' to '+String(data.period?.end||'').slice(0,10)+' (UTC, end exclusive).';
     }
-    async function load(){
+    async function load(before){
       const ticket=++revision,context=scope(),id=context.id;content.replaceChildren();refresh.disabled=apply.disabled=false;
       if(destroyed)return;
       if(!id){status.textContent='Select a workspace to view research costs.';return;}
@@ -56,6 +87,7 @@
       refresh.disabled=apply.disabled=true;status.textContent='Loading recorded research costs…';
       try{
         const query=new URLSearchParams({workspace_id:id,start:start.value,end:end.value});
+        if(typeof before==='string'&&before)query.set('before',before);
         let data=await options.request('/api/research/costs?'+query,{method:'GET'});
         if(data?.response&&Object.prototype.hasOwnProperty.call(data,'payload')){if(!data.response.ok)throw new Error('Records unavailable');data=data.payload;}
         if(data&&typeof data.json==='function'){if(!data.ok)throw new Error('Records unavailable');data=await data.json();}

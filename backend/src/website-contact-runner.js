@@ -10,6 +10,9 @@ import {contactSql as sql,contactParse as parse,contactAuthority as authority,co
 import {createBuyerSourceSearch} from './buyer-source-search.js';
 import {peopleCheck} from './company-staff-pages.js';
 import {withoutFirecrawl} from './firecrawl-request.js';
+import {searchPerplexityWeb,PERPLEXITY_SEARCH_PRICE_USD_MICROS} from './perplexity-request.js';
+import {requireWorkspaceServiceCredential} from './service-integrations.js';
+export const PAID_INDEX_LIMIT=30;
 import {apolloCapabilities,resolveWorkspaceServiceCredential,fetchDirectPublicPage,readCompanyPage,searchWorkspaceApolloPeople} from './service-integrations.js';
 import {searchWorkspaceBuyerContact} from './ai-routes.js';
 import '../../customer/discovery-engine.js';
@@ -136,7 +139,29 @@ export async function runWebsiteContactJobs(env,{jobId,now=Date.now(),windowMs=4
   catch(error){saved.status='failed';saved.reason=error.code==='TIME_BUDGET'?'Processing slice ended':clean(error.message).slice(0,180);if(error.code==='TIME_BUDGET'||controller.signal.aborted)saved.attempts--;throw error;}
   finally{clearTimeout(operationTimer);controller.signal.removeEventListener('abort',canceled);operationController.abort();}
  }
- const managementIndex=query=>task('public_index',query,signal=>(services.publicIndex||services.search||searchManagementIndex)(query,AbortSignal.any([signal,AbortSignal.timeout(6000)]),fetchDirectPublicPage));
+ // The free index (DuckDuckGo) refuses our server. A scan the owner started with paidSearch (Edgars, 26 Dec 2026:
+ // "Yes, up to $0.15 a scan") then asks the search the buyer searches already pay for, only for a query the free
+ // index failed on, and at most PAID_INDEX_LIMIT times a scan. Every request sent is counted, answered or not.
+ const paidIndex=async(query,signal)=>{
+  if(!state.paidSearch||(state.paidSearches||0)>=PAID_INDEX_LIMIT)return null;
+  state.paidSearches=(state.paidSearches||0)+1;state.paidSearchUsdMicros=state.paidSearches*PERPLEXITY_SEARCH_PRICE_USD_MICROS;
+  if(services.paidIndex)return services.paidIndex(query,signal);
+  try{
+   const credential=await requireWorkspaceServiceCredential(env,row.workspace_id,'perplexity');
+   const answer=await searchPerplexityWeb(env,row.workspace_id,{credential,query,maxResults:8,signal,purpose:'website_contacts'});
+   observe({provider:'perplexity',operation:'search',status:'succeeded',results:answer.results.length});
+   return answer.results.slice(0,8).map(r=>({url:r.url,title:clean(r.title).slice(0,250),description:String(r.description||'').slice(0,550),evidenceKind:'search_excerpt'}));
+  }catch(error){observe({provider:'perplexity',operation:'search',status:'failed',reason:clean(error.message).slice(0,180)});throw error;}
+ };
+ const managementIndex=query=>task('public_index',query,async signal=>{
+  try{return await (services.publicIndex||services.search||searchManagementIndex)(query,AbortSignal.any([signal,AbortSignal.timeout(6000)]),fetchDirectPublicPage);}
+  catch(error){
+   // Any refusal of the free index counts (unreadable answer, HTTP 403 or 429, its own 6 s limit); the end of
+   // this pass's time does not.
+   if(signal.aborted||error?.code==='TIME_BUDGET')throw error;
+   const rows=await paidIndex(query,signal);if(!rows)throw error;return rows;
+  }
+ });
  const search=async query=>task('search',query,async signal=>{const raw=await searchSource(query,{signal});if(signal.aborted)throw signal.reason;const rows=(Array.isArray(raw)?raw:raw?.results||[]).slice(0,8).map(r=>({url:S.safeUrl(r.url),title:clean(r.title).slice(0,300),description:String(r.description||r.text||'').slice(0,1800),evidenceKind:'search_excerpt'})).filter(r=>r.url);if(services.search)observe({provider:'controlled-public-search',operation:'search',status:'succeeded',results:rows.length});return rows;});
  let fullJob;
  async function priorFullTask(kind,value){

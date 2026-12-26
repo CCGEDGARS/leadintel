@@ -6,6 +6,10 @@ What was decided, by whom, and why. Newest first. Each entry links its PR or com
 
 The owner asked for a score check of 64 Danish companies that had been sorted by hand from their front pages, and of nothing else. A list always searched beside what it was given and read the saved pages of earlier lists first, so it could not be held to a set of sites. A list started by the workspace owner with `onlySites` (up to 100 websites) now reads and checks those sites only: no search plan, no search, no contract winners, no second tries. Sites the workspace already kept are left out. The list ends as incomplete with "Every named website is checked. No search was run." when the last one is judged, or as complete when the requested number is reached. Every check is the ordinary one, so nothing weaker is kept. The form does not show the option.
 
+## 2026-12-26 — The website scan may ask a paid search when the free one refuses us
+
+Edgars, 26 Dec 2026 (card): "Yes, up to $0.15 a scan". The scan's free index (DuckDuckGo) refuses our server, so the managers it found stayed on "needs review". A scan the workspace owner starts with `paidSearch` asks the search the buyer searches already pay for (about $0.005 a search), only for a query the free index failed on and at most 30 times a scan; the scan keeps the count (`paidSearches`, `paidSearchUsdMicros`). It is off for every scan that does not ask for it, until one test on one company has been reported.
+
 ## 2026-12-26 — The search engine finds companies by itself and gives them to lists
 
 Tested on Denmark with the 1,001 sites it had read. Asked for steel halls and turnkey building, none of the first 50 companies was one the lists had refused for its kind and 23 were ones they had kept. With the three trade words learned from the kept companies ("stål", "smede", "montage"), the sites carrying two or three of them had been kept 103 times and refused 32; those with one or none, 65 and 154. Three changes follow from that:
@@ -283,6 +287,10 @@ Owner request: keep an internal library of foreign words and update it each time
 ## 2026-12-23 · One list of search words and page phrases
 
 Partner names, page names, signals and deal terms per language live in `docs/word-library/search-words.json`, keyed by the partner kinds of the Setup step. A word is `draft`, `sourced` or `live`; the product may read only `live` words, and a reader keeps no private list. Local forms come from pages in that language, never from translation. [Word library](word-library/README.md)
+
+## 2026-12-26 · Sites that need the customer's own account: open it and take a file, never log in
+
+Owner decision (card, "file upload" after the free sources): LeadIntel does not log in to another company's site and keeps no login. The terms read on 26 Dec 2026 of Lursoft, Lasso X, DataPeeps and the publisher of Licitationen forbid or reserve automatic collection, also for a paying customer. The Preferred Sources card therefore says what is public, what the account adds, the published price and the rule with the date read, opens the site in a new tab, and takes an Excel or CSV file the customer says they may use. `customer/account-source-card.js` reads the file in the browser and sends only website addresses to the existing `offer_sites` action: unchecked until a list for that country reads them. The facts table there holds only what the sites print themselves; a fact without a source stays out.
 
 ## 2026-12-26 · A staff address on the company's second mail domain
 

@@ -58,3 +58,17 @@ test('the sending rule accepts such an address only with the server\'s mark for 
  assert.equal(Policy.accepted(marked,'andet-firma.dk'),false,'only for the company whose page prints it');
  assert.equal(Policy.accepted({...marked,email_status:'public_confirmed'},candidate.domain),false);
 });
+
+// Review of 26 Dec 2026: one office mailbox on two people's cards proved the domain and was offered for both (one of
+// the 13 companies on the saved sites). It is nobody's own address.
+test('an address printed on two people\'s cards proves no domain and is listed for nobody',()=>{
+ const office=read([card('Karla Holm','Indkøbschef','vaerkstedet'),card('Jonas Berg','Direktør','vaerkstedet')]);
+ assert.equal(D.staffMailDomain(candidate,office),'');
+ for(const person of office)assert.equal(D.listedBuyerEmailSource(withStaff(office),buyer(person)),null);
+ const mixed=read([card('Karla Holm','Indkøbschef','vaerkstedet'),card('Jonas Berg','Direktør','vaerkstedet'),card('Mette Lund','Produktionschef','ml'),card('Erik Dahl','Salgschef','ed')]);
+ assert.equal(D.staffMailDomain(candidate,mixed),'eks-smed.dk');
+ assert.equal(D.listedBuyerEmailSource(withStaff(mixed),buyer(mixed[0])),null);assert.equal(D.listedBuyerEmailSource(withStaff(mixed),buyer(mixed[1])),null);
+ assert.equal(D.listedBuyerEmailSource(withStaff(mixed),buyer(mixed[2])).email,'ml@eks-smed.dk');
+ const oneOwn=read([card('Karla Holm','Indkøbschef','vaerkstedet'),card('Jonas Berg','Direktør','vaerkstedet'),card('Mette Lund','Produktionschef','ml')]);
+ assert.equal(D.staffMailDomain(candidate,oneOwn),'','one own address beside a shared one is a single card');
+});
