@@ -31,6 +31,7 @@ import {sha256} from './security.js';
 import {researchWorkspaceDossier} from './company-dossier.js';
 import {findPublicBuyerContactPages,searchManagementIndex} from './website-management.js';
 import {createBuyerSourceSearch,savedProfileTexts,searchPublicPeople} from './buyer-source-search.js';
+import {attachNamedVariants} from './scout-named-variants.js';
 import {unheldProfilePeople,unresolvedProfileUrls,publicPeopleQueries,publicPeopleCountry,isPublicProfileRow,collapseSameRecords,namedCompanyProfile} from './public-profile-people.js';
 import {PERPLEXITY_MAX_RESULTS} from './perplexity-request.js';
 import {buyerCreditWindowKey,buyerCreditLimitFor,createBuyerCreditMeter,readBuyerCredits} from './buyer-research-credits.js';
@@ -1106,10 +1107,13 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
    accepting=false;clearTimeout(timer);controller.abort();await creditMeter.flush();
    // Count only actual completed read tasks in this job, including the official
    // phase before person research starts. Retained history is not a new read.
-   const completedReads=(await allRows()).filter(r=>r.sourceRead===true&&D.canonicalDomain(r.url)===row.domain);
+   const savedSources=await allRows();
+   const completedReads=savedSources.filter(r=>r.sourceRead===true&&D.canonicalDomain(r.url)===row.domain);
    report.officialPageReads=[...new Map([...(report.officialPageReads||[]),...completedReads.map(r=>({url:r.url,sourceRead:true,checkedAt:r.extractedAt}))].map(r=>[r.url,r])).values()].slice(0,120);
    report.officialPages=report.officialPageReads.length;
    candidate.publicResearch.accountability=report;candidate.publicResearch.officialPages=report.officialPages;
+   if(input.decisionMakers&&!input.paidResearch&&!input.refresh&&!input.recheck&&input.scope==='all_buyers'&&phase==='done'&&['complete','needs_review'].includes(status))
+    attachNamedVariants(candidate,savedSources,clock());
    if(peopleFirst&&row.phase==='dossier'&&phase==='review'){
     input.dossierPassFinished=true;
     // A dossier can supply another named manager. Reuse completed checks when researching that person.
