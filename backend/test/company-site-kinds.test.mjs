@@ -32,6 +32,9 @@ test('the trade words are the kept pages\' own words that the kept companies are
  assert.deepEqual(tradeWords(steel,names),['stål','smede'],'a local letter is found in both spellings; a longer word that names too few does not replace the shorter');
  assert.deepEqual(tradeWords({...steel,words:{...steel.words,'stålbyg':[8,0]}},[...names,'staalbyg-a.example','staalbyg-b.example','staalbyg-c.example']),['stålbyg','smede'],'the longer word stands for the shorter one when it names half as many');
  assert.deepEqual(tradeWords(steel,names,1),['stål']);
+ const named={...steel,words:{...steel.words,'pedersen':[4,0]}};
+ assert.deepEqual(tradeWords(named,[...names,'je-pedersen.example','sejer-pedersen.example']),['stål','smede'],'a surname in two addresses and on four of thirty pages is no trade word');
+ assert.deepEqual(tradeWords({...named,words:{...named.words,'pedersen':[5,0]}},[...names,'je-pedersen.example','sejer-pedersen.example']),['stål','smede','pedersen'],'from one page in seven on it counts');
 });
 test('the likest come first, an unscored site in the middle, one that did not open last, and nobody is left out',()=>{
  const sites=['a','b','c','d','e'];
