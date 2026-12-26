@@ -368,6 +368,22 @@ On 4b9423af cancelled plans and an unheaded pair of companies could receive full
 
 On 4b9423af the official team page fixture promoted a CEO with a closed 2018–2021 tenure. The former-role pattern missed departure wording, while a blanket former marker excluded a distinct current CEO title.
 
+## 26 Dec 2026: the AI staff test marked 48 companies and asked none
+
+- **Seen:** after two hourly runs every row said `asked`, no AI call was on record and nothing had been spent.
+- **Cause:** the step went on only when the update reported exactly one changed row. `company_staff_pages` has a storage trigger that changes a second row, and the live database counts both. The local test database counts one, so every test was green.
+- **Fix:** the update returns the row it marked (`RETURNING`), and the test database now counts the trigger's change too. Results are kept under a new key, so the 48 companies are asked for the first time.
+- **Rule:** on a table with a trigger, never compare a change count with exactly 1; ask for the row itself or test "none".
+
+## 2026-12-26 · Staff pages written by script were never opened by our own browser in two places
+
+Outside review, finding 14, reproduced. On 225 saved Danish and German sites 81 have a page only a script-running reader gave; without that reader 4 sites lose 15 people, 2 of them lose everybody.
+
+- Scout's own-site pass of a buyer search took a readable page without its people as read, and the ordinary pass after it reused that page. It now gets the same second look as an ordinary search, by our own browser only and only on the company's own site.
+- The hourly staff page run read a workspace without Firecrawl credits with the plain reader only. It now opens the page once more in our own browser.
+
+Rule: a second look for thin pages belongs to every route that reads a company's pages; a route that leaves it out needs a written reason.
+
 ## 2026-12-17 — [Bound workspace reloads during startup](https://github.com/CCGEDGARS/leadintel/tree/gem/workspace-startup-recovery)
 
 On 4b9423af the clean startup path could reload on each new server revision. Refusing the replacement after GET still advanced the stored baseline and made the next opening see an apparent local edit.

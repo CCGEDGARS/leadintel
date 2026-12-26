@@ -11,7 +11,7 @@
 // number of credits (SAVED_PAGES_FIRECRAWL, "workspace:credits"), and stops when that number is used.
 import '../../customer/discovery-engine.js';
 import '../../customer/company-dossier.js';
-import {PAGE_READER_VERSION,fetchDirectPublicPage,readCompanyPage} from './service-integrations.js';
+import {PAGE_READER_VERSION,readCompanyPage} from './service-integrations.js';
 import {politeReader} from './company-fresh-data.js';
 import {runStaffAiTest} from './company-staff-ai.js';
 
@@ -104,7 +104,7 @@ async function readPeopleAgain(env,limit,at){
  return done;
 }
 
-export async function runStaffPages(env,{now=Date.now(),limit=STAFF_SITES_PER_HOUR,robots,readFree=url=>fetchDirectPublicPage(url,{signal:AbortSignal.timeout(10000)}),readPaid=(workspaceId,url,enough)=>readCompanyPage(env,workspaceId,url,{enough,purpose:'saved_staff_pages',stopOnRefusal:true,traceUsage:true})}={}){
+export async function runStaffPages(env,{now=Date.now(),limit=STAFF_SITES_PER_HOUR,robots,readFree=(url,workspaceId,enough)=>readCompanyPage(env,workspaceId,url,{enough,free:true,purpose:'saved_staff_pages',stopOnRefusal:true}),readPaid=(workspaceId,url,enough)=>readCompanyPage(env,workspaceId,url,{enough,purpose:'saved_staff_pages',stopOnRefusal:true,traceUsage:true})}={}){
  const at=new Date(now).toISOString(),started=Date.now(),count={},left=new Map();
  const again=await readPeopleAgain(env,limit*2,at);if(again)count.readAgain=again;
  // Never read before read again; the country with the most kept companies first, then the best score.
@@ -127,7 +127,7 @@ export async function runStaffPages(env,{now=Date.now(),limit=STAFF_SITES_PER_HO
    // back after. Counting only afterwards let two sites that read at once both see the last credit and both spend it.
    const enough=peopleCheck(asCandidate(item)),read=politeReader({...(robots?{robots}:{}),read:async url=>{
     const id=item.workspace_id;
-    if(!((left.get(id)||0)>=PAID_READ_MOST))return readFree(url);
+    if(!((left.get(id)||0)>=PAID_READ_MOST))return readFree(url,id,enough(url));
     left.set(id,left.get(id)-PAID_READ_MOST);
     let used=0;
     try{const result=await readPaid(id,url,enough(url));used=sent(result.researchTrace);return result;}
@@ -136,7 +136,7 @@ export async function runStaffPages(env,{now=Date.now(),limit=STAFF_SITES_PER_HO
    }});
    const row=await readStaffPages(item,{now,read}),old=parse(item.old);
    // A site that does not answer today keeps the pages of last time; their own date decides how long they are used.
-   const kept=row.status==='failed'&&old?.pages?{...old,status:'stale'}:{...row,pages:row.pages.length?await pack(row.pages):'',...(old?.ai?{ai:old.ai}:{})};
+   const kept=row.status==='failed'&&old?.pages?{...old,status:'stale'}:{...row,pages:row.pages.length?await pack(row.pages):'',...(old?.aiRead?{aiRead:old.aiRead}:{})};
    count[row.status==='failed'?'unanswered':row.status]=(count[row.status==='failed'?'unanswered':row.status]||0)+1;count.credits=(count.credits||0)+credits;
    try{await sql(env,`INSERT INTO company_staff_pages(workspace_id,domain,next_at,credits,row_json) VALUES(?,?,?,?,?)
     ON CONFLICT(workspace_id,domain) DO UPDATE SET next_at=excluded.next_at,credits=company_staff_pages.credits+excluded.credits,row_json=excluded.row_json,updated_at=CURRENT_TIMESTAMP`,item.workspace_id,item.domain,nextRead(row.status,now),credits,JSON.stringify(kept)).run();}

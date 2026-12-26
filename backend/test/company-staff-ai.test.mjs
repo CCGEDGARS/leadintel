@@ -33,7 +33,9 @@ test('each company is asked once, inside the dollars the owner allowed, and noth
  add('named.example',{people:[{name:'Karin Hallager'}]});add('old.example',{v:10});add('due.example',{},'2026-12-26T11:00:00.000Z');add('empty.example',{pages:''});
  const asked=[],unpack=async packed=>[{url,markdown:markdown+(packed==='long'?' '+'ø'.repeat(15000):'')}];
  const generate=async input=>{asked.push(input);if(asked.length===2)throw new Error('cut off');return {text:answer,usage:{input_tokens:3000,output_tokens:400}};};
- const env={...f.env,DB:f.env.DB,OAUTH_TOKEN_ENCRYPTION_KEY:key},run=dollars=>runStaffAiTest({...env,STAFF_AI_TEST:dollars},{now:NOW,version:11,unpack,generate});
+ // The live database counts the storage trigger's change too: two for one mark.
+ const DB={...f.env.DB,prepare:text=>{const wrap=q=>({bind:(...v)=>wrap(q.bind(...v)),first:(...v)=>q.first(...v),all:()=>q.all(),run:async()=>{const r=await q.run();return /^UPDATE company_staff_pages/.test(text)&&r.meta?.changes?{...r,meta:{...r.meta,changes:r.meta.changes*2}}:r;}});return wrap(f.env.DB.prepare(text));}};
+ const env={...f.env,DB,OAUTH_TOKEN_ENCRYPTION_KEY:key},run=dollars=>runStaffAiTest({...env,STAFF_AI_TEST:dollars},{now:NOW,version:11,unpack,generate});
  const rows=()=>Object.fromEntries(f.DB.raw.prepare('SELECT domain,row_json FROM company_staff_pages').all().map(r=>[r.domain,JSON.parse(r.row_json)]));
  assert.deepEqual(await run(''),{asked:0,named:0});assert.deepEqual(await run('another-workspace:5'),{asked:0,named:0});
  assert.equal((await run(workspaceId+':0.0001')).stopped,'limit');assert.equal(asked.length,0,'no call that could cost more than is left');
@@ -41,15 +43,15 @@ test('each company is asked once, inside the dollars the owner allowed, and noth
  assert.deepEqual(await run(workspaceId+':0.10'),{asked:3,named:2});
  assert.equal(asked[0].model,'gpt-6-luna','the small model reads');assert.match(asked[0].prompt,/^Company: a\.example/);
  const after=rows();
- assert.deepEqual([after['a.example'].ai.status,after['a.example'].ai.usd,after['a.example'].ai.people[0].name],['read',.0005,'Mette Hallager']);
- assert.equal(after['b.example'].ai.status,'failed');assert.ok(after['b.example'].ai.usd>=.001);
+ assert.deepEqual([after['a.example'].aiRead.status,after['a.example'].aiRead.usd,after['a.example'].aiRead.people[0].name],['read',.0005,'Mette Hallager']);
+ assert.equal(after['b.example'].aiRead.status,'failed');assert.ok(after['b.example'].aiRead.usd>=.001);
  assert.deepEqual(after['a.example'].people,[],'the answer is not shown as staff');
- for(const domain of ['named.example','old.example','due.example','empty.example'])assert.equal(after[domain].ai,undefined,domain);
+ for(const domain of ['named.example','old.example','due.example','empty.example'])assert.equal(after[domain].aiRead,undefined,domain);
  assert.equal((await run(workspaceId+':0.10')).asked,0);assert.equal(asked.length,3);
  // Two runs at once: what is left pays for one more call, so one call is made.
  add('d.example',{});add('e.example',{});
- const left=Object.values(rows()).reduce((sum,row)=>sum+(row.ai?.usd||0),0)+.0015;
- assert.ok(after['b.example'].ai.usd>=usageCostUsd('gpt-6-luna',{input_tokens:new TextEncoder().encode(asked[1].prompt+asked[1].system).length,output_tokens:2000}),'one token a byte is held');
+ const left=Object.values(rows()).reduce((sum,row)=>sum+(row.aiRead?.usd||0),0)+.0015;
+ assert.ok(after['b.example'].aiRead.usd>=usageCostUsd('gpt-6-luna',{input_tokens:new TextEncoder().encode(asked[1].prompt+asked[1].system).length,output_tokens:2000}),'one token a byte is held');
  const both=await Promise.all([run(workspaceId+':'+left),run(workspaceId+':'+left)]);
  assert.equal(both[0].asked+both[1].asked,1);assert.equal(asked.length,4);
  assert.equal(aiTestAllowance({STAFF_AI_TEST:'x:1, '+workspaceId+':0.10'},workspaceId),.1);

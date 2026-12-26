@@ -69,6 +69,21 @@ test('the hourly run saves the pages, a buyer search takes them for 30 days, and
  assert.equal((await savedStaffPages(f.env,workspaceId,D,NOW+79*DAY)).get(at('/medarbejdere')).extractedAt,new Date(NOW+52*DAY).toISOString());
 });
 
+test('a workspace without Firecrawl credits still has a script-built staff page opened by our own browser',async t=>{
+ const f=await buyerJobsFixture(t),html=body=>'<!doctype html><html><head><title>Hal A/S</title></head><body>'+body+'</body></html>',opened=[],asked=[];
+ await recordMarketMap(f.env,workspaceId,'l1',{name:'L',markets:['Denmark'],profiles:[{id:'icp-core'}]},{seen:[],reviews:[],results:[{domain:D,company:'Hal A/S',score:85,checkedAt:'2026-12-20T10:00:00Z'}]});
+ f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json,updated_at) VALUES('l1',?,?,'x','complete','{}','{}','2027-02-20 10:00:00')").run(workspaceId,f.users.owner.id);
+ const env={...f.env,DB:f.env.DB,BROWSER_READER_PURPOSES:'saved_staff_pages',BROWSER:{quickAction:async(action,{url})=>{opened.push(url);
+  return new Response(JSON.stringify({success:true,result:html('<meta name="leadintel-read" content="'+encodeURIComponent(JSON.stringify({url,status:200}))+'"><h1>Medarbejdere</h1><h3>Mette Hallager</h3><p>Indkøbschef</p><p>meha@hal.example</p>')}),{headers:{'X-Browser-Ms-Used':'900'}});}}};
+ const original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ globalThis.fetch=async target=>{const url=String(target);asked.push(new URL(url).hostname);
+  const body={[at('/')]:'<h1>Hal A/S</h1><p>'+filler+'</p><a href="/medarbejdere">Medarbejdere</a>',[at('/medarbejdere')]:'<h1>Medarbejdere</h1><p>'+filler+'</p>'}[url];
+  return body?new Response(html(body),{headers:{'content-type':'text/html'}}):new Response('not found',{status:404});};
+ assert.equal((await runStaffPages(env,{now:NOW,robots:none})).read,1);
+ assert.deepEqual(opened,[at('/medarbejdere')]);assert.deepEqual([...new Set(asked)],[D]);
+ assert.deepEqual(JSON.parse(f.DB.raw.prepare('SELECT row_json FROM company_staff_pages').get().row_json).people.map(p=>p.name),['Mette Hallager']);
+});
+
 test('two sites read at once cannot both spend the last Firecrawl credits',async t=>{
  const f=await buyerJobsFixture(t),sites=['one.example','two.example','three.example','four.example'];
  await recordMarketMap(f.env,workspaceId,'l1',{name:'L',markets:['Denmark'],profiles:[{id:'icp-core'}]},{seen:[],reviews:[],results:sites.map(domain=>({domain,company:domain,score:85,checkedAt:'2026-12-20T10:00:00Z'}))});
