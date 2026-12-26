@@ -4,6 +4,7 @@ import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {importAesKey,encryptSecret} from '../src/oauth.js';
 import {usageCostUsd} from '../src/company-list-spend.js';
 import {aiTestAllowance,pageText,provenPeople,runStaffAiTest} from '../src/company-staff-ai.js';
+import {d1Counted} from './d1-change-count.mjs';
 
 // The company and its people are invented.
 const NOW=Date.parse('2026-12-26T12:00:00Z'),url='https://hal.example/om-os';
@@ -53,4 +54,17 @@ test('each company is asked once, inside the dollars the owner allowed, and noth
  const both=await Promise.all([run(workspaceId+':'+left),run(workspaceId+':'+left)]);
  assert.equal(both[0].asked+both[1].asked,1);assert.equal(asked.length,4);
  assert.equal(aiTestAllowance({STAFF_AI_TEST:'x:1, '+workspaceId+':0.10'},workspaceId),.1);
+});
+
+test('a marked company is asked when the database also counts the storage trigger\'s write, as live D1 does',async t=>{
+ const f=await buyerJobsFixture(t),key=Buffer.alloc(32,7).toString('base64'),secret=await encryptSecret('test-key',await importAesKey(key));
+ f.DB.raw.prepare("INSERT INTO workspace_ai_integrations(workspace_id,provider,model,encrypted_api_key,key_hint,active) VALUES(?,'openai','gpt-6.1-sol',?,'test',1)").run(workspaceId,secret);
+ for(const domain of ['a.example','c.example'])f.DB.raw.prepare('INSERT INTO company_staff_pages(workspace_id,domain,next_at,credits,row_json) VALUES(?,?,?,0,?)').run(workspaceId,domain,'2027-01-20T00:00:00.000Z',JSON.stringify({v:11,people:[],pages:'x',status:'read'}));
+ const asked=[],DB=d1Counted(f.DB.raw,f.env.DB);
+ const marked=await DB.prepare("UPDATE company_staff_pages SET row_json=json_set(row_json,'$.probe',1) WHERE workspace_id=? AND domain='c.example'").bind(workspaceId).run();
+ assert.equal(marked.meta.changes,2,'the fixture counts the trigger\'s write as live D1 does');
+ const result=await runStaffAiTest({...f.env,DB,OAUTH_TOKEN_ENCRYPTION_KEY:key,STAFF_AI_TEST:workspaceId+':0.10'},{now:NOW,version:11,unpack:async()=>[{url,markdown}],generate:async input=>{asked.push(input);return {text:answer,usage:{input_tokens:3000,output_tokens:400}};}});
+ assert.equal(result.asked,2);assert.equal(asked.length,2);assert.equal(result.stopped,undefined);
+ const row=JSON.parse(f.DB.raw.prepare("SELECT row_json FROM company_staff_pages WHERE domain='a.example'").get().row_json);
+ assert.equal(row.ai.status,'read');
 });

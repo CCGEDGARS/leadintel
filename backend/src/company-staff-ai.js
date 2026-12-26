@@ -72,7 +72,8 @@ export async function runStaffAiTest(env,{now=Date.now(),version,unpack,generate
    // Marked before the call, and the highest price is taken off the dollars in the same statement: two runs at once cannot
    // both use what is left, and a call that is cut off is never paid for twice.
    const marked=await save(mark,` AND json_type(row_json,'$.ai') IS NULL AND ?+(SELECT COALESCE(SUM(json_extract(o.row_json,'$.ai.usd')),0) FROM company_staff_pages o WHERE o.workspace_id=?)<=?`,reserve,workspaceId,allowed);
-   if(marked.meta?.changes!==1){count.stopped='limit';continue;}
+   // D1 counts the storage trigger's own write too (2 for one marked row): "not exactly 1" read every mark as refused.
+   if(!(Number(marked?.meta?.changes||0)>0)){count.stopped='limit';continue;}
    count.asked++;
    try{
     const output=await observeSpecialist(env,workspaceId,{...credential,model},'staff_page_reading',()=>generate({...credential,model,system:SYSTEM,prompt,maxOutputTokens:ANSWER_TOKENS,reasoningEffort:'low',responseFormat:'json',signal:AbortSignal.timeout(CALL_MS)}));
