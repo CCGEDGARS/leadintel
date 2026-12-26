@@ -50,6 +50,20 @@ test('unavailable index leaves Apollo available, cancellation and missing scope 
  assert.equal(await scoutIntelligence({...c,website:'https://other.de/'},{...opts,lookup:assert.fail,apollo:assert.fail}),undefined);
  assert.deepEqual(selectivePayload({...c,buyerRoles:[]}).person_titles,[]);
 });
+// Live, 23 to 26 Dec 2026: the free index answered none of six profile lookups of this step (refused or too slow), so a
+// company without staff on its website got no profile at all, although the buyer search's own profile search worked.
+test('a failed free index hands the LinkedIn question to the buyer search and keeps its answer',async()=>{
+ const asked=[];
+ const r=await scoutIntelligence(c,{...opts,lookup:async()=>{throw Error('offline')},fallback:async q=>{asked.push(q);return [li];},apollo:async()=>({people:[]})});
+ assert.equal(asked.length,1,'LinkedIn only: the profile search has no XING');
+ assert.match(asked[0],/^site:linkedin\.com\/in\/ "Example Stahl GmbH" \("[^"]+"(?: OR "[^"]+")*\)$/);
+ assert.equal(r.checks.profiles,'routes');assert.equal(r.profiles[0].name,'Eva Lind');assert.equal(r.profiles[0].source,'profile');
+ const none=await scoutIntelligence(c,{...opts,lookup:async()=>{throw Error('offline')},fallback:async()=>{throw Error('refused')},apollo:async()=>({people:[]})});
+ assert.equal(none.checks.profiles,'unavailable');
+ await assert.rejects(scoutIntelligence(c,{...opts,lookup:async()=>{throw Error('offline')},fallback:async()=>{throw Object.assign(Error('stopped'),{code:'CANCELED'})},apollo:assert.fail}),/stopped/);
+ const working=await scoutIntelligence(c,{...opts,lookup:async()=>[li],fallback:assert.fail,apollo:async()=>({people:[]})});
+ assert.equal(working.checks.profiles,'routes','a working free index is not asked twice');
+});
 test('a later website pass keeps only completed same-job and same-company checks',()=>{
  const next={...c,checks:{web:'empty'}},prior={...c,checks:{web:'paused',profiles:'routes',apollo:'disabled'},profiles:currentProfiles(c,[x]),masked:2};
  const result=retainIntelligence(next,prior,true);

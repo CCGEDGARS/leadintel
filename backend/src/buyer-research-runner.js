@@ -624,7 +624,7 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
      const intel=covered?{checks:{apollo:'covered',profiles:'covered'},profiles:[],masked:0}:
       await scoutIntelligence(candidate,{task,signal:controller.signal,workspaceId:row.workspace_id,guard,interrupt:sliceEnds,
        secondary:env.SCOUT_PROFILE_INDEX,freeSource:env.SCOUT_FREE_PROFILE_SOURCE,
-       lookup:services.profileIndex||services.publicIndex,apollo:identitySearch,observed:input.apolloIdentityReceipts,record:observe,rows:evidence});
+       lookup:services.profileIndex||services.publicIndex,fallback:search,apollo:identitySearch,observed:input.apolloIdentityReceipts,record:observe,rows:evidence});
      if(intel){
       candidate.buyerDiscovery={...candidate.buyerDiscovery,scoutReview:{...review,...intel,checks:{...review.checks,...intel.checks}}};
       diagnostics.push({phase,code:'scout_buyer_intelligence',secondaryReads:intel.secondaryReads||0,profiles:intel.profiles.length,masked:intel.masked,apollo:intel.checks.apollo});

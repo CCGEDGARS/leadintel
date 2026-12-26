@@ -1003,6 +1003,14 @@ The save path now reports such a failure once per page load to the owner error l
 
 Rule: a failure the customer is shown must also reach the owner log, as a fixed sentence without workspace data.
 
+## 26 Dec 2026: Scout's own buyer route never got a LinkedIn profile
+
+Measured on every saved buyer search since 23 Dec: in Scout's own route the step that looks for LinkedIn profiles of the wanted roles asks a free public index with a 2.4 second limit. It failed 6 times of 6 ("provider or source unavailable" or "provider deadline reached"), and the review search beside it 16 times of 16. In the same days the ordinary route, which asks the buyer search's own profile search, gave a checked profile for 68 of the 92 people it shortlisted. Nobody saw it, because the step ends as "unavailable" and the run goes on.
+
+When the free index fails, the same question now goes to the buyer search's own profile search (LinkedIn only; it returns nothing where LinkedIn searching is switched off). A working free index is not asked twice. Cost: one more search in such a run, counted like the run's other searches.
+
+Rule: a step that may end as "unavailable" is counted per run every week; a source that fails every time is a broken source, not a missing result.
+
 ## 26 Dec 2026: a research answer could point at the wrong source
 
 Ask LeadIntel puts the sources an answer cites first and gives them new numbers. Only single brackets ("[5]") were renumbered. Several sources in one bracket ("[5, 2]", "[2-4]") kept their old numbers and so pointed at other sources in the new list. Separately, in the 25 Dec exam one sentence joined facts from two pages and named only one of them.
