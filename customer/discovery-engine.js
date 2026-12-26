@@ -5184,7 +5184,14 @@
       // a customer's employee, not a member of staff (read on 1 Dec 2026: three customers saved as a company's buyers).
       const testimonialSignature=item=>{
         const above=lines.slice(0,item.index).reverse().find(line=>line.trim())||'';
-        if(!/[”"»][\s_*]*$/.test(above))return false;
+        // The quotation may only open with its mark ("**“** Vi hyrede … service."), and a customer may sign with the
+        // employer after the title ("Regional Category Manager - Other Company A/S") above the words instead of below
+        // them (two Danish front pages, 26 Dec 2026: four customers' purchasing people saved as the company's staff).
+        const opened=/^[\s_*>]*[“"«„]/.test(above)&&plain(above).split(/\s+/).length>=7;
+        const employer=String(item.title||'').match(/\s[-–—|]\s*([^–—|]*?(?:\sA\/S|\sApS|\sGmbH|\sAB|\sAS|\sOy|\sLtd\.?|\sInc\.?|\sB\.V\.))\s*$/u)?.[1]||'';
+        const own=employerWords(candidate.company).filter(word=>word.length>=4&&!/^(?:holding|group|gruppen|danmark|denmark|deutschland)$/.test(word)),brand=domainBrand(candidate.domain||'');
+        const elsewhere=Boolean(employer)&&!targetEmployerMatches(employer,candidate)&&!employerWords(employer).some(word=>own.includes(word)||brand&&brand.length>=4&&word.includes(brand));
+        if(!/[”"»][\s_*]*$/.test(above)&&!opened&&!elsewhere)return false;
         for(let at=item.endIndex+1,seen=0;at<lines.length&&seen<4;at++){
           if(!lines[at].trim())continue;
           if(/^\s*#{1,6}\s/.test(lines[at]))break;
