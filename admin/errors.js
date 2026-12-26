@@ -82,8 +82,11 @@
   await load();
  }
  window.LeadIntelOwnerErrors={open};
- if(window.LeadIntelAdmin){
+ // Internal view (owner request, 26 Dec 2026): the card stays hidden and nothing is asked of the server on the
+ // normal admin page. It opens only on the address /admin/?errors, which no page links to.
+ const asked=()=>new URLSearchParams(window.location?.search||'').has('errors');
+ if(window.LeadIntelAdmin&&asked()){
   await window.LeadIntelAdmin.ready;
-  if(!document.getElementById('admin-app').hidden)await open(document.getElementById('owner-errors'));
+  if(!document.getElementById('admin-app').hidden){document.getElementById('errors').hidden=false;await open(document.getElementById('owner-errors'));}
  }
 })();

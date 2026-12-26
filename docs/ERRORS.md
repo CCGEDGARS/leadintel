@@ -2,6 +2,12 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 26 Dec 2026 · Scout · separate fresh measurements from replay
+
+The previous staff replay established extraction on supplied pages only. Ordinary buyer jobs can reuse evidence and consult other providers. The owner diagnostic now reserves each site before network activity, reads fresh official pages and reports the selected people and field sources separately from provider receipts. A missing ID on a newly parsed directory card suppressed published phones during the controlled replay. Assign a report-local ID before applying the existing contact policy.
+
+Regression in backend/test/scout-benchmark.test.mjs. A fresh diagnostic does not establish ordinary Find buyers latency or CRM readiness.
+
 ## 26 Dec 2026 · Scout · follow department directory links and read separated staff headings
 
 The contact index listed three key-person directories behind query parameters. Each split the heading from the person with a horizontal rule. Prefer up to three explicit same-origin directory links in Find buyers inside the existing page budget. Require repeated blocks, unique name, phone and company mailbox, and shared phone attribution. Preserve website titles. Coordinate insertion with #1651 and #1642.
@@ -880,6 +886,14 @@ Rule: a title is never a line that ends with a colon or opens as a contact line.
 - Fix: the scan asks to weigh every confirmed offer on its own and to call a company a competitor only when no offer has a use there. Ten trials on the live AI gave 64 to 68, always a buyer. The reason names the offer.
 - Prevention: a score is checked on repeated scans of one site, not on one.
 
+## 26 Dec 2026: a website that refuses automatic reading ended the website scan without any result
+
+Of 46 varied front pages, 7 answered 403 or 429 to our reader (large consumer brands). The scan then said that the website could not be read: no company, no score, no Find buyers. Three more opened with one or two lines of text (a country chooser, a page built by script), too little for a score. And the page's own rescue read, asked for a scanned website, handed a site that had just refused us to a second reader.
+
+The owner's rule of 26 December: any website the user picks gets a score with its reason, 0 or low when there is no fit, and Find buyers. A site that refuses is now left alone. One public search (Perplexity, else Firecrawl's search) brings what others write about the company at exactly that address; a result counts when it stands on the website itself or prints its address. The row says that the site does not allow automatic reading and links the public source of its score. A thin front page is opened once by the reader that runs scripts and completed from public sources. A refused site without any public source has no score, says so and still offers Find buyers. An address no one can read and no one writes about gets a clear message and no company record; a public search that failed is named as such. Public evidence counts only for such a scanned website, never for companies of a list.
+
+Rule: a step that any customer can start with any input has a stated result for each way its source can fail (refused, unreadable, nearly empty, not there), and a refusal is answered with other sources, never with another reader.
+
 ## 26 Dec 2026: a company that is clearly no match got no score in the website scan
 - Seen: a bakery scanned live stayed on "Awaiting score" after three checks. Every step 2 scan of a plain non-fit could end this way.
 - Root cause: the first answer called clear pages "insufficient"; the second said fit 0, unrelated, with quotes, and was refused because the buyer category was empty. A company that buys nothing has no buyer category.
@@ -1010,6 +1024,14 @@ A paid search on a US state agency read the page that names both radio managers 
 **Cause:** the employer check of searches opened from a Scout list cuts each line at a colon and looks for a company form at the end. "Features such as" ends in "as", which it took for the Norwegian "AS", so the whole page was held as `employer_conflict`. The first repair (PR 1565) was proven on a short test page without that line.
 **Fix:** a lower-case "as" is an English word in English-speaking markets, and after "such", "known" or "well" everywhere. "AS" in capitals, and a lower-case legal name in the Nordic markets, still hold the page.
 **Prevention:** `public-buyer-proof-page.test.mjs` carries the line through the whole buyer search. A repair for a live miss is replayed on the full saved page before any paid retry.
+
+## 26 Dec 2026: a directory person with ø, æ or ü in the surname stayed a first name only
+
+Measured on nine Danish buyer searches of 25 and 26 Dec: the free directory was asked in all nine and gave 25 people each time, as first name, title and a masked surname. Of the 73 who were not on the company's own website, 32 became a full name with a profile. In two of three runs opened by hand, the search results already held the one profile the mask fits, and the person still stayed "Casper" and "Soren". The directory prints its letters plain ("So***n", "Jo***n", first name "Soren"); the profile prints "Sørensen", "Jønsson", "Søren". The mask and, in two of three places, the first name were compared as printed.
+
+Mask and first name are now compared in their plain form (ø as o, æ as ae, ü as u) in the three places that join a directory person with a found full name. A surname that does not fit the shown letters is refused as before.
+
+Rule: a value that comes from a directory is compared in the directory's own spelling. When one comparison of a name is folded, grep every other comparison of the same field the same day.
 
 ## 26 Dec 2026: a save that failed for good was seen only by the customer
 

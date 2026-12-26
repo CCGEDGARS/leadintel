@@ -2388,7 +2388,9 @@
   }
   function matchesSurnameMask(name,mask){
     if(!mask)return true;
-    const surname=clean(name).toLowerCase().split(/\s+/).at(-1),[start,end]=mask.split(/\*+/);
+    // The directory prints the shown letters without their marks ("So***n" for Sørensen, "Mu***r" for Müller), so
+    // both sides are compared in that plain form. Unfolded, every such surname stayed a first name only.
+    const surname=foldName(name).split(/\s+/).at(-1),[start,end]=mask.split(/\*+/).map(foldName);
     return surname.length>start.length+end.length&&surname.startsWith(start)&&surname.endsWith(end);
   }
   // A company page can print names with contact details and no job titles. The directory supplied the role, first
@@ -2446,7 +2448,7 @@
         const item=line.trim().match(/^(?:[-*•]\s+)?(?:\[([^\]]+)\]\(([^)]+)\)|([\p{L} .’'-]+))\s*$/u);
         if(!item)continue;
         const name=clean(item[1]||item[3]),first=name.split(/\s+/)[0];
-        if(!hasFullBuyerName(name)||first.toLowerCase()!==clean(person.firstName||person.name).toLowerCase()||!matchesSurnameMask(name,mask))continue;
+        if(!hasFullBuyerName(name)||foldName(first)!==foldName(clean(person.firstName||person.name).split(/\s+/)[0])||!matchesSurnameMask(name,mask))continue;
         const profileUrl=normalizeLinkedInUrl(item[2]);
         matches.push({...person,name,publicName:name,publicNameUrl:url,...(profileUrl?{publicLinkedinUrl:profileUrl}:{})});
       }
@@ -3084,8 +3086,8 @@
   function maskedDirectoryMatch(a={},b={}){
     const [pending,full]=a.identityStatus==='pending'?[a,b]:b.identityStatus==='pending'?[b,a]:[];
     if(!pending||full.identityStatus==='pending')return false;
-    const mask=surnameMask(pending.surnameMask),first=clean(pending.firstName||pending.name).split(/\s+/)[0].toLowerCase(),name=clean(full.publicName||full.name);
-    return Boolean(mask&&first)&&hasFullBuyerName(name)&&name.toLowerCase().split(/\s+/)[0]===first&&matchesSurnameMask(name,mask);
+    const mask=surnameMask(pending.surnameMask),first=foldName(clean(pending.firstName||pending.name).split(/\s+/)[0]),name=clean(full.publicName||full.name);
+    return Boolean(mask&&first)&&hasFullBuyerName(name)&&foldName(name).split(/\s+/)[0]===first&&matchesSurnameMask(name,mask);
   }
   // A name read from a LinkedIn profile is sourced only while that profile is also the person's LinkedIn address.
   // One profile has several spellings (www, dk., a language ending such as /en). Merging two copies took the name source from one and
@@ -6405,7 +6407,8 @@
   function readableOfficialCompanyPage(row,domain){
     return row?.sourceRead===true&&EvidencePolicy.firstParty(row.url,domain)&&EvidencePolicy.usable(row)&&clean(row.markdown||row.content||row.text).length>=120;
   }
-  function buyerFitSources(candidate={}){return trustedEvidence(candidate).filter(e=>EvidencePolicy.firstParty(e.url,candidate.domain)).map(e=>({...e,text:EvidencePolicy.researchText(e.text||e.description,4000)})).filter(e=>e.text.length>=40).sort((a,b)=>b.text.length-a.text.length).slice(0,5);}
+  // The company's own pages; what public sources say counts only for a scanned website that could not be read (`publicEvidence`).
+  function buyerFitSources(candidate={}){return [...trustedEvidence(candidate).filter(e=>e.evidenceKind!=='public_search'&&EvidencePolicy.firstParty(e.url,candidate.domain)),...(candidate.publicEvidence===true?(candidate.evidence||[]).filter(e=>e.evidenceKind==='public_search'&&EvidencePolicy.usable(e)):[])].map(e=>({...e,text:EvidencePolicy.researchText(e.text||e.description,4000)})).filter(e=>e.text.length>=40).sort((a,b)=>b.text.length-a.text.length).slice(0,5);}
   function buyerFitQuoteOptions(source={}){
     const text=clean(source.text||source.description).slice(0,2500),quotes=[];
     // Stable choices avoid asking the model to reproduce punctuation verbatim.

@@ -352,3 +352,61 @@
   return {...createClient(),createClient,requestInput};
 });
 
+
+// Explicit owner diagnostic. Opening or reloading this view only reads receipts.
+(function(root){
+ if(!root.document||!new URLSearchParams(root.location?.search).has('freshScout'))return;
+ const dialog=document.createElement('dialog');
+ const add=(tag,label)=>{const el=document.createElement(tag);el.textContent=label;dialog.append(el);return el;};
+ add('h2','Fresh Scout benchmark');
+ add('p','Six companies · No saved pages, Firecrawl or paid contact data. Up to $2 total in Perplexity searches. CRM stays unchanged.');
+ const status=add('p','Waiting for the signed-in workspace…');
+ const run=add('button','Run remaining companies');
+ run.disabled=true;
+ add('button','Close').onclick=()=>dialog.close();
+ const counts=add('pre','');
+ const details=add('details','');
+ const summary=document.createElement('summary');summary.textContent='People, sources and usage receipts';details.append(summary);
+ const output=document.createElement('pre');details.append(output);
+ output.style.cssText='max-width:80vw;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text';
+ document.body.append(dialog);
+ dialog.showModal();
+ let reports=[],owner;
+ const current=()=>{const bridge=root.LeadIntelServerBridge;
+  return bridge?.session?.authenticated&&bridge.workspace?.id==='edgars-latvia'&&bridge.session.user?.id;};
+ async function load(domain){
+  if(!owner||owner!==current()||!dialog.open)throw Error();
+  const response=await root.fetch('https://leadintel-api.edgars-7e7.workers.dev/api/buyers/research?workspace_id=edgars-latvia&benchmark=fresh-scout',{
+   credentials:'include',cache:'no-store',...(domain?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'run_fresh_scout',domain,maxUsd:2})}:{})});
+  const data=await response.json();
+  if(!response.ok||!Array.isArray(data.reports)||owner!==current()||!dialog.open)throw Error();
+  reports=data.reports;
+  counts.textContent=reports.map(r=>{
+   if(!r.people)return r.domain+' · '+r.status;
+   const n=key=>r.people.filter(p=>p[key]?.length).length;
+   const verified=r.people.filter(p=>p.linkedin&&['automatic','manual'].includes(p.verification)).length;
+   return r.domain+' · '+r.status+' · '+(r.ms/1000).toFixed(2)+' s · '+r.people.length+' ranked · '+n('email')+' email · '+n('phone')+' phone · '+verified+'/'+n('linkedin')+' LinkedIn confirmed · '+r.attempts+' searches · $'+(r.listMicros/1000000).toFixed(3);
+  }).join('\n');
+  output.textContent=reports.map(r=>JSON.stringify(r)).join('\n\n');
+  run.disabled=!reports.some(r=>r.status==='ready');
+  status.textContent=reports.filter(r=>r.people).length+' of 6 reports saved. Times in milliseconds. Review partial results and profile verification before counting matches.';
+ }
+ function failed(){status.textContent='Benchmark interrupted or unavailable. Reopen to check saved results and the workspace search connection.';run.disabled=true;}
+ run.onclick=async()=>{
+  try{
+   for(const row of reports.filter(r=>r.status==='ready')){
+    status.textContent='Researching '+row.domain+'…';
+    run.disabled=true;
+    await load(row.domain);
+   }
+  }catch{failed();}
+ };
+ let tries=0;
+ const watch=setInterval(()=>{
+  if(!dialog.open||owner&&owner!==current()){clearInterval(watch);dialog.remove();return;}
+  if(owner)return;
+  owner=current();
+  if(owner)load().catch(failed);
+  else if(++tries===120){clearInterval(watch);status.textContent='Open the benchmark in the authorized owner workspace.';}
+ },250);
+})(globalThis);
