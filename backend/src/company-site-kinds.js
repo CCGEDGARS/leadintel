@@ -22,8 +22,9 @@ export const SITE_KINDS_PER_HOUR=160;
 // Fewer examples than this say nothing yet, and the order stays as it is.
 export const ENOUGH=20;
 // Apollo is asked for more only while fewer sites than this wait for a score, and fewer than this stand unread: a list
-// reads some sixty of them, so a larger stock would only push out what searches and people found.
-const WAITING=300,STOCK=1000;
+// reads some sixty of them, so a larger stock would only push out what searches and people found. Companies filed under
+// the kept ones' own trade words are mostly the right kind, so those are asked for up to the largest stock.
+const WAITING=300,STOCK=1000,LARGEST=3000;
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v);
 const parse=(v,f=null)=>{try{return JSON.parse(v)??f;}catch{return f;}};
 const clean=(v,max=200)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,max);
@@ -48,6 +49,31 @@ export function likeness(model,words){
   weights.push(Math.log((at[0]+1)/(model.kept+2))-Math.log((at[1]+1)/(model.refused+2)));
  }
  return weights.length?Math.round(1000*weights.sort((a,b)=>Math.abs(b)-Math.abs(a)).slice(0,STRONGEST).reduce((a,b)=>a+b,0)/STRONGEST)/1000:0;
+}
+// The trade words of the kept companies: words their front pages carry at least twice as often as the refused ones do,
+// and that at least two of them have in their own address ("stahlbau" in ten German ones, "smede" in six Danish ones).
+// A page word alone is not enough: "flexibilität" is as typical of the kept pages and names no trade. They come from
+// this workspace's own verdicts, so a law firm's are other words, and none is written here. The most used first; a
+// shorter word goes when a longer one that holds it names at least half as many companies ("stahl", "stahlbau").
+const plain=text=>String(text||'').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/ß/g,'ss').replace(/ø/g,'o').replace(/æ/g,'ae').replace(/[^a-z0-9]/g,'');
+const spelled=text=>plain(String(text||'').toLowerCase().replace(/[åÅ]/g,'aa').replace(/[øöØÖ]/g,'oe').replace(/[æäÆÄ]/g,'ae').replace(/[üÜ]/g,'ue'));
+export const TRADE_WORDS=4;
+export function tradeWords(model,keptDomains,max=TRADE_WORDS){
+ if(!(model?.kept>=ENOUGH&&model?.refused>=ENOUGH))return [];
+ const names=[...new Set(keptDomains||[])].map(domain=>plain(String(domain).split('.').slice(0,-1).join('.'))).filter(Boolean),found=[];
+ for(const [word,at] of Object.entries(model.words||{})){
+  if(at[0]<4||(at[0]+1)/(model.kept+2)<2*(at[1]+1)/(model.refused+2))continue;
+  const forms=[...new Set([plain(word),spelled(word)])].filter(form=>form.length>=5);if(!forms.length)continue;
+  const named=names.filter(name=>forms.some(form=>name.includes(form))).length;
+  if(named>=2)found.push({word,forms,named,pages:at[0]});
+ }
+ const holds=(long,short)=>long.word!==short.word&&long.forms.some(l=>short.forms.some(s=>l.length>s.length&&l.includes(s)));
+ const words=[];
+ for(const one of found.filter(short=>!found.some(long=>holds(long,short)&&2*long.named>=short.named)).sort((a,b)=>b.named-a.named||b.pages-a.pages||a.word.localeCompare(b.word))){
+  // "stål" and "staal" are one word in two spellings: the commoner one is asked for.
+  if(words.length<max&&!words.some(w=>w.forms.some(form=>one.forms.includes(form))))words.push(one);
+ }
+ return words.map(w=>w.word);
 }
 // The commonest words stay. A word seen once so far may come back, so it goes only when there is no room.
 function trimmed(words){
@@ -83,6 +109,14 @@ export async function sortedByKind(env,workspaceId,domains,criteria){
 export async function apolloSource(env,workspaceId,market){
  const got=(await saved(env,workspaceId,clean(market,90).toLowerCase()))?.apollo;
  return got?{status:got.full?'enough_waiting':got.status,triedAt:got.triedAt,added:got.added||0}:null;
+}
+
+// The trade words the next turn would ask Apollo for, for the owner's check of the source.
+const ofDefinition=who=>{const wanted=new Set(String(who||'').split('+').filter(Boolean));return r=>{const ids=String(r.profiles||'').split('+').filter(Boolean);return wanted.size?ids.some(id=>wanted.has(id)):!ids.length;};};
+export async function savedTradeWords(env,workspaceId,market){
+ const place=clean(market,90).toLowerCase(),row=await saved(env,workspaceId,place);if(!row)return [];
+ const kept=(await sql(env,`SELECT domain,json_extract(row_json,'$.profiles') profiles FROM company_market_map WHERE workspace_id=? AND market=? AND state='graded' AND json_extract(row_json,'$.below') IS NULL ORDER BY updated_at DESC,domain LIMIT 3000`,workspaceId,place).all()).results||[];
+ return tradeWords(row.model,kept.filter(ofDefinition(row.definition)).map(r=>r.domain));
 }
 
 // Every hour: first the judged sites of a workspace and country are learned from, then its unread contract winners
@@ -124,7 +158,7 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
   // Only a verdict on what the company is teaches: a missing proof or an unread page says nothing about its kind.
   const judged=(await sql(env,`SELECT domain,state,json_extract(row_json,'$.profiles') profiles FROM company_market_map WHERE workspace_id=? AND market=? AND ((state='graded' AND json_extract(row_json,'$.below') IS NULL)
    OR (state='refused' AND json_extract(row_json,'$.check') IN ('excluded','commercial_not_supported'))) ORDER BY updated_at DESC,domain LIMIT 3000`,workspaceId,market).all()).results||[];
-  const wanted=new Set(who.split('+').filter(Boolean)),mine=judged.filter(r=>{const ids=String(r.profiles||'').split('+').filter(Boolean);return wanted.size?ids.some(id=>wanted.has(id)):!ids.length;});
+  const mine=judged.filter(ofDefinition(who));
   // One of each in turn, so that a run that stops early has examples of both.
   const news=mine.filter(r=>!Object.hasOwn(row.learned,r.domain)),sides=[news.filter(r=>r.state==='graded'),news.filter(r=>r.state!=='graded')],lessons=[];
   for(let n=0;n<Math.max(sides[0].length,sides[1].length);n++)for(const side of sides)if(side[n])lessons.push(side[n]);
@@ -145,12 +179,14 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
    // Sites found by a search or brought by a person, and read by no list yet, are sorted with them.
    let unread=await unreadSites(env,workspaceId,criteria);
    const take=()=>{for(const d of unread)if(!Object.hasOwn(row.sites,d)&&scoutPublisher('https://'+d+'/'))row.sites[d]=before[d]||{};};take();
-   // Once a day the customer's own Apollo account names more companies of the chosen industries, without credits.
+   // Once a day the customer's own Apollo account names more companies, without credits: first those filed under the
+   // trade words of the kept companies, then those of the chosen industries.
    if(!row.apollo?.at||Date.parse(row.apollo.at)<=now-DAY){
-    const full=unread.length>=STOCK||Object.values(row.sites).filter(s=>!s.x&&!Number.isFinite(s.s)).length>=WAITING;
+    const words=tradeWords(row.model,mine.filter(r=>r.state==='graded').map(r=>r.domain)),stocked=unread.length>=STOCK;
+    const full=unread.length>=LARGEST||(stocked&&!words.length)||Object.values(row.sites).filter(s=>!s.x&&!Number.isFinite(s.s)).length>=WAITING;
     if(full)row.apollo={...row.apollo,full:true,triedAt:at};
     else{
-      const found=await apollo(env,workspaceId,criteria,{next:row.apollo?.next}).catch(error=>({status:'unreachable',sites:[],next:row.apollo?.next||{},problem:clean(error?.message||error)}));
+      const found=await apollo(env,workspaceId,criteria,{next:row.apollo?.next,words,wordsOnly:stocked}).catch(error=>({status:'unreachable',sites:[],next:row.apollo?.next||{},problem:clean(error?.message||error)}));
       const {added}=found.sites.length?await offerSites(env,workspaceId,market,found.sites,{ownSite:scoutPublisher,via:'apollo',now:at}):{added:0};
       // Asked again the next hour without an answer, and also after a refusal of the key or the settings: once the user has
       // put it right, the source works and its reason disappears from the screen.

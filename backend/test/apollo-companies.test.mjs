@@ -26,6 +26,8 @@ function apollo({tools=[{name:'apollo_mixed_companies_search',description:'CREDI
 test('the next pages take every industry in turn, go on where the last run stopped, and skip what has no more',()=>{
  assert.deepEqual(nextPages(['50','69'],{},3),[{code:'50',page:1},{code:'69',page:1},{code:'50',page:2}]);
  assert.deepEqual(nextPages(['50','69','84'],{50:4,69:0},2),[{code:'50',page:4},{code:'50',page:5}]);
+ assert.deepEqual(nextPages(['50'],{50:3},4,['Rederi','befragtning','rederi']),[{word:'rederi',page:1},{word:'befragtning',page:1},{word:'rederi',page:2},{word:'befragtning',page:2}],'a trade word goes before an industry and is asked once');
+ assert.deepEqual(nextPages(['50'],{'w:rederi':0,50:2},2,['rederi']),[{code:'50',page:2},{code:'50',page:3}]);
  assert.deepEqual(nextPages(['84'],{},2),[],'public administration has no code');assert.deepEqual(nextPages(['50'],{50:0},2),[]);
 });
 for(const stream of [false,true])test('the free lookup gives sites of the country and industries'+(stream?', also as an event stream':''),async t=>{
@@ -36,6 +38,14 @@ for(const stream of [false,true])test('the free lookup gives sites of the countr
  assert.deepEqual(a.lookups[0].organization_locations,['Denmark']);assert.ok(a.sent.every(s=>s.url===APOLLO_LOOKUP_URL&&s.headers['x-api-key']==='test-key'));
  assert.deepEqual([...new Set(a.sent.map(s=>s.name).filter(Boolean))],['apollo_organizations_lookup'],'nothing that costs credits is called');
  if(stream)assert.equal(a.sent.at(-1).headers['mcp-session-id'],'s1');
+});
+test('the trade words of the kept companies are asked for first, each by its own pages, then the industries',async t=>{
+ const f=await buyerJobsFixture(t);await connect(f);
+ const a=apollo({page:args=>args.q_organization_keyword_tags?.[0]==='rederi'&&args.page===1?{organizations:[{domain:'rederi-nord.example'}]}:{organizations:[]}});
+ const found=await apolloCompanySites(f.env,workspaceId,{markets:['Denmark'],target:{industries:['50']}},{fetch:a.fetch,words:['rederi'],count:3});
+ assert.deepEqual(found,{status:'checked',sites:['rederi-nord.example'],next:{'w:rederi':0,50:0}});
+ assert.deepEqual(a.lookups.map(l=>[l.q_organization_keyword_tags,l.organization_naics_codes,l.page]),[[['rederi'],undefined,1],[undefined,['483'],1],[['rederi'],undefined,2]]);
+ assert.ok(a.lookups.every(l=>l.organization_locations[0]==='Denmark'));
 });
 test('nothing is looked up once Apollo no longer names the lookup free or no longer has it',async t=>{
  const f=await buyerJobsFixture(t);await connect(f);
@@ -66,7 +76,7 @@ test('the owner can check the source read-only; nobody else can',async t=>{
  f.DB.raw.prepare("INSERT INTO company_market_map(workspace_id,market,domain,state,score,row_json) VALUES(?,'denmark','kendt.example','refused',NULL,'{}')").run(workspaceId);
  globalThis.fetch=apollo({page:args=>({organizations:args.page===1?[{domain:'tanker.example'},{domain:'kendt.example'}]:[]})}).fetch;
  const get=role=>app.fetch(new Request(f.env.APP_ORIGIN+'/api/company-lists?workspace_id='+workspaceId+'&apollo_companies=Denmark&industries=50,x',{headers:{Cookie:'leadintel_session='+f.users[role].token,Origin:f.env.APP_ORIGIN}}),f.env,{waitUntil(){}});
- assert.deepEqual(await (await get('owner')).json(),{apolloCompanies:{status:'checked',found:2,unseen:['tanker.example']}});
+ assert.deepEqual(await (await get('owner')).json(),{apolloCompanies:{status:'checked',words:[],found:2,unseen:['tanker.example']}});
  assert.equal((await get('sales')).status,403);
  assert.equal(f.DB.raw.prepare("SELECT COUNT(*) n FROM company_market_map").get().n,1,'nothing is saved');
 });
