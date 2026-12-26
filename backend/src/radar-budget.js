@@ -21,5 +21,6 @@ export async function reserveWriting(env,ctx,request){
   WHERE id=? AND workspace_id=? AND monitor_id=? AND started_at>=date('now')
   AND ${predicate}`;
  const result=await env.DB.prepare(sql).bind(micros,runId,workspaceId,monitorId,...args).run();
- return result.meta.changes===1;
+ // D1 counts the storage trigger's own write too (2 for one updated run), so "exactly 1" refused every reservation live.
+ return Number(result?.meta?.changes||0)>0;
 }

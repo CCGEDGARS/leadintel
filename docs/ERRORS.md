@@ -654,6 +654,14 @@ A machining supplier's front page quotes three customers, each signed "**Name** 
 
 Rule: a title that ends with another company's name and legal form, under a name with no phone or address of the person's own, is a customer's signature. The company's own name or domain in that place keeps the person.
 
+## 26 Dec 2026: the Radar writing budget read its own written reservation as refused
+
+- What happened: the Radar writing budget has 0 counted requests in all 10 runs on record (last run 21 November), so it was most likely refused every time; not confirmed on a live run. The same fault was seen live in the saved-staff-pages AI test (48 companies marked, $0.0999 held, no request made), which the staff-page thread repairs in its own change.
+- Cause: live D1 reports in `meta.changes` the rows written by a statement's triggers too, so one updated row on a table with a storage trigger reports 2. `radar-budget.js` accepted a reservation only when the count was exactly 1. The local test database (node:sqlite) reports 1, so no test could see it.
+- Fix: it accepts "at least one row". All other count tests in `backend/src` were read: the exact-1 tests that remain are on tables without a trigger (audit_events, the calendar sign-in tables, firecrawl_rate_gate, workspace_company_dossiers); the rest already test "more than 0".
+- Test: `backend/test/d1-change-count.mjs` counts the way D1 does; the new test in `radar-budget.test.mjs` fails on the old code and passes now.
+- Rule: never test `changes===1`; test "more than 0" or ask the statement to return the row. A storage trigger added to a table makes every exact-count test on it wrong that day.
+
 ## 26 Dec 2026: the English copy of a contact page replaced the Danish cards
 
 A site with a Danish contact page and an English copy of it gave every person the English title, and at one contractor the copy's phone numbers, which differ from the Danish page (the copy also carried a misprinted number). Cause: the same person read on a later page replaced the earlier card whole. On 157 saved Danish sites this changed 104 titles at 12 companies; 16 people had no buyer role under the translated title and have one under the original. Six people at one company were all titled "Ansvarlig" because the page prints that word and the area on the next line.
