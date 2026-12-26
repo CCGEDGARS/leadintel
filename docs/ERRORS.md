@@ -759,6 +759,12 @@ First full run for the demo on a site never tried before, a shipyard with about 
 
 Rule: the company's own page decides who holds which role; a directory may add, never overrule. A label or title word added in one list is looked up in every list of the same kind, in English as well.
 
+## 26 Dec 2026 · Keep archived team titles from displacing current directory managers
+
+The earlier staff-over-directory fix left a second conflict between two first-party pages. One project card linked its mailbox through a dated web archive. The current directory printed the same full name and mailbox with a different role. On the website shortlist, use the direct card when both name and address match, keep both roster entries, protect held/manual identities and rerank with the existing engine before saving.
+
+Offline regression in backend/test/current-directory-role.test.mjs. Coordinate with the other runner drafts. Rerun a complete timed workflow before claiming live speed. An early cutoff would lose some lower-ranked evidence. Prioritize a durable four-person result while remaining research continues.
+
 ## 26 Dec 2026: the storage card described a clean-up rule that no longer ran
 
 Found by the same review. The change earlier this day moved every finished Find buyers run's page texts after one idle day, but the sentence on the Settings storage card was a fixed text and still said "latest run per company in full ... 1 day, 7 days, 30 days ... restored for 30 days". Its test asserted the old words, so it stayed green.
