@@ -190,3 +190,54 @@ test('a readable front page always gives its company, a page inside the site lea
  const saved=await one('https://qvelmo.example/','n4');
  assert.deepEqual([saved.status,saved.rows?.[0].name],[200,'Qv. Hallen'],JSON.stringify(saved));
 });
+
+// Any website the user picks gets a result (Edgars, 26 Dec 2026).
+async function withSearch(t,front,results,extra){
+ const queries=[];
+ const f=await setup(t,async(u,init)=>{
+  if(u.hostname==='northmetal.example')return front(u);
+  if(u.hostname==='api.perplexity.ai'){queries.push(JSON.parse(init.body).query);return Response.json({results});}
+  return extra?.(u,init);
+ });
+ f.env.OAUTH_TOKEN_ENCRYPTION_KEY=Buffer.alloc(32,23).toString('base64');
+ const key=await importAesKey(f.env.OAUTH_TOKEN_ENCRYPTION_KEY);
+ for(const provider of ['firecrawl','perplexity'])f.DB.raw.prepare("INSERT INTO workspace_service_integrations(workspace_id,provider,key_hint,encrypted_api_key) VALUES(?,?,'test',?)").run(workspaceId,provider,await encryptSecret('offline-site',key));
+ return {...f,queries};
+}
+const known=[
+ {url:'https://www.northmetal.example/',title:'North Metal | Home',snippet:'North Metal is a maker of steel frames for bicycles, sold in twelve countries.'},
+ {url:'https://trade.example/north-metal',title:'North Metal',snippet:'North Metal (www.northmetal.example) employs 240 people and sells frames to bicycle brands.'},
+ {url:'https://namesake.example/',title:'North Metal Records',snippet:'North Metal is a record label for heavy music with its own festival in July.'},
+ {url:'https://other.example/x',title:'Shop',snippet:'The bignorthmetal.example shop sells posters and shirts to fans all over the world.'}];
+for(const status of [403,429])test('a website that refuses automatic reading ('+status+') gets its result from public sources, and no other reader is sent to it',async t=>{
+ const f=await withSearch(t,()=>new Response('no',{status}),known);
+ const response=await f.scan(),result=await response.json();
+ assert.equal(response.status,200,JSON.stringify(result));
+ const [row]=result.rows;
+ assert.equal(row.name,'North Metal');assert.equal(row.identityStatus,'verified');assert.equal(row.website,home);assert.ok(row.crmId);
+ assert.equal(row.siteReading,'refused');assert.match(row.description,/maker of steel frames/);
+ assert.deepEqual(row.publicEvidence.map(e=>e.url),['https://www.northmetal.example/','https://trade.example/north-metal'],'a namesake and a longer address are not this company');
+ assert.match(result.notice,/does not allow automatic reading/);
+ assert.equal(f.queries.length,1);
+ assert.ok(!f.calls.some(u=>u.endsWith('/scrape')),'a refusal is not worked around');
+});
+test('a refused website nobody writes about still ends with a clear message and saves no company',async t=>{
+ const f=await withSearch(t,()=>new Response('no',{status:403}),known.slice(2));
+ const response=await f.scan();assert.equal(response.status,422);
+ assert.match((await response.json()).error,/does not allow automatic reading/);
+ assert.equal(f.queries.length,1,'one paid search at most');
+ assert.equal(f.DB.raw.prepare("SELECT count(*) n FROM crm_companies WHERE normalized_domain='northmetal.example'").get().n,0);
+});
+test('a front page with next to no text is completed from public sources for its score',async t=>{
+ const f=await withSearch(t,()=>html('North Metal. Choose your country: Denmark, Sweden, Norway, Finland.'),known);
+ const result=await (await f.scan()).json();
+ assert.equal(result.rows[0].siteReading||'','');
+ assert.equal(result.rows[0].publicEvidence.length,2);
+});
+test('a rescue read of the website scan stops where the site refuses',async t=>{
+ const f=await withSearch(t,()=>new Response('no',{status:403}),known);
+ const response=await fetch(f.origin+'/api/integrations/services/firecrawl/scrape',{method:'POST',headers:{Cookie:'leadintel_session='+sessionToken,Origin:f.origin,'Content-Type':'application/json'},
+  body:JSON.stringify({workspace_id:workspaceId,url:home,publicFirst:true,websiteScan:true})});
+ assert.equal(response.ok,false);
+ assert.ok(!f.calls.some(u=>u.endsWith('/scrape')&&u.includes('firecrawl.dev')));
+});

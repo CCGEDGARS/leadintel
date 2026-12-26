@@ -1,4 +1,4 @@
-import './website-scanning.js?v=20261119-domain-identity-v1&management=1&search-strategy=20261127-v1&single-scan=1&ranked-scan=1&fresh-scans=20261128-v1&scan-brief=20261130-v1&website-project-fit=20261201-v1';
+import './website-scanning.js?v=20261119-domain-identity-v1&management=1&search-strategy=20261127-v1&single-scan=1&ranked-scan=1&fresh-scans=20261128-v1&scan-brief=20261130-v1&website-project-fit=20261201-v1&any-site=20261226-v1';
 import './website-scanning-handoff.js?v=20261111-contacts-v1';
 import './website-contact-ui.js?v=20261125-v3-identity&paid-feedback=1&public-coverage=1&research-reading=20261126-v1&management=1&management-coverage=20261127-v1&search-strategy=20261127-v1&single-scan=1&phone-sequence=1';
 (function(root){
@@ -47,7 +47,7 @@ function mount(){const step=$('step-2');if(!step)return;if(!$('website-scanning-
  $('website-scanning-close').onclick=async()=>{if(root.LeadIntelDiscoveryUI?.confirmWebsiteBuyerClose&&!await root.LeadIntelDiscoveryUI.confirmWebsiteBuyerClose())return;if(mode==='monitor'&&!$('monitoring-settings')?.hidden){$('close-monitoring-settings')?.click();if(!$('monitoring-settings')?.hidden)return;}close();};
  card.addEventListener('click',event=>{const toggle=event.target.closest('[data-scan-mode]');if(toggle){closeContacts();mode=toggle.dataset.scanMode;render();if(mode==='monitor'){if($('monitoring-settings')?.hidden)$('toggle-monitoring-settings')?.click();root.dispatchEvent(new root.CustomEvent('leadintel:monitoring-opened'));}return;}const action=event.target.closest('[data-scan-action]');if(action)void act(action.dataset.scanAction,action.dataset.rowId,action);});
  card.addEventListener('input',event=>{if(event.target.id==='website-scanning-url'){urlDraft=event.target.value;}if(event.target.id==='website-scanning-name')nameDraft=event.target.value;});
- card.addEventListener('change',event=>{const node=event.target;if(node.id==='website-scanning-history'){if(busy)return;void openSavedScan(node.value);return;}if(node.id==='website-scanning-fit'&&snapshot){snapshot.fitOnly=node.value==='matching';persist();render();return;}const id=node.dataset.scanSelected||node.dataset.scanWebsite||node.dataset.scanName;if(!id||!snapshot||busy)return;const row=snapshot.rows.find(r=>r.id===id);if(!row)return;if(node.dataset.scanSelected){closeContacts();row.selected=node.checked;}else{if(node.dataset.scanWebsite)row.website=S.safeUrl(node.value);if(node.dataset.scanName)row.name=node.value.trim().slice(0,180);row.identityStatus='unchecked';row.identityUrl='';row.identityEvidence='Company identity edited. Check the website again before importing.';row.crmId='';row.assessment=null;row.officialText='';row.brief=null;row.deepPages=[];row.fitLinks=[];row.register=null;row.description='';row.descriptionQuote='';row.descriptionSourceUrl='';row.contactsJobId='';row.rankedBuyers=false;closeContacts();}persist();render();});
+ card.addEventListener('change',event=>{const node=event.target;if(node.id==='website-scanning-history'){if(busy)return;void openSavedScan(node.value);return;}if(node.id==='website-scanning-fit'&&snapshot){snapshot.fitOnly=node.value==='matching';persist();render();return;}const id=node.dataset.scanSelected||node.dataset.scanWebsite||node.dataset.scanName;if(!id||!snapshot||busy)return;const row=snapshot.rows.find(r=>r.id===id);if(!row)return;if(node.dataset.scanSelected){closeContacts();row.selected=node.checked;}else{if(node.dataset.scanWebsite)row.website=S.safeUrl(node.value);if(node.dataset.scanName)row.name=node.value.trim().slice(0,180);row.identityStatus='unchecked';row.identityUrl='';row.identityEvidence='Company identity edited. Check the website again before importing.';row.crmId='';row.assessment=null;row.officialText='';row.siteReading='';row.publicEvidence=[];row.brief=null;row.deepPages=[];row.fitLinks=[];row.register=null;row.description='';row.descriptionQuote='';row.descriptionSourceUrl='';row.contactsJobId='';row.rankedBuyers=false;closeContacts();}persist();render();});
  }
  const card=$('website-scanning-card'),ref=step.querySelector('[data-reference-intelligence-card]'),home=$('campaign-planning-host');if(ref&&ref.nextElementSibling!==card)ref.after(card);else if(!ref&&home&&card.nextElementSibling!==home)home.before(card);
  const monitoring=$('monitoring-panel');if(monitoring&&monitoring.parentElement!==$('website-scanning-monitor'))$('website-scanning-monitor').append(monitoring);
@@ -80,6 +80,10 @@ function registerHtml(row){
  const why={not_found:'no entry found under this exact name. The legal name may be spelled differently.',ambiguous:'several CVR entries match this name; none was chosen.',unavailable:'the register could not be reached. Check company fit retries it.',unsupported:'no register adapter for this market.',failed:'lookup failed'+(r.reason?' · '+r.reason:'')+'. Check company fit retries it.'}[r.status]||'';
  return '<p class="website-scan-register" data-register-status="'+esc(r.status)+'"><strong>CVR register'+(['unavailable','failed'].includes(r.status)?' check failed':'')+'</strong> · '+esc(why)+'</p>';
 }
+function siteNote(row){
+ const why={refused:'This website does not allow automatic reading. The result rests on other public sources.',unreadable:'This website could not be read. The result rests on other public sources.'}[row.siteReading];
+ return why?'<p class="website-scan-register" data-site-reading="'+esc(row.siteReading)+'">'+why+'</p>':'';
+}
 function fitHtml(row,key,profile){
  const saved=row.assessment,candidate=S.fitCandidate(row);
  const matches=key&&candidate&&saved?.key===key&&saved.evidenceKey===S.fitEvidenceKey(row,root.LeadIntelDiscovery);
@@ -92,7 +96,7 @@ function fitHtml(row,key,profile){
    // A failed deeper attempt is named here too (Codex P2, 15 Dec 2026): without a score the row
    // would otherwise show only the old insufficient-evidence message and hide the failed retry.
    const failure=matches&&saved.deepIssue?' Deeper research failed · '+saved.deepIssue+' Check company fit retries the deeper read.':'';
-   return {score:'<span class="website-scan-awaiting-score">Awaiting score</span><p class="website-scan-fit-why">'+esc(reason+deepened+failure)+'</p>'+registerHtml(row),details:''};
+   return {score:'<span class="website-scan-awaiting-score">Awaiting score</span><p class="website-scan-fit-why">'+esc(reason+deepened+failure)+'</p>'+siteNote(row)+registerHtml(row),details:''};
  }
  const source=fit.evidence?.[0];
  const criteria=[profile.campaignRequirements?'Project brief':'','Checked against '+Object.keys(profile.fitAnswers||{}).length+' saved Profile answers'].filter(Boolean).join(' · ');
@@ -110,12 +114,12 @@ function fitHtml(row,key,profile){
  const why=(String(fit.reason||'').match(/(?:(?<!\d)"[^"]*"|[^.!?]|[.!?](?!\s|$))*(?:[.!?]+|$)\s*/g)||[]).filter(Boolean).slice(0,2).join('').trim();
  const deepened=row.deepPages?.length?'<small>Deeper check · read '+row.deepPages.length+' more official page'+(row.deepPages.length===1?'':'s')+' before scoring.</small>':'';
  const deepIssue=saved.deepIssue?'<small class="website-scan-deep-issue">Deeper research failed · '+esc(saved.deepIssue)+' Not every official page could be read; Check company fit retries the unread pages.</small>':'';
- const details='<p class="website-scan-fit-why">'+esc(why)+'</p>'+registerHtml(row)+deepIssue+'<details class="website-scan-fit-details"><summary>Why this score</summary><p>'+esc(fit.reason)+'</p><small>'+esc(criteria)+'</small>'+deepened+
+ const details='<p class="website-scan-fit-why">'+esc(why)+'</p>'+siteNote(row)+registerHtml(row)+deepIssue+'<details class="website-scan-fit-details"><summary>Why this score</summary><p>'+esc(fit.reason)+'</p><small>'+esc(criteria)+'</small>'+deepened+
    [...facts.values()].map(group=>'<div class="website-scan-fact" data-fact="'+esc(group.label)+'"><p><strong>'+esc(group.label)+'</strong> · '+(group.evidence?'<q>'+esc(group.evidence.quote)+'</q>'+(S.safeUrl(group.evidence.url)?' <a href="'+esc(S.safeUrl(group.evidence.url))+'" target="_blank" rel="noopener noreferrer">Source ↗</a>':''):'not published on the checked pages')+'</p><ul>'+group.checks.map(check=>'<li data-fact-status="'+esc(check.status)+'">'+esc(check.detail.replace(/^[^·]+·\s*/,''))+'</li>').join('')+'</ul></div>').join('')+
    (question?'<p><strong>Worth checking</strong> '+esc(question)+'</p>':'')+
-   (S.safeUrl(source?.url)?'<details><summary>Fit evidence</summary><blockquote>'+esc(source.quote)+'</blockquote><a href="'+esc(S.safeUrl(source.url))+'" target="_blank" rel="noopener noreferrer">Company source ↗</a></details>':'')+'</details>';
+   (S.safeUrl(source?.url)?'<details><summary>Fit evidence</summary><blockquote>'+esc(source.quote)+'</blockquote><a href="'+esc(S.safeUrl(source.url))+'" target="_blank" rel="noopener noreferrer">'+(S.domain(source.url)===S.domain(row.website)?'Company source':'Public source')+' ↗</a></details>':'')+'</details>';
  // The Source evidence column shows the quote the score rests on, not only the listing tagline (16 Dec 2026).
- const basis=S.safeUrl(source?.url)&&source.quote?'<div class="website-scan-fit-basis"><small>Score based on</small><blockquote><research-reading>'+esc(source.quote)+'</research-reading></blockquote><a href="'+esc(S.safeUrl(source.url))+'" target="_blank" rel="noopener noreferrer">Company source ↗</a></div>':'';
+ const basis=S.safeUrl(source?.url)&&source.quote?'<div class="website-scan-fit-basis"><small>Score based on</small><blockquote><research-reading>'+esc(source.quote)+'</research-reading></blockquote><a href="'+esc(S.safeUrl(source.url))+'" target="_blank" rel="noopener noreferrer">'+(S.domain(source.url)===S.domain(row.website)?'Company source':'Public source')+' ↗</a></div>':'';
  return {score:root.LeadIntelDiscoveryUI.companyFitScoreHtml(fit.fit,'Current score')+details,details:'',basis};
 }
 // Mandatory register step (owner, 16 Dec 2026): every verified Danish company in a scan is looked up in the CVR
@@ -147,7 +151,7 @@ async function registerRows(rows,{signal,isCurrent}){
 // does not say what the company does.
 // The same workshop scored 74, 60, 35 and 34 in four live scans: a rival on one offer was refused although
 // it could use the other. With each offer weighed on its own, ten trials gave 64 to 68, always a buyer.
-const SCAN_SCORE_RULE='\nThe user picked these websites and needs a score for each. When the supplied pages say what the company does, evidenceStatus is sufficient and fit is a number from 0 to 100, also when nothing in them suggests a use for the offers: classify such a company as unrelated, give it a low fit, set buyerRole to "Not a buyer", quote the text that shows its business and say in the reason what it does and why that is no match. A company whose stated operations could use an offer is still scored on the normal scale above. Assess every confirmed offer on its own before you score, and score the strongest one. A company that does the same work as one offer competes on that offer only: when its own stated operations could use another confirmed offer, classify it as buyer, select that offer and score that use on the normal scale. Classify it as competitor only when no confirmed offer has a use there. Use insufficient only when the pages do not say what the company does.';
+const SCAN_SCORE_RULE='\nThe user picked these websites and needs a score for each. When the supplied pages say what the company does, evidenceStatus is sufficient and fit is a number from 0 to 100, also when nothing in them suggests a use for the offers: classify such a company as unrelated, give it a low fit, set buyerRole to "Not a buyer", quote the text that shows its business and say in the reason what it does and why that is no match. A company whose stated operations could use an offer is still scored on the normal scale above. Assess every confirmed offer on its own before you score, and score the strongest one. A company that does the same work as one offer competes on that offer only: when its own stated operations could use another confirmed offer, classify it as buyer, select that offer and score that use on the normal scale. Classify it as competitor only when no confirmed offer has a use there. Use insufficient only when the pages do not say what the company does. A source from another website describes this company when its own site cannot be read: use it as you would use the company page. Write the reason for a salesperson in plain words: the first sentence says what the company does, the second why it does or does not need the offer. Never write about offer components, checks or supplied pages.';
 async function assessRows(rows,{signal,isCurrent,manual=false}){
  const profile=scanProfile(),engine=root.LeadIntelDiscovery;
  if(!profile||!rows.length)return;
@@ -211,6 +215,8 @@ async function assessRows(rows,{signal,isCurrent,manual=false}){
  const thin=snapshot.rows.filter(row=>{
    const candidate=S.fitCandidate(row),saved=row.assessment;
    if(!requested.has(row.id)||!candidate||!saved)return false;
+   // A site that refused us, or that nobody could open, is not asked for more pages.
+   if(row.siteReading)return false;
    // A row carrying a deeper failure stays retriable even when some deep pages were read:
    // deepen skips the pages it already has and fetches only the unread links (Codex P2, 15 Dec 2026).
    if(saved.key===key&&saved.deepIssue||marked.has(row.id)||rehydrate.has(row.id))return true;
@@ -430,7 +436,7 @@ async function act(action,id,node){
   }
  }
  else if(action==='verify'||action==='assess'){
-   const selected=S.selectedRows(snapshot?.rows||[]),toRead=action==='verify'?selected:selected.filter(r=>r.identityStatus!=='verified'||!S.fitCandidate(r)?.evidence.length);
+   const selected=S.selectedRows(snapshot?.rows||[]),toRead=action==='verify'?selected.filter(r=>!r.siteReading):selected.filter(r=>r.identityStatus!=='verified'||!S.fitCandidate(r)?.evidence.length);
    if(toRead.length)await runner.verify(toRead,{signal:operation.signal,isCurrent:current,onProgress:progress,timeout:25000});
    if(!current()||operation.signal.aborted)return;
    await registerRows(snapshot.rows.filter(r=>r.selected),{signal:operation.signal,isCurrent:current});

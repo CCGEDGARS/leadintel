@@ -9,6 +9,7 @@ import {findCrmCompanyByDomain,upsertCrmCompany} from './crm.js';
 import {contactError,contactSql} from './website-contact-store.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
 import {buildCompanyBrief} from './website-company-brief.js';
+import {searchCompanyPublicly} from './website-public-evidence.js';
 
 function looksLikeDirectory(page){
  return /\b(?:directory|rankings?|member list|companies listed|top \d+ companies)\b/i.test(page.title+' '+page.text.slice(0,1200));
@@ -178,6 +179,13 @@ function siteRow(name,page){
  const line=page.text.split('\n').map(readableLine).find(s=>s.length>=40&&s.length<=700&&/[.!?]$/.test(s)&&!s.includes(']('))||'',quote=page.text.includes(name)?name:line;
  return {id:'scan-0-'+S.domain(page.url).replace(/[^a-z0-9]+/g,'-').slice(0,70),name,website:page.url,sourceUrl:page.url,quote:line||quote,description:line.slice(0,400),descriptionQuote:line,descriptionSourceUrl:page.url,person:'',fit:'unknown',fitReason:'',identityStatus:'unchecked',identityEvidence:'',selected:true};
 }
+const THIN_PAGE=600;
+const REFUSED_BY_SITE=[401,403,429,451];
+// A sentence that says what the company is, before any sentence that only names it.
+function aboutSentence(evidence,name){
+ const brand=name.toLowerCase(),said=evidence.flatMap(e=>(e.text.match(/[^.!?\n]{30,350}[.!?]/g)||[]).map(text=>({url:e.url,text:text.replace(/\s+/g,' ').trim()}))).filter(s=>s.text.toLowerCase().includes(brand)&&!/[\[\]|]|\bcookie/i.test(s.text));
+ return said.find(s=>/\s(?:is|are|er|ist|är|makes?|designs?|produces?|manufactures?|operates?|provides?|sells?|offers?)\s/i.test(s.text))||said[0]||{url:evidence[0].url,text:''};
+}
 const FRONT_PAGE=/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/?|(?:index|default|forside|home|start|startseite)(?:\.\w+)?\/?)?$/i;
 // A page inside a company's own site (its contact, about or product page) belongs to the company, which its front page names.
 const INNER_PAGE=/(?:^|[\/_.-])(?:kontakt|contact|about|om-os|om|om-oss|ueber-uns|uber-uns|unternehmen|company|firma|profil|profile|team|medarbejdere|staff|people|ydelser|services?|leistungen|products?|produkter|produkte|references?|referencer|referenzen|cases|projekter|projects|news|nyheder|career|karriere|job|impressum)(?:$|[\/_.-])/i;
@@ -200,6 +208,24 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh,moves=0}){
   if(label(to)!==label(domain))throw contactError('This address sends visitors to '+to+'. Scan that address instead.',422,'CONTACT_SITE_MOVED');
   return identifyWebsite(request,env,scope,{url:next,domain:to,fresh,moves:1});
  };
+ // Any website the user picks gets a result (owner, 26 Dec 2026). A site that refuses automatic reading, or that no reader
+ // can open, is described by what public sources say about its address. Without one such source the scan says that it
+ // could not read the site: an address nobody writes about is usually mistyped.
+ let searched;
+ const publicEvidence=()=>searched||=metered?searchCompanyPublicly(env,workspaceId,domain,{signal}):Promise.resolve([]);
+ const unreadSite=async reason=>{
+  const evidence=await publicEvidence();await guard();
+  if(!evidence.length)return null;
+  const site=new URL('/',url).href,own=evidence.find(e=>S.domain(e.url)===domain&&FRONT_PAGE.test(new URL(e.url).pathname));
+  const name=known?.company_name||own&&homepageName({url:site,title:own.title,text:own.title+'\n'+own.text})||S.readableHost(domain);
+  const company=known||(await upsertCrmCompany(env.DB,scope,{company_name:name,website:site,domain,source:'website_scan'})).company;
+  if(['suppressed','archived'].includes(company.lifecycle_status))throw contactError('Review the company’s CRM status before starting contact research.');
+  const about=aboutSentence(evidence,name),ai=await productionProvider(env,workspaceId).catch(()=>null);
+  await guard();
+  const row={...siteRow(company.company_name,{url:site,text:about.text}),quote:about.text||evidence[0].text.slice(0,300),sourceUrl:about.url,description:about.text.slice(0,400),descriptionQuote:about.text,descriptionSourceUrl:about.url,
+   crmId:company.id,identityUrl:site,identityStatus:'verified',identityEvidence:'The website address you entered.',siteReading:reason,publicEvidence:evidence};
+  return {url,rows:[row],fastResearch:true,fitAllowed:Boolean(ai),notice:reason==='refused'?'This website does not allow automatic reading. The result rests on what other public sources say about the company.':'This website could not be read. The result rests on what other public sources say about the company.'};
+ };
  // Scout reads first. A refused URL or capture (sign-in, token, another
  // domain, restricted text) stays refused. Any other Scout failure (timeout,
  // provider or reader error) falls back to the ordinary scanner for the same URL.
@@ -210,6 +236,10 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh,moves=0}){
    try{raw=await scout.read(url,{signal,cached,purpose:'website_scan'});}
    catch(error){
     if(error.code==='SCOUT_SOURCE_REFUSED'){const moved=await movedSite();if(moved)return moved;}
+    // The site itself said no to automatic reading. It is not asked again in any other way; what others publish about
+    // the company answers instead.
+    if(error.code==='SCOUT_SOURCE_REFUSED'&&REFUSED_BY_SITE.includes(error.status)){const known=await unreadSite('refused');if(known)return known;
+     throw contactError('This website does not allow automatic reading, and no public source describes the company at this address.',422,'CONTACT_SITE_REFUSED');}
     if(error.code==='SCOUT_SOURCE_REFUSED')throw contactError('Use a readable public company page on the same website.',422,error.code);
     if(error.status===499||signal.aborted||error.code?.startsWith('CONTACT_'))throw error;
     scout=null;scoutFallback='failed';
@@ -219,12 +249,14 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh,moves=0}){
  }
  catch(error){
   if(error.code?.startsWith('CONTACT_')||error.status===499)throw error;
-  throw contactError(metered?'The website could not be read. Check the URL or try its official homepage.':'Direct reading failed. Metered web extraction is disabled in Search strategy.',error.status||502);}
+  const known=await unreadSite(REFUSED_BY_SITE.includes(error.status)?'refused':'unreadable');if(known)return known;
+  throw contactError(metered?'No website could be read at this address, and no public source describes it. Check the address.':'Direct reading failed. Metered web extraction is disabled in Search strategy.',error.status||502);}
  await guard();
  const data=raw.data,actual=S.safeUrl(data.url||data.metadata?.sourceURL||url);
  if(actual&&S.domain(actual)!==domain){const moved=await movedSite();if(moved)return moved;}
  if(!actual||S.domain(actual)!==domain)throw contactError('The site redirected to another domain. Review its official URL before scanning.');
  const page={url:actual,title:String(data.title||data.metadata?.title||''),text:String(data.markdown||''),links:data.links||[]};
+ if(page.text.trim().length<40){const known=await unreadSite('unreadable');if(known)return known;}
  if(page.text.trim().length<40)throw contactError('The page returned too little readable content to identify a company.',422);
  // The address asked for decides too: a front page may send its readers on to "/dk/velkommen".
  const path=new URL(actual).pathname,front=FRONT_PAGE.test(path)||FRONT_PAGE.test(new URL(url).pathname);
@@ -283,6 +315,8 @@ async function identifyWebsite(request,env,scope,{url,domain,fresh,moves=0}){
  // The short description under the company name is the checked summary line with its own source, not the first page line.
  const what=row.brief?.fields?.whatTheyDo;
  if(what?.text&&S.safeUrl(what.url))Object.assign(row,{description:what.text.slice(0,400),descriptionQuote:what.quote||what.text,descriptionSourceUrl:what.url});
+ // A front page of one or two lines (a country chooser, a page built by script) carries too little to score the company.
+ if(page.text.trim().length<THIN_PAGE){const evidence=await publicEvidence();if(evidence.length)row.publicEvidence=evidence;}
  if(scout&&row.brief)row.brief.receipts.unshift(
   {provider:'scout',operation:'publisher_check',status:'succeeded',results:1},
   {provider:raw.scout.reader,operation:'extract',status:raw.scout.reader==='saved'?'reused':'succeeded',results:1}

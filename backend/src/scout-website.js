@@ -1,7 +1,7 @@
 // A supplied URL needs publisher evidence, not a second paid search for its name.
 import {scoutScope} from './scout-discovery.js';
 import {scoutPublisher,scoutIndexSource,scoutPublicCapture,scoutFallbackOutcome,scoutGapLink} from './scout-primary.js';
-import {fetchDirectPublicPage,readPublicBuyerPage} from './service-integrations.js';
+import {fetchDirectPublicPage,readCompanyPage,readPublicBuyerPage} from './service-integrations.js';
 import {fastCompanyPage} from './fast-research-evidence.js';
 import {contactError} from './website-contact-store.js';
 
@@ -21,8 +21,9 @@ export function websiteScout(env,{workspaceId,guard,fresh},url,metered){
   if(!fresh&&requested!==url&&env.SCOUT_DISCOVERY_V2==='on')
    cached=await fastCompanyPage(env,workspaceId,requested,host(requested));
   const raw=cached&&scoutPublicCapture(cached.data,requested)?cached:
-   metered&&!directOnly?await readPublicBuyerPage(env,workspaceId,requested,{signal,purpose,respectPublisherRefusal:true,
-    totalTimeoutMs:purpose==='website_scan'?25000:12000}):
+   metered&&!directOnly?await (purpose==='website_scan'?readCompanyPage:readPublicBuyerPage)(env,workspaceId,requested,{signal,purpose,respectPublisherRefusal:true,
+    // A front page of one or two lines is usually built by script: it is opened once more by a reader that runs scripts.
+    ...(purpose==='website_scan'?{totalTimeoutMs:25000,enough:page=>String(page?.markdown||'').trim().length>=600}:{totalTimeoutMs:12000})}):
     await fetchDirectPublicPage(requested,{signal:AbortSignal.any([signal,AbortSignal.timeout(10000)]),allowRedirect:allowed});
   signal.throwIfAborted();
   await guard();

@@ -864,6 +864,14 @@ Rule: a title is never a line that ends with a colon or opens as a contact line.
 - Fix: the scan asks to weigh every confirmed offer on its own and to call a company a competitor only when no offer has a use there. Ten trials on the live AI gave 64 to 68, always a buyer. The reason names the offer.
 - Prevention: a score is checked on repeated scans of one site, not on one.
 
+## 26 Dec 2026: a website that refuses automatic reading ended the website scan without any result
+
+Of 46 varied front pages, 7 answered 403 or 429 to our reader (large consumer brands). The scan then said that the website could not be read: no company, no score, no Find buyers. Three more opened with one or two lines of text (a country chooser, a page built by script), too little for a score. And the page's own rescue read, asked for a scanned website, handed a site that had just refused us to a second reader.
+
+The owner's rule of 26 December: any website the user picks gets a score with its reason, 0 or low when there is no fit, and Find buyers. A site that refuses is now left alone. One public search (Perplexity, else Firecrawl's search) brings what others write about the company at exactly that address; a result counts when it stands on the website itself or prints its address. The row says that the site does not allow automatic reading and links the public source of its score. A thin front page is opened once by the reader that runs scripts and completed from public sources. An address no one can read and no one writes about gets a clear message and no company record. Public evidence counts only for such a scanned website, never for companies of a list.
+
+Rule: a step that any customer can start with any input has a stated result for each way its source can fail (refused, unreadable, nearly empty, not there), and a refusal is answered with other sources, never with another reader.
+
 ## 26 Dec 2026: a company that is clearly no match got no score in the website scan
 - Seen: a bakery scanned live stayed on "Awaiting score" after three checks. Every step 2 scan of a plain non-fit could end this way.
 - Root cause: the first answer called clear pages "insufficient"; the second said fit 0, unrelated, with quotes, and was refused because the buyer category was empty. A company that buys nothing has no buyer category.
