@@ -77,7 +77,7 @@ function registerHtml(row){
    const parts=['CVR '+r.id,r.name,r.active?'active':'not active'+(r.statusLabel?' ('+r.statusLabel.toLowerCase()+')':''),staff,r.industry?'industry '+r.industry.code+(r.industry.label?' '+r.industry.label:''):'',r.founded?'registered '+r.founded:''].filter(Boolean);
    return '<p class="website-scan-register" data-register-status="found"><strong>CVR register</strong> · '+esc(parts.join(' · '))+a+'</p>';
  }
- const why={not_found:'no company with this name is registered in CVR.',ambiguous:'several CVR entries match this name; none was chosen.',unavailable:'the register could not be reached. Check company fit retries it.',unsupported:'no register adapter for this market.',failed:'lookup failed'+(r.reason?' · '+r.reason:'')+'. Check company fit retries it.'}[r.status]||'';
+ const why={not_found:'no entry found under this exact name. The legal name may be spelled differently.',ambiguous:'several CVR entries match this name; none was chosen.',unavailable:'the register could not be reached. Check company fit retries it.',unsupported:'no register adapter for this market.',failed:'lookup failed'+(r.reason?' · '+r.reason:'')+'. Check company fit retries it.'}[r.status]||'';
  return '<p class="website-scan-register" data-register-status="'+esc(r.status)+'"><strong>CVR register'+(['unavailable','failed'].includes(r.status)?' check failed':'')+'</strong> · '+esc(why)+'</p>';
 }
 function fitHtml(row,key,profile){
@@ -130,7 +130,7 @@ async function registerRows(rows,{signal,isCurrent}){
    const id=row.id,website=row.website;
    let register;
    try{
-     const pages=[{url:row.identityUrl,text:String(row.officialText||'').slice(0,3000)}].filter(p=>p.url&&p.text);
+     const pages=[{url:row.identityUrl,text:S.leadingText(row.officialText,3000)}].filter(p=>p.url&&p.text);
      const result=await request('/api/websites/contacts',{action:'register-facts',market,company:row.name,website,pages,requireIdentity:S.registerIdentityRequired(row)},{signal});
      register=S.normalizeRegister({...(result.facts||{}),website,checkedAt:result.facts?.source?.checkedAt||new Date().toISOString()})||S.normalizeRegister({status:'failed',website,reason:'The register returned no answer.'});
    }catch(error){

@@ -5718,9 +5718,12 @@ function openWebsiteBuyers(rows,host,isCurrent,{restoreOnly=false,clickedAt,scan
   }
   for(const row of rows){
     const domain=canonicalDomain(row.website),existing=discovery.selectedProspects.find(item=>canonicalDomain(item.domain)===domain);
-    if(existing){existing.crmId=row.crmId;if(row.name)existing.company=row.name;continue;}
+    // Local titles, the national register and the local search words all follow the company's country (26 Dec 2026: every
+    // scan used to start its buyer search without one, so the Danish register was never asked).
+    const market=LeadIntelDiscovery.websiteMarket(row.website,row.register);
+    if(existing){existing.crmId=row.crmId;if(row.name)existing.company=row.name;if(!restoreOnly&&!existing.market)existing.market=market;continue;}
     const saved=(discovery.candidates||[]).find(item=>canonicalDomain(item.domain)===domain&&(!item.crmId||item.crmId===row.crmId));
-    const candidate={...saved,company:row.name,domain,website:row.website,crmId:row.crmId,people:saved?.people||[],peopleStatus:saved?.peopleStatus||'idle',buyerSearchMode:saved?.qualified?'user_selected_qualified':'user_selected_target',qualified:saved?.qualified===true,evidence:saved?.evidence||[{url:row.sourceUrl,excerpt:row.quote,sourceRead:true}]};
+    const candidate={...saved,company:row.name,domain,website:row.website,crmId:row.crmId,market:saved?.market||market,people:saved?.people||[],peopleStatus:saved?.peopleStatus||'idle',buyerSearchMode:saved?.qualified?'user_selected_qualified':'user_selected_target',qualified:saved?.qualified===true,evidence:saved?.evidence||[{url:row.sourceUrl,excerpt:row.quote,sourceRead:true}]};
     candidate.buyerRoles ||= LeadIntelDiscovery.buyerRolesForTarget(mainState(),candidate);
     discovery.selectedProspects.push(candidate);
   }

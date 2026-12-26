@@ -733,6 +733,20 @@ Step 2 took a company's name only from a part of the page title that spells the 
 
 Rule: a step that every customer starts with is measured on some hundred real inputs, by its result (a named company) and not by "the page was readable". Forty-two readable homepages had been counted as passed the same day.
 
+## 26 Dec 2026: Find buyers on a scanned website never knew the company's country
+
+- **What happened:** a small Danish workshop whose site names nobody gave 0 buyers, although the Danish register names its director.
+- **Cause:** `openWebsiteBuyers` created the company without a market. Every buyer search started from Step 2 since 22 December (22 of 22 in the live table) therefore skipped the national register ("unsupported"), used no Danish or German titles and put Swedish ones into the search. Our own test runs passed the market by hand and never showed it.
+- **Fix:** `websiteMarket`: the country domain, or the register entry found for a generic domain. The seller's target market is never assumed.
+- **Rule:** a proof run starts from the button the customer presses, with the input the page builds, never with a body written by hand.
+
+## 26 Dec 2026: a registered company was shown as "not registered in CVR"
+
+- **What happened:** the website scan of a small Danish workshop said "no company with this name is registered in CVR", although the workshop prints its CVR number on every page.
+- **Cause:** the scan sends the register lookup only the first 3,000 characters of the front page. Danish companies print the number in the footer: of 88 saved front pages with a number, 37 had it in that part. The lookup then searched by name, and "T.C." in the legal name did not equal "TC" on the site.
+- **Fix:** `leadingText` keeps the lines that print a CVR number wherever they stand (87 of 88), dots between initials no longer make two names, and a search without a match says that no entry was found under this exact name.
+- **Rule:** a search that finds nothing says what was searched, never that the thing does not exist.
+
 ## 26 Dec 2026: a click on "Find buyers" right after a scan hit nothing
 
 Live rerun of the demo path. After a finished website scan every sentence, English ones too, carried "Translating…" for some seconds; when the marks went, the buttons under the result moved up by a line or two and the click landed beside them. The reason under the score was in the page but cut off after three lines. And between the second and the third minute of the buyer search the operations head left the first four: a people site with the same title replaced the company's contact page as the source, because two undated pages were decided by the spelling of their addresses.
