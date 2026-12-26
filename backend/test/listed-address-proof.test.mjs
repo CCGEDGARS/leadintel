@@ -41,6 +41,9 @@ test('a listed website-domain address is saved only when the server\'s own copy 
  await assert.rejects(upsertCrmContacts(f.env.DB,ctx,laest.id,[listed('Lone Vestergaard','lone.vestergaard@laest.example',read)]),{code:'CRM_LISTED_EMAIL_UNPROVEN'});
  f.DB.raw.prepare("INSERT INTO buyer_research_jobs(id,workspace_id,requested_by,session_hash,domain,context_key,input_json,result_json,status) VALUES('j1',?,?,'x','laest.example','k','{}','{}','complete')").run(workspaceId,f.users.owner.id);
  f.DB.raw.prepare("INSERT INTO buyer_research_tasks(job_id,task_key,kind,phase,request_value,status,attempts,result_json) VALUES('j1','om','read','official',?,'complete',1,?)").run(read,JSON.stringify({url:read,markdown:body,sourceRead:true,extractedAt:new Date(now).toISOString()}));
+ // Hundreds of newer reads of other pages of the company do not hide the page that holds the proof.
+ const other=f.DB.raw.prepare("INSERT INTO buyer_research_tasks(job_id,task_key,kind,phase,request_value,status,attempts,result_json,updated_at) VALUES('j1',?,'read','official',?,'complete',1,?,datetime('now','+1 minute'))");
+ for(let n=0;n<230;n++){const u='https://laest.example/projekt-'+n;other.run('p'+n,u,JSON.stringify({url:u,markdown:'# Projekt\n\n'+filler,sourceRead:true,extractedAt:new Date(now).toISOString()}));}
  const [lone]=await upsertCrmContacts(f.env.DB,ctx,laest.id,[listed('Lone Vestergaard','lone.vestergaard@laest.example',read)]);
  assert.equal(ContactPolicy.accepted(lone,laest.normalized_domain),true);
  await assert.rejects(upsertCrmContacts(f.env.DB,ctx,laest.id,[listed('Lone Vestergaard','lv@laest.example',read)]),{code:'CRM_LISTED_EMAIL_UNPROVEN'});

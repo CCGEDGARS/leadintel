@@ -16,11 +16,18 @@ import {TASK_BODY_SQL} from './buyer-task-retention.js';
 const D=globalThis.LeadIntelDiscovery;
 const parse=value=>{try{return JSON.parse(value);}catch{return null;}};
 
+// The page asked for is picked by its address BEFORE any limit: a company with hundreds of newer reads must not push
+// the page that holds the proof out of sight. Only the bodies of that page are then loaded (the three newest).
 async function readCopies(db,workspaceId,domain,url){
- const {results}=await db.prepare(`SELECT r.result_json FROM (SELECT t.updated_at,${TASK_BODY_SQL} result_json FROM buyer_research_jobs j JOIN buyer_research_tasks t ON t.job_id=j.id
-  WHERE j.workspace_id=? AND j.domain=? AND t.kind='read' AND t.status='complete' AND t.updated_at>=datetime('now','-60 days')) r
-  WHERE r.result_json IS NOT NULL ORDER BY r.updated_at DESC LIMIT 200`).bind(workspaceId,domain).all();
- return (results||[]).map(row=>parse(row.result_json)).filter(page=>page&&page.sourceRead===true&&typeof page.markdown==='string'&&D.normalizeUrl(page.url)===url);
+ const from=`FROM buyer_research_jobs j JOIN buyer_research_tasks t ON t.job_id=j.id WHERE j.workspace_id=? AND j.domain=? AND t.kind='read' AND t.status='complete' AND t.updated_at>=datetime('now','-60 days')`;
+ const {results}=await db.prepare(`SELECT r.job_id,r.task_key,json_extract(r.result_json,'$.url') url FROM (SELECT t.job_id,t.task_key,t.updated_at,${TASK_BODY_SQL} result_json ${from}) r
+  WHERE r.result_json IS NOT NULL AND json_valid(r.result_json) ORDER BY r.updated_at DESC`).bind(workspaceId,domain).all();
+ const copies=[];
+ for(const task of (results||[]).filter(row=>D.normalizeUrl(row.url)===url).slice(0,3)){
+  const row=await db.prepare(`SELECT ${TASK_BODY_SQL} result_json ${from} AND t.job_id=? AND t.task_key=?`).bind(workspaceId,domain,task.job_id,task.task_key).first();
+  const page=parse(row?.result_json);if(page&&page.sourceRead===true&&typeof page.markdown==='string')copies.push(page);
+ }
+ return copies;
 }
 
 // true: proven on the server's copy. false: the server holds no copy that prints it. null: not a page of the company.
