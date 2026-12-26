@@ -24,7 +24,7 @@ export const ENOUGH=20;
 // Apollo is asked for more only while fewer sites than this wait for a score, and fewer than this stand unread: a list
 // reads some sixty of them, so a larger stock would only push out what searches and people found. Companies filed under
 // the kept ones' own trade words are mostly the right kind, so those are asked for up to the largest stock.
-const WAITING=300,STOCK=1000,LARGEST=3000;
+const WAITING=300,STOCK=1000,LARGEST=1500;   // unreadSites gives at most 1,500, a larger mark is never met
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v);
 const parse=(v,f=null)=>{try{return JSON.parse(v)??f;}catch{return f;}};
 const clean=(v,max=200)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,max);
@@ -210,9 +210,12 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
    // given back to the next list for one more try (company-market-map.js closedSites).
    const closed=new Set((await closedSites(env,workspaceId,market).catch(()=>[])).filter(d=>scoutPublisher('https://'+d+'/'))),again=[];
    for(const d of closed)if(!Object.hasOwn(row.sites,d))row.sites[d]=before[d]||{};
-   const first=([d,s])=>closed.has(d)&&!Number.isFinite(s.s)?0:Number.isFinite(s.s)?2:1;
-   const due=Object.entries(row.sites).filter(([,s])=>s.x?Date.parse(s.at)<=now-30*DAY:!Number.isFinite(s.s)||known>=1.5*s.n).sort((a,b)=>first(a)-first(b)).map(([d])=>d);
-   await open(due,(domain,words,why)=>{row.sites[domain]=why?{x:why,at}:{s:likeness(row.model,words),n:known};if(!why)count.scored++;if(closed.has(domain)&&row.sites[domain].s>0)again.push(domain);});
+   // A closed site is tried once whatever this job noted about it before the list refused it (an old score or a failed
+   // read would rest it for a month or for ever); `c` marks that this try was made.
+   const retry=(d,s)=>closed.has(d)&&!s.c;
+   const first=([d,s])=>retry(d,s)?0:Number.isFinite(s.s)?2:1;
+   const due=Object.entries(row.sites).filter(([d,s])=>retry(d,s)||(s.x?Date.parse(s.at)<=now-30*DAY:!Number.isFinite(s.s)||known>=1.5*s.n)).sort((a,b)=>first(a)-first(b)).map(([d])=>d);
+   await open(due,(domain,words,why)=>{row.sites[domain]={...(why?{x:why,at}:{s:likeness(row.model,words),n:known}),...(closed.has(domain)?{c:at}:{})};if(!why)count.scored++;if(closed.has(domain)&&row.sites[domain].s>0)again.push(domain);});
    if(again.length)count.reopened+=await markOpened(env,workspaceId,market,again,at).catch(error=>{console.warn('[site-kinds] opened sites not marked',clean(error?.message||error));return 0;});
   }
   if(share<=0)queue.push(queue[i]);
