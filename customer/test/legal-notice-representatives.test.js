@@ -126,7 +126,7 @@ test('linked leader and contact-person pages are opened, a careers or product pa
 test('more ways a notice names who represents the company',()=>{
   const at=(text,path='/impressum')=>inventory('example.de','https://example.de'+path,text),G='Geschäftsführer',R='Gesetzliche Vertretung';
   assert.deepEqual(at('Vertretungsberechtigte Person(en)\n\nKarla Holm'),[['Karla Holm',R]]);
-  assert.deepEqual(at('Beispiel GmbH und diese vertreten durch die beiden Geschäftsführer Karla Holm & Jonas Holm.').map(p=>p[0]),['Karla Holm','Jonas Holm']);
+  assert.deepEqual(at('Beispiel GmbH und diese vertreten durch die beiden Geschäftsführer Karla Holm & Uwe Holm.').map(p=>p[0]),['Karla Holm','Uwe Holm']);
   assert.deepEqual(at('gesetzlich vertreten durch die Herren Geschäftsführer Jonas Berg, Uwe Lindner (ebendort)'),[['Jonas Berg',G],['Uwe Lindner',G]]);
   assert.deepEqual(at('Geschäftsführer: Rechtsanwalt Jonas Berg, Dipl.-Ing. (Univ.) Uwe Lindner'),[['Jonas Berg',G],['Uwe Lindner',G]]);
   assert.deepEqual(at('That one represented by:\n\nJonas M. Berg'),[['Jonas M. Berg',R]]);
