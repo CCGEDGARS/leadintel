@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import app from '../src/app.js';
 import {buyerJobsFixture,workspaceId,foreignWorkspaceId} from './buyer-research-jobs-fixture.mjs';
-import {pageKind,pagesToRead,pageText,linkedSites,readSite,runSiteIndex,searchSites,searchMarket,siteIndexStatus,matchFor,unmetSites,siteMaker,noBuyer,heldFrontPages,NAMED_BY} from '../src/site-index.js';
+import {pageKind,pagesToRead,pageText,linkedSites,readSite,runSiteIndex,searchSites,searchMarket,siteIndexStatus,matchFor,unmetSites,siteMaker,noBuyer,heldFrontPages,NAMED_BY,COMMON_FROM} from '../src/site-index.js';
 
 // Scout's own search engine (Edgars, 25 Dec 2026). Companies, people and pages are invented; the trades differ on purpose.
 const NOW=Date.parse('2026-12-25T12:00:00Z'),DAY=864e5;
@@ -135,6 +135,13 @@ test('countries take turns when more sites wait than one run reads, and the run 
  w.f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json,updated_at) VALUES(?,?,?,'x','complete','{}','{}','2026-12-24 10:00:00')").run(crypto.randomUUID(),foreignWorkspaceId,w.f.users.foreign.id);
  const first=await w.run(NOW,{limit:4});assert.deepEqual([first.due,first.waiting],[8,4]);
  assert.deepEqual([...new Set(w.opened.map(p=>p.split('/')[0]))].sort(),['a0.example','a1.example','z1.example','z2.example'],'the small country is not left behind the large one');
+});
+test('a learned word that stands on more than three sites in ten of a country counts for nothing',async t=>{
+ const w=await world(t);put(w.f,'halbyg.example','seen',{},foreignWorkspaceId);put(w.f,'smed.example','seen',{},foreignWorkspaceId);w.f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json,updated_at) VALUES(?,?,?,'x','complete','{}','{}','2026-12-24 10:00:00')").run(crypto.randomUUID(),foreignWorkspaceId,w.f.users.foreign.id);await w.run();
+ const learned=[['stålhaller'],['svejsning'],['montage'],['smedearbejde'],['altaner'],['erhvervsbyggeri']],ask=(more={})=>unmetSites(w.f.env,workspaceId,{market:'Denmark',words:['smede'],strong:learned,...more});
+ assert.deepEqual(await ask(),['halbyg.example'],'three learned words in a small country');
+ for(let i=0;i<COMMON_FROM;i++){const d='fyld'+i+'.example';w.raw.prepare("INSERT INTO sites(domain,markets,state,title,pages,read_at,next_at) VALUES(?,'|denmark|','read','Fyld',1,'2026-12-25T12:00:00.000Z','2027-01-25T12:00:00.000Z')").run(d);w.raw.prepare("INSERT INTO pages(domain,kind,url,title,body,read_at) VALUES(?,'home',?,'Fyld','Vi leverer montage og service til alle kunder','2026-12-25T12:00:00.000Z')").run(d,'https://'+d+'/');}
+ assert.deepEqual(await ask(),[],'"montage" now stands on nearly every site: two words are left');assert.deepEqual(await ask({second:true}),['halbyg.example']);
 });
 test('a seller\'s own reference customer is still found and read for the other workspaces, and never offered to that seller',async t=>{
  const w=await world(t),read=reader(w.opened,LINKED),run=(now=NOW)=>w.run(now,{read});

@@ -312,13 +312,20 @@ export function noBuyer(title,domain='',words=[]){
 // of ten companies named seven to eight are right either way and the third word loses four kept companies in ten.
 // Germany: three words 73% and 21%, two words 82% and 33%. So the companies with three words are offered first and,
 // when those run out, the ones with exactly two (`second`), which the caller marks as its second choice.
-export const STRONG_WORDS=6;
+// The first live run (26 Dec 2026, 10:01 UTC) showed what the German words were worth: of 25 companies offered about
+// 12 were software, web, transport or shop sites. The German words had been learned from 55 kept pages only and are
+// everyday words: "alles" stands on 47% of all German sites the engine holds, "fertigung", "stahl", "präzise" on 25 to
+// 29%; the Danish ones stand on 6 to 15%. A learned word found on more than three sites in ten of a country (COMMON)
+// therefore counts for nothing, once the country has sites enough to say so (COMMON_FROM). Held out, Germany went from
+// 84 to 93 right of 100 named, with 62% of the kept companies still found; Denmark does not change.
+export const STRONG_WORDS=6,COMMON=0.3,COMMON_FROM=200;
 export async function unmetSites(env,workspaceId,{market,words,strong,second=false,limit=50}={}){
  const place=marketKey(market),learned=(Array.isArray(strong)?strong:[]).map(forms=>[...new Set((Array.isArray(forms)?forms:[forms]).map(form=>tokens(form).join(' ')).filter(Boolean))]).filter(forms=>forms.length).slice(0,12);
  const ideas=learned.length>=STRONG_WORDS?learned.map(forms=>forms.map(form=>'"'+form+'"').join(' OR ')):[...new Set((Array.isArray(words)?words:[]).map(value=>tokens(value).join(' ')).filter(Boolean))].slice(0,6).map(value=>'"'+value+'" *');
  if(!env.SITE_INDEX||!workspaceId||!place||!ideas.length||second&&learned.length<STRONG_WORDS)return [];
  const need=learned.length>=STRONG_WORDS?3:Math.min(2,ideas.length),own=[...(Array.isArray(words)?words:[]),...learned.flat()];
- const fit=(await rankSites(env,{ideas,place})).ranked.filter(company=>(second?company.hits.length===need-1:company.hits.length>=need)&&!siteMaker(company.title,own)&&!noBuyer(company.title,company.domain,own)).map(company=>company.domain).slice(0,3000),found=[];
+ const {ranked,size}=await rankSites(env,{ideas,place}),rare=Math.log(1+1/COMMON),count=company=>learned.length>=STRONG_WORDS&&size>=COMMON_FROM?company.hits.filter(hit=>hit.weight>=rare).length:company.hits.length;
+ const fit=ranked.filter(company=>(second?count(company)===need-1:count(company)>=need)&&!siteMaker(company.title,own)&&!noBuyer(company.title,company.domain,own)).map(company=>company.domain).slice(0,3000),found=[];
  for(let i=0;i<fit.length&&found.length<limit;i+=300){
   const part=fit.slice(i,i+300),met=new Set((await rows(env.DB.prepare('SELECT domain FROM company_market_map WHERE workspace_id=? AND market=? AND domain IN (SELECT value FROM json_each(?))').bind(workspaceId,place,JSON.stringify(part)))).map(row=>row.domain));
   for(const domain of part)if(!met.has(domain)&&found.length<limit)found.push(domain);
