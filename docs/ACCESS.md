@@ -39,7 +39,7 @@ What each finding means:
 ## Owner error dashboard (10 December 2026)
 
 Platform administrators (PLATFORM_ADMIN_EMAILS) see every recorded failure from every customer
-workspace on `/admin/` → "Errors across all workspaces", served by `GET /api/access/errors`
+workspace on the internal address `/admin/?errors` ("Errors across all workspaces"; hidden on the normal `/admin/` page since 26 Dec 2026, which links to it nowhere), served by `GET /api/access/errors`
 (`?days=1|7|30`, `?workspace=<id>`, `?format=summary` for the daily supervisor report).
 It aggregates the `platform_errors` table (uncaught route/webhook exceptions, customer-state
 sync conflicts; written by `backend/src/owner-errors.js` `recordPlatformError`, 30-day/5000-row
