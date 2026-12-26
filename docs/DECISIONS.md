@@ -11,6 +11,7 @@ Tested on Denmark with the 1,001 sites it had read. Asked for steel halls and tu
 - **The hourly sorting uses the pages it holds.** 515 Danish sites waited for a likeness score at 160 site reads an hour while the engine already held their front pages. A held page is now scored without opening the site.
 
 Not measured yet: how many of the linked sites are companies of the right kind, and how many of the offered ones a paid list keeps.
+- Later the same day: of the first offers 1 of 10 in Denmark and 3 of 11 in Germany were web or advertising firms, linked from the foot of their clients' sites and naming those clients' trades. A site whose front-page title names that business (webdesign, reklamebureau, Werbeagentur, online marketing and the like) is no longer offered, unless the workspace's own trade words name it (`siteMaker` in site-index.js).
 
 ## 2026-12-25 — Scout has its own search engine, and its public pages are shared
 
