@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
 import {importAesKey,encryptSecret} from '../src/oauth.js';
+import {usageCostUsd} from '../src/company-list-spend.js';
 import {aiTestAllowance,pageText,provenPeople,runStaffAiTest} from '../src/company-staff-ai.js';
 
 // The company and its people are invented.
@@ -21,15 +22,16 @@ test('only what the page prints beside the name is kept',()=>{
  assert.deepEqual(found.people,[{name:'Mette Hallager',title:'smedemester',email:'meha@hal.example',phone:'',url},{name:'Jens Hallager',title:'',email:'',phone:'',url}]);
  assert.equal(found.dropped,3);
  assert.equal(provenPeople('no people here',pages).unreadable,true);
+ assert.equal(pageText('_Mette_ **_Hallager_** [me_ha@hal.example](mailto:me_ha@hal.example) je\\_ha@hal.example [Skriv](mailto:so_ha@hal.example)'),'Mette Hallager me_ha@hal.example je_ha@hal.example Skriv so_ha@hal.example');
 });
 
 test('each company is asked once, inside the dollars the owner allowed, and nothing is shown',async t=>{
  const f=await buyerJobsFixture(t),key=Buffer.alloc(32,7).toString('base64'),secret=await encryptSecret('test-key',await importAesKey(key));
  f.DB.raw.prepare("INSERT INTO workspace_ai_integrations(workspace_id,provider,model,encrypted_api_key,key_hint,active) VALUES(?,'openai','gpt-6.1-sol',?,'test',1)").run(workspaceId,secret);
  const add=(domain,row,next='2027-01-20T00:00:00.000Z')=>f.DB.raw.prepare('INSERT INTO company_staff_pages(workspace_id,domain,next_at,credits,row_json) VALUES(?,?,?,0,?)').run(workspaceId,domain,next,JSON.stringify({v:11,people:[],pages:'x',status:'read',...row}));
- add('a.example',{});add('b.example',{});add('c.example',{});
+ add('a.example',{});add('b.example',{pages:'long'});add('c.example',{});
  add('named.example',{people:[{name:'Karin Hallager'}]});add('old.example',{v:10});add('due.example',{},'2026-12-26T11:00:00.000Z');add('empty.example',{pages:''});
- const asked=[],unpack=async()=>[{url,markdown}];
+ const asked=[],unpack=async packed=>[{url,markdown:markdown+(packed==='long'?' '+'ø'.repeat(15000):'')}];
  const generate=async input=>{asked.push(input);if(asked.length===2)throw new Error('cut off');return {text:answer,usage:{input_tokens:3000,output_tokens:400}};};
  const env={...f.env,DB:f.env.DB,OAUTH_TOKEN_ENCRYPTION_KEY:key},run=dollars=>runStaffAiTest({...env,STAFF_AI_TEST:dollars},{now:NOW,version:11,unpack,generate});
  const rows=()=>Object.fromEntries(f.DB.raw.prepare('SELECT domain,row_json FROM company_staff_pages').all().map(r=>[r.domain,JSON.parse(r.row_json)]));
@@ -47,6 +49,7 @@ test('each company is asked once, inside the dollars the owner allowed, and noth
  // Two runs at once: what is left pays for one more call, so one call is made.
  add('d.example',{});add('e.example',{});
  const left=Object.values(rows()).reduce((sum,row)=>sum+(row.ai?.usd||0),0)+.0015;
+ assert.ok(after['b.example'].ai.usd>=usageCostUsd('gpt-6-luna',{input_tokens:new TextEncoder().encode(asked[1].prompt+asked[1].system).length,output_tokens:2000}),'one token a byte is held');
  const both=await Promise.all([run(workspaceId+':'+left),run(workspaceId+':'+left)]);
  assert.equal(both[0].asked+both[1].asked,1);assert.equal(asked.length,4);
  assert.equal(aiTestAllowance({STAFF_AI_TEST:'x:1, '+workspaceId+':0.10'},workspaceId),.1);

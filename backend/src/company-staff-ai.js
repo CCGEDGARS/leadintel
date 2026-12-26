@@ -19,10 +19,12 @@ export function aiTestAllowance(env,workspaceId){
  return Math.max(0,Number(entry?.[1])||0);
 }
 
-// What a visitor reads: pictures and link targets left out, except an address or number that only the link holds.
+// What a visitor reads: pictures and link targets left out, except an address or number that only the link holds. An
+// underscore inside a word belongs to the word (first_last@), only one at its edge is a mark.
 export const pageText=markdown=>flat(String(markdown||'').replace(/!\[[^\]]*\]\([^)]*\)/g,' ')
  .replace(/\[([^\]]*)\]\((?:mailto:|tel:)([^)\s?]+)[^)]*\)/gi,(_,label,target)=>flat(label).includes(target)?label:label+' '+target)
- .replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_#|\\]+/g,' '));
+ .replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/\\(?=[^\s\p{L}\p{N}])/gu,'')
+ .replace(/[*#|\\]+/g,' ').replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu,' '));
 
 // Keeps what the page itself prints. The title, address and number must stand close to the name, or they are left empty.
 export function provenPeople(answer,pages){
@@ -62,8 +64,8 @@ export async function runStaffAiTest(env,{now=Date.now(),version,unpack,generate
    const pages=(await unpack(row.pages)).map(page=>({url:page.url,text:pageText(page.markdown).slice(0,PAGE_TEXT)})).filter(page=>page.text&&(left-=page.text.length)>=0);
    if(!pages.length)continue;
    const prompt='Company: '+flat(row.company||row.domain)+' ('+row.domain+')\n\n'+pages.map((page,i)=>`PAGE ${i+1} ${page.url}\n${page.text}`).join('\n\n');
-   // Two characters a token is more than any of these languages needs, so the reserve is never too small.
-   const reserve=usageCostUsd(model,{input_tokens:Math.ceil((prompt.length+SYSTEM.length)/2),output_tokens:ANSWER_TOKENS});
+   // A token is at least one byte of text, so the reserve is never too small, whatever the language.
+   const reserve=usageCostUsd(model,{input_tokens:new TextEncoder().encode(prompt+SYSTEM).length+256,output_tokens:ANSWER_TOKENS});
    if(reserve===null){count.stopped='no price';break;}
    const save=(ai,where='',...values)=>env.DB.prepare(`UPDATE company_staff_pages SET row_json=json_set(row_json,'$.ai',json(?)) WHERE workspace_id=? AND domain=?${where}`).bind(JSON.stringify(ai),workspaceId,row.domain,...values).run();
    const mark={at:new Date(now).toISOString(),model,usd:reserve,status:'asked'};
