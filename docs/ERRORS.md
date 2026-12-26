@@ -484,6 +484,12 @@ In a simulated search with eight people and the database delay measured live (25
 
 Rule: when a background job is slow, first divide each minute into work, set-up and waiting, before making any single request faster.
 
+## 26 Dec 2026 · Reuse identical successful people requests within one buyer job slice
+
+Two different search strings compiled to identical Perplexity people requests. The second returned zero new identities or channels in replay. Reuse up to 16 positive answers within one buyer search owner. Keep changed queries, retries after misses, and directory discovery. No role-count stop.
+
+Offline regression in backend/test/scout-repeat-search.test.mjs. No evidence to drop unique searches. Main still contains #1614. Coordinate with #1620 to restore the second page independently.
+
 ## 2026-12-24 · The purchasers of larger companies were never asked for, and English purchasing titles had no role
 
 At 36 German contractors whose websites print no purchasing person, a free directory search by title finds one at 8. Scout's own free search could miss them for two reasons. It read the first 25 people of a company in the directory's order: at a contractor with 372 entries that page held personnel staff and branch heads and none of its 20 purchasers. And "Head of Purchasing", "Purchasing Manager" and "Buyer" got no role, because the profile's roles say "Procurement". The directory also translates "Einkauf" as "Shopping".
