@@ -627,3 +627,9 @@ Rule: when a provider is about to end, list every place that names it and test e
 A buyer search at a Danish contractor put five project managers among its ten people and left out the technical director, whose direct phone stood on the same page. The score for authority knew "director" and "direktör", not the Danish "direktør", the German "Direktor" or "Leiter", nor the Dutch, Finnish and Polish words. A department head was refused because the LinkedIn profile named the company's own regional branch ("… Øst A/S") as employer. "Yes No" (the answers of a cookie box) and two project headings were saved as people.
 
 Rule: a title rule is written for every language Scout searches in, on the same day, and tested with one title per language. A manager of one project is not raised to a head of department.
+
+## 26 Dec 2026: addresses printed on a person's own staff card were not read
+
+On 157 saved Danish company sites, 208 people stood beside an e-mail address on their own card and were saved without it. Causes on the company's own domain: the address is made of name beginnings ("sifo" for Simon Fogh …), which the card check did not know; phone and address written as small headings ended the card; a picture link to the next person's address at the end of a card counted as a second address; a copied card kept the earlier person's link target under the right shown address. After the fix: 71 more addresses, 22 more phone numbers, 5 more people, nobody lost, each new address checked against its page by a second script. Still open: about 106 of the 208 are on a second mail domain of the company (mje.dk for mjeriksson.dk), which no check accepts yet.
+
+Rule: count what the page prints against what was read (addresses on cards against addresses saved), per site, after every reader change; a reader that finds the person but not the card's address has not read the card.
