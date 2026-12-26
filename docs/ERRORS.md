@@ -84,6 +84,12 @@ A page was reused only when an earlier search of the same CRM company had read i
 
 An hourly job now reads up to six staff and contact pages of each kept company ahead of time (`backend/src/company-staff-pages.js`), stores them packed, and a buyer search starts from them and shows the date they were read. A site that refuses is not read another way. A recheck or refresh still opens the site.
 
+## 26 Dec 2026 · Scout · recover staff cards headed by a job title
+
+The official directory reader missed repeated role / name, company email / phone blocks. Pass only the original contiguous block through shared attribution. Reject conflicting identities and channels, require two distinct cards on a read employer page. Add to Find buyers and shortlist inventory before roster selection. Existing staff and scan stay unchanged.
+
+Regression in backend/test/scout-role-directory.test.mjs.
+
 ## 2026-12-25 · "Resume metered research" sometimes did nothing
 
 The question before a full search resumes stays open as long as the person takes. When a status answer or a saved-workspace read replaced the company's record meanwhile, the code compared the old object with the new one, stopped, and said nothing: a dead click. It was seen three times in CI as "Buyer resume stall" (23 to 25 December) and could not be explained until the moment was forced in the browser test. The company is now looked up again by address and job; when it did change, the page says so.
