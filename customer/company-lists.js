@@ -318,7 +318,9 @@
   if(r.segmentRule===true&&Number.isFinite(r.reviewedScore))return Math.min(r.score,r.reviewedScore);
   const own=(Array.isArray(r.profileMatches)?r.profileMatches:[]).filter(m=>Number.isFinite(m?.score));
   if(!own.some(m=>m.segmentRule===true)||!Number.isFinite(r.fitScore))return r.score;
-  const fit=Math.max(...own.map(ownGrade));
+  // A list that asks for every profile took the lowest profile grade as the fit; the saved fit says which it was.
+  const scores=own.map(m=>m.score),pick=r.fitScore!==Math.max(...scores)&&r.fitScore===Math.min(...scores)?Math.min:Math.max;
+  const fit=pick(...own.map(ownGrade));
   return fit<r.fitScore?Math.max(0,r.score-r.fitScore+fit):r.score;
  }
  const groupGraded=r=>Number.isFinite(r?.score)&&shownScore(r)<r.score;
@@ -692,8 +694,8 @@
  // Preserve the recorded order of ties and the original snapshot fingerprint.
  function hasCompanyScore(row){return Number.isFinite(row.score)&&row.score>=0&&row.score<=100;}
  function inScoreOrder(results){
-  const score=row=>hasCompanyScore(row)?row.score:-1;
-  return [...results].sort((a,b)=>score(b)-score(a)||(b.preferenceMatches||0)-(a.preferenceMatches||0));
+  const score=row=>hasCompanyScore(row)?row.score:-1,shown=row=>hasCompanyScore(row)?shownScore(row):-1;
+  return [...results].sort((a,b)=>shown(b)-shown(a)||score(b)-score(a)||(b.preferenceMatches||0)-(a.preferenceMatches||0));
  }
  function exportRows(list){return exportOrderedRows({...list,results:inScoreOrder(list.results||[])});}
  function exportOrderedRows(list){

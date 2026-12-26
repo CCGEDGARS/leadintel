@@ -212,4 +212,11 @@ test('a company kept by the group rule stays in the list and shows the reviewer\
  const row=rows.find(r=>r[r.length-1]===M.GROUP_NOTE);
  assert.ok(row,'the export names the second-priority group');assert.equal(row[3],74,'and carries the reviewer\'s own grade');
  assert.equal(rows.filter(r=>r[r.length-1]===M.GROUP_NOTE).length,1);
+ const direct={...own,company:'Direct',domain:'direct.example',score:78,fitScore:78,profileMatches:[{...own.profileMatches[0],score:78,reviewedScore:78}]};
+ const ordered=M.exportRows({name:'L',criteria:c,results:[lifted,direct,own]}).slice(1).map(r=>r[3]);
+ assert.deepEqual(ordered,[82,78,74],'the export is in the order of the grade it prints');
+ const every={score:80,fitScore:80,profileMatches:[{score:80,reviewedScore:74,segmentRule:true},{score:90,reviewedScore:90}]};
+ assert.equal(M.shownScore(every),74,'a saved list that asked for every profile took the lowest grade');assert.equal(M.groupGraded(every),true);
+ const any={score:90,fitScore:90,profileMatches:[{score:80,reviewedScore:74,segmentRule:true},{score:90,reviewedScore:90}]};
+ assert.equal(M.shownScore(any),90);assert.equal(M.groupGraded(any),false);
 });
