@@ -186,11 +186,12 @@ test('a front page the search engine holds is not opened again and costs none of
 });
 test('every hour the engine names unmet companies by the trade words; they are added once and scored at once',async t=>{
  const w=await world(t);list(w.f);put(w.f,'rederi-nord.example','graded');put(w.f,'rederiet-syd.example','graded');const asked=[];
- let strong;const engine=async(_env,id,options)=>{strong=options.strong;asked.push([id,options.market,options.words]);return ['nyrederi.example','skib1.example','https://login.nyrederi.example/'];};
+ let strong;const engine=async(_env,id,options)=>{if(options.second)return ['tanker2.example','nyrederi.example'];strong=options.strong;asked.push([id,options.market,options.words]);return ['nyrederi.example','skib1.example','https://login.nyrederi.example/'];};
  const read=async url=>{const d=new URL(url).hostname;w.opened.push(d);return {data:page(/^(?:skib|tanker|rederi|nyrederi)/.test(d)?SHIP:SHOP)};};
- const run=await w.run(NOW,{engine,read});assert.deepEqual([run.engine,asked[0]],[1,[workspaceId,'denmark',['rederi']]],JSON.stringify(run));
+ const run=await w.run(NOW,{engine,read});assert.deepEqual([run.engine,asked[0]],[2,[workspaceId,'denmark',['rederi']]],JSON.stringify(run));
+ assert.equal(w.f.DB.raw.prepare("SELECT state||':'||json_extract(row_json,'$.via') v FROM company_market_map WHERE domain='tanker2.example'").get().v,'seen:site_index_2','a company with two of the learned words is the second choice, marked apart');
  assert.equal(w.f.DB.raw.prepare("SELECT state||':'||json_extract(row_json,'$.via') v FROM company_market_map WHERE domain='nyrederi.example'").get().v,'seen:site_index');
- assert.ok(w.row().sites['nyrederi.example'].s>.5,'scored in the same run');assert.deepEqual(strong,engineWords(w.row().model),'the learned words go with the trade words');assert.ok(Array.isArray(strong));assert.equal(w.row().engine.added,1);
+ assert.ok(w.row().sites['nyrederi.example'].s>.5,'scored in the same run');assert.deepEqual(strong,engineWords(w.row().model),'the learned words go with the trade words');assert.ok(Array.isArray(strong));assert.equal(w.row().engine.added,2);
  assert.equal((await w.run(NOW+HOUR,{engine,read})).engine,0,'a company the map knows is not added again');assert.equal(asked.length,2,'asked every hour');
  const none=await world(t);list(none.f);let calls=0;await none.run(NOW,{engine:async()=>{calls++;return [];}});assert.equal(calls,0,'without a trade word nothing is asked');
  const full=await world(t);list(full.f);put(full.f,'rederi-nord.example','graded');put(full.f,'rederiet-syd.example','graded');for(let i=0;i<400;i++)put(full.f,`venter${i}.example`,'seen');
