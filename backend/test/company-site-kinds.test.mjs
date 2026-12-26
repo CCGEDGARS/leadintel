@@ -133,6 +133,17 @@ test('a site no list could open is read first; one that opens now and is like th
  w.f.DB.raw.prepare("UPDATE company_market_map SET row_json=json_set(row_json,'$.at',?) WHERE domain='tanker-syd.example'").run(new Date(NOW+2*HOUR).toISOString());
  assert.equal((await w.run(NOW+3*HOUR,{limit:60})).reopened,0);assert.ok((await rest()).includes('tanker-syd.example'));
 });
+test('a closed site this job scored or failed to read before the list refused it still gets its one try',async t=>{
+ const w=await world(t);list(w.f);put(w.f,'tanker-vest.example','seen');put(w.f,'tanker-nord.example','seen');
+ await w.run(NOW,{limit:60});assert.ok(Number.isFinite(w.row().sites['tanker-vest.example'].s));
+ // The sorter could not read one of them an hour ago; later a list refused both as unreadable.
+ w.f.DB.raw.prepare("UPDATE company_site_kinds SET row_json=json_set(row_json,'$.sites.\"tanker-nord.example\"',json(?))").run(JSON.stringify({x:'failed',at:new Date(NOW).toISOString()}));
+ const closed=JSON.stringify({profiles:'icp-core',check:'unreadable_page',retry:1,retried:new Date(NOW).toISOString(),at:new Date(NOW+HOUR).toISOString()});
+ w.f.DB.raw.prepare("UPDATE company_market_map SET state='refused',row_json=? WHERE domain IN ('tanker-vest.example','tanker-nord.example')").run(closed);
+ w.opened.length=0;const run=await w.run(NOW+2*HOUR,{limit:60});
+ assert.ok(w.opened.includes('tanker-vest.example')&&w.opened.includes('tanker-nord.example'),'both are read again: '+w.opened.join(','));assert.equal(run.reopened,2,JSON.stringify(run));
+ w.opened.length=0;await w.run(NOW+3*HOUR,{limit:60});assert.deepEqual(w.opened.filter(d=>/^tanker-(?:vest|nord)/.test(d)),[],'once');
+});
 test('with a full stock of unread sites only the trade words are asked for, and without such words nothing',async t=>{
  const w=await world(t);list(w.f);const said=[],apollo=async(_env,_id,_c,options)=>{said.push(options);return {status:'checked',sites:[],next:options.next||{}};};
  await w.run(NOW,{apollo:async()=>({status:'unreachable',sites:[],next:{}})});
