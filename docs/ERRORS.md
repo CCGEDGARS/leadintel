@@ -648,6 +648,13 @@ On 157 saved Danish company sites: a contact page listed the management as plain
 Rule: a title is never a line that ends with a colon or opens as a contact line. Section words (Medarbejdere, Direktion, Ledelse, Administration) are never a name. A bold name under running text with no contact line of its own is a quote's signature, not staff. After every reader change, list the most frequent titles per site: one title on every person of a site is a reading fault.
 
 
+## 26 Dec 2026: a listed address on the website domain was saved on the browser's word
+
+- Found by: outside review of 26 Dec 2026 (finding 2), reproduced on main. No saved contact was affected (0 `public_listed` contacts in any workspace).
+- Fault: `upsertCrmContacts` accepted `public_listed` when the address had the company's domain, the name had two words and the source was any https page. Whether the page prints the address beside that person was never checked by the server.
+- Fix: `backend/src/listed-address-proof.js`. For a page on the company's own website the server reads its own copy (saved staff pages, pages read by this workspace's buyer searches in the last 60 days) and accepts the address only when the reader finds it there for that person; with no copy it answers `CRM_LISTED_EMAIL_UNPROVEN`. A page on another website cannot be checked and keeps the form rule.
+- Rule: a rule about who can be mailed is checked on the server's own copy of the evidence, never on a value the browser sends.
+
 ## 26 Dec 2026: customers' purchasing people were saved as a supplier's staff
 
 A machining supplier's front page quotes three customers, each signed "**Name** / Title - Customer A/S" above the customer's words. All three (purchasing people of two large groups) were saved as the supplier's own staff, with purchasing titles that rank high in a buyer search. The quote rule only knew a signature below words that end with a quotation mark.
@@ -673,6 +680,13 @@ The night's release read 71 more addresses from people's own cards, and the chec
 
 Rule: when a reader learns a new form, every later check of the same fact is run on the reader's own output the same day (read, save, load, approve), and the count of "read" against "usable" is part of the replay. A rule about a site's language asks which language is the site's own before it calls a folder a copy.
 
+## 26 Dec 2026: a buyer search asked to run without Firecrawl could reopen the run that used it
+
+An outside review of Scout (26 Dec) named three faults in the buyer search, each reproduced on main. A full search started with Firecrawl off had the same input key as the earlier search with Firecrawl on, so the old run was reopened and its result shown as the new one. A page whose publisher refused Scout was asked again by the ordinary pass of the same run. And a LinkedIn profile search answered a person whose profile names another employer when only the name fitted.
+
+Change: the Firecrawl switch is part of a run's input key and of the "same full search" test; the ordinary pass skips a page held as refused by its publisher; a profile answers only when it holds the job at the company.
+
+Rule: a switch that changes which tools a run may use is part of the run's identity the day it is added; a refusal recorded by one pass is read by every later pass of the same run.
 ## 26 Dec 2026: a colleague's address was attached to the person printed above her
 
 A Danish contact page prints about 25 plain cards, name, title, phone, address. One colleague's surname begins with "van". The reader's test for a name accepted only capitalised words, so her line did not start a card, she was not read, and her address became a second address of the colleague above: a wrong address on a real person. It was shown on his card; it was not offered for approval, because a card with two listed addresses offers none. Found by the thread that measures free sources, on LeadIntel's own reader. On another site an "Om os" page printed the owner's card, name, "Indehaver", phone, address, and nobody was read: a plain name with a title was read on staff and contact pages only.
