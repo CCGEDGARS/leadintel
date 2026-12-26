@@ -628,6 +628,12 @@ A buyer search at a Danish contractor put five project managers among its ten pe
 
 Rule: a title rule is written for every language Scout searches in, on the same day, and tested with one title per language. A manager of one project is not raised to a head of department.
 
+## 26 Dec 2026: addresses printed on a person's own staff card were not read
+
+On 157 saved Danish company sites, 208 people stood beside an e-mail address on their own card and were saved without it. Causes on the company's own domain: the address is made of name beginnings ("sifo" for Simon Fogh …), which the card check did not know; phone and address written as small headings ended the card; a picture link to the next person's address at the end of a card counted as a second address; a copied card kept the earlier person's link target under the right shown address. After the fix: 71 more addresses, 22 more phone numbers, 5 more people, nobody lost, each new address checked against its page by a second script. Still open: about 106 of the 208 are on a second mail domain of the company (mje.dk for mjeriksson.dk), which no check accepts yet.
+
+Rule: count what the page prints against what was read (addresses on cards against addresses saved), per site, after every reader change; a reader that finds the person but not the card's address has not read the card.
+
 
 ## 26 Dec 2026: a look at the version number made the next save upload the whole workspace
 
