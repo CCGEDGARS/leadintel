@@ -393,7 +393,7 @@
     // A small picture without text in front of a phone or an address on the same line (an icon) belongs to that line.
     const plainLine=line=>line.replace(/^(?:!\[\]\([^()\s@]*\)\s*)+(?=\S)/,'').replace(/^(?:[-+*•>]|\d{1,2}[.)])\s+/,'').replace(/[*_]/g,'').replace(/\\(?=[+()\d.-])/g,'').replace(/\s+/g,' ').trim();
     const lines=open.slice(at+name.length,at+name.length+1500).replace(/^\*{1,2}/,'').trimStart().split('\n').map(plainLine).filter(Boolean);
-    const label='(?:direkte|dir|tlf|telefon|tel|mobil|mob|phone|e-?mail|mail|e-post|nr|nummer|[tme](?=\\s*[:.]))',number='[+\\d][\\d\\s().-]{5,}';
+    const label='(?:direkte|direct|dir|tlf|telefon|telephone|tel|mobile?|mob|cell|phone|e-?mail|mail|e-post|nr|nummer|[tme](?=\\s*[:.]))',number='[+\\d][\\d\\s().-]{5,}';
     const part='(?:'+label+'[\\s.:]*){0,3}(?:'+number+')?',contact=new RegExp('^'+part+'(?:(?:\\s*[/|·]\\s*|\\s+)'+part+'){0,2}$','i');
     // The title line anchors the card's shape. It is the person's saved title, or — measured on 1 Dec 2026: the saved
     // title often differs from the page's, by language or by source — any role label, when the page has one card for the
@@ -545,7 +545,7 @@
     // So is a title whose last word is a department ("Teknisk Salg", "Strategisk Indkøb"): a whole word, never the
     // beginning of a surname.
     const departmentTitle=text=>/(?:^|\s)(?:salg|indkøb|produktion|kvalitet|økonomi|regnskab|bogholderi|logistik|lager|administration|marketing|service|support|udvikling|konstruktion|montage|sales|purchasing|procurement|production|quality|finance|accounting|logistics|operations|engineering|development|management)$/i.test(text);
-    const titleCaseRole=text=>staffRoleLabel(text)&&(/(?:leder|chef|direktør|fører|designer|manager|ingeniør|tekniker|konstruktør|koordinator|assistent|ansvarlig|medarbejder|rådgiver|konsulent|sælger|indkøber|planlægger|controller|bogholder|engineer|director|officer|specialist|supervisor|planner|purchaser|coordinator|technician|accountant|developer|consultant|advisor)$/i.test(text)||departmentTitle(text));
+    const titleCaseRole=text=>staffRoleLabel(text)&&(/(?:leder|chef|direktør|fører|designer|manager|ingeniør|tekniker|konstruktør|koordinator|assistent|ansvarlig|medarbejder|rådgiver|konsulent|sælger|indkøber|planlægger|controller|bogholder|engineer|director|officer|specialist|supervisor|foreman|formand|planner|purchaser|coordinator|technician|accountant|developer|consultant|advisor)$/i.test(text)||departmentTitle(text));
     const people=new Map();
     lines.forEach((line,index)=>{
       for(const address of new Set((line.raw.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(value=>value.toLowerCase()))){
@@ -763,7 +763,9 @@
     if(options.complete&&isExecutiveBuyer(person)&&!safeCorporateRoleEvidence(person.corporateRoleEvidence))return {...person,roleReview:{version:1,status:'unconfirmed',reason:'Current executive role has no independent company evidence; review before recommending',checkedAt:new Date().toISOString(),sources:[]}};
     return person;
   }
-  function validPublishedPhone(value){const text=clean(value);return /^\+?[\d () .-]{7,32}$/.test(text)&&text.replace(/\D/g,'').length>=7&&text.replace(/\D/g,'').length<=15&&!/^0{3}/.test(text.replace(/\D/g,''))&&!/^(\d)\1+$/.test(text.replace(/\D/g,''))&&!/^\d{3}[-–]\d{4}[-–]\d{2}$/.test(text);}
+  // A Danish or Norwegian number has eight digits: a printed number half inside a link was joined with the link's target
+  // ("[+45 2114](tel:+45 2161 5527)0026"), and the card showed a colleague's number with four digits more (26 Dec 2026).
+  function validPublishedPhone(value){const text=clean(value);if(/^\+4[57]/.test(text)&&text.replace(/\(0\)/,'').replace(/\D/g,'').length!==10)return false;return /^\+?[\d () .-]{7,32}$/.test(text)&&text.replace(/\D/g,'').length>=7&&text.replace(/\D/g,'').length<=15&&!/^0{3}/.test(text.replace(/\D/g,''))&&!/^(\d)\1+$/.test(text.replace(/\D/g,''))&&!/^\d{3}[-–]\d{4}[-–]\d{2}$/.test(text);}
   function directPhonePassage(text,nameAt,name,person,personalEmail){
     let after=text.slice(nameAt+name.length,nameAt+name.length+260).split(/\n\s*\n|\n[-*#]|\b(?:Fackliga|Unionen|SACO|Ledarna)\b|\b(?:interviews?\s*:|for interviews|book (?:an? )?interview|press office|media enquiries|press enquiries|presskontakt|presschef)\b/i)[0];
     const allowed=new Set(clean(person.title).toLowerCase().split(/[^\p{L}]+/u));
@@ -3248,6 +3250,36 @@
     }
     return [...people.values()];
   }
+  // The company's own staff page decides who holds which role. A people directory still named a former chief executive
+  // whom the company now lists under another title; the two roles did not match, so both rows stayed, and the outdated
+  // one took a place among the first four from the operations head (live, 26 Dec 2026). The same run listed the new chief
+  // executive twice, as "Møller" and as "Moller". A row from anywhere else that names exactly one person of the
+  // company's staff page is that person: the page gives name, title and source, the other row adds its profile.
+  function ownStaffPageFirst(people=[]){
+    const cards=people.filter(person=>person.companyContactSource==='official_staff'&&clean(person.title)&&person.identityStatus!=='pending');
+    if(!cards.length)return people;
+    const spellings=person=>{const name=withoutDegrees(clean(person.publicName||person.name)).toLowerCase().replace(/\./g,'');return [{ø:'o',æ:'ae',å:'a',ä:'a',ö:'o',ü:'u'},{ø:'oe',æ:'ae',å:'aa',ä:'ae',ö:'oe',ü:'ue'}].map(map=>name.replace(/[øæåäöü]/g,char=>map[char]).normalize('NFKD').replace(/[\u0300-\u036f]/g,''));};
+    const names=new Map(cards.map(card=>[card,spellings(card)])),absorbed=new Map(),rest=[];
+    for(const person of people){
+      if(names.has(person)||person.identityStatus==='pending'||person.companyContactSource==='official_staff'){rest.push(person);continue;}
+      const mine=spellings(person),profile=linkedInProfileKey(person.publicLinkedinUrl||person.linkedin_url);
+      const found=cards.filter(card=>names.get(card).some(name=>mine.includes(name))&&(!person.organization||!card.organization||companyNameMatches(person.organization,card.organization)));
+      const card=found.length===1?found[0]:null,cardProfile=card&&linkedInProfileKey(card.publicLinkedinUrl||card.linkedin_url);
+      // Two different profiles for one name may be two people, and a role reported as former is a warning to keep.
+      if(!card||profile&&cardProfile&&profile!==cardProfile||historicalBuyerTitle(person.title)||person.flowSelected===true||person.kept===true&&clean(person.id)&&person.linkedinConfirmedUrl){rest.push(person);continue;}
+      absorbed.set(card,[...(absorbed.get(card)||[]),person]);
+    }
+    if(!absorbed.size)return people;
+    return rest.map(card=>{
+      if(!absorbed.has(card))return card;
+      let next=card;
+      for(const person of absorbed.get(card)){
+        const merged=mergeBuyerPoolRecord(person,next);
+        next={...merged,id:card.id,name:card.name,publicName:card.publicName||card.name,title:card.title,publicNameUrl:card.publicNameUrl,companyContactSource:'official_staff',identitySource:card.identitySource,...(clean(person.title)&&clean(person.title)!==clean(card.title)?{directoryTitle:clean(person.title),directorySource:person.identitySource||'public',sourceTitle:clean(card.title)}:{})};
+      }
+      return next;
+    });
+  }
   function mergeBuyerPool(previous=[],incoming=[],profile={}){
     const merged=new Map(),aliases=new Map();
     // Each person is compared with all earlier ones: their names and profile addresses are read once per text.
@@ -3288,7 +3320,7 @@
       const idConflict=[...merged.values()].find(item=>item.id&&item.id===person.id&&linkedInProfileKey(item.publicLinkedinUrl||item.linkedin_url)&&url&&linkedInProfileKey(item.publicLinkedinUrl||item.linkedin_url)!==url);
       merged.set(key,mergeBuyerPoolRecord(old,person,idConflict));
     }
-    const values=[...merged.values()].filter(person=>!malformedBuyerRole(person.title));
+    const values=ownStaffPageFirst([...merged.values()].filter(person=>!malformedBuyerRole(person.title)));
     const kept=values.filter(person=>person.kept).slice(0,10);
     const relevant=selectDecisionMakers(values.filter(person=>!person.kept&&person.identityStatus!=='pending'&&clean(person.publicName||person.name).split(/\s+/).length>=2),profile,20);
     const unresolved=values.filter(person=>!person.kept&&person.identityStatus==='pending'&&clean(person.id));
@@ -5669,12 +5701,20 @@
       // 2026): it is still a line of the card, so its heading mark is dropped and the card does not end there.
       const body=withoutInlineData(String(row.markdown||row.content||'')).replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/^[ \t]*#{1,6}[ \t]+(?=[^\n]*(?:\]\((?:mailto|tel):|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}))/gim,''),at=body.indexOf(person.name);if(at<0)continue;
       const next=[...staff,...matched].filter(other=>other.name!==person.name).map(other=>body.indexOf(other.name,at+person.name.length)).filter(index=>index>=0).sort((a,b)=>a-b)[0]??body.length;
-      const block=body.slice(at,Math.min(next,at+700)).split(/\n\s*#{1,6}\s|!\[/)[0].replace(/^([^\n\]]*?)\*{0,2}\]\([^)\s]*\)/,'$1');// a linked name: the link's close is not part of the card
+      // The next card may belong to someone the reader did not list ("Warehouse Responsible"), and then two addresses stood
+      // in this block and neither counted: a head of procurement was shown without the address printed under the title
+      // (live, 26 Dec 2026). Where this name is a bold line of its own, the next bold line that is a name ends the card.
+      const boldCard=/(?:^|\n)[ \t]*\*\*$/.test(body.slice(0,at))&&/^\*\*[ \t]*(?:\n|$)/.test(body.slice(at+person.name.length));
+      const nextBold=boldCard?[...body.slice(at+person.name.length,at+700).matchAll(/\n[ \t]*\*\*([^*\n]{4,80})\*\*[ \t]*(?=\n)/g)].find(match=>hasFullBuyerName(clean(match[1]))&&!namedStaffRole(clean(match[1]))):null;
+      const end=nextBold?at+person.name.length+nextBold.index:next;
+      const block=body.slice(at,Math.min(next,end,at+700)).split(/\n\s*#{1,6}\s|!\[/)[0].replace(/^([^\n\]]*?)\*{0,2}\]\([^)\s]*\)/,'$1');// a linked name: the link's close is not part of the card
       // Read as the visitor reads it: where a link shows an address, that address counts and not a different one in
       // its target (a copied card kept the earlier person's target on two saved sites). A mail link with no text at
       // the very end of the card is the next card's picture link ("[](mailto:next@…)" above the next name).
       const shown=block.replace(/\[([^\]]*?[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}[^\]]*)\]\(\s*mailto:[^)]*\)/gi,'$1').replace(/(?:\[\s*\]\(\s*mailto:[^)]*\)\s*)+$/i,'');
-      const blockEmails=[...new Set((shown.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(email=>email.toLowerCase()))].filter(email=>validResearchEmail(email,candidate.domain));
+      // A mail link without any text is not on the visitor's screen: beside a shown address it is a leftover of a copied card.
+      const visible=shown.replace(/\[\s*\]\(\s*mailto:[^)]*\)/gi,'');
+      const blockEmails=[...new Set(((/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(visible)?visible:shown).match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]).map(email=>email.toLowerCase()))].filter(email=>validResearchEmail(email,candidate.domain));
       // A card may print the title on the line above the name ("Produktionschef / Name, address / number", read 24 Dec
       // 2026). The text between this name and the next then also holds the next card's title and a department mailbox,
       // so only the address the card reading itself found beside this name counts, and it must be the only one.
@@ -5723,7 +5763,8 @@
   // title's role is not kept over the sentence and the row is read as before.
   const LEFT_OR_RELATED=/(?<![\p{L}\p{N}])(?:left|leav\p{L}*|last\s+day|farewell|goodbye|retir\p{L}*|pension\p{L}*|resign\p{L}*|step(?:s|ping|ped)?\s+down|replac\p{L}*|successor\p{L}*|afsked\p{L}*|fratr\p{L}*|forlad\p{L}*|forlod|stopp\p{L}*|slut\p{L}*|lämna\p{L}*|avsked\p{L}*|verl(?:ässt|assen|ieß)\p{L}*|abschied\p{L}*|customers?|kunde\p{L}*|kund\p{L}*|suppliers?|leverand\p{L}*|leverant\p{L}*|partners?|clients?|cases?|referenc\p{L}*|alumn\p{L}*)(?![\p{L}\p{N}])/iu;
   // A street and postal code beside a company name is an address ("Værkstedsvej 17, 4600 Køge").
-  function malformedBuyerRole(value){return /\s\d{1,4}\s?[a-z]?,\s*(?:[A-Z]{1,2}-)?\d{4,5}\s+\p{Lu}/u.test(clean(value))||/https?:\/\/|\]\(|#{2,}|\*\*|\b[\w-]+\.(?:com|org|net|se|lv|uk)\//i.test(clean(value));}
+  // A phone line under a bold title ("Mobile +45 …") is no role.
+  function malformedBuyerRole(value){return /^(?:mobile?|mob|phone|telephone|telefon|tlf|tel|direct|direkte?)\b[.:]?\s*\+?[\d(]/i.test(clean(value))||/\s\d{1,4}\s?[a-z]?,\s*(?:[A-Z]{1,2}-)?\d{4,5}\s+\p{Lu}/u.test(clean(value))||/https?:\/\/|\]\(|#{2,}|\*\*|\b[\w-]+\.(?:com|org|net|se|lv|uk)\//i.test(clean(value));}
   // Legal forms printed after a brand ("EXACO Trading Co.", "Exaco Sp. z o.o."). When the company's own pages print one
   // form and a public source prints only another, that source is about a namesake (live EXACO run, 30 Nov 2026).
   const NAMESAKE_FORMS='sp\\. ?z ?o\\.? ?o\\.?|s\\.r\\.o\\.?|a\\/s|aps|gmbh|ag|kg|ltd|limited|llc|inc|plc|corp|corporation|bv|nv|sas|sarl|srl|spa|sia|uab|oü|oyj|oy|ab|asa|as|co|company';

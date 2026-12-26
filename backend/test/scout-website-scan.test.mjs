@@ -126,3 +126,28 @@ test('the legal name needs the domain’s own name and stays on one line',async(
  assert.equal(legalCompanyName('Home\nKontakt\nHoltkamp Stahlkonstruktionen GmbH','holtkamp-stahlkonstruktionen.de'),'Holtkamp Stahlkonstruktionen GmbH');
  assert.equal(legalCompanyName('Impressum\nEd. Züblin AG\nAlbstadtweg 3','zueblin.de'),'Ed. Züblin AG');
 });
+
+// Live scan of 26 Dec 2026: the first page line with the company's name was a menu link, and its markup was shown as the
+// company's description; a slogan title became the company's name where no legal name stood on the page.
+test('the description is a sentence of the page and never a menu link’s markup',async t=>{
+ const site='https://northyard.example/';
+ const page=()=>new Response('<html><title>Frontpage | Northyard</title><body><p><a href="/docking/">DOCKING Northyard standard docking information</a></p><p>Northyard is a repair yard with two docks and a workshop.</p></body></html>',{headers:{'content-type':'text/html'}});
+ const f=await setup(t,u=>u.hostname==='northyard.example'?page():null);
+ const row=(await (await f.scan(workspaceId,site,'scan-link')).json()).rows[0];
+ assert.equal(row.name,'Northyard');
+ assert.equal(row.description,'Northyard is a repair yard with two docks and a workshop.');
+ assert.doesNotMatch(row.quote,/\]\(/);
+});
+test('a slogan around the brand gives way to the brand, a plain name stays whole',async()=>{
+ const {brandFromSlogan}=await import('../src/website-scan.js');
+ for(const [title,domain,name] of [
+  ['Velmont: Custom Print On Demand & Dropshipping','velmont.example','Velmont'],
+  ['Hej! Welcome to VELMONT Global','www.velmont.example','VELMONT'],
+  ['Law firm Velmont','velmont.example','Velmont'],
+  ['Velmont · Routers and Wireless','velmont.example','Velmont'],
+  ['Velmont Steel','velmont.example','Velmont Steel'],
+  ['Velmont & Sons A/S','velmont.example','Velmont & Sons A/S'],
+  ['North Metal','northmetal.example','North Metal'],
+  ['Steel buildings for farms','velmont.example','Steel buildings for farms'],
+ ])assert.equal(brandFromSlogan(title,domain),name,title);
+});
