@@ -653,6 +653,13 @@ A site with a Danish contact page and an English copy of it gave every person th
 
 Rule: the card from the site's own language stands; a translated copy only adds people the own-language page does not have. A bare word of responsibility is no title when the area follows on the next line. A title word known in English is checked in the local language the same day (deputy director, project engineer).
 
+## 26 Dec 2026: one office mailbox on two staff cards proved a second mail domain
+
+- Seen: GPT 6.3's review of 26 Dec (finding 1), reproduced on main: two people's cards printing the same address on another domain counted as the two cards that prove the staff mail domain, and the address was offered for both people. On 157 saved Danish sites: 1 of 13 second-domain companies, 2 people. The rule had been live for about one hour; no such contact was saved.
+- Cause: `staffMailDomain` counted people with an own-card address, not different addresses.
+- Fix: an address on the cards of two different people proves nothing and is listed for nobody (`sharedCardAddresses`); the server proof uses the same functions. 12 companies and 98 people remain, all 98 usable.
+- Rule: proof by "two cards" counts two different people AND two different addresses.
+
 ## 26 Dec 2026: 77 addresses read from staff cards could not be approved for a message
 
 The night's release read 71 more addresses from people's own cards, and the check that later decides whether an address may be used did not know the new rule: on 157 saved Danish sites 1,302 people had an address and only 1,225 of them passed that check. Causes: the proof check kept its own list of accepted address forms, without the name beginnings ("sifo" for a Sigurd Foldager) added to the reader; the proof text glued a phone number to the address when the page prints them as two links with nothing between; and the proof text ran into the next card's leading mail link. After the fix 1,295 of 1,308 pass; the other 13 are addresses that do not resemble the name, or foremen's titles the role list leaves out on purpose. The review also found three smaller faults of the same night: a language folder was always taken as a translated copy, also "/de/" on a German site; the last person of a management list lost the phone and address under the name; an employee introduced by a sentence above the bold name was taken for a customer's signature.
