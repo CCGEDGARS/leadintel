@@ -653,6 +653,13 @@ A site with a Danish contact page and an English copy of it gave every person th
 
 Rule: the card from the site's own language stands; a translated copy only adds people the own-language page does not have. A bare word of responsibility is no title when the area follows on the next line. A title word known in English is checked in the local language the same day (deputy director, project engineer).
 
+## 26 Dec 2026: one office mailbox on two staff cards proved a second mail domain
+
+- Seen: GPT 6.3's review of 26 Dec (finding 1), reproduced on main: two people's cards printing the same address on another domain counted as the two cards that prove the staff mail domain, and the address was offered for both people. On 157 saved Danish sites: 1 of 13 second-domain companies, 2 people. The rule had been live for about one hour; no such contact was saved.
+- Cause: `staffMailDomain` counted people with an own-card address, not different addresses.
+- Fix: an address on the cards of two different people proves nothing and is listed for nobody (`sharedCardAddresses`); the server proof uses the same functions. 12 companies and 98 people remain, all 98 usable.
+- Rule: proof by "two cards" counts two different people AND two different addresses.
+
 ## 26 Dec 2026: 77 addresses read from staff cards could not be approved for a message
 
 The night's release read 71 more addresses from people's own cards, and the check that later decides whether an address may be used did not know the new rule: on 157 saved Danish sites 1,302 people had an address and only 1,225 of them passed that check. Causes: the proof check kept its own list of accepted address forms, without the name beginnings ("sifo" for a Sigurd Foldager) added to the reader; the proof text glued a phone number to the address when the page prints them as two links with nothing between; and the proof text ran into the next card's leading mail link. After the fix 1,295 of 1,308 pass; the other 13 are addresses that do not resemble the name, or foremen's titles the role list leaves out on purpose. The review also found three smaller faults of the same night: a language folder was always taken as a translated copy, also "/de/" on a German site; the last person of a management list lost the phone and address under the name; an employee introduced by a sentence above the bold name was taken for a customer's signature.
@@ -680,6 +687,13 @@ The page and search texts of a Find buyers run were moved out of the counted sto
 Every run that is not active is now moved after one idle day. Nothing is deleted: the texts go to the archive as before, and the archive keeps them until the run has been idle 60 days, the same moment they left before. Six readers of these texts (a run opened again, the profiles a run has read, the page lent to a company list, the staff roster recovery, the routes Scout remembers, the German navigation) now read the archive in place; one of them compared with a marker that was never filled in. The hourly watch writes one owner error-log entry a day for a workspace at 80% of its allowance, with the numbers.
 
 Rule: a cleanup has no exception for "the newest one" unless every reader of the newest one is named and tested; a counted limit gets its warning in the same change that adds the limit.
+
+## 26 Dec 2026: "Features such as: ..." made a state agency's page another company's
+
+A paid search on a US state agency read the page that names both radio managers and showed neither, twice.
+**Cause:** the employer check of searches opened from a Scout list cuts each line at a colon and looks for a company form at the end. "Features such as" ends in "as", which it took for the Norwegian "AS", so the whole page was held as `employer_conflict`. The first repair (PR 1565) was proven on a short test page without that line.
+**Fix:** a lower-case "as" is an English word in English-speaking markets, and after "such", "known" or "well" everywhere. "AS" in capitals, and a lower-case legal name in the Nordic markets, still hold the page.
+**Prevention:** `public-buyer-proof-page.test.mjs` carries the line through the whole buyer search. A repair for a live miss is replayed on the full saved page before any paid retry.
 
 ## 26 Dec 2026: a save that failed for good was seen only by the customer
 

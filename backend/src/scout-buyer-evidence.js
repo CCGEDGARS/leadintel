@@ -63,6 +63,10 @@ const intervalTerms=[
 const historic=new RegExp('(?<!\\p{L})(?:'+intervalTerms.map(v=>v.source).join('|')+')(?!\\p{L})','iu');
 const employerLabel=/^(?:employer|arbeidsgiver|arbejdsgiver|arbetsgivare|arbeitgeber|werkgever|työnantaja)\s*[:–-]\s*(.+)$/iu;
 const legalHeading=/^[\p{L}\d][\p{L}\d '\u2019&+.,/-]{0,135}\s+(?:AS|A\/S|ApS|AB|Oy|Oyj|GmbH|AG|B\.?V|N\.?V|Ltd|Limited|Inc|LLC)\.?$/iu;
+// "Features such as: text messaging" ends in the English word "as", not in the Norwegian company form: a US state agency's
+// radio page was refused as another employer's for that one line, and both managers printed on it were lost (26 Dec 2026).
+const englishMarket=/^(?:united states(?: of america)?|usa?|united kingdom|uk|great britain|ireland|canada|australia|new zealand)$/i;
+const wordAs=(text,market)=>/ as$/.test(text)&&(englishMarket.test(market||'')||/(?:^| )(?:[Ss]uch|[Kk]nown|[Ww]ell) as$/.test(text));
 const rosterCaption=/^(?:(?:team|staff|employees|management)(?: (?:of|at))?|(?:ansatte|medarbeidere|medarbejdere)(?: i| hos)?|(?:medarbetare|mitarbeiter)(?: på| bei)?|contact|kontakt|yhteystiedot)\s+/iu;
 const plainLabel=line=>compact(line.replace(/^(?:#+\s*)+/,'').replace(/\*{1,2}|_{2}/g,'').replace(/!\[[^\]]*\]\([^)]*\)/g,' ').replace(/\[([^\]]{1,240})\]\([^)]*\)/g,'$1'));
 const words=x=>' '+fold(x).replace(/[^\p{L}\d]+/gu,' ').trim()+' ';
@@ -284,7 +288,7 @@ export function scoutPageHold(page,candidate){
   // legal labels, preserving A/S and hyphens inside a company's registered name.
   for(const segment of heading.split(/\s+[/-]\s+|[·•|–—:]/u)){
    const text=compact(segment);
-   if(legalHeading.test(text)&&fold(text)!==fold(own)&&fold(text.replace(rosterCaption,''))!==fold(own))return 'employer_conflict';
+   if(legalHeading.test(text)&&!wordAs(text,candidate.market)&&fold(text)!==fold(own)&&fold(text.replace(rosterCaption,''))!==fold(own))return 'employer_conflict';
   }
  }
  // Strip case variants of the same complete legal name only after the
