@@ -50,3 +50,23 @@ test('normal research membership never permits the owner benchmark in another wo
   assert.equal((await handleBuyerResearchRoute(request,env)).status,token?403:401);
  }
 });
+test('storage trigger counts two writes, RETURNING recovers only the original stale launch once',async t=>{
+ const {env,DB}=await buyerJobsFixture(t),hits=[],services=fake(hits);
+ const legacy={status:'reserved',started:'2026-12-26T20:58:24.539Z',ceilingMicros:50000};
+ const initial=await benchmark(env,workspaceId,null);
+ const insert=DB.raw.prepare("INSERT INTO scout_benchmarks(workspace_id,domain,updated_at,row_json) VALUES(?,?,datetime('now','-10 minutes'),?)");
+ const changes=()=>DB.raw.prepare('SELECT total_changes() AS n').get().n;
+ const before=changes();
+ insert.run(workspaceId,initial[0].domain,JSON.stringify(legacy));
+ assert.equal(changes()-before,2);
+ for(const [i,extra] of [{claim:'locked'},{status:'finished'},{started:'2026-12-26T21:15:00.000Z'}].entries()){
+  insert.run(workspaceId,initial[i+1].domain,JSON.stringify({...legacy,...extra}));
+ }
+ const ready=await benchmark(env,workspaceId,null);
+ assert.deepEqual(ready.slice(0,4).map(r=>r.status),['ready','reserved','finished','reserved']);
+ for(const {domain} of ready.slice(0,4))await Promise.all([1,2].map(()=>benchmark(env,workspaceId,domain,services)));
+ const reopened=await benchmark(env,workspaceId,null);
+ assert.deepEqual(reopened[0].previousReservation,legacy);
+ assert.equal(reopened[0].answered,5);assert.equal(hits.length,5);
+ assert.equal(reopened[1].status,'reserved');
+});

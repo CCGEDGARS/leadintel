@@ -2,6 +2,12 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 26 Dec 2026 · Scout · six reservations and no reports after #1655
+
+The authenticated launch returned six reserved rows within four seconds. Reload retained the same timestamps. No report established a search or a usable contact. The local fixture counts direct writes only. The real schema also updates workspace storage, and the controlled reproduction measures two total changes. Checking for exactly one change can therefore skip the worker after a successful insert. The production count itself was not logged.
+
+Follow the existing scout-index-check pattern. Claim with RETURNING, fence completion by claim ID, and allow exactly one replacement for the six original stale reservations. Their original allowance stays reserved. No new or completed claim can be recovered this way. Regression in backend/test/scout-benchmark.test.mjs. Production acceptance requires six saved reports after reopening, with source checks and provider receipts.
+
 ## 26 Dec 2026 · Scout · separate fresh measurements from replay
 
 The previous staff replay established extraction on supplied pages only. Ordinary buyer jobs can reuse evidence and consult other providers. The owner diagnostic now reserves each site before network activity, reads fresh official pages and reports the selected people and field sources separately from provider receipts. A missing ID on a newly parsed directory card suppressed published phones during the controlled replay. Assign a report-local ID before applying the existing contact policy.
