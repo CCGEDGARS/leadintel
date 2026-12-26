@@ -61,6 +61,12 @@ Lists for other industries ask and search exactly as before (`backend/test/compa
 
 Rule: a name taken from a list keeps the kind and place the list gives it; an official page that names the buyer and the project is evidence, but an award is not an open purchase.
 
+## 26 Dec 2026 · Scout · separate directory history by seller and offer
+
+Two project-role hits for one offer promoted the same route for a different offer in the workspace. Restrict previous outcomes to the saved seller and priority offer within the existing 60-job window. Keep one vote per domain, corrections and the two-hit and three-miss thresholds. A negative outcome demotes a route only. It never labels a company a bad prospect.
+
+Offline regression in backend/test/scout-offer-history.test.mjs. Measure per-offer directory coverage separately from commercial fit. Unknown offers remain in a separate legacy group. No data migration.
+
 ## 2026-12-25 · One search opened 13 pages twice, missed two printed addresses and lost its final review
 
 Measured on the first full search after the change below (13 min 50 s, 105 page reads):
