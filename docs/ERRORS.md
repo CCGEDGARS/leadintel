@@ -627,3 +627,12 @@ Rule: when a provider is about to end, list every place that names it and test e
 A buyer search at a Danish contractor put five project managers among its ten people and left out the technical director, whose direct phone stood on the same page. The score for authority knew "director" and "direktör", not the Danish "direktør", the German "Direktor" or "Leiter", nor the Dutch, Finnish and Polish words. A department head was refused because the LinkedIn profile named the company's own regional branch ("… Øst A/S") as employer. "Yes No" (the answers of a cookie box) and two project headings were saved as people.
 
 Rule: a title rule is written for every language Scout searches in, on the same day, and tested with one title per language. A manager of one project is not raised to a head of department.
+
+
+## 26 Dec 2026: a look at the version number made the next save upload the whole workspace
+
+Coming back to a tab after ten minutes, and the Strategy handoff, ask the server only for the workspace's version number. The save layer treated that answer as a full read with no workspace in it and threw away the copy that saves are compared with. The next save, even of one field, then uploaded the whole workspace: 1,045,660 bytes instead of 317 in a test workspace of 1 MB. Above 4 MB the whole copy cannot be sent at all, so the save failed with "Workspace exceeds the 4 MB transfer limit" and the edit stayed in the browser only. The largest live workspace stood at 3.65 MB of that 4 MB on 24 Dec and grew by about 87 KB a day; whole-copy uploads above 3 MB were logged on 11, 13, 16, 21 and 24 Dec.
+
+A version-only answer no longer touches the comparison copy. When a tab has no usable copy and the whole workspace is too large to send (after a refused save, or when another tab moved the version on), the save reads the server's copy once and sends only the difference; when the server is already at another version it is answered as the usual conflict, without an upload. The size check before a save no longer refuses a workspace only because the tab lost its copy.
+
+Rule: a size limit is tested with a workspace above it, on every way a save can start, not only on the first save after loading. An answer that carries no data must not be stored as if it were empty data.
