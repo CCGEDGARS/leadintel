@@ -702,6 +702,11 @@ Rule: a title is never a line that ends with a colon or opens as a contact line.
 - Fix: a refusal now hands the same request to the second researcher and, when that one refuses too, to the next connected engine. "None" as second researcher still asks nobody else. Tests: `ai-company-extraction-route.test.mjs`.
 - Rule: each step a customer sees is tested with its main provider refused, not only slow.
 
+## 26 Dec 2026: the reason under a website score stopped inside the offer's name
+
+- Seen live at 19:05 UTC: `... competes with the steel fabrication part of "Steel fabrication and installation.` and nothing after it. The card shows two sentences and split at every full stop, also inside the quoted offer.
+- Fix: a full stop inside quotation marks ends no sentence (`website-scanning-ui.js`; test in `website-scanning-ui.test.js`).
+
 ## 26 Dec 2026: the same website scored 34, 60 and 74 in the website scan
 - Seen: a steel workshop scanned four times live: 74, 60, 34 and 35 on the way. The low answers called it a competitor.
 - Root cause: the seller confirms two offers. The workshop competes on one and can use the other, and the answer depended on which one the AI weighed. The reason text also said "offer-0", the prompt's own number.
