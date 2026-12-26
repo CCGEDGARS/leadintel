@@ -460,12 +460,12 @@ function scanFitRuntime(reply,{links=['https://alpha.example/privacy/']}={}){
  answers.priority_offers='Workforce and steel manufacturing';answers.ideal_customer='Steel manufacturing companies';
  w.localStorage.setItem(key,JSON.stringify({profile:{companyName:'Seller'},targetMarkets:['Denmark'],answers}));
  const homepage='Liljas Svets & Mekaniska AB erbjuder kompletta lösningar inom processanläggning och maskintillverkning för industri med allt från rörinstallationer, plattformar och komplettering av utrustning till maskinen. Vi på Liljas Svets & Mekaniska AB tillverkar legoserier med mellan 50-100 detaljer.';
- const calls={ai:0,reads:[]};
+ const calls={ai:0,reads:[],prompts:[]};
  w.fetch=async(path,options)=>{
    if(registerCall(options))return registerReply(options);
    if(path.includes('/websites/contacts'))return {ok:true,json:async()=>({url:'https://alpha.example/',fastResearch:true,rows:[{id:'one',name:'Liljas Svets',website:'https://alpha.example/',identityUrl:'https://alpha.example/',identityStatus:'verified',officialText:homepage,selected:true}]})};
    if(path.includes('/scrape')){calls.reads.push(JSON.parse(options.body).url);return {ok:true,json:async()=>({data:{metadata:{title:'Liljas Svets'},markdown:homepage,links}})};}
-   assert.equal(JSON.parse(options.body).task,'buyer-fit');
+   const sent=JSON.parse(options.body);assert.equal(sent.task,'buyer-fit');calls.prompts.push(sent.prompt);
    return {ok:true,json:async()=>({text:JSON.stringify(reply(calls.ai++))})};
  };
  return {w,calls,key};
@@ -493,6 +493,7 @@ test('a company that clearly buys nothing shows its low score and the reason, no
  const bakery={companies:[{domain:'alpha.example',fit:0,relationship:'unrelated',evidenceStatus:'sufficient',offerId:null,reason:'The company bakes bread for its own cafes. It shows no work that could use the offers.',buyerRole:'',needStatus:'inferred',openQuestion:'',relevantSignalUrls:[],evidence:[{sourceId:'source-0',quoteId:'quote-0'}]}]};
  const {w,calls}=scanFitRuntime(()=>bakery);
  const cell=await runScan(w);
+ assert.match(calls.prompts[0],/Assess every confirmed offer on its own/);assert.match(calls.prompts[0],/needs a score for each/);
  assert.match(cell,/\b0\/100/);assert.match(cell,/bakes bread for its own cafes/);
  assert.doesNotMatch(cell,/Awaiting score|currently source/);
  assert.equal(calls.ai,1);

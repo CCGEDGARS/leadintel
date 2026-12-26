@@ -663,6 +663,12 @@ Rule: a title is never a line that ends with a colon or opens as a contact line.
 - Fix: `backend/src/listed-address-proof.js`. For a page on the company's own website the server reads its own copy (saved staff pages, pages read by this workspace's buyer searches in the last 60 days) and accepts the address only when the reader finds it there for that person; with no copy it answers `CRM_LISTED_EMAIL_UNPROVEN`. A page on another website cannot be checked and keeps the form rule.
 - Rule: a rule about who can be mailed is checked on the server's own copy of the evidence, never on a value the browser sends.
 
+## 26 Dec 2026: the same website scored 34, 60 and 74 in the website scan
+- Seen: a steel workshop scanned four times live: 74, 60, 34 and 35 on the way. The low answers called it a competitor.
+- Root cause: the seller confirms two offers. The workshop competes on one and can use the other, and the answer depended on which one the AI weighed. The reason text also said "offer-0", the prompt's own number.
+- Fix: the scan asks to weigh every confirmed offer on its own and to call a company a competitor only when no offer has a use there. Ten trials on the live AI gave 64 to 68, always a buyer. The reason names the offer.
+- Prevention: a score is checked on repeated scans of one site, not on one.
+
 ## 26 Dec 2026: a company that is clearly no match got no score in the website scan
 - Seen: a bakery scanned live stayed on "Awaiting score" after three checks. Every step 2 scan of a plain non-fit could end this way.
 - Root cause: the first answer called clear pages "insufficient"; the second said fit 0, unrelated, with quotes, and was refused because the buyer category was empty. A company that buys nothing has no buyer category.
