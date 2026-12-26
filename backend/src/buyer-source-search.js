@@ -4,7 +4,7 @@ import {requestPerplexitySearch,PERPLEXITY_MAX_RESULTS} from './perplexity-reque
 import {requireWorkspaceServiceCredential} from './service-integrations.js';
 import {searchWorkspaceWeb} from './ai-routes.js';
 import {readPublicProfilePeople} from './public-profile-people.js';
-import {profileSearchParts,peopleQueries,peopleRows,namesCompany,PEOPLE_MAX_RESULTS} from './linkedin-people-search.js';
+import {profileSearchParts,peopleQueries,peopleRows,worksAtCompany,PEOPLE_MAX_RESULTS} from './linkedin-people-search.js';
 const LINKEDIN_PROFILE_SEARCH=/\bsite:\s*(?:[a-z]{2,3}\.)?linkedin\.com\b/i;
 // Public research only. This boundary never invokes paid contact reveal APIs.
 // Owner decision, 26 Nov 2026: Perplexity searches, Firecrawl reads pages, the AI engine reasons. A workspace that
@@ -132,7 +132,7 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
   let indexed;
   if(profile&&!diversify&&!websiteLookup){
    indexed=await askPerplexity(profile);
-   if(indexed?.some(row=>namesCompany(row,profile.company)))return indexed;
+   if(indexed?.some(row=>worksAtCompany(row,profile.company)))return indexed;
   }
   if(!linkedInProfiles&&!websiteLookup){const answer=await askPerplexity();if(answer)return answer;}
   if(!unavailable&&!primaryRows.length){
