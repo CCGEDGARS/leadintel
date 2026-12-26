@@ -62,3 +62,17 @@ test('stalled researchers stop at their deadlines and return resumable incomplet
  const started=Date.now();const result=await runDossierResearch({connections:connections.slice(0,2),company:{company:'Example',domain:'example.com'},timeoutMs:15,search:()=>new Promise(()=>{}),read:()=>{throw Error('must not read');},extract:()=>{throw Error('must not extract');}});
  assert.ok(Date.now()-started<1000);assert.equal(result.status,'partial');assert.equal(result.receipts.filter(r=>r.status==='failed').length,2);assert.equal(result.coverage.providers.some(r=>r.completed>0),false);
 });
+
+test('an AI web search reports how many searches the provider bills',async()=>{
+ const {searchAnthropicWeb}=await import('../src/dossier-provider-search.js');
+ const turn=(usage)=>Response.json({stop_reason:'end_turn',content:[{type:'server_tool_use',name:'web_search'},{type:'web_search_tool_result',content:[{type:'web_search_result',url:'https://example.com/team'}]},{type:'server_tool_use',name:'web_search'},{type:'web_search_tool_result',content:[{type:'web_search_result',url:'https://example.com/about'}]}],...(usage?{usage}:{})});
+ // The provider's own count is used once, not added to the blocks it describes.
+ const counted=await searchAnthropicWeb({apiKey:'test',model:'test',query:'Example leaders',fetchImpl:async()=>turn({input_tokens:10,output_tokens:5,server_tool_use:{web_search_requests:2}})});
+ assert.equal(counted.search_calls,2);
+ const uncounted=await searchAnthropicWeb({apiKey:'test',model:'test',query:'Example leaders',fetchImpl:async()=>turn()});
+ assert.equal(uncounted.search_calls,2);
+ const {searchWeb}=await import('../src/ai-provider.js');
+ const payload={output:[{type:'web_search_call',status:'completed',action:{sources:[{url:'https://example.com/team',title:'Team'}]}},{type:'web_search_call',status:'completed',action:{sources:[{url:'https://example.com/about',title:'About'}]}},{type:'web_search_call',status:'failed'},{type:'message',content:[{type:'output_text',text:JSON.stringify({results:[{url:'https://example.com/team',title:'Team',description:'Team page',date:''}]}),annotations:[]}]}],usage:{input_tokens:100,output_tokens:20}};
+ const openai=await searchWeb({apiKey:'sk-test-key-000000000000',model:'gpt-6.1-sol',query:'Example leaders',fetchImpl:async()=>Response.json(payload)});
+ assert.equal(openai.search_calls,3,'a failed search attempt is billed too');
+});

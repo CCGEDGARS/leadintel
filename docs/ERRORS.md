@@ -711,6 +711,14 @@ Each number in a shared bracket now becomes its own bracket before the renumberi
 
 Rule: code that rewrites references must be tested with every form the writer can produce, not only the form the prompt asks for.
 
+## 26 Dec 2026: the fee for each AI web search was counted once per request or not at all
+
+Found while checking a buyer search whose noted cost was the AI text only. OpenAI and Anthropic bill every search the model makes inside one request ($10 per 1,000 searches) on top of the tokens, and one request makes up to 4 (OpenAI) or 15 (Anthropic) of them here. Company lists and Ask LeadIntel research added one flat $0.035 for a request whatever it did, so a request with four or more searches was counted too low. A buyer search and a website scan have no dollar count at all, and their saved AI rows kept tokens only, so the searches could not be counted afterwards. The Anthropic reader also added the provider's own count and the blocks it describes together.
+
+Every AI web search now reports how many searches it made. The list and Ask LeadIntel ledgers charge each of them and reserve the most one request can make before the call; a request without a count (Gemini bills per request) keeps the flat fee. The count is saved on the AI row of every search (`search_calls`), so the cost of a buyer search or a website scan can be added up from saved rows. Tests: `company-list-stop-rules.test.mjs`, `company-dossier.test.mjs`.
+
+Rule: a cost is built from every line of the provider's price list for the call made, not from tokens alone; a figure given to the owner says which lines it holds.
+
 ## 26 Dec 2026: "Run reviewed task" was refused although nothing had changed
 
 Ask LeadIntel refused a reviewed task with "The Flow or provider policy changed. Review the task again before running." (seen in the online tests on 23, 24 and 25 Dec). The check compared a fingerprint of the setup as it was written in the database. The page saves the same setup in another form: every unanswered Strategy question as an empty answer, keys in its own order. Any save between review and Run, from any tab, therefore changed the fingerprint. Reproduced on demand: after one save by the page, six empty answers were the only difference and Run answered 409.

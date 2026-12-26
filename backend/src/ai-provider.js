@@ -211,6 +211,8 @@ export async function searchWeb({apiKey,model,query,maxResults=5,purpose='genera
     const sources=openAiSearchSources(payload);let results;let warning='';
     // A Response can contain more than one billable tool call. Count all
     // attempts, including failed ones, separately from model requests.
+    // Every search the model made is billed, whatever the purpose of the request: the caller's cost count needs the number.
+    const searchCalls=(Array.isArray(payload.output)?payload.output:[]).filter(x=>x?.type==='web_search_call').length;
     const calls=scoutDiscovery&&Array.isArray(payload.output)?payload.output.filter(x=>x?.type==='web_search_call'):[];
     const webReceipt=scoutDiscovery?{requestId:payload.id,model:payload.model,status:payload.status,
       tools:calls.map(x=>({id:x.id,status:x.status})),input:payload.usage?.input_tokens,output:payload.usage?.output_tokens,
@@ -221,7 +223,7 @@ export async function searchWeb({apiKey,model,query,maxResults=5,purpose='genera
       const actions=calls.filter(c=>c.status==='completed'&&c.action?.type==='search')
         .map(({type,action})=>({type,action}));
       const hits=openAiSearchSources({output:actions}).slice(0,40);
-      return {provider:'openai',model:options.model,webReceipt,web_search:actions.length>0,
+      return {provider:'openai',model:options.model,webReceipt,search_calls:searchCalls,web_search:actions.length>0,
         results:hits.map(({url,title})=>({url,title,description:'',date:''})),sources:hits,
         usage:usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens)};
     }
@@ -239,7 +241,7 @@ export async function searchWeb({apiKey,model,query,maxResults=5,purpose='genera
       results=completed?results.filter(row=>observed.has(row.url)).map(row=>({...row,evidenceKind:'model_summary'})):[];
     }
     if(purpose==='contact_research')results=results.map(row=>({...row,evidenceKind:'model_summary'}));
-    return {provider:'openai',model:options.model,...(scoutDiscovery?{webReceipt}:{}),web_search:(Array.isArray(payload.output)?payload.output:[]).some(item=>item?.type==='web_search_call'&&item.status==='completed'),results,sources,...(warning?{warning}:{}),usage:usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens)};
+    return {provider:'openai',model:options.model,...(scoutDiscovery?{webReceipt}:{}),search_calls:searchCalls,web_search:(Array.isArray(payload.output)?payload.output:[]).some(item=>item?.type==='web_search_call'&&item.status==='completed'),results,sources,...(warning?{warning}:{}),usage:usage(payload?.usage?.input_tokens,payload?.usage?.output_tokens)};
   }catch(error){
     const message=String(error?.message||'');
     if(/request failed \(\d+\)/.test(message)||/^(AI provider API key is required|AI provider model is invalid|AI prompt is required)$/.test(message))throw error;
