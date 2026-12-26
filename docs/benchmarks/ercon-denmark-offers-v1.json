@@ -13,6 +13,7 @@
       "id": 2,
       "company": "Per Aarsleff",
       "website": "aarsleff.dk",
+      "aliases": ["aarsleff.com"],
       "workforceRental": null,
       "steelManufacturing": null,
       "notes": ""
@@ -21,6 +22,7 @@
       "id": 3,
       "company": "MT Højgaard Danmark",
       "website": "mth.dk",
+      "aliases": ["mth.com"],
       "workforceRental": null,
       "steelManufacturing": null,
       "notes": ""

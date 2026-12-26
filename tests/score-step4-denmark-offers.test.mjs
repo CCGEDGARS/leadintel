@@ -112,3 +112,53 @@ test('CLI reports the exact inputs, offers, and stable site list without editing
   assert.match(run(w,s),/Workforce rental[\s\S]*Steel manufacturing/);
   assert.equal(readFileSync(w,'utf8'),workforce);
 });
+
+test('one combined export matches aliases for both offers and --sites stays main-only', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dk-alias-'));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  const data = read();
+  data.companies[0].aliases = ['alt.example', 'crew-other.example'];
+  data.companies[4].aliases = ['hybrid-other.example'];
+  const labels = join(dir, 'labels.json'), list = join(dir, 'combined.csv');
+  writeFileSync(labels, JSON.stringify(data));
+  writeFileSync(list, csv(['Fjordfixture Drift', 'https://www.CREW-other.example/jobs'],
+    ['Oakfixture Tømrer Erhverv', 'hybrid-other.example']));
+  const run = (...args) => JSON.parse(execFileSync(process.execPath, [fileURLToPath(script), labels, ...args]));
+  const {workforceRental:w, steelManufacturing:s} = run(list, list, '--json');
+  assert.deepEqual(w.hits.map(x=>x.id), [1]);
+  assert.equal(w.pending.find(x=>x.id===5).kept, true);
+  assert.deepEqual(s.leaks.map(x=>x.id), [1]);
+  assert.deepEqual(s.hits.map(x=>x.id), [5]);
+  assert.deepEqual(run('--sites').onlySites, data.companies.map(c=>c.website));
+});
+
+test('main and alias count once in either order, including the judged share', async () => {
+  const {scoreOffers} = await import(script);
+  const data = read();
+  data.companies[0].aliases = ['alt.example'];
+  for (const pair of [['crew.example','alt.example'], ['alt.example','crew.example']]) {
+    const list = csv(...pair.map(site=>['Fjordfixture Drift',site]));
+    const {workforceRental:w, steelManufacturing:s} = scoreOffers(data, list, list);
+    assert.deepEqual(w.hits.map(x=>x.id), [1]);
+    assert.deepEqual(s.leaks.map(x=>x.id), [1]);
+    assert.equal(w.confirmedYes, 3);
+    assert.equal(w.uniqueSites, 1);
+    assert.equal(w.judgedShare, 1);
+    assert.equal(w.outside.length, 0);
+    assert.equal(w.duplicates[0].website, pair[1]);
+  }
+});
+
+test('aliases cannot overlap other aliases or primary sites in either order', async () => {
+  const {scoreOffers} = await import(script);
+  for (const [first, second] of [
+    [['alt.example'], ['https://www.ALT.example/path']],
+    [['packages.example'], []], [[], ['crew.example']],
+    [['alt.example', 'www.alt.example'], []], [[''], []], [null, []], ['alt.example', []]
+  ]) {
+    const data = read();
+    data.companies[0].aliases = first;
+    data.companies[1].aliases = second;
+    assert.throws(()=>scoreOffers(data, empty, empty), /alias|benchmark/i);
+  }
+});

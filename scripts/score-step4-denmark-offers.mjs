@@ -25,17 +25,26 @@ function reference(data) {
   if (data?.version !== 'dk-offers-v1' || !Array.isArray(data.companies) ||
       !data.companies.length || data.companies.length > 100)
     throw Error('Benchmark requires dk-offers-v1 and 1–100 companies.');
-  const sites = new Map(), ids = new Set();
+  const sites = new Map(), ids = new Set(), primaryByHost = new Map();
   for (const row of data.companies) {
     const site = typeof row?.website === 'string' && host(row.website);
     if (!site || !Number.isSafeInteger(row.id) || row.id < 1 || ids.has(row.id) ||
         sites.has(site) || typeof row.company !== 'string' || !row.company.trim() ||
         offers.some(key => !['yes','no',null].includes(row[key])))
       throw Error('Invalid benchmark identity, duplicate or label at row ' + (sites.size + 1));
+    const {aliases = []} = row;
+    if (!Array.isArray(aliases)) throw Error('Expected an aliases list for benchmark ID ' + row.id);
+    // Register primary hosts and aliases together so collisions fail in either order.
+    for (const address of [row.website, ...aliases]) {
+      const key = typeof address === 'string' && host(address);
+      if (!key || primaryByHost.has(key))
+        throw Error('Invalid or duplicate benchmark website or alias for ID ' + row.id);
+      primaryByHost.set(key, site);
+    }
     sites.set(site,row);
     ids.add(row.id);
   }
-  return sites;
+  return {sites, primaryByHost};
 }
 
 // The general export parser accepts name-only historical lists. This comparison
@@ -68,11 +77,12 @@ function exportRows(input) {
   return parseCsv(text);
 }
 
-function evaluate(sites, input, offer) {
+function evaluate({sites, primaryByHost}, input, offer) {
   const rows = exportRows(input), seen = new Set();
   const kept = [], outside = [], invalid = [], duplicates = [];
   for (const row of rows) {
-    const site = host(row.website);
+    const address = host(row.website);
+    const site = primaryByHost.get(address) ?? address;
     if (!site) { invalid.push(row); continue; }
     if (seen.has(site)) { duplicates.push(row); continue; }
     seen.add(site);
@@ -103,11 +113,11 @@ function evaluate(sites, input, offer) {
 }
 
 export function scoreOffers(data, workforceCsv, steelCsv) {
-  const sites = reference(data);
+  const benchmark = reference(data);
   return {
     version:data.version, benchmarkSha256:digest(JSON.stringify(data)),
-    workforceRental:evaluate(sites,workforceCsv,offers[0]),
-    steelManufacturing:evaluate(sites,steelCsv,offers[1])
+    workforceRental:evaluate(benchmark,workforceCsv,offers[0]),
+    steelManufacturing:evaluate(benchmark,steelCsv,offers[1])
   };
 }
 
@@ -129,7 +139,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (!file || extra.length || (!sitesOnly && (!w || !s || flag && flag !== '--json')))
       throw Error('Usage: node scripts/score-step4-denmark-offers.mjs labels.json ( --sites | workforce.csv steel.csv [--json] )');
     const data = JSON.parse(readFileSync(file,'utf8'));
-    if (sitesOnly) console.log(JSON.stringify({onlySites:[...reference(data).keys()]},null,2));
+    if (sitesOnly) console.log(JSON.stringify({onlySites:[...reference(data).sites.keys()]},null,2));
     else {
       const result = scoreOffers(data,readFileSync(w),readFileSync(s));
       if (flag) console.log(JSON.stringify(result,null,2));
