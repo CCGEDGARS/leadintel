@@ -778,3 +778,17 @@ test('a named-sites list without one valid website is refused, and a named site 
  assert.deepEqual([...new Set(read)],['factory2.example']);
  assert.deepEqual(state.results,[]);
 });
+
+// Before this the only stop the server held was the $5 checkpoint; a lower stop lived in the open page alone.
+test('the owner can give one list a lower AI money stop, and the server holds it',async t=>{
+ const f=await setup(t,4),{services}=watched(3);f.env.COMPANY_LIST_TEST_SERVICES=services;
+ const fingerprint=(await (await request(f,null,{options:'1'})).json()).options.contextFingerprint;
+ for(const spendStopUsd of [0.1,9,'x']){
+  const r=await request(f,{action:'start',name:'Stop',count:3,budget:200,profileIds:['icp-core'],profileMode:'any',signalMode:'off',markets:['Sweden'],contextFingerprint:fingerprint,spendStopUsd});
+  assert.equal(r.status,400,await r.clone().text());
+ }
+ const started=await start(f,{count:3,spendStopUsd:4.5});
+ assert.deepEqual(stateOf(f,started.id).reasoningSpend,{used:0,limit:4500000});
+ const list=await finish(f,started.id);
+ assert.equal(stateOf(f,list.id).reasoningSpend.limit,4500000);
+});
