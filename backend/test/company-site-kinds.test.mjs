@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import app from '../src/app.js';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
-import {pageWords,learn,likeness,byKind,sortedByKind,runSiteKinds,apolloSource,ENOUGH} from '../src/company-site-kinds.js';
+import {pageWords,learn,likeness,byKind,sortedByKind,runSiteKinds,apolloSource,tradeWords,savedTradeWords,ENOUGH} from '../src/company-site-kinds.js';
 
 // Scout program, tasks 4 and 5 (25 Dec 2026). The seller is a law firm: nothing here knows steel or building.
 // Companies, sites and pages are invented.
@@ -21,6 +21,17 @@ test('a page like the kept companies scores above one like the refused, and shar
  const m=model(),score=text=>likeness(m,pageWords(page(text)));
  assert.ok(score(SHIP)>.5);assert.ok(score(SHOP)<-.5);assert.equal(score(''),0);
  assert.equal(likeness(model(ENOUGH-1),pageWords(page(SHIP))),null,'too few examples say nothing');
+});
+test('the trade words are the kept pages\' own words that the kept companies are also named by',()=>{
+ const m=model();
+ assert.deepEqual(tradeWords(m,['nord-rederi.example','rederiet-syd.example','tankskibe.example','hansen.example']),['rederi'],'two names carry it; "tankskibe" names one company only');
+ assert.deepEqual(tradeWords(m,['forside-a.example','forside-b.example','legetoej-a.example','legetoej-b.example']),[],'a word of every page or of the refused ones is no trade word');
+ assert.deepEqual(tradeWords(model(ENOUGH-1),['nord-rederi.example','rederiet-syd.example']),[],'too few examples say nothing');
+ const steel={kept:30,refused:30,words:{'stål':[20,2],'stålkonstruktioner':[12,0],'smede':[10,3],'kvalitet':[25,24],'montage':[9,8]}};
+ const names=['nord-staal.example','jtstaal.example','stal-byg.example','staalkonstruktioner-syd.example','hc-smede.example','smedeland.example','montage-a.example','montage-b.example','kvalitet-a.example','kvalitet-b.example'];
+ assert.deepEqual(tradeWords(steel,names),['stål','smede'],'a local letter is found in both spellings; a longer word that names too few does not replace the shorter');
+ assert.deepEqual(tradeWords({...steel,words:{...steel.words,'stålbyg':[8,0]}},[...names,'staalbyg-a.example','staalbyg-b.example','staalbyg-c.example']),['stålbyg','smede'],'the longer word stands for the shorter one when it names half as many');
+ assert.deepEqual(tradeWords(steel,names,1),['stål']);
 });
 test('the likest come first, an unscored site in the middle, one that did not open last, and nobody is left out',()=>{
  const sites=['a','b','c','d','e'];
@@ -87,8 +98,9 @@ test('reads that one country does not need go to the others in the same run',asy
 });
 test("once a day the seller's Apollo account adds sites, which are scored before a list reads them",async t=>{
  const w=await world(t),asked=[],answers=[{status:'unreachable',sites:[],next:{},problem:'down'},{status:'checked',sites:['fragt.example','tanker.example','skib1.example'],next:{50:2}},{status:'checked',sites:[],next:{50:0}}];list(w.f);
- const apollo=async(_env,id,c,{next})=>{asked.push([id,c.markets[0],next]);return answers[asked.length-1];};
- await w.run(NOW,{apollo});assert.deepEqual([w.row().apollo.status,w.row().apollo.problem,w.row().apollo.at],['unreachable','down',undefined]);
+ const said=[],apollo=async(_env,id,c,{next,words})=>{asked.push([id,c.markets[0],next]);said.push(words);return answers[asked.length-1];};
+ put(w.f,'rederi-nord.example','graded');put(w.f,'rederiet-syd.example','graded');
+ await w.run(NOW,{apollo});assert.deepEqual(said[0],['rederi'],'asked by the word the kept companies are named by');assert.deepEqual([w.row().apollo.status,w.row().apollo.problem,w.row().apollo.at],['unreachable','down',undefined]);
  const run=await w.run(NOW+HOUR,{apollo});assert.equal(run.apollo,2,'without an answer it is asked again; a company met before is not added');
  assert.equal(w.row().apollo.added,2);assert.ok(Number.isFinite(w.row().sites['fragt.example'].s));
  assert.equal(w.f.DB.raw.prepare("SELECT state||':'||json_extract(row_json,'$.via') v FROM company_market_map WHERE domain='fragt.example'").get().v,'seen:apollo');
@@ -100,6 +112,18 @@ test('Apollo is not asked while enough sites wait for a score',async t=>{
  const w=await world(t);list(w.f);for(let i=0;i<301;i++)put(w.f,`venter${i}.example`,'seen');let asked=0;
  await w.run(NOW,{apollo:async()=>{asked++;return {status:'checked',sites:[],next:{}};}});assert.equal(asked,0);
  assert.deepEqual(await apolloSource(w.f.env,workspaceId,'Denmark'),{status:'enough_waiting',triedAt:new Date(NOW).toISOString(),added:0});
+});
+test('with a full stock of unread sites only the trade words are asked for, and without such words nothing',async t=>{
+ const w=await world(t);list(w.f);const said=[],apollo=async(_env,_id,_c,options)=>{said.push(options);return {status:'checked',sites:[],next:options.next||{}};};
+ await w.run(NOW,{apollo:async()=>({status:'unreachable',sites:[],next:{}})});
+ const row=w.row(),known=row.model.kept+row.model.refused;
+ for(let i=0;i<1000;i++){put(w.f,`lager${i}.example`,'seen');row.sites[`lager${i}.example`]={s:.1,n:known};}
+ w.f.DB.raw.prepare("UPDATE company_site_kinds SET row_json=? WHERE workspace_id=? AND market='denmark'").run(JSON.stringify(row),workspaceId);
+ await w.run(NOW+HOUR,{apollo});assert.equal(said.length,0,'no trade word is known: the stock is enough');
+ assert.equal((await apolloSource(w.f.env,workspaceId,'Denmark')).status,'enough_waiting');
+ put(w.f,'rederi-nord.example','graded');put(w.f,'rederiet-syd.example','graded');
+ await w.run(NOW+2*HOUR,{apollo});assert.deepEqual([said.length,said[0].words,said[0].wordsOnly],[1,['rederi'],true]);
+ assert.deepEqual(await savedTradeWords(w.f.env,workspaceId,'Denmark'),['rederi']);assert.deepEqual(await savedTradeWords(w.f.env,'someone-else','Denmark'),[]);
 });
 test('a refused key is tried again the next hour and its reason goes once it works',async t=>{
  const w=await world(t);list(w.f);assert.equal(await apolloSource(w.f.env,workspaceId,'Denmark'),null);
