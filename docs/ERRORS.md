@@ -648,6 +648,13 @@ On 157 saved Danish company sites: a contact page listed the management as plain
 Rule: a title is never a line that ends with a colon or opens as a contact line. Section words (Medarbejdere, Direktion, Ledelse, Administration) are never a name. A bold name under running text with no contact line of its own is a quote's signature, not staff. After every reader change, list the most frequent titles per site: one title on every person of a site is a reading fault.
 
 
+## 26 Dec 2026: a listed address on the website domain was saved on the browser's word
+
+- Found by: outside review of 26 Dec 2026 (finding 2), reproduced on main. No saved contact was affected (0 `public_listed` contacts in any workspace).
+- Fault: `upsertCrmContacts` accepted `public_listed` when the address had the company's domain, the name had two words and the source was any https page. Whether the page prints the address beside that person was never checked by the server.
+- Fix: `backend/src/listed-address-proof.js`. For a page on the company's own website the server reads its own copy (saved staff pages, pages read by this workspace's buyer searches in the last 60 days) and accepts the address only when the reader finds it there for that person; with no copy it answers `CRM_LISTED_EMAIL_UNPROVEN`. A page on another website cannot be checked and keeps the form rule.
+- Rule: a rule about who can be mailed is checked on the server's own copy of the evidence, never on a value the browser sends.
+
 ## 26 Dec 2026: customers' purchasing people were saved as a supplier's staff
 
 A machining supplier's front page quotes three customers, each signed "**Name** / Title - Customer A/S" above the customer's words. All three (purchasing people of two large groups) were saved as the supplier's own staff, with purchasing titles that rank high in a buyer search. The quote rule only knew a signature below words that end with a quotation mark.
