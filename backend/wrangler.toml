@@ -18,6 +18,9 @@ WORKSPACE_STORAGE_ENABLED = "true"
 # Ercon and Scout together; this work may use 3000 of them, until the plan ends on 3 January 2027).
 # Every other workspace is read with our own free reader only.
 SAVED_PAGES_FIRECRAWL = "edgars-latvia:3000"
+# One try of AI reading on saved staff pages that name nobody, "workspace:dollars" (Edgars, 26 Dec 2026: once, up to $0.10).
+# Each company is asked once. Remove this line when the result is measured.
+STAFF_AI_TEST = "edgars-latvia:0.10"
 # Language source research (src/language-packs.js) is off: it never produced a tested pack. Messages use the built-in
 # writing guidance. Delete this line to switch the research step back on; stored packs and receipts are kept.
 LANGUAGE_PACK_RESEARCH = "off"
