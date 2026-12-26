@@ -21,19 +21,22 @@ export function aboutThisSite(rows,domain){
  return out.sort((a,b)=>Number(b.own)-Number(a.own)).slice(0,4).map(({url,title,text})=>({url,title,text}));
 }
 
+// `searched` is false when no provider could answer (no key, a refused key, no credit, a timeout): nothing is then known
+// about the company, which is not the same as nobody writing about it.
 export async function searchCompanyPublicly(env,workspaceId,domain,{signal,services={}}={}){
  const query=domain+' company: what it does, products and services',limited=()=>AbortSignal.any([signal,AbortSignal.timeout(10000)]);
  const access=async provider=>{try{return await (services.credential||requireWorkspaceServiceCredential)(env,workspaceId,provider);}catch{return null;}};
  const providers=[
   ['perplexity',async credential=>{const response=await (services.perplexity||requestPerplexitySearch)(env,workspaceId,{credential,query,maxResults:8,signal:limited(),purpose:'website_contacts'});
-   const payload=await response.json();return response.ok&&Array.isArray(payload.results)?payload.results.map(row=>({url:row.url,title:row.title,text:row.snippet})):[];}],
+   const payload=await response.json();if(!response.ok||!Array.isArray(payload.results))throw Error('Public search failed');return payload.results.map(row=>({url:row.url,title:row.title,text:row.snippet}));}],
   ['firecrawl',async credential=>{const response=await (services.firecrawl||requestFirecrawl)(env,workspaceId,'search',{credential,payload:{query,limit:8},signal:limited(),purpose:'website_contacts'});
-   const payload=await response.json(),rows=payload.data?.web||payload.data;return response.ok&&Array.isArray(rows)?rows.map(row=>({url:row.url,title:row.title,text:row.description||row.snippet})):[];}]
+   const payload=await response.json(),rows=payload.data?.web||payload.data;if(!response.ok||!Array.isArray(rows))throw Error('Public search failed');return rows.map(row=>({url:row.url,title:row.title,text:row.description||row.snippet}));}]
  ];
+ let searched=false;
  for(const [provider,search] of providers){
   if(signal?.aborted)break;
   const credential=await access(provider);if(!credential)continue;
-  try{const found=aboutThisSite(await search(credential),domain);if(found.length)return found;}catch{}
+  try{const found=aboutThisSite(await search(credential),domain);searched=true;if(found.length)return {evidence:found,searched};}catch{}
  }
- return [];
+ return {evidence:[],searched};
 }

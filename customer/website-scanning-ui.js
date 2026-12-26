@@ -81,6 +81,7 @@ function registerHtml(row){
  return '<p class="website-scan-register" data-register-status="'+esc(r.status)+'"><strong>CVR register'+(['unavailable','failed'].includes(r.status)?' check failed':'')+'</strong> · '+esc(why)+'</p>';
 }
 function siteNote(row){
+ if(row.siteReading==='refused'&&!row.publicEvidence?.length)return '<p class="website-scan-register" data-site-reading="refused">This website does not allow automatic reading, and no public source about the company was found. Find buyers can still search.</p>';
  const why={refused:'This website does not allow automatic reading. The result rests on other public sources.',unreadable:'This website could not be read. The result rests on other public sources.'}[row.siteReading];
  return why?'<p class="website-scan-register" data-site-reading="'+esc(row.siteReading)+'">'+why+'</p>':'';
 }

@@ -1091,3 +1091,12 @@ test('public sources count only for a scanned website, never for a company of an
  assert.match(engine.buyerFitPrompt([candidate],{}),/designs wooden toys for children/);
  assert.doesNotMatch(engine.buyerFitPrompt([{...candidate,publicEvidence:undefined}],{}),/designs wooden toys for children/);
 });
+
+test('a refused website without any public source still offers Find buyers and says why no score is shown',async()=>{
+ const {w,calls}=scanFitRuntime(()=>assert.fail('nothing to score'));
+ const plain=w.fetch;w.fetch=async(path,options)=>path.includes('/websites/contacts')&&!registerCall(options)?{ok:true,json:async()=>({url:'https://alpha.example/',fastResearch:true,rows:[{...publicRow,publicEvidence:[]}]})}:plain(path,options);
+ const cell=await runScan(w);
+ assert.match(cell,/no public source/i);assert.deepEqual(calls.reads,[]);
+ assert.equal(w.document.querySelector('[data-scan-action="buyers"]').disabled,false);
+ w.close();
+});

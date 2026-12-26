@@ -45,8 +45,11 @@ test('Scout scans for owner and sales stay separate, reuse only the same request
 });
 test('Scout rejects restricted or redirected evidence before CRM or enrichment',async t=>{
  const f=await setup(t,u=>u.pathname==='/jump'?new Response(null,{status:302,headers:{location:'https://other.example/'}}):html('<p>'+content+' Sign in to view the staff directory.</p>'));
- for(const path of ['','jump','login','?token=redacted'])assert.ok(!(await f.scan(workspaceId,home+path)).ok);
+ for(const path of ['jump','login','?token=redacted'])assert.ok(!(await f.scan(workspaceId,home+path)).ok);
  assert.equal(f.DB.raw.prepare("SELECT count(*) n FROM crm_companies WHERE normalized_domain='northmetal.example'").get().n,0);
+ // The restricted front page itself: the company stands (any website gets a result), nothing of the page's text is used.
+ const front=await (await f.scan()).json();
+ assert.equal(front.rows[0].siteReading,'refused');assert.doesNotMatch(JSON.stringify(front),/Sign in|steel components/);
  assert.ok(!f.calls.some(u=>/login|token|api.firecrawl|api.openai/.test(u)));
 });
 test('Scout recovers an empty public homepage through the workspace Firecrawl connection once',async t=>{
@@ -221,12 +224,29 @@ for(const status of [403,429])test('a website that refuses automatic reading ('+
  assert.equal(f.queries.length,1);
  assert.ok(!f.calls.some(u=>u.endsWith('/scrape')),'a refusal is not worked around');
 });
-test('a refused website nobody writes about still ends with a clear message and saves no company',async t=>{
+test('a refused website nobody writes about is still a company to find buyers at, and says why there is no score',async t=>{
  const f=await withSearch(t,()=>new Response('no',{status:403}),known.slice(2));
- const response=await f.scan();assert.equal(response.status,422);
- assert.match((await response.json()).error,/does not allow automatic reading/);
+ const response=await f.scan(),result=await response.json();assert.equal(response.status,200,JSON.stringify(result));
+ assert.equal(result.rows[0].identityStatus,'verified');assert.ok(result.rows[0].crmId);assert.deepEqual(result.rows[0].publicEvidence,[]);
+ assert.match(result.notice,/no other public source describes/);assert.match(result.notice,/Find buyers can still search/);
  assert.equal(f.queries.length,1,'one paid search at most');
+});
+test('an address with no website that nobody writes about gets a clear message and no company record',async t=>{
+ const f=await withSearch(t,()=>new Response('gone',{status:500}),known.slice(2));
+ const response=await f.scan();assert.equal(response.ok,false);
+ assert.match((await response.json()).error,/no public source describes it\. Check the address/);
  assert.equal(f.DB.raw.prepare("SELECT count(*) n FROM crm_companies WHERE normalized_domain='northmetal.example'").get().n,0);
+});
+test('a public search that failed is not reported as a company nobody writes about',async t=>{
+ const f=await setup(t,u=>u.hostname==='northmetal.example'?new Response('no',{status:403}):null);
+ const result=await (await f.scan()).json();
+ assert.match(result.notice,/public search did not answer/);
+});
+test('a second look that says more than the first is kept, however short',async t=>{
+ const rendered='North Metal designs and builds steel frames for bicycles in its own factory and sells them to brands in twelve countries.';
+ const f=await withSearch(t,()=>html('North Metal. Choose your country: Denmark, Sweden, Norway, Finland.'),[],u=>u.hostname==='api.firecrawl.dev'&&u.pathname.endsWith('/scrape')?Response.json({success:true,creditsUsed:1,data:{markdown:rendered,links:[],metadata:{url:home,statusCode:200,title:'North Metal | Home'}}}):null);
+ const result=await (await f.scan()).json();
+ assert.match(result.rows[0].officialText,/builds steel frames for bicycles/);
 });
 test('a front page with next to no text is completed from public sources for its score',async t=>{
  const f=await withSearch(t,()=>html('North Metal. Choose your country: Denmark, Sweden, Norway, Finland.'),known);

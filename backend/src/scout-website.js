@@ -6,6 +6,8 @@ import {fastCompanyPage} from './fast-research-evidence.js';
 import {contactError} from './website-contact-store.js';
 
 const host=url=>new URL(url).hostname.replace(/^www\./,'');
+// The first reading is enough from 600 characters on; the second one is kept whenever it says more than the first.
+const fullerPage=()=>{let first=-1;return page=>{const length=String(page?.markdown||'').trim().length;if(first>=0)return length>first;first=length;return length>=600;};};
 const refused=()=>contactError('Use a readable public company page on the same website.',422,'SCOUT_SOURCE_REFUSED');
 
 export function websiteScout(env,{workspaceId,guard,fresh},url,metered){
@@ -23,7 +25,7 @@ export function websiteScout(env,{workspaceId,guard,fresh},url,metered){
   const raw=cached&&scoutPublicCapture(cached.data,requested)?cached:
    metered&&!directOnly?await (purpose==='website_scan'?readCompanyPage:readPublicBuyerPage)(env,workspaceId,requested,{signal,purpose,respectPublisherRefusal:true,
     // A front page of one or two lines is usually built by script: it is opened once more by a reader that runs scripts.
-    ...(purpose==='website_scan'?{totalTimeoutMs:25000,enough:page=>String(page?.markdown||'').trim().length>=600}:{totalTimeoutMs:12000})}):
+    ...(purpose==='website_scan'?{totalTimeoutMs:25000,enough:fullerPage()}:{totalTimeoutMs:12000})}):
     await fetchDirectPublicPage(requested,{signal:AbortSignal.any([signal,AbortSignal.timeout(10000)]),allowRedirect:allowed});
   signal.throwIfAborted();
   await guard();
