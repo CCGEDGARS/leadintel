@@ -5,6 +5,7 @@ import {purchasingDesks} from './scout-purchasing-desks.js';
 import {routeObservations,transferHints} from './scout-transfer.js';
 import {recentDirectory,finishRecovery,learningWindow,recoveryTarget,recoveryRoute,recoverCards,routeKind} from './scout-recovery.js';
 import {rememberedRoutes,coverageWindow,contactWindow,directTimeoutOnly} from './scout-coverage.js';
+import {scoutRecoveryPlan} from './scout-recovery-plan.js';
 import {scoutReviewPass} from './scout-review-pass.js';
 import {nativePath,localQueries} from './scout-local-search.js';
 import {scoutPublicCapture} from './scout-primary.js';
@@ -789,9 +790,20 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
        reason:'Published role coverage '+before+' → '+after+' of '+recoveryTarget+'.',at:new Date().toISOString()});
      }
      let publications=[];
-     if(mayRecover(input,evidence,retainedCount())&&!controller.signal.aborted){
+     const recover=mayRecover(input,evidence,retainedCount())&&!controller.signal.aborted;
+     const plan=recover?await scoutRecoveryPlan(row,input,candidate,acquiredRows,clock()):{};
+     if(plan.skip&&!diagnostics.some(d=>d.code==='scout_objectives_met'))
+      diagnostics.push({phase,code:'scout_objectives_met',reason:'Requested roles, email and phone covered. Skipped the optional directory search.'});
+     if(recover&&!plan.skip){
+      // Reopen the original slot even if a later page changes the next gap.
+      const known=await taskReceipts();
+      const prior=[...known.values()].find(t=>t.phase==='official_recovery');
+      const saved=prior&&await stmt(env,'SELECT request_value FROM buyer_research_tasks WHERE job_id=? AND task_key=?',row.id,prior.task_key).first();
       const hasDirectory=acquiredRows.some(p=>p.scoutFirstParty&&/\/(?:kontakt|contact|medarbejder|team|ansatte|ledning)/i.test(p.url));
-      const query=hasDirectory?localQueries({...candidate,offers:input.profile?.priorityOffers,buyerRoles:input.roles,missingFunctions:gapPlan()})[1]:recoveryQuery(candidate);
+      const broad=hasDirectory?localQueries({...candidate,offers:input.profile?.priorityOffers,buyerRoles:input.roles,missingFunctions:gapPlan()})[1]:recoveryQuery(candidate);
+      // Jobs opened before the new phase already own their broad receipt.
+      const legacy=known.has(await sha256('search|'+broad));
+      const query=saved?.request_value||(legacy?broad:plan.query||broad);
       // One durable, search-only Firecrawl request. Search snippets cannot
       // become identities. Only the two first-party page reads may add facts.
       let result;try{result=await task('search',query,async()=>{
@@ -800,7 +812,7 @@ export async function runBuyerResearchJobs(workerEnv,{now=Date.now(),maxJobs=2,w
        const links=directoryRoutes({url:candidate.website,links:hits},u=>scoutEmployerPage(u,candidate.domain));
        const publications=hits.map(hit=>hit.url).filter(u=>typeof u==='string'&&u.length<=350&&/^https:\/\/[^@?#]+$/.test(u)&&!scoutEmployerPage(u,candidate.domain)).slice(0,5);
        return {rows:[],links,publications,providers:hits.searchProviders||[]};
-      });}catch(error){if(sliceEnds(error)||controller.signal.aborted||!['UNCERTAIN_DISPATCH','TASK_LIMIT'].includes(error.code))throw error;retainedNote(error);result={links:[],publications:[]};}
+      },{phase:'official_recovery'});}catch(error){if(sliceEnds(error)||controller.signal.aborted||!['UNCERTAIN_DISPATCH','TASK_LIMIT'].includes(error.code))throw error;retainedNote(error);result={links:[],publications:[]};}
       publications=result.publications||[];
       const missing=(result.links||[]).filter(url=>!evidence.some(p=>p.url===url)).slice(0,2);
       for(const url of missing){

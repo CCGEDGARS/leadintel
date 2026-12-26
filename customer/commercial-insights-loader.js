@@ -9,7 +9,7 @@ import './research-costs.js?v=20261024-finish-core-v1';
   const url=new URL(path,root.location.origin),b=bridge(),selected=workspace();
   if(url.pathname!=='/api/research/costs'||(options.method||'GET')!=='GET')throw Error('Only research-cost reads are supported');
   if(!selected||url.searchParams.get('workspace_id')!==selected.id||typeof b?.getResearchCosts!=='function')throw Error('Workspace research costs are unavailable');
-  const result=await b.getResearchCosts({workspaceId:selected.id,start:url.searchParams.get('start'),end:url.searchParams.get('end'),signal:options.signal});
+  const result=await b.getResearchCosts({workspaceId:selected.id,start:url.searchParams.get('start'),end:url.searchParams.get('end'),...(url.searchParams.has('before')?{before:url.searchParams.get('before')}:{}),signal:options.signal});
   if(!result?.ok)throw Error(result?.error||'Research costs are unavailable');
   return result;
  }
