@@ -12,6 +12,8 @@
 // run has been idle ARCHIVE_KEEP_DAYS, so nothing is removed sooner than before.
 import {compactBuyerCheckpoint} from './buyer-checkpoint.js';
 export const PRUNED_TASK_BODY='{"pruned":"superseded_run"}';
+// A run that is neither waiting nor running has its page texts and search results moved after this many idle days.
+export const BODY_IDLE_DAYS=1;
 export const ARCHIVE_DAYS=30;
 export const ARCHIVE_KEEP_DAYS=60;
 // Cross-job reuse readers select this instead of t.result_json, so a page trimmed
@@ -27,7 +29,7 @@ export const TASK_BODY_SQL=`(CASE WHEN t.result_json='${PRUNED_TASK_BODY}' THEN 
 // again reads its bodies through TASK_BODY_SQL, and a task it repeats gets its
 // body back from the archive (buyer-research-runner executeTaskBody).
 const SUPERSEDED=`t.kind IN ('read','search') AND t.status='complete' AND length(t.result_json)>${PRUNED_TASK_BODY.length}
- AND EXISTS(SELECT 1 FROM buyer_research_jobs j WHERE j.id=t.job_id AND j.status NOT IN ('queued','running') AND datetime(j.updated_at)<datetime('now','-1 day'))`;
+ AND EXISTS(SELECT 1 FROM buyer_research_jobs j WHERE j.id=t.job_id AND j.status NOT IN ('queued','running') AND datetime(j.updated_at)<datetime('now','-${BODY_IDLE_DAYS} days'))`;
 export async function pruneSupersededBuyerTasks(env,{limit=300}={}){
   const batch=Math.max(1,Math.min(1000,Number(limit)||300));
   const {results=[]}=await env.DB.prepare(`SELECT t.job_id,t.task_key FROM buyer_research_tasks t WHERE ${SUPERSEDED} LIMIT ${batch}`).all();

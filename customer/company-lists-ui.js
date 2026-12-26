@@ -770,7 +770,7 @@
  function matchScore(match){
   if(!Number.isFinite(match.score))return '';
   const strength=Number.isFinite(match.strength)?' · Assessed strength '+match.strength+'/100':'';
-  if(match.kind==='profile')return strength+' · Profile fit '+match.score+'/90';
+  if(match.kind==='profile')return strength+(match.segmentRule===true&&Number.isFinite(match.reviewedScore)?' · Reviewer\'s grade '+match.reviewedScore+'/90 · kept as a second-priority group':' · Profile fit '+match.score+'/90');
   if(match.kind==='signal')return strength+' · Adjusted signal strength '+match.score+'/100';
   return ' · Evidence score '+match.score;
  }
@@ -847,7 +847,7 @@
   return `<tr>
    <td><div class="cl-ranked-name"><span class="cl-rank" aria-label="Rank ${rank}">${rank}</span><div><strong>${esc(r.company)}</strong>${fresh?'<span class="cl-new" title="Added by the latest search">New</span>':''}<a href="${esc(r.website)}" target="_blank" rel="noopener noreferrer">${esc(r.domain)} ↗</a>${r.managers?managersLine(r.managers).outerHTML:''}</div></div></td>
    <td class="cl-place">${esc(r.location)}${footprintHtml(r)}</td>
-   <td class="cl-fit"><details data-detail="company:${esc(r.domain)}"><summary aria-label="Company fit ${esc(r.score)} out of 100 for ${esc(r.company)}. Show score details"><b>${esc(r.score)}</b><span>/100</span></summary><div class="cl-score-evidence">${breakdown}${(r.projectChecks||[]).map(check=>'<p>'+esc(check.detail)+(check.evidence&&window.LeadIntelCompanyLists.url(check.evidence.url)?' · <a href="'+esc(check.evidence.url)+'" target="_blank" rel="noopener noreferrer">'+esc(check.evidence.quote)+'</a>':'')+'</p>').join('')}${evidence}</div></details></td>
+   <td class="cl-fit"><details data-detail="company:${esc(r.domain)}"><summary aria-label="Company fit ${esc(M.shownScore(r))} out of 100 for ${esc(r.company)}${M.groupGraded(r)?', second-priority group':''}. Show score details"><b>${esc(M.shownScore(r))}</b><span>/100</span>${M.groupGraded(r)?'<small class="cl-group-grade" title="'+esc(M.GROUP_NOTE)+'">Second-priority group</small>':''}</summary><div class="cl-score-evidence">${breakdown}${(r.projectChecks||[]).map(check=>'<p>'+esc(check.detail)+(check.evidence&&window.LeadIntelCompanyLists.url(check.evidence.url)?' · <a href="'+esc(check.evidence.url)+'" target="_blank" rel="noopener noreferrer">'+esc(check.evidence.quote)+'</a>':'')+'</p>').join('')}${evidence}</div></details></td>
    <td class="cl-buyer-action"><button type="button" class="secondary-btn" data-cl="buyer" data-domain="${esc(r.domain)}" ${r.crmArchived?'disabled title="Archived in CRM"':active?'disabled title="'+esc(BUYERS_WAIT)+'"':''}>Find buyers →</button><small>${r.crmArchived?'Archived in CRM. Restore it in CRM to research buyers.':'Uses connected web and AI research within workspace limits.'}</small>${handoffHtml(r)}</td>
   </tr>`;
  }
@@ -876,11 +876,11 @@
   // A list that used its allowance is paused, not broken: it says what it found and offers to go on.
   const paused=!l.progress.scoutHold&&l.status==='incomplete'&&!l.progress.runToTarget&&l.progress.operations>=l.progress.allowance;
   const rows=[...l.results].sort((a,b)=>{
-   const cmp=sort==='score'?a.score-b.score:String(a[sort]||'').localeCompare(String(b[sort]||''));
+   const cmp=sort==='score'?M.shownScore(a)-M.shownScore(b)||a.score-b.score:String(a[sort]||'').localeCompare(String(b[sort]||''));
    return descending?-cmp:cmp;
   });
   const oldCap=!l.criteria.taskId&&l.failureCode==='research_yield';
-  const ranks=new Map([...l.results].sort((a,b)=>b.score-a.score).map((r,i)=>[r,i+1]));
+  const ranks=new Map([...l.results].sort((a,b)=>M.shownScore(b)-M.shownScore(a)||b.score-a.score).map((r,i)=>[r,i+1]));
   const firstLabel=sort==='score'&&descending?'top':'first';
   // Leads the latest addition brought in: the run started on a list that already had results.
   const since=l.progress.run?.baseline>0?Number(l.progress.run.startedAt)||0:0;

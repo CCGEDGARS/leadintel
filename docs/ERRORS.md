@@ -634,6 +634,13 @@ On 157 saved Danish company sites, 208 people stood beside an e-mail address on 
 
 Rule: count what the page prints against what was read (addresses on cards against addresses saved), per site, after every reader change; a reader that finds the person but not the card's address has not read the card.
 
+## 26 Dec 2026: a company list showed 80 for companies the reviewer had graded 72 to 78
+
+- Symptom: on the paid Danish list of 64 named sites, 11 of 38 kept companies showed 80 although the reviewer's own grade was 72 to 78 (GPT 6.3 audit, finding 6).
+- Root cause: the profile ranks metalworking second, the reviewer grades the whole second-priority group in the 70s, and the group rule of 26 Dec then wrote 80 into the shown score. The rule keeps the right companies (9 of the 11 are real metal workshops, read by hand) but the list hid the true grade.
+- Fix: `score` stays the deciding number, so no company is lost; the company now carries `reviewedScore` and `segmentRule`, and the list, its order, the match detail and the export show the reviewer's own grade with the mark "Second-priority group" (`shownScore` in customer/company-lists.js).
+- Open: the market map and a company saved to Companies still show the deciding number.
+
 ## 26 Dec 2026: managing directors in a plain list were not read, customers were saved as staff
 
 On 157 saved Danish company sites: a contact page listed the management as plain lines, title then name, and nobody was read; "CEO", "COO" and "Group CEO" were not management titles, so leaders with only the short form were dropped; a front page quoting nine customers saved each customer's signature ("**Name** CEO Other Company") as the company's own staff; at one contractor all 44 people carried the label "Arbejdsområde:" as their title, because the heading "Medarbejdere" and the menu word "Direktion" below it were joined into a person's name, which turned the page into "title below the name" while it prints the title above; contact lines ("Mobil: +45 ...") became titles where the real title stood above the name; the title above is now taken.
@@ -652,6 +659,13 @@ Rule: a title that ends with another company's name and legal form, under a name
 A site with a Danish contact page and an English copy of it gave every person the English title, and at one contractor the copy's phone numbers, which differ from the Danish page (the copy also carried a misprinted number). Cause: the same person read on a later page replaced the earlier card whole. On 157 saved Danish sites this changed 104 titles at 12 companies; 16 people had no buyer role under the translated title and have one under the original. Six people at one company were all titled "Ansvarlig" because the page prints that word and the area on the next line.
 
 Rule: the card from the site's own language stands; a translated copy only adds people the own-language page does not have. A bare word of responsibility is no title when the area follows on the next line. A title word known in English is checked in the local language the same day (deputy director, project engineer).
+
+## 26 Dec 2026: one office mailbox on two staff cards proved a second mail domain
+
+- Seen: GPT 6.3's review of 26 Dec (finding 1), reproduced on main: two people's cards printing the same address on another domain counted as the two cards that prove the staff mail domain, and the address was offered for both people. On 157 saved Danish sites: 1 of 13 second-domain companies, 2 people. The rule had been live for about one hour; no such contact was saved.
+- Cause: `staffMailDomain` counted people with an own-card address, not different addresses.
+- Fix: an address on the cards of two different people proves nothing and is listed for nobody (`sharedCardAddresses`); the server proof uses the same functions. 12 companies and 98 people remain, all 98 usable.
+- Rule: proof by "two cards" counts two different people AND two different addresses.
 
 ## 26 Dec 2026: 77 addresses read from staff cards could not be approved for a message
 
@@ -688,6 +702,29 @@ The page and search texts of a Find buyers run were moved out of the counted sto
 Every run that is not active is now moved after one idle day. Nothing is deleted: the texts go to the archive as before, and the archive keeps them until the run has been idle 60 days, the same moment they left before. Six readers of these texts (a run opened again, the profiles a run has read, the page lent to a company list, the staff roster recovery, the routes Scout remembers, the German navigation) now read the archive in place; one of them compared with a marker that was never filled in. The hourly watch writes one owner error-log entry a day for a workspace at 80% of its allowance, with the numbers.
 
 Rule: a cleanup has no exception for "the newest one" unless every reader of the newest one is named and tested; a counted limit gets its warning in the same change that adds the limit.
+
+## 26 Dec 2026: two sites read at once could spend past the Firecrawl allowance of the saved staff pages
+
+Found by an outside review and reproduced. The hourly run that saves staff pages reads two company sites at once. Each looked at the credits left, sent its paid reading, and counted the credits only when the answer came back. With one credit left both sites saw it and both sent; a reading can also cost two credits. Measured in a test on the old code: allowance 1, spent 4. The existing test accepted it ("2 or 3 readings" for an allowance of 2).
+
+The most one paid reading can cost (two credits) is now taken off the allowance before the reading is sent, in the same step as the check, and what it did not use is given back after. A workspace with fewer than two credits left reads free. The run can stop one credit under the allowance and never over it.
+
+Rule: an allowance is checked and reduced in one step before the money is sent, with the most the request can cost, and corrected after. A test of a limit asserts "never more than", with requests in flight at the same time; a range that includes one more than the limit is a failing test written as a passing one. Same shape checked elsewhere: a company list's AI ledger, the browser reader, Radar writing and Apollo CRM lookups already reserve first.
+
+## 26 Dec 2026: the storage card described a clean-up rule that no longer ran
+
+Found by the same review. The change earlier this day moved every finished Find buyers run's page texts after one idle day, but the sentence on the Settings storage card was a fixed text and still said "latest run per company in full ... 1 day, 7 days, 30 days ... restored for 30 days". Its test asserted the old words, so it stayed green.
+
+The sentence is now built from the numbers the clean-up uses (1 idle day, copies kept 30 days and until the run is 60 days idle), and the test fails if the old rule is named.
+
+Rule: a text that tells a customer a rule is built from the constants of that rule; when a rule changes, grep for the old numbers in every user-facing string in the same change.
+
+## 26 Dec 2026: "Features such as: ..." made a state agency's page another company's
+
+A paid search on a US state agency read the page that names both radio managers and showed neither, twice.
+**Cause:** the employer check of searches opened from a Scout list cuts each line at a colon and looks for a company form at the end. "Features such as" ends in "as", which it took for the Norwegian "AS", so the whole page was held as `employer_conflict`. The first repair (PR 1565) was proven on a short test page without that line.
+**Fix:** a lower-case "as" is an English word in English-speaking markets, and after "such", "known" or "well" everywhere. "AS" in capitals, and a lower-case legal name in the Nordic markets, still hold the page.
+**Prevention:** `public-buyer-proof-page.test.mjs` carries the line through the whole buyer search. A repair for a live miss is replayed on the full saved page before any paid retry.
 
 ## 26 Dec 2026: a save that failed for good was seen only by the customer
 

@@ -68,7 +68,7 @@ export async function startWebsiteContacts(env,context,body,seedPage,scanTrace=[
  if(old&&previousInput.company===company.company_name&&previousInput.domain===company.normalized_domain&&(!limit||previousInput.managementLimit===limit&&previousInput.buyerRoles===roles)){
   const saved=contactParse(old.state_json);
   if(limit&&['complete','incomplete'].includes(old.status)&&saved.stopReason==='sources_checked'&&(missingManagementPass(saved)||await newlyAvailableDirectory(env,context.workspaceId,saved))){
-   return commandWebsiteContacts(env,context,{action:'resume',jobId:old.id,revision:old.revision,upgradeManagement:true});
+   return commandWebsiteContacts(env,context,{action:'resume',jobId:old.id,revision:old.revision,upgradeManagement:true,withoutFirecrawl:body.withoutFirecrawl,paidSearch:body.paidSearch});
   }
   return old;
  }
@@ -79,6 +79,8 @@ export async function startWebsiteContacts(env,context,body,seedPage,scanTrace=[
  }
  const id=crypto.randomUUID(),input={company:company.company_name,domain:company.normalized_domain,website:'https://'+company.normalized_domain+'/',purpose:'website_contacts',paidResearch:false,...(limit?{managementLimit:limit,buyerRoles:roles}:{})};
  const state={phase:'discovery',label:'Read company website and find management first',people:[],sources:[],tasks:[],tools:[],gaps:[],discoveryStep:0,batchLimit:10,freeRevision:1,passStartedAt:Date.now(),passBudgetMs:WEBSITE_CONTACT_PASS_MS,coverage:{peopleLimit:300,sourceLimit:40,apolloPageLimit:4,exhaustive:false}};
+ if(body.withoutFirecrawl===true)state.withoutFirecrawl=true;
+ if(body.paidSearch===true&&context.role==='owner')state.paidSearch=true;
  if(limit){
   state.coverage.peopleLimit=limit;
   if(old&&contactParse(old.input_json).domain===input.domain&&contactParse(old.input_json).company===input.company){
@@ -127,6 +129,12 @@ export async function commandWebsiteContacts(env,context,body){
   if(!saved.meta.changes){const latest=await readWebsiteContacts(env,context.workspaceId,{id:row.id});if(contactParse(latest?.state_json).identityReviewVersion===WEBSITE_IDENTITY_REVIEW_VERSION)return latest;throw contactError('Saved identity evidence or workspace authority changed.');}
   return readWebsiteContacts(env,context.workspaceId,{id:row.id});
  }
+ // The owner's proof of this scan as it runs once the Firecrawl plan has ended: kept on the saved scan, so every
+ // later slice of this pass runs without it too. It can only lower what is spent.
+ if(body.withoutFirecrawl===true)state.withoutFirecrawl=true;else delete state.withoutFirecrawl;
+ // The paid search for managers when the free index refuses us: asked for per pass by the workspace owner only,
+ // because it is the one switch here that can raise what a scan costs (at most 30 searches, $0.15).
+ if(body.paidSearch===true&&context.role==='owner')state.paidSearch=true;else delete state.paidSearch;
  // A focused pass owns one person, never the company discovery queue.
  const focused=body.action==='check-identity'||body.action==='resume'&&body.refreshIdentities===true&&Boolean(body.personId);
  if(focused){

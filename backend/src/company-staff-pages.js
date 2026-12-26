@@ -13,6 +13,7 @@ import '../../customer/discovery-engine.js';
 import '../../customer/company-dossier.js';
 import {PAGE_READER_VERSION,fetchDirectPublicPage,readCompanyPage} from './service-integrations.js';
 import {politeReader} from './company-fresh-data.js';
+import {runStaffAiTest} from './company-staff-ai.js';
 
 const D=globalThis.LeadIntelDiscovery,C=globalThis.LeadIntelCompanyDossier,DAY=864e5;
 // Raised when the page reader reads names or titles better: the people of every saved company are then read again from its
@@ -21,6 +22,8 @@ export const STAFF_PEOPLE_VERSION=11;
 export const STAFF_SITES_PER_HOUR=40,STAFF_PAGES_PER_SITE=6,STAFF_PAGE_DAYS=30;
 // Two sites at once: the hourly run shares its connections. A site is read again before its pages are too old to use.
 const AT_ONCE=2,RUN_MS=3e5,SITE_MS=60000,PAGE_CHARS=60000,AGAIN_DAYS=25;
+// One paid reading sends to Firecrawl twice at most: the first reading and one second look (readCompanyPage), a credit each.
+const PAID_READ_MOST=2;
 const sql=(env,q,...v)=>env.DB.prepare(q).bind(...v);
 const parse=(v,f=null)=>{try{return JSON.parse(v);}catch{return f;}};
 const clean=(v,max=200)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,max);
@@ -119,21 +122,28 @@ export async function runStaffPages(env,{now=Date.now(),limit=STAFF_SITES_PER_HO
  await Promise.all(Array.from({length:Math.min(AT_ONCE,due.length)},async()=>{
   for(let item;Date.now()-started<RUN_MS&&(item=due[next++]);){
    let credits=0;
-   const spend=trace=>{const n=(trace||[]).filter(e=>e.provider==='firecrawl'&&e.sent).reduce((sum,e)=>sum+(e.reportedCredits??1),0);credits+=n;left.set(item.workspace_id,(left.get(item.workspace_id)||0)-n);};
+   const sent=trace=>(trace||[]).filter(e=>e.provider==='firecrawl'&&e.sent).reduce((sum,e)=>sum+(e.reportedCredits??1),0);
+   // The most one paid reading can cost is taken off the allowance before it is sent and what it did not use is given
+   // back after. Counting only afterwards let two sites that read at once both see the last credit and both spend it.
    const enough=peopleCheck(asCandidate(item)),read=politeReader({...(robots?{robots}:{}),read:async url=>{
-    if(!((left.get(item.workspace_id)||0)>0))return readFree(url);
-    try{const result=await readPaid(item.workspace_id,url,enough(url));spend(result.researchTrace);return result;}
-    catch(error){spend(error?.researchTrace);throw error;}
+    const id=item.workspace_id;
+    if(!((left.get(id)||0)>=PAID_READ_MOST))return readFree(url);
+    left.set(id,left.get(id)-PAID_READ_MOST);
+    let used=0;
+    try{const result=await readPaid(id,url,enough(url));used=sent(result.researchTrace);return result;}
+    catch(error){used=sent(error?.researchTrace);throw error;}
+    finally{credits+=used;left.set(id,left.get(id)+PAID_READ_MOST-used);}
    }});
    const row=await readStaffPages(item,{now,read}),old=parse(item.old);
    // A site that does not answer today keeps the pages of last time; their own date decides how long they are used.
-   const kept=row.status==='failed'&&old?.pages?{...old,status:'stale'}:{...row,pages:row.pages.length?await pack(row.pages):''};
+   const kept=row.status==='failed'&&old?.pages?{...old,status:'stale'}:{...row,pages:row.pages.length?await pack(row.pages):'',...(old?.ai?{ai:old.ai}:{})};
    count[row.status==='failed'?'unanswered':row.status]=(count[row.status==='failed'?'unanswered':row.status]||0)+1;count.credits=(count.credits||0)+credits;
    try{await sql(env,`INSERT INTO company_staff_pages(workspace_id,domain,next_at,credits,row_json) VALUES(?,?,?,?,?)
     ON CONFLICT(workspace_id,domain) DO UPDATE SET next_at=excluded.next_at,credits=company_staff_pages.credits+excluded.credits,row_json=excluded.row_json,updated_at=CURRENT_TIMESTAMP`,item.workspace_id,item.domain,nextRead(row.status,now),credits,JSON.stringify(kept)).run();}
    catch(error){count.unsaved=(count.unsaved||0)+1;console.warn('[staff-pages] not saved',clean(error?.message||error));}
   }
  }));
+ if(env.STAFF_AI_TEST)count.ai=await runStaffAiTest(env,{now,version:STAFF_PEOPLE_VERSION,unpack}).catch(error=>{console.warn('[staff-pages] AI test',clean(error?.message||error));return 'failed';});
  return {status:count.unsaved?'partial':'completed',due:due.length,...count};
 }
 

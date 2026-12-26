@@ -59,14 +59,31 @@ test('the hourly run saves the pages, a buyer search takes them for 30 days, and
  assert.equal((await savedStaffPages(f.env,'another-workspace',D,NOW)).size,0);
  assert.equal((await run(f.env,NOW+DAY)).due,0);
  // Before the pages grow too old they are read again; now the owner allows two credits.
- const env={...f.env,DB:f.env.DB,SAVED_PAGES_FIRECRAWL:'other:9,'+workspaceId+':2'};assert.equal(firecrawlAllowance(env,workspaceId),2);assert.equal(firecrawlAllowance(f.env,workspaceId),0);
+ const env={...f.env,DB:f.env.DB,SAVED_PAGES_FIRECRAWL:'other:9,'+workspaceId+':3'};assert.equal(firecrawlAllowance(env,workspaceId),3);assert.equal(firecrawlAllowance(f.env,workspaceId),0);
  const again=await run(env,NOW+26*DAY);
- assert.equal(again.read,1);assert.ok(paid.length>=2&&paid.length<=3,'stops at the number: '+paid.length);
+ assert.equal(again.read,1);assert.equal(paid.length,2,'stops before a reading could pass the number: '+paid.length);
  const spent=paid.length;await run(env,NOW+52*DAY);assert.equal(paid.length,spent,'what was spent earlier still counts');
  // A silent site keeps the pages of last time, with their own date.
  closed[at('/')]=500;for(const p of ['/kontakt/','/om-os/','/contact/','/about-us/','/kontakt','/medarbejdere'])closed[at(p)]=500;
  const silent=await run(f.env,NOW+78*DAY);assert.equal(silent.unanswered,1,JSON.stringify(silent));
  assert.equal((await savedStaffPages(f.env,workspaceId,D,NOW+79*DAY)).get(at('/medarbejdere')).extractedAt,new Date(NOW+52*DAY).toISOString());
+});
+
+test('two sites read at once cannot both spend the last Firecrawl credits',async t=>{
+ const f=await buyerJobsFixture(t),sites=['one.example','two.example','three.example','four.example'];
+ await recordMarketMap(f.env,workspaceId,'l1',{name:'L',markets:['Denmark'],profiles:[{id:'icp-core'}]},{seen:[],reviews:[],results:sites.map(domain=>({domain,company:domain,score:85,checkedAt:'2026-12-20T10:00:00Z'}))});
+ f.DB.raw.prepare("INSERT INTO company_lists(id,workspace_id,requested_by,session_hash,status,input_json,state_json,updated_at) VALUES('l1',?,?,'x','complete','{}','{}','2026-12-24 10:00:00')").run(workspaceId,f.users.owner.id);
+ for(const allowed of [1,2,5]){
+  f.DB.raw.prepare('DELETE FROM company_staff_pages').run();
+  let flying=0,most=0,credits=0;
+  // Every paid reading takes a moment and costs the two credits one reading can cost.
+  const readPaid=async(id,url)=>{flying++;most=Math.max(most,flying);await new Promise(done=>setTimeout(done,5));flying--;credits+=2;
+   return {data:{url,markdown:'# '+url+'\n'+filler,links:[],metadata:{sourceURL:url,source:'firecrawl'}},researchTrace:[{provider:'firecrawl',sent:true,reportedCredits:1},{provider:'firecrawl',sent:true,reportedCredits:1}]};};
+  const run=await runStaffPages({...f.env,DB:f.env.DB,SAVED_PAGES_FIRECRAWL:workspaceId+':'+allowed},{now:NOW,robots:none,readFree:async url=>({data:{url,markdown:'# '+url+'\n'+filler,links:[],metadata:{sourceURL:url,source:'direct-fallback'}}}),readPaid});
+  assert.ok(credits<=allowed,`allowed ${allowed}, spent ${credits}`);assert.equal(run.credits||0,credits);
+  assert.equal(f.DB.raw.prepare('SELECT COALESCE(SUM(credits),0) n FROM company_staff_pages').get().n,credits,'what was spent is what is saved');
+  if(allowed===5)assert.equal(credits,4);
+ }
 });
 
 test('a buyer search starts from the saved staff page; a refresh and a search without Firecrawl open the site itself',async t=>{
