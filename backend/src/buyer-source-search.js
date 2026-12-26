@@ -1,9 +1,9 @@
 import {requestFirecrawl} from './firecrawl-request.js';
 import {TASK_BODY_SQL} from './buyer-task-retention.js';
-import {requestPerplexitySearch,PERPLEXITY_MAX_RESULTS} from './perplexity-request.js';
+import {requestPerplexitySearch,PERPLEXITY_MAX_PEOPLE,PERPLEXITY_MAX_RESULTS} from './perplexity-request.js';
 import {requireWorkspaceServiceCredential} from './service-integrations.js';
 import {searchWorkspaceWeb} from './ai-routes.js';
-import {readPublicProfilePeople} from './public-profile-people.js';
+import {readPublicProfilePeople,surnameOnly} from './public-profile-people.js';
 import {profileSearchParts,peopleQueries,peopleRows,worksAtCompany,PEOPLE_MAX_RESULTS} from './linkedin-people-search.js';
 const LINKEDIN_PROFILE_SEARCH=/\bsite:\s*(?:[a-z]{2,3}\.)?linkedin\.com\b/i;
 // Public research only. This boundary never invokes paid contact reveal APIs.
@@ -34,7 +34,7 @@ export function namedProfileSearch(query){
  const person=row=>{const words=nameWords(row);return words.has(name[0])&&words.has(name.at(-1));};
  const employer=row=>{const wanted=nameWords(row).has(company[0])?company.slice(0,2).join(' '):company[0];return wanted.length>1&&` ${foldText(row.title+' '+row.description)} `.includes(` ${wanted} `);};
  return rows=>{
-  const profiles=rows.filter(row=>profileKey(row?.url)),atCompany=profiles.filter(employer);
+  const profiles=rows.filter(row=>profileKey(row?.url)&&!surnameOnly(row,phrases[1])),atCompany=profiles.filter(employer);
   return atCompany.some(person)?atCompany.filter(person):profiles.filter(row=>employer(row)||person(row));
  };
 }
@@ -44,7 +44,7 @@ export async function savedProfileTexts(env,jobId){
  return new Map((results||[]).map(row=>[row.url,row.markdown]));
 }
 export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},observe=()=>{},credential=requireWorkspaceServiceCredential,perplexityCredential=requireWorkspaceServiceCredential,grounded=searchWorkspaceWeb,fetchImpl=fetch,signal,scrapeResults=true,primaryTimeoutMs=25000,purpose='buyer_research',meter,beforeGrounded,afterGrounded,preferGrounded=false,countryOf=()=>undefined,savedProfiles}={}){
- const profiles=new Map();let restored;
+ const profiles=new Map(),peopleAnswers=new Map();let restored;
  let unavailable=false,connection,perplexityUnavailable=false,perplexity;
  return async function search(query,{limit=8,diversify=false,signal:requestSignal,websiteLookup=false}={}){
   const querySignal=requestSignal&&signal?AbortSignal.any([signal,requestSignal]):requestSignal||signal,check=async()=>{if(querySignal?.aborted)throw querySignal.reason||Error('Public source search canceled');await guard();};
@@ -61,13 +61,24 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
    let httpStatus;
    try{
     const timeout=Math.min(10000,Math.max(1000,primaryTimeoutMs));
-    const response=await requestPerplexitySearch(env,workspaceId,{credential:perplexity,...(people?{query:peopleQueries(people),searchType:'people',maxResults:PEOPLE_MAX_RESULTS}:{query,maxResults:Math.min(limit,PERPLEXITY_MAX_RESULTS)}),...(place?{country:place.code}:{}),signal:querySignal?AbortSignal.any([querySignal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout),fetchImpl,purpose});
+    const singleRole=people&&!people.name&&people.titles.length===1;
+    const response=await requestPerplexitySearch(env,workspaceId,{credential:perplexity,...(people?{query:peopleQueries(people),searchType:'people',maxResults:singleRole?PERPLEXITY_MAX_PEOPLE:PEOPLE_MAX_RESULTS}:{query,maxResults:Math.min(limit,PERPLEXITY_MAX_RESULTS)}),...(place?{country:place.code}:{}),signal:querySignal?AbortSignal.any([querySignal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout),fetchImpl,purpose});
     await check();
     // A rejected or exhausted key is not asked again by this search owner; other failures fall back per query.
     if(!response.ok){httpStatus=response.status;if([401,402,403].includes(response.status))perplexityUnavailable=true;throw Error(`Perplexity search HTTP ${response.status}`);}
     const payload=await response.json();
     if(!Array.isArray(payload?.results))throw Error('Perplexity search returned an invalid result list');
-    const found=perplexityRows(payload.results),profiles=profile?peopleRows(found,profile):[],rows=profiles.length||people?profiles:found;
+    const found=perplexityRows(payload.results);
+    const profiles=profile?peopleRows(singleRole?found.slice(0,PEOPLE_MAX_RESULTS):found,profile):[];
+    // Keep the original result set and fallback decision. Only extend a
+    // successful role search, never turning a late mention into a match.
+    if(singleRole&&found.length>PEOPLE_MAX_RESULTS&&profiles.some(row=>worksAtCompany(row,profile.company))){
+     const extended=peopleRows(found.slice(0,PERPLEXITY_MAX_PEOPLE),profile,PERPLEXITY_MAX_PEOPLE);
+     const kept=new Set(profiles.map(row=>profileKey(row.url)));
+     const extra=extended.filter(row=>!kept.has(profileKey(row.url))&&worksAtCompany(row,profile.company));
+     profiles.push(...extra.slice(0,10));
+    }
+    const rows=profiles.length||people?profiles:found;
     await check();observe({provider:'perplexity',operation:'search',status:'succeeded',results:rows.length});
     if(rows.length&&!diversify)return rowsWithSource(rows,'perplexity');
     if(rows.length){primaryRows=rowsWithSource(rows,'perplexity');primaryProvider='perplexity';}else perplexityEmpty=true;
@@ -131,7 +142,18 @@ export function createBuyerSourceSearch(env,workspaceId,{guard=async()=>{},obser
   // for $0.005. Firecrawl is asked when the index has nobody at the company; its answer is used when it has rows.
   let indexed;
   if(profile&&!diversify&&!websiteLookup){
+   // A named search and its title variant can compile to the same people request.
+   // Keep only successful results in this buyer job slice. A changed country,
+   // person, company or provider query always gets its own request.
+   const key=savedProfiles&&purpose==='buyer_research'&&profile.name.includes(' ')
+    ?JSON.stringify([place?.code,profile.name,profile.company,peopleQueries(profile)]):'';
+   if(key&&peopleAnswers.has(key)){
+    observe({provider:'perplexity',operation:'search',status:'skipped',reason:'Same people request answered in this job'});
+    return rowsWithSource(peopleAnswers.get(key),'perplexity');
+   }
    indexed=await askPerplexity(profile);
+   if(key&&peopleAnswers.size<16&&indexed?.some(row=>worksAtCompany(row,profile.company)))
+    peopleAnswers.set(key,indexed.map(row=>({...row})));
    if(indexed?.some(row=>worksAtCompany(row,profile.company)))return indexed;
   }
   if(!linkedInProfiles&&!websiteLookup){const answer=await askPerplexity();if(answer)return answer;}

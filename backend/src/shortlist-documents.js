@@ -8,6 +8,17 @@ function documentLines(body){
 
 const documentPath=/\.pdf$|(?:catalog(?:ue)?|price[-_]?list|dealer[-_](?:guide|contact)|trade[-_]contact)/i;
 
+// Reserve the two speculative link slots for plausible staff documents.
+// Never veto a targeted search hit or discard an already captured page.
+function technicalOnly(url){
+ const file=new URL(url).pathname.split('/').pop().replace(/[-_]+/g,' ');
+ return /^(?:(?:product|technical|safety) )?(?:data ?sheet|installation manual|dimension drawing|wiring diagram|technical specifications)(?: [0-9. ]+)?\.pdf$/i.test(file);
+}
+
+export function officialBuyerPdf(url,domain){
+ return Boolean(domain&&D.canonicalDomain(url)===domain&&/\.pdf$/i.test(new URL(url).pathname));
+}
+
 function documentUrl(value,base,domain){
  try{
   const url=new URL(value,base);
@@ -59,7 +70,7 @@ export async function reviewShortlistDocuments(candidate,{rows,search,read,inter
    if(ranked.size||urls.size)break;
   }
  }
- for(const url of [...new Set([...ranked,...urls])].filter(url=>!documents.has(url)).slice(0,2)){
+ for(const url of [...new Set([...ranked,...[...urls].filter(url=>!technicalOnly(url))])].filter(url=>!documents.has(url)).slice(0,2)){
   try{
    const page=await read(url);
    if(page?.sourceRead&&D.canonicalDomain(page.url)===candidate.domain)documents.set(page.url,page);
