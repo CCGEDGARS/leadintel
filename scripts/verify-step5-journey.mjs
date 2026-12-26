@@ -13,7 +13,20 @@ async function sourceHashes(){return Object.fromEntries(await Promise.all(source
 const stateKey='leadintel_customer_v2_state',discoveryKey='leadintel_customer_v2_discovery',metaKey='leadintel_customer_v2_discovery_meta',outreachKey='leadintel_customer_v2_outreach';
 const statePath='/api/customer/state?workspace_id='+workspaceId;
 const requestTrace=calls=>calls.filter(c=>c.path==='/api/customer/state'||['/api/buyers/research','/api/buyers/research/free'].includes(c.path)||c.path.includes('/crm/')).map(c=>({method:c.method,path:c.path,status:c.status,action:c.action,baseVersion:c.version,version:c.result?.version,conflictVersion:c.result?.current?.version}));
-export async function ready(page){await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&window.LeadIntelServerBridge.session?.authenticated&&window.LeadIntelDiscoveryUI&&typeof discovery!=='undefined'&&discovery?.selectedProspects?.length,null,{timeout:20000});await page.waitForLoadState('networkidle');}
+export async function ready(page){await page.waitForFunction(()=>window.LeadIntelServerBridge?.ready&&window.LeadIntelServerBridge.session?.authenticated&&window.LeadIntelDiscoveryUI&&typeof discovery!=='undefined'&&discovery?.selectedProspects?.length,null,{timeout:20000});const open=watchRequests(page);try{await page.waitForLoadState('networkidle');}catch(error){throw new Error('Page network never went idle: '+JSON.stringify({open:[...open.pending.values()].slice(0,20),lastStarted:open.started.slice(-12)})+' '+String(error?.message||error).slice(0,200));}}
+// A page that never goes idle stalled a journey on 24 Dec with nothing saved to
+// say why. The watch starts at the first ready() of a page, so a later reload is
+// covered: it names the requests still open and the last ones started.
+const watched=new WeakMap();
+function watchRequests(page){
+ let watch=watched.get(page);if(watch)return watch;
+ watch={pending:new Map(),started:[]};watched.set(page,watch);
+ const name=request=>{try{const url=new URL(request.url());return request.method()+' '+url.pathname+url.search.slice(0,80);}catch{return request.method()+' '+String(request.url()).slice(0,120);}};
+ page.on('request',request=>{const entry=new Date().toISOString().slice(11,23)+' '+name(request);watch.pending.set(request,entry);watch.started.push(entry);if(watch.started.length>40)watch.started.shift();});
+ const done=request=>watch.pending.delete(request);
+ page.on('requestfinished',done);page.on('requestfailed',done);
+ return watch;
+}
 const navigationInterrupted=error=>/Execution context was destroyed|Cannot find context with specified id|Frame was detached/i.test(String(error?.message||''));
 export async function settleInitialSave(page){
  for(let attempt=0;attempt<3;attempt++){
