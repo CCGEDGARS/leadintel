@@ -32,6 +32,9 @@ test('the trade words are the kept pages\' own words that the kept companies are
  assert.deepEqual(tradeWords(steel,names),['stål','smede'],'a local letter is found in both spellings; a longer word that names too few does not replace the shorter');
  assert.deepEqual(tradeWords({...steel,words:{...steel.words,'stålbyg':[8,0]}},[...names,'staalbyg-a.example','staalbyg-b.example','staalbyg-c.example']),['stålbyg','smede'],'the longer word stands for the shorter one when it names half as many');
  assert.deepEqual(tradeWords(steel,names,1),['stål']);
+ const named={...steel,words:{...steel.words,'pedersen':[4,0]}};
+ assert.deepEqual(tradeWords(named,[...names,'je-pedersen.example','sejer-pedersen.example']),['stål','smede'],'a surname in two addresses and on four of thirty pages is no trade word');
+ assert.deepEqual(tradeWords({...named,words:{...named.words,'pedersen':[5,0]}},[...names,'je-pedersen.example','sejer-pedersen.example']),['stål','smede','pedersen'],'from one page in seven on it counts');
 });
 test('the likest come first, an unscored site in the middle, one that did not open last, and nobody is left out',()=>{
  const sites=['a','b','c','d','e'];
@@ -55,7 +58,7 @@ async function world(t,{kept=22,refused=22}={}){
 
 test('the hourly run learns from what the company is judged to be, scores the unread winners and sorts them',async t=>{
  const w=await world(t);list(w.f);
- assert.deepEqual(await w.run(),{status:'completed',places:1,learned:44,scored:2,unopened:3,unsaved:0,apollo:0});
+ assert.deepEqual(await w.run(),{status:'completed',places:1,learned:44,scored:2,unopened:3,unsaved:0,apollo:0,reopened:0});
  for(const d of ['proof.example','weak.example','other.example'])assert.ok(!w.opened.includes(d),d+' teaches nothing');
  assert.ok(!w.opened.includes('robot.example'),'robots.txt is followed');
  assert.deepEqual([w.row().model.kept,w.row().model.refused],[22,22]);assert.deepEqual(w.asked[0].target.industries,['50']);
@@ -112,6 +115,23 @@ test('Apollo is not asked while enough sites wait for a score',async t=>{
  const w=await world(t);list(w.f);for(let i=0;i<301;i++)put(w.f,`venter${i}.example`,'seen');let asked=0;
  await w.run(NOW,{apollo:async()=>{asked++;return {status:'checked',sites:[],next:{}};}});assert.equal(asked,0);
  assert.deepEqual(await apolloSource(w.f.env,workspaceId,'Denmark'),{status:'enough_waiting',triedAt:new Date(NOW).toISOString(),added:0});
+});
+test('a site no list could open is read first; one that opens now and is like the kept companies gets one more try',async t=>{
+ const w=await world(t);list(w.f);const day='2026-12-24T10:00:00.000Z',closed={check:'unreadable_page',retry:1,retried:'2026-12-23T10:00:00.000Z',at:day};
+ put(w.f,'tanker-syd.example','refused',closed);put(w.f,'butik-syd.example','refused',closed);put(w.f,'lukket.example','refused',closed);
+ put(w.f,'tanker-proof.example','refused',{...closed,check:'identity_not_named'});
+ const {restingRefusals,retryCandidates}=await import('../src/company-market-map.js'),c={...criteria,minimumScore:80},rest=async()=>(await restingRefusals(w.f.env,workspaceId,c,{now:new Date(NOW).toISOString()})).sort();
+ assert.deepEqual(await rest(),['butik-syd.example','lukket.example','tanker-proof.example','tanker-syd.example']);
+ const run=await w.run(NOW,{limit:60});assert.equal(run.reopened,1,JSON.stringify(run));
+ assert.ok(w.opened.indexOf('tanker-syd.example')>=0&&w.opened.indexOf('tanker-syd.example')<w.opened.indexOf('legetoej.example'),'read before the other unread sites');
+ const opened=d=>JSON.parse(w.f.DB.raw.prepare("SELECT row_json FROM company_market_map WHERE domain=?").get(d).row_json).opened;
+ assert.deepEqual([opened('tanker-syd.example'),opened('butik-syd.example'),opened('lukket.example'),opened('tanker-proof.example')],[new Date(NOW).toISOString(),undefined,undefined,undefined],'only the one that opens and is the kept kind; another refusal is not touched');
+ assert.deepEqual(await rest(),['butik-syd.example','lukket.example','tanker-proof.example']);
+ assert.ok((await retryCandidates(w.f.env,workspaceId,c,{now:new Date(NOW+HOUR).toISOString()})).includes('https://tanker-syd.example/'));
+ w.opened.length=0;assert.equal((await w.run(NOW+HOUR,{limit:60})).reopened,0);assert.ok(!w.opened.includes('tanker-syd.example'),'once');
+ // The list tried it and could not open it again: it rests, and is not given back by the old score.
+ w.f.DB.raw.prepare("UPDATE company_market_map SET row_json=json_set(row_json,'$.at',?) WHERE domain='tanker-syd.example'").run(new Date(NOW+2*HOUR).toISOString());
+ assert.equal((await w.run(NOW+3*HOUR,{limit:60})).reopened,0);assert.ok((await rest()).includes('tanker-syd.example'));
 });
 test('with a full stock of unread sites only the trade words are asked for, and without such words nothing',async t=>{
  const w=await world(t);list(w.f);const said=[],apollo=async(_env,_id,_c,options)=>{said.push(options);return {status:'checked',sites:[],next:options.next||{}};};

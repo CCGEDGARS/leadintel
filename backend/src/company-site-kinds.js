@@ -12,7 +12,7 @@
 // and never crosses to another workspace. Free: our own reader, no AI, no provider. The site's robots.txt is followed.
 import {fetchDirectPublicPage} from './service-integrations.js';
 import {readRobots,robotsAllow} from './company-own-pages.js';
-import {metDomains,offerSites,unreadSites} from './company-market-map.js';
+import {closedSites,markOpened,metDomains,offerSites,unreadSites} from './company-market-map.js';
 import {scoutPublisher} from './scout-primary.js';
 import {contractWinnerSites,winnersInOrder} from './public-contract-winners.js';
 import {apolloCompanySites} from './apollo-companies.js';
@@ -58,11 +58,15 @@ export function likeness(model,words){
 const plain=text=>String(text||'').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/ß/g,'ss').replace(/ø/g,'o').replace(/æ/g,'ae').replace(/[^a-z0-9]/g,'');
 const spelled=text=>plain(String(text||'').toLowerCase().replace(/[åÅ]/g,'aa').replace(/[øöØÖ]/g,'oe').replace(/[æäÆÄ]/g,'ae').replace(/[üÜ]/g,'ue'));
 export const TRADE_WORDS=4;
+// A trade word stands on the front page of at least one kept company in seven. A surname or a company's own name is
+// in two addresses and on few pages: on 26 Dec 2026 Apollo would have been asked for "pedersen" (10 of 169 kept Danish
+// pages, two addresses) and "aarsleff" beside "stål" (68), "montage" (63) and "smede" (37).
+const SHARE=0.15;
 export function tradeWords(model,keptDomains,max=TRADE_WORDS){
  if(!(model?.kept>=ENOUGH&&model?.refused>=ENOUGH))return [];
  const names=[...new Set(keptDomains||[])].map(domain=>plain(String(domain).split('.').slice(0,-1).join('.'))).filter(Boolean),found=[];
  for(const [word,at] of Object.entries(model.words||{})){
-  if(at[0]<4||(at[0]+1)/(model.kept+2)<2*(at[1]+1)/(model.refused+2))continue;
+  if(at[0]<4||at[0]<SHARE*model.kept||(at[0]+1)/(model.kept+2)<2*(at[1]+1)/(model.refused+2))continue;
   const forms=[...new Set([plain(word),spelled(word)])].filter(form=>form.length>=5);if(!forms.length)continue;
   const named=names.filter(name=>forms.some(form=>name.includes(form))).length;
   if(named>=2)found.push({word,forms,named,pages:at[0]});
@@ -97,6 +101,14 @@ export async function siteScores(env,workspaceId,criteria){
  try{const market=marketOf(criteria),row=market?await saved(env,workspaceId,market):null;return row&&row.definition===definition(criteria)?row.sites||{}:{};}
  catch(error){console.warn('[site-kinds] scores not read',clean(error?.message||error));return {};}
 }
+// For a running list: how like the kept companies a page it has just read is. Null while nothing is learned for these
+// customer profiles in this country; then the list checks its pages in the order it found them, as before.
+export async function pageLikeness(env,workspaceId,criteria){
+ try{
+  const market=marketOf(criteria),row=market?await saved(env,workspaceId,market):null;
+  return row&&row.definition===definition(criteria)&&row.model?page=>likeness(row.model,pageWords(page)):null;
+ }catch(error){console.warn('[site-kinds] model not read',clean(error?.message||error));return null;}
+}
 // For the start of a list. It never stops one: without an answer the order stays as it is.
 export async function sortedByKind(env,workspaceId,domains,criteria){
  try{
@@ -123,7 +135,7 @@ export async function savedTradeWords(env,workspaceId,market){
 // and the unread sites of its map are scored. A site is scored again once half as many examples more are known. The order asked for is the newest
 // list's: its industries say which contracts, its customer profiles say whose verdicts count.
 export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR,robots=readRobots,read=(url,signal)=>fetchDirectPublicPage(url,{signal}),winners=contractWinnerSites,apollo=apolloCompanySites}={}){
- const at=new Date(now).toISOString(),started=Date.now(),late=()=>Date.now()-started>RUN_MS,count={places:0,learned:0,scored:0,unopened:0,unsaved:0,apollo:0};
+ const at=new Date(now).toISOString(),started=Date.now(),late=()=>Date.now()-started>RUN_MS,count={places:0,learned:0,scored:0,unopened:0,unsaved:0,apollo:0,reopened:0};
  const lists=(await sql(env,`SELECT workspace_id,json_extract(input_json,'$.markets') markets,json_extract(input_json,'$.profiles') profiles,json_extract(input_json,'$.target.industries') industries FROM company_lists
   WHERE updated_at>=datetime(?,'-45 days') AND json_array_length(input_json,'$.markets')=1 AND json_array_length(input_json,'$.target.industries')>0 AND json_extract(input_json,'$.taskId') IS NULL ORDER BY updated_at DESC LIMIT 400`,at).all()).results||[];
  const places=new Map();
@@ -194,8 +206,14 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
       count.apollo+=added;if(added){unread=await unreadSites(env,workspaceId,criteria);take();}
     }
    }
-   const due=Object.entries(row.sites).filter(([,s])=>s.x?Date.parse(s.at)<=now-30*DAY:!Number.isFinite(s.s)||known>=1.5*s.n).sort(([,a],[,b])=>Number(Number.isFinite(a.s))-Number(Number.isFinite(b.s))).map(([d])=>d);
-   await open(due,(domain,words,why)=>{row.sites[domain]=why?{x:why,at}:{s:likeness(row.model,words),n:known};if(!why)count.scored++;});
+   // Sites no list could open are read first, they are few: one that opens now and looks like the kept companies is
+   // given back to the next list for one more try (company-market-map.js closedSites).
+   const closed=new Set((await closedSites(env,workspaceId,market).catch(()=>[])).filter(d=>scoutPublisher('https://'+d+'/'))),again=[];
+   for(const d of closed)if(!Object.hasOwn(row.sites,d))row.sites[d]=before[d]||{};
+   const first=([d,s])=>closed.has(d)&&!Number.isFinite(s.s)?0:Number.isFinite(s.s)?2:1;
+   const due=Object.entries(row.sites).filter(([,s])=>s.x?Date.parse(s.at)<=now-30*DAY:!Number.isFinite(s.s)||known>=1.5*s.n).sort((a,b)=>first(a)-first(b)).map(([d])=>d);
+   await open(due,(domain,words,why)=>{row.sites[domain]=why?{x:why,at}:{s:likeness(row.model,words),n:known};if(!why)count.scored++;if(closed.has(domain)&&row.sites[domain].s>0)again.push(domain);});
+   if(again.length)count.reopened+=await markOpened(env,workspaceId,market,again,at).catch(error=>{console.warn('[site-kinds] opened sites not marked',clean(error?.message||error));return 0;});
   }
   if(share<=0)queue.push(queue[i]);
   row.model.words=trimmed(row.model.words);if(i<places.size)count.places++;

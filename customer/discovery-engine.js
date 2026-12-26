@@ -559,7 +559,10 @@
             if(claim?.email!==address)continue;
             // The card's own phone: a tel link or an international number between the name and the line after the address.
             const block=lines.slice(at+1,index+2).map(row=>row.raw).join('\n'),link=block.match(/\[([^\]]*)\]\(tel:([+\d][\d(). %-]*)\)/i),phone=clean((clean(link?.[1])||decodeURIComponent(link?.[2]||'')||block.match(/\+\d[\d ().-]{7,25}/)?.[0]||'').replace(/[*_\\]/g,''));
-            people.set(name.toLowerCase(),{name,title,email:address,quote:claim.quote,phone:validPublishedPhone(phone)&&phone.replace(/\D/g,'').length>=8?phone:''});break;
+            // The line beside the name proved the card, but a label or a contact line is no title ("Arbejdsområde:", "Mobil: +45 …",
+            // 26 Dec 2026): the person's title is then the line above the name when that reads as a title.
+            const above=lines[at-1]?.text||'',shown=staffLabelLine(title)&&above&&above.length<=80&&!/@|\d{4}/.test(above)&&!staffLabelLine(above)&&(!nameShape(above)||titleCaseRole(above)||departmentTitle(above))?above:title;
+            people.set(name.toLowerCase(),{name,title:shown,email:address,quote:claim.quote,phone:validPublishedPhone(phone)&&phone.replace(/\D/g,'').length>=8?phone:''});break;
           }
           // Such a title stands between the name and the address. Where that line proved nobody, the name is looked for
           // above it; any other line ends the search as before.
@@ -2293,7 +2296,7 @@
     // names a company form, or contains a German page-section noun is not a person.
     if(/^(?:unser|unsere|unserer|ihr|ihre|ihren|our|your|vores|vår|våre|våra|jeres)\s/iu.test(clean(value)))return true;
     if(/(?:^|\s)(?:gmbh|mbh|ag|kg|ug|ohg|gbr|e\.\s?k\.|a\/s|aps|ab|oy|ltd|inc|llc|sp\.?\s?z\s?o\.?o\.?)\.?(?:\s*&\s*co\.?(?:\s*kg)?)?$/iu.test(clean(value)))return true;
-    if(/(?:^|\s)(?:ansprechpartner(?:in|innen)?|leistungsportfolio|leistungen|planung|werdegang|beruflicher|galerie|startseite|impressum|datenschutz|geschäftsführung|geschäftsleitung|referenzen|karriere|aktuelles|firmaprofil|bæredygtighed|indsatsområder|standorte?|unternehmen|kontaktformular|öffnungszeiten|anfahrt)(?=\s|$)/iu.test(clean(value)))return true;
+    if(/(?:^|\s)(?:ansprechpartner(?:in|innen)?|leistungsportfolio|leistungen|planung|werdegang|beruflicher|galerie|startseite|impressum|datenschutz|geschäftsführung|geschäftsleitung|referenzen|karriere|aktuelles|firmaprofil|bæredygtighed|indsatsområder|medarbejdere?|direktion(?:en)?|ledelsen?|bestyrelsen?|administration(?:en)?|projektledelse|projektering|bogholderi|standorte?|unternehmen|kontaktformular|öffnungszeiten|anfahrt)(?=\s|$)/iu.test(clean(value)))return true;
     // Seven of 40 German contractors got such a "person" (read 24 Dec 2026): "Friedrich Logo", "Anfrage Anrede" (a form's
     // first field), "Büro Berlin", "Zum Kontakformular", "Allgemeine Hinweise", "Schlüsselfertiges Bauen".
     if(/^(?:zum|zur|büro|allgemeine[rs]?)\s|(?:^|\s)(?:logo|anrede|anfrage|hinweise|bauen|schlüsselfertig\p{L}*|gesprächspartner|gesellschafter(?:in)?|\p{L}*formular)(?=\s|$)/iu.test(clean(value)))return true;
@@ -3322,6 +3325,9 @@
   function managementTitle(title){
     const text=clean(title);
     return Boolean(text)&&!historicalBuyerTitle(text)&&(/manager|director|chief|head of|president|founder|controller|partner|owner|chef\b|direkt(?:ø|o|ö)r|leder\b|ledare\b|ansvarlig\b|ansvarig\b|indehaver|ejer\b|ägare|johtaja|päällikkö|geschäftsführ|inhaber|prokurist|vorstand|leiter\b|leiterin\b|leitung\b/i.test(text)
+      // The short forms are titles as well: "Group CEO" and "Group COO" on a Danish contractor's contact page were no
+      // management titles, so both leaders were skipped (26 Dec 2026).
+      ||/(?:^|[\s,(\/&-])(?:C[EFOTIMCSDP]O|CHRO|EVP|SVP|VP)(?=$|[\s,)\/&-])/.test(text)
       // Company leaders in the local language are management too: "VD" printed as a heading on a Swedish contact page was
       // not read as a role, so the CEO was skipped (word library case sv-vd-heading, 23 Dec 2026).
       ||isLocalCompanyLeader(text));
@@ -4607,7 +4613,10 @@
   // German staff cards ("#### **Thilo Herrmann**" / "Geschäftsführer", herrmann-industriemontagen.de/unternehmen, read
   // live 22 Dec 2026) were skipped because no German role word was known.
   const GERMAN_STAFF_ROLE=/(?:geschäftsführ\p{L}*|inhaber(?:in)?|prokurist(?:in)?|vorstand\p{L}*|\p{L}*leiter(?:in)?|\p{L}*leitung|einkauf|einkäufer(?:in)?|beschaffung|materialwirtschaft|fertigungssteuerung|produktionsplanung|produktionssteuerung|vertrieb\p{L}*|kalkulat\p{L}*|arbeitsvorbereitung|konstrukteur(?:in)?|techniker(?:in)?|\p{L}*meister(?:in)?|disponent(?:in)?|sachbearbeiter(?:in)?|ingenieur(?:in)?)(?![\p{L}])/iu;
-  function staffRoleShape(value){const role=clean(value);return Boolean(role)&&role.split(/\s+/).length<=16&&!/[.!?]$/.test(role)&&!/^(?:meet|about|our|as|the|read|learn|view|see|ihre?|unsere?)\b/i.test(role)&&!/(?:straße|strasse|str\.|weg|platz|allee)\s+\d+\p{L}?$/iu.test(role);}
+  // A label is no title: "Arbejdsområde:" under 44 names of one Danish contractor and "Mobil: +45 …" under three of
+  // another were saved as their titles (26 Dec 2026). A line that ends with a colon or opens as a contact line is neither.
+  function staffLabelLine(value){const text=clean(value);return /:$/.test(text)||/^(?:mobil|mob|tlf|tel|telefon|phone|e-?mail|mail|direkte|direct|fax)\.?\s*:/i.test(text);}
+  function staffRoleShape(value){const role=clean(value);return Boolean(role)&&!staffLabelLine(role)&&role.split(/\s+/).length<=16&&!/[.!?]$/.test(role)&&!/^(?:meet|about|our|as|the|read|learn|view|see|ihre?|unsere?)\b/i.test(role)&&!/(?:straße|strasse|str\.|weg|platz|allee)\s+\d+\p{L}?$/iu.test(role);}
   // A line of five or more words under a name is that person's title only when it holds a title word. Without this, a
   // sentence under a name-shaped line became a person on a staff or management page: a cookie notice under the words
   // "YouTube Disclaimer" was kept as a person with the notice as the title (a Danish management page read 24 Dec 2026).
@@ -5044,6 +5053,23 @@
       // with or without its label ("D 96 27 21 47", "Mobil: …", "+45 …"), or the person's own contact file (vCard).
       const ownContactLine=raw=>{const text=plain(raw);return /\]\((?:tel|mailto):/i.test(raw)||/\]\([^)\s]+\.vcf(?:[?#"\s)]|$)/i.test(raw)||/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.test(text)||/^(?:(?:tlf|tel|telefon|phone|mobil|mob|direct|direkte|[dtme])\.?\s*:?\s*)?\\?\+?\(?\d[\d ()\/.–-]{6,}\d$/i.test(text)&&text.replace(/\D/g,'').length>=8;};
       const headings=[];
+      // A management list may print each title on a plain line above a plain name, with no phone or address of the
+      // person: "Administrerende direktør / Name / Vicedirektør / Name / Økonomidirektør / Name" (a large Danish
+      // contractor's contact page, 26 Dec 2026: the managing director, his deputy, the group CEO and the group COO were
+      // not read). A run of at least two such pairs is read when it starts with a leader's title, no name stands above
+      // it and no title stands below it. Nothing under such a name is the person's own, so the card ends at the name.
+      const titledRun=new Map();{
+        const simple=line=>line.trim()&&!/^\s*(?:#{1,6}\s|[-*+]\s|\d+\.\s|\||>|!\[)/.test(line)&&!/\]\(|\*\*|@|\d{4}/.test(line);
+        const isRole=line=>simple(line)&&line.trim().split(/\s+/).length<=6&&roleValid(plain(line))&&!nameValid(plain(line)),isName=line=>simple(line)&&nameValid(plain(line))&&!roleValid(plain(line));
+        const filled=lines.map((line,at)=>at).filter(at=>lines[at].trim());
+        for(let k=0;k<filled.length;k++){
+          let end=k;while(end+1<filled.length&&isRole(lines[filled[end]])&&isName(lines[filled[end+1]]))end+=2;
+          if(end-k<4)continue;
+          const before=k>0?lines[filled[k-1]]:'',after=end<filled.length?lines[filled[end]]:'';
+          if(managementTitle(plain(lines[filled[k]]))&&!isName(before)&&!isRole(after))for(let at=k;at<end;at+=2)titledRun.set(filled[at+1],plain(lines[filled[at]]));
+          k=end-1;
+        }
+      }
       // The person's own phone or address within the four lines under a plain name, before the next name or heading: a
       // phone or mail link, a printed address, a printed number, or a label ("e-mail", "direkte", "mobil") that the
       // number or address follows.
@@ -5070,6 +5096,7 @@
           if(provenance.kind==='official'&&nameValid(name)&&roleValid(role))headings.push({index,endIndex:index,name,inlineTitle:role,inlinePhone:phone.replace(/\D/g,'').length>=8?phone:''});
           continue;
         }
+        if(provenance.kind==='official'&&titledRun.has(index)){headings.push({index,endIndex:index,name:plain(lines[index]),inlineTitle:titledRun.get(index),ownEnd:index+1});continue;}
         if(!/^\s*(?:#{2,6}\s+|\*\*)/.test(lines[index])){
           const pathname=new URL(url).pathname,staffPage=/medarbejdere|ledelse|team|staff|ansprechpartner|mitarbeiter|contact-person|(?:^|\/)b(?:ü|ue)ro(?:\/|$)/i.test(pathname)||localStaffPath(pathname),portraitCard=!staffPage&&localAboutPath(pathname)&&portraitNames(index)&&!customerPortrait(index),contactPage=!staffPage&&!portraitCard&&(/kontakt|contact|yhteys/i.test(pathname)||localContactPath(pathname));
           // Inside a card that already has its name as a heading, a later plain line is the card's own text: a two-word
@@ -5110,7 +5137,11 @@
           continue;
         }
         const bold=lines[index].match(/^\s*(?:#{2,5}\s+)?\*\*([^*]+)\*\*\s+(.+)$/u);
-        if(bold&&nameValid(clean(bold[1]))&&roleValid(clean(bold[2]))){headings.push({index,endIndex:index,name:clean(bold[1]),inlineTitle:clean(bold[2])});continue;}
+        // A customer's words end with the customer's name and title in this form ("…et langvarigt partnerskab. / **Name**
+        // CEO Other Company", a Danish front page, 26 Dec 2026): running text right above (seven words or more, no link) and no
+        // phone or address of the person below make the line a signature under a quote, not a staff card.
+        const signature=()=>{let up=index-1;while(up>=0&&!lines[up].trim())up--;const above=up>=0?plain(lines[up]):'';if(above.split(/\s+/).length<7||/\]\(/.test(lines[up])||/^\s*(?:#{1,6}\s|\|)/.test(lines[up]))return false;for(let at=index+1,seen=0;at<lines.length&&seen<3;at++){if(!lines[at].trim())continue;seen++;if(ownContactLine(lines[at]))return false;}return true;};
+        if(bold&&nameValid(clean(bold[1]))&&roleValid(clean(bold[2]))){if(!signature())headings.push({index,endIndex:index,name:clean(bold[1]),inlineTitle:clean(bold[2])});continue;}
         const label=clean(plain(lines[index])),at=label.search(roleStart),inlineName=at>0?label.slice(0,at).trim():'',inlineTitle=at>0?label.slice(at).trim():'';
         // A privacy or cookie policy lists services under headings of their own ("Google Tag Manager"): there a heading is
         // never split into a name and a title. A person with a role line of their own is still read.
