@@ -2,6 +2,14 @@
 
 What broke, why, and how it was fixed. Newest first. Started 6 December 2026; older history is in git and `docs/audits/`.
 
+## 2026-12-26 · A full browser lost edits while the bar said saved
+
+Reproduced in Chrome: with the site's storage full, a company edit threw `QuotaExceededError` inside the save and no screen said so. The largest workspace used about 70% of the 5.23 million characters a site gets.
+
+- Large sections are stored 2.5 times shorter when space runs low (15 bits in a character instead of 6).
+- A change that still cannot be stored shows "Last change not saved" and reaches the owner error log.
+- Rule: a browser storage limit counts characters, so measure stored characters, not bytes; a refused write always changes the save status.
+
 ## 2026-12-25 · LinkedIn searches asked the weaker index first
 
 Measured live on 69 searches at 16 Danish companies (three role searches a company and 21 named people), read by the same buyer reader: Perplexity's people index gave 135 people at the companies, Firecrawl 44. Firecrawl came back empty for 18 searches, the people index for none, and it answered in about half a second against 3 to 6.
