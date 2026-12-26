@@ -680,6 +680,13 @@ An outside review of Scout (26 Dec) named three faults in the buyer search, each
 Change: the Firecrawl switch is part of a run's input key and of the "same full search" test; the ordinary pass skips a page held as refused by its publisher; a profile answers only when it holds the job at the company.
 
 Rule: a switch that changes which tools a run may use is part of the run's identity the day it is added; a refusal recorded by one pass is read by every later pass of the same run.
+## 26 Dec 2026: a colleague's address was attached to the person printed above her
+
+A Danish contact page prints about 25 plain cards, name, title, phone, address. One colleague's surname begins with "van". The reader's test for a name accepted only capitalised words, so her line did not start a card, she was not read, and her address became a second address of the colleague above: a wrong address on a real person. It was shown on his card; it was not offered for approval, because a card with two listed addresses offers none. Found by the thread that measures free sources, on LeadIntel's own reader. On another site an "Om os" page printed the owner's card, name, "Indehaver", phone, address, and nobody was read: a plain name with a title was read on staff and contact pages only.
+
+Change: a name may carry the particles van, von, de, der, den, af, ten, ter between capitalised parts, never at the end. An about page counts like a contact page: a plain name and title become a person only with a phone or address of their own in the card. On 157 saved Danish sites nobody is lost or added and one title is completed; the two pages now read right. Saved people are read again (version 12).
+
+Rule: a test for "is this a name" is tried with the name forms of the market's neighbours (van, von, de, af) before a reader that cuts cards by names ships; and a card rule tied to a page kind is tried on every page kind where a small firm prints its one person.
 
 ## 26 Dec 2026: 33 of 225 saved company sites gave no real person although most print one
 
