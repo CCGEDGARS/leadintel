@@ -293,10 +293,18 @@ export function noBuyer(title,domain='',words=[]){
  if((Array.isArray(words)?words:[]).some(word=>NO_BUYER.test(String(word||''))))return false;
  return NO_BUYER.test(String(title||''))||NO_BUYER_HOST.test(String(domain||'').toLowerCase());
 }
-export async function unmetSites(env,workspaceId,{market,words,limit=50}={}){
- const place=marketKey(market),ideas=[...new Set((Array.isArray(words)?words:[]).map(value=>tokens(value).join(' ')).filter(Boolean))].slice(0,6).map(value=>'"'+value+'" *');
+// `strong` are the words the workspace's sorter learned from kept and refused front pages, each a list of spellings
+// (company-site-kinds.js engineWords). Six or more of them replace the trade words, are matched as whole words, and a
+// company needs three. Measured on the judged Danish sites of one workspace (26 Dec 2026): two of the three trade
+// words named 117 of 189 kept and 42 of 168 wrong-kind companies, three of the nine learned words 89 and 16; among the
+// unmet sites the shops, trade bodies and agencies fell away. Germany: 40 of 56 and 8 of 28 became 38 and 4.
+export const STRONG_WORDS=6;
+export async function unmetSites(env,workspaceId,{market,words,strong,limit=50}={}){
+ const place=marketKey(market),learned=(Array.isArray(strong)?strong:[]).map(forms=>[...new Set((Array.isArray(forms)?forms:[forms]).map(form=>tokens(form).join(' ')).filter(Boolean))]).filter(forms=>forms.length).slice(0,12);
+ const ideas=learned.length>=STRONG_WORDS?learned.map(forms=>forms.map(form=>'"'+form+'"').join(' OR ')):[...new Set((Array.isArray(words)?words:[]).map(value=>tokens(value).join(' ')).filter(Boolean))].slice(0,6).map(value=>'"'+value+'" *');
  if(!env.SITE_INDEX||!workspaceId||!place||!ideas.length)return [];
- const fit=(await rankSites(env,{ideas,place})).ranked.filter(company=>company.hits.length>=Math.min(2,ideas.length)&&!siteMaker(company.title,words)&&!noBuyer(company.title,company.domain,words)).map(company=>company.domain).slice(0,3000),found=[];
+ const need=learned.length>=STRONG_WORDS?3:Math.min(2,ideas.length),own=[...(Array.isArray(words)?words:[]),...learned.flat()];
+ const fit=(await rankSites(env,{ideas,place})).ranked.filter(company=>company.hits.length>=need&&!siteMaker(company.title,own)&&!noBuyer(company.title,company.domain,own)).map(company=>company.domain).slice(0,3000),found=[];
  for(let i=0;i<fit.length&&found.length<limit;i+=300){
   const part=fit.slice(i,i+300),met=new Set((await rows(env.DB.prepare('SELECT domain FROM company_market_map WHERE workspace_id=? AND market=? AND domain IN (SELECT value FROM json_each(?))').bind(workspaceId,place,JSON.stringify(part)))).map(row=>row.domain));
   for(const domain of part)if(!met.has(domain)&&found.length<limit)found.push(domain);

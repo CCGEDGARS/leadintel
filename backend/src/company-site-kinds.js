@@ -82,6 +82,22 @@ export function tradeWords(model,keptDomains,max=TRADE_WORDS){
  }
  return words.map(w=>w.word);
 }
+// The search engine asks with more words than Apollo, and not by company names: the words that stand on kept front pages
+// far more often than on refused ones (at least one kept page in eight, at least 3.5 times as often, the refused side
+// counted with three pages more so that a word of twelve kept pages and no refused one does not pass). Two spellings a
+// short ending apart are one word. On 26 Dec 2026 Denmark gave stålkonstruktion(er), erhvervsbyggeri, altaner,
+// specialopgaver, rustfrit, tegning, totalentreprise(r), smedearbejde, hovedentreprise; "montage" (70 kept pages, 27
+// refused) and "stål" were not among them, and they were the words that let shops and trade bodies through.
+export const ENGINE_WORDS=10;
+const OFTEN=3.5,EIGHTH=0.12;
+export function engineWords(model,max=ENGINE_WORDS){
+ if(!(model?.kept>=ENOUGH&&model?.refused>=ENOUGH))return [];
+ const strong=Object.entries(model.words||{}).filter(([word,at])=>word.length>=5&&at[0]>=4&&at[0]>=EIGHTH*model.kept)
+  .map(([word,at])=>({word,often:((at[0]+1)/(model.kept+2))/((at[1]+3)/(model.refused+6))})).filter(one=>one.often>=OFTEN).sort((a,b)=>b.often-a.often||a.word.localeCompare(b.word));
+ const near=(a,b)=>{const [short,long]=a.length<=b.length?[a,b]:[b,a];return long.startsWith(short)&&long.length-short.length<=2;},groups=[];
+ for(const {word} of strong){const group=groups.find(forms=>forms.some(form=>near(form,word)));if(group)group.push(word);else if(groups.length<max)groups.push([word]);}
+ return groups;
+}
 // The commonest words stay. A word seen once so far may come back, so it goes only when there is no room.
 function trimmed(words){
  const all=Object.entries(words);
@@ -230,7 +246,7 @@ export async function runSiteKinds(env,{now=Date.now(),limit=SITE_KINDS_PER_HOUR
    // Every hour the search engine names companies of this country that the workspace has never met and whose pages carry
    // the trade words of the kept ones. Only while few sites wait: what was just scored is no longer waiting.
    if(words.length&&unread.length<STOCK&&waiting()<WAITING&&!late()){
-    const found=await engine(env,workspaceId,{market,words,limit:ENGINE_FINDS}).catch(error=>{console.warn('[site-kinds] engine not asked',clean(error?.message||error));return [];});
+    const found=await engine(env,workspaceId,{market,words,strong:engineWords(row.model),limit:ENGINE_FINDS}).catch(error=>{console.warn('[site-kinds] engine not asked',clean(error?.message||error));return [];});
     const {added}=found.length?await offerSites(env,workspaceId,market,found,{ownSite:scoutPublisher,via:'site_index',now:at}):{added:0};
     if(added){count.engine+=added;row.engine={at,added:(row.engine?.added||0)+added};unread=await unreadSites(env,workspaceId,criteria);take();await score();}
    }
