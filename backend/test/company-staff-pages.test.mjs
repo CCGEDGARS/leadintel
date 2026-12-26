@@ -96,6 +96,22 @@ test('only a full buyer search can be asked to run without Firecrawl',async t=>{
  }
 });
 
+// Review of 26 Dec 2026: a full search with Firecrawl and one without had the same scope and key, so the second
+// click reopened the first run and a comparison could report the other route's result.
+test('a full buyer search without Firecrawl is its own run, not the reopened run with Firecrawl',async t=>{
+ const {startBuyerJob,buyerInputKey}=await import('../src/buyer-research-store.js');
+ for(const order of [[false,true],[true,false]]){
+  const f=await buyerJobsFixture(t),full={...f.body,peopleFirst:true,fullResearch:true},start=off=>startBuyerJob(f.env,workspaceId,f.users.owner,{...full,...(off?{withoutFirecrawl:true}:{})});
+  const first=await start(order[0]);
+  f.DB.raw.prepare("UPDATE buyer_research_jobs SET status='complete' WHERE id=?").run(first.id);
+  const same=await start(order[0]),other=await start(order[1]);
+  assert.equal(same.id,first.id,'the same route reopens its run');assert.notEqual(other.id,first.id);
+  const input=id=>JSON.parse(f.DB.raw.prepare('SELECT input_json FROM buyer_research_jobs WHERE id=?').get(id).input_json);
+  assert.equal(Boolean(input(other.id).withoutFirecrawl),order[1]);
+  assert.notEqual(await buyerInputKey(input(first.id)),await buyerInputKey(input(other.id)));
+ }
+});
+
 test('rows saved before a reader fix are shown without lines that are no person and with clean titles',async t=>{
  const f=await buyerJobsFixture(t),url='https://hallager.example/kontakt',at='2026-12-25T12:00:00.000Z';
  f.DB.raw.prepare('INSERT INTO company_staff_pages(workspace_id,domain,next_at,row_json) VALUES(?,?,?,?)').run(workspaceId,'hallager.example',at,JSON.stringify({status:'read',at,pages:'',people:[{name:'Vi Støtter',title:'Samarbejdspartnere',url},{name:'Mette Hallager',title:'– Indkøber',url},{name:'Ole Hallager',title:'Position Direktør',url}]}));
