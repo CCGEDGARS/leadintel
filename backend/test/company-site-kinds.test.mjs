@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import app from '../src/app.js';
 import {buyerJobsFixture,workspaceId} from './buyer-research-jobs-fixture.mjs';
-import {pageWords,learn,likeness,byKind,sortedByKind,runSiteKinds,apolloSource,tradeWords,engineWords,savedTradeWords,ENOUGH} from '../src/company-site-kinds.js';
+import {pageWords,learn,unlearn,likeness,byKind,sortedByKind,runSiteKinds,apolloSource,tradeWords,engineWords,savedTradeWords,ENOUGH} from '../src/company-site-kinds.js';
 
 // Scout program, tasks 4 and 5 (25 Dec 2026). The seller is a law firm: nothing here knows steel or building.
 // Companies, sites and pages are invented.
@@ -66,7 +66,7 @@ async function world(t,{kept=22,refused=22}={}){
 
 test('the hourly run learns from what the company is judged to be, scores the unread winners and sorts them',async t=>{
  const w=await world(t);list(w.f);
- assert.deepEqual(await w.run(),{status:'completed',places:1,learned:44,scored:2,unopened:3,unsaved:0,apollo:0,reopened:0,held:0,engine:0});
+ assert.deepEqual(await w.run(),{status:'completed',places:1,learned:44,relearned:0,scored:2,unopened:3,unsaved:0,unasked:0,apollo:0,reopened:0,lent:0,engine:0});
  for(const d of ['proof.example','weak.example','other.example'])assert.ok(!w.opened.includes(d),d+' teaches nothing');
  assert.ok(!w.opened.includes('robot.example'),'robots.txt is followed');
  assert.deepEqual([w.row().model.kept,w.row().model.refused],[22,22]);assert.deepEqual(w.asked[0].target.industries,['50']);
@@ -179,7 +179,7 @@ test('the scheduler runs it every hour',async t=>{
 test('a front page the search engine holds is not opened again and costs none of the hour\'s reads',async t=>{
  const w=await world(t);list(w.f);put(w.f,'fundet.example','seen');const asked=[];
  const held=async(_env,domains)=>{asked.push(domains.length);return new Map(domains.filter(d=>/^(?:skib|butik)\d|^fundet/.test(d)).map(d=>[d,page(/^butik/.test(d)?SHOP:SHIP)]));};
- const run=await w.run(NOW,{held,limit:20});assert.deepEqual([run.learned,run.held,w.row().model.kept,w.row().model.refused],[44,45,22,22],JSON.stringify(run));
+ const run=await w.run(NOW,{held,limit:20});assert.deepEqual([run.learned,run.lent,w.row().model.kept,w.row().model.refused],[44,45,22,22],JSON.stringify(run));
  assert.ok(!w.opened.some(d=>/^(?:skib|butik|fundet)/.test(d)),'none of the held sites is opened');assert.ok(w.row().sites['fundet.example'].s>.5);
  assert.ok(w.opened.includes('tanker.example'),'what is not held is read as before');
  const empty=await world(t);list(empty.f);await empty.run(NOW,{held:async(_env,domains)=>new Map(domains.map(d=>[d,{markdown:'Forside'}]))});assert.equal(empty.row().model.kept,22,'a held page without words is read from the site');
@@ -195,4 +195,35 @@ test('every hour the engine names unmet companies by the trade words; they are a
  const none=await world(t);list(none.f);let calls=0;await none.run(NOW,{engine:async()=>{calls++;return [];}});assert.equal(calls,0,'without a trade word nothing is asked');
  const full=await world(t);list(full.f);put(full.f,'rederi-nord.example','graded');put(full.f,'rederiet-syd.example','graded');for(let i=0;i<400;i++)put(full.f,`venter${i}.example`,'seen');
  await full.run(NOW,{engine:async()=>{calls++;return ['ny.example'];},limit:60});assert.equal(calls,0,'not while many sites wait for a score');
+});
+
+// Outside review of 26 Dec 2026, findings 11, 12 and 15. Before this a company kept and later refused went on teaching
+// the kept side, a page that failed once was never read again, and a source that failed looked like an empty answer.
+test('a company whose verdict changed is learned again on its new side',async t=>{
+ const w=await world(t);list(w.f);await w.run();
+ const before=w.row();assert.deepEqual([before.model.kept,before.model.refused,before.learned['skib3.example'],before.learned['butik3.example']],[22,22,2,3]);
+ w.f.DB.raw.prepare("UPDATE company_market_map SET state='refused',score=NULL,row_json=? WHERE domain='skib3.example'").run(JSON.stringify({profiles:'icp-core',check:'excluded'}));
+ w.opened.length=0;const run=await w.run(NOW+HOUR),after=w.row();
+ assert.deepEqual([run.relearned,run.learned,w.opened.filter(d=>d==='skib3.example').length],[1,1,1]);
+ assert.deepEqual([after.model.kept,after.model.refused,after.learned['skib3.example']],[21,23,3]);
+ assert.equal(after.model.words.rederi[0],before.model.words.rederi[0]-1,'its words leave the kept side');assert.equal(after.model.words.rederi[1],(before.model.words.rederi[1]||0)+1);
+ w.opened.length=0;assert.equal((await w.run(NOW+2*HOUR)).relearned,0);assert.ok(!w.opened.includes('skib3.example'),'once is enough');
+ const m=unlearn({kept:0,refused:1,words:{a:[0,1]}},['a','b'],true);assert.deepEqual(m,{kept:0,refused:1,words:{a:[0,1]}},'no count falls below zero');
+});
+test('a judged site whose page could not be read is asked again a month later, not the next hour',async t=>{
+ const w=await world(t);list(w.f);let down=true;
+ const read=async url=>{const d=new URL(url).hostname;w.opened.push(d);if(d==='skib5.example'&&down)throw new Error('timeout');return {data:page(/^(?:skib|tanker)/.test(d)?SHIP:SHOP)};};
+ const first=await w.run(NOW,{read});assert.equal(first.learned,43);assert.equal(w.row().learned['skib5.example'],-Math.floor(NOW/DAY));
+ down=false;w.opened.length=0;await w.run(NOW+HOUR,{read});assert.ok(!w.opened.includes('skib5.example'),'not the next hour');
+ const later=await w.run(NOW+30*DAY,{read});assert.equal(later.learned,1);assert.deepEqual([w.row().learned['skib5.example'],w.row().model.kept],[2,22]);
+ // A row saved before this change holds 0 for a failed read: it is asked again at once.
+ const old=w.row();old.learned['skib5.example']=0;old.model.kept=21;w.f.DB.raw.prepare("UPDATE company_site_kinds SET row_json=?").run(JSON.stringify(old));
+ assert.equal((await w.run(NOW+31*DAY,{read})).learned,1);assert.equal(w.row().learned['skib5.example'],2);
+});
+test('a source that could not be asked makes the hour partial, never a completed empty run',async t=>{
+ const w=await world(t);list(w.f);
+ const run=await w.run(NOW,{winners:async()=>{throw new Error('register down');}});
+ assert.deepEqual([run.status,run.unasked,run.learned],['partial',1,44]);
+ const held=await world(t);list(held.f);const second=await held.run(NOW,{held:async()=>{throw new Error('index down');}});
+ assert.equal(second.status,'partial');assert.ok(second.unasked>=1);assert.equal(second.learned,44,'the pages are read the ordinary way');
 });
