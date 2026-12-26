@@ -659,6 +659,14 @@ The night's release read 71 more addresses from people's own cards, and the chec
 
 Rule: when a reader learns a new form, every later check of the same fact is run on the reader's own output the same day (read, save, load, approve), and the count of "read" against "usable" is part of the replay. A rule about a site's language asks which language is the site's own before it calls a folder a copy.
 
+## 26 Dec 2026: a buyer search asked to run without Firecrawl could reopen the run that used it
+
+An outside review of Scout (26 Dec) named three faults in the buyer search, each reproduced on main. A full search started with Firecrawl off had the same input key as the earlier search with Firecrawl on, so the old run was reopened and its result shown as the new one. A page whose publisher refused Scout was asked again by the ordinary pass of the same run. And a LinkedIn profile search answered a person whose profile names another employer when only the name fitted.
+
+Change: the Firecrawl switch is part of a run's input key and of the "same full search" test; the ordinary pass skips a page held as refused by its publisher; a profile answers only when it holds the job at the company.
+
+Rule: a switch that changes which tools a run may use is part of the run's identity the day it is added; a refusal recorded by one pass is read by every later pass of the same run.
+
 ## 26 Dec 2026: 33 of 225 saved company sites gave no real person although most print one
 
 Counted on every saved Danish and German site: 23 gave nobody and 10 more only a false person. None of them needed a click on "show more", a tab or a second page of a list. Causes: staff lists in four plain layouts no card reader knew (name and title on one line; name and title as a bare list; the title at the start of a sentence; a portrait text above the name); eight wordings of the German legal notice; and the wrong page read, because an about or legal page was known only by its address, so "Om Holm" at /omholm/ or "Impressum" at /?site=impressum was left out while a guessed /om-os/ used up a read. The false people were a cookie banner's choices (nine companies), a map button, a language switch, menu titles and a slogan. After the fix the same saved pages give 49 more people at 13 companies, 15 false ones fewer, no real person lost.
