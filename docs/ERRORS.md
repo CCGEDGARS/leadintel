@@ -49,6 +49,12 @@ LinkedIn profile searches went to Firecrawl first, because its titles read "Name
 
 Rule: a fallback provider is tested on what the reader makes of its answer, not on whether it answers.
 
+## 26 Dec 2026 · Scout · corroborate a named staff member from a public profile header
+
+The named-person reader required a dedicated website field or a dated employment record. Public excerpts can leave those fields blank yet supply a full three-part name and exact legal employer in both the title and header. Require the same name and adjacent role on the official directory, reject competing URLs and ended employment, and never create a new person or infer a title. Existing date and website paths keep priority.
+
+Offline regression in backend/test/scout-profile-header.test.mjs. Measure coverage on actual people-index excerpts. No change to discovery-engine.js eligibility. Both URLs pass with all four buyer roles supplied. Without the role context the HR result needs review. This does not prove 14 historical matches or sub-minute latency.
+
 ## 2026-12-25 · The first list of US public buyers kept 2 of 10
 
 Measured on the first paid list for a seller to counties and utilities (600 operations, 215 pages, $1.32):
