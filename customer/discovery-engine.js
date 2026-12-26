@@ -559,7 +559,10 @@
             if(claim?.email!==address)continue;
             // The card's own phone: a tel link or an international number between the name and the line after the address.
             const block=lines.slice(at+1,index+2).map(row=>row.raw).join('\n'),link=block.match(/\[([^\]]*)\]\(tel:([+\d][\d(). %-]*)\)/i),phone=clean((clean(link?.[1])||decodeURIComponent(link?.[2]||'')||block.match(/\+\d[\d ().-]{7,25}/)?.[0]||'').replace(/[*_\\]/g,''));
-            people.set(name.toLowerCase(),{name,title,email:address,quote:claim.quote,phone:validPublishedPhone(phone)&&phone.replace(/\D/g,'').length>=8?phone:''});break;
+            // The line beside the name proved the card, but a label or a contact line is no title ("Arbejdsområde:", "Mobil: +45 …",
+            // 26 Dec 2026): the person's title is then the line above the name when that reads as a title.
+            const above=lines[at-1]?.text||'',shown=staffLabelLine(title)&&above&&above.length<=80&&!/@|\d{4}/.test(above)&&!staffLabelLine(above)&&(!nameShape(above)||titleCaseRole(above)||departmentTitle(above))?above:title;
+            people.set(name.toLowerCase(),{name,title:shown,email:address,quote:claim.quote,phone:validPublishedPhone(phone)&&phone.replace(/\D/g,'').length>=8?phone:''});break;
           }
           // Such a title stands between the name and the address. Where that line proved nobody, the name is looked for
           // above it; any other line ends the search as before.
@@ -4612,7 +4615,8 @@
   const GERMAN_STAFF_ROLE=/(?:geschäftsführ\p{L}*|inhaber(?:in)?|prokurist(?:in)?|vorstand\p{L}*|\p{L}*leiter(?:in)?|\p{L}*leitung|einkauf|einkäufer(?:in)?|beschaffung|materialwirtschaft|fertigungssteuerung|produktionsplanung|produktionssteuerung|vertrieb\p{L}*|kalkulat\p{L}*|arbeitsvorbereitung|konstrukteur(?:in)?|techniker(?:in)?|\p{L}*meister(?:in)?|disponent(?:in)?|sachbearbeiter(?:in)?|ingenieur(?:in)?)(?![\p{L}])/iu;
   // A label is no title: "Arbejdsområde:" under 44 names of one Danish contractor and "Mobil: +45 …" under three of
   // another were saved as their titles (26 Dec 2026). A line that ends with a colon or opens as a contact line is neither.
-  function staffRoleShape(value){const role=clean(value);return Boolean(role)&&!/:$/.test(role)&&!/^(?:mobil|mob|tlf|tel|telefon|phone|e-?mail|mail|direkte|direct|fax)\.?\s*:/i.test(role)&&role.split(/\s+/).length<=16&&!/[.!?]$/.test(role)&&!/^(?:meet|about|our|as|the|read|learn|view|see|ihre?|unsere?)\b/i.test(role)&&!/(?:straße|strasse|str\.|weg|platz|allee)\s+\d+\p{L}?$/iu.test(role);}
+  function staffLabelLine(value){const text=clean(value);return /:$/.test(text)||/^(?:mobil|mob|tlf|tel|telefon|phone|e-?mail|mail|direkte|direct|fax)\.?\s*:/i.test(text);}
+  function staffRoleShape(value){const role=clean(value);return Boolean(role)&&!staffLabelLine(role)&&role.split(/\s+/).length<=16&&!/[.!?]$/.test(role)&&!/^(?:meet|about|our|as|the|read|learn|view|see|ihre?|unsere?)\b/i.test(role)&&!/(?:straße|strasse|str\.|weg|platz|allee)\s+\d+\p{L}?$/iu.test(role);}
   // A line of five or more words under a name is that person's title only when it holds a title word. Without this, a
   // sentence under a name-shaped line became a person on a staff or management page: a cookie notice under the words
   // "YouTube Disclaimer" was kept as a person with the notice as the title (a Danish management page read 24 Dec 2026).

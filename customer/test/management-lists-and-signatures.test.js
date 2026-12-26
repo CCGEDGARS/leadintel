@@ -22,3 +22,10 @@ test('a label is no title and a list of departments is no person',()=>{
  const people=read('### Følg os\n## Medarbejdere\nDirektion\nAdministration\nSalg\nIndkøb\nAdministrerende direktør / indehaver\n### Tobias Elmgaard\nArbejdsområde:\nAdministrerende direktør\n[+45 55 55 01 01](tel:+45 55 55 01 01)\n[te@elmvang.example](mailto:te@elmvang.example)\nSalgsdirektør/indehaver\n### Signe Rorholt\nArbejdsområde:\nSalg, marketing og administration\n[+45 55 55 01 02](tel:+45 55 55 01 02)\n[sr@elmvang.example](mailto:sr@elmvang.example)\nIndkøbschef\n### Viggo Tranekjær\nArbejdsområde:\nIndustribyggeri\n[+45 55 55 01 03](tel:+45 55 55 01 03)\n[vt@elmvang.example](mailto:vt@elmvang.example)\n');
  assert.deepEqual(titles(people),{'Tobias Elmgaard':'Administrerende direktør / indehaver','Signe Rorholt':'Salgsdirektør/indehaver','Viggo Tranekjær':'Indkøbschef'});
 });
+test('a card proven by its address takes the title above the name when the line below is a label or a contact line',()=>{
+ const people=read('# Kontakt\n\nIndkøbschef\n### Viggo Tranekjær\nArbejdsområde:\nIndustribyggeri\n[+45 55 55 01 03](tel:+45 55 55 01 03)\n[vt@elmvang.example](mailto:vt@elmvang.example)\nBogholder\n### Asta Brohave\nArbejdsområde:\nBogføring og økonomi\n[+45 55 55 01 04](tel:+45 55 55 01 04)\n[ab@elmvang.example](mailto:ab@elmvang.example)\n');
+ assert.deepEqual(titles(people),{'Viggo Tranekjær':'Indkøbschef','Asta Brohave':'Bogholder'});
+ const cards=read('# Kontakt\n\nProjektleder\n**Tobias Elmgaard**\nMobil: [+45 55 55 01 01](tel:+4555550101)\nE-mail: [te@elmvang.example](mailto:te@elmvang.example)\nQA/Tech support\n**Signe Rorholt**\nMobil: [+45 55 55 01 02](tel:+4555550102)\nE-mail: [sr@elmvang.example](mailto:sr@elmvang.example)\nProject Support\n**Viggo Tranekjær**\nMobil: [+45 55 55 01 03](tel:+4555550103)\nE-mail: [vt@elmvang.example](mailto:vt@elmvang.example)\n');
+ assert.deepEqual(titles(cards),{'Tobias Elmgaard':'Projektleder','Signe Rorholt':'QA/Tech support','Viggo Tranekjær':'Project Support'});
+ for(const person of cards)assert.match(person.publicEmail||'',/@elmvang\.example$/,person.name);
+});
