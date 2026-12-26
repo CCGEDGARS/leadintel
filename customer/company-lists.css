@@ -136,6 +136,7 @@
 .cl-fit summary:hover { background: #edf5ef; }
 .cl-fit summary b { font-size: 1.3rem; }
 .cl-fit summary span { font-size: .85rem; }
+.cl-fit summary .cl-group-grade { display: block; font-size: .75rem; color: #6a5a1c; }
 .cl-score-evidence { padding: .5rem; font-size: .9rem; overflow-wrap: anywhere; }
 .cl-ranked-list .cl-buyer-action button:enabled { background: #165b49; border-color: #165b49; color: white; }
 @media(max-width:650px){
