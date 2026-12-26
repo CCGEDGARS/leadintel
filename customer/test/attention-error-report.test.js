@@ -57,3 +57,9 @@ test('the save path reports an over-limit or refused save, and neither a conflic
  assert.deepEqual(labels.filter(label=>gate.test(label)),['Workspace exceeds sync limit · data preserved','Sync failed · retry save']);
  assert.ok(line.includes('if(/exceeds sync limit|^Sync failed/.test(saveError))'));
 });
+test('a full browser reaches the owner error log once per state',()=>{
+ const r=runtime();try{
+  for(const state of ['near','full','full','ok'])r.w.dispatchEvent(new r.w.CustomEvent('leadintel:browser-storage',{detail:{state}}));
+  assert.deepEqual(r.sent.map(item=>item.body.code),['browser_storage_near_limit','save_browser_full']);
+ }finally{r.w.close();}
+});
