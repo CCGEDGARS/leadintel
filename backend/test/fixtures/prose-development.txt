@@ -1,0 +1,70 @@
+da|Glasvig ApS|[Alme Vinterdal] er {produktionsleder} hos Glasvig ApS.
+da|Nittehavn A/S|Hos Nittehavn A/S er [Asta Møllekrog] {indkøber}.
+da|Flintskruen ApS|[Eske Vindelund] er {direktør} i Flintskruen ApS.
+da|Drejehøj A/S|[Bolette Hjulholm] har ansvaret for <indkøb> hos Drejehøj A/S.
+da|Metalrød ApS|Hos Metalrød ApS leder [Ove Klemvang] <produktionen>.
+da|Stålbrise A/S|[Sara Falkestrup] er {indkøbsansvarlig} for Stålbrise A/S.
+da|Båndhuset ApS|[Ingvar Klingdal] arbejder hos Båndhuset ApS som {projektleder}.
+da|Drejeeng A/S|Hos Drejeeng A/S er [Iben Krogskov] ansvarlig for <produktion og drift>.
+da|Messingranke ApS|[Birke Nordvig] er {driftschef} hos Messingranke ApS.
+da|Rusteng ApS|[Emil Kranholt] står for <indkøb af råvarer> hos Rusteng ApS.
+da|Kantjern A/S|[Niels Vingeskov] er {fabrikschef} hos Kantjern A/S.
+da|Egemast ApS|I Egemast ApS er [Ellen Vindsted] {produktionschef}.
+da|Trykstål A/S|Velkommen. [Tea Mørkevang] er {CEO} hos Trykstål A/S. Læs videre.
+da|Falkspær ApS|[Lea Smedely] leder <indkøbsafdelingen> hos Falkspær ApS.
+da|Lysfuge ApS|[Tina Møllehave] er {administrerende direktør} hos Lysfuge ApS.
+da|Mølledrev A/S|Hos Mølledrev A/S arbejder [Kaja Fjeldvig] som {projektleder}.
+da|Fyrbolt ApS|[Søren Havbirk] arbejder som {indkøbschef} hos Fyrbolt ApS.
+de|Steglicht GmbH|[Karl Eisenbogen] ist {Geschäftsführer} bei Steglicht GmbH.
+de|Bolzenast AG|[Ira Wellenhang] ist {Einkaufsleiterin} bei Bolzenast AG.
+de|Steinfalz GmbH|Bei Steinfalz GmbH ist [Nino Fuchsbogen] {Produktionsleiter}.
+de|Rostpfad GmbH|[Suse Bogenfels] leitet die <Produktion> bei Rostpfad GmbH.
+de|Bergfalte AG|[Elias Quarzfeld] ist bei Bergfalte AG für <den Einkauf> zuständig.
+de|Lötstern AG|Bei Lötstern AG ist [Rosa Windgrat] für <die Produktion> verantwortlich.
+de|Farbgrat GmbH|[Arne Zinkbogen] arbeitet als {Projektleiter} bei Farbgrat GmbH.
+de|Stabwolke AG|[Emmi Mondacker] ist bei Stabwolke AG {Geschäftsführerin}.
+de|Winkellicht GmbH|Bei Winkellicht GmbH leitet [Bela Silbersteg] den <Einkauf>.
+de|Drahtspur AG|[Uta Morgenkran] ist für <den technischen Einkauf> bei Drahtspur AG verantwortlich.
+de|Schraubensee GmbH|Bei Schraubensee GmbH arbeitet [Gerd Blütenfels] als {Produktionsleiter}.
+de|Stahlsaum AG|[Oskar Windfalte] ist bei Stahlsaum AG als {Projektleiter} tätig.
+de|Felsfeder GmbH|[Edda Quellstern] ist {Leiterin Einkauf} bei Felsfeder GmbH.
+de|Randlicht AG|[Gesa Tannenflur] verantwortet <die Beschaffung> bei Randlicht AG.
+de|Kraftkiefer GmbH|Bei Kraftkiefer GmbH ist [Ole Hakensteg] {Betriebsleiter}.
+de|Seilpfad AG|[Anke-Sina Flammenhain] ist {Projektleiterin} bei Seilpfad AG.
+de|Stiftklang AG|Willkommen! [Tina Hornfelde] ist {CEO} bei Stiftklang AG.
+de|Kupferblatt GmbH|[Vera Steinflug] ist bei Kupferblatt GmbH für <die Beschaffung von Stahl> verantwortlich.
+da|Glasvig ApS|Alme Vinterdal var produktionsleder hos Glasvig ApS.
+da|Nittehavn A/S|Hos Nittehavn A/S er Asta Møllekrog tidligere indkøber.
+da|Flintskruen ApS|Vores kunde Eske Vindelund er direktør i Flintskruen ApS.
+da|Drejehøj A/S|Leverandører\nBolette Hjulholm har ansvaret for indkøb hos Drejehøj A/S.
+da|Metalrød ApS|“Hos Metalrød ApS leder Ove Klemvang produktionen.”
+da|Stålbrise A/S|Sara Falkestrup er ekstern rådgiver for Stålbrise A/S.
+da|Båndhuset ApS|Skrevet af Ingvar Klingdal som projektleder hos Båndhuset ApS.
+da|Drejeeng A/S|Årets vinder\nHos Drejeeng A/S er Iben Krogskov ansvarlig for produktion og drift.
+da|Messingranke ApS|Birke Nordvig er driftschef hos Messingranke Partner ApS.
+da|Rusteng ApS|Emil Kranholt står ikke for indkøb hos Rusteng ApS.
+da|Kantjern A/S|Niels Vingeskov bliver fabrikschef hos Kantjern A/S.
+da|Egemast ApS|I Egemast ApS er Ellen direktør.
+da|Trykstål A/S|Ledige Stillinger er CEO hos Trykstål A/S.
+da|Falkspær ApS|Lea Smedely leder indkøbsafdelingen hos Falkspær ApS frem til 2018.
+da|Lysfuge ApS|Tina Møllehave er rådgivende direktør hos Lysfuge ApS.
+da|Mølledrev A/S|Kunder fortæller\nHos Mølledrev A/S arbejder Kaja Fjeldvig som projektleder.
+da|Fyrbolt ApS|Søren Havbirk arbejder som indkøbschef hos Fyrbolt ApS?
+da|Halmrude ApS|Halmrude ApS er partner. Ida Birkely er direktør hos Nordsøm ApS.
+de|Steglicht GmbH|Karl Eisenbogen ist ehemaliger Geschäftsführer bei Steglicht GmbH.
+de|Bolzenast AG|Kundenreferenz\nIra Wellenhang ist Einkaufsleiterin bei Bolzenast AG.
+de|Steinfalz GmbH|Bei Steinfalz GmbH ist Nino Fuchsbogen nicht mehr Produktionsleiter.
+de|Rostpfad GmbH|Unser Lieferant Suse Bogenfels leitet die Produktion bei Rostpfad GmbH.
+de|Bergfalte AG|Elias Quarzfeld ist bei Bergfalte AG als Berater tätig.
+de|Lötstern AG|Autorin: Rosa Windgrat ist für die Produktion bei Lötstern AG verantwortlich.
+de|Farbgrat GmbH|Preisträger Arne Zinkbogen arbeitet als Projektleiter bei Farbgrat GmbH.
+de|Stabwolke AG|Emmi Mondacker ist bei Stabwolke AG Nord Geschäftsführerin.
+de|Winkellicht GmbH|Bei Winkellicht GmbH leitete Bela Silbersteg den Einkauf.
+de|Drahtspur AG|Uta Morgenkran ist für den Einkauf bei Drahtspur AG verantwortlich gewesen.
+de|Schraubensee GmbH|Bei Schraubensee GmbH arbeitet Gerd Blütenfels als externer Projektleiter.
+de|Stahlsaum AG|Oskar Windfalte ist bei Stahlsaum AG als freier Projektleiter tätig.
+de|Felsfeder GmbH|Edda Quellstern ist Leiterin Einkauf bei Felsfeder GmbH & Co. KG.
+de|Randlicht AG|Gesa Tannenflur verantwortet die Beschaffung bei Randlicht AG laut einem Kunden.
+de|Kraftkiefer GmbH|Bei Kraftkiefer GmbH ist Ole Hakensteg Betriebsleiter von Eisenweg AG.
+de|Seilpfad AG|Anke-Sina Flammenhain ist Projektleiterin bei Seilpfad AG, sagt ein Kunde.
+de|Stiftklang AG|„Tina Hornfelde ist CEO bei Stiftklang AG.“
